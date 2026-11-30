@@ -7,6 +7,7 @@
  */
 import tapUrl from "../audio/tap.worklet.ts?worker&url";
 import { keepCallAudio, plainMime, recorderFormat } from "../lib/callAudio";
+import { openMic } from "../lib/mic";
 import { MicWatch } from "../lib/micWatch";
 import { detectCaps } from "../lib/caps";
 import { EchoGate, isMicPhantom, voicedMs } from "../lib/echo";
@@ -60,6 +61,8 @@ interface Recording {
   /** Whether the microphone still gives sound (`lib/micWatch.ts`); null with Mic off. */
   micWatch: MicWatch | null;
   recorded: Blob[];
+  /** The recording being stopped and saved, after Stop: the end waits for it. */
+  saving: Promise<void> | null;
 }
 
 /** The last recording's audio, kept after it drained for `improve`; gone with this page. */
@@ -109,6 +112,7 @@ function startRecorder(r: Recording): void {
     recorder.ondataavailable = (e) => {
       if (e.data.size) r.recorded.push(e.data);
     };
+    recorder.onerror = (e) => void emit({ type: "log", message: `recorder: ${String((e as unknown as { error?: unknown }).error ?? "error")}` });
     recorder.start(10_000);
     r.recorder = recorder;
   } catch (e) {
@@ -119,7 +123,10 @@ function startRecorder(r: Recording): void {
 /** Stops the recorder and keeps the call's audio for the service worker to send. */
 async function stopRecorder(r: Recording): Promise<void> {
   const recorder = r.recorder;
-  if (!recorder || recorder.state === "inactive") return;
+  if (!recorder || recorder.state === "inactive") {
+    void emit({ type: "log", message: `recorder: nothing to keep (${recorder ? "it had stopped" : "none started"})` });
+    return;
+  }
   await new Promise<void>((resolve) => {
     recorder.onstop = () => resolve();
     recorder.stop();
@@ -179,6 +186,7 @@ async function capture(c: Extract<OffscreenCommand, { type: "capture" }>): Promi
     mix,
     recorder: null,
     recorded: [],
+    saving: null,
     micWatch: null,
   };
   kept = null;
@@ -186,9 +194,8 @@ async function capture(c: Extract<OffscreenCommand, { type: "capture" }>): Promi
   startRecorder(rec);
   if (c.mic) {
     try {
-      const mic = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-      });
+      // The laptop's own microphone, not whatever the system defaults to (an iPhone, over Continuity).
+      const mic = await openMic({ echoCancellation: true, noiseSuppression: true, autoGainControl: true });
       rec.streams.push(mic);
       const watch = new MicWatch(Date.now());
       rec.micWatch = watch;
@@ -317,7 +324,10 @@ async function stop(): Promise<void> {
     return;
   }
   r.stopping = true;
-  await stopRecorder(r);
+  // Set before the first await: a transcript finishing meanwhile ends the
+  // recording (`drained`), and that end must wait for the audio to be saved.
+  r.saving = stopRecorder(r);
+  await r.saving;
   for (const [speaker, seg] of r.segmenters) for (const chunk of seg.flush()) enqueue(chunk, speaker);
   for (const s of r.streams) for (const t of s.getTracks()) t.stop();
   // A model still loading transcribes what was captured once it is ready
@@ -331,6 +341,8 @@ async function drained(): Promise<void> {
   const r = rec;
   if (!r || finishing) return;
   finishing = true;
+  // Never before the recording is saved: the service worker reads it as soon as this ends, then closes the page.
+  await r.saving;
   for (const t of r.timers) clearInterval(t);
   await r.ctx.close().catch(() => undefined);
   rec = null;

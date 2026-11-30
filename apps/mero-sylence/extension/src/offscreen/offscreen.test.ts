@@ -391,6 +391,48 @@ describe("offscreen pipeline", () => {
     });
   }
 
+  it("never reports drained before the recording is saved, even when the last line comes back first", async () => {
+    kept.current = null;
+    let release = () => undefined as void;
+    class SlowRecorder {
+        static isTypeSupported = () => true;
+        state = "inactive";
+        mimeType = "audio/mp4";
+        ondataavailable: ((e: { data: Blob }) => void) | null = null;
+        onstop: (() => void) | null = null;
+        start() {
+          this.state = "recording";
+        }
+        stop() {
+          // The browser hands over the last data and stops a moment later.
+          release = () => {
+            this.state = "inactive";
+            this.ondataavailable?.({ data: new Blob([new Uint8Array(500)]) });
+            this.onstop?.();
+          };
+        }
+    }
+    vi.stubGlobal("MediaRecorder", SlowRecorder);
+    await capture(false);
+    worker().reply({ type: "ready", tier: "light", device: "wasm" });
+    tabNode().feed(tone(1_800));
+    tabNode().feed(silence(1_500)); // a finished line, already with the model
+    const job = worker().transcribes[0]!;
+    expect(job).toBeDefined();
+    const stopped = command({ type: "stop" });
+    // The line comes back while the recorder is still stopping.
+    worker().reply({ type: "text", id: job.id, text: "last words", ms: 100 });
+    await flushMicrotasks();
+    expect(ofType("drained")).toHaveLength(0);
+    release();
+    await stopped;
+    await flushMicrotasks();
+    expect(kept.current).toEqual({ size: 500, mime: "audio/mp4" });
+    expect(ofType("drained")).toHaveLength(1);
+    vi.unstubAllGlobals();
+    vi.stubGlobal("AudioContext", FakeAudioContext);
+  });
+
   it("tells the person once when their microphone gives no sound for a minute while the call talks", async () => {
     vi.useFakeTimers();
     try {

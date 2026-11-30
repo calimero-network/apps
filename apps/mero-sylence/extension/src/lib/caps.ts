@@ -52,6 +52,15 @@ export async function cachedTiers(store: CacheStorage | undefined = globalThis.c
   }
 }
 
+/** Removes a tier's files from the cache, so its space is free again. Returns how many files went. */
+export async function removeTier(id: TierId, store: CacheStorage | undefined = globalThis.caches): Promise<number> {
+  if (!store) return 0;
+  const cache = await store.open("transformers-cache");
+  const mine = (await cache.keys()).filter((r) => r.url.includes(`/${TIERS[id].repo}/`));
+  await Promise.all(mine.map((r) => cache.delete(r)));
+  return mine.length;
+}
+
 /** Notes models whose weights are in the cache (their `.onnx` file for the browser's precision). */
 export async function cachedNotes(store: CacheStorage | undefined = globalThis.caches): Promise<NotesModelId[]> {
   try {

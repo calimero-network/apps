@@ -11,7 +11,7 @@ import { APPS_DOMAIN, PACKAGE, latestVersion, meetingLink, servedPage, isLocalPa
 import { callNoticeText, postCallNotice, type NoticeResult } from "../lib/callNotice";
 import { findActions, type TranscriptLine } from "../lib/actionItems";
 import { actionsToAdd, notesModelFor, type Notes, type NotesModelId } from "../lib/notes";
-import { CREATE_WINDOW, openAuthWindow, focusAuthWindow } from "../lib/authWindow";
+import { CREATE_SIGNED_IN_WINDOW, CREATE_WINDOW, openAuthWindow, focusAuthWindow } from "../lib/authWindow";
 import { newHandoff, openHandoff, signInUrl, type SignInIntent, type NewWorkspace, type NewAccount } from "../lib/handoff";
 import {
   DEFAULT_SETTINGS,
@@ -348,7 +348,8 @@ async function openSignIn(intent?: SignInIntent, workspace?: NewWorkspace, accou
     url,
     `https://${chrome.runtime.id}.chromiumapp.org/`,
     undefined,
-    makesWorkspace ? CREATE_WINDOW : undefined,
+    // Signed in already, the page only asks to confirm: a small window. Signing up shows a form first.
+    lending ? CREATE_SIGNED_IN_WINDOW : makesWorkspace ? CREATE_WINDOW : undefined,
   );
   if (!answer) throw new Error("Sign-in was cancelled.");
   const session = await openHandoff(request, answer);
@@ -846,7 +847,7 @@ function finish(durationMs: number): Promise<void> {
     // The recording, saved with the meeting for playback, as an uploaded one is.
     let audio: RecorderStatus["audio"] = null;
     if (a && meeting && !error) audio = await saveCallAudio(meeting, durationMs);
-    await log(`finish: duration=${durationMs}ms uploaded=${all} pending=${q?.pending ?? 0} actions=${actions} audio=${audio?.kept ?? "none"} error=${error ?? "none"}`);
+    await log(`finish: duration=${durationMs}ms uploaded=${all} pending=${q?.pending ?? 0} actions=${actions} audio=${audio?.kept ?? "none"}${audio && !audio.kept && audio.why ? ` (${audio.why})` : ""} error=${error ?? "none"}`);
     if (all && q) await q.clear();
     queue = all ? null : q;
     recordingTab = null;
