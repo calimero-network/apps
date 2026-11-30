@@ -7,6 +7,7 @@
  */
 import tapUrl from "../audio/tap.worklet.ts?worker&url";
 import { keepCallAudio, plainMime, recorderFormat } from "../lib/callAudio";
+import { openMic } from "../lib/mic";
 import { MicWatch } from "../lib/micWatch";
 import { detectCaps } from "../lib/caps";
 import { EchoGate, isMicPhantom, voicedMs } from "../lib/echo";
@@ -186,9 +187,8 @@ async function capture(c: Extract<OffscreenCommand, { type: "capture" }>): Promi
   startRecorder(rec);
   if (c.mic) {
     try {
-      const mic = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-      });
+      // The laptop's own microphone, not whatever the system defaults to (an iPhone, over Continuity).
+      const mic = await openMic({ echoCancellation: true, noiseSuppression: true, autoGainControl: true });
       rec.streams.push(mic);
       const watch = new MicWatch(Date.now());
       rec.micWatch = watch;
