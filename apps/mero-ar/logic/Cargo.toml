@@ -41,6 +41,8 @@ author = "Calimero"
 slug = "com.calimero.mero-ar"
 # The app icon at 1024px, scaled (mobile/ios/Sources/Assets.xcassets).
 icon = "../app/public/icon-512.png"
+# The registry requires one of its categories for a new package.
+category = "art-design"
 tags = ["ar", "spatial", "collaboration"]
 github = "https://github.com/calimero-network/apps"
 # The served page the bundle carries (app/, built first: `pnpm -F mero-ar
