@@ -2081,3 +2081,31 @@ button.text-close:hover:not(:disabled) {
   flex: none;
   width: 100%;
 }
+
+/* ── AI models stored in this browser (profile) ────────────────────────── */
+.stored-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+}
+.stored-list li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+}
+.stored-list li + li {
+  border-top: 1px solid var(--border);
+}
+.stored-name {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.stored-size {
+  font-variant-numeric: tabular-nums;
+}
+.stored-total {
+  margin-top: 8px;
+}

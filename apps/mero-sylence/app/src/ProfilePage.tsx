@@ -5,6 +5,7 @@ import { NodeShield } from "@calimero-apps/passkey";
 import { roleName } from "./lib/manage";
 import { PersonName, useOrg, useSpaceNames } from "./names";
 import { useSessionApi, useSignedIn } from "./sessionContext";
+import { StoredModels } from "./StoredModels";
 import { Avatar, Icon } from "./ui";
 
 /** Where this session's node is, in words. */
@@ -121,6 +122,8 @@ export function ProfilePage({
           </button>
         </div>
       </section>
+
+      <StoredModels />
 
       <details className="card advanced-details" data-testid="profile-advanced">
         <summary>
