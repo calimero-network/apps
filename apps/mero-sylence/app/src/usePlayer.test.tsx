@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { usePlayer, usePlayingIndex, type PlayerState } from "./usePlayer";
+import { PLAYBACK_BLOCKED, usePlayer, usePlayingIndex, type PlayerState } from "./usePlayer";
 
 afterEach(cleanup);
 
@@ -66,5 +66,25 @@ describe("usePlayer", () => {
       fireEvent(audio, new Event("error"));
     });
     expect(player.error).toMatch(/cannot play/);
+  });
+
+  it("says the node blocks playback, not the format, when the page's policy refused it", () => {
+    let player!: PlayerState;
+    const { getByTestId } = render(<Harness onPlayer={(p) => (player = p)} onRender={() => {}} />);
+    const audio = getByTestId("audio") as HTMLAudioElement;
+    const violation = Object.assign(new Event("securitypolicyviolation"), {
+      effectiveDirective: "media-src",
+      blockedURI: "blob",
+    });
+    act(() => {
+      document.dispatchEvent(violation);
+    });
+    Object.defineProperty(audio, "error", { value: { code: 4 }, configurable: true });
+    act(() => {
+      fireEvent(audio, new Event("error"));
+    });
+    expect(player.error).toBe(PLAYBACK_BLOCKED);
+    // Not the format: no WAV conversion is tried.
+    expect(player.unsupported).toBe(false);
   });
 });

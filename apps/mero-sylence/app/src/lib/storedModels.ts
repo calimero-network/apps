@@ -1,0 +1,69 @@
+/**
+ * The AI models this browser keeps for the page (transformers.js's Cache
+ * Storage, "transformers-cache"): listed with their size, and removable to
+ * free the space. They are not files in a folder the page could open: only
+ * this site can read them, and the browser drops them when its data is cleared.
+ */
+
+const CACHE = "transformers-cache";
+
+/** What each pinned model is for, as a person reads it. */
+export const MODEL_NAMES: Readonly<Record<string, string>> = {
+  "onnx-community/whisper-large-v3-turbo": "Speech to text · Whisper large-v3 turbo",
+  "onnx-community/whisper-base": "Speech to text · Whisper base",
+  "onnx-community/pyannote-segmentation-3.0": "Telling voices apart · pyannote",
+  "onnx-community/wespeaker-voxceleb-resnet34-LM": "Voice prints · WeSpeaker",
+  "SamLowe/roberta-base-go_emotions-onnx": "Tone and emotions · GoEmotions",
+  "onnx-community/Qwen2.5-0.5B-Instruct": "Profiles and notes · Qwen2.5 0.5B",
+  "onnx-community/Qwen2.5-1.5B-Instruct": "Profiles and notes · Qwen2.5 1.5B",
+};
+
+export interface StoredModel {
+  repo: string;
+  name: string;
+  /** From the stored files' `Content-Length`; 0 where none says. */
+  bytes: number;
+}
+
+/** `org/name` of a Hugging Face file URL (`https://huggingface.co/{org}/{name}/resolve/…`), or null. */
+export function repoOf(url: string): string | null {
+  const m = /^https:\/\/huggingface\.co\/([^/]+\/[^/]+)\/resolve\//.exec(url);
+  return m ? (m[1] ?? null) : null;
+}
+
+/** Every model with files in the cache, largest first. Empty where Cache Storage is unavailable. */
+export async function listStoredModels(store: CacheStorage | undefined = globalThis.caches): Promise<StoredModel[]> {
+  if (!store) return [];
+  try {
+    const cache = await store.open(CACHE);
+    const sizes = new Map<string, number>();
+    for (const req of await cache.keys()) {
+      const repo = repoOf(req.url);
+      if (!repo) continue;
+      const res = await cache.match(req);
+      const len = Number(res?.headers.get("content-length") ?? 0);
+      sizes.set(repo, (sizes.get(repo) ?? 0) + (Number.isFinite(len) ? len : 0));
+    }
+    return [...sizes]
+      .map(([repo, bytes]) => ({ repo, name: MODEL_NAMES[repo] ?? repo, bytes }))
+      .sort((a, b) => b.bytes - a.bytes);
+  } catch {
+    return [];
+  }
+}
+
+/** Removes every stored file of `repo`; how many went. */
+export async function removeStoredModel(repo: string, store: CacheStorage | undefined = globalThis.caches): Promise<number> {
+  if (!store) return 0;
+  const cache = await store.open(CACHE);
+  const mine = (await cache.keys()).filter((r) => repoOf(r.url) === repo);
+  await Promise.all(mine.map((r) => cache.delete(r)));
+  return mine.length;
+}
+
+/** "1.5 GB", "125 MB", "—" when unknown. */
+export function sizeOf(bytes: number): string {
+  if (!bytes) return "—";
+  const mb = bytes / 1_000_000;
+  return mb >= 1000 ? `${(mb / 1000).toFixed(1)} GB` : `${Math.max(1, Math.round(mb))} MB`;
+}

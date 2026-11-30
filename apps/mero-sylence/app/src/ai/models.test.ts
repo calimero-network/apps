@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { MODEL_REVISIONS, pinnedFetch, pinnedUrl } from "./models";
+import { MODEL_REVISIONS, MODEL_UNREACHABLE, pinnedFetch, pinnedUrl } from "./models";
 
 const SHA = MODEL_REVISIONS["onnx-community/whisper-base"]!;
 
@@ -27,5 +27,24 @@ describe("pinnedFetch", () => {
     const base = vi.fn(async () => new Response("ok"));
     await pinnedFetch(base as unknown as typeof fetch)("https://huggingface.co/onnx-community/whisper-base/resolve/main/config.json");
     expect(base).toHaveBeenCalledWith(`https://huggingface.co/onnx-community/whisper-base/resolve/${SHA}/config.json`, undefined);
+  });
+
+  it("says why when Hugging Face can't be reached (offline, or a page policy that refuses it)", async () => {
+    const base = vi.fn(async () => {
+      throw new TypeError("Failed to fetch");
+    });
+    await expect(
+      pinnedFetch(base as unknown as typeof fetch)("https://huggingface.co/onnx-community/whisper-base/resolve/main/config.json"),
+    ).rejects.toThrow(MODEL_UNREACHABLE);
+  });
+
+  it("leaves an abort as it is", async () => {
+    const abort = new DOMException("stopped", "AbortError");
+    const base = vi.fn(async () => {
+      throw abort;
+    });
+    await expect(
+      pinnedFetch(base as unknown as typeof fetch)("https://huggingface.co/onnx-community/whisper-base/resolve/main/config.json"),
+    ).rejects.toBe(abort);
   });
 });
