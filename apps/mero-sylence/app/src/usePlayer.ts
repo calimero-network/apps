@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { activeIndex } from "./lib/playback";
 import type { SegmentView } from "./generated/client";
 
@@ -10,6 +10,19 @@ import type { SegmentView } from "./generated/client";
  * `usePlayerTime`; the transcript reads only the playing line's index
  * (`usePlayingIndex`), which re-renders it once per line, not once per tick.
  */
+/**
+ * What the player says when the page's own security policy refuses to play a
+ * recording held in memory (a node from before pages could: no `media-src`).
+ * The browser reports it as an unsupported format, so the policy's own
+ * violation report is what tells the two apart.
+ */
+export const PLAYBACK_BLOCKED = "the node serving this page doesn't allow playback yet; it needs a Calimero update";
+
+/** A refused `blob:` media load, as `securitypolicyviolation` reports it. */
+export function isBlockedMedia(e: Pick<SecurityPolicyViolationEvent, "effectiveDirective" | "blockedURI">): boolean {
+  return e.effectiveDirective === "media-src" && e.blockedURI.startsWith("blob");
+}
+
 export function usePlayer() {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const time = useRef(0);
@@ -25,6 +38,20 @@ export function usePlayer() {
   /** A seek asked for before the audio could take it, and whether to play after it. */
   const pending = useRef<{ ms: number; play: boolean } | null>(null);
   const rateRef = useRef(1);
+  /** The page's policy refused to play a recording: not the format's fault. */
+  const blocked = useRef(false);
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const onViolation = (e: SecurityPolicyViolationEvent) => {
+      if (!isBlockedMedia(e)) return;
+      blocked.current = true;
+      setUnsupported(false);
+      setError(PLAYBACK_BLOCKED);
+    };
+    document.addEventListener("securitypolicyviolation", onViolation);
+    return () => document.removeEventListener("securitypolicyviolation", onViolation);
+  }, []);
 
   const setTime = useCallback((ms: number) => {
     if (ms === time.current) return;
@@ -103,6 +130,12 @@ export function usePlayer() {
       onError: (e: { currentTarget: HTMLAudioElement }) => {
         const code = e.currentTarget.error?.code;
         setPlaying(false);
+        // Refused by the page's policy (reported just before or after): converting the format won't help.
+        if (blocked.current) {
+          setUnsupported(false);
+          setError(PLAYBACK_BLOCKED);
+          return;
+        }
         setUnsupported(code === 4);
         setError(
           code === 4

@@ -46,13 +46,26 @@ export function pinnedUrl(url: string): string {
   return `${HUB}${repo}/resolve/${sha}/${after.slice(slash + 1)}`;
 }
 
+/**
+ * What a model download that never reached Hugging Face says. The browser
+ * gives only "Failed to fetch", for no connection and for a page whose
+ * security policy refuses the address alike (a node from before pages could
+ * download models).
+ */
+export const MODEL_UNREACHABLE =
+  "Couldn't download the model from Hugging Face. Check your connection; if it works, the node serving this page needs a Calimero update to allow model downloads.";
+
 /** A `fetch` for transformers.js (`env.fetch`) that only ever reads pinned commits. */
 export function pinnedFetch(base: typeof fetch = fetch): typeof fetch {
   return ((input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     const pinned = pinnedUrl(url);
-    if (pinned === url) return base(input, init);
     // A Request keeps its method, headers and signal under the pinned address.
-    return base(typeof input === "string" || input instanceof URL ? pinned : new Request(pinned, input), init);
+    const request = pinned === url ? base(input, init) : base(typeof input === "string" || input instanceof URL ? pinned : new Request(pinned, input), init);
+    return request.catch((e: unknown) => {
+      // A network failure (TypeError), not an abort or an HTTP answer.
+      if (e instanceof TypeError && pinned.startsWith(HUB)) throw new Error(MODEL_UNREACHABLE);
+      throw e;
+    });
   }) as typeof fetch;
 }
