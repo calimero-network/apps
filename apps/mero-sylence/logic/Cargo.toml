@@ -46,6 +46,11 @@ min-runtime-version = "1.0.0-rc.38"
 frontend = "https://sylence.vercel.app"
 # The built frontend the bundle carries. Build it first: `pnpm -F mero-sylence build`.
 frontend-dir = "../app/dist"
+# Where the served page downloads the speech, voice and notes models it runs in the
+# browser (transformers.js): Hugging Face and the file servers its downloads
+# redirect to. Signed into the manifest's `frontend.connect`; a node that knows
+# the field adds them to this page's `connect-src`, an older one ignores it.
+frontend-connect = ["https://huggingface.co", "https://*.huggingface.co", "https://*.hf.co"]
 
 # Standalone: excluded from the root workspace (root Cargo.toml), its own Cargo.lock.
 [workspace]
