@@ -11,6 +11,7 @@ import {
 } from "@calimero-network/mero-js";
 import {
   PASSKEY_UNKNOWN_HERE_MESSAGE,
+  PASSKEY_UNKNOWN_LEAD,
   PASSKEY_UNKNOWN_SIGN_UP_MESSAGE,
   PROMPT_BLOCKED_MESSAGE,
   SIGN_UP_CLOSED,
@@ -226,26 +227,71 @@ describe("PasskeySignIn", () => {
     return { busy: false, error: null, signIn: vi.fn(async () => {}), signUp: vi.fn(async () => {}), ...over };
   }
 
-  it("continues with a passkey, or creates one without asking for a name", () => {
+  it("continues with a passkey, or labels a new one and creates it", () => {
     const a = api();
     render(<PasskeySignIn api={a} />);
     expect(screen.getByText(/made for this cluster, in the Calimero console or any app on it/)).toBeTruthy();
     expect(screen.getByText(/made for other clusters do not work here/)).toBeTruthy();
     fireEvent.click(screen.getByTestId("signin-passkey"));
     expect(a.signIn).toHaveBeenCalled();
-    fireEvent.click(screen.getByTestId("signup-passkey"));
-    expect(a.signUp).toHaveBeenCalledWith("");
-    expect(screen.queryByTestId("signup-name")).toBeNull();
-  });
-
-  it("offers an optional name when asked to", () => {
-    const a = api();
-    render(<PasskeySignIn api={a} askName />);
+    expect(screen.queryByTestId("signup-label")).toBeNull();
     fireEvent.click(screen.getByTestId("signup-passkey"));
     expect(a.signUp).not.toHaveBeenCalled();
-    fireEvent.change(screen.getByTestId("signup-name"), { target: { value: "  Ada " } });
+    const field = screen.getByLabelText(/Label your passkey/);
+    expect(field).toBe(screen.getByTestId("signup-label"));
+    expect(document.activeElement).toBe(field);
+    expect(screen.getByText(/So you can tell your passkeys apart, e\.g\. Work laptop/)).toBeTruthy();
+    fireEvent.click(screen.getByTestId("signup-create"));
+    expect(a.signUp).toHaveBeenCalledWith("");
+  });
+
+  it("sends the label for the passkey only, and shows what it is saved as", () => {
+    const a = api({ passkeyName: (l) => (l.trim() ? `${l.trim()} · ` : "") + "Sylence (local · fa1d)" });
+    render(<PasskeySignIn api={a} />);
     fireEvent.click(screen.getByTestId("signup-passkey"));
-    expect(a.signUp).toHaveBeenCalledWith("Ada");
+    expect(screen.getByTestId("signup-passkey-name").textContent).toBe(
+      "Saved in your password manager as: Sylence (local · fa1d)",
+    );
+    fireEvent.change(screen.getByTestId("signup-label"), { target: { value: "  Work laptop " } });
+    expect(screen.getByTestId("signup-passkey-name").textContent).toBe(
+      "Saved in your password manager as: Work laptop · Sylence (local · fa1d)",
+    );
+    fireEvent.click(screen.getByTestId("signup-create"));
+    expect(a.signUp).toHaveBeenCalledWith("", { passkeyLabel: "Work laptop" });
+  });
+
+  it("with askName, also asks the account's name, which goes to the node and the label does not", () => {
+    const a = api({ passkeyName: (l) => (l ? `${l} · ` : "") + "Calimero Home (local · fa1d)" });
+    render(<PasskeySignIn api={a} askName />);
+    fireEvent.click(screen.getByTestId("signup-passkey"));
+    expect(document.activeElement).toBe(screen.getByTestId("signup-name"));
+    fireEvent.change(screen.getByTestId("signup-name"), { target: { value: " Dee " } });
+    expect(screen.getByTestId("signup-passkey-name").textContent).toContain("Dee · Calimero Home (local · fa1d)");
+    fireEvent.change(screen.getByTestId("signup-label"), { target: { value: "Phone" } });
+    expect(screen.getByTestId("signup-passkey-name").textContent).toContain("Phone · Calimero Home (local · fa1d)");
+    fireEvent.click(screen.getByTestId("signup-create"));
+    expect(a.signUp).toHaveBeenCalledWith("Dee", { passkeyLabel: "Phone" });
+  });
+
+  it("goes back from the label step without signing up", () => {
+    const a = api();
+    render(<PasskeySignIn api={a} />);
+    fireEvent.click(screen.getByTestId("signup-passkey"));
+    fireEvent.click(screen.getByTestId("signup-back"));
+    expect(screen.queryByTestId("signup-label")).toBeNull();
+    expect(screen.getByTestId("signin-passkey")).toBeTruthy();
+    expect(a.signUp).not.toHaveBeenCalled();
+  });
+
+  it("creates at once with askLabel off, and asks nothing where no account can be made", () => {
+    const a = api();
+    const { unmount } = render(<PasskeySignIn api={a} askLabel={false} />);
+    fireEvent.click(screen.getByTestId("signup-passkey"));
+    expect(a.signUp).toHaveBeenCalledWith("");
+    unmount();
+    render(<PasskeySignIn api={api({ signUpAccess: "closed" })} />);
+    fireEvent.click(screen.getByTestId("signup-passkey"));
+    expect(screen.queryByTestId("signup-label")).toBeNull();
   });
 
   it("disables both while a ceremony runs and shows an error", () => {
@@ -290,13 +336,19 @@ describe("sign-up policy", () => {
     return screen.findByTestId("signin-error");
   }
 
-  it("open: reads the policy once, offers an account here after an unknown passkey, and runs sign-up", async () => {
+  it("open: reads the policy once, points an unknown passkey at the one create button, and runs sign-up", async () => {
     const client = cluster(POLICY.open);
     render(<Panel d={deps(client)} />);
     expect((await screen.findByTestId("signup-passkey") as HTMLButtonElement).disabled).toBe(false);
 
-    expect((await signInWithUnknownPasskey()).textContent).toBe(PASSKEY_UNKNOWN_SIGN_UP_MESSAGE);
-    fireEvent.click(screen.getByTestId("signup-here"));
+    const error = await signInWithUnknownPasskey();
+    expect(error.textContent).toBe(PASSKEY_UNKNOWN_SIGN_UP_MESSAGE);
+    expect(screen.getAllByText(/create an account/i)).toHaveLength(1);
+    // The message says "below": it sits above the create button.
+    const create = screen.getByTestId("signup-passkey");
+    expect(error.compareDocumentPosition(create) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(create);
+    fireEvent.click(await screen.findByTestId("signup-create"));
     await waitFor(() => expect(screen.getByTestId("status").textContent).toBe("signed-in"));
     expect(client.signUp).toHaveBeenCalledWith(expect.anything(), "");
     expect(client.policyReads).toHaveBeenCalledTimes(1);
@@ -310,9 +362,9 @@ describe("sign-up policy", () => {
     expect(screen.getByTestId("signin-passkey").textContent).toBe("Join with your passkey");
 
     expect((await signInWithUnknownPasskey()).textContent).toBe(
-      `This passkey isn't known on this cluster. ${SIGN_UP_CLOSED}`,
+      `${PASSKEY_UNKNOWN_LEAD} ${SIGN_UP_CLOSED}`,
     );
-    expect(screen.queryByTestId("signup-here")).toBeNull();
+    expect(screen.queryByTestId("signup-passkey")).toBeNull();
     expect(client.signUp).not.toHaveBeenCalled();
   });
 
@@ -332,9 +384,10 @@ describe("sign-up policy", () => {
     expect(screen.getByTestId("signup-unavailable").textContent).toBe(SIGN_UP_INVITE_ONLY);
 
     expect((await signInWithUnknownPasskey()).textContent).toBe(
-      `This passkey isn't known on this cluster. ${SIGN_UP_INVITE_ONLY}`,
+      `${PASSKEY_UNKNOWN_LEAD} ${SIGN_UP_INVITE_ONLY}`,
     );
-    expect(screen.queryByTestId("signup-here")).toBeNull();
+    expect(screen.getAllByTestId("signup-passkey")).toHaveLength(1);
+    expect((screen.getByTestId("signup-passkey") as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("invite with a token: creating the account is the first action, with the invite", async () => {
@@ -344,6 +397,7 @@ describe("sign-up policy", () => {
     expect(screen.queryByTestId("signup-unavailable")).toBeNull();
 
     fireEvent.click(await screen.findByTestId("signup-passkey"));
+    fireEvent.click(await screen.findByTestId("signup-create"));
     await waitFor(() => expect(screen.getByTestId("status").textContent).toBe("signed-in"));
     expect(client.signIn).not.toHaveBeenCalled();
     expect(client.signUp).toHaveBeenCalledWith(expect.anything(), "", { invite: "org-invite-token" });
@@ -354,7 +408,7 @@ describe("sign-up policy", () => {
     render(<Panel d={deps(client)} />);
     expect((await signInWithUnknownPasskey()).textContent).toBe(PASSKEY_UNKNOWN_HERE_MESSAGE);
     expect((screen.getByTestId("signup-passkey") as HTMLButtonElement).disabled).toBe(false);
-    expect(screen.getByTestId("signup-here")).toBeTruthy();
+    expect(screen.getAllByTestId("signup-passkey")).toHaveLength(1);
     expect(screen.queryByTestId("signup-unavailable")).toBeNull();
   });
 

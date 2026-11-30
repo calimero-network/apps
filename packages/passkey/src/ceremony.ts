@@ -32,6 +32,7 @@ import {
   type Target,
 } from "@calimero-apps/connect";
 import { thisClusterPasskey } from "./knownPasskeys";
+import { labelledPasskey, passkeyAppName, passkeyCluster } from "./passkeyName";
 import { describeSignUpNotFinished, isPasskeyCancel, isPromptStuck, signUpFlow, type SignUpFlow } from "./signUpFlow";
 
 /** Said under "Sign in with passkey": which passkeys work here. */
@@ -45,7 +46,7 @@ export const SIGN_IN_HINT =
 export function noAccountCopy(joining: string | undefined, unknownPasskey: boolean): string {
   const to = joining ? `join ${joining}` : "accept the invite";
   return unknownPasskey
-    ? `That passkey has no account on this cluster yet. Create your account to ${to}: your invite is kept.`
+    ? `This passkey's account doesn't exist on this server. Create your account to ${to}: your invite is kept.`
     : `No passkey for this cluster was chosen. If you are new here, create your account to ${to}: your invite is kept.`;
 }
 
@@ -191,6 +192,18 @@ export interface SignUpHereOptions extends CeremonySignal {
    * world") keeps asking.
    */
   nameInOrg?: boolean;
+  /**
+   * The person's label for the new passkey ("Work laptop"), shown first in its
+   * name in a password manager ({@link labelledPasskey}). Never sent to the
+   * node: the account's name is `name`.
+   */
+  passkeyLabel?: string;
+  /**
+   * The app's name in the new passkey's name (`Work laptop · Sylence
+   * (eu-shared-1 · 3f2a)`), where the node leaves it out; by default the page
+   * title's first part, `null` for none.
+   */
+  appName?: string | null;
   storage?: KeyValueStorage;
 }
 
@@ -211,10 +224,16 @@ export async function signUpHere(
   const { name = "", invite = null, policy, join = false, nameInOrg = false, storage, signal } = options;
   const carried = signUpInviteHere(policy, invite, join);
   const trimmed = name.trim();
+  const named = labelledPasskey(passkey, {
+    person: trimmed,
+    label: options.passkeyLabel ?? "",
+    cluster: passkeyCluster(target, policy),
+    app: passkeyAppName(options.appName),
+  });
   // Typed loosely: the installed mero-js may not take `signal` yet.
   const signUp = client.signUp.bind(client) as unknown as SignUpWithSignal;
   const extra = { ...(carried ? { invite: carried } : {}), ...(signal ? { signal } : {}) };
-  const made = Object.keys(extra).length ? await signUp(passkey, trimmed, extra) : await signUp(passkey, trimmed);
+  const made = Object.keys(extra).length ? await signUp(named, trimmed, extra) : await signUp(named, trimmed);
   const { accountId } = made;
   rememberAccountHere(target, storage);
   // The org from the sign-up's answer when the node names it there (mero-js

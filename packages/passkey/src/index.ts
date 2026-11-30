@@ -1,5 +1,14 @@
 export { knownPasskeys, thisClusterPasskey } from "./knownPasskeys";
 export {
+  labelledName,
+  labelledPasskey,
+  passkeyAppName,
+  passkeyCluster,
+  passkeyName,
+  UNNAMED_ACCOUNT,
+  type PasskeyNaming,
+} from "./passkeyName";
+export {
   describeCeremonyFailure,
   invitedFirst,
   knownAccountHere,
@@ -34,6 +43,7 @@ export {
   type Session,
   type SessionApi,
   type SessionDeps,
+  type PasskeySignUpOptions,
 } from "./session";
 export {
   PasskeySignIn,
