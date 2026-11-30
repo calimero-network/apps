@@ -141,7 +141,7 @@ describe("popup", () => {
     expect(await screen.findByText("Roadmap review")).toBeTruthy();
     expect(screen.getByText("Google Meet · in a call")).toBeTruthy();
     expect(screen.getByText("Design team")).toBeTruthy();
-    const record = screen.getByRole("button", { name: "Record meeting" });
+    const record = await screen.findByRole("button", { name: "Record meeting" });
     await waitFor(() => expect(record).toHaveProperty("disabled", false));
     fireEvent.click(record);
     await waitFor(() => expect(chrome.sent).toContainEqual({ type: "start", tabId: 7 }));
@@ -161,8 +161,8 @@ describe("popup", () => {
     ["https://teams.microsoft.com/v2/", "Planning | Microsoft Teams", "Microsoft Teams · in a call", "Record meeting"],
     ["https://teams.live.com/meet/9381234", "Microsoft Teams", "Microsoft Teams · in a call", "Record meeting"],
     ["https://zoom.us/", "Zoom", "Zoom · join the call, then record", "Record meeting"],
-    ["https://meet.jit.si/SylenceStandup", "SylenceStandup | Jitsi Meet", "Not a meeting tab — you can still record it", "Record this tab"],
-    ["https://acme.webex.com/meet/ana", "Cisco Webex", "Not a meeting tab — you can still record it", "Record this tab"],
+    ["https://meet.jit.si/SylenceStandup", "SylenceStandup | Jitsi Meet", "Not a meeting tab — Record captures its sound", "Record this tab"],
+    ["https://acme.webex.com/meet/ana", "Cisco Webex", "Not a meeting tab — Record captures its sound", "Record this tab"],
   ] as const) {
     it(`ready on ${new URL(url).hostname}${new URL(url).pathname}: ${label}`, async () => {
       chrome.areas.local.set(KEYS.auth, AUTH);
@@ -393,20 +393,23 @@ describe("popup", () => {
     chrome.areas.local.set(KEYS.auth, AUTH);
     render(<App />);
     expect(await screen.findByTestId("need-model")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Record meeting" })).toHaveProperty("disabled", true);
+    // No Record button at all until a model is on the laptop.
+    expect(screen.queryByRole("button", { name: "Record meeting" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /^Download / }));
     await waitFor(() => expect(types()).toContain("preload"));
     expect(types()).not.toContain("start");
   });
 
-  it("won't record with the mic on until the microphone is allowed; Mic off records the call alone", async () => {
+  it("won't record with the mic on until the microphone is allowed; or records without your voice", async () => {
     micPermission("prompt");
     chrome.areas.local.set(KEYS.auth, AUTH);
     render(<App />);
     await waitFor(async () => expect((await screen.findByTestId("need-mic")).textContent).toMatch(/Allow the microphone/));
-    expect(screen.getByRole("button", { name: "Record meeting" })).toHaveProperty("disabled", true);
-    fireEvent.click(screen.getByRole("button", { name: /Mic on/ }));
+    expect(screen.queryByRole("button", { name: "Record meeting" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Allow microphone" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Record without my voice" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Record meeting" })).toHaveProperty("disabled", false));
+    expect(screen.getByTestId("mic-off-note").textContent).toMatch(/only the other people are transcribed/);
   });
 
   it("deletes a workspace only once its name is typed back", async () => {

@@ -5,7 +5,7 @@ import { write } from "../../lib/storage";
 import { TIERS, resolveTier } from "../../lib/tiers";
 import { sizeLabel } from "../../lib/format";
 import { useCaps, useMicAllowed, type ActiveTab } from "../hooks";
-import { AlertIcon, ChevronRightIcon, ChipIcon, ExternalIcon, LockIcon, MicIcon, MicOffIcon, Spinner, VideoIcon } from "../icons";
+import { AlertIcon, ChevronRightIcon, ChipIcon, DownloadIcon, ExternalIcon, LockIcon, MicIcon, MicOffIcon, Spinner, VideoIcon } from "../icons";
 import { ask } from "../rpc";
 import { ModelSheet } from "./ModelSheet";
 
@@ -23,13 +23,14 @@ export function Ready({
   onWorkspaces: () => void;
 }) {
   // Read again once a download finishes, so Record unlocks by itself.
-  const caps = useCaps(`${status.phase}:${status.model ? "loading" : "idle"}`);
+  const [removed, setRemoved] = useState(0);
+  const caps = useCaps(`${status.phase}:${status.model ? "loading" : "idle"}:${removed}`);
   const micAllowed = useMicAllowed();
   const [sheet, setSheet] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  if (sheet) return <ModelSheet settings={settings} caps={caps} status={status} onBack={() => setSheet(false)} />;
+  if (sheet) return <ModelSheet settings={settings} caps={caps} status={status} onBack={() => setSheet(false)} onRemoved={() => setRemoved((n) => n + 1)} />;
 
   const platform = detectPlatform(tab?.url);
   const inCall = isInCall(tab?.url);
@@ -74,32 +75,64 @@ export function Ready({
                 : platform !== "other"
                   ? `${PLATFORM_NAMES[platform]} · join the call, then record`
                   : recordable
-                    ? "Not a meeting tab — you can still record it"
+                    ? "Not a meeting tab — Record captures its sound"
                     : "Open your call's tab, then open Sylence"}
             </span>
           </span>
         </div>
-        {caps && tier && !modelReady && (
+        {!caps || !tier ? (
+          <p className="small muted hstack" style={{ gap: 8 }} data-testid="checking">
+            <Spinner size={13} /> Checking this laptop…
+          </p>
+        ) : !modelReady ? (
           <div className="need" data-testid="need-model">
             <p className="strong">Download the speech model first</p>
             <p className="small muted">
-              {TIERS[tier].name} runs on this laptop and transcribes the call. It downloads once ({sizeLabel(TIERS[tier].sizeMb)}).
+              {TIERS[tier].name} runs on this laptop and transcribes the call. It downloads once ({sizeLabel(TIERS[tier].sizeMb)}),
+              then Record appears here.
             </p>
             {downloading && status.model ? (
               <div className="progress" role="progressbar" aria-valuenow={Math.round(status.model.fraction * 100)}>
                 <span style={{ width: `${status.model.fraction * 100}%` }} />
               </div>
             ) : (
-              <button className="btn block" onClick={() => void ask({ type: "preload", tier })}>
-                Download {TIERS[tier].name}
+              <button className="btn primary block" onClick={() => void ask({ type: "preload", tier })}>
+                <DownloadIcon size={14} /> Download {TIERS[tier].name}
               </button>
             )}
           </div>
+        ) : micBlocked ? (
+          <div className="need" data-testid="need-mic">
+            <p className="strong">Allow the microphone</p>
+            {micAllowed === null ? (
+              <p className="small muted hstack" style={{ gap: 8 }}>
+                <Spinner size={13} /> Checking the microphone…
+              </p>
+            ) : (
+              <>
+                <p className="small muted">Sylence needs it to transcribe what you say. Chrome asks once, in a new tab.</p>
+                <button className="btn primary block" onClick={allowMic}>
+                  <MicIcon size={14} /> Allow microphone
+                </button>
+                <button className="btn link" onClick={() => void save({ mic: false })}>
+                  Record without my voice
+                </button>
+              </>
+            )}
+          </div>
+        ) : (
+          <>
+            <button className="btn primary block lg" onClick={start} disabled={!canRecord}>
+              {busy ? <Spinner size={14} /> : <span className="dot" aria-hidden="true" />}
+              {busy ? "Starting…" : inCall || platform !== "other" ? "Record meeting" : "Record this tab"}
+            </button>
+            {!settings.mic && (
+              <p className="small muted" data-testid="mic-off-note">
+                Mic is off: only the other people are transcribed, not you.
+              </p>
+            )}
+          </>
         )}
-        <button className="btn primary block lg" onClick={start} disabled={!canRecord}>
-          {busy ? <Spinner size={14} /> : <span className="dot" aria-hidden="true" />}
-          {busy ? "Starting…" : inCall || platform !== "other" ? "Record meeting" : "Record this tab"}
-        </button>
       </section>
 
       <div className="hstack">
@@ -107,7 +140,7 @@ export function Ready({
           className="chip"
           aria-pressed={settings.mic}
           onClick={() => void save({ mic: !settings.mic })}
-          title={settings.mic ? "Your microphone is transcribed as “You”" : "Only the call is transcribed"}
+          title={settings.mic ? "Your voice is transcribed as “You”" : "Your voice is not transcribed, only the other people"}
         >
           {settings.mic ? <MicIcon size={14} /> : <MicOffIcon size={14} />}
           <span>{settings.mic ? "Mic on" : "Mic off"}</span>
@@ -121,19 +154,6 @@ export function Ready({
         </button>
       </div>
 
-      {settings.mic && micAllowed !== true && (
-        <div className="banner" data-testid="need-mic">
-          <MicIcon size={14} />
-          <span className="grow">
-            {micAllowed === null ? "Checking the microphone…" : "Allow the microphone to record your side, or turn Mic off to record only the call."}
-          </span>
-          {micAllowed === false && (
-            <button className="btn link" onClick={allowMic}>
-              Allow
-            </button>
-          )}
-        </div>
-      )}
       {shown && (
         <div className="banner bad" role="alert">
           <AlertIcon size={14} />

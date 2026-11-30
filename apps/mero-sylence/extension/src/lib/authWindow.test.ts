@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { AUTH_WINDOW, centred, focusAuthWindow, openAuthWindow, type AuthWindowDeps } from "./authWindow";
+import { AUTH_WINDOW, CREATE_SIGNED_IN_WINDOW, CREATE_WINDOW, centred, focusAuthWindow, openAuthWindow, type AuthWindowDeps } from "./authWindow";
 
 const CB = "https://ljpjgindjakdpmbpjdcpadihhnaemocf.chromiumapp.org/";
 
@@ -68,5 +68,12 @@ describe("sign-in window", () => {
     f.removed.forEach((l) => l(7));
     await answer;
     expect(await focusAuthWindow({ update } as never)).toBe(false);
+  });
+});
+
+describe("create window sizes", () => {
+  it("stays wide enough for the node's own approval window (over 640 px inside, with a window frame)", () => {
+    expect(CREATE_SIGNED_IN_WINDOW.width - 16).toBeGreaterThan(640);
+    expect(CREATE_SIGNED_IN_WINDOW.height).toBeLessThan(CREATE_WINDOW.height);
   });
 });

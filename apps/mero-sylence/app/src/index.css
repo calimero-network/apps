@@ -1328,6 +1328,32 @@ dialog.dialog[open] {
   font-size: 18px;
   margin-bottom: 8px;
 }
+.handoff .row {
+  justify-content: center;
+}
+/* A window made for this one card (the extension's create window): the card is the window. */
+.centered:has(> .handoff.fit) {
+  padding: 0;
+}
+.handoff.fit {
+  max-width: none;
+  min-height: 100vh;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 4px;
+  padding: 24px;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  margin: 0;
+}
+.handoff.fit > p {
+  max-width: 44ch;
+}
+.handoff.fit .handoff-mark {
+  margin-bottom: 12px;
+}
 .handoff .dialog-body,
 .handoff form {
   text-align: left;
