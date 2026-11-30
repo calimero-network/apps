@@ -847,7 +847,7 @@ function finish(durationMs: number): Promise<void> {
     // The recording, saved with the meeting for playback, as an uploaded one is.
     let audio: RecorderStatus["audio"] = null;
     if (a && meeting && !error) audio = await saveCallAudio(meeting, durationMs);
-    await log(`finish: duration=${durationMs}ms uploaded=${all} pending=${q?.pending ?? 0} actions=${actions} audio=${audio?.kept ?? "none"} error=${error ?? "none"}`);
+    await log(`finish: duration=${durationMs}ms uploaded=${all} pending=${q?.pending ?? 0} actions=${actions} audio=${audio?.kept ?? "none"}${audio && !audio.kept && audio.why ? ` (${audio.why})` : ""} error=${error ?? "none"}`);
     if (all && q) await q.clear();
     queue = all ? null : q;
     recordingTab = null;
