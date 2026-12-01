@@ -1418,7 +1418,7 @@ html.lp-snap {
   --mt-text-2: #9aa0a6;
   --mt-blue: #8ab4f8;
   --mt-red: #ea4335;
-  height: calc(100svh - 60px);
+  height: 100svh;
   min-height: 520px;
   padding: 0;
   background: var(--mt-bg);

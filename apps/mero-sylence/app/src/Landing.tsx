@@ -1195,8 +1195,6 @@ export function Landing({
   }, []);
   return (
     <div className="landing">
-      <LandingNav onSignIn={onDashboard ? undefined : onSignIn} />
-
       <section id="top" className="lp-meet lp-sect">
         <MeetHero
           next={() => scrollTo("how")}
@@ -1240,6 +1238,10 @@ export function Landing({
           }
         />
       </section>
+
+      {/* The call is the whole first screen, as if you were already in it; the
+          top bar joins below it and sticks from there on. */}
+      <LandingNav onSignIn={onDashboard ? undefined : onSignIn} />
 
       <section id="how" className="lp-sect lp-band dark">
         <div className="lp-inner">
