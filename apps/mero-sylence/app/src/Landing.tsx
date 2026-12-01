@@ -197,7 +197,6 @@ const JOHN: Person = { name: "John", hue: "var(--p-blue)" };
 const EVE: Person = { name: "Eve", hue: "var(--p-amber)" };
 const SAM: Person = { name: "Sam", hue: "var(--p-green)" };
 const YOU: Person = { name: "You", hue: "var(--p-coral)" };
-const PEOPLE = [JOHN, EVE, SAM, YOU];
 
 const hue = (p: Person) => ({ "--hue": p.hue }) as CSSProperties;
 
@@ -209,7 +208,7 @@ function Name({ p }: { p: Person }) {
   );
 }
 
-// ── the hero demo ───────────────────────────────────────────────────────────
+// ── the hero: a call you are in ─────────────────────────────────────────────
 
 const DEMO: { p: Person; text: string }[] = [
   { p: EVE, text: "Morning everyone, let's go through the launch plan." },
@@ -218,166 +217,415 @@ const DEMO: { p: Person; text: string }[] = [
   { p: SAM, text: "Speaker names looked right on Zoom yesterday." },
   { p: EVE, text: "John, can you send the deck to design by Friday?" },
   { p: JOHN, text: "Yes, I'll send it Thursday evening." },
+  { p: SAM, text: "I'll check Teams before then, just to be sure." },
+  { p: EVE, text: "Great. Let's meet again on Monday." },
 ];
-const STEP_MS = 2_000;
+const STEP_MS = 2_400;
 // steps: 0 ready · 1..N lines · N+1 cleaning up · N+2 saved (holds, then loops)
 const CLEAN = DEMO.length + 1;
 const SAVED = DEMO.length + 2;
+
+const ACTIONS: { text: string; p: Person }[] = [
+  { text: "Take the screenshots", p: YOU },
+  { text: "Send the deck by Friday", p: JOHN },
+  { text: "Check speaker names on Teams", p: SAM },
+];
 
 function clock(s: number) {
   return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
 }
 
-/**
- * A call that plays itself, at a fixed size: tiles light up in the speaker's
- * colour, lines arrive under their names, then the second pass tidies the
- * transcript and it turns into the saved meeting. Nothing in it changes its height.
- */
-function CallDemo() {
-  const reduced = prefersReducedMotion();
-  const [step, setStep] = useState(reduced ? SAVED : 0);
+/** The time of day, like the call bar shows it. */
+function useTimeOfDay() {
+  const fmt = () =>
+    new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const [now, setNow] = useState(fmt);
+  useEffect(() => {
+    const t = setInterval(() => setNow(fmt()), 15_000);
+    return () => clearInterval(t);
+  }, []);
+  return now;
+}
+
+/** The visitor's own camera, opened only when they turn it on. */
+function useCamera() {
+  const [stream, setStream] = useState<MediaStream | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [opening, setOpening] = useState(false);
+  const live = useRef<MediaStream | null>(null);
+  const alive = useRef(true);
+
+  const stop = () => {
+    live.current?.getTracks().forEach((t) => t.stop());
+    live.current = null;
+    setStream(null);
+  };
 
   useEffect(() => {
-    if (reduced) return;
-    const wait = step === SAVED ? STEP_MS * 4.5 : step === 0 ? 900 : STEP_MS;
-    const t = setTimeout(() => setStep((s) => (s >= SAVED ? 0 : s + 1)), wait);
-    return () => clearTimeout(t);
-  }, [step, reduced]);
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      live.current?.getTracks().forEach((t) => t.stop());
+      live.current = null;
+    };
+  }, []);
 
-  const live = step >= 1 && step <= DEMO.length;
-  const speaking = live ? DEMO[step - 1]!.p : null;
-  const lines = DEMO.slice(0, Math.min(step, DEMO.length));
-  const ended = step > DEMO.length;
+  const start = async () => {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setError("This browser can't open a camera here.");
+      return;
+    }
+    setOpening(true);
+    setError(null);
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: "user",
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+        },
+        audio: false,
+      });
+      if (!alive.current) {
+        s.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      live.current = s;
+      setStream(s);
+    } catch (e) {
+      if (!alive.current) return;
+      const name = e instanceof DOMException ? e.name : "";
+      setError(
+        name === "NotAllowedError"
+          ? "Camera blocked. Allow it in the address bar."
+          : name === "NotFoundError"
+            ? "No camera found."
+            : "The camera couldn't start.",
+      );
+    } finally {
+      if (alive.current) setOpening(false);
+    }
+  };
 
+  return {
+    stream,
+    error,
+    opening,
+    toggle: () => (live.current ? stop() : void start()),
+  };
+}
+
+// Call controls, drawn on a 24px grid.
+function Icon({ d, size = 22 }: { d: ReactNode; size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {d}
+    </svg>
+  );
+}
+const MIC = (
+  <>
+    <rect x="9" y="3" width="6" height="11" rx="3" />
+    <path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" />
+  </>
+);
+const MIC_OFF = (
+  <>
+    <path d="M15 10V6a3 3 0 0 0-5.6-1.5M9 9v2a3 3 0 0 0 4.7 2.5" />
+    <path d="M18.5 11a6.4 6.4 0 0 1-.8 3.1M5.5 11a6.5 6.5 0 0 0 10.4 5.2M12 17.5V21M4 4l16 16" />
+  </>
+);
+const CAM = (
+  <>
+    <rect x="3" y="6.5" width="12.5" height="11" rx="2.5" />
+    <path d="m15.5 10.5 5-3v9l-5-3" />
+  </>
+);
+const CAM_OFF = (
+  <>
+    <path d="M9 6.5h4a2.5 2.5 0 0 1 2.5 2.5v4M15.5 15a2.5 2.5 0 0 1-2.5 2.5H5.5A2.5 2.5 0 0 1 3 15V9a2.5 2.5 0 0 1 2-2.45" />
+    <path d="m15.5 10.5 5-3v9l-3.2-1.9M3 3l18 18" />
+  </>
+);
+const CC = (
+  <>
+    <rect x="3" y="5" width="18" height="14" rx="3" />
+    <path d="M10.5 10.2a2.2 2.2 0 1 0 0 3.6M17 10.2a2.2 2.2 0 1 0 0 3.6" />
+  </>
+);
+const HAND = (
+  <path d="M8 13V6.5a1.5 1.5 0 0 1 3 0V11m0-5.5v-1a1.5 1.5 0 0 1 3 0V11m0-5a1.5 1.5 0 0 1 3 0v6.5m0-3a1.5 1.5 0 0 1 3 0V14a7 7 0 0 1-7 7h-.5a7 7 0 0 1-5.6-2.8L4.6 14.6a1.6 1.6 0 0 1 2.4-2l1 1" />
+);
+const PRESENT = (
+  <>
+    <rect x="3" y="4.5" width="18" height="13" rx="2.5" />
+    <path d="M12 14V8m-2.5 2.5L12 8l2.5 2.5M8 21h8" />
+  </>
+);
+const MORE = (
+  <>
+    <circle cx="12" cy="5.5" r="1.2" fill="currentColor" stroke="none" />
+    <circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none" />
+    <circle cx="12" cy="18.5" r="1.2" fill="currentColor" stroke="none" />
+  </>
+);
+const HANG_UP = (
+  <path d="M3.5 14.2c4.7-4.3 12.3-4.3 17 0l-1.6 2.3a1 1 0 0 1-1.3.3l-2.6-1.4a1 1 0 0 1-.5-1v-1.6a11 11 0 0 0-5 0v1.6a1 1 0 0 1-.5 1l-2.6 1.4a1 1 0 0 1-1.3-.3z" />
+);
+const INFO = (
+  <>
+    <circle cx="12" cy="12" r="8.5" />
+    <path d="M12 11v5M12 8h.01" />
+  </>
+);
+const PEOPLE_ICON = (
+  <>
+    <circle cx="9" cy="8.5" r="3" />
+    <path d="M3.5 19a5.5 5.5 0 0 1 11 0M15.5 5.8a3 3 0 0 1 0 5.4M17.5 14a5.5 5.5 0 0 1 3 5" />
+  </>
+);
+const CHAT = (
+  <path d="M5 5h14a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 19 17H9l-4.5 3.5V6.5A1.5 1.5 0 0 1 5 5z" />
+);
+
+function Tile({
+  p,
+  speaking,
+  muted,
+  children,
+}: {
+  p: Person;
+  speaking: boolean;
+  muted: boolean;
+  children?: ReactNode;
+}) {
   return (
     <div
-      className="demo"
-      role="img"
-      aria-label="A call on Google Meet: Eve, John, Sam and you talk, and Sylence writes each line under the speaker's name, then saves the meeting with a timestamped transcript, a summary and action items."
+      className={`mt-tile ${speaking ? "speaking" : ""} ${children ? "has-video" : ""}`}
+      style={hue(p)}
     >
-      <div className="demo-call">
-        <div className="demo-bar">
-          <span className="demo-dots" aria-hidden="true">
-            <i />
-            <i />
-            <i />
-          </span>
-          <span className="demo-url">meet.google.com/launch-plan</span>
-        </div>
-        <div className="demo-tiles">
-          {PEOPLE.map((p) => (
-            <div
-              key={p.name}
-              className={`demo-tile ${speaking === p ? "speaking" : ""}`}
-              style={hue(p)}
-            >
-              <span className="demo-avatar">{p.name[0]}</span>
-              <span className="demo-name">{p.name}</span>
-              <span className="demo-wave" aria-hidden="true">
-                <i />
-                <i />
-                <i />
-                <i />
-                <i />
-              </span>
-            </div>
-          ))}
-          <div className={`demo-ended ${ended ? "in" : ""}`}>Call ended</div>
-        </div>
-        <div className="demo-controls" aria-hidden="true">
-          <i />
-          <i />
-          <i className="end" />
-        </div>
-      </div>
-
-      <div className="demo-panel">
-        <div className="demo-panel-head">
-          <img src="./favicon.svg" alt="" width={18} height={18} />
-          <strong>{PRODUCT}</strong>
-          <span className={`demo-state ${live ? "rec" : ""}`}>
-            {step === 0 ? (
-              "Ready"
-            ) : live ? (
-              <>
-                <span className="rec-dot" /> {clock(step * 7)}
-              </>
-            ) : step === CLEAN ? (
-              "Cleaning up…"
-            ) : (
-              "Saved"
-            )}
-          </span>
-        </div>
-        <div className="demo-progress" aria-hidden="true">
-          <i
-            className={step === CLEAN ? "run" : step === SAVED ? "full" : ""}
-          />
-        </div>
-        <ol className="demo-lines">
-          {lines.map((l, i) => (
-            <li key={`${i}-${l.p.name}`} className="demo-line">
-              <Name p={l.p} />
-              <span className="demo-text">{l.text}</span>
-            </li>
-          ))}
-        </ol>
-      </div>
-
-      <SavedMeeting shown={step === SAVED} />
+      {children ?? <span className="mt-avatar">{p.name[0]}</span>}
+      <span className="mt-name">{p.name}</span>
+      {(muted || speaking) && (
+        <span className="mt-badge" aria-hidden="true">
+          {muted ? (
+            <Icon d={MIC_OFF} size={14} />
+          ) : (
+            <span className="mt-wave">
+              <i />
+              <i />
+              <i />
+            </span>
+          )}
+        </span>
+      )}
     </div>
   );
 }
 
-const SUMMARY =
-  "Launch plan review. The store listing is ready apart from screenshots, which you take this afternoon. Speaker names checked out on Zoom. John sends the deck to design on Thursday, ahead of Friday.";
-const ACTIONS: { text: string; p: Person }[] = [
-  { text: "Take the screenshots", p: YOU },
-  { text: "Send the deck by Friday", p: JOHN },
-];
+/**
+ * The landing opens inside a call: John, Eve and Sam talk, Sylence writes
+ * each line under the speaker's name in the side panel, then saves the
+ * meeting and starts over. The microphone button is only for show; the
+ * camera button opens the visitor's own camera in their tile.
+ */
+function MeetHero({ cta, next }: { cta: ReactNode; next: () => void }) {
+  const reduced = prefersReducedMotion();
+  const [step, setStep] = useState(reduced ? SAVED : 0);
+  const [micOn, setMicOn] = useState(false);
+  const [panel, setPanel] = useState(true);
+  const camera = useCamera();
+  const time = useTimeOfDay();
+  const video = useRef<HTMLVideoElement>(null);
 
-/** Where the call ends up: the saved meeting, transcript with times, summary and action items beside it. */
-function SavedMeeting({ shown }: { shown: boolean }) {
+  useEffect(() => {
+    if (reduced) return;
+    const wait = step === SAVED ? STEP_MS * 3 : step === 0 ? 1_200 : STEP_MS;
+    const t = setTimeout(() => setStep((s) => (s >= SAVED ? 0 : s + 1)), wait);
+    return () => clearTimeout(t);
+  }, [step, reduced]);
+
+  useEffect(() => {
+    if (video.current) video.current.srcObject = camera.stream;
+  }, [camera.stream]);
+
+  const live = step >= 1 && step <= DEMO.length;
+  const speaking = live ? DEMO[step - 1]!.p : null;
+  const lines = reduced ? DEMO : DEMO.slice(0, Math.min(step, DEMO.length));
+
   return (
-    <div className={`demo-saved ${shown ? "in" : ""}`} aria-hidden={!shown}>
-      <div className="saved-head">
-        <img src="./favicon.svg" alt="" width={18} height={18} />
-        <span className="saved-crumb">Meetings /</span>
-        <strong>Launch plan</strong>
-        <span className="saved-meta">Google Meet · 0:42 · 4 people</span>
-        <span className="saved-badge">Revised</span>
-      </div>
-      <div className="saved-body">
-        <ol className="saved-transcript">
-          {DEMO.map((l, i) => (
-            <li key={i} style={{ transitionDelay: `${150 + i * 70}ms` }}>
-              <time>{clock(i * 7)}</time>
-              <Name p={l.p} />
-              <span>{l.text}</span>
-            </li>
+    <div className={`mt ${panel ? "" : "no-panel"}`}>
+      <div className="mt-stage">
+        <div className="mt-grid">
+          {[EVE, JOHN, SAM].map((p) => (
+            <Tile key={p.name} p={p} speaking={speaking === p} muted={false} />
           ))}
-        </ol>
-        <aside className="saved-side">
-          <section style={{ transitionDelay: "450ms" }}>
-            <h4>Summary</h4>
-            <p>{SUMMARY}</p>
-          </section>
-          <section style={{ transitionDelay: "650ms" }}>
-            <h4>
-              Action items <span className="saved-count">{ACTIONS.length}</span>
-            </h4>
-            <ul>
-              {ACTIONS.map((a) => (
-                <li key={a.text}>
-                  <span className="demo-check" aria-hidden="true" />
-                  <span className="saved-action">{a.text}</span>
-                  <Name p={a.p} />
+          <Tile p={YOU} speaking={false} muted={!micOn}>
+            {camera.stream ? (
+              <video
+                ref={video}
+                className="mt-video"
+                autoPlay
+                playsInline
+                muted
+              />
+            ) : undefined}
+          </Tile>
+        </div>
+
+        {panel && (
+          <aside className="mt-panel" aria-label={`${PRODUCT} transcript`}>
+            <div className="mt-panel-head">
+              <img src="./favicon.svg" alt="" width={20} height={20} />
+              <strong>{PRODUCT}</strong>
+              <span className={`mt-state ${live ? "rec" : ""}`}>
+                {step === 0 ? (
+                  "Ready"
+                ) : live ? (
+                  <>
+                    <span className="rec-dot" /> {clock(step * 9)}
+                  </>
+                ) : step === CLEAN ? (
+                  "Cleaning up…"
+                ) : (
+                  "Saved"
+                )}
+              </span>
+            </div>
+            <div className="mt-progress" aria-hidden="true">
+              <i
+                className={
+                  step === CLEAN ? "run" : step === SAVED ? "full" : ""
+                }
+              />
+            </div>
+            <ol className="mt-lines">
+              {lines.map((l, i) => (
+                <li key={`${i}-${l.p.name}`} className="mt-line">
+                  <Name p={l.p} />
+                  <span>{l.text}</span>
                 </li>
               ))}
-            </ul>
-          </section>
-        </aside>
+            </ol>
+            <div className={`mt-actions ${step === SAVED ? "in" : ""}`}>
+              <h4>
+                Action items <span>{ACTIONS.length}</span>
+              </h4>
+              <ul>
+                {ACTIONS.map((a) => (
+                  <li key={a.text}>
+                    <span className="mt-check" aria-hidden="true" />
+                    <span className="mt-action">{a.text}</span>
+                    <Name p={a.p} />
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div className="mt-pitch">
+              <h1>Meeting notes that write themselves, privately.</h1>
+              <div className="mt-cta">{cta}</div>
+            </div>
+          </aside>
+        )}
       </div>
+
+      <div className="mt-bar">
+        <div className="mt-bar-left">
+          <span>{time}</span>
+          <span className="mt-sep" aria-hidden="true" />
+          <span className="mt-code">launch-plan</span>
+        </div>
+        <div className="mt-bar-mid">
+          <button
+            type="button"
+            className={`mt-btn ${micOn ? "" : "off"}`}
+            onClick={() => setMicOn((on) => !on)}
+            aria-pressed={micOn}
+            aria-label={micOn ? "Turn off microphone" : "Turn on microphone"}
+            title={micOn ? "Turn off microphone" : "Turn on microphone"}
+          >
+            <Icon d={micOn ? MIC : MIC_OFF} />
+          </button>
+          <button
+            type="button"
+            className={`mt-btn ${camera.stream ? "" : "off"}`}
+            onClick={camera.toggle}
+            disabled={camera.opening}
+            aria-pressed={camera.stream !== null}
+            aria-label={camera.stream ? "Turn off camera" : "Turn on camera"}
+            title={camera.stream ? "Turn off camera" : "Turn on camera"}
+          >
+            <Icon d={camera.stream ? CAM : CAM_OFF} />
+          </button>
+          <span className="mt-btn ghost wide-only" aria-hidden="true">
+            <Icon d={CC} />
+          </span>
+          <span className="mt-btn ghost wide-only" aria-hidden="true">
+            <Icon d={HAND} />
+          </span>
+          <span className="mt-btn ghost wide-only" aria-hidden="true">
+            <Icon d={PRESENT} />
+          </span>
+          <span className="mt-btn ghost wide-only" aria-hidden="true">
+            <Icon d={MORE} />
+          </span>
+          <button
+            type="button"
+            className="mt-btn end"
+            onClick={next}
+            aria-label="Leave the call"
+            title="Leave the call"
+          >
+            <Icon d={HANG_UP} />
+          </button>
+        </div>
+        <div className="mt-bar-right">
+          <span className="mt-icon wide-only" aria-hidden="true">
+            <Icon d={INFO} />
+          </span>
+          <span className="mt-icon wide-only" aria-hidden="true">
+            <Icon d={PEOPLE_ICON} />
+          </span>
+          <span className="mt-icon wide-only" aria-hidden="true">
+            <Icon d={CHAT} />
+          </span>
+          <button
+            type="button"
+            className={`mt-icon mt-sylence ${panel ? "on" : ""}`}
+            onClick={() => setPanel((on) => !on)}
+            aria-pressed={panel}
+            aria-label={panel ? `Hide ${PRODUCT}` : `Show ${PRODUCT}`}
+            title={PRODUCT}
+          >
+            <img src="./favicon.svg" alt="" width={20} height={20} />
+          </button>
+        </div>
+      </div>
+
+      {camera.error && (
+        <p className="mt-toast" role="status">
+          {camera.error}
+        </p>
+      )}
+
+      <button
+        type="button"
+        className="mt-down"
+        onClick={next}
+        aria-label="See how it works"
+      >
+        <Arrow dir="down" size={18} />
+      </button>
     </div>
   );
 }
@@ -784,7 +1032,10 @@ function SectionDots() {
   const active = useActiveSection();
   useSectionWheel();
   return (
-    <nav className="lp-dots" aria-label="Page sections">
+    <nav
+      className={`lp-dots ${active === "top" ? "hidden" : ""}`}
+      aria-label="Page sections"
+    >
       {SECTIONS.map((s) => (
         <button
           key={s.id}
@@ -946,23 +1197,15 @@ export function Landing({
     <div className="landing">
       <LandingNav onSignIn={onDashboard ? undefined : onSignIn} />
 
-      <section id="top" className="lp-hero lp-sect">
-        <div className="lp-inner">
-          <div className="lp-stage">
-            <CallDemo />
-          </div>
-          <div className="lp-hero-copy">
-            <h1>Meeting notes that write themselves, privately.</h1>
-            <p>
-              Record Meet, Zoom and Teams from your browser, or upload a
-              recording. Speech becomes text on your laptop, and the recording
-              is kept in a secure enclave only your team can read.
-            </p>
-            <div className="lp-cta">
+      <section id="top" className="lp-meet lp-sect">
+        <MeetHero
+          next={() => scrollTo("how")}
+          cta={
+            <>
               {onDashboard ? (
                 <button
                   type="button"
-                  className="btn primary large"
+                  className="btn primary"
                   onClick={onDashboard}
                 >
                   Open your dashboard
@@ -971,7 +1214,7 @@ export function Landing({
                 install && (
                   <button
                     type="button"
-                    className="btn primary large"
+                    className="btn primary"
                     onClick={install}
                   >
                     Get the extension
@@ -981,23 +1224,21 @@ export function Landing({
               {/* New visitors start here; "Sign in" stays in the top bar. Both open the
                   passkey panel, which signs in or makes the account. */}
               {onDashboard ? (
-                <button type="button" className="btn large" onClick={install}>
+                <button type="button" className="btn" onClick={install}>
                   Get the extension
                 </button>
               ) : (
                 <button
                   type="button"
-                  className={install ? "btn large" : "btn primary large"}
+                  className={install ? "btn" : "btn primary"}
                   onClick={onSignIn}
                 >
                   Create an account
                 </button>
               )}
-            </div>
-            <Available />
-          </div>
-          <Down to="how" label="See how it works" />
-        </div>
+            </>
+          }
+        />
       </section>
 
       <section id="how" className="lp-sect lp-band dark">
