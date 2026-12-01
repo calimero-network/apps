@@ -63,7 +63,7 @@ export interface SecretView {
   kind: string;
   name: string;
   tags: string;
-  fields: Record<string, string>;
+  fields: { [key: string]: string };
   createdAt: string;
   createdBy: string;
   updatedAt: string;
@@ -92,7 +92,7 @@ export interface AddSecretArgs {
   kind: string;
   name: string;
   tags: string;
-  fields: Record<string, string>;
+  fields: { [key: string]: string };
 }
 
 /** The arguments of `getSecret`. */
@@ -169,7 +169,7 @@ export interface UpdateSecretArgs {
   id: string;
   name?: string | null;
   tags?: string | null;
-  fields: Record<string, string>;
+  fields: { [key: string]: string };
   rekey: boolean;
 }
 

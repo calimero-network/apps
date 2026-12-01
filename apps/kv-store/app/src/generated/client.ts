@@ -151,7 +151,7 @@ export interface KvStoreApi {
   /** call `clear`. */
   clear(options?: CallOptions): Promise<null>;
   /** view `entries`. */
-  entries(options?: ViewOptions): Promise<Record<string, string>>;
+  entries(options?: ViewOptions): Promise<{ [key: string]: string }>;
   /** view `get`. */
   get(args: GetArgs, options?: ViewOptions): Promise<string | null>;
   /** call `getOrInsert`. */
@@ -180,7 +180,7 @@ export interface KvStoreRawApi {
   /** call `clear`. */
   clear(options?: CallOptions): Promise<CallAnswer<null>>;
   /** view `entries`. */
-  entries(options?: ViewOptions): Promise<ViewAnswer<Record<string, string>>>;
+  entries(options?: ViewOptions): Promise<ViewAnswer<{ [key: string]: string }>>;
   /** view `get`. */
   get(args: GetArgs, options?: ViewOptions): Promise<ViewAnswer<string | null>>;
   /** call `getOrInsert`. */
@@ -219,7 +219,7 @@ export class KvStoreClient<T extends AppCallTransport = AppTransport> implements
     this.#after = options.after;
     this.raw = {
       clear: (options = {}) => this.#call<null>('clear', {}, options),
-      entries: (options = {}) => this.#view<Record<string, string>>('entries', {}, options),
+      entries: (options = {}) => this.#view<{ [key: string]: string }>('entries', {}, options),
       get: (args, options = {}) => this.#view<string | null>('get', args, options),
       getOrInsert: (args, options = {}) => this.#call<string>('getOrInsert', args, options),
       getResult: (args, options = {}) => this.#view<string>('getResult', args, options),
@@ -265,8 +265,8 @@ export class KvStoreClient<T extends AppCallTransport = AppTransport> implements
   }
 
   /** view `entries`. */
-  async entries(options: ViewOptions = {}): Promise<Record<string, string>> {
-    return (await this.#view<Record<string, string>>('entries', {}, options)).result;
+  async entries(options: ViewOptions = {}): Promise<{ [key: string]: string }> {
+    return (await this.#view<{ [key: string]: string }>('entries', {}, options)).result;
   }
 
   /** view `get`. */

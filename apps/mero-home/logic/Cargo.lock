@@ -28,9 +28,9 @@ dependencies = [
 
 [[package]]
 name = "allocator-api2"
-version = "0.2.21"
+version = "0.2.22"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "683d7910e743518b0e34f1186f92494becacb047c7b6bf616c96772180fef923"
+checksum = "57b212daf2e827b1ccdd778b7eb48ba433e58cb0e4f27b43cd6b7a608425a014"
 
 [[package]]
 name = "anyhow"
@@ -176,9 +176,9 @@ dependencies = [
 
 [[package]]
 name = "byteorder"
-version = "1.5.0"
+version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1fd0f2584146f6f2ef48085050886acf353beff7305ebd1ae69500e27c67f64b"
+checksum = "34fb07aac3b9f547c7af8dc897dfe73c10847b6c71130c364bdd7891d979c816"
 
 [[package]]
 name = "bytes"
@@ -189,7 +189,7 @@ checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 [[package]]
 name = "calimero-app-abi"
 version = "0.0.0"
-source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.38#41e3ebc6fb474aeef29f1879d6f0edc69b5ccba8"
+source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.40#3c27238a24c2d2a25a7a64ea8b1a0f5183ebe4bb"
 dependencies = [
  "calimero-bundle",
  "eyre",
@@ -202,13 +202,13 @@ dependencies = [
 [[package]]
 name = "calimero-app-build"
 version = "0.0.0"
-source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.38#41e3ebc6fb474aeef29f1879d6f0edc69b5ccba8"
+source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.40#3c27238a24c2d2a25a7a64ea8b1a0f5183ebe4bb"
 dependencies = [
  "calimero-app-abi",
  "calimero-build-utils",
  "eyre",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "toml",
  "wasmparser 0.263.0",
 ]
@@ -216,7 +216,7 @@ dependencies = [
 [[package]]
 name = "calimero-app-engine-wasmtime"
 version = "0.0.0"
-source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.38#41e3ebc6fb474aeef29f1879d6f0edc69b5ccba8"
+source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.40#3c27238a24c2d2a25a7a64ea8b1a0f5183ebe4bb"
 dependencies = [
  "async-trait",
  "bytes",
@@ -227,7 +227,7 @@ dependencies = [
  "hex",
  "libc",
  "ring",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "subtle",
  "thiserror",
  "tokio",
@@ -240,28 +240,27 @@ dependencies = [
 [[package]]
 name = "calimero-app-host"
 version = "0.0.0"
-source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.38#41e3ebc6fb474aeef29f1879d6f0edc69b5ccba8"
+source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.40#3c27238a24c2d2a25a7a64ea8b1a0f5183ebe4bb"
 dependencies = [
- "base64",
  "calimero-app-wit",
- "ciborium",
+ "calimero-cbor",
  "hex",
  "rand 0.10.4",
  "rand_chacha 0.10.0",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "thiserror",
 ]
 
 [[package]]
 name = "calimero-app-wit"
 version = "0.0.0"
-source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.38#41e3ebc6fb474aeef29f1879d6f0edc69b5ccba8"
+source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.40#3c27238a24c2d2a25a7a64ea8b1a0f5183ebe4bb"
 
 [[package]]
 name = "calimero-build-utils"
 version = "0.0.0"
-source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.38#41e3ebc6fb474aeef29f1879d6f0edc69b5ccba8"
+source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.40#3c27238a24c2d2a25a7a64ea8b1a0f5183ebe4bb"
 dependencies = [
  "rustc_version",
  "toml",
@@ -270,7 +269,7 @@ dependencies = [
 [[package]]
 name = "calimero-bundle"
 version = "0.0.0"
-source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.38#41e3ebc6fb474aeef29f1879d6f0edc69b5ccba8"
+source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.40#3c27238a24c2d2a25a7a64ea8b1a0f5183ebe4bb"
 dependencies = [
  "base64",
  "bs58",
@@ -282,23 +281,32 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_json_canonicalizer",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "tar",
  "thiserror",
  "tracing",
 ]
 
 [[package]]
+name = "calimero-cbor"
+version = "0.0.0"
+source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.40#3c27238a24c2d2a25a7a64ea8b1a0f5183ebe4bb"
+dependencies = [
+ "serde",
+ "thiserror",
+]
+
+[[package]]
 name = "calimero-primitives"
 version = "0.0.0"
-source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.38#41e3ebc6fb474aeef29f1879d6f0edc69b5ccba8"
+source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.40#3c27238a24c2d2a25a7a64ea8b1a0f5183ebe4bb"
 dependencies = [
  "borsh",
  "eyre",
  "hex",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "thiserror",
  "url",
 ]
@@ -306,23 +314,23 @@ dependencies = [
 [[package]]
 name = "calimero-sdk"
 version = "0.0.0"
-source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.38#41e3ebc6fb474aeef29f1879d6f0edc69b5ccba8"
+source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.40#3c27238a24c2d2a25a7a64ea8b1a0f5183ebe4bb"
 dependencies = [
  "base64",
  "calimero-app-engine-wasmtime",
  "calimero-app-host",
  "calimero-app-wit",
+ "calimero-cbor",
  "calimero-primitives",
  "calimero-sdk-macros",
  "calimero-search",
- "ciborium",
  "eyre",
  "hex",
  "rand 0.10.4",
  "serde",
  "serde_json",
  "serde_path_to_error",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "tempfile",
  "thiserror",
  "wit-bindgen 0.63.0",
@@ -331,7 +339,7 @@ dependencies = [
 [[package]]
 name = "calimero-sdk-macros"
 version = "0.0.0"
-source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.38#41e3ebc6fb474aeef29f1879d6f0edc69b5ccba8"
+source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.40#3c27238a24c2d2a25a7a64ea8b1a0f5183ebe4bb"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",
@@ -343,14 +351,14 @@ dependencies = [
 [[package]]
 name = "calimero-search"
 version = "0.0.0"
-source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.38#41e3ebc6fb474aeef29f1879d6f0edc69b5ccba8"
+source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.40#3c27238a24c2d2a25a7a64ea8b1a0f5183ebe4bb"
 dependencies = [
+ "calimero-cbor",
  "calimero-primitives",
- "ciborium",
  "eyre",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "tantivy",
  "unicode-normalization",
  "unicode-segmentation",
@@ -358,9 +366,9 @@ dependencies = [
 
 [[package]]
 name = "cc"
-version = "1.11.3"
+version = "1.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "02f0e023adb368345ce0ca6cdfc0f24a06554468d0e8503e14a0841de79bfa69"
+checksum = "95e45cf2980b2d467be49a9ed942c9179b701063a7ca3d037de7ee9bd67f8d66"
 dependencies = [
  "find-msvc-tools",
  "shlex",
@@ -393,33 +401,6 @@ dependencies = [
  "cfg-if",
  "cpufeatures 0.3.1",
  "rand_core 0.10.1",
-]
-
-[[package]]
-name = "ciborium"
-version = "0.2.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "42e69ffd6f0917f5c029256a24d0161db17cea3997d185db0d35926308770f0e"
-dependencies = [
- "ciborium-io",
- "ciborium-ll",
- "serde",
-]
-
-[[package]]
-name = "ciborium-io"
-version = "0.2.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "05afea1e0a06c9be33d539b876f1ce3692f4afea2cb41f740e7743225ed1c757"
-
-[[package]]
-name = "ciborium-ll"
-version = "0.2.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "57663b653d948a338bfb3eeba9bb2fd5fcfaecb9e199e87e1eda4d9e8b240fd9"
-dependencies = [
- "ciborium-io",
- "half",
 ]
 
 [[package]]
@@ -687,9 +668,9 @@ dependencies = [
 
 [[package]]
 name = "curve25519-dalek"
-version = "5.0.0"
+version = "5.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b5eed333089e2e1c1ac8c6c0398e5e2497b4c9926ca6d0365ed1e099afa5bc23"
+checksum = "94c1aa5a9b7626ed65ac0cf5ea9d4f1547af89017fbac20bd4de40022fff516f"
 dependencies = [
  "cfg-if",
  "cpufeatures 0.3.1",
@@ -816,7 +797,7 @@ checksum = "6ebaa1a2bf1290ab3bfe5a7b771d050ebffab2711c19a81691c683a5144a25de"
 dependencies = [
  "curve25519-dalek",
  "ed25519",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "subtle",
  "zeroize",
 ]
@@ -921,9 +902,9 @@ dependencies = [
 
 [[package]]
 name = "find-msvc-tools"
-version = "0.1.15"
+version = "0.1.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1c66915cc5391097de7a2b0b972e8505aa33c0df401fd3a6811dbdb32881ba48"
+checksum = "3e44f110d1777dc6559a51e7d45083945ded4f1bf3305494350f693b6d20b9c8"
 
 [[package]]
 name = "flate2"
@@ -1088,17 +1069,6 @@ dependencies = [
  "hashbrown 0.16.1",
  "indexmap",
  "stable_deref_trait",
-]
-
-[[package]]
-name = "half"
-version = "2.7.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6ea2d84b969582b4b1864a92dc5d27cd2b77b622a8d79306834f1be5ba20d84b"
-dependencies = [
- "cfg-if",
- "crunchy",
- "zerocopy",
 ]
 
 [[package]]
@@ -1725,9 +1695,9 @@ dependencies = [
 
 [[package]]
 name = "regalloc2"
-version = "0.15.3"
+version = "0.15.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "34f923657880712029496c2e68bb40bef163806b2011adde559b28bbcedc82ea"
+checksum = "f96f9aafc8017a29aac9910047746450f7379d9e9bb9c7dae1cf6ff925aac4e0"
 dependencies = [
  "allocator-api2",
  "bumpalo",
@@ -1949,9 +1919,9 @@ dependencies = [
 
 [[package]]
 name = "sha2"
-version = "0.11.2"
+version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5b0e5c7d67bc53f435386b2130fdc900488c5703770f6d8a4633060e34288a27"
+checksum = "820083d430c52864bf834423fc988cbcf61685d6f9d22a765a64e3f6cfe3521c"
 dependencies = [
  "cfg-if",
  "cpufeatures 0.3.1",
