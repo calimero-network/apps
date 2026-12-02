@@ -17,6 +17,9 @@ let scope = "signed-out";
 
 const key = () => `mero-sylence:active:${scope}`;
 
+/** A stored key of `name` for the bound cluster and account. */
+export const scopedKey = (name: string) => `mero-sylence:${name}:${scope}`;
+
 /** Switches to the stored state of `key` (`<target>:<account>`), or of nobody. */
 export function bindScope(next: string | null): void {
   scope = next ?? "signed-out";

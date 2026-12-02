@@ -34,6 +34,28 @@ apps/mero-sylence/
   replicated only on the organization's nodes.
 - Events carry ids, never text: a subscriber learns that lines changed and reads them with its own
   session.
+- **Analyze** works out each person's tone, profile and key points with a **Local model** (in the
+  browser, the default) or with **NEAR AI**. With NEAR AI the transcript is sent to NEAR AI Cloud.
+
+## Analyze with NEAR AI
+
+The meeting page's Analyze card has a Model switch, Local model or NEAR AI, kept per account in
+the browser. With NEAR AI the page calls `analyzeWithAi(meetingId, model)`; the contract groups
+the transcript by speaker and starts one action per person and one for the meeting. Each sends one
+chat completions request to `https://cloud-api.near.ai/v1/chat/completions` (JSON mode, at most
+48 KiB of transcript, sampled across the meeting) and saves the answer through `saveAiPerson` /
+`saveAiSummary`, which only the app's own actions reach. Action items already on the meeting are
+not added twice. `VITE_SYLENCE_AI_MODEL` names the model (default `Qwen/Qwen3.6-35B-A3B-FP8`).
+
+The manifest (`logic/Cargo.toml`) declares the endpoint under `outbound` and binds
+`NEAR_AI_API_KEY` to its `authorization` header, so the node attaches the key and the app never
+holds it. On a deployment:
+
+1. `meroctl deployment secret set <deployment> NEAR_AI_API_KEY`
+2. The organization approves `https://cloud-api.near.ai/v1/chat/completions` for the publisher.
+
+Without either, the node refuses each request (`ActionFailed`) and Analyze shows the reason; the
+local model keeps working.
 
 ## The extension signs in through this page
 

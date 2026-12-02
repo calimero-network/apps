@@ -259,6 +259,25 @@
         ],
         "type": "object"
       },
+      "ActionFailedEvent": {
+        "properties": {
+          "actionId": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "actionId",
+          "method",
+          "reason"
+        ],
+        "type": "object"
+      },
       "ActionView": {
         "properties": {
           "assignee": {
@@ -386,6 +405,69 @@
           },
           "result": {
             "type": "string"
+          }
+        },
+        "required": [
+          "index",
+          "result",
+          "events",
+          "receipt"
+        ],
+        "type": "object"
+      },
+      "AnalyzeWithAiArgs": {
+        "description": "The arguments of `analyzeWithAi`, by name.",
+        "properties": {
+          "meetingId": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "meetingId",
+          "model"
+        ],
+        "type": "object"
+      },
+      "AnalyzeWithAiRequest": {
+        "properties": {
+          "args": {
+            "$ref": "#/components/schemas/AnalyzeWithAiArgs"
+          },
+          "idempotencyKey": {
+            "description": "A retry with the same key is answered once, from the first run.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "args"
+        ],
+        "type": "object"
+      },
+      "AnalyzeWithAiResponse": {
+        "properties": {
+          "events": {
+            "description": "The events the call emitted that the caller is in the audience of.",
+            "items": {
+              "$ref": "#/components/schemas/CallEvent"
+            },
+            "type": "array"
+          },
+          "index": {
+            "description": "The log index the answer reflects.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/Receipt"
+          },
+          "result": {
+            "maximum": 4294967295,
+            "minimum": 0,
+            "type": "integer",
+            "x-calimero-type": "u32"
           }
         },
         "required": [
@@ -619,6 +701,21 @@
               },
               "kind": {
                 "const": "ActionChanged"
+              }
+            },
+            "required": [
+              "kind",
+              "data"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "data": {
+                "$ref": "#/components/schemas/ActionFailedEvent"
+              },
+              "kind": {
+                "const": "ActionFailed"
               }
             },
             "required": [
@@ -1138,6 +1235,26 @@
               },
               "event": {
                 "const": "ActionChanged"
+              },
+              "id": {
+                "description": "`<index>:<seq>`.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "event",
+              "data"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "data": {
+                "$ref": "#/components/schemas/ActionFailedEvent"
+              },
+              "event": {
+                "const": "ActionFailed"
               },
               "id": {
                 "description": "`<index>:<seq>`.",
@@ -3124,6 +3241,73 @@
           "public": false
         },
         "x-calimero-publisher-description": "Adds an action item to a meeting and returns its id. Anyone who reaches the app."
+      }
+    },
+    "/apps/{app}/methods/analyzeWithAi": {
+      "post": {
+        "description": "A call: runs as `POST /apps/{app}/intents` with `method: \"analyzeWithAi\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
+        "operationId": "analyzeWithAi",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/app"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnalyzeWithAiRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalyzeWithAiResponse"
+                }
+              }
+            },
+            "description": "The method ran."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "422": {
+            "$ref": "#/components/responses/AppError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "call `analyzeWithAi`",
+        "tags": [
+          "call"
+        ],
+        "x-calimero-method": {
+          "confirm": false,
+          "kind": "call",
+          "public": false
+        },
+        "x-calimero-publisher-description": "Asks the model `model` about the meeting: one request per person for their\ntone, emotions, profile and key points, and one for the summary and action\nitems, each an action whose answer is saved when it arrives\n(`InsightsChanged`, `MeetingChanged`, `ActionChanged`). Answers how many\nrequests it queued. The node sends them only where the organization\napproved the endpoint (`outbound` in Cargo.toml) and the deployment holds\n`NEAR_AI_API_KEY`; otherwise each request fails and its starter gets\n`ActionFailed` with the node's reason. The recorder or the instance's owner."
       }
     },
     "/apps/{app}/methods/appendSegments": {

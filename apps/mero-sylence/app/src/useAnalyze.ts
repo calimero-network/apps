@@ -5,6 +5,10 @@ import type { Workspace } from "./useWorkspace";
 import type { TalkStats } from "./lib/stats";
 import { buildPeople, llmPrompt, parseLlm, toInput, type AnalyzedLine } from "./lib/insights";
 import { EMOTION_MODEL, WRITERS, pickWriter, type FromInsightsWorker, type ToInsightsWorker } from "./ai/insightsProtocol";
+import { AI_MODEL, explainAiFailure, isAiAction, type AnalyzeWith } from "./lib/analyzeWith";
+
+/** How long Analyze with NEAR AI waits for the model's first answer before it says so. */
+export const NEAR_AI_WAIT_MS = 90_000;
 
 export type AnalyzePhase = "idle" | "model" | "classifying" | "writing" | "saving" | "done" | "error";
 
@@ -16,9 +20,11 @@ export interface Analyze {
   message: string | null;
   /** What the last run saved (`setInsights`'s answer), so the page can show it before any event. */
   saved: Insights | null;
-  /** WebGPU is there: the profiles can be written by a Smart notes model. */
+  /** WebGPU is there: the local profiles can be written by a Smart notes model. */
   canWrite: boolean;
-  run: (opts?: { useLlm?: boolean }) => Promise<void>;
+  /** Who the last run asked: models on this laptop or NEAR AI. */
+  engine: AnalyzeWith;
+  run: (opts?: { useLlm?: boolean; engine?: AnalyzeWith }) => Promise<void>;
   cancel: () => void;
 }
 
@@ -32,7 +38,9 @@ class Cancelled extends Error {}
 const hasWebGpu = () => typeof navigator !== "undefined" && "gpu" in navigator;
 
 /**
- * Works out the people insights for a meeting on this laptop and saves them:
+ * Works out the people insights for a meeting and saves them. With NEAR AI
+ * (`engine: "nearai"`) the contract asks a model there (`analyzeWithAi`). On
+ * this laptop (the default):
  * the emotion model scores every line (downloaded once, ~125 MB), the scores
  * become a tone and emotions per person, their sentences give the key points,
  * and, when asked and WebGPU is there, a Smart notes model rewrites each
@@ -46,6 +54,9 @@ export function useAnalyze({
   labelOf,
   stats,
   createWorker = defaultWorker,
+  subscribe,
+  model = AI_MODEL,
+  waitMs = NEAR_AI_WAIT_MS,
 }: {
   workspace: Pick<Workspace, "act">;
   meetingId: string;
@@ -53,11 +64,18 @@ export function useAnalyze({
   labelOf: (s: SegmentView) => string;
   stats: TalkStats;
   createWorker?: WorkerFactory;
+  /** The workspace's events: a NEAR AI run ends on the meeting's `InsightsChanged`, or on its requests' `ActionFailed`. */
+  subscribe?: Workspace["subscribe"];
+  /** The model NEAR AI is asked for. */
+  model?: string;
+  /** How long a NEAR AI run waits for the first answer. */
+  waitMs?: number;
 }): Analyze {
   const [phase, setPhase] = useState<AnalyzePhase>("idle");
   const [fraction, setFraction] = useState(0);
   const [message, setMessage] = useState<string | null>(null);
   const [saved, setSaved] = useState<Insights | null>(null);
+  const [engine, setEngine] = useState<AnalyzeWith>("local");
   const worker = useRef<ReturnType<WorkerFactory> | null>(null);
   const runId = useRef(0);
   const reject = useRef<((e: Error) => void) | null>(null);
@@ -122,16 +140,86 @@ export function useAnalyze({
     [createWorker],
   );
 
+  /**
+   * NEAR AI: the contract asks the model (`analyzeWithAi`), one request per person and one
+   * for the summary and action items; each answer is saved as it arrives. The run ends on
+   * the meeting's first `InsightsChanged`; or, when every request failed (`ActionFailed`),
+   * with the node's reason in words; or says it heard nothing after `waitMs`.
+   */
+  const runWithNearAi = useCallback(
+    async (live: () => boolean, ws: Pick<Workspace, "act">, mid: string) => {
+      if (!model) {
+        setPhase("error");
+        setMessage("No NEAR AI model is set (VITE_SYLENCE_AI_MODEL).");
+        return;
+      }
+      setPhase("writing");
+      setFraction(0);
+      let unsubscribe: (() => void) | undefined;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        const failures: string[] = [];
+        let queued: number | null = null;
+        let settle: (outcome: "answered" | "failed" | "silent") => void = () => undefined;
+        const outcome = new Promise<"answered" | "failed" | "silent">((resolve) => {
+          settle = resolve;
+          unsubscribe = subscribe?.((event) => {
+            if (event.kind === "InsightsChanged" && event.data.meetingId === mid) resolve("answered");
+            if (event.kind === "ActionFailed" && isAiAction(event.data.method)) {
+              failures.push(event.data.reason);
+              if (queued !== null && failures.length >= queued) resolve("failed");
+            }
+          });
+          timer = setTimeout(() => resolve("silent"), waitMs);
+        });
+        // Cancel stops waiting.
+        reject.current = () => settle("silent");
+        queued = await ws.act((c) => c.analyzeWithAi({ meetingId: mid, model }));
+        if (!live()) return;
+        if (failures.length >= queued) settle("failed");
+        setMessage(`NEAR AI is reading the meeting (${queued} requests). Each answer is saved as it arrives.`);
+        const how = await outcome;
+        if (!live()) return;
+        if (how === "answered") {
+          setPhase("done");
+          setFraction(1);
+          setMessage(null);
+        } else {
+          setPhase("error");
+          setMessage(
+            failures.length
+              ? `${explainAiFailure(failures[0]!)} The local model still works.`
+              : "No answer from NEAR AI yet. If none arrives, the deployment may have no NEAR AI key, or the organization has not approved cloud-api.near.ai.",
+          );
+        }
+      } catch (e) {
+        if (!live()) return;
+        setPhase("error");
+        setMessage(e instanceof Error ? e.message : String(e));
+      } finally {
+        unsubscribe?.();
+        if (timer) clearTimeout(timer);
+        if (live()) reject.current = null;
+      }
+    },
+    [model, subscribe, waitMs],
+  );
+
   const run = useCallback(
-    async (opts: { useLlm?: boolean } = {}) => {
+    async (opts: { useLlm?: boolean; engine?: AnalyzeWith } = {}) => {
       const id = ++runId.current;
       const live = () => id === runId.current;
       const { workspace: ws, meetingId: mid, segments: segs, labelOf: label, stats: st } = latest.current;
       setMessage(null);
       setFraction(0);
+      setEngine(opts.engine ?? "local");
       if (!segs.length || !st.speakers.length) {
         setPhase("error");
         setMessage("There is no transcript to analyze yet.");
+        return;
+      }
+      if (opts.engine === "nearai") {
+        await runWithNearAi(live, ws, mid);
         return;
       }
       try {
@@ -203,8 +291,8 @@ export function useAnalyze({
         }
       }
     },
-    [ask, createWorker],
+    [ask, createWorker, runWithNearAi],
   );
 
-  return { phase, fraction, message, saved, canWrite: hasWebGpu(), run, cancel };
+  return { phase, fraction, message, saved, canWrite: hasWebGpu(), engine, run, cancel };
 }

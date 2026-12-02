@@ -15,9 +15,11 @@ import { withRoutes } from "@calimero-apps/connect/testing";
  * session current.
  */
 const abi = JSON.parse(readFileSync(resolve(__dirname, "../../logic/res/abi.json"), "utf8")) as {
-  methods: Record<string, { kind: string; params: Array<[string, string]> }>;
+  methods: Record<string, { kind: string; params: Array<[string, string]>; allowAction?: boolean }>;
 };
-const methods = Object.entries(abi.methods).filter(([, m]) => m.kind !== "init");
+// What a client calls: not `init`, not an action (the node runs it), and not a method only the
+// app's own actions reach (`allowAction`).
+const methods = Object.entries(abi.methods).filter(([, m]) => m.kind !== "init" && m.kind !== "action" && !m.allowAction);
 
 // A signed-in mero-js client is what useWorkspace.ts (through sylenceTransport) hands the class: if mero-js's
 // `apps.call` / `apps.view` / `events` drift from the generated `AppTransport`,
