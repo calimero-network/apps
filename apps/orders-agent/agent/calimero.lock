@@ -1,0 +1,25 @@
+# Written by `meroctl app uses update`; do not edit by hand.
+
+[[uses]]
+name = "inference"
+package = "com.calimero.private-inference"
+version = "0.1.4"
+range = ">=0.1.4, <0.2"
+mode = "create"
+abi = "sha256:db626999fae78cd396c69d38f384c1221f7dfa7fe6d42377b2621e896c3434b9"
+
+[[uses]]
+name = "memory"
+package = "com.calimero.confidential-kv"
+version = "0.3.0"
+range = ">=0.3.0, <0.4"
+mode = "create"
+abi = "sha256:b270da8f64a1d488444f90e5a1b6ef25b8ac5eb5b1dfa7fe763dc1a29f2da9f8"
+
+[[uses]]
+name = "sql"
+package = "com.calimero.confidential-sql"
+version = "0.1.0"
+range = ">=0.1.0, <0.2"
+mode = "attach"
+abi = "sha256:b9b2020408a318360be6d0302b84af548cca34298ead6cc26283eb8248f8f6db"

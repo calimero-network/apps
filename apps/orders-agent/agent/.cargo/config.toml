@@ -1,0 +1,3 @@
+# calimero-agent comes from a private repository: fetch it with git, which has the credentials.
+[net]
+git-fetch-with-cli = true

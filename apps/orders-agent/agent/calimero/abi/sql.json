@@ -1,0 +1,1409 @@
+{
+  "abiVersion": 1,
+  "errors": {
+    "AggregatesOnly": {
+      "reason": "string"
+    },
+    "AnalysisNotDone": {
+      "state": "AnalysisState"
+    },
+    "BadCursor": {},
+    "BadPolicy": {
+      "reason": "string"
+    },
+    "BadPrincipal": {
+      "principal": "string"
+    },
+    "BatchTooLarge": {
+      "maxRows": "u64"
+    },
+    "Constraint": {
+      "column": "option<string>",
+      "constraint": "string",
+      "table": "string"
+    },
+    "CursorExpired": {},
+    "DuplicateKey": {
+      "row": "u64",
+      "table": "string"
+    },
+    "Invalid": {
+      "message": "string"
+    },
+    "InvalidValue": {
+      "column": "string",
+      "reason": "string"
+    },
+    "NoSuchAnalysis": {
+      "id": "string"
+    },
+    "NoSuchTable": {
+      "table": "string"
+    },
+    "NoisyOnly": {
+      "table": "string"
+    },
+    "NotOwner": {},
+    "NotPermitted": {
+      "need": "string"
+    },
+    "NotStoreAdmin": {},
+    "NotTableAdmin": {
+      "table": "string"
+    },
+    "NotTableCreator": {
+      "table": "string"
+    },
+    "OutsideRowFilter": {},
+    "ProtectedColumn": {
+      "column": "string",
+      "reason": "string",
+      "table": "string"
+    },
+    "TableBeingDropped": {
+      "table": "string"
+    },
+    "TooLargeForInteractive": {
+      "limit": "u64",
+      "read": "u64"
+    },
+    "Unsupported": {
+      "what": "string"
+    }
+  },
+  "events": {},
+  "methods": {
+    "addAdmin": {
+      "allowSystem": false,
+      "confirm": true,
+      "doc": "Makes `account` a store admin. The owner, with a passkey.",
+      "kind": "call",
+      "params": [
+        [
+          "account",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "admins": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The store admins. Store admins only.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<string>"
+    },
+    "alterTable": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "One `ALTER TABLE` (not `RENAME TO`), `CREATE INDEX` or `DROP INDEX` on a table the\ncaller made through `createTable`, with no passkey. Their policy on it follows the\nchange: a column added is `allow`, a column renamed keeps its rule, a column dropped\nleaves it; a policy the owner narrowed stays narrowed, and one they removed stays\nremoved. Audited.",
+      "kind": "call",
+      "params": [
+        [
+          "sql",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "ExecResult"
+    },
+    "analyses": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The caller's analyses, newest first, at most 100.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<Analysis>"
+    },
+    "analysis": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "One analysis: its state, progress, and its answer's rows when they fit. Its requester\nand store admins.",
+      "kind": "view",
+      "params": [
+        [
+          "id",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "Analysis"
+    },
+    "analysisStep": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Moves an analysis on without waiting for the timer: writes its next segment, starts its\nrun, or publishes its answer once the run has one. Its requester only.",
+      "kind": "call",
+      "params": [
+        [
+          "id",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "Analysis"
+    },
+    "analyze": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "A read-only statement too large for `query`, answered in a compute run: checked as\n`query` checks it, then each table it reads is snapshotted as the caller's policy shows\nit, a segment a call (this one, `analysisStep`, or the `maintain` timer), and the\nstatement runs on a job node over the snapshot. Poll `analysis(id)`; fetch the answer\nwith `fetchAnalysis`. Audited.",
+      "kind": "call",
+      "params": [
+        [
+          "sql",
+          "string"
+        ],
+        [
+          "params",
+          "option<list<SqlValue>>"
+        ]
+      ],
+      "public": false,
+      "returns": "Analysis"
+    },
+    "audit": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The latest audit rows, newest first. Store admins only.",
+      "kind": "view",
+      "params": [
+        [
+          "limit",
+          "option<u32>"
+        ]
+      ],
+      "public": false,
+      "returns": "list<AuditRow>"
+    },
+    "cancelAnalysis": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Stops an analysis: its requester, or a store admin.",
+      "kind": "call",
+      "params": [
+        [
+          "id",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "Analysis"
+    },
+    "createTable": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "One `CREATE TABLE` under a prefix the caller was granted (`grantTableCreation`), with\nno passkey: an API key can, as `df.to_sql` does. The caller gets a policy on the new\ntable that reads every column and writes; the owner and store admins see it in full,\nand manage it as any other. Audited.",
+      "kind": "call",
+      "params": [
+        [
+          "sql",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "ExecResult"
+    },
+    "ddl": {
+      "allowSystem": false,
+      "confirm": true,
+      "doc": "`CREATE`/`ALTER`/`DROP TABLE` and `CREATE`/`DROP INDEX`, by the owner or a store\nadmin. Dropping a table removes its policies and table admins.",
+      "kind": "call",
+      "params": [
+        [
+          "sql",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "ExecResult"
+    },
+    "deleteRows": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Deletes the rows of `table` that `condition` matches (every row when absent) in slices: up\nto `limit` rows a call (and what one call's writes allow), scanning in key order from\n`cursor`. Call again with `next` until it is absent. For deletes too large for\n`execute`. `condition` takes the row filter's SQL: columns, literals, comparisons, `AND`,\n`OR`, `NOT`, `IN`, `BETWEEN`, `IS NULL`. Under the caller's policy as `DELETE` is: it\nneeds `write`, reads only `allow` columns and stays inside the row filter. Audited.",
+      "kind": "call",
+      "params": [
+        [
+          "table",
+          "string"
+        ],
+        [
+          "condition",
+          "option<string>"
+        ],
+        [
+          "limit",
+          "option<u32>"
+        ],
+        [
+          "cursor",
+          "option<string>"
+        ]
+      ],
+      "public": false,
+      "returns": "DeleteResult"
+    },
+    "describe": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "A table's columns, each with the caller's rule, and the caller's policy on it.",
+      "kind": "view",
+      "params": [
+        [
+          "table",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "TableDescription"
+    },
+    "dropTable": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Drops a table the caller made through `createTable`. Audited.",
+      "kind": "call",
+      "params": [
+        [
+          "table",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "ExecResult"
+    },
+    "errorClasses": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Every error code this dataset answers, with its class ([`ErrorClass`]): what a driver\nmaps to its exceptions. Codes from the node itself (`LoginRequired`, ...) are not here.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<ErrorClassEntry>"
+    },
+    "execute": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "One `INSERT`, `UPDATE` or `DELETE`, under the caller's policy: it needs `write`, reads\nonly `allow` columns and stays inside the row filter. Audited.",
+      "kind": "call",
+      "params": [
+        [
+          "sql",
+          "string"
+        ],
+        [
+          "params",
+          "option<list<SqlValue>>"
+        ]
+      ],
+      "public": false,
+      "returns": "ExecResult"
+    },
+    "explain": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Which path a statement takes and why, without running it.",
+      "kind": "view",
+      "params": [
+        [
+          "sql",
+          "string"
+        ],
+        [
+          "params",
+          "option<list<SqlValue>>"
+        ]
+      ],
+      "public": false,
+      "returns": "Explanation"
+    },
+    "fetchAnalysis": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The answer of a done analysis as a plain blob and a download grant valid for 15\nminutes. Its requester, as a person or a key: an app gets the rows inline from\n`analysis`, and never a file. Audited.",
+      "kind": "call",
+      "params": [
+        [
+          "id",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "AnalysisDownload"
+    },
+    "grantTableAdmin": {
+      "allowSystem": false,
+      "confirm": true,
+      "doc": "Lets `principal` (an account, a team or a role: people only) manage `table`'s\npolicies. A store admin, with a passkey.",
+      "kind": "call",
+      "params": [
+        [
+          "table",
+          "string"
+        ],
+        [
+          "principal",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "grantTableCreation": {
+      "allowSystem": false,
+      "confirm": true,
+      "doc": "Lets `principal` create tables whose names start with `prefix` (letters, digits and\n`_`), through `createTable`, without a passkey. `keys` (on an account) lets that\naccount's API keys create too. A store admin, with a passkey.",
+      "kind": "call",
+      "params": [
+        [
+          "principal",
+          "string"
+        ],
+        [
+          "prefix",
+          "string"
+        ],
+        [
+          "keys",
+          "option<bool>"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "init": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "An empty dataset, with a fresh dataset key. `interactiveRowLimit` caps the rows one\ninteractive statement reads (default 4,000).",
+      "kind": "init",
+      "params": [
+        [
+          "interactiveRowLimit",
+          "option<u32>"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "insertRows": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Typed rows into `table`, without SQL: values in `columns`' order (every column, in\nschema order, when absent). Cheaper per row than `execute`'s `INSERT`, which parses\nevery literal; at most 2,000 rows, fewer as they widen (`BatchTooLarge` says how many).\nUnder the caller's policy as `INSERT` is: it needs `write` and stays inside the row\nfilter. An existing primary key is `DuplicateKey`. Audited.",
+      "kind": "call",
+      "params": [
+        [
+          "table",
+          "string"
+        ],
+        [
+          "columns",
+          "option<list<string>>"
+        ],
+        [
+          "rows",
+          "list<list<SqlValue>>"
+        ]
+      ],
+      "public": false,
+      "returns": "ExecResult"
+    },
+    "maintain": {
+      "allowSystem": true,
+      "confirm": false,
+      "doc": "Erases dropped tables and backfills building indexes, a slice a tick.",
+      "every": "30s",
+      "kind": "timer",
+      "params": [],
+      "public": false,
+      "returns": null
+    },
+    "onAnalysis": {
+      "allowSystem": true,
+      "computeResult": true,
+      "confirm": false,
+      "doc": "The end of a `run_sql` run: its summary and answer file kept against its analysis.",
+      "kind": "call",
+      "params": [
+        [
+          "outcome",
+          "ComputeOutcome"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "pending": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Work `DROP TABLE` and `CREATE INDEX` left for later: dropped tables still being\nerased, indexes still being backfilled. Store admins only.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "PendingWork"
+    },
+    "policies": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Every policy on `table`. Its table admins and store admins only.",
+      "kind": "view",
+      "params": [
+        [
+          "table",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "list<PolicyEntry>"
+    },
+    "query": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "One read-only statement, under the caller's policy: a page of at most `limit` rows\n(1,000, and 1,000 when absent), and `next` when more follow. Pass `next` back as\n`cursor`, with the same statement and parameters, for the following page. A plain scan\nof one table with a key (no join, grouping, `DISTINCT`, window or `LIMIT`, unordered or\nordered by the key) pages by key: each page reads only its own rows, and writes in\nbetween show in the pages after them. Any other statement pages by offset, and a write\nto a table it reads in between answers `CursorExpired`. Parameters are `$1`,\n`$2`, ..., never pasted into the SQL.",
+      "kind": "view",
+      "params": [
+        [
+          "sql",
+          "string"
+        ],
+        [
+          "params",
+          "option<list<SqlValue>>"
+        ],
+        [
+          "limit",
+          "option<u32>"
+        ],
+        [
+          "cursor",
+          "option<string>"
+        ]
+      ],
+      "public": false,
+      "returns": "QueryResult"
+    },
+    "removeAdmin": {
+      "allowSystem": false,
+      "confirm": true,
+      "doc": "Removes `account` from the store admins. The owner, with a passkey.",
+      "kind": "call",
+      "params": [
+        [
+          "account",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "bool"
+    },
+    "removePolicy": {
+      "allowSystem": false,
+      "confirm": true,
+      "doc": "Removes `principal`'s policy on `table`: the table no longer exists for them.",
+      "kind": "call",
+      "params": [
+        [
+          "table",
+          "string"
+        ],
+        [
+          "principal",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "bool"
+    },
+    "revokeTableAdmin": {
+      "allowSystem": false,
+      "confirm": true,
+      "doc": "Takes `table`'s admin from `principal`. A store admin, with a passkey.",
+      "kind": "call",
+      "params": [
+        [
+          "table",
+          "string"
+        ],
+        [
+          "principal",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "bool"
+    },
+    "revokeTableCreation": {
+      "allowSystem": false,
+      "confirm": true,
+      "doc": "Takes `prefix`'s table-creation grant from `principal`. Tables they made stay, and\nstay theirs to drop. A store admin, with a passkey.",
+      "kind": "call",
+      "params": [
+        [
+          "principal",
+          "string"
+        ],
+        [
+          "prefix",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "bool"
+    },
+    "runSql": {
+      "allowSystem": false,
+      "compute": {
+        "fuel": 1000000000000,
+        "memoryMib": 4096,
+        "result": "onAnalysis",
+        "wallSecs": 900
+      },
+      "confirm": false,
+      "doc": "Path B's compute method: loads the snapshot segments it was started on and answers\nthe statement over them with the engine `query` uses; the answer is its one output file.",
+      "kind": "compute",
+      "params": [
+        [
+          "statement",
+          "string"
+        ],
+        [
+          "values",
+          "list<SqlValue>"
+        ],
+        [
+          "tables",
+          "list<TablePolicy>"
+        ],
+        [
+          "now",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "RunResult"
+    },
+    "setPolicy": {
+      "allowSystem": false,
+      "confirm": true,
+      "doc": "Sets `principal`'s policy on `table`, replacing any it had. A table admin or store\nadmin, with a passkey.",
+      "kind": "call",
+      "params": [
+        [
+          "table",
+          "string"
+        ],
+        [
+          "principal",
+          "string"
+        ],
+        [
+          "policy",
+          "Policy"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "tableAdmins": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Who manages `table`'s policies, besides store admins. Its admins and store admins.",
+      "kind": "view",
+      "params": [
+        [
+          "table",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "list<TableAdmin>"
+    },
+    "tableCreators": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Every table-creation grant. Store admins only.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<TableCreator>"
+    },
+    "tables": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The tables the caller can see, each with their level.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<TableInfo>"
+    },
+    "whoami": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Who the node says is calling, as this dataset sees them.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "WhoAmI"
+    }
+  },
+  "state": {
+    "fields": {
+      "admins": "unorderedMap",
+      "analyses": "unorderedMap",
+      "analysisJobs": "unorderedMap",
+      "analysisRuns": "unorderedMap",
+      "audit": "unorderedMap",
+      "auditSeq": "cell",
+      "createdBy": "unorderedMap",
+      "hashKey": "cell",
+      "pendingAnalyses": "unorderedMap",
+      "policies": "unorderedMap",
+      "settings": "cell",
+      "snapshots": "unorderedMap",
+      "tableAdmins": "unorderedMap",
+      "tableCreators": "unorderedMap"
+    },
+    "search": {
+      "admins": [],
+      "analyses": [],
+      "analysisJobs": [],
+      "analysisRuns": [],
+      "audit": [],
+      "auditSeq": [],
+      "createdBy": [],
+      "hashKey": [],
+      "pendingAnalyses": [],
+      "policies": [],
+      "settings": [],
+      "snapshots": [],
+      "tableAdmins": [],
+      "tableCreators": []
+    },
+    "version": 1
+  },
+  "types": {
+    "Analysis": {
+      "fields": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "requester",
+          "string"
+        ],
+        [
+          "via",
+          "option<string>"
+        ],
+        [
+          "state",
+          "AnalysisState"
+        ],
+        [
+          "reason",
+          "option<string>"
+        ],
+        [
+          "tables",
+          "list<string>"
+        ],
+        [
+          "startedAt",
+          "u64"
+        ],
+        [
+          "segments",
+          "u32"
+        ],
+        [
+          "run",
+          "option<string>"
+        ],
+        [
+          "rows",
+          "u64"
+        ],
+        [
+          "columns",
+          "list<AnswerColumn>"
+        ],
+        [
+          "inlineRows",
+          "option<list<list<SqlValue>>>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "AnalysisDownload": {
+      "fields": [
+        [
+          "blob",
+          "string"
+        ],
+        [
+          "grant",
+          "string"
+        ]
+      ],
+      "kind": "record"
+    },
+    "AnalysisState": {
+      "kind": "enum",
+      "variants": [
+        {
+          "name": "snapshotting"
+        },
+        {
+          "name": "running"
+        },
+        {
+          "name": "done"
+        },
+        {
+          "name": "failed"
+        },
+        {
+          "name": "cancelled"
+        }
+      ]
+    },
+    "AnswerColumn": {
+      "fields": [
+        [
+          "name",
+          "string"
+        ],
+        [
+          "type",
+          "option<string>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "AuditRow": {
+      "fields": [
+        [
+          "at",
+          "u64"
+        ],
+        [
+          "actor",
+          "string"
+        ],
+        [
+          "op",
+          "string"
+        ],
+        [
+          "tables",
+          "list<string>"
+        ],
+        [
+          "statement",
+          "option<string>"
+        ],
+        [
+          "detail",
+          "option<string>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "BlobRef": {
+      "kind": "newtype",
+      "type": "string"
+    },
+    "BuildingIndex": {
+      "fields": [
+        [
+          "table",
+          "string"
+        ],
+        [
+          "index",
+          "string"
+        ]
+      ],
+      "kind": "record"
+    },
+    "ColumnInfo": {
+      "fields": [
+        [
+          "name",
+          "string"
+        ],
+        [
+          "sqlType",
+          "string"
+        ],
+        [
+          "nullable",
+          "bool"
+        ],
+        [
+          "primaryKey",
+          "bool"
+        ],
+        [
+          "rule",
+          "Rule"
+        ]
+      ],
+      "kind": "record"
+    },
+    "ComputeOutcome": {
+      "fields": [
+        [
+          "run",
+          "RunId"
+        ],
+        [
+          "method",
+          "string"
+        ],
+        [
+          "attempt",
+          "u32"
+        ],
+        [
+          "status",
+          "ComputeStatus"
+        ],
+        [
+          "reason",
+          "option<string>"
+        ],
+        [
+          "result",
+          "option<string>"
+        ],
+        [
+          "outputs",
+          "list<ComputeOutput>"
+        ],
+        [
+          "usage",
+          "ComputeUsage"
+        ]
+      ],
+      "kind": "record"
+    },
+    "ComputeOutput": {
+      "fields": [
+        [
+          "id",
+          "BlobRef"
+        ],
+        [
+          "size",
+          "u64"
+        ],
+        [
+          "sha256",
+          "string"
+        ]
+      ],
+      "kind": "record"
+    },
+    "ComputeStatus": {
+      "kind": "enum",
+      "variants": [
+        {
+          "name": "done"
+        },
+        {
+          "name": "failed"
+        },
+        {
+          "name": "cancelled"
+        }
+      ]
+    },
+    "ComputeUsage": {
+      "fields": [
+        [
+          "cpuSeconds",
+          "f64"
+        ],
+        [
+          "gibSeconds",
+          "f64"
+        ],
+        [
+          "fuel",
+          "u64"
+        ]
+      ],
+      "kind": "record"
+    },
+    "CreationGrant": {
+      "fields": [
+        [
+          "keys",
+          "bool"
+        ],
+        [
+          "grantedBy",
+          "string"
+        ],
+        [
+          "grantedAt",
+          "u64"
+        ]
+      ],
+      "kind": "record"
+    },
+    "DeleteResult": {
+      "fields": [
+        [
+          "deleted",
+          "u64"
+        ],
+        [
+          "next",
+          "option<string>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "ErrorClass": {
+      "kind": "enum",
+      "variants": [
+        {
+          "name": "invalid"
+        },
+        {
+          "name": "notFound"
+        },
+        {
+          "name": "policy"
+        },
+        {
+          "name": "permission"
+        },
+        {
+          "name": "unsupported"
+        },
+        {
+          "name": "constraint"
+        },
+        {
+          "name": "data"
+        },
+        {
+          "name": "limit"
+        },
+        {
+          "name": "retry"
+        }
+      ]
+    },
+    "ErrorClassEntry": {
+      "fields": [
+        [
+          "code",
+          "string"
+        ],
+        [
+          "class",
+          "ErrorClass"
+        ]
+      ],
+      "kind": "record"
+    },
+    "ExecResult": {
+      "fields": [
+        [
+          "affected",
+          "u64"
+        ]
+      ],
+      "kind": "record"
+    },
+    "Explanation": {
+      "fields": [
+        [
+          "path",
+          "string"
+        ],
+        [
+          "tables",
+          "list<TableInfo>"
+        ],
+        [
+          "estimatedRows",
+          "option<u64>"
+        ],
+        [
+          "usesIndex",
+          "bool"
+        ],
+        [
+          "plan",
+          "option<string>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "Grant": {
+      "fields": [
+        [
+          "grantedBy",
+          "string"
+        ],
+        [
+          "grantedAt",
+          "u64"
+        ]
+      ],
+      "kind": "record"
+    },
+    "Level": {
+      "kind": "enum",
+      "variants": [
+        {
+          "name": "rows"
+        },
+        {
+          "name": "aggregates"
+        },
+        {
+          "name": "noisy"
+        },
+        {
+          "name": "none"
+        }
+      ]
+    },
+    "PendingWork": {
+      "fields": [
+        [
+          "dropping",
+          "list<string>"
+        ],
+        [
+          "building",
+          "list<BuildingIndex>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "Policy": {
+      "fields": [
+        [
+          "level",
+          "Level"
+        ],
+        [
+          "columns",
+          "BTreeMap<String,Rule>",
+          {
+            "optional": true
+          }
+        ],
+        [
+          "rowFilter",
+          "option<string>",
+          {
+            "optional": true
+          }
+        ],
+        [
+          "minGroup",
+          "option<u32>",
+          {
+            "optional": true
+          }
+        ],
+        [
+          "write",
+          "bool",
+          {
+            "optional": true
+          }
+        ],
+        [
+          "keys",
+          "bool",
+          {
+            "optional": true
+          }
+        ],
+        [
+          "via",
+          "list<string>",
+          {
+            "optional": true
+          }
+        ]
+      ],
+      "kind": "record"
+    },
+    "PolicyEntry": {
+      "fields": [
+        [
+          "principal",
+          "string"
+        ],
+        [
+          "policy",
+          "Policy"
+        ]
+      ],
+      "kind": "record"
+    },
+    "QueryResult": {
+      "fields": [
+        [
+          "columns",
+          "list<AnswerColumn>"
+        ],
+        [
+          "rows",
+          "list<list<SqlValue>>"
+        ],
+        [
+          "truncated",
+          "bool"
+        ],
+        [
+          "next",
+          "option<string>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "Rule": {
+      "kind": "enum",
+      "variants": [
+        {
+          "name": "allow"
+        },
+        {
+          "name": "hash"
+        },
+        {
+          "name": "deny"
+        }
+      ]
+    },
+    "RunId": {
+      "kind": "newtype",
+      "type": "string"
+    },
+    "RunResult": {
+      "fields": [
+        [
+          "rows",
+          "u64"
+        ],
+        [
+          "columns",
+          "list<AnswerColumn>"
+        ],
+        [
+          "inlineRows",
+          "option<list<list<SqlValue>>>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "SqlValue": {
+      "kind": "enum",
+      "variants": [
+        {
+          "name": "null"
+        },
+        {
+          "name": "bool",
+          "type": "bool"
+        },
+        {
+          "name": "int",
+          "type": "i64"
+        },
+        {
+          "name": "float",
+          "type": "f64"
+        },
+        {
+          "name": "text",
+          "type": "string"
+        },
+        {
+          "name": "bytes",
+          "type": "bytes"
+        }
+      ]
+    },
+    "TableAdmin": {
+      "fields": [
+        [
+          "principal",
+          "string"
+        ],
+        [
+          "grant",
+          "Grant"
+        ]
+      ],
+      "kind": "record"
+    },
+    "TableCreator": {
+      "fields": [
+        [
+          "prefix",
+          "string"
+        ],
+        [
+          "principal",
+          "string"
+        ],
+        [
+          "grant",
+          "CreationGrant"
+        ]
+      ],
+      "kind": "record"
+    },
+    "TableDescription": {
+      "fields": [
+        [
+          "table",
+          "string"
+        ],
+        [
+          "level",
+          "Level"
+        ],
+        [
+          "columns",
+          "list<ColumnInfo>"
+        ],
+        [
+          "rowFilter",
+          "option<string>"
+        ],
+        [
+          "minGroup",
+          "option<u32>"
+        ],
+        [
+          "write",
+          "bool"
+        ],
+        [
+          "indexes",
+          "list<string>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "TableInfo": {
+      "fields": [
+        [
+          "table",
+          "string"
+        ],
+        [
+          "level",
+          "Level"
+        ]
+      ],
+      "kind": "record"
+    },
+    "TablePolicy": {
+      "fields": [
+        [
+          "table",
+          "string"
+        ],
+        [
+          "policy",
+          "option<Policy>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "WhoAmI": {
+      "fields": [
+        [
+          "principal",
+          "string"
+        ],
+        [
+          "account",
+          "option<string>"
+        ],
+        [
+          "via",
+          "option<string>"
+        ],
+        [
+          "owner",
+          "bool"
+        ],
+        [
+          "storeAdmin",
+          "bool"
+        ]
+      ],
+      "kind": "record"
+    }
+  },
+  "world": "calimero:app@0.5.7"
+}
