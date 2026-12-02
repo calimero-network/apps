@@ -383,9 +383,20 @@ gh workflow run release.yml -f app=kv-store -f version=1.0.0
    and the node derives the application id from (package, signer).
 5. `scripts/publish-bundle.sh` uploads it.
 
-A push to `main` that changes a component app releases it only when the
-repository variable `RELEASE_COMPONENTS_ON_PUSH` is `true`; otherwise the run
-lists what it would have released.
+A push to `main` releases every component app whose bundle it can have
+changed (`scripts/release-components.py`; `--explain` says why per path): the
+app's `logic/` or `app/` (its version bump included), a `packages/*` its
+frontend imports, and, for every app, the core pin (root `Cargo.toml`),
+meroctl's pin (`scripts/install-meroctl.sh`), a moved JavaScript SDK pin
+(`pnpm-workspace.yaml`, `pnpm-lock.yaml`) or the build scripts. A pin bump with
+no change to an app's own files still gets the next registry version; a bundle
+equal to the registry's latest is skipped, so re-running a push publishes
+nothing new. The repository variable `RELEASE_COMPONENTS_ON_PUSH=false` turns
+publishing on push off; the run then lists what it would have released.
+
+```bash
+python3 scripts/release-components.py --base HEAD~1 --explain   # what the last commit releases
+```
 
 ## Moving to a new core release
 

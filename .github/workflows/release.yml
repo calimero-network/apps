@@ -5,13 +5,20 @@
 # app moved to the component SDK the v1 list is empty, and this says so instead
 # of "publishing every app: []" and succeeding with nothing published.
 #
-# Component apps on push: the bundle carries the frontend the cluster serves, so
-# a change to the app's frontend, its logic, or what every component app builds
-# with (meroctl's pin, scripts/component-build.sh, packages/connect, the
-# lockfiles) releases it.
-# That is opt-in through the repository variable RELEASE_COMPONENTS_ON_PUSH=true;
-# without it a push only reports what it would have released, and a release is
-# a dispatch.
+# Component apps on push: every push to main releases the component apps whose
+# bundle it can have changed (scripts/release-components.py): the app's own
+# contract or frontend (its version bump included), a workspace package its
+# frontend imports, or what every bundle is built with: the core pin in the
+# root and per-app Cargo.toml, meroctl's pin in scripts/install-meroctl.sh, the
+# JavaScript SDK catalog in pnpm-workspace.yaml and the lockfile. A pin bump
+# releases every component app.
+# The registry owns the version (the highest published X.Y.Z plus a patch,
+# scripts/registry-release.sh), so a pin bump with no app change still gets a
+# new, higher version, and nothing is committed back to main. A bundle equal to
+# the registry's latest is skipped (scripts/registry-unchanged.py), so an app
+# selected without a real change, or a re-run of the same commit, publishes
+# nothing new. Setting the repository variable RELEASE_COMPONENTS_ON_PUSH=false
+# turns publishing on push off (the run then only lists what it would release).
 #
 # The served frontend is built for the cloud cluster named by the repository
 # variable CALIMERO_CLUSTER (default eu-shared-1, the cluster in the cloud's node
@@ -26,20 +33,11 @@
 name: Release
 
 on:
+  # No `paths:` filter: scripts/release-components.py decides what a push
+  # releases, so a list here could only drift from it (it once missed
+  # packages/* other than connect, and the root package.json).
   push:
     branches: [main]
-    paths:
-      # Add "crates/**" when that directory exists.
-      - "apps/*/logic/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      # Component apps: the bundle packs the frontend, built with these.
-      - "apps/*/app/**"
-      - "scripts/component-build.sh"
-      - "scripts/install-meroctl.sh"
-      - "packages/connect/**"
-      - "pnpm-lock.yaml"
-      - "pnpm-workspace.yaml"
   workflow_dispatch:
     inputs:
       app:
@@ -172,41 +170,16 @@ jobs:
             fi
 
           else
-            # What every component app builds with, as in components.yml (minus
-            # what only tests use): a change here reaches every bundle.
-            shared='^(pnpm-workspace\.yaml|package\.json|scripts/component-build\.sh|scripts/install-meroctl\.sh|packages/connect/)'
-            if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ] \
-               || ! changed=$(git diff --name-only "$BASE" HEAD); then
-              apps="$all"
-            elif grep -Eq "$shared" <<<"$changed"; then
-              apps="$all"
-            else
-              extra=""
-              # Every port edits the root Cargo.toml and pnpm-lock.yaml; judge
-              # them by what moved, as components.yml does.
-              if grep -qx 'Cargo.toml' <<<"$changed"; then
-                verdict=$(python3 scripts/lockfile-fanout.py manifest --for components --base "$BASE" --head HEAD) || verdict=all
-                [ "$verdict" = "all" ] && extra=all
-              fi
-              if [ -z "$extra" ] && grep -qx 'pnpm-lock.yaml' <<<"$changed"; then
-                verdict=$(python3 scripts/lockfile-fanout.py pnpm --base "$BASE" --head HEAD) || verdict=all
-                if [ "$verdict" = "all" ]; then
-                  extra=all
-                else
-                  changed=$(printf '%s\n%s\n' "$changed" "$(sed '/^$/d; s|$|/package.json|' <<<"$verdict")")
-                fi
-              fi
-              if [ "$extra" = "all" ]; then
-                apps="$all"
-              else
-                apps=$(bash scripts/component-apps.sh from-paths <<<"$changed")
-              fi
-            fi
+            # What a push releases: scripts/release-components.py (the app's
+            # contract or frontend, a package it imports, or a core / meroctl /
+            # SDK pin, which reaches every app). No usable `before` releases
+            # every app; the registry check skips the unchanged ones.
+            apps=$(python3 scripts/release-components.py --base "$BASE" --head HEAD --explain)
 
             if [ "$apps" = "[]" ]; then
               echo "::notice::no component app changed — nothing to publish"
-            elif [ "$ON_PUSH" != "true" ]; then
-              echo "::notice::this push changed component apps $apps; publishing them on push is off (repository variable RELEASE_COMPONENTS_ON_PUSH) — dispatch this workflow to release"
+            elif [ "$ON_PUSH" = "false" ]; then
+              echo "::notice::this push changed component apps $apps; publishing on push is turned off (repository variable RELEASE_COMPONENTS_ON_PUSH=false) — dispatch this workflow to release"
               apps="[]"
             else
               echo "::notice::changed component apps: $apps"
