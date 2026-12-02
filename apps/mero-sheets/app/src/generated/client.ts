@@ -88,7 +88,7 @@ export interface CellStyle {
   sheet_id: string;
   row_id: string;
   col_id: string;
-  style: Record<string, string>;
+  style: { [key: string]: string };
 }
 
 /** The app type `Chart`. */
@@ -173,8 +173,8 @@ export interface NamedRange {
 
 /** The app type `NoteChange`. */
 export type NoteChange =
-  | { retain: number; attributes?: Record<string, string | null> | null }
-  | { insert: string; attributes?: Record<string, string | null> | null }
+  | { retain: number; attributes?: { [key: string]: string | null } | null }
+  | { insert: string; attributes?: { [key: string]: string | null } | null }
   | { delete: number };
 
 /** The app type `NotedCell`. */
@@ -235,7 +235,7 @@ export interface RuleInput {
   kind: string;
   condition: string;
   args: string[];
-  style: Record<string, string>;
+  style: { [key: string]: string };
   strict: boolean;
   recipients: string[];
 }
@@ -267,7 +267,7 @@ export interface SheetView {
 /** The app type `Span`. */
 export interface Span {
   text: string;
-  attributes?: Record<string, string>;
+  attributes?: { [key: string]: string };
 }
 
 /** The app type `StyleOp`. */

@@ -929,7 +929,7 @@ export interface ScaffoldingE2eApi {
   /** view `aclAdmins`. */
   aclAdmins(options?: ViewOptions): Promise<string[]>;
   /** view `aclCapabilities`. */
-  aclCapabilities(options?: ViewOptions): Promise<Record<string, string[]>>;
+  aclCapabilities(options?: ViewOptions): Promise<{ [key: string]: string[] }>;
   /** view `aclDocGet`. */
   aclDocGet(options?: ViewOptions): Promise<string>;
   /** call `aclDocSet`. */
@@ -953,7 +953,7 @@ export interface ScaffoldingE2eApi {
   /** call `aclRevokeAdmin`. */
   aclRevokeAdmin(args: AclRevokeAdminArgs, options?: CallOptions): Promise<null>;
   /** view `aclRoles`. */
-  aclRoles(options?: ViewOptions): Promise<Record<string, string[]>>;
+  aclRoles(options?: ViewOptions): Promise<{ [key: string]: string[] }>;
   /** call `addFrozen`. */
   addFrozen(args: AddFrozenArgs, options?: CallOptions): Promise<string>;
   /** call `addGuess`. */
@@ -963,7 +963,7 @@ export interface ScaffoldingE2eApi {
   /** call `addTag`. */
   addTag(args: AddTagArgs, options?: CallOptions): Promise<null>;
   /** view `authoredEntries`. */
-  authoredEntries(options?: ViewOptions): Promise<Record<string, string>>;
+  authoredEntries(options?: ViewOptions): Promise<{ [key: string]: string }>;
   /** view `authoredGet`. */
   authoredGet(args: AuthoredGetArgs, options?: ViewOptions): Promise<string | null>;
   /** view `authoredGetBy`. */
@@ -1005,9 +1005,9 @@ export interface ScaffoldingE2eApi {
   /** call `deleteFile`. */
   deleteFile(args: DeleteFileArgs, options?: CallOptions): Promise<null>;
   /** view `entries`. */
-  entries(options?: ViewOptions): Promise<Record<string, string>>;
+  entries(options?: ViewOptions): Promise<{ [key: string]: string }>;
   /** view `games`. */
-  games(options?: ViewOptions): Promise<Record<string, string>>;
+  games(options?: ViewOptions): Promise<{ [key: string]: string }>;
   /** view `get`. */
   get(args: GetArgs, options?: ViewOptions): Promise<string | null>;
   /** view `getBlobIdHex`. */
@@ -1059,7 +1059,7 @@ export interface ScaffoldingE2eApi {
   /** view `myAccount`. */
   myAccount(options?: ViewOptions): Promise<string>;
   /** view `mySecrets`. */
-  mySecrets(options?: ViewOptions): Promise<Record<string, string>>;
+  mySecrets(options?: ViewOptions): Promise<{ [key: string]: string }>;
   /** view `ownedGet`. */
   ownedGet(options?: ViewOptions): Promise<string>;
   /** view `ownedIsOwner`. */
@@ -1133,7 +1133,7 @@ export interface ScaffoldingE2eApi {
   /** view `sortedLen`. */
   sortedLen(options?: ViewOptions): Promise<string>;
   /** view `sortedRange`. */
-  sortedRange(args: SortedRangeArgs, options?: ViewOptions): Promise<Record<string, string>>;
+  sortedRange(args: SortedRangeArgs, options?: ViewOptions): Promise<{ [key: string]: string }>;
   /** call `sortedRemove`. */
   sortedRemove(args: SortedRemoveArgs, options?: CallOptions): Promise<boolean>;
   /** call `sortedSet`. */
@@ -1200,7 +1200,7 @@ export interface ScaffoldingE2eRawApi {
   /** view `aclAdmins`. */
   aclAdmins(options?: ViewOptions): Promise<ViewAnswer<string[]>>;
   /** view `aclCapabilities`. */
-  aclCapabilities(options?: ViewOptions): Promise<ViewAnswer<Record<string, string[]>>>;
+  aclCapabilities(options?: ViewOptions): Promise<ViewAnswer<{ [key: string]: string[] }>>;
   /** view `aclDocGet`. */
   aclDocGet(options?: ViewOptions): Promise<ViewAnswer<string>>;
   /** call `aclDocSet`. */
@@ -1224,7 +1224,7 @@ export interface ScaffoldingE2eRawApi {
   /** call `aclRevokeAdmin`. */
   aclRevokeAdmin(args: AclRevokeAdminArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** view `aclRoles`. */
-  aclRoles(options?: ViewOptions): Promise<ViewAnswer<Record<string, string[]>>>;
+  aclRoles(options?: ViewOptions): Promise<ViewAnswer<{ [key: string]: string[] }>>;
   /** call `addFrozen`. */
   addFrozen(args: AddFrozenArgs, options?: CallOptions): Promise<CallAnswer<string>>;
   /** call `addGuess`. */
@@ -1234,7 +1234,7 @@ export interface ScaffoldingE2eRawApi {
   /** call `addTag`. */
   addTag(args: AddTagArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** view `authoredEntries`. */
-  authoredEntries(options?: ViewOptions): Promise<ViewAnswer<Record<string, string>>>;
+  authoredEntries(options?: ViewOptions): Promise<ViewAnswer<{ [key: string]: string }>>;
   /** view `authoredGet`. */
   authoredGet(args: AuthoredGetArgs, options?: ViewOptions): Promise<ViewAnswer<string | null>>;
   /** view `authoredGetBy`. */
@@ -1276,9 +1276,9 @@ export interface ScaffoldingE2eRawApi {
   /** call `deleteFile`. */
   deleteFile(args: DeleteFileArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** view `entries`. */
-  entries(options?: ViewOptions): Promise<ViewAnswer<Record<string, string>>>;
+  entries(options?: ViewOptions): Promise<ViewAnswer<{ [key: string]: string }>>;
   /** view `games`. */
-  games(options?: ViewOptions): Promise<ViewAnswer<Record<string, string>>>;
+  games(options?: ViewOptions): Promise<ViewAnswer<{ [key: string]: string }>>;
   /** view `get`. */
   get(args: GetArgs, options?: ViewOptions): Promise<ViewAnswer<string | null>>;
   /** view `getBlobIdHex`. */
@@ -1330,7 +1330,7 @@ export interface ScaffoldingE2eRawApi {
   /** view `myAccount`. */
   myAccount(options?: ViewOptions): Promise<ViewAnswer<string>>;
   /** view `mySecrets`. */
-  mySecrets(options?: ViewOptions): Promise<ViewAnswer<Record<string, string>>>;
+  mySecrets(options?: ViewOptions): Promise<ViewAnswer<{ [key: string]: string }>>;
   /** view `ownedGet`. */
   ownedGet(options?: ViewOptions): Promise<ViewAnswer<string>>;
   /** view `ownedIsOwner`. */
@@ -1404,7 +1404,7 @@ export interface ScaffoldingE2eRawApi {
   /** view `sortedLen`. */
   sortedLen(options?: ViewOptions): Promise<ViewAnswer<string>>;
   /** view `sortedRange`. */
-  sortedRange(args: SortedRangeArgs, options?: ViewOptions): Promise<ViewAnswer<Record<string, string>>>;
+  sortedRange(args: SortedRangeArgs, options?: ViewOptions): Promise<ViewAnswer<{ [key: string]: string }>>;
   /** call `sortedRemove`. */
   sortedRemove(args: SortedRemoveArgs, options?: CallOptions): Promise<CallAnswer<boolean>>;
   /** call `sortedSet`. */
@@ -1481,7 +1481,7 @@ export class ScaffoldingE2eClient<T extends AppCallTransport = AppTransport> imp
     this.#after = options.after;
     this.raw = {
       aclAdmins: (options = {}) => this.#view<string[]>('aclAdmins', {}, options),
-      aclCapabilities: (options = {}) => this.#view<Record<string, string[]>>('aclCapabilities', {}, options),
+      aclCapabilities: (options = {}) => this.#view<{ [key: string]: string[] }>('aclCapabilities', {}, options),
       aclDocGet: (options = {}) => this.#view<string>('aclDocGet', {}, options),
       aclDocSet: (args, options = {}) => this.#call<null>('aclDocSet', args, options),
       aclGrant: (args, options = {}) => this.#call<null>('aclGrant', args, options),
@@ -1493,12 +1493,12 @@ export class ScaffoldingE2eClient<T extends AppCallTransport = AppTransport> imp
       aclProject: (options = {}) => this.#call<string>('aclProject', {}, options),
       aclRevoke: (args, options = {}) => this.#call<null>('aclRevoke', args, options),
       aclRevokeAdmin: (args, options = {}) => this.#call<null>('aclRevokeAdmin', args, options),
-      aclRoles: (options = {}) => this.#view<Record<string, string[]>>('aclRoles', {}, options),
+      aclRoles: (options = {}) => this.#view<{ [key: string]: string[] }>('aclRoles', {}, options),
       addFrozen: (args, options = {}) => this.#call<string>('addFrozen', args, options),
       addGuess: (args, options = {}) => this.#call<boolean>('addGuess', args, options),
       addSecret: (args, options = {}) => this.#call<null>('addSecret', args, options),
       addTag: (args, options = {}) => this.#call<null>('addTag', args, options),
-      authoredEntries: (options = {}) => this.#view<Record<string, string>>('authoredEntries', {}, options),
+      authoredEntries: (options = {}) => this.#view<{ [key: string]: string }>('authoredEntries', {}, options),
       authoredGet: (args, options = {}) => this.#view<string | null>('authoredGet', args, options),
       authoredGetBy: (args, options = {}) => this.#view<string | null>('authoredGetBy', args, options),
       authoredGetOwner: (args, options = {}) => this.#view<string | null>('authoredGetOwner', args, options),
@@ -1519,8 +1519,8 @@ export class ScaffoldingE2eClient<T extends AppCallTransport = AppTransport> imp
       clearWithHandler: (options = {}) => this.#call<null>('clearWithHandler', {}, options),
       decrementPnCounter: (args, options = {}) => this.#call<string>('decrementPnCounter', args, options),
       deleteFile: (args, options = {}) => this.#call<null>('deleteFile', args, options),
-      entries: (options = {}) => this.#view<Record<string, string>>('entries', {}, options),
-      games: (options = {}) => this.#view<Record<string, string>>('games', {}, options),
+      entries: (options = {}) => this.#view<{ [key: string]: string }>('entries', {}, options),
+      games: (options = {}) => this.#view<{ [key: string]: string }>('games', {}, options),
       get: (args, options = {}) => this.#view<string | null>('get', args, options),
       getBlobIdHex: (args, options = {}) => this.#view<string>('getBlobIdHex', args, options),
       getCounter: (args, options = {}) => this.#view<string>('getCounter', args, options),
@@ -1546,7 +1546,7 @@ export class ScaffoldingE2eClient<T extends AppCallTransport = AppTransport> imp
       listFiles: (options = {}) => this.#view<FileRecord[]>('listFiles', {}, options),
       metricsLen: (options = {}) => this.#view<string>('metricsLen', {}, options),
       myAccount: (options = {}) => this.#view<string>('myAccount', {}, options),
-      mySecrets: (options = {}) => this.#view<Record<string, string>>('mySecrets', {}, options),
+      mySecrets: (options = {}) => this.#view<{ [key: string]: string }>('mySecrets', {}, options),
       ownedGet: (options = {}) => this.#view<string>('ownedGet', {}, options),
       ownedIsOwner: (args, options = {}) => this.#view<boolean>('ownedIsOwner', args, options),
       ownedOwner: (options = {}) => this.#view<string | null>('ownedOwner', {}, options),
@@ -1583,7 +1583,7 @@ export class ScaffoldingE2eClient<T extends AppCallTransport = AppTransport> imp
       sortedKeys: (options = {}) => this.#view<string[]>('sortedKeys', {}, options),
       sortedLastKey: (options = {}) => this.#view<string | null>('sortedLastKey', {}, options),
       sortedLen: (options = {}) => this.#view<string>('sortedLen', {}, options),
-      sortedRange: (args, options = {}) => this.#view<Record<string, string>>('sortedRange', args, options),
+      sortedRange: (args, options = {}) => this.#view<{ [key: string]: string }>('sortedRange', args, options),
       sortedRemove: (args, options = {}) => this.#call<boolean>('sortedRemove', args, options),
       sortedSet: (args, options = {}) => this.#call<null>('sortedSet', args, options),
       sortedTagAdd: (args, options = {}) => this.#call<boolean>('sortedTagAdd', args, options),
@@ -1648,8 +1648,8 @@ export class ScaffoldingE2eClient<T extends AppCallTransport = AppTransport> imp
   }
 
   /** view `aclCapabilities`. */
-  async aclCapabilities(options: ViewOptions = {}): Promise<Record<string, string[]>> {
-    return (await this.#view<Record<string, string[]>>('aclCapabilities', {}, options)).result;
+  async aclCapabilities(options: ViewOptions = {}): Promise<{ [key: string]: string[] }> {
+    return (await this.#view<{ [key: string]: string[] }>('aclCapabilities', {}, options)).result;
   }
 
   /** view `aclDocGet`. */
@@ -1708,8 +1708,8 @@ export class ScaffoldingE2eClient<T extends AppCallTransport = AppTransport> imp
   }
 
   /** view `aclRoles`. */
-  async aclRoles(options: ViewOptions = {}): Promise<Record<string, string[]>> {
-    return (await this.#view<Record<string, string[]>>('aclRoles', {}, options)).result;
+  async aclRoles(options: ViewOptions = {}): Promise<{ [key: string]: string[] }> {
+    return (await this.#view<{ [key: string]: string[] }>('aclRoles', {}, options)).result;
   }
 
   /** call `addFrozen`. */
@@ -1733,8 +1733,8 @@ export class ScaffoldingE2eClient<T extends AppCallTransport = AppTransport> imp
   }
 
   /** view `authoredEntries`. */
-  async authoredEntries(options: ViewOptions = {}): Promise<Record<string, string>> {
-    return (await this.#view<Record<string, string>>('authoredEntries', {}, options)).result;
+  async authoredEntries(options: ViewOptions = {}): Promise<{ [key: string]: string }> {
+    return (await this.#view<{ [key: string]: string }>('authoredEntries', {}, options)).result;
   }
 
   /** view `authoredGet`. */
@@ -1838,13 +1838,13 @@ export class ScaffoldingE2eClient<T extends AppCallTransport = AppTransport> imp
   }
 
   /** view `entries`. */
-  async entries(options: ViewOptions = {}): Promise<Record<string, string>> {
-    return (await this.#view<Record<string, string>>('entries', {}, options)).result;
+  async entries(options: ViewOptions = {}): Promise<{ [key: string]: string }> {
+    return (await this.#view<{ [key: string]: string }>('entries', {}, options)).result;
   }
 
   /** view `games`. */
-  async games(options: ViewOptions = {}): Promise<Record<string, string>> {
-    return (await this.#view<Record<string, string>>('games', {}, options)).result;
+  async games(options: ViewOptions = {}): Promise<{ [key: string]: string }> {
+    return (await this.#view<{ [key: string]: string }>('games', {}, options)).result;
   }
 
   /** view `get`. */
@@ -1973,8 +1973,8 @@ export class ScaffoldingE2eClient<T extends AppCallTransport = AppTransport> imp
   }
 
   /** view `mySecrets`. */
-  async mySecrets(options: ViewOptions = {}): Promise<Record<string, string>> {
-    return (await this.#view<Record<string, string>>('mySecrets', {}, options)).result;
+  async mySecrets(options: ViewOptions = {}): Promise<{ [key: string]: string }> {
+    return (await this.#view<{ [key: string]: string }>('mySecrets', {}, options)).result;
   }
 
   /** view `ownedGet`. */
@@ -2158,8 +2158,8 @@ export class ScaffoldingE2eClient<T extends AppCallTransport = AppTransport> imp
   }
 
   /** view `sortedRange`. */
-  async sortedRange(args: SortedRangeArgs, options: ViewOptions = {}): Promise<Record<string, string>> {
-    return (await this.#view<Record<string, string>>('sortedRange', args, options)).result;
+  async sortedRange(args: SortedRangeArgs, options: ViewOptions = {}): Promise<{ [key: string]: string }> {
+    return (await this.#view<{ [key: string]: string }>('sortedRange', args, options)).result;
   }
 
   /** call `sortedRemove`. */

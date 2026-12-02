@@ -195,7 +195,15 @@ jobs:
       - name: Pack a dev-signed bundle (never publishable)
         run: |
           wasm=$(ls "$LOGIC"/res/*.wasm)
-          meroctl app pack "$LOGIC" --no-frontend --wasm "$wasm" --app-version 0.0.0 --out "dist/${{ matrix.app }}-dev.mpk"
+          # `frontend-connect` only applies to a served page, so a crate that
+          # declares it packs a placeholder one: its origins are still checked.
+          page=(--no-frontend)
+          if grep -q '^frontend-connect' "$LOGIC/Cargo.toml"; then
+            mkdir -p "$RUNNER_TEMP/page"
+            echo '<!doctype html><title>dev</title>' > "$RUNNER_TEMP/page/index.html"
+            page=(--frontend "$RUNNER_TEMP/page")
+          fi
+          meroctl app pack "$LOGIC" "${page[@]}" --wasm "$wasm" --app-version 0.0.0 --out "dist/${{ matrix.app }}-dev.mpk"
           meroctl app inspect "dist/${{ matrix.app }}-dev.mpk" > /dev/null
       # One leg saves (a key is write-once, so a second save is only a warning),
       # and only on main: a pull request's cache is visible to that PR alone,

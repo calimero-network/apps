@@ -19,15 +19,15 @@ export interface Block {
   id: string;
   kind: string;
   depth: number;
-  attrs: Record<string, string>;
+  attrs: { [key: string]: string };
   spans: Span[];
   ids: Run[];
 }
 
 /** The app type `Change`. */
 export type Change =
-  | { retain: number; attributes?: Record<string, string | null> | null }
-  | { insert: string; attributes?: Record<string, string | null> | null }
+  | { retain: number; attributes?: { [key: string]: string | null } | null }
+  | { insert: string; attributes?: { [key: string]: string | null } | null }
   | { delete: number };
 
 /** The app type `CommentView`. */
@@ -78,7 +78,7 @@ export interface Run {
 /** The app type `Span`. */
 export interface Span {
   text: string;
-  attributes: Record<string, string>;
+  attributes: { [key: string]: string };
 }
 
 /** The app type `TagView`. */

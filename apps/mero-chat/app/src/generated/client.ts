@@ -54,7 +54,7 @@ export interface MessageView {
   id: string;
   text: string;
   editedOn: string | null;
-  reactions: Record<string, string[]> | null;
+  reactions: { [key: string]: string[] } | null;
   deleted: boolean | null;
   threadCount: number;
   threadLastTimestamp: string;
