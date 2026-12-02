@@ -172,6 +172,12 @@ export interface AddActionArgs {
   sourceSeq?: number | null;
 }
 
+/** The arguments of `analyzeWithAi`. */
+export interface AnalyzeWithAiArgs {
+  meetingId: string;
+  model: string;
+}
+
 /** The arguments of `appendSegments`. */
 export interface AppendSegmentsArgs {
   meetingId: string;
@@ -336,6 +342,13 @@ export interface ActionChangedEvent {
   meetingId: string;
 }
 
+/** The fields of the event `ActionFailed`. */
+export interface ActionFailedEvent {
+  actionId: string;
+  method: string;
+  reason: string;
+}
+
 /** The fields of the event `InsightsChanged`. */
 export interface InsightsChangedEvent {
   meetingId: string;
@@ -356,6 +369,7 @@ export interface TranscriptChangedEvent {
 /** An event of the app, as a call's answer (`events`) and the event stream carry it. */
 export type AppEvent =
   | { kind: 'ActionChanged'; data: ActionChangedEvent }
+  | { kind: 'ActionFailed'; data: ActionFailedEvent }
   | { kind: 'InsightsChanged'; data: InsightsChangedEvent }
   | { kind: 'MeetingChanged'; data: MeetingChangedEvent }
   | { kind: 'TranscriptChanged'; data: TranscriptChangedEvent };
@@ -433,6 +447,8 @@ export interface AppTransport extends AppCallTransport {
 export interface MeroSylenceApi {
   /** call `addAction`. */
   addAction(args: AddActionArgs, options?: CallOptions): Promise<string>;
+  /** call `analyzeWithAi`. */
+  analyzeWithAi(args: AnalyzeWithAiArgs, options?: CallOptions): Promise<number>;
   /** call `appendSegments`. */
   appendSegments(args: AppendSegmentsArgs, options?: CallOptions): Promise<AppendResult>;
   /** call `attachAudio`. */
@@ -496,6 +512,8 @@ export interface MeroSylenceApi {
 export interface MeroSylenceRawApi {
   /** call `addAction`. */
   addAction(args: AddActionArgs, options?: CallOptions): Promise<CallAnswer<string>>;
+  /** call `analyzeWithAi`. */
+  analyzeWithAi(args: AnalyzeWithAiArgs, options?: CallOptions): Promise<CallAnswer<number>>;
   /** call `appendSegments`. */
   appendSegments(args: AppendSegmentsArgs, options?: CallOptions): Promise<CallAnswer<AppendResult>>;
   /** call `attachAudio`. */
@@ -570,6 +588,7 @@ export class MeroSylenceClient<T extends AppCallTransport = AppTransport> implem
     this.#after = options.after;
     this.raw = {
       addAction: (args, options = {}) => this.#call<string>('addAction', args, options),
+      analyzeWithAi: (args, options = {}) => this.#call<number>('analyzeWithAi', args, options),
       appendSegments: (args, options = {}) => this.#call<AppendResult>('appendSegments', args, options),
       attachAudio: (args, options = {}) => this.#call<MeetingView>('attachAudio', args, options),
       deleteMeeting: (args, options = {}) => this.#call<DeleteResult>('deleteMeeting', args, options),
@@ -630,6 +649,11 @@ export class MeroSylenceClient<T extends AppCallTransport = AppTransport> implem
   /** call `addAction`. */
   async addAction(args: AddActionArgs, options: CallOptions = {}): Promise<string> {
     return (await this.#call<string>('addAction', args, options)).result;
+  }
+
+  /** call `analyzeWithAi`. */
+  async analyzeWithAi(args: AnalyzeWithAiArgs, options: CallOptions = {}): Promise<number> {
+    return (await this.#call<number>('analyzeWithAi', args, options)).result;
   }
 
   /** call `appendSegments`. */

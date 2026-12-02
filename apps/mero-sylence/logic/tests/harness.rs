@@ -1311,3 +1311,131 @@ fn only_the_recorder_or_the_owner_names_lines_and_at_most_500_a_call() {
         .call("nameSegments", json!({ "meetingId": id, "names": many }));
     assert_eq!(code(over), "Invalid");
 }
+
+/// The model's answer to a request: a person when it was asked about one, else the meeting.
+fn model_answer(req: &calimero_sdk::testing::HttpRequest) -> calimero_sdk::testing::HttpResponse {
+    let body: Value = serde_json::from_slice(&req.body).expect("a JSON request");
+    let asked = body["messages"][0]["content"].as_str().unwrap_or_default();
+    let content = if asked.contains("one participant") {
+        json!({ "tone": "curious", "profile": "Asked about the launch date.",
+                "emotions": [{ "label": "curious", "share": 700 }, { "label": "joy", "share": 300 }],
+                "keyPoints": ["Launch on Friday"] })
+    } else {
+        json!({ "summary": "The team agreed to launch on Friday.",
+                "actions": [{ "text": "Send the deck", "assignee": "Eve" }] })
+    };
+    calimero_sdk::testing::HttpResponse {
+        status: 200,
+        headers: vec![("content-type".into(), "application/json".into())],
+        body: json!({ "choices": [{ "message": { "content": content.to_string() } }] })
+            .to_string()
+            .into_bytes(),
+    }
+}
+
+#[test]
+fn a_model_analyzes_a_meeting_and_its_answers_are_saved() {
+    let mut t = app();
+    let id = start(&mut t, "bob", "Launch sync");
+    let mut eve = seg(0, "others", "When do we launch?");
+    eve["name"] = json!("Eve Parker");
+    let mut john = seg(1, "others", "Friday. Eve, can you send the deck?");
+    john["name"] = json!("John");
+    append(&mut t, "bob", &id, vec![eve, john]);
+    t.mock_http("cloud-api.near.ai", model_answer);
+
+    // Only the recorder or the owner starts it; one request per person and one for the meeting.
+    let refused = t
+        .as_("cy")
+        .call("analyzeWithAi", json!({ "meetingId": id, "model": "m" }));
+    assert_eq!(code(refused), "Forbidden");
+    let queued = call(
+        &mut t,
+        "bob",
+        "analyzeWithAi",
+        json!({ "meetingId": id, "model": "m" }),
+    );
+    assert_eq!(queued, json!(3));
+    for result in t.run_started_actions() {
+        result.expect("each request answered and saved");
+    }
+
+    let insights = view(&mut t, "bob", "insights", json!({ "meetingId": id }));
+    let mut labels: Vec<&str> = insights["people"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["label"].as_str().unwrap())
+        .collect();
+    labels.sort_unstable();
+    assert_eq!(labels, ["Eve Parker", "John"]);
+    let eve = &insights["people"][0];
+    assert_eq!(eve["tone"], "curious");
+    // An emotion outside the groups is dropped.
+    assert_eq!(
+        eve["emotions"],
+        json!([{ "label": "curious", "share": 700 }])
+    );
+    assert_eq!(insights["model"], "m");
+
+    let meeting = view(&mut t, "bob", "getMeeting", json!({ "meetingId": id }));
+    assert_eq!(meeting["summary"], "The team agreed to launch on Friday.");
+    let actions = view(&mut t, "bob", "listActions", json!({ "meetingId": id }));
+    assert_eq!(actions.as_array().unwrap().len(), 1);
+    assert_eq!(actions[0]["text"], "Send the deck");
+    assert_eq!(actions[0]["assignee"], "Eve");
+
+    // Asked again, the same action item is not added twice.
+    call(
+        &mut t,
+        "bob",
+        "analyzeWithAi",
+        json!({ "meetingId": id, "model": "m" }),
+    );
+    for result in t.run_started_actions() {
+        result.expect("answered again");
+    }
+    let actions = view(&mut t, "bob", "listActions", json!({ "meetingId": id }));
+    assert_eq!(actions.as_array().unwrap().len(), 1);
+
+    // No client writes an answer itself.
+    let forged = t.as_("bob").call(
+        "saveAiSummary",
+        json!({ "meetingId": id, "summary": "forged", "actions": [] }),
+    );
+    assert_eq!(code(forged), "Forbidden");
+}
+
+#[test]
+fn a_model_error_saves_nothing() {
+    let mut t = app();
+    let id = start(&mut t, "bob", "Launch sync");
+    append(&mut t, "bob", &id, vec![seg(0, "you", "Hello")]);
+    t.mock_http("cloud-api.near.ai", |_| {
+        calimero_sdk::testing::HttpResponse {
+            status: 401,
+            headers: Vec::new(),
+            body: b"{\"error\":\"no key\"}".to_vec(),
+        }
+    });
+    call(
+        &mut t,
+        "bob",
+        "analyzeWithAi",
+        json!({ "meetingId": id, "model": "m" }),
+    );
+    for result in t.run_started_actions() {
+        let failure = format!(
+            "{:?}",
+            result.expect_err("the model's error ends the action")
+        );
+        assert!(failure.contains("401"), "{failure}");
+    }
+    let insights = view(&mut t, "bob", "insights", json!({ "meetingId": id }));
+    assert_eq!(insights, Value::Null);
+    let empty = start(&mut t, "bob", "Empty");
+    let none = t
+        .as_("bob")
+        .call("analyzeWithAi", json!({ "meetingId": empty, "model": "m" }));
+    assert_eq!(code(none), "Refused");
+}

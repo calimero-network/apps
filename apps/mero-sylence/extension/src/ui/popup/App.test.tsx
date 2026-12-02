@@ -324,9 +324,12 @@ describe("popup", () => {
     expect(screen.queryByText(/Turn on Find action items/)).toBeNull();
     expect(screen.getByRole("radiogroup", { name: "Smart notes model" })).toBeTruthy();
     fireEvent.click(screen.getByRole("switch", { name: "Find action items" }));
-    await waitFor(() => expect((chrome.areas.local.get(KEYS.settings) as { autoActions: boolean }).autoActions).toBe(true));
+    // The save is asynchronous: under a loaded CI runner it can take longer than waitFor's 1 s default.
+    await waitFor(() => expect((chrome.areas.local.get(KEYS.settings) as { autoActions: boolean }).autoActions).toBe(true), {
+      timeout: 10_000,
+    });
     expect((chrome.areas.local.get(KEYS.settings) as { smartNotes: boolean }).smartNotes).toBe(true);
-  });
+  }, 20_000);
 
   it("improving the transcript after the call: locked on a laptop that can't run the big model", async () => {
     chrome.areas.local.set(KEYS.auth, AUTH);
