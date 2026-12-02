@@ -1,0 +1,41 @@
+[package]
+name = "orders-agent"
+description = "A confidential support agent: it reads a shop's Confidential SQL as the customer who asked, files returns and keeps notes per customer"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+calimero-agent = { git = "https://github.com/calimero-network/mdma", rev = "75333f0a1fb2fdd47580ac3adee3cf02cb1bb82e" }
+calimero-sdk = { git = "https://github.com/calimero-network/core", tag = "1.0.0-rc.40" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+calimero-agent     = { git = "https://github.com/calimero-network/mdma", rev = "75333f0a1fb2fdd47580ac3adee3cf02cb1bb82e", features = ["testing"] }
+calimero-sdk       = { git = "https://github.com/calimero-network/core", tag = "1.0.0-rc.40", features = ["testing"] }
+calimero-app-build = { git = "https://github.com/calimero-network/core", tag = "1.0.0-rc.40" }
+serde_json = "1"
+
+[package.metadata.calimero]
+package = "com.calimero.orders-agent"
+name = "Orders Agent"
+description = "Answers a customer from the shop's records as that customer, files returns, and remembers what each customer asked for."
+author = "Calimero"
+category = "developer-tools"
+upgrades = "owner"
+min-runtime-version = "1.0.0-rc.40"
+
+# Private Inference is the agent's own; the orders dataset is the shop's, attached.
+[package.metadata.calimero.uses]
+inference = { package = "com.calimero.private-inference", range = ">=0.1.4, <0.2", mode = "create", methods = ["complete", "result", "forget"] }
+# Memory: the agent's own KV, used as the agent itself (no `methods`, so never delegated).
+memory    = { package = "com.calimero.confidential-kv",    range = ">=0.3.0, <0.4", mode = "create" }
+sql       = { package = "com.calimero.confidential-sql",  range = ">=0.1.0, <0.2", mode = "attach", methods = ["tables", "describe", "query", "execute"] }
+
+# Its own workspace: not one of the apps workspace's `apps/*/logic` contracts. It is a
+# `calimero:app` component on core 1.0 and the agent SDK (calimero-network/mdma #1146).
+[workspace]
