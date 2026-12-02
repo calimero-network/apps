@@ -4,9 +4,13 @@ import type { ActionView, Insights, SegmentView } from "./generated/client";
 import { PeopleCard } from "./PeopleCard";
 import { talkStats } from "./lib/stats";
 import { useAnalyze, type Analyze, type WorkerFactory } from "./useAnalyze";
+import { explainAiFailure, getAnalyzeWith } from "./lib/analyzeWith";
 import type { FromInsightsWorker, ToInsightsWorker } from "./ai/insightsProtocol";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+});
 
 const stats = talkStats(
   [
@@ -22,6 +26,7 @@ const analyze = (over: Partial<Analyze> = {}): Analyze => ({
   message: null,
   saved: null,
   canWrite: false,
+  engine: "local",
   run: vi.fn(async () => {}),
   cancel: vi.fn(),
   ...over,
@@ -64,11 +69,38 @@ describe("PeopleCard", () => {
   it("offers to analyze when nothing is saved", () => {
     const a = analyze();
     render(<PeopleCard insights={null} stats={stats} actions={[]} displayName={names} canAnalyze analyze={a} />);
-    expect(screen.getByText(/runs on this laptop/)).toBeTruthy();
+    // Local model by default: the transcript stays on this laptop.
+    expect(screen.getByRole("radio", { name: /Local model/ }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByTestId("analyze-note").textContent).toMatch(/Runs on this laptop/);
     expect(screen.getAllByTestId("person")).toHaveLength(2);
     fireEvent.click(screen.getByRole("button", { name: /Analyze/ }));
-    expect(a.run).toHaveBeenCalledWith({ useLlm: false });
+    expect(a.run).toHaveBeenCalledWith({ useLlm: false, engine: "local" });
     expect(screen.queryByLabelText(/Smart notes/)).toBeNull();
+  });
+
+  it("analyzes with NEAR AI when chosen, says the transcript is sent there, and keeps the choice", () => {
+    const a = analyze({ canWrite: true });
+    const first = render(<PeopleCard insights={null} stats={stats} actions={[]} displayName={names} canAnalyze analyze={a} />);
+    fireEvent.click(screen.getByRole("radio", { name: /NEAR AI/ }));
+    expect(screen.getByRole("radio", { name: /NEAR AI/ }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByTestId("analyze-note").textContent).toMatch(/transcript is sent to NEAR AI Cloud/);
+    // Smart notes are the local model's: not offered with NEAR AI.
+    expect(screen.queryByLabelText(/Smart notes/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Analyze/ }));
+    expect(a.run).toHaveBeenCalledWith({ useLlm: false, engine: "nearai" });
+    expect(getAnalyzeWith()).toBe("nearai");
+
+    first.unmount();
+    render(<PeopleCard insights={null} stats={stats} actions={[]} displayName={names} canAnalyze analyze={a} />);
+    expect(screen.getByRole("radio", { name: /NEAR AI/ }).getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(screen.getByRole("radio", { name: /Local model/ }));
+    expect(screen.getByLabelText(/Write profiles with Smart notes model/)).toBeTruthy();
+    expect(getAnalyzeWith()).toBe("local");
+  });
+
+  it("shows NEAR AI's progress without a percentage", () => {
+    render(<PeopleCard insights={null} stats={stats} actions={[]} displayName={names} canAnalyze analyze={analyze({ phase: "writing", engine: "nearai" })} />);
+    expect(screen.getByRole("status").textContent).toMatch(/NEAR AI is writing…/);
   });
 
   it("offers the writing model with WebGPU", () => {
@@ -76,7 +108,7 @@ describe("PeopleCard", () => {
     render(<PeopleCard insights={null} stats={stats} actions={[]} displayName={names} canAnalyze analyze={a} />);
     fireEvent.click(screen.getByLabelText(/Write profiles with Smart notes model/));
     fireEvent.click(screen.getByRole("button", { name: /Analyze/ }));
-    expect(a.run).toHaveBeenCalledWith({ useLlm: true });
+    expect(a.run).toHaveBeenCalledWith({ useLlm: true, engine: "local" });
   });
 
   it("shows progress and cancels", () => {
@@ -196,5 +228,119 @@ describe("useAnalyze", () => {
     act(() => result.current.cancel());
     await waitFor(() => expect(result.current.phase).toBe("idle"));
     expect(terminate).toHaveBeenCalled();
+  });
+
+  it("with NEAR AI asks the contract and finishes on the meeting's insights", async () => {
+    const analyzeWithAi = vi.fn(async () => 3);
+    const workspace = { act: async <T,>(fn: (c: never) => Promise<T>) => fn({ analyzeWithAi } as never) };
+    let listener: ((e: { kind: string; data: { meetingId: string } }) => void) | null = null;
+    const subscribe = vi.fn((fn: never) => {
+      listener = fn;
+      return () => {
+        listener = null;
+      };
+    });
+    const createWorker = vi.fn();
+    const { result } = renderHook(() =>
+      useAnalyze({
+        workspace: workspace as never,
+        meetingId: "m1",
+        segments: segs,
+        labelOf: (s) => s.name,
+        stats: segStats,
+        createWorker: createWorker as never,
+        subscribe: subscribe as never,
+        model: "qwen",
+      }),
+    );
+    let done!: Promise<void>;
+    act(() => {
+      done = result.current.run({ engine: "nearai" });
+    });
+    await waitFor(() => expect(analyzeWithAi).toHaveBeenCalledWith({ meetingId: "m1", model: "qwen" }));
+    await waitFor(() => expect(result.current.message).toMatch(/NEAR AI is reading the meeting \(3 requests\)/));
+    expect(result.current.phase).toBe("writing");
+    act(() => listener?.({ kind: "InsightsChanged", data: { meetingId: "other" } }));
+    expect(result.current.phase).toBe("writing");
+    await act(async () => {
+      listener?.({ kind: "InsightsChanged", data: { meetingId: "m1" } });
+      await done;
+    });
+    expect(result.current.phase).toBe("done");
+    expect(createWorker).not.toHaveBeenCalled();
+    expect(listener).toBeNull();
+  });
+
+  it("with NEAR AI says so when no answer comes, and needs a model", async () => {
+    const workspace = { act: async <T,>(fn: (c: never) => Promise<T>) => fn({ analyzeWithAi: async () => 3 } as never) };
+    const quiet = renderHook(() =>
+      useAnalyze({
+        workspace: workspace as never,
+        meetingId: "m1",
+        segments: segs,
+        labelOf: (s) => s.name,
+        stats: segStats,
+        subscribe: (() => () => undefined) as never,
+        model: "qwen",
+        waitMs: 10,
+      }),
+    );
+    await act(() => quiet.result.current.run({ engine: "nearai" }));
+    expect(quiet.result.current.phase).toBe("error");
+    expect(quiet.result.current.message).toMatch(/No answer from NEAR AI yet/);
+
+    const unnamed = renderHook(() =>
+      useAnalyze({ workspace: workspace as never, meetingId: "m1", segments: segs, labelOf: (s) => s.name, stats: segStats, model: "" }),
+    );
+    await act(() => unnamed.result.current.run({ engine: "nearai" }));
+    expect(unnamed.result.current.message).toMatch(/No NEAR AI model is set/);
+  });
+
+  it("with NEAR AI shows the node's reason when every request is refused", async () => {
+    let listener: ((e: { kind: string; data: Record<string, string> }) => void) | null = null;
+    const subscribe = (fn: never) => {
+      listener = fn;
+      return () => {
+        listener = null;
+      };
+    };
+    const refused = "secret NEAR_AI_API_KEY has no value for this app: its owner, its deployment or this node's operator sets it";
+    // The node refuses both requests while the call is answered.
+    const analyzeWithAi = vi.fn(async () => {
+      listener?.({ kind: "ActionFailed", data: { actionId: "1", method: "aiPerson", reason: refused } });
+      return 2;
+    });
+    const workspace = { act: async <T,>(fn: (c: never) => Promise<T>) => fn({ analyzeWithAi } as never) };
+    const { result } = renderHook(() =>
+      useAnalyze({ workspace: workspace as never, meetingId: "m1", segments: segs, labelOf: (s) => s.name, stats: segStats, subscribe: subscribe as never, model: "qwen" }),
+    );
+    let done!: Promise<void>;
+    act(() => {
+      done = result.current.run({ engine: "nearai" });
+    });
+    await waitFor(() => expect(analyzeWithAi).toHaveBeenCalled());
+    // Another action's failure is not Analyze's.
+    act(() => listener?.({ kind: "ActionFailed", data: { actionId: "2", method: "somethingElse", reason: "x" } }));
+    expect(result.current.phase).toBe("writing");
+    await act(async () => {
+      listener?.({ kind: "ActionFailed", data: { actionId: "3", method: "aiSummary", reason: refused } });
+      await done;
+    });
+    expect(result.current.phase).toBe("error");
+    expect(result.current.engine).toBe("nearai");
+    expect(result.current.message).toMatch(/no NEAR AI key \(NEAR_AI_API_KEY\)/);
+    expect(result.current.message).toMatch(/local model still works/);
+    expect(listener).toBeNull();
+  });
+});
+
+describe("explainAiFailure", () => {
+  it("says in words why the node refused NEAR AI", () => {
+    expect(explainAiFailure("NotApproved: https://cloud-api.near.ai/v1/chat/completions")).toMatch(/has not approved cloud-api.near.ai/);
+    expect(explainAiFailure("AwaitingApproval: https://cloud-api.near.ai/v1/")).toMatch(/has not approved it yet/);
+    expect(explainAiFailure("EgressOff: the organization turned egress off")).toMatch(/turned off requests outside/);
+    expect(explainAiFailure("this node's operator has not turned on outbound requests")).toMatch(/does not send requests outside/);
+    expect(explainAiFailure("its signed release declares no outbound prefix")).toMatch(/not a signed release/);
+    expect(explainAiFailure("the model answered 401: bad key")).toBe("NEAR AI did not answer: the model answered 401: bad key");
   });
 });

@@ -39,7 +39,10 @@
 //! `appendSegments` keeps the first copy of a number and skips the rest.
 
 use calimero_sdk::prelude::*;
+use calimero_sdk::Request;
 use serde::{Deserialize, Serialize};
+
+mod ai;
 
 /// Rows one storage read returns.
 const ROWS: u32 = 1_000;
@@ -402,6 +405,88 @@ pub struct DropResult {
 }
 
 // ── State ────────────────────────────────────────────────────────────────────
+
+/// One person's lines for the model (`aiPerson`): the meeting, the speaker key
+/// the insight is saved under, the name the model is told, and the lines.
+#[derive(Clone, Debug, Serialize, Deserialize, AbiType)]
+#[serde(rename_all = "camelCase")]
+pub struct PersonJob {
+    pub meeting_id: String,
+    pub key: String,
+    pub name: String,
+    pub model: String,
+    pub text: String,
+}
+
+/// The whole meeting for the model (`aiSummary`).
+#[derive(Clone, Debug, Serialize, Deserialize, AbiType)]
+#[serde(rename_all = "camelCase")]
+pub struct SummaryJob {
+    pub meeting_id: String,
+    pub model: String,
+    pub text: String,
+}
+
+/// An action's arguments by parameter name: `aiPerson(job)`, `aiSummary(job)`.
+#[derive(Serialize)]
+struct JobArg<'a, T> {
+    job: &'a T,
+}
+
+/// What `aiPerson` saves through `saveAiPerson`.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SavePerson<'a> {
+    meeting_id: &'a str,
+    model: &'a str,
+    person: PersonInsight,
+}
+
+/// What `aiSummary` saves through `saveAiSummary`.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SaveSummary<'a> {
+    meeting_id: &'a str,
+    summary: String,
+    actions: Vec<AiActionInput>,
+}
+
+/// An action item a model found, as `saveAiSummary` takes it.
+#[derive(Clone, Debug, Serialize, Deserialize, AbiType)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AiActionInput {
+    pub text: String,
+    pub assignee: String,
+}
+
+/// The name a speaker label was given (`setSpeakerName`), if any.
+fn alias_of(aliases: &[SpeakerName], label: &str) -> Option<String> {
+    aliases
+        .iter()
+        .find(|a| a.label == label)
+        .map(|a| a.name.clone())
+}
+
+/// One request to the model and its answer's content.
+fn ask_model(
+    ctx: &mut ActionCtx,
+    model: &str,
+    instructions: &str,
+    text: &str,
+) -> app::Result<String> {
+    let request = Request::post(ai::AI_ENDPOINT, ai::request_body(model, instructions, text))
+        .header("content-type", "application/json")
+        .header("idempotency-key", &ctx.key());
+    let response = ctx.fetch(&request)?;
+    if !(200..300).contains(&response.status) {
+        return Err(refused(format!(
+            "the model answered {}: {}",
+            response.status,
+            ai::cut(&String::from_utf8_lossy(&response.body), 200)
+        )));
+    }
+    ai::answer_content(&response.body).map_err(refused)
+}
 
 #[app::state(version = 1)]
 pub struct Sylence {
@@ -1174,6 +1259,213 @@ impl Sylence {
         };
         env::emit(Event::InsightsChanged { meeting_id }, Audience::All)?;
         Ok(saved)
+    }
+
+    /// Asks the model `model` about the meeting: one request per person for their
+    /// tone, emotions, profile and key points, and one for the summary and action
+    /// items, each an action whose answer is saved when it arrives
+    /// (`InsightsChanged`, `MeetingChanged`, `ActionChanged`). Answers how many
+    /// requests it queued. The node sends them only where the organization
+    /// approved the endpoint (`outbound` in Cargo.toml) and the deployment holds
+    /// `NEAR_AI_API_KEY`; otherwise each request fails and its starter gets
+    /// `ActionFailed` with the node's reason. The recorder or the instance's owner.
+    pub fn analyze_with_ai(&mut self, meeting_id: String, model: String) -> app::Result<u32> {
+        let row = self.editors(&meeting_id)?;
+        let model = clean("model", &model, MAX_MODEL, true)?;
+        let page = self.segments.prefix(
+            &[KeyPart::Str(meeting_id.clone())],
+            FindOpts::default().limit(MAX_SEGMENTS),
+        )?;
+        let mut people = ai::People::default();
+        let mut turns = Vec::new();
+        for (_, seg) in page.items {
+            let key = ai::speaker_key(&seg.speaker, &seg.name);
+            let shown = alias_of(&row.aliases, &key).unwrap_or_else(|| key.clone());
+            people.push(&key, &seg.text);
+            let text = seg.text.trim();
+            if !text.is_empty() {
+                turns.push(format!("{shown}: {text}"));
+            }
+        }
+        if turns.is_empty() {
+            return Err(refused("the meeting has no transcript to analyze"));
+        }
+        let mut queued = 0;
+        for key in people.order.iter().take(MAX_PEOPLE) {
+            let lines = &people.lines[key];
+            let name = match alias_of(&row.aliases, key) {
+                Some(alias) => alias,
+                None if key == "you" => "the person who recorded the meeting".to_owned(),
+                None if key == "others" => "the other participants, together".to_owned(),
+                None => key.clone(),
+            };
+            let job = PersonJob {
+                meeting_id: meeting_id.clone(),
+                key: key.clone(),
+                name,
+                model: model.clone(),
+                text: ai::fit_lines(lines, ai::MAX_AI_TEXT),
+            };
+            let _ = env::start_action("aiPerson", &JobArg { job: &job })?;
+            queued += 1;
+        }
+        let job = SummaryJob {
+            meeting_id,
+            model,
+            text: ai::fit_lines(&turns, ai::MAX_AI_TEXT),
+        };
+        let _ = env::start_action("aiSummary", &JobArg { job: &job })?;
+        Ok(queued + 1)
+    }
+
+    /// One person's request to the model; its answer goes to `saveAiPerson`.
+    #[app::action]
+    pub fn ai_person(ctx: &mut ActionCtx, job: PersonJob) -> app::Result<()> {
+        let content = ask_model(
+            ctx,
+            &job.model,
+            &ai::person_instructions(&job.name),
+            &job.text,
+        )?;
+        let answer = ai::parse_person(&content, MAX_EMOTIONS, MAX_KEY_POINTS).map_err(refused)?;
+        let person = PersonInsight {
+            label: job.key.clone(),
+            tone: ai::cut(&answer.tone, MAX_TONE),
+            profile: ai::cut(&answer.profile, MAX_PROFILE),
+            emotions: answer
+                .emotions
+                .into_iter()
+                .map(|e| EmotionShare {
+                    label: e.label,
+                    share: e.share,
+                })
+                .collect(),
+            key_points: answer
+                .key_points
+                .iter()
+                .map(|k| ai::cut(k, MAX_KEY_POINT))
+                .collect(),
+        };
+        ctx.call::<(), _>(
+            "saveAiPerson",
+            &SavePerson {
+                meeting_id: &job.meeting_id,
+                model: &job.model,
+                person,
+            },
+        )
+    }
+
+    /// The meeting's request to the model; its answer goes to `saveAiSummary`.
+    #[app::action]
+    pub fn ai_summary(ctx: &mut ActionCtx, job: SummaryJob) -> app::Result<()> {
+        let content = ask_model(ctx, &job.model, &ai::summary_instructions(), &job.text)?;
+        let answer = ai::parse_summary(&content).map_err(refused)?;
+        ctx.call::<(), _>(
+            "saveAiSummary",
+            &SaveSummary {
+                meeting_id: &job.meeting_id,
+                summary: ai::cut(&answer.summary, MAX_SUMMARY),
+                actions: answer
+                    .actions
+                    .into_iter()
+                    .map(|a| AiActionInput {
+                        text: ai::cut(&a.text, MAX_ACTION),
+                        assignee: ai::cut(&a.assignee, MAX_ASSIGNEE),
+                    })
+                    .collect(),
+            },
+        )
+    }
+
+    /// Saves one person the model described, replacing that person in the
+    /// meeting's insights. Only the app's own actions reach it, as their starter.
+    #[app::allow(action)]
+    pub fn save_ai_person(
+        &mut self,
+        meeting_id: String,
+        model: String,
+        person: PersonInsight,
+    ) -> app::Result<()> {
+        let caller = me()?;
+        let _ = self.editors(&meeting_id)?;
+        let model = clean("model", &model, MAX_MODEL, true)?;
+        let person = PersonInsight {
+            label: clean("label", &person.label, MAX_ASSIGNEE, true)?,
+            tone: clean("tone", &person.tone, MAX_TONE, false)?,
+            profile: clean("profile", &person.profile, MAX_PROFILE, false)?,
+            emotions: person
+                .emotions
+                .into_iter()
+                .take(MAX_EMOTIONS)
+                .map(|e| EmotionShare {
+                    label: ai::cut(&e.label, MAX_EMOTION),
+                    share: e.share.min(1_000),
+                })
+                .collect(),
+            key_points: person
+                .key_points
+                .into_iter()
+                .take(MAX_KEY_POINTS)
+                .map(|k| ai::cut(&k, MAX_KEY_POINT))
+                .filter(|k| !k.is_empty())
+                .collect(),
+        };
+        let mut people = self
+            .insights
+            .get(&meeting_id)?
+            .map(|i| i.people)
+            .unwrap_or_default();
+        people.retain(|p| p.label != person.label);
+        if people.len() >= MAX_PEOPLE {
+            return Err(invalid(format!("at most {MAX_PEOPLE} people")));
+        }
+        people.push(person);
+        let row = Insights {
+            model,
+            people,
+            updated_by: caller,
+            updated_at: env::time_now(),
+        };
+        let _ = self.insights.insert(&meeting_id, &row)?;
+        env::emit(Event::InsightsChanged { meeting_id }, Audience::All)?;
+        Ok(())
+    }
+
+    /// Saves the summary the model wrote and adds the action items it found
+    /// that the meeting does not have yet. Only the app's own actions reach it,
+    /// as their starter.
+    #[app::allow(action)]
+    pub fn save_ai_summary(
+        &mut self,
+        meeting_id: String,
+        summary: String,
+        actions: Vec<AiActionInput>,
+    ) -> app::Result<()> {
+        let mut row = self.editors(&meeting_id)?;
+        let summary = clean("summary", &summary, MAX_SUMMARY, false)?;
+        if !summary.is_empty() {
+            row.summary = summary;
+            let _ = self.meetings.insert(&meeting_id, &row)?;
+            env::emit(
+                Event::MeetingChanged {
+                    id: meeting_id.clone(),
+                },
+                Audience::All,
+            )?;
+        }
+        let have: std::collections::BTreeSet<String> = self
+            .list_actions(meeting_id.clone())?
+            .into_iter()
+            .map(|a| a.text.trim().to_lowercase())
+            .collect();
+        for a in actions.into_iter().take(ai::MAX_AI_ACTIONS) {
+            if have.contains(&a.text.trim().to_lowercase()) {
+                continue;
+            }
+            let _ = self.add_action(meeting_id.clone(), a.text, a.assignee, None)?;
+        }
+        Ok(())
     }
 
     /// How many more recordings the caller may keep (see [`MAX_RECORDINGS_PER_ACCOUNT`]).

@@ -6,6 +6,7 @@ import { assignedTo, TONE_GROUPS, type Tone } from "./lib/insights";
 import { EMOTION_MODEL } from "./ai/insightsProtocol";
 import { formatClock, formatWhen } from "./lib/transcript";
 import { speakerColor } from "./lib/playback";
+import { getAnalyzeWith, setAnalyzeWith, type AnalyzeWith } from "./lib/analyzeWith";
 import { Icon } from "./ui";
 import "./people.css";
 
@@ -30,10 +31,17 @@ const PHASE_TEXT: Record<Analyze["phase"], string> = {
   error: "",
 };
 
+/** What each choice of model does with the transcript, as the Analyze card says it. */
+const ENGINE_NOTE: Record<AnalyzeWith, string> = {
+  local: `Runs on this laptop: an emotion model of about ${EMOTION_MODEL.sizeMb} MB is downloaded once, and the transcript stays here.`,
+  nearai:
+    "The meeting's transcript is sent to NEAR AI Cloud, where a model writes each person's insights, the summary and the action items. The results are saved in this workspace.",
+};
+
 /**
  * Who was in the meeting and how they came across: per person, the tone, the
  * strongest emotions, a profile, their key points and their action items.
- * Without saved insights it offers to work them out on this laptop.
+ * Without saved insights it offers to work them out, with a local model or NEAR AI.
  */
 export function PeopleCard({
   insights,
@@ -65,6 +73,12 @@ export function PeopleCard({
   }, [stats, insights, byLabel]);
 
   const busy = analyze.phase !== "idle" && analyze.phase !== "done" && analyze.phase !== "error";
+  // Which model Analyze uses, kept per account in this browser.
+  const [engine, setEngine] = useState<AnalyzeWith>(getAnalyzeWith);
+  const choose = (next: AnalyzeWith) => {
+    setEngine(next);
+    setAnalyzeWith(next);
+  };
 
   if (!people.length && !canAnalyze) return null;
 
@@ -83,13 +97,11 @@ export function PeopleCard({
       {!insights && !busy && (
         <p className="empty people-intro">
           See each person&rsquo;s tone, a short profile and the points they made.
-          {canAnalyze
-            ? ` It runs on this laptop: an emotion model of about ${EMOTION_MODEL.sizeMb} MB is downloaded once, and the transcript stays here.`
-            : " The meeting's recorder can analyze it."}
+          {!canAnalyze && " The meeting's recorder can analyze it."}
         </p>
       )}
 
-      {canAnalyze && <AnalyzeControls analyze={analyze} again={!!insights} busy={busy} />}
+      {canAnalyze && <AnalyzeControls analyze={analyze} again={!!insights} busy={busy} engine={engine} onEngine={choose} />}
 
       {people.length > 0 && <PeopleTabs people={people} stats={stats} actions={actions} displayName={displayName} onSeek={onSeek} />}
     </section>
@@ -191,16 +203,30 @@ function PeopleTabs({
   );
 }
 
-function AnalyzeControls({ analyze, again, busy }: { analyze: Analyze; again: boolean; busy: boolean }) {
+function AnalyzeControls({
+  analyze,
+  again,
+  busy,
+  engine,
+  onEngine,
+}: {
+  analyze: Analyze;
+  again: boolean;
+  busy: boolean;
+  engine: AnalyzeWith;
+  onEngine: (engine: AnalyzeWith) => void;
+}) {
   const [useLlm, setUseLlm] = useState(false);
   if (busy) {
     const pct = Math.round(analyze.fraction * 100);
+    const nearAi = analyze.engine === "nearai";
+    const text = nearAi ? "NEAR AI is writing" : PHASE_TEXT[analyze.phase];
     return (
       <div className="analyze-progress" role="status" aria-live="polite">
         <div className="analyze-progress-row">
           <span>
-            {PHASE_TEXT[analyze.phase]}
-            {analyze.phase !== "saving" ? ` · ${pct}%` : "…"}
+            {text}
+            {analyze.phase !== "saving" && !nearAi ? ` · ${pct}%` : "…"}
           </span>
           <button type="button" className="btn small ghost" onClick={analyze.cancel}>
             Cancel
@@ -209,7 +235,7 @@ function AnalyzeControls({ analyze, again, busy }: { analyze: Analyze; again: bo
         <div
           className="analyze-bar"
           role="progressbar"
-          aria-label={PHASE_TEXT[analyze.phase]}
+          aria-label={text}
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={pct}
@@ -220,23 +246,40 @@ function AnalyzeControls({ analyze, again, busy }: { analyze: Analyze; again: bo
     );
   }
   return (
-    <div className="analyze-controls">
-      <button type="button" className={`btn small${again ? " ghost" : " primary"}`} onClick={() => void analyze.run({ useLlm })}>
-        <Icon name="wave" size={14} /> {again ? "Re-analyze" : "Analyze"}
-      </button>
-      {analyze.canWrite && (
-        <label className="analyze-llm">
-          <input type="checkbox" checked={useLlm} onChange={(e) => setUseLlm(e.target.checked)} />
-          Write profiles with Smart notes model
-        </label>
-      )}
-      {analyze.phase === "done" && !analyze.message && <span className="dim">Saved for everyone in the workspace.</span>}
-      {analyze.message && (
-        <span className={analyze.phase === "error" ? "err" : "dim"} role={analyze.phase === "error" ? "alert" : undefined}>
-          {analyze.message}
+    <>
+      <div className="analyze-with">
+        <span className="dim" id="analyze-with-label">
+          Model
         </span>
-      )}
-    </div>
+        <div className="segmented" role="radiogroup" aria-labelledby="analyze-with-label">
+          {(["local", "nearai"] as const).map((v) => (
+            <button key={v} type="button" role="radio" aria-checked={engine === v} className={engine === v ? "active" : ""} onClick={() => onEngine(v)}>
+              <Icon name={v === "local" ? "monitor" : "sparkle"} size={12} /> {v === "local" ? "Local model" : "NEAR AI"}
+            </button>
+          ))}
+        </div>
+      </div>
+      <p className="dim analyze-note" data-testid="analyze-note">
+        {ENGINE_NOTE[engine]}
+      </p>
+      <div className="analyze-controls">
+        <button type="button" className={`btn small${again ? " ghost" : " primary"}`} onClick={() => void analyze.run({ useLlm: engine === "local" && useLlm, engine })}>
+          <Icon name="wave" size={14} /> {again ? "Re-analyze" : "Analyze"}
+        </button>
+        {engine === "local" && analyze.canWrite && (
+          <label className="analyze-llm">
+            <input type="checkbox" checked={useLlm} onChange={(e) => setUseLlm(e.target.checked)} />
+            Write profiles with Smart notes model
+          </label>
+        )}
+        {analyze.phase === "done" && !analyze.message && <span className="dim">Saved for everyone in the workspace.</span>}
+        {analyze.message && (
+          <span className={analyze.phase === "error" ? "err" : "dim"} role={analyze.phase === "error" ? "alert" : undefined}>
+            {analyze.message}
+          </span>
+        )}
+      </div>
+    </>
   );
 }
 

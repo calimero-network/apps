@@ -127,8 +127,10 @@ const FAQ: { q: string; a: ReactNode }[] = [
     a: (
       <p>
         For each person in a meeting: talk time and share, words, turns, longest stretch, pace and questions asked.
-        Choose Analyze for more: each person's tone, a short profile, their key points and their action items. The
-        models run on your laptop, and only their results are saved to the workspace.
+        Choose Analyze for more: each person's tone, a short profile, their key points and their action items. With
+        Local model, the models run on your laptop and only their results are saved to the workspace. With NEAR AI, the
+        meeting's transcript is sent to a model on NEAR AI Cloud, which also writes a summary and the action items it
+        finds; the results are saved to the workspace. Local model is the default, and the choice is kept for you.
       </p>
     ),
   },
@@ -146,7 +148,7 @@ const FAQ: { q: string; a: ReactNode }[] = [
     a: (
       <p>
         An experimental option, off by default, that writes a summary and action items after the call. It uses a small
-        AI model that also runs on your laptop.
+        AI model that also runs on your laptop. Analyze with NEAR AI writes them too, from the meeting's transcript.
       </p>
     ),
   },
@@ -246,8 +248,9 @@ function Privacy() {
         <h2>Third parties</h2>
         <p>
           The models download from Hugging Face (huggingface.co). Hugging Face sees your IP address and which file was
-          downloaded, never audio or transcripts. Nothing else is sent to third parties. Sylence has no ads and no
-          analytics, and does not sell data.
+          downloaded, never audio or transcripts. If you choose NEAR AI for Analyze, that meeting's transcript is sent to
+          NEAR AI Cloud (cloud-api.near.ai), which writes the insights, summary and action items; with Local model it is
+          not. Nothing else is sent to third parties. Sylence has no ads and no analytics, and does not sell data.
         </p>
         <h2>Deleting data</h2>
         <p>

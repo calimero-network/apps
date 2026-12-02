@@ -1,0 +1,68 @@
+/**
+ * Which model writes a meeting's people insights, summary and action items:
+ *
+ * - `local`: models on this laptop (`useAnalyze`), the default. The transcript stays here.
+ * - `nearai`: a model on NEAR AI Cloud, which the contract asks (`analyzeWithAi`). The
+ *   transcript is sent there. The node sends those requests only where the organization
+ *   approved the endpoint and the deployment holds a NEAR AI key; otherwise each one
+ *   fails with the node's reason (`ActionFailed`), which `explainAiFailure` puts in words.
+ *
+ * The choice is kept per cluster and account in this browser.
+ */
+import { scopedKey } from "./workspaceStore";
+
+export type AnalyzeWith = "local" | "nearai";
+
+/** The model NEAR AI is asked for, from the build's `VITE_SYLENCE_AI_MODEL`. */
+export const DEFAULT_AI_MODEL = "Qwen/Qwen3.6-35B-A3B-FP8";
+export const AI_MODEL: string = String(import.meta.env.VITE_SYLENCE_AI_MODEL ?? "").trim() || DEFAULT_AI_MODEL;
+
+const KEY = "analyze-with";
+
+export function getAnalyzeWith(): AnalyzeWith {
+  try {
+    return localStorage.getItem(scopedKey(KEY)) === "nearai" ? "nearai" : "local";
+  } catch {
+    return "local";
+  }
+}
+
+export function setAnalyzeWith(value: AnalyzeWith): void {
+  try {
+    localStorage.setItem(scopedKey(KEY), value);
+  } catch {
+    /* kept for this page only */
+  }
+}
+
+/** The actions `analyzeWithAi` starts; their failures are the ones Analyze reports. */
+export const isAiAction = (method: string) => /^ai_?(person|summary)$/i.test(method);
+
+/**
+ * What a failed NEAR AI request means, from the reason the node gave
+ * (`ActionFailed.reason`): a missing key, an endpoint the organization has not
+ * approved, outbound requests turned off, or the model's own error.
+ */
+export function explainAiFailure(reason: string): string {
+  const r = reason.trim();
+  if (/NEAR_AI_API_KEY/.test(r) && /no value/i.test(r)) {
+    return "This deployment has no NEAR AI key (NEAR_AI_API_KEY), so nothing was sent. Whoever runs the deployment sets it.";
+  }
+  if (/NotApproved:/.test(r)) {
+    return "Your organization has not approved cloud-api.near.ai for Sylence, so nothing was sent. Ask its owner to approve it.";
+  }
+  if (/AwaitingApproval:/.test(r)) {
+    return "This version of Sylence asks to reach cloud-api.near.ai, and your organization's owner has not approved it yet, so nothing was sent.";
+  }
+  if (/EgressOff:/.test(r)) {
+    return "Your organization turned off requests outside the workspace, so nothing was sent to NEAR AI.";
+  }
+  if (/operator has not turned on outbound/i.test(r)) {
+    return "This node does not send requests outside, so nothing was sent to NEAR AI.";
+  }
+  if (/no signed release|declares no outbound/i.test(r)) {
+    return "This copy of Sylence is not a signed release that may reach NEAR AI, so nothing was sent.";
+  }
+  const cut = r.length > 200 ? `${r.slice(0, 200)}…` : r;
+  return `NEAR AI did not answer: ${cut || "no reason given"}`;
+}

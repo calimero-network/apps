@@ -58,6 +58,52 @@
       "public": false,
       "returns": "string"
     },
+    "aiPerson": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "One person's request to the model; its answer goes to `saveAiPerson`.",
+      "kind": "action",
+      "params": [
+        [
+          "job",
+          "PersonJob"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "aiSummary": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The meeting's request to the model; its answer goes to `saveAiSummary`.",
+      "kind": "action",
+      "params": [
+        [
+          "job",
+          "SummaryJob"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "analyzeWithAi": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Asks the model `model` about the meeting: one request per person for their\ntone, emotions, profile and key points, and one for the summary and action\nitems, each an action whose answer is saved when it arrives\n(`InsightsChanged`, `MeetingChanged`, `ActionChanged`). Answers how many\nrequests it queued. The node sends them only where the organization\napproved the endpoint (`outbound` in Cargo.toml) and the deployment holds\n`NEAR_AI_API_KEY`; otherwise each request fails and its starter gets\n`ActionFailed` with the node's reason. The recorder or the instance's owner.",
+      "kind": "call",
+      "params": [
+        [
+          "meetingId",
+          "string"
+        ],
+        [
+          "model",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "u32"
+    },
     "appendSegments": {
       "allowSystem": false,
       "confirm": false,
@@ -364,6 +410,52 @@
       "public": false,
       "returns": "MeetingView"
     },
+    "saveAiPerson": {
+      "allowAction": true,
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Saves one person the model described, replacing that person in the\nmeeting's insights. Only the app's own actions reach it, as their starter.",
+      "kind": "call",
+      "params": [
+        [
+          "meetingId",
+          "string"
+        ],
+        [
+          "model",
+          "string"
+        ],
+        [
+          "person",
+          "PersonInsight"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "saveAiSummary": {
+      "allowAction": true,
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Saves the summary the model wrote and adds the action items it found\nthat the meeting does not have yet. Only the app's own actions reach it,\nas their starter.",
+      "kind": "call",
+      "params": [
+        [
+          "meetingId",
+          "string"
+        ],
+        [
+          "summary",
+          "string"
+        ],
+        [
+          "actions",
+          "list<AiActionInput>"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
     "search": {
       "allowSystem": false,
       "confirm": false,
@@ -576,6 +668,19 @@
         [
           "updatedAt",
           "u64"
+        ]
+      ],
+      "kind": "record"
+    },
+    "AiActionInput": {
+      "fields": [
+        [
+          "text",
+          "string"
+        ],
+        [
+          "assignee",
+          "string"
         ]
       ],
       "kind": "record"
@@ -805,6 +910,31 @@
       ],
       "kind": "record"
     },
+    "PersonJob": {
+      "fields": [
+        [
+          "meetingId",
+          "string"
+        ],
+        [
+          "key",
+          "string"
+        ],
+        [
+          "name",
+          "string"
+        ],
+        [
+          "model",
+          "string"
+        ],
+        [
+          "text",
+          "string"
+        ]
+      ],
+      "kind": "record"
+    },
     "SearchHit": {
       "fields": [
         [
@@ -958,6 +1088,23 @@
         ],
         [
           "name",
+          "string"
+        ]
+      ],
+      "kind": "record"
+    },
+    "SummaryJob": {
+      "fields": [
+        [
+          "meetingId",
+          "string"
+        ],
+        [
+          "model",
+          "string"
+        ],
+        [
+          "text",
           "string"
         ]
       ],

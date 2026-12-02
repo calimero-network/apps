@@ -150,7 +150,8 @@ export function MeetingBody({
   onBack,
   focusSeq,
 }: {
-  workspace: Pick<Workspace, "act">;
+  /** What the page writes with, and its events (Analyze with NEAR AI waits on them). */
+  workspace: Pick<Workspace, "act"> & Partial<Pick<Workspace, "subscribe">>;
   /** Where the recording is read from; without it there is no player. */
   recordingBlobs?: Workspace["blobs"];
   meeting: MeetingView;
@@ -212,7 +213,7 @@ export function MeetingBody({
     [segments, findWords, who, labelOf],
   );
 
-  const analyze = useAnalyze({ workspace, meetingId: m.id, segments, labelOf, stats });
+  const analyze = useAnalyze({ workspace, meetingId: m.id, segments, labelOf, stats, subscribe: workspace.subscribe });
 
   // ── playback ──
   const noBlobs = useMemo(() => ({ appId: "", upload: () => Promise.reject(new Error("no workspace")), download: () => Promise.reject(new Error("no workspace")) }), []);
