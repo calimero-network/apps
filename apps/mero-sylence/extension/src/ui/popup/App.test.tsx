@@ -319,17 +319,17 @@ describe("popup", () => {
     chrome.areas.local.set(KEYS.settings, { ...DEFAULT_SETTINGS, autoActions: false, smartNotes: true });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
-    expect((await screen.findByRole("switch", { name: "Find action items" })).getAttribute("aria-checked")).toBe("false");
+    // The switch stays disabled (and reads "off") until the laptop's downloaded models are checked.
+    const actions = await screen.findByRole("switch", { name: "Find action items" });
+    await waitFor(() => expect(actions).toHaveProperty("disabled", false));
+    expect(actions.getAttribute("aria-checked")).toBe("false");
     expect(screen.getByRole("switch", { name: "Smart notes and summary" }).getAttribute("aria-checked")).toBe("true");
     expect(screen.queryByText(/Turn on Find action items/)).toBeNull();
     expect(screen.getByRole("radiogroup", { name: "Smart notes model" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("switch", { name: "Find action items" }));
-    // The save is asynchronous: under a loaded CI runner it can take longer than waitFor's 1 s default.
-    await waitFor(() => expect((chrome.areas.local.get(KEYS.settings) as { autoActions: boolean }).autoActions).toBe(true), {
-      timeout: 10_000,
-    });
+    fireEvent.click(actions);
+    await waitFor(() => expect((chrome.areas.local.get(KEYS.settings) as { autoActions: boolean }).autoActions).toBe(true));
     expect((chrome.areas.local.get(KEYS.settings) as { smartNotes: boolean }).smartNotes).toBe(true);
-  }, 20_000);
+  });
 
   it("improving the transcript after the call: locked on a laptop that can't run the big model", async () => {
     chrome.areas.local.set(KEYS.auth, AUTH);
