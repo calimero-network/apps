@@ -53,7 +53,7 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
 archive="meroctl_$target.tar.gz"
-if ! curl -fsSL --retry 3 -o "$tmp/SHA256SUMS" "$BASE/SHA256SUMS"; then
+if ! curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors -o "$tmp/SHA256SUMS" "$BASE/SHA256SUMS"; then
   echo "release $TAG has no SHA256SUMS at $BASE (is it released?)" >&2
   exit 1
 fi
@@ -62,7 +62,7 @@ if [ -z "$want" ]; then
   echo "release $TAG lists no $archive in its SHA256SUMS" >&2
   exit 1
 fi
-curl -fsSL --retry 3 -o "$tmp/$archive" "$BASE/$archive"
+curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors -o "$tmp/$archive" "$BASE/$archive"
 got="$(sha256 "$tmp/$archive")"
 if [ "$got" != "$want" ]; then
   echo "$archive does not match release $TAG's SHA256SUMS (got $got, want $want)" >&2

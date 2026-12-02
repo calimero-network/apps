@@ -287,8 +287,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/merod" && cd "$RUNNER_TEMP/merod"
           base="https://github.com/calimero-network/core/releases/download/$TAG"
           asset=merod_x86_64-unknown-linux-gnu.tar.gz
-          curl -fsSL --retry 3 -o "$asset" "$base/$asset"
-          curl -fsSL --retry 3 -o SHA256SUMS "$base/SHA256SUMS"
+          curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors -o "$asset" "$base/$asset"
+          curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors -o SHA256SUMS "$base/SHA256SUMS"
           grep -E "  $asset\$" SHA256SUMS | sha256sum -c -
           tar -xzf "$asset" merod
           ./merod --version
@@ -366,8 +366,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/merod" && cd "$RUNNER_TEMP/merod"
           base="https://github.com/calimero-network/core/releases/download/$TAG"
           asset=merod_x86_64-unknown-linux-gnu.tar.gz
-          curl -fsSL --retry 3 -o "$asset" "$base/$asset"
-          curl -fsSL --retry 3 -o SHA256SUMS "$base/SHA256SUMS"
+          curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors -o "$asset" "$base/$asset"
+          curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors -o SHA256SUMS "$base/SHA256SUMS"
           grep -E "  $asset\$" SHA256SUMS | sha256sum -c -
           tar -xzf "$asset" merod
           ./merod --version
@@ -452,8 +452,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/merod" && cd "$RUNNER_TEMP/merod"
           base="https://github.com/calimero-network/core/releases/download/$TAG"
           asset=merod_x86_64-unknown-linux-gnu.tar.gz
-          curl -fsSL --retry 3 -o "$asset" "$base/$asset"
-          curl -fsSL --retry 3 -o SHA256SUMS "$base/SHA256SUMS"
+          curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors -o "$asset" "$base/$asset"
+          curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors -o SHA256SUMS "$base/SHA256SUMS"
           grep -E "  $asset\$" SHA256SUMS | sha256sum -c -
           tar -xzf "$asset" merod
           ./merod --version
