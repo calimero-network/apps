@@ -217,7 +217,7 @@ jobs:
         run: |
           set -euo pipefail
           tgz="$RUNNER_TEMP/traefik.tgz"
-          curl -fsSL --retry 8 --retry-delay 5 --retry-max-time 180 \
+          curl -fsSL --retry 8 --retry-delay 5 --retry-max-time 180 --retry-all-errors \
             --retry-all-errors --connect-timeout 20 --max-time 300 \
             "https://github.com/traefik/traefik/releases/download/v${TRAEFIK_VERSION}/traefik_v${TRAEFIK_VERSION}_linux_amd64.tar.gz" \
             -o "$tgz"
@@ -367,8 +367,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/merod" && cd "$RUNNER_TEMP/merod"
           base="https://github.com/calimero-network/core/releases/download/$TAG"
           asset=merod_x86_64-unknown-linux-gnu.tar.gz
-          curl -fsSL --retry 3 -o "$asset" "$base/$asset"
-          curl -fsSL --retry 3 -o SHA256SUMS "$base/SHA256SUMS"
+          curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors -o "$asset" "$base/$asset"
+          curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors -o SHA256SUMS "$base/SHA256SUMS"
           grep -E "  $asset\$" SHA256SUMS | sha256sum -c -
           tar -xzf "$asset" merod
           ./merod --version

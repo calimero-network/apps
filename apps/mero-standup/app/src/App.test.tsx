@@ -519,6 +519,8 @@ describe("App", () => {
       const invites = pendingIn(storage, { token: "tok-9" });
       render(<App deps={deps(client)} storage={storage} invites={invites} />);
       await screen.findByTestId("accept-dialog");
+      // The team opened last comes back on its own; a menu opened before it would close with the picker.
+      await screen.findByTestId("team-name");
       fireEvent.click(screen.getByLabelText("account menu"));
       fireEvent.click(screen.getByText("Log out"));
       await screen.findByTestId("signin-passkey");
