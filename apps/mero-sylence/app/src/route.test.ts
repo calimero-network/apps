@@ -9,6 +9,17 @@ describe("routes", () => {
     expect(routeHash({ page: "meeting", id: "ab12" })).toBe("#/m/ab12");
   });
 
+  it("reads a shared excerpt's address, and keeps a damaged one on the excerpt page", () => {
+    const token = "pl_" + "A".repeat(43);
+    const id = "0123456789abcdef0123456789abcdef";
+    const target = { app: "KTjVV79cWHJgWutwUiJLMA", token, shareId: id };
+    expect(parseRoute(`#/s/KTjVV79cWHJgWutwUiJLMA/${token}/${id}`)).toEqual({ page: "shared", target });
+    expect(routeHash({ page: "shared", target })).toBe(`#/s/KTjVV79cWHJgWutwUiJLMA/${token}/${id}`);
+    expect(parseRoute(`#/s/KTjVV79cWHJgWutwUiJLMA/${token}`)).toEqual({ page: "shared", target: null });
+    expect(parseRoute("#/s/")).toEqual({ page: "shared", target: null });
+    expect(routeHash({ page: "shared", target: null })).toBe("#/s");
+  });
+
   it("reads the extension's links, which name the workspace", () => {
     expect(linkedWorkspace("#/w/KTjVV79cWHJgWutwUiJLMA/m/ab12")).toBe("KTjVV79cWHJgWutwUiJLMA");
     expect(parseRoute("#/w/KTjVV79cWHJgWutwUiJLMA/m/ab12")).toEqual({ page: "meeting", id: "ab12" });

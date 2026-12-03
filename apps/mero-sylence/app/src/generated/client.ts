@@ -146,6 +146,41 @@ export interface SegmentView {
   edited: boolean;
 }
 
+/** The app type `ShareLinkStatus`. */
+export interface ShareLinkStatus {
+  enabled: boolean;
+  token: string | null;
+}
+
+/** The app type `ShareView`. */
+export interface ShareView {
+  id: string;
+  meetingId: string;
+  createdBy: string;
+  createdAt: string;
+  expiresAt: string;
+  lines: number;
+}
+
+/** The app type `SharedExcerpt`. */
+export interface SharedExcerpt {
+  title: string;
+  platform: string;
+  startedAt: string;
+  sharedAt: string;
+  sharedBy: string;
+  expiresAt: string;
+  speakers: string[];
+  lines: number;
+}
+
+/** The app type `SharedLine`. */
+export interface SharedLine {
+  voice: number;
+  startMs: number | null;
+  text: string;
+}
+
 /** The app type `Speaker`. */
 export interface Speaker {
   speaker: string;
@@ -239,6 +274,11 @@ export interface ListActionsArgs {
   meetingId: string;
 }
 
+/** The arguments of `listShares`. */
+export interface ListSharesArgs {
+  meetingId: string;
+}
+
 /** The arguments of `markNotified`. */
 export interface MarkNotifiedArgs {
   meetingId: string;
@@ -284,6 +324,13 @@ export interface SetInsightsArgs {
   insights: InsightsInput;
 }
 
+/** The arguments of `setShareLink`. */
+export interface SetShareLinkArgs {
+  link: string;
+  token: string;
+  expiresAt: string;
+}
+
 /** The arguments of `setSpeakerName`. */
 export interface SetSpeakerNameArgs {
   meetingId: string;
@@ -297,6 +344,29 @@ export interface SetSummaryArgs {
   summary: string;
 }
 
+/** The arguments of `shareLines`. */
+export interface ShareLinesArgs {
+  meetingId: string;
+  seqs: number[];
+  includeNames: boolean;
+  includeTimes: boolean;
+  youName: string;
+  sharedBy: string;
+  expiresInDays: number;
+}
+
+/** The arguments of `sharedExcerpt`. */
+export interface SharedExcerptArgs {
+  shareId: string;
+}
+
+/** The arguments of `sharedLines`. */
+export interface SharedLinesArgs {
+  shareId: string;
+  offset: number;
+  limit: number;
+}
+
 /** The arguments of `startMeeting`. */
 export interface StartMeetingArgs {
   title: string;
@@ -304,6 +374,11 @@ export interface StartMeetingArgs {
   url: string;
   model: string;
   language: string;
+}
+
+/** The arguments of `stopSharing`. */
+export interface StopSharingArgs {
+  shareId: string;
 }
 
 /** The arguments of `transcript`. */
@@ -359,6 +434,16 @@ export interface MeetingChangedEvent {
   id: string;
 }
 
+/** The fields of the event `ShareLinkChanged`. */
+export interface ShareLinkChangedEvent {
+  enabled: boolean;
+}
+
+/** The fields of the event `SharesChanged`. */
+export interface SharesChangedEvent {
+  meetingId: string;
+}
+
 /** The fields of the event `TranscriptChanged`. */
 export interface TranscriptChangedEvent {
   from: number;
@@ -372,6 +457,8 @@ export type AppEvent =
   | { kind: 'ActionFailed'; data: ActionFailedEvent }
   | { kind: 'InsightsChanged'; data: InsightsChangedEvent }
   | { kind: 'MeetingChanged'; data: MeetingChangedEvent }
+  | { kind: 'ShareLinkChanged'; data: ShareLinkChangedEvent }
+  | { kind: 'SharesChanged'; data: SharesChangedEvent }
   | { kind: 'TranscriptChanged'; data: TranscriptChangedEvent };
 
 /** Options of a call. */
@@ -453,6 +540,8 @@ export interface MeroSylenceApi {
   appendSegments(args: AppendSegmentsArgs, options?: CallOptions): Promise<AppendResult>;
   /** call `attachAudio`. */
   attachAudio(args: AttachAudioArgs, options?: CallOptions): Promise<MeetingView>;
+  /** call `clearShareLink`. */
+  clearShareLink(options?: CallOptions): Promise<string | null>;
   /** call `deleteMeeting`. */
   deleteMeeting(args: DeleteMeetingArgs, options?: CallOptions): Promise<DeleteResult>;
   /** call `dropSegments`. */
@@ -471,6 +560,8 @@ export interface MeroSylenceApi {
   listActions(args: ListActionsArgs, options?: ViewOptions): Promise<ActionView[]>;
   /** view `listMeetings`. */
   listMeetings(options?: ViewOptions): Promise<MeetingView[]>;
+  /** view `listShares`. */
+  listShares(args: ListSharesArgs, options?: ViewOptions): Promise<ShareView[]>;
   /** call `markNotified`. */
   markNotified(args: MarkNotifiedArgs, options?: CallOptions): Promise<MeetingView>;
   /** view `myAccount`. */
@@ -493,12 +584,24 @@ export interface MeroSylenceApi {
   setActionDone(args: SetActionDoneArgs, options?: CallOptions): Promise<ActionView>;
   /** call `setInsights`. */
   setInsights(args: SetInsightsArgs, options?: CallOptions): Promise<Insights | null>;
+  /** call `setShareLink`. */
+  setShareLink(args: SetShareLinkArgs, options?: CallOptions): Promise<ShareLinkStatus>;
   /** call `setSpeakerName`. */
   setSpeakerName(args: SetSpeakerNameArgs, options?: CallOptions): Promise<MeetingView>;
   /** call `setSummary`. */
   setSummary(args: SetSummaryArgs, options?: CallOptions): Promise<MeetingView>;
+  /** call `shareLines`. */
+  shareLines(args: ShareLinesArgs, options?: CallOptions): Promise<string>;
+  /** view `shareLinkStatus`. */
+  shareLinkStatus(options?: ViewOptions): Promise<ShareLinkStatus>;
+  /** view `sharedExcerpt`; public. */
+  sharedExcerpt(args: SharedExcerptArgs, options?: ViewOptions): Promise<SharedExcerpt>;
+  /** view `sharedLines`; public. */
+  sharedLines(args: SharedLinesArgs, options?: ViewOptions): Promise<SharedLine[]>;
   /** call `startMeeting`. */
   startMeeting(args: StartMeetingArgs, options?: CallOptions): Promise<string>;
+  /** call `stopSharing`. */
+  stopSharing(args: StopSharingArgs, options?: CallOptions): Promise<null>;
   /** view `transcript`. */
   transcript(args: TranscriptArgs, options?: ViewOptions): Promise<TranscriptPage>;
   /** The app's events from log index `from`, then live, until `signal` aborts. */
@@ -518,6 +621,8 @@ export interface MeroSylenceRawApi {
   appendSegments(args: AppendSegmentsArgs, options?: CallOptions): Promise<CallAnswer<AppendResult>>;
   /** call `attachAudio`. */
   attachAudio(args: AttachAudioArgs, options?: CallOptions): Promise<CallAnswer<MeetingView>>;
+  /** call `clearShareLink`. */
+  clearShareLink(options?: CallOptions): Promise<CallAnswer<string | null>>;
   /** call `deleteMeeting`. */
   deleteMeeting(args: DeleteMeetingArgs, options?: CallOptions): Promise<CallAnswer<DeleteResult>>;
   /** call `dropSegments`. */
@@ -536,6 +641,8 @@ export interface MeroSylenceRawApi {
   listActions(args: ListActionsArgs, options?: ViewOptions): Promise<ViewAnswer<ActionView[]>>;
   /** view `listMeetings`. */
   listMeetings(options?: ViewOptions): Promise<ViewAnswer<MeetingView[]>>;
+  /** view `listShares`. */
+  listShares(args: ListSharesArgs, options?: ViewOptions): Promise<ViewAnswer<ShareView[]>>;
   /** call `markNotified`. */
   markNotified(args: MarkNotifiedArgs, options?: CallOptions): Promise<CallAnswer<MeetingView>>;
   /** view `myAccount`. */
@@ -558,12 +665,24 @@ export interface MeroSylenceRawApi {
   setActionDone(args: SetActionDoneArgs, options?: CallOptions): Promise<CallAnswer<ActionView>>;
   /** call `setInsights`. */
   setInsights(args: SetInsightsArgs, options?: CallOptions): Promise<CallAnswer<Insights | null>>;
+  /** call `setShareLink`. */
+  setShareLink(args: SetShareLinkArgs, options?: CallOptions): Promise<CallAnswer<ShareLinkStatus>>;
   /** call `setSpeakerName`. */
   setSpeakerName(args: SetSpeakerNameArgs, options?: CallOptions): Promise<CallAnswer<MeetingView>>;
   /** call `setSummary`. */
   setSummary(args: SetSummaryArgs, options?: CallOptions): Promise<CallAnswer<MeetingView>>;
+  /** call `shareLines`. */
+  shareLines(args: ShareLinesArgs, options?: CallOptions): Promise<CallAnswer<string>>;
+  /** view `shareLinkStatus`. */
+  shareLinkStatus(options?: ViewOptions): Promise<ViewAnswer<ShareLinkStatus>>;
+  /** view `sharedExcerpt`; public. */
+  sharedExcerpt(args: SharedExcerptArgs, options?: ViewOptions): Promise<ViewAnswer<SharedExcerpt>>;
+  /** view `sharedLines`; public. */
+  sharedLines(args: SharedLinesArgs, options?: ViewOptions): Promise<ViewAnswer<SharedLine[]>>;
   /** call `startMeeting`. */
   startMeeting(args: StartMeetingArgs, options?: CallOptions): Promise<CallAnswer<string>>;
+  /** call `stopSharing`. */
+  stopSharing(args: StopSharingArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** view `transcript`. */
   transcript(args: TranscriptArgs, options?: ViewOptions): Promise<ViewAnswer<TranscriptPage>>;
 }
@@ -591,6 +710,7 @@ export class MeroSylenceClient<T extends AppCallTransport = AppTransport> implem
       analyzeWithAi: (args, options = {}) => this.#call<number>('analyzeWithAi', args, options),
       appendSegments: (args, options = {}) => this.#call<AppendResult>('appendSegments', args, options),
       attachAudio: (args, options = {}) => this.#call<MeetingView>('attachAudio', args, options),
+      clearShareLink: (options = {}) => this.#call<string | null>('clearShareLink', {}, options),
       deleteMeeting: (args, options = {}) => this.#call<DeleteResult>('deleteMeeting', args, options),
       dropSegments: (args, options = {}) => this.#call<DropResult>('dropSegments', args, options),
       editAction: (args, options = {}) => this.#call<ActionView>('editAction', args, options),
@@ -600,6 +720,7 @@ export class MeroSylenceClient<T extends AppCallTransport = AppTransport> implem
       insights: (args, options = {}) => this.#view<Insights | null>('insights', args, options),
       listActions: (args, options = {}) => this.#view<ActionView[]>('listActions', args, options),
       listMeetings: (options = {}) => this.#view<MeetingView[]>('listMeetings', {}, options),
+      listShares: (args, options = {}) => this.#view<ShareView[]>('listShares', args, options),
       markNotified: (args, options = {}) => this.#call<MeetingView>('markNotified', args, options),
       myAccount: (options = {}) => this.#view<string>('myAccount', {}, options),
       nameSegments: (args, options = {}) => this.#call<number>('nameSegments', args, options),
@@ -611,9 +732,15 @@ export class MeroSylenceClient<T extends AppCallTransport = AppTransport> implem
       search: (args, options = {}) => this.#view<SearchResult>('search', args, options),
       setActionDone: (args, options = {}) => this.#call<ActionView>('setActionDone', args, options),
       setInsights: (args, options = {}) => this.#call<Insights | null>('setInsights', args, options),
+      setShareLink: (args, options = {}) => this.#call<ShareLinkStatus>('setShareLink', args, options),
       setSpeakerName: (args, options = {}) => this.#call<MeetingView>('setSpeakerName', args, options),
       setSummary: (args, options = {}) => this.#call<MeetingView>('setSummary', args, options),
+      shareLines: (args, options = {}) => this.#call<string>('shareLines', args, options),
+      shareLinkStatus: (options = {}) => this.#view<ShareLinkStatus>('shareLinkStatus', {}, options),
+      sharedExcerpt: (args, options = {}) => this.#view<SharedExcerpt>('sharedExcerpt', args, options),
+      sharedLines: (args, options = {}) => this.#view<SharedLine[]>('sharedLines', args, options),
       startMeeting: (args, options = {}) => this.#call<string>('startMeeting', args, options),
+      stopSharing: (args, options = {}) => this.#call<null>('stopSharing', args, options),
       transcript: (args, options = {}) => this.#view<TranscriptPage>('transcript', args, options),
     };
   }
@@ -666,6 +793,11 @@ export class MeroSylenceClient<T extends AppCallTransport = AppTransport> implem
     return (await this.#call<MeetingView>('attachAudio', args, options)).result;
   }
 
+  /** call `clearShareLink`. */
+  async clearShareLink(options: CallOptions = {}): Promise<string | null> {
+    return (await this.#call<string | null>('clearShareLink', {}, options)).result;
+  }
+
   /** call `deleteMeeting`. */
   async deleteMeeting(args: DeleteMeetingArgs, options: CallOptions = {}): Promise<DeleteResult> {
     return (await this.#call<DeleteResult>('deleteMeeting', args, options)).result;
@@ -709,6 +841,11 @@ export class MeroSylenceClient<T extends AppCallTransport = AppTransport> implem
   /** view `listMeetings`. */
   async listMeetings(options: ViewOptions = {}): Promise<MeetingView[]> {
     return (await this.#view<MeetingView[]>('listMeetings', {}, options)).result;
+  }
+
+  /** view `listShares`. */
+  async listShares(args: ListSharesArgs, options: ViewOptions = {}): Promise<ShareView[]> {
+    return (await this.#view<ShareView[]>('listShares', args, options)).result;
   }
 
   /** call `markNotified`. */
@@ -766,6 +903,11 @@ export class MeroSylenceClient<T extends AppCallTransport = AppTransport> implem
     return (await this.#call<Insights | null>('setInsights', args, options)).result;
   }
 
+  /** call `setShareLink`. */
+  async setShareLink(args: SetShareLinkArgs, options: CallOptions = {}): Promise<ShareLinkStatus> {
+    return (await this.#call<ShareLinkStatus>('setShareLink', args, options)).result;
+  }
+
   /** call `setSpeakerName`. */
   async setSpeakerName(args: SetSpeakerNameArgs, options: CallOptions = {}): Promise<MeetingView> {
     return (await this.#call<MeetingView>('setSpeakerName', args, options)).result;
@@ -776,9 +918,34 @@ export class MeroSylenceClient<T extends AppCallTransport = AppTransport> implem
     return (await this.#call<MeetingView>('setSummary', args, options)).result;
   }
 
+  /** call `shareLines`. */
+  async shareLines(args: ShareLinesArgs, options: CallOptions = {}): Promise<string> {
+    return (await this.#call<string>('shareLines', args, options)).result;
+  }
+
+  /** view `shareLinkStatus`. */
+  async shareLinkStatus(options: ViewOptions = {}): Promise<ShareLinkStatus> {
+    return (await this.#view<ShareLinkStatus>('shareLinkStatus', {}, options)).result;
+  }
+
+  /** view `sharedExcerpt`; public. */
+  async sharedExcerpt(args: SharedExcerptArgs, options: ViewOptions = {}): Promise<SharedExcerpt> {
+    return (await this.#view<SharedExcerpt>('sharedExcerpt', args, options)).result;
+  }
+
+  /** view `sharedLines`; public. */
+  async sharedLines(args: SharedLinesArgs, options: ViewOptions = {}): Promise<SharedLine[]> {
+    return (await this.#view<SharedLine[]>('sharedLines', args, options)).result;
+  }
+
   /** call `startMeeting`. */
   async startMeeting(args: StartMeetingArgs, options: CallOptions = {}): Promise<string> {
     return (await this.#call<string>('startMeeting', args, options)).result;
+  }
+
+  /** call `stopSharing`. */
+  async stopSharing(args: StopSharingArgs, options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('stopSharing', args, options)).result;
   }
 
   /** view `transcript`. */

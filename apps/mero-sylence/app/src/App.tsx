@@ -11,6 +11,7 @@ import { Landing, LandingPage } from "./Landing";
 import { screenKey, useScrollReset } from "./lib/scrollReset";
 import { MeetingPage } from "./MeetingPage";
 import { MeetingsList } from "./MeetingsList";
+import { SharedExcerptPage } from "./SharedExcerpt";
 import { UploadRecording } from "./UploadRecording";
 import { forgetWorkspaceRecordings, pruneRecordings } from "./useRecording";
 import { OpenActions } from "./OpenActions";
@@ -211,6 +212,9 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (t: Theme) => voi
   useEffect(() => {
     if (signedIn) setSigningIn(false);
   }, [signedIn]);
+  // A shared excerpt reads the same for everyone, signed in or out: the page calls the
+  // workspace as its share link's anonymous visitor, never as the signed-in account.
+  if (route.page === "shared") return <SharedExcerptPage target={route.target} theme={theme} setTheme={setTheme} />;
   // Signed in, `#/home` is the landing page with the way back to the dashboard.
   if (route.page === "home" && signedIn) {
     return <Landing onDashboard={() => go({ page: "meetings" })} />;

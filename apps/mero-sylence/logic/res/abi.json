@@ -25,6 +25,12 @@
     "MeetingChanged": {
       "id": "string"
     },
+    "ShareLinkChanged": {
+      "enabled": "bool"
+    },
+    "SharesChanged": {
+      "meetingId": "string"
+    },
     "TranscriptChanged": {
       "from": "u32",
       "meetingId": "string",
@@ -147,6 +153,15 @@
       ],
       "public": false,
       "returns": "MeetingView"
+    },
+    "clearShareLink": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Turns public sharing off and returns the link's key (to revoke at\ncore), or `None` when it was off. Every share stops answering; they\nanswer again if the same link is set back. The instance's owner only.",
+      "kind": "call",
+      "params": [],
+      "public": false,
+      "returns": "option<string>"
     },
     "deleteMeeting": {
       "allowSystem": false,
@@ -304,6 +319,20 @@
       "params": [],
       "public": false,
       "returns": "list<MeetingView>"
+    },
+    "listShares": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "A meeting's shares that still answer, newest first.",
+      "kind": "view",
+      "params": [
+        [
+          "meetingId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "list<ShareView>"
     },
     "markNotified": {
       "allowSystem": false,
@@ -510,6 +539,28 @@
       "public": false,
       "returns": "option<Insights>"
     },
+    "setShareLink": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Turns public sharing on: `link` is the key (hex) of a public link of\nthis instance the caller made at core, `token` its token and\n`expiresAt` its expiry (ms, 0 for none). Replaces an earlier one, whose\nshares then answer no longer. The instance's owner only.",
+      "kind": "call",
+      "params": [
+        [
+          "link",
+          "string"
+        ],
+        [
+          "token",
+          "string"
+        ],
+        [
+          "expiresAt",
+          "u64"
+        ]
+      ],
+      "public": false,
+      "returns": "ShareLinkStatus"
+    },
     "setSpeakerName": {
       "allowSystem": false,
       "confirm": false,
@@ -550,6 +601,89 @@
       "public": false,
       "returns": "MeetingView"
     },
+    "shareLines": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Stores a snapshot of lines `seqs` of a meeting for anyone with the\nworkspace's share link and returns its id (16 random bytes, hex).\n`includeNames` keeps who spoke (else \"Speaker 1\", …), `includeTimes`\neach line's minute; `youName` is how the recorder's own lines read when\nno name was given to them, `sharedBy` how the page names the sharer\n(may be empty). `expiresInDays` 1–365, 0 until stopped. Any account\nthat reaches the app; at most 500 lines, 30 shares an hour\nand 500 kept at once per account.",
+      "kind": "call",
+      "params": [
+        [
+          "meetingId",
+          "string"
+        ],
+        [
+          "seqs",
+          "list<u32>"
+        ],
+        [
+          "includeNames",
+          "bool"
+        ],
+        [
+          "includeTimes",
+          "bool"
+        ],
+        [
+          "youName",
+          "string"
+        ],
+        [
+          "sharedBy",
+          "string"
+        ],
+        [
+          "expiresInDays",
+          "u32"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "shareLinkStatus": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Whether the workspace shares, and the token its share addresses carry.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "ShareLinkStatus"
+    },
+    "sharedExcerpt": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Share `shareId`'s heading: title, platform, date, sharer, speakers\nand how many lines it holds. Public: the workspace share link's\nvisitors only; any share it may not read (unknown, stopped, expired,\nor through another link) gets the same refusal. A view's clock is the\nworkspace's newest change, so a share past its expiry stops answering\nat the workspace's next write; stopping one, or turning sharing off,\nstops it at once.",
+      "kind": "view",
+      "params": [
+        [
+          "shareId",
+          "string"
+        ]
+      ],
+      "public": true,
+      "returns": "SharedExcerpt"
+    },
+    "sharedLines": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Lines `offset..offset + limit` of share `shareId` (limit 1–200), in\ncall order. Public, with the same checks as `sharedExcerpt`.",
+      "kind": "view",
+      "params": [
+        [
+          "shareId",
+          "string"
+        ],
+        [
+          "offset",
+          "u32"
+        ],
+        [
+          "limit",
+          "u32"
+        ]
+      ],
+      "public": true,
+      "returns": "list<SharedLine>"
+    },
     "startMeeting": {
       "allowSystem": false,
       "confirm": false,
@@ -580,6 +714,20 @@
       "public": false,
       "returns": "string"
     },
+    "stopSharing": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Stops a share: its address answers no longer. Its author, the\nmeeting's recorder or the instance's owner.",
+      "kind": "call",
+      "params": [
+        [
+          "shareId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
     "transcript": {
       "allowSystem": false,
       "confirm": false,
@@ -605,28 +753,42 @@
   },
   "state": {
     "fields": {
+      "accountShares": "set",
       "actions": "unorderedMap",
       "audioOwner": "unorderedMap",
       "byTime": "set",
       "deleting": "set",
       "insights": "unorderedMap",
       "meetingActions": "set",
+      "meetingShares": "set",
       "meetings": "unorderedMap",
       "openActions": "set",
       "recorded": "set",
-      "segments": "unorderedMap"
+      "segments": "unorderedMap",
+      "shareHours": "unorderedMap",
+      "shareLines": "unorderedMap",
+      "shareLink": "unorderedMap",
+      "sharePurge": "set",
+      "shares": "unorderedMap"
     },
     "search": {
+      "accountShares": [],
       "actions": [],
       "audioOwner": [],
       "byTime": [],
       "deleting": [],
       "insights": [],
       "meetingActions": [],
+      "meetingShares": [],
       "meetings": [],
       "openActions": [],
       "recorded": [],
-      "segments": []
+      "segments": [],
+      "shareHours": [],
+      "shareLines": [],
+      "shareLink": [],
+      "sharePurge": [],
+      "shares": []
     },
     "version": 1
   },
@@ -1063,6 +1225,102 @@
         [
           "edited",
           "bool"
+        ]
+      ],
+      "kind": "record"
+    },
+    "ShareLinkStatus": {
+      "fields": [
+        [
+          "enabled",
+          "bool"
+        ],
+        [
+          "token",
+          "option<string>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "ShareView": {
+      "fields": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "meetingId",
+          "string"
+        ],
+        [
+          "createdBy",
+          "string"
+        ],
+        [
+          "createdAt",
+          "u64"
+        ],
+        [
+          "expiresAt",
+          "u64"
+        ],
+        [
+          "lines",
+          "u32"
+        ]
+      ],
+      "kind": "record"
+    },
+    "SharedExcerpt": {
+      "fields": [
+        [
+          "title",
+          "string"
+        ],
+        [
+          "platform",
+          "string"
+        ],
+        [
+          "startedAt",
+          "u64"
+        ],
+        [
+          "sharedAt",
+          "u64"
+        ],
+        [
+          "sharedBy",
+          "string"
+        ],
+        [
+          "expiresAt",
+          "u64"
+        ],
+        [
+          "speakers",
+          "list<string>"
+        ],
+        [
+          "lines",
+          "u32"
+        ]
+      ],
+      "kind": "record"
+    },
+    "SharedLine": {
+      "fields": [
+        [
+          "voice",
+          "u32"
+        ],
+        [
+          "startMs",
+          "option<u32>"
+        ],
+        [
+          "text",
+          "string"
         ]
       ],
       "kind": "record"

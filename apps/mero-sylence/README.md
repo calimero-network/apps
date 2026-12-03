@@ -36,6 +36,35 @@ apps/mero-sylence/
   session.
 - **Analyze** works out each person's tone, profile and key points with a **Local model** (in the
   browser, the default) or with **Cloud AI**. With Cloud AI the transcript is sent to Cloud AI.
+- **Shared excerpts** are stored in the workspace and readable by anyone with their link until
+  they are stopped or expire (below).
+
+## Shared excerpts
+
+On a meeting page, **Select** picks lines (Shift-click for a range) and **Share** stores a
+snapshot of them in the workspace and gives a short link,
+`<origin>/#/s/<workspace>/<token>/<share id>`. Anyone with it reads those lines, with names,
+minutes, the meeting's title, platform and date, without an account. Nothing else of the meeting
+is in it, and later edits to the transcript do not change it.
+
+- **One public link per workspace.** Sharing uses one of core's public links of the app instance.
+  The workspace's owner turns it on from the share dialog (a passkey step:
+  `publicLinkCreate`, label "Sylence shared excerpts", 30 calls a minute per reader), and the
+  contract records it (`setShareLink`). Only someone who may change the workspace's access can
+  make it, and the organization must allow public links (otherwise core answers
+  `409 PUBLIC_LINKS_OFF`, and the dialog says to allow them in Calimero Home). Turning it off
+  (`clearShareLink`, then the link is revoked at core) stops every share at once.
+- **Each share has its own random id** (16 bytes). The reader's page calls the workspace as the
+  link's anonymous visitor (mero-js `useVisitor`, a seed kept in local storage), and can call only
+  `sharedExcerpt` and `sharedLines`, which answer only through the recorded link. An unknown,
+  stopped or expired share, or another link, gets the same "no longer works".
+- **Who stops a share:** whoever made it, the meeting's recorder or the workspace's owner. Deleting
+  a meeting removes its shares. A share lives 7 days, 30 days or until stopped. Views run on the
+  workspace's latest change, so an expired share stops answering at the next write to the
+  workspace; stopping it is immediate.
+- **Limits:** 500 lines (250,000 characters) per share, 30 shares an hour and 500 kept at once per
+  account (the contract); core limits each reader to 30 calls a minute (`429`), and the reader's
+  page never retries on its own. The page reads a share in pages of 200 lines.
 
 ## Analyze with Cloud AI
 
@@ -91,12 +120,21 @@ step-ups the extension needs go through `#native-approve` the same way.
 | `listActions(meetingId)` | view | anyone who reaches the app | oldest first |
 | `openActions()` | view | anyone who reaches the app | every item not done, across meetings |
 | `myAccount()` | view | anyone signed in | |
+| `setShareLink(link, token, expiresAt)` | call | the workspace's owner | records the workspace's public link (made at core first) |
+| `clearShareLink()` | call | the workspace's owner | turns sharing off; returns the link's key to revoke at core |
+| `shareLinkStatus()` | view | anyone who reaches the app | `{ enabled, token }` |
+| `shareLines(meetingId, seqs, includeNames, includeTimes, youName, sharedBy, expiresInDays)` | call | anyone who reaches the app | stores a snapshot of up to 500 lines; returns its id |
+| `stopSharing(shareId)` | call | its author, the meeting's recorder or the workspace's owner | |
+| `listShares(meetingId)` | view | anyone who reaches the app | the meeting's live shares, newest first, without their lines |
+| `sharedExcerpt(shareId)` | view, public | the share link's visitors | title, platform, date, sharer, speakers, line count |
+| `sharedLines(shareId, offset, limit)` | view, public | the share link's visitors | up to 200 lines from `offset` |
 
 Events: `MeetingChanged { id }`, `TranscriptChanged { meetingId, from, to }`,
-`ActionChanged { id, meetingId }`. The page re-reads only the lines a `TranscriptChanged` names.
+`ActionChanged { id, meetingId }`, `SharesChanged { meetingId }`, `ShareLinkChanged { enabled }`. The page re-reads only the lines a `TranscriptChanged` names.
 
 Limits: 10,000 segments per meeting (about eight hours), 4,000 characters per segment, 500 action
-items per meeting. API keys act for their account; link visitors and signed-out callers are refused.
+items per meeting. API keys act for their account; signed-out callers are refused, and link visitors reach only
+`sharedExcerpt` and `sharedLines`.
 
 ## Run it
 
