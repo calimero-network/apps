@@ -30,6 +30,23 @@
 //! | name a speaker, save the people insights | the meeting's recorder or the instance's owner |
 //! | add an action item, tick it off, edit it | any account that reaches the app |
 //! | remove an action item | its author, the meeting's recorder or the instance's owner |
+//! | turn public sharing on or off (`setShareLink`, `clearShareLink`) | the instance's owner |
+//! | share lines of a meeting (`shareLines`) | any account that reaches the app |
+//! | stop a share | its author, the meeting's recorder or the instance's owner |
+//! | read a share (`sharedExcerpt`) | a visitor of the workspace's share link |
+//!
+//! # Shared excerpts
+//!
+//! A share is a snapshot of lines someone picked from a meeting, stored here,
+//! that anyone holding its address can read without an account. The address
+//! carries the workspace, the token of the workspace's one share link and the
+//! share's random id. The share link is one of core's public links of the
+//! instance: its owner makes it with a passkey and records it here
+//! (`setShareLink`); core admits the token's holders as anonymous visitors
+//! (`Caller::Visitor`), limits how often each may call, and lets them call only
+//! `sharedExcerpt`, the one `#[app::public]` method. A share answers only
+//! through the link recorded here, and an unknown, stopped or expired id
+//! answers the same refusal as a wrong one.
 //!
 //! # Segments
 //!
@@ -101,6 +118,26 @@ const MAX_KEY_POINTS: usize = 8;
 const MAX_KEY_POINT: usize = 400;
 const MAX_EMOTIONS: usize = 8;
 const MAX_EMOTION: usize = 40;
+
+/// Lines one share may hold.
+pub const MAX_SHARE_LINES: usize = 500;
+/// Characters of text one share may hold in all.
+pub const MAX_SHARE_CHARS: usize = 250_000;
+/// Shares one account may make in a clock hour.
+pub const MAX_SHARES_PER_HOUR: u32 = 30;
+/// Shares one account may keep at once (stopped and expired ones do not count).
+pub const MAX_SHARES_PER_ACCOUNT: u32 = 500;
+/// The longest a share may live, in days; 0 is until stopped.
+const MAX_SHARE_DAYS: u32 = 365;
+/// A public link's key: 32 bytes, hex.
+const LINK_KEY_HEX: usize = 64;
+const MAX_SHARE_NAME: usize = 80;
+/// Lines one `sharedLines` page may hold.
+const MAX_SHARE_PAGE: u32 = 200;
+const HOUR_MS: u64 = 3_600_000;
+const DAY_MS: u64 = 86_400_000;
+/// What a visitor is told for every share it may not read.
+const GONE: &str = "this link no longer works";
 
 /// The speakers a segment may name.
 pub const SPEAKERS: [&str; 2] = ["you", "others"];
@@ -404,6 +441,102 @@ pub struct DropResult {
     pub remaining: u32,
 }
 
+/// The workspace's share link: one of core's public links of the instance.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShareLinkRow {
+    /// The link's key (hex), as core answered it.
+    pub link: String,
+    /// The link's token: members put it in the addresses they share.
+    pub token: String,
+    /// ms; 0 for none.
+    pub expires_at: u64,
+    pub created_by: String,
+    pub created_at: u64,
+}
+
+/// One shared line, a row of its own under `(shareId, index)`.
+#[derive(Clone, Debug, Serialize, Deserialize, AbiType)]
+#[serde(rename_all = "camelCase")]
+pub struct SharedLine {
+    /// Who spoke: an index into the share's `speakers` (0 first to speak).
+    pub voice: u32,
+    /// ms from the start of the call; `None` when times were left out.
+    pub start_ms: Option<u32>,
+    pub text: String,
+}
+
+/// A share as it is stored: a snapshot, never read from the meeting again.
+/// Its lines are rows of their own (`share_lines`).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShareRow {
+    pub meeting_id: String,
+    pub created_by: String,
+    /// How the sharer is named on the page; may be empty.
+    pub shared_by: String,
+    pub created_at: u64,
+    /// ms; 0 until stopped.
+    pub expires_at: u64,
+    pub title: String,
+    pub platform: String,
+    pub started_at: u64,
+    /// Who spoke, in the order they first did: names, or "Speaker N" when names were left out.
+    pub speakers: Vec<String>,
+    pub lines: u32,
+}
+
+/// Shares one account made in one clock hour.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShareHour {
+    pub hour: u64,
+    pub count: u32,
+}
+
+/// Whether the workspace shares, and the token members put in share addresses.
+#[derive(Clone, Debug, Serialize, AbiType)]
+#[serde(rename_all = "camelCase")]
+pub struct ShareLinkStatus {
+    pub enabled: bool,
+    pub token: Option<String>,
+}
+
+/// A share as members list it: never its lines.
+#[derive(Clone, Debug, Serialize, AbiType)]
+#[serde(rename_all = "camelCase")]
+pub struct ShareView {
+    pub id: String,
+    pub meeting_id: String,
+    pub created_by: String,
+    #[serde(with = "calimero_sdk::json::u64_str")]
+    pub created_at: u64,
+    /// 0 until stopped.
+    #[serde(with = "calimero_sdk::json::u64_str")]
+    pub expires_at: u64,
+    pub lines: u32,
+}
+
+/// What a share link's visitor reads first: the snapshot's heading; its
+/// lines come in pages (`sharedLines`).
+#[derive(Clone, Debug, Serialize, AbiType)]
+#[serde(rename_all = "camelCase")]
+pub struct SharedExcerpt {
+    pub title: String,
+    pub platform: String,
+    #[serde(with = "calimero_sdk::json::u64_str")]
+    pub started_at: u64,
+    #[serde(with = "calimero_sdk::json::u64_str")]
+    pub shared_at: u64,
+    /// How the sharer is named; may be empty.
+    pub shared_by: String,
+    /// 0 until stopped.
+    #[serde(with = "calimero_sdk::json::u64_str")]
+    pub expires_at: u64,
+    pub speakers: Vec<String>,
+    pub lines: u32,
+}
+
 // ── State ────────────────────────────────────────────────────────────────────
 
 /// One person's lines for the model (`aiPerson`): the meeting, the speaker key
@@ -510,6 +643,20 @@ pub struct Sylence {
     recorded: Set<(String, String)>,
     /// The meeting each recording blob belongs to: one blob, one meeting.
     audio_owner: UnorderedMap<String, String>,
+    /// The workspace's share link, under the key `link`; absent while sharing is off.
+    share_link: UnorderedMap<String, ShareLinkRow>,
+    /// Shares by id.
+    shares: UnorderedMap<String, ShareRow>,
+    /// A share's lines by `(shareId, index)`.
+    share_lines: UnorderedMap<(String, u32), SharedLine>,
+    /// Shares stopped, expired or deleted whose lines are still to remove.
+    share_purge: Set<String>,
+    /// `(meetingId, shareId)`: a meeting's shares.
+    meeting_shares: Set<(String, String)>,
+    /// `(account, shareId)`: the shares each account keeps.
+    account_shares: Set<(String, String)>,
+    /// Shares each account made this clock hour.
+    share_hours: UnorderedMap<String, ShareHour>,
 }
 
 #[app::error]
@@ -539,6 +686,10 @@ pub enum Event {
     ActionChanged { id: String, meeting_id: String },
     /// A meeting's people insights were saved or cleared.
     InsightsChanged { meeting_id: String },
+    /// A share of the meeting was made or stopped.
+    SharesChanged { meeting_id: String },
+    /// Public sharing was turned on or off.
+    ShareLinkChanged { enabled: bool },
 }
 
 fn invalid(message: impl Into<String>) -> AppError {
@@ -589,6 +740,65 @@ fn clean(field: &str, value: &str, max: usize, required: bool) -> app::Result<St
         return Err(invalid(format!("{field} is longer than {max} characters")));
     }
     Ok(value.to_owned())
+}
+
+/// The share link a visitor came through, or `Forbidden` for any other caller.
+fn visitor_link() -> app::Result<String> {
+    match env::caller() {
+        Caller::Visitor { link, .. } => Ok(link.trim().to_lowercase()),
+        _ => Err(forbidden("open this excerpt through its shared link")),
+    }
+}
+
+/// The key the share link is kept under.
+const SHARE_LINK: &str = "link";
+
+fn is_token(token: &str) -> bool {
+    (16..=128).contains(&token.len())
+        && token
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+fn share_view(id: String, row: &ShareRow) -> ShareView {
+    ShareView {
+        id,
+        meeting_id: row.meeting_id.clone(),
+        created_by: row.created_by.clone(),
+        created_at: row.created_at,
+        expires_at: row.expires_at,
+        lines: row.lines,
+    }
+}
+
+fn expired(expires_at: u64, now: u64) -> bool {
+    expires_at != 0 && expires_at <= now
+}
+
+/// A speaker key as the page makes it (`speakerKey`): the name the call page
+/// showed, cleaned, else `you` or `others`.
+fn speaker_key(speaker: &str, name: &str) -> String {
+    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    // Early extension builds saved Meet's name twice ("Eve ParkerEve Parker"):
+    // the shortest prefix of 2+ characters the rest repeats (after spaces).
+    let chars: Vec<char> = name.chars().collect();
+    let name = (2..=chars.len() / 2)
+        .find_map(|k| {
+            let rest: Vec<char> = chars[k..]
+                .iter()
+                .copied()
+                .skip_while(|c| c.is_whitespace())
+                .collect();
+            (rest == chars[..k]).then(|| chars[..k].iter().collect::<String>())
+        })
+        .unwrap_or(name);
+    if !name.is_empty() {
+        name
+    } else if speaker == "you" {
+        "you".to_owned()
+    } else {
+        "others".to_owned()
+    }
 }
 
 fn random_id() -> String {
@@ -974,6 +1184,7 @@ impl Sylence {
                 let _ = self.meeting_actions.remove(&key)?;
             }
             let _ = self.insights.remove(&meeting_id)?;
+            self.remove_meeting_shares(&meeting_id)?;
             let _ = self
                 .recorded
                 .remove(&(row.recorder.clone(), meeting_id.clone()))?;
@@ -994,6 +1205,7 @@ impl Sylence {
             &[KeyPart::Str(meeting_id.clone())],
             FindOpts::default().limit(DELETE_BATCH),
         )?;
+        let removed = page.items.len() as u32;
         for (key, _) in page.items {
             let _ = self.segments.remove(&key)?;
         }
@@ -1005,10 +1217,14 @@ impl Sylence {
             )?
             .items
             .len() as u32;
-        if left == 0 {
+        // The lines of its shares (and any other removed share's) go in the same batches.
+        let lines_left = self.purge_share_lines(DELETE_BATCH.saturating_sub(removed))?;
+        if left == 0 && lines_left == 0 {
             let _ = self.deleting.remove(&meeting_id)?;
         }
-        Ok(DeleteResult { remaining: left })
+        Ok(DeleteResult {
+            remaining: left + lines_left,
+        })
     }
 
     // ── Audio, speaker names and insights ────────────────────────────────────
@@ -1473,6 +1689,322 @@ impl Sylence {
         Ok(())
     }
 
+    // ── Shared excerpts ──────────────────────────────────────────────────────
+
+    /// Turns public sharing on: `link` is the key (hex) of a public link of
+    /// this instance the caller made at core, `token` its token and
+    /// `expiresAt` its expiry (ms, 0 for none). Replaces an earlier one, whose
+    /// shares then answer no longer. The instance's owner only.
+    pub fn set_share_link(
+        &mut self,
+        link: String,
+        token: String,
+        expires_at: u64,
+    ) -> app::Result<ShareLinkStatus> {
+        let caller = self.only_owner()?;
+        let link = link.trim().to_lowercase();
+        if link.len() != LINK_KEY_HEX || hex::decode(&link).is_err() {
+            return Err(invalid("a link is the link's key, 32 bytes of hex"));
+        }
+        let token = token.trim().to_owned();
+        if !is_token(&token) {
+            return Err(invalid("that is not a public link's token"));
+        }
+        let now = env::time_now();
+        if expired(expires_at, now) {
+            return Err(invalid("the link's expiry is in the past"));
+        }
+        let row = ShareLinkRow {
+            link,
+            token: token.clone(),
+            expires_at,
+            created_by: caller,
+            created_at: now,
+        };
+        let _ = self.share_link.insert(&SHARE_LINK.to_owned(), &row)?;
+        env::emit(Event::ShareLinkChanged { enabled: true }, Audience::All)?;
+        Ok(ShareLinkStatus {
+            enabled: true,
+            token: Some(token),
+        })
+    }
+
+    /// Turns public sharing off and returns the link's key (to revoke at
+    /// core), or `None` when it was off. Every share stops answering; they
+    /// answer again if the same link is set back. The instance's owner only.
+    pub fn clear_share_link(&mut self) -> app::Result<Option<String>> {
+        let _ = self.only_owner()?;
+        let gone = self.share_link.remove(&SHARE_LINK.to_owned())?;
+        if gone.is_some() {
+            env::emit(Event::ShareLinkChanged { enabled: false }, Audience::All)?;
+        }
+        Ok(gone.map(|row| row.link))
+    }
+
+    /// Whether the workspace shares, and the token its share addresses carry.
+    #[app::view]
+    pub fn share_link_status(&self) -> app::Result<ShareLinkStatus> {
+        let _ = me()?;
+        Ok(match self.live_share_link()? {
+            Some(row) => ShareLinkStatus {
+                enabled: true,
+                token: Some(row.token),
+            },
+            None => ShareLinkStatus {
+                enabled: false,
+                token: None,
+            },
+        })
+    }
+
+    /// Stores a snapshot of lines `seqs` of a meeting for anyone with the
+    /// workspace's share link and returns its id (16 random bytes, hex).
+    /// `includeNames` keeps who spoke (else "Speaker 1", …), `includeTimes`
+    /// each line's minute; `youName` is how the recorder's own lines read when
+    /// no name was given to them, `sharedBy` how the page names the sharer
+    /// (may be empty). `expiresInDays` 1–365, 0 until stopped. Any account
+    /// that reaches the app; at most 500 lines, 30 shares an hour
+    /// and 500 kept at once per account.
+    #[allow(clippy::too_many_arguments)]
+    pub fn share_lines(
+        &mut self,
+        meeting_id: String,
+        seqs: Vec<u32>,
+        include_names: bool,
+        include_times: bool,
+        you_name: String,
+        shared_by: String,
+        expires_in_days: u32,
+    ) -> app::Result<String> {
+        let caller = me()?;
+        if self.live_share_link()?.is_none() {
+            return Err(refused(
+                "public sharing is off in this workspace; its owner can turn it on",
+            ));
+        }
+        let meeting = self.meeting(&meeting_id)?;
+        let mut seqs = seqs;
+        seqs.sort_unstable();
+        seqs.dedup();
+        if seqs.is_empty() {
+            return Err(invalid("pick at least one line to share"));
+        }
+        if seqs.len() > MAX_SHARE_LINES {
+            return Err(invalid(format!(
+                "a share holds at most {MAX_SHARE_LINES} lines"
+            )));
+        }
+        if expires_in_days > MAX_SHARE_DAYS {
+            return Err(invalid(format!(
+                "a share lives at most {MAX_SHARE_DAYS} days"
+            )));
+        }
+        let you_name = clean("youName", &you_name, MAX_SHARE_NAME, false)?;
+        let shared_by = clean("sharedBy", &shared_by, MAX_SHARE_NAME, false)?;
+        let now = env::time_now();
+        let hour = now / HOUR_MS;
+        let mut spent = self.share_hours.get(&caller)?.unwrap_or_default();
+        if spent.hour != hour {
+            spent = ShareHour { hour, count: 0 };
+        }
+        if spent.count >= MAX_SHARES_PER_HOUR {
+            return Err(refused(format!(
+                "you have shared {MAX_SHARES_PER_HOUR} times this hour; try again later"
+            )));
+        }
+        if self.prune_shares_of(&caller, now)? >= MAX_SHARES_PER_ACCOUNT {
+            return Err(refused(format!(
+                "you keep {MAX_SHARES_PER_ACCOUNT} shares; stop some before sharing more"
+            )));
+        }
+
+        let mut rows = Vec::with_capacity(seqs.len());
+        for seq in &seqs {
+            let row = self
+                .segments
+                .get(&(meeting_id.clone(), *seq))?
+                .ok_or_else(|| not_found(format!("no line {seq} in this meeting")))?;
+            rows.push(row);
+        }
+        // In call order, as the page shows them.
+        let mut order: Vec<usize> = (0..rows.len()).collect();
+        order.sort_by_key(|&i| (rows[i].start_ms, seqs[i]));
+
+        let mut keys: Vec<String> = Vec::new();
+        let mut speakers: Vec<String> = Vec::new();
+        let mut lines = Vec::with_capacity(rows.len());
+        let mut chars = 0usize;
+        for i in order {
+            let row = &rows[i];
+            let key = speaker_key(&row.speaker, &row.name);
+            let voice = match keys.iter().position(|k| *k == key) {
+                Some(v) => v,
+                None => {
+                    let name = if include_names {
+                        let alias = meeting
+                            .aliases
+                            .iter()
+                            .find(|a| a.label == key)
+                            .map(|a| a.name.clone());
+                        let name = match (alias, key.as_str()) {
+                            (Some(a), _) if !a.trim().is_empty() => a,
+                            (_, "you") if !you_name.is_empty() => you_name.clone(),
+                            (_, "you") => "Recorder".to_owned(),
+                            (_, "others") => "Others".to_owned(),
+                            _ => key.clone(),
+                        };
+                        name.chars().take(MAX_SHARE_NAME).collect()
+                    } else {
+                        format!("Speaker {}", keys.len() + 1)
+                    };
+                    keys.push(key);
+                    speakers.push(name);
+                    keys.len() - 1
+                }
+            };
+            chars += row.text.chars().count();
+            lines.push(SharedLine {
+                voice: voice as u32,
+                start_ms: include_times.then_some(row.start_ms),
+                text: row.text.clone(),
+            });
+        }
+        if chars > MAX_SHARE_CHARS {
+            return Err(invalid(format!(
+                "a share holds at most {MAX_SHARE_CHARS} characters of text; pick fewer lines"
+            )));
+        }
+
+        let id = hex::encode(env::random_bytes(16));
+        let row = ShareRow {
+            meeting_id: meeting_id.clone(),
+            created_by: caller.clone(),
+            shared_by,
+            created_at: now,
+            expires_at: if expires_in_days == 0 {
+                0
+            } else {
+                now + u64::from(expires_in_days) * DAY_MS
+            },
+            title: meeting.title,
+            platform: meeting.platform,
+            started_at: meeting.started_at,
+            speakers,
+            lines: lines.len() as u32,
+        };
+        let _ = self.shares.insert(&id, &row)?;
+        for (index, line) in lines.iter().enumerate() {
+            let _ = self.share_lines.insert(&(id.clone(), index as u32), line)?;
+        }
+        let _ = self
+            .meeting_shares
+            .insert(&(meeting_id.clone(), id.clone()))?;
+        let _ = self.account_shares.insert(&(caller.clone(), id.clone()))?;
+        spent.count += 1;
+        let _ = self.share_hours.insert(&caller, &spent)?;
+        let _ = self.purge_share_lines(DELETE_BATCH)?;
+        env::emit(Event::SharesChanged { meeting_id }, Audience::All)?;
+        Ok(id)
+    }
+
+    /// Stops a share: its address answers no longer. Its author, the
+    /// meeting's recorder or the instance's owner.
+    pub fn stop_sharing(&mut self, share_id: String) -> app::Result<()> {
+        let caller = me()?;
+        let share_id = share_id.trim().to_lowercase();
+        let row = self
+            .shares
+            .get(&share_id)?
+            .ok_or_else(|| not_found("no such share"))?;
+        let recorder = self
+            .meetings
+            .get(&row.meeting_id)?
+            .map(|m| m.recorder)
+            .unwrap_or_default();
+        if row.created_by != caller && recorder != caller && env::app_owner() != caller {
+            return Err(forbidden(
+                "only whoever shared it, the meeting's recorder or the workspace's owner may stop it",
+            ));
+        }
+        self.remove_share(&share_id, &row)?;
+        let _ = self.purge_share_lines(DELETE_BATCH)?;
+        env::emit(
+            Event::SharesChanged {
+                meeting_id: row.meeting_id,
+            },
+            Audience::All,
+        )?;
+        Ok(())
+    }
+
+    /// A meeting's shares that still answer, newest first.
+    #[app::view]
+    pub fn list_shares(&self, meeting_id: String) -> app::Result<Vec<ShareView>> {
+        let _ = me()?;
+        let _ = self.meeting(&meeting_id)?;
+        let now = env::time_now();
+        let page = self
+            .meeting_shares
+            .prefix(&[KeyPart::Str(meeting_id)], FindOpts::default().limit(ROWS))?;
+        let mut out = Vec::with_capacity(page.items.len());
+        for (_, id) in page.items {
+            if let Some(row) = self.shares.get(&id)? {
+                if !expired(row.expires_at, now) {
+                    out.push(share_view(id, &row));
+                }
+            }
+        }
+        out.sort_by(|a, b| b.created_at.cmp(&a.created_at).then(b.id.cmp(&a.id)));
+        Ok(out)
+    }
+
+    /// Share `shareId`'s heading: title, platform, date, sharer, speakers
+    /// and how many lines it holds. Public: the workspace share link's
+    /// visitors only; any share it may not read (unknown, stopped, expired,
+    /// or through another link) gets the same refusal. A view's clock is the
+    /// workspace's newest change, so a share past its expiry stops answering
+    /// at the workspace's next write; stopping one, or turning sharing off,
+    /// stops it at once.
+    #[app::view]
+    #[app::public]
+    pub fn shared_excerpt(&self, share_id: String) -> app::Result<SharedExcerpt> {
+        let (_, row) = self.readable_share(&share_id)?;
+        Ok(SharedExcerpt {
+            title: row.title,
+            platform: row.platform,
+            started_at: row.started_at,
+            shared_at: row.created_at,
+            shared_by: row.shared_by,
+            expires_at: row.expires_at,
+            speakers: row.speakers,
+            lines: row.lines,
+        })
+    }
+
+    /// Lines `offset..offset + limit` of share `shareId` (limit 1–200), in
+    /// call order. Public, with the same checks as `sharedExcerpt`.
+    #[app::view]
+    #[app::public]
+    pub fn shared_lines(
+        &self,
+        share_id: String,
+        offset: u32,
+        limit: u32,
+    ) -> app::Result<Vec<SharedLine>> {
+        let (id, row) = self.readable_share(&share_id)?;
+        let limit = limit.clamp(1, MAX_SHARE_PAGE);
+        if offset >= row.lines {
+            return Ok(Vec::new());
+        }
+        let page = self.share_lines.prefix(
+            &[KeyPart::Str(id)],
+            FindOpts::default()
+                .limit(limit)
+                .from(vec![KeyPart::Int(i128::from(offset))]),
+        )?;
+        Ok(page.items.into_iter().map(|(_, line)| line).collect())
+    }
+
     /// How many more recordings the caller may keep (see [`MAX_RECORDINGS_PER_ACCOUNT`]).
     #[app::view]
     pub fn recordings_left(&self) -> app::Result<u32> {
@@ -1818,6 +2350,131 @@ impl Sylence {
             )?
             .items
             .len() as u32)
+    }
+
+    /// The caller, if it owns the instance.
+    fn only_owner(&self) -> app::Result<String> {
+        let caller = me()?;
+        if env::app_owner() != caller {
+            return Err(forbidden(
+                "only the workspace's owner may turn public sharing on or off",
+            ));
+        }
+        Ok(caller)
+    }
+
+    /// The share link, unless it is unset or past its expiry.
+    fn live_share_link(&self) -> app::Result<Option<ShareLinkRow>> {
+        Ok(self
+            .share_link
+            .get(&SHARE_LINK.to_owned())?
+            .filter(|row| !expired(row.expires_at, env::time_now())))
+    }
+
+    /// The share a visitor may read, or the one refusal for every other.
+    fn readable_share(&self, share_id: &str) -> app::Result<(String, ShareRow)> {
+        let link = visitor_link()?;
+        let current = self.live_share_link()?.ok_or_else(|| refused(GONE))?;
+        if current.link != link {
+            return Err(refused(GONE));
+        }
+        let share_id = share_id.trim().to_lowercase();
+        if share_id.len() != 32 || !share_id.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(refused(GONE));
+        }
+        let row = self.shares.get(&share_id)?.ok_or_else(|| refused(GONE))?;
+        if expired(row.expires_at, env::time_now()) {
+            return Err(refused(GONE));
+        }
+        Ok((share_id, row))
+    }
+
+    /// Removes up to `budget` lines of removed shares; returns how many remain
+    /// (counted up to 1,000).
+    fn purge_share_lines(&mut self, budget: u32) -> app::Result<u32> {
+        let mut budget = budget;
+        let ids = self.share_purge.page(FindOpts::default().limit(ROWS))?;
+        for id in ids.items {
+            if budget == 0 {
+                break;
+            }
+            let page = self.share_lines.prefix(
+                &[KeyPart::Str(id.clone())],
+                FindOpts::default().limit(budget),
+            )?;
+            let n = page.items.len() as u32;
+            for (key, _) in page.items {
+                let _ = self.share_lines.remove(&key)?;
+            }
+            budget -= n;
+            if budget > 0 {
+                let _ = self.share_purge.remove(&id)?;
+            }
+        }
+        let mut left = 0u32;
+        for id in self
+            .share_purge
+            .page(FindOpts::default().limit(ROWS))?
+            .items
+        {
+            left += self
+                .share_lines
+                .prefix(&[KeyPart::Str(id)], FindOpts::default().limit(ROWS))?
+                .items
+                .len() as u32;
+            if left >= ROWS {
+                break;
+            }
+        }
+        Ok(left)
+    }
+
+    fn remove_share(&mut self, id: &str, row: &ShareRow) -> app::Result<()> {
+        let _ = self.share_purge.insert(&id.to_owned())?;
+        let _ = self.shares.remove(&id.to_owned())?;
+        let _ = self
+            .meeting_shares
+            .remove(&(row.meeting_id.clone(), id.to_owned()))?;
+        let _ = self
+            .account_shares
+            .remove(&(row.created_by.clone(), id.to_owned()))?;
+        Ok(())
+    }
+
+    /// Removes `account`'s expired shares and returns how many it keeps.
+    fn prune_shares_of(&mut self, account: &str, now: u64) -> app::Result<u32> {
+        let page = self.account_shares.prefix(
+            &[KeyPart::Str(account.to_owned())],
+            FindOpts::default().limit(MAX_SHARES_PER_ACCOUNT * 2),
+        )?;
+        let mut kept = 0;
+        for (_, id) in page.items {
+            match self.shares.get(&id)? {
+                Some(row) if expired(row.expires_at, now) => self.remove_share(&id, &row)?,
+                Some(_) => kept += 1,
+                None => {
+                    let _ = self.account_shares.remove(&(account.to_owned(), id))?;
+                }
+            }
+        }
+        Ok(kept)
+    }
+
+    /// Removes every share of a meeting (at most 1,000; a meeting has fewer).
+    fn remove_meeting_shares(&mut self, meeting_id: &str) -> app::Result<()> {
+        let page = self.meeting_shares.prefix(
+            &[KeyPart::Str(meeting_id.to_owned())],
+            FindOpts::default().limit(ROWS),
+        )?;
+        for (_, id) in page.items {
+            match self.shares.get(&id)? {
+                Some(row) => self.remove_share(&id, &row)?,
+                None => {
+                    let _ = self.meeting_shares.remove(&(meeting_id.to_owned(), id))?;
+                }
+            }
+        }
+        Ok(())
     }
 
     /// The meeting, if the caller recorded it or owns the instance.
