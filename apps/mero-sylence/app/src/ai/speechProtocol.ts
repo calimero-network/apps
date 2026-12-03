@@ -33,3 +33,9 @@ export type FromSpeech =
   | { type: "model"; modelId: string; name: string }
   | { type: "done"; chunks: TimedChunk[]; turns: Turn[] }
   | { type: "error"; error: string };
+
+/** The voice models (8-bit): pyannote finds the voices in each window, WeSpeaker tells which are the same person. Sizes are the q8 `.onnx` files. */
+export const VOICE_MODELS = {
+  segmentation: { repo: "onnx-community/pyannote-segmentation-3.0", sizeMb: 2 },
+  embedding: { repo: "onnx-community/wespeaker-voxceleb-resnet34-LM", sizeMb: 7 },
+} as const;

@@ -1,7 +1,8 @@
 import type { RecorderStatus } from "../../lib/messages";
 import { TIERS } from "../../lib/tiers";
 import { NOTES_MODELS } from "../../lib/notes";
-import { clock, useElapsed, useLevels } from "../hooks";
+import { clock, useCaps, useElapsed, useLevels } from "../hooks";
+import { loadingLabel } from "../modelLabels";
 import { PanelIcon, Spinner, StopIcon, UsersIcon } from "../icons";
 import { whoLabel } from "../../lib/format";
 import { PLATFORM_NAMES } from "../../lib/platform";
@@ -21,6 +22,10 @@ export function Recording({ status, tabId }: { status: RecorderStatus; tabId: nu
   const elapsed = useElapsed(status.meeting?.startedAt);
   const levels = useLevels();
   const tier = status.tier ? TIERS[status.tier] : null;
+  // Read once per model, not on every status tick: whether its files are already on the laptop.
+  const caps = useCaps(status.tier ?? null);
+  // Until that is known it says "Loading": never "Downloading" for files already here.
+  const cached = !caps || (!!status.tier && !!caps.cached?.includes(status.tier));
   const openPanel = () => {
     if (tabId !== null) void chrome.sidePanel.open({ tabId });
   };
@@ -30,7 +35,9 @@ export function Recording({ status, tabId }: { status: RecorderStatus; tabId: nu
     status.phase === "starting"
       ? "Starting…"
       : status.phase === "stopping"
-        ? "Finishing the transcript…"
+        ? status.savingAudio
+          ? "Saving the recording to your workspace…"
+          : "Finishing the transcript…"
         : status.phase === "loading-model"
           ? "Recording · preparing the model"
           : "Recording";
@@ -67,8 +74,8 @@ export function Recording({ status, tabId }: { status: RecorderStatus; tabId: nu
         )}
         {status.model && (
           <div className="stack" style={{ gap: 6 }}>
-            <span className="small muted">
-              Downloading {tier?.name} · {Math.round(status.model.fraction * 100)}% — speech is kept until it's ready
+            <span className="small muted" data-testid="model-progress">
+              {loadingLabel(tier?.name ?? "the speech model", status.model.fraction, cached)} — speech is kept until it&apos;s ready
             </span>
             <div className="progress">
               <span style={{ width: `${status.model.fraction * 100}%` }} />
@@ -95,6 +102,21 @@ export function Recording({ status, tabId }: { status: RecorderStatus; tabId: nu
         )}
       </section>
 
+      {status.callEnded && status.phase !== "stopping" && (
+        <div className="banner call-ended" role="alert" data-testid="call-ended">
+          <span className="grow">
+            <strong>The call seems to have ended.</strong> Stop and save the recording?
+          </span>
+          <span className="hstack" style={{ gap: 8 }}>
+            <button className="btn primary sm" onClick={() => void ask({ type: "stop" })}>
+              <StopIcon size={12} /> Stop and save
+            </button>
+            <button className="btn sm" onClick={() => void ask({ type: "keepRecording" })}>
+              Keep recording
+            </button>
+          </span>
+        </div>
+      )}
       {status.notice && <div className="banner">{status.notice}</div>}
       {status.uploadError && <div className="banner">Saving is retrying: {status.uploadError}</div>}
 
@@ -125,12 +147,15 @@ function Improving({ status }: { status: RecorderStatus }) {
   const p = status.improve;
   const pct = p ? Math.round(p.fraction * 100) : 0;
   const best = TIERS.best;
+  // The second pass only runs once the big model is downloaded: its "download" step reads the cache.
+  const caps = useCaps(p?.step ?? null);
+  const downloading = p?.step === "download" && !!caps && !caps.cached?.includes("best");
   return (
     <main className="body">
       <section className="card stack" style={{ gap: 12, padding: 16 }} aria-live="polite">
         <span className="hstack small muted">
           <Spinner size={12} />
-          {p?.step === "download" ? "Downloading the speech model" : "Improving the transcript"}
+          {p?.step === "download" ? (downloading ? "Downloading the speech model" : "Loading the speech model…") : "Improving the transcript"}
         </span>
         <span className="strong truncate">{status.meeting?.title}</span>
         <div className="progress" role="progressbar" aria-valuenow={pct} aria-label="Improving the transcript">
@@ -138,7 +163,7 @@ function Improving({ status }: { status: RecorderStatus }) {
         </div>
         <span className="small muted">
           {best.name} on this laptop
-          {p?.step === "download" ? ` · ${pct}% of ${Math.round(best.sizeMb)} MB, once` : ""}. The live transcript is saved;
+          {downloading ? ` · ${pct}% of ${Math.round(best.sizeMb)} MB, once` : ""}. The live transcript is saved;
           keep the browser open until this finishes.
         </span>
       </section>
@@ -151,12 +176,14 @@ function WritingNotes({ status }: { status: RecorderStatus }) {
   const n = status.notes;
   const model = n ? NOTES_MODELS[n.model] : null;
   const pct = n ? Math.round(n.fraction * 100) : 0;
+  const caps = useCaps(n?.step ?? null);
+  const downloading = n?.step === "download" && !!caps && !caps.cachedNotes?.includes(n.model);
   return (
     <main className="body">
       <section className="card stack" style={{ gap: 12, padding: 16 }} aria-live="polite">
         <span className="hstack small muted">
           <Spinner size={12} />
-          {n?.step === "download" ? "Downloading the notes model" : "Writing the summary and action items"}
+          {n?.step === "download" ? (downloading ? "Downloading the notes model" : "Loading the notes model…") : "Writing the summary and action items"}
         </span>
         <span className="strong truncate">{status.meeting?.title}</span>
         <div className="progress" role="progressbar" aria-valuenow={pct} aria-label="Notes">
@@ -164,7 +191,7 @@ function WritingNotes({ status }: { status: RecorderStatus }) {
         </div>
         <span className="small muted">
           {model ? `${model.name} on this laptop` : "On this laptop"}
-          {n?.step === "download" ? ` · ${pct}% of ${model ? Math.round(model.sizeMb) : "?"} MB, once` : ""}. The transcript is
+          {downloading ? ` · ${pct}% of ${model ? Math.round(model.sizeMb) : "?"} MB, once` : ""}. The transcript is
           saved; you can close this.
         </span>
       </section>

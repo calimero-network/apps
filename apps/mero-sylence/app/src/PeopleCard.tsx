@@ -3,11 +3,12 @@ import type { ActionView, Insights, PersonInsight } from "./generated/client";
 import type { Analyze } from "./useAnalyze";
 import { formatShare, type SpeakerStats, type TalkStats } from "./lib/stats";
 import { assignedTo, TONE_GROUPS, type Tone } from "./lib/insights";
-import { EMOTION_MODEL } from "./ai/insightsProtocol";
+import { EMOTION_MODEL, WRITERS, pickWriter } from "./ai/insightsProtocol";
 import { formatClock, formatWhen } from "./lib/transcript";
 import { speakerColor } from "./lib/playback";
-import { getAnalyzeWith, setAnalyzeWith, type AnalyzeWith } from "./lib/analyzeWith";
-import { Icon } from "./ui";
+import { aiFailureNotice, getAnalyzeWith, setAnalyzeWith, type AnalyzeWith } from "./lib/analyzeWith";
+import { Callout, Icon } from "./ui";
+import { useModelConsent, type MissingModels } from "./useModelConsent";
 import "./people.css";
 
 const TONE_NAMES: Record<Tone, string> = {
@@ -51,6 +52,7 @@ export function PeopleCard({
   canAnalyze,
   analyze,
   onSeek,
+  modelsMissing,
 }: {
   insights: Insights | null;
   stats: TalkStats;
@@ -59,6 +61,8 @@ export function PeopleCard({
   canAnalyze: boolean;
   analyze: Analyze;
   onSeek?: (ms: number) => void;
+  /** Which models still need downloading (lib/storedModels.ts); a test passes its own. */
+  modelsMissing?: MissingModels;
 }) {
   const byLabel = useMemo(() => new Map((insights?.people ?? []).map((p) => [p.label, p])), [insights]);
   // People the stats know, then any the insights name that no longer speak.
@@ -85,6 +89,9 @@ export function PeopleCard({
   return (
     <section className="card people-card" aria-labelledby="people-title">
       <div className="card-head">
+        <span className="section-icon violet" aria-hidden="true">
+          <Icon name="users" size={14} />
+        </span>
         <h2 id="people-title">People</h2>
         {insights && (
           <span className="dim people-updated">
@@ -101,7 +108,7 @@ export function PeopleCard({
         </p>
       )}
 
-      {canAnalyze && <AnalyzeControls analyze={analyze} again={!!insights} busy={busy} engine={engine} onEngine={choose} />}
+      {canAnalyze && <AnalyzeControls analyze={analyze} again={!!insights} busy={busy} engine={engine} onEngine={choose} modelsMissing={modelsMissing} />}
 
       {people.length > 0 && <PeopleTabs people={people} stats={stats} actions={actions} displayName={displayName} onSeek={onSeek} />}
     </section>
@@ -209,18 +216,38 @@ function AnalyzeControls({
   busy,
   engine,
   onEngine,
+  modelsMissing,
 }: {
   analyze: Analyze;
   again: boolean;
   busy: boolean;
   engine: AnalyzeWith;
   onEngine: (engine: AnalyzeWith) => void;
+  modelsMissing?: MissingModels;
 }) {
   const [useLlm, setUseLlm] = useState(false);
+  const consent = useModelConsent(modelsMissing);
+  /** On this laptop, the models a run downloads are approved first; NEAR AI downloads nothing. */
+  const start = async () => {
+    const opts = { useLlm: engine === "local" && useLlm, engine };
+    if (engine === "local") {
+      const repos: string[] = [EMOTION_MODEL.repo];
+      if (opts.useLlm && analyze.canWrite) repos.push(WRITERS[pickWriter((navigator as { deviceMemory?: number }).deviceMemory)].repo);
+      if (!(await consent.confirm(repos))) return;
+    }
+    void analyze.run(opts);
+  };
+  const notice = analyze.phase === "error" && analyze.message ? aiFailureNotice(analyze.message) : null;
   if (busy) {
     const pct = Math.round(analyze.fraction * 100);
     const nearAi = analyze.engine === "nearai";
-    const text = nearAi ? "NEAR AI is writing" : PHASE_TEXT[analyze.phase];
+    const text = nearAi
+      ? "NEAR AI is writing"
+      : analyze.phase === "model"
+        ? analyze.modelCached
+          ? "Loading the emotion model"
+          : `Downloading the emotion model (${EMOTION_MODEL.sizeMb} MB, once)`
+        : PHASE_TEXT[analyze.phase];
     return (
       <div className="analyze-progress" role="status" aria-live="polite">
         <div className="analyze-progress-row">
@@ -242,6 +269,7 @@ function AnalyzeControls({
         >
           <span style={{ width: `${pct}%` }} />
         </div>
+        {consent.dialog}
       </div>
     );
   }
@@ -263,7 +291,7 @@ function AnalyzeControls({
         {ENGINE_NOTE[engine]}
       </p>
       <div className="analyze-controls">
-        <button type="button" className={`btn small${again ? " ghost" : " primary"}`} onClick={() => void analyze.run({ useLlm: engine === "local" && useLlm, engine })}>
+        <button type="button" className={`btn small${again ? " ghost" : " primary"}`} onClick={() => void start()}>
           <Icon name="wave" size={14} /> {again ? "Re-analyze" : "Analyze"}
         </button>
         {engine === "local" && analyze.canWrite && (
@@ -273,12 +301,18 @@ function AnalyzeControls({
           </label>
         )}
         {analyze.phase === "done" && !analyze.message && <span className="dim">Saved for everyone in the workspace.</span>}
-        {analyze.message && (
+        {analyze.message && !notice && (
           <span className={analyze.phase === "error" ? "err" : "dim"} role={analyze.phase === "error" ? "alert" : undefined}>
             {analyze.message}
           </span>
         )}
       </div>
+      {analyze.message && notice && (
+        <Callout title={notice.title} hint={notice.hint} role="alert">
+          {analyze.message.replace(/\s*The local model still works\.$/, "")}
+        </Callout>
+      )}
+      {consent.dialog}
     </>
   );
 }

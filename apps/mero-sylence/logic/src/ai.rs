@@ -26,8 +26,9 @@ pub const AI_ENDPOINT: &str = "https://cloud-api.near.ai/v1/chat/completions";
 /// need the rest.
 pub const MAX_AI_TEXT: usize = 48 * 1024;
 
-/// The most tokens a model may answer with: an answer is a few short fields.
-pub const MAX_AI_ANSWER_TOKENS: u32 = 1_200;
+/// The most tokens a model may answer with: a summary of a sentence and five
+/// bullets plus ten action items, or one person, with room to spare.
+pub const MAX_AI_ANSWER_TOKENS: u32 = 1_500;
 
 /// The most action items one summary may add.
 pub const MAX_AI_ACTIONS: usize = 10;
@@ -75,27 +76,140 @@ fn undoubled(s: &str) -> &str {
     s
 }
 
-/// `lines` joined with newlines, at most `max` bytes: when they do not all fit,
-/// evenly spaced lines from the whole meeting, so the beginning does not crowd
-/// out the end.
+/// Words that mark a line worth keeping when a transcript must be shortened:
+/// commitments, requests, decisions, deadlines and money.
+const DECISION_WORDS: [&str; 24] = [
+    "i'll",
+    "i will",
+    "we'll",
+    "we will",
+    "let's",
+    "can you",
+    "could you",
+    "will you",
+    "please",
+    "decide",
+    "agree",
+    "need to",
+    "have to",
+    "going to",
+    "deadline",
+    "due",
+    "launch",
+    "ship",
+    "next step",
+    "action item",
+    "follow up",
+    "budget",
+    "price",
+    "cost",
+];
+
+/// Words that are a date.
+const DATE_WORDS: [&str; 12] = [
+    "monday",
+    "tuesday",
+    "wednesday",
+    "thursday",
+    "friday",
+    "saturday",
+    "sunday",
+    "today",
+    "tomorrow",
+    "next week",
+    "month",
+    "quarter",
+];
+
+/// Words that carry nothing on their own.
+const FILLER_WORDS: [&str; 24] = [
+    "um", "umm", "uh", "uhh", "erm", "hmm", "mhm", "ah", "oh", "so", "yeah", "yep", "yes", "no",
+    "okay", "ok", "right", "well", "like", "sure", "cool", "great", "thanks", "alright",
+];
+
+/// How much a line says, for shortening a transcript: longer lines, lines with
+/// a commitment, a number or a date, and questions say more; a line of filler
+/// ("Yeah, okay.") says nothing (0).
+#[must_use]
+pub fn informative(line: &str) -> u32 {
+    // The speech, without a "Speaker: " label.
+    let text = match line.split_once(": ") {
+        Some((who, rest)) if who.len() <= 100 => rest,
+        _ => line,
+    };
+    let lower = text.to_lowercase();
+    let words: Vec<&str> = lower
+        .split(|c: char| !(c.is_alphanumeric() || c == '\''))
+        .filter(|w| !w.is_empty())
+        .collect();
+    if words.iter().all(|w| FILLER_WORDS.contains(w)) {
+        return 0;
+    }
+    let mut score = u32::try_from(words.len().min(40)).unwrap_or(40) * 5;
+    if DECISION_WORDS.iter().any(|w| lower.contains(w)) {
+        score += 100;
+    }
+    if lower.chars().any(|c| c.is_ascii_digit()) || DATE_WORDS.iter().any(|w| lower.contains(w)) {
+        score += 50;
+    }
+    if text.trim_end().ends_with('?') {
+        score += 25;
+    }
+    score
+}
+
+/// How many stretches of the meeting a shortened transcript keeps lines from.
+const STRETCHES: usize = 24;
+
+/// `lines` joined with newlines, at most `max` bytes. When they do not all fit,
+/// the meeting is cut into equal stretches and each keeps its most informative
+/// lines ([`informative`]) for its share of the room, so the beginning does not
+/// crowd out the end and small talk gives way to decisions; room a stretch
+/// leaves goes to the best lines left anywhere. Kept lines stay in order.
 #[must_use]
 pub fn fit_lines(lines: &[String], max: usize) -> String {
     let total: usize = lines.iter().map(|l| l.len() + 1).sum();
     if total <= max {
         return lines.join("\n");
     }
-    let step = total.div_ceil(max).max(2);
-    let mut out = String::new();
-    for line in lines.iter().step_by(step) {
-        if out.len() + line.len() + 1 > max {
-            break;
+    let scores: Vec<u32> = lines.iter().map(|l| informative(l)).collect();
+    let by_score = |idx: &mut Vec<usize>| {
+        idx.sort_by_key(|&i| (std::cmp::Reverse(scores[i]), i));
+    };
+    let mut keep = vec![false; lines.len()];
+    let mut used = 0usize;
+    let per = lines.len().div_ceil(STRETCHES).max(1);
+    for from in (0..lines.len()).step_by(per) {
+        let to = (from + per).min(lines.len());
+        let bytes: u64 = lines[from..to].iter().map(|l| l.len() as u64 + 1).sum();
+        let room = usize::try_from(bytes * max as u64 / total as u64).unwrap_or(0);
+        let mut idx: Vec<usize> = (from..to).collect();
+        by_score(&mut idx);
+        let mut taken = 0;
+        for i in idx {
+            let len = lines[i].len() + 1;
+            if scores[i] > 0 && taken + len <= room {
+                keep[i] = true;
+                taken += len;
+            }
         }
-        if !out.is_empty() {
-            out.push('\n');
-        }
-        out.push_str(line);
+        used += taken;
     }
-    out
+    let mut rest: Vec<usize> = (0..lines.len()).filter(|&i| !keep[i]).collect();
+    by_score(&mut rest);
+    for i in rest {
+        let len = lines[i].len() + 1;
+        if scores[i] > 0 && used + len <= max {
+            keep[i] = true;
+            used += len;
+        }
+    }
+    lines
+        .iter()
+        .zip(keep)
+        .filter_map(|(l, k)| k.then_some(l.as_str()))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// One person's lines grouped from a transcript, by speaker key, in the order they first spoke.
@@ -138,30 +252,108 @@ pub fn request_body(model: &str, instructions: &str, text: &str) -> Vec<u8> {
     .into_bytes()
 }
 
-/// What a person request asks for.
+/// The writing rules for one person's insights (`aiPerson`): what a good
+/// profile and good key points are, for the large model behind NEAR AI. The
+/// answer's JSON shape is added by [`person_instructions`]; [`parse_person`]
+/// reads it. Tune the people notes here.
+pub const PERSON_RULES: &str = "\
+You are an expert meeting analyst. You read the lines one participant said in a meeting and describe their part in it.
+
+The lines:
+- They come from automatic speech recognition: expect misheard words, missing punctuation and filler (um, uh, yeah, okay, you know). Read through the errors for the meaning; ignore filler and fragments that make no sense, and never quote them as content.
+- Long contributions are shortened to their most informative lines, so gaps are normal.
+- If the participant is \"the other participants, together\", the lines are several people mixed into one channel: describe them as a group.
+
+The fields:
+- \"profile\": one sentence on this person's role in this meeting, based on evidence in their lines: what they led, reported, proposed, decided, asked, objected to or took on. Not personality, not praise.
+- \"keyPoints\": 2 to 5 specific points this person actually raised: positions, proposals, commitments, concerns, questions. Each is one short sentence that starts with a verb or a noun (\"Proposed moving the launch to May 3.\", \"Concern: 12 dollars a month is too low for teams.\") and keeps their specifics: what, numbers, dates, names. Never generic traits (\"is engaged\", \"communicates well\", \"was positive\"). Fewer points are better than vague ones; if they said nothing of substance, give [] and say so in the profile.
+- \"tone\": one or two words for how they sounded, such as \"curious\" or \"concerned\".
+- \"emotions\": how much of their speech carried each emotion group, largest first.
+
+Never invent facts, numbers, dates or names that are not in the lines. Write the profile and points in the language of the lines.";
+
+/// The writing rules for the meeting's summary and action items
+/// (`aiSummary`), for the large model behind NEAR AI: how to read the
+/// transcript, what a good summary is, what counts as an action item. The
+/// answer's JSON shape is added by [`summary_instructions`]; [`parse_summary`]
+/// reads it. Tune the summary and action items here.
+pub const SUMMARY_RULES: &str = "\
+You are an expert meeting note-taker. You read a meeting transcript and write the summary and the action items a participant wants to read after the call.
+
+The transcript:
+- One line per turn, \"Speaker: text\". It comes from automatic speech recognition: expect misheard words, missing punctuation and filler (um, uh, yeah, okay, you know). Read through the errors for the meaning; ignore filler and fragments that make no sense, and never quote them as content.
+- Speaker labels: a name, or \"you\" (the person who recorded the meeting), \"others\" (several other participants mixed into one channel, not one person), or \"Voice N\" / \"Speaker N\" (an unnamed voice). Names said aloud in the conversation are participants too.
+- Long meetings are shortened to their most informative lines, so gaps are normal.
+
+The summary (\"summary\"):
+- First line: a one-sentence TL;DR of the outcome.
+- Then 3 to 5 lines, each starting with \"- \": what was decided and why, open questions or disagreements, and next steps. Leave out a kind that did not come up.
+- Neutral, third person. Refer to people by the names or labels used in the transcript.
+- Be specific: keep the numbers, dates, prices, names and product terms that were said, exactly.
+- No filler openings (\"The meeting discussed...\", \"In this call...\", \"Participants talked about...\"): state the content directly.
+- Never invent facts, numbers, dates, names or decisions. If something is unclear, leave it out.
+- If the transcript is very short, only small talk, or mostly unintelligible, write one sentence saying so (such as \"Short check-in with no decisions.\") and no bullets.
+- Write in the language of the transcript.
+
+The action items (\"actions\"):
+- Only explicit commitments (\"I'll send it\", \"I can take that\"), clear requests that were accepted or not refused (\"Eve, can you...?\"), and tasks the group clearly agreed on. Not vague intentions (\"we should think about...\", \"maybe at some point\"), not things already done, not suggestions nobody took up.
+- \"text\": an instruction that starts with a verb and can be acted on without the transcript (\"Send the pricing deck to Eve\", not \"Deck\"). At most 120 characters. The deadline goes in \"due\", not here.
+- \"assignee\": the person who committed or was asked, written exactly as their label or name appears in the transcript (\"you\" for the recorder). \"\" when it is unclear or a group (\"others\", \"everyone\", \"the team\"): never guess.
+- \"due\": the deadline only if one was said (\"Friday\", \"May 3\", \"end of next week\"), else \"\".
+- One item per task: merge duplicates and restatements, most important first. An empty list is fine.";
+
+/// What a person request asks for: [`PERSON_RULES`], who the participant is, and the answer's shape.
 #[must_use]
 pub fn person_instructions(name: &str) -> String {
     format!(
-        "You read one participant's lines from a meeting transcript. The participant is {name}. \
-         Answer with one JSON object and nothing else: \
-         {{\"tone\": one or two words, \"profile\": one or two sentences on how they came across, \
-         \"emotions\": [{{\"label\": one of {groups}, \"share\": thousandths from 0 to 1000}}], \
-         \"keyPoints\": [up to 5 short points they made]}}. \
-         Use the transcript's language. Do not invent anything that is not in the lines.",
+        "{PERSON_RULES}\n\nYou describe one participant: {name}.\n\n\
+         Answer with one JSON object and nothing else, no code fence and no text around it: \
+         {{\"profile\": string, \"keyPoints\": [string], \"tone\": string, \
+         \"emotions\": [{{\"label\": one of {groups}, \"share\": thousandths from 0 to 1000}}]}}. \
+         Give at most 4 emotions; their shares sum to at most 1000.",
         groups = EMOTION_GROUPS.join(", "),
     )
 }
 
-/// What a summary request asks for.
+/// What a summary request asks for: [`SUMMARY_RULES`] and the answer's shape.
 #[must_use]
 pub fn summary_instructions() -> String {
     format!(
-        "You read a meeting transcript, one line per turn as \"Speaker: text\". \
-         Answer with one JSON object and nothing else: \
-         {{\"summary\": three to six sentences, \"actions\": [up to {MAX_AI_ACTIONS} items, \
-         each {{\"text\": what to do, \"assignee\": who should do it, or \"\"}}]}}. \
-         Only list tasks someone agreed or was asked to do. Use the transcript's language."
+        "{SUMMARY_RULES}\n\n\
+         Answer with one JSON object and nothing else, no code fence and no text around it: \
+         {{\"summary\": string (the TL;DR line, then the \"- \" lines, separated by \\n), \
+         \"actions\": [at most {MAX_AI_ACTIONS} items, each {{\"text\": string, \"assignee\": string, \"due\": string}}]}}."
     )
+}
+
+/// The speaker labels of a transcript of `Speaker: text` lines, each once, in the order they first spoke.
+#[must_use]
+pub fn speakers_in(transcript: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for line in transcript.lines() {
+        if let Some((who, _)) = line.split_once(": ") {
+            let who = who.trim();
+            if !who.is_empty() && who.len() <= 100 && !out.iter().any(|w| w == who) {
+                out.push(who.to_owned());
+            }
+        }
+    }
+    out
+}
+
+/// What a summary request sends after the instructions: who spoke, then the transcript.
+#[must_use]
+pub fn summary_text(transcript: &str) -> String {
+    format!(
+        "Speakers (as labelled): {}\n\nTranscript:\n{transcript}",
+        speakers_in(transcript).join(", ")
+    )
+}
+
+/// What a person request sends after the instructions: the person's lines, one a line.
+#[must_use]
+pub fn person_text(name: &str, lines: &str) -> String {
+    format!("Lines said by {name}:\n{lines}")
 }
 
 /// The model's answer: the first choice's message content.
@@ -174,14 +366,99 @@ pub fn answer_content(response: &[u8]) -> Result<String, String> {
         .ok_or_else(|| "the answer has no message content".to_owned())
 }
 
-/// The JSON object in `content`, tolerating a fenced block around it.
+/// `content` without a model's `<think>…</think>` reasoning.
+fn without_thinking(content: &str) -> String {
+    let mut out = String::with_capacity(content.len());
+    let mut rest = content;
+    while let Some(at) = rest.find("<think>") {
+        out.push_str(&rest[..at]);
+        match rest[at..].find("</think>") {
+            Some(end) => rest = &rest[at + end + "</think>".len()..],
+            None => return out,
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The JSON object in `content`, tolerating a code fence, reasoning or prose
+/// around it: the span from the first `{` to the last `}`, else the first
+/// balanced object that reads.
 fn object_in(content: &str) -> Result<Value, String> {
+    let content = without_thinking(content);
     let start = content.find('{').ok_or("the answer holds no JSON object")?;
     let end = content
         .rfind('}')
         .ok_or("the answer holds no JSON object")?;
-    serde_json::from_str(&content[start..=end])
-        .map_err(|e| format!("the answer's JSON does not read: {e}"))
+    let whole = serde_json::from_str::<Value>(&content[start..=end.max(start)]);
+    if let Ok(value @ Value::Object(_)) = whole {
+        return Ok(value);
+    }
+    for (at, _) in content.match_indices('{') {
+        if let Some(len) = balanced(&content[at..]) {
+            if let Ok(value @ Value::Object(_)) =
+                serde_json::from_str::<Value>(&content[at..at + len])
+            {
+                return Ok(value);
+            }
+        }
+    }
+    Err(match whole {
+        Err(e) => format!("the answer's JSON does not read: {e}"),
+        Ok(_) => "the answer holds no JSON object".to_owned(),
+    })
+}
+
+/// The length of the `{…}` that opens `s`, braces in strings ignored.
+fn balanced(s: &str) -> Option<usize> {
+    let (mut depth, mut in_string, mut escaped) = (0usize, false, false);
+    for (i, c) in s.char_indices() {
+        if in_string {
+            match (escaped, c) {
+                (true, _) => escaped = false,
+                (false, '\\') => escaped = true,
+                (false, '"') => in_string = false,
+                _ => {}
+            }
+            continue;
+        }
+        match c {
+            '"' => in_string = true,
+            '{' => depth += 1,
+            '}' => {
+                depth = depth.checked_sub(1)?;
+                if depth == 0 {
+                    return Some(i + 1);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// A text field: a string, or a list of strings joined one a line (some models answer a list).
+fn text_of(value: &Value) -> String {
+    match value {
+        Value::String(s) => s.trim().to_owned(),
+        Value::Array(items) => items
+            .iter()
+            .map(text_of)
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n"),
+        Value::Object(o) => o.get("text").map(text_of).unwrap_or_default(),
+        Value::Null => String::new(),
+        other => other.to_string(),
+    }
+}
+
+/// The first of `keys` that `value` has, as text.
+fn field(value: &Value, keys: &[&str]) -> String {
+    keys.iter()
+        .find_map(|k| value.get(*k))
+        .map(text_of)
+        .unwrap_or_default()
 }
 
 /// One emotion and its share, as the model answers it.
@@ -222,35 +499,200 @@ pub struct AiSummary {
     pub actions: Vec<AiAction>,
 }
 
+/// Generic traits, not key points ("Is very engaged", "Communicates clearly").
+fn generic(point: &str) -> bool {
+    const TRAITS: [&str; 12] = [
+        "engaged",
+        "communicates well",
+        "communicated well",
+        "communicates clearly",
+        "communicated clearly",
+        "participated",
+        "was positive",
+        "is positive",
+        "contributed to the discussion",
+        "shared their thoughts",
+        "was helpful",
+        "is helpful",
+    ];
+    let lower = point.to_lowercase();
+    TRAITS.iter().any(|t| lower.contains(t))
+}
+
 /// A person answer, kept to what the contract stores: known emotion groups only,
-/// shares clamped to 1000, at most `max_emotions` and `max_points`.
+/// shares clamped to 1000, at most `max_emotions`; key points without generic
+/// traits or repeats, at most `max_points`.
 pub fn parse_person(
     content: &str,
     max_emotions: usize,
     max_points: usize,
 ) -> Result<AiPerson, String> {
-    let mut p: AiPerson = serde_json::from_value(object_in(content)?)
-        .map_err(|e| format!("the answer is not a person: {e}"))?;
-    p.emotions
-        .retain(|e| EMOTION_GROUPS.contains(&e.label.trim().to_lowercase().as_str()));
-    for e in &mut p.emotions {
-        e.label = e.label.trim().to_lowercase();
-        e.share = e.share.min(1_000);
-    }
-    p.emotions.sort_by_key(|e| std::cmp::Reverse(e.share));
-    p.emotions.truncate(max_emotions);
-    p.key_points.retain(|k| !k.trim().is_empty());
-    p.key_points.truncate(max_points);
-    Ok(p)
+    let value = object_in(content)?;
+    let mut emotions: Vec<AiEmotion> = value
+        .get("emotions")
+        .and_then(Value::as_array)
+        .map(|list| {
+            list.iter()
+                .filter_map(|e| {
+                    let label = field(e, &["label"]).to_lowercase();
+                    let share = e.get("share").and_then(Value::as_f64)?;
+                    EMOTION_GROUPS.contains(&label.as_str()).then(|| AiEmotion {
+                        label,
+                        // Clamped to 0..=1000 first, so the cast cannot truncate.
+                        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                        share: share.clamp(0.0, 1_000.0).round() as u32,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    emotions.sort_by_key(|e| std::cmp::Reverse(e.share));
+    emotions.truncate(max_emotions);
+    let mut seen = std::collections::BTreeSet::new();
+    let key_points: Vec<String> = value
+        .get("keyPoints")
+        .or_else(|| value.get("key_points"))
+        .map(text_of)
+        .unwrap_or_default()
+        .lines()
+        .map(|k| {
+            k.trim()
+                .trim_start_matches(['-', '*', '•'])
+                .trim()
+                .to_owned()
+        })
+        .filter(|k| !k.is_empty() && !generic(k) && seen.insert(k.to_lowercase()))
+        .take(max_points)
+        .collect();
+    Ok(AiPerson {
+        tone: field(&value, &["tone"]),
+        profile: field(&value, &["profile"]),
+        emotions,
+        key_points,
+    })
 }
 
-/// A summary answer, with at most [`MAX_AI_ACTIONS`] non-empty action items.
-pub fn parse_summary(content: &str) -> Result<AiSummary, String> {
-    let mut s: AiSummary = serde_json::from_value(object_in(content)?)
-        .map_err(|e| format!("the answer is not a summary: {e}"))?;
-    s.actions.retain(|a| !a.text.trim().is_empty());
-    s.actions.truncate(MAX_AI_ACTIONS);
-    Ok(s)
+/// Speaker labels and groups that are not one person to give a task to.
+const NOBODY: [&str; 13] = [
+    "others",
+    "other",
+    "everyone",
+    "everybody",
+    "all",
+    "team",
+    "the team",
+    "we",
+    "us",
+    "someone",
+    "somebody",
+    "unknown",
+    "none",
+];
+
+/// `assignee` if the transcript names them (a speaker label or a name said
+/// in it), else "": an owner is never a guess.
+#[must_use]
+pub fn grounded_assignee(assignee: &str, transcript: &str) -> String {
+    let name = assignee
+        .split('(')
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .trim_matches(|c: char| !c.is_alphanumeric());
+    if name.is_empty() || NOBODY.contains(&name.to_lowercase().as_str()) {
+        return String::new();
+    }
+    let first = name
+        .split(|c: char| !(c.is_alphanumeric() || c == '\''))
+        .next()
+        .unwrap_or_default()
+        .to_lowercase();
+    if first.chars().count() < 2 {
+        return String::new();
+    }
+    let said = transcript
+        .to_lowercase()
+        .split(|c: char| !(c.is_alphanumeric() || c == '\''))
+        .any(|w| w == first);
+    if said {
+        name.to_owned()
+    } else {
+        String::new()
+    }
+}
+
+/// Ideas, not tasks: "Think about a yearly plan", "Consider moving the call".
+fn vague(task: &str) -> bool {
+    const IDEAS: [&str; 7] = [
+        "think about",
+        "consider",
+        "maybe",
+        "perhaps",
+        "possibly",
+        "keep in mind",
+        "try to think",
+    ];
+    let lower = task.to_lowercase();
+    IDEAS.iter().any(|i| lower.starts_with(i))
+}
+
+/// A task with its deadline in words, when the text does not say it already: "Send the deck (by Friday)".
+fn with_due(text: &str, due: &str) -> String {
+    let due = due.trim().trim_end_matches('.');
+    if due.is_empty() || text.to_lowercase().contains(&due.to_lowercase()) {
+        return text.to_owned();
+    }
+    let lower = due.to_lowercase();
+    if ["by ", "before ", "until ", "on "]
+        .iter()
+        .any(|p| lower.starts_with(p))
+    {
+        format!("{text} ({due})")
+    } else {
+        format!("{text} (by {due})")
+    }
+}
+
+/// A summary answer against the transcript it was asked about: the summary
+/// as written; at most [`MAX_AI_ACTIONS`] action items, each once, ideas
+/// dropped, the deadline in the text, and an owner only when the transcript
+/// names them ([`grounded_assignee`]).
+pub fn parse_summary(content: &str, transcript: &str) -> Result<AiSummary, String> {
+    let value = object_in(content)?;
+    let summary = field(&value, &["summary", "tldr"]).replace('\r', "");
+    let mut seen = std::collections::BTreeSet::new();
+    let actions = value
+        .get("actions")
+        .or_else(|| value.get("actionItems"))
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|a| {
+            let text = match a {
+                Value::String(s) => s.trim().to_owned(),
+                _ => field(a, &["text", "task"]),
+            };
+            let text = text.trim_end_matches(['.', ';']).trim().to_owned();
+            if text.is_empty() || vague(&text) {
+                return None;
+            }
+            let key: String = text
+                .to_lowercase()
+                .chars()
+                .filter(|c| c.is_alphanumeric())
+                .collect();
+            if !seen.insert(key) {
+                return None;
+            }
+            Some(AiAction {
+                text: with_due(&text, &field(a, &["due", "deadline"])),
+                assignee: grounded_assignee(&field(a, &["assignee", "owner"]), transcript),
+            })
+        })
+        .take(MAX_AI_ACTIONS)
+        .collect();
+    Ok(AiSummary { summary, actions })
 }
 
 /// `s` cut to at most `max` characters.
@@ -326,7 +768,11 @@ mod tests {
         );
         assert_eq!(p.key_points, ["one", "two"]);
 
-        let s = parse_summary(r#"{"summary":"We met.","actions":[{"text":"Send the deck","assignee":"Eve"},{"text":" "}]}"#).unwrap();
+        let s = parse_summary(
+            r#"{"summary":"We met.","actions":[{"text":"Send the deck","assignee":"Eve"},{"text":" "}]}"#,
+            "you: Eve, can you send the deck?",
+        )
+        .unwrap();
         assert_eq!(s.summary, "We met.");
         assert_eq!(
             s.actions,
@@ -335,7 +781,147 @@ mod tests {
                 assignee: "Eve".into()
             }]
         );
-        assert!(parse_summary("no json here").is_err());
+        assert!(parse_summary("no json here", "").is_err());
         assert!(answer_content(b"{}").is_err());
+    }
+
+    #[test]
+    fn the_rules_say_what_a_good_answer_is() {
+        let summary = summary_instructions();
+        for rule in [
+            "TL;DR",
+            "3 to 5",
+            "The meeting discussed",
+            "never guess",
+            "\"due\"",
+            "language of the transcript",
+            "speech recognition",
+            "at most 10 items",
+        ] {
+            assert!(summary.contains(rule), "summary rules say {rule}");
+        }
+        let person = person_instructions("Eve");
+        for rule in [
+            "one participant",
+            "Eve",
+            "2 to 5",
+            "is engaged",
+            "\"keyPoints\"",
+        ] {
+            assert!(person.contains(rule), "person rules say {rule}");
+        }
+        assert_eq!(
+            summary_text("Eve: Hi.\nyou: Hello: there.\nEve: Bye."),
+            "Speakers (as labelled): Eve, you\n\nTranscript:\nEve: Hi.\nyou: Hello: there.\nEve: Bye."
+        );
+        let at_limit = "x".repeat(MAX_AI_TEXT);
+        assert!(
+            request_body("m", &summary, &summary_text(&at_limit)).len() < 64 * 1024,
+            "a full transcript still fits the node's request limit"
+        );
+        assert!(
+            request_body(
+                "m",
+                &person_instructions(&"n".repeat(100)),
+                &person_text(&"n".repeat(100), &at_limit)
+            )
+            .len()
+                < 64 * 1024
+        );
+    }
+
+    #[test]
+    fn messy_summary_answers_are_read_and_checked_against_the_transcript() {
+        let transcript = "Eve Parker: I'll send the pricing deck by Friday.\n\
+                          you: John, can you book the venue?\n\
+                          others: yeah we should think about a yearly plan";
+        let content = "<think>The user wants {json}.</think>Sure! Here it is:\n```json\n{\"summary\": [\"Pricing deck due Friday.\", \"- Venue still to book.\"], \
+             \"actions\": [\
+               {\"text\": \"Send the pricing deck.\", \"assignee\": \"Eve Parker\", \"due\": \"Friday\"},\
+               {\"text\": \"send the pricing deck\", \"assignee\": \"Eve\", \"due\": \"\"},\
+               {\"text\": \"Book the venue\", \"assignee\": \"John (host)\", \"due\": \"by next week\"},\
+               {\"text\": \"Think about a yearly plan\", \"assignee\": \"others\"},\
+               {\"text\": \"Update the roadmap\", \"assignee\": \"Priya\"},\
+               {\"text\": \"Draft the budget\", \"assignee\": \"others\"}\
+             ]}\n```\nLet me know if you need more {details}.";
+        let s = parse_summary(content, transcript).unwrap();
+        assert_eq!(
+            s.summary,
+            "Pricing deck due Friday.\n- Venue still to book."
+        );
+        let got: Vec<(&str, &str)> = s
+            .actions
+            .iter()
+            .map(|a| (a.text.as_str(), a.assignee.as_str()))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("Send the pricing deck (by Friday)", "Eve Parker"),
+                ("Book the venue (by next week)", "John"),
+                // A name nobody said, and a group, are no owner.
+                ("Update the roadmap", ""),
+                ("Draft the budget", ""),
+            ]
+        );
+        assert_eq!(grounded_assignee("you", transcript), "you");
+        assert_eq!(grounded_assignee("Everyone", transcript), "");
+        assert!(parse_summary("```\nnot json {at all\n```", "").is_err());
+    }
+
+    #[test]
+    fn person_answers_drop_generic_traits_and_repeats() {
+        let p = parse_person(
+            "Here you go: {\"profile\": \"Led the pricing talk.\", \"tone\": \"concerned\", \
+             \"emotions\": [{\"label\": \"concerned\", \"share\": 612.4}, {\"label\": \"positive\", \"share\": -5}], \
+             \"keyPoints\": [\"Proposed 15 dollars a month for teams.\", \"Is very engaged.\", \
+             \"Communicates clearly with the team.\", \"proposed 15 dollars a month for teams.\", \"Asked who owns the launch on May 3.\"]}",
+            8,
+            5,
+        )
+        .unwrap();
+        assert_eq!(p.profile, "Led the pricing talk.");
+        assert_eq!(
+            p.key_points,
+            [
+                "Proposed 15 dollars a month for teams.",
+                "Asked who owns the launch on May 3."
+            ]
+        );
+        assert_eq!(
+            p.emotions,
+            [
+                AiEmotion {
+                    label: "concerned".into(),
+                    share: 612
+                },
+                AiEmotion {
+                    label: "positive".into(),
+                    share: 0
+                }
+            ]
+        );
+    }
+
+    #[test]
+    fn a_long_transcript_keeps_its_decisions_and_drops_filler_first() {
+        let mut lines: Vec<String> = Vec::new();
+        for i in 0..2000 {
+            lines.push(if i % 100 == 42 {
+                format!("Eve: Decision {i:04}: we will ship the beta on Friday for 40 dollars.")
+            } else if i % 2 == 0 {
+                "John: Yeah, okay.".to_owned()
+            } else {
+                format!("John: some talk {i:04} about nothing much at all in here")
+            });
+        }
+        let fitted = fit_lines(&lines, 20_000);
+        assert!(fitted.len() <= 20_000);
+        for i in (42..2000).step_by(100) {
+            assert!(fitted.contains(&format!("Decision {i:04}")), "kept {i}");
+        }
+        assert!(!fitted.contains("Yeah, okay."));
+        assert_eq!(informative("Eve: Um, yeah. Okay!"), 0);
+        assert!(informative("you: Can you send it by Friday?") > informative("you: nice weather"));
     }
 }

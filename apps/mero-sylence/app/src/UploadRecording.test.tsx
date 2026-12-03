@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FromSpeech } from "./ai/speechProtocol";
 import { UploadRecording, type SpeechWorkerFactory } from "./UploadRecording";
@@ -60,7 +60,10 @@ const DONE: Extract<FromSpeech, { type: "done" }> = {
 const decode = vi.fn(async () => ({ audio: new Float32Array(16_000 * 150), durationMs: 150_000 }));
 const probe = vi.fn(async () => 150_000 as number | null);
 
-function setup(handlers: Record<string, Handler> = {}, opts: { decode?: typeof decode; probe?: typeof probe } = {}) {
+function setup(
+  handlers: Record<string, Handler> = {},
+  opts: { decode?: typeof decode; probe?: typeof probe; missing?: (repos: readonly string[]) => Promise<string[]> } = {},
+) {
   const order: string[] = [];
   const track =
     (method: string, answer: Handler): Handler =>
@@ -94,6 +97,7 @@ function setup(handlers: Record<string, Handler> = {}, opts: { decode?: typeof d
       createWorker={worker}
       decode={opts.decode ?? decode}
       probe={opts.probe ?? probe}
+      modelsMissing={opts.missing ?? (async () => [])}
     />,
   );
   return { ...fake, order, onDone, worker, upload };
@@ -120,6 +124,29 @@ describe("UploadRecording", () => {
     expect(batches).toEqual([100, 50]);
     expect(upload).toHaveBeenCalledTimes(1);
     expect(sent.find((s) => s.method === "attachAudio")!.args).toMatchObject({ meetingId: "m1", mime: "audio/mpeg", durationMs: 150_000 });
+  });
+
+  it("asks before downloading the speech and voice models: Cancel starts nothing, Download and continue transcribes", async () => {
+    const decodeSpy = vi.fn(async () => ({ audio: new Float32Array(16_000 * 150), durationMs: 150_000 }));
+    const { order, onDone, worker } = setup({}, { decode: decodeSpy, missing: async (repos) => [...repos] });
+    choose();
+    fireEvent.click(screen.getByTestId("upload-start"));
+    let dialog = await screen.findByRole("dialog", { name: "Download a model to this browser?" });
+    expect(dialog.textContent).toMatch(/Speech to text · Whisper/);
+    expect(dialog.textContent).toContain("Telling voices apart · pyannote");
+    expect(dialog.textContent).toContain("Voice prints · WeSpeaker");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Download a model to this browser?" })).toBeNull());
+    expect(decodeSpy).not.toHaveBeenCalled();
+    expect(worker.made).toBe(0);
+    expect(order).toEqual([]);
+    expect(screen.getByTestId("upload-start")).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId("upload-start"));
+    dialog = await screen.findByRole("dialog", { name: "Download a model to this browser?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Download and continue" }));
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith("m1"));
+    expect(order[0]).toBe("startMeeting");
   });
 
   it("keeps no audio for a file too large for one blob", async () => {

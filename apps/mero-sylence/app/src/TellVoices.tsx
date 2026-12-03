@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import type { FromSpeech, ToSpeech } from "./ai/speechProtocol";
+import { VOICE_MODELS, type FromSpeech, type ToSpeech } from "./ai/speechProtocol";
 import { detectDevice, uploadPlan, type DeviceInfo } from "./lib/device";
 import { decodeTo16kMono } from "./lib/upload";
-import { inRuns, unnamedLines, voiceNames, type VoiceLine } from "./lib/voices";
+import { inRuns, unnamedLines, voiceNames, worthTellingVoices, type VoiceLine } from "./lib/voices";
 import type { MeetingView } from "./sylenceApi";
 import type { Workspace } from "./useWorkspace";
 import { recordingBlob } from "./useRecording";
 import { Icon } from "./ui";
+import { useModelConsent, type MissingModels } from "./useModelConsent";
 
 export type VoicesWorkerFactory = () => Pick<Worker, "postMessage" | "terminate" | "onmessage" | "onerror">;
 const defaultWorker: VoicesWorkerFactory = () => new Worker(new URL("./ai/speech.worker.ts", import.meta.url), { type: "module" });
@@ -32,6 +33,7 @@ export function TellVoices({
   decode = decodeTo16kMono,
   getRecording = recordingBlob,
   detect = detectDevice,
+  modelsMissing,
 }: {
   workspace: Pick<Workspace, "act" | "blobs">;
   meeting: Pick<MeetingView, "id" | "audio">;
@@ -40,7 +42,10 @@ export function TellVoices({
   decode?: typeof decodeTo16kMono;
   getRecording?: typeof recordingBlob;
   detect?: () => Promise<DeviceInfo>;
+  /** Which models still need downloading (lib/storedModels.ts); a test passes its own. */
+  modelsMissing?: MissingModels;
 }) {
+  const consent = useModelConsent(modelsMissing);
   const [run, setRun] = useState<Run>({ phase: "idle" });
   const [device, setDevice] = useState<DeviceInfo | null>(null);
   const worker = useRef<ReturnType<VoicesWorkerFactory> | null>(null);
@@ -57,6 +62,7 @@ export function TellVoices({
   }, [detect]);
   const plan = device ? uploadPlan(device) : null;
   const unnamed = unnamedLines(lines).length;
+  const worth = worthTellingVoices(lines);
 
   const cancel = () => {
     cancelled.current = true;
@@ -67,6 +73,8 @@ export function TellVoices({
 
   const start = async () => {
     if (!meeting.audio) return;
+    // The voice models download only once approved; Cancel leaves the offer as it was.
+    if (!(await consent.confirm([VOICE_MODELS.segmentation.repo, VOICE_MODELS.embedding.repo]))) return;
     cancelled.current = false;
     setRun({ phase: "running", step: "Reading the recording", fraction: 0 });
     try {
@@ -122,7 +130,7 @@ export function TellVoices({
       </p>
     );
   }
-  if (!unnamed) return null;
+  // A run already under way finishes even if the lines change under it.
   if (run.phase === "running") {
     return (
       <div className="voices-run" aria-live="polite" data-testid="voices-running">
@@ -138,6 +146,7 @@ export function TellVoices({
       </div>
     );
   }
+  if (!worth) return null;
   const blocked = plan && !plan.ok ? plan.reason : null;
   return (
     <div className="voices-offer" data-testid="tell-voices">
@@ -157,6 +166,7 @@ export function TellVoices({
       <button type="button" className="btn small" onClick={() => void start()} disabled={!!blocked || !plan}>
         <Icon name="users" size={14} /> Tell voices apart
       </button>
+      {consent.dialog}
     </div>
   );
 }

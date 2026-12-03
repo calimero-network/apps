@@ -103,20 +103,38 @@ async function tap(ctx: AudioContext, stream: MediaStream, speaker: Speaker, aud
  * transcript's times line up with it. Where the browser cannot, the call is
  * still transcribed; it is just not kept for playback.
  */
-function startRecorder(r: Recording): void {
+function startRecorder(r: Recording, failed: ReadonlySet<string> = new Set()): void {
   if (typeof MediaRecorder === "undefined") return;
-  const format = recorderFormat((t) => MediaRecorder.isTypeSupported(t));
-  if (!format) return;
+  // Chrome's AAC encoder sometimes fails to start ("EncodingError: Encoder
+  // initialization failed"), and the recorder then stops with nothing kept.
+  // Each format that fails is skipped and the next one (Opus in WebM) is tried.
+  const format = recorderFormat((t) => !failed.has(t) && MediaRecorder.isTypeSupported(t));
+  if (!format) {
+    if (failed.size) void emit({ type: "log", message: "recorder: no format left to record with" });
+    return;
+  }
+  const retry = (why: string) => {
+    void emit({ type: "log", message: `recorder: ${format.mimeType} failed (${why}), trying the next format` });
+    if (r.recorder === recorder) r.recorder = null;
+    r.recorded = [];
+    if (rec === r && !r.stopping) startRecorder(r, new Set([...failed, format.mimeType]));
+  };
+  let recorder: MediaRecorder | null = null;
   try {
-    const recorder = new MediaRecorder(r.mix.stream, { mimeType: format.mimeType, audioBitsPerSecond: format.bitrate });
-    recorder.ondataavailable = (e) => {
-      if (e.data.size) r.recorded.push(e.data);
+    recorder = new MediaRecorder(r.mix.stream, { mimeType: format.mimeType, audioBitsPerSecond: format.bitrate });
+    const self = recorder;
+    self.ondataavailable = (e) => {
+      if (e.data.size && r.recorder === self) r.recorded.push(e.data);
     };
-    recorder.onerror = (e) => void emit({ type: "log", message: `recorder: ${String((e as unknown as { error?: unknown }).error ?? "error")}` });
-    recorder.start(10_000);
-    r.recorder = recorder;
+    self.onerror = (e) => {
+      const why = String((e as unknown as { error?: unknown }).error ?? "error");
+      if (r.recorder === self && !r.stopping) retry(why);
+      else void emit({ type: "log", message: `recorder: ${why}` });
+    };
+    r.recorder = self;
+    self.start(10_000);
   } catch (e) {
-    void emit({ type: "log", message: `recorder: ${e instanceof Error ? e.message : String(e)}` });
+    retry(e instanceof Error ? e.message : String(e));
   }
 }
 

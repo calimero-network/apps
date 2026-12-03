@@ -5,6 +5,7 @@ import { KEYS, type RecorderStatus, type Settings } from "../../lib/messages";
 import { write } from "../../lib/storage";
 import { LANGUAGES, TIERS, TIER_ORDER, pickTier, tierBlock, tierFits, type Capabilities, type TierId } from "../../lib/tiers";
 import { describeCaps } from "../hooks";
+import { loadingLabel } from "../modelLabels";
 import { BackIcon, CheckIcon, DownloadIcon, TrashIcon } from "../icons";
 import { ask } from "../rpc";
 
@@ -110,8 +111,8 @@ export function ModelSheet({
         !(caps && tierBlock(selected, caps)) &&
         (loading && status.model ? (
           <div className="stack" style={{ gap: 6 }}>
-            <span className="small muted">
-              Downloading {TIERS[status.tier ?? selected].name}… {Math.round(status.model.fraction * 100)}%
+            <span className="small muted" data-testid="model-progress">
+              {loadingLabel(TIERS[status.tier ?? selected].name, status.model.fraction, !caps || !!caps.cached?.includes(status.tier ?? selected))}
             </span>
             <div className="progress" role="progressbar" aria-valuenow={Math.round(status.model.fraction * 100)}>
               <span style={{ width: `${status.model.fraction * 100}%` }} />

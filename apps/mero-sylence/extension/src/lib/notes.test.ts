@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
   CHUNK_CHARS,
+  MAX_PARTS,
+  MEETING_NOTES_SKILL,
+  combinePrompt,
+  condense,
+  evidenceOf,
+  groundActions,
+  groundedOwner,
+  readSummary,
   actionsToAdd,
   chunkTranscript,
   dueWords,
@@ -83,7 +91,7 @@ describe("notes", () => {
     const p = notesPrompt("Me: hi", { index: 1, of: 3 });
     expect(p.map((m) => m.role)).toEqual(["system", "user", "assistant", "user"]);
     expect(p[2]!.content).toMatch(/^SUMMARY:/);
-    expect(p[3]!.content).toBe("Transcript (part 2 of 3):\nMe: hi");
+    expect(p[3]!.content).toBe("Transcript (part 2 of 3; write notes for this part only):\nMe: hi");
   });
 
   it("writes notes part by part and combines the summaries", async () => {
@@ -96,7 +104,7 @@ describe("notes", () => {
         generate: async (messages) => {
           asked.push(messages);
           if (messages[0]!.content.startsWith("You combine")) return "Summary: The whole meeting, combined.";
-          return `SUMMARY:\nPart ${asked.length}.\nACTION ITEMS:\n- Task from part ${asked.length} | Eve | -`;
+          return `SUMMARY:\nPart ${asked.length}.\nACTION ITEMS:\n- Review the roadmap for launch ${asked.length} | Eve | -`;
         },
       },
       (done, of) => parts.push(done / of),
@@ -105,6 +113,8 @@ describe("notes", () => {
     expect(asked).toHaveLength(n + 1);
     expect(notes.summary).toBe("The whole meeting, combined.");
     expect(notes.actions).toHaveLength(n);
+    // Nobody called Eve is in this call: the owner is the model's guess, so it goes.
+    expect(notes.actions.every((a) => a.assignee === "")).toBe(true);
     expect(parts.at(-1)).toBe(1);
   });
 
@@ -116,4 +126,85 @@ describe("notes", () => {
     expect(notesModelFor("auto", { webgpu: false, deviceMemoryGb: 16 })).toBeNull();
     expect(notesModelFor("off", { webgpu: true, deviceMemoryGb: 16 })).toBeNull();
   });
+
+  it("gives the model its writing rules and a worked example that follows them", () => {
+    const [system, , example] = notesPrompt("Eve: hi");
+    expect(system!.content).toBe(MEETING_NOTES_SKILL);
+    for (const rule of [/starts with a verb/, /Never guess a name/, /The meeting discussed/, /small talk/, /language of the transcript/, /- none/]) {
+      expect(MEETING_NOTES_SKILL).toMatch(rule);
+    }
+    // The example reads back in the format; its summary is dropped as a copy of the example.
+    const notes = parseNotes(example!.content);
+    expect(notes.summary).toBe("");
+    expect(notes.actions.map((a) => a.text)).toEqual(["Write the pricing page copy", "Book the photographer"]);
+    expect(combinePrompt(["a", "b"])[1]!.content).toBe("Part 1:\na\n\nPart 2:\nb");
+  });
+
+  it("reads a summary as a lead sentence and bullets, without the filler opening", () => {
+    const notes = parseNotes(
+      [
+        "Sure! Here are the notes.",
+        "```",
+        "SUMMARY:",
+        "In this meeting, the team agreed to launch on May 3.",
+        "- Pricing stays at $12.",
+        "- * Pricing stays at $12.",
+        "  The yearly plan is still open.",
+        "ACTION ITEMS:",
+        "- Send the pricing deck to Eve | John | Friday",
+        "- Think about a yearly plan | - | -",
+        "```",
+        "Let me know if you need anything else!",
+        "- Celebrate the launch together | - | -",
+      ].join("\n"),
+    );
+    expect(notes.summary).toBe("The team agreed to launch on May 3.\n- Pricing stays at $12.\n- * Pricing stays at $12. The yearly plan is still open.");
+    expect(notes.actions).toEqual([{ text: "Send the pricing deck to Eve", assignee: "John", due: "Friday" }]);
+    expect(readSummary("Summary: Short catch-up, no decisions.")).toBe("Short catch-up, no decisions.");
+    expect(readSummary("- a\n- a\n- b\n- c\n- d\n- e\n- f")).toBe("- A\n- B\n- C\n- D\n- E");
+  });
+
+  it("drops what the model copied from the worked example", () => {
+    const copied = "SUMMARY:\nThe pricing page design is finished and the launch stays on the 14th; only the copy and the photos are missing.\n- The price stays at 12 dollars a month.\n- John owns the budget.";
+    expect(parseNotes(copied).summary).toBe("- John owns the budget.");
+    const evidence = evidenceOf([line(0, "you", "John, please send the budget sheet before Monday."), { seq: 1, speaker: "others", name: "Alex Kim", text: "Sure." }]);
+    const kept = groundActions(
+      [
+        { text: "Write the pricing page copy", assignee: "Eve", due: "Wednesday" },
+        { text: "Send the budget sheet", assignee: "John", due: "Monday" },
+        { text: "Sending budget sheets", assignee: "Sara", due: "" },
+        { text: "Review the budget sheet", assignee: "Alex", due: "" },
+      ],
+      evidence,
+    );
+    expect(kept).toEqual([
+      { text: "Send the budget sheet", assignee: "John", due: "Monday" },
+      { text: "Sending budget sheets", assignee: "", due: "" },
+      { text: "Review the budget sheet", assignee: "Alex", due: "" },
+    ]);
+    expect(groundedOwner("alex kim", evidence)).toBe("alex kim");
+    expect(groundedOwner("Bob", evidence)).toBe("");
+  });
+
+  it("condenses the transcript: filler and stutter out, a speaker's lines joined", () => {
+    const rows = condense([
+      line(0, "you", "Um, so, the the plan is ready."),
+      line(1, "you", "Yeah."),
+      line(2, "you", "We ship Friday."),
+      { seq: 3, speaker: "others", name: "Eve", text: "okay okay" },
+      { seq: 4, speaker: "others", name: "Eve", text: "Can you send the link?" },
+    ]);
+    expect(rows).toEqual(["Me: The plan is ready. We ship Friday.", "Eve: Can you send the link?"]);
+  });
+
+  it("keeps the most informative lines of a meeting too long for its parts, from start to end", () => {
+    const lines = Array.from({ length: 3000 }, (_, i) =>
+      i % 50 === 7 ? line(i, i % 2 ? "others" : "you", `Decision ${i}: we will ship the beta on Friday and Eve will send the budget.`) : line(i, i % 2 ? "others" : "you", `Some talk number ${i} about nothing much in particular here.`),
+    );
+    const chunks = chunkTranscript(lines);
+    expect(chunks.length).toBeLessThanOrEqual(MAX_PARTS);
+    const text = chunks.join("\n");
+    for (let i = 7; i < 3000; i += 50) expect(text).toContain(`Decision ${i}:`);
+  });
 });
+

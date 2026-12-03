@@ -12,7 +12,9 @@ export type Route =
   | { page: "profile" }
   | { page: "home" }
   | { page: "doc"; doc: "faq" | "terms" | "privacy" }
-  | { page: "meeting"; id: string; seq?: number };
+  | { page: "meeting"; id: string; seq?: number }
+  /** `#/w/<appId>/delete`: the delete dialog for that workspace (the extension's "Delete"). */
+  | { page: "delete"; appId: string };
 
 const APP_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
@@ -28,6 +30,9 @@ export function linkedWorkspace(hash: string): string | null {
 /** `#/m/<id>[/<line>]`, `#/actions`, anything else the meetings list; a `#/w/<appId>` prefix is skipped. */
 export function parseRoute(hash: string): Route {
   let parts = hash.replace(/^#\/?/, "").split("/").filter(Boolean);
+  if (parts[0] === "w" && parts[1] && APP_ID.test(parts[1]) && parts[2] === "delete" && parts.length === 3) {
+    return { page: "delete", appId: parts[1] };
+  }
   if (parts[0] === "w") parts = parts.slice(2);
   if (parts[0] === "actions") return { page: "actions" };
   if (parts[0] === "install") return { page: "install" };
@@ -49,6 +54,7 @@ export function routeHash(route: Route): string {
   if (route.page === "profile") return "#/profile";
   if (route.page === "home") return "#/home";
   if (route.page === "doc") return `#/${route.doc}`;
+  if (route.page === "delete") return `#/w/${route.appId}/delete`;
   if (route.page === "meeting") return route.seq === undefined ? `#/m/${route.id}` : `#/m/${route.id}/${route.seq}`;
   return "#/";
 }

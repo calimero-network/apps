@@ -95,10 +95,37 @@ export function isLocalPage(page: string | null | undefined): boolean {
   }
 }
 
+/** Calimero Cloud's public directory: which cluster hosts serve a package. */
+export const DIRECTORY = "https://manager.cloud.calimero.network/api/directory/package";
+
+/**
+ * The host the Cloud console opens Sylence on: its primary cluster's own
+ * `https://{cluster label}.apps.calimero.network`, from the public directory.
+ * The page keeps its sign-in per address, so opening the package's address
+ * instead would show a second, separate session. `null` when the directory
+ * can't be read or lists no such host.
+ */
+export async function clusterOrigin(pkg: string = PACKAGE, fetcher: typeof fetch = fetch): Promise<string | null> {
+  try {
+    const res = await fetcher(`${DIRECTORY}/${encodeURIComponent(pkg)}`, { cache: "no-store" });
+    if (!res.ok) return null;
+    const body = (await res.json()) as { clusters?: { primary?: unknown; url?: unknown }[] };
+    const clusters = Array.isArray(body.clusters) ? body.clusters : [];
+    const url = (clusters.find((c) => c?.primary === true) ?? clusters[0])?.url;
+    if (typeof url !== "string") return null;
+    const u = new URL(url);
+    return u.protocol === "https:" && u.hostname.endsWith(`.${APPS_DOMAIN}`) ? u.origin : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Where to sign in:
  *
- * - no override: Cloud's page for Sylence, at its newest release;
+ * - no override: the page the Cloud console opens for Sylence (its primary
+ *   cluster's host, {@link clusterOrigin}), else the package's own host, at
+ *   the newest release;
  * - a page on this machine (`http://localhost:5173`): its root, as is;
  * - any other https page: a node that serves Sylence, at its newest release
  *   (from its `/.well-known/calimero.json`). On the shared apps domain the host
@@ -115,11 +142,19 @@ export async function servedPage(
     const origin = url.origin;
     if (url.hostname.endsWith(`.${APPS_DOMAIN}`)) {
       const own = await appOrigin();
-      if (origin !== own) {
+      if (origin !== own && origin !== (await clusterOrigin(PACKAGE, fetcher))) {
         throw new Error(`That address is another app's page. Sylence signs in on its own page, ${own}/; leave the sign-in page empty to use it.`);
       }
     }
     return { origin, version: await latestVersion(origin, fetcher) };
+  }
+  const cluster = await clusterOrigin(PACKAGE, fetcher);
+  if (cluster) {
+    try {
+      return { origin: cluster, version: await latestVersion(cluster, fetcher) };
+    } catch {
+      // The cluster's host doesn't answer: the package's own host still does.
+    }
   }
   const origin = await appOrigin();
   return { origin, version: await latestVersion(origin, fetcher) };
@@ -134,4 +169,13 @@ export function meetingLink(page: { origin: string; version: string | null }, ap
 export function workspaceLink(page: { origin: string; version: string | null }, app?: string): string {
   const path = page.version ? `/${page.version}/` : "/";
   return app ? `${page.origin}${path}#/w/${encodeURIComponent(app)}` : `${page.origin}${path}`;
+}
+
+/**
+ * The page's delete dialog for workspace `app` (`#/w/{app}/delete`). Deleting
+ * takes the person's passkey on the node's own page, which the extension
+ * cannot show, so the web app does it.
+ */
+export function deleteWorkspaceLink(page: { origin: string; version: string | null }, app: string): string {
+  return `${workspaceLink(page, app)}/delete`;
 }

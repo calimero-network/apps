@@ -14,9 +14,27 @@ export function unnamedLines<T extends Pick<VoiceLine, "speaker" | "name">>(line
   return lines.filter((l) => l.speaker === "others" && !(l.name ?? "").trim());
 }
 
-/** Whether a meeting is worth telling voices apart: it has its recording, and lines with no one named. */
+/** The fewest unnamed lines worth telling voices apart for. */
+export const MIN_UNNAMED_LINES = 3;
+/** The smallest share of all lines that must be unnamed (0.15 = 15%). */
+export const MIN_UNNAMED_SHARE = 0.15;
+
+/**
+ * Whether enough of a meeting is unnamed to offer telling voices apart: at
+ * least {@link MIN_UNNAMED_LINES} unnamed lines and at least
+ * {@link MIN_UNNAMED_SHARE} of all lines. One stray unnamed line in a named
+ * call isn't worth running the voice models; an upload, where most lines have
+ * no name, is.
+ */
+export function worthTellingVoices(lines: readonly Pick<VoiceLine, "speaker" | "name">[]): boolean {
+  if (!lines.length) return false;
+  const unnamed = unnamedLines(lines).length;
+  return unnamed >= MIN_UNNAMED_LINES && unnamed / lines.length >= MIN_UNNAMED_SHARE;
+}
+
+/** Whether a meeting is worth telling voices apart: it has its recording, and a real share of lines with no one named. */
 export function canTellVoices(meeting: { audio: unknown } | null | undefined, lines: readonly Pick<VoiceLine, "speaker" | "name">[]): boolean {
-  return !!meeting?.audio && unnamedLines(lines).length > 0;
+  return !!meeting?.audio && worthTellingVoices(lines);
 }
 
 /**

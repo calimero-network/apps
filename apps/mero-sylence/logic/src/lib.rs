@@ -1325,7 +1325,7 @@ impl Sylence {
             ctx,
             &job.model,
             &ai::person_instructions(&job.name),
-            &job.text,
+            &ai::person_text(&job.name, &job.text),
         )?;
         let answer = ai::parse_person(&content, MAX_EMOTIONS, MAX_KEY_POINTS).map_err(refused)?;
         let person = PersonInsight {
@@ -1359,8 +1359,13 @@ impl Sylence {
     /// The meeting's request to the model; its answer goes to `saveAiSummary`.
     #[app::action]
     pub fn ai_summary(ctx: &mut ActionCtx, job: SummaryJob) -> app::Result<()> {
-        let content = ask_model(ctx, &job.model, &ai::summary_instructions(), &job.text)?;
-        let answer = ai::parse_summary(&content).map_err(refused)?;
+        let content = ask_model(
+            ctx,
+            &job.model,
+            &ai::summary_instructions(),
+            &ai::summary_text(&job.text),
+        )?;
+        let answer = ai::parse_summary(&content, &job.text).map_err(refused)?;
         ctx.call::<(), _>(
             "saveAiSummary",
             &SaveSummary {

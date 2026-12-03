@@ -67,3 +67,39 @@ export function sizeOf(bytes: number): string {
   const mb = bytes / 1_000_000;
   return mb >= 1000 ? `${(mb / 1000).toFixed(1)} GB` : `${Math.max(1, Math.round(mb))} MB`;
 }
+
+/**
+ * Whether `repo`'s weights are already in this browser (any of its `.onnx`
+ * files cached), so loading it reads the disk instead of downloading.
+ * False where Cache Storage is unavailable.
+ */
+export async function isModelStored(repo: string, store: CacheStorage | undefined = globalThis.caches): Promise<boolean> {
+  if (!store) return false;
+  try {
+    const cache = await store.open(CACHE);
+    return (await cache.keys()).some((r) => repoOf(r.url) === repo && /\.onnx(_data)?$/.test(new URL(r.url).pathname));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Which of `repos` are not in this browser yet (no `.onnx` weights cached), in
+ * the order given; the cache is opened once. Every repo where Cache Storage is
+ * unavailable.
+ */
+export async function missingModels(repos: readonly string[], store: CacheStorage | undefined = globalThis.caches): Promise<string[]> {
+  const wanted = [...new Set(repos)];
+  if (!store) return wanted;
+  try {
+    const cache = await store.open(CACHE);
+    const stored = new Set<string>();
+    for (const r of await cache.keys()) {
+      const repo = repoOf(r.url);
+      if (repo && /\.onnx(_data)?$/.test(new URL(r.url).pathname)) stored.add(repo);
+    }
+    return wanted.filter((repo) => !stored.has(repo));
+  } catch {
+    return wanted;
+  }
+}

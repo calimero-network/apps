@@ -9,6 +9,7 @@ import ortMjs from "/ort-dist/ort-wasm-simd-threaded.asyncify.mjs?url";
 import ortWasm from "/ort-dist/ort-wasm-simd-threaded.asyncify.wasm?url";
 import { EMOTION_MODEL, WRITERS, type FromInsightsWorker, type ToInsightsWorker, type WriterId } from "./insightsProtocol";
 import { pinnedFetch, revisionOf } from "./models";
+import { GENERATION, MAX_NEW_TOKENS } from "../../../extension/src/lib/notes";
 
 env.allowLocalModels = false;
 env.useBrowserCache = true;
@@ -118,7 +119,8 @@ async function generate(id: number, messages: { role: string; content: string }[
   }
   try {
     const gen = await writer.gen;
-    const out = (await gen(messages as never, { max_new_tokens: 320, do_sample: false, repetition_penalty: 1.1 } as never)) as {
+    // The extension's decoding and answer length: the same writer serves people notes and Regenerate's notes prompt.
+    const out = (await gen(messages as never, { max_new_tokens: MAX_NEW_TOKENS, ...GENERATION } as never)) as {
       generated_text: string | { role: string; content: string }[];
     }[];
     const g = out[0]?.generated_text;

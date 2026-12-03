@@ -5,6 +5,7 @@ import type { Workspace } from "./useWorkspace";
 import type { TalkStats } from "./lib/stats";
 import { buildPeople, llmPrompt, parseLlm, toInput, type AnalyzedLine } from "./lib/insights";
 import { EMOTION_MODEL, WRITERS, pickWriter, type FromInsightsWorker, type ToInsightsWorker } from "./ai/insightsProtocol";
+import { isModelStored } from "./lib/storedModels";
 import { AI_MODEL, explainAiFailure, isAiAction, type AnalyzeWith } from "./lib/analyzeWith";
 
 /** How long Analyze with NEAR AI waits for the model's first answer before it says so. */
@@ -24,6 +25,8 @@ export interface Analyze {
   canWrite: boolean;
   /** Who the last run asked: models on this laptop or NEAR AI. */
   engine: AnalyzeWith;
+  /** The emotion model was already in this browser: the "model" phase is loading it from disk, not downloading. */
+  modelCached?: boolean;
   run: (opts?: { useLlm?: boolean; engine?: AnalyzeWith }) => Promise<void>;
   cancel: () => void;
 }
@@ -76,6 +79,10 @@ export function useAnalyze({
   const [message, setMessage] = useState<string | null>(null);
   const [saved, setSaved] = useState<Insights | null>(null);
   const [engine, setEngine] = useState<AnalyzeWith>("local");
+  /** The emotion model's weights were already in this browser when the run started: loading, not downloading. */
+  const [modelCached, setModelCached] = useState(false);
+  /** The worker holds the emotion model loaded: the next run skips loading it. */
+  const modelLoaded = useRef(false);
   const worker = useRef<ReturnType<WorkerFactory> | null>(null);
   const runId = useRef(0);
   const reject = useRef<((e: Error) => void) | null>(null);
@@ -86,6 +93,7 @@ export function useAnalyze({
   const stop = useCallback(() => {
     worker.current?.terminate();
     worker.current = null;
+    modelLoaded.current = false;
     reject.current?.(new Cancelled());
     reject.current = null;
   }, []);
@@ -223,9 +231,17 @@ export function useAnalyze({
         return;
       }
       try {
-        setPhase("model");
+        if (modelLoaded.current) {
+          setPhase("classifying");
+        } else {
+          setModelCached(await isModelStored(EMOTION_MODEL.repo));
+          if (!live()) return;
+          setPhase("model");
+        }
+        setFraction(0);
         const texts = segs.map((s) => s.text);
         const scores = await ask({ type: "classify", id, texts }, (m) => (m.type === "scores" && m.id === id ? m.scores : undefined));
+        modelLoaded.current = true;
         if (!live()) return;
         const lines: AnalyzedLine[] = segs.map((s, i) => ({
           label: label(s),
@@ -294,5 +310,5 @@ export function useAnalyze({
     [ask, createWorker, runWithNearAi],
   );
 
-  return { phase, fraction, message, saved, canWrite: hasWebGpu(), engine, run, cancel };
+  return { phase, fraction, message, saved, canWrite: hasWebGpu(), engine, modelCached, run, cancel };
 }

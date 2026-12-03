@@ -5,6 +5,8 @@ import {
   buildInsights,
   keyPoints,
   llmPrompt,
+  PERSON_INSIGHTS_SKILL,
+  personLines,
   parseLlm,
   profileFor,
   sentencesOf,
@@ -136,10 +138,12 @@ describe("buildInsights", () => {
 describe("Smart notes pass", () => {
   it("prompts with the person's lines, within budget", () => {
     const lines = Array.from({ length: 400 }, (_, i) => ({ label: "A", startMs: i, text: `line number ${i} about the roadmap` }));
-    const [system, user] = llmPrompt("Eve", lines, { tone: "positive", share: 0.3 });
-    expect(system!.content).toContain("PROFILE:");
-    expect(user!.content).toContain("Person: Eve");
-    expect(user!.content.length).toBeLessThan(5_400);
+    const prompt = llmPrompt("Sam", lines, { tone: "positive", share: 0.3 });
+    expect(prompt.map((m) => m.role)).toEqual(["system", "user", "assistant", "user"]);
+    expect(prompt[0]!.content).toBe(PERSON_INSIGHTS_SKILL);
+    const user = prompt[3]!;
+    expect(user.content).toContain("Person: Sam");
+    expect(user.content.length).toBeLessThan(5_400);
   });
 
   it("reads the answer back", () => {
@@ -176,3 +180,60 @@ describe("the writer is kept to what the person said", () => {
     expect(prompt[1]!.content).not.toMatch(/PROFILE:|POINTS:/);
   });
 });
+
+describe("person insights skill", () => {
+  it("states the rules and shows a worked example in the format it reads", () => {
+    for (const rule of [/2 to 5 points/, /is engaged/, /numbers, dates/, /speech recognition/, /Never invent/]) expect(PERSON_INSIGHTS_SKILL).toMatch(rule);
+    const [, exampleUser, exampleAnswer] = llmPrompt("Eve", [], { tone: "neutral", share: 0.5 });
+    const source = exampleUser!.content
+      .split("\n")
+      .filter((l) => l.startsWith("- "))
+      .map((text, i) => ({ label: "Eve", startMs: i, text: text.slice(2) }));
+    // The example's own points are grounded in its lines: the rule the parser applies holds for it.
+    expect(parseLlm(exampleAnswer!.content, source)?.keyPoints).toHaveLength(4);
+  });
+
+  it("says who the recorder and the mixed channel are", () => {
+    expect(llmPrompt("You", [], { tone: "neutral", share: 0.5 })[3]!.content).toContain("You (the person who recorded the call)");
+    expect(llmPrompt("Others", [], { tone: "neutral", share: 0.5 })[3]!.content).toContain("describe them as a group");
+  });
+
+  it("keeps the most informative lines when a person said too much, filler out", () => {
+    const lines = [
+      ...Array.from({ length: 300 }, (_, i) => ({ label: "A", startMs: i, text: `Some talk number ${i} about nothing in particular here.` })),
+      { label: "A", startMs: 999, text: "Yeah." },
+      { label: "A", startMs: 1000, text: "I will send the budget of 40 thousand on Friday." },
+    ];
+    const rows = personLines(lines, 2_000);
+    expect(rows.join("\n").length).toBeLessThanOrEqual(2_000);
+    expect(rows.at(-1)).toBe("- I will send the budget of 40 thousand on Friday.");
+    expect(rows).not.toContain("- Yeah.");
+    expect(personLines([{ label: "A", startMs: 0, text: "the the plan is set" }])).toEqual(["- the plan is set"]);
+  });
+
+  it("reads messy answers: a code fence, bold, prose around it, generic traits and repeats", () => {
+    const source = [{ label: "Eve", startMs: 0, text: "I'll send the pricing deck to John by Friday. Can we move the launch to May 3?" }];
+    const out = parseLlm(
+      [
+        "Sure! Here is the analysis:",
+        "```",
+        "**PROFILE:** Eve took on the pricing deck and asked to move the launch. She was very engaged.",
+        "**POINTS:**",
+        "- Will send the pricing deck to John by Friday.",
+        "- Will send the pricing deck to John by Friday.",
+        "- Is very engaged in the discussion.",
+        "- Communicates clearly.",
+        "- Asked to move the launch to May 3.",
+        "- Revenue grew 40% last quarter.",
+        "```",
+        "I hope this helps!",
+      ].join("\n"),
+      source,
+    );
+    expect(out).toEqual({
+      profile: "Eve took on the pricing deck and asked to move the launch. She was very engaged.",
+      keyPoints: ["Will send the pricing deck to John by Friday.", "Asked to move the launch to May 3."],
+    });
+  });
+});
+

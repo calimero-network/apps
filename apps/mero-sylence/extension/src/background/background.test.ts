@@ -34,6 +34,8 @@ class FakeNode {
   down = false;
   signedOut = false;
   actions: Array<{ meetingId: string; text: string; assignee: string; sourceSeq: number }> = [];
+  aiAsked: Array<{ meetingId: string; model: string }> = [];
+  aiRefused: string | null = null;
   apps: Array<{ appId: string; name: string; package: string }> = [{ appId: "app1", name: "Team", package: "com.calimero.sylence" }];
   /** Recordings uploaded as blobs, and the ones attached to meetings. */
   blobs: Array<{ app: string; size: number; contentType: string }> = [];
@@ -106,6 +108,11 @@ class FakeNode {
         return {};
       },
       listActions: async (a: { meetingId: string }) => this.actions.filter((x) => x.meetingId === a.meetingId),
+      analyzeWithAi: async (a: { meetingId: string; model: string }) => {
+        if (this.aiRefused) throw new Error(this.aiRefused);
+        this.aiAsked.push(a);
+        return 3;
+      },
       addAction: async (a: { meetingId: string; text: string; assignee: string; sourceSeq: number }) => {
         this.actions.push(a);
         return `a${this.actions.length}`;
@@ -191,6 +198,11 @@ interface Harness {
   streamIdError: Error | null;
   streamIdsTaken: number;
   removedListeners: ((tabId: number) => void)[];
+  updatedListeners: ((tabId: number, change: { url?: string }) => void)[];
+  notifications: { id: string; options: { title: string; message: string; buttons?: { title: string }[] } }[];
+  cleared: string[];
+  badge: string;
+  buttonListeners: ((id: string, button: number) => void)[];
   startupListeners: (() => void)[];
   listener: Listener | null;
   /** The tab Record is pressed on. */
@@ -219,6 +231,11 @@ function installChrome(): Harness {
     streamIdError: null,
     streamIdsTaken: 0,
     removedListeners: [],
+    updatedListeners: [],
+    notifications: [],
+    cleared: [],
+    badge: "",
+    buttonListeners: [],
     startupListeners: [],
     listener: null,
     tab: { url: "https://meet.google.com/abc-defg-hij", title: "Meet - Weekly sync" },
@@ -272,6 +289,7 @@ function installChrome(): Harness {
     tabs: {
       get: async (id: number) => ({ id, ...h.tab }),
       onRemoved: { addListener: (l: (tabId: number) => void) => h.removedListeners.push(l) },
+      onUpdated: { addListener: (l: (tabId: number, change: { url?: string }) => void) => h.updatedListeners.push(l) },
       sendMessage: async (tabId: number, message: unknown) => {
         h.tabMessages.push({ tabId, message });
       },
@@ -279,6 +297,24 @@ function installChrome(): Harness {
         h.created.push(url);
         return { id: 99 };
       },
+    },
+    notifications: {
+      create: async (id: string, options: Harness["notifications"][number]["options"]) => {
+        h.notifications.push({ id, options });
+        return id;
+      },
+      clear: async (id: string) => {
+        h.cleared.push(id);
+        return true;
+      },
+      onButtonClicked: { addListener: (l: (id: string, button: number) => void) => h.buttonListeners.push(l) },
+      onClicked: { addListener() {} },
+    },
+    action: {
+      setBadgeText: async ({ text }: { text: string }) => {
+        h.badge = text;
+      },
+      setBadgeBackgroundColor: async () => undefined,
     },
     scripting: {
       executeScript: async ({ target, func, args }: { target: { tabId: number }; func?: unknown; args?: unknown[] }) => {
@@ -484,6 +520,8 @@ describe("service worker: the call's recording", () => {
     expect(node.blobs).toEqual([{ app: "app1", size: 4_000, contentType: "audio/webm" }]);
     expect(node.attached).toEqual([{ meetingId: "m1", blob: "blob1", mime: "audio/webm", durationMs: 60_500 }]);
     expect(status().audio).toEqual({ kept: true });
+    expect(status().savingAudio).toBe(false);
+    expect(logLines().some((l) => /finish: .*audio=true/.test(l))).toBe(true);
   });
 
   it("leaves the meeting without audio, and says why, when there is none or it is too large", async () => {
@@ -497,15 +535,6 @@ describe("service worker: the call's recording", () => {
     await recordAndStop();
     expect(node.blobs).toEqual([]);
     expect(status().audio).toMatchObject({ kept: false, why: expect.stringMatching(/longer than one workspace file holds/) });
-  });
-});
-
-describe("service worker: workspaces", () => {
-  it("deletes a workspace, and forgets it when it was the one chosen", async () => {
-    const r = await request({ type: "deleteWorkspace", appId: "app1" });
-    expect(r).toEqual({ ok: true, value: null });
-    expect(node.apps.map((x) => x.appId)).not.toContain("app1");
-    expect((h.local.get("sylence:auth") as AuthState).workspace).toBeNull();
   });
 });
 
@@ -674,6 +703,47 @@ describe("service worker: when recording goes wrong", () => {
     expect(savedQueue()!.pending).toEqual([]);
   });
 
+  it("asks whether to stop when the call shows its ended screen, and stops on Stop and save", async () => {
+    await request({ type: "start", tabId: 7 });
+    await event({ type: "model", tier: "light", state: "ready" });
+    // Another tab's page saying so is not the recorded call.
+    h.listener!({ source: "speakers", type: "ended", at: 1, platform: "meet" }, { tab: { id: 8 } }, () => undefined);
+    await settle();
+    expect(status().callEnded).toBeFalsy();
+    h.listener!({ source: "speakers", type: "ended", at: 2, platform: "meet" }, { tab: { id: 7 } }, () => undefined);
+    await settle();
+    expect(status().callEnded).toBe(true);
+    expect(status().phase).toBe("recording");
+    expect(h.badge).toBe("END");
+    expect(h.notifications).toHaveLength(1);
+    expect(h.notifications[0]!.options.buttons?.map((b) => b.title)).toEqual(["Stop and save", "Keep recording"]);
+    // Asked once, not again while the question is open.
+    h.listener!({ source: "speakers", type: "ended", at: 3, platform: "meet" }, { tab: { id: 7 } }, () => undefined);
+    await settle();
+    expect(h.notifications).toHaveLength(1);
+    for (const l of h.buttonListeners) l("sylence-call-ended", 0);
+    await settle();
+    expect(status().phase).toBe("stopping");
+    expect(status().callEnded).toBe(false);
+    expect(h.badge).toBe("");
+    expect(h.cleared).toContain("sylence-call-ended");
+  });
+
+  it("asks when the recorded tab leaves the call, and Keep recording goes on", async () => {
+    await request({ type: "start", tabId: 7 });
+    await event({ type: "model", tier: "light", state: "ready" });
+    for (const l of h.updatedListeners) l(7, { url: "https://meet.google.com/abc-defg-hij?authuser=0" });
+    await settle();
+    expect(status().callEnded).toBeFalsy();
+    for (const l of h.updatedListeners) l(7, { url: "https://meet.google.com/landing" });
+    await settle();
+    expect(status().callEnded).toBe(true);
+    await request({ type: "keepRecording" });
+    expect(status().callEnded).toBe(false);
+    expect(status().phase).toBe("recording");
+    expect(h.badge).toBe("");
+  });
+
   it("stops when the meeting tab is closed", async () => {
     await request({ type: "start", tabId: 7 });
     await event({ type: "model", tier: "light", state: "ready" });
@@ -737,7 +807,16 @@ describe("service worker: when recording goes wrong", () => {
       expect((h.local.get("sylence:auth") as AuthState).workspace).toBeNull();
     });
 
+    it("forgets the chosen workspace when the list no longer has it (deleted on the web app)", async () => {
+      node.apps = [{ appId: "other", name: "Other", package: "com.calimero.sylence" }];
+      const r = await request({ type: "listWorkspaces" });
+      expect(r).toEqual({ ok: true, value: [{ appId: "other", name: "Other" }] });
+      expect((h.local.get("sylence:auth") as AuthState).workspace).toBeNull();
+    });
+
     it("keeps the workspace it still reaches", async () => {
+      await request({ type: "listWorkspaces" });
+      expect((h.local.get("sylence:auth") as AuthState).workspace).toEqual(AUTH.workspace);
       await request({ type: "checkSession" });
       expect((h.local.get("sylence:auth") as AuthState).workspace).toEqual(AUTH.workspace);
     });
@@ -747,6 +826,46 @@ describe("service worker: when recording goes wrong", () => {
       const r = await request({ type: "checkSession" });
       expect(r).toEqual({ ok: true, value: { signedIn: true } });
       expect(h.local.get("sylence:auth")).toEqual(AUTH);
+    });
+  });
+
+  it("writes no notes with a Smart notes model that isn't downloaded, and says how to get one", async () => {
+    h.local.set("sylence:settings", { tier: "auto", language: "en", mic: true, pageOverride: "", autoActions: true, smartNotes: true, notesModel: "auto", improveAfterCall: false });
+    h.offscreen = async (c) => (c.type === "caps" ? { webgpu: true, deviceMemoryGb: 8, cores: 8, cached: ["light"], cachedNotes: [] } : true);
+    await request({ type: "start", tabId: 7 });
+    await event({ type: "model", tier: "light", state: "ready" });
+    await event(segment("others", 0, "Eve, can you send the deck by Friday?"));
+    await request({ type: "stop" });
+    await event({ type: "drained", durationMs: 20_000 });
+    expect(h.toOffscreen.map((c) => c.type)).not.toContain("notes");
+    expect(status().notesBy).toMatchObject({ kind: "phrases", why: expect.stringMatching(/download the Smart notes model in Settings, or choose NEAR AI/) });
+  });
+
+  describe("notes written by NEAR AI", () => {
+    beforeEach(() => {
+      h.local.set("sylence:settings", { tier: "auto", language: "en", mic: true, pageOverride: "", autoActions: true, smartNotes: true, notesModel: "auto", notesEngine: "nearai", improveAfterCall: false });
+    });
+    const recordAndStop = async () => {
+      await request({ type: "start", tabId: 7 });
+      await event({ type: "model", tier: "light", state: "ready" });
+      await event(segment("others", 0, "Eve, can you send the deck by Friday?"));
+      await request({ type: "stop" });
+      await event({ type: "drained", durationMs: 20_000 });
+    };
+
+    it("asks NEAR AI through the workspace and downloads no model", async () => {
+      await recordAndStop();
+      expect(node.aiAsked).toEqual([{ meetingId: "m1", model: "Qwen/Qwen3.6-35B-A3B-FP8" }]);
+      expect(h.toOffscreen.map((c) => c.type)).not.toContain("notes");
+      expect(status().notesBy).toEqual({ kind: "nearai", queued: 3 });
+      expect(node.actions).toEqual([]);
+    });
+
+    it("falls back to phrase matching when the node refuses", async () => {
+      node.aiRefused = "403 FORBIDDEN";
+      await recordAndStop();
+      expect(status().notesBy).toMatchObject({ kind: "phrases", why: expect.stringMatching(/NEAR AI couldn't be asked/) });
+      expect(node.actions.map((a) => a.text)).toEqual(["Send the deck by Friday"]);
     });
   });
 
@@ -767,7 +886,7 @@ describe("service worker: when recording goes wrong", () => {
 
     const gpu = (answer: (lines: { text: string }[]) => Event) => {
       h.offscreen = async (c) => {
-        if (c.type === "caps") return { webgpu: true, deviceMemoryGb: 8, cores: 8, cached: ["light"] };
+        if (c.type === "caps") return { webgpu: true, deviceMemoryGb: 8, cores: 8, cached: ["light"], cachedNotes: ["small", "better"] };
         if (c.type === "notes") {
           setTimeout(() => {
             void event({ type: "notesProgress", model: c.model, fraction: 0.5, step: "write" });
@@ -1091,6 +1210,8 @@ describe("service worker: speaker names", () => {
     try {
       await request({ type: "openWebApp", appId: "app1" });
       expect(h.created.at(-1)).toBe("https://abc.apps.calimero.network/0.0.3/#/w/app1");
+      await request({ type: "openWebApp", appId: "app1", action: "delete" });
+      expect(h.created.at(-1)).toBe("https://abc.apps.calimero.network/0.0.3/#/w/app1/delete");
       // Kept: the next link starts from it.
       expect((h.local.get("sylence:auth") as { page: { version: string } }).page.version).toBe("0.0.3");
     } finally {

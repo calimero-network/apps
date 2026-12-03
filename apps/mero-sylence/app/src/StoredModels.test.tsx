@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { listStoredModels, removeStoredModel, repoOf, sizeOf } from "./lib/storedModels";
+import { isModelStored, listStoredModels, removeStoredModel, repoOf, sizeOf } from "./lib/storedModels";
 import { StoredModels } from "./StoredModels";
 
 afterEach(cleanup);
@@ -30,6 +30,14 @@ describe("stored models", () => {
       { repo: "SamLowe/roberta-base-go_emotions-onnx", name: "Tone and emotions · GoEmotions", bytes: 125_000_000 },
       { repo: "onnx-community/whisper-base", name: "Speech to text · Whisper base", bytes: 77_000_000 },
     ]);
+  });
+
+  it("knows a model is stored only when its weights are", async () => {
+    const emotion = "SamLowe/roberta-base-go_emotions-onnx";
+    expect(await isModelStored(emotion, fakeStore({ [hf(emotion, "onnx/model_quantized.onnx")]: 1 }).store)).toBe(true);
+    expect(await isModelStored(emotion, fakeStore({ [hf(emotion, "config.json")]: 1 }).store)).toBe(false);
+    expect(await isModelStored(emotion, fakeStore({ [hf("onnx-community/whisper-base", "onnx/encoder_model.onnx")]: 1 }).store)).toBe(false);
+    expect(await isModelStored(emotion, undefined)).toBe(false);
   });
 
   it("removes only that model's files", async () => {

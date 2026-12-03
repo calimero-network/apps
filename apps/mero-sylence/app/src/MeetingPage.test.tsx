@@ -37,13 +37,14 @@ function setup({
   pages = [[seg(0, "Morning all", "you"), seg(1, "Cy will send the deck")]],
   focusSeq,
   notified = false,
-}: { me?: string; isOwner?: boolean; live?: boolean; pages?: SegmentView[][]; focusSeq?: number; notified?: boolean } = {}) {
+  endedAt,
+}: { me?: string; isOwner?: boolean; live?: boolean; pages?: SegmentView[][]; focusSeq?: number; notified?: boolean; endedAt?: string } = {}) {
   let actions: ActionView[] = [action()];
   let page = 0;
   const transcriptLines = new Map<number, SegmentView>();
   for (const p of pages) for (const s of p) transcriptLines.set(s.seq, s);
   const fake = fakeWorkspace({
-    getMeeting: () => meeting({ live, notified }),
+    getMeeting: () => meeting({ live, notified, ...(endedAt ? { endedAt } : {}) }),
     listActions: () => actions,
     transcript: (args) => {
       const from = args.fromSeq as number;
@@ -90,6 +91,17 @@ describe("MeetingPage", () => {
     setup();
     await screen.findByText("Morning all");
     expect(screen.queryByTestId("call-notified")).toBeNull();
+  });
+
+  it("says the recording is still being saved right after a recorded call ends", async () => {
+    setup({ endedAt: String(Date.now() - 20_000) });
+    expect((await screen.findByTestId("audio-pending")).textContent).toContain("Saving the recording");
+  });
+
+  it("says nothing about a recording being saved for an old call without one", async () => {
+    setup();
+    await screen.findByText("Morning all");
+    expect(screen.queryByTestId("audio-pending")).toBeNull();
   });
 
   it("shows the transcript with speakers and timestamps", async () => {
@@ -409,5 +421,59 @@ describe("round-2 fixes", () => {
     render(<MeetingPage workspace={fake.workspace} meetingId="aa11" me="cy" isOwner={false} onBack={() => {}} />);
     await screen.findByText("From the start");
     expect(document.querySelector(".segment.playing")).toBeNull();
+  });
+
+  it("keeps the meeting's details behind Info in the header, with copy buttons, and no Details block", async () => {
+    const writeText = vi.fn(async () => undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+    setup();
+    await screen.findByText("Morning all");
+    expect(screen.queryByText("Details")).toBeNull();
+    expect(screen.queryByText("Meeting id")).toBeNull();
+    const head = document.querySelector(".meeting-head") as HTMLElement;
+    fireEvent.click(within(head).getByRole("button", { name: "Info" }));
+    const info = await screen.findByRole("dialog", { name: "Meeting info" });
+    for (const field of ["Speech model", "Language", "Call link", "Meeting id", "Recorder"]) expect(within(info).getByText(field)).toBeTruthy();
+    expect(within(info).getByText("whisper-large-v3-turbo")).toBeTruthy();
+    expect(within(info).getByText("https://meet.google.com/abc-defg-hij")).toBeTruthy();
+    expect(within(info).getByText("aa11")).toBeTruthy();
+    fireEvent.click(within(info).getByRole("button", { name: "Copy meeting id" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("aa11"));
+    fireEvent.click(within(info).getByRole("button", { name: "Copy call link" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("https://meet.google.com/abc-defg-hij"));
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Meeting info" })).toBeNull());
+  });
+
+  it("sums the meeting up in the header: the people who spoke and quick numbers", async () => {
+    setup({ me: "cy" });
+    await screen.findAllByTestId("segment");
+    const head = document.querySelector(".meeting-head") as HTMLElement;
+    expect(within(head).getByRole("list", { name: "Spoke: bob, Others" })).toBeTruthy();
+    const chips = within(head).getByRole("list", { name: "At a glance" });
+    expect(chips.textContent).toContain("30 min");
+    expect(chips.textContent).toContain("9 words");
+    expect(within(chips).getByTestId("speaker-count").textContent).toContain("2 speakers");
+    expect(chips.textContent).toContain("1 open");
+  });
+
+  it("puts summary and transcript in the main column and action items, people and talk time in the rail", async () => {
+    setup();
+    await screen.findAllByTestId("segment");
+    const rail = screen.getByRole("complementary", { name: "Action items and people" });
+    expect(within(rail).getByRole("heading", { name: "Action items" })).toBeTruthy();
+    expect(within(rail).getByRole("heading", { name: "Talk time" })).toBeTruthy();
+    expect(within(rail).queryByRole("heading", { name: "Transcript" })).toBeNull();
+    expect(screen.getByRole("heading", { name: "Summary" }).closest(".meeting-rail")).toBeNull();
+  });
+
+  it("offers Regenerate on the action items to the recorder only", async () => {
+    setup();
+    await screen.findAllByTestId("segment");
+    expect(await screen.findByTestId("regenerate-actions")).toBeTruthy();
+    cleanup();
+    setup({ me: "cy" });
+    await screen.findAllByTestId("segment");
+    expect(screen.queryByTestId("regenerate-actions")).toBeNull();
   });
 });

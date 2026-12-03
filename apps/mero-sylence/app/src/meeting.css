@@ -1,0 +1,389 @@
+/* ══════════════════════════════════════════════════════════════════════════
+   The meeting page: a header card (mark, title, people, quick numbers, Info),
+   then summary and transcript on the left and a sticky rail (action items,
+   people, talk time) on the right; one column on narrow screens.
+   Tokens from index.css, speaker colours from playback.css: both themes.
+   ══════════════════════════════════════════════════════════════════════════ */
+
+/* ── header card ── */
+.meeting-page .meeting-head {
+  gap: 14px;
+  padding: 16px 20px 18px;
+  background:
+    radial-gradient(120% 140% at 0% 0%, color-mix(in srgb, var(--coral) 7%, transparent) 0%, transparent 55%),
+    var(--surface);
+}
+.meeting-head-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.meeting-head-top .back {
+  margin-left: -8px;
+  color: var(--text-dim);
+}
+.meeting-page .meeting-tools {
+  padding-top: 0;
+  border-top: 0;
+  justify-content: flex-end;
+  margin-left: auto;
+}
+.meeting-page .meeting-head-main {
+  align-items: center;
+  gap: 16px;
+}
+.meeting-mark {
+  display: inline-flex;
+  flex: none;
+  padding: 6px;
+  border-radius: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
+}
+.meeting-page .meeting-head-text {
+  flex: 1;
+  gap: 6px;
+}
+.meeting-page .meeting-h1 {
+  font-size: 24px;
+  letter-spacing: -0.015em;
+  line-height: 1.2;
+}
+
+/* people who spoke: overlapping discs in their colour */
+.speaker-faces {
+  display: flex;
+  flex: none;
+  list-style: none;
+  margin: 0;
+  padding: 0 0 0 8px;
+}
+.speaker-face {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  margin-left: -8px;
+  border-radius: 50%;
+  border: 2px solid var(--surface);
+  background: color-mix(in srgb, var(--spk, var(--spk-7)) 18%, var(--surface));
+  /* Initials: the speaker hue pulled toward the page text, so they keep
+     4.5:1 on the tint in both themes (pure amber or green would not). */
+  color: color-mix(in srgb, var(--spk, var(--spk-7)) 55%, var(--text));
+  font-size: 11.5px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--spk, var(--spk-7)) 45%, transparent);
+}
+.speaker-face.more {
+  background: var(--sunken);
+  color: var(--text-dim);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+/* quick numbers */
+.meeting-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.meeting-chips > li {
+  --tone: var(--spk-7);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  color: var(--text-2);
+  background: color-mix(in srgb, var(--tone) 8%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--tone) 22%, var(--border));
+}
+.meeting-chips > li svg {
+  color: var(--tone);
+  flex: none;
+}
+.meeting-chips > li.has-open {
+  color: var(--text);
+  font-weight: 550;
+}
+
+/* tones shared by chips and section icons */
+.chip-tone.blue,
+.section-icon.blue {
+  --tone: var(--spk-1);
+}
+.chip-tone.teal,
+.section-icon.teal {
+  --tone: var(--spk-2);
+}
+.chip-tone.violet,
+.section-icon.violet {
+  --tone: var(--spk-3);
+}
+.chip-tone.amber,
+.section-icon.amber {
+  --tone: var(--spk-4);
+}
+.chip-tone.green,
+.section-icon.green {
+  --tone: var(--spk-6);
+}
+.chip-tone.coral,
+.section-icon.coral {
+  --tone: var(--coral);
+}
+
+/* Info popover */
+/* the popover itself draws nothing: its child is the panel */
+.info-list {
+  padding: 14px 16px;
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-float);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px 16px;
+  margin: 0;
+  font-size: 13px;
+  align-items: baseline;
+}
+.info-list dt {
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+.info-list dd {
+  margin: 0;
+  min-width: 0;
+  color: var(--text);
+}
+.info-copyable {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+.info-copyable > span {
+  flex: 1;
+  min-width: 0;
+}
+.info-copy {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin-top: -3px;
+  color: var(--text-dim);
+}
+.info-copy:hover {
+  color: var(--text);
+}
+
+/* ── section headers: a tinted icon before every title ── */
+.section-icon {
+  --tone: var(--coral);
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  color: var(--tone);
+  background: color-mix(in srgb, var(--tone) 12%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--tone) 22%, transparent);
+}
+.meeting-page .card-head {
+  gap: 10px;
+}
+.meeting-page .card-head h2 {
+  font-size: 15px;
+  letter-spacing: -0.005em;
+}
+
+/* ── layout: two columns on wide screens ── */
+.meeting-page .meeting-grid {
+  grid-template-columns: minmax(0, 1fr) 360px;
+  grid-template-rows: auto auto 1fr;
+  grid-template-areas:
+    "summary rail"
+    "charts rail"
+    "transcript rail";
+  gap: 16px 20px;
+}
+.meeting-charts-slot {
+  grid-area: charts;
+  min-width: 0;
+}
+.meeting-charts-slot > .card {
+  margin-bottom: 0;
+}
+.meeting-summary-slot {
+  grid-area: summary;
+  min-width: 0;
+}
+.meeting-summary-slot:empty {
+  display: none;
+}
+.meeting-summary-slot > .card {
+  margin-bottom: 0;
+}
+.meeting-page .transcript-card {
+  grid-area: transcript;
+  align-self: start;
+  min-width: 0;
+}
+.meeting-page .meeting-grid .meeting-rail {
+  grid-area: rail;
+  align-self: start;
+  min-width: 0;
+  position: sticky;
+  top: 72px;
+  /* A tall rail scrolls inside itself, so its foot is always in reach. */
+  max-height: calc(100vh - 88px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  /* room for the cards' shadows and focus rings */
+  margin: -4px;
+  padding: 4px;
+}
+.meeting-page .meeting-grid .meeting-rail > .card {
+  margin-bottom: 0;
+}
+.summary-card {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--coral) 5%, var(--surface)), var(--surface) 120px);
+}
+.summary-card .summary-text {
+  font-size: 14.5px;
+  color: var(--text);
+}
+
+@media (max-width: 1040px) {
+  .meeting-page .meeting-grid {
+    grid-template-columns: minmax(0, 1fr) 320px;
+  }
+}
+@media (max-width: 900px) {
+  .meeting-page .meeting-grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    grid-template-areas:
+      "summary"
+      "rail"
+      "charts"
+      "transcript";
+  }
+  .meeting-page .meeting-grid .meeting-rail {
+    position: static;
+    max-height: none;
+    overflow: visible;
+    margin: 0;
+    padding: 0;
+  }
+}
+@media (max-width: 560px) {
+  .meeting-page .meeting-head-main {
+    flex-wrap: wrap;
+  }
+  .meeting-page .meeting-h1 {
+    font-size: 20px;
+  }
+  .speaker-faces {
+    order: 3;
+    flex-basis: 100%;
+    padding-left: 8px;
+  }
+}
+
+/* speaker colour on the transcript filter */
+.speaker-filter .chip .spk-dot {
+  background: var(--spk);
+}
+.speaker-filter .chip.active {
+  border-color: color-mix(in srgb, var(--spk, var(--ink)) 60%, var(--border));
+  background: color-mix(in srgb, var(--spk, var(--ink)) 9%, var(--surface));
+}
+
+/* ── Regenerate action items ── */
+.actions-card .card-head .actions-regenerate {
+  flex: none;
+}
+.actions-card .card-head .regen-panel,
+.actions-card .card-head .regen-note,
+.actions-card .card-head .regen-callout {
+  order: 10;
+  flex: 1 1 100%;
+  margin: 0;
+}
+.regen-panel {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border-radius: var(--r);
+  background: color-mix(in srgb, var(--coral) 5%, var(--sunken));
+  border: 1px solid color-mix(in srgb, var(--coral) 22%, var(--border));
+}
+.regen-title {
+  margin: 0;
+  font-weight: 600;
+  font-size: 13.5px;
+}
+.regen-text {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.regen-engine {
+  justify-self: start;
+  margin: 0;
+}
+.actions-card .card-head .regen-engine {
+  margin-left: 0;
+}
+.regen-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.regen-progress-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+}
+.regen-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.regen-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+}
+.analyze-bar.indeterminate > span {
+  animation: regen-sweep 1.2s ease-in-out infinite;
+}
+@keyframes regen-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .analyze-bar.indeterminate > span {
+    animation: none;
+  }
+}

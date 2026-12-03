@@ -330,59 +330,185 @@ export interface ChatMessage {
   content: string;
 }
 
-const SYSTEM = [
-  "You describe one person in a meeting from the lines they said.",
+/**
+ * The writing rules the Smart notes model (Qwen2.5 0.5B/1.5B on WebGPU) is
+ * given for one person: the format, what a good profile and a good key point
+ * are, and what to ignore. Short and concrete on purpose, with the worked
+ * example below (`PERSON_EXAMPLE_*`): a small model copies a shown answer far
+ * better than it follows a long rubric. Tune the profiles and key points here;
+ * `parseLlm` reads this format.
+ */
+export const PERSON_INSIGHTS_SKILL = [
+  "You write notes about one person in a meeting, from the lines they said.",
   "Reply in exactly this format and nothing else:",
   "PROFILE:",
-  "<one or two sentences: how they came across and what they focused on>",
+  "<one sentence: their role in this meeting, from what they said>",
   "POINTS:",
-  "- <a key point they made, as a short complete sentence>",
-  "List at most 5 points. The lines come from speech recognition and have mistakes: skip lines that make no sense.",
-  "Never invent facts, names, numbers or dates. Write in the language of the lines.",
+  "- <one specific thing they raised>",
+  "",
+  "Rules:",
+  "- Write 2 to 5 points. Each is one short sentence that starts with a verb or a noun.",
+  "- A point is a position, a commitment, a concern or a question they raised. Keep their specifics: what, numbers, dates, names.",
+  '- Never write generic traits like "is engaged", "communicates well" or "was positive".',
+  "- The profile says what they did in this meeting (led, decided, asked, reported, objected), based on their lines.",
+  "- The lines come from speech recognition: ignore filler (um, yeah, okay) and words that make no sense.",
+  "- If they said nothing of substance, write one profile sentence saying so and no points.",
+  "- Never invent facts, names, numbers or dates. Write in the language of the lines.",
 ].join("\n");
+
+const PERSON_EXAMPLE_USER = [
+  "Person: Eve",
+  "Tone (from an emotion model): positive",
+  "Share of talk time: 40%",
+  "",
+  "What they said:",
+  "- The new pricing page design is done, we just need the copy.",
+  "- I'll send the copy on Wednesday morning.",
+  "- Uh yeah the the fine apple.",
+  "- I'm worried 12 dollars a month is too low for teams.",
+  "- Can we test the yearly plan with ten customers first?",
+].join("\n");
+const PERSON_EXAMPLE_ANSWER = [
+  "PROFILE:",
+  "Eve reported on the pricing page design, took on the copy and questioned the price.",
+  "POINTS:",
+  "- Pricing page design is done; only the copy is missing.",
+  "- Will send the copy on Wednesday morning.",
+  "- Worried 12 dollars a month is too low for teams.",
+  "- Asked to test the yearly plan with ten customers first.",
+].join("\n");
+
+/** Generic traits, not points: "Is very engaged", "Communicates clearly", "Was positive throughout". */
+const GENERIC =
+  /\b(?:is|was|seems|seemed|appears|appeared|came across as|remained|stayed)\s+(?:very\s+|quite\s+|highly\s+)?(?:engaged|active|helpful|friendly|positive|enthusiastic|professional|knowledgeable|curious|collaborative|attentive|polite|supportive|involved)\b|\bcommunicat(?:es|ed|ing)\s+(?:well|clearly|effectively)\b|\b(?:actively\s+)?participated\b|\bcontributed to the (?:discussion|meeting|conversation)\b|\bshared (?:their|his|her) (?:thoughts|views|opinions|ideas)\b/i;
+
+/** Speech that carries nothing: "Yeah.", "Okay, okay." */
+const NOTHING = /^(?:(?:um+|uh+|erm|hmm+|mhm|ah|oh|so|yeah|yep|yes|no|okay|ok|right|well|like|sure|cool|great|alright|thanks?|thank you|bye|hi|hello|hey)[\s,.!?]*)+$/i;
+
+/** How much a line says: longer, with commitments, numbers, dates or a question, says more. */
+function informative(text: string): number {
+  const words = text.split(/\s+/).length;
+  let score = Math.min(words, 40) / 20;
+  if (DECISION.test(text)) score += 2;
+  if (NUMBER_OR_DATE.test(text)) score += 1;
+  if (/\?\s*$/.test(text)) score += 0.5;
+  return score;
+}
+
+/**
+ * A person's lines for the prompt, at most `budget` characters: filler and
+ * stutter out; when they do not all fit, the most informative lines from the
+ * whole meeting, in the order they were said (not just the first ones).
+ */
+export function personLines(lines: readonly TextLine[], budget = PERSON_CHARS): string[] {
+  const rows = lines
+    .map((l) =>
+      l.text
+        .replace(/\s+/g, " ")
+        .trim()
+        .replace(/\b([\p{L}']+)(?:\s+\1\b)+/giu, "$1")
+        // A line that imitates the answer format must not steer the answer.
+        .replace(/\b(PROFILE|POINTS)\s*:/gi, "$1 -"),
+    )
+    .filter((t) => t && !NOTHING.test(t))
+    .map((t) => `- ${t.slice(0, 600)}`);
+  const total = rows.reduce((n, r) => n + r.length + 1, 0);
+  if (total <= budget) return rows;
+  const ranked = rows.map((row, i) => ({ row, i, score: informative(row) })).sort((a, b) => b.score - a.score || a.i - b.i);
+  const keep = new Set<number>();
+  let used = 0;
+  for (const r of ranked) {
+    if (used + r.row.length + 1 > budget) continue;
+    keep.add(r.i);
+    used += r.row.length + 1;
+  }
+  return rows.filter((_, i) => keep.has(i));
+}
+
+/** How a speaker label reads to the model: the recorder and the mixed "others" channel said in words. */
+function personName(name: string): string {
+  if (/^(you|me)$/i.test(name.trim())) return `${name} (the person who recorded the call)`;
+  if (/^others?$/i.test(name.trim())) return `${name} (several other participants mixed together; describe them as a group)`;
+  return name;
+}
 
 /** The prompt for one person; `hint` is what the emotion model and stats found. */
 export function llmPrompt(name: string, lines: readonly TextLine[], hint: { tone: Tone; share: number }): ChatMessage[] {
-  let body = "";
-  for (const l of lines) {
-    // A line that imitates the answer format must not steer the answer.
-    const text = l.text.replace(/\s+/g, " ").trim().replace(/\b(PROFILE|POINTS)\s*:/gi, "$1 -");
-    const next = `- ${text}\n`;
-    if (body.length + next.length > PERSON_CHARS) break;
-    body += next;
-  }
+  const body = personLines(lines).join("\n");
   return [
-    { role: "system", content: SYSTEM },
+    { role: "system", content: PERSON_INSIGHTS_SKILL },
+    { role: "user", content: PERSON_EXAMPLE_USER },
+    { role: "assistant", content: PERSON_EXAMPLE_ANSWER },
     {
       role: "user",
-      content: `Person: ${name}\nTone (from an emotion model): ${hint.tone}\nShare of talk time: ${pct(hint.share)}\n\nWhat they said:\n${body}`,
+      content: `Person: ${personName(name)}\nTone (from an emotion model): ${hint.tone}\nShare of talk time: ${pct(hint.share)}\n\nWhat they said:\n${body}`,
     },
   ];
 }
 
+/** Words that frame a point ("Asked to…", "Worried that…") rather than repeat what was said. */
+const FRAMING = new Set(
+  "asked asks raised raises reported reports said says suggested suggests proposed proposes worried worries concerned committed commits agreed agrees noted notes mentioned mentions explained explains offered offers promised promises pointed points questioned questions argued argues flagged flags confirmed confirms shared shares described describes wants wanted will would only missing".split(
+    " ",
+  ),
+);
+
+/** Content words by their first five letters, framing words left out. */
+function stemsOf(text: string): string[] {
+  return tokens(text)
+    .filter((w) => !FRAMING.has(w))
+    .map((w) => w.slice(0, 5));
+}
+
 /**
- * The model's answer read back; `null` when it is not in the format. Given
- * `source` (the person's own lines), a key point is kept only when most of its
- * words are words they said: the model may rephrase, not invent.
+ * The model's answer read back; `null` when it is not in the format. Tolerates
+ * a code fence, bold, and prose before or after the answer. Given `source`
+ * (the person's own lines), a key point is kept only when most of its words
+ * are words they said: the model may rephrase, not invent (nor copy the
+ * worked example). Generic traits ("is engaged") are dropped.
  */
 export function parseLlm(text: string, source?: readonly TextLine[]): { profile: string; keyPoints: string[] } | null {
-  const said = source ? new Set(source.flatMap((l) => tokens(l.text))) : null;
+  const said = source ? new Set(source.flatMap((l) => stemsOf(l.text))) : null;
   const grounded = (point: string) => {
     if (!said) return true;
-    const ws = tokens(point);
+    const ws = stemsOf(point);
     if (ws.length === 0) return false;
     return ws.filter((w) => said.has(w)).length / ws.length >= 0.6;
   };
-  const m = /PROFILE:\s*([\s\S]*?)\s*POINTS:\s*([\s\S]*)$/i.exec(text.trim());
+  const cleaned = text
+    .replace(/\r/g, "")
+    .replace(/<think>[\s\S]*?<\/think>/gi, "")
+    .replace(/^\s*```[a-z]*\s*$/gim, "")
+    .replace(/\*\*/g, "");
+  const m = /PROFILE\s*:\s*([\s\S]*?)\s*(?:KEY\s+)?POINTS\s*:\s*([\s\S]*)$/i.exec(cleaned.trim());
   if (!m) return null;
-  const profile = m[1]!.replace(/\s+/g, " ").trim();
-  const keyPoints = m[2]!
-    .split("\n")
-    .map((l) => l.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, "").trim())
-    .filter((l) => l.length >= 3 && !/^none\.?$/i.test(l) && grounded(l))
+  const profile = (sentencesOf(m[1]!.replace(/\s+/g, " ").trim()).slice(0, 2).join(" ") || m[1]!).replace(/\s+/g, " ").trim();
+  if (!profile) return null;
+  const lines = m[2]!.split("\n").map((l) => l.trim());
+  const bulleted = lines.some((l) => /^(?:[-*•]|\d+[.)])\s+/.test(l));
+  const points: string[] = [];
+  let started = false;
+  for (const line of lines) {
+    if (!line) continue;
+    const isBullet = /^(?:[-*•]|\d+[.)])\s*/.test(line);
+    // Prose after the list ("I hope this helps!") ends it.
+    if (bulleted && !isBullet) {
+      if (started) break;
+      continue;
+    }
+    started = true;
+    points.push(line.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, "").trim());
+  }
+  const seen = new Set<string>();
+  const keyPoints = points
+    .filter((l) => {
+      const k = l.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, "");
+      if (l.length < 3 || /^none\.?$/i.test(l) || GENERIC.test(l) || seen.has(k) || !grounded(l)) return false;
+      seen.add(k);
+      return true;
+    })
     .slice(0, LIMITS.keyPoints)
     .map((l) => cut(l, LIMITS.keyPoint));
-  if (!profile) return null;
   return { profile: cut(profile, LIMITS.profile), keyPoints };
 }
 

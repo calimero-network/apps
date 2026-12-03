@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { describeError } from "@calimero-apps/connect";
+import { ConsentNotStarted, describeError } from "@calimero-apps/connect";
 import { CreateWorkspaceDialog } from "@calimero-network/mero-react";
 import { lastUsedName, setOrgName } from "@calimero-apps/names";
 import { reviewRelease, useResolvedSource } from "@calimero-apps/passkey";
 import { createWorkspaceInNewOrg, inviteUrl, listOrgs, listWorkspaces, type OrgRow, type WorkspaceRow } from "./lib/orgs";
-import { canDeleteWorkspace, deleteWorkspace, roleName } from "./lib/manage";
+import { canDeleteWorkspace, deleteWorkspace, deleteWorkspaceOrg, roleName } from "./lib/manage";
 import { avatarHue } from "./lib/people";
 import { DeleteWorkspaceDialog } from "./DeleteWorkspaceDialog";
 import { forgetWorkspaceRecordings } from "./useRecording";
@@ -13,6 +13,7 @@ import { APP_PACKAGE, PRODUCT } from "./session";
 import { useSignedIn } from "./sessionContext";
 import { Icon } from "./ui";
 import { usePresence } from "./usePresence";
+import { deleteConsentOptions, useWorkspaceDeletion } from "./useWorkspaceDeletion";
 
 const CREATE_LABELS = {
   title: "Start a workspace",
@@ -160,10 +161,16 @@ function WorkspaceCard({
 export function WorkspacePicker({
   onOpen,
   createOnly = false,
+  deleteAppId = null,
+  onDeleteClosed,
 }: {
   onOpen: (w: ActiveWorkspace) => void;
   /** Only the ways to get a workspace: the extension asked for a new one. */
   createOnly?: boolean;
+  /** Open the delete dialog for this workspace once the list is in (`#/w/<appId>/delete`, from the extension). */
+  deleteAppId?: string | null;
+  /** The delete dialog closed: cancelled, or the workspace deleted here. */
+  onDeleteClosed?: () => void;
 }) {
   const { client, accountId, source, passkey, after } = useSignedIn();
   const { source: release, pending: releasePending } = useResolvedSource(client, accountId, source);
@@ -175,8 +182,11 @@ export function WorkspacePicker({
   const [linkError, setLinkError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
   /** The workspace whose delete is being confirmed, and whether it is underway. */
-  const [deleting, setDeleting] = useState<{ appId: string; name: string; busy: boolean } | null>(null);
+  const [deleting, setDeleting] = useState<{ appId: string; name: string; org: string | null; busy: boolean } | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [missing, setMissing] = useState(false);
+  const deletion = useWorkspaceDeletion(deleting ? { appId: deleting.appId, org: deleting.org } : null);
+  const asked = useRef<string | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -211,18 +221,44 @@ export function WorkspacePicker({
     }
   }
 
+  // The extension's "Delete" opens this page on `#/w/<appId>/delete`: the dialog, once the list is in.
+  useEffect(() => {
+    if (!deleteAppId || !workspaces || asked.current === deleteAppId) return;
+    asked.current = deleteAppId;
+    const w = workspaces.find((x) => x.appId === deleteAppId);
+    if (!w) {
+      setMissing(true);
+      return;
+    }
+    setDeleteError(null);
+    setDeleting({ appId: w.appId, name: w.name, org: w.org, busy: false });
+  }, [deleteAppId, workspaces]);
+
+  function closeDelete() {
+    setDeleting(null);
+    onDeleteClosed?.();
+  }
+
   async function remove() {
     if (!deleting) return;
-    const { appId } = deleting;
+    const { appId, name } = deleting;
+    const plan = deletion.plan;
+    if (!plan || plan.how === "elsewhere") return;
     setDeleting({ ...deleting, busy: true });
     setDeleteError(null);
     try {
+      if (plan.how === "org") {
+        // The node's consent page deletes the organization, and the workspace with it; the page
+        // unloads, and the app finishes on return (`finishWorkspaceDeletion`).
+        await deleteWorkspaceOrg(client, { appId, name }, plan, deleteConsentOptions(name, plan.orgName));
+        return;
+      }
       await deleteWorkspace(client, appId);
       void forgetWorkspaceRecordings(appId);
-      setDeleting(null);
+      closeDelete();
       setTick((t) => t + 1);
     } catch (e) {
-      setDeleteError(describeError(e));
+      if (!(e instanceof ConsentNotStarted)) setDeleteError(describeError(e));
       setDeleting((d) => (d ? { ...d, busy: false } : d));
     } finally {
       after();
@@ -252,6 +288,11 @@ export function WorkspacePicker({
         </header>
       )}
 
+      {!createOnly && missing && (
+        <div className="card" role="status" data-testid="delete-missing">
+          <p className="empty">That workspace isn&apos;t in your list. It may have been deleted already.</p>
+        </div>
+      )}
       {!createOnly && workspaces === null && !error && <p className="empty">Loading workspaces…</p>}
       {!createOnly && workspaces && workspaces.length > 0 && (
         <ul className="ws-grid">
@@ -265,7 +306,7 @@ export function WorkspacePicker({
               onOpen={() => onOpen({ appId: w.appId, org: w.org })}
               onDelete={() => {
                 setDeleteError(null);
-                setDeleting({ appId: w.appId, name: w.name, busy: false });
+                setDeleting({ appId: w.appId, name: w.name, org: w.org, busy: false });
               }}
             />
           ))}
@@ -326,8 +367,10 @@ export function WorkspacePicker({
         name={deleting?.name ?? ""}
         open={deleting !== null}
         busy={deleting?.busy ?? false}
-        error={deleteError}
-        onCancel={() => setDeleting(null)}
+        error={deleteError ?? deletion.error}
+        plan={deleting ? deletion.plan : null}
+        homeUrl={deletion.homeUrl}
+        onCancel={closeDelete}
         onConfirm={() => void remove()}
       />
       <CreateWorkspaceDialog

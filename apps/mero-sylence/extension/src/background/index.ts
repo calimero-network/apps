@@ -7,10 +7,11 @@
  */
 import { pickWorkspaces, type AppRow } from "../lib/workspaces";
 import { callAudioBytes, takeCallAudio, unkeptCallAudio } from "../lib/callAudio";
-import { APPS_DOMAIN, PACKAGE, latestVersion, meetingLink, servedPage, isLocalPage, workspaceLink } from "../lib/appHost";
+import { APPS_DOMAIN, PACKAGE, deleteWorkspaceLink, latestVersion, meetingLink, servedPage, isLocalPage, workspaceLink } from "../lib/appHost";
+import { leftCall } from "../lib/callEnded";
 import { callNoticeText, postCallNotice, type NoticeResult } from "../lib/callNotice";
 import { findActions, type TranscriptLine } from "../lib/actionItems";
-import { actionsToAdd, notesModelFor, type Notes, type NotesModelId } from "../lib/notes";
+import { NEAR_AI_MODEL, actionsToAdd, notesModelFor, type Notes, type NotesModelId } from "../lib/notes";
 import { CREATE_SIGNED_IN_WINDOW, CREATE_WINDOW, openAuthWindow, focusAuthWindow } from "../lib/authWindow";
 import { newHandoff, openHandoff, signInUrl, type SignInIntent, type NewWorkspace, type NewAccount } from "../lib/handoff";
 import {
@@ -437,13 +438,7 @@ async function checkSession(): Promise<{ signedIn: boolean }> {
   const current = await status();
   if (current.phase !== "idle" && current.phase !== "saved" && current.phase !== "error") return { signedIn: true };
   try {
-    const list = await listWorkspaces();
-    const chosen = a.workspace;
-    if (chosen && !list.some((w) => w.appId === chosen.appId)) {
-      const now = await auth();
-      if (now) await saveAuth({ ...now, workspace: null });
-      await log(`checkSession: workspace ${chosen.appId} is gone`);
-    }
+    await forgetGone(await listWorkspaces(), "checkSession");
     return { signedIn: true };
   } catch (e) {
     if (isSignedOut(e)) {
@@ -452,6 +447,19 @@ async function checkSession(): Promise<{ signedIn: boolean }> {
     }
     return { signedIn: true };
   }
+}
+
+/**
+ * Unchooses the chosen workspace when `list` no longer has it: deleted (on the
+ * web app, where the popup's "Delete" sends the person), or the account was
+ * taken out of it. The popup then offers the list.
+ */
+async function forgetGone(list: Workspace[], why: string): Promise<void> {
+  const chosen = (await auth())?.workspace;
+  if (!chosen || list.some((w) => w.appId === chosen.appId)) return;
+  const now = await auth();
+  if (now) await saveAuth({ ...now, workspace: null });
+  await log(`${why}: workspace ${chosen.appId} is gone`);
 }
 
 async function listWorkspaces(): Promise<Workspace[]> {
@@ -505,6 +513,7 @@ async function start(tabId: number): Promise<void> {
     meetingId = id;
     queue = await UploadQueue.start(workspace.appId, id, queueStore, send);
     recordingTab = tabId;
+    recordingUrl = tab.url ?? null;
     await chrome.storage.session.set({ "sylence:tab": tabId });
     await setStatus((st) => ({
       ...st,
@@ -544,6 +553,56 @@ async function start(tabId: number): Promise<void> {
 }
 
 let recordingTab: number | null = null;
+/** The recorded tab's address when recording started, to tell when it leaves the call. */
+let recordingUrl: string | null = null;
+
+/** The notification that asks whether to stop once the call looks over. */
+export const CALL_ENDED_NOTIFICATION = "sylence-call-ended";
+
+/**
+ * The call looks over (its ended screen, or the tab left it): ask, once,
+ * whether to stop. A notification with Stop and Keep recording, the toolbar
+ * badge, and the popup's own question. Never stops by itself: a person may
+ * rejoin, or record past the call on purpose.
+ */
+async function onCallEnded(how: string): Promise<void> {
+  const s = await status();
+  if ((s.phase !== "recording" && s.phase !== "loading-model") || s.callEnded) return;
+  await log(`call ended? ${how}`);
+  await setStatus((st) => ({ ...st, callEnded: true }));
+  try {
+    await chrome.action?.setBadgeText?.({ text: "END" });
+    await chrome.action?.setBadgeBackgroundColor?.({ color: "#d93025" });
+  } catch {
+    // No badge: the notification and the popup still ask.
+  }
+  try {
+    await chrome.notifications?.create(CALL_ENDED_NOTIFICATION, {
+      type: "basic",
+      iconUrl: chrome.runtime.getURL("icons/icon-128.png"),
+      title: "The call seems to have ended",
+      message: `Sylence is still recording${s.meeting ? ` “${s.meeting.title}”` : ""}. Stop and save the recording?`,
+      buttons: [{ title: "Stop and save" }, { title: "Keep recording" }],
+      requireInteraction: true,
+      priority: 2,
+    });
+  } catch (e) {
+    await log(`call ended: no notification (${describe(e)})`);
+  }
+}
+
+/** The question answered, or the recording over: no badge, no notification. */
+async function clearCallEnded(): Promise<void> {
+  await chrome.action?.setBadgeText?.({ text: "" })?.catch?.(() => undefined);
+  await chrome.notifications?.clear?.(CALL_ENDED_NOTIFICATION)?.catch?.(() => undefined);
+}
+
+/** Keep recording: the question goes away until the call shows its ended screen again. */
+async function keepRecording(): Promise<void> {
+  await setStatus((st) => ({ ...st, callEnded: false }));
+  await clearCallEnded();
+  await log("call ended? kept recording");
+}
 let stopping: Promise<void> | null = null;
 /** What the laptop can do, as the offscreen page measured it at the last start. */
 let lastCaps: Capabilities | null = null;
@@ -559,7 +618,8 @@ export const NOTES_TIMEOUT_MS = 10 * 60_000;
 async function stop(): Promise<void> {
   const s = await status();
   if (s.phase !== "recording" && s.phase !== "loading-model") return;
-  await setStatus((st) => ({ ...st, phase: "stopping" }));
+  await setStatus((st) => ({ ...st, phase: "stopping", callEnded: false }));
+  await clearCallEnded();
   await log(`stop pressed (phase was ${s.phase})`);
   // The offscreen page transcribes what it still holds, then answers `drained`.
   await toOffscreen({ target: "offscreen", type: "stop" }).catch(async (e: unknown) => {
@@ -774,6 +834,7 @@ function finish(durationMs: number): Promise<void> {
     let wroteSummary = false;
     let notesBy: RecorderStatus["notesBy"] = null;
     let improved: RecorderStatus["improved"] = null;
+    let audio: RecorderStatus["audio"] = null;
     const a = await auth();
     const meeting = s.meeting;
     if (a && meeting) {
@@ -786,6 +847,13 @@ function finish(durationMs: number): Promise<void> {
         error = describe(e);
       }
       link = meetingLink((await currentPage()) ?? a.page, meeting.appId, meeting.id);
+      // The recording first, before the slower second pass and notes, so the
+      // meeting page can play it as soon as possible.
+      if (!error) {
+        await setStatus((st) => ({ ...st, savingAudio: true }));
+        audio = await saveCallAudio(meeting, durationMs);
+        await setStatus((st) => ({ ...st, savingAudio: false }));
+      }
       const s = await settings();
       if (all && !error && s.improveAfterCall) {
         // Never downloads the big model here: it runs only where it is allowed and already on the laptop.
@@ -811,14 +879,37 @@ function finish(durationMs: number): Promise<void> {
       }
       // Two switches, each on its own: Find action items (phrase matching) and
       // the experimental Smart notes (a model writes the summary and action items).
-      if (all && !error && (s.autoActions || s.smartNotes)) {
-        const model = s.smartNotes && lastCaps ? notesModelFor(s.notesModel, lastCaps) : null;
+      if (all && !error && s.smartNotes && s.notesEngine === "nearai") {
+        // NEAR AI writes the summary and action items on the node; each answer is saved as it arrives.
+        try {
+          const queued = await onNode((_c, app) => app.analyzeWithAi({ meetingId: meeting.id, model: NEAR_AI_MODEL }), meeting.appId);
+          notesBy = { kind: "nearai", queued };
+          await log(`notes: NEAR AI asked (${queued} requests)`);
+        } catch (e) {
+          await log(`notes: NEAR AI refused (${describe(e)})${s.autoActions ? "; phrase matching instead" : ""}`);
+          notesBy = s.autoActions ? { kind: "phrases", why: `NEAR AI couldn't be asked: ${describe(e)}` } : null;
+          if (s.autoActions) {
+            actions = await addFoundActions(meeting).catch(async (err: unknown) => {
+              await log(`actions: ${describe(err)}`);
+              return 0;
+            });
+          }
+        }
+      } else if (all && !error && (s.autoActions || s.smartNotes)) {
+        const wanted = s.smartNotes && lastCaps ? notesModelFor(s.notesModel, lastCaps) : null;
+        // Smart notes run by themselves after every call, so they never start a
+        // download nobody asked for: only a model already on the laptop runs here
+        // (Settings downloads it, or NEAR AI needs none).
+        const onLaptop = !!wanted && (lastCaps?.cachedNotes ?? []).includes(wanted);
+        const model = onLaptop ? wanted : null;
         let written = false;
         const why = !s.smartNotes
           ? ""
           : lastCaps && !lastCaps.webgpu
             ? "This browser doesn't offer WebGPU, which Smart notes need."
-            : "Smart notes didn't run.";
+            : wanted && !onLaptop
+              ? "No summary yet: download the Smart notes model in Settings, or choose NEAR AI there (nothing to download)."
+              : "Smart notes didn't run.";
         notesBy = s.autoActions ? { kind: "phrases", why } : null;
         if (model) {
           try {
@@ -844,17 +935,18 @@ function finish(durationMs: number): Promise<void> {
         }
       }
     }
-    // The recording, saved with the meeting for playback, as an uploaded one is.
-    let audio: RecorderStatus["audio"] = null;
-    if (a && meeting && !error) audio = await saveCallAudio(meeting, durationMs);
     await log(`finish: duration=${durationMs}ms uploaded=${all} pending=${q?.pending ?? 0} actions=${actions} audio=${audio?.kept ?? "none"}${audio && !audio.kept && audio.why ? ` (${audio.why})` : ""} error=${error ?? "none"}`);
     if (all && q) await q.clear();
     queue = all ? null : q;
     recordingTab = null;
+    recordingUrl = null;
+    await clearCallEnded();
     await closeOffscreen().catch(() => undefined);
     await setStatus((st) => ({
       ...st,
       phase: "saved",
+      callEnded: false,
+      savingAudio: false,
       link,
       actions,
       wroteSummary,
@@ -962,21 +1054,18 @@ async function handle(req: Request): Promise<unknown> {
     case "signOut":
       await saveAuth(null);
       return null;
-    case "listWorkspaces":
-      return listWorkspaces();
+    case "listWorkspaces": {
+      const list = await listWorkspaces();
+      await forgetGone(list, "listWorkspaces");
+      return list;
+    }
     case "checkSession":
       return checkSession();
-    case "deleteWorkspace": {
-      // The node allows the workspace's owner or an admin of its organization.
-      await onNode((client) => client.apps.delete({ app: req.appId }));
-      const a = await auth();
-      if (a && a.workspace?.appId === req.appId) await saveAuth({ ...a, workspace: null });
-      return null;
-    }
     case "openWebApp": {
       const page = await currentPage();
       if (!page) throw new Error("Sign in first.");
-      await chrome.tabs.create({ url: workspaceLink(page, req.appId) });
+      const url = req.action === "delete" && req.appId ? deleteWorkspaceLink(page, req.appId) : workspaceLink(page, req.appId);
+      await chrome.tabs.create({ url });
       return null;
     }
     case "chooseWorkspace": {
@@ -989,6 +1078,8 @@ async function handle(req: Request): Promise<unknown> {
       return start(req.tabId);
     case "stop":
       return stop();
+    case "keepRecording":
+      return keepRecording();
     case "dismiss":
       await setStatus(() => IDLE);
       return null;
@@ -1010,6 +1101,13 @@ async function handle(req: Request): Promise<unknown> {
 chrome.runtime.onMessage.addListener((message: unknown, sender, respond) => {
   const m = message as Partial<OffscreenEvent> & Partial<OffscreenCommand> & { type?: string };
   if (m.target === "offscreen" || (m.target as string | undefined) === "speakers") return false;
+  if ((m.source as string | undefined) === "speakers" && (m.type as string | undefined) === "ended") {
+    void (async () => {
+      const tab = recordingTab ?? ((await chrome.storage.session.get("sylence:tab"))["sylence:tab"] as number | undefined);
+      if (tab !== undefined && tab === sender.tab?.id) await onCallEnded("the call page shows its ended screen");
+    })().catch((err: unknown) => log(`call ended failed: ${describe(err)}`));
+    return false;
+  }
   if ((m.source as string | undefined) === "speakers") {
     const e = message as SpeakersEvent;
     offscreenEvents = offscreenEvents.then(() => onSpeakers(e, sender.tab?.id, sender.frameId ?? 0)).catch((err: unknown) => log(`speakers failed: ${describe(err)}`));
@@ -1049,6 +1147,23 @@ chrome.tabs.onRemoved.addListener((tabId) => {
     const tab = recordingTab ?? ((await chrome.storage.session.get("sylence:tab"))["sylence:tab"] as number | undefined);
     if (tab === tabId) await stop();
   })();
+});
+
+chrome.tabs.onUpdated.addListener((tabId, change) => {
+  if (!change.url || tabId !== recordingTab) return;
+  const before = recordingUrl;
+  if (leftCall(before, change.url)) void onCallEnded("the recorded tab left the call");
+});
+
+chrome.notifications?.onButtonClicked?.addListener((id, button) => {
+  if (id !== CALL_ENDED_NOTIFICATION) return;
+  void (button === 0 ? stop() : keepRecording()).catch((e: unknown) => log(`call ended answer failed: ${describe(e)}`));
+});
+
+chrome.notifications?.onClicked?.addListener((id) => {
+  if (id !== CALL_ENDED_NOTIFICATION) return;
+  // The notification itself: the popup asks the same question with more room.
+  void chrome.action?.openPopup?.()?.catch?.(() => undefined);
 });
 
 // A restarted worker sends what was waiting.

@@ -66,16 +66,48 @@ const action: ActionView = {
 const names = (label: string) => (label === "Speaker 1" ? "Eve" : label);
 
 describe("PeopleCard", () => {
-  it("offers to analyze when nothing is saved", () => {
+  it("offers to analyze when nothing is saved", async () => {
     const a = analyze();
-    render(<PeopleCard insights={null} stats={stats} actions={[]} displayName={names} canAnalyze analyze={a} />);
+    render(<PeopleCard insights={null} stats={stats} actions={[]} displayName={names} canAnalyze analyze={a} modelsMissing={async () => []} />);
     // Local model by default: the transcript stays on this laptop.
     expect(screen.getByRole("radio", { name: /Local model/ }).getAttribute("aria-checked")).toBe("true");
     expect(screen.getByTestId("analyze-note").textContent).toMatch(/Runs on this laptop/);
     expect(screen.getAllByTestId("person")).toHaveLength(2);
     fireEvent.click(screen.getByRole("button", { name: /Analyze/ }));
-    expect(a.run).toHaveBeenCalledWith({ useLlm: false, engine: "local" });
+    await waitFor(() => expect(a.run).toHaveBeenCalledWith({ useLlm: false, engine: "local" }));
+    expect(screen.queryByTestId("model-download-dialog")?.hasAttribute("open") ?? false).toBe(false);
     expect(screen.queryByLabelText(/Smart notes/)).toBeNull();
+  });
+
+  it("asks before downloading the local models: Cancel runs nothing, Download and continue runs", async () => {
+    const a = analyze({ canWrite: true });
+    render(<PeopleCard insights={null} stats={stats} actions={[]} displayName={names} canAnalyze analyze={a} modelsMissing={async (repos) => [...repos]} />);
+    fireEvent.click(screen.getByLabelText(/Write profiles with Smart notes model/));
+    fireEvent.click(screen.getByRole("button", { name: /Analyze/ }));
+    let dialog = await screen.findByRole("dialog", { name: "Download a model to this browser?" });
+    const items = within(dialog).getAllByTestId("model-download-item");
+    expect(items.map((i) => i.textContent)).toEqual([expect.stringContaining("Tone and emotions · GoEmotions"), expect.stringMatching(/Profiles and notes · Qwen2\.5/)]);
+    expect(items[0]!.textContent).toContain("125 MB");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(a.run).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /Analyze/ }));
+    dialog = await screen.findByRole("dialog", { name: "Download a model to this browser?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Download and continue" }));
+    await waitFor(() => expect(a.run).toHaveBeenCalledWith({ useLlm: true, engine: "local" }));
+  });
+
+  it("asks nothing before NEAR AI: no model is downloaded", async () => {
+    const a = analyze();
+    const missing = vi.fn(async (repos: readonly string[]) => [...repos]);
+    render(<PeopleCard insights={null} stats={stats} actions={[]} displayName={names} canAnalyze analyze={a} modelsMissing={missing} />);
+    fireEvent.click(screen.getByRole("radio", { name: /NEAR AI/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Analyze/ }));
+    await waitFor(() => expect(a.run).toHaveBeenCalledWith({ useLlm: false, engine: "nearai" }));
+    expect(missing).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("analyzes with NEAR AI when chosen, says the transcript is sent there, and keeps the choice", () => {
@@ -103,12 +135,12 @@ describe("PeopleCard", () => {
     expect(screen.getByRole("status").textContent).toMatch(/NEAR AI is writing…/);
   });
 
-  it("offers the writing model with WebGPU", () => {
+  it("offers the writing model with WebGPU", async () => {
     const a = analyze({ canWrite: true });
-    render(<PeopleCard insights={null} stats={stats} actions={[]} displayName={names} canAnalyze analyze={a} />);
+    render(<PeopleCard insights={null} stats={stats} actions={[]} displayName={names} canAnalyze analyze={a} modelsMissing={async () => []} />);
     fireEvent.click(screen.getByLabelText(/Write profiles with Smart notes model/));
     fireEvent.click(screen.getByRole("button", { name: /Analyze/ }));
-    expect(a.run).toHaveBeenCalledWith({ useLlm: true, engine: "local" });
+    await waitFor(() => expect(a.run).toHaveBeenCalledWith({ useLlm: true, engine: "local" }));
   });
 
   it("shows progress and cancels", () => {
@@ -117,6 +149,15 @@ describe("PeopleCard", () => {
     expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("40");
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(a.cancel).toHaveBeenCalled();
+  });
+
+  it("says loading, not downloading, when the emotion model is already in this browser", () => {
+    render(<PeopleCard insights={null} stats={stats} actions={[]} displayName={names} canAnalyze analyze={analyze({ phase: "model", modelCached: true })} />);
+    expect(screen.getByRole("status").textContent).toMatch(/Loading the emotion model/);
+    expect(screen.getByRole("status").textContent).not.toMatch(/Downloading/);
+    cleanup();
+    render(<PeopleCard insights={null} stats={stats} actions={[]} displayName={names} canAnalyze analyze={analyze({ phase: "model", modelCached: false })} />);
+    expect(screen.getByRole("status").textContent).toMatch(/Downloading the emotion model \(125 MB, once\)/);
   });
 
   it("shows tone, emotions, profile, key points and the person's action items", () => {
@@ -331,6 +372,24 @@ describe("useAnalyze", () => {
     expect(result.current.message).toMatch(/no NEAR AI key \(NEAR_AI_API_KEY\)/);
     expect(result.current.message).toMatch(/local model still works/);
     expect(listener).toBeNull();
+  });
+});
+
+describe("NEAR AI not approved", () => {
+  it("shows the refusal as a callout with a title and what to do", () => {
+    const message = `${explainAiFailure("NotApproved: https://cloud-api.near.ai/v1/chat/completions")} The local model still works.`;
+    render(<PeopleCard insights={null} stats={stats} actions={[]} displayName={names} canAnalyze analyze={analyze({ phase: "error", engine: "nearai", message })} />);
+    const callout = screen.getByRole("alert");
+    expect(callout.className).toMatch(/callout warn/);
+    expect(within(callout).getByText("NEAR AI isn't approved yet")).toBeTruthy();
+    expect(callout.textContent).toMatch(/has not approved cloud-api.near.ai for Sylence, so nothing was sent/);
+    expect(callout.textContent).toMatch(/Outbound hosts/);
+  });
+
+  it("keeps other errors as a plain error line", () => {
+    render(<PeopleCard insights={null} stats={stats} actions={[]} displayName={names} canAnalyze analyze={analyze({ phase: "error", message: "There is no transcript to analyze yet." })} />);
+    const line = screen.getByRole("alert");
+    expect(line.className).toBe("err");
   });
 });
 

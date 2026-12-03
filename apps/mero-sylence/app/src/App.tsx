@@ -8,6 +8,7 @@ import { usePresence } from "./usePresence";
 import { InfoPage } from "./InfoPages";
 import { InstallPage } from "./InstallPage";
 import { Landing, LandingPage } from "./Landing";
+import { screenKey, useScrollReset } from "./lib/scrollReset";
 import { MeetingPage } from "./MeetingPage";
 import { MeetingsList } from "./MeetingsList";
 import { UploadRecording } from "./UploadRecording";
@@ -18,6 +19,7 @@ import { ProfilePage } from "./ProfilePage";
 import { InvitationHost, SignInModal, SignInPanel } from "./SignIn";
 import { WorkspacePicker } from "./WorkspacePicker";
 import { listWorkspaces } from "./lib/orgs";
+import { finishWorkspaceDeletion, pendingWorkspaceDeletion, type DeletionReturn } from "./lib/manage";
 import { NATIVE_APPROVE_CALLBACK, NATIVE_CALLBACK, newAccountRequest, newWorkspaceRequest, signInIntent } from "./native";
 import { CreateNamedWorkspace } from "./CreateNamedWorkspace";
 import { TeamNamespace, useSpaceNames } from "./names";
@@ -204,6 +206,7 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (t: Theme) => voi
   const signedIn = useMaybeSignedIn();
   const [signingIn, setSigningIn] = useState(false);
   const [route, go] = useRoute();
+  useScrollReset(screenKey(!!signedIn, route));
   // Signed in, the sign-in popup is done with: logging out later must not reopen it.
   useEffect(() => {
     if (signedIn) setSigningIn(false);
@@ -278,6 +281,40 @@ function SignedInApp({ theme, setTheme, onLogout }: { theme: Theme; setTheme: (t
   const [lostNotice, setLostNotice] = useState(false);
   const { client, source, after, accountId } = useSignedIn();
   const [route, go] = useRoute();
+  /** `#/w/<appId>/delete` (the extension's "Delete"): the picker, with that workspace's delete dialog. */
+  const deleteAppId = route.page === "delete" ? route.appId : null;
+  // Back from the node's consent page with a workspace deletion: what came of it, before
+  // anything opens the workspace that may be gone.
+  const [resuming, setResuming] = useState(() => pendingWorkspaceDeletion());
+  const [deleted, setDeleted] = useState<DeletionReturn | null>(null);
+  const activeId = active?.appId ?? null;
+  useEffect(() => {
+    if (!resuming) return;
+    finishWorkspaceDeletion(client)
+      .then((r) => {
+        if (!r) return;
+        if (r.approved && r.appId) {
+          void forgetWorkspaceRecordings(r.appId);
+          if (activeId === r.appId) open(null);
+        }
+        setDeleted(r);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        setResuming(false);
+        after();
+      });
+    // Once, on load: `open` is a fresh function each render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [client, resuming]);
+  const deletedNotice = deleted && (
+    <div className="notice" role="status" data-testid="delete-result">
+      <span>{deleted.message}</span>{" "}
+      <button type="button" className="btn small ghost" onClick={() => setDeleted(null)}>
+        Dismiss
+      </button>
+    </div>
+  );
   // How Sylence works: by itself the first time on this browser, then from the menu.
   const [tutorial, setTutorial] = useState(() => !tutorialSeen());
   const showTutorial = useCallback(() => setTutorial(true), []);
@@ -287,7 +324,7 @@ function SignedInApp({ theme, setTheme, onLogout }: { theme: Theme; setTheme: (t
   // if this account reaches it; the picker shows otherwise.
   useEffect(() => {
     const wanted = linkedWorkspace(window.location.hash);
-    if (!wanted || wanted === active?.appId) return;
+    if (!wanted || wanted === active?.appId || deleteAppId) return;
     let live = true;
     listWorkspaces(client, source)
       .then((rows) => {
@@ -301,11 +338,21 @@ function SignedInApp({ theme, setTheme, onLogout }: { theme: Theme; setTheme: (t
     };
     // `open` is a fresh function each render; the link is read once per workspace.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [client, source, after, active?.appId]);
+  }, [client, source, after, active?.appId, deleteAppId]);
 
   if (leaving) return null;
 
-  if (!active) {
+  if (resuming) {
+    return (
+      <Shell>
+        <div className="card" role="status">
+          <p className="empty">Finishing the deletion…</p>
+        </div>
+      </Shell>
+    );
+  }
+
+  if (!active || deleteAppId) {
     return (
       <Shell
         right={<Menu me={accountId} theme={theme} setTheme={setTheme} onLogout={onLogout} onShowTutorial={showTutorial} />}
@@ -319,6 +366,7 @@ function SignedInApp({ theme, setTheme, onLogout }: { theme: Theme; setTheme: (t
           <ProfilePage workspaceName={null} onLogout={onLogout} />
         ) : (
           <>
+            {deletedNotice}
             {lostNotice && (
               <div className="card" role="status">
                 <p className="empty">You no longer have access to that workspace.</p>
@@ -327,8 +375,12 @@ function SignedInApp({ theme, setTheme, onLogout }: { theme: Theme; setTheme: (t
             <WorkspacePicker
               onOpen={(w) => {
                 setLostNotice(false);
+                setDeleted(null);
+                if (deleteAppId) window.location.hash = "";
                 open(w);
               }}
+              deleteAppId={deleteAppId}
+              onDeleteClosed={deleteAppId ? () => go({ page: "meetings" }) : undefined}
             />
           </>
         )}
@@ -354,6 +406,7 @@ function SignedInApp({ theme, setTheme, onLogout }: { theme: Theme; setTheme: (t
         }}
         onLogout={onLogout}
         onShowTutorial={showTutorial}
+        notice={deletedNotice || null}
       />
       {tutorialDialog}
     </TeamNamespace>
@@ -408,6 +461,7 @@ function WorkspaceView({
   onLost,
   onLogout,
   onShowTutorial,
+  notice = null,
 }: {
   appId: string;
   org: string | null;
@@ -417,6 +471,8 @@ function WorkspaceView({
   onLost: () => void;
   onLogout: () => void;
   onShowTutorial: () => void;
+  /** What came of a deletion this tab asked for (not approved, while the workspace stays open). */
+  notice?: ReactNode;
 }) {
   const { client: calimero, source, accountId, after } = useSignedIn();
   const lostHere = useCallback(() => {
@@ -486,6 +542,7 @@ function WorkspaceView({
       footer={<AppFooter onShowTutorial={onShowTutorial} />}
       enter="in"
     >
+      {notice}
       <div className="ws-bar" data-testid="workspace-bar">
         <span className="ws-dot" aria-hidden="true">
           {(name || "W").slice(0, 1).toUpperCase()}

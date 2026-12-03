@@ -1,5 +1,6 @@
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { CheckSquare, Clock, Download, FileText, MessageCircle, Trash } from "@calimero-network/mero-icons";
+import type { CSSProperties } from "react";
 import type { MeetingView, SegmentView } from "./sylenceApi";
 import { deleteMeetingFully } from "./sylenceApi";
 import { ActionItems } from "./ActionItems";
@@ -22,6 +23,8 @@ import {
   toMarkdown,
 } from "./lib/transcript";
 import { useTranscript } from "./useTranscript";
+import { audioPending } from "./lib/recordingState";
+import { useAutoSummary } from "./lib/autoSummary";
 import type { Highlighter } from "./lib/transcript";
 import { useRead, type Workspace } from "./useWorkspace";
 import { Icon } from "./ui";
@@ -39,6 +42,10 @@ import { forgetRecording, recordingBlob, useRecording } from "./useRecording";
 import { PeopleCard } from "./PeopleCard";
 import { useAnalyze } from "./useAnalyze";
 import { MeetingSkeleton, TranscriptSkeleton } from "./Skeletons";
+import { MeetingInfo } from "./MeetingInfo";
+import { RegenerateActions } from "./RegenerateActions";
+import { ConversationCharts } from "./ConversationCharts";
+import "./meeting.css";
 import type { Insights } from "./generated/client";
 
 /** One meeting: its header, summary, transcript (live while recording) and action items. */
@@ -214,6 +221,17 @@ export function MeetingBody({
   );
 
   const analyze = useAnalyze({ workspace, meetingId: m.id, segments, labelOf, stats, subscribe: workspace.subscribe });
+  // No summary yet and NEAR AI chosen: write it without being asked (nothing to download).
+  useAutoSummary({
+    meetingId: m.id,
+    live: m.live,
+    summary: m.summary,
+    canEdit,
+    lines: segments.length,
+    complete: !more,
+    busy: analyze.phase !== "idle" && analyze.phase !== "done" && analyze.phase !== "error",
+    run: analyze.run,
+  });
 
   // ── playback ──
   const noBlobs = useMemo(() => ({ appId: "", upload: () => Promise.reject(new Error("no workspace")), download: () => Promise.reject(new Error("no workspace")) }), []);
@@ -335,9 +353,35 @@ export function MeetingBody({
   return (
     <div className="meeting-page">
       <header className="meeting-head card">
-        <BackButton onBack={onBack} />
+        <div className="meeting-head-top">
+          <BackButton onBack={onBack} />
+          <div className="meeting-tools">
+            <MeetingInfo meeting={m} />
+            <ExportMenu
+              copied={copied}
+              busy={savingAudio}
+              hasAudio={hasAudio}
+              onCopy={() => void copy()}
+              onDownloadMarkdown={download}
+              onDownloadRecording={() => void downloadRecording()}
+            />
+            {(recorder || isOwner) && (
+              <DeleteMeeting
+                workspace={workspace}
+                meetingId={m.id}
+                onDeleted={() => {
+                  // The recording kept in this browser goes with the meeting.
+                  if (m.audio && recordingBlobs) void forgetRecording(recordingBlobs.appId, m.audio.blob);
+                  onBack();
+                }}
+              />
+            )}
+          </div>
+        </div>
         <div className="meeting-head-main">
-          <PlatformMark platform={m.platform} size={44} />
+          <span className="meeting-mark">
+            <PlatformMark platform={m.platform} size={48} />
+          </span>
           <div className="meeting-head-text">
             <Title meeting={m} editable={recorder} onRename={(title) => run(() => workspace.act((c) => c.renameMeeting({ meetingId: m.id, title })))} />
             <p className="meeting-meta">
@@ -350,51 +394,50 @@ export function MeetingBody({
                 {m.platform === "upload" ? "Uploaded by" : "Recorded by"} <PersonName account={m.recorder} />
               </span>
             </p>
-            <p className="meeting-stats inline">
-              <span>
-                <Clock size={14} aria-hidden="true" /> {m.durationMs ? formatDuration(m.durationMs) : "—"}
-              </span>
-              <span>
-                <FileText size={14} aria-hidden="true" /> {m.words.toLocaleString()} words
-              </span>
-              <span>
-                <CheckSquare size={14} aria-hidden="true" /> {m.openActions} open
-              </span>
-              {m.notified && (
-                <span data-testid="call-notified" title="Sylence posted a note in the call's chat when recording started">
-                  <MessageCircle size={14} aria-hidden="true" /> Call told it's recorded
-                </span>
-              )}
-            </p>
           </div>
-        </div>
-        <div className="meeting-tools">
-          <ExportMenu
-            copied={copied}
-            busy={savingAudio}
-            hasAudio={hasAudio}
-            onCopy={() => void copy()}
-            onDownloadMarkdown={download}
-            onDownloadRecording={() => void downloadRecording()}
-          />
-          {(recorder || isOwner) && (
-            <DeleteMeeting
-              workspace={workspace}
-              meetingId={m.id}
-              onDeleted={() => {
-                // The recording kept in this browser goes with the meeting.
-                if (m.audio && recordingBlobs) void forgetRecording(recordingBlobs.appId, m.audio.blob);
-                onBack();
-              }}
-            />
+          {speakers.length > 0 && (
+            <SpeakerFaces speakers={speakers.map((sp) => ({ label: sp.label, name: nameOf(sp.label), color: colorOf(sp.label) }))} />
           )}
         </div>
+        <ul className="meeting-chips" aria-label="At a glance">
+          <li className="chip-tone blue">
+            <Clock size={14} aria-hidden="true" /> {m.durationMs ? formatDuration(m.durationMs) : "—"}
+          </li>
+          <li className="chip-tone amber">
+            <FileText size={14} aria-hidden="true" /> {m.words.toLocaleString()} words
+          </li>
+          {speakers.length > 0 && (
+            <li className="chip-tone violet" data-testid="speaker-count">
+              <Icon name="users" size={14} /> {speakers.length} {speakers.length === 1 ? "speaker" : "speakers"}
+            </li>
+          )}
+          <li className={`chip-tone coral${m.openActions ? " has-open" : ""}`}>
+            <CheckSquare size={14} aria-hidden="true" /> {m.openActions} open
+          </li>
+          {m.notified && (
+            <li className="chip-tone green" data-testid="call-notified" title="Sylence posted a note in the call's chat when recording started">
+              <MessageCircle size={14} aria-hidden="true" /> Call told it's recorded
+            </li>
+          )}
+        </ul>
       </header>
 
       {error && (
         <p className="err" role="alert">
           {error}
         </p>
+      )}
+
+      {!hasAudio && recordingBlobs && audioPending(m) && (
+        <div className="audio-pending" role="status" data-testid="audio-pending">
+          <span className="audio-pending-spin" aria-hidden="true" />
+          <div>
+            <p className="audio-pending-title">Saving the recording…</p>
+            <p className="audio-pending-text">
+              The recorder's laptop is uploading the call's audio. It appears here by itself when it's done; a long call takes a minute or two.
+            </p>
+          </div>
+        </div>
       )}
 
       {hasAudio && (
@@ -411,27 +454,78 @@ export function MeetingBody({
         />
       )}
 
-      <Summary
-        summary={m.summary}
-        editable={recorder}
-        onSave={(summary) => run(() => workspace.act((c) => c.setSummary({ meetingId: m.id, summary })))}
-      />
-
-      {!m.live && segments.length > 0 && (
-        <PeopleCard
-          insights={newer(analyze.saved, insights)}
-          stats={stats}
-          actions={actions}
-          displayName={nameOf}
-          canAnalyze={canEdit && !more}
-          analyze={analyze}
-          onSeek={hasAudio && recording.url ? (ms) => seekTo(ms) : undefined}
-        />
-      )}
-
       <div className="meeting-grid">
+        <div className="meeting-summary-slot">
+          <Summary
+            summary={m.summary}
+            editable={recorder}
+            onSave={(summary) => run(() => workspace.act((c) => c.setSummary({ meetingId: m.id, summary })))}
+          />
+        </div>
+
+        {!m.live && segments.length > 1 && (
+          <div className="meeting-charts-slot">
+            <ConversationCharts
+              segments={segments}
+              labelOf={labelOf}
+              stats={stats}
+              nameOf={nameOf}
+              colorOf={colorOf}
+              durationMs={m.audio?.durationMs || m.durationMs}
+              insights={newer(analyze.saved, insights)}
+              onSeek={canSeek ? seekTo : undefined}
+            />
+          </div>
+        )}
+
+        <aside className="side meeting-rail" aria-label="Action items and people">
+          <ActionItems
+            workspace={workspace}
+            meetingId={m.id}
+            actions={actions}
+            me={me}
+            recorder={m.recorder}
+            isOwner={isOwner}
+            segmentStart={segmentStart}
+            speakers={actionSpeakers}
+            segments={segments}
+            regenerate={
+              canEdit && !m.live && !more && actions && segments.length > 0 ? (
+                <RegenerateActions
+                  workspace={workspace}
+                  meetingId={m.id}
+                  actions={actions}
+                  segments={segments}
+                  writers={[m.recorder, me]}
+                />
+              ) : undefined
+            }
+          />
+          {!m.live && segments.length > 0 && (
+            <PeopleCard
+              insights={newer(analyze.saved, insights)}
+              stats={stats}
+              actions={actions}
+              displayName={nameOf}
+              canAnalyze={canEdit && !more}
+              analyze={analyze}
+              onSeek={hasAudio && recording.url ? (ms) => seekTo(ms) : undefined}
+            />
+          )}
+          <SpeakersCard
+            stats={stats}
+            nameOf={nameOf}
+            canRename={canEdit}
+            onRename={(label, name) => run(() => workspace.act((c) => c.setSpeakerName({ meetingId: m.id, label, name })))}
+            onSeek={hasAudio && recording.url ? (ms) => seekTo(ms) : undefined}
+          />
+        </aside>
+
         <section className="card transcript-card" aria-labelledby="transcript-title">
           <div className="card-head">
+            <span className="section-icon teal" aria-hidden="true">
+              <Icon name="list" size={14} />
+            </span>
             <h2 id="transcript-title">Transcript</h2>
             <span className="dim" data-testid="line-count">
               {findWords.length || who !== null
@@ -469,7 +563,9 @@ export function MeetingBody({
                   className={`chip${who === sp.label ? " active" : ""}`}
                   aria-pressed={who === sp.label}
                   onClick={() => setWho(who === sp.label ? null : sp.label)}
+                  style={{ "--spk": colorOf(sp.label) } as CSSProperties}
                 >
+                  <span className="spk-dot" aria-hidden="true" />
                   {nameOf(sp.label)}
                   <span className="chip-count">{sp.lines.toLocaleString()}</span>
                 </button>
@@ -509,49 +605,37 @@ export function MeetingBody({
             </button>
           )}
         </section>
-
-        <div className="side">
-          <SpeakersCard
-            stats={stats}
-            nameOf={nameOf}
-            canRename={canEdit}
-            onRename={(label, name) => run(() => workspace.act((c) => c.setSpeakerName({ meetingId: m.id, label, name })))}
-            onSeek={hasAudio && recording.url ? (ms) => seekTo(ms) : undefined}
-          />
-          <ActionItems
-            workspace={workspace}
-            meetingId={m.id}
-            actions={actions}
-            me={me}
-            recorder={m.recorder}
-            isOwner={isOwner}
-            segmentStart={segmentStart}
-            speakers={actionSpeakers}
-            segments={segments}
-          />
-          <details className="card details">
-            <summary>Details</summary>
-            <dl>
-              <dt>Speech model</dt>
-              <dd>{m.revised ? "whisper-large-v3-turbo, after the call" : m.model || "—"}</dd>
-              <dt>Language</dt>
-              <dd>{m.language || "Detected"}</dd>
-              {m.url && (
-                <>
-                  <dt>Call link</dt>
-                  <dd className="mono wrap-anywhere">{m.url}</dd>
-                </>
-              )}
-              <dt>Meeting id</dt>
-              <dd className="mono">{m.id}</dd>
-              <dt>Recorder</dt>
-              <dd className="mono wrap-anywhere">{m.recorder}</dd>
-            </dl>
-          </details>
-        </div>
       </div>
     </div>
   );
+}
+
+/** The people who spoke, as overlapping discs in their speaker colour; past five, "+N". */
+function SpeakerFaces({ speakers }: { speakers: { label: string; name: string; color: string }[] }) {
+  const shown = speakers.slice(0, 5);
+  const rest = speakers.length - shown.length;
+  return (
+    <ul className="speaker-faces" aria-label={`Spoke: ${speakers.map((s) => s.name).join(", ")}`}>
+      {shown.map((s) => (
+        <li key={s.label} className="speaker-face" style={{ "--spk": s.color } as CSSProperties} title={s.name} aria-hidden="true">
+          {faceInitials(s.name)}
+        </li>
+      ))}
+      {rest > 0 && (
+        <li className="speaker-face more" aria-hidden="true">
+          +{rest}
+        </li>
+      )}
+    </ul>
+  );
+}
+
+/** "Eve Stone" → "ES", "Voice 2" → "V2", "Others" → "O". */
+function faceInitials(name: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return "?";
+  if (words.length === 1) return words[0]!.slice(0, 1).toUpperCase();
+  return (words[0]![0]! + words[1]![0]!).toUpperCase();
 }
 
 function BackButton({ onBack }: { onBack: () => void }) {
@@ -614,6 +698,9 @@ function Summary({ summary, editable, onSave }: { summary: string; editable: boo
   return (
     <section className="card summary-card" aria-labelledby="summary-title">
       <div className="card-head">
+        <span className="section-icon coral" aria-hidden="true">
+          <Icon name="form" size={14} />
+        </span>
         <h2 id="summary-title">Summary</h2>
         {editable && draft === null && (
           <button type="button" className="btn small ghost" onClick={() => setDraft(summary)}>

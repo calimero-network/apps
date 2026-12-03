@@ -5,6 +5,7 @@
  * it changes. It reads names only; no audio, video or chat leaves the page.
  */
 import { detectPlatform } from "../lib/platform";
+import { callEnded } from "../lib/callEnded";
 import { newReaderState, readSpeakers, type SpeakerSample } from "../lib/speakers";
 
 declare global {
@@ -29,9 +30,26 @@ export function start(href: string = location.href): { stop: () => void } {
       .sendMessage({ source: "speakers", type: "speakers", at: now, platform, hidden: document.hidden, ...s })
       .catch(() => stop());
 
+  // Said once per ended screen: the service worker then asks whether to stop.
+  let ended = false;
+  let lastEndCheck = 0;
+  const checkEnded = (now: number) => {
+    if (now - lastEndCheck < 1_000) return;
+    lastEndCheck = now;
+    let over = false;
+    try {
+      over = callEnded(document, location.href);
+    } catch {
+      return;
+    }
+    if (over && !ended) void chrome.runtime.sendMessage({ source: "speakers", type: "ended", at: now, platform }).catch(() => undefined);
+    ended = over;
+  };
+
   const tick = () => {
     const now = Date.now();
     lastRead = now;
+    checkEnded(now);
     let sample: SpeakerSample;
     try {
       sample = readSpeakers(document, platform, state, now);

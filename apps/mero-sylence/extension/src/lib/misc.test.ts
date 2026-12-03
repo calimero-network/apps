@@ -153,7 +153,7 @@ describe("manifest", () => {
   it("asks only for what it uses", () => {
     const m = buildManifest({ key, version: "0.1.0" });
     expect(m.manifest_version).toBe(3);
-    expect(m.permissions).toEqual(["tabCapture", "offscreen", "activeTab", "tabs", "storage", "sidePanel", "scripting"]);
+    expect(m.permissions).toEqual(["tabCapture", "offscreen", "activeTab", "tabs", "storage", "sidePanel", "scripting", "notifications"]);
     expect(m.host_permissions).not.toContain("<all_urls>");
     // No host access to the call sites: the speaker reader runs through activeTab.
     expect(m.host_permissions?.some((h) => /meet|zoom|teams/.test(h))).toBe(false);

@@ -7,5 +7,5 @@
     "tsBuildInfoFile": "./dist-types/test.tsbuildinfo",
     "types": ["node", "vite/client"]
   },
-  "include": ["src", "../extension/src/lib/tiers.ts", "../extension/src/lib/actionItems.ts", "extensionDownload.ts"]
+  "include": ["src", "../extension/src/lib/tiers.ts", "../extension/src/lib/actionItems.ts", "../extension/src/lib/notes.ts", "extensionDownload.ts"]
 }

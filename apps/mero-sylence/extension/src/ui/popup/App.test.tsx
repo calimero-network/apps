@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { DEFAULT_SETTINGS, IDLE, KEYS, type AuthState, type RecorderStatus } from "../../lib/messages";
 import { installFakeChrome, type FakeChrome } from "../../test/fakeChrome";
 import { App } from "./App";
+import { tierFiles } from "../../lib/caps";
+import { TIERS, type TierId } from "../../lib/tiers";
 
 const AUTH: AuthState = {
   accountId: "acc-1",
@@ -17,7 +19,11 @@ const MEET = { id: 7, url: "https://meet.google.com/abc-defg-hij", title: "Roadm
 let chrome: FakeChrome;
 /** The speech models in this browser's cache, by repository (both halves each). */
 function modelsCached(repos: string[]) {
-  const urls = repos.flatMap((r) => [`https://huggingface.co/${r}/resolve/main/onnx/encoder_model.onnx`, `https://huggingface.co/${r}/resolve/main/onnx/decoder_model_merged.onnx`]);
+  // The exact files each tier loads, at its dtype (q8 → `_quantized`, the big model's fp16 / q4f16).
+  const urls = repos.flatMap((r) => {
+    const id = (Object.keys(TIERS) as TierId[]).find((t) => TIERS[t].repo === r)!;
+    return tierFiles(id).map((f) => `https://huggingface.co/${r}/resolve/main/${f}`);
+  });
   Object.defineProperty(globalThis, "caches", {
     configurable: true,
     value: { open: async () => ({ keys: async () => urls.map((url) => ({ url })) }) },
@@ -221,6 +227,71 @@ describe("popup", () => {
     await waitFor(() => expect(types()).toContain("stop"));
   });
 
+  it("recording: a model already on the laptop says Loading, one still coming says Downloading", async () => {
+    chrome.areas.local.set(KEYS.auth, AUTH);
+    const meeting = { id: "m1", appId: "app-1", title: "Roadmap review", platform: "meet" as const, startedAt: Date.now() };
+    // Moonshine base is cached (the fixture): progress is the cache being read.
+    chrome.areas.session.set(KEYS.status, { ...IDLE, phase: "loading-model", tier: "light", meeting, model: { fraction: 0.4, file: "x" } });
+    const { unmount } = render(<App />);
+    await waitFor(() => expect(screen.getByTestId("model-progress").textContent).toMatch(/^Loading Moonshine base…/));
+    expect(screen.getByTestId("model-progress").textContent).not.toMatch(/Downloading/);
+    unmount();
+
+    modelsCached(["onnx-community/moonshine-tiny-ONNX"]);
+    chrome.areas.session.set(KEYS.status, { ...IDLE, phase: "loading-model", tier: "light", meeting, model: { fraction: 0.4, file: "x" } });
+    render(<App />);
+    await waitFor(() => expect(screen.getByTestId("model-progress").textContent).toMatch(/^Downloading Moonshine base · 40%/));
+  });
+
+  it("notes: loading a cached notes model doesn't say Downloading", async () => {
+    chrome.areas.local.set(KEYS.auth, AUTH);
+    Object.defineProperty(globalThis, "caches", {
+      configurable: true,
+      value: {
+        open: async () => ({
+          keys: async () => [{ url: "https://huggingface.co/onnx-community/Qwen2.5-0.5B-Instruct/resolve/main/onnx/model_q4f16.onnx" }],
+        }),
+      },
+    });
+    const meeting = { id: "m1", appId: "app-1", title: "Roadmap review", platform: "meet" as const, startedAt: 0 };
+    chrome.areas.session.set(KEYS.status, { ...IDLE, phase: "notes", meeting, notes: { model: "small", fraction: 0.3, step: "download" } });
+    render(<App />);
+    expect(await screen.findByText("Loading the notes model…")).toBeTruthy();
+    expect(screen.queryByText(/Downloading/)).toBeNull();
+    expect(screen.queryByText(/of 483 MB, once/)).toBeNull();
+  });
+
+  it("recording: asks whether to stop once the call seems to have ended", async () => {
+    chrome.areas.local.set(KEYS.auth, AUTH);
+    chrome.areas.session.set(KEYS.status, {
+      ...IDLE,
+      phase: "recording",
+      tier: "light",
+      callEnded: true,
+      meeting: { id: "m1", appId: "app-1", title: "Roadmap review", platform: "meet", startedAt: Date.now() - 65_000 },
+    } satisfies RecorderStatus);
+    render(<App />);
+    const ask = await screen.findByTestId("call-ended");
+    expect(ask.textContent).toMatch(/The call seems to have ended/);
+    fireEvent.click(within(ask).getByRole("button", { name: "Keep recording" }));
+    await waitFor(() => expect(types()).toContain("keepRecording"));
+    fireEvent.click(within(ask).getByRole("button", { name: /Stop and save/ }));
+    await waitFor(() => expect(types()).toContain("stop"));
+  });
+
+  it("stopping: says the recording is being saved while it uploads", async () => {
+    chrome.areas.local.set(KEYS.auth, AUTH);
+    chrome.areas.session.set(KEYS.status, {
+      ...IDLE,
+      phase: "stopping",
+      tier: "light",
+      savingAudio: true,
+      meeting: { id: "m1", appId: "app-1", title: "Roadmap review", platform: "meet", startedAt: Date.now() - 65_000 },
+    } satisfies RecorderStatus);
+    render(<App />);
+    expect(await screen.findByText(/Saving the recording to your workspace/)).toBeTruthy();
+  });
+
   it("saved: links to the meeting", async () => {
     chrome.areas.local.set(KEYS.auth, AUTH);
     chrome.areas.session.set(KEYS.status, {
@@ -285,16 +356,15 @@ describe("popup", () => {
     expect(screen.getByText("A summary and 2 action items added from the transcript.")).toBeTruthy();
   });
 
-  it("smart notes are an experimental setting, off until turned on", async () => {
+  it("smart notes are on by default after every call, and can be turned off", async () => {
     chrome.areas.local.set(KEYS.auth, AUTH);
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
     expect(await screen.findByText("Experimental")).toBeTruthy();
     const toggle = screen.getByRole("switch", { name: "Smart notes and summary" });
-    expect(toggle.getAttribute("aria-checked")).toBe("false");
-    expect(screen.queryByRole("radiogroup", { name: "Smart notes model" })).toBeNull();
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
     fireEvent.click(toggle);
-    await waitFor(() => expect((chrome.areas.local.get(KEYS.settings) as { smartNotes: boolean }).smartNotes).toBe(true));
+    await waitFor(() => expect((chrome.areas.local.get(KEYS.settings) as { smartNotes: boolean }).smartNotes).toBe(false));
   });
 
   it("smart notes settings: lists the models and says why they can't run without WebGPU", async () => {
@@ -302,6 +372,7 @@ describe("popup", () => {
     chrome.areas.local.set(KEYS.settings, { ...DEFAULT_SETTINGS, smartNotes: true });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Model/ }));
     const group = await screen.findByRole("radiogroup", { name: "Smart notes model" });
     expect(within(group).getAllByRole("radio").map((r) => r.querySelector(".name")!.textContent)).toEqual([
       "Automatic",
@@ -325,7 +396,7 @@ describe("popup", () => {
     expect(actions.getAttribute("aria-checked")).toBe("false");
     expect(screen.getByRole("switch", { name: "Smart notes and summary" }).getAttribute("aria-checked")).toBe("true");
     expect(screen.queryByText(/Turn on Find action items/)).toBeNull();
-    expect(screen.getByRole("radiogroup", { name: "Smart notes model" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Model/ }).getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(actions);
     await waitFor(() => expect((chrome.areas.local.get(KEYS.settings) as { autoActions: boolean }).autoActions).toBe(true));
     expect((chrome.areas.local.get(KEYS.settings) as { smartNotes: boolean }).smartNotes).toBe(true);
@@ -415,16 +486,16 @@ describe("popup", () => {
     expect(screen.getByTestId("mic-off-note").textContent).toMatch(/only the other people are transcribed/);
   });
 
-  it("deletes a workspace only once its name is typed back", async () => {
+  it("deletes a workspace on the Sylence page: Delete opens its delete dialog there", async () => {
     chrome.areas.local.set(KEYS.auth, { ...AUTH, workspace: null });
     chrome.onSend = (m) =>
       (m as { type: string }).type === "listWorkspaces" ? { ok: true, value: [{ appId: "a2", name: "Sales" }] } : { ok: true, value: null };
     render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Delete Sales" }));
-    const del = screen.getByRole("button", { name: "Delete workspace" });
-    expect(del).toHaveProperty("disabled", true);
-    fireEvent.change(screen.getByLabelText(/to confirm/), { target: { value: "Sales" } });
-    fireEvent.click(del);
-    await waitFor(() => expect(chrome.sent).toContainEqual({ type: "deleteWorkspace", appId: "a2" }));
+    expect(await screen.findByRole("radio", { name: /Sales/ })).toBeTruthy();
+    expect(screen.getByTestId("delete-hint").textContent).toMatch(/Sylence page/);
+    fireEvent.click(screen.getByRole("button", { name: "Delete Sales" }));
+    await waitFor(() => expect(chrome.sent).toContainEqual({ type: "openWebApp", appId: "a2", action: "delete" }));
+    // Choosing it is a separate click: Delete does not choose the workspace.
+    expect(types()).not.toContain("chooseWorkspace");
   });
 });
