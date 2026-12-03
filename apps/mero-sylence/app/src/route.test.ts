@@ -9,6 +9,12 @@ describe("routes", () => {
     expect(routeHash({ page: "meeting", id: "ab12" })).toBe("#/m/ab12");
   });
 
+  it("reads a shared excerpt's link, payload and all", () => {
+    expect(parseRoute("#/s/zAbC-_9")).toEqual({ page: "shared", payload: "zAbC-_9" });
+    expect(parseRoute("#/s/")).toEqual({ page: "shared", payload: "" });
+    expect(routeHash({ page: "shared", payload: "zAbC" })).toBe("#/s/zAbC");
+  });
+
   it("reads the extension's links, which name the workspace", () => {
     expect(linkedWorkspace("#/w/KTjVV79cWHJgWutwUiJLMA/m/ab12")).toBe("KTjVV79cWHJgWutwUiJLMA");
     expect(parseRoute("#/w/KTjVV79cWHJgWutwUiJLMA/m/ab12")).toEqual({ page: "meeting", id: "ab12" });

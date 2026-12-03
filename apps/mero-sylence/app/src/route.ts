@@ -13,6 +13,8 @@ export type Route =
   | { page: "home" }
   | { page: "doc"; doc: "faq" | "terms" | "privacy" }
   | { page: "meeting"; id: string; seq?: number }
+  /** `#/s/<payload>`: a shared excerpt, read signed out; the lines are in the payload (see lib/share.ts). */
+  | { page: "shared"; payload: string }
   /** `#/w/<appId>/delete`: the delete dialog for that workspace (the extension's "Delete"). */
   | { page: "delete"; appId: string };
 
@@ -30,6 +32,8 @@ export function linkedWorkspace(hash: string): string | null {
 /** `#/m/<id>[/<line>]`, `#/actions`, anything else the meetings list; a `#/w/<appId>` prefix is skipped. */
 export function parseRoute(hash: string): Route {
   let parts = hash.replace(/^#\/?/, "").split("/").filter(Boolean);
+  // A shared excerpt keeps whatever follows `s/`: a damaged payload gets the excerpt page's own error.
+  if (parts[0] === "s") return { page: "shared", payload: parts.slice(1).join("/") };
   if (parts[0] === "w" && parts[1] && APP_ID.test(parts[1]) && parts[2] === "delete" && parts.length === 3) {
     return { page: "delete", appId: parts[1] };
   }
@@ -54,6 +58,7 @@ export function routeHash(route: Route): string {
   if (route.page === "profile") return "#/profile";
   if (route.page === "home") return "#/home";
   if (route.page === "doc") return `#/${route.doc}`;
+  if (route.page === "shared") return `#/s/${route.payload}`;
   if (route.page === "delete") return `#/w/${route.appId}/delete`;
   if (route.page === "meeting") return route.seq === undefined ? `#/m/${route.id}` : `#/m/${route.id}/${route.seq}`;
   return "#/";

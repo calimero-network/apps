@@ -1,0 +1,491 @@
+/* ══════════════════════════════════════════════════════════════════════════
+   Sharing part of a transcript: select mode on the meeting page, the share
+   dialog, and the public excerpt page (`#/s/…`). The excerpt card reads the
+   landing tokens where it sits on the landing frame and the app's own in the
+   dialog's preview; both follow light and dark.
+   ══════════════════════════════════════════════════════════════════════════ */
+
+/* ── the excerpt card ── */
+.excerpt {
+  --ex-card: var(--lp-card, var(--surface));
+  --ex-line: var(--lp-line, var(--border));
+  --ex-text: var(--lp-text, var(--text));
+  --ex-text-2: var(--lp-text-2, var(--text-dim));
+  background: var(--ex-card);
+  color: var(--ex-text);
+  border: 1px solid var(--ex-line);
+  border-radius: 16px;
+  padding: 28px 28px 20px;
+  box-shadow: 0 1px 2px rgba(17, 17, 19, 0.04), 0 24px 48px -32px rgba(17, 17, 19, 0.22);
+}
+.excerpt-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding-bottom: 20px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--ex-line);
+}
+.excerpt-head-text {
+  min-width: 0;
+}
+.excerpt-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.excerpt-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 0;
+  color: var(--ex-text-2);
+  font-size: 13.5px;
+}
+.excerpt-meta:empty {
+  display: none;
+}
+.excerpt-meta .dot {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.6;
+}
+.excerpt-lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.excerpt-line {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  gap: 12px;
+  padding: 10px 0 2px;
+}
+.excerpt-line.cont {
+  padding-top: 2px;
+}
+.excerpt-face {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--spk);
+  background: color-mix(in srgb, var(--spk) 14%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--spk) 30%, transparent);
+}
+.excerpt-line.cont .excerpt-face {
+  background: none;
+  box-shadow: none;
+  height: 0;
+}
+.excerpt-body {
+  min-width: 0;
+}
+.excerpt-who {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 0 2px;
+}
+.excerpt-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ex-text);
+}
+.excerpt-time {
+  font-size: 12px;
+  color: var(--ex-text-2);
+  font-variant-numeric: tabular-nums;
+}
+.excerpt-text {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* ── the public page ── */
+.share-page {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background:
+    radial-gradient(1200px 400px at 50% -120px, color-mix(in srgb, var(--p-coral) 9%, transparent), transparent 70%),
+    var(--lp-bg);
+}
+.share-inner {
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 0 20px;
+}
+.share-top {
+  border-bottom: 1px solid var(--lp-line);
+  background: color-mix(in srgb, var(--lp-bg) 84%, transparent);
+  -webkit-backdrop-filter: saturate(180%) blur(14px);
+  backdrop-filter: saturate(180%) blur(14px);
+  position: sticky;
+  top: 0;
+  z-index: 10;
+}
+.share-top-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 56px;
+}
+.share-top .brand {
+  color: var(--lp-text);
+  text-decoration: none;
+}
+.share-top .brand-name {
+  font-size: 16px;
+  font-weight: 700;
+}
+.share-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--lp-text-2);
+  background: var(--lp-card);
+  border: 1px solid var(--lp-line);
+}
+.share-badge svg {
+  color: var(--p-coral);
+}
+.share-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding-top: 40px;
+  padding-bottom: 48px;
+}
+.share-note {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: -6px 0 0;
+  font-size: 12.5px;
+  color: var(--lp-text-2);
+  text-align: center;
+}
+.share-cta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  margin-top: 12px;
+  padding: 22px 24px;
+  border-radius: 16px;
+  background: var(--lp-dark);
+  color: var(--lp-dark-text);
+}
+.share-cta h2 {
+  margin: 0 0 4px;
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+.share-cta p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--lp-dark-text-2);
+}
+.landing a.btn.share-cta-btn {
+  flex: none;
+  height: 40px;
+  padding: 0 18px;
+  background: var(--p-coral);
+  border-color: var(--p-coral);
+  color: var(--lp-coral-ink);
+  font-weight: 600;
+}
+.landing a.btn.share-cta-btn:hover {
+  background: color-mix(in srgb, var(--p-coral) 88%, white);
+  border-color: color-mix(in srgb, var(--p-coral) 88%, white);
+}
+.share-error {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  text-align: center;
+  padding: 40px 28px;
+}
+.share-error h1 {
+  margin: 4px 0 0;
+  font-size: 20px;
+  letter-spacing: -0.02em;
+}
+.share-error p {
+  margin: 0;
+  max-width: 46ch;
+  color: var(--ex-text-2);
+  line-height: 1.55;
+}
+.share-error-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  color: var(--p-coral);
+  background: color-mix(in srgb, var(--p-coral) 12%, transparent);
+}
+.excerpt-loading {
+  display: grid;
+  gap: 12px;
+}
+.excerpt-skel {
+  display: block;
+  height: 14px;
+  width: 70%;
+  border-radius: 6px;
+  background: var(--ex-line);
+  animation: excerpt-pulse 1.4s ease-in-out infinite;
+}
+.excerpt-skel.wide {
+  height: 22px;
+  width: 50%;
+}
+@keyframes excerpt-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .excerpt-skel {
+    animation: none;
+  }
+}
+@media (max-width: 560px) {
+  .excerpt {
+    padding: 20px 16px 14px;
+    border-radius: 14px;
+  }
+  .excerpt-title {
+    font-size: 19px;
+  }
+  .share-main {
+    padding-top: 24px;
+  }
+  .share-cta {
+    flex-direction: column;
+    align-items: stretch;
+    text-align: left;
+  }
+  .landing a.btn.share-cta-btn {
+    justify-content: center;
+  }
+  .share-badge {
+    font-size: 12px;
+  }
+}
+
+/* ── select mode on the transcript ── */
+.select-bar {
+  position: sticky;
+  top: 8px;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 8px 8px 8px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  box-shadow: var(--shadow-float);
+}
+.select-count {
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  margin-right: auto;
+}
+.select-hint {
+  font-weight: 400;
+  color: var(--text-dim);
+}
+.segment.selectable {
+  grid-template-columns: 22px 44px minmax(56px, 128px) minmax(0, 1fr);
+  cursor: pointer;
+  /* Shift-click picks a range of lines, not a run of text. */
+  user-select: none;
+}
+.segment.selectable.selected {
+  background: color-mix(in srgb, var(--coral) 9%, transparent);
+}
+.segment-check {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  align-self: center;
+  accent-color: var(--coral);
+  cursor: pointer;
+}
+@media (max-width: 560px) {
+  .segment.selectable {
+    grid-template-columns: 22px auto minmax(0, 1fr);
+  }
+  .segment.selectable .segment-time {
+    grid-column: 2;
+  }
+  .segment.selectable .segment-text {
+    grid-column: 2 / -1;
+  }
+  .select-hint {
+    display: none;
+  }
+  .select-bar .btn {
+    flex: 1 1 auto;
+  }
+  .select-count {
+    flex-basis: 100%;
+  }
+}
+
+/* ── the share dialog ── */
+.share-dialog {
+  width: min(560px, calc(100vw - 24px));
+}
+.share-dialog .dialog-body {
+  gap: 14px;
+}
+.share-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  color: var(--coral);
+  background: color-mix(in srgb, var(--coral) 12%, transparent);
+}
+.share-lede {
+  margin: -6px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-dim);
+}
+.share-include {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.share-include legend {
+  padding: 0;
+  margin-bottom: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.share-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 12px 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 13px;
+  cursor: pointer;
+  user-select: none;
+  transition: border-color 0.15s, background-color 0.15s;
+}
+.share-toggle:hover {
+  border-color: var(--border-strong);
+}
+.share-toggle:has(input:checked) {
+  border-color: color-mix(in srgb, var(--coral) 55%, var(--border));
+  background: color-mix(in srgb, var(--coral) 8%, transparent);
+}
+.share-toggle:has(input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.share-toggle input {
+  margin: 0;
+  accent-color: var(--coral);
+}
+.share-preview {
+  max-height: min(42dvh, 360px);
+  overflow: auto;
+  border-radius: 14px;
+  background: var(--sunken);
+  padding: 10px;
+  overscroll-behavior: contain;
+}
+.share-preview .excerpt {
+  padding: 18px 18px 12px;
+  border-radius: 12px;
+  box-shadow: none;
+}
+.share-preview .excerpt-title {
+  font-size: 17px;
+}
+.share-preview .excerpt-text {
+  font-size: 14px;
+}
+.share-status {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--text-dim);
+}
+.share-status.too-long {
+  color: var(--danger);
+}
+.share-link {
+  display: flex;
+  gap: 8px;
+}
+.share-dialog .dialog-body .share-link input {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+  height: 36px;
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 12px;
+}
+.share-dialog .confirm-actions {
+  flex-wrap: wrap;
+}
+.share-dialog .confirm-actions .spacer {
+  flex: 1;
+}
+@media (max-width: 560px) {
+  .share-dialog .dialog-body {
+    padding: 18px;
+  }
+  .share-dialog .confirm-actions > button {
+    flex: 1 1 auto;
+  }
+  .share-dialog .confirm-actions .spacer {
+    display: none;
+  }
+}

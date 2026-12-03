@@ -45,7 +45,10 @@ import { MeetingSkeleton, TranscriptSkeleton } from "./Skeletons";
 import { MeetingInfo } from "./MeetingInfo";
 import { RegenerateActions } from "./RegenerateActions";
 import { ConversationCharts } from "./ConversationCharts";
+import { ShareDialog } from "./ShareDialog";
+import { faceInitials, selectLine, type SourceLine } from "./lib/share";
 import "./meeting.css";
+import "./share.css";
 import type { Insights } from "./generated/client";
 
 /** One meeting: its header, summary, transcript (live while recording) and action items. */
@@ -200,10 +203,12 @@ export function MeetingBody({
     () => [...stats.speakers].sort((a, b) => a.firstMs - b.firstMs).map((s) => ({ label: s.label, lines: s.lines })),
     [stats],
   );
-  const colorOf = useMemo(() => {
+  /** A speaker's place in the palette: by talk time, "Others" and strays last. */
+  const colorIndexOf = useMemo(() => {
     const index = new Map(stats.speakers.map((s, i) => [s.label, i]));
-    return (label: string) => speakerColor(index.get(label) ?? 7);
+    return (label: string) => index.get(label) ?? 7;
   }, [stats]);
+  const colorOf = useCallback((label: string) => speakerColor(colorIndexOf(label)), [colorIndexOf]);
   /** The call's speakers as action items name them, in their transcript colour. */
   const actionSpeakers = useMemo(
     // An unnamed "Others" is no one to give work to.
@@ -219,6 +224,63 @@ export function MeetingBody({
       ),
     [segments, findWords, who, labelOf],
   );
+
+  // ── select lines to share ──
+  const [selecting, setSelecting] = useState(false);
+  const [selection, setSelection] = useState<{ selected: Set<number>; anchor: number | null }>(() => ({ selected: new Set(), anchor: null }));
+  const [sharing, setSharing] = useState(false);
+  const selectButton = useRef<HTMLButtonElement | null>(null);
+  const selectAllButton = useRef<HTMLButtonElement | null>(null);
+  const shownOrder = useMemo(() => shownSegments.map((s) => s.seq), [shownSegments]);
+  const shownOrderRef = useRef(shownOrder);
+  useEffect(() => {
+    shownOrderRef.current = shownOrder;
+  }, [shownOrder]);
+  const toggleLine = useCallback((seq: number, shift: boolean) => {
+    setSelection((st) => selectLine(st, shownOrderRef.current, seq, shift));
+  }, []);
+  const startSelecting = () => {
+    setSelecting(true);
+    setSelection({ selected: new Set(), anchor: null });
+  };
+  useEffect(() => {
+    if (selecting) selectAllButton.current?.focus({ preventScroll: true });
+  }, [selecting]);
+  const stopSelecting = () => {
+    setSelecting(false);
+    setSharing(false);
+    setSelection({ selected: new Set(), anchor: null });
+    // Back to the button that started it, once it is rendered again.
+    setTimeout(() => selectButton.current?.focus({ preventScroll: true }), 0);
+  };
+  const allShownSelected = shownOrder.length > 0 && shownOrder.every((s) => selection.selected.has(s));
+  const selectAllShown = () =>
+    setSelection((st) => {
+      const selected = new Set(st.selected);
+      for (const s of shownOrder) {
+        if (allShownSelected) selected.delete(s);
+        else selected.add(s);
+      }
+      return { selected, anchor: null };
+    });
+  const selectedCount = selection.selected.size;
+  /** The chosen lines in call order, taken as Share is pressed: a live transcript growing meanwhile leaves the link be. */
+  const [shared, setShared] = useState<{ lines: SourceLine[]; nameOf: (l: string) => string; colorOf: (l: string) => number }>(() => ({
+    lines: [],
+    nameOf,
+    colorOf: colorIndexOf,
+  }));
+  const share = () => {
+    setShared({
+      lines: segments
+        .filter((s) => selection.selected.has(s.seq))
+        .sort((a, b) => a.startMs - b.startMs || a.seq - b.seq)
+        .map((s) => ({ startMs: s.startMs, text: s.text, label: labelOf(s) })),
+      nameOf,
+      colorOf: colorIndexOf,
+    });
+    setSharing(true);
+  };
 
   const analyze = useAnalyze({ workspace, meetingId: m.id, segments, labelOf, stats, subscribe: workspace.subscribe });
   // No summary yet and Cloud AI chosen: write it without being asked (nothing to download).
@@ -546,7 +608,44 @@ export function MeetingBody({
                 }}
               />
             </div>
+            {!selecting && segments.length > 0 && (
+              <button
+                ref={selectButton}
+                type="button"
+                className="btn small ghost"
+                onClick={startSelecting}
+                title="Pick lines to share with a public link"
+                data-testid="select-lines"
+              >
+                <CheckSquare size={14} aria-hidden="true" /> Select
+              </button>
+            )}
           </div>
+          {selecting && (
+            <div
+              className="select-bar"
+              role="toolbar"
+              aria-label="Selected lines"
+              onKeyDown={(e) => {
+                if (e.key === "Escape") stopSelecting();
+              }}
+            >
+              <span className="select-count" aria-live="polite" data-testid="selected-count">
+                {selectedCount.toLocaleString()} selected
+                <span className="select-hint"> · Shift-click to select a range</span>
+              </span>
+              <button ref={selectAllButton} type="button" className="btn small ghost" onClick={selectAllShown} disabled={!shownOrder.length}>
+                {allShownSelected ? "Clear all in view" : "Select all in view"}
+              </button>
+              <button type="button" className="btn small ghost" onClick={stopSelecting}>
+                Cancel
+              </button>
+              <button type="button" className="btn small primary" disabled={!selectedCount} onClick={share}>
+                <Icon name="link" size={14} /> Share {selectedCount ? `${selectedCount.toLocaleString()} ` : ""}
+                {selectedCount === 1 ? "line" : "lines"}
+              </button>
+            </div>
+          )}
           {/* Stays mounted once the lines are named, to say so; it hides itself when there is nothing to do. */}
           {recordingBlobs && !more && (recorder || isOwner) && !!m.audio && segments.some((x) => x.speaker === "others") && (
             <TellVoices workspace={{ act: workspace.act, blobs: recordingBlobs }} meeting={m} lines={segments} />
@@ -595,9 +694,20 @@ export function MeetingBody({
                 onSave={saveLine}
                 onMakeAction={makeAction}
                 people={actionPeople}
+                selecting={selecting}
+                selected={selecting && selection.selected.has(s.seq)}
+                onSelect={toggleLine}
               />
             ))}
           </ol>
+          <ShareDialog
+            open={sharing}
+            meeting={m}
+            lines={shared.lines}
+            nameOf={shared.nameOf}
+            colorOf={shared.colorOf}
+            onClose={() => setSharing(false)}
+          />
           {transcriptError && <p className="err">{transcriptError}</p>}
           {more && (
             <button type="button" className="btn ghost load-more" onClick={onLoadMore} disabled={loadingMore}>
@@ -628,14 +738,6 @@ function SpeakerFaces({ speakers }: { speakers: { label: string; name: string; c
       )}
     </ul>
   );
-}
-
-/** "Eve Stone" → "ES", "Voice 2" → "V2", "Others" → "O". */
-function faceInitials(name: string): string {
-  const words = name.trim().split(/\s+/).filter(Boolean);
-  if (!words.length) return "?";
-  if (words.length === 1) return words[0]!.slice(0, 1).toUpperCase();
-  return (words[0]![0]! + words[1]![0]!).toUpperCase();
 }
 
 function BackButton({ onBack }: { onBack: () => void }) {
@@ -754,6 +856,9 @@ const SegmentRow = memo(function SegmentRow({
   onSave,
   onMakeAction,
   people = [],
+  selecting = false,
+  selected = false,
+  onSelect,
 }: {
   ref?: React.Ref<HTMLLIElement>;
   focused?: boolean;
@@ -771,6 +876,11 @@ const SegmentRow = memo(function SegmentRow({
   onMakeAction: (segment: SegmentView, assignee: string) => Promise<unknown>;
   /** Who the action item can be given to; the line's speaker comes first. */
   people?: readonly Assignable[];
+  /** Select mode: a checkbox per line, the row's tools hidden. */
+  selecting?: boolean;
+  selected?: boolean;
+  /** Toggles the line; `shift` selects the range from the last line clicked. */
+  onSelect?: (seq: number, shift: boolean) => void;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   const [made, setMade] = useState(false);
@@ -800,10 +910,31 @@ const SegmentRow = memo(function SegmentRow({
     <li
       ref={ref}
       id={`line-${segment.seq}`}
-      className={`segment speaker-${segment.speaker === "you" ? "you" : "others"}${focused ? " focused" : ""}${playing ? " playing" : ""}`}
+      className={`segment speaker-${segment.speaker === "you" ? "you" : "others"}${focused ? " focused" : ""}${playing ? " playing" : ""}${selecting ? " selectable" : ""}${selected ? " selected" : ""}`}
       data-testid="segment"
       aria-current={playing ? "true" : undefined}
+      onClick={
+        selecting && onSelect
+          ? (e) => {
+              // The row is a big target for the checkbox (touch); the checkbox and buttons handle their own clicks.
+              if ((e.target as HTMLElement).closest("input, button, a, textarea")) return;
+              if (e.shiftKey) e.preventDefault();
+              onSelect(segment.seq, e.shiftKey);
+            }
+          : undefined
+      }
     >
+      {selecting && (
+        <input
+          type="checkbox"
+          className="segment-check"
+          checked={selected}
+          aria-label={`Select line at ${formatClock(segment.startMs)}, ${speaker}`}
+          onChange={() => undefined}
+          onClick={(e) => onSelect?.(segment.seq, e.shiftKey)}
+          data-testid="segment-check"
+        />
+      )}
       {onSeek ? (
         <button type="button" className="segment-time seekable mono" onClick={() => onSeek(segment.startMs)} aria-label={`Play from ${formatClock(segment.startMs)}`}>
           {formatClock(segment.startMs)}
@@ -848,7 +979,7 @@ const SegmentRow = memo(function SegmentRow({
           {segment.edited && <span className="edited"> (edited)</span>}
         </p>
       )}
-      {draft === null && (
+      {draft === null && !selecting && (
         <span className={`row-tools${assigning ? " pinned" : ""}`} ref={toolsRef}>
           <span className="who-wrap">
             <button

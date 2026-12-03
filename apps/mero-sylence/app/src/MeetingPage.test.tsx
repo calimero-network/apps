@@ -477,3 +477,47 @@ describe("round-2 fixes", () => {
     expect(screen.queryByTestId("regenerate-actions")).toBeNull();
   });
 });
+
+describe("sharing selected lines", () => {
+  const four = [[seg(0, "Morning all", "you"), seg(1, "Hi John", "others", "Eve"), seg(2, "Agenda first", "others", "Sam"), seg(3, "Then demos", "you")]];
+
+  it("selects lines with checkboxes and Shift ranges, then shares them", async () => {
+    setup({ pages: four });
+    await screen.findByText("Then demos");
+    fireEvent.click(screen.getByTestId("select-lines"));
+    const boxes = () => screen.getAllByTestId("segment-check") as HTMLInputElement[];
+    expect(boxes()).toHaveLength(4);
+    expect(screen.getByTestId("selected-count").textContent).toMatch(/^0 selected/);
+    expect((screen.getByRole("button", { name: /Share lines/ }) as HTMLButtonElement).disabled).toBe(true);
+
+    fireEvent.click(boxes()[0]!);
+    fireEvent.click(boxes()[2]!, { shiftKey: true });
+    expect(boxes().map((b) => b.checked)).toEqual([true, true, true, false]);
+    // A click on the row itself (a big target on touch) toggles it too.
+    fireEvent.click(screen.getByText("Then demos"));
+    expect(boxes()[3]!.checked).toBe(true);
+    fireEvent.click(boxes()[1]!);
+    expect(screen.getByTestId("selected-count").textContent).toMatch(/^3 selected/);
+
+    fireEvent.click(screen.getByRole("button", { name: "Share 3 lines" }));
+    const dialog = await screen.findByTestId("share-dialog");
+    const preview = within(dialog).getByRole("region", { name: "Preview of the shared page" });
+    expect(within(preview).getByText("Morning all")).toBeTruthy();
+    expect(within(preview).queryByText("Hi John")).toBeNull();
+    expect(within(preview).getByText("Agenda first")).toBeTruthy();
+    expect(within(preview).getByText("Sam")).toBeTruthy();
+  });
+
+  it("selects all lines in view, honouring the speaker filter, and Cancel leaves select mode", async () => {
+    setup({ pages: four });
+    await screen.findByText("Then demos");
+    fireEvent.click(within(screen.getByRole("group", { name: "Speakers" })).getByRole("button", { name: /^Eve(?!ryone)/ }));
+    fireEvent.click(screen.getByTestId("select-lines"));
+    fireEvent.click(screen.getByRole("button", { name: "Select all in view" }));
+    expect(screen.getByTestId("selected-count").textContent).toMatch(/^1 selected/);
+    expect(screen.getByRole("button", { name: "Clear all in view" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryAllByTestId("segment-check")).toHaveLength(0);
+    expect(screen.getByTestId("select-lines")).toBeTruthy();
+  });
+});
