@@ -46,7 +46,7 @@ import { MeetingInfo } from "./MeetingInfo";
 import { RegenerateActions } from "./RegenerateActions";
 import { ConversationCharts } from "./ConversationCharts";
 import { ShareDialog } from "./ShareDialog";
-import { faceInitials, selectLine, type SourceLine } from "./lib/share";
+import { faceInitials, isOutdatedWorkspace, selectLine, type SourceLine } from "./lib/share";
 import "./meeting.css";
 import "./share.css";
 import type { Insights } from "./generated/client";
@@ -274,11 +274,72 @@ export function MeetingBody({
   const selectedCount = selection.selected.size;
   /** The chosen lines, taken as Share is pressed: a live transcript growing meanwhile leaves the share be. */
   const [shared, setShared] = useState<SourceLine[]>([]);
-  const share = () => {
-    setShared(
-      segments.filter((s) => selection.selected.has(s.seq)).map((s) => ({ seq: s.seq, startMs: s.startMs, text: s.text, label: labelOf(s) })),
-    );
+  const shareSeqs = (seqs: ReadonlySet<number>) => {
+    setShared(segments.filter((s) => seqs.has(s.seq)).map((s) => ({ seq: s.seq, startMs: s.startMs, text: s.text, label: labelOf(s) })));
     setSharing(true);
+  };
+  const share = () => shareSeqs(selection.selected);
+
+  const [textPick, setTextPick] = useState<{ seqs: number[]; top: number; left: number } | null>(null);
+  // Whether this workspace can share yet: read once someone starts picking lines.
+  const [shareState, setShareState] = useState<"on" | "off" | "old" | null>(null);
+  const wantsToShare = selecting || textPick !== null;
+  useEffect(() => {
+    if (!wantsToShare || shareState !== null || !shareWorkspace) return;
+    let live = true;
+    const ask = shareWorkspace.client ? shareWorkspace.client.shareLinkStatus() : shareWorkspace.act((c) => c.shareLinkStatus());
+    ask.then(
+      (st) => live && setShareState(st.enabled ? "on" : "off"),
+      (e: unknown) => live && setShareState(isOutdatedWorkspace(e) ? "old" : null),
+    );
+    return () => {
+      live = false;
+    };
+  }, [wantsToShare, shareState, shareWorkspace]);
+
+  // ── highlight text in the transcript, then Share ──
+  const transcriptCard = useRef<HTMLElement | null>(null);
+  const transcriptList = useRef<HTMLOListElement | null>(null);
+  useEffect(() => {
+    if (!shareWorkspace || selecting) {
+      setTextPick(null);
+      return;
+    }
+    const read = () => {
+      const sel = window.getSelection();
+      const list = transcriptList.current;
+      const card = transcriptCard.current;
+      if (!sel || sel.isCollapsed || sel.rangeCount === 0 || !list || !card) return setTextPick(null);
+      const range = sel.getRangeAt(0);
+      if (!list.contains(range.commonAncestorContainer) && !range.intersectsNode(list)) return setTextPick(null);
+      // Typing in a line being edited is not picking lines.
+      if ((range.commonAncestorContainer as Element).closest?.("textarea, input")) return setTextPick(null);
+      const seqs: number[] = [];
+      for (const li of Array.from(list.children)) {
+        const m = /^line-(\d+)$/.exec(li.id);
+        if (m && range.intersectsNode(li)) seqs.push(Number(m[1]));
+      }
+      if (!seqs.length) return setTextPick(null);
+      const box = range.getBoundingClientRect();
+      const host = card.getBoundingClientRect();
+      setTextPick({ seqs, top: box.bottom - host.top + 8, left: Math.max(8, Math.min(box.left - host.left, host.width - 180)) });
+    };
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const soon = () => {
+      clearTimeout(t);
+      t = setTimeout(read, 120);
+    };
+    document.addEventListener("selectionchange", soon);
+    return () => {
+      clearTimeout(t);
+      document.removeEventListener("selectionchange", soon);
+    };
+  }, [shareWorkspace, selecting]);
+  const shareTextPick = () => {
+    if (!textPick) return;
+    shareSeqs(new Set(textPick.seqs));
+    window.getSelection()?.removeAllRanges();
+    setTextPick(null);
   };
 
   const analyze = useAnalyze({ workspace, meetingId: m.id, segments, labelOf, stats, subscribe: workspace.subscribe });
@@ -582,7 +643,7 @@ export function MeetingBody({
           />
         </aside>
 
-        <section className="card transcript-card" aria-labelledby="transcript-title">
+        <section className="card transcript-card" aria-labelledby="transcript-title" ref={transcriptCard}>
           <div className="card-head">
             <span className="section-icon teal" aria-hidden="true">
               <Icon name="list" size={14} />
@@ -613,10 +674,10 @@ export function MeetingBody({
                 type="button"
                 className="btn small ghost"
                 onClick={startSelecting}
-                title="Pick lines to share with a public link"
+                title="Pick lines to share with a public link. You can also highlight text in the transcript."
                 data-testid="select-lines"
               >
-                <CheckSquare size={14} aria-hidden="true" /> Select
+                <CheckSquare size={14} aria-hidden="true" /> Select to share
               </button>
             )}
           </div>
@@ -644,6 +705,27 @@ export function MeetingBody({
                 {selectedCount === 1 ? "line" : "lines"}
               </button>
             </div>
+          )}
+          {wantsToShare && shareState && shareState !== "on" && (
+            <p className="share-setup" role="note" data-testid="share-setup">
+              {shareState === "old" ? (
+                <>
+                  <b>This workspace runs an older Sylence.</b> Update it once under People → Updates (or from the Share dialog) before lines can be
+                  shared.
+                </>
+              ) : isOwner ? (
+                <>
+                  <b>Public sharing is off in this workspace.</b> Before the first share, turn it on once: press Share, then{" "}
+                  <b>Turn on public sharing</b> and confirm with your passkey. That makes the workspace&apos;s public link; after that anyone in
+                  the workspace can share lines.
+                </>
+              ) : (
+                <>
+                  <b>Public sharing is off in this workspace.</b> Its owner turns it on once (Share → <b>Turn on public sharing</b>); until then
+                  lines can&apos;t be shared.
+                </>
+              )}
+            </p>
           )}
           {/* Stays mounted once the lines are named, to say so; it hides itself when there is nothing to do. */}
           {recordingBlobs && !more && (recorder || isOwner) && !!m.audio && segments.some((x) => x.speaker === "others") && (
@@ -677,7 +759,7 @@ export function MeetingBody({
           {segments.length === 0 && !loadingMore && (
             <p className="empty">{m.live ? "Listening… the first lines appear here in a few seconds." : "No transcript was saved for this meeting."}</p>
           )}
-          <ol className="transcript" aria-live={m.live ? "polite" : undefined}>
+          <ol className="transcript" ref={transcriptList} aria-live={m.live ? "polite" : undefined}>
             {shownSegments.map((s) => (
               <SegmentRow
                 key={s.seq}
@@ -699,6 +781,19 @@ export function MeetingBody({
               />
             ))}
           </ol>
+          {textPick && !sharing && (
+            <button
+              type="button"
+              className="btn small primary text-pick"
+              style={{ top: textPick.top, left: textPick.left }}
+              // Keep the highlight: a mousedown here would clear it before the click.
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={shareTextPick}
+              data-testid="share-highlighted"
+            >
+              <Icon name="link" size={14} /> Share {textPick.seqs.length.toLocaleString()} {textPick.seqs.length === 1 ? "line" : "lines"}
+            </button>
+          )}
           {shareWorkspace && (
             <ShareDialog
               open={sharing}

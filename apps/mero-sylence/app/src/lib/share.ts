@@ -237,7 +237,13 @@ export function readerRefusal(e: unknown): ReaderRefusal {
 }
 
 /** What a member is told when sharing, or turning it on, is refused. */
+/** The workspace's code is older than this page: the method is not in it yet (`UnknownMethod`). */
+export function isOutdatedWorkspace(e: unknown): boolean {
+  return /unknown ?method/i.test(codeOf(e)) || /unknown ?method/i.test(messageOf(e));
+}
+
 export function shareRefusal(e: unknown): string {
+  if (isOutdatedWorkspace(e)) return "This workspace runs an older version of Sylence that can't share lines yet. Update the workspace, then share.";
   const status = statusOf(e);
   const code = codeOf(e);
   const why = messageOf(e);
