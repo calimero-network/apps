@@ -240,3 +240,13 @@ describe("initials", () => {
     expect(faceInitials("  ")).toBe("?");
   });
 });
+
+describe("isOutdatedWorkspace", () => {
+  it("knows an UnknownMethod answer and says to update", async () => {
+    const { isOutdatedWorkspace, shareRefusal } = await import("./share");
+    const e = Object.assign(new Error("UnknownMethod: shareLinkStatus"), { code: "UnknownMethod" });
+    expect(isOutdatedWorkspace(e)).toBe(true);
+    expect(shareRefusal(e)).toMatch(/Update the workspace/);
+    expect(isOutdatedWorkspace(new Error("this link no longer works"))).toBe(false);
+  });
+});

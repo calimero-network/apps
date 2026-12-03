@@ -10,6 +10,7 @@ import {
   SHARE_COOLDOWN_MS,
   SHARE_LIFETIMES,
   shareRefusal,
+  isOutdatedWorkspace,
   SHARES_PER_HOUR,
   sharesThisHour,
   shareUrl,
@@ -22,6 +23,7 @@ import { useSpaceNames } from "./names";
 import { BASE } from "./route";
 import { useMaybeSignedIn } from "./sessionContext";
 import { ExcerptCard } from "./SharedExcerpt";
+import { WorkspaceUpdate } from "./WorkspaceUpdate";
 import type { MeroSylenceClient } from "./sylenceApi";
 import { Icon } from "./ui";
 import "./polish.css";
@@ -96,6 +98,7 @@ export function ShareDialog({
   const [shares, setShares] = useState<ShareView[] | null>(null);
   const [busy, setBusy] = useState<Busy>(null);
   const [error, setError] = useState<string | null>(null);
+  const [outdated, setOutdated] = useState(false);
   const [made, setMade] = useState<string | null>(null);
   const [cooling, setCooling] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
@@ -137,7 +140,10 @@ export function ShareDialog({
     setError(null);
     setStatus(null);
     setShares(null);
-    reload().catch((e: unknown) => setError(shareRefusal(e)));
+    reload().catch((e: unknown) => {
+      setOutdated(isOutdatedWorkspace(e));
+      setError(shareRefusal(e));
+    });
   }, [open, reload]);
 
   useEffect(() => {
@@ -158,6 +164,7 @@ export function ShareDialog({
     try {
       await fn();
     } catch (e) {
+      if (isOutdatedWorkspace(e)) setOutdated(true);
       setError(shareRefusal(e));
     } finally {
       setBusy(null);
@@ -369,6 +376,7 @@ export function ShareDialog({
               {error}
             </p>
           )}
+          {outdated && <WorkspaceUpdate appId={appId} compact />}
 
           {made && (
             <div className="share-link">

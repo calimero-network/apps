@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ConsentNotStarted, appInviteTeams, appOnlyInviteNote, describeError } from "@calimero-apps/connect";
 import { ManageInHomeLink } from "@calimero-apps/passkey";
+import { WorkspaceUpdate } from "./WorkspaceUpdate";
 import { InviteDialog } from "@calimero-network/mero-react";
 
 import { inviteLinkBase } from "./lib/orgs";
@@ -191,6 +192,11 @@ export function PeoplePage({ appId, workspaceName, onLeft }: { appId: string; wo
             <ManageInHomeLink session={api.session} org={org} className="inline-link" />
           </p>
         )}
+      </section>
+
+      <section className="card" aria-labelledby="updates-title">
+        <h2 id="updates-title">Updates</h2>
+        <WorkspaceUpdate appId={appId} />
       </section>
 
       <section className="card">
