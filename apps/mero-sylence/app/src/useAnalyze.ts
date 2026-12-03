@@ -8,8 +8,8 @@ import { EMOTION_MODEL, WRITERS, pickWriter, type FromInsightsWorker, type ToIns
 import { isModelStored } from "./lib/storedModels";
 import { AI_MODEL, explainAiFailure, isAiAction, type AnalyzeWith } from "./lib/analyzeWith";
 
-/** How long Analyze with NEAR AI waits for the model's first answer before it says so. */
-export const NEAR_AI_WAIT_MS = 90_000;
+/** How long Analyze with Cloud AI waits for the model's first answer before it says so. */
+export const CLOUD_AI_WAIT_MS = 90_000;
 
 export type AnalyzePhase = "idle" | "model" | "classifying" | "writing" | "saving" | "done" | "error";
 
@@ -23,7 +23,7 @@ export interface Analyze {
   saved: Insights | null;
   /** WebGPU is there: the local profiles can be written by a Smart notes model. */
   canWrite: boolean;
-  /** Who the last run asked: models on this laptop or NEAR AI. */
+  /** Who the last run asked: models on this laptop or Cloud AI. */
   engine: AnalyzeWith;
   /** The emotion model was already in this browser: the "model" phase is loading it from disk, not downloading. */
   modelCached?: boolean;
@@ -41,8 +41,8 @@ class Cancelled extends Error {}
 const hasWebGpu = () => typeof navigator !== "undefined" && "gpu" in navigator;
 
 /**
- * Works out the people insights for a meeting and saves them. With NEAR AI
- * (`engine: "nearai"`) the contract asks a model there (`analyzeWithAi`). On
+ * Works out the people insights for a meeting and saves them. With Cloud AI
+ * (`engine: "cloud"`) the contract asks a model there (`analyzeWithAi`). On
  * this laptop (the default):
  * the emotion model scores every line (downloaded once, ~125 MB), the scores
  * become a tone and emotions per person, their sentences give the key points,
@@ -59,7 +59,7 @@ export function useAnalyze({
   createWorker = defaultWorker,
   subscribe,
   model = AI_MODEL,
-  waitMs = NEAR_AI_WAIT_MS,
+  waitMs = CLOUD_AI_WAIT_MS,
 }: {
   workspace: Pick<Workspace, "act">;
   meetingId: string;
@@ -67,11 +67,11 @@ export function useAnalyze({
   labelOf: (s: SegmentView) => string;
   stats: TalkStats;
   createWorker?: WorkerFactory;
-  /** The workspace's events: a NEAR AI run ends on the meeting's `InsightsChanged`, or on its requests' `ActionFailed`. */
+  /** The workspace's events: a Cloud AI run ends on the meeting's `InsightsChanged`, or on its requests' `ActionFailed`. */
   subscribe?: Workspace["subscribe"];
-  /** The model NEAR AI is asked for. */
+  /** The model Cloud AI is asked for. */
   model?: string;
-  /** How long a NEAR AI run waits for the first answer. */
+  /** How long a Cloud AI run waits for the first answer. */
   waitMs?: number;
 }): Analyze {
   const [phase, setPhase] = useState<AnalyzePhase>("idle");
@@ -149,16 +149,16 @@ export function useAnalyze({
   );
 
   /**
-   * NEAR AI: the contract asks the model (`analyzeWithAi`), one request per person and one
+   * Cloud AI: the contract asks the model (`analyzeWithAi`), one request per person and one
    * for the summary and action items; each answer is saved as it arrives. The run ends on
    * the meeting's first `InsightsChanged`; or, when every request failed (`ActionFailed`),
    * with the node's reason in words; or says it heard nothing after `waitMs`.
    */
-  const runWithNearAi = useCallback(
+  const runWithCloudAi = useCallback(
     async (live: () => boolean, ws: Pick<Workspace, "act">, mid: string) => {
       if (!model) {
         setPhase("error");
-        setMessage("No NEAR AI model is set (VITE_SYLENCE_AI_MODEL).");
+        setMessage("No Cloud AI model is set (VITE_SYLENCE_AI_MODEL).");
         return;
       }
       setPhase("writing");
@@ -185,7 +185,7 @@ export function useAnalyze({
         queued = await ws.act((c) => c.analyzeWithAi({ meetingId: mid, model }));
         if (!live()) return;
         if (failures.length >= queued) settle("failed");
-        setMessage(`NEAR AI is reading the meeting (${queued} requests). Each answer is saved as it arrives.`);
+        setMessage(`Cloud AI is reading the meeting (${queued} requests). Each answer is saved as it arrives.`);
         const how = await outcome;
         if (!live()) return;
         if (how === "answered") {
@@ -197,7 +197,7 @@ export function useAnalyze({
           setMessage(
             failures.length
               ? `${explainAiFailure(failures[0]!)} The local model still works.`
-              : "No answer from NEAR AI yet. If none arrives, the deployment may have no NEAR AI key, or the organization has not approved cloud-api.near.ai.",
+              : "No answer from Cloud AI yet. If none arrives, the deployment may have no Cloud AI key, or the organization has not approved Cloud AI.",
           );
         }
       } catch (e) {
@@ -226,8 +226,8 @@ export function useAnalyze({
         setMessage("There is no transcript to analyze yet.");
         return;
       }
-      if (opts.engine === "nearai") {
-        await runWithNearAi(live, ws, mid);
+      if (opts.engine === "cloud") {
+        await runWithCloudAi(live, ws, mid);
         return;
       }
       try {
@@ -307,7 +307,7 @@ export function useAnalyze({
         }
       }
     },
-    [ask, createWorker, runWithNearAi],
+    [ask, createWorker, runWithCloudAi],
   );
 
   return { phase, fraction, message, saved, canWrite: hasWebGpu(), engine, modelCached, run, cancel };

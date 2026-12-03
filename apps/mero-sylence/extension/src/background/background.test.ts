@@ -838,12 +838,12 @@ describe("service worker: when recording goes wrong", () => {
     await request({ type: "stop" });
     await event({ type: "drained", durationMs: 20_000 });
     expect(h.toOffscreen.map((c) => c.type)).not.toContain("notes");
-    expect(status().notesBy).toMatchObject({ kind: "phrases", why: expect.stringMatching(/download the Smart notes model in Settings, or choose NEAR AI/) });
+    expect(status().notesBy).toMatchObject({ kind: "phrases", why: expect.stringMatching(/download the Smart notes model in Settings, or choose Cloud AI/) });
   });
 
-  describe("notes written by NEAR AI", () => {
+  describe("notes written by Cloud AI", () => {
     beforeEach(() => {
-      h.local.set("sylence:settings", { tier: "auto", language: "en", mic: true, pageOverride: "", autoActions: true, smartNotes: true, notesModel: "auto", notesEngine: "nearai", improveAfterCall: false });
+      h.local.set("sylence:settings", { tier: "auto", language: "en", mic: true, pageOverride: "", autoActions: true, smartNotes: true, notesModel: "auto", notesEngine: "cloud", improveAfterCall: false });
     });
     const recordAndStop = async () => {
       await request({ type: "start", tabId: 7 });
@@ -853,18 +853,18 @@ describe("service worker: when recording goes wrong", () => {
       await event({ type: "drained", durationMs: 20_000 });
     };
 
-    it("asks NEAR AI through the workspace and downloads no model", async () => {
+    it("asks Cloud AI through the workspace and downloads no model", async () => {
       await recordAndStop();
       expect(node.aiAsked).toEqual([{ meetingId: "m1", model: "Qwen/Qwen3.6-35B-A3B-FP8" }]);
       expect(h.toOffscreen.map((c) => c.type)).not.toContain("notes");
-      expect(status().notesBy).toEqual({ kind: "nearai", queued: 3 });
+      expect(status().notesBy).toEqual({ kind: "cloud", queued: 3 });
       expect(node.actions).toEqual([]);
     });
 
     it("falls back to phrase matching when the node refuses", async () => {
       node.aiRefused = "403 FORBIDDEN";
       await recordAndStop();
-      expect(status().notesBy).toMatchObject({ kind: "phrases", why: expect.stringMatching(/NEAR AI couldn't be asked/) });
+      expect(status().notesBy).toMatchObject({ kind: "phrases", why: expect.stringMatching(/Cloud AI couldn't be asked/) });
       expect(node.actions.map((a) => a.text)).toEqual(["Send the deck by Friday"]);
     });
   });

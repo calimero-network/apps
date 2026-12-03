@@ -1,4 +1,4 @@
-//! What Analyze with NEAR AI asks a language model, and how it reads the answers.
+//! What Analyze with Cloud AI asks a language model, and how it reads the answers.
 //!
 //! `analyzeWithAi` turns a meeting into requests to an OpenAI-compatible chat
 //! completions endpoint: one per person (tone, emotions, profile, key points)
@@ -253,7 +253,7 @@ pub fn request_body(model: &str, instructions: &str, text: &str) -> Vec<u8> {
 }
 
 /// The writing rules for one person's insights (`aiPerson`): what a good
-/// profile and good key points are, for the large model behind NEAR AI. The
+/// profile and good key points are, for the large model behind Cloud AI. The
 /// answer's JSON shape is added by [`person_instructions`]; [`parse_person`]
 /// reads it. Tune the people notes here.
 pub const PERSON_RULES: &str = "\
@@ -273,7 +273,7 @@ The fields:
 Never invent facts, numbers, dates or names that are not in the lines. Write the profile and points in the language of the lines.";
 
 /// The writing rules for the meeting's summary and action items
-/// (`aiSummary`), for the large model behind NEAR AI: how to read the
+/// (`aiSummary`), for the large model behind Cloud AI: how to read the
 /// transcript, what a good summary is, what counts as an action item. The
 /// answer's JSON shape is added by [`summary_instructions`]; [`parse_summary`]
 /// reads it. Tune the summary and action items here.

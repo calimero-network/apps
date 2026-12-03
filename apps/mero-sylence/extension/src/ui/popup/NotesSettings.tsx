@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { sizeLabel } from "../../lib/format";
-import { KEYS, type RecorderStatus, type Settings } from "../../lib/messages";
+import { KEYS, usesCloudAi, type RecorderStatus, type Settings } from "../../lib/messages";
 import {
   NOTES_MODELS,
   notesModelFor,
@@ -87,9 +87,9 @@ export function NotesSettings({
       (progress?.fraction ?? 0) >= 1);
   const downloading = !!progress && progress.fraction < 1;
   const on = settings.smartNotes;
-  const nearAi = settings.notesEngine === "nearai";
+  const cloudAi = usesCloudAi(settings);
   const stateLabel =
-    nearAi || !model
+    cloudAi || !model
       ? null
       : downloaded
         ? "Downloaded"
@@ -112,7 +112,7 @@ export function NotesSettings({
             </span>
             <span className="meta">
               After each meeting an AI model writes a summary and the action
-              items, on this laptop or with NEAR AI. It can get things wrong;
+              items, on this laptop or with Cloud AI. It can get things wrong;
               check them on the meeting page.
             </span>
           </span>
@@ -131,7 +131,7 @@ export function NotesSettings({
           />
         </div>
 
-        {on && noGpu && !nearAi && (
+        {on && noGpu && !cloudAi && (
           <div className="notes-note" role="status">
             <AlertIcon size={14} />
             <span className="grow">
@@ -152,8 +152,8 @@ export function NotesSettings({
             <span className="grow">
               <span className="notes-eyebrow">Model</span>
               <span className="notes-summary" data-testid="notes-summary">
-                {nearAi
-                  ? "NEAR AI Cloud · nothing to download"
+                {cloudAi
+                  ? "Cloud AI · nothing to download"
                   : choiceSummary(settings.notesModel, caps)}
               </span>
             </span>
@@ -177,7 +177,7 @@ export function NotesSettings({
               <button
                 type="button"
                 role="radio"
-                aria-checked={!nearAi}
+                aria-checked={!cloudAi}
                 onClick={() => void save({ notesEngine: "local" })}
               >
                 This laptop
@@ -185,18 +185,18 @@ export function NotesSettings({
               <button
                 type="button"
                 role="radio"
-                aria-checked={nearAi}
-                onClick={() => void save({ notesEngine: "nearai" })}
+                aria-checked={cloudAi}
+                onClick={() => void save({ notesEngine: "cloud" })}
               >
-                NEAR AI
+                Cloud AI
               </button>
             </div>
-            {nearAi ? (
-              <p className="small muted" data-testid="notes-nearai">
-                After Stop, your workspace sends the transcript to NEAR AI
+            {cloudAi ? (
+              <p className="small muted" data-testid="notes-cloud">
+                After Stop, your workspace sends the transcript to Cloud AI
                 Cloud, which writes the summary and action items. Nothing is
                 downloaded to this laptop. Your organization's owner must
-                approve cloud-api.near.ai for Sylence (Calimero Cloud: Apps →
+                approve Cloud AI for Sylence (Calimero Cloud: Apps →
                 Sylence → Settings → Outbound hosts).
               </p>
             ) : (

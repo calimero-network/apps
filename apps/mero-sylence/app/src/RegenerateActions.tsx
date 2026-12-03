@@ -3,13 +3,13 @@ import { Refresh } from "@calimero-network/mero-icons";
 import type { ActionView, SegmentView } from "./sylenceApi";
 import type { Workspace } from "./useWorkspace";
 import { AI_MODEL, aiFailureNotice, getAnalyzeWith, setAnalyzeWith, type AnalyzeWith } from "./lib/analyzeWith";
-import { NEAR_AI_WAIT_MS } from "./useAnalyze";
+import { CLOUD_AI_WAIT_MS } from "./useAnalyze";
 import { WRITERS, pickWriter } from "./ai/insightsProtocol";
 import { isModelStored } from "./lib/storedModels";
 import {
   findActionsByPhrase,
   planRegenerate,
-  regenerateWithNearAi,
+  regenerateWithCloudAi,
   replaceActions,
   writeActionsWithModel,
   writerOn,
@@ -31,7 +31,7 @@ type State =
 /**
  * The "Regenerate" control in the action items' header: asks first, then
  * writes the action items again from the transcript with the model picked for
- * Analyze (Local model or NEAR AI), keeping the ones people worked on.
+ * Analyze (Local model or Cloud AI), keeping the ones people worked on.
  */
 export function RegenerateActions({
   workspace,
@@ -42,7 +42,7 @@ export function RegenerateActions({
   createWorker = defaultWorker,
   webgpu = hasWebGpu,
   model = AI_MODEL,
-  waitMs = NEAR_AI_WAIT_MS,
+  waitMs = CLOUD_AI_WAIT_MS,
   modelsMissing,
 }: {
   workspace: Pick<Workspace, "act"> & Partial<Pick<Workspace, "subscribe">>;
@@ -94,11 +94,11 @@ export function RegenerateActions({
     const { keep, replace } = plan;
     const kept = keep.map((a) => a.text);
     try {
-      if (engine === "nearai") {
-        setState({ phase: "running", step: "NEAR AI is writing the action items", fraction: null });
-        await regenerateWithNearAi({ act: workspace.act, subscribe: workspace.subscribe, meetingId, model, remove: replace, waitMs });
+      if (engine === "cloud") {
+        setState({ phase: "running", step: "Cloud AI is writing the action items", fraction: null });
+        await regenerateWithCloudAi({ act: workspace.act, subscribe: workspace.subscribe, meetingId, model, remove: replace, waitMs });
         if (!live()) return;
-        setState({ phase: "done", note: "NEAR AI wrote them again. New items appear as they're saved." });
+        setState({ phase: "done", note: "Cloud AI wrote them again. New items appear as they're saved." });
         return;
       }
       let add;
@@ -222,14 +222,14 @@ export function RegenerateActions({
           : ""}
       </p>
       <div className="segmented regen-engine" role="radiogroup" aria-label="Model">
-        {(["local", "nearai"] as const).map((v) => (
+        {(["local", "cloud"] as const).map((v) => (
           <button key={v} type="button" role="radio" aria-checked={engine === v} className={engine === v ? "active" : ""} onClick={() => choose(v)}>
-            <Icon name={v === "local" ? "monitor" : "sparkle"} size={12} /> {v === "local" ? "Local model" : "NEAR AI"}
+            <Icon name={v === "local" ? "monitor" : "sparkle"} size={12} /> {v === "local" ? "Local model" : "Cloud AI"}
           </button>
         ))}
       </div>
-      {engine === "nearai" && (
-        <p className="dim small regen-text">The transcript is sent to NEAR AI Cloud. It also writes the summary and people notes again.</p>
+      {engine === "cloud" && (
+        <p className="dim small regen-text">The transcript is sent to Cloud AI. It also writes the summary and people notes again.</p>
       )}
       <div className="regen-actions">
         <button type="button" className="btn small ghost" onClick={() => setState({ phase: "idle" })}>

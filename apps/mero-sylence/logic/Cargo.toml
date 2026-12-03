@@ -20,7 +20,7 @@ calimero-sdk = { git = "https://github.com/calimero-network/core", tag = "1.0.0-
 serde = { version = "1", features = ["derive"] }
 # Meeting and action ids are random bytes from the host, rendered as hex.
 hex = "0.4"
-# Analyze with NEAR AI: requests to a chat completions endpoint and its answers (src/ai.rs).
+# Analyze with Cloud AI: requests to a chat completions endpoint and its answers (src/ai.rs).
 serde_json = "1"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
@@ -53,12 +53,12 @@ frontend-dir = "../app/dist"
 # redirect to. Signed into the manifest's `frontend.connect`; a node that knows
 # the field adds them to this page's `connect-src`, an older one ignores it.
 frontend-connect = ["https://huggingface.co", "https://*.huggingface.co", "https://*.hf.co"]
-# Analyze with NEAR AI (`analyzeWithAi`): the chat completions endpoint its
+# Analyze with Cloud AI (`analyzeWithAi`): the chat completions endpoint its
 # requests go to (src/ai.rs, AI_ENDPOINT). The organization approves it for the
 # publisher; until then the node refuses those requests and Analyze says why.
 outbound = ["https://cloud-api.near.ai/v1/chat/completions"]
 
-# The deployment's NEAR AI key: the node sends it as `Authorization: Bearer <key>`
+# The deployment's Cloud AI key: the node sends it as `Authorization: Bearer <key>`
 # on the requests above; the app never reads it. Set it with
 # `meroctl deployment secret set <deployment> NEAR_AI_API_KEY`. Without it the
 # node refuses those requests; the local model needs neither.
@@ -67,7 +67,7 @@ host = "cloud-api.near.ai"
 paths = ["/v1/chat/completions"]
 header = "authorization"
 format = "Bearer {}"
-description = "NEAR AI Cloud API key"
+description = "Cloud AI API key"
 required = true
 
 # Standalone: excluded from the root workspace (root Cargo.toml), its own Cargo.lock.

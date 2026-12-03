@@ -128,18 +128,18 @@ describe("Regenerate action items", () => {
     expect(fake.sent[0]).toEqual({ method: "removeAction", args: { actionId: "gen" } });
   });
 
-  it("shows a callout when NEAR AI isn't approved, and puts the old items back", async () => {
+  it("shows a callout when Cloud AI isn't approved, and puts the old items back", async () => {
     const fake = fakeWorkspace({ removeAction: () => null, addAction: () => "back", analyzeWithAi: () => 2 });
     render(<RegenerateActions workspace={fake.workspace} meetingId="m1" actions={actions} segments={segments} writers={["bob"]} model="qwen" />);
     fireEvent.click(screen.getByTestId("regenerate-actions"));
-    fireEvent.click(screen.getByRole("radio", { name: /NEAR AI/ }));
-    expect(screen.getByTestId("regenerate-confirm").textContent).toContain("sent to NEAR AI Cloud");
+    fireEvent.click(screen.getByRole("radio", { name: /Cloud AI/ }));
+    expect(screen.getByTestId("regenerate-confirm").textContent).toContain("sent to Cloud AI");
     fireEvent.click(screen.getByRole("button", { name: /Replace action items/ }));
-    expect((await screen.findByTestId("regenerate-running")).textContent).toContain("NEAR AI is writing");
+    expect((await screen.findByTestId("regenerate-running")).textContent).toContain("Cloud AI is writing");
     await waitFor(() => expect(fake.sent.some((s) => s.method === "analyzeWithAi")).toBe(true));
-    fake.emit({ kind: "ActionFailed", data: { actionId: "x", method: "aiSummary", reason: "AwaitingApproval: cloud-api.near.ai" } });
+    fake.emit({ kind: "ActionFailed", data: { actionId: "x", method: "aiSummary", reason: "AwaitingApproval: the Cloud AI endpoint" } });
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain("NEAR AI isn't approved yet");
+    expect(alert.textContent).toContain("Cloud AI isn't approved yet");
     expect(fake.sent.map((s) => s.method)).toEqual(["removeAction", "analyzeWithAi", "addAction"]);
   });
 });

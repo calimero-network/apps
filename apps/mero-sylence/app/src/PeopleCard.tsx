@@ -35,14 +35,14 @@ const PHASE_TEXT: Record<Analyze["phase"], string> = {
 /** What each choice of model does with the transcript, as the Analyze card says it. */
 const ENGINE_NOTE: Record<AnalyzeWith, string> = {
   local: `Runs on this laptop: an emotion model of about ${EMOTION_MODEL.sizeMb} MB is downloaded once, and the transcript stays here.`,
-  nearai:
-    "The meeting's transcript is sent to NEAR AI Cloud, where a model writes each person's insights, the summary and the action items. The results are saved in this workspace.",
+  cloud:
+    "The meeting's transcript is sent to Cloud AI, where a model writes each person's insights, the summary and the action items. The results are saved in this workspace.",
 };
 
 /**
  * Who was in the meeting and how they came across: per person, the tone, the
  * strongest emotions, a profile, their key points and their action items.
- * Without saved insights it offers to work them out, with a local model or NEAR AI.
+ * Without saved insights it offers to work them out, with a local model or Cloud AI.
  */
 export function PeopleCard({
   insights,
@@ -227,7 +227,7 @@ function AnalyzeControls({
 }) {
   const [useLlm, setUseLlm] = useState(false);
   const consent = useModelConsent(modelsMissing);
-  /** On this laptop, the models a run downloads are approved first; NEAR AI downloads nothing. */
+  /** On this laptop, the models a run downloads are approved first; Cloud AI downloads nothing. */
   const start = async () => {
     const opts = { useLlm: engine === "local" && useLlm, engine };
     if (engine === "local") {
@@ -240,9 +240,9 @@ function AnalyzeControls({
   const notice = analyze.phase === "error" && analyze.message ? aiFailureNotice(analyze.message) : null;
   if (busy) {
     const pct = Math.round(analyze.fraction * 100);
-    const nearAi = analyze.engine === "nearai";
-    const text = nearAi
-      ? "NEAR AI is writing"
+    const cloudAi = analyze.engine === "cloud";
+    const text = cloudAi
+      ? "Cloud AI is writing"
       : analyze.phase === "model"
         ? analyze.modelCached
           ? "Loading the emotion model"
@@ -253,7 +253,7 @@ function AnalyzeControls({
         <div className="analyze-progress-row">
           <span>
             {text}
-            {analyze.phase !== "saving" && !nearAi ? ` · ${pct}%` : "…"}
+            {analyze.phase !== "saving" && !cloudAi ? ` · ${pct}%` : "…"}
           </span>
           <button type="button" className="btn small ghost" onClick={analyze.cancel}>
             Cancel
@@ -280,9 +280,9 @@ function AnalyzeControls({
           Model
         </span>
         <div className="segmented" role="radiogroup" aria-labelledby="analyze-with-label">
-          {(["local", "nearai"] as const).map((v) => (
+          {(["local", "cloud"] as const).map((v) => (
             <button key={v} type="button" role="radio" aria-checked={engine === v} className={engine === v ? "active" : ""} onClick={() => onEngine(v)}>
-              <Icon name={v === "local" ? "monitor" : "sparkle"} size={12} /> {v === "local" ? "Local model" : "NEAR AI"}
+              <Icon name={v === "local" ? "monitor" : "sparkle"} size={12} /> {v === "local" ? "Local model" : "Cloud AI"}
             </button>
           ))}
         </div>

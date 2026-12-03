@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { shouldAutoSummarize } from "./autoSummary";
 
-const base = { live: false, summary: "", canEdit: true, lines: 12, complete: true, engine: "nearai" as const, busy: false, tried: false };
+const base = { live: false, summary: "", canEdit: true, lines: 12, complete: true, engine: "cloud" as const, busy: false, tried: false };
 
 describe("writing a summary without being asked", () => {
-  it("does for an ended call with no summary, NEAR AI chosen", () => {
+  it("does for an ended call with no summary, Cloud AI chosen", () => {
     expect(shouldAutoSummarize(base)).toBe(true);
   });
 

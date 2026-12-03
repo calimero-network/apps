@@ -157,7 +157,7 @@ export function MeetingBody({
   onBack,
   focusSeq,
 }: {
-  /** What the page writes with, and its events (Analyze with NEAR AI waits on them). */
+  /** What the page writes with, and its events (Analyze with Cloud AI waits on them). */
   workspace: Pick<Workspace, "act"> & Partial<Pick<Workspace, "subscribe">>;
   /** Where the recording is read from; without it there is no player. */
   recordingBlobs?: Workspace["blobs"];
@@ -221,7 +221,7 @@ export function MeetingBody({
   );
 
   const analyze = useAnalyze({ workspace, meetingId: m.id, segments, labelOf, stats, subscribe: workspace.subscribe });
-  // No summary yet and NEAR AI chosen: write it without being asked (nothing to download).
+  // No summary yet and Cloud AI chosen: write it without being asked (nothing to download).
   useAutoSummary({
     meetingId: m.id,
     live: m.live,

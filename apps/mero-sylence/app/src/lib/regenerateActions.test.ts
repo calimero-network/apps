@@ -6,7 +6,7 @@ import type { FromInsightsWorker, ToInsightsWorker } from "../ai/insightsProtoco
 import {
   findActionsByPhrase,
   planRegenerate,
-  regenerateWithNearAi,
+  regenerateWithCloudAi,
   replaceActions,
   writeActionsWithModel,
   writerOn,
@@ -148,11 +148,11 @@ describe("regenerating action items", () => {
     expect(listeners.size).toBe(0);
   });
 
-  describe("with NEAR AI", () => {
+  describe("with Cloud AI", () => {
     it("removes the old items, asks the contract and ends on the new answer", async () => {
       const { act, calls } = contract({ analyzeWithAi: () => 3 });
       const ev = events();
-      const done = regenerateWithNearAi({ act, subscribe: ev.subscribe, meetingId: "m1", model: "qwen", remove: [action({ id: "old" })], waitMs: 5_000 });
+      const done = regenerateWithCloudAi({ act, subscribe: ev.subscribe, meetingId: "m1", model: "qwen", remove: [action({ id: "old" })], waitMs: 5_000 });
       await vi.waitFor(() => expect(calls.some((c) => c.method === "analyzeWithAi")).toBe(true));
       // The removal's own event is not the answer.
       ev.emit({ kind: "ActionChanged", data: { id: "old", meetingId: "m1" } });
@@ -167,11 +167,11 @@ describe("regenerating action items", () => {
       const { act, calls } = contract({ analyzeWithAi: () => 2 });
       const ev = events();
       const old = action({ id: "old", text: "Send the deck", assignee: "Eve", sourceSeq: 4 });
-      const done = regenerateWithNearAi({ act, subscribe: ev.subscribe, meetingId: "m1", model: "qwen", remove: [old], waitMs: 5_000 });
+      const done = regenerateWithCloudAi({ act, subscribe: ev.subscribe, meetingId: "m1", model: "qwen", remove: [old], waitMs: 5_000 });
       await vi.waitFor(() => expect(calls.some((c) => c.method === "analyzeWithAi")).toBe(true));
       ev.emit({ kind: "ActionFailed", data: { actionId: "x", method: "aiPerson", reason: "ignored" } });
-      ev.emit({ kind: "ActionFailed", data: { actionId: "y", method: "aiSummary", reason: "NotApproved: cloud-api.near.ai" } });
-      await expect(done).rejects.toThrow(/has not approved cloud-api\.near\.ai/);
+      ev.emit({ kind: "ActionFailed", data: { actionId: "y", method: "aiSummary", reason: "NotApproved: the Cloud AI endpoint" } });
+      await expect(done).rejects.toThrow(/has not approved Cloud AI/);
       expect(calls.at(-1)).toEqual({ method: "addAction", args: { meetingId: "m1", text: "Send the deck", assignee: "Eve", sourceSeq: 4 } });
     });
 
@@ -179,8 +179,8 @@ describe("regenerating action items", () => {
       const { act, calls } = contract({ analyzeWithAi: () => 2 });
       const ev = events();
       await expect(
-        regenerateWithNearAi({ act, subscribe: ev.subscribe, meetingId: "m1", model: "qwen", remove: [action({ id: "old" })], waitMs: 5 }),
-      ).rejects.toThrow(/^No answer from NEAR AI/);
+        regenerateWithCloudAi({ act, subscribe: ev.subscribe, meetingId: "m1", model: "qwen", remove: [action({ id: "old" })], waitMs: 5 }),
+      ).rejects.toThrow(/^No answer from Cloud AI/);
       expect(calls.map((c) => c.method)).toEqual(["removeAction", "analyzeWithAi", "addAction"]);
     });
   });

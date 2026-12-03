@@ -10,7 +10,7 @@ const triedKey = (meetingId: string) => scopedKey(`auto-summary:${meetingId}`);
 /**
  * Whether the page writes this meeting's summary by itself: an ended call with
  * a whole transcript and no summary yet, opened by someone who may write it,
- * with NEAR AI chosen (nothing to download, so nothing to approve), and not
+ * with Cloud AI chosen (nothing to download, so nothing to approve), and not
  * tried before in this browser. A model on this laptop needs the person's yes
  * to download, so it stays a button.
  */
@@ -24,7 +24,7 @@ export function shouldAutoSummarize(m: {
   busy: boolean;
   tried: boolean;
 }): boolean {
-  return !m.live && !m.summary.trim() && m.canEdit && m.complete && m.lines >= AUTO_SUMMARY_MIN_LINES && m.engine === "nearai" && !m.busy && !m.tried;
+  return !m.live && !m.summary.trim() && m.canEdit && m.complete && m.lines >= AUTO_SUMMARY_MIN_LINES && m.engine === "cloud" && !m.busy && !m.tried;
 }
 
 function wasTried(meetingId: string): boolean {
@@ -43,7 +43,7 @@ function markTried(meetingId: string): void {
   }
 }
 
-/** Asks NEAR AI for a meeting's summary once, when {@link shouldAutoSummarize} says so. */
+/** Asks Cloud AI for a meeting's summary once, when {@link shouldAutoSummarize} says so. */
 export function useAutoSummary(opts: {
   meetingId: string;
   live: boolean;
@@ -59,6 +59,6 @@ export function useAutoSummary(opts: {
     const engine = getAnalyzeWith();
     if (!shouldAutoSummarize({ live, summary, canEdit, lines, complete, engine, busy, tried: wasTried(meetingId) })) return;
     markTried(meetingId);
-    void run({ engine: "nearai" });
+    void run({ engine: "cloud" });
   }, [meetingId, live, summary, canEdit, lines, complete, busy, run]);
 }

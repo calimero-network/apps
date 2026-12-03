@@ -12,7 +12,7 @@
  * Local model: the Smart notes writer (Qwen2.5 on WebGPU, run by the insights
  * worker) reads the transcript with the extension's notes prompt
  * (`extension/src/lib/notes.ts`); without WebGPU, phrase matching
- * (`findActions`) does. NEAR AI: the contract's `analyzeWithAi`, whose summary
+ * (`findActions`) does. Cloud AI: the contract's `analyzeWithAi`, whose summary
  * request adds the action items it finds that the meeting doesn't have.
  */
 import type { ActionView, SegmentView } from "../sylenceApi";
@@ -118,17 +118,17 @@ export function writerOn(worker: WriterWorker, model: WriterId, onLoad?: (fracti
   return generate;
 }
 
-/** The NEAR AI request that writes the summary and action items (`aiSummary`). */
+/** The Cloud AI request that writes the summary and action items (`aiSummary`). */
 const isSummaryAction = (method: string) => /^ai_?summary$/i.test(method);
 
 /**
- * NEAR AI: removes the generated items, asks the contract (`analyzeWithAi`),
+ * Cloud AI: removes the generated items, asks the contract (`analyzeWithAi`),
  * and waits for the summary request's answer: the meeting's `MeetingChanged`
  * or a new item's `ActionChanged`. When the request fails (`ActionFailed`) or
  * nothing arrives in `waitMs`, the removed items are put back and it throws
  * with the reason in words.
  */
-export async function regenerateWithNearAi({
+export async function regenerateWithCloudAi({
   act,
   subscribe,
   meetingId,
@@ -143,8 +143,8 @@ export async function regenerateWithNearAi({
   remove: readonly ActionView[];
   waitMs: number;
 }): Promise<void> {
-  if (!model) throw new Error("No NEAR AI model is set (VITE_SYLENCE_AI_MODEL).");
-  if (!subscribe) throw new Error("This page can't hear the workspace's events, so it can't wait for NEAR AI.");
+  if (!model) throw new Error("No Cloud AI model is set (VITE_SYLENCE_AI_MODEL).");
+  if (!subscribe) throw new Error("This page can't hear the workspace's events, so it can't wait for Cloud AI.");
   const removed = new Set(remove.map((a) => a.id));
   let unsubscribe: (() => void) | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -172,7 +172,7 @@ export async function regenerateWithNearAi({
     throw new Error(
       result.how === "failed"
         ? explainAiFailure(result.reason)
-        : "No answer from NEAR AI yet. If none arrives, the deployment may have no NEAR AI key, or the organization has not approved cloud-api.near.ai.",
+        : "No answer from Cloud AI yet. If none arrives, the deployment may have no Cloud AI key, or the organization has not approved Cloud AI.",
     );
   } finally {
     unsubscribe?.();
@@ -180,7 +180,7 @@ export async function regenerateWithNearAi({
   }
 }
 
-/** Adds back items a failed NEAR AI run removed (best effort). */
+/** Adds back items a failed Cloud AI run removed (best effort). */
 async function putBack(act: Workspace["act"], meetingId: string, items: readonly ActionView[]): Promise<void> {
   for (const a of items) {
     try {

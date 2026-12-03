@@ -11,13 +11,14 @@ import { APPS_DOMAIN, PACKAGE, deleteWorkspaceLink, latestVersion, meetingLink, 
 import { leftCall } from "../lib/callEnded";
 import { callNoticeText, postCallNotice, type NoticeResult } from "../lib/callNotice";
 import { findActions, type TranscriptLine } from "../lib/actionItems";
-import { NEAR_AI_MODEL, actionsToAdd, notesModelFor, type Notes, type NotesModelId } from "../lib/notes";
+import { CLOUD_AI_MODEL, actionsToAdd, notesModelFor, type Notes, type NotesModelId } from "../lib/notes";
 import { CREATE_SIGNED_IN_WINDOW, CREATE_WINDOW, openAuthWindow, focusAuthWindow } from "../lib/authWindow";
 import { newHandoff, openHandoff, signInUrl, type SignInIntent, type NewWorkspace, type NewAccount } from "../lib/handoff";
 import {
   DEFAULT_SETTINGS,
   IDLE,
   KEYS,
+  usesCloudAi,
   type AuthState,
   type Line,
   type OffscreenCommand,
@@ -879,15 +880,15 @@ function finish(durationMs: number): Promise<void> {
       }
       // Two switches, each on its own: Find action items (phrase matching) and
       // the experimental Smart notes (a model writes the summary and action items).
-      if (all && !error && s.smartNotes && s.notesEngine === "nearai") {
-        // NEAR AI writes the summary and action items on the node; each answer is saved as it arrives.
+      if (all && !error && s.smartNotes && usesCloudAi(s)) {
+        // Cloud AI writes the summary and action items on the node; each answer is saved as it arrives.
         try {
-          const queued = await onNode((_c, app) => app.analyzeWithAi({ meetingId: meeting.id, model: NEAR_AI_MODEL }), meeting.appId);
-          notesBy = { kind: "nearai", queued };
-          await log(`notes: NEAR AI asked (${queued} requests)`);
+          const queued = await onNode((_c, app) => app.analyzeWithAi({ meetingId: meeting.id, model: CLOUD_AI_MODEL }), meeting.appId);
+          notesBy = { kind: "cloud", queued };
+          await log(`notes: Cloud AI asked (${queued} requests)`);
         } catch (e) {
-          await log(`notes: NEAR AI refused (${describe(e)})${s.autoActions ? "; phrase matching instead" : ""}`);
-          notesBy = s.autoActions ? { kind: "phrases", why: `NEAR AI couldn't be asked: ${describe(e)}` } : null;
+          await log(`notes: Cloud AI refused (${describe(e)})${s.autoActions ? "; phrase matching instead" : ""}`);
+          notesBy = s.autoActions ? { kind: "phrases", why: `Cloud AI couldn't be asked: ${describe(e)}` } : null;
           if (s.autoActions) {
             actions = await addFoundActions(meeting).catch(async (err: unknown) => {
               await log(`actions: ${describe(err)}`);
@@ -899,7 +900,7 @@ function finish(durationMs: number): Promise<void> {
         const wanted = s.smartNotes && lastCaps ? notesModelFor(s.notesModel, lastCaps) : null;
         // Smart notes run by themselves after every call, so they never start a
         // download nobody asked for: only a model already on the laptop runs here
-        // (Settings downloads it, or NEAR AI needs none).
+        // (Settings downloads it, or Cloud AI needs none).
         const onLaptop = !!wanted && (lastCaps?.cachedNotes ?? []).includes(wanted);
         const model = onLaptop ? wanted : null;
         let written = false;
@@ -908,7 +909,7 @@ function finish(durationMs: number): Promise<void> {
           : lastCaps && !lastCaps.webgpu
             ? "This browser doesn't offer WebGPU, which Smart notes need."
             : wanted && !onLaptop
-              ? "No summary yet: download the Smart notes model in Settings, or choose NEAR AI there (nothing to download)."
+              ? "No summary yet: download the Smart notes model in Settings, or choose Cloud AI there (nothing to download)."
               : "Smart notes didn't run.";
         notesBy = s.autoActions ? { kind: "phrases", why } : null;
         if (model) {
