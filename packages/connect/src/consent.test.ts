@@ -194,6 +194,33 @@ describe("startAppConsent / resumeAppConsent", () => {
     expect(back).toMatchObject({ kind: "acceptInvite", org: "o", intent: null });
   });
 
+  it("asks for deleteOrg with the org kept for the return", async () => {
+    const open = consentPage();
+    await startAppConsent({ openConsentPage: open } as never, { kind: "deleteOrg", org: "o" }, { data: { appId: "a1" } });
+    expect(open.mock.calls[0]?.[0]).toEqual({ kind: "deleteOrg", subject: { org: "o" }, returnTo: RETURN });
+    expect(appConsentIntent()).toEqual({ kind: "deleteOrg", org: "o", data: { appId: "a1" } });
+  });
+
+  it("answers an approved deleteOrg with the apps deleted and the intent kept for it", async () => {
+    sessionStorage.setItem(APP_CONSENT_INTENT_KEY, JSON.stringify({ kind: "deleteOrg", org: "o", data: { appId: "a1" } }));
+    const back = await resumeAppConsent(
+      resuming({ requestId: "r", kind: "deleteOrg", status: "approved", outcome: { apps: ["a1", 7] } }),
+    );
+    expect(back).toMatchObject({
+      kind: "deleteOrg",
+      approved: true,
+      intent: { kind: "deleteOrg", org: "o", data: { appId: "a1" } },
+      deleted: { org: "o", apps: ["a1"] },
+    });
+    expect(sessionStorage.getItem(APP_CONSENT_INTENT_KEY)).toBeNull();
+  });
+
+  it("answers a declined deleteOrg as deleted nothing", async () => {
+    sessionStorage.setItem(APP_CONSENT_INTENT_KEY, JSON.stringify({ kind: "deleteOrg", org: "o" }));
+    const back = await resumeAppConsent(resuming({ requestId: "r", kind: "deleteOrg", status: "declined" }));
+    expect(back).toMatchObject({ kind: "deleteOrg", approved: false, deleted: null, intent: { org: "o" } });
+  });
+
   it("drops an intent kept for another kind", async () => {
     sessionStorage.setItem(APP_CONSENT_INTENT_KEY, JSON.stringify({ kind: "leaveOrg", org: "o" }));
     const back = await resumeAppConsent(resuming({ requestId: "r", kind: "removeMember", status: "approved" }));
