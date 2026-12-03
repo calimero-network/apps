@@ -8,6 +8,7 @@ import { usePresence } from "./usePresence";
 import { InfoPage } from "./InfoPages";
 import { InstallPage } from "./InstallPage";
 import { Landing, LandingPage } from "./Landing";
+import { screenKey, useScrollReset } from "./lib/scrollReset";
 import { MeetingPage } from "./MeetingPage";
 import { MeetingsList } from "./MeetingsList";
 import { UploadRecording } from "./UploadRecording";
@@ -205,6 +206,7 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (t: Theme) => voi
   const signedIn = useMaybeSignedIn();
   const [signingIn, setSigningIn] = useState(false);
   const [route, go] = useRoute();
+  useScrollReset(screenKey(!!signedIn, route));
   // Signed in, the sign-in popup is done with: logging out later must not reopen it.
   useEffect(() => {
     if (signedIn) setSigningIn(false);
