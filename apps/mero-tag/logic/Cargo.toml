@@ -42,6 +42,8 @@ author = "Calimero"
 slug = "com.calimero.mero-tag"
 # The app icon at 1024px, scaled (mobile/ios/Sources/Assets.xcassets).
 icon = "../app/public/icon-512.png"
+# The registry requires one of its categories for a new package.
+category = "utilities"
 tags = ["location", "tracking", "geofencing"]
 github = "https://github.com/calimero-network/apps"
 # The page the bundle carries, which the cluster serves from the package's own
