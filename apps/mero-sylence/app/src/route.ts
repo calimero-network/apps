@@ -42,7 +42,8 @@ export function parseRoute(hash: string): Route {
   if (parts[0] === "actions") return { page: "actions" };
   if (parts[0] === "install") return { page: "install" };
   if (parts[0] === "people") return { page: "people" };
-  if (parts[0] === "profile") return { page: "profile" };
+  // `#/credits`: the Profile page, at Plan & credits (a "Buy credits" link).
+  if (parts[0] === "profile" || parts[0] === "credits") return { page: "profile" };
   if (parts[0] === "home") return { page: "home" };
   if (parts[0] === "faq" || parts[0] === "terms" || parts[0] === "privacy") return { page: "doc", doc: parts[0] };
   if (parts[0] === "m" && parts[1] && /^[0-9a-f]{1,64}$/.test(parts[1])) {

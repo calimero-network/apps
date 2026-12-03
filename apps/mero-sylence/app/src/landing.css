@@ -872,6 +872,130 @@
   color: var(--p-coral);
 }
 
+/* pricing: two plans, then the questions */
+.lp-plans {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.lp-plan {
+  display: flex;
+  flex-direction: column;
+  padding: 28px;
+  border-radius: 20px;
+  background: var(--lp-card);
+  border: 1px solid var(--lp-line);
+}
+.lp-plan.featured {
+  background: var(--lp-ink);
+  border-color: var(--lp-ink);
+  color: var(--lp-bg);
+  --lp-text-2: color-mix(in srgb, var(--lp-bg) 70%, transparent);
+  --lp-line: color-mix(in srgb, var(--lp-bg) 18%, transparent);
+}
+.lp-plan-name {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--lp-text-2);
+}
+.lp-plan-price {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 12px 0 0;
+}
+.lp-plan-price strong {
+  font-size: clamp(40px, 5vw, 56px);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+}
+.lp-plan-price span {
+  font-size: 15px;
+  color: var(--lp-text-2);
+}
+.lp-plan-lead {
+  margin: 16px 0 0;
+  font-size: 16px;
+  line-height: 1.55;
+  color: var(--lp-text-2);
+}
+.lp-plan .lp-ticks {
+  margin-top: 22px;
+  font-size: 15px;
+}
+.lp-plan-cta {
+  align-self: flex-start;
+  margin-top: auto;
+}
+.lp-plan .lp-ticks + .lp-plan-cta {
+  margin-top: 28px;
+}
+.lp-packs {
+  list-style: none;
+  margin: 28px 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.lp-packs li {
+  display: grid;
+  gap: 2px;
+  padding: 12px 14px;
+  border: 1px solid var(--lp-line);
+  border-radius: 14px;
+}
+.lp-packs strong {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.lp-packs span,
+.lp-packs em {
+  font-size: 12.5px;
+  font-style: normal;
+  color: var(--lp-text-2);
+}
+.lp-faq {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 24px 32px;
+  margin: 48px 0 0;
+}
+.lp-faq dt {
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+.lp-faq dd {
+  margin: 6px 0 0;
+  font-size: 14.5px;
+  line-height: 1.55;
+  color: var(--lp-text-2);
+}
+@media (max-width: 960px) {
+  .lp-plans {
+    grid-template-columns: 1fr;
+  }
+  .lp-faq {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 560px) {
+  .lp-faq,
+  .lp-packs {
+    grid-template-columns: 1fr;
+  }
+  .lp-plan {
+    padding: 22px;
+  }
+}
+
 /* open source */
 .lp-rows {
   list-style: none;

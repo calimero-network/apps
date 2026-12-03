@@ -4,6 +4,8 @@ import type { ActionView, SegmentView } from "./sylenceApi";
 import type { Workspace } from "./useWorkspace";
 import { AI_MODEL, aiFailureNotice, CLOUD_AI_READY, getAnalyzeWith, setAnalyzeWith, type AnalyzeWith } from "./lib/analyzeWith";
 import { CLOUD_AI_WAIT_MS } from "./useAnalyze";
+import { billing as defaultBilling, gateCloudAiRun, meetingShape, type BillingClient } from "./lib/billing";
+import { BuyCreditsLink } from "./PlanCredits";
 import { WRITERS, pickWriter } from "./ai/insightsProtocol";
 import { isModelStored } from "./lib/storedModels";
 import {
@@ -44,6 +46,7 @@ export function RegenerateActions({
   model = AI_MODEL,
   waitMs = CLOUD_AI_WAIT_MS,
   modelsMissing,
+  billing = defaultBilling(),
 }: {
   workspace: Pick<Workspace, "act"> & Partial<Pick<Workspace, "subscribe">>;
   meetingId: string;
@@ -57,6 +60,8 @@ export function RegenerateActions({
   waitMs?: number;
   /** Which models still need downloading (lib/storedModels.ts); a test passes its own. */
   modelsMissing?: MissingModels;
+  /** Cloud AI credits (`VITE_SYLENCE_BILLING`); `null` when billing is off: no check. */
+  billing?: BillingClient | null;
 }) {
   const consent = useModelConsent(modelsMissing);
   const [state, setState] = useState<State>({ phase: "idle" });
@@ -95,6 +100,15 @@ export function RegenerateActions({
     const kept = keep.map((a) => a.text);
     try {
       if (engine === "cloud") {
+        if (billing) {
+          // For the person only: the server refuses an unpaid run itself.
+          const check = await gateCloudAiRun(billing, meetingShape(segments), meetingId);
+          if (!live()) return;
+          if (!check.ok) {
+            setState({ phase: "error", message: check.message });
+            return;
+          }
+        }
         setState({ phase: "running", step: "Cloud AI is writing the action items", fraction: null });
         await regenerateWithCloudAi({ act: workspace.act, subscribe: workspace.subscribe, meetingId, model, remove: replace, waitMs });
         if (!live()) return;
@@ -165,7 +179,15 @@ export function RegenerateActions({
         {state.phase === "error" &&
           (notice ? (
             <div className="regen-callout">
-              <Callout title={notice.title} hint={notice.hint} role="alert">
+              <Callout
+                title={notice.title}
+                hint={
+                  <>
+                    {notice.hint} {notice.buyCredits && <BuyCreditsLink />}
+                  </>
+                }
+                role="alert"
+              >
                 {state.message}
               </Callout>
             </div>

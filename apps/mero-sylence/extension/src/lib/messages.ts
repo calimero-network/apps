@@ -167,7 +167,7 @@ export type Request =
    * Opens the web app at the release its host serves now (on a workspace, when
    * given; with `action: "delete"`, on that workspace's delete dialog).
    */
-  | { type: "openWebApp"; appId?: string; action?: "delete" }
+  | { type: "openWebApp"; appId?: string; action?: "delete" | "credits" }
   | { type: "start"; tabId: number }
   | { type: "stop" }
   | { type: "keepRecording" }

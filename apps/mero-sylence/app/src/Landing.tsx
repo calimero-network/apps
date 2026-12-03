@@ -7,6 +7,15 @@ import {
 } from "react";
 
 import { PRODUCT } from "./session";
+import {
+  BILLING_ENABLED,
+  CREDIT_CENTS,
+  PACKS,
+  PEOPLE_INCLUDED,
+  dollars,
+  runCredits,
+  runsPerPack,
+} from "./lib/billing";
 import "./landing.css";
 
 export const REPO_URL =
@@ -950,13 +959,16 @@ const SECTIONS = [
   { id: "private", label: "Privacy" },
   { id: "features", label: "Features" },
   { id: "replay", label: "Replay and people" },
+  { id: "pricing", label: "Pricing" },
   { id: "open", label: "Open source" },
   { id: "get", label: "Get Sylence" },
 ];
 
+type Section = (typeof SECTIONS)[number];
+
 /** The section in the middle of the screen. */
-function useActiveSection(): string {
-  const [active, setActive] = useState(SECTIONS[0]!.id);
+function useActiveSection(sections: readonly Section[]): string {
+  const [active, setActive] = useState(sections[0]!.id);
   useEffect(() => {
     if (typeof IntersectionObserver === "undefined") return;
     const io = new IntersectionObserver(
@@ -965,12 +977,12 @@ function useActiveSection(): string {
       },
       { rootMargin: "-45% 0px -50% 0px" },
     );
-    for (const s of SECTIONS) {
+    for (const s of sections) {
       const el = document.getElementById(s.id);
       if (el) io.observe(el);
     }
     return () => io.disconnect();
-  }, []);
+  }, [sections]);
   return active;
 }
 
@@ -981,7 +993,7 @@ const NAV_H = 60;
  * scrolls normally until its edge. A trackpad's momentum keeps
  * extending the pause, so one swipe is one section.
  */
-function useSectionWheel() {
+function useSectionWheel(sections: readonly Section[]) {
   useEffect(() => {
     let lock = 0;
     const onWheel = (e: WheelEvent) => {
@@ -997,7 +1009,7 @@ function useSectionWheel() {
         lock = Math.max(lock, now + 150);
         return;
       }
-      const els = SECTIONS.map((s) => document.getElementById(s.id)).filter(
+      const els = sections.map((s) => document.getElementById(s.id)).filter(
         (el): el is HTMLElement => el !== null,
       );
       if (els.length === 0) return;
@@ -1024,19 +1036,22 @@ function useSectionWheel() {
     };
     window.addEventListener("wheel", onWheel, { passive: false });
     return () => window.removeEventListener("wheel", onWheel);
-  }, []);
+  }, [sections]);
 }
 
 /** Dots on the right edge, one per section; the current one is lit. */
-function SectionDots() {
-  const active = useActiveSection();
-  useSectionWheel();
+function SectionDots({ pricing }: { pricing: boolean }) {
+  const sections = pricing
+    ? SECTIONS
+    : SECTIONS.filter((s) => s.id !== "pricing");
+  const active = useActiveSection(sections);
+  useSectionWheel(sections);
   return (
     <nav
       className={`lp-dots ${active === "top" ? "hidden" : ""}`}
       aria-label="Page sections"
     >
-      {SECTIONS.map((s) => (
+      {sections.map((s) => (
         <button
           key={s.id}
           type="button"
@@ -1052,14 +1067,138 @@ function SectionDots() {
   );
 }
 
+const HOUR: Parameters<typeof runCredits>[0] = { minutes: 60, people: 4 };
+const HALF_HOUR: Parameters<typeof runCredits>[0] = { minutes: 30, people: 4 };
+const LONG: Parameters<typeof runCredits>[0] = { minutes: 90, people: 4 };
+
+/** What the Pricing section answers, in order. */
+const PRICING_FAQ: readonly { q: string; a: string }[] = [
+  {
+    q: "What does a Cloud AI run cost?",
+    a: `${runCredits(HALF_HOUR)} credits for a meeting up to 30 minutes, ${runCredits(HOUR)} up to an hour, ${runCredits(LONG)} for anything longer, plus 1 for each person past ${PEOPLE_INCLUDED}. One credit is ${CREDIT_CENTS} cent.`,
+  },
+  {
+    q: "Is there a subscription?",
+    a: "No. You pay only when you buy a pack, and nothing renews.",
+  },
+  {
+    q: "Do credits expire?",
+    a: "No. Credits you buy stay on your account until you use them.",
+  },
+  {
+    q: "What happens when I run out?",
+    a: "Cloud AI stops before anything is sent, and the local models keep working. Top up whenever you like.",
+  },
+  {
+    q: "What if a run fails?",
+    a: "The credits it took go back to your balance.",
+  },
+  {
+    q: "What does Cloud AI see?",
+    a: "The transcript of the meeting you ask it to read, and only then. On the free plan nothing leaves your laptop and your workspace.",
+  },
+];
+
+/** Free on the laptop, or prepaid Cloud AI credits. */
+function Pricing({
+  cta,
+  onStart,
+}: {
+  cta: string;
+  onStart?: () => void;
+}) {
+  const first = PACKS[0]!;
+  return (
+    <section
+      id="pricing"
+      className="lp-sect lp-band soft"
+      aria-labelledby="pricing-title"
+    >
+      <div className="lp-inner">
+        <Reveal className="lp-head">
+          <span className="lp-eyebrow">Pricing</span>
+          <h2 id="pricing-title" className="lp-h2">
+            Free on your laptop. Cloud AI when you want it.
+          </h2>
+          <p className="lp-p">
+            No subscription. Pay for Cloud AI only when you use it, with credits
+            that never expire.
+          </p>
+        </Reveal>
+        <div className="lp-plans">
+          <Reveal className="lp-plan">
+            <span className="lp-plan-name">Free</span>
+            <p className="lp-plan-price">
+              <strong>$0</strong>
+              <span>forever</span>
+            </p>
+            <p className="lp-plan-lead">
+              Everything runs with local models on your laptop.
+            </p>
+            <ul className="lp-ticks">
+              <li>Speech to text, notes and insights</li>
+              <li>Unlimited meetings</li>
+              <li>Private: nothing leaves your laptop and workspace</li>
+            </ul>
+            {onStart && (
+              <button type="button" className="btn lp-plan-cta" onClick={onStart}>
+                {cta}
+              </button>
+            )}
+          </Reveal>
+          <Reveal className="lp-plan featured" delay={120}>
+            <span className="lp-plan-name">Cloud AI credits</span>
+            <p className="lp-plan-price">
+              <strong>{dollars(first.priceCents)}</strong>
+              <span>
+                for {first.credits.toLocaleString("en-US")} credits, about{" "}
+                {runsPerPack(first, HOUR)} one-hour meetings
+              </span>
+            </p>
+            <p className="lp-plan-lead">
+              Summaries, key points, action items and people insights written by
+              Cloud AI. Nothing to download.
+            </p>
+            <ul className="lp-ticks">
+              <li>Prepaid packs, no subscription</li>
+              <li>Credits never expire</li>
+              <li>Failed runs are refunded</li>
+            </ul>
+            <ul className="lp-packs" aria-label="Credit packs">
+              {PACKS.map((p) => (
+                <li key={p.id}>
+                  <strong>{dollars(p.priceCents)}</strong>
+                  <span>{p.credits.toLocaleString("en-US")} credits</span>
+                  <em>~{runsPerPack(p, HOUR)} meetings</em>
+                </li>
+              ))}
+            </ul>
+          </Reveal>
+        </div>
+        <dl className="lp-faq">
+          {PRICING_FAQ.map((f) => (
+            <div key={f.q}>
+              <dt>{f.q}</dt>
+              <dd>{f.a}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+    </section>
+  );
+}
+
 /** The landing page's top bar. `sections`: the in-page links, only on the landing itself. */
 export function LandingNav({
   onSignIn,
   sections = true,
+  pricing = BILLING_ENABLED,
 }: {
   /** Absent when signed in: the button opens the app instead. */
   onSignIn?: () => void;
   sections?: boolean;
+  /** The Pricing link: with Cloud AI credits on (`VITE_SYLENCE_BILLING`). */
+  pricing?: boolean;
 }) {
   return (
     <header className="lp-nav">
@@ -1079,6 +1218,11 @@ export function LandingNav({
             <a href="#features" onClick={jump("features")}>
               Features
             </a>
+            {pricing && (
+              <a href="#pricing" onClick={jump("pricing")}>
+                Pricing
+              </a>
+            )}
             <a href="#open" onClick={jump("open")}>
               Open source
             </a>
@@ -1175,10 +1319,13 @@ export function Landing({
   onSignIn,
   onInstall,
   onDashboard,
+  pricing = BILLING_ENABLED,
 }: {
   onSignIn?: () => void;
   onInstall?: () => void;
   onDashboard?: () => void;
+  /** The Pricing section: with Cloud AI credits on (`VITE_SYLENCE_BILLING`). */
+  pricing?: boolean;
 }) {
   const install =
     onInstall ??
@@ -1241,7 +1388,10 @@ export function Landing({
 
       {/* The call is the whole first screen, as if you were already in it; the
           top bar joins below it and sticks from there on. */}
-      <LandingNav onSignIn={onDashboard ? undefined : onSignIn} />
+      <LandingNav
+        onSignIn={onDashboard ? undefined : onSignIn}
+        pricing={pricing}
+      />
 
       <section id="how" className="lp-sect lp-band dark">
         <div className="lp-inner">
@@ -1407,6 +1557,13 @@ export function Landing({
         </div>
       </section>
 
+      {pricing && (
+        <Pricing
+          cta={onDashboard ? "Open your dashboard" : "Create an account"}
+          onStart={onDashboard ?? onSignIn}
+        />
+      )}
+
       <section id="open" className="lp-sect lp-band dark">
         <div className="lp-inner lp-split">
           <Reveal>
@@ -1484,7 +1641,7 @@ export function Landing({
         <LandingFooter />
       </section>
 
-      <SectionDots />
+      <SectionDots pricing={pricing} />
     </div>
   );
 }

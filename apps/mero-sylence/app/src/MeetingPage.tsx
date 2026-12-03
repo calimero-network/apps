@@ -25,6 +25,7 @@ import {
 import { useTranscript } from "./useTranscript";
 import { audioPending } from "./lib/recordingState";
 import { useAutoSummary } from "./lib/autoSummary";
+import { billing, canAffordRun, meetingShape } from "./lib/billing";
 import type { Highlighter } from "./lib/transcript";
 import { useRead, type Workspace } from "./useWorkspace";
 import { Icon } from "./ui";
@@ -346,6 +347,11 @@ export function MeetingBody({
   };
 
   const analyze = useAnalyze({ workspace, meetingId: m.id, segments, labelOf, stats, subscribe: workspace.subscribe });
+  // Cloud AI credits on: the summary is written by itself only while the balance covers it.
+  const canAfford = useMemo(() => {
+    const client = billing();
+    return client ? () => canAffordRun(client, meetingShape(segments, labelOf)) : undefined;
+  }, [segments, labelOf]);
   // No summary yet and Cloud AI chosen: write it without being asked (nothing to download).
   useAutoSummary({
     meetingId: m.id,
@@ -356,6 +362,7 @@ export function MeetingBody({
     complete: !more,
     busy: analyze.phase !== "idle" && analyze.phase !== "done" && analyze.phase !== "error",
     run: analyze.run,
+    canAfford,
   });
 
   // ── playback ──
