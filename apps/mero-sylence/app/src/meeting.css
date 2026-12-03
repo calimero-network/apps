@@ -1,7 +1,7 @@
 /* ══════════════════════════════════════════════════════════════════════════
    The meeting page: a header card (mark, title, people, quick numbers, Info),
-   then summary and transcript on the left and a sticky rail (action items,
-   people, talk time) on the right; one column on narrow screens.
+   then one static column: summary, action items beside talk time, people,
+   the charts and the transcript.
    Tokens from index.css, speaker colours from playback.css: both themes.
    ══════════════════════════════════════════════════════════════════════════ */
 
@@ -208,15 +208,21 @@
   letter-spacing: -0.005em;
 }
 
-/* ── layout: two columns on wide screens ── */
+/* ── layout: one static column; nothing sticks or scrolls inside itself ──
+   Summary, then action items beside talk time, people across, the charts,
+   and the transcript. The page scrolls; no box in it does. */
+.meeting-page {
+  overflow-x: clip;
+}
 .meeting-page .meeting-grid {
-  grid-template-columns: minmax(0, 1fr) 360px;
-  grid-template-rows: auto auto 1fr;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: none;
   grid-template-areas:
-    "summary rail"
-    "charts rail"
-    "transcript rail";
-  gap: 16px 20px;
+    "summary"
+    "rail"
+    "charts"
+    "transcript";
+  gap: 16px;
 }
 .meeting-charts-slot {
   grid-area: charts;
@@ -242,21 +248,44 @@
 }
 .meeting-page .meeting-grid .meeting-rail {
   grid-area: rail;
-  align-self: start;
   min-width: 0;
-  position: sticky;
-  top: 72px;
-  /* A tall rail scrolls inside itself, so its foot is always in reach. */
-  max-height: calc(100vh - 88px);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-  /* room for the cards' shadows and focus rings */
-  margin: -4px;
-  padding: 4px;
+  position: static;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-areas:
+    "actions talk"
+    "people people";
+  align-items: start;
+  gap: 16px;
+}
+.meeting-page .meeting-rail > .actions-card {
+  grid-area: actions;
+}
+.meeting-page .meeting-rail > .talk-card {
+  grid-area: talk;
+}
+.meeting-page .meeting-rail > .people-card {
+  grid-area: people;
 }
 .meeting-page .meeting-grid .meeting-rail > .card {
   margin-bottom: 0;
+  min-width: 0;
+}
+/* Long names and pasted words wrap instead of widening a card. */
+.meeting-page .card {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* The player stays where it is in the page. */
+.meeting-page .card.player {
+  position: static;
+}
+/* Every person's tab is in view: they wrap, nothing slides sideways. */
+.meeting-page .ptabs {
+  flex-wrap: wrap;
+  overflow: visible;
+  -webkit-mask-image: none;
+  mask-image: none;
 }
 .summary-card {
   background: linear-gradient(180deg, color-mix(in srgb, var(--coral) 5%, var(--surface)), var(--surface) 120px);
@@ -266,27 +295,13 @@
   color: var(--text);
 }
 
-@media (max-width: 1040px) {
-  .meeting-page .meeting-grid {
-    grid-template-columns: minmax(0, 1fr) 320px;
-  }
-}
 @media (max-width: 900px) {
-  .meeting-page .meeting-grid {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: none;
-    grid-template-areas:
-      "summary"
-      "rail"
-      "charts"
-      "transcript";
-  }
   .meeting-page .meeting-grid .meeting-rail {
-    position: static;
-    max-height: none;
-    overflow: visible;
-    margin: 0;
-    padding: 0;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "actions"
+      "talk"
+      "people";
   }
 }
 @media (max-width: 560px) {

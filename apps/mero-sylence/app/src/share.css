@@ -890,3 +890,14 @@
     display: none;
   }
 }
+
+/* "Share N lines" under text highlighted in the transcript: placed in the card, not fixed. */
+.meeting-page .transcript-card {
+  position: relative;
+}
+.meeting-page .text-pick {
+  position: absolute;
+  z-index: 4;
+  box-shadow: var(--shadow-float);
+  white-space: nowrap;
+}
