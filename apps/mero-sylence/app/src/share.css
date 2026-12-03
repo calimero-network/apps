@@ -921,3 +921,14 @@
 .ws-update-sub {
   font-size: 13px;
 }
+
+/* Under the select bar: what has to happen once before lines can be shared. */
+.share-setup {
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  border-radius: var(--r-md, 10px);
+  background: color-mix(in srgb, var(--coral) 8%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--coral) 25%, var(--border));
+  font-size: 13px;
+  color: var(--text);
+}

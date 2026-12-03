@@ -46,7 +46,7 @@ import { MeetingInfo } from "./MeetingInfo";
 import { RegenerateActions } from "./RegenerateActions";
 import { ConversationCharts } from "./ConversationCharts";
 import { ShareDialog } from "./ShareDialog";
-import { faceInitials, selectLine, type SourceLine } from "./lib/share";
+import { faceInitials, isOutdatedWorkspace, selectLine, type SourceLine } from "./lib/share";
 import "./meeting.css";
 import "./share.css";
 import type { Insights } from "./generated/client";
@@ -280,10 +280,26 @@ export function MeetingBody({
   };
   const share = () => shareSeqs(selection.selected);
 
+  const [textPick, setTextPick] = useState<{ seqs: number[]; top: number; left: number } | null>(null);
+  // Whether this workspace can share yet: read once someone starts picking lines.
+  const [shareState, setShareState] = useState<"on" | "off" | "old" | null>(null);
+  const wantsToShare = selecting || textPick !== null;
+  useEffect(() => {
+    if (!wantsToShare || shareState !== null || !shareWorkspace) return;
+    let live = true;
+    const ask = shareWorkspace.client ? shareWorkspace.client.shareLinkStatus() : shareWorkspace.act((c) => c.shareLinkStatus());
+    ask.then(
+      (st) => live && setShareState(st.enabled ? "on" : "off"),
+      (e: unknown) => live && setShareState(isOutdatedWorkspace(e) ? "old" : null),
+    );
+    return () => {
+      live = false;
+    };
+  }, [wantsToShare, shareState, shareWorkspace]);
+
   // ── highlight text in the transcript, then Share ──
   const transcriptCard = useRef<HTMLElement | null>(null);
   const transcriptList = useRef<HTMLOListElement | null>(null);
-  const [textPick, setTextPick] = useState<{ seqs: number[]; top: number; left: number } | null>(null);
   useEffect(() => {
     if (!shareWorkspace || selecting) {
       setTextPick(null);
@@ -689,6 +705,27 @@ export function MeetingBody({
                 {selectedCount === 1 ? "line" : "lines"}
               </button>
             </div>
+          )}
+          {wantsToShare && shareState && shareState !== "on" && (
+            <p className="share-setup" role="note" data-testid="share-setup">
+              {shareState === "old" ? (
+                <>
+                  <b>This workspace runs an older Sylence.</b> Update it once under People → Updates (or from the Share dialog) before lines can be
+                  shared.
+                </>
+              ) : isOwner ? (
+                <>
+                  <b>Public sharing is off in this workspace.</b> Before the first share, turn it on once: press Share, then{" "}
+                  <b>Turn on public sharing</b> and confirm with your passkey. That makes the workspace&apos;s public link; after that anyone in
+                  the workspace can share lines.
+                </>
+              ) : (
+                <>
+                  <b>Public sharing is off in this workspace.</b> Its owner turns it on once (Share → <b>Turn on public sharing</b>); until then
+                  lines can&apos;t be shared.
+                </>
+              )}
+            </p>
           )}
           {/* Stays mounted once the lines are named, to say so; it hides itself when there is nothing to do. */}
           {recordingBlobs && !more && (recorder || isOwner) && !!m.audio && segments.some((x) => x.speaker === "others") && (

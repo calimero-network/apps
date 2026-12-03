@@ -202,7 +202,7 @@ describe("turning public sharing on", () => {
   it("lets the owner make the workspace's link with a passkey, then share", async () => {
     const { core, sent } = setup({ enabled: false, isOwner: true });
     const off = await screen.findByTestId("share-off");
-    expect(within(off).getByText("Public sharing is off in this workspace")).toBeTruthy();
+    expect(within(off).getByText("Turn on public sharing first")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Share$/ })).toBeNull();
     fireEvent.click(within(off).getByRole("button", { name: /Turn on public sharing/ }));
     expect(await shareButton()).toBeTruthy();
@@ -246,7 +246,7 @@ describe("turning public sharing on", () => {
   it("tells anyone else that the owner has to turn it on", async () => {
     setup({ enabled: false, isOwner: false });
     const off = await screen.findByTestId("share-off");
-    expect(within(off).getByText(/owner has to turn it on/)).toBeTruthy();
+    expect(within(off).getByText(/owner turns it on once/)).toBeTruthy();
     expect(within(off).queryByRole("button")).toBeNull();
   });
 

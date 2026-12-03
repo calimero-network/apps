@@ -315,19 +315,23 @@ export function ShareDialog({
             </p>
           ) : status && !enabled ? (
             <div className="share-off" data-testid="share-off">
-              <p className="share-off-title">Public sharing is off in this workspace</p>
+              <p className="share-off-title">Turn on public sharing first</p>
               {isOwner ? (
                 <>
                   <p className="share-off-text">
-                    Turning it on makes one public link for the workspace (confirmed with your passkey). Each share gets
-                    its own address under it, and you can turn it off again here at any time.
+                    A one-time step for this workspace, done by its owner: it makes the workspace&apos;s public link,
+                    confirmed with your passkey. After that anyone in the workspace can share lines, each share with its
+                    own address, and you can turn it off again here at any time.
                   </p>
                   <button type="button" className="btn primary" onClick={() => void turnOn()} disabled={busy !== null} data-autofocus="">
                     <Icon name="key" size={14} /> {busy === "on" ? "Turning on…" : "Turn on public sharing"}
                   </button>
                 </>
               ) : (
-                <p className="share-off-text">The workspace's owner has to turn it on before lines can be shared.</p>
+                <p className="share-off-text">
+                  Public sharing is off in this workspace. Its owner turns it on once, from this dialog (Turn on public
+                  sharing, confirmed with their passkey); after that you can share lines here.
+                </p>
               )}
             </div>
           ) : null}
