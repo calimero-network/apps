@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { FromSpeech, ToSpeech } from "./ai/speechProtocol";
 import { detectDevice, uploadPlan, type DeviceInfo } from "./lib/device";
 import { decodeTo16kMono } from "./lib/upload";
-import { inRuns, unnamedLines, voiceNames, type VoiceLine } from "./lib/voices";
+import { inRuns, unnamedLines, voiceNames, worthTellingVoices, type VoiceLine } from "./lib/voices";
 import type { MeetingView } from "./sylenceApi";
 import type { Workspace } from "./useWorkspace";
 import { recordingBlob } from "./useRecording";
@@ -57,6 +57,7 @@ export function TellVoices({
   }, [detect]);
   const plan = device ? uploadPlan(device) : null;
   const unnamed = unnamedLines(lines).length;
+  const worth = worthTellingVoices(lines);
 
   const cancel = () => {
     cancelled.current = true;
@@ -122,7 +123,7 @@ export function TellVoices({
       </p>
     );
   }
-  if (!unnamed) return null;
+  // A run already under way finishes even if the lines change under it.
   if (run.phase === "running") {
     return (
       <div className="voices-run" aria-live="polite" data-testid="voices-running">
@@ -138,6 +139,7 @@ export function TellVoices({
       </div>
     );
   }
+  if (!worth) return null;
   const blocked = plan && !plan.ok ? plan.reason : null;
   return (
     <div className="voices-offer" data-testid="tell-voices">

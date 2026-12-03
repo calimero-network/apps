@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { DEFAULT_SETTINGS, IDLE, KEYS, type AuthState, type RecorderStatus } from "../../lib/messages";
 import { installFakeChrome, type FakeChrome } from "../../test/fakeChrome";
 import { App } from "./App";
+import { tierFiles } from "../../lib/caps";
+import { TIERS, type TierId } from "../../lib/tiers";
 
 const AUTH: AuthState = {
   accountId: "acc-1",
@@ -17,7 +19,11 @@ const MEET = { id: 7, url: "https://meet.google.com/abc-defg-hij", title: "Roadm
 let chrome: FakeChrome;
 /** The speech models in this browser's cache, by repository (both halves each). */
 function modelsCached(repos: string[]) {
-  const urls = repos.flatMap((r) => [`https://huggingface.co/${r}/resolve/main/onnx/encoder_model.onnx`, `https://huggingface.co/${r}/resolve/main/onnx/decoder_model_merged.onnx`]);
+  // The exact files each tier loads, at its dtype (q8 → `_quantized`, the big model's fp16 / q4f16).
+  const urls = repos.flatMap((r) => {
+    const id = (Object.keys(TIERS) as TierId[]).find((t) => TIERS[t].repo === r)!;
+    return tierFiles(id).map((f) => `https://huggingface.co/${r}/resolve/main/${f}`);
+  });
   Object.defineProperty(globalThis, "caches", {
     configurable: true,
     value: { open: async () => ({ keys: async () => urls.map((url) => ({ url })) }) },
@@ -219,6 +225,40 @@ describe("popup", () => {
     expect(chrome.panels).toEqual([7]);
     fireEvent.click(screen.getByRole("button", { name: /Stop/ }));
     await waitFor(() => expect(types()).toContain("stop"));
+  });
+
+  it("recording: a model already on the laptop says Loading, one still coming says Downloading", async () => {
+    chrome.areas.local.set(KEYS.auth, AUTH);
+    const meeting = { id: "m1", appId: "app-1", title: "Roadmap review", platform: "meet" as const, startedAt: Date.now() };
+    // Moonshine base is cached (the fixture): progress is the cache being read.
+    chrome.areas.session.set(KEYS.status, { ...IDLE, phase: "loading-model", tier: "light", meeting, model: { fraction: 0.4, file: "x" } });
+    const { unmount } = render(<App />);
+    await waitFor(() => expect(screen.getByTestId("model-progress").textContent).toMatch(/^Loading Moonshine base…/));
+    expect(screen.getByTestId("model-progress").textContent).not.toMatch(/Downloading/);
+    unmount();
+
+    modelsCached(["onnx-community/moonshine-tiny-ONNX"]);
+    chrome.areas.session.set(KEYS.status, { ...IDLE, phase: "loading-model", tier: "light", meeting, model: { fraction: 0.4, file: "x" } });
+    render(<App />);
+    await waitFor(() => expect(screen.getByTestId("model-progress").textContent).toMatch(/^Downloading Moonshine base · 40%/));
+  });
+
+  it("notes: loading a cached notes model doesn't say Downloading", async () => {
+    chrome.areas.local.set(KEYS.auth, AUTH);
+    Object.defineProperty(globalThis, "caches", {
+      configurable: true,
+      value: {
+        open: async () => ({
+          keys: async () => [{ url: "https://huggingface.co/onnx-community/Qwen2.5-0.5B-Instruct/resolve/main/onnx/model_q4f16.onnx" }],
+        }),
+      },
+    });
+    const meeting = { id: "m1", appId: "app-1", title: "Roadmap review", platform: "meet" as const, startedAt: 0 };
+    chrome.areas.session.set(KEYS.status, { ...IDLE, phase: "notes", meeting, notes: { model: "small", fraction: 0.3, step: "download" } });
+    render(<App />);
+    expect(await screen.findByText("Loading the notes model…")).toBeTruthy();
+    expect(screen.queryByText(/Downloading/)).toBeNull();
+    expect(screen.queryByText(/of 483 MB, once/)).toBeNull();
   });
 
   it("recording: asks whether to stop once the call seems to have ended", async () => {
@@ -447,16 +487,13 @@ describe("popup", () => {
     expect(screen.getByTestId("mic-off-note").textContent).toMatch(/only the other people are transcribed/);
   });
 
-  it("deletes a workspace only once its name is typed back", async () => {
+  it("doesn't offer to delete a workspace; the Sylence page does that", async () => {
     chrome.areas.local.set(KEYS.auth, { ...AUTH, workspace: null });
     chrome.onSend = (m) =>
       (m as { type: string }).type === "listWorkspaces" ? { ok: true, value: [{ appId: "a2", name: "Sales" }] } : { ok: true, value: null };
     render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Delete Sales" }));
-    const del = screen.getByRole("button", { name: "Delete workspace" });
-    expect(del).toHaveProperty("disabled", true);
-    fireEvent.change(screen.getByLabelText(/to confirm/), { target: { value: "Sales" } });
-    fireEvent.click(del);
-    await waitFor(() => expect(chrome.sent).toContainEqual({ type: "deleteWorkspace", appId: "a2" }));
+    expect(await screen.findByRole("radio", { name: /Sales/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Delete/ })).toBeNull();
+    expect(screen.getByTestId("delete-hint").textContent).toMatch(/Sylence page/);
   });
 });

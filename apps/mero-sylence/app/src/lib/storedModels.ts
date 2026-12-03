@@ -67,3 +67,18 @@ export function sizeOf(bytes: number): string {
   const mb = bytes / 1_000_000;
   return mb >= 1000 ? `${(mb / 1000).toFixed(1)} GB` : `${Math.max(1, Math.round(mb))} MB`;
 }
+
+/**
+ * Whether `repo`'s weights are already in this browser (any of its `.onnx`
+ * files cached), so loading it reads the disk instead of downloading.
+ * False where Cache Storage is unavailable.
+ */
+export async function isModelStored(repo: string, store: CacheStorage | undefined = globalThis.caches): Promise<boolean> {
+  if (!store) return false;
+  try {
+    const cache = await store.open(CACHE);
+    return (await cache.keys()).some((r) => repoOf(r.url) === repo && /\.onnx(_data)?$/.test(new URL(r.url).pathname));
+  } catch {
+    return false;
+  }
+}

@@ -277,3 +277,6 @@ export async function writeNotes(
   }
   return { summary: summary.slice(0, 4_000), actions: parts.flatMap((p) => p.actions) };
 }
+
+/** The model NEAR AI Cloud is asked for (`analyzeWithAi`), as the page asks it (app/src/lib/analyzeWith.ts). */
+export const NEAR_AI_MODEL = "Qwen/Qwen3.6-35B-A3B-FP8";

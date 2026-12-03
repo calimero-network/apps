@@ -85,6 +85,9 @@ export function PeopleCard({
   return (
     <section className="card people-card" aria-labelledby="people-title">
       <div className="card-head">
+        <span className="section-icon violet" aria-hidden="true">
+          <Icon name="users" size={14} />
+        </span>
         <h2 id="people-title">People</h2>
         {insights && (
           <span className="dim people-updated">
@@ -221,7 +224,13 @@ function AnalyzeControls({
   if (busy) {
     const pct = Math.round(analyze.fraction * 100);
     const nearAi = analyze.engine === "nearai";
-    const text = nearAi ? "NEAR AI is writing" : PHASE_TEXT[analyze.phase];
+    const text = nearAi
+      ? "NEAR AI is writing"
+      : analyze.phase === "model"
+        ? analyze.modelCached
+          ? "Loading the emotion model"
+          : `Downloading the emotion model (${EMOTION_MODEL.sizeMb} MB, once)`
+        : PHASE_TEXT[analyze.phase];
     return (
       <div className="analyze-progress" role="status" aria-live="polite">
         <div className="analyze-progress-row">

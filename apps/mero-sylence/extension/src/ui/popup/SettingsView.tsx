@@ -6,6 +6,7 @@ import { write } from "../../lib/storage";
 import { LANGUAGES, TIERS, TIER_ORDER, canImproveAfterCall, tierBlock, type TierId } from "../../lib/tiers";
 import { useCaps } from "../hooks";
 import { NotesSettings } from "./NotesSettings";
+import { StoredModels } from "./StoredModels";
 import { PACKAGE } from "../../lib/appHost";
 import { BackIcon, ExternalIcon, Mark, SignOutIcon } from "../icons";
 import { ask } from "../rpc";
@@ -14,7 +15,9 @@ import { ask } from "../rpc";
 export const REGISTRY_URL = `https://apps.calimero.network/apps/${PACKAGE}`;
 
 export function SettingsView({ auth, settings, onBack }: { auth: AuthState | null; settings: Settings; onBack: () => void }) {
-  const caps = useCaps();
+  // Read again after a model is removed here, so the switches below follow.
+  const [removed, setRemoved] = useState(0);
+  const caps = useCaps(removed);
   const save = (s: Partial<Settings>) => write("local", KEYS.settings, { ...settings, ...s });
   const [override, setOverride] = useState(settings.pageOverride);
   const developer = settings.developer ?? !!settings.pageOverride;
@@ -179,6 +182,8 @@ export function SettingsView({ auth, settings, onBack }: { auth: AuthState | nul
       </div>
 
       <NotesSettings settings={settings} caps={caps} />
+
+      <StoredModels onChanged={() => setRemoved((n) => n + 1)} />
 
       {developer && (
         <div className="card stack" style={{ gap: 16 }} data-testid="developer">

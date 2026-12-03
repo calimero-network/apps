@@ -119,6 +119,15 @@ describe("PeopleCard", () => {
     expect(a.cancel).toHaveBeenCalled();
   });
 
+  it("says loading, not downloading, when the emotion model is already in this browser", () => {
+    render(<PeopleCard insights={null} stats={stats} actions={[]} displayName={names} canAnalyze analyze={analyze({ phase: "model", modelCached: true })} />);
+    expect(screen.getByRole("status").textContent).toMatch(/Loading the emotion model/);
+    expect(screen.getByRole("status").textContent).not.toMatch(/Downloading/);
+    cleanup();
+    render(<PeopleCard insights={null} stats={stats} actions={[]} displayName={names} canAnalyze analyze={analyze({ phase: "model", modelCached: false })} />);
+    expect(screen.getByRole("status").textContent).toMatch(/Downloading the emotion model \(125 MB, once\)/);
+  });
+
   it("shows tone, emotions, profile, key points and the person's action items", () => {
     render(<PeopleCard insights={insights} stats={stats} actions={[action]} displayName={names} canAnalyze analyze={analyze()} />);
     const [eve, other] = screen.getAllByTestId("person");

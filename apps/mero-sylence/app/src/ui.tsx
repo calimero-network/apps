@@ -152,6 +152,12 @@ const paths: Record<string, ReactNode> = {
       <path d="M6.2 6.2a1.9 1.9 0 0 1 3.6.7c0 1.3-1.8 1.6-1.8 2.8M8 11.5h0" />
     </>
   ),
+  info: (
+    <>
+      <circle cx="8" cy="8" r="6.5" />
+      <path d="M8 7.2v4M8 4.9h0" />
+    </>
+  ),
   alert: (
     <>
       <path d="M7.1 2.6a1 1 0 0 1 1.8 0l5.4 9.8a1 1 0 0 1-.9 1.5H2.6a1 1 0 0 1-.9-1.5l5.4-9.8Z" />

@@ -34,6 +34,8 @@ class FakeNode {
   down = false;
   signedOut = false;
   actions: Array<{ meetingId: string; text: string; assignee: string; sourceSeq: number }> = [];
+  aiAsked: Array<{ meetingId: string; model: string }> = [];
+  aiRefused: string | null = null;
   apps: Array<{ appId: string; name: string; package: string }> = [{ appId: "app1", name: "Team", package: "com.calimero.sylence" }];
   /** Recordings uploaded as blobs, and the ones attached to meetings. */
   blobs: Array<{ app: string; size: number; contentType: string }> = [];
@@ -106,6 +108,11 @@ class FakeNode {
         return {};
       },
       listActions: async (a: { meetingId: string }) => this.actions.filter((x) => x.meetingId === a.meetingId),
+      analyzeWithAi: async (a: { meetingId: string; model: string }) => {
+        if (this.aiRefused) throw new Error(this.aiRefused);
+        this.aiAsked.push(a);
+        return 3;
+      },
       addAction: async (a: { meetingId: string; text: string; assignee: string; sourceSeq: number }) => {
         this.actions.push(a);
         return `a${this.actions.length}`;
@@ -531,15 +538,6 @@ describe("service worker: the call's recording", () => {
   });
 });
 
-describe("service worker: workspaces", () => {
-  it("deletes a workspace, and forgets it when it was the one chosen", async () => {
-    const r = await request({ type: "deleteWorkspace", appId: "app1" });
-    expect(r).toEqual({ ok: true, value: null });
-    expect(node.apps.map((x) => x.appId)).not.toContain("app1");
-    expect((h.local.get("sylence:auth") as AuthState).workspace).toBeNull();
-  });
-});
-
 describe("service worker: when recording goes wrong", () => {
   it("deletes the empty meeting when the tab can't be captured", async () => {
     h.streamIdError = new Error("Error starting tab capture");
@@ -819,6 +817,34 @@ describe("service worker: when recording goes wrong", () => {
       const r = await request({ type: "checkSession" });
       expect(r).toEqual({ ok: true, value: { signedIn: true } });
       expect(h.local.get("sylence:auth")).toEqual(AUTH);
+    });
+  });
+
+  describe("notes written by NEAR AI", () => {
+    beforeEach(() => {
+      h.local.set("sylence:settings", { tier: "auto", language: "en", mic: true, pageOverride: "", autoActions: true, smartNotes: true, notesModel: "auto", notesEngine: "nearai", improveAfterCall: false });
+    });
+    const recordAndStop = async () => {
+      await request({ type: "start", tabId: 7 });
+      await event({ type: "model", tier: "light", state: "ready" });
+      await event(segment("others", 0, "Eve, can you send the deck by Friday?"));
+      await request({ type: "stop" });
+      await event({ type: "drained", durationMs: 20_000 });
+    };
+
+    it("asks NEAR AI through the workspace and downloads no model", async () => {
+      await recordAndStop();
+      expect(node.aiAsked).toEqual([{ meetingId: "m1", model: "Qwen/Qwen3.6-35B-A3B-FP8" }]);
+      expect(h.toOffscreen.map((c) => c.type)).not.toContain("notes");
+      expect(status().notesBy).toEqual({ kind: "nearai", queued: 3 });
+      expect(node.actions).toEqual([]);
+    });
+
+    it("falls back to phrase matching when the node refuses", async () => {
+      node.aiRefused = "403 FORBIDDEN";
+      await recordAndStop();
+      expect(status().notesBy).toMatchObject({ kind: "phrases", why: expect.stringMatching(/NEAR AI couldn't be asked/) });
+      expect(node.actions.map((a) => a.text)).toEqual(["Send the deck by Friday"]);
     });
   });
 

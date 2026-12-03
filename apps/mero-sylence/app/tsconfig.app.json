@@ -7,6 +7,6 @@
     "tsBuildInfoFile": "./dist-types/app.tsbuildinfo",
     "types": ["vite/client"]
   },
-  "include": ["src", "../extension/src/lib/tiers.ts", "../extension/src/lib/actionItems.ts"],
+  "include": ["src", "../extension/src/lib/tiers.ts", "../extension/src/lib/actionItems.ts", "../extension/src/lib/notes.ts"],
   "exclude": ["src/**/*.test.ts", "src/**/*.test.tsx", "src/test"]
 }

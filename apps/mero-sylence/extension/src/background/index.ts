@@ -11,7 +11,7 @@ import { APPS_DOMAIN, PACKAGE, latestVersion, meetingLink, servedPage, isLocalPa
 import { leftCall } from "../lib/callEnded";
 import { callNoticeText, postCallNotice, type NoticeResult } from "../lib/callNotice";
 import { findActions, type TranscriptLine } from "../lib/actionItems";
-import { actionsToAdd, notesModelFor, type Notes, type NotesModelId } from "../lib/notes";
+import { NEAR_AI_MODEL, actionsToAdd, notesModelFor, type Notes, type NotesModelId } from "../lib/notes";
 import { CREATE_SIGNED_IN_WINDOW, CREATE_WINDOW, openAuthWindow, focusAuthWindow } from "../lib/authWindow";
 import { newHandoff, openHandoff, signInUrl, type SignInIntent, type NewWorkspace, type NewAccount } from "../lib/handoff";
 import {
@@ -872,7 +872,23 @@ function finish(durationMs: number): Promise<void> {
       }
       // Two switches, each on its own: Find action items (phrase matching) and
       // the experimental Smart notes (a model writes the summary and action items).
-      if (all && !error && (s.autoActions || s.smartNotes)) {
+      if (all && !error && s.smartNotes && s.notesEngine === "nearai") {
+        // NEAR AI writes the summary and action items on the node; each answer is saved as it arrives.
+        try {
+          const queued = await onNode((_c, app) => app.analyzeWithAi({ meetingId: meeting.id, model: NEAR_AI_MODEL }), meeting.appId);
+          notesBy = { kind: "nearai", queued };
+          await log(`notes: NEAR AI asked (${queued} requests)`);
+        } catch (e) {
+          await log(`notes: NEAR AI refused (${describe(e)})${s.autoActions ? "; phrase matching instead" : ""}`);
+          notesBy = s.autoActions ? { kind: "phrases", why: `NEAR AI couldn't be asked: ${describe(e)}` } : null;
+          if (s.autoActions) {
+            actions = await addFoundActions(meeting).catch(async (err: unknown) => {
+              await log(`actions: ${describe(err)}`);
+              return 0;
+            });
+          }
+        }
+      } else if (all && !error && (s.autoActions || s.smartNotes)) {
         const model = s.smartNotes && lastCaps ? notesModelFor(s.notesModel, lastCaps) : null;
         let written = false;
         const why = !s.smartNotes
@@ -1028,13 +1044,6 @@ async function handle(req: Request): Promise<unknown> {
       return listWorkspaces();
     case "checkSession":
       return checkSession();
-    case "deleteWorkspace": {
-      // The node allows the workspace's owner or an admin of its organization.
-      await onNode((client) => client.apps.delete({ app: req.appId }));
-      const a = await auth();
-      if (a && a.workspace?.appId === req.appId) await saveAuth({ ...a, workspace: null });
-      return null;
-    }
     case "openWebApp": {
       const page = await currentPage();
       if (!page) throw new Error("Sign in first.");

@@ -21,6 +21,13 @@ export interface Settings {
   smartNotes: boolean;
   /** Which model Smart notes use (when on). */
   notesModel: NotesSetting;
+  /**
+   * Who writes Smart notes: `local`, a model on this laptop (`notesModel`), or
+   * `nearai`, NEAR AI Cloud through the workspace's contract (`analyzeWithAi`):
+   * nothing to download, the transcript is sent to NEAR AI. Needs the
+   * organization to have approved cloud-api.near.ai for Sylence.
+   */
+  notesEngine?: "local" | "nearai";
   /** Name each line after who was talking, read from the call page. */
   speakerNames: boolean;
   /**
@@ -42,6 +49,7 @@ export const DEFAULT_SETTINGS: Settings = {
   autoActions: true,
   smartNotes: false,
   notesModel: "auto",
+  notesEngine: "local",
   speakerNames: true,
   improveAfterCall: true,
   announceRecording: true,
@@ -109,7 +117,7 @@ export interface RecorderStatus {
   /** The transcript was redone after the call; or why it was not, when it was tried. */
   improved?: { done: true } | { done: false; why: string } | null;
   /** Who found the action items: the notes model, or phrase matching (with why). */
-  notesBy?: { kind: "model"; model: NotesModelId } | { kind: "phrases"; why: string } | null;
+  notesBy?: { kind: "model"; model: NotesModelId } | { kind: "phrases"; why: string } | { kind: "nearai"; queued: number } | null;
   /** The call looks over (its ended screen, or the tab left it): the popup asks whether to stop. */
   callEnded?: boolean;
   /** After Stop: the call's recording is being uploaded to the workspace. */
@@ -155,7 +163,6 @@ export type Request =
   | { type: "listWorkspaces" }
   | { type: "checkSession" }
   | { type: "chooseWorkspace"; workspace: Workspace }
-  | { type: "deleteWorkspace"; appId: string }
   /** Opens the web app at the release its host serves now (on a workspace, when given). */
   | { type: "openWebApp"; appId?: string }
   | { type: "start"; tabId: number }

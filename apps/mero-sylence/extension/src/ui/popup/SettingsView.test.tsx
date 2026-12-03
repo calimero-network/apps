@@ -96,6 +96,20 @@ describe("settings: smart notes card", () => {
     expect(screen.queryByRole("radiogroup", { name: "Smart notes model" })).toBeNull();
   });
 
+  it("NEAR AI: chosen in the card, nothing to download, says what is sent where", async () => {
+    strongLaptop();
+    const settings = { ...DEFAULT_SETTINGS, smartNotes: true, notesModel: "auto" as const };
+    const { rerender } = render(<SettingsView auth={AUTH} settings={settings} onBack={() => undefined} />);
+    fireEvent.click(within(screen.getByTestId("notes-card")).getByRole("button", { name: /^Model/ }));
+    fireEvent.click(screen.getByRole("radio", { name: "NEAR AI" }));
+    await waitFor(() => expect((chrome.areas.local.get(KEYS.settings) as { notesEngine: string }).notesEngine).toBe("nearai"));
+    rerender(<SettingsView auth={AUTH} settings={{ ...settings, notesEngine: "nearai" }} onBack={() => undefined} />);
+    expect(screen.getByTestId("notes-summary").textContent).toBe("NEAR AI Cloud · nothing to download");
+    expect(screen.getByTestId("notes-nearai").textContent).toMatch(/cloud-api\.near\.ai/);
+    expect(screen.queryByRole("radiogroup", { name: "Smart notes model" })).toBeNull();
+    expect(screen.queryByTestId("notes-download")).toBeNull();
+  });
+
   it("a fixed model: summary names it with its size, and a downloaded one says so", async () => {
     strongLaptop();
     Object.defineProperty(globalThis, "caches", {

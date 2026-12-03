@@ -979,27 +979,6 @@ body.panel {
   cursor: not-allowed;
 }
 
-/* a workspace row with its delete beside it */
-.ws-row {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
-.ws-row .ws-delete {
-  flex: none;
-  opacity: 0.45;
-  color: var(--ink-2);
-}
-.ws-row:hover .ws-delete,
-.ws-row .ws-delete:focus-visible {
-  opacity: 1;
-}
-.ws-row .ws-delete:hover {
-  color: var(--bad-ink);
-}
-.danger-card {
-  border-color: var(--bad-ink);
-}
 .btn.danger {
   background: var(--bad-ink);
   color: #fff;
@@ -1026,4 +1005,73 @@ body.panel {
 }
 .banner.call-ended strong {
   font-weight: 600;
+}
+
+/* Settings: models on this laptop, with where Chrome keeps them. */
+.stored-row .icon-btn {
+  flex: none;
+  color: var(--ink-2);
+}
+.stored-row .icon-btn:hover:not(:disabled) {
+  color: var(--bad-ink);
+}
+.stored-confirm {
+  gap: 6px;
+  flex: none;
+}
+.stored-path {
+  gap: 8px;
+  align-items: center;
+}
+.stored-path code {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 4px 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--ink-2);
+  font: 11px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+  user-select: all;
+}
+.stored-path .btn {
+  flex: none;
+}
+
+/* Two choices side by side (Smart notes: This laptop / NEAR AI). */
+.segmented {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px;
+  padding: 2px;
+  margin: 8px 12px;
+  border-radius: var(--r);
+  background: var(--sunken);
+  border: 1px solid var(--line);
+}
+.segmented button {
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 6px 8px;
+  cursor: pointer;
+}
+.segmented button[aria-checked="true"] {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+}
+.segmented button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+[data-testid="notes-nearai"] {
+  margin: 0 12px 10px;
+  line-height: 1.45;
 }

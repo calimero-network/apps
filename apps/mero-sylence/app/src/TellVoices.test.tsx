@@ -10,10 +10,11 @@ const strong: DeviceInfo = { webgpu: false, maxBufferSize: 0, memoryGb: 8, cores
 const lines = [
   { seq: 0, speaker: "others", name: "", startMs: 0, endMs: 2_000, text: "Morning" },
   { seq: 1, speaker: "others", name: "", startMs: 2_100, endMs: 4_000, text: "Hi" },
-  { seq: 2, speaker: "you", name: "", startMs: 4_100, endMs: 5_000, text: "Hello" },
+  { seq: 2, speaker: "others", name: "", startMs: 4_100, endMs: 6_000, text: "Hey" },
+  { seq: 3, speaker: "you", name: "", startMs: 6_100, endMs: 7_000, text: "Hello" },
 ];
 
-function setup({ device = strong, hold = false }: { device?: DeviceInfo; hold?: boolean } = {}) {
+function setup({ device = strong, hold = false, given = lines }: { device?: DeviceInfo; hold?: boolean; given?: typeof lines } = {}) {
   const named: { meetingId: string; names: { seq: number; name: string }[] }[] = [];
   const act = vi.fn(async (fn: (c: unknown) => Promise<unknown>) =>
     fn({ nameSegments: async (args: (typeof named)[number]) => (named.push(args), args.names.length) }),
@@ -31,7 +32,15 @@ function setup({ device = strong, hold = false }: { device?: DeviceInfo; hold?: 
         setTimeout(() => {
           w.onmessage?.({ data: { type: "progress", stage: "diarize", fraction: 0.5 } } as unknown as MessageEvent<FromSpeech>);
           w.onmessage?.({
-            data: { type: "done", chunks: [], turns: [{ start: 0, end: 2.05, id: 4 }, { start: 2.05, end: 4.1, id: 9 }] },
+            data: {
+              type: "done",
+              chunks: [],
+              turns: [
+                { start: 0, end: 2.05, id: 4 },
+                { start: 2.05, end: 4.05, id: 9 },
+                { start: 4.05, end: 6.05, id: 4 },
+              ],
+            },
           } as unknown as MessageEvent<FromSpeech>);
         }, 0);
       },
@@ -42,7 +51,7 @@ function setup({ device = strong, hold = false }: { device?: DeviceInfo; hold?: 
     <TellVoices
       workspace={{ act: act as never, blobs: { appId: "app" } as never }}
       meeting={{ id: "m1", audio: { blob: "b", mime: "audio/wav", size: 10, durationMs: 5_000 } as never }}
-      lines={lines}
+      lines={given}
       createWorker={createWorker}
       decode={async () => ({ audio: new Float32Array(16_000 * 5), durationMs: 5_000 })}
       getRecording={async () => new Blob(["x"])}
@@ -55,13 +64,30 @@ function setup({ device = strong, hold = false }: { device?: DeviceInfo; hold?: 
 describe("Tell voices apart", () => {
   it("runs the voice models only, then names the unnamed lines Voice 1, Voice 2 for everyone", async () => {
     const { named, sent } = setup();
-    expect(screen.getByText("2 lines have no speaker name")).toBeTruthy();
+    expect(screen.getByText("3 lines have no speaker name")).toBeTruthy();
     const button = screen.getByRole("button", { name: /Tell voices apart/ });
     await waitFor(() => expect(button).toHaveProperty("disabled", false));
     fireEvent.click(button);
-    expect((await screen.findByTestId("voices-done")).textContent).toMatch(/Named 2 lines by voice/);
+    expect((await screen.findByTestId("voices-done")).textContent).toMatch(/Named 3 lines by voice/);
     expect(sent.map((m) => m.type)).toEqual(["voices"]);
-    expect(named).toEqual([{ meetingId: "m1", names: [{ seq: 0, name: "Voice 1" }, { seq: 1, name: "Voice 2" }] }]);
+    expect(named).toEqual([
+      {
+        meetingId: "m1",
+        names: [
+          { seq: 0, name: "Voice 1" },
+          { seq: 1, name: "Voice 2" },
+          { seq: 2, name: "Voice 1" },
+        ],
+      },
+    ]);
+  });
+
+  it("isn't offered for one unnamed line in a named call", async () => {
+    const named = Array.from({ length: 12 }, (_, i) => ({ seq: 10 + i, speaker: "others", name: "Eve", startMs: i, endMs: i + 1, text: "ok" }));
+    setup({ given: [lines[0]!, ...named] });
+    await Promise.resolve();
+    expect(screen.queryByTestId("tell-voices")).toBeNull();
+    expect(screen.queryByText(/no speaker name/)).toBeNull();
   });
 
   it("is off on a device that can't run the voice models, and says why", async () => {
