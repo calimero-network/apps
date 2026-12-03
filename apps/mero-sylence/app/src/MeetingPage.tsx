@@ -24,6 +24,7 @@ import {
 } from "./lib/transcript";
 import { useTranscript } from "./useTranscript";
 import { audioPending } from "./lib/recordingState";
+import { useAutoSummary } from "./lib/autoSummary";
 import type { Highlighter } from "./lib/transcript";
 import { useRead, type Workspace } from "./useWorkspace";
 import { Icon } from "./ui";
@@ -220,6 +221,17 @@ export function MeetingBody({
   );
 
   const analyze = useAnalyze({ workspace, meetingId: m.id, segments, labelOf, stats, subscribe: workspace.subscribe });
+  // No summary yet and NEAR AI chosen: write it without being asked (nothing to download).
+  useAutoSummary({
+    meetingId: m.id,
+    live: m.live,
+    summary: m.summary,
+    canEdit,
+    lines: segments.length,
+    complete: !more,
+    busy: analyze.phase !== "idle" && analyze.phase !== "done" && analyze.phase !== "error",
+    run: analyze.run,
+  });
 
   // ── playback ──
   const noBlobs = useMemo(() => ({ appId: "", upload: () => Promise.reject(new Error("no workspace")), download: () => Promise.reject(new Error("no workspace")) }), []);

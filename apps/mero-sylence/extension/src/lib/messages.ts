@@ -47,7 +47,7 @@ export const DEFAULT_SETTINGS: Settings = {
   mic: true,
   pageOverride: "",
   autoActions: true,
-  smartNotes: false,
+  smartNotes: true,
   notesModel: "auto",
   notesEngine: "local",
   speakerNames: true,

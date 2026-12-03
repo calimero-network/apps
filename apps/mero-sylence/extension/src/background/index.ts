@@ -896,13 +896,20 @@ function finish(durationMs: number): Promise<void> {
           }
         }
       } else if (all && !error && (s.autoActions || s.smartNotes)) {
-        const model = s.smartNotes && lastCaps ? notesModelFor(s.notesModel, lastCaps) : null;
+        const wanted = s.smartNotes && lastCaps ? notesModelFor(s.notesModel, lastCaps) : null;
+        // Smart notes run by themselves after every call, so they never start a
+        // download nobody asked for: only a model already on the laptop runs here
+        // (Settings downloads it, or NEAR AI needs none).
+        const onLaptop = !!wanted && (lastCaps?.cachedNotes ?? []).includes(wanted);
+        const model = onLaptop ? wanted : null;
         let written = false;
         const why = !s.smartNotes
           ? ""
           : lastCaps && !lastCaps.webgpu
             ? "This browser doesn't offer WebGPU, which Smart notes need."
-            : "Smart notes didn't run.";
+            : wanted && !onLaptop
+              ? "No summary yet: download the Smart notes model in Settings, or choose NEAR AI there (nothing to download)."
+              : "Smart notes didn't run.";
         notesBy = s.autoActions ? { kind: "phrases", why } : null;
         if (model) {
           try {

@@ -55,7 +55,7 @@ describe("settings: about", () => {
 
 describe("settings: smart notes card", () => {
   it("off: one card with the switch, no model disclosure", () => {
-    render(<SettingsView auth={AUTH} settings={DEFAULT_SETTINGS} onBack={() => undefined} />);
+    render(<SettingsView auth={AUTH} settings={{ ...DEFAULT_SETTINGS, smartNotes: false }} onBack={() => undefined} />);
     const card = screen.getByTestId("notes-card");
     expect(within(card).getByRole("switch", { name: "Smart notes and summary" }).getAttribute("aria-checked")).toBe("false");
     expect(within(card).getByText("Beta")).toBeTruthy();

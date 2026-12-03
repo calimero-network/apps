@@ -829,6 +829,18 @@ describe("service worker: when recording goes wrong", () => {
     });
   });
 
+  it("writes no notes with a Smart notes model that isn't downloaded, and says how to get one", async () => {
+    h.local.set("sylence:settings", { tier: "auto", language: "en", mic: true, pageOverride: "", autoActions: true, smartNotes: true, notesModel: "auto", improveAfterCall: false });
+    h.offscreen = async (c) => (c.type === "caps" ? { webgpu: true, deviceMemoryGb: 8, cores: 8, cached: ["light"], cachedNotes: [] } : true);
+    await request({ type: "start", tabId: 7 });
+    await event({ type: "model", tier: "light", state: "ready" });
+    await event(segment("others", 0, "Eve, can you send the deck by Friday?"));
+    await request({ type: "stop" });
+    await event({ type: "drained", durationMs: 20_000 });
+    expect(h.toOffscreen.map((c) => c.type)).not.toContain("notes");
+    expect(status().notesBy).toMatchObject({ kind: "phrases", why: expect.stringMatching(/download the Smart notes model in Settings, or choose NEAR AI/) });
+  });
+
   describe("notes written by NEAR AI", () => {
     beforeEach(() => {
       h.local.set("sylence:settings", { tier: "auto", language: "en", mic: true, pageOverride: "", autoActions: true, smartNotes: true, notesModel: "auto", notesEngine: "nearai", improveAfterCall: false });
@@ -874,7 +886,7 @@ describe("service worker: when recording goes wrong", () => {
 
     const gpu = (answer: (lines: { text: string }[]) => Event) => {
       h.offscreen = async (c) => {
-        if (c.type === "caps") return { webgpu: true, deviceMemoryGb: 8, cores: 8, cached: ["light"] };
+        if (c.type === "caps") return { webgpu: true, deviceMemoryGb: 8, cores: 8, cached: ["light"], cachedNotes: ["small", "better"] };
         if (c.type === "notes") {
           setTimeout(() => {
             void event({ type: "notesProgress", model: c.model, fraction: 0.5, step: "write" });

@@ -89,6 +89,23 @@ describe("regenerating action items", () => {
     expect(parts).toEqual([[1, 1]]);
   });
 
+  it("keeps the model to the transcript: a made-up owner cleared, a made-up or copied task dropped", async () => {
+    const generate = vi.fn(async () =>
+      [
+        "```",
+        "SUMMARY:",
+        "The launch plan is set.",
+        "ACTION ITEMS:",
+        "- Send the launch email to the list | Priya | Friday",
+        "- Write the pricing page copy | Eve | Wednesday",
+        "```",
+        "Hope this helps!",
+      ].join("\n"),
+    );
+    const add = await writeActionsWithModel([seg(0, "Okay, can someone send the launch email to the list by Friday?")], generate, []);
+    expect(add).toEqual([{ text: "Send the launch email to the list (by Friday)", assignee: "", sourceSeq: null }]);
+  });
+
   it("finds items by phrase without a notes model, each pointing at its line", () => {
     const add = findActionsByPhrase([seg(0, "I'll send the deck tomorrow.", "you"), seg(1, "Sounds good.")], []);
     expect(add.length).toBeGreaterThan(0);

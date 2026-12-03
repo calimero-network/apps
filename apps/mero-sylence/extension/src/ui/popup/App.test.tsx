@@ -356,16 +356,15 @@ describe("popup", () => {
     expect(screen.getByText("A summary and 2 action items added from the transcript.")).toBeTruthy();
   });
 
-  it("smart notes are an experimental setting, off until turned on", async () => {
+  it("smart notes are on by default after every call, and can be turned off", async () => {
     chrome.areas.local.set(KEYS.auth, AUTH);
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
     expect(await screen.findByText("Experimental")).toBeTruthy();
     const toggle = screen.getByRole("switch", { name: "Smart notes and summary" });
-    expect(toggle.getAttribute("aria-checked")).toBe("false");
-    expect(screen.queryByRole("radiogroup", { name: "Smart notes model" })).toBeNull();
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
     fireEvent.click(toggle);
-    await waitFor(() => expect((chrome.areas.local.get(KEYS.settings) as { smartNotes: boolean }).smartNotes).toBe(true));
+    await waitFor(() => expect((chrome.areas.local.get(KEYS.settings) as { smartNotes: boolean }).smartNotes).toBe(false));
   });
 
   it("smart notes settings: lists the models and says why they can't run without WebGPU", async () => {
