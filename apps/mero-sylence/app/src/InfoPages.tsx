@@ -240,7 +240,14 @@ function Privacy() {
           nodes. Those nodes run in secure enclaves, which keep the data encrypted so that neither Calimero nor the cloud
           host can read it. Who can read it is decided by your workspace's members and permissions.
         </p>
-        <h2>On your device</h2>
+        <h2>Shared excerpts</h2>
+        <p>
+          If you share lines from a meeting, the lines you selected (with the speaker names and minutes you chose to
+          include, and the meeting's title, platform and date) are stored in your workspace and can be read by anyone
+          with the link, without an account, until the share is stopped or expires. Nothing else from the meeting is
+          included. Whoever shared it, the meeting's recorder or the workspace's owner can stop it at any time.
+        </p>
+                <h2>On your device</h2>
         <p>
           Your settings, your Calimero session and lines waiting to upload are kept in the extension's storage in your
           browser. The speech and notes models are kept in your browser's cache.

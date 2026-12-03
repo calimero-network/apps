@@ -84,6 +84,10 @@ export function MeetingPage({
   const insights = useRead(workspace.client, insightsVersion, (c) => c.insights({ meetingId }), [meetingId]);
   const transcript = useTranscript(workspace, meetingId);
   const { nameOf } = useSpaceNames();
+  const shareWorkspace = useMemo(
+    () => ({ act: workspace.act, client: workspace.client, appId: workspace.blobs.appId }),
+    [workspace.act, workspace.client, workspace.blobs.appId],
+  );
 
   if (meeting.error && !meeting.data) {
     return (
@@ -105,6 +109,7 @@ export function MeetingPage({
       workspace={workspace}
       meeting={m}
       recordingBlobs={workspace.blobs}
+      shareWorkspace={shareWorkspace}
       segments={transcript.segments}
       more={transcript.next !== null}
       loadingMore={transcript.loading}
@@ -145,6 +150,7 @@ function newer(a: Insights | null, b: Insights | null): Insights | null {
 export function MeetingBody({
   workspace,
   recordingBlobs,
+  shareWorkspace,
   meeting: m,
   segments,
   more,
@@ -164,6 +170,8 @@ export function MeetingBody({
   workspace: Pick<Workspace, "act"> & Partial<Pick<Workspace, "subscribe">>;
   /** Where the recording is read from; without it there is no player. */
   recordingBlobs?: Workspace["blobs"];
+  /** Where shares of selected lines are made and listed; without it there is no Select. */
+  shareWorkspace?: Pick<Workspace, "act" | "client"> & { appId: string };
   meeting: MeetingView;
   segments: SegmentView[];
   more: boolean;
@@ -264,21 +272,12 @@ export function MeetingBody({
       return { selected, anchor: null };
     });
   const selectedCount = selection.selected.size;
-  /** The chosen lines in call order, taken as Share is pressed: a live transcript growing meanwhile leaves the link be. */
-  const [shared, setShared] = useState<{ lines: SourceLine[]; nameOf: (l: string) => string; colorOf: (l: string) => number }>(() => ({
-    lines: [],
-    nameOf,
-    colorOf: colorIndexOf,
-  }));
+  /** The chosen lines, taken as Share is pressed: a live transcript growing meanwhile leaves the share be. */
+  const [shared, setShared] = useState<SourceLine[]>([]);
   const share = () => {
-    setShared({
-      lines: segments
-        .filter((s) => selection.selected.has(s.seq))
-        .sort((a, b) => a.startMs - b.startMs || a.seq - b.seq)
-        .map((s) => ({ startMs: s.startMs, text: s.text, label: labelOf(s) })),
-      nameOf,
-      colorOf: colorIndexOf,
-    });
+    setShared(
+      segments.filter((s) => selection.selected.has(s.seq)).map((s) => ({ seq: s.seq, startMs: s.startMs, text: s.text, label: labelOf(s) })),
+    );
     setSharing(true);
   };
 
@@ -608,7 +607,7 @@ export function MeetingBody({
                 }}
               />
             </div>
-            {!selecting && segments.length > 0 && (
+            {!selecting && segments.length > 0 && shareWorkspace && (
               <button
                 ref={selectButton}
                 type="button"
@@ -700,14 +699,21 @@ export function MeetingBody({
               />
             ))}
           </ol>
-          <ShareDialog
-            open={sharing}
-            meeting={m}
-            lines={shared.lines}
-            nameOf={shared.nameOf}
-            colorOf={shared.colorOf}
-            onClose={() => setSharing(false)}
-          />
+          {shareWorkspace && (
+            <ShareDialog
+              open={sharing}
+              meeting={m}
+              lines={shared}
+              nameOf={nameOf}
+              // "You" is how the page reads to its own recorder, not to a reader of the share.
+              youName={recorderName === "You" ? "" : recorderName}
+              workspace={shareWorkspace}
+              appId={shareWorkspace.appId}
+              me={me}
+              isOwner={isOwner}
+              onClose={() => setSharing(false)}
+            />
+          )}
           {transcriptError && <p className="err">{transcriptError}</p>}
           {more && (
             <button type="button" className="btn ghost load-more" onClick={onLoadMore} disabled={loadingMore}>

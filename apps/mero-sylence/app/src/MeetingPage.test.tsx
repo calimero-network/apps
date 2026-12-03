@@ -67,6 +67,9 @@ function setup({
     },
     editSegment: (args) => ({ ...seg(args.seq as number, args.text as string), edited: true }),
     removeAction: () => null,
+    shareLinkStatus: () => ({ enabled: true, token: "pl_" + "T".repeat(43) }),
+    listShares: () => [],
+    shareLines: () => "0123456789abcdef0123456789abcdef",
     deleteMeeting: (() => {
       let left = 1_200;
       return () => {
@@ -482,7 +485,7 @@ describe("sharing selected lines", () => {
   const four = [[seg(0, "Morning all", "you"), seg(1, "Hi John", "others", "Eve"), seg(2, "Agenda first", "others", "Sam"), seg(3, "Then demos", "you")]];
 
   it("selects lines with checkboxes and Shift ranges, then shares them", async () => {
-    setup({ pages: four });
+    const fake = setup({ pages: four });
     await screen.findByText("Then demos");
     fireEvent.click(screen.getByTestId("select-lines"));
     const boxes = () => screen.getAllByTestId("segment-check") as HTMLInputElement[];
@@ -506,6 +509,11 @@ describe("sharing selected lines", () => {
     expect(within(preview).queryByText("Hi John")).toBeNull();
     expect(within(preview).getByText("Agenda first")).toBeTruthy();
     expect(within(preview).getByText("Sam")).toBeTruthy();
+
+    fireEvent.click(await within(dialog).findByRole("button", { name: /^Share$/ }));
+    const link = (await within(dialog).findByTestId("share-link")) as HTMLInputElement;
+    expect(link.value).toMatch(/#\/s\/app-sylence-1\/pl_T+\/0123456789abcdef0123456789abcdef$/);
+    expect(fake.sent.find((x) => x.method === "shareLines")?.args).toMatchObject({ meetingId: "aa11", seqs: [0, 2, 3] });
   });
 
   it("selects all lines in view, honouring the speaker filter, and Cancel leaves select mode", async () => {

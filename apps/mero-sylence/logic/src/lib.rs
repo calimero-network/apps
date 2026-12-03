@@ -33,7 +33,7 @@
 //! | turn public sharing on or off (`setShareLink`, `clearShareLink`) | the instance's owner |
 //! | share lines of a meeting (`shareLines`) | any account that reaches the app |
 //! | stop a share | its author, the meeting's recorder or the instance's owner |
-//! | read a share (`sharedExcerpt`) | a visitor of the workspace's share link |
+//! | read a share (`sharedExcerpt`, `sharedLines`) | a visitor of the workspace's share link |
 //!
 //! # Shared excerpts
 //!
@@ -44,7 +44,7 @@
 //! instance: its owner makes it with a passkey and records it here
 //! (`setShareLink`); core admits the token's holders as anonymous visitors
 //! (`Caller::Visitor`), limits how often each may call, and lets them call only
-//! `sharedExcerpt`, the one `#[app::public]` method. A share answers only
+//! `sharedExcerpt` and `sharedLines`, the `#[app::public]` methods. A share answers only
 //! through the link recorded here, and an unknown, stopped or expired id
 //! answers the same refusal as a wrong one.
 //!

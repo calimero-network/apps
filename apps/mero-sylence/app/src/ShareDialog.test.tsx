@@ -1,110 +1,262 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CalimeroError } from "@calimero-network/mero-js";
 import { ShareDialog } from "./ShareDialog";
-import { decodeExcerpt, MAX_LINES, type SourceLine } from "./lib/share";
+import { MAX_LINES, noteShare, resetShareCount, SHARES_PER_HOUR, type SourceLine } from "./lib/share";
+import type { CoreShareLinks } from "./lib/shareLinks";
+import { fakeWorkspace, type Handler } from "./test/workspace";
 
-afterEach(cleanup);
-
-const meeting = { title: "Design crit", startedAt: "1764763200000", platform: "teams" };
+const APP = "app-sylence-1";
+const TOKEN = "pl_" + "T".repeat(43);
+const ID = "0123456789abcdef0123456789abcdef";
+const meeting = { id: "aa11", title: "Design crit", startedAt: "1764763200000", platform: "teams", recorder: "bob" };
 const lines: SourceLine[] = [
-  { startMs: 0, text: "Let's look at the new header.", label: "you" },
-  { startMs: 12_000, text: "The coral works in dark mode too.", label: "n:eve" },
+  { seq: 3, startMs: 12_000, text: "The coral works in dark mode too.", label: "n:eve" },
+  { seq: 1, startMs: 0, text: "Let's look at the new header.", label: "you" },
 ];
 const names: Record<string, string> = { you: "John", "n:eve": "Eve" };
 
-function setup(from = lines) {
-  const onClose = vi.fn();
-  render(
-    <ShareDialog
-      open
-      meeting={meeting}
-      lines={from}
-      nameOf={(l) => names[l] ?? l}
-      colorOf={(l) => (l === "you" ? 0 : 1)}
-      onClose={onClose}
-      origin="https://sylence.example.com"
-      base="/0.0.7/"
-    />,
+const shareRow = (over: Record<string, unknown> = {}) => ({
+  id: ID,
+  meetingId: "aa11",
+  createdBy: "bob",
+  createdAt: "1764763200000",
+  expiresAt: "0",
+  lines: 2,
+  ...over,
+});
+
+beforeEach(() => resetShareCount());
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+function setup({
+  enabled = true,
+  isOwner = false,
+  me = "bob",
+  from = lines,
+  handlers = {},
+  core,
+}: {
+  enabled?: boolean;
+  isOwner?: boolean;
+  me?: string;
+  from?: SourceLine[];
+  handlers?: Record<string, Handler>;
+  core?: CoreShareLinks;
+} = {}) {
+  let on = enabled;
+  let shares: ReturnType<typeof shareRow>[] = [];
+  const fake = fakeWorkspace(
+    {
+      shareLinkStatus: () => (on ? { enabled: true, token: TOKEN } : { enabled: false, token: null }),
+      listShares: () => shares,
+      shareLines: () => {
+        shares = [shareRow(), ...shares];
+        return ID;
+      },
+      setShareLink: () => {
+        on = true;
+        return { enabled: true, token: TOKEN };
+      },
+      clearShareLink: () => {
+        on = false;
+        return "11".repeat(32);
+      },
+      stopSharing: (args) => {
+        shares = shares.filter((s) => s.id !== args.shareId);
+        return null;
+      },
+      ...handlers,
+    },
+    APP,
   );
-  return { onClose, dialog: screen.getByTestId("share-dialog") };
+  const coreLinks: CoreShareLinks = core ?? { create: vi.fn(async () => ({ link: "11".repeat(32), token: TOKEN })), revoke: vi.fn(async () => {}) };
+  const onClose = vi.fn();
+  const props = {
+    meeting,
+    lines: from,
+    nameOf: (l: string) => names[l] ?? l,
+    youName: "John",
+    workspace: fake.workspace,
+    appId: APP,
+    me,
+    isOwner,
+    onClose,
+    core: coreLinks,
+    origin: "https://sylence.example.com",
+    base: "/0.0.7/",
+  };
+  const view = render(<ShareDialog open {...props} />);
+  const reopen = () => {
+    view.rerender(<ShareDialog open={false} {...props} />);
+    view.rerender(<ShareDialog open {...props} />);
+  };
+  return { ...fake, onClose, core: coreLinks, dialog: screen.getByTestId("share-dialog"), reopen, setShares: (s: typeof shares) => (shares = s) };
 }
 
-async function createLink(): Promise<string> {
-  const create = await screen.findByRole("button", { name: /Create link/ });
-  await waitFor(() => expect((create as HTMLButtonElement).disabled).toBe(false));
-  fireEvent.click(create);
-  const input = (await screen.findByTestId("share-link")) as HTMLInputElement;
-  return input.value;
-}
-
-const payloadOf = (link: string) => {
-  const prefix = "https://sylence.example.com/0.0.7/#/s/";
-  expect(link.startsWith(prefix)).toBe(true);
-  return link.slice(prefix.length);
-};
+const shareButton = () => screen.findByRole("button", { name: /^Share$/ });
 
 describe("the share dialog", () => {
-  it("previews the lines and makes a link to this page's release with the excerpt in the fragment", async () => {
-    const { dialog } = setup();
+  it("previews the lines in call order, then stores them and shows a short link", async () => {
+    const { dialog, sent } = setup();
     expect(within(dialog).getByRole("heading", { name: "Share 2 lines" })).toBeTruthy();
+    expect(within(dialog).getByText(/stored in this workspace and anyone with the link can read them/)).toBeTruthy();
     const preview = within(dialog).getByRole("region", { name: "Preview of the shared page" });
-    expect(within(preview).getByText("Design crit")).toBeTruthy();
-    expect(within(preview).getByText("John")).toBeTruthy();
-    expect(within(preview).getByText("0:12")).toBeTruthy();
-    expect(within(preview).getByRole("img", { name: "Microsoft Teams" })).toBeTruthy();
-    const excerpt = await decodeExcerpt(payloadOf(await createLink()));
-    expect(excerpt.title).toBe("Design crit");
-    expect(excerpt.platform).toBe("teams");
-    expect(excerpt.speakers.map((s) => s.name)).toEqual(["John", "Eve"]);
-    expect(excerpt.lines.map((l) => l.t)).toEqual([0, 12_000]);
-    expect(screen.getByRole("button", { name: /Copy link/ })).toBeTruthy();
-  });
+    const rows = within(preview).getAllByTestId("excerpt-line");
+    expect(within(rows[0]!).getByText("John")).toBeTruthy();
+    expect(within(rows[1]!).getByText("Eve")).toBeTruthy();
+    expect(within(rows[1]!).getByText("0:12")).toBeTruthy();
 
-  it("changes what is shared, preview and link, with the include switches", async () => {
-    const { dialog } = setup();
-    for (const name of ["Speaker names", "Meeting title and date", "Timestamps", "Call platform"]) {
-      const box = within(dialog).getByRole("checkbox", { name }) as HTMLInputElement;
-      expect(box.checked).toBe(true);
-      fireEvent.click(box);
-    }
-    const preview = within(dialog).getByRole("region", { name: "Preview of the shared page" });
-    expect(within(preview).queryByText("John")).toBeNull();
-    expect(within(preview).getByText("Speaker 1")).toBeTruthy();
-    expect(within(preview).queryByText("Design crit")).toBeNull();
-    expect(within(preview).queryByText("0:12")).toBeNull();
-    const excerpt = await decodeExcerpt(payloadOf(await createLink()));
-    expect(excerpt).toEqual({
-      v: 1,
-      speakers: [{ color: 0 }, { color: 1 }],
-      lines: [
-        { s: 0, x: "Let's look at the new header." },
-        { s: 1, x: "The coral works in dark mode too." },
-      ],
+    fireEvent.click(await within(dialog).findByLabelText("30 days"));
+    fireEvent.click(within(dialog).getByLabelText("Timestamps"));
+    fireEvent.click(await shareButton());
+    const link = (await screen.findByTestId("share-link")) as HTMLInputElement;
+    expect(link.value).toBe(`https://sylence.example.com/0.0.7/#/s/${APP}/${TOKEN}/${ID}`);
+    expect(sent.find((s) => s.method === "shareLines")?.args).toEqual({
+      meetingId: "aa11",
+      seqs: [3, 1],
+      includeNames: true,
+      includeTimes: false,
+      youName: "John",
+      sharedBy: "",
+      expiresInDays: 30,
     });
+    // The new share is listed, with Stop sharing for whoever made it.
+    const row = await screen.findByTestId("share-row");
+    expect(within(row).getByText(/2 lines · by you/)).toBeTruthy();
+    expect(within(row).getByRole("button", { name: "Stop sharing" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Done" })).toBeTruthy();
   });
 
-  it("copies the link and the plain text", async () => {
-    const writeText = vi.fn(async () => undefined);
-    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
-    setup();
-    fireEvent.click(screen.getByRole("button", { name: /Copy as text/ }));
-    await waitFor(() => expect(writeText).toHaveBeenCalledWith(expect.stringContaining("[0:12] Eve: The coral works in dark mode too.")));
-    const link = await createLink();
-    fireEvent.click(screen.getByRole("button", { name: /Copy link/ }));
-    await waitFor(() => expect(writeText).toHaveBeenLastCalledWith(link));
+  it("names speakers by number when names are left out", async () => {
+    const { dialog } = setup();
+    fireEvent.click(await within(dialog).findByLabelText("Speaker names"));
+    const preview = within(dialog).getByRole("region", { name: "Preview of the shared page" });
+    expect(within(preview).getByText("Speaker 1")).toBeTruthy();
+    expect(within(preview).getByText("Speaker 2")).toBeTruthy();
+    expect(within(preview).queryByText("Eve")).toBeNull();
   });
 
-  it("says when the selection is too long for a link", async () => {
-    const many = Array.from({ length: MAX_LINES + 5 }, (_, i) => ({ startMs: i * 1000, text: `Line ${i}`, label: "you" }));
-    setup(many);
-    expect((await screen.findByTestId("share-too-long")).textContent).toMatch(/at most 200 lines/);
-    expect((screen.getByRole("button", { name: /Create link/ }) as HTMLButtonElement).disabled).toBe(true);
+  it("rests the Share button for 3 seconds after a share", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { reopen, sent } = setup();
+    fireEvent.click(await shareButton());
+    await screen.findByTestId("share-link");
+    reopen();
+    const again = (await shareButton()) as HTMLButtonElement;
+    expect(again.disabled).toBe(true);
+    await act(async () => {
+      vi.advanceTimersByTime(3_100);
+    });
+    await waitFor(() => expect((screen.getByRole("button", { name: /^Share$/ }) as HTMLButtonElement).disabled).toBe(false));
+    expect(sent.filter((s) => s.method === "shareLines")).toHaveLength(1);
   });
 
-  it("closes on Escape and Cancel", () => {
-    const { onClose, dialog } = setup();
-    fireEvent.keyDown(dialog, { key: "Escape" });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
-    expect(onClose).toHaveBeenCalledTimes(2);
+  it("stops at the hourly cap before asking the contract", async () => {
+    for (let i = 0; i < SHARES_PER_HOUR; i++) noteShare();
+    const { sent } = setup();
+    fireEvent.click(await shareButton());
+    expect((await screen.findByTestId("share-error")).textContent).toBe(`You have shared ${SHARES_PER_HOUR} times this hour. Try again later.`);
+    expect(sent.some((s) => s.method === "shareLines")).toBe(false);
+  });
+
+  it("shows the contract's refusal in plain words", async () => {
+    setup({
+      handlers: {
+        shareLines: () => {
+          throw Object.assign(new Error("x"), { appCode: "Refused", fields: { message: "you keep 500 shares; stop some before sharing more" } });
+        },
+      },
+    });
+    fireEvent.click(await shareButton());
+    expect((await screen.findByTestId("share-error")).textContent).toBe("You keep 500 shares; stop some before sharing more");
+  });
+
+  it("refuses more than the line limit", async () => {
+    const many = Array.from({ length: MAX_LINES + 1 }, (_, i) => ({ seq: i, startMs: i * 1_000, text: `line ${i}`, label: "you" }));
+    setup({ from: many });
+    expect((await screen.findByTestId("share-too-long")).textContent).toMatch(/at most 500 lines; 501 are selected/);
+    expect(((await shareButton()) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("lists what was shared from the meeting and stops a share", async () => {
+    const second = setup({ me: "cy" });
+    second.setShares([shareRow({ createdBy: "cy", expiresAt: "1765000000000" }), shareRow({ id: "ff".repeat(16), createdBy: "eve" })]);
+    // Read again on open.
+    second.reopen();
+    const rows = await screen.findAllByTestId("share-row");
+    expect(rows).toHaveLength(2);
+    expect(within(rows[0]!).getByText(/until/)).toBeTruthy();
+    // cy made the first; the second is eve's, and cy neither recorded the meeting nor owns the workspace.
+    expect(within(rows[1]!).queryByRole("button", { name: "Stop sharing" })).toBeNull();
+    fireEvent.click(within(rows[0]!).getByRole("button", { name: "Stop sharing" }));
+    await waitFor(() => expect(screen.getAllByTestId("share-row")).toHaveLength(1));
+    expect(second.sent.find((s) => s.method === "stopSharing")?.args).toEqual({ shareId: ID });
+  });
+});
+
+describe("turning public sharing on", () => {
+  it("lets the owner make the workspace's link with a passkey, then share", async () => {
+    const { core, sent } = setup({ enabled: false, isOwner: true });
+    const off = await screen.findByTestId("share-off");
+    expect(within(off).getByText("Public sharing is off in this workspace")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Share$/ })).toBeNull();
+    fireEvent.click(within(off).getByRole("button", { name: /Turn on public sharing/ }));
+    expect(await shareButton()).toBeTruthy();
+    expect(core.create).toHaveBeenCalledWith(APP);
+    expect(sent.find((s) => s.method === "setShareLink")?.args).toEqual({ link: "11".repeat(32), token: TOKEN, expiresAt: "0" });
+    expect(screen.getByRole("button", { name: "Turn off public sharing" })).toBeTruthy();
+  });
+
+  it("takes the link back at core when the workspace does not record it", async () => {
+    const { core } = setup({
+      enabled: false,
+      isOwner: true,
+      handlers: {
+        setShareLink: () => {
+          throw Object.assign(new Error("x"), { appCode: "Forbidden", fields: { message: "only the workspace's owner may turn public sharing on or off" } });
+        },
+      },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: /Turn on public sharing/ }));
+    expect((await screen.findByTestId("share-error")).textContent).toMatch(/only the workspace's owner/i);
+    expect(core.revoke).toHaveBeenCalledWith(APP, "11".repeat(32));
+  });
+
+  it("says when the organization does not allow public links", async () => {
+    setup({
+      enabled: false,
+      isOwner: true,
+      core: {
+        create: vi.fn(async () => {
+          throw new CalimeroError(409, "PUBLIC_LINKS_OFF", "public links are off");
+        }),
+        revoke: vi.fn(),
+      },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: /Turn on public sharing/ }));
+    expect((await screen.findByTestId("share-error")).textContent).toBe(
+      "Public links are off for this organization; its owner can allow them in Calimero Home.",
+    );
+  });
+
+  it("tells anyone else that the owner has to turn it on", async () => {
+    setup({ enabled: false, isOwner: false });
+    const off = await screen.findByTestId("share-off");
+    expect(within(off).getByText(/owner has to turn it on/)).toBeTruthy();
+    expect(within(off).queryByRole("button")).toBeNull();
+  });
+
+  it("lets the owner turn it off, revoking the link at core", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    const { core, sent } = setup({ isOwner: true });
+    fireEvent.click(await screen.findByRole("button", { name: "Turn off public sharing" }));
+    expect(await screen.findByTestId("share-off")).toBeTruthy();
+    expect(sent.some((s) => s.method === "clearShareLink")).toBe(true);
+    expect(core.revoke).toHaveBeenCalledWith(APP, "11".repeat(32));
+    confirm.mockRestore();
   });
 });

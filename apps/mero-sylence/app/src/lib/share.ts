@@ -1,318 +1,172 @@
-import { asPlatform, formatClock, formatWhen, platformName, type Platform } from "./transcript";
+import { ConfirmCancelled, ConfirmPromptBlocked, newVisitorSeed } from "@calimero-network/mero-js";
+import type { SharedExcerpt, SharedLine } from "../generated/client";
+import type { MeroSylenceClient } from "../sylenceApi";
+import { formatClock, formatWhen, platformName } from "./transcript";
 
 /**
- * A shared excerpt: a few transcript lines anyone can read without an account.
+ * A shared excerpt: lines someone picked from a meeting, stored in the
+ * workspace, that anyone with its address can read without an account.
  *
- * Nothing is stored anywhere. The excerpt is JSON, deflated where the browser
- * can (`CompressionStream`), base64url-encoded and put in the link's fragment
- * (`…/#/s/<payload>`). Browsers never send a fragment to a server, so the
- * lines only ever exist in the link and in the browsers that open it.
- *
- * What goes in is only what the person chose: the lines' text, and optionally
- * speaker names, the title and date, timestamps and the call platform. Never
- * ids, account keys, call links or audio — the schema has no place for them,
- * and `decodeExcerpt` refuses anything it does not know.
+ * The workspace has one share link, one of core's public links of the app
+ * instance, which its owner turns on with a passkey (`lib/shareLinks.ts`).
+ * A share is a snapshot the contract keeps (`shareLines`), with a random id;
+ * its address is `<origin><base>#/s/<appId>/<token>/<shareId>`. A browser
+ * never sends the fragment to the server that serves the page, so the token
+ * and the id reach only the cluster. The reader's page calls the workspace as
+ * the link's anonymous visitor and can call one method, `sharedExcerpt`.
+ * Core limits each visitor's calls a minute; the contract limits how many
+ * shares an account makes.
  */
 
-/** The payload format; a link from a newer release says so instead of rendering wrong. */
-export const EXCERPT_VERSION = 1;
-/** At most this many lines in one link. */
-export const MAX_LINES = 200;
-/** At most this many characters of payload: links much longer break in chat apps and mail. */
-export const MAX_ENCODED = 12_000;
-/** Decompressed JSON is never read past this (a crafted link cannot make the page inflate gigabytes). */
-const MAX_JSON_BYTES = 512 * 1024;
-const MAX_TEXT = 4_000;
-const MAX_TITLE = 200;
-const MAX_NAME = 80;
-const MAX_SPEAKERS = 64;
-const MAX_MS = 1_000 * 60 * 60 * 24 * 7;
-/** Payload prefixes: `z` deflate-raw, `j` plain JSON (a browser without CompressionStream). */
-const DEFLATED = "z";
-const PLAIN = "j";
+/** At most this many lines in one share (the contract's limit). */
+export const MAX_LINES = 500;
+/** Lines one `sharedLines` page holds (the contract's most). */
+export const PAGE_LINES = 200;
+/** Shares one account may make in a clock hour (the contract's limit). */
+export const SHARES_PER_HOUR = 30;
+/** After each share, the Share button rests this long. */
+export const SHARE_COOLDOWN_MS = 3_000;
+/** After core's `429`, the reader's Try again waits this long. */
+export const RETRY_AFTER_MS = 60_000;
+/** The label core keeps on the workspace's share link. */
+export const SHARE_LINK_LABEL = "Sylence shared excerpts";
+/** Calls one reader may make through the share link a minute. */
+export const SHARE_LINK_RATE = 30;
 
-export interface ExcerptSpeaker {
-  /** Absent when names were left out: the page says "Speaker 1". */
-  name?: string;
-  /** Index into the speaker palette (`speakerColor`), as the meeting page coloured them. */
-  color: number;
-}
-
-export interface ExcerptLine {
-  /** Index into `speakers`. */
-  s: number;
-  /** Start, in ms from the beginning of the call; absent when timestamps were left out. */
-  t?: number;
-  /** What was said. */
-  x: string;
-}
-
-export interface Excerpt {
-  v: typeof EXCERPT_VERSION;
-  title?: string;
-  /** When the call started, epoch ms. */
-  at?: number;
-  platform?: Platform;
-  speakers: ExcerptSpeaker[];
-  lines: ExcerptLine[];
-}
+/** How long a new share lives. */
+export const SHARE_LIFETIMES = [
+  { days: 7, label: "7 days" },
+  { days: 30, label: "30 days" },
+  { days: 0, label: "Until stopped" },
+] as const;
 
 export interface ShareInclude {
   names: boolean;
-  /** Meeting title and date. */
-  title: boolean;
   timestamps: boolean;
-  platform: boolean;
 }
 
-export const DEFAULT_INCLUDE: ShareInclude = { names: true, title: true, timestamps: true, platform: true };
+export const DEFAULT_INCLUDE: ShareInclude = { names: true, timestamps: true };
 
 /** One line as the meeting page holds it. */
 export interface SourceLine {
+  seq: number;
   startMs: number;
   text: string;
   /** Stable speaker key (`speakerKey`). */
   label: string;
 }
 
+export type { SharedLine };
+
+/** A share as its page shows it: the heading and every line. */
+export interface Excerpt {
+  title: string;
+  platform: string;
+  startedAt: string;
+  /** How the sharer is named; may be empty. */
+  sharedBy: string;
+  /** Epoch ms as a string; "0" until stopped. */
+  expiresAt: string;
+  /** Who spoke, in the order they first did; a line's `voice` indexes it. */
+  speakers: string[];
+  lines: SharedLine[];
+}
+
 /**
- * The excerpt for `lines` (in the order given) with only what `include` allows.
- * `nameOf` and `colorOf` are the meeting page's: the shared page reads the same.
+ * What the contract will store for `lines`, worked out here for the dialog's
+ * preview: call order, speakers numbered by who spoke first, "Speaker N" when
+ * names are left out, no minute when times are.
  */
-export function buildExcerpt({
+export function previewExcerpt({
   meeting,
   lines,
   nameOf,
-  colorOf,
   include,
 }: {
   meeting: { title: string; startedAt: string | number; platform: string };
   lines: readonly SourceLine[];
   nameOf: (label: string) => string;
-  colorOf: (label: string) => number;
   include: ShareInclude;
 }): Excerpt {
-  const speakers: ExcerptSpeaker[] = [];
-  const index = new Map<string, number>();
-  const out: ExcerptLine[] = [];
-  for (const line of lines) {
-    let s = index.get(line.label);
-    if (s === undefined) {
-      s = speakers.length;
-      index.set(line.label, s);
-      const color = clampColor(colorOf(line.label));
-      const name = include.names ? clip(nameOf(line.label), MAX_NAME) : "";
-      speakers.push(name ? { name, color } : { color });
-    }
-    const x = clip(line.text, MAX_TEXT);
-    out.push(include.timestamps ? { s, t: Math.max(0, Math.min(MAX_MS, Math.round(line.startMs))), x } : { s, x });
-  }
-  const excerpt: Excerpt = { v: EXCERPT_VERSION, speakers, lines: out };
-  if (include.title) {
-    const title = clip(meeting.title, MAX_TITLE);
-    if (title) excerpt.title = title;
-    const at = Number(meeting.startedAt);
-    if (Number.isFinite(at) && at > 0) excerpt.at = Math.round(at);
-  }
-  if (include.platform) excerpt.platform = asPlatform(meeting.platform);
-  return excerpt;
+  const keys: string[] = [];
+  const speakers: string[] = [];
+  const out: SharedLine[] = [...lines]
+    .sort((a, b) => a.startMs - b.startMs || a.seq - b.seq)
+    .map((line) => {
+      let voice = keys.indexOf(line.label);
+      if (voice < 0) {
+        voice = keys.push(line.label) - 1;
+        speakers.push(include.names ? nameOf(line.label) : `Speaker ${voice + 1}`);
+      }
+      return { voice, startMs: include.timestamps ? line.startMs : null, text: line.text };
+    });
+  return { title: meeting.title, platform: meeting.platform, startedAt: String(meeting.startedAt), sharedBy: "", expiresAt: "0", speakers, lines: out };
 }
 
-function clip(s: string, max: number): string {
-  const t = s.replace(/\s+/g, " ").trim();
-  return [...t].length > max ? [...t].slice(0, max).join("") : t;
+/** A speaker's name in an excerpt. */
+export function speakerOf(excerpt: Pick<Excerpt, "speakers">, voice: number): string {
+  return excerpt.speakers[voice] ?? `Speaker ${voice + 1}`;
 }
-
-function clampColor(n: number): number {
-  return Number.isInteger(n) && n >= 0 && n < 8 ? n : 7;
-}
-
-// ── encode / decode ────────────────────────────────────────────────────────
-
-export class ExcerptError extends Error {
-  constructor(
-    message: string,
-    /** `too-long`: too many lines or too big a link; `newer`: made by a newer Sylence; `broken`: anything else. */
-    readonly kind: "too-long" | "newer" | "broken" | "unsupported",
-  ) {
-    super(message);
-    this.name = "ExcerptError";
-  }
-}
-
-const canDeflate = () => typeof CompressionStream === "function" && typeof DecompressionStream === "function";
 
 /**
- * The excerpt as a link payload. Throws `ExcerptError("too-long")` past
- * `MAX_LINES` lines or `MAX_ENCODED` characters.
+ * Reads share `shareId` as the link's visitor: its heading, then its lines a
+ * page at a time, one call after another (500 lines are three calls).
  */
-export async function encodeExcerpt(excerpt: Excerpt, { compress = canDeflate() }: { compress?: boolean } = {}): Promise<string> {
-  if (excerpt.lines.length > MAX_LINES) {
-    throw new ExcerptError(`A link holds at most ${MAX_LINES} lines; ${excerpt.lines.length} are selected.`, "too-long");
+export async function loadExcerpt(
+  client: Pick<MeroSylenceClient, "sharedExcerpt" | "sharedLines">,
+  shareId: string,
+): Promise<Excerpt> {
+  const head: SharedExcerpt = await client.sharedExcerpt({ shareId });
+  const lines: SharedLine[] = [];
+  while (lines.length < head.lines) {
+    const page = await client.sharedLines({ shareId, offset: lines.length, limit: PAGE_LINES });
+    if (!page.length) break;
+    lines.push(...page);
   }
-  // Re-validated, so a link the app makes is always one it can open.
-  const checked = validateExcerpt(JSON.parse(JSON.stringify(excerpt)) as unknown);
-  const json = new TextEncoder().encode(JSON.stringify(checked));
-  const payload = compress ? DEFLATED + toBase64Url(await pipe(json, new CompressionStream("deflate-raw"))) : PLAIN + toBase64Url(json);
-  if (payload.length > MAX_ENCODED) {
-    throw new ExcerptError("These lines make too long a link. Select fewer lines, or leave something out.", "too-long");
-  }
-  return payload;
-}
-
-/** The excerpt in a link payload, validated. Throws `ExcerptError` for anything else. */
-export async function decodeExcerpt(payload: string): Promise<Excerpt> {
-  // A little slack over MAX_ENCODED for links made by browsers that could not compress.
-  if (!payload || payload.length > MAX_ENCODED * 2 || !/^[zj][A-Za-z0-9_-]+$/.test(payload)) {
-    throw new ExcerptError("This link is incomplete or was changed.", "broken");
-  }
-  let bytes: Uint8Array;
-  try {
-    bytes = fromBase64Url(payload.slice(1));
-  } catch {
-    throw new ExcerptError("This link is incomplete or was changed.", "broken");
-  }
-  if (payload[0] === DEFLATED) {
-    if (typeof DecompressionStream !== "function") {
-      throw new ExcerptError("This browser cannot open compressed links. Try a current Chrome, Edge, Firefox or Safari.", "unsupported");
-    }
-    try {
-      bytes = await pipe(bytes, new DecompressionStream("deflate-raw"), MAX_JSON_BYTES);
-    } catch {
-      throw new ExcerptError("This link is incomplete or was changed.", "broken");
-    }
-  } else if (bytes.length > MAX_JSON_BYTES) {
-    throw new ExcerptError("This link is incomplete or was changed.", "broken");
-  }
-  let data: unknown;
-  try {
-    data = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
-  } catch {
-    throw new ExcerptError("This link is incomplete or was changed.", "broken");
-  }
-  return validateExcerpt(data);
-}
-
-/** `data` as an `Excerpt`, or `ExcerptError`: exact keys, types and bounds only. */
-export function validateExcerpt(data: unknown): Excerpt {
-  const bad = (): never => {
-    throw new ExcerptError("This link is incomplete or was changed.", "broken");
+  return {
+    title: head.title,
+    platform: head.platform,
+    startedAt: head.startedAt,
+    sharedBy: head.sharedBy,
+    expiresAt: head.expiresAt,
+    speakers: head.speakers,
+    lines,
   };
-  if (!isRecord(data)) return bad();
-  if (typeof data.v === "number" && Number.isInteger(data.v) && data.v > EXCERPT_VERSION) {
-    throw new ExcerptError("This excerpt was shared from a newer version of Sylence. Reload the page to open it.", "newer");
-  }
-  if (data.v !== EXCERPT_VERSION) return bad();
-  onlyKeys(data, ["v", "title", "at", "platform", "speakers", "lines"], bad);
-  const out: Excerpt = { v: EXCERPT_VERSION, speakers: [], lines: [] };
-  if (data.title !== undefined) {
-    if (!isText(data.title, MAX_TITLE) || !data.title) return bad();
-    out.title = data.title;
-  }
-  if (data.at !== undefined) {
-    if (typeof data.at !== "number" || !Number.isSafeInteger(data.at) || data.at <= 0) return bad();
-    out.at = data.at;
-  }
-  if (data.platform !== undefined) {
-    if (typeof data.platform !== "string" || asPlatform(data.platform) !== data.platform) return bad();
-    out.platform = data.platform as Platform;
-  }
-  if (!Array.isArray(data.speakers) || data.speakers.length > MAX_SPEAKERS) return bad();
-  for (const sp of data.speakers as unknown[]) {
-    if (!isRecord(sp)) return bad();
-    onlyKeys(sp, ["name", "color"], bad);
-    if (typeof sp.color !== "number" || clampColor(sp.color) !== sp.color) return bad();
-    if (sp.name !== undefined && (!isText(sp.name, MAX_NAME) || !sp.name)) return bad();
-    out.speakers.push(sp.name === undefined ? { color: sp.color } : { name: sp.name as string, color: sp.color });
-  }
-  if (!Array.isArray(data.lines) || data.lines.length === 0 || data.lines.length > MAX_LINES) return bad();
-  for (const line of data.lines as unknown[]) {
-    if (!isRecord(line)) return bad();
-    onlyKeys(line, ["s", "t", "x"], bad);
-    if (typeof line.s !== "number" || !Number.isInteger(line.s) || line.s < 0 || line.s >= out.speakers.length) return bad();
-    if (line.t !== undefined && (typeof line.t !== "number" || !Number.isInteger(line.t) || line.t < 0 || line.t > MAX_MS)) return bad();
-    if (!isText(line.x, MAX_TEXT)) return bad();
-    out.lines.push(line.t === undefined ? { s: line.s, x: line.x as string } : { s: line.s, t: line.t, x: line.x as string });
-  }
-  return out;
 }
 
-function isRecord(v: unknown): v is Record<string, unknown> {
-  return typeof v === "object" && v !== null && !Array.isArray(v);
-}
-
-function isText(v: unknown, max: number): v is string {
-  return typeof v === "string" && [...v].length <= max;
-}
-
-function onlyKeys(o: Record<string, unknown>, keys: readonly string[], bad: () => never): void {
-  for (const k of Object.keys(o)) if (!keys.includes(k)) bad();
-}
-
-/** `bytes` through a (de)compression stream; refuses output past `limit` bytes. */
-async function pipe(bytes: Uint8Array, transform: CompressionStream | DecompressionStream, limit = Infinity): Promise<Uint8Array> {
-  const source = new ReadableStream<Uint8Array>({
-    start(c) {
-      c.enqueue(bytes);
-      c.close();
-    },
+/** The indexes of the lines whose text or speaker holds `query` (any case), among the speakers not hidden. */
+export function filterLines(excerpt: Excerpt, query: string, hidden: ReadonlySet<number> = new Set()): number[] {
+  const q = query.trim().toLocaleLowerCase();
+  const out: number[] = [];
+  excerpt.lines.forEach((line, i) => {
+    if (hidden.has(line.voice)) return;
+    if (q && !line.text.toLocaleLowerCase().includes(q) && !speakerOf(excerpt, line.voice).toLocaleLowerCase().includes(q)) return;
+    out.push(i);
   });
-  const reader = source.pipeThrough(transform as unknown as ReadableWritablePair<Uint8Array, Uint8Array>).getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.length;
-    if (size > limit) {
-      await reader.cancel();
-      throw new Error("too large");
-    }
-    chunks.push(value);
-  }
-  const out = new Uint8Array(size);
+  return out;
+}
+
+/** `text` cut where it holds `query` (any case): the pieces to wrap in `<mark>` are `hit`. */
+export function markParts(text: string, query: string): { text: string; hit: boolean }[] {
+  const q = query.trim().toLocaleLowerCase();
+  if (!q) return [{ text, hit: false }];
+  const lower = text.toLocaleLowerCase();
+  const parts: { text: string; hit: boolean }[] = [];
   let at = 0;
-  for (const c of chunks) {
-    out.set(c, at);
-    at += c.length;
+  for (let i = lower.indexOf(q); i >= 0 && q.length; i = lower.indexOf(q, at)) {
+    if (i > at) parts.push({ text: text.slice(at, i), hit: false });
+    parts.push({ text: text.slice(i, i + q.length), hit: true });
+    at = i + q.length;
   }
-  return out;
-}
-
-export function toBase64Url(bytes: Uint8Array): string {
-  let bin = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
-
-export function fromBase64Url(s: string): Uint8Array {
-  const b64 = s.replace(/-/g, "+").replace(/_/g, "/");
-  const bin = atob(b64 + "=".repeat((4 - (b64.length % 4)) % 4));
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-  return out;
-}
-
-// ── links and text ─────────────────────────────────────────────────────────
-
-/**
- * The public link for a payload: this page's own origin and release path, so
- * it opens the same Sylence (a local dev origin gives a local link).
- */
-export function shareUrl(payload: string, origin: string, base: string): string {
-  const path = base.startsWith("/") ? base : `/${base}`;
-  return `${origin}${path.endsWith("/") ? path : `${path}/`}#/s/${payload}`;
-}
-
-/** A speaker's name in an excerpt: theirs, or "Speaker N" when names were left out. */
-export function excerptName(excerpt: Excerpt, s: number): string {
-  return excerpt.speakers[s]?.name ?? `Speaker ${s + 1}`;
+  if (at < text.length) parts.push({ text: text.slice(at), hit: false });
+  return parts;
 }
 
 /** The excerpt as plain text: a heading, then `[0:12] Eve: …` per line. */
 export function excerptText(excerpt: Excerpt): string {
-  const head = [excerpt.title, excerpt.at ? formatWhen(excerpt.at) : "", excerpt.platform ? platformName(excerpt.platform) : ""].filter(Boolean);
-  const body = excerpt.lines.map((l) => `${l.t !== undefined ? `[${formatClock(l.t)}] ` : ""}${excerptName(excerpt, l.s)}: ${l.x}`);
+  const at = Number(excerpt.startedAt);
+  const head = [excerpt.title, at > 0 ? formatWhen(at) : "", platformName(excerpt.platform)].filter(Boolean);
+  const body = excerpt.lines.map((l) => `${l.startMs !== null ? `[${formatClock(l.startMs)}] ` : ""}${speakerOf(excerpt, l.voice)}: ${l.text}`);
   return [...(head.length ? [head.join(" · "), ""] : []), ...body].join("\n");
 }
 
@@ -322,6 +176,142 @@ export function faceInitials(name: string): string {
   if (!words.length) return "?";
   if (words.length === 1) return [...words[0]!][0]!.toUpperCase();
   return ([...words[0]!][0]! + [...words[1]!][0]!).toUpperCase();
+}
+
+// ── addresses ──────────────────────────────────────────────────────────────
+
+export interface ShareTarget {
+  /** The workspace: an app instance id. */
+  app: string;
+  /** The share link's token. */
+  token: string;
+  /** The share: 16 bytes, hex. */
+  shareId: string;
+}
+
+const APP_ID = /^[A-Za-z0-9_-]{1,64}$/;
+// A token is `pl_` and 32 bytes, base64url; it travels in a `vis1.` bearer
+// split on dots, so it never holds one.
+const TOKEN = /^[A-Za-z0-9_-]{16,128}$/;
+const SHARE_ID = /^[0-9a-f]{32}$/;
+
+/** A share's address: this page's own origin and release path, so it opens the same Sylence. */
+export function shareUrl(target: ShareTarget, origin: string, base: string): string {
+  const path = base.startsWith("/") ? base : `/${base}`;
+  return `${origin.replace(/\/+$/, "")}${path.endsWith("/") ? path : `${path}/`}#/s/${target.app}/${target.token}/${target.shareId}`;
+}
+
+/** The target in what follows `#/s/`, or null for anything that is not a whole one. */
+export function parseShareParts(parts: readonly string[]): ShareTarget | null {
+  if (parts.length !== 3) return null;
+  const [app, token, shareId] = parts as [string, string, string];
+  if (!APP_ID.test(app) || !TOKEN.test(token) || !SHARE_ID.test(shareId)) return null;
+  return { app, token, shareId };
+}
+
+// ── refusals ───────────────────────────────────────────────────────────────
+
+const statusOf = (e: unknown) => (e as { status?: unknown } | null)?.status;
+const codeOf = (e: unknown) => {
+  const c = (e as { code?: unknown; body?: { code?: unknown } } | null) ?? null;
+  return typeof c?.code === "string" ? c.code : typeof c?.body?.code === "string" ? c.body.code : "";
+};
+const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+export type ReaderRefusal = { kind: "gone" | "rate" | "offline" | "other"; message: string };
+
+/** What a reader is told when the excerpt does not open, in their words rather than the cluster's. */
+export function readerRefusal(e: unknown): ReaderRefusal {
+  const status = statusOf(e);
+  // Core's per-visitor rate (`429 TOO_MANY_VISITS`).
+  if (status === 429 || /TOO_MANY_VISITS/.test(codeOf(e))) {
+    return { kind: "rate", message: "Too many tries, wait a minute." };
+  }
+  // The contract's one word for an unknown, stopped or expired share; core's
+  // 401 for a revoked or expired link, 403 for anything a link may not do.
+  if (/no longer works/i.test(messageOf(e)) || status === 401 || status === 403 || status === 404) {
+    return { kind: "gone", message: "This link no longer works. Ask whoever shared it for a new one." };
+  }
+  if (e instanceof TypeError) return { kind: "offline", message: "Could not reach Sylence. Check your connection and try again." };
+  return { kind: "other", message: "This excerpt could not be opened right now." };
+}
+
+/** What a member is told when sharing, or turning it on, is refused. */
+export function shareRefusal(e: unknown): string {
+  const status = statusOf(e);
+  const code = codeOf(e);
+  const why = messageOf(e);
+  if (e instanceof ConfirmCancelled) return "The passkey step was cancelled; nothing changed.";
+  if (e instanceof ConfirmPromptBlocked) return "The browser blocked the passkey prompt. Click to try again.";
+  if (code === "PUBLIC_LINKS_OFF" || (status === 409 && /PUBLIC_LINKS_OFF|public links/i.test(why))) {
+    return "Public links are off for this organization; its owner can allow them in Calimero Home.";
+  }
+  if (code === "FEATURE_NOT_ACTIVE" || /FEATURE_NOT_ACTIVE/.test(why)) {
+    return "This Calimero cluster does not support public links yet.";
+  }
+  if (status === 403 && !(e as { appCode?: unknown }).appCode) {
+    return "Only someone who manages this workspace's access can turn public sharing on.";
+  }
+  if (status === 429) return "Too many tries, wait a minute.";
+  if (/this hour/.test(why)) return `You have shared ${SHARES_PER_HOUR} times this hour. Try again later.`;
+  return why.charAt(0).toUpperCase() + why.slice(1);
+}
+
+// ── how often this browser shares ──────────────────────────────────────────
+
+const HOUR_MS = 3_600_000;
+let sharedAt: number[] = [];
+
+/** Shares made from this page in the current clock hour (the contract counts the same way). */
+export function sharesThisHour(now = Date.now()): number {
+  const hour = Math.floor(now / HOUR_MS);
+  sharedAt = sharedAt.filter((t) => Math.floor(t / HOUR_MS) === hour);
+  return sharedAt.length;
+}
+
+export function noteShare(now = Date.now()): void {
+  sharesThisHour(now);
+  sharedAt.push(now);
+}
+
+/** For tests. */
+export function resetShareCount(): void {
+  sharedAt = [];
+}
+
+// ── the reader's key ───────────────────────────────────────────────────────
+
+const SEED_KEY = "sylence/visitor-seed";
+
+const hex = (bytes: Uint8Array) => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+
+/**
+ * This browser's visitor seed, kept in local storage so a reader stays one
+ * visitor across visits (core counts its rate per visitor); new when there is
+ * none or no storage.
+ */
+export function visitorSeed(storage: Pick<Storage, "getItem" | "setItem"> | null = safeLocalStorage()): Uint8Array {
+  try {
+    const kept = storage?.getItem(SEED_KEY);
+    if (kept && /^[0-9a-f]{64}$/.test(kept)) return Uint8Array.from(kept.match(/../g)!, (b) => parseInt(b, 16));
+  } catch {
+    // No storage: a new visitor each visit.
+  }
+  const seed = newVisitorSeed();
+  try {
+    storage?.setItem(SEED_KEY, hex(seed));
+  } catch {
+    // Kept for this visit only.
+  }
+  return seed;
+}
+
+function safeLocalStorage(): Storage | null {
+  try {
+    return typeof localStorage === "undefined" ? null : localStorage;
+  } catch {
+    return null;
+  }
 }
 
 // ── selecting lines ────────────────────────────────────────────────────────
