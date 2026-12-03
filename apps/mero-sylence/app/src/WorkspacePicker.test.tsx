@@ -1,0 +1,108 @@
+/**
+ * Deleting a workspace from the picker, and from the extension's link
+ * (`#/w/<appId>/delete`): through the node's consent page with its
+ * organization, or not from here at all, never a call the node refuses.
+ */
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { WorkspaceDeletion } from "./lib/manage";
+
+vi.mock("@calimero-network/mero-react", () => ({ CreateWorkspaceDialog: () => null }));
+vi.mock("@calimero-apps/names", () => ({ lastUsedName: () => "", setOrgName: vi.fn(async () => undefined) }));
+vi.mock("@calimero-apps/passkey", async (orig) => ({
+  ...(await orig<typeof import("@calimero-apps/passkey")>()),
+  reviewRelease: () => null,
+  useResolvedSource: () => ({ source: null, pending: false }),
+}));
+vi.mock("./sessionContext", () => ({
+  useSignedIn: () => ({ client: CLIENT, source: { package: "com.calimero.sylence" }, accountId: "acc", passkey: () => ({}), after: () => undefined }),
+}));
+const CLIENT = { session: {} };
+vi.mock("./lib/orgs", () => ({
+  createWorkspaceInNewOrg: vi.fn(),
+  inviteUrl: () => null,
+  listOrgs: async () => [{ orgId: "o1", name: "Product team", role: "owner" }],
+  listWorkspaces: async () => [
+    { appId: "a1", name: "Standup", org: "o1", owner: "acc" },
+    { appId: "a2", name: "Sales", org: "o2", owner: "acc" },
+  ],
+}));
+const deletion = { plan: null as WorkspaceDeletion | null, homeUrl: null as string | null, error: null as string | null };
+const asked: unknown[] = [];
+vi.mock("./useWorkspaceDeletion", () => ({
+  useWorkspaceDeletion: (w: unknown) => {
+    asked.push(w);
+    return w ? deletion : { plan: null, homeUrl: null, error: null };
+  },
+  deleteConsentOptions: () => ({ returnTo: "https://sylence.example/" }),
+}));
+const deleteWorkspace = vi.fn(async () => undefined);
+const deleteWorkspaceOrg = vi.fn(async () => undefined);
+vi.mock("./lib/manage", async (orig) => ({
+  ...(await orig<typeof import("./lib/manage")>()),
+  deleteWorkspace: (...a: unknown[]) => deleteWorkspace(...(a as [])),
+  deleteWorkspaceOrg: (...a: unknown[]) => deleteWorkspaceOrg(...(a as [])),
+}));
+vi.mock("./useRecording", () => ({ forgetWorkspaceRecordings: vi.fn(async () => undefined) }));
+
+import { WorkspacePicker } from "./WorkspacePicker";
+
+beforeEach(() => {
+  Object.assign(deletion, { plan: null, homeUrl: null, error: null });
+  asked.length = 0;
+  deleteWorkspace.mockClear();
+  deleteWorkspaceOrg.mockClear();
+});
+afterEach(cleanup);
+
+function typeName(name: string) {
+  fireEvent.change(screen.getByLabelText(`Type ${name} to confirm`), { target: { value: name } });
+  fireEvent.click(screen.getByRole("button", { name: "Delete workspace" }));
+}
+
+describe("deleting a workspace from the picker", () => {
+  it("the extension's link opens that workspace's dialog; its sole org goes through the consent page", async () => {
+    deletion.plan = { how: "org", org: "o1", orgName: "Product team" };
+    render(<WorkspacePicker onOpen={() => {}} deleteAppId="a1" onDeleteClosed={() => {}} />);
+    expect(await screen.findByRole("heading", { name: "Delete Standup?" })).toBeTruthy();
+    expect(asked).toContainEqual({ appId: "a1", org: "o1" });
+    expect(screen.getByTestId("delete-org-note").textContent).toMatch(/“Product team” is deleted with it/);
+    typeName("Standup");
+    await waitFor(() => expect(deleteWorkspaceOrg).toHaveBeenCalledTimes(1));
+    expect(deleteWorkspaceOrg.mock.calls[0]).toEqual([
+      CLIENT,
+      { appId: "a1", name: "Standup" },
+      deletion.plan,
+      { returnTo: "https://sylence.example/" },
+    ]);
+    expect(deleteWorkspace).not.toHaveBeenCalled();
+  });
+
+  it("a shared org: no delete button, the way to Calimero Home instead", async () => {
+    deletion.plan = { how: "elsewhere", why: "shared", org: "o1", orgName: "Product team" };
+    deletion.homeUrl = "https://home.example/#/orgs/o1";
+    const closed = vi.fn();
+    render(<WorkspacePicker onOpen={() => {}} deleteAppId="a1" onDeleteClosed={closed} />);
+    expect(await screen.findByTestId("delete-elsewhere")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Delete workspace" })).toBeNull();
+    expect(screen.getByTestId("delete-in-home")).toBeTruthy();
+    fireEvent.click(screen.getAllByRole("button", { name: "Close" }).at(-1)!);
+    expect(closed).toHaveBeenCalledTimes(1);
+  });
+
+  it("unbound (a dev node): the direct delete, then the dialog closes", async () => {
+    deletion.plan = { how: "direct" };
+    const closed = vi.fn();
+    render(<WorkspacePicker onOpen={() => {}} deleteAppId="a2" onDeleteClosed={closed} />);
+    expect(await screen.findByRole("heading", { name: "Delete Sales?" })).toBeTruthy();
+    typeName("Sales");
+    await waitFor(() => expect(deleteWorkspace).toHaveBeenCalledWith(CLIENT, "a2"));
+    await waitFor(() => expect(closed).toHaveBeenCalledTimes(1));
+    expect(deleteWorkspaceOrg).not.toHaveBeenCalled();
+  });
+
+  it("a link to a workspace not in the list says so", async () => {
+    render(<WorkspacePicker onOpen={() => {}} deleteAppId="gone" />);
+    expect((await screen.findByTestId("delete-missing")).textContent).toMatch(/deleted already/);
+  });
+});

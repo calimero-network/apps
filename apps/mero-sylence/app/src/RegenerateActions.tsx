@@ -16,6 +16,7 @@ import {
   type WriterWorker,
 } from "./lib/regenerateActions";
 import { Callout, Icon } from "./ui";
+import { useModelConsent, type MissingModels } from "./useModelConsent";
 
 const defaultWorker = (): WriterWorker => new Worker(new URL("./ai/insights.worker.ts", import.meta.url), { type: "module" });
 const hasWebGpu = () => typeof navigator !== "undefined" && "gpu" in navigator;
@@ -42,6 +43,7 @@ export function RegenerateActions({
   webgpu = hasWebGpu,
   model = AI_MODEL,
   waitMs = NEAR_AI_WAIT_MS,
+  modelsMissing,
 }: {
   workspace: Pick<Workspace, "act"> & Partial<Pick<Workspace, "subscribe">>;
   meetingId: string;
@@ -53,7 +55,10 @@ export function RegenerateActions({
   webgpu?: () => boolean;
   model?: string;
   waitMs?: number;
+  /** Which models still need downloading (lib/storedModels.ts); a test passes its own. */
+  modelsMissing?: MissingModels;
 }) {
+  const consent = useModelConsent(modelsMissing);
   const [state, setState] = useState<State>({ phase: "idle" });
   const [engine, setEngine] = useState<AnalyzeWith>(getAnalyzeWith);
   const worker = useRef<WriterWorker | null>(null);
@@ -100,6 +105,13 @@ export function RegenerateActions({
       let how = "the Smart notes model";
       if (webgpu()) {
         const writer = pickWriter((navigator as { deviceMemory?: number }).deviceMemory);
+        // The notes model downloads only once approved; Cancel leaves the action items as they are.
+        const approved = await consent.confirm([WRITERS[writer].repo]);
+        if (!live()) return;
+        if (!approved) {
+          setState({ phase: "idle" });
+          return;
+        }
         const cached = await isModelStored(WRITERS[writer].repo).catch(() => false);
         if (!live()) return;
         const loading = cached ? "Loading the notes model" : `Downloading the notes model (${WRITERS[writer].sizeMb} MB, once)`;
@@ -162,6 +174,7 @@ export function RegenerateActions({
               {state.message}
             </p>
           ))}
+        {consent.dialog}
       </>
     );
   }
@@ -226,6 +239,7 @@ export function RegenerateActions({
           <Refresh size={14} aria-hidden="true" /> Replace action items
         </button>
       </div>
+      {consent.dialog}
     </div>
   );
 }

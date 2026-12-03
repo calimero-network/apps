@@ -82,3 +82,24 @@ export async function isModelStored(repo: string, store: CacheStorage | undefine
     return false;
   }
 }
+
+/**
+ * Which of `repos` are not in this browser yet (no `.onnx` weights cached), in
+ * the order given; the cache is opened once. Every repo where Cache Storage is
+ * unavailable.
+ */
+export async function missingModels(repos: readonly string[], store: CacheStorage | undefined = globalThis.caches): Promise<string[]> {
+  const wanted = [...new Set(repos)];
+  if (!store) return wanted;
+  try {
+    const cache = await store.open(CACHE);
+    const stored = new Set<string>();
+    for (const r of await cache.keys()) {
+      const repo = repoOf(r.url);
+      if (repo && /\.onnx(_data)?$/.test(new URL(r.url).pathname)) stored.add(repo);
+    }
+    return wanted.filter((repo) => !stored.has(repo));
+  } catch {
+    return wanted;
+  }
+}

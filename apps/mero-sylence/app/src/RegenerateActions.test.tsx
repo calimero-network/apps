@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ActionView, SegmentView } from "./sylenceApi";
 import type { FromInsightsWorker, ToInsightsWorker } from "./ai/insightsProtocol";
@@ -58,6 +58,7 @@ describe("Regenerate action items", () => {
         writers={["bob"]}
         webgpu={() => true}
         createWorker={notesWorker("SUMMARY:\nDeck talk.\nACTION ITEMS:\n- Send the deck | Eve | Friday\n- Book the venue | - | -")}
+        modelsMissing={async () => []}
       />,
     );
     fireEvent.click(screen.getByTestId("regenerate-actions"));
@@ -80,6 +81,42 @@ describe("Regenerate action items", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByTestId("regenerate-confirm")).toBeNull();
     expect(fake.sent).toEqual([]);
+  });
+
+  it("asks before downloading the notes model: Cancel changes nothing, Download and continue writes them", async () => {
+    const fake = fakeWorkspace({ removeAction: () => null, addAction: () => "new" });
+    const createWorker = vi.fn(notesWorker("SUMMARY:\nDeck talk.\nACTION ITEMS:\n- Send the deck | Eve | Friday"));
+    render(
+      <RegenerateActions
+        workspace={fake.workspace}
+        meetingId="m1"
+        actions={actions}
+        segments={segments}
+        writers={["bob"]}
+        webgpu={() => true}
+        createWorker={createWorker}
+        modelsMissing={async (repos) => [...repos]}
+      />,
+    );
+    fireEvent.click(screen.getByTestId("regenerate-actions"));
+    fireEvent.click(screen.getByRole("button", { name: /Replace action items/ }));
+    let dialog = await screen.findByRole("dialog", { name: "Download a model to this browser?" });
+    expect(dialog.textContent).toMatch(/Profiles and notes · Qwen2\.5/);
+    expect(within(dialog).getByRole("link").getAttribute("href")).toMatch(/^https:\/\/huggingface\.co\/onnx-community\/Qwen2\.5-[\d.]+B-Instruct\/tree\/[0-9a-f]{40}$/);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(createWorker).not.toHaveBeenCalled();
+    expect(fake.sent).toEqual([]);
+    expect(screen.queryByTestId("regenerate-confirm")).toBeNull();
+    expect(screen.queryByTestId("regenerate-running")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    fireEvent.click(screen.getByTestId("regenerate-actions"));
+    fireEvent.click(screen.getByRole("button", { name: /Replace action items/ }));
+    dialog = await screen.findByRole("dialog", { name: "Download a model to this browser?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Download and continue" }));
+    expect(await screen.findByText(/Wrote 1 with the Smart notes model/)).toBeTruthy();
+    expect(createWorker).toHaveBeenCalledTimes(1);
   });
 
   it("matches phrases where there is no WebGPU for the notes model", async () => {

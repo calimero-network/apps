@@ -1,6 +1,6 @@
 import { appLabel as connectLabel } from "@calimero-apps/connect";
 import { describe, expect, it } from "vitest";
-import { DIRECTORY, PACKAGE, appLabel, appOrigin, clusterOrigin, compareVersions, isVersion, latestVersion, meetingLink, servedPage, workspaceLink } from "./appHost";
+import { DIRECTORY, PACKAGE, appLabel, appOrigin, clusterOrigin, compareVersions, deleteWorkspaceLink, isVersion, latestVersion, meetingLink, servedPage, workspaceLink } from "./appHost";
 
 const json = (body: unknown, status = 200) =>
   (async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch;
@@ -84,6 +84,8 @@ describe("app host", () => {
     expect(meetingLink(page, "app 1", "m1")).toBe("https://h.example/0.1.0/#/w/app%201/m/m1");
     expect(workspaceLink({ origin: "http://localhost:5173", version: null })).toBe("http://localhost:5173/");
     expect(workspaceLink(page, "a")).toBe("https://h.example/0.1.0/#/w/a");
+    expect(deleteWorkspaceLink(page, "a")).toBe("https://h.example/0.1.0/#/w/a/delete");
+    expect(deleteWorkspaceLink({ origin: "http://localhost:5173", version: null }, "a b")).toBe("http://localhost:5173/#/w/a%20b/delete");
   });
 });
 

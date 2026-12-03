@@ -71,7 +71,9 @@
   border-radius: 50%;
   border: 2px solid var(--surface);
   background: color-mix(in srgb, var(--spk, var(--spk-7)) 18%, var(--surface));
-  color: color-mix(in srgb, var(--spk, var(--spk-7)) 80%, var(--text));
+  /* Initials: the speaker hue pulled toward the page text, so they keep
+     4.5:1 on the tint in both themes (pure amber or green would not). */
+  color: color-mix(in srgb, var(--spk, var(--spk-7)) 55%, var(--text));
   font-size: 11.5px;
   font-weight: 650;
   letter-spacing: 0.02em;
@@ -209,11 +211,19 @@
 /* ── layout: two columns on wide screens ── */
 .meeting-page .meeting-grid {
   grid-template-columns: minmax(0, 1fr) 360px;
-  grid-template-rows: auto 1fr;
+  grid-template-rows: auto auto 1fr;
   grid-template-areas:
     "summary rail"
+    "charts rail"
     "transcript rail";
   gap: 16px 20px;
+}
+.meeting-charts-slot {
+  grid-area: charts;
+  min-width: 0;
+}
+.meeting-charts-slot > .card {
+  margin-bottom: 0;
 }
 .meeting-summary-slot {
   grid-area: summary;
@@ -268,6 +278,7 @@
     grid-template-areas:
       "summary"
       "rail"
+      "charts"
       "transcript";
   }
   .meeting-page .meeting-grid .meeting-rail {

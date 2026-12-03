@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FromSpeech, ToSpeech } from "./ai/speechProtocol";
 import type { DeviceInfo } from "./lib/device";
@@ -14,7 +14,12 @@ const lines = [
   { seq: 3, speaker: "you", name: "", startMs: 6_100, endMs: 7_000, text: "Hello" },
 ];
 
-function setup({ device = strong, hold = false, given = lines }: { device?: DeviceInfo; hold?: boolean; given?: typeof lines } = {}) {
+function setup({
+  device = strong,
+  hold = false,
+  given = lines,
+  missing = async () => [],
+}: { device?: DeviceInfo; hold?: boolean; given?: typeof lines; missing?: (repos: readonly string[]) => Promise<string[]> } = {}) {
   const named: { meetingId: string; names: { seq: number; name: string }[] }[] = [];
   const act = vi.fn(async (fn: (c: unknown) => Promise<unknown>) =>
     fn({ nameSegments: async (args: (typeof named)[number]) => (named.push(args), args.names.length) }),
@@ -56,6 +61,7 @@ function setup({ device = strong, hold = false, given = lines }: { device?: Devi
       decode={async () => ({ audio: new Float32Array(16_000 * 5), durationMs: 5_000 })}
       getRecording={async () => new Blob(["x"])}
       detect={async () => device}
+      modelsMissing={missing}
     />,
   );
   return { named, sent, terminate };
@@ -94,6 +100,28 @@ describe("Tell voices apart", () => {
     setup({ device: { ...strong, memoryGb: 2 } });
     await waitFor(() => expect(screen.getByRole("button", { name: /Tell voices apart/ })).toHaveProperty("disabled", true));
     expect(screen.getByText(/needs at least 4 GB/)).toBeTruthy();
+  });
+
+  it("asks before downloading the voice models: Cancel runs nothing, Download and continue runs them", async () => {
+    const { named, sent } = setup({ missing: async (repos) => [...repos] });
+    const button = screen.getByRole("button", { name: /Tell voices apart/ });
+    await waitFor(() => expect(button).toHaveProperty("disabled", false));
+    fireEvent.click(button);
+    let dialog = await screen.findByRole("dialog", { name: "Download a model to this browser?" });
+    expect(dialog.textContent).toContain("Telling voices apart · pyannote");
+    expect(dialog.textContent).toContain("Voice prints · WeSpeaker");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(sent).toEqual([]);
+    expect(screen.queryByTestId("voices-running")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /Tell voices apart/ }));
+    dialog = await screen.findByRole("dialog", { name: "Download a model to this browser?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Download and continue" }));
+    expect((await screen.findByTestId("voices-done")).textContent).toMatch(/Named 3 lines/);
+    expect(sent.map((m) => m.type)).toEqual(["voices"]);
+    expect(named).toHaveLength(1);
   });
 
   it("can be cancelled while it runs, and names nothing", async () => {

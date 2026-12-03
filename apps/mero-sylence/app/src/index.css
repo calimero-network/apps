@@ -36,6 +36,16 @@
   --warn-icon: #c2680a;
   --warn-soft: #fff7ea;
   --warn-line: #f5dcb0;
+  /* Text on a danger fill: white on the deep light-theme red. */
+  --on-danger: #ffffff;
+  /* Charts (charts.css): hairline grid, lane track, the single pace series,
+     and the diverging tone pair with its grey midpoint. */
+  --chart-grid: #efece6;
+  --chart-track: #f3f1ec;
+  --chart-pace: #6b6b75;
+  --chart-pos: #257de0;
+  --chart-mid: #d6d2c9;
+  --chart-neg: #ec4647;
   --focus: var(--coral);
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --shadow-sm: 0 1px 2px rgba(17, 17, 19, 0.04);
@@ -115,6 +125,13 @@
   --warn-icon: #f0a948;
   --warn-soft: #261b0c;
   --warn-line: #4a3414;
+  --on-danger: #1a0a0c;
+  --chart-grid: #232328;
+  --chart-track: #1f1f24;
+  --chart-pace: #9a9aa3;
+  --chart-pos: #338ced;
+  --chart-mid: #4a4a52;
+  --chart-neg: #eb6263;
   --shadow-sm: none;
   --shadow-float: 0 16px 40px -12px rgba(0, 0, 0, 0.6), 0 0 0 1px var(--border);
   --glass-tint: #f4f3f0;
@@ -140,10 +157,17 @@
     --danger: #fca5a5;
     --danger-soft: #2a1215;
     --danger-line: #4c1d22;
-  --warn: #f5c98a;
-  --warn-icon: #f0a948;
-  --warn-soft: #261b0c;
-  --warn-line: #4a3414;
+    --warn: #f5c98a;
+    --warn-icon: #f0a948;
+    --warn-soft: #261b0c;
+    --warn-line: #4a3414;
+    --on-danger: #1a0a0c;
+    --chart-grid: #232328;
+    --chart-track: #1f1f24;
+    --chart-pace: #9a9aa3;
+    --chart-pos: #338ced;
+    --chart-mid: #4a4a52;
+    --chart-neg: #eb6263;
     --shadow-sm: none;
     --shadow-float:
       0 16px 40px -12px rgba(0, 0, 0, 0.6), 0 0 0 1px var(--border);
@@ -468,7 +492,7 @@ button.icon-button {
 }
 button.danger {
   background: var(--danger);
-  color: #fff;
+  color: var(--on-danger);
 }
 button.ghost.danger-text,
 .menu-item.danger-text {
@@ -531,13 +555,14 @@ button.ghost.danger-text,
 }
 .btn.danger {
   background: var(--danger);
-  color: #fff;
+  color: var(--on-danger);
   border-color: transparent;
 }
-/* Its own hover: the generic one would paint a near-white fill under white text. */
+/* Its own hover: the generic one would paint a near-white fill under the text.
+   Mixing toward the page text darkens in light and lightens in dark. */
 .btn.danger:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--danger) 82%, #000);
-  color: #fff;
+  background: color-mix(in srgb, var(--danger) 86%, var(--text));
+  color: var(--on-danger);
 }
 .btn.danger-ghost {
   background: var(--surface);

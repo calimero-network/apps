@@ -468,6 +468,22 @@ button.row:hover:not(:disabled) {
 .row:disabled {
   cursor: default;
 }
+/* A workspace: choose it, or delete it on the Sylence page. */
+.ws-row {
+  display: flex;
+  align-items: center;
+  padding-right: 8px;
+}
+.ws-row + .ws-row {
+  border-top: 1px solid var(--line);
+}
+.ws-row .row {
+  min-width: 0;
+}
+.ws-row .ws-delete:hover {
+  background: var(--bad-bg);
+  color: var(--rec);
+}
 .row.card {
   border: 1px solid var(--line);
 }

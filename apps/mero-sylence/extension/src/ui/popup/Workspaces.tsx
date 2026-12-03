@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { AuthState, Workspace } from "../../lib/messages";
-import { AlertIcon, BackIcon, CheckIcon, ExternalIcon, RefreshIcon, Spinner } from "../icons";
+import { AlertIcon, BackIcon, CheckIcon, ExternalIcon, RefreshIcon, Spinner, TrashIcon } from "../icons";
 import { ask } from "../rpc";
 
 export function Workspaces({ auth, onDone, canClose = false }: { auth: AuthState; onDone: () => void; canClose?: boolean }) {
@@ -21,6 +21,18 @@ export function Workspaces({ auth, onDone, canClose = false }: { auth: AuthState
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Deleting takes the person's passkey on their node's own page, which only the
+  // web app can open: "Delete" opens the page on the workspace's delete dialog.
+  // Back here, the list (and the chosen workspace) is read again.
+  const remove = async (w: Workspace) => {
+    setError(null);
+    try {
+      await ask({ type: "openWebApp", appId: w.appId, action: "delete" });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
 
   const choose = async (w: Workspace) => {
     await ask({ type: "chooseWorkspace", workspace: w });
@@ -144,9 +156,9 @@ export function Workspaces({ auth, onDone, canClose = false }: { auth: AuthState
       ) : (
         <div className="list" role="radiogroup" aria-label="Workspaces">
           {list.map((w) => (
+            <div key={w.appId} className="ws-row">
             <button
-              key={w.appId}
-              className="row"
+              className="row grow"
               role="radio"
               aria-checked={auth.workspace?.appId === w.appId}
               onClick={() => void choose(w)}
@@ -159,6 +171,17 @@ export function Workspaces({ auth, onDone, canClose = false }: { auth: AuthState
               </span>
               <span className="tick">{auth.workspace?.appId === w.appId ? <CheckIcon size={16} /> : null}</span>
             </button>
+            {auth.page && (
+              <button
+                className="icon-btn ws-delete"
+                aria-label={`Delete ${w.name}`}
+                title="Delete on the Sylence page"
+                onClick={() => void remove(w)}
+              >
+                <TrashIcon size={14} />
+              </button>
+            )}
+            </div>
           ))}
         </div>
       )}
@@ -180,9 +203,9 @@ export function Workspaces({ auth, onDone, canClose = false }: { auth: AuthState
           <ExternalIcon size={13} /> Open in the web app
         </button>
       )}
-      {list && list.length > 0 && (
+      {list && list.length > 0 && auth.page && (
         <p className="small muted" data-testid="delete-hint">
-          To delete a workspace, open it on the Sylence page.
+          Delete opens the Sylence page to confirm with your passkey.
         </p>
       )}
       {list && list.length > 0 &&

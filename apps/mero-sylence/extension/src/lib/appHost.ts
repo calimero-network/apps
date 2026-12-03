@@ -170,3 +170,12 @@ export function workspaceLink(page: { origin: string; version: string | null }, 
   const path = page.version ? `/${page.version}/` : "/";
   return app ? `${page.origin}${path}#/w/${encodeURIComponent(app)}` : `${page.origin}${path}`;
 }
+
+/**
+ * The page's delete dialog for workspace `app` (`#/w/{app}/delete`). Deleting
+ * takes the person's passkey on the node's own page, which the extension
+ * cannot show, so the web app does it.
+ */
+export function deleteWorkspaceLink(page: { origin: string; version: string | null }, app: string): string {
+  return `${workspaceLink(page, app)}/delete`;
+}

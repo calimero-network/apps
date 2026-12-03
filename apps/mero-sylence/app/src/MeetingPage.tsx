@@ -43,6 +43,7 @@ import { useAnalyze } from "./useAnalyze";
 import { MeetingSkeleton, TranscriptSkeleton } from "./Skeletons";
 import { MeetingInfo } from "./MeetingInfo";
 import { RegenerateActions } from "./RegenerateActions";
+import { ConversationCharts } from "./ConversationCharts";
 import "./meeting.css";
 import type { Insights } from "./generated/client";
 
@@ -449,6 +450,21 @@ export function MeetingBody({
             onSave={(summary) => run(() => workspace.act((c) => c.setSummary({ meetingId: m.id, summary })))}
           />
         </div>
+
+        {!m.live && segments.length > 1 && (
+          <div className="meeting-charts-slot">
+            <ConversationCharts
+              segments={segments}
+              labelOf={labelOf}
+              stats={stats}
+              nameOf={nameOf}
+              colorOf={colorOf}
+              durationMs={m.audio?.durationMs || m.durationMs}
+              insights={newer(analyze.saved, insights)}
+              onSeek={canSeek ? seekTo : undefined}
+            />
+          </div>
+        )}
 
         <aside className="side meeting-rail" aria-label="Action items and people">
           <ActionItems

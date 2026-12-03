@@ -163,8 +163,11 @@ export type Request =
   | { type: "listWorkspaces" }
   | { type: "checkSession" }
   | { type: "chooseWorkspace"; workspace: Workspace }
-  /** Opens the web app at the release its host serves now (on a workspace, when given). */
-  | { type: "openWebApp"; appId?: string }
+  /**
+   * Opens the web app at the release its host serves now (on a workspace, when
+   * given; with `action: "delete"`, on that workspace's delete dialog).
+   */
+  | { type: "openWebApp"; appId?: string; action?: "delete" }
   | { type: "start"; tabId: number }
   | { type: "stop" }
   | { type: "keepRecording" }

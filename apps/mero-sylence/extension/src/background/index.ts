@@ -7,7 +7,7 @@
  */
 import { pickWorkspaces, type AppRow } from "../lib/workspaces";
 import { callAudioBytes, takeCallAudio, unkeptCallAudio } from "../lib/callAudio";
-import { APPS_DOMAIN, PACKAGE, latestVersion, meetingLink, servedPage, isLocalPage, workspaceLink } from "../lib/appHost";
+import { APPS_DOMAIN, PACKAGE, deleteWorkspaceLink, latestVersion, meetingLink, servedPage, isLocalPage, workspaceLink } from "../lib/appHost";
 import { leftCall } from "../lib/callEnded";
 import { callNoticeText, postCallNotice, type NoticeResult } from "../lib/callNotice";
 import { findActions, type TranscriptLine } from "../lib/actionItems";
@@ -438,13 +438,7 @@ async function checkSession(): Promise<{ signedIn: boolean }> {
   const current = await status();
   if (current.phase !== "idle" && current.phase !== "saved" && current.phase !== "error") return { signedIn: true };
   try {
-    const list = await listWorkspaces();
-    const chosen = a.workspace;
-    if (chosen && !list.some((w) => w.appId === chosen.appId)) {
-      const now = await auth();
-      if (now) await saveAuth({ ...now, workspace: null });
-      await log(`checkSession: workspace ${chosen.appId} is gone`);
-    }
+    await forgetGone(await listWorkspaces(), "checkSession");
     return { signedIn: true };
   } catch (e) {
     if (isSignedOut(e)) {
@@ -453,6 +447,19 @@ async function checkSession(): Promise<{ signedIn: boolean }> {
     }
     return { signedIn: true };
   }
+}
+
+/**
+ * Unchooses the chosen workspace when `list` no longer has it: deleted (on the
+ * web app, where the popup's "Delete" sends the person), or the account was
+ * taken out of it. The popup then offers the list.
+ */
+async function forgetGone(list: Workspace[], why: string): Promise<void> {
+  const chosen = (await auth())?.workspace;
+  if (!chosen || list.some((w) => w.appId === chosen.appId)) return;
+  const now = await auth();
+  if (now) await saveAuth({ ...now, workspace: null });
+  await log(`${why}: workspace ${chosen.appId} is gone`);
 }
 
 async function listWorkspaces(): Promise<Workspace[]> {
@@ -1040,14 +1047,18 @@ async function handle(req: Request): Promise<unknown> {
     case "signOut":
       await saveAuth(null);
       return null;
-    case "listWorkspaces":
-      return listWorkspaces();
+    case "listWorkspaces": {
+      const list = await listWorkspaces();
+      await forgetGone(list, "listWorkspaces");
+      return list;
+    }
     case "checkSession":
       return checkSession();
     case "openWebApp": {
       const page = await currentPage();
       if (!page) throw new Error("Sign in first.");
-      await chrome.tabs.create({ url: workspaceLink(page, req.appId) });
+      const url = req.action === "delete" && req.appId ? deleteWorkspaceLink(page, req.appId) : workspaceLink(page, req.appId);
+      await chrome.tabs.create({ url });
       return null;
     }
     case "chooseWorkspace": {

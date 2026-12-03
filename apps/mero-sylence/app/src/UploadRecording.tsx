@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { describeDevice, describeModel, detectDevice, uploadPlan, type DeviceInfo } from "./lib/device";
 import { Upload } from "@calimero-network/mero-icons";
-import { LANGUAGES } from "../../extension/src/lib/tiers";
+import { LANGUAGES, TIERS } from "../../extension/src/lib/tiers";
 import { findActions } from "../../extension/src/lib/actionItems";
-import type { FromSpeech, SpeechStage, ToSpeech } from "./ai/speechProtocol";
+import { VOICE_MODELS, type FromSpeech, type SpeechStage, type ToSpeech } from "./ai/speechProtocol";
 import {
   ACCEPT,
   assignSpeakers,
@@ -23,6 +23,7 @@ import {
   tooLargeForAudio,
 } from "./lib/upload";
 import { Icon } from "./ui";
+import { useModelConsent, type MissingModels } from "./useModelConsent";
 import { rememberRecording } from "./useRecording";
 import type { Workspace } from "./useWorkspace";
 import "./upload.css";
@@ -84,6 +85,7 @@ export function UploadRecording({
   decode = decodeTo16kMono,
   probe = probeDuration,
   detect = detectDevice,
+  modelsMissing,
 }: {
   workspace: Pick<Workspace, "act" | "blobs">;
   /** The meeting is saved; `note` says what did not go as asked (the audio not kept). */
@@ -94,7 +96,10 @@ export function UploadRecording({
   probe?: typeof probeDuration;
   /** What this device can run (lib/device.ts). */
   detect?: () => Promise<DeviceInfo>;
+  /** Which models still need downloading (lib/storedModels.ts); a test passes its own. */
+  modelsMissing?: MissingModels;
 }) {
+  const consent = useModelConsent(modelsMissing);
   const ref = useRef<HTMLDialogElement | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [language, setLanguage] = useState("en");
@@ -198,6 +203,22 @@ export function UploadRecording({
     } else {
       setError("Cancelled. Nothing was saved.");
     }
+  };
+
+  /**
+   * Transcribe, once the models this run downloads (the speech model for this
+   * device, and the voice models) are approved. Cancel leaves the dialog as it was.
+   */
+  const transcribe = async () => {
+    if (!file || saved) return;
+    const checked = device ?? (await deviceCheck.current);
+    const runPlan = checked ? uploadPlan(checked, wantBest) : null;
+    // A device that cannot run it downloads nothing: `start` says why.
+    if (runPlan?.ok) {
+      const speech = TIERS[runPlan.tier].repo;
+      if (!(await consent.confirm([speech, VOICE_MODELS.segmentation.repo, VOICE_MODELS.embedding.repo]))) return;
+    }
+    await start();
   };
 
   const start = async () => {
@@ -536,7 +557,7 @@ export function UploadRecording({
                   type="button"
                   className="btn primary"
                   disabled={!file || (plan !== null && !plan.ok)}
-                  onClick={() => void start()}
+                  onClick={() => void transcribe()}
                   data-testid="upload-start"
                 >
                   <Upload size={16} aria-hidden="true" /> Transcribe
@@ -546,6 +567,8 @@ export function UploadRecording({
           )}
         </div>
       </div>
+      {/* The model download question opens over this dialog. */}
+      {consent.dialog}
     </dialog>
   );
 }

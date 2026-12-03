@@ -33,4 +33,14 @@ describe("routes", () => {
     expect(parseRoute("#/install")).toEqual({ page: "install" });
     expect(routeHash({ page: "install" })).toBe("#/install");
   });
+
+  it("opens a workspace's delete dialog from the extension's link", () => {
+    expect(parseRoute("#/w/KTjVV79cWHJgWutwUiJLMA/delete")).toEqual({ page: "delete", appId: "KTjVV79cWHJgWutwUiJLMA" });
+    expect(routeHash({ page: "delete", appId: "app1" })).toBe("#/w/app1/delete");
+    expect(linkedWorkspace("#/w/app1/delete")).toBe("app1");
+    // Only the whole link: anything else is not a delete.
+    expect(parseRoute("#/delete")).toEqual({ page: "meetings" });
+    expect(parseRoute("#/w/app1/delete/x")).toEqual({ page: "meetings" });
+    expect(parseRoute("#/w/<b>/delete")).toEqual({ page: "meetings" });
+  });
 });

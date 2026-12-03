@@ -807,7 +807,16 @@ describe("service worker: when recording goes wrong", () => {
       expect((h.local.get("sylence:auth") as AuthState).workspace).toBeNull();
     });
 
+    it("forgets the chosen workspace when the list no longer has it (deleted on the web app)", async () => {
+      node.apps = [{ appId: "other", name: "Other", package: "com.calimero.sylence" }];
+      const r = await request({ type: "listWorkspaces" });
+      expect(r).toEqual({ ok: true, value: [{ appId: "other", name: "Other" }] });
+      expect((h.local.get("sylence:auth") as AuthState).workspace).toBeNull();
+    });
+
     it("keeps the workspace it still reaches", async () => {
+      await request({ type: "listWorkspaces" });
+      expect((h.local.get("sylence:auth") as AuthState).workspace).toEqual(AUTH.workspace);
       await request({ type: "checkSession" });
       expect((h.local.get("sylence:auth") as AuthState).workspace).toEqual(AUTH.workspace);
     });
@@ -1189,6 +1198,8 @@ describe("service worker: speaker names", () => {
     try {
       await request({ type: "openWebApp", appId: "app1" });
       expect(h.created.at(-1)).toBe("https://abc.apps.calimero.network/0.0.3/#/w/app1");
+      await request({ type: "openWebApp", appId: "app1", action: "delete" });
+      expect(h.created.at(-1)).toBe("https://abc.apps.calimero.network/0.0.3/#/w/app1/delete");
       // Kept: the next link starts from it.
       expect((h.local.get("sylence:auth") as { page: { version: string } }).page.version).toBe("0.0.3");
     } finally {

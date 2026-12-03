@@ -487,13 +487,16 @@ describe("popup", () => {
     expect(screen.getByTestId("mic-off-note").textContent).toMatch(/only the other people are transcribed/);
   });
 
-  it("doesn't offer to delete a workspace; the Sylence page does that", async () => {
+  it("deletes a workspace on the Sylence page: Delete opens its delete dialog there", async () => {
     chrome.areas.local.set(KEYS.auth, { ...AUTH, workspace: null });
     chrome.onSend = (m) =>
       (m as { type: string }).type === "listWorkspaces" ? { ok: true, value: [{ appId: "a2", name: "Sales" }] } : { ok: true, value: null };
     render(<App />);
     expect(await screen.findByRole("radio", { name: /Sales/ })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /Delete/ })).toBeNull();
     expect(screen.getByTestId("delete-hint").textContent).toMatch(/Sylence page/);
+    fireEvent.click(screen.getByRole("button", { name: "Delete Sales" }));
+    await waitFor(() => expect(chrome.sent).toContainEqual({ type: "openWebApp", appId: "a2", action: "delete" }));
+    // Choosing it is a separate click: Delete does not choose the workspace.
+    expect(types()).not.toContain("chooseWorkspace");
   });
 });

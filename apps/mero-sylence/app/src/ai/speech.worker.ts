@@ -24,7 +24,7 @@ import ortMjs from "/ort-dist/ort-wasm-simd-threaded.asyncify.mjs?url";
 import ortWasm from "/ort-dist/ort-wasm-simd-threaded.asyncify.wasm?url";
 import { TIERS, whisperLanguage } from "../../../extension/src/lib/tiers";
 import { clusterVoices, cutPoints, RATE, type TimedChunk, type Turn } from "../lib/upload";
-import type { FromSpeech, SpeechStage, ToSpeech } from "./speechProtocol";
+import { VOICE_MODELS, type FromSpeech, type SpeechStage, type ToSpeech } from "./speechProtocol";
 import { pinnedFetch, revisionOf } from "./models";
 
 env.allowLocalModels = false;
@@ -39,8 +39,8 @@ if (env.backends.onnx.wasm) {
   };
 }
 
-const SEGMENTATION = "onnx-community/pyannote-segmentation-3.0";
-const EMBEDDING = "onnx-community/wespeaker-voxceleb-resnet34-LM";
+const SEGMENTATION = VOICE_MODELS.segmentation.repo;
+const EMBEDDING = VOICE_MODELS.embedding.repo;
 /** pyannote's window. */
 const DIARIZE_S = 10;
 /** Speech of one voice in a window shorter than this is not embedded. */
