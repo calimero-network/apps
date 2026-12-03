@@ -89,6 +89,12 @@ export const ChevronRightIcon = (p: P) => (
   </Svg>
 );
 
+export const ChevronDownIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="m6 9.5 6 6 6-6" />
+  </Svg>
+);
+
 export const SignOutIcon = (p: P) => (
   <Svg {...p}>
     <path d="M14 4h3a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3h-3M10 16l-4-4 4-4M6 12h10" />

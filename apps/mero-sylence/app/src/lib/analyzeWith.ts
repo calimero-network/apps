@@ -66,3 +66,23 @@ export function explainAiFailure(reason: string): string {
   const cut = r.length > 200 ? `${r.slice(0, 200)}…` : r;
   return `NEAR AI did not answer: ${cut || "no reason given"}`;
 }
+
+/**
+ * A title and what to do for an Analyze message the page shows as a callout
+ * rather than a plain error line; `null` for any other message.
+ */
+export function aiFailureNotice(message: string): { title: string; hint: string } | null {
+  if (/^No answer from NEAR AI/.test(message)) {
+    return {
+      title: "No answer from NEAR AI yet",
+      hint: "Meanwhile, pick Local model above to analyze on this laptop.",
+    };
+  }
+  if (/has not approved (cloud-api\.near\.ai|it yet)/.test(message)) {
+    return {
+      title: "NEAR AI isn't approved yet",
+      hint: "The organization's owner approves it in Calimero Cloud: Apps → Sylence → Settings → Outbound hosts. Until then, pick Local model above to analyze on this laptop.",
+    };
+  }
+  return null;
+}

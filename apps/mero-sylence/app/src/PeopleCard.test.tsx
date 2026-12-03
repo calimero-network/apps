@@ -334,6 +334,24 @@ describe("useAnalyze", () => {
   });
 });
 
+describe("NEAR AI not approved", () => {
+  it("shows the refusal as a callout with a title and what to do", () => {
+    const message = `${explainAiFailure("NotApproved: https://cloud-api.near.ai/v1/chat/completions")} The local model still works.`;
+    render(<PeopleCard insights={null} stats={stats} actions={[]} displayName={names} canAnalyze analyze={analyze({ phase: "error", engine: "nearai", message })} />);
+    const callout = screen.getByRole("alert");
+    expect(callout.className).toMatch(/callout warn/);
+    expect(within(callout).getByText("NEAR AI isn't approved yet")).toBeTruthy();
+    expect(callout.textContent).toMatch(/has not approved cloud-api.near.ai for Sylence, so nothing was sent/);
+    expect(callout.textContent).toMatch(/Outbound hosts/);
+  });
+
+  it("keeps other errors as a plain error line", () => {
+    render(<PeopleCard insights={null} stats={stats} actions={[]} displayName={names} canAnalyze analyze={analyze({ phase: "error", message: "There is no transcript to analyze yet." })} />);
+    const line = screen.getByRole("alert");
+    expect(line.className).toBe("err");
+  });
+});
+
 describe("explainAiFailure", () => {
   it("says in words why the node refused NEAR AI", () => {
     expect(explainAiFailure("NotApproved: https://cloud-api.near.ai/v1/chat/completions")).toMatch(/has not approved cloud-api.near.ai/);

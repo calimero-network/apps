@@ -6,8 +6,8 @@ import { assignedTo, TONE_GROUPS, type Tone } from "./lib/insights";
 import { EMOTION_MODEL } from "./ai/insightsProtocol";
 import { formatClock, formatWhen } from "./lib/transcript";
 import { speakerColor } from "./lib/playback";
-import { getAnalyzeWith, setAnalyzeWith, type AnalyzeWith } from "./lib/analyzeWith";
-import { Icon } from "./ui";
+import { aiFailureNotice, getAnalyzeWith, setAnalyzeWith, type AnalyzeWith } from "./lib/analyzeWith";
+import { Callout, Icon } from "./ui";
 import "./people.css";
 
 const TONE_NAMES: Record<Tone, string> = {
@@ -217,6 +217,7 @@ function AnalyzeControls({
   onEngine: (engine: AnalyzeWith) => void;
 }) {
   const [useLlm, setUseLlm] = useState(false);
+  const notice = analyze.phase === "error" && analyze.message ? aiFailureNotice(analyze.message) : null;
   if (busy) {
     const pct = Math.round(analyze.fraction * 100);
     const nearAi = analyze.engine === "nearai";
@@ -273,12 +274,17 @@ function AnalyzeControls({
           </label>
         )}
         {analyze.phase === "done" && !analyze.message && <span className="dim">Saved for everyone in the workspace.</span>}
-        {analyze.message && (
+        {analyze.message && !notice && (
           <span className={analyze.phase === "error" ? "err" : "dim"} role={analyze.phase === "error" ? "alert" : undefined}>
             {analyze.message}
           </span>
         )}
       </div>
+      {analyze.message && notice && (
+        <Callout title={notice.title} hint={notice.hint} role="alert">
+          {analyze.message.replace(/\s*The local model still works\.$/, "")}
+        </Callout>
+      )}
     </>
   );
 }

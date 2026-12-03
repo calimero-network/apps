@@ -6,8 +6,12 @@ import { write } from "../../lib/storage";
 import { LANGUAGES, TIERS, TIER_ORDER, canImproveAfterCall, tierBlock, type TierId } from "../../lib/tiers";
 import { useCaps } from "../hooks";
 import { NotesSettings } from "./NotesSettings";
-import { BackIcon, SignOutIcon } from "../icons";
+import { PACKAGE } from "../../lib/appHost";
+import { BackIcon, ExternalIcon, Mark, SignOutIcon } from "../icons";
 import { ask } from "../rpc";
+
+/** Sylence's page on the Calimero App Registry (the registry's per-package page, as the publish workflow links it). */
+export const REGISTRY_URL = `https://apps.calimero.network/apps/${PACKAGE}`;
 
 export function SettingsView({ auth, settings, onBack }: { auth: AuthState | null; settings: Settings; onBack: () => void }) {
   const caps = useCaps();
@@ -34,6 +38,29 @@ export function SettingsView({ auth, settings, onBack }: { auth: AuthState | nul
         <h1 className="title" style={{ fontSize: 15 }}>
           Settings
         </h1>
+      </div>
+
+      <div className="card about" data-testid="about">
+        <Mark size={32} />
+        <div className="grow">
+          <div className="about-name">
+            Sylence <span className="about-version">{chrome.runtime.getManifest().version}</span>
+          </div>
+          <div className="about-links">
+            {auth?.page && (
+              <button
+                type="button"
+                className="btn link"
+                onClick={() => void ask({ type: "openWebApp", appId: auth.workspace?.appId }).catch(() => undefined)}
+              >
+                Open Sylence <ExternalIcon size={12} />
+              </button>
+            )}
+            <a className="btn link" href={REGISTRY_URL} target="_blank" rel="noreferrer">
+              View on App Registry <ExternalIcon size={12} />
+            </a>
+          </div>
+        </div>
       </div>
 
       <div className="list">

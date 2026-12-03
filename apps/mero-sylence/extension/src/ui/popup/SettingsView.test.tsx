@@ -1,0 +1,117 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it } from "vitest";
+import { DEFAULT_SETTINGS, KEYS, type AuthState } from "../../lib/messages";
+import { installFakeChrome, type FakeChrome } from "../../test/fakeChrome";
+import { REGISTRY_URL, SettingsView } from "./SettingsView";
+
+const AUTH: AuthState = {
+  accountId: "acc-1",
+  session: { accountId: "acc-1", sessionToken: "t", refreshToken: "r", expiresAt: 2e12 },
+  nodeUrl: "https://node.example",
+  nodes: [],
+  page: { origin: "https://sylence.example", version: "0.1.0" },
+  workspace: { appId: "app-1", name: "Design team" },
+};
+
+let chrome: FakeChrome;
+const types = () => chrome.sent.map((m) => (m as { type: string }).type);
+
+/** A laptop that runs the bigger notes model: WebGPU and 8 GB; nothing downloaded yet. */
+function strongLaptop() {
+  Object.defineProperty(navigator, "gpu", { configurable: true, value: { requestAdapter: async () => ({ limits: { maxBufferSize: 2 ** 31 } }) } });
+  Object.defineProperty(navigator, "deviceMemory", { configurable: true, value: 8 });
+  Object.defineProperty(navigator, "hardwareConcurrency", { configurable: true, value: 10 });
+}
+
+beforeEach(() => {
+  for (const k of ["gpu", "deviceMemory", "hardwareConcurrency"]) delete (navigator as unknown as Record<string, unknown>)[k];
+  Object.defineProperty(globalThis, "caches", {
+    configurable: true,
+    value: { open: async () => ({ keys: async () => [] }) },
+  });
+  chrome = installFakeChrome();
+});
+
+describe("settings: about", () => {
+  it("shows the version, opens the web app and links to the registry page", async () => {
+    render(<SettingsView auth={AUTH} settings={DEFAULT_SETTINGS} onBack={() => undefined} />);
+    const about = screen.getByTestId("about");
+    expect(about.textContent).toContain("Sylence 0.1.1");
+    const registry = within(about).getByRole("link", { name: /View on App Registry/ });
+    expect(registry.getAttribute("href")).toBe("https://apps.calimero.network/apps/com.calimero.sylence");
+    expect(REGISTRY_URL).toBe(registry.getAttribute("href"));
+    expect(registry.getAttribute("target")).toBe("_blank");
+    fireEvent.click(within(about).getByRole("button", { name: /Open Sylence/ }));
+    await waitFor(() => expect(chrome.sent).toContainEqual({ type: "openWebApp", appId: "app-1" }));
+  });
+
+  it("signed out: no web app to open, the registry link stays", () => {
+    render(<SettingsView auth={null} settings={DEFAULT_SETTINGS} onBack={() => undefined} />);
+    expect(screen.queryByRole("button", { name: /Open Sylence/ })).toBeNull();
+    expect(screen.getByRole("link", { name: /View on App Registry/ })).toBeTruthy();
+    expect(types()).not.toContain("openWebApp");
+  });
+});
+
+describe("settings: smart notes card", () => {
+  it("off: one card with the switch, no model disclosure", () => {
+    render(<SettingsView auth={AUTH} settings={DEFAULT_SETTINGS} onBack={() => undefined} />);
+    const card = screen.getByTestId("notes-card");
+    expect(within(card).getByRole("switch", { name: "Smart notes and summary" }).getAttribute("aria-checked")).toBe("false");
+    expect(within(card).getByText("Beta")).toBeTruthy();
+    expect(within(card).queryByRole("button", { name: /^Model/ })).toBeNull();
+  });
+
+  it("on: summarises the choice, and the disclosure opens the models and download inside the card", async () => {
+    strongLaptop();
+    const settings = { ...DEFAULT_SETTINGS, smartNotes: true, notesModel: "auto" as const };
+    render(<SettingsView auth={AUTH} settings={settings} onBack={() => undefined} />);
+    const card = screen.getByTestId("notes-card");
+    await waitFor(() => expect(screen.getByTestId("notes-summary").textContent).toBe("Automatic · Qwen2.5 1.5B on this laptop"));
+    const disclosure = within(card).getByRole("button", { name: /^Model/ });
+    expect(disclosure.textContent).toContain("Not downloaded");
+    // Collapsed by default.
+    expect(disclosure.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("radiogroup", { name: "Smart notes model" })).toBeNull();
+    expect(screen.queryByTestId("notes-download")).toBeNull();
+
+    fireEvent.click(disclosure);
+    expect(disclosure.getAttribute("aria-expanded")).toBe("true");
+    const panel = document.getElementById(disclosure.getAttribute("aria-controls")!)!;
+    expect(card.contains(panel)).toBe(true);
+    const group = within(panel).getByRole("radiogroup", { name: "Smart notes model" });
+    expect(within(group).getAllByRole("radio")).toHaveLength(3);
+    expect(within(group).getByRole("radio", { name: /Automatic/ }).getAttribute("aria-checked")).toBe("true");
+    expect(within(group).getByText("1.2 GB")).toBeTruthy();
+    expect(within(group).getByText("483 MB")).toBeTruthy();
+    const download = within(panel).getByTestId("notes-download");
+    fireEvent.click(within(download).getByRole("button", { name: /1.2 GB/ }));
+    await waitFor(() => expect(chrome.sent).toContainEqual({ type: "preloadNotes", model: "better" }));
+
+    fireEvent.click(within(group).getByRole("radio", { name: /Qwen2.5 0.5B/ }));
+    await waitFor(() => expect((chrome.areas.local.get(KEYS.settings) as { notesModel: string }).notesModel).toBe("small"));
+
+    fireEvent.click(disclosure);
+    expect(disclosure.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("radiogroup", { name: "Smart notes model" })).toBeNull();
+  });
+
+  it("a fixed model: summary names it with its size, and a downloaded one says so", async () => {
+    strongLaptop();
+    Object.defineProperty(globalThis, "caches", {
+      configurable: true,
+      value: {
+        open: async () => ({
+          keys: async () => [{ url: "https://huggingface.co/onnx-community/Qwen2.5-0.5B-Instruct/resolve/main/onnx/model_q4f16.onnx" }],
+        }),
+      },
+    });
+    const settings = { ...DEFAULT_SETTINGS, smartNotes: true, notesModel: "small" as const };
+    render(<SettingsView auth={AUTH} settings={settings} onBack={() => undefined} />);
+    await waitFor(() => expect(screen.getByTestId("notes-summary").textContent).toBe("Qwen2.5 0.5B · 483 MB"));
+    const disclosure = screen.getByRole("button", { name: /^Model/ });
+    await waitFor(() => expect(disclosure.textContent).toContain("Downloaded"));
+    fireEvent.click(disclosure);
+    expect(screen.getByTestId("notes-download").textContent).toBe("Qwen2.5 0.5B is downloaded (483 MB)");
+  });
+});

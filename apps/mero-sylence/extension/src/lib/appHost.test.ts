@@ -1,6 +1,6 @@
 import { appLabel as connectLabel } from "@calimero-apps/connect";
 import { describe, expect, it } from "vitest";
-import { PACKAGE, appLabel, appOrigin, compareVersions, isVersion, latestVersion, meetingLink, servedPage, workspaceLink } from "./appHost";
+import { DIRECTORY, PACKAGE, appLabel, appOrigin, clusterOrigin, compareVersions, isVersion, latestVersion, meetingLink, servedPage, workspaceLink } from "./appHost";
 
 const json = (body: unknown, status = 200) =>
   (async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch;
@@ -52,6 +52,31 @@ describe("app host", () => {
     expect(await servedPage(" http://localhost:5173/ ")).toEqual({ origin: "http://localhost:5173", version: null });
     const page = await servedPage("", json({ versions: ["0.1.0"] }));
     expect(page).toEqual({ origin: await appOrigin(), version: "0.1.0" });
+  });
+
+  it("opens the host the Cloud console opens (the primary cluster's), so the page has one sign-in", async () => {
+    const cluster = "https://xlfh.apps.calimero.network";
+    const seen: string[] = [];
+    const fetcher = (async (url: string) => {
+      seen.push(url);
+      if (url.startsWith(DIRECTORY)) {
+        return new Response(JSON.stringify({ clusters: [{ cluster: "b", primary: false, url: "https://other.apps.calimero.network/" }, { cluster: "a", primary: true, url: `${cluster}/` }] }));
+      }
+      return new Response(JSON.stringify({ versions: ["0.0.7"] }));
+    }) as unknown as typeof fetch;
+    expect(await servedPage("", fetcher)).toEqual({ origin: cluster, version: "0.0.7" });
+    expect(seen[0]).toBe(`${DIRECTORY}/${PACKAGE}`);
+    // The console's address is accepted as a sign-in page too.
+    expect(await servedPage(`${cluster}/0.0.7/`, fetcher)).toEqual({ origin: cluster, version: "0.0.7" });
+  });
+
+  it("falls back to the package's own host when the directory can't say", async () => {
+    expect(await clusterOrigin(PACKAGE, json({}, 404))).toBeNull();
+    expect(await clusterOrigin(PACKAGE, json({ clusters: [{ primary: true, url: "https://evil.example/" }] }))).toBeNull();
+    const down = (async () => {
+      throw new Error("offline");
+    }) as unknown as typeof fetch;
+    expect(await clusterOrigin(PACKAGE, down)).toBeNull();
   });
 
   it("links to a meeting and a workspace on the page", () => {

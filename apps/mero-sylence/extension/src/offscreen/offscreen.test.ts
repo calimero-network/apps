@@ -391,6 +391,45 @@ describe("offscreen pipeline", () => {
     });
   }
 
+  it("records in Opus when Chrome's AAC encoder fails to start, so the call is still kept", async () => {
+    kept.current = null;
+    const asked: string[] = [];
+    class FlakyRecorder {
+      static isTypeSupported = (t: string) => ["audio/mp4;codecs=mp4a.40.2", "audio/webm;codecs=opus"].includes(t);
+      state = "inactive";
+      mimeType: string;
+      ondataavailable: ((e: { data: Blob }) => void) | null = null;
+      onerror: ((e: { error: unknown }) => void) | null = null;
+      onstop: (() => void) | null = null;
+      constructor(_s: unknown, o: { mimeType: string }) {
+        this.mimeType = o.mimeType;
+        asked.push(o.mimeType);
+      }
+      start() {
+        this.state = "recording";
+        if (this.mimeType.startsWith("audio/mp4")) {
+          // As Chrome does: the error, then the recorder stops on its own.
+          this.state = "inactive";
+          this.onerror?.({ error: "EncodingError: Encoder initialization failed." });
+        }
+      }
+      stop() {
+        this.state = "inactive";
+        this.ondataavailable?.({ data: new Blob([new Uint8Array(777)]) });
+        this.onstop?.();
+      }
+    }
+    vi.stubGlobal("MediaRecorder", FlakyRecorder);
+    expect(await capture(true)).toBe(true);
+    await command({ type: "stop" });
+    await flushMicrotasks();
+    expect(asked).toEqual(["audio/mp4;codecs=mp4a.40.2", "audio/webm;codecs=opus"]);
+    expect(kept.current).toEqual({ size: 777, mime: "audio/webm" });
+    expect(ofType("log").some((l) => /mp4a\.40\.2 failed \(EncodingError/.test(l.message))).toBe(true);
+    vi.unstubAllGlobals();
+    vi.stubGlobal("AudioContext", FakeAudioContext);
+  });
+
   it("never reports drained before the recording is saved, even when the last line comes back first", async () => {
     kept.current = null;
     let release = () => undefined as void;

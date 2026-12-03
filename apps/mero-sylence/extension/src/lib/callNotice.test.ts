@@ -84,6 +84,26 @@ describe("posting it in the call's chat", () => {
     await expect(postCallNotice("meet", "Recorded with Sylence", 300)).resolves.toBe("no-chat");
   });
 
+  it("Meet: clicks the chat button on screen, not a hidden copy of the toolbar's", async () => {
+    const m = meet(false);
+    const hidden = document.createElement("button");
+    hidden.setAttribute("aria-label", "Chat with everyone");
+    let hiddenClicks = 0;
+    hidden.addEventListener("click", () => hiddenClicks++);
+    document.body.prepend(hidden);
+    const real = document.querySelectorAll<HTMLElement>('[aria-label="Chat with everyone"]')[1]!;
+    const onScreen = [{ width: 40, height: 40 }] as unknown as DOMRectList;
+    real.getClientRects = () => onScreen;
+    await expect(postCallNotice("meet", "Recorded with Sylence", 2_000)).resolves.toBe("posted");
+    expect(hiddenClicks).toBe(0);
+    expect(m.posted).toEqual(["Recorded with Sylence"]);
+  });
+
+  it("Meet: a chat that opens with no message box says which part was missing", async () => {
+    document.body.innerHTML = `<button aria-label="Chat with everyone"></button>`;
+    await expect(postCallNotice("meet", "Recorded with Sylence", 300)).resolves.toBe("no-chat-box");
+  });
+
   it("a site that is not a call is not touched", async () => {
     await expect(postCallNotice("other", "Recorded with Sylence", 300)).resolves.toBe("unsupported");
   });

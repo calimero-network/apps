@@ -152,6 +152,12 @@ const paths: Record<string, ReactNode> = {
       <path d="M6.2 6.2a1.9 1.9 0 0 1 3.6.7c0 1.3-1.8 1.6-1.8 2.8M8 11.5h0" />
     </>
   ),
+  alert: (
+    <>
+      <path d="M7.1 2.6a1 1 0 0 1 1.8 0l5.4 9.8a1 1 0 0 1-.9 1.5H2.6a1 1 0 0 1-.9-1.5l5.4-9.8Z" />
+      <path d="M8 6.2v3M8 11.6h0" />
+    </>
+  ),
 };
 
 export function Icon({ name, size = 16 }: { name: keyof typeof paths; size?: number }) {
@@ -174,6 +180,32 @@ export function Icon({ name, size = 16 }: { name: keyof typeof paths; size?: num
 }
 
 // ── theme ───────────────────────────────────────────────────────────────────
+
+/** An inline callout: icon, short bold title, the explanation, and an optional hint on what to do. */
+export function Callout({
+  tone = "warn",
+  title,
+  hint,
+  role,
+  children,
+}: {
+  tone?: "warn";
+  title: string;
+  hint?: ReactNode;
+  role?: "alert" | "status";
+  children: ReactNode;
+}) {
+  return (
+    <div className={`callout ${tone}`} role={role}>
+      <Icon name="alert" size={16} />
+      <div className="callout-body">
+        <p className="callout-title">{title}</p>
+        <p className="callout-text">{children}</p>
+        {hint && <p className="callout-hint">{hint}</p>}
+      </div>
+    </div>
+  );
+}
 
 export type Theme = "system" | "light" | "dark";
 const THEME_KEY = "mero-sylence:theme";
