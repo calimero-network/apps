@@ -191,6 +191,11 @@ interface Harness {
   streamIdError: Error | null;
   streamIdsTaken: number;
   removedListeners: ((tabId: number) => void)[];
+  updatedListeners: ((tabId: number, change: { url?: string }) => void)[];
+  notifications: { id: string; options: { title: string; message: string; buttons?: { title: string }[] } }[];
+  cleared: string[];
+  badge: string;
+  buttonListeners: ((id: string, button: number) => void)[];
   startupListeners: (() => void)[];
   listener: Listener | null;
   /** The tab Record is pressed on. */
@@ -219,6 +224,11 @@ function installChrome(): Harness {
     streamIdError: null,
     streamIdsTaken: 0,
     removedListeners: [],
+    updatedListeners: [],
+    notifications: [],
+    cleared: [],
+    badge: "",
+    buttonListeners: [],
     startupListeners: [],
     listener: null,
     tab: { url: "https://meet.google.com/abc-defg-hij", title: "Meet - Weekly sync" },
@@ -272,6 +282,7 @@ function installChrome(): Harness {
     tabs: {
       get: async (id: number) => ({ id, ...h.tab }),
       onRemoved: { addListener: (l: (tabId: number) => void) => h.removedListeners.push(l) },
+      onUpdated: { addListener: (l: (tabId: number, change: { url?: string }) => void) => h.updatedListeners.push(l) },
       sendMessage: async (tabId: number, message: unknown) => {
         h.tabMessages.push({ tabId, message });
       },
@@ -279,6 +290,24 @@ function installChrome(): Harness {
         h.created.push(url);
         return { id: 99 };
       },
+    },
+    notifications: {
+      create: async (id: string, options: Harness["notifications"][number]["options"]) => {
+        h.notifications.push({ id, options });
+        return id;
+      },
+      clear: async (id: string) => {
+        h.cleared.push(id);
+        return true;
+      },
+      onButtonClicked: { addListener: (l: (id: string, button: number) => void) => h.buttonListeners.push(l) },
+      onClicked: { addListener() {} },
+    },
+    action: {
+      setBadgeText: async ({ text }: { text: string }) => {
+        h.badge = text;
+      },
+      setBadgeBackgroundColor: async () => undefined,
     },
     scripting: {
       executeScript: async ({ target, func, args }: { target: { tabId: number }; func?: unknown; args?: unknown[] }) => {
@@ -484,6 +513,8 @@ describe("service worker: the call's recording", () => {
     expect(node.blobs).toEqual([{ app: "app1", size: 4_000, contentType: "audio/webm" }]);
     expect(node.attached).toEqual([{ meetingId: "m1", blob: "blob1", mime: "audio/webm", durationMs: 60_500 }]);
     expect(status().audio).toEqual({ kept: true });
+    expect(status().savingAudio).toBe(false);
+    expect(logLines().some((l) => /finish: .*audio=true/.test(l))).toBe(true);
   });
 
   it("leaves the meeting without audio, and says why, when there is none or it is too large", async () => {
@@ -672,6 +703,47 @@ describe("service worker: when recording goes wrong", () => {
     await settle(40);
     expect(node.texts("m1")).toEqual(["left over", "from before"]);
     expect(savedQueue()!.pending).toEqual([]);
+  });
+
+  it("asks whether to stop when the call shows its ended screen, and stops on Stop and save", async () => {
+    await request({ type: "start", tabId: 7 });
+    await event({ type: "model", tier: "light", state: "ready" });
+    // Another tab's page saying so is not the recorded call.
+    h.listener!({ source: "speakers", type: "ended", at: 1, platform: "meet" }, { tab: { id: 8 } }, () => undefined);
+    await settle();
+    expect(status().callEnded).toBeFalsy();
+    h.listener!({ source: "speakers", type: "ended", at: 2, platform: "meet" }, { tab: { id: 7 } }, () => undefined);
+    await settle();
+    expect(status().callEnded).toBe(true);
+    expect(status().phase).toBe("recording");
+    expect(h.badge).toBe("END");
+    expect(h.notifications).toHaveLength(1);
+    expect(h.notifications[0]!.options.buttons?.map((b) => b.title)).toEqual(["Stop and save", "Keep recording"]);
+    // Asked once, not again while the question is open.
+    h.listener!({ source: "speakers", type: "ended", at: 3, platform: "meet" }, { tab: { id: 7 } }, () => undefined);
+    await settle();
+    expect(h.notifications).toHaveLength(1);
+    for (const l of h.buttonListeners) l("sylence-call-ended", 0);
+    await settle();
+    expect(status().phase).toBe("stopping");
+    expect(status().callEnded).toBe(false);
+    expect(h.badge).toBe("");
+    expect(h.cleared).toContain("sylence-call-ended");
+  });
+
+  it("asks when the recorded tab leaves the call, and Keep recording goes on", async () => {
+    await request({ type: "start", tabId: 7 });
+    await event({ type: "model", tier: "light", state: "ready" });
+    for (const l of h.updatedListeners) l(7, { url: "https://meet.google.com/abc-defg-hij?authuser=0" });
+    await settle();
+    expect(status().callEnded).toBeFalsy();
+    for (const l of h.updatedListeners) l(7, { url: "https://meet.google.com/landing" });
+    await settle();
+    expect(status().callEnded).toBe(true);
+    await request({ type: "keepRecording" });
+    expect(status().callEnded).toBe(false);
+    expect(status().phase).toBe("recording");
+    expect(h.badge).toBe("");
   });
 
   it("stops when the meeting tab is closed", async () => {

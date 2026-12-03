@@ -482,3 +482,45 @@
   color: var(--text-2);
   font-size: 13px;
 }
+
+/* A recorded call whose audio is still being uploaded by the recorder's extension. */
+.audio-pending {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--sunken);
+  color: var(--text-2);
+}
+.audio-pending-title {
+  margin: 0 0 2px;
+  font-weight: 600;
+  color: var(--text);
+}
+.audio-pending-text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.audio-pending-spin {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  border-radius: 50%;
+  border: 2px solid var(--border-strong);
+  border-top-color: var(--coral);
+  animation: audio-pending-spin 0.9s linear infinite;
+}
+@keyframes audio-pending-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .audio-pending-spin {
+    animation: none;
+  }
+}

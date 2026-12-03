@@ -30,7 +30,9 @@ export function Recording({ status, tabId }: { status: RecorderStatus; tabId: nu
     status.phase === "starting"
       ? "Starting…"
       : status.phase === "stopping"
-        ? "Finishing the transcript…"
+        ? status.savingAudio
+          ? "Saving the recording to your workspace…"
+          : "Finishing the transcript…"
         : status.phase === "loading-model"
           ? "Recording · preparing the model"
           : "Recording";
@@ -95,6 +97,21 @@ export function Recording({ status, tabId }: { status: RecorderStatus; tabId: nu
         )}
       </section>
 
+      {status.callEnded && status.phase !== "stopping" && (
+        <div className="banner call-ended" role="alert" data-testid="call-ended">
+          <span className="grow">
+            <strong>The call seems to have ended.</strong> Stop and save the recording?
+          </span>
+          <span className="hstack" style={{ gap: 8 }}>
+            <button className="btn primary sm" onClick={() => void ask({ type: "stop" })}>
+              <StopIcon size={12} /> Stop and save
+            </button>
+            <button className="btn sm" onClick={() => void ask({ type: "keepRecording" })}>
+              Keep recording
+            </button>
+          </span>
+        </div>
+      )}
       {status.notice && <div className="banner">{status.notice}</div>}
       {status.uploadError && <div className="banner">Saving is retrying: {status.uploadError}</div>}
 

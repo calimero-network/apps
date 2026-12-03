@@ -37,13 +37,14 @@ function setup({
   pages = [[seg(0, "Morning all", "you"), seg(1, "Cy will send the deck")]],
   focusSeq,
   notified = false,
-}: { me?: string; isOwner?: boolean; live?: boolean; pages?: SegmentView[][]; focusSeq?: number; notified?: boolean } = {}) {
+  endedAt,
+}: { me?: string; isOwner?: boolean; live?: boolean; pages?: SegmentView[][]; focusSeq?: number; notified?: boolean; endedAt?: string } = {}) {
   let actions: ActionView[] = [action()];
   let page = 0;
   const transcriptLines = new Map<number, SegmentView>();
   for (const p of pages) for (const s of p) transcriptLines.set(s.seq, s);
   const fake = fakeWorkspace({
-    getMeeting: () => meeting({ live, notified }),
+    getMeeting: () => meeting({ live, notified, ...(endedAt ? { endedAt } : {}) }),
     listActions: () => actions,
     transcript: (args) => {
       const from = args.fromSeq as number;
@@ -90,6 +91,17 @@ describe("MeetingPage", () => {
     setup();
     await screen.findByText("Morning all");
     expect(screen.queryByTestId("call-notified")).toBeNull();
+  });
+
+  it("says the recording is still being saved right after a recorded call ends", async () => {
+    setup({ endedAt: String(Date.now() - 20_000) });
+    expect((await screen.findByTestId("audio-pending")).textContent).toContain("Saving the recording");
+  });
+
+  it("says nothing about a recording being saved for an old call without one", async () => {
+    setup();
+    await screen.findByText("Morning all");
+    expect(screen.queryByTestId("audio-pending")).toBeNull();
   });
 
   it("shows the transcript with speakers and timestamps", async () => {

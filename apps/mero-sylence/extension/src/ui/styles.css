@@ -1014,3 +1014,16 @@ body.panel {
   align-self: stretch;
   height: auto;
 }
+
+/* The recorded call looks over: ask whether to stop. */
+.banner.call-ended {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  background: var(--bad-bg);
+  border-color: var(--bad-line);
+  color: var(--bad-ink);
+}
+.banner.call-ended strong {
+  font-weight: 600;
+}

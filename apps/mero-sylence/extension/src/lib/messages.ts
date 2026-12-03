@@ -110,6 +110,10 @@ export interface RecorderStatus {
   improved?: { done: true } | { done: false; why: string } | null;
   /** Who found the action items: the notes model, or phrase matching (with why). */
   notesBy?: { kind: "model"; model: NotesModelId } | { kind: "phrases"; why: string } | null;
+  /** The call looks over (its ended screen, or the tab left it): the popup asks whether to stop. */
+  callEnded?: boolean;
+  /** After Stop: the call's recording is being uploaded to the workspace. */
+  savingAudio?: boolean;
 }
 
 export const IDLE: RecorderStatus = {
@@ -156,6 +160,7 @@ export type Request =
   | { type: "openWebApp"; appId?: string }
   | { type: "start"; tabId: number }
   | { type: "stop" }
+  | { type: "keepRecording" }
   | { type: "dismiss" }
   | { type: "preload"; tier: TierId }
   | { type: "preloadNotes"; model: NotesModelId };
@@ -191,6 +196,14 @@ export type OffscreenEvent =
   | { source: "offscreen"; type: "improveError"; error: string };
 
 export type { Capabilities };
+
+/** The call page's speaker reader: the call's ended screen is showing. */
+export interface CallEndedEvent {
+  source: "speakers";
+  type: "ended";
+  at: number;
+  platform: Platform;
+}
 
 /** The call page's speaker reader (src/content/speakers.ts) → service worker. */
 export interface SpeakersEvent {

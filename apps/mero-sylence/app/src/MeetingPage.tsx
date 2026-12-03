@@ -22,6 +22,7 @@ import {
   toMarkdown,
 } from "./lib/transcript";
 import { useTranscript } from "./useTranscript";
+import { audioPending } from "./lib/recordingState";
 import type { Highlighter } from "./lib/transcript";
 import { useRead, type Workspace } from "./useWorkspace";
 import { Icon } from "./ui";
@@ -395,6 +396,18 @@ export function MeetingBody({
         <p className="err" role="alert">
           {error}
         </p>
+      )}
+
+      {!hasAudio && recordingBlobs && audioPending(m) && (
+        <div className="audio-pending" role="status" data-testid="audio-pending">
+          <span className="audio-pending-spin" aria-hidden="true" />
+          <div>
+            <p className="audio-pending-title">Saving the recording…</p>
+            <p className="audio-pending-text">
+              The recorder's laptop is uploading the call's audio. It appears here by itself when it's done; a long call takes a minute or two.
+            </p>
+          </div>
+        </div>
       )}
 
       {hasAudio && (

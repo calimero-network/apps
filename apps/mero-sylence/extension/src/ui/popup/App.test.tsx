@@ -221,6 +221,37 @@ describe("popup", () => {
     await waitFor(() => expect(types()).toContain("stop"));
   });
 
+  it("recording: asks whether to stop once the call seems to have ended", async () => {
+    chrome.areas.local.set(KEYS.auth, AUTH);
+    chrome.areas.session.set(KEYS.status, {
+      ...IDLE,
+      phase: "recording",
+      tier: "light",
+      callEnded: true,
+      meeting: { id: "m1", appId: "app-1", title: "Roadmap review", platform: "meet", startedAt: Date.now() - 65_000 },
+    } satisfies RecorderStatus);
+    render(<App />);
+    const ask = await screen.findByTestId("call-ended");
+    expect(ask.textContent).toMatch(/The call seems to have ended/);
+    fireEvent.click(within(ask).getByRole("button", { name: "Keep recording" }));
+    await waitFor(() => expect(types()).toContain("keepRecording"));
+    fireEvent.click(within(ask).getByRole("button", { name: /Stop and save/ }));
+    await waitFor(() => expect(types()).toContain("stop"));
+  });
+
+  it("stopping: says the recording is being saved while it uploads", async () => {
+    chrome.areas.local.set(KEYS.auth, AUTH);
+    chrome.areas.session.set(KEYS.status, {
+      ...IDLE,
+      phase: "stopping",
+      tier: "light",
+      savingAudio: true,
+      meeting: { id: "m1", appId: "app-1", title: "Roadmap review", platform: "meet", startedAt: Date.now() - 65_000 },
+    } satisfies RecorderStatus);
+    render(<App />);
+    expect(await screen.findByText(/Saving the recording to your workspace/)).toBeTruthy();
+  });
+
   it("saved: links to the meeting", async () => {
     chrome.areas.local.set(KEYS.auth, AUTH);
     chrome.areas.session.set(KEYS.status, {
