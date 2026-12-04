@@ -5,6 +5,7 @@ import {
   billingFlag,
   canAffordRun,
   dollars,
+  gateCloudAiCalls,
   gateCloudAiRun,
   httpBilling,
   meetingShape,
@@ -117,6 +118,23 @@ describe("the check before a Cloud AI run", () => {
       title: "Out of Cloud AI calls",
       buyCredits: true,
     });
+  });
+});
+
+describe("an interview review with Cloud AI", () => {
+  it("uses one call per call reviewed, skips calls that already used one, and refuses up front if short", async () => {
+    const b = mockBilling();
+    const short = await gateCloudAiCalls(b, ["a", "b"]);
+    expect(short).toMatchObject({ ok: false, cost: 2, balance: 0 });
+    expect(!short.ok && short.message).toBe("Out of Cloud AI calls: this review needs 2 calls and you have none left. Buy 10 more, or review on this computer for free.");
+    await b.checkout(PACKS[0]!);
+    // "a" was already analyzed: only "b" and "c" are due.
+    await gateCloudAiRun(b, { minutes: 30, people: 2 }, "a");
+    expect(await gateCloudAiCalls(b, ["a", "b", "c", "c"])).toEqual({ ok: true, cost: 2, balance: 9 });
+    expect((await b.balance()).credits).toBe(7);
+    // Reviewing the same calls again is free.
+    expect(await gateCloudAiCalls(b, ["a", "b", "c"])).toEqual({ ok: true, cost: 0, balance: null });
+    expect(await gateCloudAiCalls(null, ["x"])).toEqual({ ok: true, cost: 0, balance: null });
   });
 });
 

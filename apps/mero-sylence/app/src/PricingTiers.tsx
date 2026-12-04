@@ -1,6 +1,15 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { BILLING_ENABLED, CALLS_PER_PACK, CREDITS_HASH, PACK_PRICE_CENTS, dollars } from "./lib/billing";
+import { EMOTION_MODEL, WRITERS } from "./ai/insightsProtocol";
+import { VOICE_MODELS } from "./ai/speechProtocol";
+import { TIERS as SPEECH } from "../../extension/src/lib/tiers";
 import "./tiers.css";
+
+/** What the free plan downloads: the best speech and notes models, tone and voices. */
+const FULL_MB = SPEECH.best.sizeMb + WRITERS.better.sizeMb + EMOTION_MODEL.sizeMb + VOICE_MODELS.segmentation.sizeMb + VOICE_MODELS.embedding.sizeMb;
+/** The lightest set, for a computer without a strong graphics chip. */
+const LIGHT_MB = SPEECH.balanced.sizeMb + WRITERS.small.sizeMb + EMOTION_MODEL.sizeMb;
+const gb = (mb: number) => `${(mb / 1000).toFixed(1)} GB`;
 
 const PRICE = dollars(PACK_PRICE_CENTS);
 const PACK = `${CALLS_PER_PACK} calls`;
@@ -111,7 +120,8 @@ const TIERS: Tier[] = [
       { icon: "infinity", text: "Unlimited calls" },
       { icon: "doc", text: "Transcripts made on your computer" },
       { icon: "sparkle", text: "Summaries, action items and people insights" },
-      { icon: "download", text: "Models download once, then run offline" },
+      { icon: "users", text: "Interview reviews on your computer" },
+      { icon: "download", text: `Models download once (${gb(FULL_MB)}), then run offline` },
       { icon: "lock", text: "Nothing leaves your computer and workspace" },
     ],
   },
@@ -126,6 +136,7 @@ const TIERS: Tier[] = [
     features: [
       { icon: "cloud", text: "Transcription in the cloud" },
       { icon: "sparkle", text: "Every call analyzed by Cloud AI" },
+      { icon: "users", text: "Interview reviews: Cloud AI compares candidates across calls" },
       { icon: "laptop", text: "Any laptop or desktop, old or new" },
       { icon: "refresh", text: "Analyze a call again at no extra cost" },
       { icon: "receipt", text: "Paid once, never renews" },
@@ -287,7 +298,10 @@ export function PricingExplainers({ more = "#/pricing" }: { more?: string }) {
           Learn about Cloud AI <span aria-hidden="true">›</span>
         </span>
         <h3>Nothing to download</h3>
-        <p>Cloud AI turns your calls into transcripts, summaries and notes, so any laptop or desktop keeps up.</p>
+        <p>
+          No {gb(FULL_MB)} of models and no busy fan: Cloud AI turns your calls into transcripts, summaries and notes, so
+          any laptop or desktop keeps up.
+        </p>
       </a>
       <a className="explainer" href="#/refunds">
         <CallsArt />
@@ -340,6 +354,7 @@ const GROUPS: Group[] = [
       { name: "People insights", free: true, cloud: true },
       { name: "Written by", free: "Models on your computer", cloud: "Cloud AI" },
       { name: "Analyze a call again", free: "Free", cloud: "Free, no extra call" },
+      { name: "Interview reviews of a collection", free: "On your computer", cloud: "Cloud AI, one call per call reviewed" },
     ],
   },
   {
@@ -365,6 +380,7 @@ const GROUPS: Group[] = [
       { name: "Calls", free: "Unlimited", cloud: `${CALLS_PER_PACK} per pack, buy more anytime` },
       { name: "Renews", free: "Never", cloud: "Never" },
       { name: "Works on", free: "A recent laptop or desktop", cloud: "Any laptop or desktop" },
+      { name: "Storage for models", free: gb(FULL_MB), cloud: "None" },
     ],
   },
 ];
@@ -429,6 +445,88 @@ export function CompareTable() {
           </table>
         </div>
       ))}
+    </section>
+  );
+}
+
+// ── what your computer needs ─────────────────────────────────────────────────
+
+/** What each plan asks of the computer, and what a slow one is like on the free plan. */
+export function ComputerNeeds() {
+  return (
+    <section className="needs" aria-labelledby="needs-title">
+      <h2 id="needs-title" className="cmp-h">
+        What your computer needs
+      </h2>
+      <div className="needs-grid">
+        <div className="needs-card">
+          <p className="needs-tag free">Free</p>
+          <h3>A capable computer does the work</h3>
+          <ul className="needs-list">
+            <li>
+              <TierIcon name="download" size={16} />
+              <span>
+                <b>{gb(FULL_MB)} free storage</b> for the models (speech {gb(SPEECH.best.sizeMb)}, notes{" "}
+                {gb(WRITERS.better.sizeMb)}, tone and voices). The lightest set is {gb(LIGHT_MB)}, less accurate.
+              </span>
+            </li>
+            <li>
+              <TierIcon name="laptop" size={16} />
+              <span>
+                <b>A graphics chip with WebGPU</b> and <b>8 or more processor cores</b> for the best speech model; 8 GB
+                of memory or more, 16 GB is better.
+              </span>
+            </li>
+            <li>
+              <TierIcon name="search" size={16} />
+              <span>
+                <b>Chrome, Brave or Edge</b> on a laptop or desktop, with the call&apos;s tab open while it records.
+              </span>
+            </li>
+          </ul>
+          <div className="needs-warn">
+            <p>On an older or slower computer:</p>
+            <ul>
+              <li>transcripts can fall behind the call and finish minutes later</li>
+              <li>fans spin up, the battery drains and the laptop runs hot</li>
+              <li>the call itself and other apps can stutter while models run</li>
+              <li>Sylence picks a smaller model, which makes more mistakes</li>
+              <li>the first download takes a while on a slow connection</li>
+            </ul>
+          </div>
+        </div>
+        <div className="needs-card cloud">
+          <p className="needs-tag cloud">Cloud AI</p>
+          <h3>Any computer is enough</h3>
+          <ul className="needs-list">
+            <li>
+              <TierIcon name="cloud" size={16} />
+              <span>
+                <b>No models to download</b> and no storage to free up: transcription and analysis run in the cloud.
+              </span>
+            </li>
+            <li>
+              <TierIcon name="laptop" size={16} />
+              <span>
+                <b>Old or new, any laptop or desktop</b> where Chrome, Brave or Edge runs, including Chromebooks.
+              </span>
+            </li>
+            <li>
+              <TierIcon name="sparkle" size={16} />
+              <span>
+                <b>Your computer stays cool and quiet</b>: the call runs smoothly and the battery lasts, because the
+                heavy work happens elsewhere.
+              </span>
+            </li>
+            <li>
+              <TierIcon name="refresh" size={16} />
+              <span>
+                <b>The best model every time</b>, whatever your computer, and the notes are ready soon after the call.
+              </span>
+            </li>
+          </ul>
+        </div>
+      </div>
     </section>
   );
 }
@@ -498,6 +596,7 @@ export function PricingPage() {
       </header>
       <PricingTiers />
       <PricingExplainers more="#/faq" />
+      <ComputerNeeds />
       <CompareTable />
       <section className="pricing-qa" aria-labelledby="qa-title">
         <h2 id="qa-title" className="cmp-h">

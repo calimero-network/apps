@@ -323,6 +323,38 @@ export async function gateCloudAiRun(client: BillingClient | null, shape: RunSha
   return { ok: true, cost, balance: credits };
 }
 
+/**
+ * Whether Cloud AI may work on the calls `meetingIds` together (an interview review of a
+ * collection): each call that hasn't used one yet takes one, and they must all be covered
+ * before anything starts. With the mock, an allowed review takes its calls here.
+ */
+export async function gateCloudAiCalls(client: BillingClient | null, meetingIds: readonly string[]): Promise<CreditCheck> {
+  if (!client) return { ok: true, cost: 0, balance: null };
+  const ids = [...new Set(meetingIds)];
+  const covered = await Promise.all(ids.map((id) => client.covers?.(id).catch(() => false) ?? Promise.resolve(false)));
+  const due = ids.filter((_, i) => !covered[i]);
+  if (!due.length) return { ok: true, cost: 0, balance: null };
+  const cost = due.length * client.estimate({ minutes: 0, people: 0 });
+  let left: number;
+  try {
+    left = (await client.balance()).credits;
+  } catch {
+    return { ok: true, cost, balance: null };
+  }
+  if (left < cost) {
+    const need = cost === 1 ? "1 call" : `${cost} calls`;
+    const have = left === 0 ? "you have none left" : `you have ${left}`;
+    return {
+      ok: false,
+      cost,
+      balance: left,
+      message: `${OUT_OF_CREDITS}: this review needs ${need} and ${have}. Buy ${CALLS_PER_PACK} more, or review on this computer for free.`,
+    };
+  }
+  for (const id of due) client.simulateRun?.(id, client.estimate({ minutes: 0, people: 0 }));
+  return { ok: true, cost, balance: left };
+}
+
 /** Whether the balance covers a run of `shape`, without starting one; `true` with billing off or no balance to read. */
 export async function canAffordRun(client: BillingClient | null, shape: RunShape): Promise<boolean> {
   if (!client) return true;

@@ -587,6 +587,103 @@
   color: var(--t-text-2);
 }
 
+/* ── what your computer needs ── */
+.needs-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.needs-card {
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  padding: 28px 32px;
+  border: 1px solid var(--t-line);
+  border-radius: 16px;
+  background: var(--t-card);
+  color: var(--t-text);
+}
+.needs-card.cloud {
+  background:
+    radial-gradient(110% 60% at 100% 0%, color-mix(in srgb, var(--t-coral) 10%, transparent), transparent 60%),
+    var(--t-card);
+}
+.needs-tag {
+  justify-self: start;
+  margin: 0;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.needs-tag.free {
+  background: color-mix(in srgb, var(--t-blue) 13%, var(--t-card));
+  color: var(--t-blue);
+}
+.needs-tag.cloud {
+  background: color-mix(in srgb, var(--t-coral) 14%, var(--t-card));
+  color: var(--t-coral);
+}
+.needs-card h3 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  text-transform: none;
+}
+.needs-list {
+  list-style: none;
+  display: grid;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  font-size: 14.5px;
+  line-height: 1.5;
+  color: var(--t-text-2);
+}
+.needs-list li {
+  display: grid;
+  grid-template-columns: 18px 1fr;
+  gap: 10px;
+}
+.needs-list svg {
+  margin-top: 2px;
+  color: var(--t-blue);
+}
+.needs-card.cloud .needs-list svg {
+  color: var(--t-coral);
+}
+.needs-list b {
+  color: var(--t-text);
+  font-weight: 600;
+}
+.needs-warn {
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--t-amber) 12%, var(--t-card));
+  border: 1px solid color-mix(in srgb, var(--t-amber) 35%, var(--t-line));
+  font-size: 14px;
+  color: var(--t-text);
+}
+.needs-warn p {
+  margin: 0 0 6px;
+  font-weight: 600;
+}
+.needs-warn ul {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--t-text-2);
+  line-height: 1.6;
+}
+@media (max-width: 860px) {
+  .needs-grid {
+    grid-template-columns: 1fr;
+  }
+  .needs-card {
+    padding: 24px;
+  }
+}
+
 /* ── the pricing page ── */
 .pricing-page {
   width: 100%;
