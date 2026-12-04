@@ -10,6 +10,7 @@ import { App } from "./App";
 import { borrowExtensionSession, lendRequest } from "./native";
 import { closeSharedDialogsOnBackdrop } from "./backdropClose";
 import { invites } from "./lib/orgs";
+import { resumeShareConsentRoute } from "./lib/shareLinks";
 import { BASE } from "./route";
 import { applyStoredTheme } from "./ui";
 import "./index.css";
@@ -34,6 +35,9 @@ if (!root) throw new Error("#root is missing from index.html");
 
 // An invitation link (`?invite=`) usually arrives signed out: keep the token through the sign-up.
 invites.capture(window.location, { basename: BASE });
+
+// Back from the node's consent page (public sharing): the meeting it left from.
+resumeShareConsentRoute();
 
 applyStoredTheme();
 closeSharedDialogsOnBackdrop();

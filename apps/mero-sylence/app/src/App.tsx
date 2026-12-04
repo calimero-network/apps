@@ -20,6 +20,7 @@ import { ProfilePage } from "./ProfilePage";
 import { InvitationHost, SignInModal, SignInPanel } from "./SignIn";
 import { WorkspacePicker } from "./WorkspacePicker";
 import { listWorkspaces } from "./lib/orgs";
+import { useShareConsentReturn } from "./useShareConsent";
 import { finishWorkspaceDeletion, pendingWorkspaceDeletion, type DeletionReturn } from "./lib/manage";
 import { NATIVE_APPROVE_CALLBACK, NATIVE_CALLBACK, newAccountRequest, newWorkspaceRequest, signInIntent } from "./native";
 import { CreateNamedWorkspace } from "./CreateNamedWorkspace";
@@ -485,6 +486,8 @@ function WorkspaceView({
     onLost();
   }, [appId, onLost]);
   const workspace = useWorkspace(appId, lostHere);
+  // Back from the node's consent page with public sharing turned on or off.
+  const shareConsent = useShareConsentReturn(appId, workspace.act);
   const [route, go] = useRoute();
   const meetings = useRead(workspace.client, workspace.version, (c) => c.listMeetings(), []);
   const [owner, setOwner] = useState<string | null>(null);
@@ -547,6 +550,14 @@ function WorkspaceView({
       enter="in"
     >
       {notice}
+      {shareConsent.result && (
+        <p className="notice" role="status" data-testid="share-consent-result">
+          <span>{shareConsent.result.message}</span>{" "}
+          <button type="button" className="btn small ghost" onClick={shareConsent.dismiss}>
+            Dismiss
+          </button>
+        </p>
+      )}
       <div className="ws-bar" data-testid="workspace-bar">
         <span className="ws-dot" aria-hidden="true">
           {(name || "W").slice(0, 1).toUpperCase()}

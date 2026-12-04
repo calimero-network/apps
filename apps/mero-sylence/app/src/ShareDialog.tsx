@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { publicLinkKey } from "@calimero-network/mero-js";
 import type { ShareLinkStatus, ShareView } from "./generated/client";
 import { displayName } from "./lib/people";
 import {
@@ -22,6 +23,7 @@ import { formatWhen, toMillis } from "./lib/transcript";
 import { useSpaceNames } from "./names";
 import { BASE } from "./route";
 import { useMaybeSignedIn } from "./sessionContext";
+import { useApprovesOnPage } from "./useShareConsent";
 import { ExcerptCard } from "./SharedExcerpt";
 import { WorkspaceUpdate } from "./WorkspaceUpdate";
 import type { MeroSylenceClient } from "./sylenceApi";
@@ -45,8 +47,10 @@ type Busy = "share" | "on" | "off" | `stop:${string}` | null;
  * by anyone with the address, until someone stops the share or it expires.
  * Below, the links already shared from this meeting, each with Stop sharing.
  *
- * With public sharing off, the workspace's owner turns it on here (a passkey
- * step); anyone else is told the owner has to.
+ * With public sharing off, the workspace's owner turns it on here: a passkey
+ * step, or, on a session opened on Sylence's own frontend (Cloud), an
+ * approval on the node's consent page, finished when the person comes back
+ * (`useShareConsentReturn`). Anyone else is told the owner has to.
  *
  * Esc, ✕, Close or a click outside close; focus stays inside and goes back
  * where it was.
@@ -100,6 +104,9 @@ export function ShareDialog({
   const [error, setError] = useState<string | null>(null);
   const [outdated, setOutdated] = useState(false);
   const [made, setMade] = useState<string | null>(null);
+  const onPage = useApprovesOnPage();
+  /** Sent to the node's consent page: this page is unloading. */
+  const [leaving, setLeaving] = useState(false);
   const [cooling, setCooling] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
   const linkInput = useRef<HTMLInputElement | null>(null);
@@ -147,6 +154,7 @@ export function ShareDialog({
     setInclude(DEFAULT_INCLUDE);
     setDays(SHARE_LIFETIMES[0].days);
     setMade(null);
+    setLeaving(false);
     setCopied(null);
     setError(null);
     setStatus(null);
@@ -215,10 +223,40 @@ export function ShareDialog({
       await reload().catch(() => undefined);
     });
 
+  /**
+   * Runs `fn` with this dialog out of the top layer: a modal dialog covers
+   * everything else, and the node's handoff (its code, then Continue) has to
+   * show above it. Modal again afterwards, if still open.
+   */
+  const besideHandoff = async <T,>(fn: () => Promise<T>): Promise<T> => {
+    const el = ref.current;
+    let modal = false;
+    try {
+      modal = !!el?.open && typeof el.show === "function" && el.matches(":modal");
+    } catch {
+      /* no :modal (an older engine): leave it as it is */
+    }
+    if (modal) {
+      el!.close();
+      el!.show();
+    }
+    try {
+      return await fn();
+    } finally {
+      if (modal && el!.open) {
+        el!.close();
+        el!.showModal();
+      }
+    }
+  };
+
   const turnOn = () =>
     run("on", async () => {
       if (!core) throw new Error("Sign in again to turn on public sharing.");
-      const link = await core.create(appId);
+      const link = await besideHandoff(() => core.create(appId));
+      if (link === "stayed") return;
+      // On the node's consent page now; the workspace records the link on return.
+      if (link === "consent") return setLeaving(true);
       try {
         await workspace.act((c) => c.setShareLink({ link: link.link, token: link.token, expiresAt: "0" }));
       } catch (e) {
@@ -231,6 +269,13 @@ export function ShareDialog({
 
   const turnOff = () =>
     run("off", async () => {
+      if (core && status?.token && (await core.viaConsentPage())) {
+        // Revoked on the node's consent page (its own dialog says what stops); the workspace clears its link on return.
+        const key = await publicLinkKey(status.token);
+        const went = await besideHandoff(() => core.revokeOnConsentPage(appId, key));
+        if (went === "consent") setLeaving(true);
+        return;
+      }
       if (!window.confirm("Turn off public sharing? Every shared excerpt in this workspace stops opening.")) return;
       const gone = await workspace.act((c) => c.clearShareLink());
       setMade(null);
@@ -289,6 +334,7 @@ export function ShareDialog({
 
   // Options and preview side by side, so the dialog fits without scrolling (one column on phones).
   const wide = enabled && !!excerpt && !made;
+  const blocked = busy !== null || leaving;
 
   return (
     <dialog
@@ -340,18 +386,19 @@ export function ShareDialog({
                   {isOwner ? (
                     <>
                       <p className="share-off-text">
-                        A one-time step for this workspace, done by its owner: it makes the workspace&apos;s public link,
-                        confirmed with your passkey. After that anyone in the workspace can share lines, each share with its
-                        own address, and you can turn it off again here at any time.
+                        A one-time step for this workspace that makes its public link. After that anyone in the workspace can
+                        share lines, each share with its own address, and you can turn it off here at any time.{" "}
+                        {onPage ? "You approve it on your Calimero node's page, then come back here." : "You confirm it with your passkey."}
                       </p>
-                      <button type="button" className="btn primary" onClick={() => void turnOn()} disabled={busy !== null} data-autofocus="">
-                        <Icon name="key" size={14} /> {busy === "on" ? "Turning on…" : "Turn on public sharing"}
+                      <button type="button" className="btn primary" onClick={() => void turnOn()} disabled={blocked} data-autofocus="">
+                        <Icon name="key" size={14} />{" "}
+                        {leaving ? "Opening the approval page…" : busy === "on" ? "Turning on…" : "Turn on public sharing"}
                       </button>
                     </>
                   ) : (
                     <p className="share-off-text">
-                      Public sharing is off in this workspace. Its owner turns it on once, from this dialog (Turn on public
-                      sharing, confirmed with their passkey); after that you can share lines here.
+                      Public sharing is off in this workspace. Its owner turns it on once, from this dialog; after that you can
+                      share lines here.
                     </p>
                   )}
                 </div>
@@ -431,7 +478,7 @@ export function ShareDialog({
                             </button>
                           )}
                           {canStop(s) && (
-                            <button type="button" className="btn small ghost danger-text" onClick={() => void stop(s.id)} disabled={busy !== null} aria-label="Stop sharing">
+                            <button type="button" className="btn small ghost danger-text" onClick={() => void stop(s.id)} disabled={blocked} aria-label="Stop sharing">
                               {busy === `stop:${s.id}` ? "Stopping…" : "Stop"}
                             </button>
                           )}
@@ -456,8 +503,8 @@ export function ShareDialog({
               </button>
             )}
             {isOwner && enabled && (
-              <button type="button" className="btn ghost danger-text" onClick={() => void turnOff()} disabled={busy !== null}>
-                {busy === "off" ? "Turning off…" : "Turn off public sharing"}
+              <button type="button" className="btn ghost danger-text" onClick={() => void turnOff()} disabled={blocked}>
+                {leaving ? "Opening the approval page…" : busy === "off" ? "Turning off…" : "Turn off public sharing"}
               </button>
             )}
             <span className="spacer" />
@@ -468,7 +515,7 @@ export function ShareDialog({
               <button
                 type="button"
                 className="btn primary"
-                disabled={busy !== null || cooling || tooMany || !n}
+                disabled={blocked || cooling || tooMany || !n}
                 onClick={() => void share()}
               >
                 <Icon name="link" size={14} /> {busy === "share" ? "Sharing…" : "Share"}
