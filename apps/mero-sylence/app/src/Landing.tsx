@@ -7,7 +7,8 @@ import {
 } from "react";
 
 import { PRODUCT } from "./session";
-import { BILLING_ENABLED, CALLS_PER_PACK, PACK_PRICE_CENTS, dollars } from "./lib/billing";
+import { CALLS_PER_PACK, PACK_PRICE_CENTS, dollars } from "./lib/billing";
+import { PricingTiers } from "./PricingTiers";
 import "./landing.css";
 
 export const REPO_URL =
@@ -1082,59 +1083,16 @@ function Pricing({ cta, onStart }: { cta: string; onStart?: () => void }) {
   return (
     <section id="pricing" className="lp-sect lp-band soft" aria-labelledby="pricing-title">
       <div className="lp-inner">
-        <Reveal className="lp-head">
+        <Reveal className="lp-head lp-head-center">
           <span className="lp-eyebrow">Pricing</span>
           <h2 id="pricing-title" className="lp-h2">
             Want to try it out?
           </h2>
           <p className="lp-p">
-            Start free on your own computer. When you'd rather not download anything, let Cloud AI do the work, paid
-            per call.
+            Start free on your own computer. When you&apos;d rather not download anything, let Cloud AI do the work.
           </p>
         </Reveal>
-        <div className="lp-plans">
-          <Reveal className="lp-plan">
-            <span className="lp-plan-name">Free</span>
-            <p className="lp-plan-price">
-              <strong>$0</strong>
-              <span>always</span>
-            </p>
-            <p className="lp-plan-lead">
-              Everything runs on your computer. The models download once, then work offline.
-            </p>
-            <ul className="lp-ticks">
-              <li>Unlimited calls, transcribed and analyzed on your computer</li>
-              <li>Nothing leaves your computer and your workspace</li>
-              <li>Best on a recent laptop or desktop</li>
-            </ul>
-            {onStart && (
-              <button type="button" className="btn lp-plan-cta" onClick={onStart}>
-                {cta}
-              </button>
-            )}
-          </Reveal>
-          <Reveal className="lp-plan featured" delay={120}>
-            <span className="lp-plan-name">
-              Cloud AI{!BILLING_ENABLED && <span className="lp-soon">Coming soon</span>}
-            </span>
-            <p className="lp-plan-price">
-              <strong>{dollars(PACK_PRICE_CENTS)}</strong>
-              <span>for {CALLS_PER_PACK} calls</span>
-            </p>
-            <p className="lp-plan-lead">
-              Every call transcribed, saved and analyzed by Cloud AI. Nothing to download, so it works on any laptop or
-              desktop.
-            </p>
-            <ul className="lp-ticks">
-              <li>Summaries, action items and people insights for every call</li>
-              <li>Paid once, never renews. Buy {CALLS_PER_PACK} more when you need them</li>
-              <li>Analyze a call again at no extra cost</li>
-            </ul>
-            <a className="btn lp-plan-cta lp-btn-line" href="#/pricing">
-              What Cloud AI unlocks
-            </a>
-          </Reveal>
-        </div>
+        <PricingTiers onStart={onStart} startLabel={cta} />
         <dl className="lp-faq">
           {PRICING_FAQ.map((f) => (
             <div key={f.q}>

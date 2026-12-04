@@ -1,0 +1,208 @@
+/* Pricing tiers: lean cards (name, price, button, then what's included), and the payments row.
+   Used on the landing and the pricing page, both inside `.landing`. */
+.tiers-wrap {
+  --t-card: var(--lp-card, #fff);
+  --t-line: var(--lp-line, #e6e3dc);
+  --t-text: var(--lp-text, #1b1b1f);
+  --t-text-2: var(--lp-text-2, #55555d);
+  --t-soft: var(--lp-soft, #f3f1ec);
+  --t-ink: var(--lp-ink, #111113);
+  --t-accent: var(--p-coral, #ff5b35);
+  display: grid;
+  gap: 28px;
+}
+.tiers {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  max-width: 880px;
+  width: 100%;
+  margin: 0 auto;
+}
+.tier {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: 28px;
+  border: 1px solid var(--t-line);
+  border-radius: 16px;
+  background: var(--t-card);
+  color: var(--t-text);
+  text-align: left;
+}
+.tier.recommended {
+  border-color: var(--t-ink);
+  box-shadow:
+    0 1px 0 rgba(0, 0, 0, 0.02),
+    0 16px 40px -24px rgba(0, 0, 0, 0.35);
+}
+.tier-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.tier-head h3 {
+  margin: 0;
+  text-transform: none;
+  color: var(--t-text);
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.tier-badge {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--t-ink);
+  color: var(--t-card);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.tier-pitch {
+  margin: 6px 0 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--t-text-2);
+}
+.tier-price {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 24px 0 20px;
+}
+.tier-price strong {
+  font-size: 44px;
+  font-weight: 650;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+}
+.tier-price span {
+  font-size: 14px;
+  color: var(--t-text-2);
+}
+.tier-cta {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 42px;
+  border: 1px solid var(--t-line);
+  border-radius: 10px;
+  background: var(--t-card);
+  color: var(--t-text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background 0.15s,
+    border-color 0.15s,
+    opacity 0.15s;
+}
+.tier-cta:hover {
+  background: var(--t-soft);
+}
+.tier-cta.primary {
+  border-color: var(--t-ink);
+  background: var(--t-ink);
+  color: var(--t-card);
+}
+.tier-cta.primary:hover {
+  opacity: 0.88;
+  background: var(--t-ink);
+}
+.tier-cta:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+.tier-cta:focus-visible {
+  outline: 2px solid var(--t-accent);
+  outline-offset: 2px;
+}
+.tier-note {
+  margin: 10px 0 0;
+  font-size: 12.5px;
+  text-align: center;
+  color: var(--t-text-2);
+}
+.tier-features {
+  list-style: none;
+  display: grid;
+  gap: 12px;
+  margin: 24px 0 0;
+  padding: 24px 0 0;
+  border-top: 1px solid var(--t-line);
+  font-size: 14px;
+  line-height: 1.45;
+}
+.tier-features li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.tier-check {
+  flex: none;
+  margin-top: 1px;
+  color: var(--t-accent);
+}
+
+/* payments */
+.payments {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  text-align: center;
+}
+.payments-lead {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--t-text-2);
+}
+.payments-lead strong {
+  color: var(--t-text);
+  font-weight: 600;
+}
+.pay-marks {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+}
+.pay-marks li {
+  padding: 4px 10px;
+  border: 1px solid var(--t-line);
+  border-radius: 6px;
+  background: var(--t-card);
+  color: var(--t-text);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+.pay-marks.soon li {
+  border-style: dashed;
+  background: transparent;
+  color: var(--t-text-2);
+  font-weight: 500;
+}
+.pay-marks.soon .pay-soon-label {
+  border: 0;
+  padding-left: 2px;
+  font-style: italic;
+}
+
+@media (max-width: 720px) {
+  .tiers {
+    grid-template-columns: 1fr;
+  }
+  .tier {
+    padding: 22px;
+  }
+}

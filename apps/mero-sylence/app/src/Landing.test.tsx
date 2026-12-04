@@ -29,12 +29,15 @@ describe("pricing", () => {
     expect(section.textContent).toContain("$0");
     expect(section.textContent).toContain("Unlimited calls");
     expect(section.textContent).toContain("$14");
-    expect(section.textContent).toContain("for 10 calls");
-    expect(section.textContent).toContain("works on any laptop or desktop");
+    expect(section.textContent).toContain("per 10 calls");
+    expect(section.textContent).toContain("Any laptop or desktop");
     expect(plans.getByText("Is it a subscription?")).toBeTruthy();
     expect(plans.getByText("Can I get a refund?")).toBeTruthy();
     expect(section.textContent).not.toMatch(/credit|token/i);
-    expect(plans.getByRole("link", { name: "What Cloud AI unlocks" }).getAttribute("href")).toBe("#/pricing");
+    // Tier cards, then how payments are taken.
+    expect(plans.getByTestId("tier-cloud").textContent).toContain("Recommended");
+    expect(plans.getByTestId("payments").textContent).toContain("Stripe");
+    for (const m of ["Visa", "Mastercard", "USDC", "Bitcoin", "Ethereum", "Coming soon"]) expect(plans.getByTestId("payments").textContent).toContain(m);
     expect(plans.getByRole("link", { name: "Refund policy" }).getAttribute("href")).toBe("#/refunds");
     fireEvent.click(plans.getByRole("button", { name: "Start free" }));
     expect(onSignIn).toHaveBeenCalled();

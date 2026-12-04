@@ -917,86 +917,23 @@
   color: var(--p-coral);
 }
 
-/* pricing: two plans, then the questions */
-.lp-plans {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
+/* pricing: the tiers (tiers.css), then the questions */
+.lp-head.lp-head-center {
+  margin-inline: auto;
+  text-align: center;
 }
-.lp-plan {
-  display: flex;
-  flex-direction: column;
-  padding: 28px;
-  border-radius: 20px;
-  background: var(--lp-card);
-  border: 1px solid var(--lp-line);
+.lp-head.lp-head-center .lp-p {
+  margin-inline: auto;
 }
-.lp-plan.featured {
-  background: var(--lp-ink);
-  border-color: var(--lp-ink);
-  color: var(--lp-bg);
-  --lp-text-2: color-mix(in srgb, var(--lp-bg) 70%, transparent);
-  --lp-line: color-mix(in srgb, var(--lp-bg) 18%, transparent);
+#pricing .tiers-wrap {
+  margin-top: 8px;
 }
-.lp-plan-name {
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--lp-text-2);
+#pricing .lp-faq {
+  max-width: 880px;
+  margin-inline: auto;
 }
-.lp-plan-price {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  margin: 12px 0 0;
-}
-.lp-plan-price strong {
-  font-size: clamp(40px, 5vw, 56px);
-  font-weight: 700;
-  line-height: 1;
-  letter-spacing: -0.04em;
-  font-variant-numeric: tabular-nums;
-}
-.lp-plan-price span {
-  font-size: 15px;
-  color: var(--lp-text-2);
-}
-.lp-plan-lead {
-  margin: 16px 0 0;
-  font-size: 16px;
-  line-height: 1.55;
-  color: var(--lp-text-2);
-}
-.lp-plan .lp-ticks {
-  margin-top: 22px;
-  font-size: 15px;
-}
-.lp-plan-cta {
-  align-self: flex-start;
-  margin-top: auto;
-}
-.lp-plan .lp-ticks + .lp-plan-cta {
-  margin-top: 28px;
-}
-.lp-soon {
-  margin-left: 10px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--p-coral) 22%, transparent);
-  color: var(--lp-bg);
-  font-size: 11px;
-  letter-spacing: 0.04em;
-  vertical-align: 1px;
-}
-.landing .lp-plan.featured .btn.lp-plan-cta {
-  border-color: color-mix(in srgb, var(--lp-bg) 40%, transparent);
-  background: transparent;
-  color: var(--lp-bg);
-}
-.landing .lp-plan.featured .btn.lp-plan-cta:hover {
-  background: color-mix(in srgb, var(--lp-bg) 12%, transparent);
+.lp-pricing-links {
+  text-align: center;
 }
 .lp-pricing-links {
   margin: 32px 0 0;
@@ -1023,18 +960,12 @@
   line-height: 1.55;
   color: var(--lp-text-2);
 }
-@media (max-width: 960px) {
-  .lp-plans {
-    grid-template-columns: 1fr;
-  }
-}
+
 @media (max-width: 560px) {
   .lp-faq {
     grid-template-columns: 1fr;
   }
-  .lp-plan {
-    padding: 22px;
-  }
+
 }
 
 /* open source */

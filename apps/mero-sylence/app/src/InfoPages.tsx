@@ -1,6 +1,7 @@
 import { useEffect, type ReactNode } from "react";
 import { REPO_URL } from "./Landing";
-import { BILLING_ENABLED, CALLS_PER_PACK, PACK_PRICE_CENTS, dollars } from "./lib/billing";
+import { CALLS_PER_PACK, PACK_PRICE_CENTS, dollars } from "./lib/billing";
+import { PricingTiers } from "./PricingTiers";
 import type { Doc } from "./route";
 
 export type InfoDoc = Doc;
@@ -42,7 +43,7 @@ export function InfoPage({ doc }: { doc: InfoDoc }) {
   const meta = INFO_DOCS.find((d) => d.doc === doc)!;
   usePageTitle(meta.title);
   return (
-    <article className="info" aria-labelledby="info-title" data-testid={`info-${doc}`}>
+    <article className={`info${doc === "pricing" ? " wide" : ""}`} aria-labelledby="info-title" data-testid={`info-${doc}`}>
       <nav className="info-tabs" aria-label="Help and legal">
         {INFO_DOCS.map((d) => (
           <a key={d.doc} href={`#/${d.doc}`} aria-current={d.doc === doc ? "page" : undefined}>
@@ -282,78 +283,117 @@ const COMPARE: { row: string; free: string; cloud: string }[] = [
   { row: "Summaries and action items", free: "Yes", cloud: "Yes" },
   { row: "People insights", free: "Yes", cloud: "Yes" },
   { row: "Analyze a call again", free: "Free", cloud: "Free, no extra call" },
-  { row: "Calls", free: "Unlimited", cloud: `${PACK} for ${PRICE}, buy more anytime` },
-  { row: "Renews", free: "Nothing to renew", cloud: "Never: you pay once per pack" },
+  { row: "Calls", free: "Unlimited", cloud: `${PACK} for ${PRICE}` },
+  { row: "Renews", free: "Nothing to renew", cloud: "Never" },
 ];
+
+const UNLOCKS: { title: string; text: string; icon: ReactNode }[] = [
+  {
+    title: "Transcription in the cloud",
+    text: "Calls become text without a model on your computer. Nothing to download, nothing slowing your laptop down.",
+    icon: <path d="M7 18a4 4 0 0 1-.6-7.95A5.5 5.5 0 0 1 17 9.5a3.5 3.5 0 0 1 .5 6.97V18H7Z" />,
+  },
+  {
+    title: "Analysis by Cloud AI",
+    text: "A summary, key points, action items and notes on each person, written for every call.",
+    icon: <path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z" />,
+  },
+  {
+    title: "Any computer",
+    text: "Old or new, any laptop or desktop where Chrome, Brave or Edge runs.",
+    icon: <path d="M4 6h16v10H4zM2 19h20" />,
+  },
+  {
+    title: "Private where it's kept",
+    text: "Results are saved to your workspace, sealed, where only its members can read them.",
+    icon: <path d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3" />,
+  },
+];
+
+const STEPS = [
+  `Buy ${PACK} for ${PRICE} on your Profile, under Plan.`,
+  "Each meeting Cloud AI transcribes and analyzes uses one call, whatever its length.",
+  "Analyzing a meeting again, or regenerating its notes, is free.",
+  `When the calls are used up, Cloud AI pauses. Buy ${CALLS_PER_PACK} more to continue.`,
+];
+
+const PRICING_QA: { q: string; a: ReactNode }[] = [
+  {
+    q: "Is it a subscription?",
+    a: <p>No. You pay once for {PACK} and nothing renews. You are never charged again unless you buy another pack.</p>,
+  },
+  {
+    q: "What happens when my calls run out?",
+    a: <p>Cloud AI pauses until you buy more. Your meetings stay in your workspace, and the free plan keeps working.</p>,
+  },
+  {
+    q: "How do I pay?",
+    a: (
+      <p>
+        By card through Stripe: Visa, Mastercard, American Express, Discover, Apple Pay and Google Pay. Paying with
+        USDC, Bitcoin and Ethereum is coming soon.
+      </p>
+    ),
+  },
+  {
+    q: "Can I get a refund?",
+    a: (
+      <p>
+        No, purchases are final, so start on the free plan first. See the <a href="#/refunds">refund policy</a>.
+      </p>
+    ),
+  },
+];
+
+function Chevron() {
+  return (
+    <svg className="faq-chev" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
 
 function Pricing() {
   return (
     <>
       <Head
         eyebrow="Pricing"
-        title="Free on your computer, or Cloud AI per call"
-        lede={`Start free with everything on your own computer. Buy ${PACK} for ${PRICE} when you'd rather have Cloud AI do the work.`}
+        title="Simple pricing, per call"
+        lede={`Free on your own computer, forever. Or ${PACK} for ${PRICE} with Cloud AI: nothing to download, nothing that renews.`}
       />
-      <div className="price-cards">
-        <section className="price-card" aria-labelledby="price-free">
-          <h2 id="price-free">Free</h2>
-          <p className="price-amount">
-            <strong>$0</strong> <span>always</span>
-          </p>
-          <p>
-            Sylence downloads its speech and notes models once, then transcribes and analyzes your calls on your own
-            computer. Unlimited, and nothing leaves your computer and your workspace.
-          </p>
-        </section>
-        <section className="price-card featured" aria-labelledby="price-cloud">
-          <h2 id="price-cloud">
-            Cloud AI {!BILLING_ENABLED && <span className="price-soon">Coming soon</span>}
-          </h2>
-          <p className="price-amount">
-            <strong>{PRICE}</strong> <span>for {PACK}</span>
-          </p>
-          <p>
-            Every call transcribed, saved and analyzed by Cloud AI. Nothing to download, so it works on any laptop or
-            desktop, including older ones.
-          </p>
-        </section>
-      </div>
+      <PricingTiers />
 
-      <div className="prose">
-        <h2>What buying unlocks</h2>
-        <ul>
-          <li>
-            <strong>Transcription in the cloud.</strong> Your calls become text without a model on your computer, so
-            there is nothing to download and nothing slowing your laptop down.
-          </li>
-          <li>
-            <strong>Analysis by Cloud AI.</strong> A summary, key points, action items and notes on each person,
-            written for every call.
-          </li>
-          <li>
-            <strong>Any computer.</strong> A laptop or desktop of any age, wherever Chrome, Brave or Edge runs.
-          </li>
-          <li>
-            <strong>The same privacy for what is kept.</strong> Results are saved to your workspace, sealed, where only
-            its members can read them.
-          </li>
-        </ul>
+      <section className="price-section" aria-labelledby="unlocks-title">
+        <h2 id="unlocks-title">What Cloud AI unlocks</h2>
+        <div className="unlocks">
+          {UNLOCKS.map((u) => (
+            <div key={u.title} className="unlock">
+              <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                {u.icon}
+              </svg>
+              <h3>{u.title}</h3>
+              <p>{u.text}</p>
+            </div>
+          ))}
+        </div>
+      </section>
 
-        <h2>How it works</h2>
-        <ol>
-          <li>
-            Buy {PACK} for {PRICE}, on your Profile under Plan.
-          </li>
-          <li>Each meeting Cloud AI transcribes and analyzes uses one call, whatever its length.</li>
-          <li>Analyzing the same meeting again, or regenerating its notes, doesn&apos;t use another call.</li>
-          <li>When your calls are used up, Cloud AI pauses. Buy another {PACK} whenever you want to continue.</li>
+      <section className="price-section" aria-labelledby="how-title">
+        <h2 id="how-title">How it works</h2>
+        <ol className="price-steps">
+          {STEPS.map((step, i) => (
+            <li key={step}>
+              <span className="price-step-n" aria-hidden="true">
+                {i + 1}
+              </span>
+              <p>{step}</p>
+            </li>
+          ))}
         </ol>
-        <p>
-          It is not a subscription: nothing renews and nothing is charged until you buy again. Your meetings stay in your
-          workspace either way, and the free plan keeps working on your computer.
-        </p>
+      </section>
 
-        <h2>Compare</h2>
+      <section className="price-section" aria-labelledby="compare-title">
+        <h2 id="compare-title">Compare</h2>
         <div className="compare-wrap">
           <table className="compare">
             <thead>
@@ -374,12 +414,26 @@ function Pricing() {
             </tbody>
           </table>
         </div>
+      </section>
 
-        <p className="small">
-          Purchases are final: see the <a href="#/refunds">refund policy</a>. Buying is covered by the{" "}
-          <a href="#/terms">terms of service</a>.
+      <section className="price-section" aria-labelledby="qa-title">
+        <h2 id="qa-title">Questions</h2>
+        <div className="faq">
+          {PRICING_QA.map((item) => (
+            <details key={item.q} className="faq-item">
+              <summary>
+                <span>{item.q}</span>
+                <Chevron />
+              </summary>
+              <div className="faq-a">{item.a}</div>
+            </details>
+          ))}
+        </div>
+        <p className="price-foot">
+          Buying is covered by the <a href="#/terms">terms of service</a> and the <a href="#/refunds">refund policy</a>.
+          More in the <a href="#/faq">FAQ</a>.
         </p>
-      </div>
+      </section>
     </>
   );
 }
