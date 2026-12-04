@@ -4,6 +4,7 @@ import type { AppEvent, Audio } from "./generated/client";
 import { sylenceClient, type MeroSylenceClient } from "./sylenceApi";
 import { useSignedIn } from "./sessionContext";
 import { visibleInterval } from "./lib/visibleInterval";
+import { describeError, meetingOf, record, track } from "./lib/devlog";
 
 /** Re-read on a timer too: a dropped stream must not leave the workspace stale. */
 const POLL_MS = 30_000;
@@ -148,7 +149,11 @@ export function workspaceBlobs(
       const parts = audioParts(bytes);
       try {
         for (let index = 0; index < parts.length; index++) {
-          await c.callWithBody(appId, "audioPart", { meetingId, index }, parts[index]!);
+          const part = parts[index]!;
+          await track("upload", "audioPart", meetingId, () => c.callWithBody(appId, "audioPart", { meetingId, index }, part), {
+            index,
+            bytes: part.byteLength,
+          });
         }
       } finally {
         after();
@@ -158,29 +163,43 @@ export function workspaceBlobs(
       return m.audio;
     },
     async download(meetingId) {
+      const started = now();
+      let got = 0;
       try {
-        const chunks: Uint8Array[] = [];
-        let size = 0;
-        const stream = c.viewStream(appId, "audio", { meetingId });
-        for (;;) {
-          const next = await stream.next();
-          if (next.done) break;
-          chunks.push(next.value);
-          size += next.value.byteLength;
-        }
-        const out = new Uint8Array(size);
-        let at = 0;
-        for (const chunk of chunks) {
-          out.set(chunk, at);
-          at += chunk.byteLength;
-        }
-        return out.buffer;
+        const out = await readAll(meetingId, (n) => (got = n));
+        record({ kind: "stream", name: "audio", meeting: meetingId, ok: true, ms: Math.round(now() - started), detail: { bytes: got } });
+        return out;
+      } catch (e) {
+        record({ kind: "stream", name: "audio", meeting: meetingId, ok: false, ms: Math.round(now() - started), ...describeError(e), detail: { bytes: got } });
+        throw e;
       } finally {
         after();
       }
     },
   };
+
+  async function readAll(meetingId: string, progress: (bytes: number) => void): Promise<ArrayBuffer> {
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    const stream = c.viewStream(appId, "audio", { meetingId });
+    for (;;) {
+      const next = await stream.next();
+      if (next.done) break;
+      chunks.push(next.value);
+      size += next.value.byteLength;
+      progress(size);
+    }
+    const out = new Uint8Array(size);
+    let at = 0;
+    for (const chunk of chunks) {
+      out.set(chunk, at);
+      at += chunk.byteLength;
+    }
+    return out.buffer;
+  }
 }
+
+const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
 
 export type Workspace = ReturnType<typeof useWorkspace>;
 
@@ -195,8 +214,9 @@ function admitted(client: Transport, onLost: () => void): Transport {
   return {
     ...client,
     apps: {
-      call: (args, options) => client.apps.call(args, options).catch(check),
-      view: (args, options) => client.apps.view(args, options).catch(check),
+      // Every call and view goes in the developer logs: method, call id, time, how it went.
+      call: (args, options) => track("call", args.method, meetingOf(args.args), () => client.apps.call(args, options)).catch(check),
+      view: (args, options) => track("view", args.method, meetingOf(args.args), () => client.apps.view(args, options)).catch(check),
     },
     events: client.events?.bind(client),
   };

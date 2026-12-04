@@ -48,6 +48,9 @@ import { RegenerateActions } from "./RegenerateActions";
 import { ConversationCharts } from "./ConversationCharts";
 import { ShareDialog } from "./ShareDialog";
 import { PlaybackOff } from "./PlaybackOff";
+import { DevLogsDialog } from "./DevLogsDialog";
+import { checkCall } from "./lib/callCheck";
+import { record } from "./lib/devlog";
 import { useApprovesOnPage } from "./useShareConsent";
 import { faceInitials, isOutdatedWorkspace, selectLine, type SourceLine } from "./lib/share";
 import "./meeting.css";
@@ -374,6 +377,21 @@ export function MeetingBody({
   const noBlobs = useMemo(() => ({ appId: "", upload: () => Promise.reject(new Error("no workspace")), download: () => Promise.reject(new Error("no workspace")) }), []);
   const recording = useRecording(recordingBlobs ?? noBlobs, m.id, recordingBlobs ? m.audio : null);
   const hasAudio = !!m.audio && !!recordingBlobs;
+  const [devLogs, setDevLogs] = useState(false);
+  const recordingView = hasAudio ? recording : null;
+  // Saved correctly? Checked once the call has ended and its lines are here; a failure says so.
+  const saveCheck = useMemo(
+    () => (m.live || segments.length < m.segments || recordingView?.loading ? null : checkCall(m, segments.length, recordingView)),
+    [m, segments.length, recordingView],
+  );
+  const saveFailed = saveCheck?.filter((c) => c.status === "fail") ?? [];
+  const checkedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!saveCheck || checkedFor.current === m.id) return;
+    checkedFor.current = m.id;
+    const failed = saveCheck.filter((c) => c.status !== "ok").map((c) => c.id);
+    record({ kind: "check", name: "saved correctly", meeting: m.id, ok: !saveCheck.some((c) => c.status === "fail"), ...(failed.length ? { code: failed.join(",") } : {}) });
+  }, [saveCheck, m.id]);
   const player = usePlayer();
   // A format this browser's player refuses (an older WebM recording on Safari): play a WAV copy instead.
   const { playAsWav } = recording;
@@ -502,6 +520,7 @@ export function MeetingBody({
               onCopy={() => void copy()}
               onDownloadMarkdown={download}
               onDownloadRecording={() => void downloadRecording()}
+              onDevLogs={() => setDevLogs(true)}
             />
             {(recorder || isOwner) && (
               <DeleteMeeting
@@ -578,6 +597,17 @@ export function MeetingBody({
         </div>
       )}
 
+      {saveFailed.length > 0 && (
+        <p className="notice save-check" role="status" data-testid="save-check">
+          <span>
+            <b>Part of this call may not have saved:</b> {saveFailed.map((c) => c.label.toLowerCase()).join(", ")}.
+          </span>
+          <button type="button" className="btn small" onClick={() => setDevLogs(true)}>
+            Get developer logs
+          </button>
+        </p>
+      )}
+      <DevLogsDialog open={devLogs} meeting={m} loadedLines={segments.length} recording={recordingView} onClose={() => setDevLogs(false)} />
       {hasAudio && recording.playbackOff && recordingBlobs && (
         <PlaybackOff appId={recordingBlobs.appId} isOwner={isOwner} onTurnedOn={recording.retry} />
       )}
@@ -1209,6 +1239,7 @@ function ExportMenu({
   onCopy,
   onDownloadMarkdown,
   onDownloadRecording,
+  onDevLogs,
 }: {
   copied: boolean;
   busy: boolean;
@@ -1216,6 +1247,7 @@ function ExportMenu({
   onCopy: () => void;
   onDownloadMarkdown: () => void;
   onDownloadRecording: () => void;
+  onDevLogs: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const presence = usePresence(open);
@@ -1274,6 +1306,9 @@ function ExportMenu({
                 <Icon name="wave" /> Download recording
               </button>
             )}
+            <button type="button" role="menuitem" className="menu-item" onClick={pick(onDevLogs)} data-testid="get-dev-logs">
+              <Icon name="list" /> Get developer logs
+            </button>
           </div>
         </Popover>
       )}
