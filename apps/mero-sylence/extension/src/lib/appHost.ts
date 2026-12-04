@@ -171,6 +171,11 @@ export function workspaceLink(page: { origin: string; version: string | null }, 
   return app ? `${page.origin}${path}#/w/${encodeURIComponent(app)}` : `${page.origin}${path}`;
 }
 
+/** The page's Plan & credits (`#/credits`), where Cloud AI credits are bought. */
+export function creditsLink(page: { origin: string; version: string | null }): string {
+  return `${workspaceLink(page)}#/credits`;
+}
+
 /**
  * The page's delete dialog for workspace `app` (`#/w/{app}/delete`). Deleting
  * takes the person's passkey on the node's own page, which the extension

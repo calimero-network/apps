@@ -6,6 +6,8 @@ import { write } from "../../lib/storage";
 import { LANGUAGES, TIERS, TIER_ORDER, canImproveAfterCall, tierBlock, type TierId } from "../../lib/tiers";
 import { useCaps } from "../hooks";
 import { NotesSettings } from "./NotesSettings";
+import { PlanCard, useAccountPlan } from "./PlanCard";
+import { BILLING_ENABLED, accountPlan, type AccountPlan } from "../../lib/billing";
 import { StoredModels } from "./StoredModels";
 import { PACKAGE } from "../../lib/appHost";
 import { BackIcon, ExternalIcon, Mark, SignOutIcon } from "../icons";
@@ -14,7 +16,20 @@ import { ask } from "../rpc";
 /** Sylence's page on the Calimero App Registry (the registry's per-package page, as the publish workflow links it). */
 export const REGISTRY_URL = `https://apps.calimero.network/apps/${PACKAGE}`;
 
-export function SettingsView({ auth, settings, onBack }: { auth: AuthState | null; settings: Settings; onBack: () => void }) {
+export function SettingsView({
+  auth,
+  settings,
+  onBack,
+  billing = BILLING_ENABLED,
+  loadPlan = accountPlan,
+}: {
+  auth: AuthState | null;
+  settings: Settings;
+  onBack: () => void;
+  /** Cloud AI credits (`VITE_SYLENCE_BILLING`): the Plan card, and Cloud AI only with credits. */
+  billing?: boolean;
+  loadPlan?: (auth: AuthState) => Promise<AccountPlan>;
+}) {
   // Read again after a model is removed here, so the switches below follow.
   const [removed, setRemoved] = useState(0);
   const caps = useCaps(removed);
@@ -31,6 +46,9 @@ export function SettingsView({ auth, settings, onBack }: { auth: AuthState | nul
       : "Unlocks once Whisper large-v3 turbo is downloaded (Speech model, on the record screen).";
   // Action items come from the transcript, so a speech model must be on the laptop.
   const actionsOk = !!caps?.cached?.length;
+  const plan = useAccountPlan(auth, billing, loadPlan);
+  // A balance that can't be read leaves Cloud AI as it is: the server decides.
+  const noCredits = billing && !!auth && plan.plan !== null && plan.plan.credits <= 0;
 
   return (
     <main className="body">
@@ -181,7 +199,9 @@ export function SettingsView({ auth, settings, onBack }: { auth: AuthState | nul
         </div>
       </div>
 
-      <NotesSettings settings={settings} caps={caps} />
+      {billing && auth && <PlanCard plan={plan.plan} error={plan.error} canOpen={!!auth.page} />}
+
+      <NotesSettings settings={settings} caps={caps} noCredits={noCredits} />
 
       <StoredModels onChanged={() => setRemoved((n) => n + 1)} />
 

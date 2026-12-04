@@ -7,7 +7,7 @@
  */
 import { pickWorkspaces, type AppRow } from "../lib/workspaces";
 import { audioParts, callAudioBytes, takeCallAudio, unkeptCallAudio } from "../lib/callAudio";
-import { APPS_DOMAIN, PACKAGE, deleteWorkspaceLink, latestVersion, meetingLink, servedPage, isLocalPage, workspaceLink } from "../lib/appHost";
+import { APPS_DOMAIN, PACKAGE, creditsLink, deleteWorkspaceLink, latestVersion, meetingLink, servedPage, isLocalPage, workspaceLink } from "../lib/appHost";
 import { leftCall } from "../lib/callEnded";
 import { callNoticeText, postCallNotice, type NoticeResult } from "../lib/callNotice";
 import { findActions, type TranscriptLine } from "../lib/actionItems";
@@ -1069,7 +1069,12 @@ async function handle(req: Request): Promise<unknown> {
     case "openWebApp": {
       const page = await currentPage();
       if (!page) throw new Error("Sign in first.");
-      const url = req.action === "delete" && req.appId ? deleteWorkspaceLink(page, req.appId) : workspaceLink(page, req.appId);
+      const url =
+        req.action === "delete" && req.appId
+          ? deleteWorkspaceLink(page, req.appId)
+          : req.action === "credits"
+            ? creditsLink(page)
+            : workspaceLink(page, req.appId);
       await chrome.tabs.create({ url });
       return null;
     }

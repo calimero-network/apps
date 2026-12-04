@@ -5,6 +5,7 @@ import { NodeShield } from "@calimero-apps/passkey";
 import { roleName } from "./lib/manage";
 import { PersonName, useOrg, useSpaceNames } from "./names";
 import { useSessionApi, useSignedIn } from "./sessionContext";
+import { PlanCredits } from "./PlanCredits";
 import { StoredModels } from "./StoredModels";
 import { Avatar, Icon } from "./ui";
 
@@ -122,6 +123,8 @@ export function ProfilePage({
           </button>
         </div>
       </section>
+
+      <PlanCredits />
 
       <StoredModels />
 

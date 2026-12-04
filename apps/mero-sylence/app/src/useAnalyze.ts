@@ -7,6 +7,7 @@ import { buildPeople, llmPrompt, parseLlm, toInput, type AnalyzedLine } from "./
 import { EMOTION_MODEL, WRITERS, pickWriter, type FromInsightsWorker, type ToInsightsWorker } from "./ai/insightsProtocol";
 import { isModelStored } from "./lib/storedModels";
 import { AI_MODEL, explainAiFailure, isAiAction, type AnalyzeWith } from "./lib/analyzeWith";
+import { billing as defaultBilling, gateCloudAiRun, meetingShape, type BillingClient } from "./lib/billing";
 
 /** How long Analyze with Cloud AI waits for the model's first answer before it says so. */
 export const CLOUD_AI_WAIT_MS = 90_000;
@@ -60,6 +61,7 @@ export function useAnalyze({
   subscribe,
   model = AI_MODEL,
   waitMs = CLOUD_AI_WAIT_MS,
+  billing = defaultBilling(),
 }: {
   workspace: Pick<Workspace, "act">;
   meetingId: string;
@@ -73,6 +75,8 @@ export function useAnalyze({
   model?: string;
   /** How long a Cloud AI run waits for the first answer. */
   waitMs?: number;
+  /** Cloud AI credits (`VITE_SYLENCE_BILLING`); `null` when billing is off: no check. */
+  billing?: BillingClient | null;
 }): Analyze {
   const [phase, setPhase] = useState<AnalyzePhase>("idle");
   const [fraction, setFraction] = useState(0);
@@ -163,6 +167,17 @@ export function useAnalyze({
       }
       setPhase("writing");
       setFraction(0);
+      if (billing) {
+        // For the person only: the server refuses an unpaid run itself.
+        const { segments: segs, labelOf: label } = latest.current;
+        const check = await gateCloudAiRun(billing, meetingShape(segs, label), mid);
+        if (!live()) return;
+        if (!check.ok) {
+          setPhase("error");
+          setMessage(check.message);
+          return;
+        }
+      }
       let unsubscribe: (() => void) | undefined;
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
@@ -210,7 +225,7 @@ export function useAnalyze({
         if (live()) reject.current = null;
       }
     },
-    [model, subscribe, waitMs],
+    [model, subscribe, waitMs, billing],
   );
 
   const run = useCallback(

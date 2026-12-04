@@ -167,7 +167,7 @@ export type Request =
    * Opens the web app at the release its host serves now (on a workspace, when
    * given; with `action: "delete"`, on that workspace's delete dialog).
    */
-  | { type: "openWebApp"; appId?: string; action?: "delete" }
+  | { type: "openWebApp"; appId?: string; action?: "delete" | "credits" }
   | { type: "start"; tabId: number }
   | { type: "stop" }
   | { type: "keepRecording" }
@@ -234,7 +234,7 @@ export interface SpeakersEvent {
  * notes are written on this laptop (also where `cloud` was kept), and Settings
  * shows Cloud AI as coming soon.
  */
-export const CLOUD_AI_READY = false;
+export const CLOUD_AI_READY = true;
 
 /** Whether Smart notes go to Cloud AI ("nearai" is what earlier versions kept for it). */
 export const usesCloudAi = (s: Pick<Settings, "notesEngine">): boolean =>
