@@ -189,7 +189,7 @@ checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 [[package]]
 name = "calimero-app-abi"
 version = "0.0.0"
-source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.40#3c27238a24c2d2a25a7a64ea8b1a0f5183ebe4bb"
+source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.41#ef25e9245113b26ba10955a0f8be84431f8a6445"
 dependencies = [
  "calimero-bundle",
  "eyre",
@@ -202,10 +202,10 @@ dependencies = [
 [[package]]
 name = "calimero-app-build"
 version = "0.0.0"
-source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.40#3c27238a24c2d2a25a7a64ea8b1a0f5183ebe4bb"
+source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.41#ef25e9245113b26ba10955a0f8be84431f8a6445"
 dependencies = [
  "calimero-app-abi",
- "calimero-build-utils",
+ "calimero-bundle",
  "eyre",
  "serde_json",
  "sha2 0.11.3",
@@ -216,7 +216,7 @@ dependencies = [
 [[package]]
 name = "calimero-app-engine-wasmtime"
 version = "0.0.0"
-source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.40#3c27238a24c2d2a25a7a64ea8b1a0f5183ebe4bb"
+source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.41#ef25e9245113b26ba10955a0f8be84431f8a6445"
 dependencies = [
  "async-trait",
  "bytes",
@@ -240,13 +240,14 @@ dependencies = [
 [[package]]
 name = "calimero-app-host"
 version = "0.0.0"
-source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.40#3c27238a24c2d2a25a7a64ea8b1a0f5183ebe4bb"
+source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.41#ef25e9245113b26ba10955a0f8be84431f8a6445"
 dependencies = [
  "calimero-app-wit",
  "calimero-cbor",
  "hex",
  "rand 0.10.4",
  "rand_chacha 0.10.0",
+ "ring",
  "serde_json",
  "sha2 0.11.3",
  "thiserror",
@@ -255,24 +256,16 @@ dependencies = [
 [[package]]
 name = "calimero-app-wit"
 version = "0.0.0"
-source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.40#3c27238a24c2d2a25a7a64ea8b1a0f5183ebe4bb"
-
-[[package]]
-name = "calimero-build-utils"
-version = "0.0.0"
-source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.40#3c27238a24c2d2a25a7a64ea8b1a0f5183ebe4bb"
-dependencies = [
- "rustc_version",
- "toml",
-]
+source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.41#ef25e9245113b26ba10955a0f8be84431f8a6445"
 
 [[package]]
 name = "calimero-bundle"
 version = "0.0.0"
-source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.40#3c27238a24c2d2a25a7a64ea8b1a0f5183ebe4bb"
+source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.41#ef25e9245113b26ba10955a0f8be84431f8a6445"
 dependencies = [
  "base64",
  "bs58",
+ "calimero-primitives",
  "ed25519-dalek",
  "eyre",
  "flate2",
@@ -290,16 +283,28 @@ dependencies = [
 [[package]]
 name = "calimero-cbor"
 version = "0.0.0"
-source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.40#3c27238a24c2d2a25a7a64ea8b1a0f5183ebe4bb"
+source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.41#ef25e9245113b26ba10955a0f8be84431f8a6445"
 dependencies = [
  "serde",
  "thiserror",
 ]
 
 [[package]]
+name = "calimero-collections"
+version = "0.0.0"
+source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.41#ef25e9245113b26ba10955a0f8be84431f8a6445"
+dependencies = [
+ "base64",
+ "calimero-cbor",
+ "serde",
+ "sha2 0.11.3",
+ "thiserror",
+]
+
+[[package]]
 name = "calimero-primitives"
 version = "0.0.0"
-source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.40#3c27238a24c2d2a25a7a64ea8b1a0f5183ebe4bb"
+source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.41#ef25e9245113b26ba10955a0f8be84431f8a6445"
 dependencies = [
  "borsh",
  "eyre",
@@ -314,13 +319,14 @@ dependencies = [
 [[package]]
 name = "calimero-sdk"
 version = "0.0.0"
-source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.40#3c27238a24c2d2a25a7a64ea8b1a0f5183ebe4bb"
+source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.41#ef25e9245113b26ba10955a0f8be84431f8a6445"
 dependencies = [
  "base64",
  "calimero-app-engine-wasmtime",
  "calimero-app-host",
  "calimero-app-wit",
  "calimero-cbor",
+ "calimero-collections",
  "calimero-primitives",
  "calimero-sdk-macros",
  "calimero-search",
@@ -332,14 +338,13 @@ dependencies = [
  "serde_path_to_error",
  "sha2 0.11.3",
  "tempfile",
- "thiserror",
  "wit-bindgen 0.63.0",
 ]
 
 [[package]]
 name = "calimero-sdk-macros"
 version = "0.0.0"
-source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.40#3c27238a24c2d2a25a7a64ea8b1a0f5183ebe4bb"
+source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.41#ef25e9245113b26ba10955a0f8be84431f8a6445"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",
@@ -351,7 +356,7 @@ dependencies = [
 [[package]]
 name = "calimero-search"
 version = "0.0.0"
-source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.40#3c27238a24c2d2a25a7a64ea8b1a0f5183ebe4bb"
+source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.41#ef25e9245113b26ba10955a0f8be84431f8a6445"
 dependencies = [
  "calimero-cbor",
  "calimero-primitives",
@@ -366,9 +371,9 @@ dependencies = [
 
 [[package]]
 name = "cc"
-version = "1.12.0"
+version = "1.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "95e45cf2980b2d467be49a9ed942c9179b701063a7ca3d037de7ee9bd67f8d66"
+checksum = "53b4e5299ae8fd0d9e848f3efafd5b4feed729b8c731df9d62375cb1efdc3f4e"
 dependencies = [
  "find-msvc-tools",
  "shlex",
@@ -902,9 +907,9 @@ dependencies = [
 
 [[package]]
 name = "find-msvc-tools"
-version = "0.1.16"
+version = "0.1.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3e44f110d1777dc6559a51e7d45083945ded4f1bf3305494350f693b6d20b9c8"
+checksum = "f35b0b9b788e7109a8eb0607f5c8a13495edee3ef8e246f60f0664a7cd25b277"
 
 [[package]]
 name = "flate2"
@@ -1519,9 +1524,9 @@ checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
 name = "pin-project-lite"
-version = "0.2.18"
+version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c938015719552d665fd0553b90d96cd7ff58e83e4c061ca99e6bb78865a72752"
+checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "postcard"
