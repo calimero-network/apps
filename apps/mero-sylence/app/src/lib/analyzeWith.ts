@@ -59,7 +59,7 @@ export function explainAiFailure(reason: string): string {
   if (/NEAR_AI_API_KEY/.test(r) && /no value/i.test(r)) {
     return "This deployment has no Cloud AI key, so nothing was sent. Whoever runs the deployment sets it.";
   }
-  // The server's refusal of an unpaid run (PRICING.md, "Metering a run").
+  // The server's refusal of an unpaid run.
   if (/NoCredits:/.test(r)) {
     return `${OUT_OF_CREDITS}: nothing was sent. Top up, or use the free local model.`;
   }
