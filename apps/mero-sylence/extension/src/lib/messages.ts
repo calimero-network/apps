@@ -234,7 +234,7 @@ export interface SpeakersEvent {
  * notes are written on this laptop (also where `cloud` was kept), and Settings
  * shows Cloud AI as coming soon.
  */
-export const CLOUD_AI_READY = false;
+export const CLOUD_AI_READY = true;
 
 /** Whether Smart notes go to Cloud AI ("nearai" is what earlier versions kept for it). */
 export const usesCloudAi = (s: Pick<Settings, "notesEngine">): boolean =>
