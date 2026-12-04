@@ -5,6 +5,7 @@ import type { FromInsightsWorker, ToInsightsWorker } from "./ai/insightsProtocol
 import type { WriterWorker } from "./lib/regenerateActions";
 import { fakeWorkspace } from "./test/workspace";
 import { RegenerateActions } from "./RegenerateActions";
+import { CLOUD_AI_READY } from "./lib/analyzeWith";
 
 afterEach(() => {
   cleanup();
@@ -128,7 +129,7 @@ describe("Regenerate action items", () => {
     expect(fake.sent[0]).toEqual({ method: "removeAction", args: { actionId: "gen" } });
   });
 
-  it("shows a callout when Cloud AI isn't approved, and puts the old items back", async () => {
+  it.skipIf(!CLOUD_AI_READY)("shows a callout when Cloud AI isn't approved, and puts the old items back", async () => {
     const fake = fakeWorkspace({ removeAction: () => null, addAction: () => "back", analyzeWithAi: () => 2 });
     render(<RegenerateActions workspace={fake.workspace} meetingId="m1" actions={actions} segments={segments} writers={["bob"]} model="qwen" />);
     fireEvent.click(screen.getByTestId("regenerate-actions"));

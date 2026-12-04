@@ -751,6 +751,23 @@ td.mono {
   background: none;
   color: var(--text);
 }
+.segmented button:disabled {
+  cursor: not-allowed;
+  color: var(--faint);
+}
+/* An option that is not available yet (Cloud AI). */
+.soon-tag {
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--sunken);
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+  font-size: 10.5px;
+  font-weight: 550;
+  line-height: 16px;
+  white-space: nowrap;
+}
 .segmented button.active {
   background: var(--surface);
   color: var(--text);

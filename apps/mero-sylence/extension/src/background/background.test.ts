@@ -4,7 +4,7 @@
  * recording can go wrong on the way.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_SETTINGS, type AuthState, type OffscreenCommand, type OffscreenEvent, type RecorderStatus, type Reply } from "../lib/messages";
+import { CLOUD_AI_READY, DEFAULT_SETTINGS, type AuthState, type OffscreenCommand, type OffscreenEvent, type RecorderStatus, type Reply } from "../lib/messages";
 import type { QueuedSegment, QueueState } from "../lib/queue";
 
 // ── a fake node ──────────────────────────────────────────────────────────────
@@ -841,7 +841,7 @@ describe("service worker: when recording goes wrong", () => {
     expect(status().notesBy).toMatchObject({ kind: "phrases", why: expect.stringMatching(/download the Smart notes model in Settings, or choose Cloud AI/) });
   });
 
-  describe("notes written by Cloud AI", () => {
+  describe.skipIf(!CLOUD_AI_READY)("notes written by Cloud AI", () => {
     beforeEach(() => {
       h.local.set("sylence:settings", { tier: "auto", language: "en", mic: true, pageOverride: "", autoActions: true, smartNotes: true, notesModel: "auto", notesEngine: "cloud", improveAfterCall: false });
     });

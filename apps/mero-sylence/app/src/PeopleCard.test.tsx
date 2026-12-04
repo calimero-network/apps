@@ -4,7 +4,7 @@ import type { ActionView, Insights, SegmentView } from "./generated/client";
 import { PeopleCard } from "./PeopleCard";
 import { talkStats } from "./lib/stats";
 import { useAnalyze, type Analyze, type WorkerFactory } from "./useAnalyze";
-import { explainAiFailure, getAnalyzeWith } from "./lib/analyzeWith";
+import { CLOUD_AI_READY, explainAiFailure, getAnalyzeWith, setAnalyzeWith } from "./lib/analyzeWith";
 import type { FromInsightsWorker, ToInsightsWorker } from "./ai/insightsProtocol";
 
 afterEach(() => {
@@ -99,7 +99,7 @@ describe("PeopleCard", () => {
     await waitFor(() => expect(a.run).toHaveBeenCalledWith({ useLlm: true, engine: "local" }));
   });
 
-  it("asks nothing before Cloud AI: no model is downloaded", async () => {
+  it.skipIf(!CLOUD_AI_READY)("asks nothing before Cloud AI: no model is downloaded", async () => {
     const a = analyze();
     const missing = vi.fn(async (repos: readonly string[]) => [...repos]);
     render(<PeopleCard insights={null} stats={stats} actions={[]} displayName={names} canAnalyze analyze={a} modelsMissing={missing} />);
@@ -110,7 +110,21 @@ describe("PeopleCard", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("analyzes with Cloud AI when chosen, says the transcript is sent there, and keeps the choice", () => {
+  it("shows Cloud AI as coming soon until it is ready, and analyzes on this laptop even where Cloud AI was kept", async () => {
+    if (CLOUD_AI_READY) return;
+    setAnalyzeWith("cloud");
+    expect(getAnalyzeWith()).toBe("local");
+    const a = analyze({ canWrite: true });
+    render(<PeopleCard insights={null} stats={stats} actions={[]} displayName={names} canAnalyze analyze={a} modelsMissing={async () => []} />);
+    const cloud = screen.getByRole("radio", { name: /Cloud AI/ }) as HTMLButtonElement;
+    expect(cloud.disabled).toBe(true);
+    expect(cloud.textContent).toMatch(/Coming soon/);
+    expect(screen.getByRole("radio", { name: /Local model/ }).getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: /Analyze/ }));
+    await waitFor(() => expect(a.run).toHaveBeenCalledWith(expect.objectContaining({ engine: "local" })));
+  });
+
+  it.skipIf(!CLOUD_AI_READY)("analyzes with Cloud AI when chosen, says the transcript is sent there, and keeps the choice", () => {
     const a = analyze({ canWrite: true });
     const first = render(<PeopleCard insights={null} stats={stats} actions={[]} displayName={names} canAnalyze analyze={a} />);
     fireEvent.click(screen.getByRole("radio", { name: /Cloud AI/ }));

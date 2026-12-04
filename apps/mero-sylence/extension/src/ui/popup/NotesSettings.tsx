@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { sizeLabel } from "../../lib/format";
-import { KEYS, usesCloudAi, type RecorderStatus, type Settings } from "../../lib/messages";
+import { CLOUD_AI_READY, KEYS, usesCloudAi, type RecorderStatus, type Settings } from "../../lib/messages";
 import {
   NOTES_MODELS,
   notesModelFor,
@@ -111,9 +111,9 @@ export function NotesSettings({
               Smart notes and summary <span className="tag">Beta</span>
             </span>
             <span className="meta">
-              After each meeting an AI model writes a summary and the action
-              items, on this laptop or with Cloud AI. It can get things wrong;
-              check them on the meeting page.
+              After each meeting an AI model on this laptop writes a summary
+              and the action items. It can get things wrong; check them on the
+              meeting page.
             </span>
           </span>
           <button
@@ -186,9 +186,12 @@ export function NotesSettings({
                 type="button"
                 role="radio"
                 aria-checked={cloudAi}
+                disabled={!CLOUD_AI_READY}
+                title={CLOUD_AI_READY ? undefined : "Cloud AI is coming soon"}
                 onClick={() => void save({ notesEngine: "cloud" })}
               >
-                Cloud AI
+                <span className="seg-label">Cloud AI</span>
+                {!CLOUD_AI_READY && <span className="soon-tag">Coming soon</span>}
               </button>
             </div>
             {cloudAi ? (
