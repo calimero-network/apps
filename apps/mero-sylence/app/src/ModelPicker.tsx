@@ -118,10 +118,13 @@ export function ModelPicker({
       >
         <span className="model-picker-value" id={`${id}-value`}>
           <span className="model-picker-name">
-            {current.name}
-            {current.id === recommended && <span className="model-badge">Recommended</span>}
+            <span className="model-picker-title">{current.name}</span>
           </span>
-          <span className="model-picker-meta">{optionMeta(current)}</span>
+          {/* The badge leads the details line, so the name keeps its room. */}
+          <span className="model-picker-detail">
+            {current.id === recommended && <span className="model-badge">Recommended</span>}
+            <span className="model-picker-meta">{optionMeta(current)}</span>
+          </span>
         </span>
         <Icon name="down" size={14} />
       </button>

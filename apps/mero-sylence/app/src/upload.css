@@ -369,6 +369,8 @@
   align-items: center;
   gap: 10px;
   width: 100%;
+  /* Grows with its two lines: a global button height would let them spill out. */
+  height: auto;
   min-height: 44px;
   padding: 6px 10px;
   border: 1px solid var(--border-strong);
@@ -407,6 +409,34 @@
   font-size: 13px;
   font-weight: 550;
   color: var(--text);
+}
+/* In the closed button: the name on one line, the details on the next, cut short if narrow. */
+.model-picker-button .model-picker-name {
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+.model-picker-title {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.model-picker-button .model-picker-meta {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.model-picker-value {
+  flex: 1 1 auto;
+}
+.model-picker-detail {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.model-picker-detail .model-badge {
+  flex: none;
 }
 .model-picker-meta {
   font-size: 12px;
