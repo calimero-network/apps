@@ -590,9 +590,6 @@
       "AttachAudioArgs": {
         "description": "The arguments of `attachAudio`, by name.",
         "properties": {
-          "blob": {
-            "$ref": "#/components/schemas/BlobRef"
-          },
           "durationMs": {
             "maximum": 4294967295,
             "minimum": 0,
@@ -604,11 +601,17 @@
           },
           "mime": {
             "type": "string"
+          },
+          "parts": {
+            "maximum": 4294967295,
+            "minimum": 0,
+            "type": "integer",
+            "x-calimero-type": "u32"
           }
         },
         "required": [
           "meetingId",
-          "blob",
+          "parts",
           "mime",
           "durationMs"
         ],
@@ -672,6 +675,12 @@
           "mime": {
             "type": "string"
           },
+          "more": {
+            "items": {
+              "$ref": "#/components/schemas/BlobRef"
+            },
+            "type": "array"
+          },
           "size": {
             "maximum": 4294967295,
             "minimum": 0,
@@ -687,6 +696,130 @@
         ],
         "type": "object",
         "x-calimero-abi-type": "Audio"
+      },
+      "AudioArgs": {
+        "description": "The arguments of `audio`, by name.",
+        "properties": {
+          "meetingId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "meetingId"
+        ],
+        "type": "object"
+      },
+      "AudioPartArgs": {
+        "description": "The arguments of `audioPart`, by name.",
+        "properties": {
+          "index": {
+            "maximum": 4294967295,
+            "minimum": 0,
+            "type": "integer",
+            "x-calimero-type": "u32"
+          },
+          "meetingId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "meetingId",
+          "index"
+        ],
+        "type": "object"
+      },
+      "AudioPartRequest": {
+        "properties": {
+          "args": {
+            "$ref": "#/components/schemas/AudioPartArgs"
+          },
+          "idempotencyKey": {
+            "description": "A retry with the same key is answered once, from the first run.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "args"
+        ],
+        "type": "object"
+      },
+      "AudioPartResponse": {
+        "properties": {
+          "events": {
+            "description": "The events the call emitted that the caller is in the audience of.",
+            "items": {
+              "$ref": "#/components/schemas/CallEvent"
+            },
+            "type": "array"
+          },
+          "index": {
+            "description": "The log index the answer reflects.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/Receipt"
+          },
+          "result": {
+            "maximum": 4294967295,
+            "minimum": 0,
+            "type": "integer",
+            "x-calimero-type": "u32"
+          }
+        },
+        "required": [
+          "index",
+          "result",
+          "events",
+          "receipt"
+        ],
+        "type": "object"
+      },
+      "AudioRequest": {
+        "properties": {
+          "args": {
+            "$ref": "#/components/schemas/AudioArgs"
+          },
+          "consistency": {
+            "default": "strong",
+            "description": "`strong` reads the leader's latest state; `stale` any replica at least as new as `minIndex`.",
+            "enum": [
+              "strong",
+              "stale"
+            ],
+            "type": "string"
+          },
+          "minIndex": {
+            "default": 0,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "args"
+        ],
+        "type": "object"
+      },
+      "AudioResponse": {
+        "properties": {
+          "index": {
+            "description": "The log index the answer reflects.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/Receipt"
+          },
+          "result": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "index",
+          "result",
+          "receipt"
+        ],
+        "type": "object"
       },
       "BlobRef": {
         "type": "string",
@@ -757,6 +890,36 @@
           {
             "properties": {
               "data": {
+                "$ref": "#/components/schemas/ShareLinkChangedEvent"
+              },
+              "kind": {
+                "const": "ShareLinkChanged"
+              }
+            },
+            "required": [
+              "kind",
+              "data"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "data": {
+                "$ref": "#/components/schemas/SharesChangedEvent"
+              },
+              "kind": {
+                "const": "SharesChanged"
+              }
+            },
+            "required": [
+              "kind",
+              "data"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "data": {
                 "$ref": "#/components/schemas/TranscriptChangedEvent"
               },
               "kind": {
@@ -770,6 +933,61 @@
             "type": "object"
           }
         ]
+      },
+      "ClearShareLinkArgs": {
+        "description": "The arguments of `clearShareLink`, by name.",
+        "properties": {},
+        "required": [],
+        "type": "object"
+      },
+      "ClearShareLinkRequest": {
+        "properties": {
+          "args": {
+            "$ref": "#/components/schemas/ClearShareLinkArgs"
+          },
+          "idempotencyKey": {
+            "description": "A retry with the same key is answered once, from the first run.",
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "ClearShareLinkResponse": {
+        "properties": {
+          "events": {
+            "description": "The events the call emitted that the caller is in the audience of.",
+            "items": {
+              "$ref": "#/components/schemas/CallEvent"
+            },
+            "type": "array"
+          },
+          "index": {
+            "description": "The log index the answer reflects.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/Receipt"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "index",
+          "result",
+          "events",
+          "receipt"
+        ],
+        "type": "object"
       },
       "Confirm": {
         "description": "The passkey's approval of this exact call: the 412's challenge id and the WebAuthn assertion over its challenge.",
@@ -1311,6 +1529,46 @@
           {
             "properties": {
               "data": {
+                "$ref": "#/components/schemas/ShareLinkChangedEvent"
+              },
+              "event": {
+                "const": "ShareLinkChanged"
+              },
+              "id": {
+                "description": "`<index>:<seq>`.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "event",
+              "data"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "data": {
+                "$ref": "#/components/schemas/SharesChangedEvent"
+              },
+              "event": {
+                "const": "SharesChanged"
+              },
+              "id": {
+                "description": "`<index>:<seq>`.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "event",
+              "data"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "data": {
                 "$ref": "#/components/schemas/TranscriptChangedEvent"
               },
               "event": {
@@ -1638,6 +1896,67 @@
           "result": {
             "items": {
               "$ref": "#/components/schemas/MeetingView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "index",
+          "result",
+          "receipt"
+        ],
+        "type": "object"
+      },
+      "ListSharesArgs": {
+        "description": "The arguments of `listShares`, by name.",
+        "properties": {
+          "meetingId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "meetingId"
+        ],
+        "type": "object"
+      },
+      "ListSharesRequest": {
+        "properties": {
+          "args": {
+            "$ref": "#/components/schemas/ListSharesArgs"
+          },
+          "consistency": {
+            "default": "strong",
+            "description": "`strong` reads the leader's latest state; `stale` any replica at least as new as `minIndex`.",
+            "enum": [
+              "strong",
+              "stale"
+            ],
+            "type": "string"
+          },
+          "minIndex": {
+            "default": 0,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "args"
+        ],
+        "type": "object"
+      },
+      "ListSharesResponse": {
+        "properties": {
+          "index": {
+            "description": "The log index the answer reflects.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/Receipt"
+          },
+          "result": {
+            "items": {
+              "$ref": "#/components/schemas/ShareView"
             },
             "type": "array"
           }
@@ -2729,6 +3048,73 @@
         ],
         "type": "object"
       },
+      "SetShareLinkArgs": {
+        "description": "The arguments of `setShareLink`, by name.",
+        "properties": {
+          "expiresAt": {
+            "description": "A u64 as a decimal string (0..=18446744073709551615).",
+            "pattern": "^(0|[1-9][0-9]*)$",
+            "type": "string",
+            "x-calimero-type": "u64"
+          },
+          "link": {
+            "type": "string"
+          },
+          "token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "link",
+          "token",
+          "expiresAt"
+        ],
+        "type": "object"
+      },
+      "SetShareLinkRequest": {
+        "properties": {
+          "args": {
+            "$ref": "#/components/schemas/SetShareLinkArgs"
+          },
+          "idempotencyKey": {
+            "description": "A retry with the same key is answered once, from the first run.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "args"
+        ],
+        "type": "object"
+      },
+      "SetShareLinkResponse": {
+        "properties": {
+          "events": {
+            "description": "The events the call emitted that the caller is in the audience of.",
+            "items": {
+              "$ref": "#/components/schemas/CallEvent"
+            },
+            "type": "array"
+          },
+          "index": {
+            "description": "The log index the answer reflects.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/Receipt"
+          },
+          "result": {
+            "$ref": "#/components/schemas/ShareLinkStatus"
+          }
+        },
+        "required": [
+          "index",
+          "result",
+          "events",
+          "receipt"
+        ],
+        "type": "object"
+      },
       "SetSpeakerNameArgs": {
         "description": "The arguments of `setSpeakerName`, by name.",
         "properties": {
@@ -2853,6 +3239,452 @@
         ],
         "type": "object"
       },
+      "ShareLinesArgs": {
+        "description": "The arguments of `shareLines`, by name.",
+        "properties": {
+          "expiresInDays": {
+            "maximum": 4294967295,
+            "minimum": 0,
+            "type": "integer",
+            "x-calimero-type": "u32"
+          },
+          "includeNames": {
+            "type": "boolean"
+          },
+          "includeTimes": {
+            "type": "boolean"
+          },
+          "meetingId": {
+            "type": "string"
+          },
+          "seqs": {
+            "items": {
+              "maximum": 4294967295,
+              "minimum": 0,
+              "type": "integer",
+              "x-calimero-type": "u32"
+            },
+            "type": "array"
+          },
+          "sharedBy": {
+            "type": "string"
+          },
+          "youName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "meetingId",
+          "seqs",
+          "includeNames",
+          "includeTimes",
+          "youName",
+          "sharedBy",
+          "expiresInDays"
+        ],
+        "type": "object"
+      },
+      "ShareLinesRequest": {
+        "properties": {
+          "args": {
+            "$ref": "#/components/schemas/ShareLinesArgs"
+          },
+          "idempotencyKey": {
+            "description": "A retry with the same key is answered once, from the first run.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "args"
+        ],
+        "type": "object"
+      },
+      "ShareLinesResponse": {
+        "properties": {
+          "events": {
+            "description": "The events the call emitted that the caller is in the audience of.",
+            "items": {
+              "$ref": "#/components/schemas/CallEvent"
+            },
+            "type": "array"
+          },
+          "index": {
+            "description": "The log index the answer reflects.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/Receipt"
+          },
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "index",
+          "result",
+          "events",
+          "receipt"
+        ],
+        "type": "object"
+      },
+      "ShareLinkChangedEvent": {
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "type": "object"
+      },
+      "ShareLinkStatus": {
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "enabled",
+          "token"
+        ],
+        "type": "object",
+        "x-calimero-abi-type": "ShareLinkStatus"
+      },
+      "ShareLinkStatusArgs": {
+        "description": "The arguments of `shareLinkStatus`, by name.",
+        "properties": {},
+        "required": [],
+        "type": "object"
+      },
+      "ShareLinkStatusRequest": {
+        "properties": {
+          "args": {
+            "$ref": "#/components/schemas/ShareLinkStatusArgs"
+          },
+          "consistency": {
+            "default": "strong",
+            "description": "`strong` reads the leader's latest state; `stale` any replica at least as new as `minIndex`.",
+            "enum": [
+              "strong",
+              "stale"
+            ],
+            "type": "string"
+          },
+          "minIndex": {
+            "default": 0,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "ShareLinkStatusResponse": {
+        "properties": {
+          "index": {
+            "description": "The log index the answer reflects.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/Receipt"
+          },
+          "result": {
+            "$ref": "#/components/schemas/ShareLinkStatus"
+          }
+        },
+        "required": [
+          "index",
+          "result",
+          "receipt"
+        ],
+        "type": "object"
+      },
+      "ShareView": {
+        "properties": {
+          "createdAt": {
+            "description": "A u64 as a decimal string (0..=18446744073709551615).",
+            "pattern": "^(0|[1-9][0-9]*)$",
+            "type": "string",
+            "x-calimero-type": "u64"
+          },
+          "createdBy": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "description": "A u64 as a decimal string (0..=18446744073709551615).",
+            "pattern": "^(0|[1-9][0-9]*)$",
+            "type": "string",
+            "x-calimero-type": "u64"
+          },
+          "id": {
+            "type": "string"
+          },
+          "lines": {
+            "maximum": 4294967295,
+            "minimum": 0,
+            "type": "integer",
+            "x-calimero-type": "u32"
+          },
+          "meetingId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "meetingId",
+          "createdBy",
+          "createdAt",
+          "expiresAt",
+          "lines"
+        ],
+        "type": "object",
+        "x-calimero-abi-type": "ShareView"
+      },
+      "SharedExcerpt": {
+        "properties": {
+          "expiresAt": {
+            "description": "A u64 as a decimal string (0..=18446744073709551615).",
+            "pattern": "^(0|[1-9][0-9]*)$",
+            "type": "string",
+            "x-calimero-type": "u64"
+          },
+          "lines": {
+            "maximum": 4294967295,
+            "minimum": 0,
+            "type": "integer",
+            "x-calimero-type": "u32"
+          },
+          "platform": {
+            "type": "string"
+          },
+          "sharedAt": {
+            "description": "A u64 as a decimal string (0..=18446744073709551615).",
+            "pattern": "^(0|[1-9][0-9]*)$",
+            "type": "string",
+            "x-calimero-type": "u64"
+          },
+          "sharedBy": {
+            "type": "string"
+          },
+          "speakers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "startedAt": {
+            "description": "A u64 as a decimal string (0..=18446744073709551615).",
+            "pattern": "^(0|[1-9][0-9]*)$",
+            "type": "string",
+            "x-calimero-type": "u64"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "platform",
+          "startedAt",
+          "sharedAt",
+          "sharedBy",
+          "expiresAt",
+          "speakers",
+          "lines"
+        ],
+        "type": "object",
+        "x-calimero-abi-type": "SharedExcerpt"
+      },
+      "SharedExcerptArgs": {
+        "description": "The arguments of `sharedExcerpt`, by name.",
+        "properties": {
+          "shareId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "shareId"
+        ],
+        "type": "object"
+      },
+      "SharedExcerptRequest": {
+        "properties": {
+          "args": {
+            "$ref": "#/components/schemas/SharedExcerptArgs"
+          },
+          "consistency": {
+            "default": "strong",
+            "description": "`strong` reads the leader's latest state; `stale` any replica at least as new as `minIndex`.",
+            "enum": [
+              "strong",
+              "stale"
+            ],
+            "type": "string"
+          },
+          "minIndex": {
+            "default": 0,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "args"
+        ],
+        "type": "object"
+      },
+      "SharedExcerptResponse": {
+        "properties": {
+          "index": {
+            "description": "The log index the answer reflects.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/Receipt"
+          },
+          "result": {
+            "$ref": "#/components/schemas/SharedExcerpt"
+          }
+        },
+        "required": [
+          "index",
+          "result",
+          "receipt"
+        ],
+        "type": "object"
+      },
+      "SharedLine": {
+        "properties": {
+          "startMs": {
+            "anyOf": [
+              {
+                "maximum": 4294967295,
+                "minimum": 0,
+                "type": "integer",
+                "x-calimero-type": "u32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "text": {
+            "type": "string"
+          },
+          "voice": {
+            "maximum": 4294967295,
+            "minimum": 0,
+            "type": "integer",
+            "x-calimero-type": "u32"
+          }
+        },
+        "required": [
+          "voice",
+          "startMs",
+          "text"
+        ],
+        "type": "object",
+        "x-calimero-abi-type": "SharedLine"
+      },
+      "SharedLinesArgs": {
+        "description": "The arguments of `sharedLines`, by name.",
+        "properties": {
+          "limit": {
+            "maximum": 4294967295,
+            "minimum": 0,
+            "type": "integer",
+            "x-calimero-type": "u32"
+          },
+          "offset": {
+            "maximum": 4294967295,
+            "minimum": 0,
+            "type": "integer",
+            "x-calimero-type": "u32"
+          },
+          "shareId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "shareId",
+          "offset",
+          "limit"
+        ],
+        "type": "object"
+      },
+      "SharedLinesRequest": {
+        "properties": {
+          "args": {
+            "$ref": "#/components/schemas/SharedLinesArgs"
+          },
+          "consistency": {
+            "default": "strong",
+            "description": "`strong` reads the leader's latest state; `stale` any replica at least as new as `minIndex`.",
+            "enum": [
+              "strong",
+              "stale"
+            ],
+            "type": "string"
+          },
+          "minIndex": {
+            "default": 0,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "args"
+        ],
+        "type": "object"
+      },
+      "SharedLinesResponse": {
+        "properties": {
+          "index": {
+            "description": "The log index the answer reflects.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/Receipt"
+          },
+          "result": {
+            "items": {
+              "$ref": "#/components/schemas/SharedLine"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "index",
+          "result",
+          "receipt"
+        ],
+        "type": "object"
+      },
+      "SharesChangedEvent": {
+        "properties": {
+          "meetingId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "meetingId"
+        ],
+        "type": "object"
+      },
       "Speaker": {
         "properties": {
           "name": {
@@ -2947,6 +3779,62 @@
           },
           "result": {
             "type": "string"
+          }
+        },
+        "required": [
+          "index",
+          "result",
+          "events",
+          "receipt"
+        ],
+        "type": "object"
+      },
+      "StopSharingArgs": {
+        "description": "The arguments of `stopSharing`, by name.",
+        "properties": {
+          "shareId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "shareId"
+        ],
+        "type": "object"
+      },
+      "StopSharingRequest": {
+        "properties": {
+          "args": {
+            "$ref": "#/components/schemas/StopSharingArgs"
+          },
+          "idempotencyKey": {
+            "description": "A retry with the same key is answered once, from the first run.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "args"
+        ],
+        "type": "object"
+      },
+      "StopSharingResponse": {
+        "properties": {
+          "events": {
+            "description": "The events the call emitted that the caller is in the audience of.",
+            "items": {
+              "$ref": "#/components/schemas/CallEvent"
+            },
+            "type": "array"
+          },
+          "index": {
+            "description": "The log index the answer reflects.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/Receipt"
+          },
+          "result": {
+            "type": "null"
           }
         },
         "required": [
@@ -3441,7 +4329,208 @@
           "kind": "call",
           "public": false
         },
-        "x-calimero-publisher-description": "Gives the meeting its recording: blob `blob`, which the caller uploaded\nto the app first. Replaces any earlier one (whose blob the node then\ncollects). The recorder only."
+        "x-calimero-publisher-description": "Gives the meeting its recording: the `parts` parts sent with `audioPart`\n(indexes `0..parts`), played as `mime`. Replaces any earlier recording\n(whose files the node then collects). The recorder only."
+      }
+    },
+    "/apps/{app}/methods/audio": {
+      "post": {
+        "description": "A view: runs as `POST /apps/{app}/views` with `method: \"audio\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
+        "operationId": "audio",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/app"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AudioRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AudioResponse"
+                }
+              }
+            },
+            "description": "The method ran."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "422": {
+            "$ref": "#/components/responses/AppError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "view `audio`",
+        "tags": [
+          "view"
+        ],
+        "x-calimero-method": {
+          "confirm": false,
+          "kind": "view",
+          "public": false
+        },
+        "x-calimero-publisher-description": "The meeting's recording as one stream of bytes (its parts in order). On a\nsession opened on Sylence's own page the node serves it only while the\nworkspace's bytes egress is on."
+      }
+    },
+    "/apps/{app}/methods/audioPart": {
+      "post": {
+        "description": "A call: runs as `POST /apps/{app}/intents` with `method: \"audioPart\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
+        "operationId": "audioPart",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/app"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AudioPartRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AudioPartResponse"
+                }
+              }
+            },
+            "description": "The method ran."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "422": {
+            "$ref": "#/components/responses/AppError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "call `audioPart`",
+        "tags": [
+          "call"
+        ],
+        "x-calimero-method": {
+          "confirm": false,
+          "kind": "call",
+          "public": false
+        },
+        "x-calimero-publisher-description": "Keeps one part of the meeting's recording: this call's byte body (at most\n16 MiB), part `index` of at most [`MAX_AUDIO_PARTS`]. Sending an index again\nreplaces it. `attachAudio` then makes the parts the meeting's recording.\nThe recorder only."
+      }
+    },
+    "/apps/{app}/methods/clearShareLink": {
+      "post": {
+        "description": "A call: runs as `POST /apps/{app}/intents` with `method: \"clearShareLink\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
+        "operationId": "clearShareLink",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/app"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClearShareLinkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClearShareLinkResponse"
+                }
+              }
+            },
+            "description": "The method ran."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "422": {
+            "$ref": "#/components/responses/AppError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "call `clearShareLink`",
+        "tags": [
+          "call"
+        ],
+        "x-calimero-method": {
+          "confirm": false,
+          "kind": "call",
+          "public": false
+        },
+        "x-calimero-publisher-description": "Turns public sharing off and returns the link's key (to revoke at\ncore), or `None` when it was off. Every share stops answering; they\nanswer again if the same link is set back. The instance's owner only."
       }
     },
     "/apps/{app}/methods/deleteMeeting": {
@@ -4045,6 +5134,73 @@
           "public": false
         },
         "x-calimero-publisher-description": "Every meeting, newest first."
+      }
+    },
+    "/apps/{app}/methods/listShares": {
+      "post": {
+        "description": "A view: runs as `POST /apps/{app}/views` with `method: \"listShares\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
+        "operationId": "listShares",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/app"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ListSharesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListSharesResponse"
+                }
+              }
+            },
+            "description": "The method ran."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "422": {
+            "$ref": "#/components/responses/AppError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "view `listShares`",
+        "tags": [
+          "view"
+        ],
+        "x-calimero-method": {
+          "confirm": false,
+          "kind": "view",
+          "public": false
+        },
+        "x-calimero-publisher-description": "A meeting's shares that still answer, newest first."
       }
     },
     "/apps/{app}/methods/markNotified": {
@@ -4784,6 +5940,73 @@
         "x-calimero-publisher-description": "Saves what the page worked out about each person, replacing what was\nthere. No people clears them. The recorder or the instance's owner."
       }
     },
+    "/apps/{app}/methods/setShareLink": {
+      "post": {
+        "description": "A call: runs as `POST /apps/{app}/intents` with `method: \"setShareLink\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
+        "operationId": "setShareLink",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/app"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetShareLinkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetShareLinkResponse"
+                }
+              }
+            },
+            "description": "The method ran."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "422": {
+            "$ref": "#/components/responses/AppError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "call `setShareLink`",
+        "tags": [
+          "call"
+        ],
+        "x-calimero-method": {
+          "confirm": false,
+          "kind": "call",
+          "public": false
+        },
+        "x-calimero-publisher-description": "Turns public sharing on: `link` is the key (hex) of a public link of\nthis instance the caller made at core, `token` its token and\n`expiresAt` its expiry (ms, 0 for none). Replaces an earlier one, whose\nshares then answer no longer. The instance's owner only."
+      }
+    },
     "/apps/{app}/methods/setSpeakerName": {
       "post": {
         "description": "A call: runs as `POST /apps/{app}/intents` with `method: \"setSpeakerName\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
@@ -4918,6 +6141,286 @@
         "x-calimero-publisher-description": "Replaces a meeting's summary (free text, may be empty). The recorder only."
       }
     },
+    "/apps/{app}/methods/shareLines": {
+      "post": {
+        "description": "A call: runs as `POST /apps/{app}/intents` with `method: \"shareLines\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
+        "operationId": "shareLines",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/app"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShareLinesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareLinesResponse"
+                }
+              }
+            },
+            "description": "The method ran."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "422": {
+            "$ref": "#/components/responses/AppError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "call `shareLines`",
+        "tags": [
+          "call"
+        ],
+        "x-calimero-method": {
+          "confirm": false,
+          "kind": "call",
+          "public": false
+        },
+        "x-calimero-publisher-description": "Stores a snapshot of lines `seqs` of a meeting for anyone with the\nworkspace's share link and returns its id (16 random bytes, hex).\n`includeNames` keeps who spoke (else \"Speaker 1\", …), `includeTimes`\neach line's minute; `youName` is how the recorder's own lines read when\nno name was given to them, `sharedBy` how the page names the sharer\n(may be empty). `expiresInDays` 1–365, 0 until stopped. Any account\nthat reaches the app; at most 500 lines, 30 shares an hour\nand 500 kept at once per account."
+      }
+    },
+    "/apps/{app}/methods/shareLinkStatus": {
+      "post": {
+        "description": "A view: runs as `POST /apps/{app}/views` with `method: \"shareLinkStatus\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
+        "operationId": "shareLinkStatus",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/app"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShareLinkStatusRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareLinkStatusResponse"
+                }
+              }
+            },
+            "description": "The method ran."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "422": {
+            "$ref": "#/components/responses/AppError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "view `shareLinkStatus`",
+        "tags": [
+          "view"
+        ],
+        "x-calimero-method": {
+          "confirm": false,
+          "kind": "view",
+          "public": false
+        },
+        "x-calimero-publisher-description": "Whether the workspace shares, and the token its share addresses carry."
+      }
+    },
+    "/apps/{app}/methods/sharedExcerpt": {
+      "post": {
+        "description": "A view: runs as `POST /apps/{app}/views` with `method: \"sharedExcerpt\"`.\n\nPublic: callers who are not signed in may call it.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
+        "operationId": "sharedExcerpt",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/app"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SharedExcerptRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharedExcerptResponse"
+                }
+              }
+            },
+            "description": "The method ran."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "422": {
+            "$ref": "#/components/responses/AppError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {},
+          {
+            "session": []
+          }
+        ],
+        "summary": "view `sharedExcerpt`",
+        "tags": [
+          "view"
+        ],
+        "x-calimero-method": {
+          "confirm": false,
+          "kind": "view",
+          "public": true
+        },
+        "x-calimero-publisher-description": "Share `shareId`'s heading: title, platform, date, sharer, speakers\nand how many lines it holds. Public: the workspace share link's\nvisitors only; any share it may not read (unknown, stopped, expired,\nor through another link) gets the same refusal. A view's clock is the\nworkspace's newest change, so a share past its expiry stops answering\nat the workspace's next write; stopping one, or turning sharing off,\nstops it at once."
+      }
+    },
+    "/apps/{app}/methods/sharedLines": {
+      "post": {
+        "description": "A view: runs as `POST /apps/{app}/views` with `method: \"sharedLines\"`.\n\nPublic: callers who are not signed in may call it.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
+        "operationId": "sharedLines",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/app"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SharedLinesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharedLinesResponse"
+                }
+              }
+            },
+            "description": "The method ran."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "422": {
+            "$ref": "#/components/responses/AppError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {},
+          {
+            "session": []
+          }
+        ],
+        "summary": "view `sharedLines`",
+        "tags": [
+          "view"
+        ],
+        "x-calimero-method": {
+          "confirm": false,
+          "kind": "view",
+          "public": true
+        },
+        "x-calimero-publisher-description": "Lines `offset..offset + limit` of share `shareId` (limit 1–200), in\ncall order. Public, with the same checks as `sharedExcerpt`."
+      }
+    },
     "/apps/{app}/methods/startMeeting": {
       "post": {
         "description": "A call: runs as `POST /apps/{app}/intents` with `method: \"startMeeting\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
@@ -4983,6 +6486,73 @@
           "public": false
         },
         "x-calimero-publisher-description": "Starts recording a meeting and returns its id. The caller is its recorder."
+      }
+    },
+    "/apps/{app}/methods/stopSharing": {
+      "post": {
+        "description": "A call: runs as `POST /apps/{app}/intents` with `method: \"stopSharing\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
+        "operationId": "stopSharing",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/app"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StopSharingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StopSharingResponse"
+                }
+              }
+            },
+            "description": "The method ran."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "422": {
+            "$ref": "#/components/responses/AppError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "call `stopSharing`",
+        "tags": [
+          "call"
+        ],
+        "x-calimero-method": {
+          "confirm": false,
+          "kind": "call",
+          "public": false
+        },
+        "x-calimero-publisher-description": "Stops a share: its address answers no longer. Its author, the\nmeeting's recorder or the instance's owner."
       }
     },
     "/apps/{app}/methods/transcript": {
@@ -5075,6 +6645,6 @@
   "x-calimero": {
     "abiVersion": 1,
     "stateVersion": 1,
-    "world": "calimero:app@0.5.7"
+    "world": "calimero:app@0.7.0"
   }
 }

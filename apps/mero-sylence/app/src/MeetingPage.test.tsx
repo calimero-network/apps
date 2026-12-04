@@ -343,7 +343,7 @@ describe("talk time and playback", () => {
       listActions: () => [],
       transcript: () => ({ segments: lines, next: null }),
     });
-    fake.stored.set(id, bytes);
+    fake.stored.set("aa11", bytes);
     const created = vi.fn(() => "blob:recording");
     Object.assign(URL, { createObjectURL: created, revokeObjectURL: vi.fn() });
     render(<MeetingPage workspace={fake.workspace} meetingId="aa11" me="cy" isOwner={false} onBack={() => {}} />);
@@ -419,7 +419,7 @@ describe("round-2 fixes", () => {
       listActions: () => [],
       transcript: () => ({ segments: [{ ...seg(0, "From the start"), startMs: 0 }], next: null }),
     });
-    fake.stored.set(id, bytes);
+    fake.stored.set("aa11", bytes);
     Object.assign(URL, { createObjectURL: vi.fn(() => "blob:x"), revokeObjectURL: vi.fn() });
     render(<MeetingPage workspace={fake.workspace} meetingId="aa11" me="cy" isOwner={false} onBack={() => {}} />);
     await screen.findByText("From the start");

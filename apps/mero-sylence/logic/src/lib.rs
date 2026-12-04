@@ -6,16 +6,17 @@
 //! it. The browser extension records a call (the meeting tab's audio and the
 //! microphone), turns speech into text on the laptop, and sends the text here
 //! in batches of segments. Its audio can be kept too, the same way as an
-//! uploaded recording's (`attachAudio`): a blob of the app, sealed with the
-//! rest of the workspace.
+//! uploaded recording's (`audioPart`, then `attachAudio`): files of the app,
+//! sealed with the rest of the workspace.
 //!
 //! # Uploaded recordings
 //!
 //! A recording uploaded on the page (platform `upload`) is transcribed in the
 //! browser like a call; its voices are told apart there and saved as
-//! `others` lines named `Speaker 1`, `Speaker 2`, … The audio itself is one
-//! of the app's blobs, and the meeting holds a [`BlobRef`] to it, which keeps
-//! the blob for as long as the meeting names it. `setSpeakerName` gives a
+//! `others` lines named `Speaker 1`, `Speaker 2`, … The audio itself is sent
+//! as the byte bodies of `audioPart` calls (at most 16 MiB each), and the
+//! meeting holds a [`BlobRef`] to each part, which keeps them for as long as
+//! the meeting names them. `audio` streams the parts back as one recording. `setSpeakerName` gives a
 //! label a real name for everyone; `setInsights` keeps what the page worked
 //! out about each person (tone, emotions, profile, key points).
 //!
@@ -55,6 +56,7 @@
 //! extension numbers them from 0 and resends a batch it is not sure arrived, so
 //! `appendSegments` keeps the first copy of a number and skips the rest.
 
+use calimero_sdk::files;
 use calimero_sdk::prelude::*;
 use calimero_sdk::Request;
 use serde::{Deserialize, Serialize};
@@ -87,8 +89,12 @@ const MAX_HITS: u32 = 100;
 const SEARCH_SCAN: usize = 50_000;
 /// Segments one `deleteMeeting` call removes; the client calls again while some remain.
 const DELETE_BATCH: u32 = 1_000;
-/// The largest audio blob a meeting may name: a node keeps blobs up to 47.25 MiB.
+/// The largest recording a meeting may name, all its parts together.
 pub const MAX_AUDIO_BYTES: u64 = 49_545_216;
+/// The parts a recording may be sent in: a call's byte body is at most 16 MiB.
+pub const MAX_AUDIO_PARTS: u32 = 4;
+/// The largest part: one call's byte body.
+pub const MAX_AUDIO_PART_BYTES: u64 = 16 * 1024 * 1024;
 /// Recordings one account may keep across the workspace (each up to [`MAX_AUDIO_BYTES`]).
 pub const MAX_RECORDINGS_PER_ACCOUNT: u32 = 100;
 /// The longest recording a meeting may name: the page refuses uploads over 3 h.
@@ -211,8 +217,11 @@ pub struct Speaker {
 #[derive(Clone, Debug, Serialize, Deserialize, AbiType)]
 #[serde(rename_all = "camelCase")]
 pub struct Audio {
-    /// The blob; in JSON its id, 64 lowercase hex digits.
+    /// The recording's first (often only) part; in JSON its id, 64 lowercase hex digits.
     pub blob: BlobRef,
+    /// Its other parts, in order; the recording is `blob` then these.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub more: Vec<BlobRef>,
     /// The content type the browser plays it as, e.g. `audio/mpeg`.
     pub mime: String,
     /// Bytes, as the node recorded the upload.
@@ -643,6 +652,8 @@ pub struct Sylence {
     recorded: Set<(String, String)>,
     /// The meeting each recording blob belongs to: one blob, one meeting.
     audio_owner: UnorderedMap<String, String>,
+    /// Parts sent with `audioPart` and not attached yet, by `meetingId/index`.
+    audio_parts: UnorderedMap<String, BlobRef>,
     /// The workspace's share link, under the key `link`; absent while sharing is off.
     share_link: UnorderedMap<String, ShareLinkRow>,
     /// Shares by id.
@@ -1191,6 +1202,7 @@ impl Sylence {
             if let Some(audio) = &row.audio {
                 let _ = self.audio_owner.remove(&audio.blob.id())?;
             }
+            self.drop_audio_parts(&meeting_id)?;
             let _ = self.deleting.insert(&meeting_id)?;
             env::emit(
                 Event::MeetingChanged {
@@ -1229,13 +1241,40 @@ impl Sylence {
 
     // ── Audio, speaker names and insights ────────────────────────────────────
 
-    /// Gives the meeting its recording: blob `blob`, which the caller uploaded
-    /// to the app first. Replaces any earlier one (whose blob the node then
-    /// collects). The recorder only.
+    /// Keeps one part of the meeting's recording: this call's byte body (at most
+    /// 16 MiB), part `index` of at most [`MAX_AUDIO_PARTS`]. Sending an index again
+    /// replaces it. `attachAudio` then makes the parts the meeting's recording.
+    /// The recorder only.
+    #[app::accepts_body]
+    pub fn audio_part(&mut self, meeting_id: String, index: u32) -> app::Result<u32> {
+        let _ = self.recorders(&meeting_id)?;
+        if index >= MAX_AUDIO_PARTS {
+            return Err(invalid(format!(
+                "a recording is sent in at most {MAX_AUDIO_PARTS} parts"
+            )));
+        }
+        let Some(part) = files::body() else {
+            return Err(invalid("send the part as the call's byte body"));
+        };
+        let size = files::info(&part).map(|i| i.size).unwrap_or(0);
+        if size == 0 || size > MAX_AUDIO_PART_BYTES {
+            return Err(invalid(format!(
+                "a part is 1 to {MAX_AUDIO_PART_BYTES} bytes"
+            )));
+        }
+        let _ = self
+            .audio_parts
+            .insert(&format!("{meeting_id}/{index}"), &part)?;
+        Ok(index)
+    }
+
+    /// Gives the meeting its recording: the `parts` parts sent with `audioPart`
+    /// (indexes `0..parts`), played as `mime`. Replaces any earlier recording
+    /// (whose files the node then collects). The recorder only.
     pub fn attach_audio(
         &mut self,
         meeting_id: String,
-        blob: BlobRef,
+        parts: u32,
         mime: String,
         duration_ms: u32,
     ) -> app::Result<MeetingView> {
@@ -1251,29 +1290,48 @@ impl Sylence {
         if duration_ms == 0 || duration_ms > MAX_AUDIO_MS {
             return Err(invalid("durationMs must be between 1 ms and 5 hours"));
         }
-        let Some(info) = blob.info() else {
-            return Err(not_found("the app holds no such blob; upload it first"));
-        };
-        if info.size == 0 || info.size > MAX_AUDIO_BYTES {
+        if parts == 0 || parts > MAX_AUDIO_PARTS {
+            return Err(invalid(format!(
+                "parts must be between 1 and {MAX_AUDIO_PARTS}"
+            )));
+        }
+        let mut files_in_order = Vec::with_capacity(parts as usize);
+        let mut size: u64 = 0;
+        for index in 0..parts {
+            let Some(part) = self.audio_parts.get(&format!("{meeting_id}/{index}"))? else {
+                return Err(not_found(format!(
+                    "part {index} of the recording was not sent; send it with audioPart first"
+                )));
+            };
+            let Some(info) = files::info(&part) else {
+                return Err(not_found(format!("the app no longer holds part {index}")));
+            };
+            // The type each part was sent as must be the one played.
+            let stored = info
+                .content_type
+                .split(';')
+                .next()
+                .unwrap_or("")
+                .trim()
+                .to_lowercase();
+            // A part sent untyped (no type, or `application/octet-stream`, which clients send
+            // by default) is taken as `mime`; the page plays it as the type saved here.
+            let untyped = stored.is_empty() || stored == "application/octet-stream";
+            if !untyped && stored != mime {
+                return Err(invalid(format!(
+                    "part {index} was sent as {stored:?}, not {mime:?}"
+                )));
+            }
+            size = size.saturating_add(info.size);
+            files_in_order.push(part);
+        }
+        if size > MAX_AUDIO_BYTES {
             return Err(invalid(format!(
                 "a recording is at most {MAX_AUDIO_BYTES} bytes"
             )));
         }
-        // The type the node serves the blob as must be the one played.
-        let stored = info
-            .mime
-            .split(';')
-            .next()
-            .unwrap_or("")
-            .trim()
-            .to_lowercase();
-        if stored != mime {
-            return Err(invalid(format!(
-                "the blob was uploaded as {stored:?}, not {mime:?}"
-            )));
-        }
         // A recording belongs to one meeting: removing it there must remove it.
-        let blob_id = blob.id();
+        let blob_id = files_in_order[0].id();
         if let Some(owner) = self.audio_owner.get(&blob_id)? {
             if owner != meeting_id {
                 return Err(refused("that recording belongs to another meeting"));
@@ -1292,10 +1350,14 @@ impl Sylence {
             let _ = self.audio_owner.remove(&old.blob.id())?;
         }
         let _ = self.audio_owner.insert(&blob_id, &meeting_id)?;
+        self.drop_audio_parts(&meeting_id)?;
+        let mut rest = files_in_order;
+        let blob = rest.remove(0);
         row.audio = Some(Audio {
             blob,
+            more: rest,
             mime,
-            size: info.size as u32,
+            size: size as u32,
             duration_ms,
         });
         row.duration_ms = row.duration_ms.max(duration_ms);
@@ -1309,9 +1371,27 @@ impl Sylence {
         self.view_of(meeting_id, row)
     }
 
+    /// The meeting's recording as one stream of bytes (its parts in order). On a
+    /// session opened on Sylence's own page the node serves it only while the
+    /// workspace's bytes egress is on.
+    #[app::view]
+    pub fn audio(&self, meeting_id: String) -> app::Result<()> {
+        let _ = me()?;
+        let row = self.meeting(&meeting_id)?;
+        let Some(audio) = row.audio else {
+            return Err(not_found("this meeting has no recording"));
+        };
+        let parts: Vec<files::StreamPart> = std::iter::once(audio.blob)
+            .chain(audio.more)
+            .map(|file| files::StreamPart { file, range: None })
+            .collect();
+        app::stream(&parts)
+    }
+
     /// Removes the meeting's recording; the transcript stays. The recorder only.
     pub fn remove_audio(&mut self, meeting_id: String) -> app::Result<MeetingView> {
         let mut row = self.recorders(&meeting_id)?;
+        self.drop_audio_parts(&meeting_id)?;
         if let Some(old) = row.audio.take() {
             let _ = self.audio_owner.remove(&old.blob.id())?;
             let _ = self
@@ -2341,6 +2421,14 @@ impl Sylence {
     }
 
     /// Recordings `account` keeps, counted up to the cap plus one.
+    /// Forgets the parts sent for `meeting_id` and not attached (the node collects their files).
+    fn drop_audio_parts(&mut self, meeting_id: &str) -> app::Result<()> {
+        for index in 0..MAX_AUDIO_PARTS {
+            let _ = self.audio_parts.remove(&format!("{meeting_id}/{index}"))?;
+        }
+        Ok(())
+    }
+
     fn recordings_of(&self, account: &str) -> app::Result<u32> {
         Ok(self
             .recorded

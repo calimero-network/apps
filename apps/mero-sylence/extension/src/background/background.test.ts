@@ -38,8 +38,9 @@ class FakeNode {
   aiRefused: string | null = null;
   apps: Array<{ appId: string; name: string; package: string }> = [{ appId: "app1", name: "Team", package: "com.calimero.sylence" }];
   /** Recordings uploaded as blobs, and the ones attached to meetings. */
-  blobs: Array<{ app: string; size: number; contentType: string }> = [];
-  attached: Array<{ meetingId: string; blob: string; mime: string; durationMs: number }> = [];
+  /** The recording parts sent as call bodies. */
+  blobs: Array<{ app: string; method: string; meetingId: string; index: number; size: number }> = [];
+  attached: Array<{ meetingId: string; parts: number; mime: string; durationMs: number }> = [];
   /** Meetings marked as told: the call's chat got the recording notice. */
   notified: string[] = [];
   private n = 0;
@@ -117,7 +118,7 @@ class FakeNode {
         this.actions.push(a);
         return `a${this.actions.length}`;
       },
-      attachAudio: async (a: { meetingId: string; blob: string; mime: string; durationMs: number }) => {
+      attachAudio: async (a: { meetingId: string; parts: number; mime: string; durationMs: number }) => {
         this.attached.push(a);
         return {};
       },
@@ -158,10 +159,10 @@ vi.mock("../lib/session", () => ({
           node.apps = node.apps.filter((x) => x.appId !== a.app);
           return { appId: a.app, deleted: true };
         },
-        blobUpload: async (a: { app: string; body: Uint8Array; contentType: string }) => {
-          node.blobs.push({ app: a.app, size: a.body.byteLength, contentType: a.contentType });
-          return { id: `BLOB${node.blobs.length}`, size: a.body.byteLength };
-        },
+      },
+      callWithBody: async (app: string, method: string, args: { meetingId: string; index: number }, body: Uint8Array) => {
+        node.blobs.push({ app, method, meetingId: args.meetingId, index: args.index, size: body.byteLength });
+        return { result: args.index };
       },
       orgs: { get: async () => ({ memberMetadata: node.names }) },
     };
@@ -517,11 +518,23 @@ describe("service worker: the call's recording", () => {
   it("is saved with the meeting for playback, as an uploaded recording is", async () => {
     callAudio.current = { blob: new Blob([new Uint8Array(4_000)], { type: "audio/webm" }), mime: "audio/webm", durationMs: 60_500 };
     await recordAndStop();
-    expect(node.blobs).toEqual([{ app: "app1", size: 4_000, contentType: "audio/webm" }]);
-    expect(node.attached).toEqual([{ meetingId: "m1", blob: "blob1", mime: "audio/webm", durationMs: 60_500 }]);
+    expect(node.blobs).toEqual([{ app: "app1", method: "audioPart", meetingId: "m1", index: 0, size: 4_000 }]);
+    expect(node.attached).toEqual([{ meetingId: "m1", parts: 1, mime: "audio/webm", durationMs: 60_500 }]);
     expect(status().audio).toEqual({ kept: true });
     expect(status().savingAudio).toBe(false);
     expect(logLines().some((l) => /finish: .*audio=true/.test(l))).toBe(true);
+  });
+
+  it("sends a recording over 16 MiB in parts, then attaches them together", async () => {
+    const size = 16 * 1024 * 1024 + 5;
+    callAudio.current = { blob: new Blob([new Uint8Array(size)], { type: "audio/webm" }), mime: "audio/webm", durationMs: 5_400_000 };
+    await recordAndStop();
+    expect(node.blobs.map((b) => [b.index, b.size])).toEqual([
+      [0, 16 * 1024 * 1024],
+      [1, 5],
+    ]);
+    expect(node.attached).toEqual([{ meetingId: "m1", parts: 2, mime: "audio/webm", durationMs: 5_400_000 }]);
+    expect(status().audio).toEqual({ kept: true });
   });
 
   it("leaves the meeting without audio, and says why, when there is none or it is too large", async () => {

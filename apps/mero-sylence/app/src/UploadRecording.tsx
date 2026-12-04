@@ -371,11 +371,10 @@ export function UploadRecording({
           if (left === 0) throw new Error("you keep 100 recordings already; remove one to keep this one");
           const bytes = new Uint8Array(await file.arrayBuffer());
           step("save", 0.8);
-          const { blobId } = await workspace.blobs.upload(bytes, mime);
+          const audio = await workspace.blobs.upload(id, bytes, mime, durationMs);
           step("save", 0.9);
-          await workspace.act((c) => c.attachAudio({ meetingId: id, blob: blobId, mime, durationMs }));
           // The uploader has the bytes already: keep them, so playback does not download them again.
-          void rememberRecording(workspace.blobs.appId, blobId, file.slice(0, file.size, mime));
+          void rememberRecording(workspace.blobs.appId, audio.blob, file.slice(0, file.size, mime));
           meeting.note = "The transcript and the audio are saved";
         } catch (e) {
           if (e instanceof Cancelled || !live()) throw e;

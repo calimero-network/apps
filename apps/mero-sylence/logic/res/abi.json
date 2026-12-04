@@ -131,7 +131,7 @@
     "attachAudio": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Gives the meeting its recording: blob `blob`, which the caller uploaded\nto the app first. Replaces any earlier one (whose blob the node then\ncollects). The recorder only.",
+      "doc": "Gives the meeting its recording: the `parts` parts sent with `audioPart`\n(indexes `0..parts`), played as `mime`. Replaces any earlier recording\n(whose files the node then collects). The recorder only.",
       "kind": "call",
       "params": [
         [
@@ -139,8 +139,8 @@
           "string"
         ],
         [
-          "blob",
-          "BlobRef"
+          "parts",
+          "u32"
         ],
         [
           "mime",
@@ -153,6 +153,39 @@
       ],
       "public": false,
       "returns": "MeetingView"
+    },
+    "audio": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The meeting's recording as one stream of bytes (its parts in order). On a\nsession opened on Sylence's own page the node serves it only while the\nworkspace's bytes egress is on.",
+      "kind": "view",
+      "params": [
+        [
+          "meetingId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "audioPart": {
+      "acceptsBody": true,
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Keeps one part of the meeting's recording: this call's byte body (at most\n16 MiB), part `index` of at most [`MAX_AUDIO_PARTS`]. Sending an index again\nreplaces it. `attachAudio` then makes the parts the meeting's recording.\nThe recorder only.",
+      "kind": "call",
+      "params": [
+        [
+          "meetingId",
+          "string"
+        ],
+        [
+          "index",
+          "u32"
+        ]
+      ],
+      "public": false,
+      "returns": "u32"
     },
     "clearShareLink": {
       "allowSystem": false,
@@ -756,6 +789,7 @@
       "accountShares": "set",
       "actions": "unorderedMap",
       "audioOwner": "unorderedMap",
+      "audioParts": "unorderedMap",
       "byTime": "set",
       "deleting": "set",
       "insights": "unorderedMap",
@@ -775,6 +809,7 @@
       "accountShares": [],
       "actions": [],
       "audioOwner": [],
+      "audioParts": [],
       "byTime": [],
       "deleting": [],
       "insights": [],
@@ -869,6 +904,13 @@
         [
           "blob",
           "BlobRef"
+        ],
+        [
+          "more",
+          "list<BlobRef>",
+          {
+            "optional": true
+          }
         ],
         [
           "mime",
@@ -1382,5 +1424,5 @@
       "kind": "record"
     }
   },
-  "world": "calimero:app@0.5.7"
+  "world": "calimero:app@0.7.0"
 }

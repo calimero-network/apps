@@ -58,6 +58,12 @@ frontend-connect = ["https://huggingface.co", "https://*.huggingface.co", "https
 # publisher; until then the node refuses those requests and Analyze says why.
 outbound = ["https://cloud-api.near.ai/v1/chat/completions"]
 
+# Recordings are played on Sylence's own page (the `audio` view streams them). Cloud
+# serves a stream to a session on the app's page only when the release declares bytes
+# egress and the workspace's owner has turned it on (core#5782).
+[package.metadata.calimero.bytes]
+egress = true
+
 # The deployment's Cloud AI key: the node sends it as `Authorization: Bearer <key>`
 # on the requests above; the app never reads it. Set it with
 # `meroctl deployment secret set <deployment> NEAR_AI_API_KEY`. Without it the
