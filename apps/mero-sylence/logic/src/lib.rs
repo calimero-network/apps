@@ -62,6 +62,7 @@ use calimero_sdk::Request;
 use serde::{Deserialize, Serialize};
 
 mod ai;
+mod lens;
 
 /// Rows one storage read returns.
 const ROWS: u32 = 1_000;
@@ -546,6 +547,298 @@ pub struct SharedExcerpt {
     pub lines: u32,
 }
 
+// ── Collections ──────────────────────────────────────────────────────────────
+
+/// What a collection is: a plain group of meetings, or interviews read
+/// against a brief for a role (its lens).
+pub const FOLDER_KINDS: [&str; 2] = ["plain", "interview"];
+/// Characters of a collection's name.
+pub const MAX_FOLDER_NAME: usize = 80;
+/// Collections a workspace keeps.
+pub const MAX_FOLDERS: u32 = 200;
+/// Meetings one collection holds. A meeting may be in several collections.
+pub const MAX_FOLDER_MEETINGS: u32 = 100;
+/// The brief: the role's title, the free text, questions and weighted criteria.
+pub const MAX_ROLE: usize = 120;
+pub const MAX_BRIEF_TEXT: usize = 2_000;
+pub const MAX_QUESTIONS: usize = 12;
+pub const MAX_QUESTION: usize = 300;
+pub const MAX_CRITERIA: usize = 8;
+pub const MAX_CRITERION: usize = 120;
+/// A criterion weighs 1 to this.
+pub const MAX_WEIGHT: u32 = 5;
+/// Characters of a review's cache key (the page's hash of the brief and the call).
+const MAX_LENS_KEY: usize = 64;
+
+/// A collection as it is stored.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderRow {
+    pub name: String,
+    /// One of [`FOLDER_KINDS`].
+    pub kind: String,
+    pub created_by: String,
+    pub created_at: u64,
+    pub updated_at: u64,
+    /// Meetings in it.
+    pub meetings: u32,
+    /// What the lens reads the calls against; empty until someone writes it.
+    #[serde(default)]
+    pub brief: Brief,
+    #[serde(default)]
+    pub brief_by: String,
+    #[serde(default)]
+    pub brief_at: u64,
+}
+
+/// One criterion of a brief and how much it counts (1 to [`MAX_WEIGHT`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, AbiType)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Criterion {
+    pub name: String,
+    pub weight: u32,
+}
+
+/// The team's brief for a role: what the lens judges each call against.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, AbiType)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Brief {
+    /// The job title.
+    pub role: String,
+    /// What the role needs.
+    pub needs: String,
+    /// What to look for in a person.
+    pub look_for: String,
+    /// Questions or topics every call should cover.
+    pub questions: Vec<String>,
+    pub criteria: Vec<Criterion>,
+}
+
+#[derive(Clone, Debug, Serialize, AbiType)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderView {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+    pub created_by: String,
+    #[serde(with = "calimero_sdk::json::u64_str")]
+    pub created_at: u64,
+    #[serde(with = "calimero_sdk::json::u64_str")]
+    pub updated_at: u64,
+    pub meetings: u32,
+    pub brief: Brief,
+    pub brief_by: String,
+    #[serde(with = "calimero_sdk::json::u64_str")]
+    pub brief_at: u64,
+    /// The caller may rename it, change its kind and delete it.
+    pub can_manage: bool,
+}
+
+/// A meeting's place in a collection, as stored.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderEntry {
+    pub added_by: String,
+    pub added_at: u64,
+    /// The speaker label the team confirmed as the candidate; empty: not confirmed yet.
+    #[serde(default)]
+    pub candidate: String,
+    /// The speaker labels confirmed as interviewers.
+    #[serde(default)]
+    pub interviewers: Vec<String>,
+    #[serde(default)]
+    pub roles_by: String,
+    #[serde(default)]
+    pub roles_at: u64,
+}
+
+/// A meeting in a collection.
+#[derive(Clone, Debug, Serialize, AbiType)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderMeeting {
+    pub meeting: MeetingView,
+    pub added_by: String,
+    #[serde(with = "calimero_sdk::json::u64_str")]
+    pub added_at: u64,
+    /// Who's who, as confirmed; an empty candidate is not confirmed yet.
+    pub candidate: String,
+    pub interviewers: Vec<String>,
+    pub roles_by: String,
+    #[serde(with = "calimero_sdk::json::u64_str")]
+    pub roles_at: u64,
+}
+
+/// A score from 0 to 100 and why.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, AbiType)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Score {
+    pub score: u32,
+    pub note: String,
+}
+
+/// A line of the call, quoted as evidence.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, AbiType)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Quote {
+    pub seq: u32,
+    pub start_ms: u32,
+    pub text: String,
+}
+
+/// How well one question asked in the call was answered.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, AbiType)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AnswerReview {
+    pub question: String,
+    pub score: u32,
+    pub note: String,
+    /// How sure the grade is, 0–100: lower when quotes did not hold up (`lens::confidence`).
+    pub confidence: u32,
+    pub quotes: Vec<Quote>,
+}
+
+/// One criterion of the brief, judged on the call.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, AbiType)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CriterionScore {
+    pub name: String,
+    pub score: u32,
+    pub note: String,
+}
+
+/// One call's review, as the page (or the app's Cloud AI action) sends it.
+#[derive(Clone, Debug, Serialize, Deserialize, AbiType)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ReviewInput {
+    /// The page's hash of the brief, the candidate and the transcript: a
+    /// review whose key still matches needs no new run.
+    pub key: String,
+    /// The speaker label judged.
+    pub candidate: String,
+    /// The name it is shown as.
+    pub name: String,
+    pub model: String,
+    pub attitude: Option<Score>,
+    pub answers: Vec<AnswerReview>,
+    pub criteria: Vec<CriterionScore>,
+    pub risk: String,
+    pub summary: String,
+}
+
+/// One call's review, as stored and read. `knowledge` and `overall` are the
+/// contract's, from the scores and the brief's weights (`lens::overall`).
+#[derive(Clone, Debug, Serialize, Deserialize, AbiType)]
+#[serde(rename_all = "camelCase")]
+pub struct Review {
+    pub meeting_id: String,
+    pub key: String,
+    pub candidate: String,
+    pub name: String,
+    pub model: String,
+    pub overall: u32,
+    pub attitude: Option<Score>,
+    pub knowledge: Option<u32>,
+    pub answers: Vec<AnswerReview>,
+    pub criteria: Vec<CriterionScore>,
+    pub risk: String,
+    pub summary: String,
+    pub updated_by: String,
+    #[serde(with = "calimero_sdk::json::u64_str")]
+    pub updated_at: u64,
+}
+
+/// The comparison, as the page sends it: who fits best and why.
+#[derive(Clone, Debug, Serialize, Deserialize, AbiType)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ReportInput {
+    pub key: String,
+    pub model: String,
+    /// The meeting of the best fit; empty for the top score.
+    pub best: String,
+    pub reason: String,
+    /// The main risk of each candidate, by their call.
+    pub risks: Vec<RiskNote>,
+}
+
+/// One candidate's main risk, as the comparison wrote it.
+#[derive(Clone, Debug, Serialize, Deserialize, AbiType)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RiskNote {
+    pub meeting_id: String,
+    pub text: String,
+}
+
+/// The comparison as stored and read: the calls ranked by their reviews.
+#[derive(Clone, Debug, Serialize, Deserialize, AbiType)]
+#[serde(rename_all = "camelCase")]
+pub struct Report {
+    pub key: String,
+    pub model: String,
+    /// Meeting ids, best overall score first.
+    pub order: Vec<String>,
+    pub best: String,
+    pub reason: String,
+    pub risks: Vec<RiskNote>,
+    pub updated_by: String,
+    #[serde(with = "calimero_sdk::json::u64_str")]
+    pub updated_at: u64,
+}
+
+/// A line the model was shown: its number and where it starts.
+#[derive(Clone, Debug, Serialize, Deserialize, AbiType)]
+#[serde(rename_all = "camelCase")]
+pub struct LineRef {
+    pub seq: u32,
+    pub start_ms: u32,
+}
+
+/// One call for the model (`aiReview`).
+#[derive(Clone, Debug, Serialize, Deserialize, AbiType)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewJob {
+    pub folder_id: String,
+    pub meeting_id: String,
+    pub key: String,
+    pub candidate: String,
+    pub name: String,
+    pub model: String,
+    pub title: String,
+    pub brief: Brief,
+    /// The page's attitude score (emotion model and talk stats), saved as is.
+    pub attitude: Option<Score>,
+    pub text: String,
+    pub lines: Vec<LineRef>,
+}
+
+/// The comparison for the model (`aiRank`): the candidates in score order.
+#[derive(Clone, Debug, Serialize, Deserialize, AbiType)]
+#[serde(rename_all = "camelCase")]
+pub struct RankJob {
+    pub folder_id: String,
+    pub key: String,
+    pub model: String,
+    pub brief: Brief,
+    pub ids: Vec<String>,
+    pub names: Vec<String>,
+    pub overall: Vec<u32>,
+    pub text: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SaveReview<'a> {
+    folder_id: &'a str,
+    meeting_id: &'a str,
+    review: ReviewInput,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SaveReport<'a> {
+    folder_id: &'a str,
+    report: ReportInput,
+}
+
 // ── State ────────────────────────────────────────────────────────────────────
 
 /// One person's lines for the model (`aiPerson`): the meeting, the speaker key
@@ -616,7 +909,26 @@ fn ask_model(
     instructions: &str,
     text: &str,
 ) -> app::Result<String> {
-    let request = Request::post(ai::AI_ENDPOINT, ai::request_body(model, instructions, text))
+    ask_body(ctx, ai::request_body(model, instructions, text))
+}
+
+/// [`ask_model`] with its own answer budget, in tokens.
+fn ask_model_with(
+    ctx: &mut ActionCtx,
+    model: &str,
+    instructions: &str,
+    text: &str,
+    max_tokens: u32,
+) -> app::Result<String> {
+    ask_body(
+        ctx,
+        ai::request_body_with(model, instructions, text, max_tokens),
+    )
+}
+
+/// One request body to the model and its answer's content.
+fn ask_body(ctx: &mut ActionCtx, body: Vec<u8>) -> app::Result<String> {
+    let request = Request::post(ai::AI_ENDPOINT, body)
         .header("content-type", "application/json")
         .header("idempotency-key", &ctx.key());
     let response = ctx.fetch(&request)?;
@@ -668,6 +980,16 @@ pub struct Sylence {
     account_shares: Set<(String, String)>,
     /// Shares each account made this clock hour.
     share_hours: UnorderedMap<String, ShareHour>,
+    /// Collections by id.
+    folders: UnorderedMap<String, FolderRow>,
+    /// `(folderId, meetingId)`: the meetings in each collection.
+    folder_items: UnorderedMap<(String, String), FolderEntry>,
+    /// `(meetingId, folderId)`: the collections each meeting is in.
+    meeting_folders: Set<(String, String)>,
+    /// A call's review in a collection, by `(folderId, meetingId)`.
+    reviews: UnorderedMap<(String, String), Review>,
+    /// A collection's latest comparison, by its id.
+    reports: UnorderedMap<String, Report>,
 }
 
 #[app::error]
@@ -701,6 +1023,14 @@ pub enum Event {
     SharesChanged { meeting_id: String },
     /// Public sharing was turned on or off.
     ShareLinkChanged { enabled: bool },
+    /// A collection was made, changed, deleted, or its meetings changed.
+    FolderChanged { id: String },
+    /// A call's review in a collection was saved or removed; an empty
+    /// `meetingId` is the collection's comparison.
+    LensChanged {
+        folder_id: String,
+        meeting_id: String,
+    },
 }
 
 fn invalid(message: impl Into<String>) -> AppError {
@@ -846,6 +1176,154 @@ fn segment_view(seq: u32, row: SegmentRow) -> SegmentView {
         text: row.text,
         edited: row.edited,
     }
+}
+
+fn folder_kind(kind: &str) -> app::Result<String> {
+    let kind = kind.trim().to_lowercase();
+    if FOLDER_KINDS.contains(&kind.as_str()) {
+        Ok(kind)
+    } else {
+        Err(invalid("kind must be \"plain\" or \"interview\""))
+    }
+}
+
+fn folder_view(id: String, row: FolderRow) -> FolderView {
+    FolderView {
+        id,
+        name: row.name,
+        kind: row.kind,
+        created_by: row.created_by,
+        created_at: row.created_at,
+        updated_at: row.updated_at,
+        meetings: row.meetings,
+        brief: row.brief,
+        brief_by: row.brief_by,
+        brief_at: row.brief_at,
+        can_manage: false,
+    }
+}
+
+/// A brief within its limits: fields trimmed, empty questions and criteria dropped.
+fn clean_brief(brief: Brief) -> app::Result<Brief> {
+    if brief.questions.len() > MAX_QUESTIONS {
+        return Err(invalid(format!("at most {MAX_QUESTIONS} questions")));
+    }
+    if brief.criteria.len() > MAX_CRITERIA {
+        return Err(invalid(format!("at most {MAX_CRITERIA} criteria")));
+    }
+    let mut questions = Vec::with_capacity(brief.questions.len());
+    for q in brief.questions {
+        let q = clean("question", &q, MAX_QUESTION, false)?;
+        if !q.is_empty() {
+            questions.push(q);
+        }
+    }
+    let mut criteria: Vec<Criterion> = Vec::with_capacity(brief.criteria.len());
+    for c in brief.criteria {
+        let name = clean("criterion", &c.name, MAX_CRITERION, false)?;
+        if name.is_empty() {
+            continue;
+        }
+        if !(1..=MAX_WEIGHT).contains(&c.weight) {
+            return Err(invalid(format!("a criterion weighs 1 to {MAX_WEIGHT}")));
+        }
+        if criteria
+            .iter()
+            .any(|x| x.name.to_lowercase() == name.to_lowercase())
+        {
+            return Err(invalid(format!("criterion \"{name}\" is there twice")));
+        }
+        criteria.push(Criterion {
+            name,
+            weight: c.weight,
+        });
+    }
+    Ok(Brief {
+        role: clean("role", &brief.role, MAX_ROLE, false)?,
+        needs: clean("needs", &brief.needs, MAX_BRIEF_TEXT, false)?,
+        look_for: clean("lookFor", &brief.look_for, MAX_BRIEF_TEXT, false)?,
+        questions,
+        criteria,
+    })
+}
+
+/// A Cloud AI model a lens may ask ([`lens::LENS_MODELS`]).
+fn lens_model(model: &str) -> app::Result<String> {
+    let model = model.trim();
+    if !lens::allowed_model(model) {
+        return Err(invalid(format!(
+            "model must be one of {}",
+            lens::LENS_MODELS.join(", ")
+        )));
+    }
+    Ok(model.to_owned())
+}
+
+fn check_score(score: u32) -> app::Result<u32> {
+    if score > 100 {
+        return Err(invalid("a score is from 0 to 100"));
+    }
+    Ok(score)
+}
+
+/// A review within its limits.
+fn clean_review(r: ReviewInput) -> app::Result<ReviewInput> {
+    if r.answers.len() > lens::MAX_ANSWERS {
+        return Err(invalid(format!("at most {} answers", lens::MAX_ANSWERS)));
+    }
+    if r.criteria.len() > MAX_CRITERIA {
+        return Err(invalid(format!("at most {MAX_CRITERIA} criteria")));
+    }
+    let attitude = match r.attitude {
+        Some(a) => Some(Score {
+            score: check_score(a.score)?,
+            note: clean("note", &a.note, lens::MAX_NOTE, false)?,
+        }),
+        None => None,
+    };
+    let mut answers = Vec::with_capacity(r.answers.len());
+    for a in r.answers {
+        if a.quotes.len() > lens::MAX_QUOTES {
+            return Err(invalid(format!(
+                "at most {} quotes an answer",
+                lens::MAX_QUOTES
+            )));
+        }
+        let mut quotes = Vec::with_capacity(a.quotes.len());
+        for q in a.quotes {
+            quotes.push(Quote {
+                seq: q.seq,
+                start_ms: q.start_ms,
+                text: clean("quote", &q.text, lens::MAX_QUOTE, true)?,
+            });
+        }
+        answers.push(AnswerReview {
+            question: clean("question", &a.question, lens::MAX_NOTE, true)?,
+            score: check_score(a.score)?,
+            confidence: check_score(a.confidence)?,
+            note: clean("note", &a.note, lens::MAX_NOTE, false)?,
+            quotes,
+        });
+    }
+    let mut criteria = Vec::with_capacity(r.criteria.len());
+    for c in r.criteria {
+        criteria.push(CriterionScore {
+            name: clean("criterion", &c.name, MAX_CRITERION, true)?,
+            score: check_score(c.score)?,
+            note: clean("note", &c.note, lens::MAX_NOTE, false)?,
+        });
+    }
+    Ok(ReviewInput {
+        key: clean("key", &r.key, MAX_LENS_KEY, true)?,
+        candidate: clean("candidate", &r.candidate, MAX_ASSIGNEE, true)?,
+        name: clean("name", &r.name, MAX_ASSIGNEE, false)?,
+        model: clean("model", &r.model, MAX_MODEL, false)?,
+        attitude,
+        answers,
+        criteria,
+        risk: clean("risk", &r.risk, lens::MAX_NOTE, false)?,
+        summary: clean("summary", &r.summary, lens::MAX_NOTE, false)?,
+    })
 }
 
 fn action_view(id: String, row: ActionRow) -> ActionView {
@@ -1196,6 +1674,7 @@ impl Sylence {
             }
             let _ = self.insights.remove(&meeting_id)?;
             self.remove_meeting_shares(&meeting_id)?;
+            self.unfile_everywhere(&meeting_id)?;
             let _ = self
                 .recorded
                 .remove(&(row.recorder.clone(), meeting_id.clone()))?;
@@ -2402,9 +2881,817 @@ impl Sylence {
         out.sort_by_key(|a| std::cmp::Reverse(a.created_at));
         Ok(out)
     }
+
+    // ── Collections ──────────────────────────────────────────────────────────
+
+    /// Makes a collection named `name` of kind `kind` (`plain` or
+    /// `interview`). Anyone who reaches the app; the caller may manage it.
+    pub fn create_folder(&mut self, name: String, kind: String) -> app::Result<FolderView> {
+        let caller = me()?;
+        let name = clean("name", &name, MAX_FOLDER_NAME, true)?;
+        let kind = folder_kind(&kind)?;
+        if self.folders.len()? >= u64::from(MAX_FOLDERS) {
+            return Err(refused(format!(
+                "a workspace keeps at most {MAX_FOLDERS} collections"
+            )));
+        }
+        let id = random_id();
+        if self.folders.contains(&id)? {
+            return Err(refused("collection id collision; make it again"));
+        }
+        let now = env::time_now();
+        let row = FolderRow {
+            name,
+            kind,
+            created_by: caller,
+            created_at: now,
+            updated_at: now,
+            meetings: 0,
+            brief: Brief::default(),
+            brief_by: String::new(),
+            brief_at: 0,
+        };
+        let _ = self.folders.insert(&id, &row)?;
+        env::emit(Event::FolderChanged { id: id.clone() }, Audience::All)?;
+        Ok(folder_view(id, row))
+    }
+
+    /// Renames a collection. Its maker, the workspace's owner or an org admin.
+    pub fn rename_folder(&mut self, folder_id: String, name: String) -> app::Result<FolderView> {
+        let mut row = self.managed_folder(&folder_id)?;
+        row.name = clean("name", &name, MAX_FOLDER_NAME, true)?;
+        self.save_folder(&folder_id, &mut row)?;
+        Ok(folder_view(folder_id, row))
+    }
+
+    /// Makes a collection `plain` or `interview`. Its brief and reviews stay,
+    /// for when it is switched back. Its maker, the workspace's owner or an org admin.
+    pub fn set_folder_kind(&mut self, folder_id: String, kind: String) -> app::Result<FolderView> {
+        let mut row = self.managed_folder(&folder_id)?;
+        row.kind = folder_kind(&kind)?;
+        self.save_folder(&folder_id, &mut row)?;
+        Ok(folder_view(folder_id, row))
+    }
+
+    /// Deletes a collection, its brief and its reviews. Its meetings stay.
+    /// Its maker, the workspace's owner or an org admin.
+    pub fn delete_folder(&mut self, folder_id: String) -> app::Result<()> {
+        let _ = self.managed_folder(&folder_id)?;
+        let page = self.folder_items.prefix(
+            &[KeyPart::Str(folder_id.clone())],
+            FindOpts::default().limit(MAX_FOLDER_MEETINGS * 2),
+        )?;
+        for ((_, meeting_id), _) in page.items {
+            let _ = self
+                .folder_items
+                .remove(&(folder_id.clone(), meeting_id.clone()))?;
+            let _ = self
+                .meeting_folders
+                .remove(&(meeting_id.clone(), folder_id.clone()))?;
+            let _ = self.reviews.remove(&(folder_id.clone(), meeting_id))?;
+        }
+        let _ = self.reports.remove(&folder_id)?;
+        let _ = self.folders.remove(&folder_id)?;
+        env::emit(Event::FolderChanged { id: folder_id }, Audience::All)?;
+        Ok(())
+    }
+
+    /// Puts a meeting in a collection; putting it in again changes nothing.
+    /// Anyone who reaches the app.
+    pub fn add_to_folder(
+        &mut self,
+        folder_id: String,
+        meeting_id: String,
+    ) -> app::Result<FolderView> {
+        let caller = me()?;
+        let mut row = self.folder(&folder_id)?;
+        let _ = self.meeting(&meeting_id)?;
+        let key = (folder_id.clone(), meeting_id.clone());
+        if !self.folder_items.contains(&key)? {
+            if row.meetings >= MAX_FOLDER_MEETINGS {
+                return Err(refused(format!(
+                    "a collection holds at most {MAX_FOLDER_MEETINGS} meetings"
+                )));
+            }
+            let _ = self.folder_items.insert(
+                &key,
+                &FolderEntry {
+                    added_by: caller,
+                    added_at: env::time_now(),
+                    candidate: String::new(),
+                    interviewers: Vec::new(),
+                    roles_by: String::new(),
+                    roles_at: 0,
+                },
+            )?;
+            let _ = self
+                .meeting_folders
+                .insert(&(meeting_id, folder_id.clone()))?;
+            row.meetings += 1;
+            self.save_folder(&folder_id, &mut row)?;
+        }
+        Ok(self.folder_view_for(folder_id, row))
+    }
+
+    /// Takes a meeting out of a collection, with its review there. The
+    /// meeting stays. Anyone who reaches the app.
+    pub fn remove_from_folder(
+        &mut self,
+        folder_id: String,
+        meeting_id: String,
+    ) -> app::Result<FolderView> {
+        let _ = me()?;
+        let mut row = self.folder(&folder_id)?;
+        if self.unfile(&folder_id, &meeting_id)? {
+            row.meetings = row.meetings.saturating_sub(1);
+            self.save_folder(&folder_id, &mut row)?;
+        }
+        Ok(self.folder_view_for(folder_id, row))
+    }
+
+    /// Replaces a collection's brief: the role, what it needs, what to look
+    /// for, questions and weighted criteria. Anyone who reaches the app.
+    pub fn set_brief(&mut self, folder_id: String, brief: Brief) -> app::Result<FolderView> {
+        let caller = me()?;
+        let mut row = self.folder(&folder_id)?;
+        row.brief = clean_brief(brief)?;
+        row.brief_by = caller;
+        row.brief_at = env::time_now();
+        self.save_folder(&folder_id, &mut row)?;
+        Ok(self.folder_view_for(folder_id, row))
+    }
+
+    /// Confirms who's who in a call of the collection: the speaker label of
+    /// the candidate and those of the interviewers (every other speaker is
+    /// read as an interviewer too). An empty candidate clears it, back to the
+    /// page's guess. Anyone who reaches the app.
+    pub fn set_roles(
+        &mut self,
+        folder_id: String,
+        meeting_id: String,
+        candidate: String,
+        interviewers: Vec<String>,
+    ) -> app::Result<()> {
+        let caller = me()?;
+        let _ = self.folder(&folder_id)?;
+        let key = (folder_id.clone(), meeting_id.clone());
+        let mut entry = self
+            .folder_items
+            .get(&key)?
+            .ok_or_else(|| not_found("that meeting is not in this collection"))?;
+        if interviewers.len() > MAX_ALIASES {
+            return Err(invalid(format!("at most {MAX_ALIASES} interviewers")));
+        }
+        let candidate = clean("candidate", &candidate, MAX_ASSIGNEE, false)?;
+        let mut people: Vec<String> = Vec::with_capacity(interviewers.len());
+        for i in interviewers {
+            let i = clean("interviewer", &i, MAX_ASSIGNEE, true)?;
+            if i == candidate {
+                return Err(invalid("the candidate cannot also be an interviewer"));
+            }
+            if !people.contains(&i) {
+                people.push(i);
+            }
+        }
+        if candidate.is_empty() && !people.is_empty() {
+            return Err(invalid("name the candidate too"));
+        }
+        entry.candidate = candidate;
+        entry.interviewers = people;
+        entry.roles_by = caller;
+        entry.roles_at = env::time_now();
+        let _ = self.folder_items.insert(&key, &entry)?;
+        env::emit(Event::FolderChanged { id: folder_id }, Audience::All)?;
+        Ok(())
+    }
+
+    /// Every collection, by name.
+    #[app::view]
+    pub fn list_folders(&self) -> app::Result<Vec<FolderView>> {
+        let caller = me()?;
+        let page = self.folders.page(FindOpts::default().limit(MAX_FOLDERS))?;
+        let mut out: Vec<FolderView> = page
+            .items
+            .into_iter()
+            .map(|(id, row)| {
+                let can = self.manages(&row, &caller);
+                FolderView {
+                    can_manage: can,
+                    ..folder_view(id, row)
+                }
+            })
+            .collect();
+        out.sort_by(|a, b| {
+            a.name
+                .to_lowercase()
+                .cmp(&b.name.to_lowercase())
+                .then(a.id.cmp(&b.id))
+        });
+        Ok(out)
+    }
+
+    /// One collection.
+    #[app::view]
+    pub fn get_folder(&self, folder_id: String) -> app::Result<FolderView> {
+        let _ = me()?;
+        let row = self.folder(&folder_id)?;
+        Ok(self.folder_view_for(folder_id, row))
+    }
+
+    /// A collection's meetings, newest first.
+    #[app::view]
+    pub fn folder_meetings(&self, folder_id: String) -> app::Result<Vec<FolderMeeting>> {
+        let _ = me()?;
+        let _ = self.folder(&folder_id)?;
+        let page = self.folder_items.prefix(
+            &[KeyPart::Str(folder_id)],
+            FindOpts::default().limit(MAX_FOLDER_MEETINGS * 2),
+        )?;
+        let mut out = Vec::with_capacity(page.items.len());
+        for ((_, meeting_id), entry) in page.items {
+            if let Some(row) = self.meetings.get(&meeting_id)? {
+                out.push(FolderMeeting {
+                    meeting: self.view_of(meeting_id, row)?,
+                    added_by: entry.added_by,
+                    added_at: entry.added_at,
+                    candidate: entry.candidate,
+                    interviewers: entry.interviewers,
+                    roles_by: entry.roles_by,
+                    roles_at: entry.roles_at,
+                });
+            }
+        }
+        out.sort_by(|a, b| {
+            b.meeting
+                .started_at
+                .cmp(&a.meeting.started_at)
+                .then(a.meeting.id.cmp(&b.meeting.id))
+        });
+        Ok(out)
+    }
+
+    /// The ids of the collections a meeting is in.
+    #[app::view]
+    pub fn meeting_folders(&self, meeting_id: String) -> app::Result<Vec<String>> {
+        let _ = me()?;
+        Ok(self
+            .meeting_folders
+            .prefix(
+                &[KeyPart::Str(meeting_id)],
+                FindOpts::default().limit(MAX_FOLDERS),
+            )?
+            .items
+            .into_iter()
+            .map(|(_, folder)| folder)
+            .collect())
+    }
+
+    // ── The lens: interviews read against the brief ──────────────────────────
+
+    /// Saves one call's review, replacing the one before. The contract works
+    /// out `knowledge` and `overall` (`lens::overall`). An `interview`
+    /// collection's meeting only. Anyone who reaches the app.
+    pub fn save_review(
+        &mut self,
+        folder_id: String,
+        meeting_id: String,
+        review: ReviewInput,
+    ) -> app::Result<Review> {
+        self.store_review(folder_id, meeting_id, review)
+    }
+
+    /// The reviews of a collection's calls, best overall score first.
+    #[app::view]
+    pub fn lens_reviews(&self, folder_id: String) -> app::Result<Vec<Review>> {
+        let _ = me()?;
+        let _ = self.folder(&folder_id)?;
+        let mut out: Vec<Review> = self
+            .reviews
+            .prefix(
+                &[KeyPart::Str(folder_id)],
+                FindOpts::default().limit(MAX_FOLDER_MEETINGS * 2),
+            )?
+            .items
+            .into_iter()
+            .map(|(_, r)| r)
+            .collect();
+        out.sort_by(|a, b| {
+            b.overall
+                .cmp(&a.overall)
+                .then(a.meeting_id.cmp(&b.meeting_id))
+        });
+        Ok(out)
+    }
+
+    /// Saves the comparison: the calls ranked by their reviews, and the best
+    /// fit (`best`, a reviewed meeting, or empty for the top score) with why.
+    /// Anyone who reaches the app.
+    pub fn save_report(&mut self, folder_id: String, report: ReportInput) -> app::Result<Report> {
+        self.store_report(folder_id, report)
+    }
+
+    /// The latest comparison, if anyone ran one.
+    #[app::view]
+    pub fn lens_report(&self, folder_id: String) -> app::Result<Option<Report>> {
+        let _ = me()?;
+        let _ = self.folder(&folder_id)?;
+        Ok(self.reports.get(&folder_id)?)
+    }
+
+    /// Asks the model `model` on Cloud AI to review one call of the
+    /// collection: speaker `candidate`, shown as `name`, the questions they
+    /// answered and the criteria graded against the brief. `attitude` is the
+    /// page's own score (emotion model and talk stats), saved as is. The
+    /// answer is saved as the call's review (`LensChanged`); a refused request
+    /// reaches its starter as `ActionFailed`. `key` is the page's cache key for
+    /// the review. Anyone who reaches the app.
+    #[allow(clippy::too_many_arguments)]
+    pub fn review_with_ai(
+        &mut self,
+        folder_id: String,
+        meeting_id: String,
+        candidate: String,
+        name: String,
+        attitude: Option<Score>,
+        model: String,
+        key: String,
+    ) -> app::Result<()> {
+        let _ = me()?;
+        let row = self.lens_folder(&folder_id)?;
+        if !self
+            .folder_items
+            .contains(&(folder_id.clone(), meeting_id.clone()))?
+        {
+            return Err(not_found("that meeting is not in this collection"));
+        }
+        let meeting = self.meeting(&meeting_id)?;
+        let model = lens_model(&model)?;
+        let key = clean("key", &key, MAX_LENS_KEY, true)?;
+        let candidate = clean("candidate", &candidate, MAX_ASSIGNEE, true)?;
+        let name = clean("name", &name, MAX_ASSIGNEE, false)?;
+        let page = self.segments.prefix(
+            &[KeyPart::Str(meeting_id.clone())],
+            FindOpts::default().limit(MAX_SEGMENTS),
+        )?;
+        // Every line labelled with its role, never the raw speaker label.
+        let mut lines = Vec::new();
+        for ((_, seq), seg) in page.items {
+            let speaker = ai::speaker_key(&seg.speaker, &seg.name);
+            let role = if speaker == candidate {
+                lens::Role::Candidate
+            } else {
+                lens::Role::Interviewer
+            };
+            let shown = if role == lens::Role::Candidate && !name.is_empty() {
+                name.clone()
+            } else {
+                alias_of(&meeting.aliases, &speaker).unwrap_or_else(|| match speaker.as_str() {
+                    "you" => "recorder".to_owned(),
+                    "others" => "others".to_owned(),
+                    _ => speaker.clone(),
+                })
+            };
+            if !seg.text.trim().is_empty() {
+                lines.push(lens::line(seq, seg.start_ms, role, &shown, &seg.text));
+            }
+        }
+        let text = ai::fit_lines(&lines, lens::MAX_LENS_TEXT);
+        let starts: std::collections::BTreeMap<u32, u32> = self
+            .segments
+            .prefix(
+                &[KeyPart::Str(meeting_id.clone())],
+                FindOpts::default().limit(MAX_SEGMENTS),
+            )?
+            .items
+            .into_iter()
+            .map(|((_, seq), s)| (seq, s.start_ms))
+            .collect();
+        // The candidate's lines the model is shown: the only ones a quote may come from.
+        let refs: Vec<LineRef> = lens::candidate_lines(&text)
+            .into_iter()
+            .filter_map(|(seq, _)| {
+                Some(LineRef {
+                    seq,
+                    start_ms: *starts.get(&seq)?,
+                })
+            })
+            .collect();
+        if refs.is_empty() {
+            return Err(refused("the candidate says nothing in this call"));
+        }
+        let job = ReviewJob {
+            folder_id,
+            meeting_id,
+            key,
+            name: if name.is_empty() {
+                candidate.clone()
+            } else {
+                name
+            },
+            candidate,
+            model,
+            title: meeting.title,
+            brief: row.brief,
+            attitude,
+            text,
+            lines: refs,
+        };
+        let _ = env::start_action("aiReview", &JobArg { job: &job })?;
+        Ok(())
+    }
+
+    /// One call's request to the model; its answer goes to `saveAiReview`.
+    #[app::action]
+    pub fn ai_review(ctx: &mut ActionCtx, job: ReviewJob) -> app::Result<()> {
+        let content = ask_model_with(
+            ctx,
+            &job.model,
+            &lens::review_instructions(&job.brief, &job.name),
+            &lens::review_text(&job.title, &job.text),
+            lens::MAX_LENS_ANSWER_TOKENS,
+        )?;
+        let said: std::collections::BTreeMap<u32, String> =
+            lens::candidate_lines(&job.text).into_iter().collect();
+        let lines: Vec<(u32, u32, String)> = job
+            .lines
+            .iter()
+            .filter_map(|l| Some((l.seq, l.start_ms, said.get(&l.seq)?.clone())))
+            .collect();
+        let parsed = lens::parse_review(&content, &job.brief, &lines).map_err(refused)?;
+        ctx.call::<(), _>(
+            "saveAiReview",
+            &SaveReview {
+                folder_id: &job.folder_id,
+                meeting_id: &job.meeting_id,
+                review: ReviewInput {
+                    key: job.key.clone(),
+                    candidate: job.candidate.clone(),
+                    name: job.name.clone(),
+                    model: job.model.clone(),
+                    attitude: job.attitude.clone(),
+                    answers: parsed.answers,
+                    criteria: parsed.criteria,
+                    risk: parsed.risk,
+                    summary: parsed.summary,
+                },
+            },
+        )
+    }
+
+    /// Saves a review the model wrote. Only the app's own actions reach it, as their starter.
+    #[app::allow(action)]
+    pub fn save_ai_review(
+        &mut self,
+        folder_id: String,
+        meeting_id: String,
+        review: ReviewInput,
+    ) -> app::Result<()> {
+        self.store_review(folder_id, meeting_id, review).map(|_| ())
+    }
+
+    /// Asks the model `model` on Cloud AI which reviewed candidate fits the
+    /// brief best, and why; the order is the reviews' scores. Saved as the
+    /// collection's comparison (`LensChanged` with no meeting). Anyone who reaches the app.
+    pub fn rank_with_ai(
+        &mut self,
+        folder_id: String,
+        model: String,
+        key: String,
+    ) -> app::Result<()> {
+        let _ = me()?;
+        let row = self.lens_folder(&folder_id)?;
+        let model = lens_model(&model)?;
+        let key = clean("key", &key, MAX_LENS_KEY, true)?;
+        let list = self.ranked(&folder_id, &row.brief)?;
+        if list.is_empty() {
+            return Err(refused("no call in this collection has been read yet"));
+        }
+        let job = RankJob {
+            folder_id,
+            key,
+            model,
+            text: lens::rank_text(&list),
+            brief: row.brief,
+            ids: list.iter().map(|r| r.meeting_id.clone()).collect(),
+            names: list.iter().map(|r| r.name.clone()).collect(),
+            overall: list.iter().map(|r| r.overall).collect(),
+        };
+        let _ = env::start_action("aiRank", &JobArg { job: &job })?;
+        Ok(())
+    }
+
+    /// The comparison's request to the model; its answer goes to `saveAiReport`.
+    #[app::action]
+    pub fn ai_rank(ctx: &mut ActionCtx, job: RankJob) -> app::Result<()> {
+        let content = ask_model_with(
+            ctx,
+            &job.model,
+            &lens::rank_instructions(&job.brief),
+            &job.text,
+            ai::MAX_AI_ANSWER_TOKENS,
+        )?;
+        let list: Vec<lens::Ranked> = job
+            .ids
+            .iter()
+            .zip(&job.names)
+            .zip(&job.overall)
+            .map(|((id, name), overall)| lens::Ranked {
+                meeting_id: id.clone(),
+                name: name.clone(),
+                title: String::new(),
+                overall: *overall,
+                attitude: None,
+                knowledge: None,
+                criteria: Vec::new(),
+                risk: String::new(),
+                summary: String::new(),
+                evidence: Vec::new(),
+            })
+            .collect();
+        let answer = lens::parse_rank(&content, &list).map_err(refused)?;
+        let best = answer
+            .best
+            .and_then(|i| list.get(i))
+            .map(|r| r.meeting_id.clone())
+            .unwrap_or_default();
+        let reason = answer.reason;
+        let risks = list
+            .iter()
+            .zip(answer.risks)
+            .filter(|(_, text)| !text.is_empty())
+            .map(|(r, text)| RiskNote {
+                meeting_id: r.meeting_id.clone(),
+                text,
+            })
+            .collect();
+        ctx.call::<(), _>(
+            "saveAiReport",
+            &SaveReport {
+                folder_id: &job.folder_id,
+                report: ReportInput {
+                    key: job.key.clone(),
+                    model: job.model.clone(),
+                    best,
+                    reason,
+                    risks,
+                },
+            },
+        )
+    }
+
+    /// Saves a comparison the model wrote. Only the app's own actions reach it, as their starter.
+    #[app::allow(action)]
+    pub fn save_ai_report(&mut self, folder_id: String, report: ReportInput) -> app::Result<()> {
+        self.store_report(folder_id, report).map(|_| ())
+    }
 }
 
 impl Sylence {
+    fn folder(&self, id: &str) -> app::Result<FolderRow> {
+        self.folders
+            .get(&id.to_owned())?
+            .ok_or_else(|| not_found("no such collection"))
+    }
+
+    /// Whether `caller` may rename, re-kind or delete the collection: its
+    /// maker, the workspace's owner, or an admin or the owner of its org.
+    fn manages(&self, row: &FolderRow, caller: &str) -> bool {
+        row.created_by == caller
+            || env::app_owner() == caller
+            || matches!(
+                env::org_role(caller),
+                Some(env::OrgRole::Admin | env::OrgRole::Owner)
+            )
+    }
+
+    /// The collection, if the caller manages it.
+    fn managed_folder(&self, id: &str) -> app::Result<FolderRow> {
+        let caller = me()?;
+        let row = self.folder(id)?;
+        if !self.manages(&row, &caller) {
+            return Err(forbidden(
+                "only whoever made the collection, the workspace's owner or an admin may change or delete it",
+            ));
+        }
+        Ok(row)
+    }
+
+    /// The collection, if it is of kind `interview`.
+    fn lens_folder(&self, id: &str) -> app::Result<FolderRow> {
+        let row = self.folder(id)?;
+        if row.kind != "interview" {
+            return Err(refused("this collection is not read with a brief"));
+        }
+        Ok(row)
+    }
+
+    fn save_folder(&mut self, id: &str, row: &mut FolderRow) -> app::Result<()> {
+        row.updated_at = env::time_now();
+        let _ = self.folders.insert(&id.to_owned(), row)?;
+        env::emit(Event::FolderChanged { id: id.to_owned() }, Audience::All)?;
+        Ok(())
+    }
+
+    fn folder_view_for(&self, id: String, row: FolderRow) -> FolderView {
+        let can = me().is_ok_and(|caller| self.manages(&row, &caller));
+        FolderView {
+            can_manage: can,
+            ..folder_view(id, row)
+        }
+    }
+
+    /// Takes a meeting out of a collection (its entry, index and review);
+    /// whether it was in it.
+    fn unfile(&mut self, folder_id: &str, meeting_id: &str) -> app::Result<bool> {
+        let key = (folder_id.to_owned(), meeting_id.to_owned());
+        let was = self.folder_items.remove(&key)?.is_some();
+        let _ = self
+            .meeting_folders
+            .remove(&(meeting_id.to_owned(), folder_id.to_owned()))?;
+        if self.reviews.remove(&key)?.is_some() {
+            env::emit(
+                Event::LensChanged {
+                    folder_id: folder_id.to_owned(),
+                    meeting_id: meeting_id.to_owned(),
+                },
+                Audience::All,
+            )?;
+        }
+        Ok(was)
+    }
+
+    /// Takes a deleted meeting out of every collection.
+    fn unfile_everywhere(&mut self, meeting_id: &str) -> app::Result<()> {
+        let page = self.meeting_folders.prefix(
+            &[KeyPart::Str(meeting_id.to_owned())],
+            FindOpts::default().limit(MAX_FOLDERS),
+        )?;
+        for (_, folder_id) in page.items {
+            if self.unfile(&folder_id, meeting_id)? {
+                if let Some(mut row) = self.folders.get(&folder_id)? {
+                    row.meetings = row.meetings.saturating_sub(1);
+                    self.save_folder(&folder_id, &mut row)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn store_review(
+        &mut self,
+        folder_id: String,
+        meeting_id: String,
+        review: ReviewInput,
+    ) -> app::Result<Review> {
+        let caller = me()?;
+        let row = self.lens_folder(&folder_id)?;
+        let key = (folder_id.clone(), meeting_id.clone());
+        if !self.folder_items.contains(&key)? {
+            return Err(not_found("that meeting is not in this collection"));
+        }
+        let review = clean_review(review)?;
+        let attitude = review.attitude.as_ref().map(|a| a.score);
+        let knowledge = lens::knowledge(&review.answers);
+        let overall = lens::overall(
+            attitude,
+            knowledge,
+            lens::criteria_score(&review.criteria, &row.brief),
+        );
+        let saved = Review {
+            meeting_id: meeting_id.clone(),
+            key: review.key,
+            candidate: review.candidate,
+            name: review.name,
+            model: review.model,
+            overall,
+            attitude: review.attitude,
+            knowledge,
+            answers: review.answers,
+            criteria: review.criteria,
+            risk: review.risk,
+            summary: review.summary,
+            updated_by: caller,
+            updated_at: env::time_now(),
+        };
+        let _ = self.reviews.insert(&key, &saved)?;
+        env::emit(
+            Event::LensChanged {
+                folder_id,
+                meeting_id,
+            },
+            Audience::All,
+        )?;
+        Ok(saved)
+    }
+
+    /// The collection's reviewed calls, ranked (`lens::rank`).
+    fn ranked(&self, folder_id: &str, brief: &Brief) -> app::Result<Vec<lens::Ranked>> {
+        let page = self.reviews.prefix(
+            &[KeyPart::Str(folder_id.to_owned())],
+            FindOpts::default().limit(MAX_FOLDER_MEETINGS * 2),
+        )?;
+        let mut list = Vec::with_capacity(page.items.len());
+        for (_, r) in page.items {
+            let title = self
+                .meetings
+                .get(&r.meeting_id)?
+                .map(|m| m.title)
+                .unwrap_or_default();
+            list.push(lens::Ranked {
+                meeting_id: r.meeting_id,
+                name: r.name,
+                title,
+                overall: r.overall,
+                attitude: r.attitude.map(|a| a.score),
+                knowledge: r.knowledge,
+                criteria: r
+                    .criteria
+                    .iter()
+                    .filter(|c| brief.criteria.iter().any(|b| b.name == c.name))
+                    .map(|c| (c.name.clone(), c.score))
+                    .collect(),
+                evidence: r
+                    .answers
+                    .iter()
+                    .flat_map(|a| {
+                        a.quotes
+                            .iter()
+                            .take(1)
+                            .map(move |q| format!("{}: \"{}\"", a.question, q.text))
+                    })
+                    .take(4)
+                    .collect(),
+                risk: r.risk,
+                summary: r.summary,
+            });
+        }
+        lens::rank(&mut list);
+        Ok(list)
+    }
+
+    fn store_report(&mut self, folder_id: String, report: ReportInput) -> app::Result<Report> {
+        let caller = me()?;
+        let row = self.lens_folder(&folder_id)?;
+        let key = clean("key", &report.key, MAX_LENS_KEY, false)?;
+        let model = clean("model", &report.model, MAX_MODEL, false)?;
+        let reason = clean("reason", &report.reason, lens::MAX_REASON, false)?;
+        let list = self.ranked(&folder_id, &row.brief)?;
+        if list.is_empty() {
+            return Err(refused("no call in this collection has been read yet"));
+        }
+        let best = report.best.trim();
+        let best = if best.is_empty() {
+            list[0].meeting_id.clone()
+        } else if list.iter().any(|r| r.meeting_id == best) {
+            best.to_owned()
+        } else {
+            return Err(invalid("the best fit must be one of the calls read"));
+        };
+        let reason = if reason.is_empty() {
+            lens::fallback_reason(&list)
+        } else {
+            reason
+        };
+        if report.risks.len() > list.len() {
+            return Err(invalid("at most one risk a call"));
+        }
+        let mut risks = Vec::with_capacity(report.risks.len());
+        for r in report.risks {
+            if !list.iter().any(|x| x.meeting_id == r.meeting_id) {
+                return Err(invalid("a risk must be of one of the calls read"));
+            }
+            let text = clean("risk", &r.text, lens::MAX_NOTE, false)?;
+            if !text.is_empty()
+                && !risks
+                    .iter()
+                    .any(|x: &RiskNote| x.meeting_id == r.meeting_id)
+            {
+                risks.push(RiskNote {
+                    meeting_id: r.meeting_id,
+                    text,
+                });
+            }
+        }
+        let saved = Report {
+            key,
+            model,
+            order: list.into_iter().map(|r| r.meeting_id).collect(),
+            best,
+            reason,
+            risks,
+            updated_by: caller,
+            updated_at: env::time_now(),
+        };
+        let _ = self.reports.insert(&folder_id, &saved)?;
+        env::emit(
+            Event::LensChanged {
+                folder_id,
+                meeting_id: String::new(),
+            },
+            Audience::All,
+        )?;
+        Ok(saved)
+    }
     fn meeting(&self, id: &str) -> app::Result<MeetingRow> {
         self.meetings
             .get(&id.to_owned())?

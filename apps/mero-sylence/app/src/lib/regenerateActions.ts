@@ -95,7 +95,7 @@ export type WriterWorker = Pick<Worker, "postMessage" | "terminate" | "addEventL
  * A `generate` over the insights worker's Smart notes writer: loads `model`
  * once, then answers each prompt. `onLoad(fraction)` follows the download/load.
  */
-export function writerOn(worker: WriterWorker, model: WriterId, onLoad?: (fraction: number) => void) {
+export function writerOn(worker: WriterWorker, model: WriterId, onLoad?: (fraction: number) => void, maxNewTokens?: number) {
   let next = 1;
   const generate = (messages: ChatMessage[]) =>
     new Promise<string>((resolve, reject) => {
@@ -113,7 +113,7 @@ export function writerOn(worker: WriterWorker, model: WriterId, onLoad?: (fracti
       worker.addEventListener("message", onMessage);
       // The first prompt loads the writer; the worker keeps it for the rest.
       if (id === 1) worker.postMessage({ type: "loadWriter", model } satisfies ToInsightsWorker);
-      worker.postMessage({ type: "generate", id, messages } satisfies ToInsightsWorker);
+      worker.postMessage({ type: "generate", id, messages, ...(maxNewTokens ? { maxNewTokens } : {}) } satisfies ToInsightsWorker);
     });
   return generate;
 }

@@ -54,4 +54,20 @@ describe("routes", () => {
     expect(parseRoute("#/w/app1/delete/x")).toEqual({ page: "meetings" });
     expect(parseRoute("#/w/<b>/delete")).toEqual({ page: "meetings" });
   });
+
+  it("reads and writes the collections and a collection on one of its tabs", () => {
+    expect(parseRoute("#/collections")).toEqual({ page: "folders" });
+    expect(routeHash({ page: "folders" })).toBe("#/collections");
+    expect(parseRoute("#/w/app1/collections")).toEqual({ page: "folders" });
+    expect(parseRoute("#/f/ab12")).toEqual({ page: "folder", id: "ab12" });
+    expect(parseRoute("#/f/ab12/brief")).toEqual({ page: "folder", id: "ab12", tab: "brief" });
+    expect(parseRoute("#/f/ab12/results")).toEqual({ page: "folder", id: "ab12", tab: "results" });
+    // An unknown tab is the calls; a bad id is no collection.
+    expect(parseRoute("#/f/ab12/secret")).toEqual({ page: "folder", id: "ab12" });
+    expect(parseRoute("#/f/<b>")).toEqual({ page: "meetings" });
+    expect(routeHash({ page: "folder", id: "ab12" })).toBe("#/f/ab12");
+    expect(routeHash({ page: "folder", id: "ab12", tab: "calls" })).toBe("#/f/ab12");
+    expect(routeHash({ page: "folder", id: "ab12", tab: "results" })).toBe("#/f/ab12/results");
+    for (const r of [{ page: "folders" }, { page: "folder", id: "ab12", tab: "brief" }] as const) expect(parseRoute(routeHash(r))).toEqual(r);
+  });
 });
