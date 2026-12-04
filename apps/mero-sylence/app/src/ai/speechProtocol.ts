@@ -1,3 +1,4 @@
+import type { TierId } from "../../../extension/src/lib/tiers";
 import type { TimedChunk, Turn } from "../lib/upload";
 
 /** `load` and `voices` download models (the speech model, then the voice models); the others run them. */
@@ -11,8 +12,8 @@ export type ToSpeech =
       audio: Float32Array;
       /** BCP 47 code, "" to detect. */
       language: string;
-      /** The model: Whisper large-v3 turbo on the GPU (`best`), or Whisper base on the processor. */
-      tier: "best" | "balanced";
+      /** The speech model (extension/src/lib/tiers.ts): Whisper turbo on the GPU, Whisper base or Moonshine on the processor. */
+      tier: TierId;
     }
   | {
       /** Only tell the voices apart (no transcript): the lines are there already. Answers `done` with no chunks. */

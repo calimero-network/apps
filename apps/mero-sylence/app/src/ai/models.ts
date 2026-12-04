@@ -10,6 +10,8 @@
 export const MODEL_REVISIONS: Readonly<Record<string, string>> = {
   "onnx-community/whisper-large-v3-turbo": "360ebcde2559d60bb474678be3c1de9ef347d01a",
   "onnx-community/whisper-base": "27a07b4b52b3a4c5886134bb4320e93e1a4bbc7c",
+  "onnx-community/moonshine-base-ONNX": "b1e9b6aae3c3c7298f10c3798393fdf38e8fbbad",
+  "onnx-community/moonshine-tiny-ONNX": "a6da1241cd305dcd64eab1edbd615f2bb9aabb95",
   "onnx-community/pyannote-segmentation-3.0": "733a93b6473d019a773298e08cefa686894b1854",
   "onnx-community/wespeaker-voxceleb-resnet34-LM": "6a61a1833ff2583aabeba044f5c8221f00b67ceb",
   "SamLowe/roberta-base-go_emotions-onnx": "90ee0c1c4796d370e68968687b8ba51fc11224f4",

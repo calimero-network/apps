@@ -97,9 +97,9 @@ describe("Tell voices apart", () => {
   });
 
   it("is off on a device that can't run the voice models, and says why", async () => {
-    setup({ device: { ...strong, memoryGb: 2 } });
+    setup({ device: { ...strong, mobile: true } });
     await waitFor(() => expect(screen.getByRole("button", { name: /Tell voices apart/ })).toHaveProperty("disabled", true));
-    expect(screen.getByText(/needs at least 4 GB/)).toBeTruthy();
+    expect(screen.getByText(/Phones and tablets cannot run/)).toBeTruthy();
   });
 
   it("asks before downloading the voice models: Cancel runs nothing, Download and continue runs them", async () => {

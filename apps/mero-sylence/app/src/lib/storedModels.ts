@@ -11,6 +11,8 @@ const CACHE = "transformers-cache";
 export const MODEL_NAMES: Readonly<Record<string, string>> = {
   "onnx-community/whisper-large-v3-turbo": "Speech to text · Whisper large-v3 turbo",
   "onnx-community/whisper-base": "Speech to text · Whisper base",
+  "onnx-community/moonshine-base-ONNX": "Speech to text · Moonshine base",
+  "onnx-community/moonshine-tiny-ONNX": "Speech to text · Moonshine tiny",
   "onnx-community/pyannote-segmentation-3.0": "Telling voices apart · pyannote",
   "onnx-community/wespeaker-voxceleb-resnet34-LM": "Voice prints · WeSpeaker",
   "SamLowe/roberta-base-go_emotions-onnx": "Tone and emotions · GoEmotions",
@@ -102,4 +104,29 @@ export async function missingModels(repos: readonly string[], store: CacheStorag
   } catch {
     return wanted;
   }
+}
+
+/**
+ * Chrome's settings page for one site's stored data (`origin` as
+ * `https://host`), where the person can see and clear it. A page cannot open a
+ * chrome:// address itself; it can only be pasted into the address bar.
+ */
+export function siteSettingsUrl(origin: string): string {
+  return `chrome://settings/content/siteDetails?site=${encodeURIComponent(origin)}`;
+}
+
+/** A Chromium browser (Chrome, Edge, Brave…), which takes chrome:// addresses. */
+export function isChromium(userAgent: string = globalThis.navigator?.userAgent ?? ""): boolean {
+  return /Chrome\//.test(userAgent);
+}
+
+/**
+ * Where Chrome keeps Cache Storage on disk on a Mac: one folder per profile,
+ * shared by every site and named by hashes, not by site. Elsewhere `null`.
+ */
+export function cacheDiskPath(userAgent: string = globalThis.navigator?.userAgent ?? ""): string | null {
+  if (/Macintosh|Mac OS X/.test(userAgent) && !/iPhone|iPad/.test(userAgent) && isChromium(userAgent)) {
+    return "~/Library/Application Support/Google/Chrome/<Profile>/Service Worker/CacheStorage";
+  }
+  return null;
 }

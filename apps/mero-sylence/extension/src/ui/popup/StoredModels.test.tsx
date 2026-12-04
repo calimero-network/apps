@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { installFakeChrome } from "../../test/fakeChrome";
 import { bytesLabel, loadingLabel } from "../modelLabels";
 import { StoredModels } from "./StoredModels";
@@ -24,8 +24,9 @@ const FILES = {
   [hf("onnx-community/Qwen2.5-1.5B-Instruct", "onnx/model_q4f16.onnx")]: 1_221_000_000,
 };
 
+let fake: ReturnType<typeof installFakeChrome>;
 beforeEach(() => {
-  installFakeChrome();
+  fake = installFakeChrome();
 });
 
 describe("labels", () => {
@@ -91,5 +92,19 @@ describe("settings: models on this laptop", () => {
     render(<StoredModels store={store({}).store} userAgent={WIN} />);
     expect(await screen.findByText(/Nothing downloaded yet/)).toBeTruthy();
     expect(screen.queryByTestId("stored-total")).toBeNull();
+  });
+
+  it("opens Chrome's settings page for the extension's stored data", async () => {
+    render(<StoredModels store={store(FILES).store} userAgent={MAC} />);
+    fireEvent.click(await screen.findByTestId("stored-show"));
+    await waitFor(() => expect(fake.created).toEqual(["chrome://settings/content/siteDetails?site=chrome-extension%3A%2F%2Ftest"]));
+  });
+
+  it("falls back to every site's data when that page will not open", async () => {
+    const create = vi.mocked(chrome.tabs.create);
+    create.mockRejectedValueOnce(new Error("Cannot open"));
+    render(<StoredModels store={store(FILES).store} userAgent={WIN} />);
+    fireEvent.click(await screen.findByTestId("stored-show"));
+    await waitFor(() => expect(fake.created).toEqual(["chrome://settings/content/all"]));
   });
 });

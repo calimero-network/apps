@@ -1055,6 +1055,14 @@ body.panel {
 .stored-path .btn {
   flex: none;
 }
+.stored-show {
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.stored-show .btn {
+  flex: none;
+}
 
 /* Two choices side by side (Smart notes: This laptop / Cloud AI). */
 .segmented {

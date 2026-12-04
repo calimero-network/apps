@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
-import { cacheLocation, removeRepo, storedModels, type StoredModel } from "../../lib/caps";
+import { ALL_SITES_SETTINGS, cacheLocation, removeRepo, storageSettingsUrl, storedModels, type StoredModel } from "../../lib/caps";
 import { KEYS, type RecorderStatus } from "../../lib/messages";
 import { useStored } from "../hooks";
-import { CheckIcon, CopyIcon, TrashIcon } from "../icons";
+import { CheckIcon, CopyIcon, ExternalIcon, TrashIcon } from "../icons";
 import { bytesLabel } from "../modelLabels";
 
 /** Whether the recorder may be reading `m` right now, so removing it would pull the files from under it. */
@@ -65,6 +65,15 @@ export function StoredModels({
       setCopied("ok");
     } catch {
       setCopied("failed");
+    }
+  };
+
+  /** Chrome's page for this extension's stored data, or every site's when that one will not open. */
+  const showInChrome = async () => {
+    try {
+      await chrome.tabs.create({ url: storageSettingsUrl(chrome.runtime.id) });
+    } catch {
+      await chrome.tabs.create({ url: ALL_SITES_SETTINGS }).catch(() => undefined);
     }
   };
 
@@ -152,6 +161,13 @@ export function StoredModels({
             )}
             {path && <span>&lt;Profile&gt; is usually “Default”. Chrome names the extension&apos;s folder inside with a code, not “Sylence”.</span>}
             {copied === "failed" && <span>Could not copy. Select the path and copy it instead.</span>}
+            <span className="hstack stored-show">
+              <button className="btn sm" onClick={() => void showInChrome()} data-testid="stored-show">
+                <ExternalIcon size={13} />
+                Show in Chrome
+              </button>
+              <span className="muted">See and clear what Sylence stores, in Chrome&apos;s settings.</span>
+            </span>
           </span>
         </div>
       </div>
