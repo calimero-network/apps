@@ -17,6 +17,8 @@ git (a v1 app inherits its `calimero-sdk` from the root workspace instead):
   table) names `tag = "<component-core-tag>"`: no branch, no rev, no path;
 * `min-runtime-version` in `[package.metadata.calimero]` equals
   `component-min-runtime-version`;
+* an app listed under `[workspace.metadata.mero-apps.component-core-ahead]` pins
+  that tag instead, and names it as its min-runtime-version;
 * the crate is its own workspace root (`[workspace]`) and the root Cargo.toml
   excludes it, or cargo refuses both workspaces.
 
@@ -106,14 +108,21 @@ def main() -> int:
         p for p in root.glob("apps/*/logic/Cargo.toml")
         if is_component_app(tomllib.loads(p.read_text()))
     )
+    # An app ahead of the rest pins its own newer release, and that release as its runtime.
+    ahead = dict(values.get("component-core-ahead", {}))
+    for app in sorted(set(ahead) - {p.parent.parent.name for p in apps}):
+        errors.append(f"Cargo.toml: component-core-ahead names {app}, which is not a component app")
     for manifest in apps:
-        errors += check_crate(manifest, tag, runtime, root, excluded)
+        own = ahead.get(manifest.parent.parent.name)
+        errors += check_crate(manifest, own or tag, own or runtime, root, excluded)
 
     for e in errors:
         print(f"::error::{e}")
     if errors:
         return 1
     print(f"component crates pin core {tag}: {', '.join(str(p.parent.parent.name) for p in apps) or 'no apps yet'}")
+    for app, own in sorted(ahead.items()):
+        print(f"  ahead: {app} on {own}")
     return 0
 
 

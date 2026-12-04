@@ -46,6 +46,7 @@ import { MeetingInfo } from "./MeetingInfo";
 import { RegenerateActions } from "./RegenerateActions";
 import { ConversationCharts } from "./ConversationCharts";
 import { ShareDialog } from "./ShareDialog";
+import { PlaybackOff } from "./PlaybackOff";
 import { faceInitials, isOutdatedWorkspace, selectLine, type SourceLine } from "./lib/share";
 import "./meeting.css";
 import "./share.css";
@@ -357,7 +358,7 @@ export function MeetingBody({
 
   // ── playback ──
   const noBlobs = useMemo(() => ({ appId: "", upload: () => Promise.reject(new Error("no workspace")), download: () => Promise.reject(new Error("no workspace")) }), []);
-  const recording = useRecording(recordingBlobs ?? noBlobs, recordingBlobs ? m.audio : null);
+  const recording = useRecording(recordingBlobs ?? noBlobs, m.id, recordingBlobs ? m.audio : null);
   const hasAudio = !!m.audio && !!recordingBlobs;
   const player = usePlayer();
   // A format this browser's player refuses (an older WebM recording on Safari): play a WAV copy instead.
@@ -463,7 +464,7 @@ export function MeetingBody({
     setSavingAudio(true);
     setError(null);
     try {
-      const blob = await recordingBlob(recordingBlobs, m.audio);
+      const blob = await recordingBlob(recordingBlobs, m.id, m.audio);
       saveFile(blob, recordingFileName(m.title, m.audio.mime));
     } catch (e) {
       setError(`The recording did not download: ${e instanceof Error ? e.message : String(e)}`);
@@ -560,6 +561,10 @@ export function MeetingBody({
             </p>
           </div>
         </div>
+      )}
+
+      {hasAudio && recording.playbackOff && recordingBlobs && (
+        <PlaybackOff appId={recordingBlobs.appId} isOwner={isOwner} onTurnedOn={recording.retry} />
       )}
 
       {hasAudio && (

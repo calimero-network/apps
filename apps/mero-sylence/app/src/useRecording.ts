@@ -244,12 +244,17 @@ export async function forgetWorkspaceRecordings(appId?: string): Promise<void> {
  * one, else downloaded from the workspace and checked against its id (and
  * then kept). The player and "Download recording" both read it this way.
  */
-export async function recordingBlob(blobs: WorkspaceBlobs, audio: Pick<Audio, "blob" | "mime">): Promise<Blob> {
+export async function recordingBlob(
+  blobs: WorkspaceBlobs,
+  meetingId: string,
+  audio: Pick<Audio, "blob" | "mime" | "size">,
+): Promise<Blob> {
   const { blob: blobId, mime } = audio;
   const kept = await within(cached(blobs.appId, blobId), CACHE_WAIT_MS, null);
   if (kept) return mime && kept.type !== mime ? kept.slice(0, kept.size, mime) : kept;
-  const data = await blobs.download(blobId);
-  if ((await sha256Hex(data)) !== blobId) throw new Error("the recording did not match its id");
+  // The stream is checked segment by segment as it arrives; its length must be the recording's.
+  const data = await blobs.download(meetingId);
+  if (audio.size && data.byteLength !== audio.size) throw new Error("the recording came back incomplete");
   const blob = new Blob([data], { type: mime || "audio/mpeg" });
   void rememberRecording(blobs.appId, blobId, blob);
   return blob;
@@ -261,6 +266,17 @@ export interface RecordingState {
   error: string | null;
   /** The recording is being played from a WAV copy (the browser refused its own format). */
   converted?: boolean;
+  /**
+   * The node would not stream it to this page: on Sylence's own page (as Cloud serves it) a
+   * recording plays only while the workspace's bytes egress is on.
+   */
+  playbackOff?: boolean;
+}
+
+/** Whether `e` is the node refusing a stream because bytes egress is off (`404`, "no such stream"). */
+export function isPlaybackOff(e: unknown): boolean {
+  const x = e as { status?: unknown; message?: unknown } | null;
+  return !!x && x.status === 404 && typeof x.message === "string" && /no such stream/i.test(x.message);
 }
 
 /**
@@ -270,13 +286,16 @@ export interface RecordingState {
  */
 export function useRecording(
   blobs: WorkspaceBlobs,
+  meetingId: string,
   audio: Audio | null | undefined,
-): RecordingState & { playAsWav: () => void } {
+): RecordingState & { playAsWav: () => void; retry: () => void } {
   const blobId = audio?.blob ?? null;
   const mime = audio?.mime ?? "";
+  const size = audio?.size ?? 0;
   const appId = blobs.appId;
   const [state, setState] = useState<RecordingState>({ url: null, loading: false, error: null });
   const [wav, setWav] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => setWav(false), [blobId]);
   useEffect(() => {
     if (!blobId) {
@@ -288,13 +307,17 @@ export function useRecording(
     setState({ url: null, loading: true, error: null });
     void (async () => {
       try {
-        let blob = await recordingBlob(blobs, { blob: blobId, mime });
+        let blob = await recordingBlob(blobs, meetingId, { blob: blobId, mime, size });
         if (wav) blob = await toWav(blob);
         if (!live) return;
         url = URL.createObjectURL(blob);
         setState({ url, loading: false, error: null, converted: wav });
       } catch (e) {
         if (!live) return;
+        if (isPlaybackOff(e)) {
+          setState({ url: null, loading: false, error: null, playbackOff: true });
+          return;
+        }
         const why = e instanceof Error ? e.message : String(e);
         setState({ url: null, loading: false, error: wav ? `this browser cannot play this recording (${why})` : why });
       }
@@ -303,7 +326,8 @@ export function useRecording(
       live = false;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [blobs, appId, blobId, mime, wav]);
+  }, [blobs, appId, meetingId, blobId, mime, size, wav, attempt]);
   const playAsWav = useCallback(() => setWav(true), []);
-  return useMemo(() => ({ ...state, playAsWav }), [state, playAsWav]);
+  const retry = useCallback(() => setAttempt((n) => n + 1), []);
+  return useMemo(() => ({ ...state, playAsWav, retry }), [state, playAsWav, retry]);
 }

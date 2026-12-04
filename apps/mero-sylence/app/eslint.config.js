@@ -52,4 +52,10 @@ export default tseslint.config(
       ],
     },
   },
+  {
+    // core rc.41's generated client declares every byte helper, `#publicRead`
+    // included, though Sylence has no public stream view.
+    files: ["src/generated/**"],
+    rules: { "no-unused-private-class-members": "off" },
+  },
 );

@@ -143,6 +143,12 @@ jobs:
       CARGO_TARGET_DIR: ${{ github.workspace }}/target-components
     steps:
       - uses: actions/checkout@v4
+      # The core release this app builds and runs on: component-core-tag, or its
+      # own under component-core-ahead (scripts/core-tag.py).
+      - name: Resolve the app's core release
+        run: |
+          echo "TAG=$(scripts/core-tag.py "${{ matrix.app }}")" >> "$GITHUB_ENV"
+          echo "MEROCTL_TAG=$(scripts/core-tag.py --meroctl "${{ matrix.app }}")" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-wasip2
@@ -163,7 +169,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/meroctl
-          key: meroctl-${{ runner.os }}-${{ hashFiles('scripts/install-meroctl.sh') }}
+          key: meroctl-${{ runner.os }}-${{ hashFiles('scripts/install-meroctl.sh') }}-${{ env.MEROCTL_TAG }}
       - name: Install meroctl
         env:
           MEROCTL_ROOT: ${{ runner.temp }}/meroctl
@@ -241,11 +247,16 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.changes.outputs.e2e != '[]' && needs.changes.outputs.e2e || '[{"app":"none","build":false}]') }}
     env:
-      TAG: ${{ needs.changes.outputs.tag }}
       LOGIC: apps/${{ matrix.app }}/logic
       CARGO_TARGET_DIR: ${{ github.workspace }}/target-components
     steps:
       - uses: actions/checkout@v4
+      # The core release this app builds and runs on: component-core-tag, or its
+      # own under component-core-ahead (scripts/core-tag.py).
+      - name: Resolve the app's core release
+        run: |
+          echo "TAG=$(scripts/core-tag.py "${{ matrix.app }}")" >> "$GITHUB_ENV"
+          echo "MEROCTL_TAG=$(scripts/core-tag.py --meroctl "${{ matrix.app }}")" >> "$GITHUB_ENV"
       - if: ${{ !matrix.build }}
         uses: actions/download-artifact@v4
         with:
@@ -274,7 +285,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/meroctl
-          key: meroctl-${{ runner.os }}-${{ hashFiles('scripts/install-meroctl.sh') }}
+          key: meroctl-${{ runner.os }}-${{ hashFiles('scripts/install-meroctl.sh') }}-${{ env.MEROCTL_TAG }}
       - name: Install meroctl
         if: matrix.build
         env:
@@ -334,13 +345,18 @@ jobs:
       matrix:
         app: ${{ fromJSON(needs.changes.outputs.browser_apps != '[]' && needs.changes.outputs.browser_apps || '["none"]') }}
     env:
-      TAG: ${{ needs.changes.outputs.tag }}
       # A suite's global setup may bundle a component it installs (Home's builds
       # a dev-signed KV Store), so the job carries the wasm toolchain and the
       # same target dir layout as `rust`.
       CARGO_TARGET_DIR: ${{ github.workspace }}/target-components
     steps:
       - uses: actions/checkout@v4
+      # The core release this app builds and runs on: component-core-tag, or its
+      # own under component-core-ahead (scripts/core-tag.py).
+      - name: Resolve the app's core release
+        run: |
+          echo "TAG=$(scripts/core-tag.py "${{ matrix.app }}")" >> "$GITHUB_ENV"
+          echo "MEROCTL_TAG=$(scripts/core-tag.py --meroctl "${{ matrix.app }}")" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-wasip2
@@ -359,7 +375,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/meroctl
-          key: meroctl-${{ runner.os }}-${{ hashFiles('scripts/install-meroctl.sh') }}
+          key: meroctl-${{ runner.os }}-${{ hashFiles('scripts/install-meroctl.sh') }}-${{ env.MEROCTL_TAG }}
       - name: Install meroctl
         env:
           MEROCTL_ROOT: ${{ runner.temp }}/meroctl

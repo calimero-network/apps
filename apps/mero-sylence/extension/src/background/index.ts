@@ -6,7 +6,7 @@
  * a restarted worker carries on with what was waiting.
  */
 import { pickWorkspaces, type AppRow } from "../lib/workspaces";
-import { callAudioBytes, takeCallAudio, unkeptCallAudio } from "../lib/callAudio";
+import { audioParts, callAudioBytes, takeCallAudio, unkeptCallAudio } from "../lib/callAudio";
 import { APPS_DOMAIN, PACKAGE, deleteWorkspaceLink, latestVersion, meetingLink, servedPage, isLocalPage, workspaceLink } from "../lib/appHost";
 import { leftCall } from "../lib/callEnded";
 import { callNoticeText, postCallNotice, type NoticeResult } from "../lib/callNotice";
@@ -796,8 +796,8 @@ async function improveTranscript(meeting: { id: string; appId: string }, languag
 }
 
 /**
- * Uploads the call's recording (kept by the offscreen page) as a blob of the
- * workspace and attaches it to the meeting: the page then plays it back with
+ * Sends the call's recording (kept by the offscreen page) to the workspace in
+ * parts of at most 16 MiB (`audioPart`) and attaches them to the meeting: the page then plays it back with
  * the line being said highlighted, as for an uploaded recording.
  */
 async function saveCallAudio(meeting: { id: string; appId: string }, durationMs: number): Promise<RecorderStatus["audio"]> {
@@ -806,13 +806,17 @@ async function saveCallAudio(meeting: { id: string; appId: string }, durationMs:
     const why = unkeptCallAudio(audio);
     if (why || !audio) return { kept: false, why: why ?? "No audio was recorded." };
     const bytes = await callAudioBytes(audio.blob);
-    const uploaded = (await withTries(() =>
-      onNode((client) => client.apps.blobUpload({ app: meeting.appId, body: bytes, contentType: audio.mime }), meeting.appId),
-    )) as { id?: string } | null;
-    if (!uploaded?.id) throw new Error("the node accepted the recording but returned no id");
+    // A call's byte body is at most 16 MiB: longer recordings go up in parts, then are attached together.
+    const parts = audioParts(bytes);
+    for (let index = 0; index < parts.length; index++) {
+      const part = parts[index]!;
+      await withTries(() =>
+        onNode((client) => client.callWithBody(meeting.appId, "audioPart", { meetingId: meeting.id, index }, part), meeting.appId),
+      );
+    }
     const ms = Math.max(1, Math.min(audio.durationMs || durationMs, 0xffffffff));
     await onNode(
-      (_c, app) => app.attachAudio({ meetingId: meeting.id, blob: uploaded.id!.toLowerCase(), mime: audio.mime, durationMs: ms }),
+      (_c, app) => app.attachAudio({ meetingId: meeting.id, parts: parts.length, mime: audio.mime, durationMs: ms }),
       meeting.appId,
     );
     return { kept: true };

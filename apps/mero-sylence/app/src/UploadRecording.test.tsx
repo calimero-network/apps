@@ -5,6 +5,7 @@ import type { DeviceInfo } from "./lib/device";
 import { UploadRecording, type SpeechWorkerFactory } from "./UploadRecording";
 import { MAX_AUDIO_BYTES } from "./lib/upload";
 import { fakeWorkspace, meeting, type Handler } from "./test/workspace";
+import type { Workspace } from "./useWorkspace";
 
 afterEach(() => {
   cleanup();
@@ -99,12 +100,12 @@ function setup(
     recordingsLeft: () => 100,
     ...handlers,
   });
-  type Upload = (bytes: Uint8Array, mime: string) => Promise<{ blobId: string; size: number }>;
+  type Upload = Workspace["blobs"]["upload"];
   const upload = fake.workspace.blobs.upload as unknown as ReturnType<typeof vi.fn<Upload>>;
   const realUpload = upload.getMockImplementation()!;
-  upload.mockImplementation(async (bytes, mime) => {
+  upload.mockImplementation(async (meetingId, bytes, mime, durationMs) => {
     order.push("upload");
-    return realUpload(bytes, mime);
+    return realUpload(meetingId, bytes, mime, durationMs);
   });
   const worker = fakeWorker(DONE);
   const onDone = vi.fn();
@@ -136,6 +137,7 @@ describe("UploadRecording", () => {
     fireEvent.click(screen.getByTestId("upload-start"));
     await waitFor(() => expect(onDone).toHaveBeenCalledWith("m1"));
     const firstAction = order.indexOf("addAction");
+    // The parts go up inside `upload`, which then attaches them.
     expect(order.slice(0, firstAction)).toEqual(["startMeeting", "appendSegments", "appendSegments", "upload", "attachAudio", "endMeeting"]);
     expect(firstAction).toBeGreaterThan(0);
     const start = sent.find((s) => s.method === "startMeeting")!.args;
@@ -268,7 +270,7 @@ describe("UploadRecording", () => {
     choose(3, "talk.mp3", "audio/mp3");
     fireEvent.click(screen.getByTestId("upload-start"));
     await waitFor(() => expect(onDone).toHaveBeenCalledWith("m1"));
-    expect(upload.mock.calls[0]![1]).toBe("audio/mpeg");
+    expect(upload.mock.calls[0]![2]).toBe("audio/mpeg");
     expect(sent.find((s) => s.method === "attachAudio")!.args).toMatchObject({ mime: "audio/mpeg" });
   });
 
