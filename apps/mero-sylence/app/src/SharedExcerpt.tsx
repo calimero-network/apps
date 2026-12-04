@@ -336,11 +336,14 @@ export function SharedExcerptPage({
   }, [intro]);
   const settled = load.kind !== "loading" || !!unconfigured;
   useEffect(() => {
-    if (intro !== "on" || !minPassed || !settled) return;
-    setIntro("leaving");
+    if (intro === "on" && minPassed && settled) setIntro("leaving");
+  }, [intro, minPassed, settled]);
+  // Its own effect: setting "leaving" re-runs the one above, whose cleanup would cancel this timer.
+  useEffect(() => {
+    if (intro !== "leaving") return;
     const t = setTimeout(() => setIntro("off"), INTRO_EXIT_MS);
     return () => clearTimeout(t);
-  }, [intro, minPassed, settled]);
+  }, [intro]);
 
   const dark = theme === "dark" || (theme === "system" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-color-scheme: dark)").matches);
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
