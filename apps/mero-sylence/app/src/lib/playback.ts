@@ -69,12 +69,13 @@ export function speakerLanes<T extends Timed>(
 }
 
 /** Playback speeds offered, in order. */
-export const RATES = [1, 1.25, 1.5, 2] as const;
+export const RATES = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2] as const;
 
-/** The next speed after `rate`, wrapping. */
-export function nextRate(rate: number): number {
+/** The speed one step slower (`-1`) or faster (`1`) than `rate`, stopping at the ends. */
+export function stepRate(rate: number, dir: -1 | 1): number {
   const i = RATES.findIndex((r) => r === rate);
-  return RATES[(i + 1) % RATES.length]!;
+  if (i < 0) return 1;
+  return RATES[Math.min(RATES.length - 1, Math.max(0, i + dir))]!;
 }
 
 /** Speaker colors, by position in the talk stats (CSS variables `--spk-0` … `--spk-7`). */

@@ -276,10 +276,6 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
-/* The player stays where it is in the page. */
-.meeting-page .card.player {
-  position: static;
-}
 /* Every person's tab is in view: they wrap, nothing slides sideways. */
 .meeting-page .ptabs {
   flex-wrap: wrap;
