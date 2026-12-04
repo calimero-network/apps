@@ -18,7 +18,7 @@ import {
   type SourceLine,
 } from "./lib/share";
 import { coreShareLinks, type CoreShareLinks } from "./lib/shareLinks";
-import { formatWhen } from "./lib/transcript";
+import { formatWhen, toMillis } from "./lib/transcript";
 import { useSpaceNames } from "./names";
 import { BASE } from "./route";
 import { useMaybeSignedIn } from "./sessionContext";
@@ -118,6 +118,17 @@ export function ShareDialog({
       returnTo.current?.focus();
       returnTo.current = null;
     }
+  }, [open]);
+
+  // The page behind the dialog does not scroll while it is open.
+  useEffect(() => {
+    if (!open) return;
+    const root = document.documentElement;
+    const before = root.style.overflow;
+    root.style.overflow = "hidden";
+    return () => {
+      root.style.overflow = before;
+    };
   }, [open]);
 
   const read = useCallback(
@@ -267,14 +278,22 @@ export function ShareDialog({
 
   const n = lines.length;
   const enabled = status?.enabled === true && !!status.token;
+  // A row's dates on one line: "4 Dec, 13:26 · until 11 Dec"; the full dates are its tooltip.
+  const day = (v: string, time: boolean) => {
+    const ms = toMillis(v);
+    return ms ? new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", ...(time ? { hour: "2-digit", minute: "2-digit" } : {}) }).format(new Date(ms)) : "";
+  };
   const who = (account: string) => (account === me ? "you" : displayName(account, null, spaceName(account)));
   const canStop = (s: ShareView) => s.createdBy === me || meeting.recorder === me || isOwner;
   const urlOf = (s: ShareView) => (status?.token ? shareUrl({ app: appId, token: status.token, shareId: s.id }, origin, base) : null);
 
+  // Options and preview side by side, so the dialog fits without scrolling (one column on phones).
+  const wide = enabled && !!excerpt && !made;
+
   return (
     <dialog
       ref={ref}
-      className="dialog confirm-dialog share-dialog"
+      className={`dialog confirm-dialog share-dialog${wide ? " wide" : ""}`}
       role="dialog"
       aria-modal="true"
       aria-labelledby="share-title"
@@ -309,123 +328,126 @@ export function ShareDialog({
             until the share is stopped or expires. Call links, audio and the rest of the meeting are never included.
           </p>
 
-          {status === null && !error ? (
-            <p className="share-status" role="status">
-              Checking whether this workspace shares…
-            </p>
-          ) : status && !enabled ? (
-            <div className="share-off" data-testid="share-off">
-              <p className="share-off-title">Turn on public sharing first</p>
-              {isOwner ? (
+          <div className="share-grid">
+            <div className="share-side">
+              {status === null && !error ? (
+                <p className="share-status" role="status">
+                  Checking whether this workspace shares…
+                </p>
+              ) : status && !enabled ? (
+                <div className="share-off" data-testid="share-off">
+                  <p className="share-off-title">Turn on public sharing first</p>
+                  {isOwner ? (
+                    <>
+                      <p className="share-off-text">
+                        A one-time step for this workspace, done by its owner: it makes the workspace&apos;s public link,
+                        confirmed with your passkey. After that anyone in the workspace can share lines, each share with its
+                        own address, and you can turn it off again here at any time.
+                      </p>
+                      <button type="button" className="btn primary" onClick={() => void turnOn()} disabled={busy !== null} data-autofocus="">
+                        <Icon name="key" size={14} /> {busy === "on" ? "Turning on…" : "Turn on public sharing"}
+                      </button>
+                    </>
+                  ) : (
+                    <p className="share-off-text">
+                      Public sharing is off in this workspace. Its owner turns it on once, from this dialog (Turn on public
+                      sharing, confirmed with their passkey); after that you can share lines here.
+                    </p>
+                  )}
+                </div>
+              ) : null}
+
+              {enabled && !made && (
                 <>
-                  <p className="share-off-text">
-                    A one-time step for this workspace, done by its owner: it makes the workspace&apos;s public link,
-                    confirmed with your passkey. After that anyone in the workspace can share lines, each share with its
-                    own address, and you can turn it off again here at any time.
-                  </p>
-                  <button type="button" className="btn primary" onClick={() => void turnOn()} disabled={busy !== null} data-autofocus="">
-                    <Icon name="key" size={14} /> {busy === "on" ? "Turning on…" : "Turn on public sharing"}
-                  </button>
+                  <fieldset className="share-include">
+                    <legend>Include</legend>
+                    {TOGGLES.map((t) => (
+                      <label key={t.key} className="share-toggle">
+                        <input
+                          type="checkbox"
+                          data-autofocus={t.key === "names" ? "" : undefined}
+                          checked={include[t.key]}
+                          onChange={(e) => setInclude((inc) => ({ ...inc, [t.key]: e.target.checked }))}
+                        />
+                        {t.label}
+                      </label>
+                    ))}
+                  </fieldset>
+                  <fieldset className="share-include" role="radiogroup">
+                    <legend>Link works for</legend>
+                    {SHARE_LIFETIMES.map((l) => (
+                      <label key={l.days} className="share-toggle">
+                        <input type="radio" name="share-days" checked={days === l.days} onChange={() => setDays(l.days)} />
+                        {l.label}
+                      </label>
+                    ))}
+                  </fieldset>
                 </>
-              ) : (
-                <p className="share-off-text">
-                  Public sharing is off in this workspace. Its owner turns it on once, from this dialog (Turn on public
-                  sharing, confirmed with their passkey); after that you can share lines here.
+              )}
+
+              {tooMany ? (
+                <p className="share-status too-long" role="alert" data-testid="share-too-long">
+                  A share holds at most {MAX_LINES} lines; {n.toLocaleString()} are selected. Select fewer lines.
+                </p>
+              ) : null}
+              {error && (
+                <p className="share-status too-long" role="alert" data-testid="share-error">
+                  {error}
                 </p>
               )}
+              {outdated && <WorkspaceUpdate appId={appId} compact />}
+
+              {made && (
+                <div className="share-link">
+                  <input ref={linkInput} readOnly aria-label="Public link" value={made} onFocus={(e) => e.currentTarget.select()} data-testid="share-link" />
+                  <button type="button" className="btn primary" onClick={() => void copy("link", made)}>
+                    <Icon name={copied === "link" ? "check" : "copy"} size={14} /> {copied === "link" ? "Copied" : "Copy link"}
+                  </button>
+                </div>
+              )}
+              <p className="visually-hidden-text" role="status">
+                {copied === "link" ? "Link copied" : copied === "text" ? "Text copied" : made ? "Link created" : ""}
+              </p>
+
+              {shares && shares.length > 0 && (
+                <section className="share-list" aria-labelledby="share-list-title">
+                  <h3 id="share-list-title">Shared from this meeting</h3>
+                  <ul>
+                    {shares.map((s) => {
+                      const url = urlOf(s);
+                      return (
+                        <li key={s.id} className="share-row" data-testid="share-row">
+                          <div className="share-row-text">
+                            <span className="share-row-main">
+                              {s.lines} {s.lines === 1 ? "line" : "lines"} · by {who(s.createdBy)}
+                            </span>
+                            <span className="share-row-meta" title={`${formatWhen(s.createdAt)} · ${s.expiresAt === "0" ? "until stopped" : `until ${formatWhen(s.expiresAt)}`}`}>
+                              {day(s.createdAt, true)} · {s.expiresAt === "0" ? "until stopped" : `until ${day(s.expiresAt, false)}`}
+                            </span>
+                          </div>
+                          {url && enabled && (
+                            <button type="button" className="btn small ghost" onClick={() => void copy(s.id, url)} aria-label="Copy this link">
+                              <Icon name={copied === s.id ? "check" : "copy"} size={14} />
+                            </button>
+                          )}
+                          {canStop(s) && (
+                            <button type="button" className="btn small ghost danger-text" onClick={() => void stop(s.id)} disabled={busy !== null} aria-label="Stop sharing">
+                              {busy === `stop:${s.id}` ? "Stopping…" : "Stop"}
+                            </button>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </section>
+              )}
             </div>
-          ) : null}
-
-          {enabled && !made && (
-            <>
-              <fieldset className="share-include">
-                <legend>Include</legend>
-                {TOGGLES.map((t) => (
-                  <label key={t.key} className="share-toggle">
-                    <input
-                      type="checkbox"
-                      data-autofocus={t.key === "names" ? "" : undefined}
-                      checked={include[t.key]}
-                      onChange={(e) => setInclude((inc) => ({ ...inc, [t.key]: e.target.checked }))}
-                    />
-                    {t.label}
-                  </label>
-                ))}
-              </fieldset>
-              <fieldset className="share-include" role="radiogroup">
-                <legend>Link works for</legend>
-                {SHARE_LIFETIMES.map((l) => (
-                  <label key={l.days} className="share-toggle">
-                    <input type="radio" name="share-days" checked={days === l.days} onChange={() => setDays(l.days)} />
-                    {l.label}
-                  </label>
-                ))}
-              </fieldset>
-            </>
-          )}
-
-          {excerpt && !made && (
-            <div className="share-preview" aria-label="Preview of the shared page" role="region" tabIndex={0}>
-              <ExcerptCard excerpt={excerpt} headingLevel={2} />
-            </div>
-          )}
-
-          {tooMany ? (
-            <p className="share-status too-long" role="alert" data-testid="share-too-long">
-              A share holds at most {MAX_LINES} lines; {n.toLocaleString()} are selected. Select fewer lines.
-            </p>
-          ) : null}
-          {error && (
-            <p className="share-status too-long" role="alert" data-testid="share-error">
-              {error}
-            </p>
-          )}
-          {outdated && <WorkspaceUpdate appId={appId} compact />}
-
-          {made && (
-            <div className="share-link">
-              <input ref={linkInput} readOnly aria-label="Public link" value={made} onFocus={(e) => e.currentTarget.select()} data-testid="share-link" />
-              <button type="button" className="btn primary" onClick={() => void copy("link", made)}>
-                <Icon name={copied === "link" ? "check" : "copy"} size={14} /> {copied === "link" ? "Copied" : "Copy link"}
-              </button>
-            </div>
-          )}
-          <p className="visually-hidden-text" role="status">
-            {copied === "link" ? "Link copied" : copied === "text" ? "Text copied" : made ? "Link created" : ""}
-          </p>
-
-          {shares && shares.length > 0 && (
-            <section className="share-list" aria-labelledby="share-list-title">
-              <h3 id="share-list-title">Shared from this meeting</h3>
-              <ul>
-                {shares.map((s) => {
-                  const url = urlOf(s);
-                  return (
-                    <li key={s.id} className="share-row" data-testid="share-row">
-                      <div className="share-row-text">
-                        <span className="share-row-main">
-                          {s.lines} {s.lines === 1 ? "line" : "lines"} · by {who(s.createdBy)}
-                        </span>
-                        <span className="share-row-meta">
-                          {formatWhen(s.createdAt)} · {s.expiresAt === "0" ? "until stopped" : `until ${formatWhen(s.expiresAt)}`}
-                        </span>
-                      </div>
-                      {url && enabled && (
-                        <button type="button" className="btn small ghost" onClick={() => void copy(s.id, url)} aria-label="Copy this link">
-                          <Icon name={copied === s.id ? "check" : "copy"} size={14} />
-                        </button>
-                      )}
-                      {canStop(s) && (
-                        <button type="button" className="btn small ghost danger-text" onClick={() => void stop(s.id)} disabled={busy !== null}>
-                          {busy === `stop:${s.id}` ? "Stopping…" : "Stop sharing"}
-                        </button>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-            </section>
-          )}
+            {excerpt && !made && (
+              <div className="share-preview" aria-label="Preview of the shared page" role="region" tabIndex={0}>
+                <ExcerptCard excerpt={excerpt} headingLevel={2} />
+              </div>
+            )}
+          </div>
 
           <div className="confirm-actions">
             {excerpt && !made && (

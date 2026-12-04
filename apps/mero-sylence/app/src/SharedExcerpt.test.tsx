@@ -127,6 +127,22 @@ describe("the shared excerpt page", () => {
     expect(within(foot).getByRole("link", { name: "Sylence site" }).getAttribute("href")).toBe("#/home");
   });
 
+  it("lifts the opening intro and shows the page when motion is allowed", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} }));
+    try {
+      serve();
+      window.location.hash = address;
+      render(<App />);
+      const page = await screen.findByTestId("shared-excerpt");
+      expect(screen.getByTestId("share-intro")).toBeTruthy();
+      // Past the intro's minimum and its exit, the page rises in rather than staying hidden.
+      await vi.waitFor(() => expect(screen.queryByTestId("share-intro")).toBeNull(), { timeout: 5_000 });
+      expect(page.className).toContain("risen");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("searches the lines by text or speaker, marks the matches and filters by speaker", async () => {
     serve();
     window.location.hash = address;
