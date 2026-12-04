@@ -53,6 +53,7 @@ import { faceInitials, isOutdatedWorkspace, selectLine, type SourceLine } from "
 import "./meeting.css";
 import "./share.css";
 import type { Insights } from "./generated/client";
+import { AddToFolder } from "./Folders";
 
 /** One meeting: its header, summary, transcript (live while recording) and action items. */
 export function MeetingPage({
@@ -113,6 +114,7 @@ export function MeetingPage({
       meeting={m}
       recordingBlobs={workspace.blobs}
       shareWorkspace={shareWorkspace}
+      folderWorkspace={workspace}
       segments={transcript.segments}
       more={transcript.next !== null}
       loadingMore={transcript.loading}
@@ -154,6 +156,7 @@ export function MeetingBody({
   workspace,
   recordingBlobs,
   shareWorkspace,
+  folderWorkspace,
   meeting: m,
   segments,
   more,
@@ -175,6 +178,8 @@ export function MeetingBody({
   recordingBlobs?: Workspace["blobs"];
   /** Where shares of selected lines are made and listed; without it there is no Select. */
   shareWorkspace?: Pick<Workspace, "act" | "client"> & { appId: string };
+  /** Where the workspace's collections are read and changed; without it there is no "Collections" menu. */
+  folderWorkspace?: Pick<Workspace, "act" | "client" | "version">;
   meeting: MeetingView;
   segments: SegmentView[];
   more: boolean;
@@ -489,6 +494,7 @@ export function MeetingBody({
           <BackButton onBack={onBack} />
           <div className="meeting-tools">
             <MeetingInfo meeting={m} />
+            {folderWorkspace && <AddToFolder workspace={folderWorkspace} meetingId={m.id} />}
             <ExportMenu
               copied={copied}
               busy={savingAudio}

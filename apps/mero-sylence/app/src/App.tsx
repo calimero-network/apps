@@ -15,6 +15,8 @@ import { SharedExcerptPage } from "./SharedExcerpt";
 import { UploadRecording } from "./UploadRecording";
 import { forgetWorkspaceRecordings, pruneRecordings } from "./useRecording";
 import { OpenActions } from "./OpenActions";
+import { FoldersPage } from "./Folders";
+import { FolderPage } from "./FolderPage";
 import { PeoplePage } from "./PeoplePage";
 import { ProfilePage } from "./ProfilePage";
 import { InvitationHost, SignInModal, SignInPanel } from "./SignIn";
@@ -569,7 +571,7 @@ function WorkspaceView({
           <Icon name="list" size={14} /> Switch workspace
         </button>
       </div>
-      {(route.page === "meetings" || route.page === "actions" || route.page === "people") && (
+      {(route.page === "meetings" || route.page === "actions" || route.page === "folders" || route.page === "people") && (
         <nav className="tabs" role="tablist">
           <button
             role="tab"
@@ -587,6 +589,14 @@ function WorkspaceView({
           >
             Open action items
             {openActions > 0 && <span className="count">{openActions}</span>}
+          </button>
+          <button
+            role="tab"
+            aria-selected={route.page === "folders"}
+            className={route.page === "folders" ? "tab active" : "tab"}
+            onClick={() => go({ page: "folders" })}
+          >
+            Collections
           </button>
           <button
             role="tab"
@@ -622,6 +632,18 @@ function WorkspaceView({
       )}
       {route.page === "install" && <InstallPage onBack={() => go({ page: "meetings" })} backLabel="All meetings" />}
       {route.page === "actions" && <OpenActions workspace={workspace} onOpen={(id) => go({ page: "meeting", id })} />}
+      {route.page === "folders" && <FoldersPage workspace={workspace} onOpen={(id) => go({ page: "folder", id })} />}
+      {route.page === "folder" && (
+        <FolderPage
+          key={route.id}
+          workspace={workspace}
+          folderId={route.id}
+          tab={route.tab}
+          onTab={(tab) => go({ page: "folder", id: route.id, tab })}
+          onBack={() => go({ page: "folders" })}
+          onOpenMeeting={(id, seq) => go(seq === undefined ? { page: "meeting", id } : { page: "meeting", id, seq })}
+        />
+      )}
       {route.page === "meeting" && uploadNote?.meetingId === route.id && (
         <p className="notice" role="status">
           {uploadNote.note}{" "}

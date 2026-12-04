@@ -20,7 +20,8 @@ export function pickWriter(deviceMemoryGb: number | undefined): WriterId {
 export type ToInsightsWorker =
   | { type: "classify"; id: number; texts: string[] }
   | { type: "loadWriter"; model: WriterId }
-  | { type: "generate"; id: number; messages: ChatMessage[] };
+  /** `maxNewTokens`: the answer's budget, when not the notes model's (the lens's reviews take more). */
+  | { type: "generate"; id: number; messages: ChatMessage[]; maxNewTokens?: number };
 
 /** Insights worker → page. `fraction` is 0–1 of the current step. */
 export type FromInsightsWorker =

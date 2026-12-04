@@ -8,16 +8,22 @@ export const BASE = nodeBasename(new URL(window.location.href), "/");
 export type Route =
   | { page: "meetings" }
   | { page: "actions" }
+  /** `#/collections`: the workspace's collections. */
+  | { page: "folders" }
   | { page: "install" }
   | { page: "people" }
   | { page: "profile" }
   | { page: "home" }
   | { page: "doc"; doc: "faq" | "terms" | "privacy" }
   | { page: "meeting"; id: string; seq?: number }
+  /** `#/f/<id>[/brief|/results]`: a collection, on one of its tabs. */
+  | { page: "folder"; id: string; tab?: FolderTab }
   /** `#/s/<appId>/<token>/<shareId>`: a shared excerpt, read signed out (see lib/share.ts); `null` when the address is not a whole one. */
   | { page: "shared"; target: ShareTarget | null }
   /** `#/w/<appId>/delete`: the delete dialog for that workspace (the extension's "Delete"). */
   | { page: "delete"; appId: string };
+
+export type FolderTab = "calls" | "brief" | "results";
 
 const APP_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
@@ -30,7 +36,7 @@ export function linkedWorkspace(hash: string): string | null {
   return parts[0] === "w" && parts[1] && APP_ID.test(parts[1]) ? parts[1] : null;
 }
 
-/** `#/m/<id>[/<line>]`, `#/actions`, anything else the meetings list; a `#/w/<appId>` prefix is skipped. */
+/** `#/m/<id>[/<line>]`, `#/actions`, `#/collections`, `#/f/<id>[/<tab>]`, anything else the meetings list; a `#/w/<appId>` prefix is skipped. */
 export function parseRoute(hash: string): Route {
   let parts = hash.replace(/^#\/?/, "").split("/").filter(Boolean);
   // A shared excerpt; a damaged address gets the excerpt page's own "incomplete" state.
@@ -40,12 +46,17 @@ export function parseRoute(hash: string): Route {
   }
   if (parts[0] === "w") parts = parts.slice(2);
   if (parts[0] === "actions") return { page: "actions" };
+  if (parts[0] === "collections") return { page: "folders" };
   if (parts[0] === "install") return { page: "install" };
   if (parts[0] === "people") return { page: "people" };
   // `#/credits`: the Profile page, at Plan & credits (a "Buy credits" link).
   if (parts[0] === "profile" || parts[0] === "credits") return { page: "profile" };
   if (parts[0] === "home") return { page: "home" };
   if (parts[0] === "faq" || parts[0] === "terms" || parts[0] === "privacy") return { page: "doc", doc: parts[0] };
+  if (parts[0] === "f" && parts[1] && /^[0-9a-f]{1,64}$/.test(parts[1])) {
+    const tab = parts[2] === "brief" || parts[2] === "results" ? parts[2] : undefined;
+    return tab ? { page: "folder", id: parts[1], tab } : { page: "folder", id: parts[1] };
+  }
   if (parts[0] === "m" && parts[1] && /^[0-9a-f]{1,64}$/.test(parts[1])) {
     const seq = parts[2] && /^\d{1,10}$/.test(parts[2]) ? Number(parts[2]) : undefined;
     return seq === undefined ? { page: "meeting", id: parts[1] } : { page: "meeting", id: parts[1], seq };
@@ -55,6 +66,7 @@ export function parseRoute(hash: string): Route {
 
 export function routeHash(route: Route): string {
   if (route.page === "actions") return "#/actions";
+  if (route.page === "folders") return "#/collections";
   if (route.page === "install") return "#/install";
   if (route.page === "people") return "#/people";
   if (route.page === "profile") return "#/profile";
@@ -62,6 +74,7 @@ export function routeHash(route: Route): string {
   if (route.page === "doc") return `#/${route.doc}`;
   if (route.page === "shared") return route.target ? `#/s/${route.target.app}/${route.target.token}/${route.target.shareId}` : "#/s";
   if (route.page === "delete") return `#/w/${route.appId}/delete`;
+  if (route.page === "folder") return route.tab && route.tab !== "calls" ? `#/f/${route.id}/${route.tab}` : `#/f/${route.id}`;
   if (route.page === "meeting") return route.seq === undefined ? `#/m/${route.id}` : `#/m/${route.id}/${route.seq}`;
   return "#/";
 }

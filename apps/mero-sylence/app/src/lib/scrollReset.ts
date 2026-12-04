@@ -7,7 +7,7 @@ import type { Route } from "../route";
  * a meeting's line (`seq`) is the meeting page's own to scroll to.
  */
 export function screenKey(signedIn: boolean, route: Route): string {
-  const id = route.page === "meeting" ? route.id : route.page === "delete" ? route.appId : route.page === "doc" ? route.doc : "";
+  const id = route.page === "meeting" || route.page === "folder" ? route.id : route.page === "delete" ? route.appId : route.page === "doc" ? route.doc : "";
   return `${signedIn ? "in" : "out"}:${route.page}:${id}`;
 }
 
