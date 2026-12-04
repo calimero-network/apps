@@ -1026,6 +1026,11 @@
   margin: -8px 0 8px;
   min-width: 0;
 }
+/* Under a notice (sharing turned on, a workspace update…): its own room, not tucked up into it. */
+.notice + .ws-bar,
+.share-setup + .ws-bar {
+  margin-top: 0;
+}
 .ws-dot {
   flex: none;
   display: grid;
