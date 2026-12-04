@@ -17,31 +17,38 @@ describe("the front door", () => {
 });
 
 describe("pricing", () => {
-  it("is not shown while Cloud AI credits are off", () => {
-    render(<Landing onSignIn={() => {}} onInstall={() => {}} />);
-    expect(document.getElementById("pricing")).toBeNull();
-    expect(screen.queryByRole("link", { name: "Pricing" })).toBeNull();
-  });
-
-  it("shows Free and Cloud AI credits, the packs, the questions and a nav link", () => {
+  it("shows Free and Cloud AI near the end: $14 for 10 calls, no subscription, no refunds, and a nav link", () => {
     const onSignIn = vi.fn();
-    render(<Landing onSignIn={onSignIn} onInstall={() => {}} pricing />);
+    render(<Landing onSignIn={onSignIn} onInstall={() => {}} />);
     const section = document.getElementById("pricing")!;
     expect(section).toBeTruthy();
+    // After every other section but the last.
+    expect(section.nextElementSibling?.id).toBe("get");
     const plans = within(section);
-    expect(plans.getByRole("heading", { name: /Free on your laptop/ })).toBeTruthy();
+    expect(plans.getByRole("heading", { name: "Want to try it out?" })).toBeTruthy();
     expect(section.textContent).toContain("$0");
-    expect(section.textContent).toContain("Unlimited meetings");
-    expect(section.textContent).toContain("Cloud AI credits");
-    expect(section.textContent).toContain("about 125 one-hour meetings");
-    expect(section.textContent).toContain("no subscription");
-    expect(section.textContent).toContain("Credits never expire");
-    for (const price of ["$10", "$25", "$50"]) expect(plans.getAllByText(price).length).toBeGreaterThan(0);
-    expect(plans.getByText("Do credits expire?")).toBeTruthy();
-    expect(plans.getByText("What happens when I run out?")).toBeTruthy();
-    expect(section.textContent).toContain("5 credits for a meeting up to 30 minutes, 8 up to an hour, 10 for anything longer");
-    fireEvent.click(plans.getByRole("button", { name: "Create an account" }));
+    expect(section.textContent).toContain("Unlimited calls");
+    expect(section.textContent).toContain("$14");
+    expect(section.textContent).toContain("for 10 calls");
+    expect(section.textContent).toContain("works on any laptop or desktop");
+    expect(plans.getByText("Is it a subscription?")).toBeTruthy();
+    expect(plans.getByText("Can I get a refund?")).toBeTruthy();
+    expect(section.textContent).not.toMatch(/credit|token/i);
+    expect(plans.getByRole("link", { name: "What Cloud AI unlocks" }).getAttribute("href")).toBe("#/pricing");
+    expect(plans.getByRole("link", { name: "Refund policy" }).getAttribute("href")).toBe("#/refunds");
+    fireEvent.click(plans.getByRole("button", { name: "Start free" }));
     expect(onSignIn).toHaveBeenCalled();
-    expect(screen.getByRole("link", { name: "Pricing" }).getAttribute("href")).toBe("#pricing");
+    expect(screen.getAllByRole("link", { name: "Pricing" })[0]!.getAttribute("href")).toBe("#pricing");
+  });
+
+  it("folds the links into a menu on small screens", () => {
+    render(<Landing onSignIn={() => {}} onInstall={() => {}} />);
+    const button = screen.getByRole("button", { name: "Open menu" });
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(button);
+    const menu = screen.getByRole("navigation", { name: "menu" });
+    expect(within(menu).getByRole("link", { name: "Pricing" })).toBeTruthy();
+    fireEvent.click(within(menu).getByRole("link", { name: "Pricing" }));
+    expect(screen.queryByRole("navigation", { name: "menu" })).toBeNull();
   });
 });

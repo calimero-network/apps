@@ -35,7 +35,7 @@ const generated: ActionView = {
   updatedAt: "1",
 };
 
-describe("Cloud AI without credits (billing on)", () => {
+describe("Cloud AI with no calls left (billing on)", () => {
   it("Analyze never asks the contract and says why", async () => {
     const analyzeWithAi = vi.fn(async () => 3);
     const workspace = { act: async <T,>(fn: (c: never) => Promise<T>) => fn({ analyzeWithAi } as never) };
@@ -46,11 +46,11 @@ describe("Cloud AI without credits (billing on)", () => {
       await result.current.run({ engine: "cloud" });
     });
     expect(result.current.phase).toBe("error");
-    expect(result.current.message).toMatch(/^Out of Cloud AI credits: this meeting needs 5 credits/);
+    expect(result.current.message).toMatch(/^Out of Cloud AI calls: you have none left/);
     expect(analyzeWithAi).not.toHaveBeenCalled();
   });
 
-  it("Analyze runs once there are credits, and the run takes them", async () => {
+  it("Analyze runs once there are calls, and the run takes one", async () => {
     const billing = mockBilling();
     await billing.checkout(PACKS[0]!);
     const analyzeWithAi = vi.fn(async () => 3);
@@ -62,7 +62,7 @@ describe("Cloud AI without credits (billing on)", () => {
       await result.current.run({ engine: "cloud" });
     });
     expect(analyzeWithAi).toHaveBeenCalledTimes(1);
-    expect((await billing.balance()).credits).toBe(995);
+    expect((await billing.balance()).credits).toBe(9);
   });
 
   it("Analyze with billing off asks the contract as before", async () => {
@@ -77,7 +77,7 @@ describe("Cloud AI without credits (billing on)", () => {
     expect(analyzeWithAi).toHaveBeenCalledTimes(1);
   });
 
-  it("Regenerate shows the callout with Buy credits and leaves the action items alone", async () => {
+  it("Regenerate shows the callout with Buy 10 calls and leaves the action items alone", async () => {
     const fake = fakeWorkspace({ removeAction: () => null, addAction: () => "x", analyzeWithAi: () => 2 });
     render(
       <RegenerateActions workspace={fake.workspace} meetingId="m1" actions={[generated]} segments={segments} writers={["bob"]} model="qwen" billing={mockBilling()} />,
@@ -86,13 +86,13 @@ describe("Cloud AI without credits (billing on)", () => {
     fireEvent.click(screen.getByRole("radio", { name: /Cloud AI/ }));
     fireEvent.click(screen.getByRole("button", { name: /Replace action items/ }));
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain("Out of Cloud AI credits");
+    expect(alert.textContent).toContain("Out of Cloud AI calls");
     expect(alert.textContent).toContain("free");
-    expect(screen.getByRole("link", { name: /Buy credits/ }).getAttribute("href")).toBe("#/credits");
+    expect(screen.getByRole("link", { name: /Buy 10 calls/ }).getAttribute("href")).toBe("#/plan");
     expect(fake.sent).toEqual([]);
   });
 
-  it("the automatic summary waits for credits instead of failing", async () => {
+  it("the automatic summary waits for calls instead of failing", async () => {
     setAnalyzeWith("cloud");
     const run = vi.fn(async () => undefined);
     let afford = false;
@@ -108,17 +108,17 @@ describe("Cloud AI without credits (billing on)", () => {
   });
 });
 
-describe("Plan & credits", () => {
-  it("shows Free with no credits, then Cloud AI after buying a pack, with the purchase in Recent", async () => {
+describe("Plan", () => {
+  it("shows Free with no calls, then Cloud AI after buying 10, with the purchase in Recent", async () => {
     render(<PlanCredits client={mockBilling()} />);
     expect(screen.getByRole("note").textContent).toMatch(/Preview/);
     await waitFor(() => expect(screen.getByTestId("plan-name").textContent).toContain("Free"));
     expect(screen.getByTestId("plan-balance").textContent).toContain("0");
-    fireEvent.click(await screen.findByRole("button", { name: "Buy 1,000 credits for $10" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Buy 10 calls for $14" }));
     await waitFor(() => expect(screen.getByTestId("plan-name").textContent).toContain("Cloud AI"));
-    expect(screen.getByTestId("plan-balance").textContent).toContain("1,000");
-    expect(screen.getByTestId("plan-balance").textContent).toContain("about 125 one-hour meetings");
-    expect(screen.getByTestId("plan-recent").textContent).toContain("+1,000");
+    expect(screen.getByTestId("plan-balance").textContent).toContain("10");
+    expect(screen.getByTestId("plan-recent").textContent).toContain("+10");
+    expect(screen.getByTestId("plan-credits").textContent).not.toMatch(/credit/i);
   });
 
   it("is not there with billing off", () => {

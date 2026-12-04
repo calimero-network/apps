@@ -30,7 +30,7 @@ export function useAccountPlan(
   return { plan, error };
 }
 
-/** Plan & credits in Settings: Free or Cloud AI, the balance, and Buy credits (the web app's page). */
+/** Plan in Settings: Free or Cloud AI, the calls left, and Buy calls (the web app's page). */
 export function PlanCard({ plan, error, canOpen }: { plan: AccountPlan | null; error: string | null; canOpen: boolean }) {
   return (
     <section className="stack" aria-labelledby="plan-title" style={{ gap: 8 }}>
@@ -49,14 +49,14 @@ export function PlanCard({ plan, error, canOpen }: { plan: AccountPlan | null; e
             <span className="meta" data-testid="plan-balance">
               {plan
                 ? plan.credits > 0
-                  ? `${plan.credits.toLocaleString("en-US")} Cloud AI credits`
-                  : "Local models on this laptop, free and unlimited. No Cloud AI credits."
-                : (error ?? "Reading your credits…")}
+                  ? `${plan.credits.toLocaleString("en-US")} Cloud AI ${plan.credits === 1 ? "call" : "calls"} left`
+                  : "Local models on this computer, free and unlimited."
+                : (error ?? "Reading your plan…")}
             </span>
           </span>
           {canOpen && (
             <button type="button" className="btn sm" onClick={() => void ask({ type: "openWebApp", action: "credits" }).catch(() => undefined)}>
-              Buy credits <ExternalIcon size={12} />
+              Buy calls <ExternalIcon size={12} />
             </button>
           )}
         </div>

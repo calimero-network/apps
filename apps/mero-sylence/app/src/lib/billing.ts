@@ -1,30 +1,33 @@
 /**
- * Plans and Cloud AI credits.
+ * Plans and Cloud AI calls.
  *
- * - **Free**: everything runs with models on this laptop (speech, notes, insights). Unlimited.
- * - **Cloud AI**: summaries, key points, action items and people insights written by
- *   Cloud AI (`analyzeWithAi`), paid with prepaid credits. A person buys a pack, each
- *   Cloud AI run spends credits, and when the balance runs out Cloud AI stops until they
- *   top up. No subscription; credits do not expire.
+ * - **Free**: everything runs with models on this computer (speech, notes, insights).
+ *   The models download once. Unlimited.
+ * - **Cloud AI**: calls transcribed, saved and analyzed by Cloud AI, with nothing to
+ *   download, on any laptop or desktop. Bought in packs of {@link CALLS_PER_PACK} calls
+ *   for {@link PACK_PRICE_CENTS} cents. A pack is paid once: nothing renews. When the
+ *   calls run out, Cloud AI stops until another pack is bought; the free local models
+ *   keep working. Running Cloud AI again on a call that already used one is free.
  *
  * Everything here is behind `VITE_SYLENCE_BILLING` (off by default): with it off,
  * {@link billing} answers `null` and Cloud AI behaves exactly as before.
  *
  * The balance and the packs come from Calimero Cloud's app billing API, at
- * `VITE_SYLENCE_BILLING_API`. Until that API
- * exists, a build with the flag and no API URL uses {@link mockBilling}: a local,
- * pretend balance kept in this browser. **MOCK: it takes no money and protects
- * nothing.**
+ * `VITE_SYLENCE_BILLING_API`. Until that API exists, a build with the flag and no API
+ * URL uses {@link mockBilling}: a local, pretend balance kept in this browser. **MOCK:
+ * it takes no money and protects nothing.**
  *
  * The check before a run ({@link gateCloudAiRun}) is for the person only: it saves them
- * a run that would be refused. The node and Calimero Cloud must refuse an unpaid run
- * themselves; a page can always be changed to skip this check.
+ * a run that would be refused. Calimero Cloud must refuse an unpaid run itself; a page
+ * can always be changed to skip this check.
  */
 
-/** What one credit is worth, in US cents. */
-export const CREDIT_CENTS = 1;
+/** Calls in a pack. */
+export const CALLS_PER_PACK = 10;
+/** A pack's price, in US cents. */
+export const PACK_PRICE_CENTS = 1_400;
 
-/** A credit pack, as the checkout sells it. */
+/** A pack, as the checkout sells it. `credits`: the calls it adds. */
 export interface Pack {
   id: string;
   /** Price in US cents. */
@@ -32,42 +35,21 @@ export interface Pack {
   credits: number;
 }
 
-/** The packs on sale; the API's list wins where there is one. */
-export const PACKS: readonly Pack[] = [
-  { id: "pack-10", priceCents: 1_000, credits: 1_000 },
-  { id: "pack-25", priceCents: 2_500, credits: 2_600 },
-  { id: "pack-50", priceCents: 5_000, credits: 5_400 },
-];
+/** The pack on sale; the API's list wins where there is one. */
+export const PACKS: readonly Pack[] = [{ id: "calls-10", priceCents: PACK_PRICE_CENTS, credits: CALLS_PER_PACK }];
 
-/** What a meeting is, for pricing one Cloud AI run of it. */
+/** What a meeting is, for a Cloud AI run of it. */
 export interface RunShape {
   /** The transcript's length in minutes. */
   minutes: number;
-  /** How many people Cloud AI writes notes for (one request each). */
+  /** How many people spoke. */
   people: number;
 }
 
-/** People a run's base price covers; each one more adds {@link CREDITS_PER_EXTRA_PERSON}. */
-export const PEOPLE_INCLUDED = 6;
-export const CREDITS_PER_EXTRA_PERSON = 1;
-/** The node asks for at most this many people's notes (`MAX_PEOPLE` in logic/src/lib.rs). */
-export const MAX_PEOPLE = 50;
-
-/**
- * What one Cloud AI run costs in credits: by transcript length, plus one credit for each
- * person past six. Up to 30 minutes 5, up to 60 minutes 8, longer 10.
- */
-export function runCredits({ minutes, people }: RunShape): number {
-  const base = minutes <= 30 ? 5 : minutes <= 60 ? 8 : 10;
-  const counted = Math.min(Math.max(0, Math.round(people)), MAX_PEOPLE);
-  return base + Math.max(0, counted - PEOPLE_INCLUDED) * CREDITS_PER_EXTRA_PERSON;
+/** What one Cloud AI run of a call takes: one call, whatever its length. */
+export function runCredits(_shape?: RunShape): number {
+  return 1;
 }
-
-/** The typical run a pack is counted in: a one-hour meeting. */
-export const TYPICAL_RUN: RunShape = { minutes: 60, people: 4 };
-
-/** About how many runs of `shape` a pack pays for. */
-export const runsPerPack = (pack: Pick<Pack, "credits">, shape: RunShape = TYPICAL_RUN) => Math.floor(pack.credits / runCredits(shape));
 
 /** A meeting's shape from its transcript: first line to last, and who spoke. */
 export function meetingShape<S extends { startMs: number; endMs: number; speaker: string; name?: string }>(
@@ -86,13 +68,13 @@ export function meetingShape<S extends { startMs: number; endMs: number; speaker
   return { minutes: Math.max(0, end - start) / 60_000, people: people.size };
 }
 
-/** One line of the account's credit history. */
+/** One line of the account's history. */
 export interface Activity {
   id: string;
   /** ISO time. */
   at: string;
   kind: "purchase" | "run" | "refund";
-  /** Signed: a purchase or refund adds, a run takes. */
+  /** Signed calls: a purchase or refund adds, a run takes. */
   credits: number;
   note: string;
 }
@@ -101,6 +83,7 @@ export type Plan = "free" | "cloud";
 
 export interface Balance {
   plan: Plan;
+  /** Calls left. */
   credits: number;
   /** Newest first. */
   recent: Activity[];
@@ -114,9 +97,11 @@ export interface BillingClient {
   packs(): Promise<Pack[]>;
   /** A checkout for `pack`; resolves to the URL to send the person to. */
   checkout(pack: Pack): Promise<string>;
-  /** What one Cloud AI run of `shape` costs, in credits. */
+  /** What one Cloud AI run of `shape` takes, in calls. */
   estimate(shape: RunShape): number;
-  /** MOCK ONLY: take a run's credits, as the server does when it starts a run. */
+  /** Whether meeting `meetingId` already used a call: running Cloud AI on it again is free. */
+  covers?(meetingId: string): Promise<boolean>;
+  /** MOCK ONLY: take a run's call, as the server does when it starts a run. */
   simulateRun?(meetingId: string, credits: number): void;
 }
 
@@ -130,8 +115,8 @@ export const BILLING_ENABLED = billingFlag();
 /** The billing API's base URL (`VITE_SYLENCE_BILLING_API`), or "" for the mock. */
 export const BILLING_API: string = String(import.meta.env.VITE_SYLENCE_BILLING_API ?? "").trim().replace(/\/+$/, "");
 
-/** Where a page sends someone to buy credits: the Profile page's Plan & credits. */
-export const CREDITS_HASH = "#/credits";
+/** Where a page sends someone to buy calls: the Profile page's Plan. */
+export const CREDITS_HASH = "#/plan";
 
 const planOf = (credits: number): Plan => (credits > 0 ? "cloud" : "free");
 
@@ -181,7 +166,7 @@ function idempotencyKey(): string {
 export function httpBilling(base: string, fetcher: typeof fetch = (...a) => fetch(...a)): BillingClient {
   const call = async (path: string, init: RequestInit = {}) => {
     const token = authToken();
-    if (!token) throw new Error("Sign in to see your credits.");
+    if (!token) throw new Error("Sign in to see your Cloud AI calls.");
     const headers: Record<string, string> = { Authorization: `Bearer ${token}`, Accept: "application/json" };
     const node = authNode();
     if (node) headers["X-Calimero-Node"] = node;
@@ -241,6 +226,16 @@ export function mockBilling(storage: Pick<Storage, "getItem" | "setItem"> | null
       /* kept in memory */
     }
   };
+  const usedKey = `${MOCK_KEY}:calls`;
+  const used = (): string[] => {
+    try {
+      const raw = storage?.getItem(usedKey);
+      const v = raw ? (JSON.parse(raw) as unknown) : [];
+      return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+    } catch {
+      return [];
+    }
+  };
   const add = (kind: Activity["kind"], credits: number, note: string) => {
     const b = load();
     const total = Math.max(0, b.credits + credits);
@@ -252,11 +247,19 @@ export function mockBilling(storage: Pick<Storage, "getItem" | "setItem"> | null
     balance: async () => load(),
     packs: async () => [...PACKS],
     checkout: async (pack) => {
-      add("purchase", pack.credits, `${dollars(pack.priceCents)} pack (preview, not charged)`);
+      add("purchase", pack.credits, `${pack.credits} calls for ${dollars(pack.priceCents)} (preview, not charged)`);
       return CREDITS_HASH;
     },
     estimate: runCredits,
-    simulateRun: (meetingId, credits) => add("run", -credits, `Cloud AI run · meeting ${meetingId.slice(0, 8)}`),
+    covers: async (meetingId) => used().includes(meetingId),
+    simulateRun: (meetingId, credits) => {
+      add("run", -credits, `Cloud AI · call ${meetingId.slice(0, 8)}`);
+      try {
+        storage?.setItem(usedKey, JSON.stringify([meetingId, ...used()].slice(0, 500)));
+      } catch {
+        /* not kept */
+      }
+    },
   };
 }
 
@@ -288,17 +291,19 @@ export function dollars(cents: number): string {
 }
 
 /** The start of the message a refused run shows; {@link aiFailureNotice} knows it. */
-export const OUT_OF_CREDITS = "Out of Cloud AI credits";
+export const OUT_OF_CREDITS = "Out of Cloud AI calls";
 
 export type CreditCheck = { ok: true; cost: number; balance: number | null } | { ok: false; cost: number; balance: number; message: string };
 
 /**
- * Whether a Cloud AI run of `shape` may start: the balance covers its cost. When the
- * balance can't be read, the run goes ahead (the server decides; this check is for the
- * person only). With the mock, an allowed run takes its credits here, as the server would.
+ * Whether a Cloud AI run of a call may start: the call already used one, or there is one
+ * left. When the balance can't be read, the run goes ahead (the server decides; this check
+ * is for the person only). With the mock, an allowed run takes its call here, as the
+ * server would.
  */
 export async function gateCloudAiRun(client: BillingClient | null, shape: RunShape, meetingId: string): Promise<CreditCheck> {
   if (!client) return { ok: true, cost: 0, balance: null };
+  if (await client.covers?.(meetingId).catch(() => false)) return { ok: true, cost: 0, balance: null };
   const cost = client.estimate(shape);
   let credits: number;
   try {
@@ -307,12 +312,11 @@ export async function gateCloudAiRun(client: BillingClient | null, shape: RunSha
     return { ok: true, cost, balance: null };
   }
   if (credits < cost) {
-    const have = credits === 0 ? "you have none left" : `you have ${credits}`;
     return {
       ok: false,
       cost,
       balance: credits,
-      message: `${OUT_OF_CREDITS}: this meeting needs ${cost} credits and ${have}. Top up, or use the free local model.`,
+      message: `${OUT_OF_CREDITS}: you have none left. Buy ${CALLS_PER_PACK} more, or use the free local models.`,
     };
   }
   client.simulateRun?.(meetingId, cost);

@@ -7,15 +7,7 @@ import {
 } from "react";
 
 import { PRODUCT } from "./session";
-import {
-  BILLING_ENABLED,
-  CREDIT_CENTS,
-  PACKS,
-  PEOPLE_INCLUDED,
-  dollars,
-  runCredits,
-  runsPerPack,
-} from "./lib/billing";
+import { BILLING_ENABLED, CALLS_PER_PACK, PACK_PRICE_CENTS, dollars } from "./lib/billing";
 import "./landing.css";
 
 export const REPO_URL =
@@ -187,7 +179,7 @@ function Reveal({
 
 /** In-page links: the hash is the app's router, so scroll instead of setting it. */
 function scrollTo(id: string) {
-  document.getElementById(id)?.scrollIntoView({
+  document.getElementById(id)?.scrollIntoView?.({
     behavior: prefersReducedMotion() ? "auto" : "smooth",
     block: "start",
   });
@@ -959,8 +951,8 @@ const SECTIONS = [
   { id: "private", label: "Privacy" },
   { id: "features", label: "Features" },
   { id: "replay", label: "Replay and people" },
-  { id: "pricing", label: "Pricing" },
   { id: "open", label: "Open source" },
+  { id: "pricing", label: "Pricing" },
   { id: "get", label: "Get Sylence" },
 ];
 
@@ -1040,10 +1032,8 @@ function useSectionWheel(sections: readonly Section[]) {
 }
 
 /** Dots on the right edge, one per section; the current one is lit. */
-function SectionDots({ pricing }: { pricing: boolean }) {
-  const sections = pricing
-    ? SECTIONS
-    : SECTIONS.filter((s) => s.id !== "pricing");
+function SectionDots() {
+  const sections = SECTIONS;
   const active = useActiveSection(sections);
   useSectionWheel(sections);
   return (
@@ -1067,62 +1057,39 @@ function SectionDots({ pricing }: { pricing: boolean }) {
   );
 }
 
-const HOUR: Parameters<typeof runCredits>[0] = { minutes: 60, people: 4 };
-const HALF_HOUR: Parameters<typeof runCredits>[0] = { minutes: 30, people: 4 };
-const LONG: Parameters<typeof runCredits>[0] = { minutes: 90, people: 4 };
-
 /** What the Pricing section answers, in order. */
 const PRICING_FAQ: readonly { q: string; a: string }[] = [
   {
-    q: "What does a Cloud AI run cost?",
-    a: `${runCredits(HALF_HOUR)} credits for a meeting up to 30 minutes, ${runCredits(HOUR)} up to an hour, ${runCredits(LONG)} for anything longer, plus 1 for each person past ${PEOPLE_INCLUDED}. One credit is ${CREDIT_CENTS} cent.`,
+    q: "Is it a subscription?",
+    a: `No. You pay ${dollars(PACK_PRICE_CENTS)} once for ${CALLS_PER_PACK} calls, and nothing renews. Buy another ${CALLS_PER_PACK} whenever you need them.`,
   },
   {
-    q: "Is there a subscription?",
-    a: "No. You pay only when you buy a pack, and nothing renews.",
+    q: "What happens when my calls run out?",
+    a: "Cloud AI pauses until you buy more. Your meetings stay in your workspace, and the free plan keeps working on your own computer.",
   },
   {
-    q: "Do credits expire?",
-    a: "No. Credits you buy stay on your account until you use them.",
+    q: "Can I analyze the same call again?",
+    a: "Yes. Analyzing a call again, or regenerating its notes, doesn't use another call.",
   },
   {
-    q: "What happens when I run out?",
-    a: "Cloud AI stops before anything is sent, and the local models keep working. Top up whenever you like.",
-  },
-  {
-    q: "What if a run fails?",
-    a: "The credits it took go back to your balance.",
-  },
-  {
-    q: "What does Cloud AI see?",
-    a: "The transcript of the meeting you ask it to read, and only then. On the free plan nothing leaves your laptop and your workspace.",
+    q: "Can I get a refund?",
+    a: "No. Purchases are final, so start on the free plan and buy calls when you know you want them.",
   },
 ];
 
-/** Free on the laptop, or prepaid Cloud AI credits. */
-function Pricing({
-  cta,
-  onStart,
-}: {
-  cta: string;
-  onStart?: () => void;
-}) {
-  const first = PACKS[0]!;
+/** Free on your own computer, or calls analyzed by Cloud AI. Near the end of the landing. */
+function Pricing({ cta, onStart }: { cta: string; onStart?: () => void }) {
   return (
-    <section
-      id="pricing"
-      className="lp-sect lp-band soft"
-      aria-labelledby="pricing-title"
-    >
+    <section id="pricing" className="lp-sect lp-band soft" aria-labelledby="pricing-title">
       <div className="lp-inner">
         <Reveal className="lp-head">
           <span className="lp-eyebrow">Pricing</span>
           <h2 id="pricing-title" className="lp-h2">
-            Free on your laptop. Cloud AI when you want it.
+            Want to try it out?
           </h2>
           <p className="lp-p">
-            No subscription. Pay for Cloud AI only when you use it, with credits
-            that never expire.
+            Start free on your own computer. When you'd rather not download anything, let Cloud AI do the work, paid
+            per call.
           </p>
         </Reveal>
         <div className="lp-plans">
@@ -1130,15 +1097,15 @@ function Pricing({
             <span className="lp-plan-name">Free</span>
             <p className="lp-plan-price">
               <strong>$0</strong>
-              <span>forever</span>
+              <span>always</span>
             </p>
             <p className="lp-plan-lead">
-              Everything runs with local models on your laptop.
+              Everything runs on your computer. The models download once, then work offline.
             </p>
             <ul className="lp-ticks">
-              <li>Speech to text, notes and insights</li>
-              <li>Unlimited meetings</li>
-              <li>Private: nothing leaves your laptop and workspace</li>
+              <li>Unlimited calls, transcribed and analyzed on your computer</li>
+              <li>Nothing leaves your computer and your workspace</li>
+              <li>Best on a recent laptop or desktop</li>
             </ul>
             {onStart && (
               <button type="button" className="btn lp-plan-cta" onClick={onStart}>
@@ -1147,32 +1114,25 @@ function Pricing({
             )}
           </Reveal>
           <Reveal className="lp-plan featured" delay={120}>
-            <span className="lp-plan-name">Cloud AI credits</span>
+            <span className="lp-plan-name">
+              Cloud AI{!BILLING_ENABLED && <span className="lp-soon">Coming soon</span>}
+            </span>
             <p className="lp-plan-price">
-              <strong>{dollars(first.priceCents)}</strong>
-              <span>
-                for {first.credits.toLocaleString("en-US")} credits, about{" "}
-                {runsPerPack(first, HOUR)} one-hour meetings
-              </span>
+              <strong>{dollars(PACK_PRICE_CENTS)}</strong>
+              <span>for {CALLS_PER_PACK} calls</span>
             </p>
             <p className="lp-plan-lead">
-              Summaries, key points, action items and people insights written by
-              Cloud AI. Nothing to download.
+              Every call transcribed, saved and analyzed by Cloud AI. Nothing to download, so it works on any laptop or
+              desktop.
             </p>
             <ul className="lp-ticks">
-              <li>Prepaid packs, no subscription</li>
-              <li>Credits never expire</li>
-              <li>Failed runs are refunded</li>
+              <li>Summaries, action items and people insights for every call</li>
+              <li>Paid once, never renews. Buy {CALLS_PER_PACK} more when you need them</li>
+              <li>Analyze a call again at no extra cost</li>
             </ul>
-            <ul className="lp-packs" aria-label="Credit packs">
-              {PACKS.map((p) => (
-                <li key={p.id}>
-                  <strong>{dollars(p.priceCents)}</strong>
-                  <span>{p.credits.toLocaleString("en-US")} credits</span>
-                  <em>~{runsPerPack(p, HOUR)} meetings</em>
-                </li>
-              ))}
-            </ul>
+            <a className="btn lp-plan-cta lp-btn-line" href="#/pricing">
+              What Cloud AI unlocks
+            </a>
           </Reveal>
         </div>
         <dl className="lp-faq">
@@ -1183,61 +1143,81 @@ function Pricing({
             </div>
           ))}
         </dl>
+        <p className="lp-pricing-links">
+          <a href="#/faq">FAQ</a> · <a href="#/refunds">Refund policy</a> · <a href="#/terms">Terms of service</a> ·{" "}
+          <a href="#/privacy">Privacy policy</a>
+        </p>
       </div>
     </section>
   );
 }
 
-/** The landing page's top bar. `sections`: the in-page links, only on the landing itself. */
+/** The in-page sections the top bar links to on the landing. */
+const NAV_SECTIONS = [
+  { id: "how", label: "How it works" },
+  { id: "private", label: "Privacy" },
+  { id: "features", label: "Features" },
+  { id: "pricing", label: "Pricing" },
+] as const;
+
+/** The pages the top bar links to everywhere else. */
+const NAV_PAGES = [
+  { href: "#/", label: "Home" },
+  { href: "#/pricing", label: "Pricing" },
+  { href: "#/faq", label: "FAQ" },
+  { href: "#/install", label: "Install" },
+] as const;
+
+/**
+ * The landing page's top bar. `sections`: the in-page links, only on the landing
+ * itself; every other page links to the pages instead. Below 960px the links fold
+ * into a menu.
+ */
 export function LandingNav({
   onSignIn,
   sections = true,
-  pricing = BILLING_ENABLED,
 }: {
   /** Absent when signed in: the button opens the app instead. */
   onSignIn?: () => void;
   sections?: boolean;
-  /** The Pricing link: with Cloud AI credits on (`VITE_SYLENCE_BILLING`). */
-  pricing?: boolean;
 }) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [open]);
+  const links = sections
+    ? NAV_SECTIONS.map((l) => (
+        <a
+          key={l.id}
+          href={`#${l.id}`}
+          onClick={(e) => {
+            setOpen(false);
+            jump(l.id)(e);
+          }}
+        >
+          {l.label}
+        </a>
+      ))
+    : NAV_PAGES.map((l) => (
+        <a key={l.href} href={l.href} onClick={() => setOpen(false)}>
+          {l.label}
+        </a>
+      ));
   return (
-    <header className="lp-nav">
+    <header className={`lp-nav${open ? " menu-open" : ""}`}>
       <div className="lp-inner lp-nav-inner">
         <a className="brand" href="#/" aria-label={`${PRODUCT} home`}>
           <img src="./favicon.svg" alt="" width={26} height={26} />
           <span className="brand-name">{PRODUCT}</span>
         </a>
-        {sections ? (
-          <nav className="lp-links" aria-label="sections">
-            <a href="#how" onClick={jump("how")}>
-              How it works
-            </a>
-            <a href="#private" onClick={jump("private")}>
-              Privacy
-            </a>
-            <a href="#features" onClick={jump("features")}>
-              Features
-            </a>
-            {pricing && (
-              <a href="#pricing" onClick={jump("pricing")}>
-                Pricing
-              </a>
-            )}
-            <a href="#open" onClick={jump("open")}>
-              Open source
-            </a>
-          </nav>
-        ) : (
-          <span className="lp-links" />
-        )}
+        <nav className="lp-links" aria-label={sections ? "sections" : "pages"}>
+          {links}
+        </nav>
         <div className="lp-nav-right">
-          <a
-            className="lp-icon-link"
-            href={REPO_URL}
-            target="_blank"
-            rel="noreferrer"
-            aria-label="Sylence on GitHub"
-          >
+          <a className="lp-icon-link" href={REPO_URL} target="_blank" rel="noreferrer" aria-label="Sylence on GitHub">
             <GitHubMark size={18} />
           </a>
           {onSignIn ? (
@@ -1249,8 +1229,29 @@ export function LandingNav({
               Dashboard
             </a>
           )}
+          <button
+            type="button"
+            className="lp-menu-btn"
+            aria-label={open ? "Close menu" : "Open menu"}
+            aria-expanded={open}
+            aria-controls="lp-menu"
+            onClick={() => setOpen((o) => !o)}
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+              {open ? (
+                <path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+              ) : (
+                <path d="M4 7h16M4 12h16M4 17h16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+              )}
+            </svg>
+          </button>
         </div>
       </div>
+      {open && (
+        <nav id="lp-menu" className="lp-menu" aria-label="menu">
+          {links}
+        </nav>
+      )}
     </header>
   );
 }
@@ -1273,9 +1274,11 @@ export function LandingFooter() {
         </div>
         <nav aria-label="links">
           <a href="#/install">Install</a>
+          <a href="#/pricing">Pricing</a>
           <a href="#/faq">FAQ</a>
           <a href="#/privacy">Privacy</a>
           <a href="#/terms">Terms</a>
+          <a href="#/refunds">Refunds</a>
           <a href={REPO_URL} target="_blank" rel="noreferrer">
             Source
           </a>
@@ -1319,13 +1322,10 @@ export function Landing({
   onSignIn,
   onInstall,
   onDashboard,
-  pricing = BILLING_ENABLED,
 }: {
   onSignIn?: () => void;
   onInstall?: () => void;
   onDashboard?: () => void;
-  /** The Pricing section: with Cloud AI credits on (`VITE_SYLENCE_BILLING`). */
-  pricing?: boolean;
 }) {
   const install =
     onInstall ??
@@ -1388,10 +1388,7 @@ export function Landing({
 
       {/* The call is the whole first screen, as if you were already in it; the
           top bar joins below it and sticks from there on. */}
-      <LandingNav
-        onSignIn={onDashboard ? undefined : onSignIn}
-        pricing={pricing}
-      />
+      <LandingNav onSignIn={onDashboard ? undefined : onSignIn} />
 
       <section id="how" className="lp-sect lp-band dark">
         <div className="lp-inner">
@@ -1557,13 +1554,6 @@ export function Landing({
         </div>
       </section>
 
-      {pricing && (
-        <Pricing
-          cta={onDashboard ? "Open your dashboard" : "Create an account"}
-          onStart={onDashboard ?? onSignIn}
-        />
-      )}
-
       <section id="open" className="lp-sect lp-band dark">
         <div className="lp-inner lp-split">
           <Reveal>
@@ -1612,6 +1602,8 @@ export function Landing({
         </div>
       </section>
 
+      <Pricing cta={onDashboard ? "Open your dashboard" : "Start free"} onStart={onDashboard ?? onSignIn} />
+
       <section id="get" className="lp-sect lp-last">
         <div className="lp-band coral lp-final-band">
           <div className="lp-inner lp-final">
@@ -1641,7 +1633,7 @@ export function Landing({
         <LandingFooter />
       </section>
 
-      <SectionDots pricing={pricing} />
+      <SectionDots />
     </div>
   );
 }
