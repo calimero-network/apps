@@ -223,3 +223,16 @@ export function cacheLocation(userAgent: string = globalThis.navigator?.userAgen
   }
   return null;
 }
+
+/**
+ * Chrome's settings page for the extension's stored data (the same page as
+ * "Site settings" on its chrome://extensions details), where the person can
+ * see how much it keeps and clear it. Extensions may open chrome://settings
+ * pages with `chrome.tabs.create`; pages cannot.
+ */
+export function storageSettingsUrl(extensionId: string): string {
+  return `chrome://settings/content/siteDetails?site=${encodeURIComponent(`chrome-extension://${extensionId}`)}`;
+}
+
+/** Every site's stored data: the fallback when the extension's own page will not open. */
+export const ALL_SITES_SETTINGS = "chrome://settings/content/all";

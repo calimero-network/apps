@@ -76,14 +76,50 @@
   white-space: nowrap;
 }
 
-/* Language and keeping the audio: one quiet card, a row each. */
+/* Transcription (language, model, what will happen) and keeping the audio: quiet cards, a row each. */
+.upload-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.upload-section-title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
 .upload-options {
   display: grid;
   border: 1px solid var(--border);
   border-radius: var(--r-lg);
-  overflow: hidden;
+  /* Not hidden: the model list opens below its row. */
+  overflow: visible;
+  background: var(--surface);
 }
-.upload-field,
+.upload-options > * + * {
+  border-top: 1px solid var(--border);
+}
+.upload-field {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  font-size: 13px;
+  min-width: 0;
+}
+.upload-field-label {
+  font-weight: 550;
+  color: var(--text);
+}
+.upload-field select {
+  width: 100%;
+  height: 36px;
+  font-size: 13px;
+}
 .upload-check {
   display: flex;
   align-items: center;
@@ -92,16 +128,11 @@
   padding: 10px 12px;
   font-size: 13px;
   min-width: 0;
-}
-.upload-check {
-  border-top: 1px solid var(--border);
   cursor: pointer;
 }
-.upload-field select {
-  flex: none;
-  width: 160px;
-  height: 30px;
+.upload-checking {
   font-size: 13px;
+  line-height: 36px;
 }
 .upload-check > span {
   display: flex;
@@ -129,8 +160,9 @@
 }
 
 @media (max-width: 420px) {
-  .upload-field select {
-    width: 130px;
+  .upload-field {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
   }
 }
 
@@ -265,41 +297,203 @@
   transition: width 200ms var(--ease-out);
 }
 
-/* What this device runs: the model and why, or why it cannot. */
-.upload-device {
+/* What this run will do: a warning where the model may struggle, the downloads and rough time, the device. */
+.upload-about {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  background: var(--sunken);
+  border-radius: 0 0 var(--r-lg) var(--r-lg);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.upload-about p {
+  margin: 0;
+}
+.upload-summary {
+  color: var(--text-2);
+}
+.upload-device-line {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
-  padding: 10px 12px;
-  border-top: 1px solid var(--border);
-  background: color-mix(in srgb, var(--coral) 5%, var(--surface));
-  font-size: 13px;
+  gap: 6px;
+  overflow-wrap: anywhere;
 }
-.upload-device-icon {
+.upload-device-line .icon,
+.upload-warn .icon {
   flex: none;
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 7px;
-  background: color-mix(in srgb, var(--coral) 15%, transparent);
-  color: var(--coral);
+  margin-top: 2px;
 }
-.upload-device-text {
+.upload-warn {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--warn-line);
+  border-radius: var(--r);
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+.upload-warn .icon {
+  color: var(--warn-icon);
+}
+.upload-blocked {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--danger-line);
+  border-radius: var(--r);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 12px;
+}
+.upload-blocked > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.upload-blocked .icon {
+  flex: none;
+  margin-top: 2px;
+}
+
+/* The model picker: a select-only combobox; its list opens inside the dialog. */
+.model-picker {
+  position: relative;
+  min-width: 0;
+}
+.model-picker-button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 150ms var(--ease-out);
+}
+.model-picker-button:hover {
+  border-color: var(--faint);
+}
+.model-picker-button > .icon {
+  flex: none;
+  margin-left: auto;
+  color: var(--text-dim);
+  transition: transform 150ms var(--ease-out);
+}
+.model-picker.open .model-picker-button > .icon {
+  transform: rotate(180deg);
+}
+.model-picker-value,
+.model-option-text {
   display: flex;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
 }
-.upload-device-text .dim {
+.model-picker-name {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--text);
+}
+.model-picker-meta {
   font-size: 12px;
-  line-height: 1.4;
-  overflow-wrap: anywhere;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
 }
-.upload-device.blocked {
-  background: var(--danger-soft);
+.model-badge {
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--coral) 35%, var(--border));
+  background: color-mix(in srgb, var(--coral) 10%, var(--surface));
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 550;
+  line-height: 16px;
 }
-.upload-device.blocked .upload-device-icon {
-  background: color-mix(in srgb, var(--danger) 14%, transparent);
-  color: var(--danger);
+.model-picker-list {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  border-radius: var(--r-lg);
+  background: var(--surface-2);
+  box-shadow: var(--shadow-float);
+  max-height: 320px;
+  overflow-y: auto;
+  animation: model-list-in 150ms var(--ease-out) both;
+}
+.model-picker-list:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+@keyframes model-list-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+.model-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px;
+  border-radius: var(--r);
+  cursor: pointer;
+}
+.model-option.active {
+  background: var(--hover);
+}
+.model-option.blocked {
+  cursor: default;
+}
+.model-option.blocked .model-picker-name,
+.model-option.blocked .model-picker-meta {
+  color: var(--faint);
+}
+.model-option-check {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 18px;
+  color: var(--coral);
+}
+.model-option-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+.model-option-note.warn {
+  color: var(--warn);
+}
+.model-option-note .icon {
+  flex: none;
+  margin-top: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .model-picker-list {
+    animation: none;
+  }
+  .model-picker-button > .icon {
+    transition: none;
+  }
 }

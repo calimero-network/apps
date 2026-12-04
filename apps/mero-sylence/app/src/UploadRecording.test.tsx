@@ -1,11 +1,28 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { FromSpeech } from "./ai/speechProtocol";
+import type { FromSpeech, ToSpeech } from "./ai/speechProtocol";
+import type { DeviceInfo } from "./lib/device";
 import { UploadRecording, type SpeechWorkerFactory } from "./UploadRecording";
 import { MAX_AUDIO_BYTES } from "./lib/upload";
 import { fakeWorkspace, meeting, type Handler } from "./test/workspace";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+});
+
+/** A fixed device, so no test reads this machine's cores or GPU. */
+const MAC: DeviceInfo = {
+  webgpu: true,
+  maxBufferSize: 4 * 2 ** 30,
+  memoryGb: 4,
+  cores: 10,
+  chromeOS: false,
+  mobile: false,
+  gpu: null,
+  cached: ["balanced"],
+};
+const LAPTOP: DeviceInfo = { ...MAC, webgpu: false, maxBufferSize: 0, cores: 4 };
 
 // jsdom's Blob has no arrayBuffer().
 if (!Blob.prototype.arrayBuffer) {
@@ -20,14 +37,15 @@ if (!Blob.prototype.arrayBuffer) {
 }
 
 /** A speech worker that answers a run with some progress, then `done`. */
-function fakeWorker(done: Extract<FromSpeech, { type: "done" }>): SpeechWorkerFactory & { made: number } {
+function fakeWorker(done: Extract<FromSpeech, { type: "done" }>): SpeechWorkerFactory & { made: number; runs: ToSpeech[] } {
   const factory = (() => {
     factory.made += 1;
     const w = {
       onmessage: null as ((e: MessageEvent<FromSpeech>) => void) | null,
       onerror: null,
       terminate: vi.fn(),
-      postMessage: vi.fn(() => {
+      postMessage: vi.fn((msg: ToSpeech) => {
+        factory.runs.push(msg);
         const send = (data: FromSpeech) => w.onmessage?.({ data } as MessageEvent<FromSpeech>);
         setTimeout(() => {
           send({ type: "progress", stage: "load", fraction: 0.5, bytes: { loaded: 5, total: 10 } });
@@ -38,8 +56,9 @@ function fakeWorker(done: Extract<FromSpeech, { type: "done" }>): SpeechWorkerFa
       }),
     };
     return w as unknown as ReturnType<SpeechWorkerFactory>;
-  }) as SpeechWorkerFactory & { made: number };
+  }) as SpeechWorkerFactory & { made: number; runs: ToSpeech[] };
   factory.made = 0;
+  factory.runs = [];
   return factory;
 }
 
@@ -62,7 +81,7 @@ const probe = vi.fn(async () => 150_000 as number | null);
 
 function setup(
   handlers: Record<string, Handler> = {},
-  opts: { decode?: typeof decode; probe?: typeof probe; missing?: (repos: readonly string[]) => Promise<string[]> } = {},
+  opts: { decode?: typeof decode; probe?: typeof probe; missing?: (repos: readonly string[]) => Promise<string[]>; device?: DeviceInfo } = {},
 ) {
   const order: string[] = [];
   const track =
@@ -97,6 +116,7 @@ function setup(
       createWorker={worker}
       decode={opts.decode ?? decode}
       probe={opts.probe ?? probe}
+      detect={async () => opts.device ?? LAPTOP}
       modelsMissing={opts.missing ?? (async () => [])}
     />,
   );
@@ -288,5 +308,77 @@ describe("UploadRecording", () => {
     expect(order).not.toContain("upload");
     expect(order).not.toContain("attachAudio");
     expect(String(onDone.mock.calls[0]![1])).toMatch(/100 recordings/);
+  });
+
+  it("offers every model, recommends the big one on a strong Mac reporting 4 GB, and remembers the pick", async () => {
+    const { worker, onDone } = setup({}, { device: MAC });
+    const picker = await screen.findByTestId("upload-model");
+    expect(picker.textContent).toContain("Whisper large-v3 turbo");
+    expect(picker.textContent).toContain("Recommended");
+    expect(picker.textContent).toContain("1.5 GB · downloads once · fast here");
+    expect(screen.getByTestId("upload-summary").textContent).toMatch(/Downloads Whisper large-v3 turbo \(1.5 GB\)/);
+    expect(screen.getByTestId("upload-device").textContent).toContain("10 cores · WebGPU · 4 GB+ memory");
+    expect(screen.getByTestId("upload-device").textContent).not.toContain("graphics chip");
+
+    fireEvent.click(picker);
+    const list = screen.getByRole("listbox");
+    expect(within(list).getAllByRole("option").map((o) => o.textContent)).toEqual([
+      expect.stringContaining("Whisper large-v3 turbo"),
+      expect.stringContaining("Whisper base77 MB · on this device"),
+      expect.stringContaining("Moonshine base"),
+      expect.stringContaining("Moonshine tiny"),
+    ]);
+    // Keyboard: down twice to Moonshine base, Enter picks it.
+    fireEvent.keyDown(list, { key: "ArrowDown" });
+    fireEvent.keyDown(list, { key: "ArrowDown" });
+    fireEvent.keyDown(list, { key: "Enter" });
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(screen.getByTestId("upload-model").textContent).toContain("Moonshine base");
+    expect(localStorage.getItem("sylence.upload.tier")).toBe("light");
+
+    choose();
+    fireEvent.click(screen.getByTestId("upload-start"));
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith("m1"));
+    expect(worker.runs[0]).toMatchObject({ type: "run", tier: "light", language: "en" });
+  });
+
+  it("shows a warning instead of hiding a model, and greys out one that cannot run", async () => {
+    setup({}, { device: LAPTOP });
+    fireEvent.click(await screen.findByTestId("upload-model"));
+    const best = screen.getByTestId("upload-model-best");
+    expect(best.getAttribute("aria-disabled")).toBe("true");
+    expect(best.textContent).toMatch(/Needs WebGPU/);
+    fireEvent.click(best);
+    expect(screen.getByRole("listbox")).toBeTruthy();
+    fireEvent.keyDown(screen.getByRole("listbox"), { key: "Escape" });
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(screen.getByTestId("upload-model").textContent).toContain("Whisper base");
+
+    fireEvent.change(screen.getByTestId("upload-language"), { target: { value: "de" } });
+    fireEvent.click(screen.getByTestId("upload-model"));
+    expect(screen.getByTestId("upload-model-light").textContent).toMatch(/English only/);
+  });
+
+  it("asks to download the model that was picked, and falls back from a remembered one that cannot run", async () => {
+    localStorage.setItem("sylence.upload.tier", "ultralight");
+    const seen: string[][] = [];
+    const { worker, onDone } = setup({}, {
+      device: { ...MAC, cached: [] },
+      missing: async (repos) => {
+        seen.push([...repos]);
+        return [...repos];
+      },
+    });
+    expect((await screen.findByTestId("upload-model")).textContent).toContain("Moonshine tiny");
+    fireEvent.change(screen.getByTestId("upload-language"), { target: { value: "fr" } });
+    expect(screen.getByTestId("upload-model").textContent).toContain("Whisper large-v3 turbo");
+    choose();
+    fireEvent.click(screen.getByTestId("upload-start"));
+    const dialog = await screen.findByRole("dialog", { name: "Download a model to this browser?" });
+    expect(dialog.textContent).toContain("Whisper large-v3 turbo");
+    expect(seen.at(-1)![0]).toBe("onnx-community/whisper-large-v3-turbo");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Download and continue" }));
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith("m1"));
+    expect(worker.runs[0]).toMatchObject({ tier: "best", language: "fr" });
   });
 });

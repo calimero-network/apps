@@ -22,6 +22,8 @@ export const MODEL_SIZES_MB: Readonly<Record<string, number>> = {
   [WRITERS.better.repo]: WRITERS.better.sizeMb,
   [TIERS.best.repo]: TIERS.best.sizeMb,
   [TIERS.balanced.repo]: TIERS.balanced.sizeMb,
+  [TIERS.light.repo]: TIERS.light.sizeMb,
+  [TIERS.ultralight.repo]: TIERS.ultralight.sizeMb,
   [VOICE_MODELS.segmentation.repo]: VOICE_MODELS.segmentation.sizeMb,
   [VOICE_MODELS.embedding.repo]: VOICE_MODELS.embedding.sizeMb,
 };

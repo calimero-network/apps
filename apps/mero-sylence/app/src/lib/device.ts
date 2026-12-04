@@ -1,16 +1,17 @@
-import { TIERS, type TierId } from "../../../extension/src/lib/tiers";
+import { isEnglish, TIER_ORDER, TIERS, type TierId } from "../../../extension/src/lib/tiers";
 
 /**
- * What this device can run, read before an upload is transcribed, so a
- * laptop is never handed a model it cannot hold. A 1.5 GB Whisper turbo on a
- * Chromebook's integrated GPU locks the machine up; a phone cannot decode a
- * long recording at all.
+ * What this device can run, read before an upload is transcribed: every
+ * speech model is offered, with a warning where it may struggle, and one is
+ * recommended. A 1.5 GB Whisper turbo on a Chromebook's integrated GPU can lock
+ * the machine up; a phone cannot decode a long recording at all.
  *
  * What a page can learn is coarse: `navigator.deviceMemory` (Chrome rounds it
  * down and caps it at 8 GB; other browsers leave it out), the number of
  * logical cores, whether a WebGPU adapter is granted and how large a buffer it
  * takes, and the platform. The processor's model is not exposed to pages.
- * Unknown counts as "small": the big model needs every signal to say yes.
+ * Unknown counts as "small" for the recommendation (the big model is
+ * recommended only when every GPU signal says yes), never for what is offered.
  */
 export interface DeviceInfo {
   webgpu: boolean;
@@ -28,19 +29,34 @@ export interface DeviceInfo {
   cached: TierId[];
 }
 
-/** The two models an upload can use: Whisper turbo on the GPU, Whisper base on the processor. */
-export type UploadTier = Extract<TierId, "best" | "balanced">;
+/** What one speech model would be like on this device. */
+export interface TierOption {
+  id: TierId;
+  name: string;
+  /** Download size, MB. */
+  sizeMb: number;
+  /** Its weights are in this browser's cache already. */
+  cached: boolean;
+  multilingual: boolean;
+  /** Why it cannot run here at all (not offered), or `null`. */
+  blocked: string | null;
+  /** Why it may struggle here (still offered), or `null`. */
+  warning: string | null;
+  speed: Speed;
+  /** Rough minutes per hour of audio, transcription and voices together. */
+  minutesPerHour: readonly [number, number];
+}
+
+export type Speed = "fast" | "moderate" | "slow";
 
 export type UploadPlan =
   | { ok: false; reason: string }
   | {
       ok: true;
-      /** The model this run uses. */
-      tier: UploadTier;
-      /** The device may run the big model: offer it. */
-      canBest: boolean;
-      /** Expect a long wait (a small machine). */
-      slow: boolean;
+      /** Every speech model, best first, each with what it would be like here. */
+      options: TierOption[];
+      /** The one this device's signals point to. */
+      recommended: TierId;
     };
 
 interface GpuAdapterLike {
@@ -84,49 +100,115 @@ export async function detectDevice(nav: Navigator = navigator, store: CacheStora
   };
 }
 
-/** The least a device needs for Whisper base on its processor. */
-export const MIN_MEMORY_GB = 4;
-export const MIN_CORES = 4;
+const GIB = 2 ** 30;
 
 /**
- * Whether this device may transcribe an upload, and with which model.
- *
- * - No: a phone or tablet, under 4 GB of memory, or under 4 cores.
- * - Whisper turbo (1.5 GB) only where every signal says it fits: a WebGPU
- *   adapter that takes 1 GB buffers, 8 GB of memory, 8 cores, and not a
- *   Chromebook. Even then it is used only once it is downloaded or the person
- *   asks for it (`wantBest`): never a surprise 1.5 GB download.
- * - Otherwise Whisper base (77 MB) on the processor.
+ * How the browser's hints read. `deviceMemory` is the weakest of them: Chrome
+ * rounds it and caps it (a 16 GB Mac can report 4), so it only ever adds a
+ * warning when it reports very little, and never alone keeps a strong
+ * graphics adapter from the big model.
  */
-export function uploadPlan(d: DeviceInfo, wantBest = false): UploadPlan {
-  if (d.mobile) return { ok: false, reason: "Transcribing needs a desktop or laptop. Phones and tablets cannot run the speech model." };
-  if (d.memoryGb > 0 && d.memoryGb < MIN_MEMORY_GB) {
-    return { ok: false, reason: `This device reports ${d.memoryGb} GB of memory; the speech model needs at least ${MIN_MEMORY_GB} GB.` };
-  }
-  if (d.cores > 0 && d.cores < MIN_CORES) {
-    return { ok: false, reason: `This device has ${d.cores} processor cores; the speech model needs at least ${MIN_CORES}.` };
-  }
-  const canBest = d.webgpu && d.maxBufferSize >= 1 << 30 && d.memoryGb >= 8 && d.cores >= 8 && !d.chromeOS;
-  const tier: UploadTier = canBest && (wantBest || d.cached.includes("best")) ? "best" : "balanced";
-  const slow = tier === "balanced" && ((d.memoryGb > 0 && d.memoryGb <= 4) || (d.cores > 0 && d.cores <= 4) || d.chromeOS);
-  return { ok: true, tier, canBest, slow };
+function signals(d: DeviceInfo) {
+  /** Known to be a small processor. */
+  const weakCpu = d.cores > 0 && d.cores < 4;
+  const strongCpu = d.cores >= 8;
+  /** Unknown counts as small: every GPU signal must say yes. */
+  const strongGpu = d.webgpu && d.maxBufferSize >= GIB && strongCpu && !d.chromeOS;
+  /** The adapter said how large a buffer it takes, and it is too small for the turbo encoder. */
+  const smallBuffers = d.webgpu && d.maxBufferSize > 0 && d.maxBufferSize < GIB;
+  /** The browser reports 2 GB or less: a hint, not a rule. */
+  const lowMemory = d.memoryGb > 0 && d.memoryGb < 4;
+  return { weakCpu, strongCpu, strongGpu, smallBuffers, lowMemory };
 }
 
-/** "8 GB+ memory · 10 cores · graphics: apple · metal-3", the parts the browser gave. */
+const MAY_BE_SLOW = "May be slow on this device.";
+
+/** What `tier` would be like on `d` for a recording in `language`. */
+export function tierOption(tier: TierId, d: DeviceInfo, language: string): TierOption {
+  const t = TIERS[tier];
+  const s = signals(d);
+  const base = { id: tier, name: t.name, sizeMb: t.sizeMb, cached: d.cached.includes(tier), multilingual: t.multilingual };
+  if (tier === "best") {
+    const blocked = d.webgpu ? null : "Needs WebGPU, which this browser doesn't offer here.";
+    const warning = s.smallBuffers
+      ? "This graphics adapter may not hold it; Whisper base takes over if it can't load."
+      : d.chromeOS
+        ? "Heavy for a Chromebook: it can slow the laptop right down."
+        : !s.strongGpu || s.lowMemory
+          ? MAY_BE_SLOW
+          : null;
+    return { ...base, blocked, warning, speed: s.strongGpu ? "fast" : "slow", minutesPerHour: s.strongGpu ? [5, 10] : [20, 60] };
+  }
+  const englishOnly = !t.multilingual && !isEnglish(language) ? "English only: pick English as the language to use it." : null;
+  if (tier === "balanced") {
+    const slow = s.weakCpu || d.chromeOS;
+    return {
+      ...base,
+      blocked: null,
+      warning: slow || s.lowMemory ? MAY_BE_SLOW : null,
+      speed: slow ? "slow" : "moderate",
+      minutesPerHour: slow ? [30, 90] : s.strongCpu ? [10, 20] : [15, 30],
+    };
+  }
+  const tiny = tier === "ultralight";
+  return {
+    ...base,
+    blocked: englishOnly,
+    warning: null,
+    speed: s.weakCpu ? "moderate" : "fast",
+    minutesPerHour: s.weakCpu ? (tiny ? [10, 20] : [15, 30]) : s.strongCpu ? (tiny ? [4, 8] : [5, 10]) : tiny ? [5, 10] : [8, 15],
+  };
+}
+
+/**
+ * The model this device's signals point to, among those that can transcribe `language`.
+ *
+ * - Whisper large-v3 turbo where the graphics adapter is strong: WebGPU, 1 GB
+ *   buffers, 8 or more cores, not a Chromebook. Unknown counts as small.
+ * - On a small machine (under 4 cores, ChromeOS, or 2 GB reported) and English:
+ *   Moonshine base, or Moonshine tiny on the smallest.
+ * - Otherwise Whisper base on the processor.
+ */
+export function recommendTier(d: DeviceInfo, language: string): TierId {
+  const s = signals(d);
+  if (s.strongGpu) return "best";
+  if (isEnglish(language) && (s.weakCpu || d.chromeOS || s.lowMemory)) {
+    return (d.cores > 0 && d.cores <= 2) || (d.memoryGb > 0 && d.memoryGb <= 1) ? "ultralight" : "light";
+  }
+  return "balanced";
+}
+
+/**
+ * Whether this device may transcribe an upload, and what each model would be
+ * like on it. Only a phone or tablet is refused outright; every other limit
+ * is per model (`blocked` where it cannot run, `warning` where it may struggle).
+ */
+export function uploadPlan(d: DeviceInfo, language = "en"): UploadPlan {
+  if (d.mobile) return { ok: false, reason: "Transcribing needs a desktop or laptop. Phones and tablets cannot run the speech model." };
+  return { ok: true, options: TIER_ORDER.map((id) => tierOption(id, d, language)), recommended: recommendTier(d, language) };
+}
+
+/** The model a run uses: `choice` when it can run here, else the recommended one. */
+export function chosenTier(plan: Extract<UploadPlan, { ok: true }>, choice: TierId | null): TierId {
+  const picked = choice ? plan.options.find((o) => o.id === choice) : undefined;
+  return picked && !picked.blocked ? picked.id : plan.recommended;
+}
+
+/** "10 cores · WebGPU · apple · metal-3 · 8 GB+ memory", the parts the browser gave. */
 export function describeDevice(d: DeviceInfo): string {
   const parts: string[] = [];
-  if (d.memoryGb) parts.push(`${d.memoryGb >= 8 ? "8 GB+" : `${d.memoryGb} GB`} memory`);
   if (d.cores) parts.push(`${d.cores} cores`);
-  parts.push(d.webgpu ? `graphics${d.gpu ? `: ${d.gpu}` : " chip"}` : "no graphics acceleration");
+  parts.push(d.webgpu ? (d.gpu ? `WebGPU · ${d.gpu}` : "WebGPU") : "no WebGPU");
+  // A lower bound at best: Chrome rounds it down and caps it at 8.
+  if (d.memoryGb) parts.push(`${d.memoryGb >= 8 ? 8 : d.memoryGb} GB+ memory`);
   if (d.chromeOS) parts.push("ChromeOS");
   return parts.join(" · ");
 }
 
-/** "Whisper base · 77 MB, downloads once" or "· ready". */
-export function describeModel(tier: UploadTier, d: DeviceInfo): string {
-  const t = TIERS[tier];
-  const size = t.sizeMb >= 1000 ? `${(t.sizeMb / 1000).toFixed(1)} GB` : `${t.sizeMb} MB`;
-  return d.cached.includes(tier) ? `${t.name} · ready on this device` : `${t.name} · ${size}, downloaded once`;
+/** "about 5–10 min per hour of audio". */
+export function describeTime([lo, hi]: readonly [number, number]): string {
+  const m = (n: number) => (n >= 60 && n % 60 === 0 ? `${n / 60} h` : `${n} min`);
+  return hi >= 60 && lo < 60 ? `about ${lo} min–${m(hi)} per hour of audio` : `about ${lo}–${m(hi)} per hour of audio`;
 }
 
 /**

@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { isModelStored, listStoredModels, removeStoredModel, repoOf, sizeOf } from "./lib/storedModels";
+import { cacheDiskPath, isModelStored, listStoredModels, removeStoredModel, repoOf, siteSettingsUrl, sizeOf } from "./lib/storedModels";
 import { StoredModels } from "./StoredModels";
 
 afterEach(cleanup);
@@ -67,5 +67,34 @@ describe("stored models", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Remove Tone and emotions · GoEmotions" }));
     await waitFor(() => expect(screen.getByText("Nothing downloaded yet.")).toBeTruthy());
     expect(entries.size).toBe(0);
+  });
+
+  it("says where the models are kept, with the total, and copies the site's Chrome settings address", async () => {
+    const MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/131.0 Safari/537.36";
+    let copied = "";
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (t: string) => void (copied = t) } });
+    const { store } = fakeStore({
+      [hf("onnx-community/whisper-base", "onnx/encoder_model.onnx")]: 30_000_000,
+      [hf("onnx-community/whisper-base", "onnx/decoder_model_merged.onnx")]: 47_000_000,
+      [hf("SamLowe/roberta-base-go_emotions-onnx", "onnx/model_quantized.onnx")]: 125_000_000,
+    });
+    render(<StoredModels store={store} origin="https://sylence.apps.calimero.network" userAgent={MAC} />);
+    expect((await screen.findByTestId("stored-total")).textContent).toBe("202 MB in all");
+    const where = screen.getByTestId("stored-where");
+    expect(where.textContent).toMatch(/this browser.s storage for this site \(Cache Storage\), not as files in a\s+folder/);
+    expect(where.textContent).toContain("~/Library/Application Support/Google/Chrome/<Profile>/Service Worker/CacheStorage");
+    fireEvent.click(screen.getByTestId("stored-copy"));
+    await waitFor(() => expect(copied).toBe("chrome://settings/content/siteDetails?site=https%3A%2F%2Fsylence.apps.calimero.network"));
+    expect(await screen.findByText("Copied")).toBeTruthy();
+  });
+
+  it("offers no chrome:// address outside Chromium, and no disk path off a Mac", async () => {
+    const FIREFOX = "Mozilla/5.0 (Macintosh; Intel Mac OS X 14.0; rv:131.0) Gecko/20100101 Firefox/131.0";
+    render(<StoredModels store={fakeStore({}).store} origin="https://x.test" userAgent={FIREFOX} />);
+    await screen.findByText("Nothing downloaded yet.");
+    expect(screen.queryByTestId("stored-copy")).toBeNull();
+    expect(cacheDiskPath(FIREFOX)).toBeNull();
+    expect(cacheDiskPath("Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0")).toBeNull();
+    expect(siteSettingsUrl("http://localhost:5173")).toBe("chrome://settings/content/siteDetails?site=http%3A%2F%2Flocalhost%3A5173");
   });
 });

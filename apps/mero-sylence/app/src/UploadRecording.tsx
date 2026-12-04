@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { describeDevice, describeModel, detectDevice, uploadPlan, type DeviceInfo } from "./lib/device";
+import { chosenTier, describeDevice, describeTime, detectDevice, uploadPlan, type DeviceInfo, type TierOption } from "./lib/device";
 import { Upload } from "@calimero-network/mero-icons";
-import { LANGUAGES, TIERS } from "../../extension/src/lib/tiers";
+import { LANGUAGES, TIERS, type TierId } from "../../extension/src/lib/tiers";
 import { findActions } from "../../extension/src/lib/actionItems";
 import { VOICE_MODELS, type FromSpeech, type SpeechStage, type ToSpeech } from "./ai/speechProtocol";
 import {
@@ -22,6 +22,9 @@ import {
   toSegmentInputs,
   tooLargeForAudio,
 } from "./lib/upload";
+import { formatMb } from "./lib/modelDownloads";
+import { missingModels } from "./lib/storedModels";
+import { ModelPicker } from "./ModelPicker";
 import { Icon } from "./ui";
 import { useModelConsent, type MissingModels } from "./useModelConsent";
 import { rememberRecording } from "./useRecording";
@@ -57,6 +60,40 @@ function formatDownload({ loaded, total }: { loaded: number; total: number }): s
 }
 
 class Cancelled extends Error {}
+
+/** The speech model last picked for an upload, kept for the next one. */
+const TIER_KEY = "sylence.upload.tier";
+
+function rememberedTier(): TierId | null {
+  try {
+    const v = localStorage.getItem(TIER_KEY);
+    return v && v in TIERS ? (v as TierId) : null;
+  } catch {
+    return null;
+  }
+}
+
+function rememberTier(tier: TierId) {
+  try {
+    localStorage.setItem(TIER_KEY, tier);
+  } catch {
+    // Storage refused (private mode, quota): the choice lasts this dialog.
+  }
+}
+
+const VOICE_REPOS = [VOICE_MODELS.segmentation.repo, VOICE_MODELS.embedding.repo];
+
+/** "Downloads Whisper base (77 MB) and the voice models (9 MB) once, then transcribes here, about …". */
+function summary(o: TierOption, voicesMissing: boolean): string {
+  const downloads = [
+    ...(o.cached ? [] : [`${o.name} (${formatMb(o.sizeMb)})`]),
+    ...(voicesMissing ? [`the voice models (${formatMb(VOICE_MODELS.segmentation.sizeMb + VOICE_MODELS.embedding.sizeMb)})`] : []),
+  ];
+  const time = describeTime(o.minutesPerHour);
+  return downloads.length
+    ? `Downloads ${downloads.join(" and ")} once, then transcribes on this device: ${time}.`
+    : `Everything is on this device already: ${time}.`;
+}
 
 function overall(run: Run): number {
   let done = 0;
@@ -106,9 +143,29 @@ export function UploadRecording({
   const [keepAudio, setKeepAudio] = useState(true);
   /** This device, read once the dialog opens; `null` while it is read. */
   const [device, setDevice] = useState<DeviceInfo | null>(null);
-  /** The person asked for the big model (offered only where it fits). */
-  const [wantBest, setWantBest] = useState(false);
-  const plan = device ? uploadPlan(device, wantBest) : null;
+  /** The model the person picked here or last time; `null` follows the recommendation. */
+  const [choice, setChoice] = useState<TierId | null>(rememberedTier);
+  const plan = device ? uploadPlan(device, language) : null;
+  const tier = plan?.ok ? chosenTier(plan, choice) : null;
+  const option = plan?.ok ? plan.options.find((o) => o.id === tier) : undefined;
+  const choose = (t: TierId) => {
+    setChoice(t);
+    rememberTier(t);
+  };
+  /** The voice models are still to download (for the summary); `null` until known. */
+  const [voicesMissing, setVoicesMissing] = useState<boolean | null>(null);
+  const missing = modelsMissing ?? missingModels;
+  useEffect(() => {
+    let live = true;
+    void missing(VOICE_REPOS)
+      .then((m) => live && setVoicesMissing(m.length > 0))
+      .catch(() => live && setVoicesMissing(true));
+    return () => {
+      live = false;
+    };
+    // Once per dialog: a test's inline function changes identity every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   /** The device check, started when the dialog opens; a run started before it ends waits for it. */
   const deviceCheck = useRef<Promise<DeviceInfo> | null>(null);
   useEffect(() => {
@@ -212,11 +269,11 @@ export function UploadRecording({
   const transcribe = async () => {
     if (!file || saved) return;
     const checked = device ?? (await deviceCheck.current);
-    const runPlan = checked ? uploadPlan(checked, wantBest) : null;
+    const runPlan = checked ? uploadPlan(checked, language) : null;
     // A device that cannot run it downloads nothing: `start` says why.
     if (runPlan?.ok) {
-      const speech = TIERS[runPlan.tier].repo;
-      if (!(await consent.confirm([speech, VOICE_MODELS.segmentation.repo, VOICE_MODELS.embedding.repo]))) return;
+      const speech = TIERS[chosenTier(runPlan, choice)].repo;
+      if (!(await consent.confirm([speech, ...VOICE_REPOS]))) return;
     }
     await start();
   };
@@ -245,9 +302,9 @@ export function UploadRecording({
       if (durationMs < 1_000) throw new Error("This recording is shorter than a second.");
       step("load");
       const checked = device ?? (await deviceCheck.current);
-      const runPlan = checked ? uploadPlan(checked, wantBest) : null;
+      const runPlan = checked ? uploadPlan(checked, language) : null;
       if (!runPlan || !runPlan.ok) throw new Error(runPlan && !runPlan.ok ? runPlan.reason : "This device could not be checked.");
-      const tier = runPlan.tier;
+      const tier = chosenTier(runPlan, choice);
 
       const { chunks, turns, modelId } = await new Promise<{
         chunks: Extract<FromSpeech, { type: "done" }>["chunks"];
@@ -416,66 +473,82 @@ export function UploadRecording({
               )}
             </label>
 
-            <div className="upload-options">
-            <label className="upload-field">
-              <span className="upload-check-label">Spoken language</span>
-              <select value={language} onChange={(e) => setLanguage(e.target.value)}>
-                {LANGUAGES.map((l) => (
-                  <option key={l.code} value={l.code}>
-                    {l.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label className={`upload-check${audioRefusal ? " disabled" : ""}`}>
-              <span>
-                <span className="upload-check-label">Keep the audio for playback</span>
-                <span className="dim">
-                  {audioRefusal ?? `Saved in this workspace for everyone to play back. Recordings up to ${formatBytes(MAX_AUDIO_BYTES)} are kept; larger ones are transcribed only.`}
-                </span>
-              </span>
-              <input
-                type="checkbox"
-                role="switch"
-                className="switch"
-                checked={keepAudio && !audioRefusal}
-                disabled={!!audioRefusal}
-                onChange={(e) => setKeepAudio(e.target.checked)}
-              />
-            </label>
-            <div className={`upload-device${plan && !plan.ok ? " blocked" : ""}`} data-testid="upload-device">
-              <span className="upload-device-icon" aria-hidden="true">
-                <Icon name={plan && !plan.ok ? "x" : "sparkle"} size={14} />
-              </span>
-              <span className="upload-device-text">
-                {!device || !plan ? (
-                  <span className="dim">Checking this device…</span>
-                ) : !plan.ok ? (
-                  <>
-                    <span className="upload-check-label">This device can&apos;t transcribe recordings</span>
-                    <span className="dim">{plan.reason}</span>
-                  </>
-                ) : (
-                  <>
-                    <span className="upload-check-label">{describeModel(plan.tier, device)}</span>
-                    <span className="dim">
-                      {describeDevice(device)}
-                      {plan.slow ? " · this may take a few minutes per hour of audio" : ""}
+            <section className="upload-section" aria-labelledby="upload-transcription">
+              <h3 id="upload-transcription" className="upload-section-title">
+                Transcription
+              </h3>
+              <div className="upload-options">
+                <div className="upload-field">
+                  <label className="upload-field-label" htmlFor="upload-language">
+                    Language
+                  </label>
+                  <select id="upload-language" value={language} onChange={(e) => setLanguage(e.target.value)} data-testid="upload-language">
+                    {LANGUAGES.map((l) => (
+                      <option key={l.code} value={l.code}>
+                        {l.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="upload-field">
+                  <span className="upload-field-label" id="upload-model-label">
+                    Model
+                  </span>
+                  {!device || !plan ? (
+                    <span className="dim upload-checking" data-testid="upload-device">
+                      Checking this device…
                     </span>
-                  </>
+                  ) : !plan.ok ? (
+                    <span className="upload-blocked" data-testid="upload-device" role="status">
+                      <Icon name="x" size={14} />
+                      <span>
+                        <span className="upload-check-label">This device can&apos;t transcribe recordings</span>
+                        <span className="dim">{plan.reason}</span>
+                      </span>
+                    </span>
+                  ) : (
+                    <ModelPicker options={plan.options} value={tier!} recommended={plan.recommended} onChange={choose} labelledBy="upload-model-label" />
+                  )}
+                </div>
+                {device && plan?.ok && option && (
+                  <div className="upload-about" data-testid="upload-device">
+                    {option.warning && (
+                      <p className="upload-warn" data-testid="upload-warning">
+                        <Icon name="alert" size={14} />
+                        {option.warning}
+                      </p>
+                    )}
+                    <p className="upload-summary" data-testid="upload-summary">
+                      {summary(option, voicesMissing ?? true)}
+                    </p>
+                    <p className="upload-device-line dim">
+                      <Icon name="monitor" size={13} />
+                      <span>
+                        This device: {describeDevice(device)}
+                      </span>
+                    </p>
+                  </div>
                 )}
-              </span>
-            </div>
-            {plan?.ok && plan.canBest && !device?.cached.includes("best") && (
-              <label className="upload-check">
+              </div>
+            </section>
+
+            <div className="upload-options">
+              <label className={`upload-check${audioRefusal ? " disabled" : ""}`}>
                 <span>
-                  <span className="upload-check-label">Use the most accurate model</span>
-                  <span className="dim">Whisper large-v3 turbo on the graphics chip: a one-time 1.5 GB download.</span>
+                  <span className="upload-check-label">Keep the audio for playback</span>
+                  <span className="dim">
+                    {audioRefusal ?? `Saved in this workspace for everyone to play back. Recordings up to ${formatBytes(MAX_AUDIO_BYTES)} are kept; larger ones are transcribed only.`}
+                  </span>
                 </span>
-                <input type="checkbox" role="switch" className="switch" checked={wantBest} onChange={(e) => setWantBest(e.target.checked)} />
+                <input
+                  type="checkbox"
+                  role="switch"
+                  className="switch"
+                  checked={keepAudio && !audioRefusal}
+                  disabled={!!audioRefusal}
+                  onChange={(e) => setKeepAudio(e.target.checked)}
+                />
               </label>
-            )}
             </div>
           </>
         )}
