@@ -127,10 +127,9 @@ const FAQ: { q: string; a: ReactNode }[] = [
     a: (
       <p>
         For each person in a meeting: talk time and share, words, turns, longest stretch, pace and questions asked.
-        Choose Analyze for more: each person's tone, a short profile, their key points and their action items. With
-        Local model, the models run on your laptop and only their results are saved to the workspace. With Cloud AI, the
-        meeting's transcript is sent to a model on Cloud AI, which also writes a summary and the action items it
-        finds; the results are saved to the workspace. Local model is the default, and the choice is kept for you.
+        Choose Analyze for more: each person's tone, a short profile, their key points and their action items. The
+        models run on your laptop and only their results are saved to the workspace. Cloud AI, which reads the
+        transcript on a hosted model instead, is coming soon.
       </p>
     ),
   },
@@ -148,7 +147,7 @@ const FAQ: { q: string; a: ReactNode }[] = [
     a: (
       <p>
         An experimental option, off by default, that writes a summary and action items after the call. It uses a small
-        AI model that also runs on your laptop. Analyze with Cloud AI writes them too, from the meeting's transcript.
+        AI model that also runs on your laptop.
       </p>
     ),
   },
@@ -255,9 +254,8 @@ function Privacy() {
         <h2>Third parties</h2>
         <p>
           The models download from Hugging Face (huggingface.co). Hugging Face sees your IP address and which file was
-          downloaded, never audio or transcripts. If you choose Cloud AI for Analyze, that meeting's transcript is sent to
-          Cloud AI, which writes the insights, summary and action items; with Local model it is
-          not. Nothing else is sent to third parties. Sylence has no ads and no analytics, and does not sell data.
+          downloaded, never audio or transcripts. Analyze runs on your laptop; Cloud AI, which would send a meeting's
+          transcript to a hosted model, is coming soon and is off until then. Nothing else is sent to third parties. Sylence has no ads and no analytics, and does not sell data.
         </p>
         <h2>Deleting data</h2>
         <p>

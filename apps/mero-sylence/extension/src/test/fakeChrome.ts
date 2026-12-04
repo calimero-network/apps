@@ -70,7 +70,7 @@ export function installFakeChrome(): FakeChrome {
     runtime: {
       id: "test",
       getURL: (p: string) => `chrome-extension://test/${p}`,
-      getManifest: () => ({ manifest_version: 3, name: "Sylence", version: "0.1.1" }),
+      getManifest: () => ({ manifest_version: 3, name: "Sylence", version: "0.1.2" }),
       sendMessage: vi.fn(async (message: unknown) => {
         fake.sent.push(message);
         return fake.onSend(message);

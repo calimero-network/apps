@@ -13,6 +13,13 @@ import { scopedKey } from "./workspaceStore";
 
 export type AnalyzeWith = "local" | "cloud";
 
+/**
+ * Whether Cloud AI can be chosen. Off until it is ready: every choice answers
+ * `local` (also for a browser that kept `cloud`), and the pickers show it as
+ * coming soon.
+ */
+export const CLOUD_AI_READY = false;
+
 /** The model Cloud AI is asked for, from the build's `VITE_SYLENCE_AI_MODEL`. */
 export const DEFAULT_AI_MODEL = "Qwen/Qwen3.6-35B-A3B-FP8";
 export const AI_MODEL: string = String(import.meta.env.VITE_SYLENCE_AI_MODEL ?? "").trim() || DEFAULT_AI_MODEL;
@@ -20,6 +27,7 @@ export const AI_MODEL: string = String(import.meta.env.VITE_SYLENCE_AI_MODEL ?? 
 const KEY = "analyze-with";
 
 export function getAnalyzeWith(): AnalyzeWith {
+  if (!CLOUD_AI_READY) return "local";
   try {
     // "nearai" is what earlier versions kept for the same choice.
     const v = localStorage.getItem(scopedKey(KEY));

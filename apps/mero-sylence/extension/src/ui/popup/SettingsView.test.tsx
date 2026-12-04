@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
-import { DEFAULT_SETTINGS, KEYS, type AuthState } from "../../lib/messages";
+import { CLOUD_AI_READY, DEFAULT_SETTINGS, KEYS, type AuthState } from "../../lib/messages";
 import { installFakeChrome, type FakeChrome } from "../../test/fakeChrome";
 import { REGISTRY_URL, SettingsView } from "./SettingsView";
 
@@ -36,7 +36,7 @@ describe("settings: about", () => {
   it("shows the version, opens the web app and links to the registry page", async () => {
     render(<SettingsView auth={AUTH} settings={DEFAULT_SETTINGS} onBack={() => undefined} />);
     const about = screen.getByTestId("about");
-    expect(about.textContent).toContain("Sylence 0.1.1");
+    expect(about.textContent).toContain("Sylence 0.1.2");
     const registry = within(about).getByRole("link", { name: /View on App Registry/ });
     expect(registry.getAttribute("href")).toBe("https://apps.calimero.network/apps/com.calimero.sylence");
     expect(REGISTRY_URL).toBe(registry.getAttribute("href"));
@@ -96,7 +96,21 @@ describe("settings: smart notes card", () => {
     expect(screen.queryByRole("radiogroup", { name: "Smart notes model" })).toBeNull();
   });
 
-  it("Cloud AI: chosen in the card, nothing to download, says what is sent where", async () => {
+  it("Cloud AI: shown as coming soon until it is ready, and a kept Cloud AI choice writes notes on this laptop", () => {
+    if (CLOUD_AI_READY) return;
+    strongLaptop();
+    const settings = { ...DEFAULT_SETTINGS, smartNotes: true, notesModel: "auto" as const, notesEngine: "cloud" as const };
+    render(<SettingsView auth={AUTH} settings={settings} onBack={() => undefined} />);
+    fireEvent.click(within(screen.getByTestId("notes-card")).getByRole("button", { name: /^Model/ }));
+    const cloud = screen.getByRole("radio", { name: /Cloud AI/ }) as HTMLButtonElement;
+    expect(cloud.disabled).toBe(true);
+    expect(cloud.textContent).toMatch(/Coming soon/);
+    expect(screen.getByRole("radio", { name: "This laptop" }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByTestId("notes-summary").textContent).not.toMatch(/Cloud AI/);
+    expect(screen.queryByTestId("notes-cloud")).toBeNull();
+  });
+
+  it.skipIf(!CLOUD_AI_READY)("Cloud AI: chosen in the card, nothing to download, says what is sent where", async () => {
     strongLaptop();
     const settings = { ...DEFAULT_SETTINGS, smartNotes: true, notesModel: "auto" as const };
     const { rerender } = render(<SettingsView auth={AUTH} settings={settings} onBack={() => undefined} />);

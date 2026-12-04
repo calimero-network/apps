@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Refresh } from "@calimero-network/mero-icons";
 import type { ActionView, SegmentView } from "./sylenceApi";
 import type { Workspace } from "./useWorkspace";
-import { AI_MODEL, aiFailureNotice, getAnalyzeWith, setAnalyzeWith, type AnalyzeWith } from "./lib/analyzeWith";
+import { AI_MODEL, aiFailureNotice, CLOUD_AI_READY, getAnalyzeWith, setAnalyzeWith, type AnalyzeWith } from "./lib/analyzeWith";
 import { CLOUD_AI_WAIT_MS } from "./useAnalyze";
 import { WRITERS, pickWriter } from "./ai/insightsProtocol";
 import { isModelStored } from "./lib/storedModels";
@@ -223,8 +223,18 @@ export function RegenerateActions({
       </p>
       <div className="segmented regen-engine" role="radiogroup" aria-label="Model">
         {(["local", "cloud"] as const).map((v) => (
-          <button key={v} type="button" role="radio" aria-checked={engine === v} className={engine === v ? "active" : ""} onClick={() => choose(v)}>
+          <button
+            key={v}
+            type="button"
+            role="radio"
+            aria-checked={engine === v}
+            className={engine === v ? "active" : ""}
+            disabled={v === "cloud" && !CLOUD_AI_READY}
+            title={v === "cloud" && !CLOUD_AI_READY ? "Cloud AI is coming soon" : undefined}
+            onClick={() => choose(v)}
+          >
             <Icon name={v === "local" ? "monitor" : "sparkle"} size={12} /> {v === "local" ? "Local model" : "Cloud AI"}
+            {v === "cloud" && !CLOUD_AI_READY && <span className="soon-tag">Coming soon</span>}
           </button>
         ))}
       </div>
