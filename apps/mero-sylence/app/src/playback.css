@@ -95,8 +95,58 @@
 .player-spacer {
   flex: 1;
 }
-.player-rate {
-  min-width: 52px;
+/* 10 s back and forward: the arrow with its seconds. */
+.icon-btn.player-skip {
+  display: inline-flex;
+  align-items: center;
+  width: auto;
+  gap: 2px;
+  padding: 0 8px;
+}
+.player-skip-n {
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+/* Speed: slower, the speed (resets to 1×), faster. */
+.player-speed {
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  overflow: hidden;
+}
+.player-speed button {
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+.player-speed button:hover:not(:disabled) {
+  background: var(--hover);
+}
+.player-speed button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.player-speed button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.player-speed-btn {
+  width: 30px;
+  font-size: 16px;
+  line-height: 1;
+}
+.player-speed .player-speed-value {
+  border-inline: 1px solid var(--border);
+  min-width: 48px;
+  padding: 0 4px;
+  font-size: 12.5px;
   font-variant-numeric: tabular-nums;
 }
 /* Follow the transcript: a labelled switch, coral when on. */

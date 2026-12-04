@@ -1,12 +1,12 @@
 import { memo, useEffect, useRef, type KeyboardEvent, type PointerEvent } from "react";
 import { usePlayerTime, type PlayerState } from "./usePlayer";
 import { formatClock } from "./lib/transcript";
-import { nextRate, speakerColor, type Lane } from "./lib/playback";
+import { RATES, speakerColor, stepRate, type Lane } from "./lib/playback";
 import { Icon } from "./ui";
 import "./playback.css";
 
 
-/** The player bar: play, skip, speed, the scrubber with each speaker's stretches, and Follow. */
+/** The player bar, kept in view: play, 10 s back and forward, slower and faster, the scrubber with each speaker's stretches, and Follow. */
 export function Player({
   player,
   src,
@@ -103,26 +103,50 @@ export function Player({
         >
           <Icon name={playing ? "pause" : "play"} size={18} />
         </button>
-        <button type="button" className="icon-btn" onClick={() => skip(-10_000)} disabled={!ready} aria-label="Back 10 seconds" title="Back 10 s">
+        <button type="button" className="icon-btn player-skip" onClick={() => skip(-10_000)} disabled={!ready} aria-label="Back 10 seconds" title="Back 10 s">
           <Icon name="back" />
+          <span className="player-skip-n" aria-hidden="true">10</span>
         </button>
-        <button type="button" className="icon-btn" onClick={() => skip(10_000)} disabled={!ready} aria-label="Forward 10 seconds" title="Forward 10 s">
+        <button type="button" className="icon-btn player-skip" onClick={() => skip(10_000)} disabled={!ready} aria-label="Forward 10 seconds" title="Forward 10 s">
           <Icon name="forward" />
+          <span className="player-skip-n" aria-hidden="true">10</span>
         </button>
         <span className="player-time mono" aria-live="off">
           {formatClock(timeMs)} <span className="dim">/ {formatClock(duration)}</span>
         </span>
         <span className="player-spacer" />
-        <button
-          type="button"
-          className="btn small ghost player-rate"
-          onClick={() => setRate(nextRate(rate))}
-          disabled={!ready}
-          aria-label={`Playback speed ${rate}×`}
-          title="Playback speed"
-        >
-          {rate}×
-        </button>
+        <div className="player-speed" role="group" aria-label="Playback speed">
+          <button
+            type="button"
+            className="player-speed-btn"
+            onClick={() => setRate(stepRate(rate, -1))}
+            disabled={!ready || rate <= RATES[0]}
+            aria-label="Slower"
+            title="Slower"
+          >
+            −
+          </button>
+          <button
+            type="button"
+            className="player-speed-value mono"
+            onClick={() => setRate(1)}
+            disabled={!ready}
+            aria-label={`Speed ${rate}×, reset to 1×`}
+            title="Reset to 1×"
+          >
+            {rate}×
+          </button>
+          <button
+            type="button"
+            className="player-speed-btn"
+            onClick={() => setRate(stepRate(rate, 1))}
+            disabled={!ready || rate >= RATES[RATES.length - 1]!}
+            aria-label="Faster"
+            title="Faster"
+          >
+            +
+          </button>
+        </div>
         <label className={`player-follow${follow ? " on" : ""}`} title="Keep the line being said in view">
           <span className="player-follow-text">Follow transcript</span>
           <input
