@@ -783,7 +783,15 @@ fn a_long_recording_is_sent_in_parts_and_streams_back_whole() {
     let id = upload_meeting(&mut t, "bob");
     let first = vec![1_u8; 3_000];
     let second = vec![2_u8; 1_000];
-    let m = attach(&mut t, "bob", &id, &[&first, &second], "audio/webm", 7_200_000).unwrap();
+    let m = attach(
+        &mut t,
+        "bob",
+        &id,
+        &[&first, &second],
+        "audio/webm",
+        7_200_000,
+    )
+    .unwrap();
     assert_eq!(m["audio"]["size"], 4_000);
     assert_eq!(m["audio"]["more"].as_array().map(Vec::len), Some(1));
     let parts = [
@@ -805,7 +813,10 @@ fn a_long_recording_is_sent_in_parts_and_streams_back_whole() {
     call(&mut t, "bob", "removeAudio", json!({ "meetingId": id }));
     assert_eq!(t.blob_refs(&parts[0]), 0);
     assert_eq!(t.blob_refs(&parts[1]), 0);
-    assert_eq!(code(t.as_("cy").view("audio", json!({ "meetingId": id }))), "NotFound");
+    assert_eq!(
+        code(t.as_("cy").view("audio", json!({ "meetingId": id }))),
+        "NotFound"
+    );
 }
 
 #[test]
@@ -813,7 +824,11 @@ fn audio_is_checked() {
     let mut t = app();
     let id = upload_meeting(&mut t, "bob");
     let part = |t: &mut TestApp, who: &str, index: u32, body: &[u8]| {
-        t.as_(who).call_with_body("audioPart", json!({ "meetingId": id, "index": index }), body)
+        t.as_(who).call_with_body(
+            "audioPart",
+            json!({ "meetingId": id, "index": index }),
+            body,
+        )
     };
     let attach_parts = |t: &mut TestApp, who: &str, parts: u32, mime: &str| {
         t.as_(who).call(
@@ -831,18 +846,42 @@ fn audio_is_checked() {
         .call("audioPart", json!({ "meetingId": id, "index": 0 }))
         .is_err());
     // A part that was never sent.
-    assert_eq!(code(attach_parts(&mut t, "bob", 1, "audio/mpeg")), "NotFound");
+    assert_eq!(
+        code(attach_parts(&mut t, "bob", 1, "audio/mpeg")),
+        "NotFound"
+    );
     part(&mut t, "bob", 0, &[1; 64]).expect("kept");
-    assert_eq!(code(attach_parts(&mut t, "cy", 1, "audio/mpeg")), "Forbidden");
-    assert_eq!(code(attach_parts(&mut t, "owner", 1, "audio/mpeg")), "Forbidden");
+    assert_eq!(
+        code(attach_parts(&mut t, "cy", 1, "audio/mpeg")),
+        "Forbidden"
+    );
+    assert_eq!(
+        code(attach_parts(&mut t, "owner", 1, "audio/mpeg")),
+        "Forbidden"
+    );
     // Audio or video types only, and 1 to 4 parts.
-    assert_eq!(code(attach_parts(&mut t, "bob", 1, "text/plain")), "Invalid");
-    assert_eq!(code(attach_parts(&mut t, "bob", 0, "audio/mpeg")), "Invalid");
-    assert_eq!(code(attach_parts(&mut t, "bob", 5, "audio/mpeg")), "Invalid");
-    assert_eq!(code(attach_parts(&mut t, "bob", 2, "audio/mpeg")), "NotFound");
+    assert_eq!(
+        code(attach_parts(&mut t, "bob", 1, "text/plain")),
+        "Invalid"
+    );
+    assert_eq!(
+        code(attach_parts(&mut t, "bob", 0, "audio/mpeg")),
+        "Invalid"
+    );
+    assert_eq!(
+        code(attach_parts(&mut t, "bob", 5, "audio/mpeg")),
+        "Invalid"
+    );
+    assert_eq!(
+        code(attach_parts(&mut t, "bob", 2, "audio/mpeg")),
+        "NotFound"
+    );
     attach_parts(&mut t, "bob", 1, "audio/mpeg").expect("attached");
     // Attached parts are used up: attaching again needs them sent again.
-    assert_eq!(code(attach_parts(&mut t, "bob", 1, "audio/mpeg")), "NotFound");
+    assert_eq!(
+        code(attach_parts(&mut t, "bob", 1, "audio/mpeg")),
+        "NotFound"
+    );
 }
 
 #[test]
@@ -964,8 +1003,11 @@ fn attach(
     ms: u32,
 ) -> Result<Value, Failure> {
     for (index, body) in parts.iter().enumerate() {
-        t.as_(who)
-            .call_with_body("audioPart", json!({ "meetingId": id, "index": index }), body)?;
+        t.as_(who).call_with_body(
+            "audioPart",
+            json!({ "meetingId": id, "index": index }),
+            body,
+        )?;
     }
     t.as_(who).call(
         "attachAudio",
@@ -978,12 +1020,26 @@ fn recordings_keep_audio_of_a_playable_type() {
     let mut t = app();
     // A call recorded by the extension keeps its audio, as an upload does.
     let call_id = start(&mut t, "bob", "Call");
-    let m = attach(&mut t, "bob", &call_id, &[&[6_u8; 256]], "audio/mpeg", 1_000)
-        .expect("a call keeps its audio");
+    let m = attach(
+        &mut t,
+        "bob",
+        &call_id,
+        &[&[6_u8; 256]],
+        "audio/mpeg",
+        1_000,
+    )
+    .expect("a call keeps its audio");
     assert_eq!(m["audio"]["mime"], "audio/mpeg");
     // Only its recorder.
     assert_eq!(
-        code(attach(&mut t, "cy", &call_id, &[&[6_u8; 256]], "audio/mpeg", 1_000)),
+        code(attach(
+            &mut t,
+            "cy",
+            &call_id,
+            &[&[6_u8; 256]],
+            "audio/mpeg",
+            1_000
+        )),
         "Forbidden"
     );
 
@@ -991,13 +1047,30 @@ fn recordings_keep_audio_of_a_playable_type() {
     let audio: &[u8] = &[5_u8; 256];
     // Not a playable type.
     assert_eq!(
-        code(attach(&mut t, "bob", &id, &[audio], "audio/x-made-up", 1_000)),
+        code(attach(
+            &mut t,
+            "bob",
+            &id,
+            &[audio],
+            "audio/x-made-up",
+            1_000
+        )),
         "Invalid"
     );
     // Durations out of range.
-    assert_eq!(code(attach(&mut t, "bob", &id, &[audio], "audio/mpeg", 0)), "Invalid");
     assert_eq!(
-        code(attach(&mut t, "bob", &id, &[audio], "audio/mpeg", 6 * 3_600_000)),
+        code(attach(&mut t, "bob", &id, &[audio], "audio/mpeg", 0)),
+        "Invalid"
+    );
+    assert_eq!(
+        code(attach(
+            &mut t,
+            "bob",
+            &id,
+            &[audio],
+            "audio/mpeg",
+            6 * 3_600_000
+        )),
         "Invalid"
     );
     attach(&mut t, "bob", &id, &[audio], "audio/mpeg", 1_000).expect("attached");
@@ -1036,7 +1109,10 @@ fn a_part_or_a_recording_over_the_limit_is_refused() {
         })
         .collect();
     let refs: Vec<&[u8]> = parts.iter().map(Vec::as_slice).collect();
-    assert_eq!(code(attach(&mut t, "bob", &id, &refs, "audio/mpeg", 1_000)), "Invalid");
+    assert_eq!(
+        code(attach(&mut t, "bob", &id, &refs, "audio/mpeg", 1_000)),
+        "Invalid"
+    );
 }
 
 #[test]
@@ -1057,7 +1133,10 @@ fn an_account_keeps_a_bounded_number_of_recordings() {
     }
     let extra = upload_meeting(&mut t, "bob");
     let b = fresh();
-    assert_eq!(code(attach(&mut t, "bob", &extra, &[&b], "audio/mpeg", 1_000)), "Refused");
+    assert_eq!(
+        code(attach(&mut t, "bob", &extra, &[&b], "audio/mpeg", 1_000)),
+        "Refused"
+    );
     // Re-attaching to a meeting that has one does not count twice.
     attach(&mut t, "bob", &ids[0], &[&first], "audio/mpeg", 2_000).unwrap();
     // Another account has its own allowance.
@@ -1070,7 +1149,10 @@ fn an_account_keeps_a_bounded_number_of_recordings() {
     attach(&mut t, "bob", &extra, &[&b], "audio/mpeg", 1_000).unwrap();
     let another = upload_meeting(&mut t, "bob");
     let b = fresh();
-    assert_eq!(code(attach(&mut t, "bob", &another, &[&b], "audio/mpeg", 1_000)), "Refused");
+    assert_eq!(
+        code(attach(&mut t, "bob", &another, &[&b], "audio/mpeg", 1_000)),
+        "Refused"
+    );
     // The owner deleting Bob's meeting frees Bob's place, not the owner's.
     assert_eq!(view(&mut t, "bob", "recordingsLeft", json!({})), 0);
     call(
@@ -1194,7 +1276,10 @@ fn a_recording_belongs_to_one_meeting() {
     let audio: &[u8] = &[42_u8; 64];
     attach(&mut t, "bob", &a, &[audio], "audio/mpeg", 1_000).unwrap();
     // Another meeting cannot name it, so removing it from the first removes it.
-    assert_eq!(code(attach(&mut t, "cy", &b, &[audio], "audio/mpeg", 1_000)), "Refused");
+    assert_eq!(
+        code(attach(&mut t, "cy", &b, &[audio], "audio/mpeg", 1_000)),
+        "Refused"
+    );
     // Its own meeting can attach it again.
     attach(&mut t, "bob", &a, &[audio], "audio/mpeg", 2_000).unwrap();
     call(&mut t, "bob", "removeAudio", json!({ "meetingId": a }));

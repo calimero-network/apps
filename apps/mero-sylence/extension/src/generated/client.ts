@@ -541,6 +541,45 @@ export interface AppCallTransport {
 export interface AppTransport extends AppCallTransport {
   events(app: string, from?: number, signal?: AbortSignal): AsyncIterable<NodeEvent>;
 }
+/** Options of a byte-body call. */
+export interface BodyCallOptions {
+  /** A retry with the same key runs once; the client makes one when none is given. */
+  idempotencyKey?: string;
+  signal?: AbortSignal;
+}
+
+/** Options of a stream view or a public read: `minIndex` reads on a replica at least as new. */
+export interface StreamOptions {
+  minIndex?: number;
+  signal?: AbortSignal;
+}
+
+/** What a stream proved once it ended whole: its length and SHA-256 (hex). */
+export interface StreamedView {
+  size: number;
+  sha256: string;
+}
+
+/**
+ * What the byte methods use of mero-js's `CalimeroClient`: `callWithBody`, `viewStream` and
+ * `apps.publicViewRead`, on top of calls and views.
+ */
+export interface AppBytesTransport extends AppCallTransport {
+  callWithBody(
+    app: string,
+    method: string,
+    args: unknown,
+    data: Uint8Array | Blob,
+    options?: BodyCallOptions,
+  ): Promise<{ result: unknown; index?: number; events?: { kind: string; data: unknown }[] }>;
+  viewStream(app: string, method: string, args: unknown, options?: StreamOptions): AsyncGenerator<Uint8Array, StreamedView>;
+  apps: AppCallTransport['apps'] & {
+    publicViewRead(
+      args: { app: string; method: string; args?: string; minIndex?: number },
+      options?: { signal?: AbortSignal },
+    ): Promise<Blob>;
+  };
+}
 
 /** The app's methods: what `MeroSylenceClient` implements, for a test double to stand in for it. */
 export interface MeroSylenceApi {
@@ -552,10 +591,10 @@ export interface MeroSylenceApi {
   appendSegments(args: AppendSegmentsArgs, options?: CallOptions): Promise<AppendResult>;
   /** call `attachAudio`. */
   attachAudio(args: AttachAudioArgs, options?: CallOptions): Promise<MeetingView>;
-  /** view `audio`. */
-  audio(args: AudioArgs, options?: ViewOptions): Promise<null>;
-  /** call `audioPart`. */
-  audioPart(args: AudioPartArgs, options?: CallOptions): Promise<number>;
+  /** view `audio`; answers a stream, verified as it arrives. */
+  audio(args: AudioArgs, options?: StreamOptions): AsyncGenerator<Uint8Array, StreamedView>;
+  /** call `audioPart`; the bytes are the request's body. */
+  audioPart(args: AudioPartArgs, data: Uint8Array | Blob, options?: BodyCallOptions): Promise<number>;
   /** call `clearShareLink`. */
   clearShareLink(options?: CallOptions): Promise<string | null>;
   /** call `deleteMeeting`. */
@@ -637,10 +676,6 @@ export interface MeroSylenceRawApi {
   appendSegments(args: AppendSegmentsArgs, options?: CallOptions): Promise<CallAnswer<AppendResult>>;
   /** call `attachAudio`. */
   attachAudio(args: AttachAudioArgs, options?: CallOptions): Promise<CallAnswer<MeetingView>>;
-  /** view `audio`. */
-  audio(args: AudioArgs, options?: ViewOptions): Promise<ViewAnswer<null>>;
-  /** call `audioPart`. */
-  audioPart(args: AudioPartArgs, options?: CallOptions): Promise<CallAnswer<number>>;
   /** call `clearShareLink`. */
   clearShareLink(options?: CallOptions): Promise<CallAnswer<string | null>>;
   /** call `deleteMeeting`. */
@@ -730,8 +765,6 @@ export class MeroSylenceClient<T extends AppCallTransport = AppTransport> implem
       analyzeWithAi: (args, options = {}) => this.#call<number>('analyzeWithAi', args, options),
       appendSegments: (args, options = {}) => this.#call<AppendResult>('appendSegments', args, options),
       attachAudio: (args, options = {}) => this.#call<MeetingView>('attachAudio', args, options),
-      audio: (args, options = {}) => this.#view<null>('audio', args, options),
-      audioPart: (args, options = {}) => this.#call<number>('audioPart', args, options),
       clearShareLink: (options = {}) => this.#call<string | null>('clearShareLink', {}, options),
       deleteMeeting: (args, options = {}) => this.#call<DeleteResult>('deleteMeeting', args, options),
       dropSegments: (args, options = {}) => this.#call<DropResult>('dropSegments', args, options),
@@ -795,6 +828,33 @@ export class MeroSylenceClient<T extends AppCallTransport = AppTransport> implem
     }
   }
 
+  async #callBody<R>(this: MeroSylenceClient<AppBytesTransport>, method: string, args: object, data: Uint8Array | Blob, options: BodyCallOptions): Promise<CallAnswer<R>> {
+    try {
+      const { result, index = 0, events = [] } = await this.#client.callWithBody(this.#app, method, args, data, options);
+      return { result: result as R, index, events: events as AppEvent[] };
+    } finally {
+      await this.#after?.();
+    }
+  }
+
+  async *#stream(this: MeroSylenceClient<AppBytesTransport>, method: string, args: object, options: StreamOptions): AsyncGenerator<Uint8Array, StreamedView> {
+    try {
+      return yield* this.#client.viewStream(this.#app, method, args, options);
+    } finally {
+      await this.#after?.();
+    }
+  }
+
+  async #publicRead(this: MeroSylenceClient<AppBytesTransport>, method: string, args: object, options: StreamOptions): Promise<Blob> {
+    const { minIndex, signal } = options;
+    const request = { app: this.#app, method, args: JSON.stringify(args), ...(minIndex === undefined ? {} : { minIndex }) };
+    try {
+      return await this.#client.apps.publicViewRead(request, signal === undefined ? {} : { signal });
+    } finally {
+      await this.#after?.();
+    }
+  }
+
   /** call `addAction`. */
   async addAction(args: AddActionArgs, options: CallOptions = {}): Promise<string> {
     return (await this.#call<string>('addAction', args, options)).result;
@@ -815,16 +875,14 @@ export class MeroSylenceClient<T extends AppCallTransport = AppTransport> implem
     return (await this.#call<MeetingView>('attachAudio', args, options)).result;
   }
 
-  /** view `audio`. */
-  async audio(args: AudioArgs, options: ViewOptions = {}): Promise<null> {
-    return (await this.#view<null>('audio', args, options)).result;
+  /** view `audio`; answers a stream, verified as it arrives. */
+  audio(this: MeroSylenceClient<AppBytesTransport>, args: AudioArgs, options: StreamOptions = {}): AsyncGenerator<Uint8Array, StreamedView> {
+    return this.#stream('audio', args, options);
   }
-
-  /** call `audioPart`. */
-  async audioPart(args: AudioPartArgs, options: CallOptions = {}): Promise<number> {
-    return (await this.#call<number>('audioPart', args, options)).result;
+  /** call `audioPart`; the bytes are the request's body. */
+  async audioPart(this: MeroSylenceClient<AppBytesTransport>, args: AudioPartArgs, data: Uint8Array | Blob, options: BodyCallOptions = {}): Promise<number> {
+    return (await this.#callBody<number>('audioPart', args, data, options)).result;
   }
-
   /** call `clearShareLink`. */
   async clearShareLink(options: CallOptions = {}): Promise<string | null> {
     return (await this.#call<string | null>('clearShareLink', {}, options)).result;

@@ -156,6 +156,7 @@
     },
     "audio": {
       "allowSystem": false,
+      "answersStream": true,
       "confirm": false,
       "doc": "The meeting's recording as one stream of bytes (its parts in order). On a\nsession opened on Sylence's own page the node serves it only while the\nworkspace's bytes egress is on.",
       "kind": "view",

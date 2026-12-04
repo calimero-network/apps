@@ -1375,6 +1375,7 @@ impl Sylence {
     /// session opened on Sylence's own page the node serves it only while the
     /// workspace's bytes egress is on.
     #[app::view]
+    #[app::answers_stream]
     pub fn audio(&self, meeting_id: String) -> app::Result<()> {
         let _ = me()?;
         let row = self.meeting(&meeting_id)?;

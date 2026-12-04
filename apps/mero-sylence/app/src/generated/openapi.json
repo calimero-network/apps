@@ -4358,6 +4358,13 @@
                 "schema": {
                   "$ref": "#/components/schemas/AudioResponse"
                 }
+              },
+              "application/vnd.calimero.stream": {
+                "schema": {
+                  "contentMediaType": "application/vnd.calimero.stream",
+                  "format": "binary",
+                  "type": "string"
+                }
               }
             },
             "description": "The method ran."
@@ -4392,6 +4399,7 @@
           "view"
         ],
         "x-calimero-method": {
+          "answersStream": true,
           "confirm": false,
           "kind": "view",
           "public": false
@@ -4406,6 +4414,25 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/app"
+          },
+          {
+            "description": "The call's args: base64url of their JSON, at most 8 KiB (`400 BAD_ARGS_HEADER`). Only with a byte body.",
+            "in": "header",
+            "name": "x-calimero-args",
+            "required": false,
+            "schema": {
+              "maxLength": 8192,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The call's idempotency key, as `idempotencyKey` is in the JSON body. Only with a byte body.",
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -4413,6 +4440,12 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/AudioPartRequest"
+              }
+            },
+            "application/octet-stream": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
               }
             }
           },
@@ -4459,6 +4492,7 @@
           "call"
         ],
         "x-calimero-method": {
+          "acceptsBody": true,
           "confirm": false,
           "kind": "call",
           "public": false
