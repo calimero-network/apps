@@ -47,6 +47,7 @@ import { RegenerateActions } from "./RegenerateActions";
 import { ConversationCharts } from "./ConversationCharts";
 import { ShareDialog } from "./ShareDialog";
 import { PlaybackOff } from "./PlaybackOff";
+import { useApprovesOnPage } from "./useShareConsent";
 import { faceInitials, isOutdatedWorkspace, selectLine, type SourceLine } from "./lib/share";
 import "./meeting.css";
 import "./share.css";
@@ -285,6 +286,7 @@ export function MeetingBody({
   // Whether this workspace can share yet: read once someone starts picking lines.
   const [shareState, setShareState] = useState<"on" | "off" | "old" | null>(null);
   const wantsToShare = selecting || textPick !== null;
+  const approvesOnPage = useApprovesOnPage();
   useEffect(() => {
     if (!wantsToShare || shareState !== null || !shareWorkspace) return;
     let live = true;
@@ -713,23 +715,28 @@ export function MeetingBody({
           )}
           {wantsToShare && shareState && shareState !== "on" && (
             <p className="share-setup" role="note" data-testid="share-setup">
-              {shareState === "old" ? (
-                <>
-                  <b>This workspace runs an older Sylence.</b> Update it once under People → Updates (or from the Share dialog) before lines can be
-                  shared.
-                </>
-              ) : isOwner ? (
-                <>
-                  <b>Public sharing is off in this workspace.</b> Before the first share, turn it on once: press Share, then{" "}
-                  <b>Turn on public sharing</b> and confirm with your passkey. That makes the workspace&apos;s public link; after that anyone in
-                  the workspace can share lines.
-                </>
-              ) : (
-                <>
-                  <b>Public sharing is off in this workspace.</b> Its owner turns it on once (Share → <b>Turn on public sharing</b>); until then
-                  lines can&apos;t be shared.
-                </>
-              )}
+              <span className="share-setup-icon" aria-hidden="true">
+                <Icon name="info" size={16} />
+              </span>
+              <span>
+                {shareState === "old" ? (
+                  <>
+                    <b>This workspace runs an older Sylence.</b> Update it once under People → Updates (or from the Share dialog) before lines
+                    can be shared.
+                  </>
+                ) : isOwner ? (
+                  <>
+                    <b>Public sharing is off in this workspace.</b> Before the first share, turn it on once: press Share, then{" "}
+                    <b>Turn on public sharing</b> and {approvesOnPage ? "approve it on the Calimero page" : "confirm with your passkey"}. That
+                    makes the workspace&apos;s public link; after that anyone in the workspace can share lines.
+                  </>
+                ) : (
+                  <>
+                    <b>Public sharing is off in this workspace.</b> Its owner turns it on once (Share → <b>Turn on public sharing</b>); until
+                    then lines can&apos;t be shared.
+                  </>
+                )}
+              </span>
             </p>
           )}
           {/* Stays mounted once the lines are named, to say so; it hides itself when there is nothing to do. */}
