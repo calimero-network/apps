@@ -917,18 +917,25 @@
   color: var(--p-coral);
 }
 
-/* pricing: the tiers (tiers.css), then the questions */
-.lp-head.lp-head-center {
-  margin-inline: auto;
+/* pricing: the tiers and explainers (tiers.css) */
+.lp-pricing-inner {
+  display: grid;
+  gap: 28px;
+}
+.lp-pricing-head .lp-h2 {
+  font-size: clamp(40px, 6vw, 72px);
+  letter-spacing: -0.045em;
+}
+.lp-pricing-links {
+  margin: 0;
   text-align: center;
+  font-size: 14px;
+  color: var(--lp-text-2);
 }
-.lp-head.lp-head-center .lp-p {
-  margin-inline: auto;
+.lp-pricing-links a {
+  color: var(--lp-text);
 }
-#pricing .tiers-wrap {
-  margin-top: 8px;
-}
-#pricing .lp-faq {
+.lp-faq {
   max-width: 880px;
   margin-inline: auto;
 }

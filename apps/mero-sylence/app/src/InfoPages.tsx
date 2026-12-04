@@ -1,7 +1,7 @@
 import { useEffect, type ReactNode } from "react";
 import { REPO_URL } from "./Landing";
 import { CALLS_PER_PACK, PACK_PRICE_CENTS, dollars } from "./lib/billing";
-import { PricingTiers } from "./PricingTiers";
+import { PricingPage } from "./PricingTiers";
 import type { Doc } from "./route";
 
 export type InfoDoc = Doc;
@@ -40,10 +40,15 @@ function usePageTitle(title: string) {
 
 /** FAQ, pricing, privacy policy, terms of service or refund policy, in the landing page's frame. */
 export function InfoPage({ doc }: { doc: InfoDoc }) {
+  if (doc === "pricing") return <PricingPage />;
+  return <InfoDocPage doc={doc} />;
+}
+
+function InfoDocPage({ doc }: { doc: InfoDoc }) {
   const meta = INFO_DOCS.find((d) => d.doc === doc)!;
   usePageTitle(meta.title);
   return (
-    <article className={`info${doc === "pricing" ? " wide" : ""}`} aria-labelledby="info-title" data-testid={`info-${doc}`}>
+    <article className="info" aria-labelledby="info-title" data-testid={`info-${doc}`}>
       <nav className="info-tabs" aria-label="Help and legal">
         {INFO_DOCS.map((d) => (
           <a key={d.doc} href={`#/${d.doc}`} aria-current={d.doc === doc ? "page" : undefined}>
@@ -52,7 +57,6 @@ export function InfoPage({ doc }: { doc: InfoDoc }) {
         ))}
       </nav>
       {doc === "faq" && <Faq />}
-      {doc === "pricing" && <Pricing />}
       {doc === "privacy" && <Privacy />}
       {doc === "terms" && <Terms />}
       {doc === "refunds" && <Refunds />}
@@ -274,170 +278,6 @@ function Faq() {
   );
 }
 
-/** Free and Cloud AI, side by side: what each does, and where. */
-const COMPARE: { row: string; free: string; cloud: string }[] = [
-  { row: "Where it runs", free: "On your computer", cloud: "In the cloud" },
-  { row: "Download", free: "The models, once", cloud: "Nothing" },
-  { row: "Works on", free: "A recent laptop or desktop", cloud: "Any laptop or desktop" },
-  { row: "Transcripts", free: "Yes", cloud: "Yes" },
-  { row: "Summaries and action items", free: "Yes", cloud: "Yes" },
-  { row: "People insights", free: "Yes", cloud: "Yes" },
-  { row: "Analyze a call again", free: "Free", cloud: "Free, no extra call" },
-  { row: "Calls", free: "Unlimited", cloud: `${PACK} for ${PRICE}` },
-  { row: "Renews", free: "Nothing to renew", cloud: "Never" },
-];
-
-const UNLOCKS: { title: string; text: string; icon: ReactNode }[] = [
-  {
-    title: "Transcription in the cloud",
-    text: "Calls become text without a model on your computer. Nothing to download, nothing slowing your laptop down.",
-    icon: <path d="M7 18a4 4 0 0 1-.6-7.95A5.5 5.5 0 0 1 17 9.5a3.5 3.5 0 0 1 .5 6.97V18H7Z" />,
-  },
-  {
-    title: "Analysis by Cloud AI",
-    text: "A summary, key points, action items and notes on each person, written for every call.",
-    icon: <path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z" />,
-  },
-  {
-    title: "Any computer",
-    text: "Old or new, any laptop or desktop where Chrome, Brave or Edge runs.",
-    icon: <path d="M4 6h16v10H4zM2 19h20" />,
-  },
-  {
-    title: "Private where it's kept",
-    text: "Results are saved to your workspace, sealed, where only its members can read them.",
-    icon: <path d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3" />,
-  },
-];
-
-const STEPS = [
-  `Buy ${PACK} for ${PRICE} on your Profile, under Plan.`,
-  "Each meeting Cloud AI transcribes and analyzes uses one call, whatever its length.",
-  "Analyzing a meeting again, or regenerating its notes, is free.",
-  `When the calls are used up, Cloud AI pauses. Buy ${CALLS_PER_PACK} more to continue.`,
-];
-
-const PRICING_QA: { q: string; a: ReactNode }[] = [
-  {
-    q: "Is it a subscription?",
-    a: <p>No. You pay once for {PACK} and nothing renews. You are never charged again unless you buy another pack.</p>,
-  },
-  {
-    q: "What happens when my calls run out?",
-    a: <p>Cloud AI pauses until you buy more. Your meetings stay in your workspace, and the free plan keeps working.</p>,
-  },
-  {
-    q: "How do I pay?",
-    a: (
-      <p>
-        By card through Stripe: Visa, Mastercard, American Express, Discover, Apple Pay and Google Pay. Paying with
-        USDC, Bitcoin and Ethereum is coming soon.
-      </p>
-    ),
-  },
-  {
-    q: "Can I get a refund?",
-    a: (
-      <p>
-        No, purchases are final, so start on the free plan first. See the <a href="#/refunds">refund policy</a>.
-      </p>
-    ),
-  },
-];
-
-function Chevron() {
-  return (
-    <svg className="faq-chev" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
-      <path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-function Pricing() {
-  return (
-    <>
-      <Head
-        eyebrow="Pricing"
-        title="Simple pricing, per call"
-        lede={`Free on your own computer, forever. Or ${PACK} for ${PRICE} with Cloud AI: nothing to download, nothing that renews.`}
-      />
-      <PricingTiers />
-
-      <section className="price-section" aria-labelledby="unlocks-title">
-        <h2 id="unlocks-title">What Cloud AI unlocks</h2>
-        <div className="unlocks">
-          {UNLOCKS.map((u) => (
-            <div key={u.title} className="unlock">
-              <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-                {u.icon}
-              </svg>
-              <h3>{u.title}</h3>
-              <p>{u.text}</p>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <section className="price-section" aria-labelledby="how-title">
-        <h2 id="how-title">How it works</h2>
-        <ol className="price-steps">
-          {STEPS.map((step, i) => (
-            <li key={step}>
-              <span className="price-step-n" aria-hidden="true">
-                {i + 1}
-              </span>
-              <p>{step}</p>
-            </li>
-          ))}
-        </ol>
-      </section>
-
-      <section className="price-section" aria-labelledby="compare-title">
-        <h2 id="compare-title">Compare</h2>
-        <div className="compare-wrap">
-          <table className="compare">
-            <thead>
-              <tr>
-                <th scope="col" aria-label="Feature" />
-                <th scope="col">Free</th>
-                <th scope="col">Cloud AI</th>
-              </tr>
-            </thead>
-            <tbody>
-              {COMPARE.map((r) => (
-                <tr key={r.row}>
-                  <th scope="row">{r.row}</th>
-                  <td>{r.free}</td>
-                  <td>{r.cloud}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      <section className="price-section" aria-labelledby="qa-title">
-        <h2 id="qa-title">Questions</h2>
-        <div className="faq">
-          {PRICING_QA.map((item) => (
-            <details key={item.q} className="faq-item">
-              <summary>
-                <span>{item.q}</span>
-                <Chevron />
-              </summary>
-              <div className="faq-a">{item.a}</div>
-            </details>
-          ))}
-        </div>
-        <p className="price-foot">
-          Buying is covered by the <a href="#/terms">terms of service</a> and the <a href="#/refunds">refund policy</a>.
-          More in the <a href="#/faq">FAQ</a>.
-        </p>
-      </section>
-    </>
-  );
-}
-
 function Privacy() {
   return (
     <>
@@ -523,8 +363,9 @@ function Terms() {
       <div className="prose">
         <h2>The service</h2>
         <p>
-          Sylence is a browser extension and web page by Calimero that turns calls you record into transcripts, notes
-          and action items, saved to a workspace on Calimero. By installing the extension, using the page or buying
+          Sylence is a browser extension and web page by Calimero Limited (&ldquo;Calimero&rdquo;), a company registered
+          in the United Kingdom, that turns calls you record into transcripts, notes and action items, saved to a
+          workspace on Calimero. By installing the extension, using the page or buying
           calls, you agree to these terms, the <a href="#/privacy">privacy policy</a> and the{" "}
           <a href="#/refunds">refund policy</a>.
         </p>
@@ -533,6 +374,13 @@ function Terms() {
           The free plan runs on your own computer and has no charge. The Cloud AI plan is sold in packs of {PACK} for{" "}
           {PRICE}, plus any tax that applies where you live. A call is one meeting transcribed and analyzed by Cloud AI,
           whatever its length; analyzing the same meeting again doesn&apos;t use another call.
+        </p>
+        <h2 id="tax">Who sells Sylence, prices and tax</h2>
+        <p>
+          Sylence and Cloud AI calls are sold by Calimero Limited, a company registered in the United Kingdom. Prices are
+          shown in US dollars and don&apos;t include VAT or other sales taxes. Any tax that applies is worked out from
+          your billing address and added at checkout, where you see the full amount before you pay. If you buy for a
+          business, you can add your VAT or tax number at checkout, and your receipt shows the tax charged.
         </p>
         <h2>Payment, no renewal</h2>
         <p>

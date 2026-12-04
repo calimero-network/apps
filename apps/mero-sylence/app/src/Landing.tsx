@@ -7,8 +7,7 @@ import {
 } from "react";
 
 import { PRODUCT } from "./session";
-import { CALLS_PER_PACK, PACK_PRICE_CENTS, dollars } from "./lib/billing";
-import { PricingTiers } from "./PricingTiers";
+import { PricingExplainers, PricingTiers } from "./PricingTiers";
 import "./landing.css";
 
 export const REPO_URL =
@@ -1058,32 +1057,12 @@ function SectionDots() {
   );
 }
 
-/** What the Pricing section answers, in order. */
-const PRICING_FAQ: readonly { q: string; a: string }[] = [
-  {
-    q: "Is it a subscription?",
-    a: `No. You pay ${dollars(PACK_PRICE_CENTS)} once for ${CALLS_PER_PACK} calls, and nothing renews. Buy another ${CALLS_PER_PACK} whenever you need them.`,
-  },
-  {
-    q: "What happens when my calls run out?",
-    a: "Cloud AI pauses until you buy more. Your meetings stay in your workspace, and the free plan keeps working on your own computer.",
-  },
-  {
-    q: "Can I analyze the same call again?",
-    a: "Yes. Analyzing a call again, or regenerating its notes, doesn't use another call.",
-  },
-  {
-    q: "Can I get a refund?",
-    a: "No. Purchases are final, so start on the free plan and buy calls when you know you want them.",
-  },
-];
-
 /** Free on your own computer, or calls analyzed by Cloud AI. Near the end of the landing. */
 function Pricing({ cta, onStart }: { cta: string; onStart?: () => void }) {
   return (
-    <section id="pricing" className="lp-sect lp-band soft" aria-labelledby="pricing-title">
-      <div className="lp-inner">
-        <Reveal className="lp-head lp-head-center">
+    <section id="pricing" className="lp-sect lp-band soft lp-pricing" aria-labelledby="pricing-title">
+      <div className="lp-inner lp-pricing-inner">
+        <Reveal className="lp-pricing-head">
           <span className="lp-eyebrow">Pricing</span>
           <h2 id="pricing-title" className="lp-h2">
             Want to try it out?
@@ -1093,17 +1072,10 @@ function Pricing({ cta, onStart }: { cta: string; onStart?: () => void }) {
           </p>
         </Reveal>
         <PricingTiers onStart={onStart} startLabel={cta} />
-        <dl className="lp-faq">
-          {PRICING_FAQ.map((f) => (
-            <div key={f.q}>
-              <dt>{f.q}</dt>
-              <dd>{f.a}</dd>
-            </div>
-          ))}
-        </dl>
+        <PricingExplainers />
         <p className="lp-pricing-links">
-          <a href="#/faq">FAQ</a> · <a href="#/refunds">Refund policy</a> · <a href="#/terms">Terms of service</a> ·{" "}
-          <a href="#/privacy">Privacy policy</a>
+          <a href="#/pricing">Compare plans</a> · <a href="#/faq">FAQ</a> · <a href="#/refunds">Refund policy</a> ·{" "}
+          <a href="#/terms">Terms of service</a>
         </p>
       </div>
     </section>
