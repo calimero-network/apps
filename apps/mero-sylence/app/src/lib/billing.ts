@@ -10,8 +10,8 @@
  * Everything here is behind `VITE_SYLENCE_BILLING` (off by default): with it off,
  * {@link billing} answers `null` and Cloud AI behaves exactly as before.
  *
- * The balance and the packs come from Calimero Cloud's app billing API (the contract is
- * in `apps/mero-sylence/PRICING.md`), at `VITE_SYLENCE_BILLING_API`. Until that API
+ * The balance and the packs come from Calimero Cloud's app billing API, at
+ * `VITE_SYLENCE_BILLING_API`. Until that API
  * exists, a build with the flag and no API URL uses {@link mockBilling}: a local,
  * pretend balance kept in this browser. **MOCK: it takes no money and protects
  * nothing.**
@@ -55,8 +55,7 @@ export const MAX_PEOPLE = 50;
 
 /**
  * What one Cloud AI run costs in credits: by transcript length, plus one credit for each
- * person past six. Up to 30 minutes 5, up to 60 minutes 8, longer 10 (the node sends at
- * most 48 KB of transcript per request, so longer meetings cost no more to run).
+ * person past six. Up to 30 minutes 5, up to 60 minutes 8, longer 10.
  */
 export function runCredits({ minutes, people }: RunShape): number {
   const base = minutes <= 30 ? 5 : minutes <= 60 ? 8 : 10;
@@ -178,7 +177,7 @@ function idempotencyKey(): string {
   return c?.randomUUID ? c.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
-/** The real client, against the contract in PRICING.md. */
+/** The real client, against the billing API. */
 export function httpBilling(base: string, fetcher: typeof fetch = (...a) => fetch(...a)): BillingClient {
   const call = async (path: string, init: RequestInit = {}) => {
     const token = authToken();

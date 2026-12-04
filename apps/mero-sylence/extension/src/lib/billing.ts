@@ -4,7 +4,7 @@
  * Behind the build-time flag `VITE_SYLENCE_BILLING` (off by default), as in the web
  * app (app/src/lib/billing.ts): with it off nothing here is shown and Cloud AI works
  * as before. The balance comes from Calimero Cloud's app billing API
- * (`VITE_SYLENCE_BILLING_API`, contract in apps/mero-sylence/PRICING.md), asked with
+ * (`VITE_SYLENCE_BILLING_API`), asked with
  * the signed-in session. Credits are bought on the web app's Plan & credits page
  * (`#/credits`), which the extension opens.
  *
