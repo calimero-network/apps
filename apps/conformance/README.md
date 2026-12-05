@@ -64,7 +64,7 @@ row that is not as expected.
 | `CONFORMANCE_NODES` | merod local's `127.0.0.1:2501-2503` | the cluster's nodes, comma-separated |
 | `CONFORMANCE_ORIGIN` | `http://localhost:5173` | the origin the software passkeys answer for: one the cluster trusts |
 
-**Every write lands on the cluster**: accounts, an org, apps, packages, blobs.
+**Every write lands on the cluster**: accounts, an org, apps, packages, files.
 The run cleans up what it can (apps, teams, the org, the package), but the
 accounts stay. Point it only at a cluster you mean to test.
 
@@ -98,7 +98,7 @@ an **outsider** (node 3, in no org), an **anonymous** client and an **API key**.
 | access | outsider view/call refused, anonymous refused, an open team's app reached by inheritance, an invite-only team's app refused, `setAccess` with `grants` (an account: the outsider, still refused without guests; `anyone`: the signed-in outsider reads it, while an anonymous caller is refused even a public method, as `anyone` admits signed-in accounts only, core#5194), `createApiKey` (412; read-only for one app), `listApiKeys`, an API key's view (acts as A) and write (refused), `revokeApiKey` |
 | members | `setMember` (promote, demote), `setTeamMember` (member → reaches the team's app; lead + capabilities; read-only → its write refused), `setCapabilities` (on a team; org-wide), `removeTeamMember` |
 | events, presence | each account's stream hears the other's writes, a new stream replays from index 0; `publishPresence`, `presence`, `presenceStream` (snapshot first), retract |
-| blobs | `uploadBlob`, `blobInfo`, `listBlobs` (the upload is listed), `downloadBlob` (A by hex id, B by base58 id), refused through another app, `deleteBlob`, `blobInfo` after it. A component app's blobs are its own host records since core 1.0.0-rc.8 (R8, core #4815); rc.7 refused them (`409 NOT_SUPPORTED`), which `BLOBS` in `matrix.ts` can be set back to for a node without them |
+| files | `callWithBody` (`putFile`: the bytes as the call's body), `viewStream` (`getFile`: A, then B, read back whole), another app's file (`NotFound`), a body sent to a method that takes none (`NO_BODY_EXPECTED`). Core 1.0.0-rc.41 removed an app's blob routes (upload, list, info, download, delete) for these |
 | upgrades, releases | `upgradeApp` (412; to 0.0.1, state kept), `listApps` at 0.0.1, `upgradeOrg`, `upgradeRun` until finished, `retryUpgradeRun` (nothing left), `releaseRules`, `pendingApprovals`, `appsReport`, `approveRelease` (org, account, withdrawn; a member without the capability refused), `approveOutbound` |
 | teardown | `transferApp`, B leaves (`removeMember` itself) and is cut off, `deleteApp` ×5, `getApp` refused, `deleteTeam` (with its sub-team), `deleteOrg` (412; done; `getOrg` refused), `uninstallPackage`, `signOut`, `signOutEverywhere` (another device's session ends) |
 
@@ -116,7 +116,7 @@ core's `calimero-bundle` signs. A development cluster takes any signer.
 | Groups | `createGroupInNamespace` (open, restricted), `listSubgroups`, `listGroupMembers`, `getMemberCapabilities`, `setDefaultCapabilities`, `setSubgroupVisibility`, `setGroupMetadata`, `setMemberMetadata`, `reparentGroup`, `addGroupMembers`, `updateMemberRole`, `setMemberCapabilities`, `removeGroupMembers`, `joinSubgroupInheritance`, `leaveGroup`, `deleteGroup` | teams: `createTeam` (`everyone` / `invite`), `getTeam` and `getOrg` (members, capabilities), `setCapabilities` (default; member; member on a team), `updateTeam` (join, metadata, name, parent), `setMemberMetadata`, `setTeamMember` (add, role, lead, capabilities), `setMember` (org role), `removeTeamMember`, inherited reach of an open team, `deleteTeam` |
 | Contexts | `createContext`, `getContexts`, `getContext`, `getContextGroup`, `setContextMetadata`, `joinContext`, `leaveContext`, `detachContextFromGroup`, `deleteContext` | apps: `createApp` (`{ org }`, team access), `listApps`, `getApp` (owner, org), `setAppMetadata`, reached through the org (no join), `setAccess`, `transferApp`, `deleteApp` |
 | RPC writes | `set`/`get`, `set_user_simple`/`get_user_simple(_for)`, `add_frozen`/`get_frozen`, `authored_insert`/`authored_get_owner`, `authored_vec_push`/`authored_vec_get_owner`, `shared_set`/`shared_get` | the same methods on this app's contract, camelCase, as A and B; plus idempotency, stale views, `callConfirmed`, typed errors, a trap |
-| Blobs | `uploadBlob` (announced to a context), `getBlobInfo`, `getBlob`, `deleteBlob` | `uploadBlob(app)`, `blobInfo`, `listBlobs`, `downloadBlob`, `deleteBlob` (component apps have blobs since core 1.0.0-rc.8) |
+| Blobs | `uploadBlob` (announced to a context), `getBlobInfo`, `getBlob`, `deleteBlob` | `callWithBody` to a method that accepts a body, `viewStream` from a view that answers a stream (blob routes removed in core 1.0.0-rc.41) |
 | Events | SSE subscription per context (`useSubscription`) | `events(app, from)` per account |
 | Presence | `ephemeral` publish/subscribe (`useEphemeral`) | `publishPresence`, `presence`, `presenceStream` |
 | Aliases | context, application and device aliases: create, lookup, list, delete | app aliases per account: `setAlias`, `alias`, `aliases`, `deleteAlias` |
@@ -139,7 +139,7 @@ core's `calimero-bundle` signs. A development cluster takes any signer.
 | `getMigrationStatus`, `getCascadeStatus` | an upgrade's outcome is the `upgradeApp` answer itself, or the `upgradeRun`; the component SDK has no migrations yet (`#[app::migrate]`) |
 | `getTeeAdmissionPolicy`, `setTeeAdmissionPolicy` | admission is the cluster's: the client verifies each node's attestation itself, and an org approves releases (`approveRelease`) instead of setting measurements |
 | device aliases, `listAccountDevices`, `revokeAccountDevice` | no devices: an account's credentials are its passkeys (and API keys), managed with the rows above |
-| a blob announced to a context | a blob belongs to an app; another app is refused it (a row checks that) |
+| a blob announced to a context | a file belongs to an app; another app does not see it (a row checks that) |
 
 ## The contract (`logic/`)
 
@@ -159,8 +159,8 @@ calls. Same methods, arguments and events; what a client sees differently:
 | authored entries | per-owner `AuthoredMap` / `AuthoredVector`, enforced when a signed delta is applied | a map keyed by `(key, author)` and a vector of `{ value, owner }`, enforced by the method: changing another's entry is `NotAuthor { key }` / `NotItemOwner { index }` | one log, no deltas to verify |
 | `authored_get_owner` with two authors | the first by entry id | the first by account id | rows are ordered by key |
 | events | before the write | after it, to everyone the app reaches; `UserSimpleSet { account, value }` (v1 `executor_id`), `AuthoredVecPushed { index, value, owner }` (v1 `entry_id`) | an event describes a write that happened; ids are accounts and positions |
-| new | — | `confirmedSet` (`#[app::confirm]`), `publicGet` (`#[app::public]`), `getResult` (typed error), `getUnchecked` (trap), `authoredUpdate`, `authoredRemove`, `authoredVecUpdate`, `authoredVecLen`, `sharedAddWriter`, `sharedGetWriters`, `len`, `remove` | the 1.0 call kinds the matrix checks, and each author/writer check from both sides |
-| left out | blobs, private storage, CRDT counters/registers/RGA, handlers, xcall, sorted maps | — | the 1.0 matrix checks the client; the component SDK has no blobs, private storage or handlers in a contract yet (docs/COMPONENT-APPS.md) |
+| new | — | `confirmedSet` (`#[app::confirm]`), `publicGet` (`#[app::public]`), `getResult` (typed error), `getUnchecked` (trap), `authoredUpdate`, `authoredRemove`, `authoredVecUpdate`, `authoredVecLen`, `sharedAddWriter`, `sharedGetWriters`, `len`, `remove`, `putFile` (`#[app::accepts_body]`), `getFile` (`#[app::answers_stream]`) | the 1.0 call kinds the matrix checks, and each author/writer check from both sides |
+| left out | private storage, CRDT counters/registers/RGA, handlers, xcall, sorted maps | — | the 1.0 matrix checks the client; the component SDK has no private storage or handlers in a contract yet (docs/COMPONENT-APPS.md) |
 
 `scenarios/storage-kinds.json` is the 0.x matrix's RPC rows as two accounts
 (what `p:start`, `s:join` and `p:members` wrote and read back);

@@ -62,8 +62,15 @@ describe("the frontend covers the contract", () => {
       sent.set(method, Object.keys(args as object).sort());
       return Promise.resolve({ index: 1, result: null, events: [] });
     };
+    // A byte-body call (`uploadBlob`) and a stream view (`blob`) send their args the same way.
+    const callWithBody = vi.fn((app: string, method: string, args: unknown) => record(app, method, args));
+    const viewStream = vi.fn(async function* (app: string, method: string, args: unknown) {
+      await record(app, method, args);
+      yield new Uint8Array(0);
+      return { size: 0, sha256: "" };
+    });
     setConnection({
-      client: withRoutes({ call: vi.fn(record), view: vi.fn(record) }) as never,
+      client: Object.assign(withRoutes({ call: vi.fn(record), view: vi.fn(record) }), { callWithBody, viewStream }) as never,
       appId: "app-1",
       org: null,
       accountId: "acct",

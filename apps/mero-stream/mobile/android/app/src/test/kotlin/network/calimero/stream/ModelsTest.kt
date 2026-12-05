@@ -20,7 +20,7 @@ import network.calimero.stream.app.CallModel
 import network.calimero.stream.app.InvitationLanding
 import network.calimero.stream.app.RoomSummary
 import network.calimero.stream.app.RoomsModel
-import network.calimero.stream.app.StreamSummary
+import network.calimero.stream.app.StreamInfo
 import network.calimero.stream.app.StreamsModel
 import network.calimero.stream.core.FrameReassembler
 import network.calimero.stream.core.LiveFrame
@@ -76,7 +76,7 @@ class StreamsModelTest {
             backend.rootContexts = mapOf("ns1" to listOf("c1"))
             val model = StreamsModel(backend)
             model.load()
-            assertEquals(listOf(StreamSummary("ns1", "Studio", 3, 1)), model.streams.value)
+            assertEquals(listOf(StreamInfo("ns1", "Studio", 3, 1)), model.streams.value)
             assertNull(model.error.value)
         }
 
@@ -93,18 +93,18 @@ class StreamsModelTest {
         runTest {
             val backend = InMemoryAppBackend()
             val model = StreamsModel(backend)
-            val link = model.inviteLink(StreamSummary("0a".repeat(32), "Studio"))!!
+            val link = model.inviteLink(StreamInfo("0a".repeat(32), "Studio"))!!
             assertTrue(link.startsWith("https://links.calimero.network/com.calimero.mero-stream/join?invitation="))
             val invitation = StreamInvitation.parse(link)!!
             assertEquals(StreamInvitation.Kind.NAMESPACE, invitation.kind)
             assertEquals("Studio", invitation.namespaceName)
-            assertEquals(InvitationLanding.Stream(StreamSummary(invitation.namespaceId, "Studio")), model.join(invitation))
+            assertEquals(InvitationLanding.Stream(StreamInfo(invitation.namespaceId, "Studio")), model.join(invitation))
             assertTrue("joinNamespace ${invitation.namespaceId}" in backend.log)
         }
 }
 
 class RoomsModelTest {
-    private val stream = StreamSummary("ns1", "Studio")
+    private val stream = StreamInfo("ns1", "Studio")
 
     @Test fun `creating a room makes an app instance in the stream's org`() =
         runTest {

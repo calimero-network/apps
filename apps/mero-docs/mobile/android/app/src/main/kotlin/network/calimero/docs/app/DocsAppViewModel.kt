@@ -29,6 +29,7 @@ import network.calimero.docs.BuildConfig
 import network.calimero.docs.core.BlobLoading
 import network.calimero.docs.core.DocTarget
 import network.calimero.docs.core.DocsFormat
+import network.calimero.docs.core.docsImage
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.io.IOException
 import kotlin.coroutines.cancellation.CancellationException
@@ -111,11 +112,11 @@ class DocsAppViewModel(
     private var activityPasskey: PasskeyProvider? = null
     private var mirror: Job? = null
 
-    /** Image bytes: a blob of the folder's docs app instance (`GET /apps/{app}/blobs/{id}`). */
+    /** Image bytes: a file of the folder's docs app instance, streamed by its `image` view. */
     val blobs =
         BlobLoading { id, appId ->
             val backend = _backend.value ?: throw IOException("Not signed in")
-            backend.getBlob(id, appId)
+            backend.docsImage(id, appId)
         }
 
     /** What this phone opened last, per workspace. */

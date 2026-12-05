@@ -43,13 +43,13 @@ enum AppConfig {
     }
 }
 
-/// Image bytes through the signed-in backend: a blob of the folder's docs app
-/// instance (`GET /apps/{app}/blobs/{id}` on Calimero 1.0).
+/// Image bytes through the signed-in backend: a file of the folder's docs app
+/// instance, streamed by its `image` view.
 struct SessionBlobs: BlobLoading {
     let backend: (any MeroAppBackend)?
 
     func blob(id: String, contextId: String) async throws -> Data {
         guard let backend else { throw URLError(.userAuthenticationRequired) }
-        return try await backend.getBlob(blobId: id, contextId: contextId)
+        return try await backend.docsImage(id: id, appId: contextId)
     }
 }

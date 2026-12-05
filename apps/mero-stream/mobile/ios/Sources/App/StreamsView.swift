@@ -149,7 +149,7 @@ struct StreamsView: View {
         await approvals.refresh(orgs: model.streams.map(\.id))
     }
 
-    private func invite(_ stream: StreamSummary) {
+    private func invite(_ stream: StreamInfo) {
         Haptics.tap()
         Task {
             if let url = await model.inviteLink(for: stream) { shared = SharedLink(url: url) }
@@ -158,7 +158,7 @@ struct StreamsView: View {
 }
 
 struct StreamRow: View {
-    let stream: StreamSummary
+    let stream: StreamInfo
 
     var body: some View {
         Card {

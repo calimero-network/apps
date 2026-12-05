@@ -40,16 +40,23 @@ public protocol BlobLoading: Sendable {
     func blob(id: String, contextId: String) async throws -> Data
 }
 
-/// Blobs through the signed-in backend: on Calimero 1.0, `GET /apps/{app}/blobs/{id}`.
+/// Blobs through the signed-in client: the contract's `blob` view, which answers
+/// the file's bytes as a stream (`CalimeroClient.viewStream`). `nil` (a backend
+/// with no client) draws placeholders.
 public struct BackendBlobs: BlobLoading {
-    public let backend: any MeroAppBackend
+    public let client: CalimeroClient?
 
-    public init(backend: any MeroAppBackend) {
-        self.backend = backend
+    public init(client: CalimeroClient?) {
+        self.client = client
     }
 
     public func blob(id: String, contextId: String) async throws -> Data {
-        try await backend.getBlob(blobId: id, contextId: contextId)
+        guard let client else { throw URLError(.resourceUnavailable) }
+        var bytes = Data()
+        for try await chunk in try await DesignClient(client: client, app: contextId).blob(id: id).bytes {
+            bytes.append(chunk)
+        }
+        return bytes
     }
 }
 

@@ -437,6 +437,43 @@ fn only_writers_set_the_shared_value() {
     );
 }
 
+// ── files ───────────────────────────────────────────────────────────────────
+
+#[test]
+fn a_file_is_a_call_body_and_streams_back() {
+    let mut t = app();
+    let bytes = b"conformance ".repeat(400);
+    assert_eq!(
+        t.as_("owner")
+            .call_with_body("putFile", json!({ "name": "f" }), &bytes)
+            .expect("putFile"),
+        json!(bytes.len().to_string())
+    );
+    // Any member reads it back whole.
+    t.as_("bob")
+        .view("getFile", json!({ "name": "f" }))
+        .expect("streamed");
+    assert_eq!(t.last_stream_bytes(), Some(bytes.clone()));
+
+    assert_eq!(
+        t.as_("owner").view("getFile", json!({ "name": "none" })),
+        Err(app_error("NotFound", json!({ "key": "none" })))
+    );
+    // Only `putFile` takes a body, and it needs one.
+    assert_eq!(
+        t.as_("owner")
+            .call_with_body("set", json!({ "key": "k", "value": "v" }), &bytes),
+        Err(Failure::Refused {
+            status: 400,
+            code: "NO_BODY_EXPECTED".to_owned(),
+        })
+    );
+    assert_eq!(
+        t.as_("owner").call("putFile", json!({ "name": "g" })),
+        Err(app_error("NoBody", json!({})))
+    );
+}
+
 // ── access and the wire ─────────────────────────────────────────────────────
 
 #[test]

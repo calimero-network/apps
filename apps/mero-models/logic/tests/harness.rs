@@ -23,18 +23,17 @@ const BOB: &str = "bob";
 const CAROL: &str = "carol";
 const GUEST: &str = "gus";
 
-/// How many blobs `app()` uploads: `blob(1)` to `blob(BLOBS)`.
+/// How many files `app()` puts in the app's store: `blob(1)` to `blob(BLOBS)`.
 const BLOBS: u8 = 4;
 
-/// The ids of the blobs `app()` uploads. A blob id is its content's SHA-256, so
+/// The ids of the files `app()` adds. A file id is its content's SHA-256, so
 /// they are the same in every `TestApp`.
 static BLOB_IDS: OnceLock<Vec<String>> = OnceLock::new();
 
-/// The id of blob `n` (1..=BLOBS), one the app holds: since core 1.0.0-rc.8
-/// (#4815) the runtime refuses a stored reference to a blob the app does not
-/// hold (`HostDenied`), so a made-up id no longer works.
+/// The id of file `n` (1..=BLOBS), one the app holds: a mesh or texture that
+/// names a file the app does not hold is refused, so a made-up id does not work.
 fn blob(n: u8) -> String {
-    BLOB_IDS.get().expect("app() uploads the blobs first")[usize::from(n) - 1].clone()
+    BLOB_IDS.get().expect("app() adds the files first")[usize::from(n) - 1].clone()
 }
 
 fn org() -> Org {
@@ -45,10 +44,8 @@ fn org() -> Org {
 }
 
 fn app() -> TestApp {
-    let mut t = common::app(org());
-    let ids: Vec<String> = (1..=BLOBS)
-        .map(|n| t.upload_blob(&[n], "model/gltf-binary"))
-        .collect();
+    let t = common::app(org());
+    let ids: Vec<String> = (1..=BLOBS).map(|n| t.add_file(&[n]).id()).collect();
     let _ = BLOB_IDS.set(ids);
     t
 }
@@ -402,6 +399,103 @@ fn a_blob_is_at_most_47_25_mib_and_named_by_lowercase_hex() {
 }
 
 #[test]
+fn a_file_is_sent_in_parts_and_read_back_whole() {
+    let mut t = app();
+    ok(t.as_(OWNER).call("grantEditor", json!({ "member": BOB })));
+    let first = vec![1_u8; 3_000];
+    let second = vec![2_u8; 1_000];
+    let a = ok(t.as_(BOB).call_with_body("putPart", json!({}), &first));
+    let b = ok(t.as_(BOB).call_with_body("putPart", json!({}), &second));
+    let (a, b) = (a.as_str().unwrap(), b.as_str().unwrap());
+    assert_eq!(a.len(), 64);
+    let id = format!("{a}+{b}");
+    ok(t.as_(BOB).call(
+        "putMesh",
+        json!({ "mesh": mesh("m", &id, 4_000), "now": now(1) }),
+    ));
+    let meshes = ok(t.as_(CAROL).view("listMeshes", json!({})));
+    assert_eq!(meshes[0]["blob_id"], json!(id));
+    // The mesh and its history row refer to the parts; the unused-part entries are gone.
+    assert_eq!(t.blob_refs(a), 2);
+    assert_eq!(t.blob_refs(b), 2);
+    let history = ok(t.as_(CAROL).view("listHistory", json!({ "assetId": "m" })));
+    assert_eq!(history[0]["blob_id"], json!(id));
+    assert_eq!(history[0]["current"], json!(true));
+
+    // Anyone the scene reaches reads it as one file.
+    ok(t.as_(CAROL).view("readBlob", json!({ "blobId": id })));
+    let mut whole = first.clone();
+    whole.extend_from_slice(&second);
+    assert_eq!(t.last_stream_bytes(), Some(whole));
+    ok(t.as_(CAROL).view("readBlob", json!({ "blobId": a })));
+    assert_eq!(t.last_stream_bytes(), Some(first));
+
+    // A one-part file keeps the id it had before rc.41: its SHA-256.
+    ok(t.as_(BOB).call(
+        "putTexture",
+        json!({ "texture": texture("t", "T", &blob(2)), "now": now(2) }),
+    ));
+    ok(t.as_(BOB).view("readBlob", json!({ "blobId": blob(2) })));
+    assert_eq!(t.last_stream_bytes(), Some(vec![2]));
+    // A guest is served the bytes only while the workspace's bytes egress is on.
+    assert!(t
+        .as_(GUEST)
+        .view("readBlob", json!({ "blobId": blob(2) }))
+        .is_err());
+    t.set_bytes_egress(true);
+    ok(t.as_(GUEST).view("readBlob", json!({ "blobId": blob(2) })));
+    assert_eq!(t.last_stream_bytes(), Some(vec![2]));
+}
+
+#[test]
+fn parts_are_checked() {
+    let mut t = app();
+    // Viewers send nothing.
+    assert_eq!(
+        code(
+            t.as_(CAROL)
+                .call_with_body("putPart", json!({}), &[1, 2, 3])
+        ),
+        "Forbidden"
+    );
+    assert_eq!(
+        code(t.as_(OWNER).call_with_body("putPart", json!({}), &[])),
+        "Invalid"
+    );
+    // A part the app does not hold, five parts, or a malformed one, is refused.
+    let unheld = "cd".repeat(32);
+    assert!(message(t.as_(OWNER).call(
+        "putMesh",
+        json!({ "mesh": mesh("m", &unheld, 10), "now": now(1) })
+    ))
+    .contains("send it with putPart first"));
+    let five = vec![blob(1); 5].join("+");
+    let bad_join = format!("{}+", blob(1));
+    for bad in [five, bad_join] {
+        assert_eq!(
+            code(t.as_(OWNER).call(
+                "putMesh",
+                json!({ "mesh": mesh("m", &bad, 10), "now": now(2) })
+            )),
+            "Invalid",
+            "{bad}"
+        );
+    }
+    assert_eq!(
+        code(t.as_(OWNER).view("readBlob", json!({ "blobId": unheld }))),
+        "Invalid"
+    );
+    // An account keeps at most 32 unused parts; past that its older ones go.
+    let first = ok(t.as_(OWNER).call_with_body("putPart", json!({}), &[200]));
+    let first = first.as_str().unwrap().to_owned();
+    for i in 0..32_u32 {
+        ok(t.as_(OWNER)
+            .call_with_body("putPart", json!({}), &i.to_be_bytes()));
+    }
+    assert_eq!(t.blob_refs(&first), 0);
+}
+
+#[test]
 fn textures_are_listed_by_name_versioned_and_deleted() {
     let mut t = app();
     ok(t.as_(OWNER).call(
@@ -458,7 +552,7 @@ fn textures_are_listed_by_name_versioned_and_deleted() {
 fn the_history_view_keeps_the_newest_500() {
     let mut t = app();
     for i in 0..503_u64 {
-        let id = t.upload_blob(&(i + 1).to_be_bytes(), "model/gltf-binary");
+        let id = t.add_file(&(i + 1).to_be_bytes()).id();
         ok(t.as_(OWNER).call(
             "putMesh",
             json!({ "mesh": mesh("m", &id, 10), "now": now(i) }),

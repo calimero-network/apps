@@ -109,8 +109,8 @@ export function FileShareDemo() {
         }}
       >
         <strong style={{ color: "var(--color-brand-600)" }}>How it works:</strong>{" "}
-        <code>client.uploadBlob(app, bytes)</code> → <code>upload_file(name, blob_id, …)</code> records it →
-        another account lists it and calls <code>client.downloadBlob(app, id)</code>
+        <code>uploadBlob</code> (the bytes as the call&apos;s body) → <code>upload_file(name, blob_id, …)</code> records it →
+        another account lists it and calls the <code>blob(id)</code> stream view
       </div>
 
       <div className="method-card" style={{ marginBottom: 20 }}>

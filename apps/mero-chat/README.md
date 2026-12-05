@@ -136,7 +136,7 @@ themselves, and a banned member's writes are refused (`Banned`).
 | errors | `FunctionCallError` with a message string | `422 APP_ERROR`: `Invalid`, `Forbidden`, `NotFound`, `Banned`, each `{ message }` with v1's text |
 | events | tuple payloads (`ReactionUpdated("id")`) | named fields: `MessageSent { messageId }`, `MessageSentThread { messageId }`, `ReactionUpdated { messageId }`, `MessageEdited { messageId }`, `ProfileUpdated { account }`, `RoleUpdated { account }`; `Initialized`, `InfoUpdated` carry nothing; all to `Audience::All` (org guests included; ids only) |
 | `searchMessages` | the node's full-text index; hits without `index`, ranked by their own timestamp | the bounded walk, the same answer as `searchMessagesScan`: hits carry `index`, a reply is ranked with its thread (`anchorTimestamp`) |
-| attachments and avatars | a `BlobId` (hex or legacy base58), announced to the context | 64 lowercase hex characters (`Invalid` otherwise); nothing to announce; `uploadedAt` in milliseconds of the log's clock |
+| attachments and avatars | a `BlobId` (hex or legacy base58), announced to the context | 64 lowercase hex characters (`Invalid` otherwise); the bytes are the byte body of `uploadFile` (at most 16 MiB), which keeps a `BlobRef` in state and answers the id, and are read back with the `downloadFile` stream; `discardUpload` forgets an upload no message or profile names yet; `uploadedAt` in milliseconds of the log's clock |
 | drafts | node-local (`#[app::private]`) | rows in the app's state on the cluster (sealed, attested nodes), only ever read for the caller; at most 20,000 bytes |
 | a staff removal of a reply | the reply left the thread | the same, and its reactions go with it; it then answers `NotFound` |
 | `editMessage` / `deleteMessage` with the wrong `parentId` | not found | `NotFound` |
@@ -153,14 +153,11 @@ first `setProfile`; search pages of 20 by default and 50 at most, stopping after
 The pinned core tag predates two features this app used, which landed in core
 right after it (#4815 blobs, #4816 search, not in any tag yet):
 
-- **Blobs for component apps.** A node at rc.7 answers `POST /apps/{app}/blobs`
-  for a component app with `409 NOT_SUPPORTED`. The contract keeps the blob id
-  of every attachment and avatar exactly as v1 did, and the frontend uploads and
-  downloads through `CalimeroClient.uploadBlob` / `downloadBlob` of the
-  channel's own instance; until the pin moves, an upload says "Attachments need a
-  Calimero node with blob support for component apps" and messages work as
-  before. Moving to a release with #4815 needs no change here (its `BlobRef`
-  travels as the same 64-hex id; adopting it gives host-tracked retention).
+- **Blobs for component apps.** Since `1.0.0-rc.41` an app keeps its own
+  files: the contract's `uploadFile` takes the bytes as the call's byte body and
+  keeps the `BlobRef` (host-tracked retention), `downloadFile` streams them back.
+  Attachments and avatars still name the file by its 64-hex id; files only the
+  retired per-app blob store held answer `NotFound`.
 - **The full-text index.** `searchMessages` answers by the same bounded walk as
   `searchMessagesScan` (newest first by position, each message followed by its
   thread; a page stops at `limit` hits, 2,000 rows or 1 MiB of text and hands back

@@ -49,12 +49,18 @@ enum AppConfig {
     }
 }
 
-/// Mesh and texture bytes: blobs of the scene's app instance
-/// (`GET /apps/{app}/blobs/{blob}` through the signed-in backend).
+/// Mesh and texture bytes: files of the scene's app instance, read through the
+/// contract's `readBlob` stream view (`CalimeroClient.viewStream`) on the
+/// signed-in client. A file sent in parts (ids joined by `+`) streams back whole.
 struct SessionBlobs: BlobLoading {
     let backend: any MeroAppBackend
 
     func blob(id: String, contextId: String) async throws -> Data {
-        try await backend.getBlob(blobId: id, contextId: contextId)
+        guard let client = (backend as? CalimeroAppBackend)?.client else { throw URLError(.resourceUnavailable) }
+        var bytes = Data()
+        for try await chunk in try await ModelsClient(client: client, app: contextId).readBlob(blobId: id).bytes {
+            bytes.append(chunk)
+        }
+        return bytes
     }
 }

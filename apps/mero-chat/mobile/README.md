@@ -57,7 +57,7 @@ README lists them with the reason.
   - **iOS:** `MeroClient.signInWithServedPage` (MeroKit, pinned to a commit until the next core release).
   - **Android:** not wired yet (mero-kotlin, Custom Tabs).
   - Development nodes use software passkeys and need none of this.
-- **Blobs** (attachments, avatars) need a node past core `1.0.0-rc.7` (#730).
+- **Files** (attachments, avatars) go through the contract (`uploadFile` byte body, `downloadFile` stream), core `1.0.0-rc.41` on.
 - **Links across clients:** the web app shares `?invite=` links to its own origin and does not
   read the `links.calimero.network` form the phones share.
 

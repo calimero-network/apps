@@ -73,6 +73,20 @@ type IdOp =
 /** How long events are gathered before one round of reads. */
 const EVENT_COALESCE_MS = 60;
 
+/** The largest file a cell takes (the contract's `MAX_ATTACHMENT_BYTES`). */
+export const MAX_ATTACHMENT_BYTES = 50 * 1024 * 1024;
+/** The most one call body carries: an attachment is sent in parts this size. */
+export const ATTACHMENT_PART_BYTES = 16 * 1024 * 1024;
+
+/** The parts `file` is sent in (`attachmentPart`), in order. */
+export function attachmentParts(file: Blob): Blob[] {
+  if (file.size > MAX_ATTACHMENT_BYTES) throw new Error('A file can be up to 50 MB.');
+  if (file.size === 0) throw new Error('This file is empty.');
+  const parts: Blob[] = [];
+  for (let at = 0; at < file.size; at += ATTACHMENT_PART_BYTES) parts.push(file.slice(at, at + ATTACHMENT_PART_BYTES));
+  return parts;
+}
+
 // Re-export domain types so components import from one place
 export type { Sheet, FunctionDef, Member, Project, NamedRange, ActivityEntry, Comment, NotedCell, Protection, Rule, RuleInput, Chart, Attachment, Publication };
 
@@ -191,7 +205,8 @@ export interface UseSpreadsheetReturn {
   attachFile: (sheetId: string, row: number, col: number, file: File) => Promise<void>;
   removeAttachment: (id: string) => Promise<void>;
   /** An attachment's bytes, from the workbook's blobs. */
-  fetchAttachment: (blobId: string) => Promise<ArrayBuffer>;
+  /** The bytes of attachment `id`. */
+  fetchAttachment: (id: string) => Promise<ArrayBuffer>;
   /** Charts, shared. */
   charts: Chart[];
   addChart: (sheetId: string, rect: Rect, kind: 'bar' | 'line', title: string) => Promise<void>;
@@ -1238,16 +1253,18 @@ export function useSpreadsheet({
     async (sheetId: string, row: number, col: number, file: File) => {
       const at = idsAt(sheetId, row, col);
       if (!client || !calimero || !contextId || !at) return;
-      // A blob of this workbook's app instance: every member of the workspace reads it.
-      const blob = await calimero.apps.blobUpload({
-        app: contextId,
-        body: new Uint8Array(await file.arrayBuffer()),
-        contentType: 'application/octet-stream',
-      });
-      after?.();
-      await enqueue(() => client.addAttachment({
-        sheetId, rowId: at.row_id, colId: at.col_id, blobId: blob.blobId, name: file.name, size: u64(file.size), mime: file.type,
-      }));
+      // Files of this workbook's app instance, sent in parts of at most one
+      // call body each: every member of the workspace reads them.
+      const cell = { sheetId, rowId: at.row_id, colId: at.col_id };
+      const parts = attachmentParts(file);
+      try {
+        for (const [index, part] of parts.entries()) {
+          await calimero.callWithBody(contextId, 'attachmentPart', { ...cell, index }, part);
+        }
+      } finally {
+        after?.();
+      }
+      await enqueue(() => client.addAttachment({ ...cell, name: file.name, mime: file.type, parts: parts.length }));
       setAttachments(await read<Attachment[]>(client.getAttachments()));
     },
     [client, calimero, contextId, enqueue, after],
@@ -1261,11 +1278,12 @@ export function useSpreadsheet({
     [client, enqueue],
   );
   const fetchAttachment = useCallback(
-    async (blobId: string) => {
+    async (id: string) => {
       if (!calimero || !contextId) throw new Error('Not connected');
       try {
-        const bytes = await calimero.downloadBlob(contextId, blobId);
-        return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+        const chunks: Uint8Array[] = [];
+        for await (const chunk of calimero.viewStream(contextId, 'attachment', { id })) chunks.push(chunk);
+        return await new Blob(chunks).arrayBuffer();
       } finally {
         after?.();
       }

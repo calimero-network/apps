@@ -32,7 +32,7 @@ import kotlin.math.min
 fun MeroAppBackend.pixartClient(contextId: String): PixartClient = PixartClient(this, contextId)
 
 /**
- * Bytes stored as blobs on a project's app instance, read through the signed-in backend (`MeroAppBackend.getBlob(blobId, contextId)`, `/apps/{app}/blobs` on the node).
+ * Bytes stored as files of a project's app instance, read through the contract's `blob` stream view (`CalimeroClient.viewStream`).
  */
 fun interface BlobLoading {
     suspend fun blob(

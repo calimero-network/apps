@@ -3,6 +3,9 @@ package network.calimero.sign.core
 import com.calimero.mero.CalimeroClient
 import com.calimero.mero.app.MeroAppBackend
 import com.calimero.mero.crypto.Hex
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /** One app instance of Hyperfeed Sign the account reaches. (Swift `SignInstance`.) */
 data class SignInstance(
@@ -16,19 +19,23 @@ data class SignInstance(
 
 /**
  * What Hyperfeed Sign needs beyond `MeroAppBackend`, from the signed-in `CalimeroClient`, the same calls
- * the web makes (`app/src/lib/agreements.ts`): blobs with their content type (the contract stores
- * the 64-hex id), this app's instances, creating the library, and member names. The app uses
+ * the web makes (`app/src/lib/agreements.ts`): files (the contract's `addFile` with the bytes as the
+ * call's body answers the 64-hex id the contract stores; its `fileContent` view streams them back),
+ * this app's instances, creating the library, and member names. The app uses
  * [ClientSignAdmin]; tests use a fake. (Swift `SignAdmin`.)
  */
 interface SignAdmin {
-    /** Store bytes as a blob of an app instance. Returns its id as 64 lowercase hex. */
+    /**
+     * Send bytes to an app instance (`addFile`). Returns the file's id as 64 lowercase hex; the node
+     * keeps them once a contract method names the id.
+     */
     suspend fun uploadBlob(
         data: ByteArray,
         contentType: String,
         contextId: String,
     ): String
 
-    /** A blob's bytes, read through the instance that holds it. */
+    /** A file's bytes, streamed by the instance that holds it (`fileContent`). */
     suspend fun getBlob(
         blobId: String,
         contextId: String,
@@ -66,15 +73,24 @@ class ClientSignAdmin(
         contentType: String,
         contextId: String,
     ): String {
-        val id = SignIds.blobHex(signedIn().uploadBlob(contextId, data, contentType).id)
-        if (id.isEmpty()) throw SignModelException("Your cluster returned a blob id this app can't use.")
+        // The body travels as `application/octet-stream`; the contract keeps no type.
+        val answer = signedIn().callWithBody(app = contextId, method = "addFile", data = data)
+        val id = SignIds.blobHex((answer.result as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty())
+        if (id.isEmpty()) throw SignModelException("Your cluster returned a file id this app can't use.")
         return id
     }
 
     override suspend fun getBlob(
         blobId: String,
         contextId: String,
-    ): ByteArray = signedIn().blobContent(contextId, blobId).data
+    ): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        signedIn()
+            .viewStream(app = contextId, method = "fileContent", args = buildJsonObject { put("blobId", blobId) })
+            .chunks
+            .collect { out.write(it) }
+        return out.toByteArray()
+    }
 
     override suspend fun instances(): List<SignInstance> {
         val apps = if (isBundle) signedIn().apps.list(bundle = applicationId) else signedIn().apps.list(`package` = applicationId)

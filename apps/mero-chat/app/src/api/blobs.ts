@@ -1,17 +1,18 @@
-// Attachments, inline images and avatars, as blobs of the conversation's app
+// Attachments, inline images and avatars, as files of the conversation's app
 // instance.
 //
-// On Calimero 1.0 a blob belongs to an app: `POST /apps/{app}/blobs` stores the
-// bytes on a majority of the cluster and marks them as that app's, and anyone
-// who reaches the app downloads them with `GET /apps/{app}/blobs/{id}`. The
-// contract keeps only the id (64 lowercase hex characters, the SHA-256), as v1
-// did. There is no discovery and no announce: every node of the cluster holds
-// what the app marks.
-//
-// Blobs for component apps arrived in core#4815 (1.0.0-rc.11), the runtime
-// this app requires (`min-runtime-version` in logic/Cargo.toml), so every node
-// that runs it serves these routes.
+// Since Calimero 1.0.0-rc.41 an app keeps its own files: the bytes go up as
+// the byte body of the contract's `uploadFile` (at most 16 MiB), which keeps a
+// reference in state and answers the file's id (64 lowercase hex characters,
+// the SHA-256); `downloadFile` answers them back as a verified stream to anyone
+// who reaches the conversation. The contract's attachments keep only the id,
+// as v1 did.
 import { getClient, after, getContextId } from "./calimero";
+import { MeroChatClient, type AppBytesTransport } from "../generated/client";
+
+function files(app: string): MeroChatClient<AppBytesTransport> {
+  return new MeroChatClient<AppBytesTransport>(getClient(), app);
+}
 
 const HEX_32 = /^[0-9a-f]{64}$/;
 
@@ -47,7 +48,7 @@ export interface BlobUploadResult {
   size: number;
 }
 
-/** Stores `data` as a blob of the app instance `contextId`. */
+/** Stores `data` as a file of the app instance `contextId` (`uploadFile`). */
 export async function uploadBlob(
   data: Blob | ArrayBuffer | Uint8Array,
   contextId: string,
@@ -60,45 +61,47 @@ export async function uploadBlob(
         ? new Uint8Array(data)
         : new Uint8Array(await data.arrayBuffer());
   try {
-    const res = await getClient().apps.blobUpload({ app, body: bytes, contentType: "application/octet-stream" });
-    const blobId = toBlobIdHex(res?.id ?? "");
-    if (!blobId) throw new Error(`The node returned a blob id this app cannot use: ${String(res?.id)}`);
-    return { blobId, size: res?.size ?? bytes.length };
+    const res = await files(app).uploadFile(bytes);
+    const blobId = toBlobIdHex(res?.blobId ?? "");
+    if (!blobId) throw new Error(`The node returned a file id this app cannot use: ${String(res?.blobId)}`);
+    return { blobId, size: Number(res?.size ?? bytes.length) };
   } finally {
     after();
   }
 }
 
-/** A blob of the app instance `contextId`, as a `Blob` (for object URLs). */
+/** A file of the app instance `contextId` (`downloadFile`), as a `Blob` (for object URLs). */
 export async function downloadBlob(blobId: string, contextId: string): Promise<Blob> {
   const app = requireApp(contextId, "downloadBlob");
   const id = toBlobIdHex(blobId);
   if (!id) throw new Error(`Not a usable blob id: ${blobId}`);
   try {
-    const bytes = await getClient().downloadBlob(app, id);
-    return new Blob([bytes as BlobPart]);
+    const parts: BlobPart[] = [];
+    for await (const chunk of files(app).downloadFile({ blobId: id })) parts.push(chunk as BlobPart);
+    return new Blob(parts);
   } finally {
     after();
   }
 }
 
 /**
- * Deletes a blob of the conversation on screen (or `contextId`). Only the
- * app's owner or an org admin may; anyone else's delete is refused, which a
- * caller treats as best-effort cleanup.
+ * Forgets a file of the conversation on screen (or `contextId`) that you
+ * uploaded and no message or profile names yet (`discardUpload`): an
+ * attachment taken off before sending. Anything else is kept; a caller treats
+ * this as best-effort cleanup.
  */
 export async function deleteBlob(blobId: string, contextId?: string): Promise<void> {
   const id = toBlobIdHex(blobId);
   const app = (contextId ?? getContextId() ?? "").trim();
   if (!id || !app) return;
   try {
-    await getClient().apps.blobDelete({ app, id });
+    await files(app).discardUpload({ blobId: id });
   } finally {
     after();
   }
 }
 
-/** A 404 from a blob route, however the transport surfaced it. */
+/** A 404 (or a `NotFound` from `downloadFile`), however the transport surfaced it. */
 export function isNotFound(e: unknown): boolean {
   const status = (e as { status?: number })?.status;
   if (status === 404) return true;

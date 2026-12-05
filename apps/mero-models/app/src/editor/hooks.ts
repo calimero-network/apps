@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { presenceState, type CalimeroClient, type PresenceEntry } from "@calimero-network/mero-js";
-import { MeroModelsClient } from "../generated/client";
+import { MeroModelsClient, type AppBytesTransport } from "../generated/client";
 import { u64 } from "../meroModels";
 import { useMaybeScene, useScene } from "../scene";
 import { memberColor } from "./model";
@@ -90,7 +90,8 @@ export function useSceneSync(contextId: string): { sync: SceneSync | null; savin
 
   useEffect(() => {
     if (!client) return;
-    const blobs = new BlobStore(clientTransport(scene.client, scene.after), contextId);
+    const files = new MeroModelsClient<AppBytesTransport>(scene.client, contextId, { after: scene.after });
+    const blobs = new BlobStore(clientTransport(files), contextId);
     const s = new SceneSync(client, blobs, (message) => useEditor.getState().notify(message, true), scene.name);
     useEditor.getState().setOutbox(s);
     setSync(s);

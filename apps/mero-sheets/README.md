@@ -128,7 +128,7 @@ nothing left to decide; what they enforced is a check in each method against
 | | v1 | now |
 |---|---|---|
 | method names | `set_cell`, `get_cells`, … | every v1 method, camelCase: `setCell`, `getCells`, …; reads are `view`s |
-| argument names | `sheet_id`, `row_id`, `raw_value`, … | camelCase: `sheetId`, `rowId`, `rawValue`, `newName`, `memberId`, `topRowId`, `targetContext`, `blobId`, … |
+| argument names | `sheet_id`, `row_id`, `raw_value`, … | camelCase: `sheetId`, `rowId`, `rawValue`, `newName`, `memberId`, `topRowId`, `targetContext`, … |
 | argument records | `CellOp`/`AxisOp` (`{ name, payload }`), `StyleOp`, `RuleInput`, `ChartInput`, `AxisSize`, note deltas | unchanged |
 | answers | snake_case fields; 64-bit integers as JSON numbers | the same snake_case fields; `created_at`, `updated_at`, `joined_at`, `at`, `last_edited_at` and `size` are **decimal strings**; `u32`s stay numbers |
 | `getActivity` `since` | a number | a decimal string |
@@ -143,7 +143,7 @@ nothing left to decide; what they enforced is a check in each method against
 | private sheets | node-local, never replicated | the caller's own rows in the workbook's state: no method shows them to anyone else, but they are in the replicated state, not on one device |
 | linked workbooks | `publish_range` pushed values with an `xcall`, again after every change and on `push_publication`; `receive_link`/`drop_link` were `#[app::xcall(from_same_app)]` | core 1.0.0-rc.7 has no cross-app call for components, so **the client relays**: `pushPublication` is a view answering the values to deliver (`LinkPush`), and the browser calls `receiveLink` / `dropLink` on the target workbook as the person, who must be an editor there. Pushes happen when the link is made, on "push now" and after that browser's own edits; an edit made in another browser reaches the link on its next push. The origin is not verified by the node: a linked sheet records the `fromContext` the relayer named and `pushed_by` |
 | `targetContext` / `fromContext` | a 64-hex context id | an app instance id; a linked sheet's id is `link-{first 12 alphanumerics of the source}-{publication id}` |
-| attachments | a blob announced to the context | a blob in the app instance's blob store (`uploadBlob`); the contract records its id, as v1 did, and accepts `-` and `_` in it. Published mero-js 28.0.0 `uploadBlob` takes no content type, so a blob is served as `application/octet-stream` |
+| attachments | a blob announced to the context | files of the app instance: sent in parts with `attachmentPart` (a call's byte body), kept by `addAttachment`, read with the `attachment` stream view. An attachment made with a plain blob before core rc.41 keeps its record, but its bytes are no longer served |
 | list reads | every entry | every entry, read a page (1,000 rows) at a time within the fuel of one view |
 | migrations | none | none |
 

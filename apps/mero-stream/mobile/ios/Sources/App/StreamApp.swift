@@ -33,7 +33,7 @@ struct StreamApp: App {
 /// Where the app is: the stream list, a stream's rooms, and the call on top.
 @MainActor
 final class Navigator: ObservableObject {
-    @Published var path: [StreamSummary] = []
+    @Published var path: [StreamInfo] = []
     /// The call on screen.
     @Published var call: CallTarget?
     /// A room an invitation link asked to open, entered once its stream's rooms load.
@@ -42,7 +42,7 @@ final class Navigator: ObservableObject {
 
 /// A room being called in.
 struct CallTarget: Identifiable, Hashable {
-    let stream: StreamSummary
+    let stream: StreamInfo
     let room: RoomSummary
     let contextId: String
     var id: String { contextId }
@@ -59,7 +59,7 @@ struct RootView: View {
             if let backend = session.backend {
                 NavigationStack(path: $nav.path) {
                     StreamsView(session: session, backend: backend, onSignOut: signOut)
-                        .navigationDestination(for: StreamSummary.self) { stream in
+                        .navigationDestination(for: StreamInfo.self) { stream in
                             RoomsView(stream: stream, backend: backend, applicationId: session.applicationId)
                         }
                 }

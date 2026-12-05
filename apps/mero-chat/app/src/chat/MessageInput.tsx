@@ -543,9 +543,9 @@ export default function MessageInput({
     }
 
     try {
-      // Via api/blobs so the id is canonicalised to hex first. The node parses
-      // the path segment as 32 bytes of hex, and a base58 id from an older row
-      // would be refused here exactly as it is on a read.
+      // Via api/blobs so the id is canonicalised to hex first: the contract
+      // names files by 64 hex characters, and a base58 id from an older row
+      // is skipped here exactly as it is refused on a read.
       await deleteBlob(blobId);
     } catch (error) {
       console.error("MessageInput", "Failed to delete blob", error);

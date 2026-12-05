@@ -14,7 +14,7 @@ import { withRoutes } from '@calimero-apps/connect/testing';
  * session current.
  */
 const abi = abiJson as unknown as {
-  methods: Record<string, { kind: string; params: Array<[string, string]> }>;
+  methods: Record<string, { kind: string; params: Array<[string, string]>; acceptsBody?: boolean }>;
 };
 const methods = Object.entries(abi.methods).filter(
   ([, m]) => m.kind !== 'init',
@@ -44,9 +44,22 @@ function invoke(
     >
   )[name];
   if (!method) throw new Error(`MeroDocsClient has no method ${name}`);
-  return params.length
-    ? method.call(c, Object.fromEntries(params.map(([p]) => [p, 'x'])))
-    : method.call(c);
+  // A byte-body call (`addImage`) takes the bytes after its arguments, if any.
+  const body = abi.methods[name].acceptsBody ? [new Uint8Array(1)] : [];
+  const out = params.length
+    ? method.call(c, Object.fromEntries(params.map(([p]) => [p, 'x'])), ...body)
+    : method.call(c, ...body);
+  // A stream view answers a generator: read it to the end.
+  if (
+    out &&
+    typeof (out as unknown as AsyncIterable<unknown>)[Symbol.asyncIterator] ===
+      'function'
+  ) {
+    return (async () => {
+      for await (const chunk of out as unknown as AsyncIterable<unknown>) void chunk;
+    })();
+  }
+  return out;
 }
 
 describe('the generated client covers the contract', () => {
@@ -65,8 +78,20 @@ describe('the generated client covers the contract', () => {
         sent.set(method, { route, args: Object.keys(args as object).sort() });
         return { index: 1, result: null, events: [] };
       };
+    // A byte-body call (`addImage`) is a call whose bytes are its body; a stream view (`image`) a view.
+    const callWithBody = vi.fn(async (app: string, method: string, args: unknown) =>
+      record('call')(app, method, args),
+    );
+    const viewStream = vi.fn(async function* (app: string, method: string, args: unknown) {
+      await record('view')(app, method, args);
+      yield new Uint8Array(0);
+      return { size: 0, sha256: '' };
+    });
     const c = new MeroDocsClient(
-      withRoutes({ call: vi.fn(record('call')), view: vi.fn(record('view')) }),
+      Object.assign(
+        withRoutes({ call: vi.fn(record('call')), view: vi.fn(record('view')) }),
+        { callWithBody, viewStream },
+      ) as never,
       'app-1',
     );
     await Promise.all(methods.map(([name, m]) => invoke(c, name, m.params)));

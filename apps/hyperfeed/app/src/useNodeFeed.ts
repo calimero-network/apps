@@ -128,20 +128,21 @@ export function useNodeFeed(appId: string): NodeFeed {
 
   const backend = useMemo(() => {
     if (!client) return null;
-    // Images are blobs of the feed's app: your other devices, and the agents
-    // you let into the feed, read them by id.
+    // Images are files of the feed's app, sent with `image` and read back with
+    // `imageBytes`: your other devices, and the agents you let into the feed, read them by id.
+    const feed = new HyperfeedClient(client, appId);
     const images: BlobStore = {
       upload: async (data) => {
-        const { blobId, size } = await client.apps.blobUpload({
-          app: appId,
-          body: new Uint8Array(await data.arrayBuffer()),
-          contentType: "application/octet-stream",
-        });
-        return { blobId, size };
+        const { blob_id, size } = await feed.image(data);
+        return { blobId: blob_id, size };
       },
-      read: async (blobId) => new Blob([(await client.downloadBlob(appId, blobId)) as BlobPart]),
+      read: async (blobId) => {
+        const chunks: Uint8Array[] = [];
+        for await (const chunk of feed.imageBytes({ blobId })) chunks.push(chunk);
+        return new Blob(chunks as BlobPart[]);
+      },
     };
-    return clusterBackend(new HyperfeedClient(client, appId), otherApps(client), images);
+    return clusterBackend(feed, otherApps(client), images);
   }, [client, appId]);
   const [nudge, setNudge] = useState(0);
 

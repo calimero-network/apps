@@ -115,11 +115,12 @@ The design:
   took its position from one and its colour from the other.
 - **The hierarchy is the reader's.** Every reader resolves a missing parent or
   a loop to the root, the same way (`resolve_parents`, mirrored in `model.ts`).
-- **Heavy data is blobs; state is references.** A mesh's vertices and a
-  texture's pixels are the scene's own blobs (`POST /apps/{app}/blobs`), named
-  by their SHA-256. State holds a small reference, every save also adds a
-  version, and restoring writes an old blob id again — identical bytes are the
-  identical blob, so nothing is copied. Decoding checks the blob against what
+- **Heavy data is files; state is references.** A mesh's vertices and a
+  texture's pixels are the scene's own files, sent as the byte body of
+  `putPart` and read back with the streamed view `readBlob`, named by their
+  SHA-256. State holds a small reference, every save also adds a version, and
+  restoring writes an old file id again — identical bytes are the identical
+  file, so nothing is copied. Decoding checks the blob against what
   its reference claims and refuses a mismatch.
 - **Check-out is coordination.** While an asset is checked out, the contract
   refuses anyone else's write to it. Check-outs lapse (1 hour to 1 week), and
@@ -150,29 +151,34 @@ poll behind the stream.
 
 ## Blobs and large models
 
-**One blob is at most 47.25 MiB (49,545,216 bytes).** A blob reaches the
-cluster's other nodes base64-encoded inside one sealed request, which is at
-most 64 MiB, with 1 MiB kept for the rest: `(64 MiB − 1 MiB) / 4 × 3` (core's
-`node::MAX_BLOB_BYTES`). v1 allowed 512 MiB a blob. So:
+**One mesh or texture is at most 47.25 MiB (49,545,216 bytes)**, the largest
+blob a node kept before core rc.41. v1 allowed 512 MiB a blob. Since rc.41 a
+call's byte body is at most 16 MiB, so the editor sends a file in parts of at
+most 16 MiB (`putPart`, at most 4), in order, and names it by the parts' ids
+joined by `+`; a file of at most 16 MiB is one part, and its id is its SHA-256
+as before. `readBlob` streams the parts back as one file. So:
 
-- **A mesh is one blob, so one mesh is at most 47.25 MiB once encoded.** The
+- **A mesh is one file, so one mesh is at most 47.25 MiB once encoded.** The
   mesh format is deflated positions, indices and UVs (`meshcodec.ts`): about
   12 bytes a vertex for positions, 4 an index, 8 a UV before compression, and
   typically half to a third of that after. A few million vertices fit; the
   4,000,000-vertex limit is only reachable for very regular geometry.
-- **A texture is one blob.** A 4096² PNG is usually 10 to 40 MiB and fits; an
+- **A texture is one file.** A 4096² PNG is usually 10 to 40 MiB and fits; an
   8192² or 16,384² PNG usually does not. Use JPEG or WebP for colour maps at
   those sizes, or a smaller image.
 - **Too large is refused before the upload**, with the encoded size and what to
   do (`blobs.ts`), and the contract refuses a reference that claims more
   (`Invalid`). Split a large model into several objects (each its own mesh
-  blob), decimate it on import, or keep the heavy original in a DCC and import
+  file), decimate it on import, or keep the heavy original in a DCC and import
   a game-ready version.
 - **Every version is kept** while the history names it: a history row is a
-  reference too, so a blob stays on the cluster as long as any mesh, texture or
+  reference too, so a file stays on the cluster as long as any mesh, texture or
   version row refers to it. `clearScene` drops every reference; a node then
-  collects the blobs an hour later. A scene holds at most 100,000 blobs (core's
-  per-app quota).
+  collects the files. A part sent and not yet saved is kept for its sender
+  (at most 32; past that their older unused parts are forgotten).
+- **Guests and the app's own page** are served the bytes only while the
+  workspace's bytes egress is on: the release declares it
+  (`[package.metadata.calimero.bytes] egress = true`, core#5782).
 
 The contract stores each blob id as a `BlobRef` (`logic/src/blob.rs`): CBOR tag
 51,739 around the blob's SHA-256, exactly the bytes core's
@@ -257,8 +263,8 @@ The same methods, arguments, answers and events, with these differences a client
 | events | tuple payloads (`ObjectsChanged(["a"])`, `MeshChanged("m")`) | named fields: `ObjectsChanged { ids }`, `ObjectsDeleted { ids }`, `MeshChanged { id }`, `TextureChanged { id }`, `TexturesDeleted { ids }`, `LocksChanged { ids }`, `MemberChanged { member }`, `RoleChanged { member }`, `EnvironmentChanged`, `SceneCleared` | component events carry named fields; the client only uses them as a nudge to re-read |
 | admins | the context's creator | the instance's owner (its creator), **and** the organization's admins and owner | the org's roles; an org admin can already delete the instance |
 | `grantEditor` | any account id | an account in the scene's organization (`Invalid` otherwise) | catches a typo |
-| blob ids | 64 hex characters, either case | 64 **lowercase** hex characters: the `id` an upload answers | core's `BlobRef` form |
-| blob size | at most 512 MiB | at most 47.25 MiB | one sealed request ([above](#blobs-and-large-models)) |
+| blob ids | 64 hex characters, either case | 64 **lowercase** hex characters, the id `putPart` answers; a file over 16 MiB is up to 4 such ids joined by `+` | core's `BlobRef` form |
+| blob size | at most 512 MiB | at most 47.25 MiB, sent in parts of at most 16 MiB | a call's byte body ([above](#blobs-and-large-models)) |
 | blob sharing | uploaded with the context id and announced to every member's node (`blob_announce_to_context`) | the scene's own blobs; the cluster stores them and serves any member | one cluster per app |
 | blob lifetime | kept on the nodes that held them | kept while a mesh, texture or history row refers to them, then one hour | host-tracked retention (core #4815) |
 | history keys | `"<asset>/<stamp>/<author>/<blob>"` (two devices could write the same millisecond) | `(asset, number)`, numbered in log order | one log orders every write |
@@ -284,7 +290,7 @@ is approved with your passkey; opening it, then signing in, redeems it and
 opens a scene of that studio; the pending invite is `@calimero-apps/connect`'s
 `createInviteStore`, dropped on sign-out; a member who may not add a scene is
 told to ask an owner), keeps
-blobs through `CalimeroClient.uploadBlob` / `downloadBlob`, follows the scene
+files through the generated client's `putPart` (a byte body) / `readBlob` (a stream), follows the scene
 with `client.events`, streams presence with `publishPresence` /
 `presenceStream`, and calls the contract through `MeroModelsClient` (`src/generated/client.ts`),
 which `meroctl app codegen` writes from `logic/res/abi.json` (`pnpm -F

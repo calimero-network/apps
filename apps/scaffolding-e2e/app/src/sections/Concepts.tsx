@@ -322,7 +322,7 @@ const GLOSSARY_ITEMS: {
     tag: "Files",
     tagColor: "#16a34a",
     definition:
-      "A file in an instance's blob store, uploaded with client.uploadBlob(app, bytes) and served by every node of the cluster. The contract keeps a record of it (name, size, MIME type, blob id). At core 1.0.0-rc.7 a contract cannot read the bytes itself.",
+      "A file of an instance: its bytes are the byte body of the contract's uploadBlob, which keeps them and answers the file's id, and every node of the cluster streams them back through the blob view. The contract keeps a record of it (name, size, MIME type, blob id).",
   },
   {
     term: "Secrets game",

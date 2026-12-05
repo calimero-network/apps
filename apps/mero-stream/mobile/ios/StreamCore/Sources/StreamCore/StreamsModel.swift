@@ -2,7 +2,7 @@ import Foundation
 import MeroKit
 
 /// A stream: an organization you invite people to. Each room in it is one call.
-public struct StreamSummary: Identifiable, Hashable, Sendable {
+public struct StreamInfo: Identifiable, Hashable, Sendable {
     public let id: String
     public var name: String
     public var memberCount: Int
@@ -47,15 +47,15 @@ public struct RoomSummary: Identifiable, Hashable, Sendable {
 
 /// Where redeeming an invitation lands: a stream's rooms, or straight into a call.
 public enum InvitationLanding: Equatable, Sendable {
-    case stream(StreamSummary)
-    case room(StreamSummary, RoomSummary)
+    case stream(StreamInfo)
+    case room(StreamInfo, RoomSummary)
 }
 
 /// The stream list (the web's `/streams`): the account's organizations for
 /// this app, creating one, inviting to one, and joining one from a link.
 @MainActor
 public final class StreamsModel: ObservableObject {
-    @Published public private(set) var streams: [StreamSummary] = []
+    @Published public private(set) var streams: [StreamInfo] = []
     @Published public private(set) var isLoading = false
     @Published public private(set) var hasLoaded = false
     @Published public private(set) var isWorking = false
@@ -87,7 +87,7 @@ public final class StreamsModel: ObservableObject {
                 return out
             }
             streams = namespaces.map {
-                StreamSummary(id: $0.id, name: $0.name ?? "", memberCount: $0.memberCount, roomCount: counts[$0.id])
+                StreamInfo(id: $0.id, name: $0.name ?? "", memberCount: $0.memberCount, roomCount: counts[$0.id])
             }
             .sorted { $0.title.localizedCompare($1.title) == .orderedAscending }
             error = nil
@@ -97,14 +97,14 @@ public final class StreamsModel: ObservableObject {
     }
 
     /// Create a stream (an organization the account owns). Returns it, or nil with ``error`` set.
-    public func create(name: String) async -> StreamSummary? {
+    public func create(name: String) async -> StreamInfo? {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         isWorking = true
         defer { isWorking = false }
         do {
             let founded = try await backend.foundNamespace(name: trimmed)
-            let stream = StreamSummary(id: founded.namespaceId, name: trimmed, memberCount: 1, roomCount: 0)
+            let stream = StreamInfo(id: founded.namespaceId, name: trimmed, memberCount: 1, roomCount: 0)
             streams = (streams.filter { $0.id != stream.id } + [stream])
                 .sorted { $0.title.localizedCompare($1.title) == .orderedAscending }
             error = nil
@@ -117,7 +117,7 @@ public final class StreamsModel: ObservableObject {
 
     /// A link that joins the whole stream and lands on its rooms. Minting it
     /// asks for the passkey (the node's step-up).
-    public func inviteLink(for stream: StreamSummary) async -> String? {
+    public func inviteLink(for stream: StreamInfo) async -> String? {
         isWorking = true
         defer { isWorking = false }
         do {
@@ -135,7 +135,7 @@ public final class StreamsModel: ObservableObject {
         defer { isWorking = false }
         do {
             _ = try await backend.joinNamespace(namespaceId: invitation.namespaceId, invitation: invitation.invitation)
-            let stream = StreamSummary(id: invitation.namespaceId, name: invitation.namespaceName ?? "")
+            let stream = StreamInfo(id: invitation.namespaceId, name: invitation.namespaceName ?? "")
             if !streams.contains(where: { $0.id == stream.id }) { streams.append(stream) }
             error = nil
             if invitation.opensRoom, let roomId = invitation.roomId {

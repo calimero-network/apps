@@ -1,8 +1,8 @@
 // ── Blob ids are HEX ────────────────────────────────────────────────────────
 //
-// A blob's id is `hex(SHA-256(bytes))`: what `client.uploadBlob` answers as
-// `id`, what the contract stores (it refuses anything but 64 hex digits), and
-// what `client.downloadBlob` takes. v1 also had to read legacy base58 ids
+// A blob's id is `hex(SHA-256(bytes))`: what `addFile` answers, what
+// the contract stores (it refuses anything but 64 hex digits), and
+// what the `fileContent` stream takes. v1 also had to read legacy base58 ids
 // minted by an older build; a component app's state starts empty, so there are
 // none left to read.
 

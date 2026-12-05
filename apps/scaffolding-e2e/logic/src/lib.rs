@@ -27,7 +27,7 @@
 //! | `#[app::private]` node-local secrets | `UnorderedMap<(account, game), String>`, read back only by its setter |
 //! | `#[app::handler]` handlers run by the receivers of an event | the handler methods, run inline by the `*_with_handler` calls |
 //! | `env::xcall` (`ws_ping_channel`) and `#[app::xcall]` (`ws_pong`) | not in core `1.0.0-rc.7`: the ping is recorded but not sent; `ws_pong` accepts app callers only |
-//! | `env::blob_announce_to_context` | not in core `1.0.0-rc.7`: blobs are uploaded to the app through the node's blob API and the record keeps their id |
+//! | `env::blob_announce_to_context` | nothing to announce: the bytes are the byte body of `uploadBlob`, which keeps them as the app's file, the record keeps its id, and the `blob` view streams it back |
 //!
 //! Everything a client sees differently (camelCase names, 64-bit integers as
 //! decimal strings, typed errors, the identity, the capability model) is in
@@ -50,6 +50,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use calimero_sdk::env::Caller;
+use calimero_sdk::files;
 use calimero_sdk::prelude::*;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -89,8 +90,9 @@ pub struct Identity {
     pub account_id: String,
 }
 
-/// A file's metadata. The bytes live in the app's blob store on the node
-/// (`client.uploadBlob`); this record keeps the blob's id.
+/// A file's metadata. The bytes are one of the app's files (sent as the byte
+/// body of `uploadBlob`, read back through the `blob` view); this record keeps
+/// the file's id.
 #[derive(Clone, Serialize, Deserialize, AbiType)]
 #[serde(rename_all = "camelCase")]
 pub struct FileRecord {
@@ -219,6 +221,8 @@ pub struct E2eKvStore {
 
     // --- files ---
     files: UnorderedMap<String, FileRecord>,
+    /// The bytes `uploadBlob` kept, by file id: holding the ref keeps the file.
+    blobs: UnorderedMap<String, BlobRef>,
 
     // --- "nested CRDTs" ---
     g_counters: UnorderedMap<String, u64>,
@@ -818,7 +822,33 @@ impl E2eKvStore {
 
     // ── files ────────────────────────────────────────────────────────────────
 
-    /// Records a file whose bytes the caller uploaded to this app's blob store
+    /// Keeps this call's byte body (at most 16 MiB) as one of the app's files
+    /// and answers its id (64 hex), which `uploadFile` records as `blobIdStr`.
+    #[app::accepts_body]
+    pub fn upload_blob(&mut self) -> app::Result<String> {
+        let _ = account()?;
+        let Some(file) = files::body() else {
+            return Err(invalid("send the file as the call's byte body"));
+        };
+        if files::info(&file).is_none_or(|i| i.size == 0) {
+            return Err(invalid("the file is empty"));
+        }
+        let id = file.id();
+        let _old = self.blobs.insert(&id, &file)?;
+        Ok(id)
+    }
+
+    /// The bytes of the app's file `id` (a record's `blobId`), as a stream.
+    #[app::view]
+    #[app::answers_stream]
+    pub fn blob(&self, id: String) -> app::Result<()> {
+        let Some(file) = self.blobs.get(&parse_blob_id(&id)?)? else {
+            return Err(not_found(id));
+        };
+        app::stream(&[app::StreamPart { file, range: None }])
+    }
+
+    /// Records a file whose bytes the caller sent with `uploadBlob`
     /// (`blobIdStr`, 64 hex), and returns the record's id. Emits `FileUploaded`.
     pub fn upload_file(
         &mut self,

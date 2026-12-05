@@ -172,6 +172,14 @@ export interface FileRecord {
   uploaded_at: number;
 }
 
+/** Sends `data` as the byte body of `uploadBlob`; answers the file's id (64 hex) that `uploadFile` records. */
+export const uploadBlob = (data: Blob | Uint8Array) =>
+  run<string>("upload_blob", (c) => c.uploadBlob(data));
+
+/** The bytes of the app's file `id` (a record's `blob_id`), read whole from the `blob` stream view. */
+export const blob = (id: string) =>
+  run<Uint8Array>("blob", (c) => c.blob({ id }));
+
 export const uploadFile = (
   name: string,
   blob_id_str: string,

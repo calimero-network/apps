@@ -1224,6 +1224,52 @@ fn a_message_carries_its_images_wherever_it_is_read() {
 }
 
 #[test]
+fn an_image_is_sent_as_a_byte_body_and_streams_back_to_whoever_reads_the_feed() {
+    let mut t = app();
+    let png = b"\x89PNG\r\n\x1a\n not really a picture".to_vec();
+    let sent = t
+        .as_(OWNER)
+        .call_with_body("image", json!({}), &png)
+        .expect("the owner sends an image");
+    let id = s(&sent["blob_id"]).to_owned();
+    assert_eq!(id.len(), 64, "the file's id");
+    assert_eq!(sent["size"], png.len() as u64);
+    assert_eq!(t.blob_refs(&id), 1, "kept until a message names it");
+
+    let q = say_with(
+        &mut t,
+        "What is this?",
+        json!([with(image(&id), json!({ "size": png.len() }))]),
+    )
+    .unwrap();
+    assert_eq!(q["attachments"][0]["blob_id"], id.as_str());
+    assert_eq!(t.blob_refs(&id), 1, "the message keeps it now");
+
+    // Your agent reads it like any other row of the feed.
+    t.as_(AGENT)
+        .view("imageBytes", json!({ "blobId": id }))
+        .expect("streamed");
+    assert_eq!(t.last_stream_bytes(), Some(png.clone()));
+
+    // Only the owner writes; nothing is no image; an unknown id streams nothing.
+    let f = t
+        .as_(STRANGER)
+        .call_with_body("image", json!({}), &png)
+        .expect_err("only the owner");
+    assert_forbidden(&f);
+    let f = t
+        .as_(OWNER)
+        .call_with_body("image", json!({}), b"")
+        .expect_err("an empty body is no image");
+    assert_invalid(&f, "");
+    let f = t
+        .as_(OWNER)
+        .view("imageBytes", json!({ "blobId": "ab".repeat(32) }))
+        .expect_err("no such image");
+    assert_invalid(&f, "");
+}
+
+#[test]
 fn an_image_alone_is_a_message() {
     let mut t = app();
     let q = say_with(&mut t, "", json!([image(&"ab".repeat(32))])).unwrap();

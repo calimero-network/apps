@@ -10,9 +10,15 @@ mod common;
 use calimero_sdk::testing::{Failure, Org, TestApp};
 use serde_json::{json, Value};
 
-/// 64 hex digits: a blob id as an upload answers it.
-fn blob(n: u8) -> String {
-    format!("{n:02x}").repeat(32)
+/// The id of a file the app holds (64 lowercase hex digits), as if sent
+/// earlier: the methods that take an id take a file the app holds.
+fn blob(t: &TestApp, n: u8) -> String {
+    t.add_file(&[n; 64]).id()
+}
+
+/// Sends `bytes` as `who` with `addFile`: the file's id.
+fn send(t: &mut TestApp, who: &str, bytes: &[u8]) -> Result<Value, Failure> {
+    t.as_(who).call_with_body("addFile", json!({}), bytes)
 }
 
 /// A shared agreement set up by `owner` (its first admin), in an org with
@@ -83,6 +89,7 @@ fn set_level(t: &mut TestApp, by: &str, who: &str, level: &str) -> Result<Value,
 }
 
 fn upload(t: &mut TestApp, who: &str) -> String {
+    let pdf = blob(t, 1);
     call(
         t,
         who,
@@ -90,7 +97,7 @@ fn upload(t: &mut TestApp, who: &str) -> String {
         json!({
             "name": "nda.pdf",
             "hash": "h0",
-            "pdfBlobIdStr": blob(1),
+            "pdfBlobIdStr": pdf,
             "fileSize": "1000",
             "embeddings": null,
             "extractedText": null,
@@ -129,12 +136,13 @@ fn sign_from(
     base: &str,
     new: &str,
 ) -> Result<Value, Failure> {
+    let pdf = blob(t, 9);
     t.as_(who).call(
         "signDocument",
         json!({
             "documentId": doc,
             "baseHash": base,
-            "pdfBlobIdStr": blob(9),
+            "pdfBlobIdStr": pdf,
             "fileSize": "2000",
             "newHash": new,
         }),
@@ -404,7 +412,7 @@ fn a_document_is_attributed_to_whoever_uploaded_it() {
     assert_eq!(d["uploadedBy"], json!("bob"));
     assert_eq!(d["name"], json!("nda.pdf"));
     assert_eq!(d["hash"], json!("h0"));
-    assert_eq!(d["pdfBlobId"], json!(blob(1)));
+    assert_eq!(d["pdfBlobId"], json!(blob(&t, 1)));
     assert_eq!(d["size"], json!("1000"));
     assert_eq!(d["uploadedAt"], json!(common::T0.to_string()));
     assert_eq!(d["status"], json!("Pending"));
@@ -430,17 +438,35 @@ fn a_blob_id_must_be_64_hex_digits() {
     );
     assert_eq!(code(result), "Invalid");
     // Upper case is accepted and stored lower case.
+    let held = blob(&t, 4);
     let doc = call(
         &mut t,
         "owner",
         "uploadDocument",
         json!({
-            "name": "x", "hash": "h", "pdfBlobIdStr": "AB".repeat(32), "fileSize": "1",
+            "name": "x", "hash": "h", "pdfBlobIdStr": held.to_uppercase(), "fileSize": "1",
             "embeddings": null, "extractedText": null, "chunks": null,
         }),
     );
     let doc = doc.as_str().expect("id").to_owned();
-    assert_eq!(document(&mut t, &doc)["pdfBlobId"], json!("ab".repeat(32)));
+    assert_eq!(document(&mut t, &doc)["pdfBlobId"], json!(held));
+    // An id of bytes the app does not hold is recorded, with nothing to stream.
+    let unheld = "ab".repeat(32);
+    let doc = call(
+        &mut t,
+        "owner",
+        "uploadDocument",
+        json!({
+            "name": "x", "hash": "h", "pdfBlobIdStr": unheld, "fileSize": "1",
+            "embeddings": null, "extractedText": null, "chunks": null,
+        }),
+    );
+    let doc = doc.as_str().expect("id").to_owned();
+    assert_eq!(document(&mut t, &doc)["pdfBlobId"], json!(unheld));
+    let read = t
+        .as_("owner")
+        .view("fileContent", json!({ "blobId": unheld }));
+    assert_eq!(code(read), "NotFound");
 }
 
 #[test]
@@ -515,11 +541,12 @@ fn a_reader_can_neither_upload_nor_sign_until_promoted() {
         message,
         "Sign permission or higher is required for this operation"
     );
+    let pdf = blob(&t, 2);
     assert_eq!(
         code(t.as_("bob").call(
             "uploadDocument",
             json!({
-                "name": "x", "hash": "h", "pdfBlobIdStr": blob(2), "fileSize": "1",
+                "name": "x", "hash": "h", "pdfBlobIdStr": pdf, "fileSize": "1",
                 "embeddings": null, "extractedText": null, "chunks": null,
             }),
         )),
@@ -541,7 +568,7 @@ fn a_document_reaches_fully_signed_once_every_required_signer_signed() {
     // The document now reads at the signed version.
     let d = document(&mut t, &doc);
     assert_eq!(d["hash"], json!("h1"));
-    assert_eq!(d["pdfBlobId"], json!(blob(9)));
+    assert_eq!(d["pdfBlobId"], json!(blob(&t, 9)));
     assert_eq!(d["size"], json!("2000"));
     sign(&mut t, "bob", &doc, "h2").expect("bob");
     assert_eq!(status(&mut t, &doc), json!("FullySigned"));
@@ -660,12 +687,13 @@ fn deleting_a_document_takes_its_signatures_and_consents_with_it() {
 // ── search ───────────────────────────────────────────────────────────────────
 
 fn upload_with(t: &mut TestApp, embeddings: Value, text: Value, chunks: Value) -> String {
+    let pdf = blob(t, 1);
     call(
         t,
         "owner",
         "uploadDocument",
         json!({
-            "name": "nda.pdf", "hash": "h0", "pdfBlobIdStr": blob(1), "fileSize": "10",
+            "name": "nda.pdf", "hash": "h0", "pdfBlobIdStr": pdf, "fileSize": "10",
             "embeddings": embeddings, "extractedText": text, "chunks": chunks,
         }),
     )
@@ -744,18 +772,19 @@ fn a_signature_round_trips_with_an_id_a_js_number_holds() {
         view(&mut t, "owner", "isDefaultPrivateContext", json!({})),
         json!(true)
     );
+    let image = blob(&t, 3);
     let id = call(
         &mut t,
         "owner",
         "createSignature",
-        json!({ "name": "mine", "blobIdStr": blob(3), "dataSize": "512" }),
+        json!({ "name": "mine", "blobIdStr": image, "dataSize": "512" }),
     );
     let id = id.as_str().expect("a decimal string").to_owned();
     assert!(id.parse::<u64>().expect("decimal") < (1 << 53));
     let list = view(&mut t, "owner", "listSignatures", json!({}));
     assert_eq!(
         list,
-        json!([{ "id": id, "name": "mine", "blobId": blob(3), "size": "512",
+        json!([{ "id": id, "name": "mine", "blobId": image, "size": "512",
                  "createdAt": common::T0.to_string() }])
     );
     call(
@@ -851,10 +880,11 @@ fn a_private_library_answers_its_owner_only() {
         code(t.as_("bob").view("listSignatures", json!({}))),
         "Forbidden"
     );
+    let image = blob(&t, 3);
     assert_eq!(
         code(t.as_("bob").call(
             "createSignature",
-            json!({ "name": "x", "blobIdStr": blob(3), "dataSize": "1" })
+            json!({ "name": "x", "blobIdStr": image, "dataSize": "1" })
         )),
         "Forbidden"
     );
@@ -868,6 +898,163 @@ fn a_private_library_answers_its_owner_only() {
         code(a.as_("owner").view("listSignatures", json!({}))),
         "Invalid"
     );
+}
+
+// ── files ────────────────────────────────────────────────────────────────────
+
+fn file_id(sent: Result<Value, Failure>) -> String {
+    sent.expect("sent").as_str().expect("a file id").to_owned()
+}
+
+fn upload_file(t: &mut TestApp, who: &str, pdf: &str) -> String {
+    call(
+        t,
+        who,
+        "uploadDocument",
+        json!({
+            "name": "nda.pdf", "hash": "h0", "pdfBlobIdStr": pdf, "fileSize": "15",
+            "embeddings": null, "extractedText": null, "chunks": null,
+        }),
+    )
+    .as_str()
+    .expect("an id")
+    .to_owned()
+}
+
+#[test]
+fn a_document_s_files_are_sent_streamed_and_go_with_it() {
+    let mut t = agreement();
+    join(&mut t, "bob");
+    join(&mut t, "cy");
+    let original = b"%PDF-1.7 original".to_vec();
+    let pdf = file_id(send(&mut t, "bob", &original));
+    assert_eq!(pdf.len(), 64);
+    // Kept while it waits for the method that uses it, then by the document.
+    assert_eq!(t.blob_refs(&pdf), 1);
+    let doc = upload_file(&mut t, "bob", &pdf);
+    assert_eq!(t.blob_refs(&pdf), 1);
+    assert_eq!(document(&mut t, &doc)["pdfBlobId"], json!(pdf));
+    t.as_("cy")
+        .view("fileContent", json!({ "blobId": pdf }))
+        .expect("streamed");
+    assert_eq!(t.last_stream_bytes(), Some(original));
+
+    // A signature's version is sent the same way.
+    consent(&mut t, "owner", &doc);
+    let signed = b"%PDF-1.7 signed by owner".to_vec();
+    let next = file_id(send(&mut t, "owner", &signed));
+    t.as_("owner")
+        .call(
+            "signDocument",
+            json!({
+                "documentId": doc, "baseHash": "h0", "pdfBlobIdStr": next,
+                "fileSize": "24", "newHash": "h1",
+            }),
+        )
+        .expect("signed");
+    assert_eq!(document(&mut t, &doc)["pdfBlobId"], json!(next));
+    t.as_("bob")
+        .view("fileContent", json!({ "blobId": next.to_uppercase() }))
+        .expect("streamed");
+    assert_eq!(t.last_stream_bytes(), Some(signed));
+
+    // Deleting the document lets every version go: no stored value names
+    // them, so the node collects their bytes (the harness keeps its files).
+    call(
+        &mut t,
+        "owner",
+        "deleteDocument",
+        json!({ "documentId": doc }),
+    );
+    assert_eq!(t.blob_refs(&pdf), 0);
+    assert_eq!(t.blob_refs(&next), 0);
+}
+
+#[test]
+fn a_file_two_documents_name_stays_until_both_go() {
+    let mut t = agreement();
+    let pdf = file_id(send(&mut t, "owner", b"%PDF same bytes"));
+    let first = upload_file(&mut t, "owner", &pdf);
+    // Already held: the second upload needs no new send.
+    let second = upload_file(&mut t, "owner", &pdf);
+    call(
+        &mut t,
+        "owner",
+        "deleteDocument",
+        json!({ "documentId": first }),
+    );
+    assert_eq!(t.blob_refs(&pdf), 1);
+    t.as_("owner")
+        .view("fileContent", json!({ "blobId": pdf }))
+        .expect("still held");
+    call(
+        &mut t,
+        "owner",
+        "deleteDocument",
+        json!({ "documentId": second }),
+    );
+    assert_eq!(t.blob_refs(&pdf), 0);
+}
+
+#[test]
+fn only_a_writer_sends_files_and_unused_ones_are_dropped() {
+    let mut t = agreement();
+    // A guest and a reader may not send; an empty body is refused.
+    assert_eq!(code(send(&mut t, "gus", b"x")), "Forbidden");
+    call(
+        &mut t,
+        "owner",
+        "addParticipant",
+        json!({ "userIdStr": "bob", "permission": "Read" }),
+    );
+    assert_eq!(code(send(&mut t, "bob", b"x")), "Forbidden");
+    assert_eq!(code(send(&mut t, "owner", b"")), "Invalid");
+    assert_eq!(
+        code(
+            t.as_("owner")
+                .view("fileContent", json!({ "blobId": "nope" }))
+        ),
+        "NotFound"
+    );
+
+    // Past the cap of files sent and not used, the earlier ones are forgotten.
+    let first = file_id(send(&mut t, "owner", b"file 0"));
+    for n in 1..16_u8 {
+        send(&mut t, "owner", format!("file {n}").as_bytes()).expect("sent");
+    }
+    assert_eq!(t.blob_refs(&first), 1);
+    let last = file_id(send(&mut t, "owner", b"file 16"));
+    assert_eq!(t.blob_refs(&first), 0);
+    assert_eq!(t.blob_refs(&last), 1);
+}
+
+#[test]
+fn a_signature_image_is_sent_streamed_to_its_owner_and_goes_with_it() {
+    let mut t = library();
+    let png = b"\x89PNG signature".to_vec();
+    let image = file_id(send(&mut t, "owner", &png));
+    let id = call(
+        &mut t,
+        "owner",
+        "createSignature",
+        json!({ "name": "mine", "blobIdStr": image, "dataSize": "15" }),
+    );
+    t.as_("owner")
+        .view("fileContent", json!({ "blobId": image }))
+        .expect("streamed");
+    assert_eq!(t.last_stream_bytes(), Some(png));
+    assert_eq!(
+        code(t.as_("bob").view("fileContent", json!({ "blobId": image }))),
+        "Forbidden"
+    );
+    assert_eq!(code(send(&mut t, "bob", b"x")), "Forbidden");
+    call(
+        &mut t,
+        "owner",
+        "deleteSignature",
+        json!({ "signatureId": id }),
+    );
+    assert_eq!(t.blob_refs(&image), 0);
 }
 
 // ── access and the wire ──────────────────────────────────────────────────────
@@ -895,11 +1082,12 @@ fn a_guest_reads_but_cannot_upload() {
     let doc = upload(&mut t, "owner");
     assert_eq!(document(&mut t, &doc)["id"], json!(doc));
     view(&mut t, "gus", "listDocuments", json!({}));
+    let pdf = blob(&t, 2);
     assert_eq!(
         code(t.as_("gus").call(
             "uploadDocument",
             json!({
-                "name": "x", "hash": "h", "pdfBlobIdStr": blob(2), "fileSize": "1",
+                "name": "x", "hash": "h", "pdfBlobIdStr": pdf, "fileSize": "1",
                 "embeddings": null, "extractedText": null, "chunks": null,
             }),
         )),

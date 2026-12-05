@@ -86,11 +86,22 @@ final class CloudBackendTests: XCTestCase {
         XCTAssertEqual(sent["mentionsUsernames"], .array([]))
     }
 
-    func testBlobsRoundTripThroughTheirAppInstance() async throws {
-        let backend = CloudChatBackend(app: seeded())
+    func testFilesRoundTripThroughTheirAppInstance() async throws {
+        let files = MemoryChatFiles()
+        let backend = CloudChatBackend(app: seeded(), files: files)
         let id = try await backend.uploadBlob(contextId: "app-general", data: Data("hello".utf8))
         let bytes = try await backend.downloadBlob(blobId: id, contextId: "app-general")
         XCTAssertEqual(bytes, Data("hello".utf8))
+        XCTAssertEqual(files.contexts, ["app-general"])
+    }
+
+    func testFilesNeedAClient() async {
+        do {
+            _ = try await CloudChatBackend(app: seeded()).uploadBlob(contextId: "app-general", data: Data())
+            XCTFail("expected a failure")
+        } catch {
+            XCTAssertEqual(error as? MeroAppBackendUnsupported, MeroAppBackendUnsupported(method: "uploadFile"))
+        }
     }
 
     func testFailuresPassThrough() async {
@@ -101,6 +112,29 @@ final class CloudBackendTests: XCTestCase {
             XCTFail("expected a failure")
         } catch {
             XCTAssertTrue(error is NotFound)
+        }
+    }
+}
+
+/// ``ChatFiles`` in memory: files by id, and the app instances they went to.
+private final class MemoryChatFiles: ChatFiles, @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: [String: Data] = [:]
+    private(set) var contexts: [String] = []
+
+    func upload(contextId: String, data: Data) async throws -> String {
+        lock.withLock {
+            let id = String(format: "%064x", stored.count + 1)
+            stored[id] = data
+            contexts.append(contextId)
+            return id
+        }
+    }
+
+    func download(blobId: String, contextId: String) async throws -> Data {
+        try lock.withLock {
+            guard let data = stored[blobId] else { throw ChatError.invalidInput("no file \(blobId)") }
+            return data
         }
     }
 }

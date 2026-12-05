@@ -330,13 +330,20 @@ fn deleting_a_sheet_removes_everything_on_it() {
                 "kind": "bar", "title": "C",
             } }),
         );
+        t.as_("bob")
+            .call_with_body(
+                "attachmentPart",
+                json!({ "sheetId": sid, "rowId": "0", "colId": "0", "index": 0 }),
+                b"%PDF",
+            )
+            .expect("part");
         let _ = call(
             &mut t,
             "bob",
             "addAttachment",
             json!({
-                "sheetId": sid, "rowId": "0", "colId": "0", "blobId": "blob1", "name": "a.pdf",
-                "size": "1", "mime": "application/pdf",
+                "sheetId": sid, "rowId": "0", "colId": "0", "name": "a.pdf",
+                "mime": "application/pdf", "parts": 1,
             }),
         );
         let _ = call(
@@ -1420,39 +1427,69 @@ fn charts_are_added_changed_and_removed() {
 // ── attachments ─────────────────────────────────────────────────────────────
 
 #[test]
-fn attachments_are_recorded_and_removed_by_their_author_or_an_owner() {
+fn attachments_are_sent_in_parts_streamed_and_removed_by_their_author_or_an_owner() {
     let mut t = app();
     let sid = workbook(&mut t);
-    let add = |blob: &str, size: &str| {
+    let part = |t: &mut TestApp, who: &str, index: u32, body: &[u8]| {
+        t.as_(who).call_with_body(
+            "attachmentPart",
+            json!({ "sheetId": sid, "rowId": "0", "colId": "0", "index": index }),
+            body,
+        )
+    };
+    let add = |parts: u32| {
         json!({
-            "sheetId": sid, "rowId": "0", "colId": "0", "blobId": blob, "name": " report.pdf ",
-            "size": size, "mime": "application/pdf",
+            "sheetId": sid, "rowId": "0", "colId": "0", "name": " report.pdf ",
+            "mime": "application/pdf", "parts": parts,
         })
     };
-    let id = s(&call(&mut t, "bob", "addAttachment", add("blob1", "1024")));
+    let first = vec![1_u8; 700];
+    let second = vec![2_u8; 324];
+    part(&mut t, "bob", 0, &first).expect("part 0");
+    part(&mut t, "bob", 1, &second).expect("part 1");
+    // Parts are the sender's own: cy sent none.
+    assert_eq!(code(t.as_("cy").call("addAttachment", add(2))), "NotFound");
+    let id = s(&call(&mut t, "bob", "addAttachment", add(2)));
     let list = view(&mut t, "cy", "getAttachments", json!({}));
     assert_eq!(list[0]["name"], json!("report.pdf"));
     assert_eq!(list[0]["size"], json!("1024"));
     assert_eq!(list[0]["created_by"], json!("bob"));
-    assert_eq!(
-        code(t.as_("bob").call("addAttachment", add("bad id!", "1"))),
-        "Invalid"
-    );
-    assert_eq!(
-        code(t.as_("bob").call(
-            "addAttachment",
-            add("blob2", &(50u64 * 1024 * 1024 + 1).to_string())
-        )),
-        "Invalid"
-    );
+    let file = s(&list[0]["blob_id"]);
+    assert_eq!(t.blob_refs(&file), 1);
+
+    // Anyone the workbook reaches reads it whole.
+    t.as_("cy")
+        .view("attachment", json!({ "id": id }))
+        .expect("streamed");
+    assert_eq!(t.last_stream_bytes(), Some([first, second].concat()));
+
+    // The parts were taken: a second attach must send them again.
+    assert_eq!(code(t.as_("bob").call("addAttachment", add(1))), "NotFound");
+    // At most four parts, only as a byte body, never empty.
+    assert_eq!(code(part(&mut t, "bob", 4, &[1; 8])), "Invalid");
+    assert_eq!(code(part(&mut t, "bob", 0, &[])), "Invalid");
+    assert!(t
+        .as_("bob")
+        .call(
+            "attachmentPart",
+            json!({ "sheetId": sid, "rowId": "0", "colId": "0", "index": 0 })
+        )
+        .is_err());
+    assert_eq!(code(t.as_("bob").call("addAttachment", add(0))), "Invalid");
+
     assert_eq!(
         code(t.as_("cy").call("removeAttachment", json!({ "id": id }))),
         "Forbidden"
     );
     let _ = call(&mut t, "owner", "removeAttachment", json!({ "id": id }));
+    assert_eq!(t.blob_refs(&file), 0);
     assert_eq!(view(&mut t, "cy", "getAttachments", json!({})), json!([]));
     assert_eq!(
         code(t.as_("bob").call("removeAttachment", json!({ "id": id }))),
+        "NotFound"
+    );
+    assert_eq!(
+        code(t.as_("cy").view("attachment", json!({ "id": id }))),
         "NotFound"
     );
 }

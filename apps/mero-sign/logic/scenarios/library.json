@@ -26,7 +26,7 @@
   "method": "createSignature",
   "args": {
    "name": "My signature",
-   "blobIdStr": "abababababababababababababababababababababababababababababababab",
+   "blobIdStr": "90aed64dd20171247abacf7a1ad009ada902cd14d498697ba0aa686530eb2bb8",
    "dataSize": "512"
   },
   "save": "sig",

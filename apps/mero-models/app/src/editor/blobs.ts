@@ -1,19 +1,21 @@
-import type { CalimeroClient } from "@calimero-network/mero-js";
-import { MAX_BLOB_BYTES } from "./model";
-import { type ClientRoutes } from "@calimero-apps/connect";
+import { MAX_BLOB_BYTES, MAX_PART_BYTES } from "./model";
 
 /**
- * Blobs: where meshes and textures actually live.
+ * Files: where meshes and textures actually live.
  *
- * Each is one of the scene's own blobs (`POST /apps/{app}/blobs`), named by the
- * SHA-256 of its bytes, so a downloaded one never changes: it is cached by id
- * in IndexedDB (and in memory for the session) and never fetched twice. The
- * contract stores the id as a typed reference, which is what keeps the blob on
- * the cluster for as long as a mesh, a texture or a history row names it.
+ * Each is the scene's own: its bytes go up as the byte body of the contract's
+ * `putPart` (at most {@link MAX_PART_BYTES}, 16 MiB, a call), which answers the
+ * part's id, the SHA-256 of its bytes (64 lowercase hex digits). A larger file
+ * goes up in parts, in order, and is named by their ids joined by `+`;
+ * `readBlob` streams it back whole. Either way an id names exactly one content,
+ * so a downloaded file never changes: it is cached by id in IndexedDB (and in
+ * memory for the session) and never fetched twice. The contract stores each
+ * part as a typed reference, which is what keeps it for as long as a mesh, a
+ * texture or a history row names it.
  *
- * One blob is at most {@link MAX_BLOB_BYTES} (47.25 MiB): it reaches the other
- * nodes inside one sealed request. A larger one is refused here, before the
- * upload, with the reason; see the README ("Large models").
+ * One file is at most {@link MAX_BLOB_BYTES} (47.25 MiB). A larger one is
+ * refused here, before the upload, with the reason; see the README ("Large
+ * models").
  */
 
 export interface BlobTransport {
@@ -21,38 +23,48 @@ export interface BlobTransport {
   download(blobId: string, appId: string): Promise<ArrayBuffer>;
 }
 
-/** Why a blob is not uploaded: too large for one sealed request. */
+/** Why a file is not uploaded: larger than a mesh or texture may be. */
 export function tooLarge(bytes: number): string | null {
   if (bytes <= MAX_BLOB_BYTES) return null;
   const mib = (n: number) => (n / (1024 * 1024)).toFixed(2);
   return `This is ${mib(bytes)} MiB once encoded; one mesh or texture is at most ${mib(MAX_BLOB_BYTES)} MiB. Decimate it, split it into several objects, or use a smaller image.`;
 }
 
-/** The app's blobs through a signed-in `CalimeroClient`. */
-export function clientTransport(
-  client: Pick<CalimeroClient, "downloadBlob"> & ClientRoutes<{ apps: "blobUpload" }>,
-  after: () => void = () => {},
-): BlobTransport {
+/** What the transport uses of the generated client: the body and stream methods. */
+export interface FileMethods {
+  putPart(data: Uint8Array): Promise<string>;
+  readBlob(args: { blobId: string }): AsyncIterable<Uint8Array>;
+}
+
+/** The scene's files through its generated client (bound to the scene already). */
+export function clientTransport(files: FileMethods): BlobTransport {
   return {
-    async upload(data, appId) {
+    async upload(data) {
       const refusal = tooLarge(data.byteLength);
       if (refusal) throw new Error(refusal);
-      try {
-        const res = await client.apps.blobUpload({ app: appId, body: data, contentType: "application/octet-stream" });
-        // The contract takes the hex id (64 lowercase digits), not the base58 one.
-        if (!res?.id) throw new Error("the node accepted the upload but returned no blob id");
-        return { blobId: res.id.toLowerCase(), size: res.size ?? data.byteLength };
-      } finally {
-        after();
+      const ids: string[] = [];
+      // In order, one call per part: the file id is the parts' ids in this order.
+      for (let at = 0; at < data.byteLength || at === 0; at += MAX_PART_BYTES) {
+        const id = await files.putPart(data.subarray(at, at + MAX_PART_BYTES));
+        if (!id) throw new Error("the node accepted the part but returned no id");
+        ids.push(id.toLowerCase());
       }
+      return { blobId: ids.join("+"), size: data.byteLength };
     },
-    async download(blobId, appId) {
-      try {
-        const bytes = await client.downloadBlob(appId, blobId);
-        return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
-      } finally {
-        after();
+    async download(blobId) {
+      const chunks: Uint8Array[] = [];
+      let length = 0;
+      for await (const chunk of files.readBlob({ blobId })) {
+        chunks.push(chunk);
+        length += chunk.byteLength;
       }
+      const out = new Uint8Array(length);
+      let at = 0;
+      for (const chunk of chunks) {
+        out.set(chunk, at);
+        at += chunk.byteLength;
+      }
+      return out.buffer;
     },
   };
 }

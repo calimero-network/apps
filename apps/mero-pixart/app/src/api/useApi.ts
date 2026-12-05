@@ -11,9 +11,11 @@ import { useSignedIn } from "./sessionContext";
 // shape v1 gave them:
 //   * contract calls → `app(contextId)`: the document's `MeroPixartClient`
 //                      (src/generated, from the ABI), refusals in v1's words.
-//   * blobs          → the document's own blobs: `client.uploadBlob(app, …)` /
-//                      `client.downloadBlob(app, id)`. v1 announced each blob to
-//                      the context; an upload to the app is the app's already.
+//   * blobs          → the document's own files: the contract's `uploadBlob`
+//                      (the bytes as the call's body, `client.callWithBody`)
+//                      and its `blob` stream view (`client.viewStream`). v1
+//                      announced each blob to the context; a file the contract
+//                      keeps is the app's already.
 //   * identity       → the signed-in account, which is what the contract keys
 //                      members, roles, authorship and cursors by.
 
@@ -24,19 +26,29 @@ export interface Api {
   /** The contract of the document `contextId`, through its generated client. */
   app(contextId: string): MeroPixartClient;
   /**
-   * Upload a blob to the document `contextId`. `blobId` is the 64-hex id the
-   * contract stores (and the base58 form v1 stored is not accepted).
+   * Upload a blob to the document `contextId` (editors only). `blobId` is the
+   * 64-hex id the contract stores (and the base58 form v1 stored is not accepted).
    */
   uploadBlob(data: ArrayBuffer | Uint8Array, contextId: string): Promise<{ blobId: string }>;
   /** Read one of the document's blobs, cached in IndexedDB (blobs never change). */
   getBlob(blobId: string, contextId: string): Promise<ArrayBuffer>;
 }
 
-/** A copy of `bytes` in an ArrayBuffer of its own. */
-function ownBuffer(bytes: Uint8Array): ArrayBuffer {
-  const out = new ArrayBuffer(bytes.byteLength);
-  new Uint8Array(out).set(bytes);
-  return out;
+/** The chunks of a stream, joined in an ArrayBuffer of its own. */
+async function readAll(stream: AsyncIterable<Uint8Array>): Promise<ArrayBuffer> {
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for await (const chunk of stream) {
+    chunks.push(chunk);
+    size += chunk.byteLength;
+  }
+  const out = new Uint8Array(size);
+  let at = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, at);
+    at += chunk.byteLength;
+  }
+  return out.buffer;
 }
 
 export function useApi(): Api {
@@ -48,12 +60,8 @@ export function useApi(): Api {
     async function uploadBlob(data: ArrayBuffer | Uint8Array, contextId: string): Promise<{ blobId: string }> {
       const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
       try {
-        const res = await client.apps.blobUpload({
-          app: contextId,
-          body: bytes,
-          contentType: "application/octet-stream",
-        });
-        return { blobId: res.id };
+        const { result } = await client.callWithBody(contextId, "uploadBlob", {}, bytes);
+        return { blobId: typeof result === "string" ? result : "" };
       } finally {
         after();
       }
@@ -63,7 +71,7 @@ export function useApi(): Api {
       const cached = await getCachedBlob(blobId);
       if (cached) return cached;
       try {
-        const buf = ownBuffer(await client.downloadBlob(contextId, blobId));
+        const buf = await readAll(client.viewStream(contextId, "blob", { id: blobId }));
         void setCachedBlob(blobId, buf);
         return buf;
       } finally {

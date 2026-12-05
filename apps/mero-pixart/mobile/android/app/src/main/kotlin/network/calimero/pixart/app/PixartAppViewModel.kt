@@ -11,6 +11,7 @@ import com.calimero.mero.CloudPolicy
 import com.calimero.mero.ConsentResult
 import com.calimero.mero.PasskeyProvider
 import com.calimero.mero.SoftPasskey
+import com.calimero.mero.app.CalimeroAppBackend
 import com.calimero.mero.app.MeroAppBackend
 import com.calimero.mero.compose.MeroAppSession
 import com.calimero.mero.compose.PlatformPasskey
@@ -27,6 +28,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.fold
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import network.calimero.pixart.BuildConfig
@@ -35,6 +37,7 @@ import network.calimero.pixart.core.BlobLoading
 import network.calimero.pixart.core.BlobStore
 import network.calimero.pixart.core.InvitationModel
 import network.calimero.pixart.core.PixartFormat
+import network.calimero.pixart.generated.client.PixartClient
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.io.IOException
 
@@ -130,12 +133,13 @@ class PixartAppViewModel(
             },
         )
 
-    /** Decoded blobs through the signed-in backend (`/apps/{app}/blobs`), shared by every screen. */
+    /** Decoded blobs through the contract's `blob` stream view, shared by every screen. */
     val blobs =
         BlobStore(
             BlobLoading { id, contextId ->
                 val current = backend.value ?: throw IOException("Not signed in")
-                current.getBlob(id, contextId)
+                val client = (current as? CalimeroAppBackend)?.client ?: throw IOException("No client for blobs")
+                PixartClient(client, contextId).blob(id).chunks.fold(ByteArray(0)) { all, chunk -> all + chunk }
             },
             Compositor,
         )

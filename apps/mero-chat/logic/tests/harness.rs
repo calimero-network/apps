@@ -583,6 +583,120 @@ fn a_message_round_trips_with_its_sender_from_the_caller() {
     );
 }
 
+// ── files ────────────────────────────────────────────────────────────────────
+
+fn upload(t: &mut TestApp, who: &str, bytes: &[u8]) -> String {
+    let res = t
+        .as_(who)
+        .call_with_body("uploadFile", json!({}), bytes)
+        .unwrap_or_else(|e| panic!("{who} uploadFile: {e:?}"));
+    assert_eq!(res["size"], json!(bytes.len().to_string()));
+    res["blobId"].as_str().expect("a blob id").to_owned()
+}
+
+#[test]
+fn an_attachment_is_uploaded_as_a_byte_body_and_read_back_as_a_stream() {
+    let mut t = app();
+    let id = upload(&mut t, "bob", b"%PDF");
+    assert_eq!(id.len(), 64);
+    assert_eq!(t.blob_refs(&id), 1);
+    let sent = call(
+        &mut t,
+        "bob",
+        "sendMessage",
+        json!({
+            "message": "the file",
+            "mentions": [],
+            "mentionsUsernames": [],
+            "parentMessage": null,
+            "timestamp": NOW.to_string(),
+            "files": [{ "name": "a.pdf", "mimeType": "application/pdf", "size": 4, "blobIdStr": id }],
+            "images": null,
+        }),
+    );
+    assert_eq!(sent["files"][0]["blobId"], json!(id));
+    // Every member reads it, a banned one too.
+    set_role(&mut t, "owner", "dee", "Banned").unwrap();
+    for who in ["cy", "dee"] {
+        t.as_(who)
+            .view("downloadFile", json!({ "blobId": id }))
+            .unwrap_or_else(|e| panic!("{who} downloadFile: {e:?}"));
+        assert_eq!(t.last_stream_bytes(), Some(b"%PDF".to_vec()));
+    }
+    // Sent, it stays: not even its uploader discards it.
+    assert_eq!(
+        call(&mut t, "bob", "discardUpload", json!({ "blobId": id })),
+        json!(false)
+    );
+    assert_eq!(t.blob_refs(&id), 1);
+    // An id this conversation holds no file for.
+    assert_eq!(
+        code(
+            t.as_("cy")
+                .view("downloadFile", json!({ "blobId": "0f".repeat(32) }))
+        ),
+        "NotFound"
+    );
+    assert_eq!(
+        code(
+            t.as_("cy")
+                .view("downloadFile", json!({ "blobId": "nope" }))
+        ),
+        "Invalid"
+    );
+}
+
+#[test]
+fn an_unsent_upload_is_discarded_by_its_uploader_only() {
+    let mut t = app();
+    let id = upload(&mut t, "bob", b"draft image");
+    assert_eq!(
+        call(&mut t, "cy", "discardUpload", json!({ "blobId": id })),
+        json!(false)
+    );
+    assert_eq!(
+        call(&mut t, "bob", "discardUpload", json!({ "blobId": id })),
+        json!(true)
+    );
+    assert_eq!(t.blob_refs(&id), 0);
+    assert_eq!(
+        code(t.as_("cy").view("downloadFile", json!({ "blobId": id }))),
+        "NotFound"
+    );
+}
+
+#[test]
+fn an_avatar_named_by_a_profile_is_kept() {
+    let mut t = app();
+    let id = upload(&mut t, "bob", b"png");
+    call(
+        &mut t,
+        "bob",
+        "setProfile",
+        json!({ "username": "Bob", "avatar": id }),
+    );
+    assert_eq!(
+        call(&mut t, "bob", "discardUpload", json!({ "blobId": id })),
+        json!(false)
+    );
+    assert_eq!(t.blob_refs(&id), 1);
+}
+
+#[test]
+fn an_upload_needs_a_body_and_an_unbanned_member() {
+    let mut t = app();
+    assert!(t.as_("bob").call("uploadFile", json!({})).is_err());
+    assert_eq!(
+        code(t.as_("bob").call_with_body("uploadFile", json!({}), b"")),
+        "Invalid"
+    );
+    set_role(&mut t, "owner", "cy", "Banned").unwrap();
+    assert_eq!(
+        code(t.as_("cy").call_with_body("uploadFile", json!({}), b"x")),
+        "Banned"
+    );
+}
+
 /// v1 hex-encoded the plaintext into the id; ids are random now, with the
 /// timestamp suffix kept.
 #[test]

@@ -39,6 +39,7 @@
 //! "What changed in the port".
 
 use calimero_sdk::env::{Caller, OrgRole};
+use calimero_sdk::files;
 use calimero_sdk::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -122,8 +123,8 @@ pub enum ElementData {
         /// The image's own height in pixels.
         #[serde(rename = "naturalHeight")]
         natural_height: u32,
-        /// Id of the blob holding the image, uploaded to this app
-        /// (`POST /apps/{app}/blobs`). Stored as given: the contract does not read it.
+        /// Id of the blob holding the image, as `uploadBlob` answered it (64 hex).
+        /// Stored as given: the contract does not read it.
         #[serde(rename = "blobId", default, skip_serializing_if = "String::is_empty")]
         blob_id: String,
     },
@@ -368,6 +369,9 @@ pub struct MeroDesign {
     replies: UnorderedMap<(String, u64, String), CommentReply>,
     /// One pointer per account, written only by that account.
     cursors: UnorderedMap<String, CursorState>,
+    /// The image and SVG files `uploadBlob` kept, by file id: holding the ref
+    /// keeps the file. Elements name them by id (`data.blobId`).
+    files: UnorderedMap<String, BlobRef>,
 }
 
 #[app::logic]
@@ -793,6 +797,36 @@ impl MeroDesign {
         }
         env::emit(Event::ElementsDeleted { ids }, Audience::All)?;
         Ok(())
+    }
+
+    // ── blobs ────────────────────────────────────────────────────────────────
+
+    /// Keeps this call's byte body (an image or SVG, at most 16 MiB) as one of
+    /// the board's files and answers its id (64 hex), which an `image` or `svg`
+    /// element stores as `blobId`. Editors only.
+    #[app::accepts_body]
+    pub fn upload_blob(&mut self) -> app::Result<String> {
+        self.require_editor()?;
+        let Some(file) = files::body() else {
+            return Err(invalid("send the file as the call's byte body"));
+        };
+        if files::info(&file).is_none_or(|i| i.size == 0) {
+            return Err(invalid("the file is empty"));
+        }
+        let id = file.id();
+        let _ = self.files.insert(&id, &file)?;
+        Ok(id)
+    }
+
+    /// The bytes of the board's file `id` (an element's `blobId`), as a stream.
+    #[app::view]
+    #[app::answers_stream]
+    pub fn blob(&self, id: String) -> app::Result<()> {
+        let _ = caller()?;
+        let Some(file) = self.files.get(&id)? else {
+            return Err(invalid("the board holds no such file"));
+        };
+        app::stream(&[app::StreamPart { file, range: None }])
     }
 
     /// The canvas in paint order, lowest `layerIndex` first: at most a page

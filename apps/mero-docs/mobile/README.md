@@ -93,7 +93,7 @@ passkey; they run no node. `MeroAppSession` builds the SDK's `CalimeroAppBackend
 | workspace | namespace | organization |
 | folder | subgroup | team (its docs instance in team metadata `docsApp`) |
 | folder's documents | context | app instance (`/apps/{app}/views`, `/intents`, `/events`) |
-| image | blob | `/apps/{app}/blobs` (`MeroAppBackend.getBlob`) |
+| image | file of the folder's instance | the `image` stream view (`MeroAppBackend.docsImage`) |
 | invitation | `OrgInvitation` | org invite token, redeemed at `/invites/{token}/redeem` |
 
 Sign-in (`ios/Sources/App/CloudAccess.swift`, `android/…/ui/CloudAccess.kt`):

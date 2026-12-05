@@ -40,6 +40,7 @@
 use std::collections::BTreeMap;
 
 use calimero_sdk::env::Caller;
+use calimero_sdk::files;
 use calimero_sdk::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -64,6 +65,8 @@ pub const MAX_DOC_SEARCH_QUERY: usize = 256;
 pub const DEFAULT_DOC_SEARCH_LIMIT: u32 = 20;
 /// The most hits one `searchDocs` page returns.
 pub const MAX_DOC_SEARCH_LIMIT: u32 = 100;
+/// The largest image `addImage` takes, in bytes.
+pub const MAX_IMAGE_BYTES: u64 = 10 * 1024 * 1024;
 /// Rows read per page when a method walks a whole collection.
 const BATCH: u32 = 1000;
 
@@ -285,6 +288,9 @@ pub struct MeroDocs {
     comment_docs: UnorderedMap<String, String>,
     /// Comments on live documents.
     comment_total: Counter,
+    /// file id -> the image file `addImage` stored, named by image blocks'
+    /// `url` attribute as `blob:<file id>`.
+    images: UnorderedMap<String, BlobRef>,
     // ---- a workspace's registry
     /// Accounts the owner made managers.
     managers: Set<String>,
@@ -1032,6 +1038,37 @@ impl MeroDocs {
         let body = body_of(&doc, &block);
         let chars = rich::chars(&body)?;
         rich::resolve(&body, &chars, &anchors)
+    }
+
+    // ── images ───────────────────────────────────────────────────────────────
+
+    /// Stores the call's byte body (1 byte to 10 MiB) as an image of this
+    /// folder and returns its file id. An image block names it with the
+    /// `url` attribute `blob:<file id>`. The same bytes give the same id.
+    #[app::accepts_body]
+    pub fn add_image(&mut self) -> app::Result<String> {
+        let _me = account()?;
+        let Some(image) = files::body() else {
+            return Err(invalid("send the image as the call's byte body"));
+        };
+        let size = files::info(&image).map_or(0, |i| i.size);
+        if size == 0 || size > MAX_IMAGE_BYTES {
+            return Err(invalid(format!("an image is 1 to {MAX_IMAGE_BYTES} bytes")));
+        }
+        let id = image.id();
+        let _ = self.images.insert(&id, &image)?;
+        Ok(id)
+    }
+
+    /// Answers with the bytes of the image `addImage` stored as `id`.
+    /// `NotFound` for an id this folder holds no image under.
+    #[app::view]
+    #[app::answers_stream]
+    pub fn image(&self, id: String) -> app::Result<()> {
+        let Some(file) = self.images.get(&id)? else {
+            return Err(not_found("image", &id));
+        };
+        app::stream(&[files::StreamPart { file, range: None }])
     }
 
     // ── comments ─────────────────────────────────────────────────────────────

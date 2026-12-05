@@ -34,7 +34,11 @@ describe("the adapter's method table", () => {
     const client = withRoutes({ call: vi.fn(record("call")), view: vi.fn(record("view")) });
     // Every v1 name runs its generated method with v1's (empty) arguments.
     await Promise.all(Object.keys(METHODS).map((name) => execute("app-1", name, {}, client).catch(() => undefined)));
-    const abiNames = Object.keys(abi.methods).filter((m) => abi.methods[m].kind !== "init").sort();
+    // A file's bytes (uploadFile, downloadFile, discardUpload) go through api/blobs.ts, not this table.
+    const viaBlobs = ["uploadFile", "downloadFile", "discardUpload"];
+    const abiNames = Object.keys(abi.methods)
+      .filter((m) => abi.methods[m].kind !== "init" && !viaBlobs.includes(m))
+      .sort();
     expect([...sent.keys()].sort()).toEqual(abiNames);
     for (const name of abiNames) {
       const declared = abi.methods[name].params.map(([p]) => p).sort();

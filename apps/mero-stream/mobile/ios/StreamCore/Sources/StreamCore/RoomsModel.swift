@@ -19,11 +19,11 @@ public final class RoomsModel: ObservableObject {
     @Published public var status: String?
     @Published public var error: String?
 
-    public let stream: StreamSummary
+    public let stream: StreamInfo
     public let backend: any MeroAppBackend
     private let applicationId: String?
 
-    public init(stream: StreamSummary, backend: any MeroAppBackend, applicationId: String?) {
+    public init(stream: StreamInfo, backend: any MeroAppBackend, applicationId: String?) {
         self.stream = stream
         self.backend = backend
         self.applicationId = applicationId

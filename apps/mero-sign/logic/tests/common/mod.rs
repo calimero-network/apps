@@ -25,9 +25,22 @@ pub fn component() -> &'static [u8] {
     })
 }
 
-/// The app in an org with these accounts besides the owner.
+/// The bytes of the files the scenarios name by their ids (their SHA-256):
+/// `90aed64dd20171247abacf7a1ad009ada902cd14d498697ba0aa686530eb2bb8` and
+/// `c06ab89d295a8f13d2546315b3ba0ac6e1e88ce584d2681e437ff7095635452a`. A scenario cannot send a byte body, so the app holds them from the start.
+pub const SCENARIO_FILES: [&[u8]; 2] = [
+    b"mero-sign scenario file",
+    b"mero-sign scenario signed file",
+];
+
+/// The app in an org with these accounts besides the owner, holding
+/// [`SCENARIO_FILES`].
 pub fn app(org: Org) -> TestApp {
-    TestApp::new(component(), org, T0)
+    let t = TestApp::new(component(), org, T0);
+    for file in SCENARIO_FILES {
+        let _ = t.add_file(file);
+    }
+    t
 }
 
 /// The scenario files under `scenarios/` (not the `.org.json` beside them), sorted.

@@ -26,7 +26,7 @@ runs over the SDK's `CalimeroAppBackend`:
 | Invite | `createInvitation` | `POST /orgs/{org}/invites` → an invite token |
 | Join from an invitation | `joinNamespace` | `POST /invites/{token}/redeem` |
 | Live updates | `events(contextId:)` | `GET /apps/{app}/events` (sealed SSE); polling every 5 s once the stream ends |
-| Attachments and avatars | `uploadBlob` / `getBlob` | `/apps/{app}/blobs` |
+| Attachments and avatars | `CalimeroClient.callWithBody` / `viewStream` (`uploadFile` / `downloadFile`) | `/apps/{app}/methods/uploadFile`, `/apps/{app}/views` |
 | Approvals (an update of Mero Chat, a node release) | `CalimeroClient.pendingApprovals(org:)` + `MeroClient.requestConsent(_:callback:confirm:)` (`ApprovalsModel`) | `POST /consent/requests` → the confirmation code on screen → the node's consent page in the system browser → `GET /consent/{id}/result` |
 
 `ComponentChatContract` is the one place that knows the component ABI: the
@@ -109,12 +109,12 @@ dark, in Figtree (bundled, SIL OFL, `Resources/Fonts`):
 
 **Attachments and avatars** work as on the web. The composer's attach button
 offers a photo (sent as JPEG, so a browser shows it) or a file from Files. A
-message carries at most one image and one file, uploaded as blobs against the
-channel's app instance (`/apps/{app}/blobs`) and sent as `send_message`'s `images` / `files`. Images show as 80×80 tiles
+message carries at most one image and one file, uploaded as the byte body of the
+contract's `uploadFile` on the channel's app instance and sent as `send_message`'s `images` / `files`. Images show as 80×80 tiles
 that open full screen. Files are chips that download and open the share sheet.
 Tap your picture in Settings to set it for the open channel
-(`set_profile(username, avatar)`). Blobs are read through the channel's app
-instance.
+(`set_profile(username, avatar)`). Files are read through the channel's app
+instance's `downloadFile` stream.
 
 Message bodies are the web editor's HTML, both ways: `ChatRichText.swift`
 reads it into native text and writes the composer's marks back as the same

@@ -57,7 +57,7 @@ import kotlinx.coroutines.launch
 import network.calimero.stream.app.CallTarget
 import network.calimero.stream.app.RoomSummary
 import network.calimero.stream.app.RoomsModel
-import network.calimero.stream.app.StreamSummary
+import network.calimero.stream.app.StreamInfo
 import network.calimero.stream.app.StreamViewModel
 import network.calimero.stream.core.Member
 import network.calimero.stream.core.People
@@ -67,7 +67,7 @@ import network.calimero.stream.core.People
 @Composable
 fun RoomsScreen(
     vm: StreamViewModel,
-    stream: StreamSummary,
+    stream: StreamInfo,
     backend: MeroAppBackend,
     platform: Platform,
 ) {

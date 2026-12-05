@@ -1086,3 +1086,44 @@ fn methods_are_reached_by_their_camel_case_names() {
         .call("getBoard", json!({}))
         .expect("a view as a call");
 }
+
+// ── blobs ────────────────────────────────────────────────────────────────────
+
+/// An image goes up as a call's byte body; the board keeps it and any member
+/// reads it back as a stream. Only editors upload.
+#[test]
+fn an_image_is_uploaded_as_a_body_and_streamed_back() {
+    let mut t = app();
+    let png = vec![0x89_u8, b'P', b'N', b'G', 1, 2, 3];
+    let id = t
+        .as_("owner")
+        .call_with_body("uploadBlob", json!({}), &png)
+        .expect("kept");
+    let id = id.as_str().expect("an id").to_owned();
+    assert_eq!(id.len(), 64);
+    assert_eq!(t.blob_refs(&id), 1);
+
+    // An org admin edits; a plain member and a guest view only.
+    t.as_("ada")
+        .call_with_body("uploadBlob", json!({}), &[7, 7])
+        .expect("an org admin uploads");
+    assert_eq!(
+        code(t.as_("bob").call_with_body("uploadBlob", json!({}), &[1])),
+        "Forbidden"
+    );
+    assert_eq!(
+        code(t.as_("gus").call_with_body("uploadBlob", json!({}), &[1])),
+        "Forbidden"
+    );
+    // The bytes come only as a body.
+    assert!(t.as_("owner").call("uploadBlob", json!({})).is_err());
+
+    t.as_("bob")
+        .view("blob", json!({ "id": id }))
+        .expect("streamed");
+    assert_eq!(t.last_stream_bytes(), Some(png));
+    assert_eq!(
+        code(t.as_("bob").view("blob", json!({ "id": "ef".repeat(32) }))),
+        "Invalid"
+    );
+}

@@ -8,9 +8,8 @@ import java.io.IOException
 fun MeroAppBackend.modelsClient(contextId: String): ModelsClient = ModelsClient(this, contextId)
 
 /**
- * Mesh and texture bytes, stored as blobs on the scene's context. `MeroAppBackend` has no blob call
- * yet, so the app reads them through the signed-in client's admin surface (`getBlob(blobId,
- * contextId)`). (Swift `BlobLoading`.)
+ * Mesh and texture bytes, stored as files of the scene's app instance. The app reads them through
+ * the contract's `readBlob` stream view. (Swift `BlobLoading`.)
  */
 fun interface BlobLoading {
     suspend fun blob(

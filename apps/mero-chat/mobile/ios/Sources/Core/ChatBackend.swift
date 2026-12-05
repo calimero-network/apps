@@ -40,10 +40,39 @@ protocol ChatBackend: Sendable {
     /// Live events for one app instance.
     func events(contextId: String) -> AsyncThrowingStream<ChatLiveEvent, Error>
 
-    /// Store `data` as a blob against `contextId` (an attachment or an avatar); its id.
+    /// Store `data` as a file of the app instance `contextId` (an attachment or an avatar); its id.
     func uploadBlob(contextId: String, data: Data) async throws -> String
-    /// A blob's bytes, fetched through the app instance `contextId`.
+    /// A file's bytes, read through the app instance `contextId`.
     func downloadBlob(blobId: String, contextId: String) async throws -> Data
+}
+
+/// The bytes of a chat app instance's files: the contract keeps them itself
+/// (core `1.0.0-rc.41`). `uploadFile` takes them as a call's byte body (at most
+/// 16 MiB) and answers the file's id; `downloadFile` streams them back.
+protocol ChatFiles: Sendable {
+    func upload(contextId: String, data: Data) async throws -> String
+    func download(blobId: String, contextId: String) async throws -> Data
+}
+
+/// ``ChatFiles`` over a signed-in `CalimeroClient` (`callWithBody` / `viewStream`).
+struct ClientChatFiles: ChatFiles {
+    let client: CalimeroClient
+
+    func upload(contextId: String, data: Data) async throws -> String {
+        let answer = try await client.callWithBody(app: contextId, method: "uploadFile", data: data)
+        guard let id = answer.result?["blobId"]?.stringValue, !id.isEmpty else {
+            throw ChatError.invalidInput("uploadFile answered no file id")
+        }
+        return id
+    }
+
+    func download(blobId: String, contextId: String) async throws -> Data {
+        let stream = try await client.viewStream(
+            app: contextId, method: "downloadFile", args: ["blobId": .string(blobId)])
+        var out = Data()
+        for try await chunk in stream.bytes { out.append(chunk) }
+        return out
+    }
 }
 
 /// ``ChatBackend`` on MeroKit's app layer (`MeroAppBackend`; in the app
@@ -56,16 +85,22 @@ protocol ChatBackend: Sendable {
 ///   that only admits by invitation is a private channel (``privateTeams``).
 /// - Invitations: org invite tokens, redeemed at `POST /invites/{token}/redeem`.
 /// - Live updates: `events(contextId:)` (`GET /apps/{app}/events`, sealed SSE).
-/// - Attachments and avatars: `/apps/{app}/blobs`.
+/// - Attachments and avatars: ``ChatFiles`` (the contract's `uploadFile` /
+///   `downloadFile`); none without a client, as in tests over `InMemoryAppBackend`.
 struct CloudChatBackend: ChatBackend {
     let app: any MeroAppBackend
+    let files: (any ChatFiles)?
     /// The ids of an org's teams that only admit by invitation (private
     /// channels), as `{org}/{team}` group ids. The app reads them from `GET /orgs/{org}`; `nil` treats
     /// every channel as open.
     let privateTeams: (@Sendable (_ orgId: String) async -> Set<String>)?
 
-    init(app: any MeroAppBackend, privateTeams: (@Sendable (_ orgId: String) async -> Set<String>)? = nil) {
+    init(
+        app: any MeroAppBackend, files: (any ChatFiles)? = nil,
+        privateTeams: (@Sendable (_ orgId: String) async -> Set<String>)? = nil
+    ) {
         self.app = app
+        self.files = files
         self.privateTeams = privateTeams
     }
 
@@ -127,11 +162,13 @@ struct CloudChatBackend: ChatBackend {
     }
 
     func uploadBlob(contextId: String, data: Data) async throws -> String {
-        try await app.uploadBlob(contextId: contextId, data: data).blobId
+        guard let files else { throw MeroAppBackendUnsupported(method: "uploadFile") }
+        return try await files.upload(contextId: contextId, data: data)
     }
 
     func downloadBlob(blobId: String, contextId: String) async throws -> Data {
-        try await app.getBlob(blobId: blobId, contextId: contextId)
+        guard let files else { throw MeroAppBackendUnsupported(method: "downloadFile") }
+        return try await files.download(blobId: blobId, contextId: contextId)
     }
 
     func events(contextId: String) -> AsyncThrowingStream<ChatLiveEvent, Error> {

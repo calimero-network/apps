@@ -36,6 +36,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use calimero_sdk::files;
 use calimero_sdk::prelude::*;
 use calimero_sdk::StorageError;
 use serde::{Deserialize, Serialize};
@@ -54,6 +55,9 @@ pub use notes::{NoteChange, NoteDoc, Span};
 pub const MAX_OPS_PER_APPLY: usize = 100;
 /// The largest attachment recorded, in bytes.
 pub const MAX_ATTACHMENT_BYTES: u64 = 50 * 1024 * 1024;
+/// The most parts an attachment is sent in (`attachmentPart`), each one call
+/// body of at most 16 MiB.
+pub const MAX_ATTACHMENT_PARTS: u32 = 4;
 /// The most cells one link carries, and the longest value.
 pub const MAX_LINK_CELLS: u32 = 2000;
 const MAX_LINK_VALUE_CHARS: usize = 256;
@@ -185,8 +189,9 @@ pub struct ChartData {
     pub updated_at: u64,
 }
 
-/// A file attached to a cell. The bytes are a blob in the node's per-app
-/// blob store (uploaded by the client); this is its record.
+/// A file attached to a cell: its record, and the app's files holding its
+/// bytes in order (sent with `attachmentPart`). One attached before files
+/// has only the id of a plain blob, whose bytes the node no longer serves.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct AttachmentData {
     pub sheet_id: String,
@@ -198,6 +203,8 @@ pub struct AttachmentData {
     pub mime: String,
     pub created_by: String,
     pub created_at: u64,
+    #[serde(default)]
+    pub files: Vec<BlobRef>,
 }
 
 /// A range this workbook links to another workbook (the source side).
@@ -654,6 +661,9 @@ pub struct Spreadsheet {
     rules: UnorderedMap<String, RuleData>,
     charts: UnorderedMap<String, ChartData>,
     attachments: UnorderedMap<String, AttachmentData>,
+    /// `<account>/<sheet>/<row>/<col>/<index>` -> a part of a file the
+    /// account is attaching to that cell, until `addAttachment` takes it.
+    attachment_parts: UnorderedMap<String, BlobRef>,
     publications: UnorderedMap<String, PublicationData>,
     linked: UnorderedMap<String, LinkedData>,
     alert_state: UnorderedMap<String, AlertState>,
@@ -1863,33 +1873,80 @@ impl Spreadsheet {
 
     // ---- Attachments ----
 
-    /// Record a file attached to a cell. Upload the bytes to the app's blob
-    /// store first; this stores what the cell shows. Returns its id.
+    /// Send part `index` of a file to attach to a cell, as the call's byte
+    /// body (at most 16 MiB), part `index` of at most 4. Sending an index
+    /// again replaces it. `addAttachment` then attaches the parts. Returns
+    /// `index`.
+    #[app::accepts_body]
+    pub fn attachment_part(
+        &mut self,
+        sheet_id: String,
+        row_id: String,
+        col_id: String,
+        index: u32,
+    ) -> app::Result<u32> {
+        self.require_sheet(&sheet_id)?;
+        check_id(&row_id)?;
+        check_id(&col_id)?;
+        self.require_cells_writable(&sheet_id, [(row_id.as_str(), col_id.as_str())])?;
+        if index >= MAX_ATTACHMENT_PARTS {
+            return Err(invalid(format!(
+                "a file is sent in at most {MAX_ATTACHMENT_PARTS} parts"
+            )));
+        }
+        let Some(part) = files::body() else {
+            return Err(invalid("send the part as the call's byte body"));
+        };
+        if files::info(&part).map_or(0, |i| i.size) == 0 {
+            return Err(invalid("a part is at least 1 byte"));
+        }
+        let key = part_key(&me()?, &sheet_id, &row_id, &col_id, index);
+        let _ = self.attachment_parts.insert(&key, &part)?;
+        Ok(index)
+    }
+
+    /// Attach a file to a cell: the `parts` parts sent with `attachmentPart`
+    /// for that cell (indexes `0..parts`), in order. Returns its id.
     pub fn add_attachment(
         &mut self,
         sheet_id: String,
         row_id: String,
         col_id: String,
-        blob_id: String,
         name: String,
-        size: u64,
         mime: String,
+        parts: u32,
     ) -> app::Result<String> {
         self.require_sheet(&sheet_id)?;
         check_id(&row_id)?;
         check_id(&col_id)?;
         self.require_cells_writable(&sheet_id, [(row_id.as_str(), col_id.as_str())])?;
-        if blob_id.is_empty()
-            || blob_id.len() > 128
-            || !blob_id
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-        {
-            return Err(invalid(format!("{blob_id:?} is not a blob id")));
-        }
         let name = name.trim().to_string();
         if name.is_empty() || name.chars().count() > 200 {
             return Err(invalid("a file name is 1 to 200 characters"));
+        }
+        if mime.len() > 100 {
+            return Err(invalid("a media type is at most 100 characters"));
+        }
+        if parts == 0 || parts > MAX_ATTACHMENT_PARTS {
+            return Err(invalid(format!(
+                "parts must be between 1 and {MAX_ATTACHMENT_PARTS}"
+            )));
+        }
+        let me = me()?;
+        let mut files_in_order = Vec::with_capacity(parts as usize);
+        let mut size: u64 = 0;
+        for index in 0..parts {
+            let key = part_key(&me, &sheet_id, &row_id, &col_id, index);
+            let Some(part) = self.attachment_parts.get(&key)? else {
+                return Err(not_found(format!(
+                    "part {index} of the file was not sent; send it with attachmentPart first"
+                )));
+            };
+            let Some(info) = files::info(&part) else {
+                return Err(not_found(format!("the app no longer holds part {index}")));
+            };
+            size += info.size;
+            files_in_order.push(part);
         }
         if size > MAX_ATTACHMENT_BYTES {
             return Err(invalid(format!(
@@ -1897,8 +1954,9 @@ impl Spreadsheet {
                 MAX_ATTACHMENT_BYTES / 1024 / 1024
             )));
         }
-        if mime.len() > 100 {
-            return Err(invalid("a media type is at most 100 characters"));
+        for index in 0..MAX_ATTACHMENT_PARTS {
+            let key = part_key(&me, &sheet_id, &row_id, &col_id, index);
+            let _ = self.attachment_parts.remove(&key)?;
         }
         let now = now();
         let id = generate_id("file", now, &nonce());
@@ -1908,17 +1966,40 @@ impl Spreadsheet {
                 sheet_id: sheet_id.clone(),
                 row_id,
                 col_id,
-                blob_id,
+                blob_id: files_in_order[0].id(),
                 name: name.clone(),
                 size,
                 mime,
-                created_by: me()?,
+                created_by: me,
                 created_at: now,
+                files: files_in_order,
             },
         )?;
         self.log(&sheet_id, "file", format!("attached {name}"), 0, Vec::new())?;
         emit(Event::AttachmentsChanged { sheet_id })?;
         Ok(id)
+    }
+
+    /// Answers with the bytes of attachment `id`. `NotFound` for a missing
+    /// attachment, or one attached before files (its plain blob is gone).
+    #[app::view]
+    #[app::answers_stream]
+    pub fn attachment(&self, id: String) -> app::Result<()> {
+        let Some(a) = self.attachments.get(&id)? else {
+            return Err(not_found(id));
+        };
+        if a.files.is_empty() {
+            return Err(not_found(format!(
+                "{} was attached before files; attach it again",
+                a.name
+            )));
+        }
+        let parts: Vec<files::StreamPart> = a
+            .files
+            .into_iter()
+            .map(|file| files::StreamPart { file, range: None })
+            .collect();
+        app::stream(&parts)
     }
 
     /// Remove an attachment. Whoever attached it, or an owner, may.
@@ -3451,6 +3532,11 @@ impl Spreadsheet {
 // ---------------------------------------------------------------------------
 
 /// The calling account: the member id roles, comments and cells name.
+/// The key of a part `account` sent for a file it is attaching to a cell.
+fn part_key(account: &str, sheet_id: &str, row_id: &str, col_id: &str, index: u32) -> String {
+    format!("{account}/{sheet_id}/{row_id}/{col_id}/{index}")
+}
+
 fn me() -> app::Result<String> {
     match env::caller() {
         Caller::Account(a) => Ok(a),

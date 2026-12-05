@@ -74,8 +74,10 @@ Reshape blocks with `moveBlock` (`doc`, `block`, `after`), `setKind`, `setDepth`
 
 ### Add an image
 
-1. Upload the image as a blob of the folder's documents instance; keep its id.
-2. `insertBlock` with `kind` `image`, then `setAttr` with `key` `url` and `value` `blob:<blob id>`, and `setAttr` with `key` `name` and the file name.
+1. `addImage` with the image as the call's byte body (at most 10 MB); it returns the image's file id.
+2. `insertBlock` with `kind` `image`, then `setAttr` with `key` `url` and `value` `blob:<file id>`, and `setAttr` with `key` `name` and the file name.
+
+The view `image` with `id` answers an image's bytes as a stream.
 
 The web app shows PNG, JPEG, GIF and WebP images of at most 10 MB.
 Leave an image block's text empty.

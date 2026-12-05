@@ -32,8 +32,8 @@
  *   members    setMember (promote, demote), team rows and capabilities,
  *              member metadata
  *   live       events and presence, each account hearing the other
- *   blobs      upload, info, list, download (A, then B), refused to another
- *              app, delete
+ *   files      a byte-body call, the streamed view read back (A, then B),
+ *              another app's file, a body refused by a method without one
  *   upgrades   upgradeApp (step-up), upgradeOrg + upgradeRun +
  *              retryUpgradeRun, releaseRules, pendingApprovals, appsReport,
  *              approveRelease, approveOutbound
@@ -750,44 +750,32 @@ export async function runMatrix(env: MatrixEnv): Promise<Row[]> {
     );
   });
 
-  // ── blobs ─────────────────────────────────────────────────────────────────
-  // A component app's blobs are its own host records since core 1.0.0-rc.8
-  // (R8, core #4815); rc.7 refused them by name (`409 NOT_SUPPORTED`). Set
-  // BLOBS back to that code to check a node without them: the round trip below
-  // runs only once an upload succeeds.
-  const BLOB = "Blobs";
-  const BLOBS = OK;
-  const bytes = enc.encode(`blob-${tag}:${"conformance ".repeat(400)}`);
-  const up = await row(A, BLOB, "uploadBlob (a component app)", BLOBS, async () => {
-    const r = await A.client.apps.blobUpload({ app: appId(), body: bytes, contentType: "application/octet-stream" });
-    assert(r.size === bytes.length, `stored ${r.size} bytes of ${bytes.length}`);
-    return r;
-  }, (r) => ({ blobId: r.blobId, size: r.size }));
-  await row(A, BLOB, "listBlobs (a component app)", BLOBS, async () => {
-    const r = (await A.client.apps.blobList({ app: appId() })).blobs;
-    if (up) assert(r.some((x) => x.id === up.id), "the uploaded blob is not listed");
-    return r;
-  }, (r) => `${r.length} blobs`);
-  if (up) {
-    await row(A, BLOB, "blobInfo", OK, async () => {
-      const r = await A.client.apps.blobInfo({ app: appId(), id: up.blobId });
-      assert(r.size === bytes.length && r.id === up.id, `info: ${short(r)}`);
-      return r;
-    }, (r) => r);
-    await row(A, BLOB, "downloadBlob (by its hex id)", OK, async () => {
-      const got = await A.client.downloadBlob(appId(), up.id);
-      assert(sameBytes(got, bytes), `read ${got.length} bytes that are not the ${bytes.length} uploaded`);
+  // ── files ─────────────────────────────────────────────────────────────────
+  // Since core 1.0.0-rc.41 an app has no blob routes (upload, list, info,
+  // download, delete): bytes go in as a call's byte body to a method that
+  // accepts one and come out of a view that answers a stream (core#5807).
+  const FILE = "Files";
+  const bytes = enc.encode(`file-${tag}:${"conformance ".repeat(400)}`);
+  const put = await row(A, FILE, "callWithBody (a component app)", OK, async () => {
+    const size = await contract(A.client, appId()).putFile("conformance", bytes);
+    assert(size === bytes.length, `stored ${size} bytes of ${bytes.length}`);
+    return size;
+  }, (n) => `${n} bytes`);
+  if (put !== undefined) {
+    await row(A, FILE, "viewStream (a component app)", OK, async () => {
+      const got = await contract(A.client, appId()).getFile("conformance");
+      assert(sameBytes(got, bytes), `read ${got.length} bytes that are not the ${bytes.length} sent`);
       return got.length;
     }, (n) => `${n} bytes`);
-    await row(B, BLOB, "downloadBlob (second account)", OK, async () => {
-      const got = await B.client.downloadBlob(appId(), up.blobId);
-      assert(sameBytes(got, bytes), `read ${got.length} bytes that are not the ${bytes.length} uploaded`);
+    await row(B, FILE, "viewStream (second account)", OK, async () => {
+      const got = await eventually(() => contract(B.client, appId()).getFile("conformance"), (g) => sameBytes(g, bytes), "B's read");
       return got.length;
     }, (n) => `${n} bytes`);
-    await row(A, BLOB, "downloadBlob (through another app)", "NOT_FOUND", () => A.client.downloadBlob(need(own, "another app"), up.blobId));
-    await row(A, BLOB, "deleteBlob", OK, () => A.client.apps.blobDelete({ app: appId(), id: up.blobId }));
-    await row(A, BLOB, "blobInfo (deleted)", "NOT_FOUND", () => A.client.apps.blobInfo({ app: appId(), id: up.blobId }));
+    await row(A, FILE, "viewStream (through another app)", appError("NotFound"), () =>
+      contract(A.client, need(own, "another app")).getFile("conformance"));
   }
+  await row(A, FILE, "callWithBody (a method without a body)", "NO_BODY_EXPECTED", () =>
+    A.client.callWithBody(appId(), "set", { key: "body", value: "x" }, bytes));
 
   // ── upgrades, releases ────────────────────────────────────────────────────
   const UP = "Upgrades";

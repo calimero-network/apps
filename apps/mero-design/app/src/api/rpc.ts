@@ -43,7 +43,7 @@ import type { Element } from "../types";
  * | a team invitation: a signed payload in a link | an **org invite** token in `?invite=` (a passkey step-up) |
  * | your name in the team: namespace member metadata | org **member metadata** `{ name }` |
  * | joining a board's context, waiting for it to sync | nothing: every member of the org reaches its instances |
- * | blobs announced to the context | blobs of the app instance (`uploadBlob` / `downloadBlob`) |
+ * | blobs announced to the context | files of the app instance: the contract's `uploadBlob` (a byte-body call) and `blob` (a stream view) |
  *
  * The org gets this app's own **app team** (core#4890), through
  * `@calimero-apps/connect`'s org-app module: a new team's is open (everyone in
@@ -561,16 +561,18 @@ export async function boardName(app: string): Promise<string> {
 
 // ── Blobs ────────────────────────────────────────────────────────────────────
 //
-// An image or SVG is a blob of the board's app instance: uploaded to it, read
-// back by any member who reaches it. The element stores the blob's hex id.
+// An image or SVG is a file of the board's app instance: sent as the byte body
+// of the contract's `uploadBlob` (editors only), read back by any member who
+// reaches the board through its `blob` stream view. The element stores the
+// file's hex id.
 
 export async function uploadBlob(data: ArrayBuffer | Uint8Array, app: string): Promise<{ blobId: string }> {
   if (!app) throw new Error("uploadBlob needs the board's id");
   const { client, after } = getApi();
   try {
     const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
-    const res = await client.apps.blobUpload({ app, body: bytes, contentType: "application/octet-stream" });
-    return { blobId: res?.id || res?.blobId || "" };
+    const { result } = await client.callWithBody(app, "uploadBlob", {}, bytes).catch(rethrow);
+    return { blobId: typeof result === "string" ? result : "" };
   } finally {
     after();
   }
@@ -582,8 +584,23 @@ export async function getBlob(blobId: string, app: string): Promise<ArrayBuffer>
   if (!app) throw new Error("getBlob needs the board's id");
   const { client, after } = getApi();
   try {
-    const bytes = await client.downloadBlob(app, blobId);
-    const buf = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    try {
+      for await (const chunk of client.viewStream(app, "blob", { id: blobId })) {
+        chunks.push(chunk);
+        size += chunk.byteLength;
+      }
+    } catch (err) {
+      rethrow(err);
+    }
+    const out = new Uint8Array(size);
+    let at = 0;
+    for (const chunk of chunks) {
+      out.set(chunk, at);
+      at += chunk.byteLength;
+    }
+    const buf = out.buffer;
     setCachedBlob(blobId, buf); // fire-and-forget, non-blocking
     return buf;
   } finally {

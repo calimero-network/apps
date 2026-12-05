@@ -47,6 +47,7 @@
 //! string, as the SDK writes every one.
 
 use calimero_sdk::env::{Caller, OrgRole};
+use calimero_sdk::files;
 use calimero_sdk::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -379,6 +380,9 @@ pub struct MeroAR {
     comments: UnorderedMap<String, SpatialComment>,
     /// The room's current 3D scan.
     room_scan: Cell<RoomScan>,
+    /// The room's files (world maps, scans, photos), by id: sent with
+    /// `uploadBlob`, read with `blob`. What keeps their bytes.
+    files: UnorderedMap<String, BlobRef>,
 }
 
 #[app::logic]
@@ -504,13 +508,49 @@ impl MeroAR {
         Ok(())
     }
 
-    /// Store the blob id of the shared ARWorldMap, uploaded to the app instance,
+    // ── Files ─────────────────────────────────────────────────────────────────
+
+    /// Keeps this call's byte body (an ARWorldMap, a scan's JSON or USDZ, a
+    /// photo; at most 16 MiB) as one of the room's files and answers its id
+    /// (64 hex), which `setWorldMap`, `setRoomScan` and an image object store.
+    /// Editors only.
+    #[app::accepts_body]
+    pub fn upload_blob(&mut self) -> app::Result<String> {
+        let _ = self.require_editor()?;
+        let Some(file) = files::body() else {
+            return Err(invalid("send the file as the call's byte body"));
+        };
+        if files::info(&file).is_none_or(|i| i.size == 0) {
+            return Err(invalid("the file is empty"));
+        }
+        let id = file.id();
+        let _old = self.files.insert(&id, &file)?;
+        Ok(id)
+    }
+
+    /// The bytes of the room's file `id` (the world map, a scan, a photo), as a
+    /// stream.
+    #[app::view]
+    #[app::answers_stream]
+    pub fn blob(&self, id: String) -> app::Result<()> {
+        let _ = caller()?;
+        let Some(file) = self.files.get(&id)? else {
+            return Err(invalid("the room holds no such file"));
+        };
+        app::stream(&[files::StreamPart { file, range: None }])
+    }
+
+    /// Store the blob id of the shared ARWorldMap, sent with `uploadBlob`,
     /// so every member can download it for relocalization. Editors only: a
     /// viewer's scan must not redefine where everyone else's objects are
     /// anchored. Emits `AnchorsUpdated`.
     pub fn set_world_map(&mut self, blob_id: String) -> app::Result<()> {
         self.require_editor()?;
+        let previous = self.world_map_blob.get()?.unwrap_or_default();
         self.world_map_blob.set(&blob_id)?;
+        if previous != blob_id {
+            self.drop_file(&previous)?;
+        }
         env::emit(Event::AnchorsUpdated, Audience::All)?;
         Ok(())
     }
@@ -518,8 +558,7 @@ impl MeroAR {
     // ── Room scan ─────────────────────────────────────────────────────────────
 
     /// Publish the room's 3D scan: the `CapturedRoom` JSON blob (required) and
-    /// optionally the USDZ export, both uploaded to the app instance's blobs
-    /// (`/apps/{app}/blobs`) first. Replaces the current scan and returns the new
+    /// optionally the USDZ export, both sent with `uploadBlob` first. Replaces the current scan and returns the new
     /// version. Editors only. Emits `RoomScanUpdated`.
     #[allow(clippy::too_many_arguments)]
     pub fn set_room_scan(
@@ -558,7 +597,15 @@ impl MeroAR {
             scanned_at,
             version,
         };
+        let previous = self.room_scan.get()?;
         self.room_scan.set(&scan)?;
+        if let Some(old) = previous {
+            for id in std::iter::once(old.json_blob).chain(old.usdz_blob) {
+                if id != scan.json_blob && scan.usdz_blob.as_deref() != Some(id.as_str()) {
+                    self.drop_file(&id)?;
+                }
+            }
+        }
         env::emit(
             Event::RoomScanUpdated {
                 id: version.to_string(),
@@ -575,10 +622,15 @@ impl MeroAR {
     }
 
     /// Remove the room's scan. Admin only: it takes the 3D room away from
-    /// everyone. The blobs stay where they are; nothing names them any more.
+    /// everyone, and its files with it.
     /// Emits `RoomScanUpdated` with id `"0"`.
     pub fn clear_room_scan(&mut self) -> app::Result<()> {
         self.require_admin()?;
+        if let Some(old) = self.room_scan.get()? {
+            for id in std::iter::once(old.json_blob).chain(old.usdz_blob) {
+                self.drop_file(&id)?;
+            }
+        }
         self.room_scan.clear()?;
         env::emit(Event::RoomScanUpdated { id: "0".to_owned() }, Audience::All)?;
         Ok(())
@@ -874,6 +926,15 @@ impl MeroAR {
 
     /// Gate a scene mutation. Viewers can look around and be present, but not
     /// place, move, or delete anything.
+    /// Lets go of file `id` unless the world map still names it.
+    fn drop_file(&mut self, id: &str) -> app::Result<()> {
+        if id.is_empty() || self.world_map_blob.get()?.as_deref() == Some(id) {
+            return Ok(());
+        }
+        let _was = self.files.remove(&id.to_owned())?;
+        Ok(())
+    }
+
     fn require_editor(&self) -> app::Result<String> {
         let me = caller()?;
         if !self.is_editor(&me)? {

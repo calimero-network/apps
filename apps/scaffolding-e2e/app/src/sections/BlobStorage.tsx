@@ -130,8 +130,9 @@ export function BlobStorage() {
 
       <div style={{ background: "rgba(165,255,17,0.06)", border: "1px solid rgba(165,255,17,0.2)", borderRadius: 8, padding: "12px 16px", marginBottom: 20, fontSize: 13, color: "var(--color-text-muted)", lineHeight: 1.6 }}>
         <strong style={{ color: "var(--color-brand-600)" }}>Sharing:</strong>{" "}
-        A blob belongs to the instance, and every node of the cluster serves it: the record the contract
-        keeps is all another account needs. At core 1.0.0-rc.7 the contract cannot read the bytes itself.
+        A file belongs to the instance: its bytes are the byte body of <code>uploadBlob</code>, and every
+        node of the cluster streams them back through the <code>blob</code> view. The record the contract
+        keeps is all another account needs.
       </div>
 
       {/* Live file list */}

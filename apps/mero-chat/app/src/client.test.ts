@@ -34,7 +34,14 @@ const ownMethods = Object.getOwnPropertyNames(MeroChatClient.prototype)
 function invoke(c: MeroChatClient, name: string, params: Array<[string, string]>): Promise<unknown> {
   const method = (c as unknown as Record<string, ((...args: unknown[]) => Promise<unknown>) | undefined>)[name];
   if (!method) throw new Error(`MeroChatClient has no method ${name}`);
-  return params.length ? method.call(c, Object.fromEntries(params.map(([p]) => [p, "x"]))) : method.call(c);
+  const out = params.length ? method.call(c, Object.fromEntries(params.map(([p]) => [p, "x"]))) : method.call(c);
+  // A stream view answers a generator: read it to the end.
+  if (out && typeof (out as unknown as AsyncIterable<unknown>)[Symbol.asyncIterator] === "function") {
+    return (async () => {
+      for await (const _chunk of out as unknown as AsyncIterable<unknown>);
+    })();
+  }
+  return out;
 }
 
 describe("the generated client covers the contract", () => {
@@ -49,7 +56,17 @@ describe("the generated client covers the contract", () => {
       sent.set(method, { route, args: Object.keys(args as object).sort() });
       return { index: 1, result: null, events: [] };
     };
-    const c = new MeroChatClient(withRoutes({ call: vi.fn(record("call")), view: vi.fn(record("view")) }), "app-1");
+    // A byte-body call (`uploadFile`) is a call whose bytes are its body; a stream view (`downloadFile`) a view.
+    const callWithBody = vi.fn(async (app: string, method: string, args: unknown) => record("call")(app, method, args));
+    const viewStream = vi.fn(async function* (app: string, method: string, args: unknown) {
+      await record("view")(app, method, args);
+      yield new Uint8Array(0);
+      return { size: 0, sha256: "" };
+    });
+    const c = new MeroChatClient(
+      Object.assign(withRoutes({ call: vi.fn(record("call")), view: vi.fn(record("view")) }), { callWithBody, viewStream }) as never,
+      "app-1",
+    );
     await Promise.all(methods.map(([name, m]) => invoke(c, name, m.params)));
     for (const [name, m] of methods) {
       expect(sent.get(name), name).toEqual({ route: m.kind, args: m.params.map(([p]) => p).sort() });

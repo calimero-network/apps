@@ -102,8 +102,8 @@ platform's faces for the web's font families.
 
 Neither app runs a node. `MeroAppSession` signs in and gives a `MeroAppBackend`: teams, projects,
 membership, invitations and events go through it. That is the SDKs' `CalimeroAppBackend` over the 1.0
-`CalimeroClient` (contract reads are `/apps/{app}/views`, writes `/apps/{app}/intents`, blobs
-`MeroAppBackend.getBlob` on `/apps/{app}/blobs`). Blobs are decoded
+`CalimeroClient` (contract reads are `/apps/{app}/views`, writes `/apps/{app}/intents`, layer
+pixels the contract's `blob` stream view, `CalimeroClient.viewStream`). Blobs are decoded
 once into a cache shared by the gallery and the artwork.
 
 ## The contract clients

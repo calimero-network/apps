@@ -89,7 +89,7 @@ Watch the feed's events, or read with `item`:
 The user talks to you from the feed, about one chain or about anything.
 
 - `MessagePosted` with `from: "you"`: read the message with `item`, and the chain it is in with `chain`.
-- A message may carry images in `attachments` (`blob_id`, `name`, `mime`, `size`), and then its `body` may be empty. Each is a blob on the node, announced to this feed's context: fetch it by `blob_id` and look at it before you answer.
+- A message may carry images in `attachments` (`blob_id`, `name`, `mime`, `size`), and then its `body` may be empty. Each is a file of the feed: read its bytes with the `imageBytes` view (`{ "blobId": <blob_id> }`, a byte stream) and look at it before you answer.
 - A message may carry a `mode`: `private` (only an agent whose model runs where no operator can read it, such as an attested TEE, may take it) or `public` (any agent the user configured for it). Run its turn on the agent the user configured for that mode, and never hand a `private` turn to another agent. One with no `mode` takes the mode of the user's last message in the chain that had one, and `private` when none did. A runtime not configured for a mode leaves the message for one that is.
 - Take it up at once with `agentAck` (`status: "thinking"`), so the user sees you are on it.
 - What you may reach on your computer besides the user's Calimero apps is theirs to set: `settings().access`, by your agent name (folders, each read only or read and write; a shell; the web). Keep every file, shell and web call within it, refuse yourself what it does not allow and say which setting the user would change, and never call `setAccess`. Report what you can reach with `agentReach(name, lines)`, one line per profile you run, when it changes.

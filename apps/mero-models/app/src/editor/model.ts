@@ -56,11 +56,15 @@ export const MAX_TRIANGLES = 8_000_000;
 export const MAX_TEXTURE_SIDE = 16_384;
 export const MAX_LOCK_HOURS = 168;
 /**
- * The largest mesh or texture blob: 47.25 MiB, the largest blob a node keeps
- * (it travels base64-encoded inside one 64 MiB sealed request, with 1 MiB for
- * the rest). The contract refuses a reference to anything larger.
+ * The largest mesh or texture file: 47.25 MiB (the largest blob a node kept
+ * before rc.41). The contract refuses a reference to anything larger.
  */
 export const MAX_BLOB_BYTES = 49_545_216;
+/**
+ * The largest part `putPart` takes (a call's byte body, 16 MiB). A larger file
+ * is sent in parts and named by their ids joined by `+`.
+ */
+export const MAX_PART_BYTES = 16 * 1024 * 1024;
 /** Edit mode draws every vertex; past this many it stops being usable in a browser. */
 export const EDIT_MAX_VERTICES = 250_000;
 

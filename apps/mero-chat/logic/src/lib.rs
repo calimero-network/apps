@@ -23,7 +23,7 @@
 //! | `UserStorage<LwwRegister<u64>>` (read receipts) | `readReceipts: PerUser<u64>` |
 //! | `#[app::private] Drafts` (node-local) | `drafts: UnorderedMap<(account, channel), String>`, read and written for the caller only |
 //! | `#[derive(Searchable)]` + the node's full-text index | not at `1.0.0-rc.7`: `searchMessages` walks the channel, as `searchMessagesScan` |
-//! | `BlobId` + `env::blob_announce_to_context` | a blob id string (64 lowercase hex), checked; the frontend uploads and downloads through the node's per-app blob API |
+//! | `BlobId` + `env::blob_announce_to_context` | a blob id string (64 lowercase hex), checked; the bytes are sent as the byte body of `uploadFile`, which keeps a `BlobRef` in `uploads`, and read back with the `downloadFile` stream |
 //!
 //! # Who may do what
 //!
@@ -47,6 +47,7 @@
 use std::collections::BTreeMap;
 
 use calimero_sdk::env::Caller;
+use calimero_sdk::files;
 use calimero_sdk::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -125,8 +126,8 @@ pub struct ChannelText {
     pub description: String,
 }
 
-/// An uploaded file a message carries. The blob itself lives in the node's
-/// per-app blob store; this is its id and what the uploader said about it.
+/// An uploaded file a message carries: its id (an `uploads` key) and what the
+/// uploader said about it.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Attachment {
@@ -188,7 +189,30 @@ pub struct Profile {
     pub avatar: Option<String>,
 }
 
+/// A file sent with `uploadFile`. The `BlobRef` keeps its bytes for as long
+/// as the entry stays.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Upload {
+    pub file: BlobRef,
+    /// The account that last sent these bytes.
+    pub by: String,
+    /// A message or a profile names it, so `discardUpload` keeps it.
+    pub attached: bool,
+}
+
 // ── arguments and results ────────────────────────────────────────────────────
+
+/// What `uploadFile` answers.
+#[derive(Serialize, Clone, Debug, AbiType)]
+#[serde(rename_all = "camelCase")]
+pub struct UploadResult {
+    /// The file's id (64 lowercase hex digits), what an attachment names.
+    pub blob_id: String,
+    /// Bytes; a decimal string on the wire.
+    #[serde(with = "calimero_sdk::json::u64_str")]
+    pub size: u64,
+}
 
 /// An attachment as `sendMessage` takes it.
 #[derive(Serialize, Deserialize, Clone, Debug, AbiType)]
@@ -198,7 +222,7 @@ pub struct AttachmentInput {
     pub name: String,
     pub mime_type: String,
     pub size: u64,
-    /// The blob id an upload answered (`id`, 64 lowercase hex digits).
+    /// The id `uploadFile` answered (`blobId`, 64 lowercase hex digits).
     pub blob_id_str: String,
 }
 
@@ -344,6 +368,8 @@ pub struct MeroChat {
     read_receipts: PerUser<u64>,
     /// `(account, channel)` → unsent text.
     drafts: UnorderedMap<(String, String), String>,
+    /// File id → a file a member sent with `uploadFile` (attachments, avatars).
+    uploads: UnorderedMap<String, Upload>,
 }
 
 #[app::logic]
@@ -503,6 +529,9 @@ impl MeroChat {
             if !is_blob_id(blob) {
                 return Err(invalid(format!("Invalid avatar blob ID: {blob}")));
             }
+        }
+        if let Some(blob) = &avatar {
+            self.mark_attached(blob)?;
         }
         let profile = match self.profiles.get(&me)? {
             Some(existing) => Profile {
@@ -690,6 +719,9 @@ impl MeroChat {
         let now = env::time_now();
         let files = attachments(files, now)?;
         let images = attachments(images, now)?;
+        for a in files.iter().chain(&images) {
+            self.mark_attached(&a.blob_id)?;
+        }
         let mut unique_mentions: Vec<String> = Vec::with_capacity(mentions.len());
         for m in mentions {
             if !unique_mentions.contains(&m) {
@@ -745,6 +777,67 @@ impl MeroChat {
             )?;
             self.view_of(&msg, position, true)
         }
+    }
+
+    // ── files ────────────────────────────────────────────────────────────────
+
+    /// Keeps this call's byte body (at most 16 MiB) as a file of the
+    /// conversation, for an attachment or an avatar; answers its id, which
+    /// `sendMessage` and `setProfile` then name. Sending the same bytes again
+    /// answers the same id. A banned member is refused (`Banned`).
+    #[app::accepts_body]
+    pub fn upload_file(&mut self) -> app::Result<UploadResult> {
+        let me = self.member()?;
+        let Some(file) = files::body() else {
+            return Err(invalid("Send the file as the call's byte body"));
+        };
+        let size = files::info(&file).map(|i| i.size).unwrap_or(0);
+        if size == 0 {
+            return Err(invalid("The file is empty"));
+        }
+        let blob_id = file.id();
+        let attached = self.uploads.get(&blob_id)?.is_some_and(|u| u.attached);
+        let _ = self.uploads.insert(
+            &blob_id,
+            &Upload {
+                file,
+                by: me,
+                attached,
+            },
+        )?;
+        Ok(UploadResult { blob_id, size })
+    }
+
+    /// Forgets a file the caller uploaded and no message or profile names yet
+    /// (an attachment taken off before sending), so the node collects its
+    /// bytes. Answers whether it was forgotten; anything else is kept.
+    pub fn discard_upload(&mut self, blob_id: String) -> app::Result<bool> {
+        let me = self.member()?;
+        match self.uploads.get(&blob_id)? {
+            Some(u) if u.by == me && !u.attached => {
+                let _ = self.uploads.remove(&blob_id)?;
+                Ok(true)
+            }
+            _ => Ok(false),
+        }
+    }
+
+    /// The bytes of file `blobId`, as a stream; `NotFound` when this
+    /// conversation holds no such file (one only the node's retired per-app
+    /// blob store had).
+    #[app::view]
+    #[app::answers_stream]
+    pub fn download_file(&self, blob_id: String) -> app::Result<()> {
+        if !is_blob_id(&blob_id) {
+            return Err(invalid(format!("Invalid blob ID: {blob_id}")));
+        }
+        let Some(upload) = self.uploads.get(&blob_id)? else {
+            return Err(not_found("No such file"));
+        };
+        app::stream(&[files::StreamPart {
+            file: upload.file,
+            range: None,
+        }])
     }
 
     /// A page of the channel, or of one thread (`parentMessage`), counted back
@@ -1073,6 +1166,18 @@ impl MeroChat {
 
 impl MeroChat {
     /// The caller, refused when banned.
+    /// Marks an uploaded file as named by a message or a profile.
+    fn mark_attached(&mut self, blob_id: &str) -> app::Result<()> {
+        let key = blob_id.to_owned();
+        if let Some(mut u) = self.uploads.get(&key)? {
+            if !u.attached {
+                u.attached = true;
+                let _ = self.uploads.insert(&key, &u)?;
+            }
+        }
+        Ok(())
+    }
+
     fn member(&self) -> app::Result<String> {
         let me = account()?;
         if self.role_of(&me)? == Role::Banned {

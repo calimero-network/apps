@@ -760,22 +760,30 @@ export class OrgAdmin {
     this.changed(orgId);
   }
 
-  // ---------------------------------------------------------------- blobs
+  // ---------------------------------------------------------------- images
 
+  /** Stores `data` as an image of the folder's docs instance (`addImage`); answers its file id. */
   async uploadBlob(input: { data: Blob | Uint8Array; contextId: string }): Promise<{ blobId: string }> {
-    const bytes =
-      input.data instanceof Uint8Array ? input.data : new Uint8Array(await input.data.arrayBuffer());
-    const { id } = await this.client.apps.blobUpload({
-      app: input.contextId,
-      body: bytes,
-      contentType: 'application/octet-stream',
-    });
-    return { blobId: id };
+    const { result } = await this.client.callWithBody(input.contextId, 'addImage', {}, input.data);
+    if (typeof result !== 'string') throw new Error('addImage answered no file id');
+    return { blobId: result };
   }
 
+  /** The bytes of image `blobId` of the folder's docs instance, read through its `image` view. */
   async getBlob(blobId: string, input: { contextId: string }): Promise<ArrayBuffer> {
-    const bytes = await this.client.downloadBlob(input.contextId, blobId);
-    return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+    const parts: Uint8Array[] = [];
+    let size = 0;
+    for await (const part of this.client.viewStream(input.contextId, 'image', { id: blobId })) {
+      parts.push(part);
+      size += part.byteLength;
+    }
+    const bytes = new Uint8Array(size);
+    let at = 0;
+    for (const part of parts) {
+      bytes.set(part, at);
+      at += part.byteLength;
+    }
+    return bytes.buffer;
   }
 }
 

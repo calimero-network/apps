@@ -37,9 +37,8 @@ So a phone and a browser on the same account see the same agreements and share o
   timestamps in milliseconds, refusals as `APP_ERROR {code, fields}` (`NotFound`, `Forbidden`,
   `Invalid`, `Conflict`). `SignClient` (Swift and Kotlin) is generated from it; `ContractSurfaceTests` /
   `ContractSurfaceTest` pin its names, parameters and number encoding to the ABI.
-- **Blobs** go through the signed-in client: `uploadBlob(app, bytes, contentType)` (`application/pdf`
-  for a signed version, `image/png` for a signature) and `blobContent(app, id)`; the contract stores
-  the hex id.
+- **Files** go through the signed-in client: `callWithBody(app, "addFile", bytes)` answers the hex id
+  the contract stores, and `viewStream(app, "fileContent", {blobId})` reads the bytes back.
 - **Invitations**: the SDK's `OrgInvitation` links
   (`links.calimero.network/com.calimero.mero-sign/join?invitation=…`, plus Hyperfeed Sign's
   `workspaceName`), the web app's own `?invite=inv_…&agreement=<app id>` links (pasted), and a bare
@@ -75,7 +74,7 @@ So a phone and a browser on the same account see the same agreements and share o
 1. `whoami` for your **account**, then `hasConsented(account, document)`.
 2. If not yet: `setConsent(document)` (no user argument; the contract records the caller).
 3. The signature PNG is drawn onto the chosen page of the version you opened.
-4. The signed PDF is uploaded as a blob (`application/pdf`) of the **agreement's instance**, hashed
+4. The signed PDF is sent with `addFile` to the **agreement's instance**, hashed
    (SHA-256, lowercase hex), and `signDocument(documentId, baseHash, pdfBlobIdStr, fileSize,
    newHash)` is called with `baseHash` = the version you opened (a stale one is refused with
    `Conflict`; the app reloads and asks you to sign the new version).

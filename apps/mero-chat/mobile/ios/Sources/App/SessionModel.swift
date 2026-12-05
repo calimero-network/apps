@@ -274,6 +274,7 @@ final class SessionModel: ObservableObject {
                 consent: client.servedPageConsent(cluster: AppConfig.cluster, callback: AppConfig.callback))
             backend = CloudChatBackend(
                 app: app,
+                files: ClientChatFiles(client: cloud),
                 privateTeams: { org in
                     guard let raw = try? await cloud.orgs.get(org: org), let json = try? JSONValue(encoding: raw)
                     else { return [] }
