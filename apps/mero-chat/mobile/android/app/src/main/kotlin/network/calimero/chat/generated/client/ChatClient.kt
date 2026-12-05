@@ -9,6 +9,7 @@ package network.calimero.chat.generated.client
 import com.calimero.mero.AppError
 import com.calimero.mero.CalimeroClient
 import com.calimero.mero.PasskeyProvider
+import com.calimero.mero.ViewStream
 import com.calimero.mero.api.models.AppMethodRequest
 import com.calimero.mero.app.CloudContextContract
 import com.calimero.mero.app.ContextContractCalling
@@ -94,6 +95,33 @@ class ChatClient private constructor(
             },
             idempotencyKey,
             String.serializer(),
+        )
+
+    /** call `discardUpload`. */
+    suspend fun discardUpload(
+        blobId: String,
+        idempotencyKey: String? = null,
+    ): Boolean =
+        invokeCall(
+            "discardUpload",
+            buildJsonObject {
+                put("blobId", encode(String.serializer(), blobId))
+            },
+            idempotencyKey,
+            Boolean.serializer(),
+        )
+
+    /** view `downloadFile`; answers a stream, verified as it arrives. */
+    fun downloadFile(
+        blobId: String,
+        minIndex: Long? = null,
+    ): ViewStream =
+        invokeStream(
+            "downloadFile",
+            buildJsonObject {
+                put("blobId", encode(String.serializer(), blobId))
+            },
+            minIndex,
         )
 
     /** call `editMessage`. */
@@ -479,6 +507,19 @@ class ChatClient private constructor(
             String.serializer(),
         )
 
+    /** call `uploadFile`; the bytes are the request's body. */
+    suspend fun uploadFile(
+        data: ByteArray,
+        idempotencyKey: String? = null,
+    ): UploadResult =
+        invokeCallBody(
+            "uploadFile",
+            JsonObject(emptyMap()),
+            data,
+            idempotencyKey,
+            UploadResult.serializer(),
+        )
+
     /** The app's events from log index [from], then live, until the collector stops. */
     fun events(from: Long = 0): Flow<EventFrame> {
         val node = client ?: throw UnsupportedOperationException("events needs a CalimeroClient")
@@ -528,6 +569,36 @@ class ChatClient private constructor(
         val node = client ?: throw UnsupportedOperationException("$method needs a passkey step-up, so a CalimeroClient")
         val answer = node.apps.method(app, method, args, idempotencyKey = idempotencyKey ?: newKey(), passkey = passkey).result ?: JsonNull
         return json.decodeFromJsonElement(result, answer)
+    }
+
+    private suspend fun <T> invokeCallBody(
+        method: String,
+        args: JsonObject,
+        data: ByteArray,
+        idempotencyKey: String?,
+        result: KSerializer<T>,
+    ): T {
+        val node = client ?: throw UnsupportedOperationException("$method sends a byte body, so a CalimeroClient")
+        val answer = node.callWithBody(app, method, args, data, idempotencyKey).result ?: JsonNull
+        return json.decodeFromJsonElement(result, answer)
+    }
+
+    private fun invokeStream(
+        method: String,
+        args: JsonObject,
+        minIndex: Long?,
+    ): ViewStream {
+        val node = client ?: throw UnsupportedOperationException("$method answers a stream, so a CalimeroClient")
+        return node.viewStream(app, method, args, minIndex)
+    }
+
+    private suspend fun invokePublicRead(
+        method: String,
+        args: JsonObject,
+        minIndex: Long?,
+    ): ByteArray {
+        val node = client ?: throw UnsupportedOperationException("$method is read from the public route, so a CalimeroClient")
+        return node.apps.publicViewRead(app, method, args.toString(), minIndex)
     }
 
     /** An event of the app, as [events] and `MeroAppBackend.events` carry it. */
@@ -1062,6 +1133,41 @@ class ChatClient private constructor(
                         hits = field(fields, "hits", ListSerializer(SearchHit.serializer())),
                         nextCursor = field(fields, "nextCursor", String.serializer().nullable),
                         frontierTimestamp = field(fields, "frontierTimestamp", U64AsString.nullable),
+                    )
+                }
+            }
+        }
+    }
+
+    /** The app type `UploadResult`. */
+    @Serializable(with = UploadResult.Companion.Wire::class)
+    data class UploadResult(
+        val blobId: String,
+        val size: ULong,
+    ) {
+        companion object {
+            /** `UploadResult`'s JSON form. */
+            internal object Wire : KSerializer<UploadResult> {
+                override val descriptor: SerialDescriptor = JsonElement.serializer().descriptor
+
+                override fun serialize(
+                    encoder: Encoder,
+                    value: UploadResult,
+                ) {
+                    (encoder as JsonEncoder).encodeJsonElement(
+                        buildJsonObject {
+                            put("blobId", encode(String.serializer(), value.blobId))
+                            put("size", encode(U64AsString, value.size))
+                        },
+                    )
+                }
+
+                override fun deserialize(decoder: Decoder): UploadResult {
+                    val data = (decoder as JsonDecoder).decodeJsonElement()
+                    val fields = obj(data, "UploadResult")
+                    return UploadResult(
+                        blobId = field(fields, "blobId", String.serializer()),
+                        size = field(fields, "size", U64AsString),
                     )
                 }
             }
