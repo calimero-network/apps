@@ -450,16 +450,23 @@ fn a_blob_id_must_be_64_hex_digits() {
     );
     let doc = doc.as_str().expect("id").to_owned();
     assert_eq!(document(&mut t, &doc)["pdfBlobId"], json!(held));
-    // An id of bytes the app does not hold is refused.
-    let (c, message) = error(t.as_("owner").call(
+    // An id of bytes the app does not hold is recorded, with nothing to stream.
+    let unheld = "ab".repeat(32);
+    let doc = call(
+        &mut t,
+        "owner",
         "uploadDocument",
         json!({
-            "name": "x", "hash": "h", "pdfBlobIdStr": "ab".repeat(32), "fileSize": "1",
+            "name": "x", "hash": "h", "pdfBlobIdStr": unheld, "fileSize": "1",
             "embeddings": null, "extractedText": null, "chunks": null,
         }),
-    ));
-    assert_eq!(c, "Invalid");
-    assert!(message.contains("addFile"), "{message}");
+    );
+    let doc = doc.as_str().expect("id").to_owned();
+    assert_eq!(document(&mut t, &doc)["pdfBlobId"], json!(unheld));
+    let read = t
+        .as_("owner")
+        .view("fileContent", json!({ "blobId": unheld }));
+    assert_eq!(code(read), "NotFound");
 }
 
 #[test]

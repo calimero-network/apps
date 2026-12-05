@@ -1222,6 +1222,8 @@ impl MeroSign {
 
     /// Holds file `id` for one more record: a file `account` sent with
     /// `addFile`, or one a record already names. Answers the id in lowercase.
+    /// An id whose bytes the app does not hold is recorded as before files,
+    /// with nothing to stream: `fileContent` answers `NotFound` for it.
     fn use_file(&mut self, account: &str, id: &str) -> app::Result<String> {
         let id = blob_id(id)?;
         let pending = self
@@ -1233,14 +1235,12 @@ impl MeroSign {
                 held
             }
             None => {
-                let file = pending
+                let Some(file) = pending
                     .or_else(|| BlobRef::parse(&id))
                     .filter(|f| files::info(f).is_some())
-                    .ok_or_else(|| {
-                        invalid(format!(
-                            "File {id} was not sent: send its bytes with addFile first"
-                        ))
-                    })?;
+                else {
+                    return Ok(id);
+                };
                 HeldFile { file, uses: 1 }
             }
         };
