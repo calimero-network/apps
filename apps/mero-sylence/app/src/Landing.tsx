@@ -7,6 +7,7 @@ import {
 } from "react";
 
 import { PRODUCT } from "./session";
+import { PricingExplainers, PricingTiers } from "./PricingTiers";
 import "./landing.css";
 
 export const REPO_URL =
@@ -178,7 +179,7 @@ function Reveal({
 
 /** In-page links: the hash is the app's router, so scroll instead of setting it. */
 function scrollTo(id: string) {
-  document.getElementById(id)?.scrollIntoView({
+  document.getElementById(id)?.scrollIntoView?.({
     behavior: prefersReducedMotion() ? "auto" : "smooth",
     block: "start",
   });
@@ -951,12 +952,15 @@ const SECTIONS = [
   { id: "features", label: "Features" },
   { id: "replay", label: "Replay and people" },
   { id: "open", label: "Open source" },
+  { id: "pricing", label: "Pricing" },
   { id: "get", label: "Get Sylence" },
 ];
 
+type Section = (typeof SECTIONS)[number];
+
 /** The section in the middle of the screen. */
-function useActiveSection(): string {
-  const [active, setActive] = useState(SECTIONS[0]!.id);
+function useActiveSection(sections: readonly Section[]): string {
+  const [active, setActive] = useState(sections[0]!.id);
   useEffect(() => {
     if (typeof IntersectionObserver === "undefined") return;
     const io = new IntersectionObserver(
@@ -965,12 +969,12 @@ function useActiveSection(): string {
       },
       { rootMargin: "-45% 0px -50% 0px" },
     );
-    for (const s of SECTIONS) {
+    for (const s of sections) {
       const el = document.getElementById(s.id);
       if (el) io.observe(el);
     }
     return () => io.disconnect();
-  }, []);
+  }, [sections]);
   return active;
 }
 
@@ -981,7 +985,7 @@ const NAV_H = 60;
  * scrolls normally until its edge. A trackpad's momentum keeps
  * extending the pause, so one swipe is one section.
  */
-function useSectionWheel() {
+function useSectionWheel(sections: readonly Section[]) {
   useEffect(() => {
     let lock = 0;
     const onWheel = (e: WheelEvent) => {
@@ -997,7 +1001,7 @@ function useSectionWheel() {
         lock = Math.max(lock, now + 150);
         return;
       }
-      const els = SECTIONS.map((s) => document.getElementById(s.id)).filter(
+      const els = sections.map((s) => document.getElementById(s.id)).filter(
         (el): el is HTMLElement => el !== null,
       );
       if (els.length === 0) return;
@@ -1024,19 +1028,20 @@ function useSectionWheel() {
     };
     window.addEventListener("wheel", onWheel, { passive: false });
     return () => window.removeEventListener("wheel", onWheel);
-  }, []);
+  }, [sections]);
 }
 
 /** Dots on the right edge, one per section; the current one is lit. */
 function SectionDots() {
-  const active = useActiveSection();
-  useSectionWheel();
+  const sections = SECTIONS;
+  const active = useActiveSection(sections);
+  useSectionWheel(sections);
   return (
     <nav
       className={`lp-dots ${active === "top" ? "hidden" : ""}`}
       aria-label="Page sections"
     >
-      {SECTIONS.map((s) => (
+      {sections.map((s) => (
         <button
           key={s.id}
           type="button"
@@ -1052,7 +1057,52 @@ function SectionDots() {
   );
 }
 
-/** The landing page's top bar. `sections`: the in-page links, only on the landing itself. */
+/** Free on your own computer, or calls analyzed by Cloud AI. Near the end of the landing. */
+function Pricing({ cta, onStart }: { cta: string; onStart?: () => void }) {
+  return (
+    <section id="pricing" className="lp-sect lp-band soft lp-pricing" aria-labelledby="pricing-title">
+      <div className="lp-inner lp-pricing-inner">
+        <Reveal className="lp-pricing-head">
+          <span className="lp-eyebrow">Pricing</span>
+          <h2 id="pricing-title" className="lp-h2">
+            Want to try it out?
+          </h2>
+          <p className="lp-p">
+            Start free on your own computer. When you&apos;d rather not download anything, let Cloud AI do the work.
+          </p>
+        </Reveal>
+        <PricingTiers onStart={onStart} startLabel={cta} />
+        <PricingExplainers />
+        <p className="lp-pricing-links">
+          <a href="#/pricing">Compare plans</a> · <a href="#/faq">FAQ</a> · <a href="#/refunds">Refund policy</a> ·{" "}
+          <a href="#/terms">Terms of service</a>
+        </p>
+      </div>
+    </section>
+  );
+}
+
+/** The in-page sections the top bar links to on the landing. */
+const NAV_SECTIONS = [
+  { id: "how", label: "How it works" },
+  { id: "private", label: "Privacy" },
+  { id: "features", label: "Features" },
+  { id: "pricing", label: "Pricing" },
+] as const;
+
+/** The pages the top bar links to everywhere else. */
+const NAV_PAGES = [
+  { href: "#/", label: "Home" },
+  { href: "#/pricing", label: "Pricing" },
+  { href: "#/faq", label: "FAQ" },
+  { href: "#/install", label: "Install" },
+] as const;
+
+/**
+ * The landing page's top bar. `sections`: the in-page links, only on the landing
+ * itself; every other page links to the pages instead. Below 960px the links fold
+ * into a menu.
+ */
 export function LandingNav({
   onSignIn,
   sections = true,
@@ -1061,39 +1111,43 @@ export function LandingNav({
   onSignIn?: () => void;
   sections?: boolean;
 }) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [open]);
+  const links = sections
+    ? NAV_SECTIONS.map((l) => (
+        <a
+          key={l.id}
+          href={`#${l.id}`}
+          onClick={(e) => {
+            setOpen(false);
+            jump(l.id)(e);
+          }}
+        >
+          {l.label}
+        </a>
+      ))
+    : NAV_PAGES.map((l) => (
+        <a key={l.href} href={l.href} onClick={() => setOpen(false)}>
+          {l.label}
+        </a>
+      ));
   return (
-    <header className="lp-nav">
+    <header className={`lp-nav${open ? " menu-open" : ""}`}>
       <div className="lp-inner lp-nav-inner">
         <a className="brand" href="#/" aria-label={`${PRODUCT} home`}>
           <img src="./favicon.svg" alt="" width={26} height={26} />
           <span className="brand-name">{PRODUCT}</span>
         </a>
-        {sections ? (
-          <nav className="lp-links" aria-label="sections">
-            <a href="#how" onClick={jump("how")}>
-              How it works
-            </a>
-            <a href="#private" onClick={jump("private")}>
-              Privacy
-            </a>
-            <a href="#features" onClick={jump("features")}>
-              Features
-            </a>
-            <a href="#open" onClick={jump("open")}>
-              Open source
-            </a>
-          </nav>
-        ) : (
-          <span className="lp-links" />
-        )}
+        <nav className="lp-links" aria-label={sections ? "sections" : "pages"}>
+          {links}
+        </nav>
         <div className="lp-nav-right">
-          <a
-            className="lp-icon-link"
-            href={REPO_URL}
-            target="_blank"
-            rel="noreferrer"
-            aria-label="Sylence on GitHub"
-          >
+          <a className="lp-icon-link" href={REPO_URL} target="_blank" rel="noreferrer" aria-label="Sylence on GitHub">
             <GitHubMark size={18} />
           </a>
           {onSignIn ? (
@@ -1105,8 +1159,29 @@ export function LandingNav({
               Dashboard
             </a>
           )}
+          <button
+            type="button"
+            className="lp-menu-btn"
+            aria-label={open ? "Close menu" : "Open menu"}
+            aria-expanded={open}
+            aria-controls="lp-menu"
+            onClick={() => setOpen((o) => !o)}
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+              {open ? (
+                <path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+              ) : (
+                <path d="M4 7h16M4 12h16M4 17h16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+              )}
+            </svg>
+          </button>
         </div>
       </div>
+      {open && (
+        <nav id="lp-menu" className="lp-menu" aria-label="menu">
+          {links}
+        </nav>
+      )}
     </header>
   );
 }
@@ -1129,9 +1204,11 @@ export function LandingFooter() {
         </div>
         <nav aria-label="links">
           <a href="#/install">Install</a>
+          <a href="#/pricing">Pricing</a>
           <a href="#/faq">FAQ</a>
           <a href="#/privacy">Privacy</a>
           <a href="#/terms">Terms</a>
+          <a href="#/refunds">Refunds</a>
           <a href={REPO_URL} target="_blank" rel="noreferrer">
             Source
           </a>
@@ -1454,6 +1531,8 @@ export function Landing({
           </Reveal>
         </div>
       </section>
+
+      <Pricing cta={onDashboard ? "Open your dashboard" : "Start free"} onStart={onDashboard ?? onSignIn} />
 
       <section id="get" className="lp-sect lp-last">
         <div className="lp-band coral lp-final-band">

@@ -5,7 +5,29 @@
     "rootDir": "..",
     "outDir": "./dist-types/test",
     "tsBuildInfoFile": "./dist-types/test.tsbuildinfo",
-    "types": ["node", "vite/client"]
+    "types": [
+      "node",
+      "vite/client"
+    ],
+    "paths": {
+      "@calimero-network/mero-js": [
+        "./node_modules/@calimero-network/mero-js"
+      ],
+      "@calimero-network/mero-react": [
+        "./node_modules/@calimero-network/mero-react"
+      ],
+      "@calimero-network/mero-react/*": [
+        "./node_modules/@calimero-network/mero-react/*"
+      ]
+    },
+    "noUnusedLocals": false
   },
-  "include": ["src", "../extension/src/lib/tiers.ts", "../extension/src/lib/actionItems.ts", "../extension/src/lib/notes.ts", "extensionDownload.ts"]
+  "include": [
+    "src",
+    "../extension/src/lib/tiers.ts",
+    "../extension/src/lib/actionItems.ts",
+    "../extension/src/lib/notes.ts",
+    "extensionDownload.ts"
+  ],
+  "// mero": "paths: Sylence runs on a newer core than the shared packages pin (`core-ahead` in pnpm-workspace.yaml), so their mero-js resolves to Sylence's too. noUnusedLocals: core rc.41's generated client declares every byte helper (#publicRead too) though Sylence has no public stream view; ESLint's no-unused-vars still checks Sylence's own code."
 }

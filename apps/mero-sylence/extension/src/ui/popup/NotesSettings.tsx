@@ -62,9 +62,12 @@ function choiceSummary(
 export function NotesSettings({
   settings,
   caps,
+  noCredits = false,
 }: {
   settings: Settings;
   caps: Capabilities | null;
+  /** Cloud AI credits on and none left: Cloud AI can't be picked. */
+  noCredits?: boolean;
 }) {
   const status = useStored<RecorderStatus>("session", KEYS.status);
   const save = (s: Partial<Settings>) =>
@@ -186,18 +189,25 @@ export function NotesSettings({
                 type="button"
                 role="radio"
                 aria-checked={cloudAi}
-                disabled={!CLOUD_AI_READY}
+                disabled={!CLOUD_AI_READY || (noCredits && !cloudAi)}
                 title={CLOUD_AI_READY ? undefined : "Cloud AI is coming soon"}
+                aria-describedby={noCredits ? `${panelId}-credits` : undefined}
                 onClick={() => void save({ notesEngine: "cloud" })}
               >
                 <span className="seg-label">Cloud AI</span>
                 {!CLOUD_AI_READY && <span className="soon-tag">Coming soon</span>}
               </button>
             </div>
+            {noCredits && (
+              <p className="small muted" id={`${panelId}-credits`} data-testid="notes-no-credits">
+                No Cloud AI calls left, so Cloud AI doesn't run. Buy more
+                under Plan above, or use This laptop: it's free.
+              </p>
+            )}
             {cloudAi ? (
               <p className="small muted" data-testid="notes-cloud">
-                After Stop, your workspace sends the transcript to Cloud AI
-                Cloud, which writes the summary and action items. Nothing is
+                After Stop, your workspace sends the transcript to Cloud AI,
+                which writes the summary and action items. Nothing is
                 downloaded to this laptop. Your organization's owner must
                 approve Cloud AI for Sylence (Calimero Cloud: Apps →
                 Sylence → Settings → Outbound hosts).

@@ -43,7 +43,12 @@ function markTried(meetingId: string): void {
   }
 }
 
-/** Asks Cloud AI for a meeting's summary once, when {@link shouldAutoSummarize} says so. */
+/**
+ * Asks Cloud AI for a meeting's summary once, when {@link shouldAutoSummarize} says so.
+ * With Cloud AI credits on, `canAfford` says first whether the balance covers the run:
+ * when it doesn't, nothing is asked and the meeting is not marked tried, so the summary
+ * is written once the person tops up.
+ */
 export function useAutoSummary(opts: {
   meetingId: string;
   live: boolean;
@@ -53,12 +58,26 @@ export function useAutoSummary(opts: {
   complete: boolean;
   busy: boolean;
   run: (o: { engine: AnalyzeWith }) => Promise<void>;
+  /** Cloud AI credits: whether the balance covers this meeting's run (`lib/billing.ts`). */
+  canAfford?: () => Promise<boolean>;
 }): void {
-  const { meetingId, live, summary, canEdit, lines, complete, busy, run } = opts;
+  const { meetingId, live, summary, canEdit, lines, complete, busy, run, canAfford } = opts;
   useEffect(() => {
     const engine = getAnalyzeWith();
     if (!shouldAutoSummarize({ live, summary, canEdit, lines, complete, engine, busy, tried: wasTried(meetingId) })) return;
-    markTried(meetingId);
-    void run({ engine: "cloud" });
-  }, [meetingId, live, summary, canEdit, lines, complete, busy, run]);
+    if (!canAfford) {
+      markTried(meetingId);
+      void run({ engine: "cloud" });
+      return;
+    }
+    let cancelled = false;
+    void canAfford().then((ok) => {
+      if (!ok || cancelled || wasTried(meetingId)) return;
+      markTried(meetingId);
+      void run({ engine: "cloud" });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [meetingId, live, summary, canEdit, lines, complete, busy, run, canAfford]);
 }

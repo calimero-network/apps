@@ -38,13 +38,14 @@ function setup({
   focusSeq,
   notified = false,
   endedAt,
-}: { me?: string; isOwner?: boolean; live?: boolean; pages?: SegmentView[][]; focusSeq?: number; notified?: boolean; endedAt?: string } = {}) {
+  segments,
+}: { me?: string; isOwner?: boolean; live?: boolean; pages?: SegmentView[][]; focusSeq?: number; notified?: boolean; endedAt?: string; segments?: number } = {}) {
   let actions: ActionView[] = [action()];
   let page = 0;
   const transcriptLines = new Map<number, SegmentView>();
   for (const p of pages) for (const s of p) transcriptLines.set(s.seq, s);
   const fake = fakeWorkspace({
-    getMeeting: () => meeting({ live, notified, ...(endedAt ? { endedAt } : {}) }),
+    getMeeting: () => meeting({ live, notified, ...(endedAt ? { endedAt } : {}), ...(segments === undefined ? {} : { segments }) }),
     listActions: () => actions,
     transcript: (args) => {
       const from = args.fromSeq as number;
@@ -85,6 +86,31 @@ function setup({
 
 
 describe("MeetingPage", () => {
+  it("offers developer logs from the call's menu: saved-correctly checks and its requests, nothing private", async () => {
+    setup();
+    await screen.findByText("Morning all");
+    fireEvent.click(screen.getByTestId("export-menu"));
+    fireEvent.click(await screen.findByTestId("get-dev-logs"));
+    const dialog = await screen.findByTestId("devlogs");
+    expect(within(dialog).getByTestId("check-ended").textContent).toContain("Call ended");
+    expect(within(dialog).getByTestId("check-transcript").textContent).toContain("2 lines, all loaded.");
+    expect(within(dialog).getByTestId("check-audio").textContent).toContain("No recording is attached");
+    // What this page logged for the call: the check, by name only.
+    expect(within(dialog).getByRole("list", { name: "Requests for this call" }).textContent).toContain("saved correctly");
+    expect(dialog.textContent).not.toContain("Morning all");
+    expect(dialog.textContent).not.toContain("Cy will send the deck");
+    // Saved fine: no warning on the page.
+    expect(screen.queryByTestId("save-check")).toBeNull();
+  });
+
+  it("says when part of a call didn't save, and leads to the developer logs", async () => {
+    setup({ pages: [[]], segments: 0 });
+    const notice = await screen.findByTestId("save-check");
+    expect(notice.textContent).toContain("transcript saved");
+    fireEvent.click(within(notice).getByRole("button", { name: "Get developer logs" }));
+    expect(within(await screen.findByTestId("devlogs")).getByTestId("check-transcript").textContent).toContain("no transcript lines");
+  });
+
   it("says when the call was told it is recorded", async () => {
     setup({ notified: true });
     expect((await screen.findByTestId("call-notified")).textContent).toContain("Call told it's recorded");
@@ -343,7 +369,7 @@ describe("talk time and playback", () => {
       listActions: () => [],
       transcript: () => ({ segments: lines, next: null }),
     });
-    fake.stored.set(id, bytes);
+    fake.stored.set("aa11", bytes);
     const created = vi.fn(() => "blob:recording");
     Object.assign(URL, { createObjectURL: created, revokeObjectURL: vi.fn() });
     render(<MeetingPage workspace={fake.workspace} meetingId="aa11" me="cy" isOwner={false} onBack={() => {}} />);
@@ -419,7 +445,7 @@ describe("round-2 fixes", () => {
       listActions: () => [],
       transcript: () => ({ segments: [{ ...seg(0, "From the start"), startMs: 0 }], next: null }),
     });
-    fake.stored.set(id, bytes);
+    fake.stored.set("aa11", bytes);
     Object.assign(URL, { createObjectURL: vi.fn(() => "blob:x"), revokeObjectURL: vi.fn() });
     render(<MeetingPage workspace={fake.workspace} meetingId="aa11" me="cy" isOwner={false} onBack={() => {}} />);
     await screen.findByText("From the start");

@@ -16,7 +16,7 @@ describe("Download recording", () => {
       listActions: () => [],
       transcript: () => ({ segments: [], next: null }),
     });
-    fake.stored.set(id, bytes);
+    fake.stored.set("aa11", bytes);
     const blobs: Blob[] = [];
     Object.assign(URL, {
       createObjectURL: vi.fn((b: Blob) => {

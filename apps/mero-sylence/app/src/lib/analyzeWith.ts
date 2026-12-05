@@ -9,6 +9,7 @@
  *
  * The choice is kept per cluster and account in this browser.
  */
+import { OUT_OF_CREDITS } from "./billing";
 import { scopedKey } from "./workspaceStore";
 
 export type AnalyzeWith = "local" | "cloud";
@@ -18,7 +19,7 @@ export type AnalyzeWith = "local" | "cloud";
  * `local` (also for a browser that kept `cloud`), and the pickers show it as
  * coming soon.
  */
-export const CLOUD_AI_READY = false;
+export const CLOUD_AI_READY = true;
 
 /** The model Cloud AI is asked for, from the build's `VITE_SYLENCE_AI_MODEL`. */
 export const DEFAULT_AI_MODEL = "Qwen/Qwen3.6-35B-A3B-FP8";
@@ -58,6 +59,10 @@ export function explainAiFailure(reason: string): string {
   if (/NEAR_AI_API_KEY/.test(r) && /no value/i.test(r)) {
     return "This deployment has no Cloud AI key, so nothing was sent. Whoever runs the deployment sets it.";
   }
+  // The server's refusal of an unpaid run.
+  if (/NoCredits:/.test(r)) {
+    return `${OUT_OF_CREDITS}: nothing was sent. Buy more calls, or use the free local models.`;
+  }
   if (/NotApproved:/.test(r)) {
     return "Your organization has not approved Cloud AI for Sylence, so nothing was sent. Ask its owner to approve it.";
   }
@@ -81,7 +86,14 @@ export function explainAiFailure(reason: string): string {
  * A title and what to do for an Analyze message the page shows as a callout
  * rather than a plain error line; `null` for any other message.
  */
-export function aiFailureNotice(message: string): { title: string; hint: string } | null {
+export function aiFailureNotice(message: string): { title: string; hint: string; buyCredits?: true } | null {
+  if (message.startsWith(OUT_OF_CREDITS)) {
+    return {
+      title: "Out of Cloud AI calls",
+      hint: "Nothing was sent. Buy 10 more calls, or pick Local model above: it's free and runs on this computer.",
+      buyCredits: true,
+    };
+  }
   if (/^No answer from Cloud AI/.test(message)) {
     return {
       title: "No answer from Cloud AI yet",

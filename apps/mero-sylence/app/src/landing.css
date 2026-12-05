@@ -125,6 +125,51 @@
 .lp-icon-link:hover {
   background: var(--lp-soft);
 }
+.lp-menu-btn {
+  display: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--lp-text);
+  cursor: pointer;
+}
+.lp-menu-btn:hover {
+  background: var(--lp-soft);
+}
+.lp-menu {
+  display: none;
+}
+@media (max-width: 960px) {
+  .lp-menu-btn {
+    display: grid;
+  }
+  .lp-menu {
+    display: grid;
+    gap: 2px;
+    padding: 8px 16px 16px;
+    border-top: 1px solid var(--lp-line);
+    background: var(--lp-bg);
+  }
+  .lp-menu a {
+    padding: 12px 8px;
+    border-radius: 10px;
+    color: var(--lp-text);
+    font-size: 16px;
+    font-weight: 500;
+    text-decoration: none;
+  }
+  .lp-menu a:hover {
+    background: var(--lp-soft);
+  }
+}
+@media (max-width: 420px) {
+  .lp-nav .lp-icon-link {
+    display: none;
+  }
+}
 
 /* ── hero ── */
 .lp-cta {
@@ -870,6 +915,64 @@
 }
 .file:first-child b {
   color: var(--p-coral);
+}
+
+/* pricing: the tiers and explainers (tiers.css) */
+.lp-pricing-inner {
+  display: grid;
+  gap: 28px;
+}
+.lp-pricing-head .lp-h2 {
+  font-size: clamp(40px, 6vw, 72px);
+  letter-spacing: -0.045em;
+}
+.lp-pricing-links {
+  margin: 0;
+  text-align: center;
+  font-size: 14px;
+  color: var(--lp-text-2);
+}
+.lp-pricing-links a {
+  color: var(--lp-text);
+}
+.lp-faq {
+  max-width: 880px;
+  margin-inline: auto;
+}
+.lp-pricing-links {
+  text-align: center;
+}
+.lp-pricing-links {
+  margin: 32px 0 0;
+  font-size: 14px;
+  color: var(--lp-text-2);
+}
+.lp-pricing-links a {
+  color: var(--lp-text);
+}
+.lp-faq {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px 32px;
+  margin: 48px 0 0;
+}
+.lp-faq dt {
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+.lp-faq dd {
+  margin: 6px 0 0;
+  font-size: 14.5px;
+  line-height: 1.55;
+  color: var(--lp-text-2);
+}
+
+@media (max-width: 560px) {
+  .lp-faq {
+    grid-template-columns: 1fr;
+  }
+
 }
 
 /* open source */

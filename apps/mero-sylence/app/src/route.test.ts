@@ -49,9 +49,43 @@ describe("routes", () => {
     expect(parseRoute("#/w/KTjVV79cWHJgWutwUiJLMA/delete")).toEqual({ page: "delete", appId: "KTjVV79cWHJgWutwUiJLMA" });
     expect(routeHash({ page: "delete", appId: "app1" })).toBe("#/w/app1/delete");
     expect(linkedWorkspace("#/w/app1/delete")).toBe("app1");
-    // Only the whole link: anything else is not a delete.
-    expect(parseRoute("#/delete")).toEqual({ page: "meetings" });
-    expect(parseRoute("#/w/app1/delete/x")).toEqual({ page: "meetings" });
-    expect(parseRoute("#/w/<b>/delete")).toEqual({ page: "meetings" });
+    // Only the whole link: anything else is not a delete, and names no page.
+    expect(parseRoute("#/delete")).toEqual({ page: "notfound" });
+    expect(parseRoute("#/w/app1/delete/x")).toEqual({ page: "notfound" });
+    expect(parseRoute("#/w/<b>/delete")).toEqual({ page: "notfound" });
+  });
+
+  it("reads and writes the collections and a collection on one of its tabs", () => {
+    expect(parseRoute("#/collections")).toEqual({ page: "folders" });
+    expect(routeHash({ page: "folders" })).toBe("#/collections");
+    expect(parseRoute("#/w/app1/collections")).toEqual({ page: "folders" });
+    expect(parseRoute("#/f/ab12")).toEqual({ page: "folder", id: "ab12" });
+    expect(parseRoute("#/f/ab12/brief")).toEqual({ page: "folder", id: "ab12", tab: "brief" });
+    expect(parseRoute("#/f/ab12/results")).toEqual({ page: "folder", id: "ab12", tab: "results" });
+    // An unknown tab is the calls; a bad id is no collection.
+    expect(parseRoute("#/f/ab12/secret")).toEqual({ page: "folder", id: "ab12" });
+    expect(parseRoute("#/f/<b>")).toEqual({ page: "notfound" });
+    expect(routeHash({ page: "folder", id: "ab12" })).toBe("#/f/ab12");
+    expect(routeHash({ page: "folder", id: "ab12", tab: "calls" })).toBe("#/f/ab12");
+    expect(routeHash({ page: "folder", id: "ab12", tab: "results" })).toBe("#/f/ab12/results");
+    for (const r of [{ page: "folders" }, { page: "folder", id: "ab12", tab: "brief" }] as const) expect(parseRoute(routeHash(r))).toEqual(r);
+  });
+
+  it("reads pricing, the legal pages, the plan and the 404", () => {
+    for (const doc of ["faq", "pricing", "terms", "privacy", "refunds"] as const) {
+      expect(parseRoute(`#/${doc}`)).toEqual({ page: "doc", doc });
+      expect(routeHash({ page: "doc", doc })).toBe(`#/${doc}`);
+    }
+    expect(parseRoute("#/cloud-ai")).toEqual({ page: "doc", doc: "pricing" });
+    expect(parseRoute("#/plan")).toEqual({ page: "profile" });
+    expect(parseRoute("#/credits")).toEqual({ page: "profile" });
+    expect(parseRoute("#/nope")).toEqual({ page: "notfound" });
+    expect(parseRoute("#/w/app1/nope")).toEqual({ page: "notfound" });
+    expect(routeHash({ page: "notfound" })).toBe("#/not-found");
+    expect(parseRoute(routeHash({ page: "notfound" }))).toEqual({ page: "notfound" });
+    // The bare page and the landing's in-page anchors are not a 404.
+    expect(parseRoute("#/")).toEqual({ page: "meetings" });
+    expect(parseRoute("#pricing")).toEqual({ page: "meetings" });
+    expect(parseRoute("#/w/app1")).toEqual({ page: "meetings" });
   });
 });

@@ -7,6 +7,7 @@ import { EMOTION_MODEL, WRITERS, pickWriter } from "./ai/insightsProtocol";
 import { formatClock, formatWhen } from "./lib/transcript";
 import { speakerColor } from "./lib/playback";
 import { aiFailureNotice, CLOUD_AI_READY, getAnalyzeWith, setAnalyzeWith, type AnalyzeWith } from "./lib/analyzeWith";
+import { BuyCreditsLink } from "./PlanCredits";
 import { Callout, Icon } from "./ui";
 import { useModelConsent, type MissingModels } from "./useModelConsent";
 import "./people.css";
@@ -318,7 +319,15 @@ function AnalyzeControls({
         )}
       </div>
       {analyze.message && notice && (
-        <Callout title={notice.title} hint={notice.hint} role="alert">
+        <Callout
+          title={notice.title}
+          hint={
+            <>
+              {notice.hint} {notice.buyCredits && <BuyCreditsLink />}
+            </>
+          }
+          role="alert"
+        >
           {analyze.message.replace(/\s*The local model still works\.$/, "")}
         </Callout>
       )}

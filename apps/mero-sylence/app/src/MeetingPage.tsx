@@ -25,6 +25,7 @@ import {
 import { useTranscript } from "./useTranscript";
 import { audioPending } from "./lib/recordingState";
 import { useAutoSummary } from "./lib/autoSummary";
+import { billing, canAffordRun, meetingShape } from "./lib/billing";
 import type { Highlighter } from "./lib/transcript";
 import { useRead, type Workspace } from "./useWorkspace";
 import { Icon } from "./ui";
@@ -46,10 +47,16 @@ import { MeetingInfo } from "./MeetingInfo";
 import { RegenerateActions } from "./RegenerateActions";
 import { ConversationCharts } from "./ConversationCharts";
 import { ShareDialog } from "./ShareDialog";
+import { PlaybackOff } from "./PlaybackOff";
+import { DevLogsDialog } from "./DevLogsDialog";
+import { checkCall } from "./lib/callCheck";
+import { record } from "./lib/devlog";
+import { useApprovesOnPage } from "./useShareConsent";
 import { faceInitials, isOutdatedWorkspace, selectLine, type SourceLine } from "./lib/share";
 import "./meeting.css";
 import "./share.css";
 import type { Insights } from "./generated/client";
+import { AddToFolder } from "./Folders";
 
 /** One meeting: its header, summary, transcript (live while recording) and action items. */
 export function MeetingPage({
@@ -110,6 +117,7 @@ export function MeetingPage({
       meeting={m}
       recordingBlobs={workspace.blobs}
       shareWorkspace={shareWorkspace}
+      folderWorkspace={workspace}
       segments={transcript.segments}
       more={transcript.next !== null}
       loadingMore={transcript.loading}
@@ -151,6 +159,7 @@ export function MeetingBody({
   workspace,
   recordingBlobs,
   shareWorkspace,
+  folderWorkspace,
   meeting: m,
   segments,
   more,
@@ -172,6 +181,8 @@ export function MeetingBody({
   recordingBlobs?: Workspace["blobs"];
   /** Where shares of selected lines are made and listed; without it there is no Select. */
   shareWorkspace?: Pick<Workspace, "act" | "client"> & { appId: string };
+  /** Where the workspace's collections are read and changed; without it there is no "Collections" menu. */
+  folderWorkspace?: Pick<Workspace, "act" | "client" | "version">;
   meeting: MeetingView;
   segments: SegmentView[];
   more: boolean;
@@ -284,6 +295,7 @@ export function MeetingBody({
   // Whether this workspace can share yet: read once someone starts picking lines.
   const [shareState, setShareState] = useState<"on" | "off" | "old" | null>(null);
   const wantsToShare = selecting || textPick !== null;
+  const approvesOnPage = useApprovesOnPage();
   useEffect(() => {
     if (!wantsToShare || shareState !== null || !shareWorkspace) return;
     let live = true;
@@ -343,6 +355,11 @@ export function MeetingBody({
   };
 
   const analyze = useAnalyze({ workspace, meetingId: m.id, segments, labelOf, stats, subscribe: workspace.subscribe });
+  // Cloud AI credits on: the summary is written by itself only while the balance covers it.
+  const canAfford = useMemo(() => {
+    const client = billing();
+    return client ? () => canAffordRun(client, meetingShape(segments, labelOf)) : undefined;
+  }, [segments, labelOf]);
   // No summary yet and Cloud AI chosen: write it without being asked (nothing to download).
   useAutoSummary({
     meetingId: m.id,
@@ -353,12 +370,28 @@ export function MeetingBody({
     complete: !more,
     busy: analyze.phase !== "idle" && analyze.phase !== "done" && analyze.phase !== "error",
     run: analyze.run,
+    canAfford,
   });
 
   // ── playback ──
   const noBlobs = useMemo(() => ({ appId: "", upload: () => Promise.reject(new Error("no workspace")), download: () => Promise.reject(new Error("no workspace")) }), []);
-  const recording = useRecording(recordingBlobs ?? noBlobs, recordingBlobs ? m.audio : null);
+  const recording = useRecording(recordingBlobs ?? noBlobs, m.id, recordingBlobs ? m.audio : null);
   const hasAudio = !!m.audio && !!recordingBlobs;
+  const [devLogs, setDevLogs] = useState(false);
+  const recordingView = hasAudio ? recording : null;
+  // Saved correctly? Checked once the call has ended and its lines are here; a failure says so.
+  const saveCheck = useMemo(
+    () => (m.live || segments.length < m.segments || recordingView?.loading ? null : checkCall(m, segments.length, recordingView)),
+    [m, segments.length, recordingView],
+  );
+  const saveFailed = saveCheck?.filter((c) => c.status === "fail") ?? [];
+  const checkedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!saveCheck || checkedFor.current === m.id) return;
+    checkedFor.current = m.id;
+    const failed = saveCheck.filter((c) => c.status !== "ok").map((c) => c.id);
+    record({ kind: "check", name: "saved correctly", meeting: m.id, ok: !saveCheck.some((c) => c.status === "fail"), ...(failed.length ? { code: failed.join(",") } : {}) });
+  }, [saveCheck, m.id]);
   const player = usePlayer();
   // A format this browser's player refuses (an older WebM recording on Safari): play a WAV copy instead.
   const { playAsWav } = recording;
@@ -463,7 +496,7 @@ export function MeetingBody({
     setSavingAudio(true);
     setError(null);
     try {
-      const blob = await recordingBlob(recordingBlobs, m.audio);
+      const blob = await recordingBlob(recordingBlobs, m.id, m.audio);
       saveFile(blob, recordingFileName(m.title, m.audio.mime));
     } catch (e) {
       setError(`The recording did not download: ${e instanceof Error ? e.message : String(e)}`);
@@ -479,6 +512,7 @@ export function MeetingBody({
           <BackButton onBack={onBack} />
           <div className="meeting-tools">
             <MeetingInfo meeting={m} />
+            {folderWorkspace && <AddToFolder workspace={folderWorkspace} meetingId={m.id} />}
             <ExportMenu
               copied={copied}
               busy={savingAudio}
@@ -486,6 +520,7 @@ export function MeetingBody({
               onCopy={() => void copy()}
               onDownloadMarkdown={download}
               onDownloadRecording={() => void downloadRecording()}
+              onDevLogs={() => setDevLogs(true)}
             />
             {(recorder || isOwner) && (
               <DeleteMeeting
@@ -560,6 +595,21 @@ export function MeetingBody({
             </p>
           </div>
         </div>
+      )}
+
+      {saveFailed.length > 0 && (
+        <p className="notice save-check" role="status" data-testid="save-check">
+          <span>
+            <b>Part of this call may not have saved:</b> {saveFailed.map((c) => c.label.toLowerCase()).join(", ")}.
+          </span>
+          <button type="button" className="btn small" onClick={() => setDevLogs(true)}>
+            Get developer logs
+          </button>
+        </p>
+      )}
+      <DevLogsDialog open={devLogs} meeting={m} loadedLines={segments.length} recording={recordingView} onClose={() => setDevLogs(false)} />
+      {hasAudio && recording.playbackOff && recordingBlobs && (
+        <PlaybackOff appId={recordingBlobs.appId} isOwner={isOwner} onTurnedOn={recording.retry} />
       )}
 
       {hasAudio && (
@@ -708,23 +758,28 @@ export function MeetingBody({
           )}
           {wantsToShare && shareState && shareState !== "on" && (
             <p className="share-setup" role="note" data-testid="share-setup">
-              {shareState === "old" ? (
-                <>
-                  <b>This workspace runs an older Sylence.</b> Update it once under People → Updates (or from the Share dialog) before lines can be
-                  shared.
-                </>
-              ) : isOwner ? (
-                <>
-                  <b>Public sharing is off in this workspace.</b> Before the first share, turn it on once: press Share, then{" "}
-                  <b>Turn on public sharing</b> and confirm with your passkey. That makes the workspace&apos;s public link; after that anyone in
-                  the workspace can share lines.
-                </>
-              ) : (
-                <>
-                  <b>Public sharing is off in this workspace.</b> Its owner turns it on once (Share → <b>Turn on public sharing</b>); until then
-                  lines can&apos;t be shared.
-                </>
-              )}
+              <span className="share-setup-icon" aria-hidden="true">
+                <Icon name="info" size={16} />
+              </span>
+              <span>
+                {shareState === "old" ? (
+                  <>
+                    <b>This workspace runs an older Sylence.</b> Update it once under People → Updates (or from the Share dialog) before lines
+                    can be shared.
+                  </>
+                ) : isOwner ? (
+                  <>
+                    <b>Public sharing is off in this workspace.</b> Before the first share, turn it on once: press Share, then{" "}
+                    <b>Turn on public sharing</b> and {approvesOnPage ? "approve it on the Calimero page" : "confirm with your passkey"}. That
+                    makes the workspace&apos;s public link; after that anyone in the workspace can share lines.
+                  </>
+                ) : (
+                  <>
+                    <b>Public sharing is off in this workspace.</b> Its owner turns it on once (Share → <b>Turn on public sharing</b>); until
+                    then lines can&apos;t be shared.
+                  </>
+                )}
+              </span>
             </p>
           )}
           {/* Stays mounted once the lines are named, to say so; it hides itself when there is nothing to do. */}
@@ -1184,6 +1239,7 @@ function ExportMenu({
   onCopy,
   onDownloadMarkdown,
   onDownloadRecording,
+  onDevLogs,
 }: {
   copied: boolean;
   busy: boolean;
@@ -1191,6 +1247,7 @@ function ExportMenu({
   onCopy: () => void;
   onDownloadMarkdown: () => void;
   onDownloadRecording: () => void;
+  onDevLogs: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const presence = usePresence(open);
@@ -1249,6 +1306,9 @@ function ExportMenu({
                 <Icon name="wave" /> Download recording
               </button>
             )}
+            <button type="button" role="menuitem" className="menu-item" onClick={pick(onDevLogs)} data-testid="get-dev-logs">
+              <Icon name="list" /> Get developer logs
+            </button>
           </div>
         </Popover>
       )}

@@ -5,7 +5,7 @@ import { finishNativeSignIn, pendingNativeApproval, pendingNativeSignIn } from "
 import { AppFooter } from "./AppFooter";
 import { Tutorial, tutorialSeen } from "./Tutorial";
 import { usePresence } from "./usePresence";
-import { InfoPage } from "./InfoPages";
+import { InfoPage, NotFound } from "./InfoPages";
 import { InstallPage } from "./InstallPage";
 import { Landing, LandingPage } from "./Landing";
 import { screenKey, useScrollReset } from "./lib/scrollReset";
@@ -15,11 +15,14 @@ import { SharedExcerptPage } from "./SharedExcerpt";
 import { UploadRecording } from "./UploadRecording";
 import { forgetWorkspaceRecordings, pruneRecordings } from "./useRecording";
 import { OpenActions } from "./OpenActions";
+import { FoldersPage } from "./Folders";
+import { FolderPage } from "./FolderPage";
 import { PeoplePage } from "./PeoplePage";
 import { ProfilePage } from "./ProfilePage";
 import { InvitationHost, SignInModal, SignInPanel } from "./SignIn";
 import { WorkspacePicker } from "./WorkspacePicker";
 import { listWorkspaces } from "./lib/orgs";
+import { useShareConsentReturn } from "./useShareConsent";
 import { finishWorkspaceDeletion, pendingWorkspaceDeletion, type DeletionReturn } from "./lib/manage";
 import { NATIVE_APPROVE_CALLBACK, NATIVE_CALLBACK, newAccountRequest, newWorkspaceRequest, signInIntent } from "./native";
 import { CreateNamedWorkspace } from "./CreateNamedWorkspace";
@@ -219,12 +222,12 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (t: Theme) => voi
   if (route.page === "home" && signedIn) {
     return <Landing onDashboard={() => go({ page: "meetings" })} />;
   }
-  // FAQ, privacy and terms read the same signed in or out, in the landing's frame.
-  if (route.page === "doc") {
+  // Help, pricing, the legal pages and the 404 read the same signed in or out, in the landing's frame.
+  if (route.page === "doc" || route.page === "notfound") {
     return (
       <>
         <LandingPage onSignIn={signedIn ? undefined : () => setSigningIn(true)}>
-          <InfoPage doc={route.doc} />
+          {route.page === "doc" ? <InfoPage doc={route.doc} /> : <NotFound />}
         </LandingPage>
         {!signedIn && <SignInModal open={signingIn} onClose={() => setSigningIn(false)} />}
       </>
@@ -485,6 +488,8 @@ function WorkspaceView({
     onLost();
   }, [appId, onLost]);
   const workspace = useWorkspace(appId, lostHere);
+  // Back from the node's consent page with public sharing turned on or off.
+  const shareConsent = useShareConsentReturn(appId, workspace.act);
   const [route, go] = useRoute();
   const meetings = useRead(workspace.client, workspace.version, (c) => c.listMeetings(), []);
   const [owner, setOwner] = useState<string | null>(null);
@@ -547,6 +552,14 @@ function WorkspaceView({
       enter="in"
     >
       {notice}
+      {shareConsent.result && (
+        <p className="notice" role="status" data-testid="share-consent-result">
+          <span>{shareConsent.result.message}</span>{" "}
+          <button type="button" className="btn small ghost" onClick={shareConsent.dismiss}>
+            Dismiss
+          </button>
+        </p>
+      )}
       <div className="ws-bar" data-testid="workspace-bar">
         <span className="ws-dot" aria-hidden="true">
           {(name || "W").slice(0, 1).toUpperCase()}
@@ -558,7 +571,7 @@ function WorkspaceView({
           <Icon name="list" size={14} /> Switch workspace
         </button>
       </div>
-      {(route.page === "meetings" || route.page === "actions" || route.page === "people") && (
+      {(route.page === "meetings" || route.page === "actions" || route.page === "folders" || route.page === "people") && (
         <nav className="tabs" role="tablist">
           <button
             role="tab"
@@ -576,6 +589,14 @@ function WorkspaceView({
           >
             Open action items
             {openActions > 0 && <span className="count">{openActions}</span>}
+          </button>
+          <button
+            role="tab"
+            aria-selected={route.page === "folders"}
+            className={route.page === "folders" ? "tab active" : "tab"}
+            onClick={() => go({ page: "folders" })}
+          >
+            Collections
           </button>
           <button
             role="tab"
@@ -611,6 +632,18 @@ function WorkspaceView({
       )}
       {route.page === "install" && <InstallPage onBack={() => go({ page: "meetings" })} backLabel="All meetings" />}
       {route.page === "actions" && <OpenActions workspace={workspace} onOpen={(id) => go({ page: "meeting", id })} />}
+      {route.page === "folders" && <FoldersPage workspace={workspace} onOpen={(id) => go({ page: "folder", id })} />}
+      {route.page === "folder" && (
+        <FolderPage
+          key={route.id}
+          workspace={workspace}
+          folderId={route.id}
+          tab={route.tab}
+          onTab={(tab) => go({ page: "folder", id: route.id, tab })}
+          onBack={() => go({ page: "folders" })}
+          onOpenMeeting={(id, seq) => go(seq === undefined ? { page: "meeting", id } : { page: "meeting", id, seq })}
+        />
+      )}
       {route.page === "meeting" && uploadNote?.meetingId === route.id && (
         <p className="notice" role="status">
           {uploadNote.note}{" "}

@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CLOUD_AI_READY, DEFAULT_SETTINGS, KEYS, type AuthState } from "../../lib/messages";
 import { installFakeChrome, type FakeChrome } from "../../test/fakeChrome";
 import { REGISTRY_URL, SettingsView } from "./SettingsView";
@@ -141,5 +141,38 @@ describe("settings: smart notes card", () => {
     await waitFor(() => expect(disclosure.textContent).toContain("Downloaded"));
     fireEvent.click(disclosure);
     expect(screen.getByTestId("notes-download").textContent).toBe("Qwen2.5 0.5B is downloaded (483 MB)");
+  });
+});
+
+describe("settings: plan and Cloud AI calls (billing on)", () => {
+  const settings = { ...DEFAULT_SETTINGS, smartNotes: true, notesModel: "auto" as const };
+
+  it("shows Free with no calls, opens the web app to buy, and Cloud AI cannot be picked", async () => {
+    const loadPlan = vi.fn(async () => ({ plan: "free" as const, credits: 0, mock: false }));
+    render(<SettingsView auth={AUTH} settings={settings} onBack={() => undefined} billing loadPlan={loadPlan} />);
+    await waitFor(() => expect(screen.getByTestId("plan-name").textContent).toBe("Free"));
+    expect(screen.getByTestId("plan-balance").textContent).toContain("free and unlimited");
+    expect(loadPlan).toHaveBeenCalledWith(AUTH);
+    fireEvent.click(screen.getByRole("button", { name: /Buy calls/ }));
+    await waitFor(() => expect(chrome.sent).toContainEqual({ type: "openWebApp", action: "credits" }));
+    fireEvent.click(within(screen.getByTestId("notes-card")).getByRole("button", { name: /^Model/ }));
+    expect((screen.getByRole("radio", { name: "Cloud AI" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByTestId("notes-no-credits").textContent).toMatch(/No Cloud AI calls left/);
+  });
+
+  it("shows Cloud AI and the calls left; Cloud AI can be picked", async () => {
+    render(<SettingsView auth={AUTH} settings={settings} onBack={() => undefined} billing loadPlan={async () => ({ plan: "cloud", credits: 1234, mock: false })} />);
+    await waitFor(() => expect(screen.getByTestId("plan-name").textContent).toBe("Cloud AI"));
+    expect(screen.getByTestId("plan-balance").textContent).toBe("1,234 Cloud AI calls left");
+    fireEvent.click(within(screen.getByTestId("notes-card")).getByRole("button", { name: /^Model/ }));
+    expect((screen.getByRole("radio", { name: "Cloud AI" }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.queryByTestId("notes-no-credits")).toBeNull();
+  });
+
+  it("billing off: no plan card, Cloud AI as before", () => {
+    const loadPlan = vi.fn();
+    render(<SettingsView auth={AUTH} settings={settings} onBack={() => undefined} billing={false} loadPlan={loadPlan} />);
+    expect(screen.queryByTestId("plan-card")).toBeNull();
+    expect(loadPlan).not.toHaveBeenCalled();
   });
 });

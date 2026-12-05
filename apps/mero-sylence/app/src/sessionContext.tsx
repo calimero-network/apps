@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useMemo, type ReactNode } from 
 import type { CalimeroClient, PasskeyProvider } from "@calimero-network/mero-js";
 import { appSource, targetKey, type AppSource, type Target } from "@calimero-apps/connect";
 
+import { bindBillingAuth } from "./lib/billing";
 import { bindScope } from "./lib/workspaceStore";
 import { APP_PACKAGE, defaultDeps, useSession, type SessionApi, type SessionDeps } from "./session";
 
@@ -32,6 +33,16 @@ export function SessionProvider({ deps = defaultDeps, children }: { deps?: Sessi
   const scope =
     api.session.status === "signed-in" ? `${targetKey(api.session.target)}:${api.session.accountId}` : null;
   useMemo(() => bindScope(scope), [scope]);
+  // The billing API (Cloud AI credits) knows the account by its node session.
+  const signedInClient = api.session.status === "signed-in" ? api.session.client : null;
+  useMemo(
+    () =>
+      bindBillingAuth(
+        signedInClient ? () => signedInClient.session?.sessionToken ?? null : null,
+        signedInClient ? () => signedInClient.nodeUrl || null : null,
+      ),
+    [signedInClient],
+  );
   const value = useMemo(() => ({ api, deps, source }), [api, deps, source]);
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }

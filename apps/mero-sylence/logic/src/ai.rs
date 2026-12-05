@@ -238,6 +238,12 @@ impl People {
 /// A chat completions request body: the instructions, then `text`, answered as one JSON object.
 #[must_use]
 pub fn request_body(model: &str, instructions: &str, text: &str) -> Vec<u8> {
+    request_body_with(model, instructions, text, MAX_AI_ANSWER_TOKENS)
+}
+
+/// [`request_body`] with its own answer budget, in tokens.
+#[must_use]
+pub fn request_body_with(model: &str, instructions: &str, text: &str, max_tokens: u32) -> Vec<u8> {
     json!({
         "model": model,
         "messages": [
@@ -245,7 +251,7 @@ pub fn request_body(model: &str, instructions: &str, text: &str) -> Vec<u8> {
             { "role": "user", "content": text },
         ],
         "response_format": { "type": "json_object" },
-        "max_tokens": MAX_AI_ANSWER_TOKENS,
+        "max_tokens": max_tokens,
         "temperature": 0.2,
     })
     .to_string()
@@ -384,7 +390,7 @@ fn without_thinking(content: &str) -> String {
 /// The JSON object in `content`, tolerating a code fence, reasoning or prose
 /// around it: the span from the first `{` to the last `}`, else the first
 /// balanced object that reads.
-fn object_in(content: &str) -> Result<Value, String> {
+pub(crate) fn object_in(content: &str) -> Result<Value, String> {
     let content = without_thinking(content);
     let start = content.find('{').ok_or("the answer holds no JSON object")?;
     let end = content
@@ -438,7 +444,7 @@ fn balanced(s: &str) -> Option<usize> {
 }
 
 /// A text field: a string, or a list of strings joined one a line (some models answer a list).
-fn text_of(value: &Value) -> String {
+pub(crate) fn text_of(value: &Value) -> String {
     match value {
         Value::String(s) => s.trim().to_owned(),
         Value::Array(items) => items
@@ -454,7 +460,7 @@ fn text_of(value: &Value) -> String {
 }
 
 /// The first of `keys` that `value` has, as text.
-fn field(value: &Value, keys: &[&str]) -> String {
+pub(crate) fn field(value: &Value, keys: &[&str]) -> String {
     keys.iter()
         .find_map(|k| value.get(*k))
         .map(text_of)

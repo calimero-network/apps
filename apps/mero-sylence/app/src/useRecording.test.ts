@@ -42,26 +42,41 @@ describe("useRecording", () => {
   const blobs = (download: WorkspaceBlobs["download"]): WorkspaceBlobs => ({ appId: "app1", upload: vi.fn(), download });
   const audio = (blob: string) => ({ blob, mime: "audio/mpeg", size: 4, durationMs: 1_000 });
 
-  it("plays a download whose bytes match its id, and revokes the URL on unmount", async () => {
+  it("plays the meeting's streamed recording, and revokes the URL on unmount", async () => {
     const b = blobs(async () => bytes.slice().buffer as ArrayBuffer);
-    const { result, unmount } = renderHook(() => useRecording(b, audio(id)));
+    const { result, unmount } = renderHook(() => useRecording(b, "m1", audio(id)));
     await waitFor(() => expect(result.current.url).toBe("blob:rec-1"));
     unmount();
     expect(revoked).toEqual(["blob:rec-1"]);
   });
 
-  it("refuses bytes that do not match the id", async () => {
+  it("refuses a recording that came back shorter than it is", async () => {
     const b = blobs(async () => new Uint8Array([9, 9]).buffer);
-    const { result } = renderHook(() => useRecording(b, audio(id)));
-    await waitFor(() => expect(result.current.error).toBe("the recording did not match its id"));
+    const { result } = renderHook(() => useRecording(b, "m1", audio(id)));
+    await waitFor(() => expect(result.current.error).toBe("the recording came back incomplete"));
     expect(result.current.url).toBeNull();
     expect(created).toEqual([]);
+  });
+
+  it("says playback is off when the node will not stream to this page, and loads again on retry", async () => {
+    let off = true;
+    const b = blobs(async () => {
+      if (off) throw Object.assign(new Error("no such stream"), { status: 404 });
+      return bytes.slice().buffer as ArrayBuffer;
+    });
+    const { result } = renderHook(() => useRecording(b, "m1", audio(id)));
+    await waitFor(() => expect(result.current.playbackOff).toBe(true));
+    expect(result.current.error).toBeNull();
+    off = false;
+    act(() => result.current.retry());
+    await waitFor(() => expect(result.current.url).toBe("blob:rec-1"));
+    expect(result.current.playbackOff).toBeFalsy();
   });
 
   it("makes no URL once unmounted mid-download", async () => {
     let release: (v: ArrayBuffer) => void = () => {};
     const b = blobs(() => new Promise<ArrayBuffer>((r) => (release = r)));
-    const { unmount } = renderHook(() => useRecording(b, audio(id)));
+    const { unmount } = renderHook(() => useRecording(b, "m1", audio(id)));
     unmount();
     await act(async () => {
       release(bytes.slice().buffer as ArrayBuffer);
@@ -72,7 +87,7 @@ describe("useRecording", () => {
 
   it("is idle without audio", () => {
     const b = blobs(vi.fn());
-    const { result } = renderHook(() => useRecording(b, null));
+    const { result } = renderHook(() => useRecording(b, "m1", null));
     expect(result.current).toMatchObject({ url: null, loading: false, error: null });
   });
 
@@ -92,7 +107,7 @@ describe("useRecording", () => {
       },
     );
     try {
-      const { result } = renderHook(() => useRecording(b, { ...audio(id), mime: "audio/webm" }));
+      const { result } = renderHook(() => useRecording(b, "m1", { ...audio(id), mime: "audio/webm" }));
       await waitFor(() => expect(result.current.url).not.toBeNull());
       expect(result.current.converted).toBeFalsy();
       act(() => result.current.playAsWav());

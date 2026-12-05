@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { NotFound } from "@calimero-network/mero-js";
-import type { AppEvent } from "./generated/client";
+import type { AppEvent, Audio } from "./generated/client";
 import { sylenceClient, type MeroSylenceClient } from "./sylenceApi";
 import { useSignedIn } from "./sessionContext";
 import { visibleInterval } from "./lib/visibleInterval";
+import { describeError, meetingOf, record, track } from "./lib/devlog";
 
 /** Re-read on a timer too: a dropped stream must not leave the workspace stale. */
 const POLL_MS = 30_000;
@@ -97,49 +98,108 @@ export function useWorkspace(appId: string, onLost?: () => void) {
     [client, bump],
   );
 
-  /** The workspace's own blobs: an uploaded recording, read back for playback. */
-  const blobs = useMemo(() => workspaceBlobs(calimero, appId, after), [calimero, appId, after]);
+  /** The workspace's recordings: sent in parts as call bodies, read back as one stream for playback. */
+  const blobs = useMemo(
+    () => workspaceBlobs(calimero, appId, after, (args) => act((c) => c.attachAudio(args))),
+    [calimero, appId, after, act],
+  );
 
   return { client: client as MeroSylenceClient | null, version, act, subscribe, blobs };
 }
 
+/** The most one call's byte body carries: a recording goes up in parts of this size. */
+export const AUDIO_PART_BYTES = 16 * 1024 * 1024;
+
 export interface WorkspaceBlobs {
-  /** The app instance the blobs belong to (scopes anything cached locally). */
+  /** The app instance the recordings belong to (scopes anything cached locally). */
   appId: string;
-  /** Uploads `bytes`; answers the blob id (64 lowercase hex digits) the contract takes. */
-  upload(bytes: Uint8Array, mime: string): Promise<{ blobId: string; size: number }>;
-  download(blobId: string): Promise<ArrayBuffer>;
+  /**
+   * Sends `bytes` as meeting `meetingId`'s recording, in parts of at most 16 MiB
+   * (`audioPart`), and attaches them (`attachAudio`); answers the meeting's audio.
+   */
+  upload(meetingId: string, bytes: Uint8Array, mime: string, durationMs: number): Promise<Audio>;
+  /** The meeting's recording, streamed by the `audio` view and checked as it arrives. */
+  download(meetingId: string): Promise<ArrayBuffer>;
 }
 
 interface BlobClient {
-  apps: { blobUpload(args: { app: string; body: Uint8Array; contentType?: string }): Promise<{ id?: string; size?: number } | undefined> };
-  downloadBlob(app: string, blobId: string): Promise<Uint8Array>;
+  callWithBody(app: string, method: string, args: unknown, data: Uint8Array): Promise<unknown>;
+  viewStream(app: string, method: string, args: unknown): AsyncGenerator<Uint8Array, unknown>;
 }
 
-/** The app instance's blobs through the signed-in client; `after` runs after each request. */
-export function workspaceBlobs(calimero: unknown, appId: string, after: () => void = () => {}): WorkspaceBlobs {
+/** The parts `bytes` is sent in: at most {@link AUDIO_PART_BYTES} each. */
+export function audioParts(bytes: Uint8Array): Uint8Array[] {
+  const parts: Uint8Array[] = [];
+  for (let at = 0; at < bytes.byteLength; at += AUDIO_PART_BYTES) parts.push(bytes.subarray(at, at + AUDIO_PART_BYTES));
+  return parts;
+}
+
+/** The app instance's recordings through the signed-in client; `after` runs after each request. */
+export function workspaceBlobs(
+  calimero: unknown,
+  appId: string,
+  after: () => void = () => {},
+  attach: (args: { meetingId: string; parts: number; mime: string; durationMs: number }) => Promise<{ audio?: Audio | null }> = () =>
+    Promise.reject(new Error("no workspace")),
+): WorkspaceBlobs {
   const c = calimero as BlobClient;
   return {
     appId,
-    async upload(bytes, mime) {
+    async upload(meetingId, bytes, mime, durationMs) {
+      const parts = audioParts(bytes);
       try {
-        const res = await c.apps.blobUpload({ app: appId, body: bytes, contentType: mime || "application/octet-stream" });
-        if (!res?.id) throw new Error("the node accepted the upload but returned no blob id");
-        return { blobId: res.id.toLowerCase(), size: res.size ?? bytes.byteLength };
+        for (let index = 0; index < parts.length; index++) {
+          const part = parts[index]!;
+          await track("upload", "audioPart", meetingId, () => c.callWithBody(appId, "audioPart", { meetingId, index }, part), {
+            index,
+            bytes: part.byteLength,
+          });
+        }
       } finally {
         after();
       }
+      const m = await attach({ meetingId, parts: parts.length, mime, durationMs });
+      if (!m.audio) throw new Error("the workspace kept no recording");
+      return m.audio;
     },
-    async download(blobId) {
+    async download(meetingId) {
+      const started = now();
+      let got = 0;
       try {
-        const bytes = await c.downloadBlob(appId, blobId);
-        return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+        const out = await readAll(meetingId, (n) => (got = n));
+        record({ kind: "stream", name: "audio", meeting: meetingId, ok: true, ms: Math.round(now() - started), detail: { bytes: got } });
+        return out;
+      } catch (e) {
+        record({ kind: "stream", name: "audio", meeting: meetingId, ok: false, ms: Math.round(now() - started), ...describeError(e), detail: { bytes: got } });
+        throw e;
       } finally {
         after();
       }
     },
   };
+
+  async function readAll(meetingId: string, progress: (bytes: number) => void): Promise<ArrayBuffer> {
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    const stream = c.viewStream(appId, "audio", { meetingId });
+    for (;;) {
+      const next = await stream.next();
+      if (next.done) break;
+      chunks.push(next.value);
+      size += next.value.byteLength;
+      progress(size);
+    }
+    const out = new Uint8Array(size);
+    let at = 0;
+    for (const chunk of chunks) {
+      out.set(chunk, at);
+      at += chunk.byteLength;
+    }
+    return out.buffer;
+  }
 }
+
+const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
 
 export type Workspace = ReturnType<typeof useWorkspace>;
 
@@ -154,8 +214,9 @@ function admitted(client: Transport, onLost: () => void): Transport {
   return {
     ...client,
     apps: {
-      call: (args, options) => client.apps.call(args, options).catch(check),
-      view: (args, options) => client.apps.view(args, options).catch(check),
+      // Every call and view goes in the developer logs: method, call id, time, how it went.
+      call: (args, options) => track("call", args.method, meetingOf(args.args), () => client.apps.call(args, options)).catch(check),
+      view: (args, options) => track("view", args.method, meetingOf(args.args), () => client.apps.view(args, options)).catch(check),
     },
     events: client.events?.bind(client),
   };

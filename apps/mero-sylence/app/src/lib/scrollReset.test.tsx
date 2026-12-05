@@ -9,6 +9,9 @@ describe("starting each screen at the top", () => {
     expect(screenKey(false, { page: "home" })).not.toBe(screenKey(true, { page: "home" }));
     expect(screenKey(true, { page: "meeting", id: "a" })).not.toBe(screenKey(true, { page: "meeting", id: "b" }));
     expect(screenKey(true, { page: "meeting", id: "a", seq: 4 })).toBe(screenKey(true, { page: "meeting", id: "a" }));
+    expect(screenKey(true, { page: "folder", id: "a" })).not.toBe(screenKey(true, { page: "folder", id: "b" }));
+    // A collection's tabs are one screen.
+    expect(screenKey(true, { page: "folder", id: "a", tab: "brief" })).toBe(screenKey(true, { page: "folder", id: "a" }));
   });
 
   it("scrolls to the top when the screen changes, such as signing in from far down the landing page", () => {

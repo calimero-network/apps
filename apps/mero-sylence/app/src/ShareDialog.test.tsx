@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CalimeroError } from "@calimero-network/mero-js";
 import { ShareDialog } from "./ShareDialog";
 import { MAX_LINES, noteShare, resetShareCount, SHARES_PER_HOUR, type SourceLine } from "./lib/share";
-import type { CoreShareLinks } from "./lib/shareLinks";
+import { ConsentKindMissing, type CoreShareLinks } from "./lib/shareLinks";
 import { fakeWorkspace, type Handler } from "./test/workspace";
 
 const APP = "app-sylence-1";
@@ -73,7 +73,7 @@ function setup({
     },
     APP,
   );
-  const coreLinks: CoreShareLinks = core ?? { create: vi.fn(async () => ({ link: "11".repeat(32), token: TOKEN })), revoke: vi.fn(async () => {}) };
+  const coreLinks: CoreShareLinks = core ?? fakeCore();
   const onClose = vi.fn();
   const props = {
     meeting,
@@ -97,6 +97,16 @@ function setup({
   return { ...fake, onClose, core: coreLinks, dialog: screen.getByTestId("share-dialog"), reopen, setShares: (s: typeof shares) => (shares = s) };
 }
 
+function fakeCore(over: Partial<CoreShareLinks> = {}): CoreShareLinks {
+  return {
+    viaConsentPage: vi.fn(async () => false),
+    create: vi.fn(async () => ({ link: "11".repeat(32), token: TOKEN })),
+    revoke: vi.fn(async () => {}),
+    revokeOnConsentPage: vi.fn(async () => "consent" as const),
+    ...over,
+  };
+}
+
 const shareButton = () => screen.findByRole("button", { name: /^Share$/ });
 
 describe("the share dialog", () => {
@@ -105,6 +115,9 @@ describe("the share dialog", () => {
     expect(within(dialog).getByRole("heading", { name: "Share 2 lines" })).toBeTruthy();
     expect(within(dialog).getByText(/stored in this workspace and anyone with the link can read them/)).toBeTruthy();
     const preview = within(dialog).getByRole("region", { name: "Preview of the shared page" });
+    // Framed as the reader's page: its heading, platform and date.
+    expect(within(preview).getByRole("heading", { name: "Design crit" })).toBeTruthy();
+    expect(within(preview).getByText("Microsoft Teams")).toBeTruthy();
     const rows = within(preview).getAllByTestId("excerpt-line");
     expect(within(rows[0]!).getByText("John")).toBeTruthy();
     expect(within(rows[1]!).getByText("Eve")).toBeTruthy();
@@ -230,12 +243,11 @@ describe("turning public sharing on", () => {
     setup({
       enabled: false,
       isOwner: true,
-      core: {
+      core: fakeCore({
         create: vi.fn(async () => {
           throw new CalimeroError(409, "PUBLIC_LINKS_OFF", "public links are off");
         }),
-        revoke: vi.fn(),
-      },
+      }),
     });
     fireEvent.click(await screen.findByRole("button", { name: /Turn on public sharing/ }));
     expect((await screen.findByTestId("share-error")).textContent).toBe(
@@ -257,6 +269,50 @@ describe("turning public sharing on", () => {
     expect(await screen.findByTestId("share-off")).toBeTruthy();
     expect(sent.some((s) => s.method === "clearShareLink")).toBe(true);
     expect(core.revoke).toHaveBeenCalledWith(APP, "11".repeat(32));
+    confirm.mockRestore();
+  });
+
+  it("on a session bound to Sylence's page, sends the owner to the consent page and records nothing yet", async () => {
+    const core = fakeCore({ create: vi.fn(async () => "consent" as const) });
+    const { sent } = setup({ enabled: false, isOwner: true, core });
+    fireEvent.click(await screen.findByRole("button", { name: /Turn on public sharing/ }));
+    expect(await screen.findByRole("button", { name: /Opening the approval page/ })).toBeTruthy();
+    expect(core.create).toHaveBeenCalledWith(APP);
+    expect(sent.some((s) => s.method === "setShareLink")).toBe(false);
+    expect(screen.queryByTestId("share-error")).toBeNull();
+  });
+
+  it("changes nothing when the owner stays instead of going to the consent page", async () => {
+    const core = fakeCore({ create: vi.fn(async () => "stayed" as const) });
+    const { sent } = setup({ enabled: false, isOwner: true, core });
+    const on = await screen.findByRole("button", { name: /Turn on public sharing/ });
+    fireEvent.click(on);
+    await waitFor(() => expect((on as HTMLButtonElement).disabled).toBe(false));
+    expect(sent.some((s) => s.method === "setShareLink")).toBe(false);
+    expect(screen.getByTestId("share-off")).toBeTruthy();
+    expect(screen.queryByTestId("share-error")).toBeNull();
+  });
+
+  it("says plainly when the node cannot turn sharing on from here", async () => {
+    const core = fakeCore({
+      create: vi.fn(async () => {
+        throw new ConsentKindMissing("createPublicLink");
+      }),
+    });
+    setup({ enabled: false, isOwner: true, core });
+    fireEvent.click(await screen.findByRole("button", { name: /Turn on public sharing/ }));
+    expect((await screen.findByTestId("share-error")).textContent).toBe("This node can't turn on public sharing yet.");
+  });
+
+  it("on a bound session, turns it off on the consent page, revoking the workspace's link by its key", async () => {
+    const confirm = vi.spyOn(window, "confirm");
+    const core = fakeCore({ viaConsentPage: vi.fn(async () => true) });
+    const { sent } = setup({ isOwner: true, core });
+    fireEvent.click(await screen.findByRole("button", { name: "Turn off public sharing" }));
+    await waitFor(() => expect(core.revokeOnConsentPage).toHaveBeenCalledWith(APP, expect.stringMatching(/^[0-9a-f]{64}$/)));
+    expect(confirm).not.toHaveBeenCalled();
+    expect(sent.some((s) => s.method === "clearShareLink")).toBe(false);
+    expect(core.revoke).not.toHaveBeenCalled();
     confirm.mockRestore();
   });
 });

@@ -78,7 +78,7 @@ export function TellVoices({
     cancelled.current = false;
     setRun({ phase: "running", step: "Reading the recording", fraction: 0 });
     try {
-      const blob = await getRecording(workspace.blobs, meeting.audio);
+      const blob = await getRecording(workspace.blobs, meeting.id, meeting.audio);
       const { audio } = await decode(blob);
       if (cancelled.current) return;
       setRun({ phase: "running", step: "Loading the voice models", fraction: 0.1 });

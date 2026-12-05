@@ -3,7 +3,7 @@ import { withRoutes } from "@calimero-apps/connect/testing";
 
 import type { AppEvent } from "../generated/client";
 import { sylenceClient } from "../sylenceApi";
-import type { EventListener, Workspace } from "../useWorkspace";
+import { AUDIO_PART_BYTES, type EventListener, type Workspace } from "../useWorkspace";
 
 /** A contract method's fake: its ABI arguments in, its wire answer out (or a throw). */
 export type Handler = (args: Record<string, unknown>) => unknown;
@@ -26,7 +26,7 @@ export function fakeWorkspace(handlers: Record<string, Handler>, app = "app-syle
   const view = vi.fn(answer);
   const client = sylenceClient(withRoutes({ call, view }), app);
   const listeners = new Set<EventListener>();
-  /** The workspace's blobs, by id. */
+  /** The recordings sent, by meeting id. */
   const stored = new Map<string, Uint8Array>();
   const workspace: Workspace = {
     client,
@@ -40,14 +40,16 @@ export function fakeWorkspace(handlers: Record<string, Handler>, app = "app-syle
     },
     blobs: {
       appId: app,
-      upload: vi.fn(async (bytes: Uint8Array) => {
-        const id = String(stored.size + 1).padStart(64, "0");
-        stored.set(id, bytes.slice());
-        return { blobId: id, size: bytes.byteLength };
+      // As the real one: the parts go up (here: kept by meeting), then `attachAudio` names them.
+      upload: vi.fn(async (meetingId: string, bytes: Uint8Array, mime: string, durationMs: number) => {
+        stored.set(meetingId, bytes.slice());
+        const parts = Math.max(1, Math.ceil(bytes.byteLength / AUDIO_PART_BYTES));
+        const m = await client.attachAudio({ meetingId, parts, mime, durationMs });
+        return m?.audio ?? { blob: String(stored.size).padStart(64, "0"), mime, size: bytes.byteLength, durationMs };
       }),
-      download: vi.fn(async (id: string) => {
-        const bytes = stored.get(id);
-        if (!bytes) throw new Error("no such blob");
+      download: vi.fn(async (meetingId: string) => {
+        const bytes = stored.get(meetingId);
+        if (!bytes) throw new Error("this meeting has no recording");
         return bytes.slice().buffer as ArrayBuffer;
       }),
     },
