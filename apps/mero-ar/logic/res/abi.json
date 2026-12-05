@@ -85,6 +85,21 @@
       "public": false,
       "returns": "string"
     },
+    "blob": {
+      "allowSystem": false,
+      "answersStream": true,
+      "confirm": false,
+      "doc": "The bytes of the room's file `id` (the world map, a scan, a photo), as a\nstream.",
+      "kind": "view",
+      "params": [
+        [
+          "id",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
     "canEdit": {
       "allowSystem": false,
       "confirm": false,
@@ -106,7 +121,7 @@
     "clearRoomScan": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Remove the room's scan. Admin only: it takes the 3D room away from\neveryone. The blobs stay where they are; nothing names them any more.\nEmits `RoomScanUpdated` with id `\"0\"`.",
+      "doc": "Remove the room's scan. Admin only: it takes the 3D room away from\neveryone, and its files with it.\nEmits `RoomScanUpdated` with id `\"0\"`.",
       "kind": "call",
       "params": [],
       "public": false,
@@ -331,7 +346,7 @@
     "setRoomScan": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Publish the room's 3D scan: the `CapturedRoom` JSON blob (required) and\noptionally the USDZ export, both uploaded to the app instance's blobs\n(`/apps/{app}/blobs`) first. Replaces the current scan and returns the new\nversion. Editors only. Emits `RoomScanUpdated`.",
+      "doc": "Publish the room's 3D scan: the `CapturedRoom` JSON blob (required) and\noptionally the USDZ export, both sent with `uploadBlob` first. Replaces the current scan and returns the new\nversion. Editors only. Emits `RoomScanUpdated`.",
       "kind": "call",
       "params": [
         [
@@ -377,7 +392,7 @@
     "setWorldMap": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Store the blob id of the shared ARWorldMap, uploaded to the app instance,\nso every member can download it for relocalization. Editors only: a\nviewer's scan must not redefine where everyone else's objects are\nanchored. Emits `AnchorsUpdated`.",
+      "doc": "Store the blob id of the shared ARWorldMap, sent with `uploadBlob`,\nso every member can download it for relocalization. Editors only: a\nviewer's scan must not redefine where everyone else's objects are\nanchored. Emits `AnchorsUpdated`.",
       "kind": "call",
       "params": [
         [
@@ -484,6 +499,16 @@
       "public": false,
       "returns": null
     },
+    "uploadBlob": {
+      "acceptsBody": true,
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Keeps this call's byte body (an ARWorldMap, a scan's JSON or USDZ, a\nphoto; at most 16 MiB) as one of the room's files and answers its id\n(64 hex), which `setWorldMap`, `setRoomScan` and an image object store.\nEditors only.",
+      "kind": "call",
+      "params": [],
+      "public": false,
+      "returns": "string"
+    },
     "whoami": {
       "allowSystem": false,
       "confirm": false,
@@ -499,6 +524,7 @@
       "admins": "set",
       "comments": "unorderedMap",
       "editors": "set",
+      "files": "unorderedMap",
       "members": "unorderedMap",
       "name": "cell",
       "objects": "unorderedMap",
@@ -512,6 +538,7 @@
       "admins": [],
       "comments": [],
       "editors": [],
+      "files": [],
       "members": [],
       "name": [],
       "objects": [],

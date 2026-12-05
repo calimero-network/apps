@@ -409,6 +409,59 @@ fn the_world_map_is_published_by_editors() {
     assert_eq!(names(&t, "bob"), ["AnchorsUpdated"]);
 }
 
+#[test]
+fn files_are_sent_as_a_byte_body_and_stream_back_to_members() {
+    let mut t = app();
+    let map = b"an ARWorldMap".to_vec();
+    assert_eq!(
+        code(t.as_("bob").call_with_body("uploadBlob", json!({}), &map)),
+        "Forbidden",
+        "a viewer sends no files"
+    );
+    let id = call_body(&mut t, "owner", &map);
+    assert_eq!(id.len(), 64, "the file's id");
+    call(&mut t, "owner", "setWorldMap", json!({ "blobId": id }));
+    assert_eq!(
+        view(&mut t, "bob", "getRoom", json!({}))["worldMapBlob"],
+        json!(id)
+    );
+    t.as_("bob")
+        .view("blob", json!({ "id": id }))
+        .expect("any member reads it");
+    assert_eq!(t.last_stream_bytes(), Some(map));
+    assert_eq!(
+        code(t.as_("owner").call_with_body("uploadBlob", json!({}), b"")),
+        "Invalid"
+    );
+    assert_eq!(
+        code(t.as_("bob").view("blob", json!({ "id": "ab".repeat(32) }))),
+        "Invalid"
+    );
+
+    // A new world map or scan lets go of the one it replaces.
+    let next = call_body(&mut t, "owner", b"another map");
+    call(&mut t, "owner", "setWorldMap", json!({ "blobId": next }));
+    assert_eq!(t.blob_refs(&id), 0);
+    let first = call_body(&mut t, "owner", b"{\"walls\":[]}");
+    call(&mut t, "owner", "setRoomScan", scan(&first));
+    assert_eq!(t.blob_refs(&first), 1);
+    let second = call_body(&mut t, "owner", b"{\"walls\":[1]}");
+    call(&mut t, "owner", "setRoomScan", scan(&second));
+    assert_eq!(t.blob_refs(&first), 0);
+    call(&mut t, "owner", "clearRoomScan", json!({}));
+    assert_eq!(t.blob_refs(&second), 0);
+    assert_eq!(t.blob_refs(&next), 1, "the world map stays");
+}
+
+fn call_body(t: &mut TestApp, who: &str, body: &[u8]) -> String {
+    t.as_(who)
+        .call_with_body("uploadBlob", json!({}), body)
+        .expect("uploadBlob")
+        .as_str()
+        .expect("an id")
+        .to_owned()
+}
+
 // ── Room scan ────────────────────────────────────────────────────────────────
 
 fn scan(json_blob: &str) -> Value {
