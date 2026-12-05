@@ -26,13 +26,14 @@
 //!
 //! # Blobs
 //!
-//! PDFs and signature images are blobs: the client uploads the bytes to the
-//! app (`POST /apps/{app}/blobs`) and passes the blob's id (64 lowercase hex
-//! digits) to a method, which stores it. The contract never reads the bytes.
-//! At `1.0.0-rc.7` ids are stored as plain strings: core's `BlobRef` (#4815,
-//! host-tracked retention, a reference to a blob the app does not hold refused)
-//! is not in a release yet. Its JSON form is this same hex id, so moving to it
-//! changes the stored type and nothing a client sees. See the README.
+//! PDFs and signature images are files the app holds. The client sends the
+//! bytes as the byte body of [`MeroSign::add_file`] (at most 16 MiB), which
+//! answers the file's id (64 lowercase hex digits, its SHA-256), and passes
+//! that id to `createSignature`, `uploadDocument` or `signDocument`, which
+//! keep the file for as long as a record names it. [`MeroSign::file_content`]
+//! streams a file back. The records store the id as a string, as they did
+//! before files: ids stored then stay readable and are streamed while the app
+//! still holds their bytes. The contract never reads the bytes.
 //!
 //! # Who may do what
 //!
@@ -54,6 +55,7 @@
 //! `apps/mero-sign/README.md`, "What changed in the port".
 
 use calimero_sdk::env::{Caller, OrgRole};
+use calimero_sdk::files;
 use calimero_sdk::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -62,6 +64,9 @@ const PAGE: u32 = 1000;
 /// The largest integer a JS number holds exactly (`Number.MAX_SAFE_INTEGER`):
 /// signature ids stay below it, as in v1.
 const MAX_SAFE_ID: u64 = (1 << 53) - 1;
+/// Files one account may have sent with `addFile` and not used yet. Sending
+/// one more past it forgets the earlier ones (abandoned uploads).
+const MAX_PENDING_FILES: u32 = 16;
 
 // ── stored records and results ───────────────────────────────────────────────
 
@@ -283,6 +288,15 @@ pub struct ContextDetails {
     pub created_at: u64,
 }
 
+/// A file the records name, and how many of them do: it goes when none does.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HeldFile {
+    pub file: BlobRef,
+    #[serde(with = "calimero_sdk::json::u64_auto")]
+    pub uses: u64,
+}
+
 // ── state ────────────────────────────────────────────────────────────────────
 
 /// A private library or a shared agreement (see the crate docs).
@@ -311,6 +325,12 @@ pub struct MeroSign {
     document_signatures: UnorderedMap<(String, u64), SignedVersion>,
     /// `(documentId, account)` → consented.
     consents: UnorderedMap<(String, String), bool>,
+
+    // Files (both kinds).
+    /// `(account, fileId)`: files sent with `addFile` and not used yet.
+    pending_files: UnorderedMap<(String, String), BlobRef>,
+    /// File id → the file, while a signature or a document version names it.
+    files: UnorderedMap<String, HeldFile>,
 }
 
 #[app::logic]
@@ -359,8 +379,9 @@ impl MeroSign {
 
     // ── private library ──────────────────────────────────────────────────────
 
-    /// Saves a signature image the caller uploaded as blob `blobIdStr` and
-    /// returns its id (below 2^53). Private library, owner only.
+    /// Saves a signature image the caller sent with `addFile` as file
+    /// `blobIdStr` and returns its id (below 2^53). Private library, owner
+    /// only.
     /// Emits `SignatureCreated`.
     pub fn create_signature(
         &mut self,
@@ -368,8 +389,8 @@ impl MeroSign {
         blob_id_str: String,
         data_size: u64,
     ) -> app::Result<u64> {
-        self.private_owner("Signatures can only be created in private context")?;
-        let blob_id = blob_id(&blob_id_str)?;
+        let me = self.private_owner("Signatures can only be created in private context")?;
+        let blob_id = self.use_file(&me, &blob_id_str)?;
         let id = loop {
             let bytes = env::random_bytes(8);
             let mut raw = [0_u8; 8];
@@ -404,9 +425,10 @@ impl MeroSign {
     /// an unknown id. Emits `SignatureDeleted`.
     pub fn delete_signature(&mut self, signature_id: u64) -> app::Result<()> {
         self.private_owner("Signatures can only be deleted in private context")?;
-        if self.signatures.remove(&signature_id)?.is_none() {
+        let Some(removed) = self.signatures.remove(&signature_id)? else {
             return Err(not_found("signature", &signature_id.to_string()));
-        }
+        };
+        self.release_file(&removed.blob_id)?;
         env::emit(Event::SignatureDeleted { id: signature_id }, Audience::All)?;
         Ok(())
     }
@@ -700,7 +722,7 @@ impl MeroSign {
 
     // ── agreement: documents ─────────────────────────────────────────────────
 
-    /// Adds a document the caller uploaded as blob `pdfBlobIdStr` and returns
+    /// Adds a document the caller sent with `addFile` as file `pdfBlobIdStr` and returns
     /// its id. `Sign` or above (`Forbidden`). Its required signers are every
     /// participant at `Sign` or above now (at most 1,000). Emits
     /// `DocumentUploaded`.
@@ -716,7 +738,7 @@ impl MeroSign {
         chunks: Option<Vec<DocumentChunk>>,
     ) -> app::Result<String> {
         let me = self.require_level(PermissionLevel::Sign)?;
-        let pdf_blob_id = blob_id(&pdf_blob_id_str)?;
+        let pdf_blob_id = self.use_file(&me, &pdf_blob_id_str)?;
         let id = format!("doc_{}", hex(&env::random_bytes(16)));
         let required_signers = self
             .participant_page()?
@@ -769,12 +791,16 @@ impl MeroSign {
     }
 
     /// Deletes a document with its search content, signatures and consents.
-    /// Admins only (`Forbidden`); `NotFound` for an unknown id. The blobs stay
-    /// in the app until the owner deletes them. Emits `DocumentDeleted`.
+    /// Admins only (`Forbidden`); `NotFound` for an unknown id. Its files go
+    /// when no other record names them. Emits `DocumentDeleted`.
     pub fn delete_document(&mut self, document_id: String) -> app::Result<()> {
         self.require_admin()?;
-        if self.documents.remove(&document_id)?.is_none() {
+        let Some(removed) = self.documents.remove(&document_id)? else {
             return Err(not_found("document", &document_id));
+        };
+        self.release_file(&removed.original.pdf_blob_id)?;
+        for version in self.signature_page(&document_id)? {
+            self.release_file(&version.pdf_blob_id)?;
         }
         let _ = self.document_content.remove(&document_id)?;
         clear_prefix(&mut self.document_chunks, &document_id)?;
@@ -814,7 +840,7 @@ impl MeroSign {
     }
 
     /// Records the CALLER's signature: the PDF at the document's current
-    /// version (`baseHash`) with their mark on it, uploaded as blob
+    /// version (`baseHash`) with their mark on it, sent with `addFile` as file
     /// `pdfBlobIdStr`, is the document's new version `newHash`. `Sign` or
     /// above (`Forbidden`), after consenting (`Forbidden`); `Conflict` for a
     /// fully signed document, a second signature, or a `baseHash` that is no
@@ -852,7 +878,7 @@ impl MeroSign {
                 base_hash, doc.current.hash
             )));
         }
-        let pdf_blob_id = blob_id(&pdf_blob_id_str)?;
+        let pdf_blob_id = self.use_file(&me, &pdf_blob_id_str)?;
         let _ = self.document_signatures.insert(
             &(document_id.clone(), doc.signature_count),
             &SignedVersion {
@@ -912,6 +938,56 @@ impl MeroSign {
             return Err(invalid("You have not signed this document yet"));
         }
         Ok(())
+    }
+
+    // ── files ────────────────────────────────────────────────────────────────
+
+    /// Keeps this call's byte body (at most 16 MiB: a PDF or a signature
+    /// image) for the caller's next `createSignature`, `uploadDocument` or
+    /// `signDocument`, and answers its id (64 lowercase hex digits). Whoever
+    /// may write here: the owner of a private library, a participant at
+    /// `Sign` or above in an agreement (`Forbidden`).
+    #[app::accepts_body]
+    pub fn add_file(&mut self) -> app::Result<String> {
+        let me = if self.info()?.is_private {
+            self.private_owner("")?
+        } else {
+            self.require_level(PermissionLevel::Sign)?
+        };
+        let Some(file) = files::body() else {
+            return Err(invalid("Send the file as the call's byte body"));
+        };
+        if files::info(&file).is_none_or(|i| i.size == 0) {
+            return Err(invalid("The file is empty"));
+        }
+        let pending = self
+            .pending_files
+            .prefix(
+                &[KeyPart::Str(me.clone())],
+                FindOpts::default().limit(MAX_PENDING_FILES),
+            )?
+            .items;
+        if pending.len() >= MAX_PENDING_FILES as usize {
+            clear_prefix(&mut self.pending_files, &me)?;
+        }
+        let id = file.id();
+        let _ = self.pending_files.insert(&(me, id.clone()), &file)?;
+        Ok(id)
+    }
+
+    /// The bytes of file `blobId`: a saved signature image (private library,
+    /// owner only) or a version of a document (an agreement: whoever reads its
+    /// documents). `NotFound` for a file the app does not hold.
+    #[app::view]
+    #[app::answers_stream]
+    pub fn file_content(&self, blob_id: String) -> app::Result<()> {
+        if self.info()?.is_private {
+            self.private_owner("")?;
+        }
+        let file = BlobRef::parse(&blob_id.to_ascii_lowercase())
+            .filter(|f| files::info(f).is_some())
+            .ok_or_else(|| not_found("file", &blob_id))?;
+        app::stream(&[files::StreamPart { file, range: None }])
     }
 
     /// The most relevant passages of a document for a query embedding, as
@@ -1142,6 +1218,50 @@ impl MeroSign {
             .consents
             .get(&(document_id.to_owned(), account.to_owned()))?
             .unwrap_or(false))
+    }
+
+    /// Holds file `id` for one more record: a file `account` sent with
+    /// `addFile`, or one a record already names. Answers the id in lowercase.
+    fn use_file(&mut self, account: &str, id: &str) -> app::Result<String> {
+        let id = blob_id(id)?;
+        let pending = self
+            .pending_files
+            .remove(&(account.to_owned(), id.clone()))?;
+        let held = match self.files.get(&id)? {
+            Some(mut held) => {
+                held.uses += 1;
+                held
+            }
+            None => {
+                let file = pending
+                    .or_else(|| BlobRef::parse(&id))
+                    .filter(|f| files::info(f).is_some())
+                    .ok_or_else(|| {
+                        invalid(format!(
+                            "File {id} was not sent: send its bytes with addFile first"
+                        ))
+                    })?;
+                HeldFile { file, uses: 1 }
+            }
+        };
+        let _ = self.files.insert(&id, &held)?;
+        Ok(id)
+    }
+
+    /// One record less names file `id`; it goes when none does. Ids stored
+    /// before files (not held here) are ignored.
+    fn release_file(&mut self, id: &str) -> app::Result<()> {
+        let id = id.to_owned();
+        let Some(mut held) = self.files.get(&id)? else {
+            return Ok(());
+        };
+        if held.uses <= 1 {
+            let _ = self.files.remove(&id)?;
+        } else {
+            held.uses -= 1;
+            let _ = self.files.insert(&id, &held)?;
+        }
+        Ok(())
     }
 
     fn document_info(&self, id: String, doc: StoredDocument) -> app::Result<DocumentInfo> {
