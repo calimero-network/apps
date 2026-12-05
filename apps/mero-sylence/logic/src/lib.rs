@@ -58,8 +58,11 @@
 
 use calimero_sdk::files;
 use calimero_sdk::prelude::*;
-use calimero_sdk::Request;
 use serde::{Deserialize, Serialize};
+
+// The typed client of the workspace's Private Inference (`uses.inference` in Cargo.toml).
+app::uses!();
+use uses::inference as pi;
 
 mod ai;
 mod lens;
@@ -827,15 +830,14 @@ pub struct RankJob {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct SaveReview<'a> {
-    folder_id: &'a str,
-    meeting_id: &'a str,
+    request_id: &'a str,
     review: ReviewInput,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct SaveReport<'a> {
-    folder_id: &'a str,
+    request_id: &'a str,
     report: ReportInput,
 }
 
@@ -868,20 +870,19 @@ struct JobArg<'a, T> {
     job: &'a T,
 }
 
-/// What `aiPerson` saves through `saveAiPerson`.
+/// What an answer to `aiPerson` saves through `saveAiPerson`.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct SavePerson<'a> {
-    meeting_id: &'a str,
-    model: &'a str,
+    request_id: &'a str,
     person: PersonInsight,
 }
 
-/// What `aiSummary` saves through `saveAiSummary`.
+/// What an answer to `aiSummary` saves through `saveAiSummary`.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct SaveSummary<'a> {
-    meeting_id: &'a str,
+    request_id: &'a str,
     summary: String,
     actions: Vec<AiActionInput>,
 }
@@ -902,44 +903,322 @@ fn alias_of(aliases: &[SpeakerName], label: &str) -> Option<String> {
         .map(|a| a.name.clone())
 }
 
-/// One request to the model and its answer's content.
-fn ask_model(
-    ctx: &mut ActionCtx,
-    model: &str,
-    instructions: &str,
-    text: &str,
-) -> app::Result<String> {
-    ask_body(ctx, ai::request_body(model, instructions, text))
+/// The method of this app Private Inference tells when an answer lands.
+const AI_CALLBACK: &str = "aiAnswered";
+
+/// A Cloud AI request on its way, by Private Inference's request id: what the
+/// answer is for, so `aiAnswered` can save it.
+#[derive(Clone, Debug, Serialize, Deserialize, AbiType)]
+#[serde(rename_all = "camelCase")]
+pub struct AiRequest {
+    /// The action that sent it, which says what the answer is: `aiPerson`,
+    /// `aiSummary`, `aiReview` or `aiRank`.
+    pub method: String,
+    /// The meeting it reads; empty for a collection's comparison. What a
+    /// billing gate would count a request against.
+    pub meeting_id: String,
+    /// The collection, for a review or a comparison; else empty.
+    pub folder_id: String,
+    pub model: String,
+    /// The account that asked: it is told when the answer fails.
+    pub by: String,
+    /// The action's job, as JSON (`PersonJob`, `SummaryJob`, `ReviewJob`, `RankJob`).
+    pub job: String,
+    #[serde(with = "calimero_sdk::json::u64_str")]
+    pub sent_at: u64,
 }
 
-/// [`ask_model`] with its own answer budget, in tokens.
-fn ask_model_with(
+/// What an action records with `trackAi` once Private Inference took its request.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Track<'a> {
+    request_id: &'a str,
+    method: &'a str,
+    meeting_id: &'a str,
+    folder_id: &'a str,
+    model: &'a str,
+    job: String,
+}
+
+/// `aiRead`'s arguments: the request whose answer landed, and what it is for.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ReadArgs<'a> {
+    request_id: &'a str,
+    request: &'a AiRequest,
+}
+
+/// `failAi`'s arguments.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FailArgs<'a> {
+    request_id: &'a str,
+    reason: &'a str,
+}
+
+/// A refusal from Private Inference (or no endpoint at all), worded for the
+/// person who asked: its code first, so the page can say what to do.
+fn cloud_refusal(e: pi::Error) -> AppError {
+    refused(match e {
+        pi::Error::NoAccess => {
+            "NoAccess: this workspace's Cloud AI does not let Sylence ask it".to_owned()
+        }
+        pi::Error::ModelNotAllowed { model } => {
+            format!("ModelNotAllowed: this workspace's Cloud AI does not allow {model}")
+        }
+        pi::Error::ModelNotOffered { model } => {
+            format!("ModelNotOffered: Cloud AI does not offer {model}")
+        }
+        pi::Error::OverMonthlyLimit { .. } => {
+            "OverMonthlyLimit: this workspace used its Cloud AI allowance for the month".to_owned()
+        }
+        pi::Error::RequestOverLimit { .. } => {
+            "RequestOverLimit: the request is larger than this workspace's Cloud AI allowance"
+                .to_owned()
+        }
+        pi::Error::TooLarge { what, max } => {
+            format!("TooLarge: Cloud AI takes at most {max} for {what}")
+        }
+        pi::Error::NotUnitAdmin => "NotUnitAdmin: this workspace's Cloud AI was attached to it, \
+             not created with it, so Sylence cannot choose its models"
+            .to_owned(),
+        pi::Error::BadMessage { reason } => format!("BadMessage: {reason}"),
+        other => format!("Cloud AI refused the request: {other}"),
+    })
+}
+
+/// The workspace's Private Inference, created with it (`uses.inference`).
+fn endpoint() -> app::Result<pi::Client> {
+    pi::Client::linked().ok_or_else(|| {
+        refused(
+            "NotLinked: this workspace has no Cloud AI endpoint yet; update Sylence to create one",
+        )
+    })
+}
+
+/// Whether the caller is the workspace's Private Inference.
+fn from_endpoint() -> app::Result<()> {
+    let ours = env::linked(pi::NAME);
+    match env::caller() {
+        Caller::App(app) if ours.as_deref() == Some(app.as_str()) => Ok(()),
+        _ => Err(forbidden("only this workspace's Cloud AI answers here")),
+    }
+}
+
+/// The models the workspace's Private Inference allows: [`ai::CLOUD_MODELS`].
+fn cloud_models() -> Vec<String> {
+    ai::CLOUD_MODELS.iter().map(|m| (*m).to_owned()).collect()
+}
+
+/// Hands one request to the workspace's Private Inference, naming
+/// [`AI_CALLBACK`]; its request id. An endpoint that does not allow the model
+/// yet (one made before Sylence chose its models) is given
+/// [`ai::CLOUD_MODELS`] once, as its admin, and asked again.
+async fn send_request(body: Vec<u8>) -> app::Result<String> {
+    let client = endpoint()?;
+    let mut request: pi::ChatRequest = serde_json::from_slice(&body)
+        .map_err(|e| invalid(format!("the request does not read: {e}")))?;
+    request.callback = Some(AI_CALLBACK.to_owned());
+    match client.complete(&request).await {
+        Err(pi::Error::ModelNotAllowed { .. }) => {
+            client
+                .set_models_from_unit(&cloud_models())
+                .await
+                .map_err(cloud_refusal)?;
+            client.complete(&request).await.map_err(cloud_refusal)
+        }
+        answered => answered.map_err(cloud_refusal),
+    }
+}
+
+/// One Cloud AI request from action `method`: sent to Private Inference, and
+/// recorded with its job (`trackAi`) for the answer `aiAnswered` brings.
+fn ask_cloud<J: Serialize>(
     ctx: &mut ActionCtx,
-    model: &str,
-    instructions: &str,
-    text: &str,
-    max_tokens: u32,
-) -> app::Result<String> {
-    ask_body(
-        ctx,
-        ai::request_body_with(model, instructions, text, max_tokens),
+    method: &str,
+    (meeting_id, folder_id, model): (&str, &str, &str),
+    body: Vec<u8>,
+    job: &J,
+) -> app::Result<()> {
+    let request_id = app::block_on(send_request(body))?;
+    let job = serde_json::to_string(job).map_err(|e| invalid(e.to_string()))?;
+    ctx.call::<(), _>(
+        "trackAi",
+        &Track {
+            request_id: &request_id,
+            method,
+            meeting_id,
+            folder_id,
+            model,
+            job,
+        },
     )
 }
 
-/// One request body to the model and its answer's content.
-fn ask_body(ctx: &mut ActionCtx, body: Vec<u8>) -> app::Result<String> {
-    let request = Request::post(ai::AI_ENDPOINT, body)
-        .header("content-type", "application/json")
-        .header("idempotency-key", &ctx.key());
-    let response = ctx.fetch(&request)?;
-    if !(200..300).contains(&response.status) {
-        return Err(refused(format!(
-            "the model answered {}: {}",
-            response.status,
-            ai::cut(&String::from_utf8_lossy(&response.body), 200)
-        )));
+/// A job as `trackAi` stored it.
+fn job_of<T: serde::de::DeserializeOwned>(request: &AiRequest) -> app::Result<T> {
+    serde_json::from_str(&request.job).map_err(|e| invalid(format!("the job does not read: {e}")))
+}
+
+/// What the model answered: its message's text.
+fn answer_text(c: pi::Completion) -> Result<String, String> {
+    match c.status.as_str() {
+        "done" => match c.answer.map(|a| a.message) {
+            Some(pi::Message::Assistant {
+                content: Some(text),
+                ..
+            }) if !text.trim().is_empty() => Ok(text),
+            _ => Err("the model answered no text".to_owned()),
+        },
+        _ => Err(c
+            .error
+            .unwrap_or_else(|| format!("the request is {}", c.status))),
     }
-    ai::answer_content(&response.body).map_err(refused)
+}
+
+/// Saves `text`, the model's answer to `request_id`, as what the request was
+/// for, through the method only the app's own actions reach; why not, in words.
+fn save_answer(
+    ctx: &mut ActionCtx,
+    request_id: &str,
+    request: &AiRequest,
+    text: &str,
+) -> Result<(), String> {
+    save_parsed(ctx, request_id, request, text).map_err(|e| match e.fields.get("message") {
+        Some(serde_json::Value::String(m)) => m.clone(),
+        _ => e.to_string(),
+    })
+}
+
+fn save_parsed(
+    ctx: &mut ActionCtx,
+    request_id: &str,
+    request: &AiRequest,
+    content: &str,
+) -> app::Result<()> {
+    match request.method.as_str() {
+        "aiPerson" => {
+            let job: PersonJob = job_of(request)?;
+            let answer =
+                ai::parse_person(content, MAX_EMOTIONS, MAX_KEY_POINTS).map_err(refused)?;
+            let person = PersonInsight {
+                label: job.key.clone(),
+                tone: ai::cut(&answer.tone, MAX_TONE),
+                profile: ai::cut(&answer.profile, MAX_PROFILE),
+                emotions: answer
+                    .emotions
+                    .into_iter()
+                    .map(|e| EmotionShare {
+                        label: e.label,
+                        share: e.share,
+                    })
+                    .collect(),
+                key_points: answer
+                    .key_points
+                    .iter()
+                    .map(|k| ai::cut(k, MAX_KEY_POINT))
+                    .collect(),
+            };
+            ctx.call::<(), _>("saveAiPerson", &SavePerson { request_id, person })
+        }
+        "aiSummary" => {
+            let job: SummaryJob = job_of(request)?;
+            let answer = ai::parse_summary(content, &job.text).map_err(refused)?;
+            ctx.call::<(), _>(
+                "saveAiSummary",
+                &SaveSummary {
+                    request_id,
+                    summary: ai::cut(&answer.summary, MAX_SUMMARY),
+                    actions: answer
+                        .actions
+                        .into_iter()
+                        .map(|a| AiActionInput {
+                            text: ai::cut(&a.text, MAX_ACTION),
+                            assignee: ai::cut(&a.assignee, MAX_ASSIGNEE),
+                        })
+                        .collect(),
+                },
+            )
+        }
+        "aiReview" => {
+            let job: ReviewJob = job_of(request)?;
+            let said: std::collections::BTreeMap<u32, String> =
+                lens::candidate_lines(&job.text).into_iter().collect();
+            let lines: Vec<(u32, u32, String)> = job
+                .lines
+                .iter()
+                .filter_map(|l| Some((l.seq, l.start_ms, said.get(&l.seq)?.clone())))
+                .collect();
+            let parsed = lens::parse_review(content, &job.brief, &lines).map_err(refused)?;
+            ctx.call::<(), _>(
+                "saveAiReview",
+                &SaveReview {
+                    request_id,
+                    review: ReviewInput {
+                        key: job.key.clone(),
+                        candidate: job.candidate.clone(),
+                        name: job.name.clone(),
+                        model: job.model.clone(),
+                        attitude: job.attitude.clone(),
+                        answers: parsed.answers,
+                        criteria: parsed.criteria,
+                        risk: parsed.risk,
+                        summary: parsed.summary,
+                    },
+                },
+            )
+        }
+        "aiRank" => {
+            let job: RankJob = job_of(request)?;
+            let list: Vec<lens::Ranked> = job
+                .ids
+                .iter()
+                .zip(&job.names)
+                .zip(&job.overall)
+                .map(|((id, name), overall)| lens::Ranked {
+                    meeting_id: id.clone(),
+                    name: name.clone(),
+                    title: String::new(),
+                    overall: *overall,
+                    attitude: None,
+                    knowledge: None,
+                    criteria: Vec::new(),
+                    risk: String::new(),
+                    summary: String::new(),
+                    evidence: Vec::new(),
+                })
+                .collect();
+            let answer = lens::parse_rank(content, &list).map_err(refused)?;
+            let best = answer
+                .best
+                .and_then(|i| list.get(i))
+                .map(|r| r.meeting_id.clone())
+                .unwrap_or_default();
+            let risks = list
+                .iter()
+                .zip(answer.risks)
+                .filter(|(_, text)| !text.is_empty())
+                .map(|(r, text)| RiskNote {
+                    meeting_id: r.meeting_id.clone(),
+                    text,
+                })
+                .collect();
+            ctx.call::<(), _>(
+                "saveAiReport",
+                &SaveReport {
+                    request_id,
+                    report: ReportInput {
+                        key: job.key.clone(),
+                        model: job.model.clone(),
+                        best,
+                        reason: answer.reason,
+                        risks,
+                    },
+                },
+            )
+        }
+        other => Err(invalid(format!("no answer is saved for {other}"))),
+    }
 }
 
 #[app::state(version = 1)]
@@ -990,6 +1269,10 @@ pub struct Sylence {
     reviews: UnorderedMap<(String, String), Review>,
     /// A collection's latest comparison, by its id.
     reports: UnorderedMap<String, Report>,
+    /// Cloud AI requests on their way, by Private Inference's request id.
+    ai_requests: UnorderedMap<String, AiRequest>,
+    /// Answers that landed before their request was recorded (`trackAi`).
+    ai_landed: Set<String>,
 }
 
 #[app::error]
@@ -1004,7 +1287,8 @@ pub enum Error {
     Refused { message: String },
 }
 
-/// Emitted after the write that caused it. Carries ids, never text.
+/// Emitted after the write that caused it. Carries ids, never meeting text
+/// (`AiFailed` says why a request failed).
 #[app::event]
 pub enum Event {
     /// A meeting was started, renamed, ended, summarized or deleted.
@@ -1030,6 +1314,15 @@ pub enum Event {
     LensChanged {
         folder_id: String,
         meeting_id: String,
+    },
+    /// A Cloud AI request failed after Private Inference took it: told to
+    /// whoever asked. `method` is the action that sent it (`aiPerson`,
+    /// `aiSummary`, `aiReview`, `aiRank`), as `ActionFailed` names it.
+    AiFailed {
+        method: String,
+        reason: String,
+        meeting_id: String,
+        folder_id: String,
     },
 }
 
@@ -1247,13 +1540,13 @@ fn clean_brief(brief: Brief) -> app::Result<Brief> {
     })
 }
 
-/// A Cloud AI model a lens may ask ([`lens::LENS_MODELS`]).
-fn lens_model(model: &str) -> app::Result<String> {
+/// A Cloud AI model Sylence may ask ([`ai::CLOUD_MODELS`]).
+fn cloud_model(model: &str) -> app::Result<String> {
     let model = model.trim();
-    if !lens::allowed_model(model) {
+    if !ai::cloud_model(model) {
         return Err(invalid(format!(
             "model must be one of {}",
-            lens::LENS_MODELS.join(", ")
+            ai::CLOUD_MODELS.join(", ")
         )));
     }
     Ok(model.to_owned())
@@ -1344,6 +1637,12 @@ fn action_view(id: String, row: ActionRow) -> ActionView {
 impl Sylence {
     #[app::init]
     pub fn init() -> app::Result<Self> {
+        // The workspace's Private Inference, created with it, allows the models
+        // Sylence asks for. Best effort: a request it refuses for the model sets
+        // them again (`send_request`).
+        if let Some(client) = pi::Client::linked() {
+            let _ = client.send().set_models_from_unit(&cloud_models());
+        }
         Ok(Self::load())
     }
 
@@ -2037,17 +2336,17 @@ impl Sylence {
         Ok(saved)
     }
 
-    /// Asks the model `model` about the meeting: one request per person for their
-    /// tone, emotions, profile and key points, and one for the summary and action
-    /// items, each an action whose answer is saved when it arrives
+    /// Asks the model `model` on Cloud AI about the meeting: one request per
+    /// person for their tone, emotions, profile and key points, and one for the
+    /// summary and action items. Each is an action that hands the request to the
+    /// workspace's Private Inference; each answer is saved when it lands
     /// (`InsightsChanged`, `MeetingChanged`, `ActionChanged`). Answers how many
-    /// requests it queued. The node sends them only where the organization
-    /// approved the endpoint (`outbound` in Cargo.toml) and the deployment holds
-    /// `NEAR_AI_API_KEY`; otherwise each request fails and its starter gets
-    /// `ActionFailed` with the node's reason. The recorder or the instance's owner.
+    /// requests it queued. A request Private Inference refuses reaches its
+    /// starter as `ActionFailed`, one that fails later as `AiFailed`. `model`
+    /// is one of the Cloud AI models. The recorder or the instance's owner.
     pub fn analyze_with_ai(&mut self, meeting_id: String, model: String) -> app::Result<u32> {
         let row = self.editors(&meeting_id)?;
-        let model = clean("model", &model, MAX_MODEL, true)?;
+        let model = cloud_model(&model)?;
         let page = self.segments.prefix(
             &[KeyPart::Str(meeting_id.clone())],
             FindOpts::default().limit(MAX_SEGMENTS),
@@ -2094,83 +2393,160 @@ impl Sylence {
         Ok(queued + 1)
     }
 
-    /// One person's request to the model; its answer goes to `saveAiPerson`.
+    /// One person's request to the model, handed to Cloud AI; its answer goes
+    /// to `saveAiPerson` when it lands (`aiAnswered`).
     #[app::action]
     pub fn ai_person(ctx: &mut ActionCtx, job: PersonJob) -> app::Result<()> {
-        let content = ask_model(
-            ctx,
+        let body = ai::request_body(
             &job.model,
             &ai::person_instructions(&job.name),
             &ai::person_text(&job.name, &job.text),
-        )?;
-        let answer = ai::parse_person(&content, MAX_EMOTIONS, MAX_KEY_POINTS).map_err(refused)?;
-        let person = PersonInsight {
-            label: job.key.clone(),
-            tone: ai::cut(&answer.tone, MAX_TONE),
-            profile: ai::cut(&answer.profile, MAX_PROFILE),
-            emotions: answer
-                .emotions
-                .into_iter()
-                .map(|e| EmotionShare {
-                    label: e.label,
-                    share: e.share,
-                })
-                .collect(),
-            key_points: answer
-                .key_points
-                .iter()
-                .map(|k| ai::cut(k, MAX_KEY_POINT))
-                .collect(),
-        };
-        ctx.call::<(), _>(
-            "saveAiPerson",
-            &SavePerson {
-                meeting_id: &job.meeting_id,
-                model: &job.model,
-                person,
-            },
+        );
+        ask_cloud(
+            ctx,
+            "aiPerson",
+            (&job.meeting_id, "", &job.model),
+            body,
+            &job,
         )
     }
 
-    /// The meeting's request to the model; its answer goes to `saveAiSummary`.
+    /// The meeting's request to the model, handed to Cloud AI; its answer goes
+    /// to `saveAiSummary` when it lands (`aiAnswered`).
     #[app::action]
     pub fn ai_summary(ctx: &mut ActionCtx, job: SummaryJob) -> app::Result<()> {
-        let content = ask_model(
-            ctx,
+        let body = ai::request_body(
             &job.model,
             &ai::summary_instructions(),
             &ai::summary_text(&job.text),
-        )?;
-        let answer = ai::parse_summary(&content, &job.text).map_err(refused)?;
-        ctx.call::<(), _>(
-            "saveAiSummary",
-            &SaveSummary {
-                meeting_id: &job.meeting_id,
-                summary: ai::cut(&answer.summary, MAX_SUMMARY),
-                actions: answer
-                    .actions
-                    .into_iter()
-                    .map(|a| AiActionInput {
-                        text: ai::cut(&a.text, MAX_ACTION),
-                        assignee: ai::cut(&a.assignee, MAX_ASSIGNEE),
-                    })
-                    .collect(),
-            },
+        );
+        ask_cloud(
+            ctx,
+            "aiSummary",
+            (&job.meeting_id, "", &job.model),
+            body,
+            &job,
         )
     }
 
-    /// Saves one person the model described, replacing that person in the
-    /// meeting's insights. Only the app's own actions reach it, as their starter.
+    /// Records a request Private Inference took, with the job its answer is
+    /// for, as the account that asked. Only the app's own actions reach it.
     #[app::allow(action)]
-    pub fn save_ai_person(
+    pub fn track_ai(
         &mut self,
+        request_id: String,
+        method: String,
         meeting_id: String,
+        folder_id: String,
         model: String,
-        person: PersonInsight,
+        job: String,
     ) -> app::Result<()> {
-        let caller = me()?;
-        let _ = self.editors(&meeting_id)?;
-        let model = clean("model", &model, MAX_MODEL, true)?;
+        let request = AiRequest {
+            method,
+            meeting_id,
+            folder_id,
+            model,
+            by: me()?,
+            job,
+            sent_at: env::time_now(),
+        };
+        // An answer that landed before this ran is read now.
+        if self.ai_landed.remove(&request_id)? {
+            let _ = env::start_action(
+                "aiRead",
+                &ReadArgs {
+                    request_id: &request_id,
+                    request: &request,
+                },
+            )?;
+        }
+        let _ = self.ai_requests.insert(&request_id, &request)?;
+        Ok(())
+    }
+
+    /// Private Inference's callback: the answer to `requestId` landed (or the
+    /// request failed). Starts `aiRead`, which reads and saves it. Only the
+    /// workspace's own Private Inference reaches it.
+    #[app::allow(app = "*")]
+    pub fn ai_answered(&mut self, request_id: String) -> app::Result<()> {
+        from_endpoint()?;
+        match self.ai_requests.get(&request_id)? {
+            Some(request) => {
+                let _ = env::start_action(
+                    "aiRead",
+                    &ReadArgs {
+                        request_id: &request_id,
+                        request: &request,
+                    },
+                )?;
+            }
+            // Its action has not recorded it yet: `trackAi` reads it.
+            None => {
+                let _ = self.ai_landed.insert(&request_id)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Reads an answer from Private Inference and saves it as what its request
+    /// was for; a failed request or an answer that does not read is reported to
+    /// whoever asked (`AiFailed`). Private Inference forgets it after. Started
+    /// by `aiAnswered`, so it runs as the workspace's Private Inference, which
+    /// the saving methods check.
+    #[app::action]
+    #[app::allow(app = "*")]
+    pub fn ai_read(ctx: &mut ActionCtx, request_id: String, request: AiRequest) -> app::Result<()> {
+        let client = endpoint()?;
+        let outcome = match app::block_on(client.result(&request_id)) {
+            Ok(c) if c.status == "pending" => return Ok(()),
+            Ok(c) => answer_text(c).and_then(|text| save_answer(ctx, &request_id, &request, &text)),
+            Err(e) => Err(format!("Cloud AI has no answer for this request: {e}")),
+        };
+        if let Err(reason) = outcome {
+            ctx.call::<(), _>(
+                "failAi",
+                &FailArgs {
+                    request_id: &request_id,
+                    reason: &reason,
+                },
+            )?;
+        }
+        // Best effort: an answer not forgotten is deleted a day after it landed.
+        let _ = app::block_on(client.forget(&request_id));
+        Ok(())
+    }
+
+    /// Drops a request whose answer failed and tells whoever asked
+    /// (`AiFailed`). Only the app's own actions reach it.
+    #[app::allow(action)]
+    #[app::allow(app = "*")]
+    pub fn fail_ai(&mut self, request_id: String, reason: String) -> app::Result<()> {
+        from_endpoint()?;
+        let Some(request) = self.ai_requests.remove(&request_id)? else {
+            return Ok(());
+        };
+        env::emit(
+            Event::AiFailed {
+                method: request.method,
+                reason: ai::cut(&reason, 1_000),
+                meeting_id: request.meeting_id,
+                folder_id: request.folder_id,
+            },
+            Audience::Accounts(vec![request.by]),
+        )?;
+        Ok(())
+    }
+
+    /// Saves one person the model described, replacing that person in the
+    /// meeting's insights. Only the app's own actions reach it, with the answer
+    /// to `requestId`.
+    #[app::allow(action)]
+    #[app::allow(app = "*")]
+    pub fn save_ai_person(&mut self, request_id: String, person: PersonInsight) -> app::Result<()> {
+        let request = self.take_ai(&request_id, "aiPerson")?;
+        let meeting_id = request.meeting_id;
+        let _ = self.meeting(&meeting_id)?;
+        let model = clean("model", &request.model, MAX_MODEL, true)?;
         let person = PersonInsight {
             label: clean("label", &person.label, MAX_ASSIGNEE, true)?,
             tone: clean("tone", &person.tone, MAX_TONE, false)?,
@@ -2205,7 +2581,7 @@ impl Sylence {
         let row = Insights {
             model,
             people,
-            updated_by: caller,
+            updated_by: request.by,
             updated_at: env::time_now(),
         };
         let _ = self.insights.insert(&meeting_id, &row)?;
@@ -2214,16 +2590,19 @@ impl Sylence {
     }
 
     /// Saves the summary the model wrote and adds the action items it found
-    /// that the meeting does not have yet. Only the app's own actions reach it,
-    /// as their starter.
+    /// that the meeting does not have yet. Only the app's own actions reach
+    /// it, with the answer to `requestId`.
     #[app::allow(action)]
+    #[app::allow(app = "*")]
     pub fn save_ai_summary(
         &mut self,
-        meeting_id: String,
+        request_id: String,
         summary: String,
         actions: Vec<AiActionInput>,
     ) -> app::Result<()> {
-        let mut row = self.editors(&meeting_id)?;
+        let request = self.take_ai(&request_id, "aiSummary")?;
+        let meeting_id = request.meeting_id;
+        let mut row = self.meeting(&meeting_id)?;
         let summary = clean("summary", &summary, MAX_SUMMARY, false)?;
         if !summary.is_empty() {
             row.summary = summary;
@@ -2236,7 +2615,7 @@ impl Sylence {
             )?;
         }
         let have: std::collections::BTreeSet<String> = self
-            .list_actions(meeting_id.clone())?
+            .meeting_action_views(&meeting_id)?
             .into_iter()
             .map(|a| a.text.trim().to_lowercase())
             .collect();
@@ -2244,7 +2623,13 @@ impl Sylence {
             if have.contains(&a.text.trim().to_lowercase()) {
                 continue;
             }
-            let _ = self.add_action(meeting_id.clone(), a.text, a.assignee, None)?;
+            let _ = self.insert_action(
+                meeting_id.clone(),
+                &a.text,
+                &a.assignee,
+                None,
+                request.by.clone(),
+            )?;
         }
         Ok(())
     }
@@ -2729,57 +3114,7 @@ impl Sylence {
         source_seq: Option<u32>,
     ) -> app::Result<String> {
         let author = me()?;
-        let _ = self.meeting(&meeting_id)?;
-        let body = clean("action item", &text, MAX_ACTION, true)?;
-        let assignee = clean("assignee", &assignee, MAX_ASSIGNEE, false)?;
-        if let Some(seq) = source_seq {
-            if !self.segments.contains(&(meeting_id.clone(), seq))? {
-                return Err(not_found("no such segment"));
-            }
-        }
-        let count = self
-            .meeting_actions
-            .prefix(
-                &[KeyPart::Str(meeting_id.clone())],
-                FindOpts::default().limit(ROWS),
-            )?
-            .items
-            .len() as u32;
-        if count >= MAX_ACTIONS {
-            return Err(refused(format!(
-                "a meeting keeps at most {MAX_ACTIONS} action items"
-            )));
-        }
-        let id = random_id();
-        if self.actions.contains(&id)? {
-            return Err(refused("action id collision; add it again"));
-        }
-        let now = env::time_now();
-        let row = ActionRow {
-            meeting_id: meeting_id.clone(),
-            text: body,
-            assignee,
-            done: false,
-            source_seq,
-            created_by: author,
-            created_at: now,
-            updated_at: now,
-        };
-        let _ = self.actions.insert(&id, &row)?;
-        let _ = self
-            .meeting_actions
-            .insert(&(meeting_id.clone(), now, id.clone()))?;
-        let _ = self
-            .open_actions
-            .insert(&(meeting_id.clone(), id.clone()))?;
-        env::emit(
-            Event::ActionChanged {
-                id: id.clone(),
-                meeting_id,
-            },
-            Audience::All,
-        )?;
-        Ok(id)
+        self.insert_action(meeting_id, &text, &assignee, source_seq, author)
     }
 
     /// Ticks an action item off, or back on. Anyone who reaches the app.
@@ -2855,16 +3190,7 @@ impl Sylence {
     pub fn list_actions(&self, meeting_id: String) -> app::Result<Vec<ActionView>> {
         let _ = me()?;
         let _ = self.meeting(&meeting_id)?;
-        let page = self
-            .meeting_actions
-            .prefix(&[KeyPart::Str(meeting_id)], FindOpts::default().limit(ROWS))?;
-        let mut out = Vec::with_capacity(page.items.len());
-        for (_, _, id) in page.items {
-            if let Some(row) = self.actions.get(&id)? {
-                out.push(action_view(id, row));
-            }
-        }
-        Ok(out)
+        self.meeting_action_views(&meeting_id)
     }
 
     /// Every action item not yet done, across meetings, newest meeting first.
@@ -3157,7 +3483,7 @@ impl Sylence {
         meeting_id: String,
         review: ReviewInput,
     ) -> app::Result<Review> {
-        self.store_review(folder_id, meeting_id, review)
+        self.store_review(folder_id, meeting_id, review, me()?)
     }
 
     /// The reviews of a collection's calls, best overall score first.
@@ -3187,7 +3513,7 @@ impl Sylence {
     /// fit (`best`, a reviewed meeting, or empty for the top score) with why.
     /// Anyone who reaches the app.
     pub fn save_report(&mut self, folder_id: String, report: ReportInput) -> app::Result<Report> {
-        self.store_report(folder_id, report)
+        self.store_report(folder_id, report, me()?)
     }
 
     /// The latest comparison, if anyone ran one.
@@ -3203,8 +3529,9 @@ impl Sylence {
     /// answered and the criteria graded against the brief. `attitude` is the
     /// page's own score (emotion model and talk stats), saved as is. The
     /// answer is saved as the call's review (`LensChanged`); a refused request
-    /// reaches its starter as `ActionFailed`. `key` is the page's cache key for
-    /// the review. Anyone who reaches the app.
+    /// reaches its starter as `ActionFailed`, one that fails later as
+    /// `AiFailed`. `key` is the page's cache key for the review. Anyone who
+    /// reaches the app.
     #[allow(clippy::too_many_arguments)]
     pub fn review_with_ai(
         &mut self,
@@ -3225,7 +3552,7 @@ impl Sylence {
             return Err(not_found("that meeting is not in this collection"));
         }
         let meeting = self.meeting(&meeting_id)?;
-        let model = lens_model(&model)?;
+        let model = cloud_model(&model)?;
         let key = clean("key", &key, MAX_LENS_KEY, true)?;
         let candidate = clean("candidate", &candidate, MAX_ASSIGNEE, true)?;
         let name = clean("name", &name, MAX_ASSIGNEE, false)?;
@@ -3300,53 +3627,33 @@ impl Sylence {
         Ok(())
     }
 
-    /// One call's request to the model; its answer goes to `saveAiReview`.
+    /// One call's request to the model, handed to Cloud AI; its answer goes to
+    /// `saveAiReview` when it lands (`aiAnswered`).
     #[app::action]
     pub fn ai_review(ctx: &mut ActionCtx, job: ReviewJob) -> app::Result<()> {
-        let content = ask_model_with(
-            ctx,
+        let body = ai::request_body_with(
             &job.model,
             &lens::review_instructions(&job.brief, &job.name),
             &lens::review_text(&job.title, &job.text),
             lens::MAX_LENS_ANSWER_TOKENS,
-        )?;
-        let said: std::collections::BTreeMap<u32, String> =
-            lens::candidate_lines(&job.text).into_iter().collect();
-        let lines: Vec<(u32, u32, String)> = job
-            .lines
-            .iter()
-            .filter_map(|l| Some((l.seq, l.start_ms, said.get(&l.seq)?.clone())))
-            .collect();
-        let parsed = lens::parse_review(&content, &job.brief, &lines).map_err(refused)?;
-        ctx.call::<(), _>(
-            "saveAiReview",
-            &SaveReview {
-                folder_id: &job.folder_id,
-                meeting_id: &job.meeting_id,
-                review: ReviewInput {
-                    key: job.key.clone(),
-                    candidate: job.candidate.clone(),
-                    name: job.name.clone(),
-                    model: job.model.clone(),
-                    attitude: job.attitude.clone(),
-                    answers: parsed.answers,
-                    criteria: parsed.criteria,
-                    risk: parsed.risk,
-                    summary: parsed.summary,
-                },
-            },
+        );
+        ask_cloud(
+            ctx,
+            "aiReview",
+            (&job.meeting_id, &job.folder_id, &job.model),
+            body,
+            &job,
         )
     }
 
-    /// Saves a review the model wrote. Only the app's own actions reach it, as their starter.
+    /// Saves a review the model wrote. Only the app's own actions reach it,
+    /// with the answer to `requestId`.
     #[app::allow(action)]
-    pub fn save_ai_review(
-        &mut self,
-        folder_id: String,
-        meeting_id: String,
-        review: ReviewInput,
-    ) -> app::Result<()> {
-        self.store_review(folder_id, meeting_id, review).map(|_| ())
+    #[app::allow(app = "*")]
+    pub fn save_ai_review(&mut self, request_id: String, review: ReviewInput) -> app::Result<()> {
+        let request = self.take_ai(&request_id, "aiReview")?;
+        self.store_review(request.folder_id, request.meeting_id, review, request.by)
+            .map(|_| ())
     }
 
     /// Asks the model `model` on Cloud AI which reviewed candidate fits the
@@ -3360,7 +3667,7 @@ impl Sylence {
     ) -> app::Result<()> {
         let _ = me()?;
         let row = self.lens_folder(&folder_id)?;
-        let model = lens_model(&model)?;
+        let model = cloud_model(&model)?;
         let key = clean("key", &key, MAX_LENS_KEY, true)?;
         let list = self.ranked(&folder_id, &row.brief)?;
         if list.is_empty() {
@@ -3380,69 +3687,27 @@ impl Sylence {
         Ok(())
     }
 
-    /// The comparison's request to the model; its answer goes to `saveAiReport`.
+    /// The comparison's request to the model, handed to Cloud AI; its answer
+    /// goes to `saveAiReport` when it lands (`aiAnswered`).
     #[app::action]
     pub fn ai_rank(ctx: &mut ActionCtx, job: RankJob) -> app::Result<()> {
-        let content = ask_model_with(
-            ctx,
+        let body = ai::request_body_with(
             &job.model,
             &lens::rank_instructions(&job.brief),
             &job.text,
             ai::MAX_AI_ANSWER_TOKENS,
-        )?;
-        let list: Vec<lens::Ranked> = job
-            .ids
-            .iter()
-            .zip(&job.names)
-            .zip(&job.overall)
-            .map(|((id, name), overall)| lens::Ranked {
-                meeting_id: id.clone(),
-                name: name.clone(),
-                title: String::new(),
-                overall: *overall,
-                attitude: None,
-                knowledge: None,
-                criteria: Vec::new(),
-                risk: String::new(),
-                summary: String::new(),
-                evidence: Vec::new(),
-            })
-            .collect();
-        let answer = lens::parse_rank(&content, &list).map_err(refused)?;
-        let best = answer
-            .best
-            .and_then(|i| list.get(i))
-            .map(|r| r.meeting_id.clone())
-            .unwrap_or_default();
-        let reason = answer.reason;
-        let risks = list
-            .iter()
-            .zip(answer.risks)
-            .filter(|(_, text)| !text.is_empty())
-            .map(|(r, text)| RiskNote {
-                meeting_id: r.meeting_id.clone(),
-                text,
-            })
-            .collect();
-        ctx.call::<(), _>(
-            "saveAiReport",
-            &SaveReport {
-                folder_id: &job.folder_id,
-                report: ReportInput {
-                    key: job.key.clone(),
-                    model: job.model.clone(),
-                    best,
-                    reason,
-                    risks,
-                },
-            },
-        )
+        );
+        ask_cloud(ctx, "aiRank", ("", &job.folder_id, &job.model), body, &job)
     }
 
-    /// Saves a comparison the model wrote. Only the app's own actions reach it, as their starter.
+    /// Saves a comparison the model wrote. Only the app's own actions reach
+    /// it, with the answer to `requestId`.
     #[app::allow(action)]
-    pub fn save_ai_report(&mut self, folder_id: String, report: ReportInput) -> app::Result<()> {
-        self.store_report(folder_id, report).map(|_| ())
+    #[app::allow(app = "*")]
+    pub fn save_ai_report(&mut self, request_id: String, report: ReportInput) -> app::Result<()> {
+        let request = self.take_ai(&request_id, "aiRank")?;
+        self.store_report(request.folder_id, report, request.by)
+            .map(|_| ())
     }
 }
 
@@ -3542,8 +3807,8 @@ impl Sylence {
         folder_id: String,
         meeting_id: String,
         review: ReviewInput,
+        caller: String,
     ) -> app::Result<Review> {
-        let caller = me()?;
         let row = self.lens_folder(&folder_id)?;
         let key = (folder_id.clone(), meeting_id.clone());
         if !self.folder_items.contains(&key)? {
@@ -3629,8 +3894,12 @@ impl Sylence {
         Ok(list)
     }
 
-    fn store_report(&mut self, folder_id: String, report: ReportInput) -> app::Result<Report> {
-        let caller = me()?;
+    fn store_report(
+        &mut self,
+        folder_id: String,
+        report: ReportInput,
+        caller: String,
+    ) -> app::Result<Report> {
         let row = self.lens_folder(&folder_id)?;
         let key = clean("key", &report.key, MAX_LENS_KEY, false)?;
         let model = clean("model", &report.model, MAX_MODEL, false)?;
@@ -3692,6 +3961,96 @@ impl Sylence {
         )?;
         Ok(saved)
     }
+    /// The meeting's action items, in order.
+    fn meeting_action_views(&self, meeting_id: &str) -> app::Result<Vec<ActionView>> {
+        let page = self.meeting_actions.prefix(
+            &[KeyPart::Str(meeting_id.to_owned())],
+            FindOpts::default().limit(ROWS),
+        )?;
+        let mut out = Vec::with_capacity(page.items.len());
+        for (_, _, id) in page.items {
+            if let Some(row) = self.actions.get(&id)? {
+                out.push(action_view(id, row));
+            }
+        }
+        Ok(out)
+    }
+
+    /// Adds an action item to a meeting as `author`; its id.
+    fn insert_action(
+        &mut self,
+        meeting_id: String,
+        text: &str,
+        assignee: &str,
+        source_seq: Option<u32>,
+        author: String,
+    ) -> app::Result<String> {
+        let _ = self.meeting(&meeting_id)?;
+        let body = clean("action item", text, MAX_ACTION, true)?;
+        let assignee = clean("assignee", assignee, MAX_ASSIGNEE, false)?;
+        if let Some(seq) = source_seq {
+            if !self.segments.contains(&(meeting_id.clone(), seq))? {
+                return Err(not_found("no such segment"));
+            }
+        }
+        let count = self
+            .meeting_actions
+            .prefix(
+                &[KeyPart::Str(meeting_id.clone())],
+                FindOpts::default().limit(ROWS),
+            )?
+            .items
+            .len() as u32;
+        if count >= MAX_ACTIONS {
+            return Err(refused(format!(
+                "a meeting keeps at most {MAX_ACTIONS} action items"
+            )));
+        }
+        let id = random_id();
+        if self.actions.contains(&id)? {
+            return Err(refused("action id collision; add it again"));
+        }
+        let now = env::time_now();
+        let row = ActionRow {
+            meeting_id: meeting_id.clone(),
+            text: body,
+            assignee,
+            done: false,
+            source_seq,
+            created_by: author,
+            created_at: now,
+            updated_at: now,
+        };
+        let _ = self.actions.insert(&id, &row)?;
+        let _ = self
+            .meeting_actions
+            .insert(&(meeting_id.clone(), now, id.clone()))?;
+        let _ = self
+            .open_actions
+            .insert(&(meeting_id.clone(), id.clone()))?;
+        env::emit(
+            Event::ActionChanged {
+                id: id.clone(),
+                meeting_id,
+            },
+            Audience::All,
+        )?;
+        Ok(id)
+    }
+
+    /// The Cloud AI request `request_id` of action `method`, taken out: what
+    /// its answer is for. The workspace's Private Inference only.
+    fn take_ai(&mut self, request_id: &str, method: &str) -> app::Result<AiRequest> {
+        from_endpoint()?;
+        let request = self
+            .ai_requests
+            .get(&request_id.to_owned())?
+            .filter(|r| r.method == method)
+            .ok_or_else(|| not_found("no such Cloud AI request"))?;
+        let _ = self.ai_requests.remove(&request_id.to_owned())?;
+        Ok(request)
+    }
+
     fn meeting(&self, id: &str) -> app::Result<MeetingRow> {
         self.meetings
             .get(&id.to_owned())?

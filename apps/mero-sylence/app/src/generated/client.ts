@@ -342,6 +342,11 @@ export interface AddToFolderArgs {
   meetingId: string;
 }
 
+/** The arguments of `aiAnswered`. */
+export interface AiAnsweredArgs {
+  requestId: string;
+}
+
 /** The arguments of `analyzeWithAi`. */
 export interface AnalyzeWithAiArgs {
   meetingId: string;
@@ -669,6 +674,14 @@ export interface ActionFailedEvent {
   reason: string;
 }
 
+/** The fields of the event `AiFailed`. */
+export interface AiFailedEvent {
+  folderId: string;
+  meetingId: string;
+  method: string;
+  reason: string;
+}
+
 /** The fields of the event `FolderChanged`. */
 export interface FolderChangedEvent {
   id: string;
@@ -711,6 +724,7 @@ export interface TranscriptChangedEvent {
 export type AppEvent =
   | { kind: 'ActionChanged'; data: ActionChangedEvent }
   | { kind: 'ActionFailed'; data: ActionFailedEvent }
+  | { kind: 'AiFailed'; data: AiFailedEvent }
   | { kind: 'FolderChanged'; data: FolderChangedEvent }
   | { kind: 'InsightsChanged'; data: InsightsChangedEvent }
   | { kind: 'LensChanged'; data: LensChangedEvent }
@@ -833,6 +847,8 @@ export interface MeroSylenceApi {
   addAction(args: AddActionArgs, options?: CallOptions): Promise<string>;
   /** call `addToFolder`. */
   addToFolder(args: AddToFolderArgs, options?: CallOptions): Promise<FolderView>;
+  /** call `aiAnswered`. */
+  aiAnswered(args: AiAnsweredArgs, options?: CallOptions): Promise<null>;
   /** call `analyzeWithAi`. */
   analyzeWithAi(args: AnalyzeWithAiArgs, options?: CallOptions): Promise<number>;
   /** call `appendSegments`. */
@@ -954,6 +970,8 @@ export interface MeroSylenceRawApi {
   addAction(args: AddActionArgs, options?: CallOptions): Promise<CallAnswer<string>>;
   /** call `addToFolder`. */
   addToFolder(args: AddToFolderArgs, options?: CallOptions): Promise<CallAnswer<FolderView>>;
+  /** call `aiAnswered`. */
+  aiAnswered(args: AiAnsweredArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `analyzeWithAi`. */
   analyzeWithAi(args: AnalyzeWithAiArgs, options?: CallOptions): Promise<CallAnswer<number>>;
   /** call `appendSegments`. */
@@ -1081,6 +1099,7 @@ export class MeroSylenceClient<T extends AppCallTransport = AppTransport> implem
     this.raw = {
       addAction: (args, options = {}) => this.#call<string>('addAction', args, options),
       addToFolder: (args, options = {}) => this.#call<FolderView>('addToFolder', args, options),
+      aiAnswered: (args, options = {}) => this.#call<null>('aiAnswered', args, options),
       analyzeWithAi: (args, options = {}) => this.#call<number>('analyzeWithAi', args, options),
       appendSegments: (args, options = {}) => this.#call<AppendResult>('appendSegments', args, options),
       attachAudio: (args, options = {}) => this.#call<MeetingView>('attachAudio', args, options),
@@ -1199,6 +1218,11 @@ export class MeroSylenceClient<T extends AppCallTransport = AppTransport> implem
   /** call `addToFolder`. */
   async addToFolder(args: AddToFolderArgs, options: CallOptions = {}): Promise<FolderView> {
     return (await this.#call<FolderView>('addToFolder', args, options)).result;
+  }
+
+  /** call `aiAnswered`. */
+  async aiAnswered(args: AiAnsweredArgs, options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('aiAnswered', args, options)).result;
   }
 
   /** call `analyzeWithAi`. */

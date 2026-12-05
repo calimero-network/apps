@@ -20,8 +20,12 @@ calimero-sdk = { git = "https://github.com/calimero-network/core", tag = "1.0.0-
 serde = { version = "1", features = ["derive"] }
 # Meeting and action ids are random bytes from the host, rendered as hex.
 hex = "0.4"
-# Analyze with Cloud AI: requests to a chat completions endpoint and its answers (src/ai.rs).
+# Cloud AI: the chat-completions requests sent through Private Inference and their answers (src/ai.rs).
 serde_json = "1"
+
+# The typed client of the Private Inference release this app `uses` (`app::uses!()`).
+[build-dependencies]
+calimero-app-build = { git = "https://github.com/calimero-network/core", tag = "1.0.0-rc.41" }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 calimero-sdk       = { git = "https://github.com/calimero-network/core", tag = "1.0.0-rc.41", features = ["testing"] }
@@ -53,10 +57,6 @@ frontend-dir = "../app/dist"
 # redirect to. Signed into the manifest's `frontend.connect`; a node that knows
 # the field adds them to this page's `connect-src`, an older one ignores it.
 frontend-connect = ["https://huggingface.co", "https://*.huggingface.co", "https://*.hf.co"]
-# Analyze with Cloud AI (`analyzeWithAi`): the chat completions endpoint its
-# requests go to (src/ai.rs, AI_ENDPOINT). The organization approves it for the
-# publisher; until then the node refuses those requests and Analyze says why.
-outbound = ["https://cloud-api.near.ai/v1/chat/completions"]
 
 # Recordings are played on Sylence's own page (the `audio` view streams them). Cloud
 # serves a stream to a session on the app's page only when the release declares bytes
@@ -64,17 +64,14 @@ outbound = ["https://cloud-api.near.ai/v1/chat/completions"]
 [package.metadata.calimero.bytes]
 egress = true
 
-# The deployment's Cloud AI key: the node sends it as `Authorization: Bearer <key>`
-# on the requests above; the app never reads it. Set it with
-# `meroctl deployment secret set <deployment> NEAR_AI_API_KEY`. Without it the
-# node refuses those requests; the local model needs neither.
-[package.metadata.calimero.secrets.NEAR_AI_API_KEY]
-host = "cloud-api.near.ai"
-paths = ["/v1/chat/completions"]
-header = "authorization"
-format = "Bearer {}"
-description = "Cloud AI API key"
-required = true
+# Cloud AI: Calimero's Private Inference, created with each workspace. Sylence is its
+# admin (`env::unit_of`): it allows the models it asks for with `setModelsFromUnit`, and
+# calls `complete` and `forget` as itself, naming `aiAnswered` as the callback. Sylence
+# declares no outbound host and holds no key; Private Inference sends the requests.
+# `meroctl app uses update inference --from <its ABI, crate or .mpk>` pins it in
+# calimero.lock and vendors its ABI under calimero/abi/; `meroctl app pack` checks both.
+[package.metadata.calimero.uses]
+inference = { package = "com.calimero.private-inference", range = ">=0.1.6, <0.2", mode = "create" }
 
 # Standalone: excluded from the root workspace (root Cargo.toml), its own Cargo.lock.
 [workspace]

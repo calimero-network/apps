@@ -40,22 +40,6 @@ pub const MAX_NOTE: usize = 600;
 pub const MAX_QUOTE: usize = 300;
 pub const MAX_REASON: usize = 1_000;
 
-/// The Cloud AI models a lens may ask: NEAR AI's private models (`owned_by`
-/// `nearai`, run in NEAR's TEE), never the proxied third-party ones. The first
-/// is the default: JSON mode and structured outputs, a 1M-token context, cheap.
-pub const LENS_MODELS: [&str; 4] = [
-    "z-ai/glm-5.3-flash",
-    "Qwen/Qwen3.8-27B",
-    "deepseek-ai/DeepSeek-V4.1-Flash-1017",
-    "Qwen/Qwen3.6-35B-A3B-FP8",
-];
-
-/// Whether a lens may ask `model`.
-#[must_use]
-pub fn allowed_model(model: &str) -> bool {
-    LENS_MODELS.contains(&model)
-}
-
 /// A line's role in the call, as every prompt labels it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {
@@ -798,8 +782,8 @@ mod tests {
             }]
         );
         assert_eq!(r.answers[0].confidence, 40);
-        assert!(allowed_model("z-ai/glm-5.3-flash"));
-        assert!(!allowed_model("anthropic/claude"));
+        assert!(crate::ai::cloud_model(crate::ai::CLOUD_MODELS[0]));
+        assert!(!crate::ai::cloud_model("anthropic/claude"));
     }
 
     #[test]

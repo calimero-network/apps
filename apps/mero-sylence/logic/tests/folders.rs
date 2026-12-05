@@ -87,7 +87,7 @@ fn add(t: &mut TestApp, who: &str, folder: &str, meeting: &str) -> Result<Value,
     )
 }
 
-/// A Cloud AI model a lens may ask (`lens::LENS_MODELS`).
+/// A Cloud AI model a lens may ask (`ai::CLOUD_MODELS`).
 const MODEL: &str = "z-ai/glm-5.3-flash";
 
 fn brief() -> Value {
@@ -517,10 +517,8 @@ fn who_is_who_in_a_call_can_be_confirmed() {
 }
 
 /// The model's answer: a review when asked about one call, else the comparison.
-fn model_answer(req: &calimero_sdk::testing::HttpRequest) -> calimero_sdk::testing::HttpResponse {
-    let body: Value = serde_json::from_slice(&req.body).expect("a JSON request");
-    let asked = body["messages"][0]["content"].as_str().unwrap_or_default();
-    let content = if asked.contains("read one interview") {
+fn model_answer(request: &Value) -> common::Answer {
+    let content = if common::instructions(request).contains("read one interview") {
         // Prose around the object, a score as text, a made-up line.
         format!(
             "Here you go: {}",
@@ -536,12 +534,12 @@ fn model_answer(req: &calimero_sdk::testing::HttpRequest) -> calimero_sdk::testi
                 "risks": { "C1": "Little on operations" } })
         .to_string()
     };
-    calimero_sdk::testing::HttpResponse {
-        status: 200,
-        headers: vec![("content-type".into(), "application/json".into())],
-        body: json!({ "choices": [{ "message": { "content": content } }] })
-            .to_string()
-            .into_bytes(),
+    Ok(content)
+}
+
+fn sent(results: Vec<Result<Value, Failure>>) {
+    for result in results {
+        result.expect("handed to Cloud AI and saved");
     }
 }
 
@@ -557,7 +555,7 @@ fn cloud_ai_reads_each_call_and_then_compares_them() {
     );
     let m = meeting(&mut t, "bob", "Eve, round 1");
     add(&mut t, "bob", &f, &m).unwrap();
-    t.mock_http("cloud-api.near.ai", model_answer);
+    let ai = common::FakeInference::install(&mut t);
 
     call(
         &mut t,
@@ -565,9 +563,17 @@ fn cloud_ai_reads_each_call_and_then_compares_them() {
         "reviewWithAi",
         json!({ "folderId": f, "meetingId": m, "candidate": "Eve", "name": "Eve P.", "attitude": { "score": 80, "note": "Calm, mostly positive" }, "model": MODEL, "key": "k1" }),
     );
-    for result in t.run_started_actions() {
-        result.expect("answered and saved");
-    }
+    sent(t.run_started_actions());
+    assert_eq!(
+        view(&mut t, "bob", "lensReviews", json!({ "folderId": f })),
+        json!([]),
+        "nothing saved before the answer lands"
+    );
+    let asked = ai.requests();
+    assert_eq!(asked[0]["model"], MODEL);
+    assert_eq!(asked[0]["max_tokens"], 3_000);
+    assert_eq!(asked[0]["callback"], "aiAnswered");
+    sent(ai.land(&mut t, model_answer));
     let reviews = view(&mut t, "bob", "lensReviews", json!({ "folderId": f }));
     let r = &reviews[0];
     assert_eq!(r["name"], "Eve P.");
@@ -592,9 +598,9 @@ fn cloud_ai_reads_each_call_and_then_compares_them() {
         "rankWithAi",
         json!({ "folderId": f, "model": MODEL, "key": "r1" }),
     );
-    for result in t.run_started_actions() {
-        result.expect("compared and saved");
-    }
+    sent(t.run_started_actions());
+    sent(ai.land(&mut t, model_answer));
+    assert_eq!(ai.forgotten().len(), 2);
     let report = view(&mut t, "bob", "lensReport", json!({ "folderId": f }));
     assert_eq!(report["best"], m.as_str());
     assert_eq!(report["reason"], "Deepest answers on consensus.");
@@ -607,9 +613,10 @@ fn cloud_ai_reads_each_call_and_then_compares_them() {
     // No client writes an answer itself.
     let forged = t.as_("bob").call(
         "saveAiReview",
-        json!({ "folderId": f, "meetingId": m, "review": review("x") }),
+        json!({ "requestId": "req-1", "review": review("x") }),
     );
     assert_eq!(code(forged), "Forbidden");
+    assert!(common::ai_failures(&t, "cy").is_empty());
 }
 
 #[test]
@@ -634,23 +641,57 @@ fn cloud_ai_refuses_what_it_cannot_read() {
     );
     assert_eq!(code(none), "Refused");
 
-    // A model error saves nothing.
+    // A model that is not one of Cloud AI's is refused before anything is sent.
     add(&mut t, "bob", &f, &m).unwrap();
-    t.mock_http("cloud-api.near.ai", |_| {
-        calimero_sdk::testing::HttpResponse {
-            status: 200,
-            headers: Vec::new(),
-            body: json!({ "choices": [{ "message": { "content": "I cannot help with that." } }] })
-                .to_string()
-                .into_bytes(),
-        }
-    });
+    let mut other = args(&f);
+    other["model"] = json!("m");
+    assert_eq!(code(t.as_("bob").call("reviewWithAi", other)), "Invalid");
+
+    // Refused at Private Inference: the starter's action fails with why.
+    let ai = common::FakeInference::install(&mut t);
+    ai.refuse("NoAccess", json!({}));
     call(&mut t, "bob", "reviewWithAi", args(&f));
     for result in t.run_started_actions() {
-        assert!(result.is_err(), "a malformed answer ends the action");
+        let failure = format!("{:?}", result.expect_err("refused"));
+        assert!(failure.contains("NoAccess"), "{failure}");
     }
+    ai.accept();
+
+    // An answer that does not read saves nothing, and whoever asked hears it.
+    call(&mut t, "bob", "reviewWithAi", args(&f));
+    sent(t.run_started_actions());
+    sent(ai.land(&mut t, |_| Ok("I cannot help with that.".to_owned())));
     assert_eq!(
         view(&mut t, "bob", "lensReviews", json!({ "folderId": f })),
         json!([])
+    );
+    let failures = common::ai_failures(&t, "bob");
+    assert_eq!(failures.len(), 1);
+    assert_eq!(failures[0]["method"], "aiReview");
+    assert_eq!(failures[0]["folderId"], f.as_str());
+    assert_eq!(failures[0]["meetingId"], m.as_str());
+
+    // A comparison that fails at the provider is told too.
+    call(
+        &mut t,
+        "bob",
+        "saveReview",
+        json!({ "folderId": f, "meetingId": m, "review": review("k") }),
+    );
+    call(
+        &mut t,
+        "bob",
+        "rankWithAi",
+        json!({ "folderId": f, "model": MODEL, "key": "r" }),
+    );
+    sent(t.run_started_actions());
+    sent(ai.land(&mut t, |_| Err("expired before an answer".to_owned())));
+    let failures = common::ai_failures(&t, "bob");
+    assert_eq!(failures.len(), 2);
+    assert_eq!(failures[1]["method"], "aiRank");
+    assert_eq!(failures[1]["reason"], "expired before an answer");
+    assert_eq!(
+        view(&mut t, "bob", "lensReport", json!({ "folderId": f })),
+        Value::Null
     );
 }

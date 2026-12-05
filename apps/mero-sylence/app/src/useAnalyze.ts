@@ -6,7 +6,7 @@ import type { TalkStats } from "./lib/stats";
 import { buildPeople, llmPrompt, parseLlm, toInput, type AnalyzedLine } from "./lib/insights";
 import { EMOTION_MODEL, WRITERS, pickWriter, type FromInsightsWorker, type ToInsightsWorker } from "./ai/insightsProtocol";
 import { isModelStored } from "./lib/storedModels";
-import { AI_MODEL, explainAiFailure, isAiAction, type AnalyzeWith } from "./lib/analyzeWith";
+import { AI_MODEL, NO_ANSWER_YET, aiFailureOf, explainAiFailure, isAiAction, type AnalyzeWith } from "./lib/analyzeWith";
 import { billing as defaultBilling, gateCloudAiRun, meetingShape, type BillingClient } from "./lib/billing";
 
 /** How long Analyze with Cloud AI waits for the model's first answer before it says so. */
@@ -69,7 +69,7 @@ export function useAnalyze({
   labelOf: (s: SegmentView) => string;
   stats: TalkStats;
   createWorker?: WorkerFactory;
-  /** The workspace's events: a Cloud AI run ends on the meeting's `InsightsChanged`, or on its requests' `ActionFailed`. */
+  /** The workspace's events: a Cloud AI run ends on the meeting's `InsightsChanged`, or on its requests' `ActionFailed` / `AiFailed`. */
   subscribe?: Workspace["subscribe"];
   /** The model Cloud AI is asked for. */
   model?: string;
@@ -155,7 +155,7 @@ export function useAnalyze({
   /**
    * Cloud AI: the contract asks the model (`analyzeWithAi`), one request per person and one
    * for the summary and action items; each answer is saved as it arrives. The run ends on
-   * the meeting's first `InsightsChanged`; or, when every request failed (`ActionFailed`),
+   * the meeting's first `InsightsChanged`; or, when every request failed (`ActionFailed`, `AiFailed`),
    * with the node's reason in words; or says it heard nothing after `waitMs`.
    */
   const runWithCloudAi = useCallback(
@@ -188,8 +188,9 @@ export function useAnalyze({
           settle = resolve;
           unsubscribe = subscribe?.((event) => {
             if (event.kind === "InsightsChanged" && event.data.meetingId === mid) resolve("answered");
-            if (event.kind === "ActionFailed" && isAiAction(event.data.method)) {
-              failures.push(event.data.reason);
+            const failed = aiFailureOf(event);
+            if (failed && isAiAction(failed.method)) {
+              failures.push(failed.reason);
               if (queued !== null && failures.length >= queued) resolve("failed");
             }
           });
@@ -212,7 +213,7 @@ export function useAnalyze({
           setMessage(
             failures.length
               ? `${explainAiFailure(failures[0]!)} The local model still works.`
-              : "No answer from Cloud AI yet. If none arrives, the deployment may have no Cloud AI key, or the organization has not approved Cloud AI.",
+              : NO_ANSWER_YET,
           );
         }
       } catch (e) {

@@ -68,23 +68,36 @@ is in it, and later edits to the transcript do not change it.
 
 ## Analyze with Cloud AI
 
+Every analysis has two engines. **This laptop** (the default) runs the models in the browser and
+sends nothing anywhere. **Cloud AI** asks a model through the workspace's Private Inference
+(`com.calimero.private-inference`), which the release `uses` with `mode = "create"`: each
+workspace gets its own endpoint, created with it, and Sylence is its admin. Sylence declares no
+outbound host and holds no key; Private Inference sends the requests with Calimero's key.
+
 The meeting page's Analyze card has a Model switch, Local model or Cloud AI, kept per account in
 the browser. With Cloud AI the page calls `analyzeWithAi(meetingId, model)`; the contract groups
-the transcript by speaker and starts one action per person and one for the meeting. Each sends one
-chat completions request to the Cloud AI endpoint declared in `logic/Cargo.toml` (`outbound`) (JSON mode, at most
-48 KiB of transcript, sampled across the meeting) and saves the answer through `saveAiPerson` /
-`saveAiSummary`, which only the app's own actions reach. Action items already on the meeting are
-not added twice. `VITE_SYLENCE_AI_MODEL` names the model (default `Qwen/Qwen3.6-35B-A3B-FP8`).
+the transcript by speaker and starts one action per person and one for the meeting (a lens does
+the same with `reviewWithAi` and `rankWithAi`). Each action hands one chat-completions request to
+Private Inference's `complete` (at most 48 KiB of transcript, sampled across the meeting), naming
+`aiAnswered` as the callback, and records what the answer is for, the meeting included. When the
+answer lands, Private Inference calls `aiAnswered`; Sylence reads it with `result`, saves it
+through `saveAiPerson` / `saveAiSummary` / `saveAiReview` / `saveAiReport` (only the app's own
+actions reach them), and `forget`s it. Action items already on the meeting are not added twice.
 
-The manifest (`logic/Cargo.toml`) declares the endpoint under `outbound` and binds
-`NEAR_AI_API_KEY` to its `authorization` header, so the node attaches the key and the app never
-holds it. On a deployment:
+`model` is one of the Cloud AI models in `logic/src/ai.rs` (`CLOUD_MODELS`), all offered by Private
+Inference; Sylence allows them on its endpoint with `setModelsFromUnit` when the workspace is made,
+and again if the endpoint refuses a model. `VITE_SYLENCE_AI_MODEL` names the model (default
+`Qwen/Qwen3.6-35B-A3B-FP8`).
 
-1. `meroctl deployment secret set <deployment> NEAR_AI_API_KEY`
-2. The organization approves the Cloud AI endpoint for the publisher.
+A request Private Inference refuses (no endpoint linked, `NoAccess`, `OverMonthlyLimit`, ...)
+fails its action (`ActionFailed`); one that fails after it was taken (the provider refused it, it
+expired, the answer does not read) is told to whoever asked as `AiFailed`. Analyze shows the reason
+in words either way, and the local models keep working.
 
-Without either, the node refuses each request (`ActionFailed`) and Analyze shows the reason; the
-local model keeps working.
+On a cluster, Private Inference must be installable (its package in the registry) so a new
+workspace gets its endpoint; the organization approves Private Inference's outbound host.
+`calimero.lock` and `calimero/abi/inference.json` pin the release Sylence was built against:
+`meroctl app uses update inference --from <its ABI, crate or .mpk>` updates both.
 
 ## The extension signs in through this page
 

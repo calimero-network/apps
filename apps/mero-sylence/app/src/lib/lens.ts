@@ -32,7 +32,7 @@ import type { Brief, FolderMeeting, MeetingView, Review, ReviewInput, SegmentVie
 import type { ChatMessage } from "../../../extension/src/lib/notes";
 import type { Workspace } from "../useWorkspace";
 import { formatClock, speakerKey } from "./transcript";
-import { explainAiFailure } from "./analyzeWith";
+import { aiFailureOf, explainAiFailure } from "./analyzeWith";
 
 /** The limits the contract holds a brief to (logic/src/lib.rs). */
 export const BRIEF_LIMITS = {
@@ -861,7 +861,7 @@ export async function runLensLocally(deps: LensDeps & { model: string; generate:
   return outcome;
 }
 
-/** The Cloud AI requests' method names, as `ActionFailed` reports them. */
+/** The Cloud AI requests' method names, as `ActionFailed` and `AiFailed` report them. */
 const isReviewAction = (method: string) => /^ai_?review$/i.test(method);
 const isRankAction = (method: string) => /^ai_?rank$/i.test(method);
 
@@ -870,7 +870,7 @@ const isRankAction = (method: string) => /^ai_?rank$/i.test(method);
  * then the contract asks the model once per call (`reviewWithAi`), each
  * answer saved as it arrives (`LensChanged`), then once to compare
  * (`rankWithAi`). Waits up to `waitMs` for each stage; a refused request
- * (`ActionFailed`) is reported with its reason in words.
+ * (`ActionFailed`, or `AiFailed` after Cloud AI took it) is reported with its reason in words.
  */
 export async function runLensWithCloudAi(
   deps: LensDeps & { model: string; subscribe: Workspace["subscribe"] | undefined; waitMs: number },
@@ -904,12 +904,13 @@ export async function runLensWithCloudAi(
         settle();
       }
     }
-    if (event.kind === "ActionFailed" && isReviewAction(event.data.method)) {
-      reasons.push(event.data.reason);
+    const failed = aiFailureOf(event);
+    if (failed && isReviewAction(failed.method)) {
+      reasons.push(failed.reason);
       failedCount += 1;
       settle();
     }
-    if (event.kind === "ActionFailed" && isRankAction(event.data.method)) compared(event.data.reason);
+    if (failed && isRankAction(failed.method)) compared(failed.reason);
   });
   const within = <T,>(p: Promise<T>, fallback: T) => Promise.race([p, new Promise<T>((resolve) => setTimeout(() => resolve(fallback), waitMs))]);
   try {
