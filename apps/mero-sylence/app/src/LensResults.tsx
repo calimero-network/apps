@@ -1,5 +1,7 @@
 import type { Brief, FolderMeeting, Report, Review } from "./generated/client";
 import { CLOUD_AI_READY } from "./lib/analyzeWith";
+import { BILLING_ENABLED, OUT_OF_CREDITS } from "./lib/billing";
+import { BuyCreditsLink } from "./PlanCredits";
 import { formatClock, formatWhen } from "./lib/transcript";
 import { fallbackReason, rankReviews } from "./lib/lens";
 import { EMOTION_MODEL, WRITERS } from "./ai/insightsProtocol";
@@ -101,6 +103,12 @@ export function LensRunner({
       </div>
       <p className="dim lens-note" data-testid="lens-note">
         {LENS_ENGINE_NOTE[engine]}
+        {engine === "cloud" && BILLING_ENABLED && (
+          <>
+            {" "}
+            Each call Cloud AI reviews uses one of your calls, unless it already used one.
+          </>
+        )}
       </p>
       <div className="lens-actions">
         {upToDate ? (
@@ -121,7 +129,7 @@ export function LensRunner({
       {state.phase === "done" && <LensOutcomeNote outcome={state.outcome} />}
       {state.phase === "error" && (
         <p className="err small" role="alert">
-          {state.message}
+          {state.message} {state.message.startsWith(OUT_OF_CREDITS) && <BuyCreditsLink />}
         </p>
       )}
       {lens.dialog}

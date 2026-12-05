@@ -200,7 +200,7 @@ export function NotesSettings({
             </div>
             {noCredits && (
               <p className="small muted" id={`${panelId}-credits`} data-testid="notes-no-credits">
-                No Cloud AI credits left, so Cloud AI doesn't run. Buy credits
+                No Cloud AI calls left, so Cloud AI doesn't run. Buy more
                 under Plan above, or use This laptop: it's free.
               </p>
             )}

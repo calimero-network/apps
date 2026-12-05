@@ -1,15 +1,15 @@
 /**
- * The account's plan and Cloud AI credits, for Settings.
+ * The account's plan and Cloud AI calls, for Settings.
  *
  * Behind the build-time flag `VITE_SYLENCE_BILLING` (off by default), as in the web
  * app (app/src/lib/billing.ts): with it off nothing here is shown and Cloud AI works
  * as before. The balance comes from Calimero Cloud's app billing API
  * (`VITE_SYLENCE_BILLING_API`), asked with
- * the signed-in session. Credits are bought on the web app's Plan & credits page
- * (`#/credits`), which the extension opens.
+ * the signed-in session. Calls are bought on the web app's Plan page
+ * (`#/plan`), which the extension opens.
  *
  * Until that API exists, a build with the flag and no API URL shows the preview
- * (MOCK) answer: Free, no credits. The web app's preview balance lives in that page's
+ * (MOCK) answer: Free, no calls. The web app's preview balance lives in that page's
  * storage, which the extension can't read.
  */
 import type { AuthState } from "./messages";

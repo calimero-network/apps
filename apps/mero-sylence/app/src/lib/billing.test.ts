@@ -5,6 +5,7 @@ import {
   billingFlag,
   canAffordRun,
   dollars,
+  gateCloudAiCalls,
   gateCloudAiRun,
   httpBilling,
   meetingShape,
@@ -12,7 +13,6 @@ import {
   readBalance,
   readPacks,
   runCredits,
-  runsPerPack,
   type BillingClient,
 } from "./billing";
 import { aiFailureNotice, explainAiFailure } from "./analyzeWith";
@@ -22,22 +22,12 @@ afterEach(() => {
   bindBillingAuth(null);
 });
 
-describe("what a Cloud AI run costs", () => {
-  it("prices by transcript length, plus one credit per person past six", () => {
-    expect(runCredits({ minutes: 12, people: 2 })).toBe(5);
-    expect(runCredits({ minutes: 30, people: 6 })).toBe(5);
-    expect(runCredits({ minutes: 30.5, people: 3 })).toBe(8);
-    expect(runCredits({ minutes: 60, people: 4 })).toBe(8);
-    expect(runCredits({ minutes: 61, people: 4 })).toBe(10);
-    expect(runCredits({ minutes: 240, people: 4 })).toBe(10);
-    expect(runCredits({ minutes: 45, people: 9 })).toBe(11);
-    // The node writes notes for at most 50 people.
-    expect(runCredits({ minutes: 45, people: 500 })).toBe(8 + 44);
-  });
-
-  it("says how many one-hour meetings a pack pays for", () => {
-    expect(PACKS.map((p) => runsPerPack(p))).toEqual([125, 325, 675]);
-    expect(dollars(1_000)).toBe("$10");
+describe("what Cloud AI costs", () => {
+  it("is $14 for 10 calls, and a call is one meeting whatever its length", () => {
+    expect(PACKS).toEqual([{ id: "calls-10", priceCents: 1_400, credits: 10 }]);
+    expect(runCredits({ minutes: 12, people: 2 })).toBe(1);
+    expect(runCredits({ minutes: 240, people: 40 })).toBe(1);
+    expect(dollars(1_400)).toBe("$14");
     expect(dollars(1_250)).toBe("$12.50");
   });
 
@@ -64,42 +54,50 @@ describe("the flag", () => {
 });
 
 describe("the mock (preview) client", () => {
-  it("starts on Free with no credits; a purchase adds credits at once and a run takes them", async () => {
+  it("starts on Free with no calls; buying adds 10 at once and a call takes one", async () => {
     const b = mockBilling();
     expect(b.mock).toBe(true);
     expect(await b.balance()).toEqual({ plan: "free", credits: 0, recent: [] });
-    expect(await b.checkout(PACKS[0]!)).toBe("#/credits");
+    expect(await b.checkout(PACKS[0]!)).toBe("#/plan");
     let now = await b.balance();
     expect(now.plan).toBe("cloud");
-    expect(now.credits).toBe(1_000);
-    expect(now.recent[0]).toMatchObject({ kind: "purchase", credits: 1_000 });
-    b.simulateRun!("abcdef0123", 8);
+    expect(now.credits).toBe(10);
+    expect(now.recent[0]).toMatchObject({ kind: "purchase", credits: 10, note: "10 calls for $14 (preview, not charged)" });
+    b.simulateRun!("abcdef0123", 1);
     now = await b.balance();
-    expect(now.credits).toBe(992);
-    expect(now.recent[0]).toMatchObject({ kind: "run", credits: -8 });
+    expect(now.credits).toBe(9);
+    expect(now.recent[0]).toMatchObject({ kind: "run", credits: -1 });
     // Kept in this browser.
-    expect((await mockBilling().balance()).credits).toBe(992);
+    expect((await mockBilling().balance()).credits).toBe(9);
   });
 });
 
 describe("the check before a Cloud AI run", () => {
   const hour = { minutes: 50, people: 3 };
 
-  it("refuses when the balance doesn't cover the run, and takes nothing", async () => {
+  it("refuses when no calls are left, and takes nothing", async () => {
     const b = mockBilling();
     const check = await gateCloudAiRun(b, hour, "m1");
-    expect(check).toMatchObject({ ok: false, cost: 8, balance: 0 });
-    expect(!check.ok && check.message).toMatch(/^Out of Cloud AI credits: this meeting needs 8 credits and you have none left/);
+    expect(check).toMatchObject({ ok: false, cost: 1, balance: 0 });
+    expect(!check.ok && check.message).toBe("Out of Cloud AI calls: you have none left. Buy 10 more, or use the free local models.");
     expect((await b.balance()).recent).toEqual([]);
     expect(await canAffordRun(b, hour)).toBe(false);
   });
 
-  it("lets a covered run start; the mock takes its credits as the server would", async () => {
+  it("lets a call start when one is left; the mock takes it as the server would", async () => {
     const b = mockBilling();
     await b.checkout(PACKS[0]!);
     expect(await canAffordRun(b, hour)).toBe(true);
-    expect(await gateCloudAiRun(b, hour, "m1")).toEqual({ ok: true, cost: 8, balance: 1_000 });
-    expect((await b.balance()).credits).toBe(992);
+    expect(await gateCloudAiRun(b, hour, "m1")).toEqual({ ok: true, cost: 1, balance: 10 });
+    expect((await b.balance()).credits).toBe(9);
+  });
+
+  it("analyzing the same call again takes nothing", async () => {
+    const b = mockBilling();
+    await b.checkout(PACKS[0]!);
+    await gateCloudAiRun(b, hour, "m1");
+    expect(await gateCloudAiRun(b, hour, "m1")).toEqual({ ok: true, cost: 0, balance: null });
+    expect((await b.balance()).credits).toBe(9);
   });
 
   it("lets the run go when billing is off or the balance can't be read: the server decides", async () => {
@@ -109,17 +107,34 @@ describe("the check before a Cloud AI run", () => {
     expect(await canAffordRun(down, hour)).toBe(true);
   });
 
-  it("reads the server's refusal of an unpaid run the same way", () => {
-    const said = explainAiFailure("NoCredits: account has 2 credits, the run needs 8");
-    expect(said).toMatch(/^Out of Cloud AI credits/);
+  it("reads the server's refusal of an unpaid call the same way", () => {
+    const said = explainAiFailure("NoCredits: account has 0 calls");
+    expect(said).toMatch(/^Out of Cloud AI calls/);
     expect(aiFailureNotice(said)?.buyCredits).toBe(true);
   });
 
-  it("is shown as a callout with Buy credits", () => {
-    expect(aiFailureNotice("Out of Cloud AI credits: this meeting needs 8 credits and you have 3.")).toMatchObject({
-      title: "Out of Cloud AI credits",
+  it("is shown as a callout with Buy 10 calls", () => {
+    expect(aiFailureNotice("Out of Cloud AI calls: you have none left.")).toMatchObject({
+      title: "Out of Cloud AI calls",
       buyCredits: true,
     });
+  });
+});
+
+describe("an interview review with Cloud AI", () => {
+  it("uses one call per call reviewed, skips calls that already used one, and refuses up front if short", async () => {
+    const b = mockBilling();
+    const short = await gateCloudAiCalls(b, ["a", "b"]);
+    expect(short).toMatchObject({ ok: false, cost: 2, balance: 0 });
+    expect(!short.ok && short.message).toBe("Out of Cloud AI calls: this review needs 2 calls and you have none left. Buy 10 more, or review on this computer for free.");
+    await b.checkout(PACKS[0]!);
+    // "a" was already analyzed: only "b" and "c" are due.
+    await gateCloudAiRun(b, { minutes: 30, people: 2 }, "a");
+    expect(await gateCloudAiCalls(b, ["a", "b", "c", "c"])).toEqual({ ok: true, cost: 2, balance: 9 });
+    expect((await b.balance()).credits).toBe(7);
+    // Reviewing the same calls again is free.
+    expect(await gateCloudAiCalls(b, ["a", "b", "c"])).toEqual({ ok: true, cost: 0, balance: null });
+    expect(await gateCloudAiCalls(null, ["x"])).toEqual({ ok: true, cost: 0, balance: null });
   });
 });
 
@@ -136,12 +151,12 @@ describe("the API client", () => {
     bindBillingAuth(() => "tok", () => "https://node.example");
     const fetcher = vi.fn(async (url: string | URL | Request) =>
       String(url).endsWith("/balance")
-        ? ok({ credits: 42, recent: [{ id: "r1", at: "2026-12-01T10:00:00Z", kind: "run", credits: -8, note: "Weekly" }, { bad: true }] })
-        : ok({ packs: [{ id: "p", priceCents: 1500, credits: 1500 }] }),
+        ? ok({ credits: 7, recent: [{ id: "r1", at: "2026-12-01T10:00:00Z", kind: "run", credits: -1, note: "Weekly" }, { bad: true }] })
+        : ok({ packs: [{ id: "p", priceCents: 1400, credits: 10 }] }),
     );
     const b = httpBilling("https://billing.example", fetcher as typeof fetch);
-    expect(await b.balance()).toEqual({ plan: "cloud", credits: 42, recent: [{ id: "r1", at: "2026-12-01T10:00:00Z", kind: "run", credits: -8, note: "Weekly" }] });
-    expect(await b.packs()).toEqual([{ id: "p", priceCents: 1500, credits: 1500 }]);
+    expect(await b.balance()).toEqual({ plan: "cloud", credits: 7, recent: [{ id: "r1", at: "2026-12-01T10:00:00Z", kind: "run", credits: -1, note: "Weekly" }] });
+    expect(await b.packs()).toEqual([{ id: "p", priceCents: 1400, credits: 10 }]);
     const init = fetcher.mock.calls[0]![1 as never] as RequestInit;
     expect(init.headers).toMatchObject({ Authorization: "Bearer tok", "X-Calimero-Node": "https://node.example" });
   });
@@ -150,14 +165,14 @@ describe("the API client", () => {
     bindBillingAuth(() => "tok");
     const fetcher = vi.fn(async () => ok({ url: "https://checkout.example/s/1" }));
     const b = httpBilling("https://billing.example", fetcher as typeof fetch);
-    expect(await b.checkout(PACKS[1]!)).toBe("https://checkout.example/s/1");
+    expect(await b.checkout(PACKS[0]!)).toBe("https://checkout.example/s/1");
     const [url, init] = fetcher.mock.calls[0]! as unknown as [string, RequestInit];
     expect(url).toBe("https://billing.example/checkout");
     expect(init.method).toBe("POST");
-    expect(JSON.parse(String(init.body))).toMatchObject({ packId: "pack-25" });
+    expect(JSON.parse(String(init.body))).toMatchObject({ packId: "calls-10" });
     expect((init.headers as Record<string, string>)["Idempotency-Key"]).toBeTruthy();
     fetcher.mockResolvedValueOnce(ok({ url: "javascript:alert(1)" }));
-    await expect(b.checkout(PACKS[1]!)).rejects.toThrow(/no checkout link/);
+    await expect(b.checkout(PACKS[0]!)).rejects.toThrow(/no checkout link/);
   });
 
   it("puts the service's reason in the error", async () => {

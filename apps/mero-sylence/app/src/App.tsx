@@ -5,7 +5,7 @@ import { finishNativeSignIn, pendingNativeApproval, pendingNativeSignIn } from "
 import { AppFooter } from "./AppFooter";
 import { Tutorial, tutorialSeen } from "./Tutorial";
 import { usePresence } from "./usePresence";
-import { InfoPage } from "./InfoPages";
+import { InfoPage, NotFound } from "./InfoPages";
 import { InstallPage } from "./InstallPage";
 import { Landing, LandingPage } from "./Landing";
 import { screenKey, useScrollReset } from "./lib/scrollReset";
@@ -222,12 +222,12 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (t: Theme) => voi
   if (route.page === "home" && signedIn) {
     return <Landing onDashboard={() => go({ page: "meetings" })} />;
   }
-  // FAQ, privacy and terms read the same signed in or out, in the landing's frame.
-  if (route.page === "doc") {
+  // Help, pricing, the legal pages and the 404 read the same signed in or out, in the landing's frame.
+  if (route.page === "doc" || route.page === "notfound") {
     return (
       <>
         <LandingPage onSignIn={signedIn ? undefined : () => setSigningIn(true)}>
-          <InfoPage doc={route.doc} />
+          {route.page === "doc" ? <InfoPage doc={route.doc} /> : <NotFound />}
         </LandingPage>
         {!signedIn && <SignInModal open={signingIn} onClose={() => setSigningIn(false)} />}
       </>

@@ -61,7 +61,7 @@ export function explainAiFailure(reason: string): string {
   }
   // The server's refusal of an unpaid run.
   if (/NoCredits:/.test(r)) {
-    return `${OUT_OF_CREDITS}: nothing was sent. Top up, or use the free local model.`;
+    return `${OUT_OF_CREDITS}: nothing was sent. Buy more calls, or use the free local models.`;
   }
   if (/NotApproved:/.test(r)) {
     return "Your organization has not approved Cloud AI for Sylence, so nothing was sent. Ask its owner to approve it.";
@@ -89,8 +89,8 @@ export function explainAiFailure(reason: string): string {
 export function aiFailureNotice(message: string): { title: string; hint: string; buyCredits?: true } | null {
   if (message.startsWith(OUT_OF_CREDITS)) {
     return {
-      title: "Out of Cloud AI credits",
-      hint: "Nothing was sent. Buy a credit pack, or pick Local model above: it's free and runs on this laptop.",
+      title: "Out of Cloud AI calls",
+      hint: "Nothing was sent. Buy 10 more calls, or pick Local model above: it's free and runs on this computer.",
       buyCredits: true,
     };
   }

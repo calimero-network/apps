@@ -24,8 +24,8 @@ describe("plan and Cloud AI credits", () => {
     await expect(accountPlan(auth, { api: "https://billing.example", fetcher: fetcher as typeof fetch })).rejects.toThrow(/500/);
   });
 
-  it("opens the web app's Plan & credits to buy", () => {
-    expect(creditsLink({ origin: "https://sylence.example", version: "0.2.0" })).toBe("https://sylence.example/0.2.0/#/credits");
-    expect(creditsLink({ origin: "http://localhost:5173", version: null })).toBe("http://localhost:5173/#/credits");
+  it("opens the web app's Plan to buy calls", () => {
+    expect(creditsLink({ origin: "https://sylence.example", version: "0.2.0" })).toBe("https://sylence.example/0.2.0/#/plan");
+    expect(creditsLink({ origin: "http://localhost:5173", version: null })).toBe("http://localhost:5173/#/plan");
   });
 });

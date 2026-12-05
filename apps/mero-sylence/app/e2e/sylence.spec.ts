@@ -157,6 +157,8 @@ test("a meeting: rename, summary, edit a line, action items, Markdown", async ()
 
   await page.getByRole("textbox", { name: "New action item" }).fill("Draw the sheet");
   await page.getByRole("button", { name: "Assign the new action item" }).click();
+  // The line's own assignee popover may still be closing: wait until only the new one is open.
+  await expect(page.getByLabel("Assignee name")).toHaveCount(1);
   await page.getByLabel("Assignee name").fill("Cy");
   await page.getByRole("option", { name: /Assign to “Cy”/ }).click();
   await page.getByRole("button", { name: "Add" }).click();

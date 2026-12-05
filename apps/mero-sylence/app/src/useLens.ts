@@ -5,7 +5,8 @@ import { AI_MODEL, CLOUD_AI_READY, getAnalyzeWith, setAnalyzeWith, type AnalyzeW
 import { CLOUD_AI_WAIT_MS } from "./useAnalyze";
 import { EMOTION_MODEL, WRITERS, type FromInsightsWorker, type ToInsightsWorker } from "./ai/insightsProtocol";
 import { writerOn, type WriterWorker } from "./lib/regenerateActions";
-import { LOCAL_ANSWER_TOKENS, LensStopped, runLensLocally, runLensWithCloudAi, type LensCall, type LensOutcome } from "./lib/lens";
+import { LOCAL_ANSWER_TOKENS, LensStopped, callsForRun, runLensLocally, runLensWithCloudAi, type LensCall, type LensOutcome } from "./lib/lens";
+import { billing, gateCloudAiCalls, type BillingClient } from "./lib/billing";
 import { useModelConsent, type MissingModels } from "./useModelConsent";
 
 /** The writer the lens grades with on this laptop: Qwen2.5-1.5B. The 0.5B one is too weak to grade answers. */
@@ -70,6 +71,7 @@ export function useLens({
   model = AI_MODEL,
   waitMs = CLOUD_AI_WAIT_MS,
   modelsMissing,
+  billing: billingClient = billing(),
 }: {
   workspace: Pick<Workspace, "act" | "client"> & Partial<Pick<Workspace, "subscribe">>;
   folderId: string;
@@ -82,6 +84,8 @@ export function useLens({
   model?: string;
   waitMs?: number;
   modelsMissing?: MissingModels;
+  /** Cloud AI calls (`VITE_SYLENCE_BILLING`): each call Cloud AI reviews uses one. `null`: no check. */
+  billing?: BillingClient | null;
 }) {
   const consent = useModelConsent(modelsMissing);
   const [state, setState] = useState<LensState>({ phase: "idle" });
@@ -141,6 +145,14 @@ export function useLens({
       try {
         let outcome: LensOutcome;
         if (engine === "cloud" && CLOUD_AI_READY) {
+          // Each call Cloud AI reviews uses one of the account's calls (free if it already used one).
+          const todo = callsForRun(b, cs, rs, force, only).map((c) => c.item.meeting.id);
+          const paid = await gateCloudAiCalls(billingClient, todo);
+          if (!live()) return;
+          if (!paid.ok) {
+            setState({ phase: "error", message: paid.message });
+            return;
+          }
           // Attitude is read here either way: the emotion model only, if it may download.
           const tone = await consent.confirm([EMOTION_MODEL.repo]);
           if (!live()) return;
@@ -192,7 +204,7 @@ export function useLens({
         setState({ phase: "error", message: e instanceof Error ? e.message : String(e) });
       }
     },
-    [consent, createWorker, engine, folderId, model, stopWorker, waitMs, webgpu],
+    [billingClient, consent, createWorker, engine, folderId, model, stopWorker, waitMs, webgpu],
   );
 
   return { state, engine, setEngine, run, cancel, dialog: consent.dialog };
