@@ -20,10 +20,10 @@ describe('on the wire', () => {
     const { sent, client } = transport();
     const ss = workbook(client, 'app-1').sheets;
     await ss.renameSheet({ sheetId: 's1', newName: 'Q3' });
-    await ss.addAttachment({ sheetId: 's1', rowId: '0', colId: '1', blobId: 'b', name: 'a.pdf', size: u64(1234), mime: 'application/pdf' });
+    await ss.addAttachment({ sheetId: 's1', rowId: '0', colId: '1', name: 'a.pdf', mime: 'application/pdf', parts: 1 });
     await ss.getActivity({ since: u64(1_700_000_000_000_000_000), limit: 20 });
     expect(sent[0]).toMatchObject({ app: 'app-1', method: 'renameSheet', kind: 'call', args: { sheetId: 's1', newName: 'Q3' } });
-    expect(sent[1].args.size).toBe('1234');
+    expect(sent[1].args).toMatchObject({ sheetId: 's1', parts: 1 });
     expect(sent[2]).toMatchObject({ method: 'getActivity', kind: 'view', args: { since: '1700000000000000000', limit: 20 } });
   });
 

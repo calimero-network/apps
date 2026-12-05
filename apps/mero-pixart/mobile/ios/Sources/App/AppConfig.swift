@@ -49,12 +49,17 @@ enum AppConfig {
     }
 }
 
-/// Image bytes: blobs of the project's app instance
-/// (`GET /apps/{app}/blobs/{blob}` through the signed-in backend).
+/// Image bytes: files of the project's app instance, read through the contract's
+/// `blob` stream view (`CalimeroClient.viewStream`) on the signed-in client.
 struct SessionBlobs: BlobLoading {
     let backend: any MeroAppBackend
 
     func blob(id: String, contextId: String) async throws -> Data {
-        try await backend.getBlob(blobId: id, contextId: contextId)
+        guard let client = (backend as? CalimeroAppBackend)?.client else { throw URLError(.resourceUnavailable) }
+        var bytes = Data()
+        for try await chunk in try await PixartClient(client: client, app: contextId).blob(id: id).bytes {
+            bytes.append(chunk)
+        }
+        return bytes
     }
 }

@@ -285,6 +285,36 @@ fn uploads_get_distinct_ids() {
 }
 
 #[test]
+fn a_file_is_a_call_body_and_streams_back() {
+    let mut t = app();
+    let bytes = b"hello, file".to_vec();
+    let id = t
+        .as_("bob")
+        .call_with_body("uploadBlob", json!({}), &bytes)
+        .expect("uploadBlob");
+    let id = id.as_str().expect("an id").to_owned();
+    assert_eq!(id.len(), 64);
+    assert_eq!(t.blob_refs(&id), 1);
+    let args = json!({ "name": "f", "blobIdStr": id, "size": "11", "mimeType": "text/plain" });
+    call(&mut t, "bob", "uploadFile", args);
+
+    // Another member reads it back whole.
+    t.as_("carol")
+        .view("blob", json!({ "id": id }))
+        .expect("streamed");
+    assert_eq!(t.last_stream_bytes(), Some(bytes));
+
+    assert!(matches!(
+        t.as_("bob").call("uploadBlob", json!({})),
+        Err(Failure::App { .. })
+    ));
+    assert!(matches!(
+        t.as_("bob").view("blob", json!({ "id": "cd".repeat(32) })),
+        Err(Failure::App { .. })
+    ));
+}
+
+#[test]
 fn another_account_cannot_write_into_my_nested_user_map() {
     let mut t = app();
     call(

@@ -69,6 +69,35 @@
       "public": false,
       "returns": "string"
     },
+    "discardUpload": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Forgets a file the caller uploaded and no message or profile names yet\n(an attachment taken off before sending), so the node collects its\nbytes. Answers whether it was forgotten; anything else is kept.",
+      "kind": "call",
+      "params": [
+        [
+          "blobId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "bool"
+    },
+    "downloadFile": {
+      "allowSystem": false,
+      "answersStream": true,
+      "confirm": false,
+      "doc": "The bytes of file `blobId`, as a stream; `NotFound` when this\nconversation holds no such file (one only the node's retired per-app\nblob store had).",
+      "kind": "view",
+      "params": [
+        [
+          "blobId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
     "editMessage": {
       "allowSystem": false,
       "confirm": false,
@@ -481,6 +510,16 @@
       ],
       "public": false,
       "returns": "string"
+    },
+    "uploadFile": {
+      "acceptsBody": true,
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Keeps this call's byte body (at most 16 MiB) as a file of the\nconversation, for an attachment or an avatar; answers its id, which\n`sendMessage` and `setProfile` then name. Sending the same bytes again\nanswers the same id. A banned member is refused (`Banned`).",
+      "kind": "call",
+      "params": [],
+      "public": false,
+      "returns": "UploadResult"
     }
   },
   "state": {
@@ -498,7 +537,8 @@
       "reactions": "set",
       "readReceipts": "perUser",
       "threadStats": "unorderedMap",
-      "threads": "unorderedMap"
+      "threads": "unorderedMap",
+      "uploads": "unorderedMap"
     },
     "search": {
       "admins": [],
@@ -514,7 +554,8 @@
       "reactions": [],
       "readReceipts": [],
       "threadStats": [],
-      "threads": []
+      "threads": [],
+      "uploads": []
     },
     "version": 1
   },
@@ -754,6 +795,19 @@
         [
           "frontierTimestamp",
           "option<u64>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "UploadResult": {
+      "fields": [
+        [
+          "blobId",
+          "string"
+        ],
+        [
+          "size",
+          "u64"
         ]
       ],
       "kind": "record"

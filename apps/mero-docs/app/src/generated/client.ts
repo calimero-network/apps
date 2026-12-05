@@ -255,6 +255,11 @@ export interface GetTitleStateArgs {
   doc: string;
 }
 
+/** The arguments of `image`. */
+export interface ImageArgs {
+  id: string;
+}
+
 /** The arguments of `insertBlock`. */
 export interface InsertBlockArgs {
   doc: string;
@@ -639,11 +644,52 @@ export interface AppCallTransport {
 export interface AppTransport extends AppCallTransport {
   events(app: string, from?: number, signal?: AbortSignal): AsyncIterable<NodeEvent>;
 }
+/** Options of a byte-body call. */
+export interface BodyCallOptions {
+  /** A retry with the same key runs once; the client makes one when none is given. */
+  idempotencyKey?: string;
+  signal?: AbortSignal;
+}
+
+/** Options of a stream view or a public read: `minIndex` reads on a replica at least as new. */
+export interface StreamOptions {
+  minIndex?: number;
+  signal?: AbortSignal;
+}
+
+/** What a stream proved once it ended whole: its length and SHA-256 (hex). */
+export interface StreamedView {
+  size: number;
+  sha256: string;
+}
+
+/**
+ * What the byte methods use of mero-js's `CalimeroClient`: `callWithBody`, `viewStream` and
+ * `apps.publicViewRead`, on top of calls and views.
+ */
+export interface AppBytesTransport extends AppCallTransport {
+  callWithBody(
+    app: string,
+    method: string,
+    args: unknown,
+    data: Uint8Array | Blob,
+    options?: BodyCallOptions,
+  ): Promise<{ result: unknown; index?: number; events?: { kind: string; data: unknown }[] }>;
+  viewStream(app: string, method: string, args: unknown, options?: StreamOptions): AsyncGenerator<Uint8Array, StreamedView>;
+  apps: AppCallTransport['apps'] & {
+    publicViewRead(
+      args: { app: string; method: string; args?: string; minIndex?: number },
+      options?: { signal?: AbortSignal },
+    ): Promise<Blob>;
+  };
+}
 
 /** The app's methods: what `MeroDocsClient` implements, for a test double to stand in for it. */
 export interface MeroDocsApi {
   /** call `addComment`. */
   addComment(args: AddCommentArgs, options?: CallOptions): Promise<string>;
+  /** call `addImage`; the bytes are the request's body. */
+  addImage(data: Uint8Array | Blob, options?: BodyCallOptions): Promise<string>;
   /** call `addManager`. */
   addManager(args: AddManagerArgs, options?: CallOptions): Promise<null>;
   /** call `addTag`. */
@@ -696,6 +742,8 @@ export interface MeroDocsApi {
   getTitle(args: GetTitleArgs, options?: ViewOptions): Promise<string>;
   /** view `getTitleState`. */
   getTitleState(args: GetTitleStateArgs, options?: ViewOptions): Promise<TitleState>;
+  /** view `image`; answers a stream, verified as it arrives. */
+  image(args: ImageArgs, options?: StreamOptions): AsyncGenerator<Uint8Array, StreamedView>;
   /** call `insertBlock`. */
   insertBlock(args: InsertBlockArgs, options?: CallOptions): Promise<string>;
   /** view `listBlocks`. */
@@ -978,11 +1026,42 @@ export class MeroDocsClient<T extends AppCallTransport = AppTransport> implement
     }
   }
 
+  async #callBody<R>(this: MeroDocsClient<AppBytesTransport>, method: string, args: object, data: Uint8Array | Blob, options: BodyCallOptions): Promise<CallAnswer<R>> {
+    try {
+      const { result, index = 0, events = [] } = await this.#client.callWithBody(this.#app, method, args, data, options);
+      return { result: result as R, index, events: events as AppEvent[] };
+    } finally {
+      await this.#after?.();
+    }
+  }
+
+  async *#stream(this: MeroDocsClient<AppBytesTransport>, method: string, args: object, options: StreamOptions): AsyncGenerator<Uint8Array, StreamedView> {
+    try {
+      return yield* this.#client.viewStream(this.#app, method, args, options);
+    } finally {
+      await this.#after?.();
+    }
+  }
+
+  async #publicRead(this: MeroDocsClient<AppBytesTransport>, method: string, args: object, options: StreamOptions): Promise<Blob> {
+    const { minIndex, signal } = options;
+    const request = { app: this.#app, method, args: JSON.stringify(args), ...(minIndex === undefined ? {} : { minIndex }) };
+    try {
+      return await this.#client.apps.publicViewRead(request, signal === undefined ? {} : { signal });
+    } finally {
+      await this.#after?.();
+    }
+  }
+
   /** call `addComment`. */
   async addComment(args: AddCommentArgs, options: CallOptions = {}): Promise<string> {
     return (await this.#call<string>('addComment', args, options)).result;
   }
 
+  /** call `addImage`; the bytes are the request's body. */
+  async addImage(this: MeroDocsClient<AppBytesTransport>, data: Uint8Array | Blob, options: BodyCallOptions = {}): Promise<string> {
+    return (await this.#callBody<string>('addImage', {}, data, options)).result;
+  }
   /** call `addManager`. */
   async addManager(args: AddManagerArgs, options: CallOptions = {}): Promise<null> {
     return (await this.#call<null>('addManager', args, options)).result;
@@ -1113,6 +1192,10 @@ export class MeroDocsClient<T extends AppCallTransport = AppTransport> implement
     return (await this.#view<TitleState>('getTitleState', args, options)).result;
   }
 
+  /** view `image`; answers a stream, verified as it arrives. */
+  image(this: MeroDocsClient<AppBytesTransport>, args: ImageArgs, options: StreamOptions = {}): AsyncGenerator<Uint8Array, StreamedView> {
+    return this.#stream('image', args, options);
+  }
   /** call `insertBlock`. */
   async insertBlock(args: InsertBlockArgs, options: CallOptions = {}): Promise<string> {
     return (await this.#call<string>('insertBlock', args, options)).result;

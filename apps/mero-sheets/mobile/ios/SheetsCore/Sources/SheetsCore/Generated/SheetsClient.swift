@@ -1553,20 +1553,18 @@ public struct SheetsClient: Sendable {
         sheetId: String,
         rowId: String,
         colId: String,
-        blobId: String,
         name: String,
-        size: UInt64,
         mime: String,
+        parts: UInt32,
         idempotencyKey: String? = nil
     ) async throws -> String {
         var args = Args()
         args.add("sheetId", sheetId)
         args.add("rowId", rowId)
         args.add("colId", colId)
-        args.add("blobId", blobId)
         args.add("name", name)
-        args.add("size", DecimalString(size))
         args.add("mime", mime)
+        args.add("parts", parts)
         let result = try await invokeCall("addAttachment", args, idempotencyKey: idempotencyKey, as: String.self)
         return result
     }
@@ -1661,6 +1659,34 @@ public struct SheetsClient: Sendable {
         args.add("sheetId", sheetId)
         args.add("ops", ops)
         _ = try await invokeCall("applyStyleOps", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
+    }
+
+    /// view `attachment`; answers a stream, verified as it arrives.
+    public func attachment(
+        id: String,
+        minIndex: Int? = nil
+    ) async throws -> StreamedView {
+        var args = Args()
+        args.add("id", id)
+        return try await invokeStream("attachment", args, minIndex: minIndex)
+    }
+
+    /// call `attachmentPart`; the bytes are the request's body.
+    public func attachmentPart(
+        sheetId: String,
+        rowId: String,
+        colId: String,
+        index: UInt32,
+        data: Data,
+        idempotencyKey: String? = nil
+    ) async throws -> UInt32 {
+        var args = Args()
+        args.add("sheetId", sheetId)
+        args.add("rowId", rowId)
+        args.add("colId", colId)
+        args.add("index", index)
+        let result = try await invokeCallBody("attachmentPart", args, data: data, idempotencyKey: idempotencyKey, as: UInt32.self)
+        return result
     }
 
     /// call `clearCell`.
@@ -2428,6 +2454,33 @@ public struct SheetsClient: Sendable {
         let value = try JSONDecoder().decode(JSONValue.self, from: Self.json(args))
         let answer = try await client.callConfirmed(app, method, value, passkey: passkey, idempotencyKey: idempotencyKey)
         return try JSONDecoder().decode(Wire.self, from: JSONEncoder().encode(answer.result ?? .null))
+    }
+
+    private func invokeCallBody<Wire: Decodable>(
+        _ method: String, _ args: Args, data: Data, idempotencyKey: String?, as type: Wire.Type
+    ) async throws -> Wire {
+        guard case .client(let client, let app) = transport else {
+            throw MeroAppBackendUnsupported(method: method)
+        }
+        let value = try JSONDecoder().decode(JSONValue.self, from: Self.json(args))
+        let answer = try await client.callWithBody(app: app, method: method, args: value, data: data, idempotencyKey: idempotencyKey)
+        return try JSONDecoder().decode(Wire.self, from: JSONEncoder().encode(answer.result ?? .null))
+    }
+
+    private func invokeStream(_ method: String, _ args: Args, minIndex: Int?) async throws -> StreamedView {
+        guard case .client(let client, let app) = transport else {
+            throw MeroAppBackendUnsupported(method: method)
+        }
+        let value = try JSONDecoder().decode(JSONValue.self, from: Self.json(args))
+        return try await client.viewStream(app: app, method: method, args: value, minIndex: minIndex)
+    }
+
+    private func invokePublicRead(_ method: String, _ args: Args, minIndex: Int?) async throws -> Data {
+        guard case .client(let client, let app) = transport else {
+            throw MeroAppBackendUnsupported(method: method)
+        }
+        let query = String(decoding: try Self.json(args), as: UTF8.self)
+        return try await client.apps.publicViewRead(app: app, method: method, args: query, minIndex: minIndex.map { Int64($0) })
     }
 
     /// An event of the app, as `events` and `MeroAppBackend.events` carry it.

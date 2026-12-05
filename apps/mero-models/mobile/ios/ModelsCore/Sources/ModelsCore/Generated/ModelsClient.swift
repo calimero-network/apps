@@ -884,6 +884,16 @@ public struct ModelsClient: Sendable {
         return result
     }
 
+    /// call `putPart`; the bytes are the request's body.
+    public func putPart(
+        data: Data,
+        idempotencyKey: String? = nil
+    ) async throws -> String {
+        let args = Args()
+        let result = try await invokeCallBody("putPart", args, data: data, idempotencyKey: idempotencyKey, as: String.self)
+        return result
+    }
+
     /// call `putTexture`.
     public func putTexture(
         texture: TextureRef,
@@ -894,6 +904,16 @@ public struct ModelsClient: Sendable {
         args.add("texture", texture)
         args.add("now", DecimalString(now))
         _ = try await invokeCall("putTexture", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
+    }
+
+    /// view `readBlob`; answers a stream, verified as it arrives.
+    public func readBlob(
+        blobId: String,
+        minIndex: Int? = nil
+    ) async throws -> StreamedView {
+        var args = Args()
+        args.add("blobId", blobId)
+        return try await invokeStream("readBlob", args, minIndex: minIndex)
     }
 
     /// call `revokeEditor`.
@@ -975,6 +995,33 @@ public struct ModelsClient: Sendable {
         let value = try JSONDecoder().decode(JSONValue.self, from: Self.json(args))
         let answer = try await client.callConfirmed(app, method, value, passkey: passkey, idempotencyKey: idempotencyKey)
         return try JSONDecoder().decode(Wire.self, from: JSONEncoder().encode(answer.result ?? .null))
+    }
+
+    private func invokeCallBody<Wire: Decodable>(
+        _ method: String, _ args: Args, data: Data, idempotencyKey: String?, as type: Wire.Type
+    ) async throws -> Wire {
+        guard case .client(let client, let app) = transport else {
+            throw MeroAppBackendUnsupported(method: method)
+        }
+        let value = try JSONDecoder().decode(JSONValue.self, from: Self.json(args))
+        let answer = try await client.callWithBody(app: app, method: method, args: value, data: data, idempotencyKey: idempotencyKey)
+        return try JSONDecoder().decode(Wire.self, from: JSONEncoder().encode(answer.result ?? .null))
+    }
+
+    private func invokeStream(_ method: String, _ args: Args, minIndex: Int?) async throws -> StreamedView {
+        guard case .client(let client, let app) = transport else {
+            throw MeroAppBackendUnsupported(method: method)
+        }
+        let value = try JSONDecoder().decode(JSONValue.self, from: Self.json(args))
+        return try await client.viewStream(app: app, method: method, args: value, minIndex: minIndex)
+    }
+
+    private func invokePublicRead(_ method: String, _ args: Args, minIndex: Int?) async throws -> Data {
+        guard case .client(let client, let app) = transport else {
+            throw MeroAppBackendUnsupported(method: method)
+        }
+        let query = String(decoding: try Self.json(args), as: UTF8.self)
+        return try await client.apps.publicViewRead(app: app, method: method, args: query, minIndex: minIndex.map { Int64($0) })
     }
 
     /// An event of the app, as `events` and `MeroAppBackend.events` carry it.

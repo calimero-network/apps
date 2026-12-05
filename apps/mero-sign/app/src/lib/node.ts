@@ -62,20 +62,19 @@ export function maybeSignSession(): SignSession | null {
 }
 
 /** The contract on one app instance (an agreement, or the private library). */
-export function meroSignApp(appId: string): MeroSignClient {
+export function meroSignApp(appId: string): MeroSignClient<CalimeroClient> {
   const s = signSession();
   return new MeroSignClient(s.client, appId, { after: s.after });
 }
 
 /**
- * The blob routes of a component app answer `409 NOT_SUPPORTED` on core
- * releases before component blobs (core#4815): the contract stores blob ids,
- * but the node will not hold the bytes. Said in words the person can act on.
+ * A node on a release before byte bodies answers a file call with
+ * `NOT_SUPPORTED`. Said in words the person can act on.
  */
 export const BLOBS_UNSUPPORTED =
   'This cluster cannot store files for Hyperfeed Sign yet: its Calimero release ' +
-  'predates blobs for component apps (core#4815). Documents and signature ' +
-  'images need a cluster on a newer release.';
+  'predates files for component apps. Documents and signature images need a ' +
+  'cluster on a newer release.';
 
 /** One line for the UI: the contract's own sentence where it gave one. */
 export function errorMessage(e: unknown): string {
@@ -112,7 +111,7 @@ export async function wrap<T>(run: () => Promise<T>): ApiResponse<T> {
 
 export interface BlobApi {
   /**
-   * Stores `file` in app instance `appId` (`POST /apps/{app}/blobs`) and
+   * Sends `file` to app instance `appId` as the byte body of `addFile` and
    * answers its id as 64 lowercase hex digits, the form the contract takes.
    */
   uploadBlob(
@@ -120,7 +119,7 @@ export interface BlobApi {
     onProgress: ((pct: number) => void) | undefined,
     appId: string,
   ): ApiResponse<{ blobId: string; size: number }>;
-  /** The bytes of blob `blobId` in app instance `appId`. */
+  /** The bytes of file `blobId` in app instance `appId` (the `fileContent` stream). */
   downloadBlob(blobId: string, appId: string): Promise<Blob>;
 }
 
@@ -138,32 +137,23 @@ function requireApp(appId: string | null | undefined): string {
 export const blobClient: BlobApi = {
   async uploadBlob(file, onProgress, appId) {
     const res = await wrap(async () => {
-      const s = signSession();
+      const app = meroSignApp(requireApp(appId));
       const bytes = new Uint8Array(await file.arrayBuffer());
-      try {
-        const up = await s.client.apps.blobUpload({
-          app: requireApp(appId),
-          body: bytes,
-          contentType: 'application/octet-stream',
-        });
-        return { blobId: up.id.toLowerCase(), size: up.size };
-      } finally {
-        s.after();
-      }
+      const id = await app.addFile(bytes);
+      return { blobId: id.toLowerCase(), size: bytes.byteLength };
     });
     // mero-js reports no progress events: 100% on completion, nothing invented.
     if (res.data) onProgress?.(100);
     return res;
   },
   async downloadBlob(blobId, appId) {
-    const s = signSession();
     try {
-      const bytes = await s.client.downloadBlob(requireApp(appId), blobId);
-      return new Blob([bytes as BlobPart]);
+      const stream = meroSignApp(requireApp(appId)).fileContent({ blobId });
+      const chunks: BlobPart[] = [];
+      for await (const chunk of stream) chunks.push(chunk as BlobPart);
+      return new Blob(chunks);
     } catch (e) {
       throw new Error(errorMessage(e));
-    } finally {
-      s.after();
     }
   },
 };

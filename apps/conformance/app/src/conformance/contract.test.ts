@@ -39,7 +39,16 @@ describe("the adapter covers the contract", () => {
       const result = /Len$|^len$|VecPush$/.test(method) ? "0" : null;
       return Promise.resolve({ index: 1, result, events: [] });
     };
-    const c = contract(withRoutes({ call: vi.fn(record), view: vi.fn(record), callConfirmed: vi.fn(record) }), "app-1");
+    const bodyCall = vi.fn((app: string, method: string, args: unknown) => record(app, method, args).then(() => ({ result: "1" })));
+    const viewStream = vi.fn(async function* (app: string, method: string, args: unknown) {
+      await record(app, method, args);
+      yield new Uint8Array([1]);
+      return { size: 1, sha256: "" };
+    });
+    const c = contract(
+      withRoutes({ call: vi.fn(record), view: vi.fn(record), callConfirmed: vi.fn(record), callWithBody: bodyCall, viewStream }),
+      "app-1",
+    );
     await Promise.all([
       c.set("k", "v"),
       c.confirmedSet("k", "v"),
@@ -69,6 +78,8 @@ describe("the adapter covers the contract", () => {
       c.authoredVecLen(),
       c.sharedGet(),
       c.sharedGetWriters(),
+      c.putFile("f", new Uint8Array([1])),
+      c.getFile("f"),
     ]);
     for (const [name, method] of Object.entries(abi.methods)) {
       if (method.kind === "init") continue;

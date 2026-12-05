@@ -88,6 +88,12 @@ export interface SearchPage {
   frontierTimestamp: string | null;
 }
 
+/** The app type `UploadResult`. */
+export interface UploadResult {
+  blobId: string;
+  size: string;
+}
+
 /** The app type `UserProfile`. */
 export interface UserProfile {
   identity: string;
@@ -112,6 +118,16 @@ export interface DeleteDraftArgs {
 export interface DeleteMessageArgs {
   messageId: string;
   parentId?: string | null;
+}
+
+/** The arguments of `discardUpload`. */
+export interface DiscardUploadArgs {
+  blobId: string;
+}
+
+/** The arguments of `downloadFile`. */
+export interface DownloadFileArgs {
+  blobId: string;
 }
 
 /** The arguments of `editMessage`. */
@@ -361,6 +377,45 @@ export interface AppCallTransport {
 export interface AppTransport extends AppCallTransport {
   events(app: string, from?: number, signal?: AbortSignal): AsyncIterable<NodeEvent>;
 }
+/** Options of a byte-body call. */
+export interface BodyCallOptions {
+  /** A retry with the same key runs once; the client makes one when none is given. */
+  idempotencyKey?: string;
+  signal?: AbortSignal;
+}
+
+/** Options of a stream view or a public read: `minIndex` reads on a replica at least as new. */
+export interface StreamOptions {
+  minIndex?: number;
+  signal?: AbortSignal;
+}
+
+/** What a stream proved once it ended whole: its length and SHA-256 (hex). */
+export interface StreamedView {
+  size: number;
+  sha256: string;
+}
+
+/**
+ * What the byte methods use of mero-js's `CalimeroClient`: `callWithBody`, `viewStream` and
+ * `apps.publicViewRead`, on top of calls and views.
+ */
+export interface AppBytesTransport extends AppCallTransport {
+  callWithBody(
+    app: string,
+    method: string,
+    args: unknown,
+    data: Uint8Array | Blob,
+    options?: BodyCallOptions,
+  ): Promise<{ result: unknown; index?: number; events?: { kind: string; data: unknown }[] }>;
+  viewStream(app: string, method: string, args: unknown, options?: StreamOptions): AsyncGenerator<Uint8Array, StreamedView>;
+  apps: AppCallTransport['apps'] & {
+    publicViewRead(
+      args: { app: string; method: string; args?: string; minIndex?: number },
+      options?: { signal?: AbortSignal },
+    ): Promise<Blob>;
+  };
+}
 
 /** The app's methods: what `MeroChatClient` implements, for a test double to stand in for it. */
 export interface MeroChatApi {
@@ -368,6 +423,10 @@ export interface MeroChatApi {
   deleteDraft(args: DeleteDraftArgs, options?: CallOptions): Promise<null>;
   /** call `deleteMessage`. */
   deleteMessage(args: DeleteMessageArgs, options?: CallOptions): Promise<string>;
+  /** call `discardUpload`. */
+  discardUpload(args: DiscardUploadArgs, options?: CallOptions): Promise<boolean>;
+  /** view `downloadFile`; answers a stream, verified as it arrives. */
+  downloadFile(args: DownloadFileArgs, options?: StreamOptions): AsyncGenerator<Uint8Array, StreamedView>;
   /** call `editMessage`. */
   editMessage(args: EditMessageArgs, options?: CallOptions): Promise<MessageView>;
   /** view `getChannelInfo`. */
@@ -414,6 +473,8 @@ export interface MeroChatApi {
   updateInfo(args: UpdateInfoArgs, options?: CallOptions): Promise<string>;
   /** call `updateReaction`. */
   updateReaction(args: UpdateReactionArgs, options?: CallOptions): Promise<string>;
+  /** call `uploadFile`; the bytes are the request's body. */
+  uploadFile(data: Uint8Array | Blob, options?: BodyCallOptions): Promise<UploadResult>;
   /** The app's events from log index `from`, then live, until `signal` aborts. */
   events(from?: number, signal?: AbortSignal): AsyncIterable<AppEvent & { id: string }>;
 }
@@ -427,6 +488,8 @@ export interface MeroChatRawApi {
   deleteDraft(args: DeleteDraftArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `deleteMessage`. */
   deleteMessage(args: DeleteMessageArgs, options?: CallOptions): Promise<CallAnswer<string>>;
+  /** call `discardUpload`. */
+  discardUpload(args: DiscardUploadArgs, options?: CallOptions): Promise<CallAnswer<boolean>>;
   /** call `editMessage`. */
   editMessage(args: EditMessageArgs, options?: CallOptions): Promise<CallAnswer<MessageView>>;
   /** view `getChannelInfo`. */
@@ -496,6 +559,7 @@ export class MeroChatClient<T extends AppCallTransport = AppTransport> implement
     this.raw = {
       deleteDraft: (args, options = {}) => this.#call<null>('deleteDraft', args, options),
       deleteMessage: (args, options = {}) => this.#call<string>('deleteMessage', args, options),
+      discardUpload: (args, options = {}) => this.#call<boolean>('discardUpload', args, options),
       editMessage: (args, options = {}) => this.#call<MessageView>('editMessage', args, options),
       getChannelInfo: (args, options = {}) => this.#view<ContextInfo>('getChannelInfo', args, options),
       getDraft: (args, options = {}) => this.#view<string>('getDraft', args, options),
@@ -550,6 +614,33 @@ export class MeroChatClient<T extends AppCallTransport = AppTransport> implement
     }
   }
 
+  async #callBody<R>(this: MeroChatClient<AppBytesTransport>, method: string, args: object, data: Uint8Array | Blob, options: BodyCallOptions): Promise<CallAnswer<R>> {
+    try {
+      const { result, index = 0, events = [] } = await this.#client.callWithBody(this.#app, method, args, data, options);
+      return { result: result as R, index, events: events as AppEvent[] };
+    } finally {
+      await this.#after?.();
+    }
+  }
+
+  async *#stream(this: MeroChatClient<AppBytesTransport>, method: string, args: object, options: StreamOptions): AsyncGenerator<Uint8Array, StreamedView> {
+    try {
+      return yield* this.#client.viewStream(this.#app, method, args, options);
+    } finally {
+      await this.#after?.();
+    }
+  }
+
+  async #publicRead(this: MeroChatClient<AppBytesTransport>, method: string, args: object, options: StreamOptions): Promise<Blob> {
+    const { minIndex, signal } = options;
+    const request = { app: this.#app, method, args: JSON.stringify(args), ...(minIndex === undefined ? {} : { minIndex }) };
+    try {
+      return await this.#client.apps.publicViewRead(request, signal === undefined ? {} : { signal });
+    } finally {
+      await this.#after?.();
+    }
+  }
+
   /** call `deleteDraft`. */
   async deleteDraft(args: DeleteDraftArgs, options: CallOptions = {}): Promise<null> {
     return (await this.#call<null>('deleteDraft', args, options)).result;
@@ -560,6 +651,15 @@ export class MeroChatClient<T extends AppCallTransport = AppTransport> implement
     return (await this.#call<string>('deleteMessage', args, options)).result;
   }
 
+  /** call `discardUpload`. */
+  async discardUpload(args: DiscardUploadArgs, options: CallOptions = {}): Promise<boolean> {
+    return (await this.#call<boolean>('discardUpload', args, options)).result;
+  }
+
+  /** view `downloadFile`; answers a stream, verified as it arrives. */
+  downloadFile(this: MeroChatClient<AppBytesTransport>, args: DownloadFileArgs, options: StreamOptions = {}): AsyncGenerator<Uint8Array, StreamedView> {
+    return this.#stream('downloadFile', args, options);
+  }
   /** call `editMessage`. */
   async editMessage(args: EditMessageArgs, options: CallOptions = {}): Promise<MessageView> {
     return (await this.#call<MessageView>('editMessage', args, options)).result;
@@ -675,6 +775,10 @@ export class MeroChatClient<T extends AppCallTransport = AppTransport> implement
     return (await this.#call<string>('updateReaction', args, options)).result;
   }
 
+  /** call `uploadFile`; the bytes are the request's body. */
+  async uploadFile(this: MeroChatClient<AppBytesTransport>, data: Uint8Array | Blob, options: BodyCallOptions = {}): Promise<UploadResult> {
+    return (await this.#callBody<UploadResult>('uploadFile', {}, data, options)).result;
+  }
   /** The app's events from log index `from`, then live, until `signal` aborts. */
   async *events(this: MeroChatClient<AppTransport>, from = 0, signal?: AbortSignal): AsyncGenerator<AppEvent & { id: string }> {
     for await (const event of this.#client.events(this.#app, from, signal)) {

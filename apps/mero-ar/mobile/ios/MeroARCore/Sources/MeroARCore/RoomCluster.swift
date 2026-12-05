@@ -54,7 +54,7 @@ public struct HomeListing: Equatable {
 /// - an **invitation** is an org invite token (`POST /orgs/{org}/invites`),
 ///   redeemed with `POST /invites/{token}/redeem`;
 /// - contract calls are `intents`, reads are `views`, live changes are the
-///   app's sealed SSE `events`, and blobs live with the app instance.
+///   app's sealed SSE `events`, and files are the contract's (`uploadBlob`, `blob`).
 public protocol RoomCluster: Sendable {
     /// Where calls go, for the technical details.
     var endpoint: String { get }
@@ -66,7 +66,8 @@ public protocol RoomCluster: Sendable {
     func call(app: String, method: String, args: [String: JSONValue]) async throws -> JSONValue?
     /// The app's committed events, then live ones.
     func events(app: String) -> AsyncThrowingStream<CloudEvent, Error>
-    /// Upload bytes to the app's blobs; answers the id the contract stores.
+    /// Keep bytes as one of the room's files (the contract's `uploadBlob`);
+    /// answers the id the contract stores.
     func uploadBlob(app: String, data: Data) async throws -> String
     func downloadBlob(app: String, id: String) async throws -> Data
 
@@ -161,12 +162,22 @@ public struct CloudCluster: RoomCluster {
 
     public func events(app: String) -> AsyncThrowingStream<CloudEvent, Error> { client.events(app) }
 
+    /// The bytes as the body of the contract's `uploadBlob`, which keeps them as
+    /// one of the room's files.
     public func uploadBlob(app: String, data: Data) async throws -> String {
-        try await client.apps.blobUpload(app: app, body: data).blobId
+        let answer = try await client.callWithBody(app: app, method: "uploadBlob", data: data)
+        guard let id = answer.result?.stringValue, !id.isEmpty else {
+            throw URLError(.cannotParseResponse)  // uploadBlob answers the file id
+        }
+        return id
     }
 
+    /// The room's file `id`, read through the contract's `blob` stream view.
     public func downloadBlob(app: String, id: String) async throws -> Data {
-        try await client.apps.blobDownload(app: app, id: id)
+        let stream = try await client.viewStream(app: app, method: "blob", args: ["id": .string(id)])
+        var out = Data()
+        for try await chunk in stream.bytes { out.append(chunk) }
+        return out
     }
 
     /// The account's organizations that hold Mero AR (by metadata, or by

@@ -11,7 +11,7 @@ import network.calimero.stream.core.ErrorText
 import network.calimero.stream.core.StreamInvitation
 
 /** A stream: an organization you invite people to. Each room in it is one call. */
-data class StreamSummary(
+data class StreamInfo(
     val id: String,
     val name: String,
     val memberCount: Int = 0,
@@ -40,23 +40,23 @@ data class RoomSummary(
 /** Where redeeming an invitation lands: a stream's rooms, or straight into a call. */
 sealed interface InvitationLanding {
     data class Stream(
-        val stream: StreamSummary,
+        val stream: StreamInfo,
     ) : InvitationLanding
 
     data class Room(
-        val stream: StreamSummary,
+        val stream: StreamInfo,
         val room: RoomSummary,
     ) : InvitationLanding
 }
 
-private val byTitle = compareBy(String.CASE_INSENSITIVE_ORDER) { s: StreamSummary -> s.title }
+private val byTitle = compareBy(String.CASE_INSENSITIVE_ORDER) { s: StreamInfo -> s.title }
 
 /** The stream list (the web's `/streams`): the account's organizations, creating, inviting, joining. */
 class StreamsModel(
     val backend: MeroAppBackend,
 ) {
-    private val _streams = MutableStateFlow<List<StreamSummary>>(emptyList())
-    val streams: StateFlow<List<StreamSummary>> = _streams.asStateFlow()
+    private val _streams = MutableStateFlow<List<StreamInfo>>(emptyList())
+    val streams: StateFlow<List<StreamInfo>> = _streams.asStateFlow()
     private val _hasLoaded = MutableStateFlow(false)
     val hasLoaded: StateFlow<Boolean> = _hasLoaded.asStateFlow()
     private val _isLoading = MutableStateFlow(false)
@@ -78,7 +78,7 @@ class StreamsModel(
                         .map { ns ->
                             async {
                                 val rooms = runCatching { backend.listContextEntries(ns.id).size }.getOrNull()
-                                StreamSummary(ns.id, ns.name.orEmpty(), ns.memberCount, rooms)
+                                StreamInfo(ns.id, ns.name.orEmpty(), ns.memberCount, rooms)
                             }
                         }.awaitAll()
                 }.sortedWith(byTitle)
@@ -92,13 +92,13 @@ class StreamsModel(
     }
 
     /** Create a stream (an organization the account owns). Returns it, or null with [error] set. */
-    suspend fun create(name: String): StreamSummary? {
+    suspend fun create(name: String): StreamInfo? {
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return null
         _isWorking.value = true
         return try {
             val founded = backend.foundNamespace(trimmed)
-            val stream = StreamSummary(founded.namespaceId, trimmed, memberCount = 1, roomCount = 0)
+            val stream = StreamInfo(founded.namespaceId, trimmed, memberCount = 1, roomCount = 0)
             _streams.value = (_streams.value.filter { it.id != stream.id } + stream).sortedWith(byTitle)
             error.value = null
             stream
@@ -111,7 +111,7 @@ class StreamsModel(
     }
 
     /** A link that joins the whole stream and lands on its rooms. Minting it asks for the passkey (the node's step-up). */
-    suspend fun inviteLink(stream: StreamSummary): String? {
+    suspend fun inviteLink(stream: StreamInfo): String? {
         _isWorking.value = true
         return try {
             val minted = backend.createInvitation(stream.id)
@@ -129,7 +129,7 @@ class StreamsModel(
         _isWorking.value = true
         return try {
             backend.joinNamespace(invitation.namespaceId, invitation.invitation)
-            val stream = StreamSummary(invitation.namespaceId, invitation.namespaceName.orEmpty())
+            val stream = StreamInfo(invitation.namespaceId, invitation.namespaceName.orEmpty())
             if (_streams.value.none { it.id == stream.id }) _streams.value = _streams.value + stream
             error.value = null
             val roomId = invitation.roomId

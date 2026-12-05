@@ -82,7 +82,7 @@ verified). `MeroAppSession` gives a `MeroAppBackend` (the SDK's `CalimeroAppBack
 | Boards | the app instances in the org (`GET /apps`), one per board |
 | Contract reads / writes | `POST /apps/{app}/views` / `POST /apps/{app}/intents` |
 | Live updates | `GET /apps/{app}/events` (sealed SSE), polling as a fallback |
-| Images | `MeroAppBackend.getBlob` → `/apps/{app}/blobs` |
+| Images | the contract's `blob` stream view (`CalimeroClient.viewStream`) |
 | Join from an invitation link | `POST /invites/{token}/redeem` |
 | Approvals | `POST /consent/requests` → confirmation code in the app → the node's consent page → `GET /consent/{id}/result` |
 

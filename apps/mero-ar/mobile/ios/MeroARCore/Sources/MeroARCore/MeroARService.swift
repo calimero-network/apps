@@ -9,7 +9,8 @@ import MeroKit
 ///   Raft leader, as the signed-in account: the contract sees
 ///   `env::caller()` = this person, whichever device they use.
 /// - **Reads** are `POST /apps/{app}/views`.
-/// - **Blobs** (world maps, room scans, photos) live with the app instance.
+/// - **Files** (world maps, room scans, photos) are the contract's: sent with
+///   `uploadBlob` (a byte body), read with the `blob` stream view.
 /// - **Live events** are the app's sealed SSE stream.
 ///
 /// Methods and top-level argument keys are camelCase, as the component ABI
