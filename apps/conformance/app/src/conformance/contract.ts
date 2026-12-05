@@ -1,4 +1,4 @@
-import { passkeyConfirm, type CallResult, type PasskeyProvider } from "@calimero-network/mero-js";
+import { passkeyConfirm, type CalimeroClient, type CallResult, type PasskeyProvider } from "@calimero-network/mero-js";
 import { type ClientRoutes } from "@calimero-apps/connect";
 
 /** The package the matrix packs its own releases under, with a per-run suffix (`mpk.ts`). */
@@ -9,6 +9,8 @@ export const PACKAGE = "com.calimero.conformance";
  * node runs them: a call goes through the app's log (`POST /apps/{app}/intents`),
  * a view is answered without writing (`/views`). `contract.test.ts` asserts these
  * are exactly the committed `logic/res/abi.json`'s, with its parameter names.
+ * `putFile` takes the call's byte body (`callWithBody`) and `getFile` answers
+ * a stream of bytes (`viewStream`).
  */
 export const CALLS = [
   "set",
@@ -23,6 +25,7 @@ export const CALLS = [
   "authoredVecUpdate",
   "sharedSet",
   "sharedAddWriter",
+  "putFile",
 ] as const;
 export const VIEWS = [
   "get",
@@ -41,6 +44,7 @@ export const VIEWS = [
   "authoredVecLen",
   "sharedGet",
   "sharedGetWriters",
+  "getFile",
 ] as const;
 
 export type CallName = (typeof CALLS)[number];
@@ -66,6 +70,8 @@ export interface Contract {
   authoredVecUpdate(index: number, value: string): Promise<null>;
   sharedSet(value: string): Promise<null>;
   sharedAddWriter(account: string): Promise<null>;
+  /** Keeps `data` as the file `name` (the call's byte body); resolves with its size. */
+  putFile(name: string, data: Uint8Array): Promise<number>;
 
   get(key: string): Promise<string | null>;
   publicGet(key: string): Promise<string | null>;
@@ -83,9 +89,24 @@ export interface Contract {
   authoredVecLen(): Promise<number>;
   sharedGet(): Promise<string | null>;
   sharedGetWriters(): Promise<string[]>;
+  /** The file `name`, read whole from the view's stream. */
+  getFile(name: string): Promise<Uint8Array>;
 }
 
-type Transport = ClientRoutes<{ apps: "call" | "view" }>;
+type Transport = ClientRoutes<{ apps: "call" | "view" }> & Pick<CalimeroClient, "callWithBody" | "viewStream">;
+
+/** Every part a streamed view yields, joined: what it answered once the stream ended whole. */
+async function readAll(stream: AsyncGenerator<Uint8Array, unknown>): Promise<Uint8Array> {
+  const parts: Uint8Array[] = [];
+  for await (const part of stream) parts.push(part);
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.length;
+  }
+  return out;
+}
 
 /** A `u64` result: a decimal string on the wire. */
 function u64(value: unknown): number {
@@ -117,6 +138,7 @@ export function contract(client: Transport, app: string): Contract {
     authoredVecUpdate: (index, value) => call("authoredVecUpdate", { index: String(index), value }),
     sharedSet: (value) => call("sharedSet", { value }),
     sharedAddWriter: (account) => call("sharedAddWriter", { account }),
+    putFile: async (name, data) => u64((await client.callWithBody(app, "putFile", { name }, data)).result),
 
     get: (key) => view("get", { key }),
     publicGet: (key) => view("publicGet", { key }),
@@ -134,5 +156,6 @@ export function contract(client: Transport, app: string): Contract {
     authoredVecLen: async () => u64(await view("authoredVecLen")),
     sharedGet: () => view("sharedGet"),
     sharedGetWriters: () => view("sharedGetWriters"),
+    getFile: (name) => readAll(client.viewStream(app, "getFile", { name })),
   };
 }

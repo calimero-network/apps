@@ -78,7 +78,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import network.calimero.stream.app.ApprovalsModel
 import network.calimero.stream.app.InvitationLanding
-import network.calimero.stream.app.StreamSummary
+import network.calimero.stream.app.StreamInfo
 import network.calimero.stream.app.StreamViewModel
 import network.calimero.stream.app.StreamsModel
 import network.calimero.stream.core.StreamException
@@ -112,7 +112,7 @@ fun StreamsScreen(
 
     LaunchedEffect(model) { loadAll(model, approvals) }
 
-    fun invite(stream: StreamSummary) {
+    fun invite(stream: StreamInfo) {
         tap()
         scope.launch { model.inviteLink(stream)?.let { platform.share("Invite to ${stream.title}", it) } }
     }
@@ -260,7 +260,7 @@ private suspend fun loadAll(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun StreamRow(
-    stream: StreamSummary,
+    stream: StreamInfo,
     onOpen: () -> Unit,
     onInvite: () -> Unit,
 ) {

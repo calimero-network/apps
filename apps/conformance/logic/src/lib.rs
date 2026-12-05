@@ -7,7 +7,8 @@
 //! `FrozenStorage`), an authored map and vector (v1 `AuthoredMap`,
 //! `AuthoredVector`: anyone adds, only an entry's author changes it), a shared
 //! value with a writer set (v1 `SharedStorage`), the caller's account, a
-//! passkey-confirmed write, a public read, a typed error and a trap. Method
+//! passkey-confirmed write, a public read, a typed error, a trap, and a file
+//! sent as a call's byte body and read back as a streamed view. Method
 //! names, arguments and events are scaffolding-e2e's (camelCase on the wire);
 //! what differs is listed in `apps/conformance/README.md`.
 //!
@@ -20,6 +21,7 @@
 //! members, guests). Beyond that, only the authored and shared methods check
 //! the caller, as each says.
 
+use calimero_sdk::files;
 use calimero_sdk::prelude::*;
 
 /// The most rows a paged read returns: one page.
@@ -52,6 +54,8 @@ pub struct Conformance {
     shared: Cell<String>,
     /// Who may write `shared`: the app's owner from `init`, then whoever a writer adds.
     writers: Set<String>,
+    /// Files by name, each one a call's byte body (`putFile`), streamed back by `getFile`.
+    files: UnorderedMap<String, BlobRef>,
 }
 
 /// A typed failure: `422 APP_ERROR` with `{ code, fields }` on the wire.
@@ -69,6 +73,8 @@ pub enum Error {
     NotAWriter { account: String },
     /// The method needs a signed-in account (an API key acting for one counts).
     NotAnAccount,
+    /// The call carried no byte body (`putFile`).
+    NoBody,
 }
 
 /// A change, emitted after the write that caused it, to everyone the app reaches.
@@ -395,6 +401,29 @@ impl Conformance {
     #[app::view]
     pub fn shared_get_writers(&self) -> app::Result<Vec<String>> {
         Ok(self.writers.page(FindOpts::default().limit(PAGE))?.items)
+    }
+
+    // ── files ───────────────────────────────────────────────────────────────
+
+    /// Keeps this call's byte body (at most 16 MiB) as the file `name`,
+    /// replacing any earlier one, and returns its size (a decimal string);
+    /// `NoBody` without one.
+    #[app::accepts_body]
+    pub fn put_file(&mut self, name: String) -> app::Result<u64> {
+        let file = files::body().ok_or(Error::NoBody)?;
+        let size = files::info(&file).map_or(0, |info| info.size);
+        let _previous = self.files.insert(&name, &file)?;
+        Ok(size)
+    }
+
+    /// The file `name` as a stream of bytes; `NotFound { key }` when there is none.
+    #[app::view]
+    #[app::answers_stream]
+    pub fn get_file(&self, name: String) -> app::Result<()> {
+        let Some(file) = self.files.get(&name)? else {
+            return Err(Error::NotFound { key: name }.into());
+        };
+        app::stream(&[files::StreamPart { file, range: None }])
     }
 }
 

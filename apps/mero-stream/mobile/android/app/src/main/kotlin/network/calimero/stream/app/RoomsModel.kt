@@ -27,7 +27,7 @@ private val roomOrder = compareBy(String.CASE_INSENSITIVE_ORDER) { r: RoomSummar
  * own `join` (in the call) records the display name.
  */
 class RoomsModel(
-    val stream: StreamSummary,
+    val stream: StreamInfo,
     val backend: MeroAppBackend,
     private val applicationId: String?,
 ) {
