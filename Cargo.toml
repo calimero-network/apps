@@ -188,9 +188,13 @@ component-min-runtime-version = "1.0.0-rc.41"
 # rest: app directory -> core release. Such an app pins that tag (and the same
 # min-runtime-version), and CI and release build, test and pack it with that
 # release's meroctl and merod (scripts/core-tag.py). Its frontend takes mero-js and
-# mero-react at that release from a named pnpm catalog. Drop an entry once
-# `component-core-tag` reaches it. None is ahead now.
+# mero-react from the `core-ahead` catalog in pnpm-workspace.yaml. Drop an entry
+# once `component-core-tag` reaches it.
+#
+# mero-sylence: core 1.0.0-rc.41 removed plain blobs (core#5807); Sylence keeps its
+# recordings as call bodies and a streamed view (core#5761, #5780, #5872).
 [workspace.metadata.mero-apps.component-core-ahead]
+mero-sylence = "1.0.0-rc.41"
 
 # ── profiles MUST live here ──────────────────────────────────────────────────
 #
