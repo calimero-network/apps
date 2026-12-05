@@ -10,9 +10,6 @@ import { resolve } from "node:path";
 const root = import.meta.dirname;
 
 export default defineConfig({
-  // Sylence runs on a newer core than the shared packages pin (`core-ahead` in
-  // pnpm-workspace.yaml): one mero-js, Sylence's, for them too.
-  resolve: { dedupe: ["@calimero-network/mero-js", "@calimero-network/mero-react"] },
   build: {
     outDir: "dist",
     emptyOutDir: false,

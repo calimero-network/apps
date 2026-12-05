@@ -10,10 +10,6 @@ import { realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 
-// Sylence runs on a newer core than the shared packages pin (`core-ahead` in
-// pnpm-workspace.yaml): one mero-js, Sylence's, for them too.
-const meroDedupe = ["@calimero-network/mero-js", "@calimero-network/mero-react"];
-
 /** onnxruntime-web's dist/, as transformers.js resolves it (pnpm keeps it beside transformers). */
 function ortDir(): string {
   const transformers = realpathSync(join(import.meta.dirname, "node_modules/@huggingface/transformers"));
@@ -48,7 +44,7 @@ export default defineConfig({
   // its files by URL), bundled with the page so no code is fetched at run time.
   // A path, not a package-like name: Vite would otherwise try to pre-bundle the
   // runtime's loader in dev and answer 404 for it.
-  resolve: { alias: [{ find: /^\/ort-dist\//, replacement: `${ortDir()}/` }], dedupe: meroDedupe },
+  resolve: { alias: [{ find: /^\/ort-dist\//, replacement: `${ortDir()}/` }] },
   worker: { format: "es" },
   // Dev only: the speech worker imports transformers.js. Discovered late, it
   // was re-bundled mid-run and the worker got Vite's "outdated" 504.

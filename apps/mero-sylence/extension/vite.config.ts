@@ -6,10 +6,6 @@ import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { buildManifest } from "./src/manifest";
 
-// Sylence runs on a newer core than the shared packages pin (`core-ahead` in
-// pnpm-workspace.yaml): one mero-js, Sylence's, for them too.
-const meroDedupe = ["@calimero-network/mero-js", "@calimero-network/mero-react"];
-
 const root = import.meta.dirname;
 const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { version: string };
 
@@ -41,7 +37,7 @@ export default defineConfig({
   plugins: [react(), extension()],
   // The ONNX runtime transformers.js loads (src/transcribe/worker.ts imports its
   // files by URL), bundled with the extension so no code is fetched at run time.
-  resolve: { alias: { "@ort": ortDir() }, dedupe: meroDedupe },
+  resolve: { alias: { "@ort": ortDir() } },
   build: {
     outDir: "dist",
     emptyOutDir: true,
