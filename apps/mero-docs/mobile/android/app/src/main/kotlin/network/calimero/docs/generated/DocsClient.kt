@@ -9,6 +9,7 @@ package network.calimero.docs.generated
 import com.calimero.mero.AppError
 import com.calimero.mero.CalimeroClient
 import com.calimero.mero.PasskeyProvider
+import com.calimero.mero.ViewStream
 import com.calimero.mero.api.models.AppMethodRequest
 import com.calimero.mero.app.CloudContextContract
 import com.calimero.mero.app.ContextContractCalling
@@ -77,6 +78,19 @@ class DocsClient private constructor(
                 put("docId", encode(String.serializer(), docId))
                 put("body", encode(String.serializer(), body))
             },
+            idempotencyKey,
+            String.serializer(),
+        )
+
+    /** call `addImage`; the bytes are the request's body. */
+    suspend fun addImage(
+        data: ByteArray,
+        idempotencyKey: String? = null,
+    ): String =
+        invokeCallBody(
+            "addImage",
+            JsonObject(emptyMap()),
+            data,
             idempotencyKey,
             String.serializer(),
         )
@@ -505,6 +519,19 @@ class DocsClient private constructor(
             stale,
             minIndex,
             TitleState.serializer(),
+        )
+
+    /** view `image`; answers a stream, verified as it arrives. */
+    fun image(
+        id: String,
+        minIndex: Long? = null,
+    ): ViewStream =
+        invokeStream(
+            "image",
+            buildJsonObject {
+                put("id", encode(String.serializer(), id))
+            },
+            minIndex,
         )
 
     /** call `insertBlock`. */
@@ -1057,6 +1084,36 @@ class DocsClient private constructor(
         val node = client ?: throw UnsupportedOperationException("$method needs a passkey step-up, so a CalimeroClient")
         val answer = node.apps.method(app, method, args, idempotencyKey = idempotencyKey ?: newKey(), passkey = passkey).result ?: JsonNull
         return json.decodeFromJsonElement(result, answer)
+    }
+
+    private suspend fun <T> invokeCallBody(
+        method: String,
+        args: JsonObject,
+        data: ByteArray,
+        idempotencyKey: String?,
+        result: KSerializer<T>,
+    ): T {
+        val node = client ?: throw UnsupportedOperationException("$method sends a byte body, so a CalimeroClient")
+        val answer = node.callWithBody(app, method, args, data, idempotencyKey).result ?: JsonNull
+        return json.decodeFromJsonElement(result, answer)
+    }
+
+    private fun invokeStream(
+        method: String,
+        args: JsonObject,
+        minIndex: Long?,
+    ): ViewStream {
+        val node = client ?: throw UnsupportedOperationException("$method answers a stream, so a CalimeroClient")
+        return node.viewStream(app, method, args, minIndex)
+    }
+
+    private suspend fun invokePublicRead(
+        method: String,
+        args: JsonObject,
+        minIndex: Long?,
+    ): ByteArray {
+        val node = client ?: throw UnsupportedOperationException("$method is read from the public route, so a CalimeroClient")
+        return node.apps.publicViewRead(app, method, args.toString(), minIndex)
     }
 
     /** An event of the app, as [events] and `MeroAppBackend.events` carry it. */

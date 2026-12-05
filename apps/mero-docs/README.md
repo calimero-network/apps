@@ -31,7 +31,7 @@ and to Calimero Cloud in production through mero-js's `CalimeroClient`
 | joining | an org invite (`?invite=<token>`, naming the restricted folders' teams), redeemed after a passkey sign-in | a namespace invitation link, then joining each context and waiting for it to sync |
 | who you are | an account, signed in with a passkey | a node identity, signed in through the node |
 | presence and cursors | the node's presence API (`publishPresence`, `presenceStream`) | ephemeral context messages |
-| images | blobs of the folder's documents instance (`uploadBlob`, `downloadBlob`) | context blobs |
+| images | files of the folder's documents instance: `addImage` (byte body) and the `image` stream view | context blobs |
 
 The node decides who reaches an instance at all: the org's members reach the
 registry; a folder's instance is reached by its team (an open team by everyone

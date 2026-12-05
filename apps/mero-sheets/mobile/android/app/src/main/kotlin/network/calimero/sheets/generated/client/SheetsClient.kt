@@ -9,6 +9,7 @@ package network.calimero.sheets.generated.client
 import com.calimero.mero.AppError
 import com.calimero.mero.CalimeroClient
 import com.calimero.mero.PasskeyProvider
+import com.calimero.mero.ViewStream
 import com.calimero.mero.api.models.AppMethodRequest
 import com.calimero.mero.app.CloudContextContract
 import com.calimero.mero.app.ContextContractCalling
@@ -70,10 +71,9 @@ class SheetsClient private constructor(
         sheetId: String,
         rowId: String,
         colId: String,
-        blobId: String,
         name: String,
-        size: ULong,
         mime: String,
+        parts: UInt,
         idempotencyKey: String? = null,
     ): String =
         invokeCall(
@@ -82,10 +82,9 @@ class SheetsClient private constructor(
                 put("sheetId", encode(String.serializer(), sheetId))
                 put("rowId", encode(String.serializer(), rowId))
                 put("colId", encode(String.serializer(), colId))
-                put("blobId", encode(String.serializer(), blobId))
                 put("name", encode(String.serializer(), name))
-                put("size", encode(U64AsString, size))
                 put("mime", encode(String.serializer(), mime))
+                put("parts", encode(UInt.serializer(), parts))
             },
             idempotencyKey,
             String.serializer(),
@@ -208,6 +207,41 @@ class SheetsClient private constructor(
             JsonElement.serializer(),
         )
     }
+
+    /** view `attachment`; answers a stream, verified as it arrives. */
+    fun attachment(
+        id: String,
+        minIndex: Long? = null,
+    ): ViewStream =
+        invokeStream(
+            "attachment",
+            buildJsonObject {
+                put("id", encode(String.serializer(), id))
+            },
+            minIndex,
+        )
+
+    /** call `attachmentPart`; the bytes are the request's body. */
+    suspend fun attachmentPart(
+        sheetId: String,
+        rowId: String,
+        colId: String,
+        index: UInt,
+        data: ByteArray,
+        idempotencyKey: String? = null,
+    ): UInt =
+        invokeCallBody(
+            "attachmentPart",
+            buildJsonObject {
+                put("sheetId", encode(String.serializer(), sheetId))
+                put("rowId", encode(String.serializer(), rowId))
+                put("colId", encode(String.serializer(), colId))
+                put("index", encode(UInt.serializer(), index))
+            },
+            data,
+            idempotencyKey,
+            UInt.serializer(),
+        )
 
     /** call `clearCell`. */
     suspend fun clearCell(
@@ -1190,6 +1224,36 @@ class SheetsClient private constructor(
         val node = client ?: throw UnsupportedOperationException("$method needs a passkey step-up, so a CalimeroClient")
         val answer = node.apps.method(app, method, args, idempotencyKey = idempotencyKey ?: newKey(), passkey = passkey).result ?: JsonNull
         return json.decodeFromJsonElement(result, answer)
+    }
+
+    private suspend fun <T> invokeCallBody(
+        method: String,
+        args: JsonObject,
+        data: ByteArray,
+        idempotencyKey: String?,
+        result: KSerializer<T>,
+    ): T {
+        val node = client ?: throw UnsupportedOperationException("$method sends a byte body, so a CalimeroClient")
+        val answer = node.callWithBody(app, method, args, data, idempotencyKey).result ?: JsonNull
+        return json.decodeFromJsonElement(result, answer)
+    }
+
+    private fun invokeStream(
+        method: String,
+        args: JsonObject,
+        minIndex: Long?,
+    ): ViewStream {
+        val node = client ?: throw UnsupportedOperationException("$method answers a stream, so a CalimeroClient")
+        return node.viewStream(app, method, args, minIndex)
+    }
+
+    private suspend fun invokePublicRead(
+        method: String,
+        args: JsonObject,
+        minIndex: Long?,
+    ): ByteArray {
+        val node = client ?: throw UnsupportedOperationException("$method is read from the public route, so a CalimeroClient")
+        return node.apps.publicViewRead(app, method, args.toString(), minIndex)
     }
 
     /** An event of the app, as [events] and `MeroAppBackend.events` carry it. */

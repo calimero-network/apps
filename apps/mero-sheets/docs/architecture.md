@@ -243,10 +243,10 @@ a formula result that breaks a rule.
   reader that does not recalculate still shows it). Styles and number
   formats are not carried either way. Both are built in the browser
   (`spreadsheet/xlsx.ts` on fflate, `spreadsheet/csv.ts`).
-- **Attachments**: a file on a cell is a blob uploaded to the node and
-  announced to this context, so members' nodes can fetch it from peers; the
-  contract records its name, size, type and who attached it
-  (`attachments`). Whoever attached a file, or an owner, can remove it.
+- **Attachments**: a file on a cell is sent in parts of at most 16 MiB
+  (`attachmentPart`, each a call's byte body) that `addAttachment` keeps as
+  the app's files, with its name, size, type and who attached it
+  (`attachments`); the `attachment` view streams it back. Whoever attached a file, or an owner, can remove it.
 
 ## Linked workbooks and automations
 
