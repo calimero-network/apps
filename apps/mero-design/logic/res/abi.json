@@ -139,6 +139,21 @@
       "public": false,
       "returns": null
     },
+    "blob": {
+      "allowSystem": false,
+      "answersStream": true,
+      "confirm": false,
+      "doc": "The bytes of the board's file `id` (an element's `blobId`), as a stream.",
+      "kind": "view",
+      "params": [
+        [
+          "id",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
     "bringToFront": {
       "allowSystem": false,
       "confirm": false,
@@ -725,6 +740,16 @@
       ],
       "public": false,
       "returns": null
+    },
+    "uploadBlob": {
+      "acceptsBody": true,
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Keeps this call's byte body (an image or SVG, at most 16 MiB) as one of\nthe board's files and answers its id (64 hex), which an `image` or `svg`\nelement stores as `blobId`. Editors only.",
+      "kind": "call",
+      "params": [],
+      "public": false,
+      "returns": "string"
     }
   },
   "state": {
@@ -735,6 +760,7 @@
       "description": "cell",
       "editors": "set",
       "elements": "unorderedMap",
+      "files": "unorderedMap",
       "layers": "set",
       "members": "unorderedMap",
       "name": "cell",
@@ -748,6 +774,7 @@
       "description": [],
       "editors": [],
       "elements": [],
+      "files": [],
       "layers": [],
       "members": [],
       "name": [],

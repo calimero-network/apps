@@ -3,8 +3,9 @@
 //!
 //! An app instance is one document (v1: one context); the organization it lives
 //! in (a team) decides who reaches it. Pixels are not in this state: a raster
-//! layer or a mask names a blob of the app (a PNG the frontend uploaded with
-//! `POST /apps/{app}/blobs`), and this contract stores only its id.
+//! layer or a mask names a file of the app (a PNG the frontend sent as the
+//! byte body of `uploadBlob`, read back through the `blob` stream view), and a
+//! layer stores only its id.
 //!
 //! # Who may do what
 //!
@@ -22,13 +23,14 @@
 //! | `layers: PermissionedStorage<IndexedMap<id, Layer>>` (indexes `parent_id`, `layer_index`) | `layers: UnorderedMap<id, Layer>`, at most `MAX_LAYERS`; every write refuses viewers (`ViewOnly`) |
 //! | `members: UserStorage<Member>` | `members: UnorderedMap<account, Member>`, written only for the caller |
 //! | `cursors: Authored<UnorderedMap<device, CursorState>>` | `cursors: UnorderedMap<account, CursorState>`, written only for the caller |
-//! | `blob_announce_to_context` | nothing: an upload already makes the blob the app's on every node |
+//! | `blob_announce_to_context` | nothing: `uploadBlob` already makes the file the app's on every node |
 
 // The patch methods take one optional argument per field they change, as v1's
 // did; a params struct would change every call's arguments.
 #![allow(clippy::too_many_arguments)]
 
 use calimero_sdk::env::OrgRole;
+use calimero_sdk::files;
 use calimero_sdk::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -236,6 +238,9 @@ pub struct PixArt {
     members: UnorderedMap<String, Member>,
     /// One pointer per account.
     cursors: UnorderedMap<String, CursorState>,
+    /// The PNGs `uploadBlob` kept, by file id: holding the ref keeps the file.
+    /// Layers name them by id (`blobId`, `maskBlobId`).
+    files: UnorderedMap<String, BlobRef>,
 }
 
 /// The account the caller acts for. Anyone else is `LoginRequired`.
@@ -297,9 +302,7 @@ fn check_blob(id: &str) -> app::Result<()> {
     if id.is_empty() || is_blob_id(id) {
         Ok(())
     } else {
-        Err(invalid(
-            "a blob id is the 64-hex id the upload answered (`id`), not the base58 one",
-        ))
+        Err(invalid("a blob id is the 64-hex id `uploadBlob` answered"))
     }
 }
 
@@ -928,6 +931,35 @@ impl PixArt {
         }
         let _old = self.layers.remove(&id)?;
         emit(Event::LayerDeleted { id })
+    }
+
+    /// Keeps this call's byte body (a PNG, at most 16 MiB) as one of the
+    /// document's files and answers its id (64 hex), which a layer stores as
+    /// `blobId` or `maskBlobId`. Editors only.
+    #[app::accepts_body]
+    pub fn upload_blob(&mut self) -> app::Result<String> {
+        let _ = self.require_editor()?;
+        let Some(file) = files::body() else {
+            return Err(invalid("send the file as the call's byte body"));
+        };
+        if files::info(&file).is_none_or(|i| i.size == 0) {
+            return Err(invalid("the file is empty"));
+        }
+        let id = file.id();
+        let _old = self.files.insert(&id, &file)?;
+        Ok(id)
+    }
+
+    /// The bytes of the document's file `id` (a layer's `blobId` or
+    /// `maskBlobId`), as a stream.
+    #[app::view]
+    #[app::answers_stream]
+    pub fn blob(&self, id: String) -> app::Result<()> {
+        let _ = caller()?;
+        let Some(file) = self.files.get(&id)? else {
+            return Err(invalid("the document holds no such file"));
+        };
+        app::stream(&[app::StreamPart { file, range: None }])
     }
 
     /// Every layer, bottom to top (`layerIndex`, then id). At most
