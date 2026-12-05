@@ -473,13 +473,20 @@ export async function runMatrix(env: MatrixEnv): Promise<Row[]> {
     const r = await A.client.apps.call({
       app: appId(),
       method: "set",
-      args: { key: "conformance", value: "other" },
+      args: { key: "conformance", value: `pub-${tag}` },
       idempotencyKey: `set-${tag}`,
     });
     assert(r.index === first?.index, `a retry was applied again at ${r.index} (first ${first?.index})`);
-    assert((await a().get("conformance")) === `pub-${tag}`, "the retry's arguments were applied");
     return r;
   }, (r) => r.index);
+  // The same key with other arguments is another call, refused (core 1.0.0-rc.42), and applies nothing.
+  await row(A, CALL, "call (the same key, other arguments: refused)", "IDEMPOTENCY_KEY_REUSED", () =>
+    A.client.apps.call({
+      app: appId(),
+      method: "set",
+      args: { key: "conformance", value: "other" },
+      idempotencyKey: `set-${tag}`,
+    }));
   await row(A, CALL, "view (get)", OK, async () => {
     const v = await a().get("conformance");
     assert(v === `pub-${tag}`, `read ${short(v)}`);

@@ -12,13 +12,6 @@ catalogs:
     '@calimero-network/mero-react':
       specifier: 1.0.0-rc.42
       version: 1.0.0-rc.42
-  core-ahead:
-    '@calimero-network/mero-js':
-      specifier: 1.0.0-rc.42
-      version: 1.0.0-rc.42
-    '@calimero-network/mero-react':
-      specifier: 1.0.0-rc.42
-      version: 1.0.0-rc.42
   default:
     '@calimero-network/mero-design':
       specifier: ^1.0.0-rc.42
@@ -2669,10 +2662,10 @@ importers:
         specifier: 'catalog:'
         version: 1.0.0-rc.42(react@19.2.8)
       '@calimero-network/mero-js':
-        specifier: catalog:core-ahead
+        specifier: catalog:component
         version: 1.0.0-rc.42
       '@calimero-network/mero-react':
-        specifier: catalog:core-ahead
+        specifier: catalog:component
         version: 1.0.0-rc.42(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       '@fontsource-variable/inter':
         specifier: ^5.3.0
@@ -2748,7 +2741,7 @@ importers:
   apps/mero-sylence/extension:
     dependencies:
       '@calimero-network/mero-js':
-        specifier: catalog:core-ahead
+        specifier: catalog:component
         version: 1.0.0-rc.42
       '@fontsource-variable/inter':
         specifier: ^5.3.0
