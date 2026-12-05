@@ -4,6 +4,7 @@
     "FrozenNotFound": {
       "hashHex": "string"
     },
+    "NoBody": {},
     "NotAWriter": {
       "account": "string"
     },
@@ -261,6 +262,21 @@
       "public": false,
       "returns": "option<string>"
     },
+    "getFile": {
+      "allowSystem": false,
+      "answersStream": true,
+      "confirm": false,
+      "doc": "The file `name` as a stream of bytes; `NotFound { key }` when there is none.",
+      "kind": "view",
+      "params": [
+        [
+          "name",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
     "getFrozen": {
       "allowSystem": false,
       "confirm": false,
@@ -367,6 +383,21 @@
       "public": true,
       "returns": "option<string>"
     },
+    "putFile": {
+      "acceptsBody": true,
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Keeps this call's byte body (at most 16 MiB) as the file `name`,\nreplacing any earlier one, and returns its size (a decimal string);\n`NoBody` without one.",
+      "kind": "call",
+      "params": [
+        [
+          "name",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "u64"
+    },
     "remove": {
       "allowSystem": false,
       "confirm": false,
@@ -464,6 +495,7 @@
     "fields": {
       "authored": "unorderedMap",
       "authoredVec": "vector",
+      "files": "unorderedMap",
       "frozen": "frozen",
       "items": "unorderedMap",
       "shared": "cell",
@@ -473,6 +505,7 @@
     "search": {
       "authored": [],
       "authoredVec": [],
+      "files": [],
       "frozen": [],
       "items": [],
       "shared": [],
@@ -481,5 +514,5 @@
     },
     "version": 1
   },
-  "world": "calimero:app@0.5.7"
+  "world": "calimero:app@0.7.0"
 }

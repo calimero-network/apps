@@ -14,6 +14,7 @@ import com.calimero.mero.CloudPolicy
 import com.calimero.mero.ConsentResult
 import com.calimero.mero.PasskeyProvider
 import com.calimero.mero.SoftPasskey
+import com.calimero.mero.app.CalimeroAppBackend
 import com.calimero.mero.app.MeroAppBackend
 import com.calimero.mero.compose.MeroAppSession
 import com.calimero.mero.compose.PlatformPasskey
@@ -37,7 +38,9 @@ import network.calimero.models.core.BlobLoading
 import network.calimero.models.core.ClusterTarget
 import network.calimero.models.core.InvitationModel
 import network.calimero.models.core.ModelsFormat
+import network.calimero.models.generated.client.ModelsClient
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.lang.ref.WeakReference
 
@@ -114,11 +117,18 @@ class ModelsAppViewModel(
     private val _openScene = MutableStateFlow<SceneLink?>(null)
     val openScene: StateFlow<SceneLink?> = _openScene.asStateFlow()
 
-    /** Mesh and texture bytes: blobs of the scene's app instance (`GET /apps/{app}/blobs/{blob}`). */
+    /**
+     * Mesh and texture bytes: files of the scene's app instance, read through the contract's
+     * `readBlob` stream view on the signed-in client. A file sent in parts (ids joined by `+`)
+     * streams back whole.
+     */
     val blobs =
         BlobLoading { id, contextId ->
             val backend = backend.value ?: throw IOException("Not signed in")
-            backend.getBlob(id, contextId)
+            val client = (backend as? CalimeroAppBackend)?.client ?: throw IOException("No client for blobs")
+            val bytes = ByteArrayOutputStream()
+            ModelsClient(client, contextId).readBlob(id).chunks.collect { bytes.write(it) }
+            bytes.toByteArray()
         }
 
     /** The Activity on screen: the passkey sheet and the consent page's Custom Tab need it. */

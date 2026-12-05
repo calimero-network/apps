@@ -98,8 +98,8 @@ public enum PixartFormat {
     }
 }
 
-/// Bytes stored as blobs of a project's app instance, read with
-/// `MeroAppBackend.getBlob(blobId:contextId:)` (`/apps/{app}/blobs` on the node).
+/// Bytes stored as files of a project's app instance, read through the
+/// contract's `blob` stream view.
 public protocol BlobLoading: Sendable {
     func blob(id: String, contextId: String) async throws -> Data
 }

@@ -124,7 +124,7 @@ owner holds every first seat v1 gave the context creator.
 | handlers | `setWithHandler` & co. emitted the event with a handler name, and every node that received it ran the handler | the `*WithHandler` calls run the handler method inline, once, in the same call (no event handlers in the component SDK); the handler methods stay callable |
 | frozen hash | hex SHA-256 v1's storage computed | hex SHA-256 of the stored (CBOR) value; `addFrozen` of the same value twice is one entry and the same hash |
 | secrets game | the secret in node-local `#[app::private]` storage: `mySecrets` returned this node's secrets | no private storage in the component SDK: the secret is the setter's own entry in the app's state, returned only by `mySecrets` of the same account (the node operator can read state); only its SHA-256 is public, as before. `addGuess` is a call (it emits) |
-| files | `uploadFile` announced the blob to the context (`blob_announce_to_context`); id `file_<device>_<time>` | the bytes are in the instance's blob store (`client.uploadBlob`), which every node serves; the contract keeps the record and checks the id is 64 hex. Id `file_<unique id>`. A contract cannot read blobs at core `1.0.0-rc.7` |
+| files | `uploadFile` announced the blob to the context (`blob_announce_to_context`); id `file_<device>_<time>` | the bytes are the byte body of `uploadBlob` (`#[app::accepts_body]`), which keeps them as one of the app's files and answers its id; the record keeps that id (64 hex) and the `blob` view (`#[app::answers_stream]`) streams the bytes back from any node. Id `file_<unique id>` |
 | `searchFiles` | a scan of every record | a scan of the first 1,000 records (no full-text search at `1.0.0-rc.7`) |
 | listings (`entries`, `listFiles`, `sortedKeys`, `wsList*`, `aclAdmins`, …) | every entry | at most 1,000 (one page), in key order |
 | `sortedRange` / `sortedTagsRange` with `start >= end` | (a host error) | `{}` / `[]` |
@@ -166,7 +166,7 @@ owner holds every first seat v1 gave the context creator.
   `abi.test.ts` that every method is called with the ABI's parameter names, and
   that **every method is reachable from a screen** (it replaces
   `scripts/check-contract-calls.mjs`).
-- Blobs go to the open instance (`client.uploadBlob` / `downloadBlob`);
+- File bytes go in as the byte body of the contract's `uploadBlob` and come back through its `blob` stream view;
   presence is `client.publishPresence` / `presenceStream`.
 - **Setup** (was the node/namespace/context wizard) shows the open instance,
   creates an invitation link and claims the workspace. **Workspace Manager**

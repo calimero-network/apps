@@ -1491,3 +1491,39 @@ fn bad_args_unknown_methods_and_views_are_refused() {
         "NotAView"
     );
 }
+
+#[test]
+fn an_image_is_sent_as_a_call_body_and_streams_back() {
+    let mut t = app();
+    let png = [b"\x89PNG\r\n\x1a\n".as_slice(), &[7_u8; 500]].concat();
+    let id = s(&t
+        .as_("bob")
+        .call_with_body("addImage", json!({}), &png)
+        .expect("stored"));
+    assert_eq!(id.len(), 64);
+    assert_eq!(t.blob_refs(&id), 1);
+
+    // Anyone the folder reaches reads it.
+    t.as_("cy")
+        .view("image", json!({ "id": id }))
+        .expect("streamed");
+    assert_eq!(t.last_stream_bytes(), Some(png.clone()));
+
+    // The same bytes again are the same image.
+    let again = t
+        .as_("cy")
+        .call_with_body("addImage", json!({}), &png)
+        .expect("stored");
+    assert_eq!(s(&again), id);
+
+    // Only as a byte body, never empty, and only an image this folder holds.
+    assert!(t.as_("bob").call("addImage", json!({})).is_err());
+    assert_eq!(
+        code(t.as_("bob").call_with_body("addImage", json!({}), &[])),
+        "Invalid"
+    );
+    assert_eq!(
+        code(t.as_("bob").view("image", json!({ "id": "0".repeat(64) }))),
+        "NotFound"
+    );
+}

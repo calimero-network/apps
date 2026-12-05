@@ -1,12 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const h = await vi.hoisted(async () =>
-  (await import("@calimero-apps/connect/testing")).withRoutes({
-    uploadBlob: vi.fn(),
-    downloadBlob: vi.fn(),
-    deleteBlob: vi.fn(),
-  }),
-);
+const h = vi.hoisted(() => ({
+  callWithBody: vi.fn(),
+  viewStream: vi.fn(),
+  apps: { call: vi.fn(), view: vi.fn(), publicViewRead: vi.fn() },
+}));
 
 vi.mock("./calimero", () => ({
   after: () => {},
@@ -19,7 +17,9 @@ import { deleteBlob, downloadBlob, isUsableBlobId, toBlobIdHex, uploadBlob } fro
 const ID = "ab".repeat(32);
 
 beforeEach(() => {
-  for (const fn of Object.values(h)) fn.mockReset();
+  h.callWithBody.mockReset();
+  h.viewStream.mockReset();
+  for (const fn of Object.values(h.apps)) fn.mockReset();
 });
 
 describe("blob ids", () => {
@@ -34,10 +34,10 @@ describe("blob ids", () => {
 });
 
 describe("uploadBlob", () => {
-  it("stores the bytes as a blob of the conversation's app and answers the hex id", async () => {
-    h.uploadBlob.mockResolvedValue({ blobId: "base58", id: ID, size: 3 });
+  it("sends the bytes as the body of uploadFile and answers the hex id", async () => {
+    h.callWithBody.mockResolvedValue({ result: { blobId: ID.toUpperCase(), size: "3" }, index: 1, events: [] });
     await expect(uploadBlob(new Uint8Array([1, 2, 3]), "app-1")).resolves.toEqual({ blobId: ID, size: 3 });
-    expect(h.uploadBlob).toHaveBeenCalledWith("app-1", new Uint8Array([1, 2, 3]));
+    expect(h.callWithBody).toHaveBeenCalledWith("app-1", "uploadFile", {}, new Uint8Array([1, 2, 3]), {});
   });
 
   it("needs the conversation", async () => {
@@ -46,10 +46,14 @@ describe("uploadBlob", () => {
 });
 
 describe("downloadBlob / deleteBlob", () => {
-  it("reads a blob of the app as a Blob", async () => {
-    h.downloadBlob.mockResolvedValue(new Uint8Array([7, 8]));
+  it("reads the downloadFile stream as a Blob", async () => {
+    h.viewStream.mockImplementation(async function* () {
+      yield new Uint8Array([7]);
+      yield new Uint8Array([8]);
+      return { size: 2, sha256: "" };
+    });
     const blob = await downloadBlob(ID, "app-1");
-    expect(h.downloadBlob).toHaveBeenCalledWith("app-1", ID);
+    expect(h.viewStream).toHaveBeenCalledWith("app-1", "downloadFile", { blobId: ID }, {});
     expect(blob.size).toBe(2);
   });
 
@@ -57,9 +61,12 @@ describe("downloadBlob / deleteBlob", () => {
     await expect(downloadBlob("nope", "app-1")).rejects.toThrow(/usable blob id/);
   });
 
-  it("deletes from the open conversation when none is named", async () => {
-    h.deleteBlob.mockResolvedValue(undefined);
+  it("discards an unsent upload of the open conversation when none is named", async () => {
+    h.apps.call.mockResolvedValue({ result: true, index: 1, events: [] });
     await deleteBlob(ID);
-    expect(h.deleteBlob).toHaveBeenCalledWith("app-open", ID);
+    expect(h.apps.call).toHaveBeenCalledWith(
+      expect.objectContaining({ app: "app-open", method: "discardUpload" }),
+      expect.anything(),
+    );
   });
 });

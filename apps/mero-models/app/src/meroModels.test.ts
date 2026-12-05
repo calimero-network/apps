@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { MeroModelsClient } from "./generated/client";
 import { u64 } from "./meroModels";
 import { clientTransport, tooLarge } from "./editor/blobs";
-import { MAX_BLOB_BYTES, makeObject } from "./editor/model";
+import { MAX_BLOB_BYTES, MAX_PART_BYTES, makeObject } from "./editor/model";
 import { withRoutes } from "@calimero-apps/connect/testing";
 
 describe("the generated MeroModelsClient", () => {
@@ -34,22 +34,39 @@ describe("the generated MeroModelsClient", () => {
 });
 
 describe("blobs", () => {
-  it("uploads to the scene and names the blob by its lowercase hex id", async () => {
-    const uploadBlob = vi.fn().mockResolvedValue({ blobId: "base58", id: "AB".repeat(32), size: 3 });
-    const downloadBlob = vi.fn().mockResolvedValue(new Uint8Array([1, 2, 3]));
-    const t = clientTransport(withRoutes({ uploadBlob, downloadBlob }));
-    expect(await t.upload(new Uint8Array(3), "app-1")).toEqual({ blobId: "ab".repeat(32), size: 3 });
-    expect(uploadBlob).toHaveBeenCalledWith("app-1", new Uint8Array(3));
-    expect(new Uint8Array(await t.download("ab".repeat(32), "app-1"))).toEqual(new Uint8Array([1, 2, 3]));
+  const files = () => ({
+    putPart: vi.fn(async (data: Uint8Array) => (data[0] === 2 ? "CD" : "AB").repeat(32)),
+    readBlob: vi.fn(async function* () {
+      yield new Uint8Array([1, 2]);
+      yield new Uint8Array([3]);
+    }),
   });
 
-  it("refuses a blob larger than one sealed request carries, before uploading", async () => {
+  it("sends a file as one part and names it by its lowercase hex id, and reads it back whole", async () => {
+    const f = files();
+    const t = clientTransport(f);
+    expect(await t.upload(new Uint8Array(3), "app-1")).toEqual({ blobId: "ab".repeat(32), size: 3 });
+    expect(f.putPart).toHaveBeenCalledOnce();
+    expect(new Uint8Array(await t.download("ab".repeat(32), "app-1"))).toEqual(new Uint8Array([1, 2, 3]));
+    expect(f.readBlob).toHaveBeenCalledWith({ blobId: "ab".repeat(32) });
+  });
+
+  it("sends a file over 16 MiB in parts, in order, named by their ids joined by +", async () => {
+    const f = files();
+    const data = new Uint8Array(MAX_PART_BYTES + 5);
+    data[MAX_PART_BYTES] = 2;
+    const res = await clientTransport(f).upload(data, "app-1");
+    expect(res).toEqual({ blobId: `${"ab".repeat(32)}+${"cd".repeat(32)}`, size: MAX_PART_BYTES + 5 });
+    expect(f.putPart.mock.calls.map(([d]) => d.byteLength)).toEqual([MAX_PART_BYTES, 5]);
+  });
+
+  it("refuses a file larger than a mesh or texture may be, before uploading", async () => {
     expect(MAX_BLOB_BYTES).toBe(49_545_216);
     expect(tooLarge(MAX_BLOB_BYTES)).toBeNull();
     expect(tooLarge(MAX_BLOB_BYTES + 1)).toContain("at most 47.25 MiB");
-    const uploadBlob = vi.fn();
-    const t = clientTransport(withRoutes({ uploadBlob, downloadBlob: vi.fn() }));
+    const f = files();
+    const t = clientTransport(f);
     await expect(t.upload(new Uint8Array(MAX_BLOB_BYTES + 1), "app-1")).rejects.toThrow("47.25 MiB");
-    expect(uploadBlob).not.toHaveBeenCalled();
+    expect(f.putPart).not.toHaveBeenCalled();
   });
 });
