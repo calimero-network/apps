@@ -1,15 +1,13 @@
 //! What Analyze with Cloud AI asks a language model, and how it reads the answers.
 //!
-//! `analyzeWithAi` turns a meeting into requests to an OpenAI-compatible chat
-//! completions endpoint: one per person (tone, emotions, profile, key points)
-//! and one for the meeting (summary and action items). Each request is one
-//! action (`aiPerson`, `aiSummary`), so it runs outside the log with its own
-//! time budget; its answer is saved through a method only the app's own
-//! actions reach. The endpoint must be declared under the release's
-//! `outbound`, with the key bound to its `authorization` header, so the node
-//! attaches the key and the app never holds it. Until the organization approves
-//! the endpoint, or while the deployment has no key, the node refuses each
-//! request and its starter gets `ActionFailed` with the reason.
+//! `analyzeWithAi` turns a meeting into chat-completions requests: one per
+//! person (tone, emotions, profile, key points) and one for the meeting
+//! (summary and action items). Each request is one action (`aiPerson`,
+//! `aiSummary`) that hands it to the workspace's Private Inference
+//! (`uses.inference` in Cargo.toml), which sends it with Calimero's key: this
+//! app declares no outbound host and holds no key. The answer comes back
+//! through the `aiAnswered` callback, and is saved through a method only the
+//! app's own actions reach.
 //!
 //! Everything here is pure, so it is tested on the host.
 
@@ -18,11 +16,25 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-/// The chat completions endpoint the manifest declares under `outbound` (Cargo.toml).
-pub const AI_ENDPOINT: &str = "https://cloud-api.near.ai/v1/chat/completions";
+/// The models Cloud AI may be asked for, each one Private Inference offers
+/// (its `res/models.json`): the workspace's endpoint allows exactly these
+/// (`setModelsFromUnit`). The first is the default for a lens: a 1M-token
+/// context, quick and inexpensive.
+pub const CLOUD_MODELS: [&str; 4] = [
+    "z-ai/glm-5.3-flash",
+    "Qwen/Qwen3.8-27B",
+    "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+    "Qwen/Qwen3.6-35B-A3B-FP8",
+];
 
-/// The most transcript text one request carries, in bytes. The node takes a
-/// request body of at most 64 KiB; the instructions and JSON around the text
+/// Whether Cloud AI may be asked `model`.
+#[must_use]
+pub fn cloud_model(model: &str) -> bool {
+    CLOUD_MODELS.contains(&model)
+}
+
+/// The most transcript text one request carries, in bytes. Private Inference
+/// takes at most 64 KiB of messages; the instructions and JSON around the text
 /// need the rest.
 pub const MAX_AI_TEXT: usize = 48 * 1024;
 
@@ -235,7 +247,9 @@ impl People {
     }
 }
 
-/// A chat completions request body: the instructions, then `text`, answered as one JSON object.
+/// A chat-completions request, as Private Inference's `complete` takes it: the
+/// instructions, then `text`. Private Inference takes no `response_format`, so
+/// the instructions ask for one JSON object and the parsers read it from prose.
 #[must_use]
 pub fn request_body(model: &str, instructions: &str, text: &str) -> Vec<u8> {
     request_body_with(model, instructions, text, MAX_AI_ANSWER_TOKENS)
@@ -250,7 +264,6 @@ pub fn request_body_with(model: &str, instructions: &str, text: &str, max_tokens
             { "role": "system", "content": instructions },
             { "role": "user", "content": text },
         ],
-        "response_format": { "type": "json_object" },
         "max_tokens": max_tokens,
         "temperature": 0.2,
     })
@@ -360,16 +373,6 @@ pub fn summary_text(transcript: &str) -> String {
 #[must_use]
 pub fn person_text(name: &str, lines: &str) -> String {
     format!("Lines said by {name}:\n{lines}")
-}
-
-/// The model's answer: the first choice's message content.
-pub fn answer_content(response: &[u8]) -> Result<String, String> {
-    let value: Value =
-        serde_json::from_slice(response).map_err(|e| format!("the answer is not JSON: {e}"))?;
-    value["choices"][0]["message"]["content"]
-        .as_str()
-        .map(str::to_owned)
-        .ok_or_else(|| "the answer has no message content".to_owned())
 }
 
 /// `content` without a model's `<think>…</think>` reasoning.
@@ -739,11 +742,14 @@ mod tests {
     }
 
     #[test]
-    fn a_request_is_json_mode_chat_with_the_text() {
+    fn a_request_is_chat_with_the_text() {
         let body: Value = serde_json::from_slice(&request_body("m", "do", "text")).unwrap();
         assert_eq!(body["model"], "m");
+        assert_eq!(body["messages"][0]["role"], "system");
         assert_eq!(body["messages"][1]["content"], "text");
-        assert_eq!(body["response_format"]["type"], "json_object");
+        // Private Inference refuses a field it does not know.
+        let keys: Vec<&String> = body.as_object().unwrap().keys().collect();
+        assert_eq!(keys, ["max_tokens", "messages", "model", "temperature"]);
         let at_limit = "x".repeat(MAX_AI_TEXT);
         assert!(request_body("m", &summary_instructions(), &at_limit).len() < 64 * 1024);
         assert!(
@@ -753,11 +759,8 @@ mod tests {
 
     #[test]
     fn answers_are_read_and_kept_to_what_is_stored() {
-        let response = json!({ "choices": [{ "message": { "content":
-            "```json\n{\"tone\":\"Curious\",\"profile\":\"Asked a lot.\",\"emotions\":[{\"label\":\"neutral\",\"share\":300},{\"label\":\"Curious\",\"share\":5000},{\"label\":\"joy\",\"share\":10}],\"keyPoints\":[\"one\",\"\",\"two\"]}\n```"
-        } }] });
-        let content = answer_content(response.to_string().as_bytes()).unwrap();
-        let p = parse_person(&content, 8, 5).unwrap();
+        let content = "```json\n{\"tone\":\"Curious\",\"profile\":\"Asked a lot.\",\"emotions\":[{\"label\":\"neutral\",\"share\":300},{\"label\":\"Curious\",\"share\":5000},{\"label\":\"joy\",\"share\":10}],\"keyPoints\":[\"one\",\"\",\"two\"]}\n```";
+        let p = parse_person(content, 8, 5).unwrap();
         assert_eq!(p.tone, "Curious");
         assert_eq!(
             p.emotions,
@@ -788,7 +791,6 @@ mod tests {
             }]
         );
         assert!(parse_summary("no json here", "").is_err());
-        assert!(answer_content(b"{}").is_err());
     }
 
     #[test]

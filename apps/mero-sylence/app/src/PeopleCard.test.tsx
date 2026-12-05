@@ -378,12 +378,13 @@ describe("useAnalyze", () => {
     act(() => listener?.({ kind: "ActionFailed", data: { actionId: "2", method: "somethingElse", reason: "x" } }));
     expect(result.current.phase).toBe("writing");
     await act(async () => {
-      listener?.({ kind: "ActionFailed", data: { actionId: "3", method: "aiSummary", reason: refused } });
+      // Failed after Cloud AI took it: told to whoever asked.
+      listener?.({ kind: "AiFailed", data: { method: "aiSummary", reason: refused, meetingId: "m1", folderId: "" } });
       await done;
     });
     expect(result.current.phase).toBe("error");
     expect(result.current.engine).toBe("cloud");
-    expect(result.current.message).toMatch(/no Cloud AI key, so nothing was sent/);
+    expect(result.current.message).toMatch(/has no key on this deployment, so nothing was sent/);
     expect(result.current.message).toMatch(/local model still works/);
     expect(listener).toBeNull();
   });
@@ -397,7 +398,7 @@ describe("Cloud AI not approved", () => {
     expect(callout.className).toMatch(/callout warn/);
     expect(within(callout).getByText("Cloud AI isn't approved yet")).toBeTruthy();
     expect(callout.textContent).toMatch(/has not approved Cloud AI for Sylence, so nothing was sent/);
-    expect(callout.textContent).toMatch(/Outbound hosts/);
+    expect(callout.textContent).toMatch(/approves Cloud AI in Calimero Cloud/);
   });
 
   it("keeps other errors as a plain error line", () => {
@@ -415,5 +416,17 @@ describe("explainAiFailure", () => {
     expect(explainAiFailure("this node's operator has not turned on outbound requests")).toMatch(/does not send requests outside/);
     expect(explainAiFailure("its signed release declares no outbound prefix")).toMatch(/not a signed release/);
     expect(explainAiFailure("the model answered 401: bad key")).toBe("Cloud AI did not answer: the model answered 401: bad key");
+  });
+
+  it("says in words why the workspace's Cloud AI refused", () => {
+    const refused = (message: string) => JSON.stringify({ code: "Refused", fields: { message } });
+    expect(explainAiFailure(refused("NotLinked: this workspace has no Cloud AI endpoint yet"))).toMatch(/isn't connected to Cloud AI yet/);
+    expect(explainAiFailure(refused("NoAccess: this workspace's Cloud AI does not let Sylence ask it"))).toMatch(/doesn't let Sylence ask it/);
+    expect(explainAiFailure(refused("OverMonthlyLimit: this workspace used its Cloud AI allowance for the month"))).toMatch(/allowance for the month/);
+    expect(explainAiFailure("RequestOverLimit: the request is larger")).toMatch(/allowance for the month/);
+    expect(explainAiFailure("ModelNotAllowed: this workspace's Cloud AI does not allow m")).toMatch(/doesn't offer the model/);
+    expect(explainAiFailure("TooLarge: Cloud AI takes at most 65536 for prompt")).toMatch(/too long/);
+    expect(explainAiFailure("expired before an answer")).toMatch(/didn't answer within a day/);
+    expect(explainAiFailure("the inference service answered 500: busy")).toBe("Cloud AI did not answer: the inference service answered 500: busy");
   });
 });

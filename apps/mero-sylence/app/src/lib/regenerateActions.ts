@@ -20,7 +20,7 @@ import type { Workspace } from "../useWorkspace";
 import { actionsToAdd, writeNotes, type ChatMessage } from "../../../extension/src/lib/notes";
 import { findActions } from "../../../extension/src/lib/actionItems";
 import type { FromInsightsWorker, ToInsightsWorker, WriterId } from "../ai/insightsProtocol";
-import { explainAiFailure } from "./analyzeWith";
+import { NO_ANSWER_YET, aiFailureOf, explainAiFailure } from "./analyzeWith";
 
 /** An action item to add: its words, who does it, and the line it came from (if known). */
 export interface NewAction {
@@ -124,7 +124,7 @@ const isSummaryAction = (method: string) => /^ai_?summary$/i.test(method);
 /**
  * Cloud AI: removes the generated items, asks the contract (`analyzeWithAi`),
  * and waits for the summary request's answer: the meeting's `MeetingChanged`
- * or a new item's `ActionChanged`. When the request fails (`ActionFailed`) or
+ * or a new item's `ActionChanged`. When the request fails (`ActionFailed`, `AiFailed`) or
  * nothing arrives in `waitMs`, the removed items are put back and it throws
  * with the reason in words.
  */
@@ -152,7 +152,8 @@ export async function regenerateWithCloudAi({
     unsubscribe = subscribe((event) => {
       if (event.kind === "MeetingChanged" && event.data.id === meetingId) resolve({ how: "answered" });
       if (event.kind === "ActionChanged" && event.data.meetingId === meetingId && !removed.has(event.data.id)) resolve({ how: "answered" });
-      if (event.kind === "ActionFailed" && isSummaryAction(event.data.method)) resolve({ how: "failed", reason: event.data.reason });
+      const failed = aiFailureOf(event);
+      if (failed && isSummaryAction(failed.method)) resolve({ how: "failed", reason: failed.reason });
     });
   });
   try {
@@ -172,7 +173,7 @@ export async function regenerateWithCloudAi({
     throw new Error(
       result.how === "failed"
         ? explainAiFailure(result.reason)
-        : "No answer from Cloud AI yet. If none arrives, the deployment may have no Cloud AI key, or the organization has not approved Cloud AI.",
+        : NO_ANSWER_YET,
     );
   } finally {
     unsubscribe?.();

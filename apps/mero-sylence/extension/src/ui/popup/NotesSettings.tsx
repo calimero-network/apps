@@ -209,8 +209,7 @@ export function NotesSettings({
                 After Stop, your workspace sends the transcript to Cloud AI,
                 which writes the summary and action items. Nothing is
                 downloaded to this laptop. Your organization's owner must
-                approve Cloud AI for Sylence (Calimero Cloud: Apps →
-                Sylence → Settings → Outbound hosts).
+                approve Cloud AI for the workspace in Calimero Cloud.
               </p>
             ) : (
               <>

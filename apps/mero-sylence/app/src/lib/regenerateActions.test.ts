@@ -175,6 +175,16 @@ describe("regenerating action items", () => {
       expect(calls.at(-1)).toEqual({ method: "addAction", args: { meetingId: "m1", text: "Send the deck", assignee: "Eve", sourceSeq: 4 } });
     });
 
+    it("says why when the request fails after Cloud AI took it", async () => {
+      const { act, calls } = contract({ analyzeWithAi: () => 2 });
+      const ev = events();
+      const done = regenerateWithCloudAi({ act, subscribe: ev.subscribe, meetingId: "m1", model: "qwen", remove: [action({ id: "old" })], waitMs: 5_000 });
+      await vi.waitFor(() => expect(calls.some((c) => c.method === "analyzeWithAi")).toBe(true));
+      ev.emit({ kind: "AiFailed", data: { method: "aiSummary", reason: "OverMonthlyLimit: used", meetingId: "m1", folderId: "" } });
+      await expect(done).rejects.toThrow(/allowance for the month/);
+      expect(calls.at(-1)!.method).toBe("addAction");
+    });
+
     it("puts the old items back when nothing answers in time", async () => {
       const { act, calls } = contract({ analyzeWithAi: () => 2 });
       const ev = events();

@@ -2,10 +2,10 @@
  * Which model writes a meeting's people insights, summary and action items:
  *
  * - `local`: models on this laptop (`useAnalyze`), the default. The transcript stays here.
- * - `cloud`: a model on Cloud AI, which the contract asks (`analyzeWithAi`). The
- *   transcript is sent there. The node sends those requests only where the organization
- *   approved the endpoint and the deployment holds a Cloud AI key; otherwise each one
- *   fails with the node's reason (`ActionFailed`), which `explainAiFailure` puts in words.
+ * - `cloud`: a model on Cloud AI, which the contract asks (`analyzeWithAi`) through the
+ *   workspace's Private Inference. The transcript is sent there. A request it refuses
+ *   fails with its reason (`ActionFailed`); one that fails after it was taken is told to
+ *   whoever asked (`AiFailed`). `explainAiFailure` puts either in words.
  *
  * The choice is kept per cluster and account in this browser.
  */
@@ -49,15 +49,49 @@ export function setAnalyzeWith(value: AnalyzeWith): void {
 /** The actions `analyzeWithAi` starts; their failures are the ones Analyze reports. */
 export const isAiAction = (method: string) => /^ai_?(person|summary)$/i.test(method);
 
+/** The text "No answer from Cloud AI yet" pages show when nothing arrived in time. */
+export const NO_ANSWER_YET =
+  "No answer from Cloud AI yet. If none arrives, Cloud AI may not be set up or approved for this workspace yet.";
+
 /**
- * What a failed Cloud AI request means, from the reason the node gave
- * (`ActionFailed.reason`): a missing key, an endpoint the organization has not
- * approved, outbound requests turned off, or the model's own error.
+ * A Cloud AI request's failure, from a workspace event: refused when it was sent
+ * (`ActionFailed`, the action's own failure) or failed after Cloud AI took it
+ * (`AiFailed`, told to whoever asked). Both name the action that sent it.
+ */
+export function aiFailureOf(event: { kind: string; data?: unknown }): { method: string; reason: string } | null {
+  if (event.kind !== "ActionFailed" && event.kind !== "AiFailed") return null;
+  const data = (event.data ?? {}) as { method?: unknown; reason?: unknown };
+  return { method: String(data.method ?? ""), reason: String(data.reason ?? "") };
+}
+
+/**
+ * What a failed Cloud AI request means, from its reason (`ActionFailed.reason` or
+ * `AiFailed.reason`): the workspace's Cloud AI endpoint missing, refusing Sylence or
+ * out of allowance, a missing key, an endpoint the organization has not approved,
+ * outbound requests turned off, or the model's own error.
  */
 export function explainAiFailure(reason: string): string {
   const r = reason.trim();
-  if (/NEAR_AI_API_KEY/.test(r) && /no value/i.test(r)) {
-    return "This deployment has no Cloud AI key, so nothing was sent. Whoever runs the deployment sets it.";
+  if (/\bNotLinked\b/.test(r)) {
+    return "This workspace isn't connected to Cloud AI yet, so nothing was sent. Updating the workspace to the latest Sylence connects it.";
+  }
+  if (/\bNoAccess\b/.test(r)) {
+    return "This workspace's Cloud AI doesn't let Sylence ask it, so nothing was sent. The workspace's owner can allow it.";
+  }
+  if (/\b(OverMonthlyLimit|RequestOverLimit)\b/.test(r)) {
+    return "This workspace has used its Cloud AI allowance for the month, so nothing was sent. Use the free local models meanwhile.";
+  }
+  if (/\b(ModelNotAllowed|ModelNotOffered|NotUnitAdmin)\b/.test(r)) {
+    return "This workspace's Cloud AI doesn't offer the model Sylence asked for, so nothing was sent.";
+  }
+  if (/\bTooLarge\b/.test(r)) {
+    return "This meeting is too long to send to Cloud AI in one request.";
+  }
+  if (/expired before an answer/i.test(r)) {
+    return "Cloud AI didn't answer within a day, so nothing was saved. Try again.";
+  }
+  if (/_API_KEY\b/.test(r) && /no value/i.test(r)) {
+    return "Cloud AI has no key on this deployment, so nothing was sent. Whoever runs the deployment sets it.";
   }
   // The server's refusal of an unpaid run.
   if (/NoCredits:/.test(r)) {
@@ -103,7 +137,7 @@ export function aiFailureNotice(message: string): { title: string; hint: string;
   if (/has not approved (Cloud AI|it yet)/.test(message)) {
     return {
       title: "Cloud AI isn't approved yet",
-      hint: "The organization's owner approves it in Calimero Cloud: Apps → Sylence → Settings → Outbound hosts. Until then, pick Local model above to analyze on this laptop.",
+      hint: "The organization's owner approves Cloud AI in Calimero Cloud, where the workspace's apps are listed. Until then, pick Local model above to analyze on this laptop.",
     };
   }
   return null;

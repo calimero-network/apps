@@ -19,6 +19,12 @@
       "id": "string",
       "meetingId": "string"
     },
+    "AiFailed": {
+      "folderId": "string",
+      "meetingId": "string",
+      "method": "string",
+      "reason": "string"
+    },
     "FolderChanged": {
       "id": "string"
     },
@@ -89,10 +95,27 @@
       "public": false,
       "returns": "FolderView"
     },
+    "aiAnswered": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Private Inference's callback: the answer to `requestId` landed (or the\nrequest failed). Starts `aiRead`, which reads and saves it. Only the\nworkspace's own Private Inference reaches it.",
+      "kind": "call",
+      "params": [
+        [
+          "requestId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
     "aiPerson": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "One person's request to the model; its answer goes to `saveAiPerson`.",
+      "doc": "One person's request to the model, handed to Cloud AI; its answer goes\nto `saveAiPerson` when it lands (`aiAnswered`).",
       "kind": "action",
       "params": [
         [
@@ -106,7 +129,7 @@
     "aiRank": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "The comparison's request to the model; its answer goes to `saveAiReport`.",
+      "doc": "The comparison's request to the model, handed to Cloud AI; its answer\ngoes to `saveAiReport` when it lands (`aiAnswered`).",
       "kind": "action",
       "params": [
         [
@@ -117,10 +140,31 @@
       "public": false,
       "returns": null
     },
+    "aiRead": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Reads an answer from Private Inference and saves it as what its request\nwas for; a failed request or an answer that does not read is reported to\nwhoever asked (`AiFailed`). Private Inference forgets it after. Started\nby `aiAnswered`, so it runs as the workspace's Private Inference, which\nthe saving methods check.",
+      "kind": "action",
+      "params": [
+        [
+          "requestId",
+          "string"
+        ],
+        [
+          "request",
+          "AiRequest"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
     "aiReview": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "One call's request to the model; its answer goes to `saveAiReview`.",
+      "doc": "One call's request to the model, handed to Cloud AI; its answer goes to\n`saveAiReview` when it lands (`aiAnswered`).",
       "kind": "action",
       "params": [
         [
@@ -134,7 +178,7 @@
     "aiSummary": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "The meeting's request to the model; its answer goes to `saveAiSummary`.",
+      "doc": "The meeting's request to the model, handed to Cloud AI; its answer goes\nto `saveAiSummary` when it lands (`aiAnswered`).",
       "kind": "action",
       "params": [
         [
@@ -148,7 +192,7 @@
     "analyzeWithAi": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Asks the model `model` about the meeting: one request per person for their\ntone, emotions, profile and key points, and one for the summary and action\nitems, each an action whose answer is saved when it arrives\n(`InsightsChanged`, `MeetingChanged`, `ActionChanged`). Answers how many\nrequests it queued. The node sends them only where the organization\napproved the endpoint (`outbound` in Cargo.toml) and the deployment holds\n`NEAR_AI_API_KEY`; otherwise each request fails and its starter gets\n`ActionFailed` with the node's reason. The recorder or the instance's owner.",
+      "doc": "Asks the model `model` on Cloud AI about the meeting: one request per\nperson for their tone, emotions, profile and key points, and one for the\nsummary and action items. Each is an action that hands the request to the\nworkspace's Private Inference; each answer is saved when it lands\n(`InsightsChanged`, `MeetingChanged`, `ActionChanged`). Answers how many\nrequests it queued. A request Private Inference refuses reaches its\nstarter as `ActionFailed`, one that fails later as `AiFailed`. `model`\nis one of the Cloud AI models. The recorder or the instance's owner.",
       "kind": "call",
       "params": [
         [
@@ -379,6 +423,28 @@
       ],
       "public": false,
       "returns": "MeetingView"
+    },
+    "failAi": {
+      "allowAction": true,
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Drops a request whose answer failed and tells whoever asked\n(`AiFailed`). Only the app's own actions reach it.",
+      "kind": "call",
+      "params": [
+        [
+          "requestId",
+          "string"
+        ],
+        [
+          "reason",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
     },
     "folderMeetings": {
       "allowSystem": false,
@@ -698,7 +764,7 @@
     "reviewWithAi": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Asks the model `model` on Cloud AI to review one call of the\ncollection: speaker `candidate`, shown as `name`, the questions they\nanswered and the criteria graded against the brief. `attitude` is the\npage's own score (emotion model and talk stats), saved as is. The\nanswer is saved as the call's review (`LensChanged`); a refused request\nreaches its starter as `ActionFailed`. `key` is the page's cache key for\nthe review. Anyone who reaches the app.",
+      "doc": "Asks the model `model` on Cloud AI to review one call of the\ncollection: speaker `candidate`, shown as `name`, the questions they\nanswered and the criteria graded against the brief. `attitude` is the\npage's own score (emotion model and talk stats), saved as is. The\nanswer is saved as the call's review (`LensChanged`); a refused request\nreaches its starter as `ActionFailed`, one that fails later as\n`AiFailed`. `key` is the page's cache key for the review. Anyone who\nreaches the app.",
       "kind": "call",
       "params": [
         [
@@ -735,17 +801,16 @@
     },
     "saveAiPerson": {
       "allowAction": true,
+      "allowApps": [
+        "*"
+      ],
       "allowSystem": false,
       "confirm": false,
-      "doc": "Saves one person the model described, replacing that person in the\nmeeting's insights. Only the app's own actions reach it, as their starter.",
+      "doc": "Saves one person the model described, replacing that person in the\nmeeting's insights. Only the app's own actions reach it, with the answer\nto `requestId`.",
       "kind": "call",
       "params": [
         [
-          "meetingId",
-          "string"
-        ],
-        [
-          "model",
+          "requestId",
           "string"
         ],
         [
@@ -758,13 +823,16 @@
     },
     "saveAiReport": {
       "allowAction": true,
+      "allowApps": [
+        "*"
+      ],
       "allowSystem": false,
       "confirm": false,
-      "doc": "Saves a comparison the model wrote. Only the app's own actions reach it, as their starter.",
+      "doc": "Saves a comparison the model wrote. Only the app's own actions reach\nit, with the answer to `requestId`.",
       "kind": "call",
       "params": [
         [
-          "folderId",
+          "requestId",
           "string"
         ],
         [
@@ -777,17 +845,16 @@
     },
     "saveAiReview": {
       "allowAction": true,
+      "allowApps": [
+        "*"
+      ],
       "allowSystem": false,
       "confirm": false,
-      "doc": "Saves a review the model wrote. Only the app's own actions reach it, as their starter.",
+      "doc": "Saves a review the model wrote. Only the app's own actions reach it,\nwith the answer to `requestId`.",
       "kind": "call",
       "params": [
         [
-          "folderId",
-          "string"
-        ],
-        [
-          "meetingId",
+          "requestId",
           "string"
         ],
         [
@@ -800,13 +867,16 @@
     },
     "saveAiSummary": {
       "allowAction": true,
+      "allowApps": [
+        "*"
+      ],
       "allowSystem": false,
       "confirm": false,
-      "doc": "Saves the summary the model wrote and adds the action items it found\nthat the meeting does not have yet. Only the app's own actions reach it,\nas their starter.",
+      "doc": "Saves the summary the model wrote and adds the action items it found\nthat the meeting does not have yet. Only the app's own actions reach\nit, with the answer to `requestId`.",
       "kind": "call",
       "params": [
         [
-          "meetingId",
+          "requestId",
           "string"
         ],
         [
@@ -1166,6 +1236,41 @@
       "public": false,
       "returns": null
     },
+    "trackAi": {
+      "allowAction": true,
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Records a request Private Inference took, with the job its answer is\nfor, as the account that asked. Only the app's own actions reach it.",
+      "kind": "call",
+      "params": [
+        [
+          "requestId",
+          "string"
+        ],
+        [
+          "method",
+          "string"
+        ],
+        [
+          "meetingId",
+          "string"
+        ],
+        [
+          "folderId",
+          "string"
+        ],
+        [
+          "model",
+          "string"
+        ],
+        [
+          "job",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
     "transcript": {
       "allowSystem": false,
       "confirm": false,
@@ -1193,6 +1298,8 @@
     "fields": {
       "accountShares": "set",
       "actions": "unorderedMap",
+      "aiLanded": "set",
+      "aiRequests": "unorderedMap",
       "audioOwner": "unorderedMap",
       "audioParts": "unorderedMap",
       "byTime": "set",
@@ -1218,6 +1325,8 @@
     "search": {
       "accountShares": [],
       "actions": [],
+      "aiLanded": [],
+      "aiRequests": [],
       "audioOwner": [],
       "audioParts": [],
       "byTime": [],
@@ -1293,6 +1402,39 @@
         [
           "assignee",
           "string"
+        ]
+      ],
+      "kind": "record"
+    },
+    "AiRequest": {
+      "fields": [
+        [
+          "method",
+          "string"
+        ],
+        [
+          "meetingId",
+          "string"
+        ],
+        [
+          "folderId",
+          "string"
+        ],
+        [
+          "model",
+          "string"
+        ],
+        [
+          "by",
+          "string"
+        ],
+        [
+          "job",
+          "string"
+        ],
+        [
+          "sentAt",
+          "u64"
         ]
       ],
       "kind": "record"

@@ -92,3 +92,212 @@ pub fn org_of(scenario: &Path) -> Org {
         .guests(names("guests"))
         .teams(teams)
 }
+
+/// The app id the harness gives the workspace's Private Inference.
+pub const INFERENCE: &str = "inference-app";
+
+/// The fields Private Inference's `complete` takes (`ChatRequest`, which refuses others).
+const CHAT_FIELDS: [&str; 8] = [
+    "model",
+    "messages",
+    "max_tokens",
+    "temperature",
+    "tools",
+    "tool_choice",
+    "stream",
+    "callback",
+];
+
+/// What the model answers a request with: its text, or why the request failed.
+pub type Answer = Result<String, String>;
+
+#[derive(Default)]
+struct Endpoint {
+    /// The models the endpoint allows (`setModelsFromUnit`).
+    models: Vec<String>,
+    /// What `complete` refuses with next, as `{ code, fields }`.
+    refuse: Option<Value>,
+    next: u32,
+    /// Requests taken and not yet answered, oldest first.
+    queued: Vec<(String, Value)>,
+    /// Requests answered: done with text, or failed.
+    answers: std::collections::BTreeMap<String, (String, Answer)>,
+    /// Every request `complete` took, as Sylence wrote it.
+    requests: Vec<Value>,
+    /// Who set the models, and which.
+    model_sets: Vec<Vec<String>>,
+    forgotten: Vec<String>,
+}
+
+/// A stand-in for the workspace's Private Inference that keeps its contract:
+/// `complete` checks the request as `ChatRequest` does (no unknown field, a
+/// callback only from an app), refuses a model it does not allow with
+/// `ModelNotAllowed`, and answers a request id; `result` answers the
+/// requester's `Completion`; `setModelsFromUnit` and `forget` as documented.
+/// [`FakeInference::land`] answers what it holds and calls the callback, as
+/// Private Inference does when an answer lands.
+#[derive(Clone, Default)]
+pub struct FakeInference {
+    inner: std::sync::Arc<std::sync::Mutex<Endpoint>>,
+}
+
+impl FakeInference {
+    /// Links `t`'s `inference` to the stand-in and answers its calls there.
+    pub fn install(t: &mut TestApp) -> Self {
+        let me = Self::default();
+        t.link("inference", Some(INFERENCE));
+        let handler = me.clone();
+        t.mock_app(INFERENCE, move |c: &calimero_sdk::testing::OtherAppCall| {
+            handler.answer(&c.method, &c.args)
+        });
+        me
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Endpoint> {
+        self.inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// `complete` refuses with `code` and `fields` until [`FakeInference::accept`].
+    pub fn refuse(&self, code: &str, fields: Value) {
+        self.lock().refuse = Some(serde_json::json!({ "code": code, "fields": fields }));
+    }
+
+    pub fn accept(&self) {
+        self.lock().refuse = None;
+    }
+
+    pub fn requests(&self) -> Vec<Value> {
+        self.lock().requests.clone()
+    }
+
+    pub fn model_sets(&self) -> Vec<Vec<String>> {
+        self.lock().model_sets.clone()
+    }
+
+    pub fn forgotten(&self) -> Vec<String> {
+        self.lock().forgotten.clone()
+    }
+
+    pub fn queued(&self) -> usize {
+        self.lock().queued.len()
+    }
+
+    fn answer(&self, method: &str, args: &Value) -> Result<Value, Value> {
+        use serde_json::json;
+        let mut e = self.lock();
+        let id = || args["requestId"].as_str().unwrap_or_default().to_owned();
+        match method {
+            "complete" => {
+                if let Some(refusal) = e.refuse.clone() {
+                    return Err(refusal);
+                }
+                let request = args["request"].clone();
+                let object = request.as_object().ok_or_else(|| bad("not an object"))?;
+                if let Some(k) = object.keys().find(|k| !CHAT_FIELDS.contains(&k.as_str())) {
+                    return Err(bad(&format!("unknown field `{k}`")));
+                }
+                if request["stream"] == json!(true) {
+                    return Err(bad("stream is not supported"));
+                }
+                let model = request["model"].as_str().unwrap_or_default().to_owned();
+                if !e.models.contains(&model) {
+                    return Err(json!({ "code": "ModelNotAllowed", "fields": { "model": model } }));
+                }
+                e.next += 1;
+                let id = format!("req-{}", e.next);
+                e.requests.push(request.clone());
+                e.queued.push((id.clone(), request));
+                Ok(json!(id))
+            }
+            "result" => {
+                let id = id();
+                if let Some((model, answer)) = e.answers.get(&id) {
+                    let (status, answer, error) = match answer {
+                        Ok(text) => (
+                            "done",
+                            json!({ "message": { "role": "assistant", "content": text },
+                                    "finish_reason": "stop",
+                                    "usage": { "prompt_tokens": 10, "completion_tokens": 20, "total_tokens": 30 } }),
+                            Value::Null,
+                        ),
+                        Err(why) => ("failed", Value::Null, json!(why)),
+                    };
+                    return Ok(json!({ "requestId": id, "model": model, "status": status,
+                                      "answer": answer, "error": error, "createdAt": "0", "action": null }));
+                }
+                if let Some((_, r)) = e.queued.iter().find(|(q, _)| *q == id) {
+                    return Ok(
+                        json!({ "requestId": id, "model": r["model"], "status": "pending",
+                                      "answer": null, "error": null, "createdAt": "0", "action": null }),
+                    );
+                }
+                Err(json!({ "code": "NoSuchRequest", "fields": { "requestId": id } }))
+            }
+            "forget" => {
+                let id = id();
+                e.answers.remove(&id);
+                e.forgotten.push(id);
+                Ok(Value::Null)
+            }
+            "setModelsFromUnit" => {
+                let models: Vec<String> = serde_json::from_value(args["models"].clone())
+                    .map_err(|err| bad(&err.to_string()))?;
+                e.model_sets.push(models.clone());
+                e.models = models;
+                Ok(Value::Null)
+            }
+            other => Err(json!({ "code": "UnknownMethod", "fields": { "method": other } })),
+        }
+    }
+
+    /// Answers every queued request with `model(request)` and tells Sylence,
+    /// as Private Inference does when an answer lands: the callback, then the
+    /// actions it starts. Their results.
+    pub fn land(
+        &self,
+        t: &mut TestApp,
+        model: impl Fn(&Value) -> Answer,
+    ) -> Vec<Result<Value, calimero_sdk::testing::Failure>> {
+        let landed: Vec<(String, String)> = {
+            let mut e = self.lock();
+            let queued = std::mem::take(&mut e.queued);
+            queued
+                .into_iter()
+                .map(|(id, request)| {
+                    let callback = request["callback"].as_str().unwrap_or_default().to_owned();
+                    let name = request["model"].as_str().unwrap_or_default().to_owned();
+                    e.answers.insert(id.clone(), (name, model(&request)));
+                    (id, callback)
+                })
+                .collect()
+        };
+        for (id, callback) in landed {
+            assert_eq!(callback, "aiAnswered", "Sylence names its callback");
+            t.deliver(INFERENCE, &callback, serde_json::json!({ "requestId": id }))
+                .unwrap_or_else(|e| panic!("callback {id}: {e:?}"));
+        }
+        t.run_started_actions()
+    }
+}
+
+fn bad(reason: &str) -> Value {
+    serde_json::json!({ "code": "BadMessage", "fields": { "reason": reason } })
+}
+
+/// The instructions of a chat request (its system message).
+pub fn instructions(request: &Value) -> &str {
+    request["messages"][0]["content"]
+        .as_str()
+        .unwrap_or_default()
+}
+
+/// The `AiFailed` events `account` was told.
+pub fn ai_failures(t: &TestApp, account: &str) -> Vec<Value> {
+    t.events_for(account)
+        .into_iter()
+        .filter(|(name, _)| name == "AiFailed")
+        .map(|(_, data)| data)
+        .collect()
+}

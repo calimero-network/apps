@@ -379,7 +379,8 @@ describe("a Cloud AI run", () => {
       },
       lensReviews: () => [],
       rankWithAi: () => {
-        setTimeout(() => fake.emit({ kind: "ActionFailed", data: { method: "aiRank", reason: "NotApproved: x" } } as AppEvent), 0);
+        // Failed after Cloud AI took it.
+        setTimeout(() => fake.emit({ kind: "AiFailed", data: { method: "aiRank", reason: "NotApproved: x", meetingId: "", folderId: "f1" } } as AppEvent), 0);
         return null;
       },
       saveReport: (args) => ({ ...(args.report as object), order: [], updatedBy: "bob", updatedAt: "1" }),

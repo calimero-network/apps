@@ -1409,11 +1409,12 @@ fn only_the_recorder_or_the_owner_names_lines_and_at_most_500_a_call() {
     assert_eq!(code(over), "Invalid");
 }
 
+/// The Cloud AI model the tests ask for.
+const MODEL: &str = "Qwen/Qwen3.6-35B-A3B-FP8";
+
 /// The model's answer to a request: a person when it was asked about one, else the meeting.
-fn model_answer(req: &calimero_sdk::testing::HttpRequest) -> calimero_sdk::testing::HttpResponse {
-    let body: Value = serde_json::from_slice(&req.body).expect("a JSON request");
-    let asked = body["messages"][0]["content"].as_str().unwrap_or_default();
-    let content = if asked.contains("one participant") {
+fn model_answer(request: &Value) -> common::Answer {
+    let content = if common::instructions(request).contains("one participant") {
         json!({ "tone": "curious", "profile": "Asked about the launch date.",
                 "emotions": [{ "label": "curious", "share": 700 }, { "label": "joy", "share": 300 }],
                 "keyPoints": ["Launch on Friday"] })
@@ -1421,42 +1422,69 @@ fn model_answer(req: &calimero_sdk::testing::HttpRequest) -> calimero_sdk::testi
         json!({ "summary": "The team agreed to launch on Friday.",
                 "actions": [{ "text": "Send the deck", "assignee": "Eve" }] })
     };
-    calimero_sdk::testing::HttpResponse {
-        status: 200,
-        headers: vec![("content-type".into(), "application/json".into())],
-        body: json!({ "choices": [{ "message": { "content": content.to_string() } }] })
-            .to_string()
-            .into_bytes(),
+    Ok(content.to_string())
+}
+
+fn sent(results: Vec<Result<Value, Failure>>) {
+    for result in results {
+        result.expect("each request handed to Cloud AI");
     }
 }
 
 #[test]
-fn a_model_analyzes_a_meeting_and_its_answers_are_saved() {
+fn a_model_analyzes_a_meeting_through_private_inference_and_its_answers_are_saved() {
     let mut t = app();
+    let ai = common::FakeInference::install(&mut t);
     let id = start(&mut t, "bob", "Launch sync");
     let mut eve = seg(0, "others", "When do we launch?");
     eve["name"] = json!("Eve Parker");
     let mut john = seg(1, "others", "Friday. Eve, can you send the deck?");
     john["name"] = json!("John");
     append(&mut t, "bob", &id, vec![eve, john]);
-    t.mock_http("cloud-api.near.ai", model_answer);
 
-    // Only the recorder or the owner starts it; one request per person and one for the meeting.
+    // Only the recorder or the owner starts it, with a Cloud AI model.
     let refused = t
         .as_("cy")
-        .call("analyzeWithAi", json!({ "meetingId": id, "model": "m" }));
+        .call("analyzeWithAi", json!({ "meetingId": id, "model": MODEL }));
     assert_eq!(code(refused), "Forbidden");
+    let unknown = t
+        .as_("bob")
+        .call("analyzeWithAi", json!({ "meetingId": id, "model": "m" }));
+    assert_eq!(code(unknown), "Invalid");
+    // One request per person and one for the meeting.
     let queued = call(
         &mut t,
         "bob",
         "analyzeWithAi",
-        json!({ "meetingId": id, "model": "m" }),
+        json!({ "meetingId": id, "model": MODEL }),
     );
     assert_eq!(queued, json!(3));
-    for result in t.run_started_actions() {
-        result.expect("each request answered and saved");
-    }
+    sent(t.run_started_actions());
 
+    // The endpoint had no model allowed: Sylence, its admin, allowed its own once.
+    assert_eq!(
+        ai.model_sets(),
+        [vec![
+            "z-ai/glm-5.3-flash",
+            "Qwen/Qwen3.8-27B",
+            "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+            "Qwen/Qwen3.6-35B-A3B-FP8",
+        ]]
+    );
+    let requests = ai.requests();
+    assert_eq!(requests.len(), 3);
+    for r in &requests {
+        assert_eq!(r["model"], MODEL);
+        assert_eq!(r["callback"], "aiAnswered");
+        assert_eq!(r["max_tokens"], 1_500);
+        assert_eq!(r["messages"][0]["role"], "system");
+        assert_eq!(r["messages"][1]["role"], "user");
+    }
+    // Nothing is saved before the answers land.
+    let insights = view(&mut t, "bob", "insights", json!({ "meetingId": id }));
+    assert_eq!(insights, Value::Null);
+
+    sent(ai.land(&mut t, model_answer));
     let insights = view(&mut t, "bob", "insights", json!({ "meetingId": id }));
     let mut labels: Vec<&str> = insights["people"]
         .as_array()
@@ -1473,7 +1501,8 @@ fn a_model_analyzes_a_meeting_and_its_answers_are_saved() {
         eve["emotions"],
         json!([{ "label": "curious", "share": 700 }])
     );
-    assert_eq!(insights["model"], "m");
+    assert_eq!(insights["model"], MODEL);
+    assert_eq!(insights["updatedBy"], "bob");
 
     let meeting = view(&mut t, "bob", "getMeeting", json!({ "meetingId": id }));
     assert_eq!(meeting["summary"], "The team agreed to launch on Friday.");
@@ -1481,58 +1510,143 @@ fn a_model_analyzes_a_meeting_and_its_answers_are_saved() {
     assert_eq!(actions.as_array().unwrap().len(), 1);
     assert_eq!(actions[0]["text"], "Send the deck");
     assert_eq!(actions[0]["assignee"], "Eve");
+    assert_eq!(actions[0]["createdBy"], "bob");
+    // Each answer read is forgotten at Private Inference.
+    assert_eq!(ai.forgotten().len(), 3);
 
-    // Asked again, the same action item is not added twice.
+    // Regenerated, the same action item is not added twice, and the models are set once.
     call(
         &mut t,
         "bob",
         "analyzeWithAi",
-        json!({ "meetingId": id, "model": "m" }),
+        json!({ "meetingId": id, "model": MODEL }),
     );
-    for result in t.run_started_actions() {
-        result.expect("answered again");
-    }
+    sent(t.run_started_actions());
+    sent(ai.land(&mut t, model_answer));
     let actions = view(&mut t, "bob", "listActions", json!({ "meetingId": id }));
     assert_eq!(actions.as_array().unwrap().len(), 1);
+    assert_eq!(ai.model_sets().len(), 1);
+    assert!(common::ai_failures(&t, "bob").is_empty());
 
-    // No client writes an answer itself.
+    // No client writes an answer itself, and no other app answers for Cloud AI.
     let forged = t.as_("bob").call(
         "saveAiSummary",
-        json!({ "meetingId": id, "summary": "forged", "actions": [] }),
+        json!({ "requestId": "req-1", "summary": "forged", "actions": [] }),
     );
     assert_eq!(code(forged), "Forbidden");
+    let other = t.deliver("other-app", "aiAnswered", json!({ "requestId": "req-1" }));
+    assert_eq!(code(other), "Forbidden");
+    let other = t.deliver(
+        "other-app",
+        "failAi",
+        json!({ "requestId": "req-1", "reason": "x" }),
+    );
+    assert_eq!(code(other), "Forbidden");
 }
 
 #[test]
-fn a_model_error_saves_nothing() {
+fn private_inference_refusals_reach_the_starter_and_save_nothing() {
     let mut t = app();
     let id = start(&mut t, "bob", "Launch sync");
     append(&mut t, "bob", &id, vec![seg(0, "you", "Hello")]);
-    t.mock_http("cloud-api.near.ai", |_| {
-        calimero_sdk::testing::HttpResponse {
-            status: 401,
-            headers: Vec::new(),
-            body: b"{\"error\":\"no key\"}".to_vec(),
-        }
-    });
+
+    // No endpoint linked (an instance made before Sylence used Private Inference).
     call(
         &mut t,
         "bob",
         "analyzeWithAi",
-        json!({ "meetingId": id, "model": "m" }),
+        json!({ "meetingId": id, "model": MODEL }),
     );
     for result in t.run_started_actions() {
-        let failure = format!(
-            "{:?}",
-            result.expect_err("the model's error ends the action")
-        );
-        assert!(failure.contains("401"), "{failure}");
+        let failure = format!("{:?}", result.expect_err("no endpoint, no request"));
+        assert!(failure.contains("NotLinked"), "{failure}");
     }
+
+    let ai = common::FakeInference::install(&mut t);
+    for (code, fields) in [
+        ("NoAccess", json!({})),
+        (
+            "OverMonthlyLimit",
+            json!({ "limit": "1000", "used": "900", "reserved": "200" }),
+        ),
+    ] {
+        ai.refuse(code, fields);
+        call(
+            &mut t,
+            "bob",
+            "analyzeWithAi",
+            json!({ "meetingId": id, "model": MODEL }),
+        );
+        for result in t.run_started_actions() {
+            let failure = format!("{:?}", result.expect_err("refused at Private Inference"));
+            assert!(failure.contains(code), "{failure}");
+        }
+    }
+    ai.accept();
+    assert_eq!(ai.queued(), 0);
+
+    // Taken, then failed at the provider, or answered with what does not read:
+    // whoever asked hears it (`AiFailed`), and nothing is saved.
+    call(
+        &mut t,
+        "bob",
+        "analyzeWithAi",
+        json!({ "meetingId": id, "model": MODEL }),
+    );
+    sent(t.run_started_actions());
+    sent(ai.land(&mut t, |_| {
+        Err("the inference service answered 401: no key".to_owned())
+    }));
+    let failures = common::ai_failures(&t, "bob");
+    assert_eq!(failures.len(), 2, "{failures:?}");
+    let mut methods: Vec<&str> = failures
+        .iter()
+        .map(|f| f["method"].as_str().unwrap())
+        .collect();
+    methods.sort_unstable();
+    assert_eq!(methods, ["aiPerson", "aiSummary"]);
+    assert!(failures
+        .iter()
+        .all(|f| f["reason"].as_str().unwrap().contains("401") && f["meetingId"] == id.as_str()));
+    // Told to whoever asked only.
+    assert!(common::ai_failures(&t, "cy").is_empty());
+
+    call(
+        &mut t,
+        "bob",
+        "analyzeWithAi",
+        json!({ "meetingId": id, "model": MODEL }),
+    );
+    sent(t.run_started_actions());
+    sent(ai.land(&mut t, |_| Ok("I cannot help with that.".to_owned())));
+    assert_eq!(common::ai_failures(&t, "bob").len(), 4);
     let insights = view(&mut t, "bob", "insights", json!({ "meetingId": id }));
     assert_eq!(insights, Value::Null);
+    let meeting = view(&mut t, "bob", "getMeeting", json!({ "meetingId": id }));
+    assert_eq!(meeting["summary"], "");
+
     let empty = start(&mut t, "bob", "Empty");
-    let none = t
-        .as_("bob")
-        .call("analyzeWithAi", json!({ "meetingId": empty, "model": "m" }));
+    let none = t.as_("bob").call(
+        "analyzeWithAi",
+        json!({ "meetingId": empty, "model": MODEL }),
+    );
     assert_eq!(code(none), "Refused");
+}
+
+#[test]
+fn an_answer_for_a_deleted_meeting_is_reported_not_saved() {
+    let mut t = app();
+    let ai = common::FakeInference::install(&mut t);
+    let id = start(&mut t, "bob", "Gone soon");
+    append(&mut t, "bob", &id, vec![seg(0, "you", "Hello")]);
+    call(
+        &mut t,
+        "bob",
+        "analyzeWithAi",
+        json!({ "meetingId": id, "model": MODEL }),
+    );
+    sent(t.run_started_actions());
+    call(&mut t, "bob", "deleteMeeting", json!({ "meetingId": id }));
+    sent(ai.land(&mut t, model_answer));
+    assert_eq!(common::ai_failures(&t, "bob").len(), 2);
 }
