@@ -47,7 +47,13 @@ fn the_release_uses_private_inference_and_declares_no_provider() {
     // The lock and the vendored ABI agree with the declaration.
     let refs = calimero_app_build::uses::check(&dir()).expect("calimero.lock and calimero/abi");
     let abi = &refs[0].abi;
-    for m in ["complete", "result", "forget", "setModelsFromUnit"] {
+    for m in [
+        "complete",
+        "transcribe",
+        "result",
+        "forget",
+        "setModelsFromUnit",
+    ] {
         assert!(abi.methods.contains_key(m), "the vendored ABI has {m}");
     }
 

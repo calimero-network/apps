@@ -66,12 +66,12 @@ egress = true
 
 # Cloud AI: Calimero's Private Inference, created with each workspace. Sylence is its
 # admin (`env::unit_of`): it allows the models it asks for with `setModelsFromUnit`, and
-# calls `complete` and `forget` as itself, naming `aiAnswered` as the callback. Sylence
+# calls `complete`, `transcribe` and `forget` as itself, naming `aiAnswered` as the callback. Sylence
 # declares no outbound host and holds no key; Private Inference sends the requests.
 # `meroctl app uses update inference --from <its ABI, crate or .mpk>` pins it in
 # calimero.lock and vendors its ABI under calimero/abi/; `meroctl app pack` checks both.
 [package.metadata.calimero.uses]
-inference = { package = "com.calimero.private-inference", range = ">=0.1.7, <0.2", mode = "create" }
+inference = { package = "com.calimero.private-inference", range = ">=0.1.8, <0.2", mode = "create" }
 
 # Standalone: excluded from the root workspace (root Cargo.toml), its own Cargo.lock.
 [workspace]

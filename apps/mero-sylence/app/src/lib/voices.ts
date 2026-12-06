@@ -39,10 +39,10 @@ export function canTellVoices(meeting: { audio: unknown } | null | undefined, li
 
 /**
  * Each unnamed line named after the voice that overlaps it most, the voices
- * numbered by who spoke first: "Voice 1", "Voice 2", … A line no voice reaches
- * (silence, or no turns at all) is left as it was.
+ * numbered by who spoke first: "Voice 1", "Voice 2", … (`prefix` 1, 2, …). A
+ * line no voice reaches (silence, or no turns at all) is left as it was.
  */
-export function voiceNames(lines: readonly VoiceLine[], turns: readonly Turn[]): { seq: number; name: string }[] {
+export function voiceNames(lines: readonly VoiceLine[], turns: readonly Turn[], prefix = "Voice"): { seq: number; name: string }[] {
   const unnamed = [...unnamedLines(lines)].sort((a, b) => a.startMs - b.startMs);
   if (!unnamed.length || !turns.length) return [];
   const spoken = assignSpeakers(
@@ -54,7 +54,7 @@ export function voiceNames(lines: readonly VoiceLine[], turns: readonly Turn[]):
   spoken.forEach((s, i) => {
     if (s.speakerIndex < 0) return;
     if (!order.has(s.speakerIndex)) order.set(s.speakerIndex, order.size + 1);
-    out.push({ seq: unnamed[i]!.seq, name: `Voice ${order.get(s.speakerIndex)}` });
+    out.push({ seq: unnamed[i]!.seq, name: `${prefix} ${order.get(s.speakerIndex)}` });
   });
   return out;
 }

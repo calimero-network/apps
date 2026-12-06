@@ -158,6 +158,16 @@ export interface PersonInsight {
   keyPoints: string[];
 }
 
+/** The app type `PieceView`. */
+export interface PieceView {
+  index: number;
+  startMs: number;
+  status: string;
+  reason: string;
+  lines: number;
+  actionId: string;
+}
+
 /** The app type `Quote`. */
 export interface Quote {
   seq: number;
@@ -477,6 +487,13 @@ export interface NameSegmentsArgs {
   names: SegmentName[];
 }
 
+/** The arguments of `onActionFailed`. */
+export interface OnActionFailedArgs {
+  actionId: string;
+  method: string;
+  reason: string;
+}
+
 /** The arguments of `rankWithAi`. */
 export interface RankWithAiArgs {
   folderId: string;
@@ -631,6 +648,22 @@ export interface StopSharingArgs {
   shareId: string;
 }
 
+/** The arguments of `transcribePiece`. */
+export interface TranscribePieceArgs {
+  meetingId: string;
+  index: number;
+  startMs: number;
+  mime: string;
+  audio: string;
+  language: string;
+}
+
+/** The arguments of `transcribing`. */
+export interface TranscribingArgs {
+  meetingId: string;
+  fromIndex: number;
+}
+
 /** The arguments of `transcript`. */
 export interface TranscriptArgs {
   meetingId: string;
@@ -703,6 +736,13 @@ export interface MeetingChangedEvent {
   id: string;
 }
 
+/** The fields of the event `PieceDone`. */
+export interface PieceDoneEvent {
+  index: number;
+  lines: number;
+  meetingId: string;
+}
+
 /** The fields of the event `ShareLinkChanged`. */
 export interface ShareLinkChangedEvent {
   enabled: boolean;
@@ -729,6 +769,7 @@ export type AppEvent =
   | { kind: 'InsightsChanged'; data: InsightsChangedEvent }
   | { kind: 'LensChanged'; data: LensChangedEvent }
   | { kind: 'MeetingChanged'; data: MeetingChangedEvent }
+  | { kind: 'PieceDone'; data: PieceDoneEvent }
   | { kind: 'ShareLinkChanged'; data: ShareLinkChangedEvent }
   | { kind: 'SharesChanged'; data: SharesChangedEvent }
   | { kind: 'TranscriptChanged'; data: TranscriptChangedEvent };
@@ -903,6 +944,8 @@ export interface MeroSylenceApi {
   myAccount(options?: ViewOptions): Promise<string>;
   /** call `nameSegments`. */
   nameSegments(args: NameSegmentsArgs, options?: CallOptions): Promise<number>;
+  /** call `onActionFailed`. */
+  onActionFailed(args: OnActionFailedArgs, options?: CallOptions): Promise<null>;
   /** view `openActions`. */
   openActions(options?: ViewOptions): Promise<ActionView[]>;
   /** call `rankWithAi`. */
@@ -955,6 +998,10 @@ export interface MeroSylenceApi {
   startMeeting(args: StartMeetingArgs, options?: CallOptions): Promise<string>;
   /** call `stopSharing`. */
   stopSharing(args: StopSharingArgs, options?: CallOptions): Promise<null>;
+  /** call `transcribePiece`. */
+  transcribePiece(args: TranscribePieceArgs, options?: CallOptions): Promise<string>;
+  /** view `transcribing`. */
+  transcribing(args: TranscribingArgs, options?: ViewOptions): Promise<PieceView[]>;
   /** view `transcript`. */
   transcript(args: TranscriptArgs, options?: ViewOptions): Promise<TranscriptPage>;
   /** The app's events from log index `from`, then live, until `signal` aborts. */
@@ -1022,6 +1069,8 @@ export interface MeroSylenceRawApi {
   myAccount(options?: ViewOptions): Promise<ViewAnswer<string>>;
   /** call `nameSegments`. */
   nameSegments(args: NameSegmentsArgs, options?: CallOptions): Promise<CallAnswer<number>>;
+  /** call `onActionFailed`. */
+  onActionFailed(args: OnActionFailedArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** view `openActions`. */
   openActions(options?: ViewOptions): Promise<ViewAnswer<ActionView[]>>;
   /** call `rankWithAi`. */
@@ -1074,6 +1123,10 @@ export interface MeroSylenceRawApi {
   startMeeting(args: StartMeetingArgs, options?: CallOptions): Promise<CallAnswer<string>>;
   /** call `stopSharing`. */
   stopSharing(args: StopSharingArgs, options?: CallOptions): Promise<CallAnswer<null>>;
+  /** call `transcribePiece`. */
+  transcribePiece(args: TranscribePieceArgs, options?: CallOptions): Promise<CallAnswer<string>>;
+  /** view `transcribing`. */
+  transcribing(args: TranscribingArgs, options?: ViewOptions): Promise<ViewAnswer<PieceView[]>>;
   /** view `transcript`. */
   transcript(args: TranscriptArgs, options?: ViewOptions): Promise<ViewAnswer<TranscriptPage>>;
 }
@@ -1125,6 +1178,7 @@ export class MeroSylenceClient<T extends AppCallTransport = AppTransport> implem
       meetingFolders: (args, options = {}) => this.#view<string[]>('meetingFolders', args, options),
       myAccount: (options = {}) => this.#view<string>('myAccount', {}, options),
       nameSegments: (args, options = {}) => this.#call<number>('nameSegments', args, options),
+      onActionFailed: (args, options = {}) => this.#call<null>('onActionFailed', args, options),
       openActions: (options = {}) => this.#view<ActionView[]>('openActions', {}, options),
       rankWithAi: (args, options = {}) => this.#call<null>('rankWithAi', args, options),
       recordingsLeft: (options = {}) => this.#view<number>('recordingsLeft', {}, options),
@@ -1151,6 +1205,8 @@ export class MeroSylenceClient<T extends AppCallTransport = AppTransport> implem
       sharedLines: (args, options = {}) => this.#view<SharedLine[]>('sharedLines', args, options),
       startMeeting: (args, options = {}) => this.#call<string>('startMeeting', args, options),
       stopSharing: (args, options = {}) => this.#call<null>('stopSharing', args, options),
+      transcribePiece: (args, options = {}) => this.#call<string>('transcribePiece', args, options),
+      transcribing: (args, options = {}) => this.#view<PieceView[]>('transcribing', args, options),
       transcript: (args, options = {}) => this.#view<TranscriptPage>('transcript', args, options),
     };
   }
@@ -1358,6 +1414,11 @@ export class MeroSylenceClient<T extends AppCallTransport = AppTransport> implem
     return (await this.#call<number>('nameSegments', args, options)).result;
   }
 
+  /** call `onActionFailed`. */
+  async onActionFailed(args: OnActionFailedArgs, options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('onActionFailed', args, options)).result;
+  }
+
   /** view `openActions`. */
   async openActions(options: ViewOptions = {}): Promise<ActionView[]> {
     return (await this.#view<ActionView[]>('openActions', {}, options)).result;
@@ -1486,6 +1547,16 @@ export class MeroSylenceClient<T extends AppCallTransport = AppTransport> implem
   /** call `stopSharing`. */
   async stopSharing(args: StopSharingArgs, options: CallOptions = {}): Promise<null> {
     return (await this.#call<null>('stopSharing', args, options)).result;
+  }
+
+  /** call `transcribePiece`. */
+  async transcribePiece(args: TranscribePieceArgs, options: CallOptions = {}): Promise<string> {
+    return (await this.#call<string>('transcribePiece', args, options)).result;
+  }
+
+  /** view `transcribing`. */
+  async transcribing(args: TranscribingArgs, options: ViewOptions = {}): Promise<PieceView[]> {
+    return (await this.#view<PieceView[]>('transcribing', args, options)).result;
   }
 
   /** view `transcript`. */

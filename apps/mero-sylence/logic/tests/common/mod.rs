@@ -108,7 +108,21 @@ const CHAT_FIELDS: [&str; 8] = [
     "callback",
 ];
 
+/// The fields Private Inference's `transcribe` takes (`TranscribeRequest`).
+const TRANSCRIBE_FIELDS: [&str; 4] = ["audio", "mime", "language", "callback"];
+/// The content types `transcribe` takes.
+const TRANSCRIBE_TYPES: [&str; 5] = [
+    "audio/webm",
+    "audio/ogg",
+    "audio/wav",
+    "audio/mpeg",
+    "audio/mp4",
+];
+/// The model Private Inference names on a transcript.
+pub const SPEECH_MODEL: &str = "openai/whisper-large-v3";
+
 /// What the model answers a request with: its text, or why the request failed.
+/// A transcript is its JSON (`{ text, segments, duration }`).
 pub type Answer = Result<String, String>;
 
 #[derive(Default)]
@@ -211,9 +225,53 @@ impl FakeInference {
                 e.queued.push((id.clone(), request));
                 Ok(json!(id))
             }
+            "transcribe" => {
+                if let Some(refusal) = e.refuse.clone() {
+                    return Err(refusal);
+                }
+                let request = args["request"].clone();
+                let object = request.as_object().ok_or_else(|| bad("not an object"))?;
+                if let Some(k) = object
+                    .keys()
+                    .find(|k| !TRANSCRIBE_FIELDS.contains(&k.as_str()))
+                {
+                    return Err(bad(&format!("unknown field `{k}`")));
+                }
+                let audio = request["audio"].as_str().unwrap_or_default();
+                let base64url = audio
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+                if audio.is_empty() || !base64url || audio.len() > 327_680 {
+                    return Err(bad("audio must be 1 to 240 KiB of base64url"));
+                }
+                if !TRANSCRIBE_TYPES.contains(&request["mime"].as_str().unwrap_or_default()) {
+                    return Err(bad("mime is not one transcribe takes"));
+                }
+                e.next += 1;
+                let id = format!("req-{}", e.next);
+                e.requests.push(request.clone());
+                let mut queued = request;
+                queued["model"] = json!(SPEECH_MODEL);
+                e.queued.push((id.clone(), queued));
+                Ok(json!(id))
+            }
             "result" => {
                 let id = id();
                 if let Some((model, answer)) = e.answers.get(&id) {
+                    if model == SPEECH_MODEL {
+                        let (status, transcript, error) = match answer {
+                            Ok(text) => (
+                                "done",
+                                serde_json::from_str::<Value>(text)
+                                    .map_err(|err| bad(&err.to_string()))?,
+                                Value::Null,
+                            ),
+                            Err(why) => ("failed", Value::Null, json!(why)),
+                        };
+                        return Ok(json!({ "requestId": id, "model": model, "status": status,
+                                          "answer": null, "transcript": transcript, "error": error,
+                                          "createdAt": "0", "action": null }));
+                    }
                     let (status, answer, error) = match answer {
                         Ok(text) => (
                             "done",

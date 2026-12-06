@@ -13,7 +13,12 @@
 //!
 //! A recording uploaded on the page (platform `upload`) is transcribed in the
 //! browser like a call; its voices are told apart there and saved as
-//! `others` lines named `Speaker 1`, `Speaker 2`, … The audio itself is sent
+//! `others` lines named `Speaker 1`, `Speaker 2`, … Or Cloud AI transcribes it:
+//! the page cuts the recording into pieces of at most 240 KiB and sends each
+//! with `transcribePiece`; the workspace's Private Inference turns it into
+//! timed text, and its lines are stored, unnamed, at the piece's place in the
+//! recording (`transcribing` says how each piece went). The page names the
+//! voices after, with `nameSegments`. The audio itself is sent
 //! as the byte bodies of `audioPart` calls (at most 16 MiB each), and the
 //! meeting holds a [`BlobRef`] to each part, which keeps them for as long as
 //! the meeting names them. `audio` streams the parts back as one recording. `setSpeakerName` gives a
@@ -26,6 +31,7 @@
 //! |---|---|
 //! | start a meeting | any account that reaches the app |
 //! | append, edit segments; rename, end, summarize a meeting | the meeting's recorder |
+//! | send a piece of its recording to Cloud AI to transcribe (`transcribePiece`) | the meeting's recorder |
 //! | delete a meeting | its recorder or the instance's owner |
 //! | attach or remove a meeting's audio | the meeting's recorder |
 //! | name a speaker, save the people insights | the meeting's recorder or the instance's owner |
@@ -118,6 +124,25 @@ const AUDIO_TYPES: [&str; 12] = [
     "video/mp4",
     "video/webm",
 ];
+/// The content types Cloud AI transcribes a piece as (Private Inference's `TranscribeRequest`).
+const PIECE_TYPES: [&str; 5] = [
+    "audio/webm",
+    "audio/ogg",
+    "audio/wav",
+    "audio/mpeg",
+    "audio/mp4",
+];
+/// The largest piece of audio Cloud AI takes in one request.
+pub const MAX_PIECE_BYTES: usize = 240 * 1024;
+/// Pieces one recording may be sent in: 3 hours in pieces of 3 s or more.
+pub const MAX_PIECES: u32 = 4_000;
+/// Lines one piece may add. Piece `i`'s lines are numbered from `i * LINES_PER_PIECE`,
+/// so the transcript stays in time order however the answers land.
+pub const LINES_PER_PIECE: u32 = 100;
+/// Cloud AI lines longer than this are split, as the page splits its own (`MAX_LINE_MS`).
+const MAX_LINE_MS: u32 = 12_000;
+/// The method of this app's action that sends a piece to Cloud AI.
+const TRANSCRIBE_ACTION: &str = "aiTranscribe";
 /// Speaker names one meeting keeps.
 const MAX_ALIASES: usize = 50;
 /// People one insights record describes.
@@ -912,7 +937,7 @@ const AI_CALLBACK: &str = "aiAnswered";
 #[serde(rename_all = "camelCase")]
 pub struct AiRequest {
     /// The action that sent it, which says what the answer is: `aiPerson`,
-    /// `aiSummary`, `aiReview` or `aiRank`.
+    /// `aiSummary`, `aiReview`, `aiRank` or `aiTranscribe`.
     pub method: String,
     /// The meeting it reads; empty for a collection's comparison. What a
     /// billing gate would count a request against.
@@ -922,7 +947,8 @@ pub struct AiRequest {
     pub model: String,
     /// The account that asked: it is told when the answer fails.
     pub by: String,
-    /// The action's job, as JSON (`PersonJob`, `SummaryJob`, `ReviewJob`, `RankJob`).
+    /// The action's job, as JSON (`PersonJob`, `SummaryJob`, `ReviewJob`, `RankJob`,
+    /// `PieceJob`).
     pub job: String,
     #[serde(with = "calimero_sdk::json::u64_str")]
     pub sent_at: u64,
@@ -954,6 +980,160 @@ struct ReadArgs<'a> {
 struct FailArgs<'a> {
     request_id: &'a str,
     reason: &'a str,
+}
+
+/// One piece of a meeting's recording for Cloud AI to transcribe (`aiTranscribe`):
+/// where its lines go, and how to read its audio.
+#[derive(Clone, Debug, Serialize, Deserialize, AbiType)]
+#[serde(rename_all = "camelCase")]
+pub struct PieceJob {
+    pub meeting_id: String,
+    /// The piece's number in the recording: its lines are numbered from `index * 100`.
+    pub index: u32,
+    /// Where the piece starts in the recording, in ms.
+    pub start_ms: u32,
+    /// One of [`PIECE_TYPES`].
+    pub mime: String,
+    /// A 2- or 3-letter code; empty to detect it.
+    pub language: String,
+}
+
+/// `aiTranscribe`'s arguments: the job, and the piece's bytes as base64url.
+#[derive(Serialize)]
+struct PieceArgs<'a> {
+    job: &'a PieceJob,
+    #[serde(with = "calimero_sdk::json::bytes_b64url")]
+    audio: &'a [u8],
+}
+
+/// A piece sent to Cloud AI, as it is stored.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PieceRow {
+    pub start_ms: u32,
+    /// `sent`, `done` or `failed`.
+    pub status: String,
+    /// Why it failed; empty otherwise.
+    pub reason: String,
+    /// The lines it added, once done.
+    pub lines: u32,
+    /// The `aiTranscribe` action that sent it.
+    pub action_id: String,
+    /// Who sent it.
+    pub by: String,
+    #[serde(with = "calimero_sdk::json::u64_str")]
+    pub updated_at: u64,
+}
+
+/// How one piece sent to Cloud AI went (`transcribing`).
+#[derive(Clone, Debug, Serialize, Deserialize, AbiType)]
+#[serde(rename_all = "camelCase")]
+pub struct PieceView {
+    pub index: u32,
+    pub start_ms: u32,
+    /// `sent` (on its way), `done` or `failed`.
+    pub status: String,
+    pub reason: String,
+    pub lines: u32,
+    /// The action that sent it, as `transcribePiece` answered it.
+    pub action_id: String,
+}
+
+/// `transcribing`'s arguments, as an action asks it.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PiecesFrom<'a> {
+    meeting_id: &'a str,
+    from_index: u32,
+}
+
+/// A line of a Cloud AI transcript, placed in the recording, as `saveAiTranscript` takes it.
+#[derive(Clone, Debug, Serialize, Deserialize, AbiType)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CloudLine {
+    pub start_ms: u32,
+    pub end_ms: u32,
+    pub text: String,
+}
+
+/// What a transcript from `aiTranscribe` saves through `saveAiTranscript`.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SaveTranscript<'a> {
+    request_id: &'a str,
+    lines: Vec<CloudLine>,
+}
+
+/// The piece's transcript, from Private Inference's answer.
+fn transcript_of(c: pi::Completion) -> Result<pi::Transcript, String> {
+    match c.status.as_str() {
+        "done" => c
+            .transcript
+            .ok_or_else(|| "Cloud AI sent no transcript".to_owned()),
+        _ => Err(c
+            .error
+            .unwrap_or_else(|| format!("the request is {}", c.status))),
+    }
+}
+
+/// The lines of a piece's transcript, placed in the recording: at most
+/// [`LINES_PER_PIECE`], the rest joined to the last.
+fn piece_lines(job: &PieceJob, transcript: &pi::Transcript) -> Vec<CloudLine> {
+    let stretches: Vec<ai::Timed> = transcript
+        .segments
+        .iter()
+        .map(|s| ai::Timed {
+            start: s.start,
+            end: s.end,
+            text: s.text.clone(),
+        })
+        .collect();
+    let mut lines: Vec<CloudLine> = ai::cloud_lines(job.start_ms, &stretches, MAX_LINE_MS)
+        .into_iter()
+        .map(|l| CloudLine {
+            start_ms: l.start_ms,
+            end_ms: l.end_ms,
+            text: l.text,
+        })
+        .collect();
+    let keep = LINES_PER_PIECE as usize;
+    if lines.len() > keep {
+        let rest: Vec<CloudLine> = lines.split_off(keep);
+        if let Some(last) = lines.last_mut() {
+            for l in rest {
+                last.text.push(' ');
+                last.text.push_str(&l.text);
+                last.end_ms = last.end_ms.max(l.end_ms);
+            }
+        }
+    }
+    for l in &mut lines {
+        l.text = ai::cut(&l.text, MAX_SEGMENT_TEXT);
+    }
+    lines
+}
+
+/// Saves a piece's transcript through the method only the app's own actions reach;
+/// why not, in words.
+fn save_transcript(
+    ctx: &mut ActionCtx,
+    request_id: &str,
+    request: &AiRequest,
+    transcript: &pi::Transcript,
+) -> Result<(), String> {
+    let saved = job_of::<PieceJob>(request).and_then(|job| {
+        ctx.call::<(), _>(
+            "saveAiTranscript",
+            &SaveTranscript {
+                request_id,
+                lines: piece_lines(&job, transcript),
+            },
+        )
+    });
+    saved.map_err(|e| match e.fields.get("message") {
+        Some(serde_json::Value::String(m)) => m.clone(),
+        _ => e.to_string(),
+    })
 }
 
 /// A refusal from Private Inference (or no endpoint at all), worded for the
@@ -1273,6 +1453,10 @@ pub struct Sylence {
     ai_requests: UnorderedMap<String, AiRequest>,
     /// Answers that landed before their request was recorded (`trackAi`).
     ai_landed: Set<String>,
+    /// Pieces of recordings sent to Cloud AI to transcribe, by `(meetingId, index)`.
+    pieces: UnorderedMap<(String, u32), PieceRow>,
+    /// The piece each `aiTranscribe` action sends, by action id, until it is done or failed.
+    piece_actions: UnorderedMap<String, (String, u32)>,
 }
 
 #[app::error]
@@ -1317,12 +1501,19 @@ pub enum Event {
     },
     /// A Cloud AI request failed after Private Inference took it: told to
     /// whoever asked. `method` is the action that sent it (`aiPerson`,
-    /// `aiSummary`, `aiReview`, `aiRank`), as `ActionFailed` names it.
+    /// `aiSummary`, `aiReview`, `aiRank`, `aiTranscribe`), as `ActionFailed` names it.
     AiFailed {
         method: String,
         reason: String,
         meeting_id: String,
         folder_id: String,
+    },
+    /// Cloud AI's transcript of piece `index` of the meeting's recording was
+    /// stored: `lines` lines (0 for a piece with no speech). Told to whoever sent it.
+    PieceDone {
+        meeting_id: String,
+        index: u32,
+        lines: u32,
     },
 }
 
@@ -1995,9 +2186,21 @@ impl Sylence {
             &[KeyPart::Str(meeting_id.clone())],
             FindOpts::default().limit(DELETE_BATCH),
         )?;
-        let removed = page.items.len() as u32;
+        let mut removed = page.items.len() as u32;
         for (key, _) in page.items {
             let _ = self.segments.remove(&key)?;
+        }
+        // What Cloud AI was sent to transcribe goes in the same batches.
+        if removed < DELETE_BATCH {
+            let pieces = self.pieces.prefix(
+                &[KeyPart::Str(meeting_id.clone())],
+                FindOpts::default().limit(DELETE_BATCH - removed),
+            )?;
+            for (key, piece) in pieces.items {
+                let _ = self.piece_actions.remove(&piece.action_id)?;
+                let _ = self.pieces.remove(&key)?;
+                removed += 1;
+            }
         }
         let left = self
             .segments
@@ -2006,7 +2209,15 @@ impl Sylence {
                 FindOpts::default().limit(ROWS),
             )?
             .items
-            .len() as u32;
+            .len() as u32
+            + self
+                .pieces
+                .prefix(
+                    &[KeyPart::Str(meeting_id.clone())],
+                    FindOpts::default().limit(ROWS),
+                )?
+                .items
+                .len() as u32;
         // The lines of its shares (and any other removed share's) go in the same batches.
         let lines_left = self.purge_share_lines(DELETE_BATCH.saturating_sub(removed))?;
         if left == 0 && lines_left == 0 {
@@ -2499,6 +2710,9 @@ impl Sylence {
         let client = endpoint()?;
         let outcome = match app::block_on(client.result(&request_id)) {
             Ok(c) if c.status == "pending" => return Ok(()),
+            Ok(c) if request.method == TRANSCRIBE_ACTION => {
+                transcript_of(c).and_then(|t| save_transcript(ctx, &request_id, &request, &t))
+            }
             Ok(c) => answer_text(c).and_then(|text| save_answer(ctx, &request_id, &request, &text)),
             Err(e) => Err(format!("Cloud AI has no answer for this request: {e}")),
         };
@@ -2525,6 +2739,11 @@ impl Sylence {
         let Some(request) = self.ai_requests.remove(&request_id)? else {
             return Ok(());
         };
+        if request.method == TRANSCRIBE_ACTION {
+            if let Ok(job) = job_of::<PieceJob>(&request) {
+                self.fail_piece(&job.meeting_id, job.index, &reason)?;
+            }
+        }
         env::emit(
             Event::AiFailed {
                 method: request.method,
@@ -2632,6 +2851,273 @@ impl Sylence {
             )?;
         }
         Ok(())
+    }
+
+    // ── Cloud AI transcription ───────────────────────────────────────────────
+
+    /// Sends piece `index` of the meeting's recording to Cloud AI to transcribe:
+    /// `audio` (1 B to 240 KiB, base64url) as `mime` (`audio/ogg`, `audio/webm`,
+    /// `audio/wav`, `audio/mpeg` or `audio/mp4`), starting `startMs` into the
+    /// recording; `language` is a 2- or 3-letter code, or empty to detect it. An
+    /// action hands it to the workspace's Private Inference; when the transcript
+    /// lands its lines are stored at their place in the recording, numbered from
+    /// `index * 100`, as speaker `others` with no name (`TranscriptChanged`, then
+    /// `PieceDone`). Sending an index again sends it again. Answers the action's
+    /// id: a refusal reaches the caller as `ActionFailed`, a failure after as
+    /// `AiFailed`, and `transcribing` shows either. The recorder only.
+    pub fn transcribe_piece(
+        &mut self,
+        meeting_id: String,
+        index: u32,
+        start_ms: u32,
+        mime: String,
+        audio: Vec<u8>,
+        language: String,
+    ) -> app::Result<String> {
+        let _ = self.recorders(&meeting_id)?;
+        let by = me()?;
+        if index >= MAX_PIECES {
+            return Err(invalid(format!(
+                "a recording is sent in at most {MAX_PIECES} pieces"
+            )));
+        }
+        if start_ms > MAX_AUDIO_MS {
+            return Err(invalid("startMs must be within 5 hours"));
+        }
+        let mime = mime.trim().to_lowercase();
+        let mime = mime.split(';').next().unwrap_or("").trim().to_owned();
+        if !PIECE_TYPES.contains(&mime.as_str()) {
+            return Err(invalid(format!(
+                "mime must be one of {}",
+                PIECE_TYPES.join(", ")
+            )));
+        }
+        if audio.is_empty() || audio.len() > MAX_PIECE_BYTES {
+            return Err(invalid(format!("a piece is 1 to {MAX_PIECE_BYTES} bytes")));
+        }
+        let language = language.trim().to_owned();
+        if !language.is_empty()
+            && !((2..=3).contains(&language.len())
+                && language.bytes().all(|b| b.is_ascii_lowercase()))
+        {
+            return Err(invalid(
+                "language must be 2 or 3 lowercase letters, or empty to detect it",
+            ));
+        }
+        let job = PieceJob {
+            meeting_id: meeting_id.clone(),
+            index,
+            start_ms,
+            mime,
+            language,
+        };
+        let action_id = env::start_action(
+            TRANSCRIBE_ACTION,
+            &PieceArgs {
+                job: &job,
+                audio: &audio,
+            },
+        )?;
+        let key = (meeting_id, index);
+        if let Some(old) = self.pieces.get(&key)? {
+            let _ = self.piece_actions.remove(&old.action_id)?;
+        }
+        let _ = self.pieces.insert(
+            &key,
+            &PieceRow {
+                start_ms,
+                status: "sent".to_owned(),
+                reason: String::new(),
+                lines: 0,
+                action_id: action_id.clone(),
+                by,
+                updated_at: env::time_now(),
+            },
+        )?;
+        let _ = self.piece_actions.insert(&action_id, &key)?;
+        Ok(action_id)
+    }
+
+    /// One piece's request to Cloud AI's speech model; its transcript goes to
+    /// `saveAiTranscript` when it lands (`aiAnswered`).
+    #[app::action]
+    pub fn ai_transcribe(ctx: &mut ActionCtx, job: PieceJob, audio: Vec<u8>) -> app::Result<()> {
+        // Only the action `transcribePiece` started for the piece sends it: a client
+        // that starts this action itself names a piece the recorder did not send.
+        let sent: Vec<PieceView> = ctx.view(
+            "transcribing",
+            &PiecesFrom {
+                meeting_id: &job.meeting_id,
+                from_index: job.index,
+            },
+        )?;
+        let key = ctx.key();
+        if !sent
+            .first()
+            .is_some_and(|p| p.index == job.index && p.action_id == key)
+        {
+            return Err(forbidden("only transcribePiece sends a piece to Cloud AI"));
+        }
+        let client = endpoint()?;
+        let request = pi::TranscribeRequest {
+            audio: pi::Bytes(audio),
+            mime: job.mime.clone(),
+            language: (!job.language.is_empty()).then(|| job.language.clone()),
+            callback: Some(AI_CALLBACK.to_owned()),
+        };
+        let request_id = app::block_on(client.transcribe(&request)).map_err(cloud_refusal)?;
+        let tracked = serde_json::to_string(&job).map_err(|e| invalid(e.to_string()))?;
+        ctx.call::<(), _>(
+            "trackAi",
+            &Track {
+                request_id: &request_id,
+                method: TRANSCRIBE_ACTION,
+                meeting_id: &job.meeting_id,
+                folder_id: "",
+                model: "speech",
+                job: tracked,
+            },
+        )
+    }
+
+    /// Stores the lines of a piece's transcript at their place in the recording,
+    /// numbered from the piece's `index * 100`; a number already stored is
+    /// skipped, so a piece that lands twice adds its lines once. Only the app's
+    /// own actions reach it, with the answer to `requestId`.
+    #[app::allow(action)]
+    #[app::allow(app = "*")]
+    pub fn save_ai_transcript(
+        &mut self,
+        request_id: String,
+        lines: Vec<CloudLine>,
+    ) -> app::Result<()> {
+        let request = self.take_ai(&request_id, TRANSCRIBE_ACTION)?;
+        let job: PieceJob = job_of(&request)?;
+        let meeting_id = job.meeting_id.clone();
+        let mut row = self.meeting(&meeting_id)?;
+        if lines.len() > LINES_PER_PIECE as usize {
+            return Err(invalid(format!(
+                "a piece adds at most {LINES_PER_PIECE} lines"
+            )));
+        }
+        let first = job.index * LINES_PER_PIECE;
+        let (mut added, mut low, mut high) = (0u32, u32::MAX, 0u32);
+        for (j, line) in (0u32..).zip(lines) {
+            let text = clean("segment text", &line.text, MAX_SEGMENT_TEXT, false)?;
+            let seq = first + j;
+            let key = (meeting_id.clone(), seq);
+            if text.is_empty() || self.segments.contains(&key)? {
+                continue;
+            }
+            if row.segments >= MAX_SEGMENTS {
+                return Err(refused(format!(
+                    "a meeting keeps at most {MAX_SEGMENTS} segments"
+                )));
+            }
+            row.words += word_count(&text);
+            row.segments += 1;
+            row.next_seq = row.next_seq.max(seq + 1);
+            row.duration_ms = row.duration_ms.max(line.end_ms);
+            let who = Speaker {
+                speaker: "others".to_owned(),
+                name: String::new(),
+            };
+            if row.speakers.len() < MAX_ALIASES && !row.speakers.contains(&who) {
+                row.speakers.push(who);
+            }
+            let _ = self.segments.insert(
+                &key,
+                &SegmentRow {
+                    start_ms: line.start_ms,
+                    end_ms: line.end_ms.max(line.start_ms),
+                    speaker: "others".to_owned(),
+                    name: String::new(),
+                    text,
+                    edited: false,
+                },
+            )?;
+            added += 1;
+            low = low.min(seq);
+            high = high.max(seq);
+        }
+        if added > 0 {
+            let _ = self.meetings.insert(&meeting_id, &row)?;
+            env::emit(
+                Event::TranscriptChanged {
+                    meeting_id: meeting_id.clone(),
+                    from: low,
+                    to: high + 1,
+                },
+                Audience::All,
+            )?;
+        }
+        let key = (meeting_id.clone(), job.index);
+        if let Some(mut piece) = self.pieces.get(&key)? {
+            let _ = self.piece_actions.remove(&piece.action_id)?;
+            piece.status = "done".to_owned();
+            piece.reason = String::new();
+            piece.lines = added;
+            piece.updated_at = env::time_now();
+            let _ = self.pieces.insert(&key, &piece)?;
+        }
+        env::emit(
+            Event::PieceDone {
+                meeting_id,
+                index: job.index,
+                lines: added,
+            },
+            Audience::Accounts(vec![request.by]),
+        )?;
+        Ok(())
+    }
+
+    /// The node's report that an action this app started for the caller failed
+    /// for good, run as its starter: a piece Cloud AI refused (`aiTranscribe`) is
+    /// marked failed with why, for `transcribing`. Other actions reach their
+    /// starter as `ActionFailed` only.
+    pub fn on_action_failed(
+        &mut self,
+        action_id: String,
+        method: String,
+        reason: String,
+    ) -> app::Result<()> {
+        let _ = method;
+        let Some((meeting_id, index)) = self.piece_actions.get(&action_id)? else {
+            return Ok(());
+        };
+        let caller = me()?;
+        let piece = self.pieces.get(&(meeting_id.clone(), index))?;
+        if piece.is_some_and(|p| p.by != caller) {
+            return Err(forbidden("only who sent a piece hears how it went"));
+        }
+        self.fail_piece(&meeting_id, index, &reason)
+    }
+
+    /// How the pieces of the meeting's recording sent to Cloud AI went, from
+    /// piece `fromIndex` on, in order, at most 500: `sent` (on its way), `done`
+    /// with the lines it added, or `failed` with why. Anyone who reaches the app.
+    #[app::view]
+    pub fn transcribing(&self, meeting_id: String, from_index: u32) -> app::Result<Vec<PieceView>> {
+        let _ = me()?;
+        let _ = self.meeting(&meeting_id)?;
+        let page = self.pieces.prefix(
+            &[KeyPart::Str(meeting_id)],
+            FindOpts::default()
+                .limit(MAX_PAGE)
+                .from(vec![KeyPart::Int(i128::from(from_index))]),
+        )?;
+        Ok(page
+            .items
+            .into_iter()
+            .map(|((_, index), p)| PieceView {
+                index,
+                start_ms: p.start_ms,
+                status: p.status,
+                reason: p.reason,
+                lines: p.lines,
+                action_id: p.action_id,
+            })
+            .collect())
     }
 
     // ── Shared excerpts ──────────────────────────────────────────────────────
@@ -4049,6 +4535,20 @@ impl Sylence {
             .ok_or_else(|| not_found("no such Cloud AI request"))?;
         let _ = self.ai_requests.remove(&request_id.to_owned())?;
         Ok(request)
+    }
+
+    /// Marks piece `index` of the meeting's recording failed, with why.
+    fn fail_piece(&mut self, meeting_id: &str, index: u32, reason: &str) -> app::Result<()> {
+        let key = (meeting_id.to_owned(), index);
+        let Some(mut piece) = self.pieces.get(&key)? else {
+            return Ok(());
+        };
+        let _ = self.piece_actions.remove(&piece.action_id)?;
+        piece.status = "failed".to_owned();
+        piece.reason = ai::cut(reason, 1_000);
+        piece.updated_at = env::time_now();
+        let _ = self.pieces.insert(&key, &piece)?;
+        Ok(())
     }
 
     fn meeting(&self, id: &str) -> app::Result<MeetingRow> {

@@ -38,6 +38,11 @@
     "MeetingChanged": {
       "id": "string"
     },
+    "PieceDone": {
+      "index": "u32",
+      "lines": "u32",
+      "meetingId": "string"
+    },
     "ShareLinkChanged": {
       "enabled": "bool"
     },
@@ -184,6 +189,24 @@
         [
           "job",
           "SummaryJob"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "aiTranscribe": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "One piece's request to Cloud AI's speech model; its transcript goes to\n`saveAiTranscript` when it lands (`aiAnswered`).",
+      "kind": "action",
+      "params": [
+        [
+          "job",
+          "PieceJob"
+        ],
+        [
+          "audio",
+          "bytes"
         ]
       ],
       "public": false,
@@ -639,6 +662,28 @@
       "public": false,
       "returns": "u32"
     },
+    "onActionFailed": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The node's report that an action this app started for the caller failed\nfor good, run as its starter: a piece Cloud AI refused (`aiTranscribe`) is\nmarked failed with why, for `transcribing`. Other actions reach their\nstarter as `ActionFailed` only.",
+      "kind": "call",
+      "params": [
+        [
+          "actionId",
+          "string"
+        ],
+        [
+          "method",
+          "string"
+        ],
+        [
+          "reason",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
     "openActions": {
       "allowSystem": false,
       "confirm": false,
@@ -886,6 +931,28 @@
         [
           "actions",
           "list<AiActionInput>"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "saveAiTranscript": {
+      "allowAction": true,
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Stores the lines of a piece's transcript at their place in the recording,\nnumbered from the piece's `index * 100`; a number already stored is\nskipped, so a piece that lands twice adds its lines once. Only the app's\nown actions reach it, with the answer to `requestId`.",
+      "kind": "call",
+      "params": [
+        [
+          "requestId",
+          "string"
+        ],
+        [
+          "lines",
+          "list<CloudLine>"
         ]
       ],
       "public": false,
@@ -1271,6 +1338,58 @@
       "public": false,
       "returns": null
     },
+    "transcribePiece": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Sends piece `index` of the meeting's recording to Cloud AI to transcribe:\n`audio` (1 B to 240 KiB, base64url) as `mime` (`audio/ogg`, `audio/webm`,\n`audio/wav`, `audio/mpeg` or `audio/mp4`), starting `startMs` into the\nrecording; `language` is a 2- or 3-letter code, or empty to detect it. An\naction hands it to the workspace's Private Inference; when the transcript\nlands its lines are stored at their place in the recording, numbered from\n`index * 100`, as speaker `others` with no name (`TranscriptChanged`, then\n`PieceDone`). Sending an index again sends it again. Answers the action's\nid: a refusal reaches the caller as `ActionFailed`, a failure after as\n`AiFailed`, and `transcribing` shows either. The recorder only.",
+      "kind": "call",
+      "params": [
+        [
+          "meetingId",
+          "string"
+        ],
+        [
+          "index",
+          "u32"
+        ],
+        [
+          "startMs",
+          "u32"
+        ],
+        [
+          "mime",
+          "string"
+        ],
+        [
+          "audio",
+          "bytes"
+        ],
+        [
+          "language",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "transcribing": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "How the pieces of the meeting's recording sent to Cloud AI went, from\npiece `fromIndex` on, in order, at most 500: `sent` (on its way), `done`\nwith the lines it added, or `failed` with why. Anyone who reaches the app.",
+      "kind": "view",
+      "params": [
+        [
+          "meetingId",
+          "string"
+        ],
+        [
+          "fromIndex",
+          "u32"
+        ]
+      ],
+      "public": false,
+      "returns": "list<PieceView>"
+    },
     "transcript": {
       "allowSystem": false,
       "confirm": false,
@@ -1312,6 +1431,8 @@
       "meetingShares": "set",
       "meetings": "unorderedMap",
       "openActions": "set",
+      "pieceActions": "unorderedMap",
+      "pieces": "unorderedMap",
       "recorded": "set",
       "reports": "unorderedMap",
       "reviews": "unorderedMap",
@@ -1339,6 +1460,8 @@
       "meetingShares": [],
       "meetings": [],
       "openActions": [],
+      "pieceActions": [],
+      "pieces": [],
       "recorded": [],
       "reports": [],
       "reviews": [],
@@ -1534,6 +1657,23 @@
         [
           "criteria",
           "list<Criterion>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "CloudLine": {
+      "fields": [
+        [
+          "startMs",
+          "u32"
+        ],
+        [
+          "endMs",
+          "u32"
+        ],
+        [
+          "text",
+          "string"
         ]
       ],
       "kind": "record"
@@ -1866,6 +2006,60 @@
         ],
         [
           "text",
+          "string"
+        ]
+      ],
+      "kind": "record"
+    },
+    "PieceJob": {
+      "fields": [
+        [
+          "meetingId",
+          "string"
+        ],
+        [
+          "index",
+          "u32"
+        ],
+        [
+          "startMs",
+          "u32"
+        ],
+        [
+          "mime",
+          "string"
+        ],
+        [
+          "language",
+          "string"
+        ]
+      ],
+      "kind": "record"
+    },
+    "PieceView": {
+      "fields": [
+        [
+          "index",
+          "u32"
+        ],
+        [
+          "startMs",
+          "u32"
+        ],
+        [
+          "status",
+          "string"
+        ],
+        [
+          "reason",
+          "string"
+        ],
+        [
+          "lines",
+          "u32"
+        ],
+        [
+          "actionId",
           "string"
         ]
       ],
