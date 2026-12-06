@@ -96,6 +96,10 @@ export function explainAiFailure(reason: string): string {
   if (/_API_KEY\b/.test(r) && /no value/i.test(r)) {
     return "Cloud AI has no key on this deployment, so nothing was sent. Whoever runs the deployment sets it.";
   }
+  // The contract's own monthly limit on an account's Cloud AI requests.
+  if (/Cloud AI requests/.test(r)) {
+    return "You have used this month's Cloud AI requests, so nothing was sent. The local models still work.";
+  }
   // The server's refusal of an unpaid run.
   if (/NoCredits:/.test(r)) {
     return `${OUT_OF_CREDITS}: nothing was sent. Buy more calls, or use the free local models.`;

@@ -28,6 +28,13 @@ export interface Settings {
    * organization to have approved Cloud AI for Sylence.
    */
   notesEngine?: "local" | "cloud" | "nearai";
+  /**
+   * Who transcribes the call: `local`, the speech model on this laptop (`tier`),
+   * or `cloud`, Cloud AI live through the workspace's contract
+   * (`transcribePiece`), with nothing to download. Unset, it follows
+   * `notesEngine` (Cloud AI when the notes are written by Cloud AI).
+   */
+  transcription?: "local" | "cloud";
   /** Name each line after who was talking, read from the call page. */
   speakerNames: boolean;
   /**
@@ -122,6 +129,15 @@ export interface RecorderStatus {
   callEnded?: boolean;
   /** After Stop: the call's recording is being uploaded to the workspace. */
   savingAudio?: boolean;
+  /** Who transcribes this recording: Cloud AI live, or the speech model on this laptop. */
+  engine?: "cloud" | "local" | null;
+  /**
+   * Cloud AI stopped transcribing this call, and why (in words): the popup
+   * offers the laptop's speech model for the rest of it.
+   */
+  cloudStopped?: string | null;
+  /** Stretches Cloud AI could not transcribe in this call. */
+  cloudLost?: number;
 }
 
 export const IDLE: RecorderStatus = {
@@ -149,6 +165,9 @@ export const KEYS = {
   signedOutReason: "sylence:signed-out-reason",
   /** Who talked when, during the recording (lib/speakers.ts). */
   speakers: "sylence:speakers",
+  /** The call's pieces on their way to Cloud AI (lib/cloudLive.ts); each piece's audio is under `cloudPiece` + its index. */
+  cloud: "sylence:cloud",
+  cloudPiece: "sylence:cloud-piece:",
 } as const;
 
 /** Popup / side panel → service worker. */
@@ -173,13 +192,19 @@ export type Request =
   | { type: "keepRecording" }
   | { type: "dismiss" }
   | { type: "preload"; tier: TierId }
+  /** Cloud AI stopped for this call: transcribe the rest on this laptop. */
+  | { type: "useLaptopSpeech" }
   | { type: "preloadNotes"; model: NotesModelId };
 
 export type Reply<T = unknown> = { ok: true; value: T } | { ok: false; error: string };
 
 /** Service worker → offscreen page. */
 export type OffscreenCommand =
-  | { target: "offscreen"; type: "capture"; streamId: string; mic: boolean; tier: TierId; language: string }
+  | { target: "offscreen"; type: "capture"; streamId: string; mic: boolean; tier: TierId | null; language: string; engine?: "cloud" | "local" }
+  /** Cloud AI stopped for the call: no more pieces; speech is held for the laptop's model, if the person wants it. */
+  | { target: "offscreen"; type: "cloudStopped" }
+  /** The rest of the call is transcribed by `tier` on this laptop. */
+  | { target: "offscreen"; type: "localSpeech"; tier: TierId }
   | { target: "offscreen"; type: "stop" }
   | { target: "offscreen"; type: "preload"; tier: TierId }
   | { target: "offscreen"; type: "caps" }
@@ -190,6 +215,8 @@ export type OffscreenCommand =
 /** Offscreen page → service worker (and the popup, for levels). */
 export type OffscreenEvent =
   | { source: "offscreen"; type: "segment"; speaker: Speaker; startMs: number; endMs: number; text: string; startedAt?: number }
+  /** A stretch of speech for Cloud AI, encoded (`audio` is base64url). */
+  | { source: "offscreen"; type: "piece"; speaker: Speaker; startMs: number; endMs: number; mime: string; audio: string; startedAt?: number }
   | { source: "offscreen"; type: "model"; tier: TierId; state: "loading" | "ready" | "error"; progress?: ModelProgress; error?: string }
   | { source: "offscreen"; type: "levels"; you: number; others: number }
   | { source: "offscreen"; type: "stepDown"; from: TierId; to: TierId }
@@ -239,3 +266,7 @@ export const CLOUD_AI_READY = true;
 /** Whether Smart notes go to Cloud AI ("nearai" is what earlier versions kept for it). */
 export const usesCloudAi = (s: Pick<Settings, "notesEngine">): boolean =>
   CLOUD_AI_READY && (s.notesEngine === "cloud" || s.notesEngine === "nearai");
+
+/** Whether calls are transcribed live by Cloud AI: the setting, else Cloud AI when it writes the notes. */
+export const transcribesWithCloud = (s: Pick<Settings, "notesEngine" | "transcription">): boolean =>
+  CLOUD_AI_READY && (s.transcription ?? (usesCloudAi(s) ? "cloud" : "local")) === "cloud";

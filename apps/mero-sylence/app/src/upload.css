@@ -115,6 +115,15 @@
   font-weight: 550;
   color: var(--text);
 }
+/* Who transcribes: This laptop or Cloud AI. */
+.upload-engine {
+  justify-self: start;
+}
+.upload-engine button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
 .upload-field select {
   width: 100%;
   height: 36px;

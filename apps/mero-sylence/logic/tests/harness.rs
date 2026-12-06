@@ -1650,3 +1650,403 @@ fn an_answer_for_a_deleted_meeting_is_reported_not_saved() {
     sent(ai.land(&mut t, model_answer));
     assert_eq!(common::ai_failures(&t, "bob").len(), 2);
 }
+
+/// "OggS" and a little more, as base64url: a piece's bytes.
+const PIECE: &str = "T2dnUwACAAAAAAAAAAA";
+
+fn piece(id: &str, index: u32, start_ms: u32) -> Value {
+    json!({ "meetingId": id, "index": index, "startMs": start_ms, "mime": "audio/ogg",
+            "audio": PIECE, "language": "en" })
+}
+
+/// A transcript as Private Inference answers it, in seconds from the piece's start.
+fn transcript(segments: &[(f64, f64, &str)]) -> common::Answer {
+    let segments: Vec<Value> = segments
+        .iter()
+        .map(|(start, end, text)| json!({ "start": start, "end": end, "text": text }))
+        .collect();
+    Ok(json!({ "text": "", "segments": segments, "duration": 30.0 }).to_string())
+}
+
+fn pieces(t: &mut TestApp, id: &str) -> Vec<Value> {
+    view(
+        t,
+        "bob",
+        "transcribing",
+        json!({ "meetingId": id, "fromIndex": 0 }),
+    )
+    .as_array()
+    .cloned()
+    .unwrap_or_default()
+}
+
+fn upload(t: &mut TestApp) -> String {
+    let m = call(
+        t,
+        "bob",
+        "startMeeting",
+        json!({ "title": "Upload", "platform": "upload", "url": "", "model": "Cloud AI", "language": "en" }),
+    );
+    m.as_str().expect("an id").to_owned()
+}
+
+#[test]
+fn only_the_recorder_sends_pieces_and_bad_ones_are_refused() {
+    let mut t = app();
+    let ai = common::FakeInference::install(&mut t);
+    let id = upload(&mut t);
+    let other = t.as_("cy").call("transcribePiece", piece(&id, 0, 0));
+    assert_eq!(code(other), "Forbidden");
+    let missing = t.as_("bob").call("transcribePiece", piece("nope", 0, 0));
+    assert_eq!(code(missing), "NotFound");
+    let mut bad = Vec::new();
+    let mut p = piece(&id, 0, 0);
+    p["mime"] = json!("audio/flac");
+    bad.push(p);
+    let mut p = piece(&id, 0, 0);
+    p["audio"] = json!("");
+    bad.push(p);
+    let mut p = piece(&id, 0, 0);
+    p["language"] = json!("English");
+    bad.push(p);
+    bad.push(piece(&id, 4_000, 0));
+    bad.push(piece(&id, 0, 5 * 60 * 60 * 1_000 + 1));
+    for p in bad {
+        let refused = t.as_("bob").call("transcribePiece", p.clone());
+        assert_eq!(code(refused), "Invalid", "{p}");
+    }
+    // A codec named after the type is fine, and so is no language (detected).
+    let mut p = piece(&id, 0, 0);
+    p["mime"] = json!("audio/ogg; codecs=opus");
+    p["language"] = json!("");
+    call(&mut t, "bob", "transcribePiece", p);
+    assert!(t.events_for("bob").iter().all(|(n, _)| n != "PieceDone"));
+    sent_all(t.run_started_actions());
+
+    // The action itself, started by a client, sends nothing.
+    let job =
+        json!({ "meetingId": id, "index": 0, "startMs": 0, "mime": "audio/ogg", "language": "en" });
+    call(
+        &mut t,
+        "bob",
+        "aiTranscribe",
+        json!({ "job": job, "audio": PIECE }),
+    );
+    let ran = t.run_started_actions();
+    let failure = format!(
+        "{:?}",
+        ran[0].as_ref().expect_err("not sent by transcribePiece")
+    );
+    assert!(failure.contains("only transcribePiece"), "{failure}");
+    assert_eq!(ai.requests().len(), 1);
+}
+
+#[test]
+fn a_piece_goes_to_private_inference_and_its_lines_land_in_place() {
+    let mut t = app();
+    let ai = common::FakeInference::install(&mut t);
+    let id = upload(&mut t);
+
+    // Pieces 1 and 0, sent out of order.
+    let second = call(&mut t, "bob", "transcribePiece", piece(&id, 1, 30_000));
+    let first = call(&mut t, "bob", "transcribePiece", piece(&id, 0, 0));
+    assert!(first.as_str().unwrap().starts_with("a."), "{first}");
+    let sent = pieces(&mut t, &id);
+    assert_eq!(sent.len(), 2);
+    assert_eq!(sent[0]["index"], 0);
+    assert_eq!(sent[0]["status"], "sent");
+    assert_eq!(sent[0]["actionId"], first);
+    assert_eq!(sent[1]["startMs"], 30_000);
+    assert_eq!(sent[1]["actionId"], second);
+    sent_all(t.run_started_actions());
+
+    // Private Inference took both, with the callback, the type and the language.
+    let requests = ai.requests();
+    assert_eq!(requests.len(), 2);
+    for r in &requests {
+        assert_eq!(r["callback"], "aiAnswered");
+        assert_eq!(r["mime"], "audio/ogg");
+        assert_eq!(r["language"], "en");
+        assert_eq!(r["audio"], PIECE);
+    }
+    assert_eq!(ai.queued(), 2);
+    // Nothing is stored before the transcripts land.
+    let none = view(
+        &mut t,
+        "bob",
+        "transcript",
+        json!({ "meetingId": id, "fromSeq": 0, "limit": 500 }),
+    );
+    assert_eq!(none["segments"], json!([]));
+
+    // Piece 1 (sent first) has two stretches, one too long for one line; piece 0 one.
+    let long =
+        "We looked at the numbers for the quarter today. They are better than we hoped for. \
+                Sales went up in every region we sell in. Next we plan the launch for the spring.";
+    let answers = std::cell::RefCell::new(
+        vec![
+            transcript(&[(0.5, 2.0, " Second piece. "), (2.0, 28.0, long)]),
+            transcript(&[(1.0, 4.0, "First piece.")]),
+        ]
+        .into_iter(),
+    );
+    sent_all(ai.land(&mut t, |_| answers.borrow_mut().next().expect("an answer")));
+
+    let page = view(
+        &mut t,
+        "bob",
+        "transcript",
+        json!({ "meetingId": id, "fromSeq": 0, "limit": 500 }),
+    );
+    let lines = page["segments"].as_array().unwrap();
+    let seqs: Vec<u64> = lines.iter().map(|l| l["seq"].as_u64().unwrap()).collect();
+    assert_eq!(seqs, [0, 100, 101, 102, 103]);
+    let starts: Vec<u64> = lines
+        .iter()
+        .map(|l| l["startMs"].as_u64().unwrap())
+        .collect();
+    assert!(starts.windows(2).all(|w| w[0] <= w[1]), "{starts:?}");
+    assert_eq!(lines[0]["text"], "First piece.");
+    assert_eq!(lines[0]["startMs"], 1_000);
+    assert_eq!(lines[0]["endMs"], 4_000);
+    assert_eq!(lines[1]["text"], "Second piece.");
+    assert_eq!(lines[1]["startMs"], 30_500);
+    assert_eq!(lines[4]["endMs"], 58_000);
+    for l in lines {
+        assert_eq!(l["speaker"], "others");
+        assert_eq!(l["name"], "");
+        let span = l["endMs"].as_u64().unwrap() - l["startMs"].as_u64().unwrap();
+        assert!(span <= 12_000, "{l}");
+    }
+    let done = pieces(&mut t, &id);
+    assert_eq!(done[0]["status"], "done");
+    assert_eq!(done[0]["lines"], 1);
+    assert_eq!(done[1]["lines"], 4);
+    let told: Vec<Value> = t
+        .events_for("bob")
+        .into_iter()
+        .filter(|(n, _)| n == "PieceDone")
+        .map(|(_, d)| d)
+        .collect();
+    assert_eq!(told.len(), 2);
+    assert!(t.events_for("cy").iter().all(|(n, _)| n != "PieceDone"));
+    let meeting = view(&mut t, "bob", "getMeeting", json!({ "meetingId": id }));
+    assert_eq!(meeting["segments"], 5);
+    assert_eq!(ai.forgotten().len(), 2);
+    assert!(common::ai_failures(&t, "bob").is_empty());
+
+    // The voices are named after, as for any upload.
+    let named = call(
+        &mut t,
+        "bob",
+        "nameSegments",
+        json!({ "meetingId": id, "names": [{ "seq": 0, "name": "Speaker 1" }] }),
+    );
+    assert_eq!(named, json!(1));
+
+    // No client stores a transcript itself, and a done piece is not sent (nor paid for) again.
+    let forged = t.as_("bob").call(
+        "saveAiTranscript",
+        json!({ "requestId": "req-1", "lines": [] }),
+    );
+    assert_eq!(code(forged), "Forbidden");
+    let again = t.as_("bob").call("transcribePiece", piece(&id, 0, 0));
+    assert!(
+        format!("{again:?}").contains("transcribed already"),
+        "{again:?}"
+    );
+    let meeting = view(&mut t, "bob", "getMeeting", json!({ "meetingId": id }));
+    assert_eq!(meeting["segments"], 5);
+}
+
+#[test]
+fn a_piece_from_the_microphone_lands_as_you() {
+    let mut t = app();
+    let ai = common::FakeInference::install(&mut t);
+    let id = upload(&mut t);
+    let mut bad = piece(&id, 0, 0);
+    bad["speaker"] = json!("them");
+    assert_eq!(code(t.as_("bob").call("transcribePiece", bad)), "Invalid");
+
+    // Piece 0 from the microphone, piece 1 from the call (no speaker: others).
+    let mut mine = piece(&id, 0, 0);
+    mine["speaker"] = json!("you");
+    call(&mut t, "bob", "transcribePiece", mine);
+    let mut theirs = piece(&id, 1, 5_000);
+    theirs["speaker"] = json!("others");
+    call(&mut t, "bob", "transcribePiece", theirs);
+    sent_all(t.run_started_actions());
+    let answers = std::cell::RefCell::new(
+        vec![
+            transcript(&[(0.0, 2.0, "Mine.")]),
+            transcript(&[(0.0, 2.0, "Theirs.")]),
+        ]
+        .into_iter(),
+    );
+    sent_all(ai.land(&mut t, |_| answers.borrow_mut().next().expect("an answer")));
+    let page = view(
+        &mut t,
+        "bob",
+        "transcript",
+        json!({ "meetingId": id, "fromSeq": 0, "limit": 500 }),
+    );
+    let lines = page["segments"].as_array().unwrap();
+    let who: Vec<(u64, &str, &str)> = lines
+        .iter()
+        .map(|l| {
+            (
+                l["seq"].as_u64().unwrap(),
+                l["speaker"].as_str().unwrap(),
+                l["text"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(who, [(0, "you", "Mine."), (100, "others", "Theirs.")]);
+}
+
+#[test]
+fn a_piece_that_fails_says_why_and_can_be_sent_again() {
+    let mut t = app();
+    let ai = common::FakeInference::install(&mut t);
+    let id = upload(&mut t);
+
+    // Refused when it was sent: the node reports the action's failure to the app, as its starter.
+    ai.refuse(
+        "OverMonthlyLimit",
+        json!({ "limit": "1000", "used": "990", "reserved": "20" }),
+    );
+    let action = call(&mut t, "bob", "transcribePiece", piece(&id, 0, 0));
+    let ran = t.run_started_actions();
+    let failure = format!("{:?}", ran[0].as_ref().expect_err("refused"));
+    assert!(failure.contains("OverMonthlyLimit"), "{failure}");
+    let args = json!({ "actionId": action, "method": "aiTranscribe", "reason": failure });
+    let other = t.as_("cy").call("onActionFailed", args.clone());
+    assert_eq!(code(other), "Forbidden");
+    call(&mut t, "bob", "onActionFailed", args);
+    let p = &pieces(&mut t, &id)[0];
+    assert_eq!(p["status"], "failed");
+    assert!(
+        p["reason"].as_str().unwrap().contains("OverMonthlyLimit"),
+        "{p}"
+    );
+    ai.accept();
+
+    // Sent again, taken, then failed at Cloud AI: whoever sent it hears it.
+    let again = call(&mut t, "bob", "transcribePiece", piece(&id, 0, 0));
+    assert_ne!(again, action);
+    assert_eq!(pieces(&mut t, &id)[0]["status"], "sent");
+    // The old action's report no longer touches the piece.
+    call(
+        &mut t,
+        "bob",
+        "onActionFailed",
+        json!({ "actionId": action, "method": "aiTranscribe", "reason": "late" }),
+    );
+    assert_eq!(pieces(&mut t, &id)[0]["status"], "sent");
+    sent_all(t.run_started_actions());
+    sent_all(ai.land(&mut t, |_| {
+        Err("the inference service answered 413".to_owned())
+    }));
+    let failures = common::ai_failures(&t, "bob");
+    assert_eq!(failures.len(), 1, "{failures:?}");
+    assert_eq!(failures[0]["method"], "aiTranscribe");
+    assert_eq!(failures[0]["meetingId"], id.as_str());
+    let p = &pieces(&mut t, &id)[0];
+    assert_eq!(p["status"], "failed");
+    assert!(p["reason"].as_str().unwrap().contains("413"), "{p}");
+
+    // A third time it lands.
+    call(&mut t, "bob", "transcribePiece", piece(&id, 0, 0));
+    sent_all(t.run_started_actions());
+    sent_all(ai.land(&mut t, |_| transcript(&[(0.0, 1.5, "Hello.")])));
+    let p = &pieces(&mut t, &id)[0];
+    assert_eq!(
+        (p["status"].as_str(), p["reason"].as_str()),
+        (Some("done"), Some(""))
+    );
+
+    // A transcript for a meeting deleted meanwhile is reported, not stored.
+    call(&mut t, "bob", "transcribePiece", piece(&id, 1, 30_000));
+    sent_all(t.run_started_actions());
+    call(&mut t, "bob", "deleteMeeting", json!({ "meetingId": id }));
+    sent_all(ai.land(&mut t, |_| transcript(&[(0.0, 1.5, "Gone.")])));
+    assert_eq!(common::ai_failures(&t, "bob").len(), 2);
+    let gone = t
+        .as_("bob")
+        .view("transcribing", json!({ "meetingId": id, "fromIndex": 0 }));
+    assert_eq!(code(gone), "NotFound");
+}
+
+#[test]
+fn a_piece_is_sent_again_only_after_it_failed_and_at_most_three_times() {
+    let mut t = app();
+    let ai = common::FakeInference::install(&mut t);
+    let id = upload(&mut t);
+    call(&mut t, "bob", "transcribePiece", piece(&id, 0, 0));
+    // In flight: not sent twice.
+    let twice = t.as_("bob").call("transcribePiece", piece(&id, 0, 0));
+    assert!(
+        format!("{twice:?}").contains("being transcribed"),
+        "{twice:?}"
+    );
+    sent_all(t.run_started_actions());
+    sent_all(ai.land(&mut t, |_| transcript(&[(0.0, 1.5, "Hello.")])));
+    // Done: not sent again.
+    let done = t.as_("bob").call("transcribePiece", piece(&id, 0, 0));
+    assert!(
+        format!("{done:?}").contains("transcribed already"),
+        "{done:?}"
+    );
+    // A failing piece: three tries, then no more.
+    for _ in 0..3 {
+        call(&mut t, "bob", "transcribePiece", piece(&id, 1, 30_000));
+        sent_all(t.run_started_actions());
+        sent_all(ai.land(&mut t, |_| {
+            Err("the inference service answered 500".to_owned())
+        }));
+        assert_eq!(pieces(&mut t, &id)[1]["status"], "failed");
+    }
+    let fourth = t.as_("bob").call("transcribePiece", piece(&id, 1, 30_000));
+    assert!(format!("{fourth:?}").contains("sent 3 times"), "{fourth:?}");
+}
+
+#[test]
+fn an_account_starts_at_most_its_cloud_ai_requests_in_30_days() {
+    let mut t = app();
+    let _ai = common::FakeInference::install(&mut t);
+    let first = upload(&mut t);
+    let second = upload(&mut t);
+    let max = 6_000_u32; // MAX_CLOUD_AI_REQUESTS
+    let per = 4_000_u32; // MAX_PIECES
+    for n in 0..max {
+        let (id, index) = if n < per {
+            (&first, n)
+        } else {
+            (&second, n - per)
+        };
+        call(&mut t, "bob", "transcribePiece", piece(id, index, 0));
+    }
+    let over = t
+        .as_("bob")
+        .call("transcribePiece", piece(&second, max - per, 0));
+    assert!(
+        format!("{over:?}").contains("Cloud AI requests"),
+        "{over:?}"
+    );
+}
+
+#[test]
+fn without_cloud_ai_a_piece_is_refused_when_sent() {
+    let mut t = app();
+    let id = upload(&mut t);
+    call(&mut t, "bob", "transcribePiece", piece(&id, 0, 0));
+    let ran = t.run_started_actions();
+    let failure = format!("{:?}", ran[0].as_ref().expect_err("no endpoint"));
+    assert!(failure.contains("NotLinked"), "{failure}");
+}
+
+fn sent_all(results: Vec<Result<Value, Failure>>) {
+    for result in results {
+        result.expect("each piece handed to Cloud AI");
+    }
+}

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { readLog } from "../../lib/diagnostics";
 import { validOverride } from "../../lib/format";
-import { KEYS, type AuthState, type Settings } from "../../lib/messages";
+import { CLOUD_AI_READY, KEYS, transcribesWithCloud, type AuthState, type Settings } from "../../lib/messages";
 import { write } from "../../lib/storage";
 import { LANGUAGES, TIERS, TIER_ORDER, canImproveAfterCall, tierBlock, type TierId } from "../../lib/tiers";
 import { useCaps } from "../hooks";
@@ -44,8 +44,10 @@ export function SettingsView({
     : tierBlock("best", caps)
       ? `Off on this laptop. ${tierBlock("best", caps)}`
       : "Unlocks once Whisper large-v3 turbo is downloaded (Speech model, on the record screen).";
-  // Action items come from the transcript, so a speech model must be on the laptop.
-  const actionsOk = !!caps?.cached?.length;
+  /** Calls are transcribed live by Cloud AI: no speech model on this laptop. */
+  const cloudSpeech = transcribesWithCloud(settings);
+  // Action items come from the transcript, so a speech model must be on the laptop (or Cloud AI transcribes).
+  const actionsOk = cloudSpeech || !!caps?.cached?.length;
   const plan = useAccountPlan(auth, billing, loadPlan);
   // A balance that can't be read leaves Cloud AI as it is: the server decides.
   const noCredits = billing && !!auth && plan.plan !== null && plan.plan.credits <= 0;
@@ -85,25 +87,53 @@ export function SettingsView({
       </div>
 
       <div className="list">
-        <div className="row" style={{ cursor: "default" }}>
-          <label className="grow strong" htmlFor="model">
-            Speech model
-          </label>
-          <select
-            id="model"
-            className="select"
-            style={{ width: 168 }}
-            value={settings.tier}
-            onChange={(e) => void save({ tier: e.target.value as TierId | "auto" })}
-          >
-            <option value="auto">Automatic</option>
-            {TIER_ORDER.map((id) => (
-              <option key={id} value={id}>
-                {TIERS[id].name}
-              </option>
-            ))}
-          </select>
+        <div className="row transcription-row" style={{ cursor: "default" }} data-testid="transcription">
+          <span className="grow">
+            <span className="name" id="transcription-label">
+              Transcription
+            </span>
+            <span className="meta" data-testid="transcription-note">
+              {cloudSpeech
+                ? "Transcribed live by Cloud AI. Nothing downloads."
+                : "A speech model on this laptop. Audio never leaves it."}
+            </span>
+          </span>
+          <div className="segmented" role="radiogroup" aria-labelledby="transcription-label">
+            <button type="button" role="radio" aria-checked={!cloudSpeech} onClick={() => void save({ transcription: "local" })}>
+              This laptop
+            </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={cloudSpeech}
+              disabled={!CLOUD_AI_READY || (noCredits && !cloudSpeech)}
+              onClick={() => void save({ transcription: "cloud" })}
+            >
+              Cloud AI
+            </button>
+          </div>
         </div>
+        {!cloudSpeech && (
+          <div className="row" style={{ cursor: "default" }}>
+            <label className="grow strong" htmlFor="model">
+              Speech model
+            </label>
+            <select
+              id="model"
+              className="select"
+              style={{ width: 168 }}
+              value={settings.tier}
+              onChange={(e) => void save({ tier: e.target.value as TierId | "auto" })}
+            >
+              <option value="auto">Automatic</option>
+              {TIER_ORDER.map((id) => (
+                <option key={id} value={id}>
+                  {TIERS[id].name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
         <div className="row" style={{ cursor: "default" }}>
           <label className="grow strong" htmlFor="lang">
             Spoken language
@@ -165,17 +195,19 @@ export function SettingsView({
           <span className="grow">
             <span className="name">Improve the transcript after the call</span>
             <span className="meta">
-              {improveOk
-                ? "When you stop, Whisper large-v3 turbo goes over the whole recording again and replaces the live lines. The audio stays on this laptop and is deleted after."
-                : improveWhy}
+              {cloudSpeech
+                ? "Not needed with Cloud AI: it already transcribes with its most accurate speech model."
+                : improveOk
+                  ? "When you stop, Whisper large-v3 turbo goes over the whole recording again and replaces the live lines. The audio stays on this laptop and is deleted after."
+                  : improveWhy}
             </span>
           </span>
           <button
             className="switch"
             role="switch"
-            aria-checked={improveOk && settings.improveAfterCall}
+            aria-checked={!cloudSpeech && improveOk && settings.improveAfterCall}
             aria-label="Improve the transcript after the call"
-            disabled={!improveOk}
+            disabled={cloudSpeech || !improveOk}
             onClick={() => void save({ improveAfterCall: !settings.improveAfterCall })}
           />
         </div>

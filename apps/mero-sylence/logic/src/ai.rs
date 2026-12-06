@@ -710,9 +710,206 @@ pub fn cut(s: &str, max: usize) -> String {
     s.trim().chars().take(max).collect()
 }
 
+// ── Cloud transcripts ───────────────────────────────────────────────────────
+
+/// A stretch of a Cloud AI transcript, in seconds from the start of its piece.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Timed {
+    pub start: f64,
+    pub end: f64,
+    pub text: String,
+}
+
+/// A transcript line ready to store: from and to the recording's start, in ms.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TimedLine {
+    pub start_ms: u32,
+    pub end_ms: u32,
+    pub text: String,
+}
+
+/// `seconds` as whole ms; a negative or non-finite time is 0.
+fn to_ms(seconds: f64) -> u32 {
+    if !seconds.is_finite() || seconds <= 0.0 {
+        return 0;
+    }
+    let ms = (seconds * 1000.0).round();
+    if ms >= f64::from(u32::MAX) {
+        u32::MAX
+    } else {
+        ms as u32
+    }
+}
+
+/// How strongly a text may be cut after `word`: a sentence end, a clause break, or neither.
+fn break_strength(word: &str) -> u8 {
+    let bare = word.trim_end_matches(['"', '\'', ')', ']']);
+    match bare.chars().last() {
+        Some('.' | '!' | '?' | '…') => 3,
+        Some(',' | ';' | ':' | '—' | '–' | '-') => 2,
+        _ => 1,
+    }
+}
+
+/// `text` in about `parts` runs of similar length, cut at the strongest break near
+/// each target (the page's `splitSentences` in app/src/lib/upload.ts).
+fn split_sentences(text: &str, parts: usize) -> Vec<String> {
+    let words: Vec<&str> = text.split(' ').collect();
+    if parts <= 1 || words.len() <= 1 {
+        return vec![text.to_owned()];
+    }
+    let target = text.chars().count() as f64 / parts as f64;
+    let mut out: Vec<String> = Vec::new();
+    let mut cur: Vec<&str> = Vec::new();
+    let mut len = 0usize;
+    for (i, w) in words.iter().enumerate() {
+        cur.push(w);
+        len += w.chars().count() + 1;
+        if out.len() >= parts - 1 || i == words.len() - 1 {
+            continue;
+        }
+        let strength = break_strength(w);
+        let l = len as f64;
+        if (l >= target * 0.7 && strength == 3)
+            || (l >= target * 0.9 && strength >= 2)
+            || l >= target * 1.1
+        {
+            out.push(cur.join(" "));
+            cur.clear();
+            len = 0;
+        }
+    }
+    if !cur.is_empty() {
+        out.push(cur.join(" "));
+    }
+    out
+}
+
+/// A piece's transcript as lines of the recording: each stretch moved by `offset_ms`
+/// (where the piece starts), in time order, empty ones dropped, and one longer than
+/// `max_line_ms` split at sentence ends, then clause breaks, then words, with its time
+/// shared out by length; a few words over a long stretch stay one line (6 words or
+/// more a line). The page splits its own lines the same way (`toSegmentInputs`).
+#[must_use]
+pub fn cloud_lines(offset_ms: u32, stretches: &[Timed], max_line_ms: u32) -> Vec<TimedLine> {
+    let mut sorted: Vec<&Timed> = stretches.iter().collect();
+    sorted.sort_by(|a, b| a.start.total_cmp(&b.start));
+    let mut out = Vec::new();
+    for s in sorted {
+        let text = s.text.split_whitespace().collect::<Vec<_>>().join(" ");
+        if text.is_empty() {
+            continue;
+        }
+        let start = offset_ms.saturating_add(to_ms(s.start));
+        let end = offset_ms.saturating_add(to_ms(s.end.max(s.start)));
+        let span = end - start;
+        let words = text.split(' ').count();
+        let by_time = span.div_ceil(max_line_ms.max(1)) as usize;
+        let parts = by_time.min((words / 6).max(1));
+        let pieces = if parts > 1 {
+            split_sentences(&text, parts)
+        } else {
+            vec![text]
+        };
+        let total = pieces
+            .iter()
+            .map(|p| p.chars().count())
+            .sum::<usize>()
+            .max(1) as u64;
+        let mut at = start;
+        let last = pieces.len() - 1;
+        for (i, p) in pieces.into_iter().enumerate() {
+            let next = if i == last {
+                end
+            } else {
+                let share = u64::from(span) * p.chars().count() as u64 / total;
+                at.saturating_add(u32::try_from(share).unwrap_or(u32::MAX))
+                    .min(end)
+            };
+            out.push(TimedLine {
+                start_ms: at,
+                end_ms: next.max(at),
+                text: p,
+            });
+            at = next;
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn timed(start: f64, end: f64, text: &str) -> Timed {
+        Timed {
+            start,
+            end,
+            text: text.to_owned(),
+        }
+    }
+
+    #[test]
+    fn cloud_lines_move_by_the_piece_and_come_in_time_order() {
+        let lines = cloud_lines(
+            60_000,
+            &[
+                timed(4.2, 6.0, "  second   line "),
+                timed(0.0, 3.5, "First line."),
+                timed(7.0, 7.5, "   "),
+            ],
+            12_000,
+        );
+        assert_eq!(
+            lines,
+            vec![
+                TimedLine {
+                    start_ms: 60_000,
+                    end_ms: 63_500,
+                    text: "First line.".into()
+                },
+                TimedLine {
+                    start_ms: 64_200,
+                    end_ms: 66_000,
+                    text: "second line".into()
+                },
+            ]
+        );
+        // Times the model got wrong do not run backwards or below the piece.
+        let odd = cloud_lines(1_000, &[timed(-1.0, f64::NAN, "Hi there")], 12_000);
+        assert_eq!((odd[0].start_ms, odd[0].end_ms), (1_000, 1_000));
+    }
+
+    #[test]
+    fn a_long_stretch_is_split_at_sentence_ends_with_its_time_shared() {
+        let text = "We looked at the numbers for the quarter today. They are better than we hoped for. \
+                    Sales went up in every region we sell in. Next we plan the launch for the spring.";
+        let lines = cloud_lines(0, &[timed(0.0, 28.0, text)], 12_000);
+        assert_eq!(lines.len(), 3, "{lines:?}");
+        assert!(
+            lines.iter().all(|l| l.end_ms - l.start_ms <= 12_000),
+            "{lines:?}"
+        );
+        assert_eq!(lines[0].start_ms, 0);
+        assert_eq!(lines[2].end_ms, 28_000);
+        for pair in lines.windows(2) {
+            assert_eq!(pair[0].end_ms, pair[1].start_ms);
+        }
+        assert!(lines[0].text.ends_with('.'), "{lines:?}");
+        assert_eq!(
+            lines
+                .iter()
+                .map(|l| l.text.as_str())
+                .collect::<Vec<_>>()
+                .join(" "),
+            text.split_whitespace().collect::<Vec<_>>().join(" ")
+        );
+        // A few words over a long stretch stay one line.
+        assert_eq!(
+            cloud_lines(0, &[timed(0.0, 25.0, "Okay, sure.")], 12_000).len(),
+            1
+        );
+    }
 
     #[test]
     fn speaker_keys_match_the_pages() {

@@ -605,3 +605,143 @@ describe("the transcript redone after the call", () => {
     expect(ofType("improveError")[0]).toMatchObject({ error: "nothing was recorded" });
   });
 });
+
+describe("offscreen pipeline with Cloud AI", () => {
+  const cloudCapture = (mic = false) =>
+    command({ type: "capture", streamId: "s1", mic, tier: null, language: "en", engine: "cloud" } as Omit<OffscreenCommand, "target"> & { type: "capture" });
+  const bytesOf = (b64: string) => Uint8Array.from(atob(b64.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+  const pieces = () => ofType("piece");
+
+  /** WebCodecs that encode one 20 ms packet per 320 samples. */
+  function fakeWebCodecs() {
+    class Encoder {
+      static isConfigSupported = async () => ({ supported: true });
+      constructor(private init: { output: (c: { byteLength: number; copyTo(d: Uint8Array): void }) => void }) {}
+      configure() {}
+      encode(data: { numberOfFrames: number }) {
+        for (let i = 0; i < Math.ceil(data.numberOfFrames / 320); i++) {
+          const p = new Uint8Array(80).fill(1);
+          p[0] = 31 << 3;
+          this.init.output({ byteLength: p.length, copyTo: (d) => d.set(p) });
+        }
+      }
+      flush = async () => {};
+      close() {}
+    }
+    class Data {
+      numberOfFrames: number;
+      constructor(init: { numberOfFrames: number }) {
+        this.numberOfFrames = init.numberOfFrames;
+      }
+      close() {}
+    }
+    vi.stubGlobal("AudioEncoder", Encoder);
+    vi.stubGlobal("AudioData", Data);
+  }
+
+  it("loads no speech model at all, and hands each stretch over encoded as Opus in Ogg", async () => {
+    fakeWebCodecs();
+    expect(await cloudCapture()).toBe(true);
+    expect(FakeWorker.all).toHaveLength(0);
+    expect(ofType("model")).toHaveLength(0);
+    for (const part of phrase()) tabNode().feed(part);
+    await vi.waitFor(() => expect(pieces()).toHaveLength(1));
+    const [p] = pieces();
+    expect(p).toMatchObject({ speaker: "others", mime: "audio/ogg" });
+    expect(p!.startMs).toBeGreaterThanOrEqual(400);
+    expect(p!.startMs).toBeLessThanOrEqual(700);
+    expect(p!.endMs).toBeGreaterThan(2_600);
+    expect(p!.startedAt).toEqual(expect.any(Number));
+    expect(String.fromCharCode(...bytesOf(p!.audio).subarray(0, 4))).toBe("OggS");
+    expect(FakeWorker.all).toHaveLength(0);
+  });
+
+  it("tells the microphone's stretches apart, and cuts a long one at 25 s", async () => {
+    fakeWebCodecs();
+    await cloudCapture(true);
+    micNode().feed(silence(700));
+    // 30 s of talk with short breaths between phrases, never a pause long enough to end the stretch.
+    for (let i = 0; i < 15; i++) {
+      micNode().feed(tone(1_800));
+      micNode().feed(silence(200));
+    }
+    micNode().feed(silence(2_500));
+    await vi.waitFor(() => expect(pieces()).toHaveLength(2));
+    expect(pieces().map((p) => p.speaker)).toEqual(["you", "you"]);
+    for (const p of pieces()) expect(p.endMs - p.startMs).toBeLessThanOrEqual(25_000);
+    expect(pieces()[1]!.startMs).toBeGreaterThanOrEqual(pieces()[0]!.endMs - 50);
+  });
+
+  it("without WebCodecs sends short WAV pieces instead, each under the cap", async () => {
+    await cloudCapture();
+    tabNode().feed(silence(700));
+    tabNode().feed(tone(16_000));
+    tabNode().feed(silence(2_500));
+    await vi.waitFor(() => expect(pieces().length).toBeGreaterThanOrEqual(3));
+    for (const p of pieces()) {
+      expect(p.mime).toBe("audio/wav");
+      expect(p.endMs - p.startMs).toBeLessThanOrEqual(7_000);
+      const bytes = bytesOf(p.audio);
+      expect(String.fromCharCode(...bytes.subarray(0, 4))).toBe("RIFF");
+      expect(bytes.length).toBeLessThanOrEqual(240 * 1024);
+    }
+  });
+
+  it("falls to WAV when the Opus encoder breaks mid-call", async () => {
+    class Broken {
+      static isConfigSupported = async () => ({ supported: true });
+      constructor(private init: { error: (e: Error) => void }) {}
+      configure() {}
+      encode() {
+        this.init.error(new Error("codec gone"));
+      }
+      flush = async () => {};
+      close() {}
+    }
+    vi.stubGlobal("AudioEncoder", Broken);
+    vi.stubGlobal("AudioData", class { close() {} });
+    await cloudCapture();
+    for (const part of phrase()) tabNode().feed(part);
+    await vi.waitFor(() => expect(pieces()).toHaveLength(1));
+    expect(pieces()[0]!.mime).toBe("audio/wav");
+  });
+
+  it("stop hands over the open stretch, then reports drained", async () => {
+    fakeWebCodecs();
+    await cloudCapture();
+    tabNode().feed(silence(700));
+    tabNode().feed(tone(1_800));
+    await command({ type: "stop" });
+    await flushMicrotasks();
+    expect(h.events.map((e) => e.type).filter((t) => t === "piece" || t === "drained")).toEqual(["piece", "drained"]);
+    expect(FakeWorker.all).toHaveLength(0);
+  });
+
+  it("once Cloud AI stops, speech is held, and this laptop's model transcribes it when chosen", async () => {
+    fakeWebCodecs();
+    await cloudCapture();
+    await command({ type: "cloudStopped" });
+    for (const part of phrase()) tabNode().feed(part);
+    await flushMicrotasks();
+    expect(pieces()).toHaveLength(0);
+    expect(FakeWorker.all).toHaveLength(0);
+    await command({ type: "localSpeech", tier: "ultralight" } as Omit<OffscreenCommand, "target"> & { type: "localSpeech" });
+    expect(worker().loads).toEqual(["ultralight"]);
+    expect(ofType("model").at(-1)).toMatchObject({ tier: "ultralight", state: "loading" });
+    worker().reply({ type: "ready", tier: "ultralight", device: "wasm" });
+    const [job] = worker().transcribes;
+    worker().reply({ type: "text", id: job!.id, text: "Held while choosing", ms: 200 });
+    await flushMicrotasks();
+    expect(ofType("segment").map((s) => s.text)).toEqual(["Held while choosing"]);
+  });
+
+  it("stopping while paused drops the held speech and ends", async () => {
+    await cloudCapture();
+    await command({ type: "cloudStopped" });
+    for (const part of phrase()) tabNode().feed(part);
+    await command({ type: "stop" });
+    await flushMicrotasks();
+    expect(ofType("drained")).toHaveLength(1);
+    expect(FakeWorker.all).toHaveLength(0);
+  });
+});

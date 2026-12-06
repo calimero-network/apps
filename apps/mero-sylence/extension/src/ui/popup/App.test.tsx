@@ -474,6 +474,42 @@ describe("popup", () => {
     expect(types()).not.toContain("start");
   });
 
+  it("Cloud AI transcription: records with no speech model on the laptop, and never offers a download", async () => {
+    modelsCached([]);
+    chrome.areas.local.set(KEYS.auth, AUTH);
+    chrome.areas.local.set(KEYS.settings, { ...DEFAULT_SETTINGS, transcription: "cloud" });
+    render(<App />);
+    const record = await screen.findByRole("button", { name: "Record meeting" });
+    await waitFor(() => expect(record).toHaveProperty("disabled", false));
+    expect(screen.getByTestId("cloud-speech-note").textContent).toBe("Transcribed live by Cloud AI. Nothing downloads.");
+    expect(screen.getByTestId("cloud-speech-chip").textContent).toBe("Cloud AI · live");
+    expect(screen.queryByTestId("need-model")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Download / })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Speech model" })).toBeNull();
+    fireEvent.click(record);
+    await waitFor(() => expect(chrome.sent).toContainEqual({ type: "start", tabId: 7 }));
+    expect(types()).not.toContain("preload");
+  });
+
+  it("recording with Cloud AI: says so, and offers this laptop when Cloud AI stops for the call", async () => {
+    chrome.areas.local.set(KEYS.auth, AUTH);
+    const status: RecorderStatus = {
+      ...IDLE,
+      phase: "recording",
+      engine: "cloud",
+      meeting: { id: "m1", appId: "app-1", title: "Roadmap review", platform: "meet", startedAt: Date.now() - 5_000 },
+      cloudStopped: "Your organization hasn't approved Cloud AI for Sylence yet.",
+    };
+    chrome.areas.session.set(KEYS.status, status);
+    render(<App />);
+    const banner = await screen.findByTestId("cloud-stopped");
+    expect(banner.textContent).toMatch(/Cloud AI stopped transcribing this call\. Your organization hasn't approved Cloud AI/);
+    expect(banner.textContent).toMatch(/28 MB/);
+    expect(screen.getByText(/Cloud AI · live/)).toBeTruthy();
+    fireEvent.click(within(banner).getByRole("button", { name: /Use this laptop/ }));
+    await waitFor(() => expect(types()).toContain("useLaptopSpeech"));
+  });
+
   it("won't record with the mic on until the microphone is allowed; or records without your voice", async () => {
     micPermission("prompt");
     chrome.areas.local.set(KEYS.auth, AUTH);

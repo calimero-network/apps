@@ -2,7 +2,10 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FromSpeech, ToSpeech } from "./ai/speechProtocol";
 import type { DeviceInfo } from "./lib/device";
-import { UploadRecording, type SpeechWorkerFactory } from "./UploadRecording";
+import { CLOUD_SUMMARY, UploadRecording, type SpeechWorkerFactory } from "./UploadRecording";
+import { setAnalyzeWith } from "./lib/analyzeWith";
+import type { PieceEncoder } from "./lib/cloudPieces";
+import type { PieceView, SegmentView } from "./generated/client";
 import { MAX_AUDIO_BYTES } from "./lib/upload";
 import { fakeWorkspace, meeting, type Handler } from "./test/workspace";
 import type { Workspace } from "./useWorkspace";
@@ -82,7 +85,7 @@ const probe = vi.fn(async () => 150_000 as number | null);
 
 function setup(
   handlers: Record<string, Handler> = {},
-  opts: { decode?: typeof decode; probe?: typeof probe; missing?: (repos: readonly string[]) => Promise<string[]>; device?: DeviceInfo } = {},
+  opts: { decode?: typeof decode; probe?: typeof probe; missing?: (repos: readonly string[]) => Promise<string[]>; device?: DeviceInfo; encoder?: PieceEncoder } = {},
 ) {
   const order: string[] = [];
   const track =
@@ -119,9 +122,61 @@ function setup(
       probe={opts.probe ?? probe}
       detect={async () => opts.device ?? LAPTOP}
       modelsMissing={opts.missing ?? (async () => [])}
+      makeEncoder={async () => opts.encoder ?? OGG}
+      billing={null}
+      pollMs={5}
     />,
   );
   return { ...fake, order, onDone, worker, upload };
+}
+
+/** An encoder that writes each piece as four bytes ("OggS"). */
+const OGG: PieceEncoder = { mime: "audio/ogg", pieceSeconds: 30, searchSeconds: 5, encode: async () => Uint8Array.of(0x4f, 0x67, 0x67, 0x53) };
+
+/**
+ * The contract's Cloud AI side: `transcribePiece` takes a piece, `transcribing`
+ * shows it done (or as `outcome` says) once `ready()` allows, and `transcript`
+ * answers a line per piece done, the first an action item.
+ */
+function cloudContract(outcome: (index: number, attempt: number) => Partial<PieceView> = () => ({ status: "done", lines: 1 }), ready: () => boolean = () => true) {
+  const pieces = new Map<number, PieceView & { attempt: number }>();
+  let n = 0;
+  return {
+    pieces,
+    handlers: {
+      transcribePiece: (a: Record<string, unknown>) => {
+        const index = a.index as number;
+        const attempt = (pieces.get(index)?.attempt ?? 0) + 1;
+        n += 1;
+        const actionId = `a.${n}`;
+        pieces.set(index, { index, startMs: a.startMs as number, status: "sent", reason: "", lines: 0, actionId, attempt });
+        return actionId;
+      },
+      transcribing: (a: Record<string, unknown>) =>
+        [...pieces.values()]
+          .filter((p) => p.index >= (a.fromIndex as number))
+          .sort((x, y) => x.index - y.index)
+          .map(({ attempt, ...p }) => (ready() ? { ...p, status: "done", lines: 1, ...outcome(p.index, attempt) } : p)),
+      transcript: () => ({
+        segments: [...pieces.values()]
+          .filter((p) => p.status !== "failed" && outcome(p.index, p.attempt).status !== "failed")
+          .sort((x, y) => x.index - y.index)
+          .map(
+            (p): SegmentView => ({
+              seq: p.index * 100,
+              startMs: p.startMs + 500,
+              endMs: p.startMs + 2_500,
+              speaker: "others",
+              name: "",
+              text: p.index === 0 ? "I will send the deck to the design team tomorrow." : `Piece ${p.index}.`,
+              edited: false,
+            }),
+          ),
+        next: null,
+      }),
+      nameSegments: (a: Record<string, unknown>) => (a.names as unknown[]).length,
+    } satisfies Record<string, Handler>,
+  };
 }
 
 function choose(size = 3, name = "standup.mp3", type = "audio/mpeg") {
@@ -382,5 +437,98 @@ describe("UploadRecording", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Download and continue" }));
     await waitFor(() => expect(onDone).toHaveBeenCalledWith("m1"));
     expect(worker.runs[0]).toMatchObject({ tier: "best", language: "fr" });
+  });
+});
+
+describe("UploadRecording with Cloud AI", () => {
+  it("transcribes on this laptop by default, with Cloud AI as the other choice", async () => {
+    setup();
+    expect(screen.getByTestId("upload-engine-local").getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByTestId("upload-engine-cloud").textContent).toContain("Cloud AI");
+    expect(await screen.findByTestId("upload-model")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("upload-engine-cloud"));
+    expect(screen.queryByTestId("upload-model")).toBeNull();
+    expect(screen.getByTestId("upload-summary").textContent).toBe(CLOUD_SUMMARY);
+  });
+
+  it("defaults to Cloud AI when the workspace analyzes with it, downloads only the voice models, and names the lines by voice", async () => {
+    setAnalyzeWith("cloud");
+    let ready = false;
+    const contract = cloudContract(undefined, () => ready);
+    const { sent, order, onDone, worker } = setup(contract.handlers, { missing: async (repos) => [...repos] });
+    expect(screen.getByTestId("upload-engine-cloud").getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByTestId("upload-summary").textContent).toBe("Transcribed by Cloud AI. Only a small voice model (9 MB) downloads, to tell voices apart.");
+    expect(screen.queryByTestId("upload-model")).toBeNull();
+    choose();
+    fireEvent.click(screen.getByTestId("upload-start"));
+    const dialog = await screen.findByRole("dialog", { name: "Download a model to this browser?" });
+    expect(dialog.textContent).toContain("Telling voices apart · pyannote");
+    expect(dialog.textContent).not.toMatch(/Whisper|Moonshine/);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Download and continue" }));
+
+    // Three pieces in flight while Cloud AI works on them.
+    await waitFor(() => expect(screen.getByTestId("upload-cloud-progress").textContent).toMatch(/^Cloud AI is transcribing · 0 of \d+$/));
+    await waitFor(() => expect(contract.pieces.size).toBe(3));
+    ready = true;
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith("m1"));
+
+    const start = sent.find((x) => x.method === "startMeeting")!.args;
+    expect(start).toMatchObject({ platform: "upload", model: "Cloud AI", language: "en" });
+    const piecesSent = sent.filter((x) => x.method === "transcribePiece").map((x) => x.args);
+    expect(piecesSent.length).toBeGreaterThanOrEqual(5);
+    piecesSent.forEach((a, i) => expect(a).toMatchObject({ meetingId: "m1", index: i, mime: "audio/ogg", audio: "T2dnUw", language: "en" }));
+    const starts = piecesSent.map((a) => a.startMs as number);
+    expect(starts[0]).toBe(0);
+    expect(starts.every((v, i) => i === 0 || v > starts[i - 1]!)).toBe(true);
+    expect(starts.at(-1)!).toBeLessThan(150_000);
+    expect(order).not.toContain("appendSegments");
+    // The voice models ran on the samples alone (no speech model), and their labels name the lines.
+    expect(worker.runs).toHaveLength(1);
+    expect(worker.runs[0]!.type).toBe("voices");
+    const names = sent.filter((x) => x.method === "nameSegments").flatMap((x) => x.args.names as { seq: number; name: string }[]);
+    expect(names).toHaveLength(piecesSent.length);
+    expect(names[0]).toEqual({ seq: 0, name: "Speaker 1" });
+    expect(names.at(-1)!.name).toBe("Speaker 2");
+    expect(order.indexOf("endMeeting")).toBeGreaterThan(order.indexOf("attachAudio"));
+    expect(sent.find((x) => x.method === "addAction")!.args).toMatchObject({ meetingId: "m1", sourceSeq: 0 });
+  });
+
+  it("sends a failed piece again twice, then saves the rest and says what is missing", async () => {
+    setAnalyzeWith("cloud");
+    const contract = cloudContract((index) => (index === 1 ? { status: "failed", reason: "the inference service answered 502", lines: 0 } : { status: "done", lines: 1 }));
+    const { sent, onDone } = setup(contract.handlers);
+    choose();
+    fireEvent.click(screen.getByTestId("upload-start"));
+    await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
+    expect(sent.filter((x) => x.method === "transcribePiece" && x.args.index === 1)).toHaveLength(3);
+    const [id, note] = onDone.mock.calls[0]!;
+    expect(id).toBe("m1");
+    expect(String(note)).toMatch(/^Cloud AI could not transcribe 1 stretch of \d+, so the transcript has gaps there\. Cloud AI did not answer: the inference service answered 502/);
+  });
+
+  it("stops on a refusal of the workspace's Cloud AI, says so in words, and ends the meeting", async () => {
+    setAnalyzeWith("cloud");
+    const contract = cloudContract(() => ({ status: "failed", reason: "Refused: NoAccess: this workspace's Cloud AI does not let Sylence ask it", lines: 0 }));
+    const { sent, order, onDone } = setup(contract.handlers);
+    choose();
+    fireEvent.click(screen.getByTestId("upload-start"));
+    expect(await screen.findByText(/This workspace's Cloud AI doesn't let Sylence ask it/)).toBeTruthy();
+    expect(onDone).not.toHaveBeenCalled();
+    expect(order).toContain("endMeeting");
+    expect(sent.filter((x) => x.method === "transcribePiece").length).toBeLessThanOrEqual(3);
+    expect(screen.getByTestId("upload-open")).toBeTruthy();
+  });
+
+  it("transcribes on this laptop when picked, even where the workspace analyzes with Cloud AI", async () => {
+    setAnalyzeWith("cloud");
+    const { order, onDone, worker } = setup();
+    fireEvent.click(screen.getByTestId("upload-engine-local"));
+    expect(await screen.findByTestId("upload-model")).toBeTruthy();
+    choose();
+    fireEvent.click(screen.getByTestId("upload-start"));
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith("m1"));
+    expect(order).toContain("appendSegments");
+    expect(order).not.toContain("transcribePiece");
+    expect(worker.runs[0]!.type).toBe("run");
   });
 });

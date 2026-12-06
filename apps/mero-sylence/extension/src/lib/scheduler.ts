@@ -54,6 +54,16 @@ export class Scheduler {
     this.busy = null;
   }
 
+  /** Drops the oldest waiting stretches until at most `maxSec` of speech waits. */
+  trim(maxSec: number): void {
+    while (this.jobs.length > 1 && this.backlogSec > maxSec) this.jobs.shift();
+  }
+
+  /** Forgets every waiting stretch. */
+  clear(): void {
+    this.jobs = [];
+  }
+
   /** Seconds of speech waiting, including the one being transcribed. */
   get backlogSec(): number {
     const all = this.busy ? [this.busy, ...this.jobs] : this.jobs;

@@ -21,6 +21,23 @@ interface Meeting {
   summary?: string;
 }
 
+interface PieceArgs {
+  meetingId: string;
+  index: number;
+  startMs: number;
+  mime: string;
+  audio: string;
+  language: string;
+  speaker?: string | null;
+}
+
+interface Piece extends PieceArgs {
+  status: "sent" | "done" | "failed";
+  reason: string;
+  lines: number;
+  actionId: string;
+}
+
 class FakeNode {
   meetings = new Map<string, Meeting>();
   deleted: string[] = [];
@@ -43,7 +60,37 @@ class FakeNode {
   attached: Array<{ meetingId: string; parts: number; mime: string; durationMs: number }> = [];
   /** Meetings marked as told: the call's chat got the recording notice. */
   notified: string[] = [];
+  /** Cloud AI pieces, by meeting and index, as `transcribing` shows them. */
+  pieces = new Map<string, Piece>();
+  /** Every `transcribePiece` call that got through, in order. */
+  pieceSends: PieceArgs[] = [];
+  /** `transcribePiece` refuses with this. */
+  pieceRefusal: string | null = null;
+  named: Array<{ seq: number; name: string }> = [];
   private n = 0;
+  private actionN = 0;
+
+  /** Cloud AI's transcript of piece `index` lands: its lines, one a second from the piece's start. */
+  landPiece(meetingId: string, index: number, texts: string[]): void {
+    const p = this.pieces.get(`${meetingId}:${index}`)!;
+    const m = this.meetings.get(meetingId)!;
+    texts.forEach((text, j) => {
+      const seq = index * 100 + j;
+      m.segments.set(seq, { seq, speaker: (p.speaker ?? "others") as "you" | "others", name: "", text, startMs: p.startMs + j * 1_000, endMs: p.startMs + j * 1_000 + 900 });
+    });
+    p.status = "done";
+    p.lines = texts.length;
+  }
+
+  failPiece(meetingId: string, index: number, reason: string): void {
+    const p = this.pieces.get(`${meetingId}:${index}`)!;
+    p.status = "failed";
+    p.reason = reason;
+  }
+
+  inFlight(meetingId: string): number[] {
+    return [...this.pieces.values()].filter((p) => p.meetingId === meetingId && p.status === "sent").map((p) => p.index);
+  }
 
   private gate(): void {
     if (this.offline > 0) {
@@ -121,6 +168,32 @@ class FakeNode {
       attachAudio: async (a: { meetingId: string; parts: number; mime: string; durationMs: number }) => {
         this.attached.push(a);
         return {};
+      },
+      transcribePiece: async (a: PieceArgs) => {
+        this.gate();
+        if (this.pieceRefusal) throw new Error(this.pieceRefusal);
+        const key = `${a.meetingId}:${a.index}`;
+        const old = this.pieces.get(key);
+        if (old?.status === "sent") throw new Error("Refused: this piece is being transcribed");
+        if (old?.status === "done") throw new Error("Refused: this piece is transcribed already");
+        this.pieceSends.push(a);
+        const actionId = `a.${++this.actionN}`;
+        this.pieces.set(key, { ...a, status: "sent", reason: "", lines: 0, actionId });
+        return actionId;
+      },
+      transcribing: async (a: { meetingId: string; fromIndex: number }) =>
+        [...this.pieces.values()]
+          .filter((p) => p.meetingId === a.meetingId && p.index >= a.fromIndex)
+          .sort((x, y) => x.index - y.index)
+          .map((p) => ({ index: p.index, startMs: p.startMs, status: p.status, reason: p.reason, lines: p.lines, actionId: p.actionId })),
+      nameSegments: async (a: { meetingId: string; names: { seq: number; name: string }[] }) => {
+        const m = this.meetings.get(a.meetingId)!;
+        for (const n of a.names) {
+          const seg = m.segments.get(n.seq);
+          if (seg) seg.name = n.name;
+          this.named.push(n);
+        }
+        return a.names.length;
       },
       deleteMeeting: async (a: { meetingId: string }) => {
         this.deleted.push(a.meetingId);
@@ -1255,5 +1328,187 @@ describe("service worker: speaker names", () => {
     await speakers(T0, ["Eve"]);
     await event(segment("others", 0, "Hello", T0));
     expect([...node.meetings.get("m1")!.segments.values()][0]!.name).toBe("");
+  });
+});
+
+describe("service worker: live Cloud AI transcription", () => {
+  const T0 = 1_000_000;
+  const piece = (speaker: "you" | "others", startMs: number, audio = `AUDIO-${speaker}-${startMs}`) =>
+    ({ type: "piece", speaker, startMs, endMs: startMs + 5_000, mime: "audio/ogg", audio, startedAt: T0 }) as const;
+  /** Time moves on (Cloud AI is read at most every few seconds unless forced). */
+  const later = (ms = 5_000) => vi.setSystemTime(Date.now() + ms);
+  const tick = () => event({ type: "tick" });
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    h.local.set("sylence:settings", { ...DEFAULT_SETTINGS, transcription: "cloud" });
+  });
+
+  it("records with no speech model at all: nothing is checked, loaded or downloaded", async () => {
+    // Nothing on the laptop: with Cloud AI that doesn't matter.
+    h.offscreen = async (c) => (c.type === "caps" ? { webgpu: false, deviceMemoryGb: 8, cores: 8, cached: [] } : true);
+    const r = await request({ type: "start", tabId: 7 });
+    expect(r).toEqual({ ok: true, value: undefined });
+    expect(status()).toMatchObject({ phase: "recording", engine: "cloud", tier: null, model: null });
+    expect(h.toOffscreen.map((c) => c.type)).toEqual(["caps", "capture"]);
+    expect(h.toOffscreen[1]).toMatchObject({ type: "capture", engine: "cloud", tier: null, language: "en" });
+    expect(node.meetings.get("m1")!.model).toBe("Cloud AI");
+  });
+
+  it("follows Cloud AI notes when transcription was never chosen", async () => {
+    h.local.set("sylence:settings", { ...DEFAULT_SETTINGS, notesEngine: "cloud" });
+    await request({ type: "start", tabId: 7 });
+    expect(status().engine).toBe("cloud");
+    expect(h.toOffscreen[1]).toMatchObject({ engine: "cloud" });
+  });
+
+  it("sends each stretch in order with its index, start, language and speaker, then names the lines from the call page", async () => {
+    await request({ type: "start", tabId: 7 });
+    await speakers(T0, ["Eve"], { participants: ["Eve", "John", "Alex"], self: "Alex" });
+    await speakers(T0 + 4_000, []);
+    await event(piece("others", 0));
+    await event(piece("you", 6_000));
+    expect(node.pieceSends.map((p) => [p.index, p.startMs, p.speaker, p.language, p.mime, p.audio])).toEqual([
+      [0, 0, "others", "en", "audio/ogg", "AUDIO-others-0"],
+      [1, 6_000, "you", "en", "audio/ogg", "AUDIO-you-6000"],
+    ]);
+    node.landPiece("m1", 0, ["Hi, Eve here", "Shall we start?"]);
+    node.landPiece("m1", 1, ["Yes, let's"]);
+    later();
+    await tick();
+    const lines = [...node.meetings.get("m1")!.segments.values()].sort((a, b) => a.seq - b.seq);
+    expect(lines.map((l) => [l.seq, l.speaker, l.name, l.text])).toEqual([
+      [0, "others", "Eve", "Hi, Eve here"],
+      [1, "others", "Eve", "Shall we start?"],
+      [100, "you", "Alex", "Yes, let's"],
+    ]);
+    expect(status().lines.map((l) => [l.speaker, l.name, l.text])).toEqual([
+      ["others", "Eve", "Hi, Eve here"],
+      ["others", "Eve", "Shall we start?"],
+      ["you", "Alex", "Yes, let's"],
+    ]);
+    expect(h.session.get("sylence:transcript")).toHaveLength(3);
+    // The pieces are done: their audio is gone from storage.
+    expect([...h.local.keys()].filter((k) => k.startsWith("sylence:cloud-piece:"))).toEqual([]);
+  });
+
+  it("lines with no name on the call page keep You / Others", async () => {
+    h.tab = { url: "https://example.com/call", title: "A call" };
+    await request({ type: "start", tabId: 7 });
+    await event(piece("others", 0));
+    node.landPiece("m1", 0, ["Hello"]);
+    later();
+    await tick();
+    expect(node.named).toEqual([]);
+    expect(node.meetings.get("m1")!.segments.get(0)).toMatchObject({ speaker: "others", name: "" });
+  });
+
+  it("keeps at most three pieces out, and sends the next as one lands", async () => {
+    await request({ type: "start", tabId: 7 });
+    for (let i = 0; i < 5; i++) await event(piece("others", i * 6_000));
+    expect(node.pieceSends.map((p) => p.index)).toEqual([0, 1, 2]);
+    node.landPiece("m1", 1, ["two"]);
+    later();
+    await tick();
+    expect(node.pieceSends.map((p) => p.index)).toEqual([0, 1, 2, 3]);
+    expect(node.inFlight("m1")).toEqual([0, 2, 3]);
+  });
+
+  it("sends a piece again only after it failed", async () => {
+    await request({ type: "start", tabId: 7 });
+    await event(piece("others", 0));
+    later();
+    await tick();
+    expect(node.pieceSends).toHaveLength(1);
+    node.failPiece("m1", 0, "Cloud AI timed out");
+    later();
+    await tick();
+    expect(node.pieceSends.map((p) => p.index)).toEqual([0, 0]);
+    expect(status().cloudStopped ?? null).toBeNull();
+  });
+
+  it("a refusal no retry fixes stops Cloud AI for the call and offers this laptop, which takes over on yes", async () => {
+    await request({ type: "start", tabId: 7 });
+    await event(piece("others", 0));
+    await event(piece("others", 6_000));
+    node.failPiece("m1", 1, "NotApproved: the organization has not approved Sylence");
+    later();
+    await tick();
+    const st = status();
+    expect(st.cloudStopped).toBe("Your organization hasn't approved Cloud AI for Sylence yet.");
+    expect(st.engine).toBe("cloud");
+    expect(h.toOffscreen.at(-1)).toEqual({ target: "offscreen", type: "cloudStopped" });
+    const note = h.notifications.find((n) => n.id === "sylence-cloud-stopped")!;
+    expect(note.options.message).toMatch(/Transcribe the rest of the call on this laptop\?/);
+    expect(note.options.buttons).toEqual([{ title: "Use this laptop" }]);
+    // Nothing downloads until the person says yes.
+    expect(h.toOffscreen.map((c) => c.type)).not.toContain("localSpeech");
+    expect(h.toOffscreen.map((c) => c.type)).not.toContain("preload");
+    // No more pieces for this call.
+    await event(piece("others", 12_000));
+    expect(node.pieceSends.map((p) => p.index)).toEqual([0, 1]);
+
+    await request({ type: "useLaptopSpeech" });
+    expect(h.toOffscreen.at(-1)).toEqual({ target: "offscreen", type: "localSpeech", tier: "ultralight" });
+    expect(status()).toMatchObject({ engine: "local", tier: "ultralight", cloudStopped: null });
+    expect(h.cleared).toContain("sylence-cloud-stopped");
+    // The laptop's lines are numbered after every piece Cloud AI may still store.
+    await event({ type: "model", tier: "ultralight", state: "ready" });
+    await event(segment("others", 13_000, "From the laptop now"));
+    const seqs = [...node.meetings.get("m1")!.segments.keys()];
+    expect(Math.min(...seqs)).toBeGreaterThanOrEqual(200);
+  });
+
+  it("the notification's button takes this laptop too", async () => {
+    node.pieceRefusal = "Refused: you have used this month's 6000 Cloud AI requests";
+    await request({ type: "start", tabId: 7 });
+    await event(piece("you", 0));
+    expect(status().cloudStopped).toBe("You have used this month's Cloud AI requests.");
+    for (const l of h.buttonListeners) l("sylence-cloud-stopped", 0);
+    await settle();
+    expect(h.toOffscreen.at(-1)).toMatchObject({ type: "localSpeech" });
+  });
+
+  it("keeps waiting pieces across a service worker restart", async () => {
+    await request({ type: "start", tabId: 7 });
+    for (let i = 0; i < 4; i++) await event(piece("others", i * 6_000));
+    expect(node.pieceSends).toHaveLength(3);
+    // Chrome stops the worker; a new one starts with what storage kept.
+    const kept = { local: new Map(h.local), session: new Map(h.session), node };
+    vi.resetModules();
+    h = installChrome();
+    for (const [k, v] of kept.local) h.local.set(k, v);
+    for (const [k, v] of kept.session) h.session.set(k, v);
+    h.offscreenOpen = true;
+    node = kept.node;
+    await import("./index");
+    node.landPiece("m1", 0, ["first"]);
+    later();
+    await tick();
+    expect(node.pieceSends.map((p) => [p.index, p.audio])).toEqual([
+      [0, "AUDIO-others-0"],
+      [1, "AUDIO-others-6000"],
+      [2, "AUDIO-others-12000"],
+      [3, "AUDIO-others-18000"],
+    ]);
+    expect(node.texts("m1")).toEqual(["first"]);
+  });
+
+  it("at the end waits for the pieces out, and runs no second pass", async () => {
+    h.offscreen = async (c) => (c.type === "caps" ? { webgpu: true, deviceMemoryGb: 8, cores: 8, cached: ["best"] } : true);
+    h.local.set("sylence:settings", { ...DEFAULT_SETTINGS, transcription: "cloud", improveAfterCall: true });
+    await request({ type: "start", tabId: 7 });
+    await event(piece("others", 0));
+    await request({ type: "stop" });
+    node.landPiece("m1", 0, ["Last words"]);
+    await event({ type: "drained", durationMs: 9_000 });
+    await settle(40);
+    const done = status();
+    expect(done.phase).toBe("saved");
+    expect(done.improved ?? null).toBeNull();
+    expect(h.toOffscreen.map((c) => c.type)).not.toContain("improve");
+    expect(node.meetings.get("m1")!.ended).toBe(true);
+    expect(node.texts("m1")).toEqual(["Last words"]);
+    expect(h.local.get("sylence:cloud")).toBeUndefined();
   });
 });

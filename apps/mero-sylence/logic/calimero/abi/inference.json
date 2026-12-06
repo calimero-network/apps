@@ -7,6 +7,7 @@
     "BadPrincipal": {
       "principal": "string"
     },
+    "ManagedByUnit": {},
     "ModelNotAllowed": {
       "model": "string"
     },
@@ -96,6 +97,10 @@
         [
           "error",
           "option<string>"
+        ],
+        [
+          "transcript",
+          "option<Transcript>"
         ]
       ],
       "public": false,
@@ -107,7 +112,7 @@
       ],
       "allowSystem": false,
       "confirm": false,
-      "doc": "Deletes the caller's answer, and its prompt if it was never sent.",
+      "doc": "Deletes the caller's answer, and its prompt or audio if it was never sent.",
       "kind": "call",
       "params": [
         [
@@ -216,7 +221,7 @@
       },
       "allowSystem": true,
       "confirm": false,
-      "doc": "Sends one request to the inference service with the connector's `chat_streamed` and writes\nback what came (an action with 120 s, not retried after a timeout: it may have charged).",
+      "doc": "Sends one request to the inference service (a prompt with the connector's `chat_streamed`,\naudio to its speech-to-text endpoint) and writes back what came (an action with 120 s,\nnot retried after a timeout: it may have charged).",
       "kind": "action",
       "params": [
         [
@@ -315,6 +320,23 @@
       "public": false,
       "returns": null
     },
+    "transcribe": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Asks for a transcript of one piece of audio (at most 240 KiB, base64url); its request\nid. It counts `SPEECH_PIECE_TOKENS` against the caller's monthly limit, and the\ntranscript arrives as `complete`'s answer does: read it with `result` (`transcript`),\nor name one of the calling app's methods as `callback` to be told when it lands.",
+      "kind": "call",
+      "params": [
+        [
+          "request",
+          "TranscribeRequest"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
     "usage": {
       "allowApps": [
         "*"
@@ -409,6 +431,34 @@
       ],
       "kind": "record"
     },
+    "Audio": {
+      "fields": [
+        [
+          "model",
+          "string"
+        ],
+        [
+          "mime",
+          "string"
+        ],
+        [
+          "bytes",
+          "Bytes"
+        ],
+        [
+          "language",
+          "option<string>",
+          {
+            "optional": true
+          }
+        ]
+      ],
+      "kind": "record"
+    },
+    "Bytes": {
+      "kind": "newtype",
+      "type": "bytes"
+    },
     "ChatRequest": {
       "fields": [
         [
@@ -463,6 +513,10 @@
         [
           "answer",
           "option<Answer>"
+        ],
+        [
+          "transcript",
+          "option<Transcript>"
         ],
         [
           "error",
@@ -654,6 +708,13 @@
           "option<Prompt>"
         ],
         [
+          "audio",
+          "option<Audio>",
+          {
+            "optional": true
+          }
+        ],
+        [
           "callback",
           "option<string>"
         ],
@@ -706,6 +767,23 @@
           {
             "optional": true
           }
+        ]
+      ],
+      "kind": "record"
+    },
+    "Segment": {
+      "fields": [
+        [
+          "start",
+          "f64"
+        ],
+        [
+          "end",
+          "f64"
+        ],
+        [
+          "text",
+          "string"
         ]
       ],
       "kind": "record"
@@ -793,6 +871,44 @@
           "name": "required"
         }
       ]
+    },
+    "TranscribeRequest": {
+      "fields": [
+        [
+          "audio",
+          "Bytes"
+        ],
+        [
+          "mime",
+          "string"
+        ],
+        [
+          "language",
+          "option<string>"
+        ],
+        [
+          "callback",
+          "option<string>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "Transcript": {
+      "fields": [
+        [
+          "text",
+          "string"
+        ],
+        [
+          "segments",
+          "list<Segment>"
+        ],
+        [
+          "duration",
+          "f64"
+        ]
+      ],
+      "kind": "record"
     },
     "Usage": {
       "fields": [
