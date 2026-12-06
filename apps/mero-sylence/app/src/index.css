@@ -2536,3 +2536,58 @@ button.text-close:hover:not(:disabled) {
   align-items: center;
   gap: 6px;
 }
+
+/* An error that stays until dismissed (ErrorToast): bottom of the screen, above the page. */
+.error-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 60;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: min(560px, calc(100vw - 32px));
+  padding: 14px 14px 14px 16px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--danger) 30%, var(--border));
+  background: var(--surface);
+  box-shadow: var(--shadow-float);
+  animation: error-toast-in 180ms ease-out;
+}
+.error-toast-icon {
+  color: var(--danger);
+  flex: none;
+  margin-top: 1px;
+}
+.error-toast-body {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+}
+.error-toast-message {
+  margin: 4px 0 0;
+  max-height: 160px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--danger);
+}
+.error-toast-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+@keyframes error-toast-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 8px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .error-toast {
+    animation: none;
+  }
+}
