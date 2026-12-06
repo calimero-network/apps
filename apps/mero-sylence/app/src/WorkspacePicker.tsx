@@ -7,6 +7,8 @@ import { createWorkspaceInNewOrg, inviteUrl, listOrgs, listWorkspaces, type OrgR
 import { canDeleteWorkspace, deleteWorkspace, deleteWorkspaceOrg, roleName } from "./lib/manage";
 import { avatarHue } from "./lib/people";
 import { DeleteWorkspaceDialog } from "./DeleteWorkspaceDialog";
+import { ErrorToast } from "./ErrorToast";
+import { record, describeError as devError } from "./lib/devlog";
 import { forgetWorkspaceRecordings } from "./useRecording";
 import type { ActiveWorkspace } from "./lib/workspaceStore";
 import { APP_PACKAGE, PRODUCT } from "./session";
@@ -177,6 +179,8 @@ export function WorkspacePicker({
   const [orgs, setOrgs] = useState<OrgRow[] | null>(null);
   const [workspaces, setWorkspaces] = useState<WorkspaceRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** Why the last workspace creation failed: kept until dismissed, not cleared by the list reload. */
+  const [createError, setCreateError] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [link, setLink] = useState("");
   const [linkError, setLinkError] = useState<string | null>(null);
@@ -207,14 +211,15 @@ export function WorkspacePicker({
   /** The new organization and its name come from the shared dialog, which the node approved. */
   async function created({ orgId, name: title, selfName }: { orgId: string; name: string; selfName: string }) {
     setShowCreate(false);
-    setError(null);
+    setCreateError(null);
     try {
       const made = await createWorkspaceInNewOrg(client, source, title, orgId, () => passkey());
       // Best effort: a member without a name still works.
       await setOrgName(client, orgId, accountId, selfName).catch(() => undefined);
       onOpen(made);
     } catch (e) {
-      setError(describeError(e));
+      setCreateError(describeError(e));
+      record({ kind: "error", name: "createWorkspace", ok: false, ...devError(e) });
       setTick((t) => t + 1);
     } finally {
       after();
@@ -362,6 +367,7 @@ export function WorkspacePicker({
       </div>
 
       {error && <pre className="err">{error}</pre>}
+      <ErrorToast title="The workspace wasn't created" message={createError} onDismiss={() => setCreateError(null)} />
 
       <DeleteWorkspaceDialog
         name={deleting?.name ?? ""}

@@ -6,8 +6,16 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkspaceDeletion } from "./lib/manage";
+import { createWorkspaceInNewOrg } from "./lib/orgs";
 
-vi.mock("@calimero-network/mero-react", () => ({ CreateWorkspaceDialog: () => null }));
+vi.mock("@calimero-network/mero-react", () => ({
+  CreateWorkspaceDialog: ({ open, onCreated }: { open: boolean; onCreated: (v: { orgId: string; name: string; selfName: string }) => void }) =>
+    open ? (
+      <button type="button" onClick={() => onCreated({ orgId: "o9", name: "Design", selfName: "Eve" })}>
+        Confirm create
+      </button>
+    ) : null,
+}));
 vi.mock("@calimero-apps/names", () => ({ lastUsedName: () => "", setOrgName: vi.fn(async () => undefined) }));
 vi.mock("@calimero-apps/passkey", async (orig) => ({
   ...(await orig<typeof import("@calimero-apps/passkey")>()),
@@ -104,5 +112,24 @@ describe("deleting a workspace from the picker", () => {
   it("a link to a workspace not in the list says so", async () => {
     render(<WorkspacePicker onOpen={() => {}} deleteAppId="gone" />);
     expect((await screen.findByTestId("delete-missing")).textContent).toMatch(/deleted already/);
+  });
+});
+
+describe("creating a workspace fails", () => {
+  it("the error stays after the list reloads, until it is dismissed", async () => {
+    const err = Object.assign(new Error("com.calimero.private-inference 0.1.6 is not installed here"), { status: 409, code: "USES_NOT_INSTALLED" });
+    vi.mocked(createWorkspaceInNewOrg).mockRejectedValueOnce(err);
+    render(<WorkspacePicker onOpen={() => {}} />);
+    await screen.findByText("Standup");
+    fireEvent.click(screen.getByTestId("start-workspace"));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm create" }));
+    const toast = await screen.findByTestId("error-toast");
+    expect(toast.textContent).toMatch(/workspace wasn't created/);
+    expect(toast.textContent).toMatch(/not installed here/);
+    // The list reloads after the failure; the error is still there.
+    await new Promise((r) => setTimeout(r, 300));
+    expect(screen.getByTestId("error-toast")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByTestId("error-toast")).toBeNull();
   });
 });
