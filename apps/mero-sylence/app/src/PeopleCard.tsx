@@ -8,7 +8,6 @@ import { formatClock, formatWhen } from "./lib/transcript";
 import { speakerColor } from "./lib/playback";
 import { aiFailureNotice, CLOUD_AI_READY, getAnalyzeWith, setAnalyzeWith, type AnalyzeWith } from "./lib/analyzeWith";
 import { BuyCreditsLink } from "./PlanCredits";
-import { TurnOnCloudAi } from "./TurnOnCloudAi";
 import { Callout, Icon } from "./ui";
 import { useModelConsent, type MissingModels } from "./useModelConsent";
 import "./people.css";
@@ -324,7 +323,7 @@ function AnalyzeControls({
           title={notice.title}
           hint={
             <>
-              {notice.hint} {notice.buyCredits && <BuyCreditsLink />} {notice.turnOnCloudAi && <TurnOnCloudAi />}
+              {notice.hint} {notice.buyCredits && <BuyCreditsLink />}
             </>
           }
           role="alert"

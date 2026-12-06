@@ -23,7 +23,6 @@ import { InvitationHost, SignInModal, SignInPanel } from "./SignIn";
 import { WorkspacePicker } from "./WorkspacePicker";
 import { listWorkspaces } from "./lib/orgs";
 import { useShareConsentReturn } from "./useShareConsent";
-import { useCloudAiConsentReturn } from "./useCloudAiConsent";
 import { finishWorkspaceDeletion, pendingWorkspaceDeletion, type DeletionReturn } from "./lib/manage";
 import { NATIVE_APPROVE_CALLBACK, NATIVE_CALLBACK, newAccountRequest, newWorkspaceRequest, signInIntent } from "./native";
 import { CreateNamedWorkspace } from "./CreateNamedWorkspace";
@@ -491,8 +490,6 @@ function WorkspaceView({
   const workspace = useWorkspace(appId, lostHere);
   // Back from the node's consent page with public sharing turned on or off.
   const shareConsent = useShareConsentReturn(appId, workspace.act);
-  // Back from the node's consent page with Cloud AI turned on (or not).
-  const cloudAiConsent = useCloudAiConsentReturn();
   const [route, go] = useRoute();
   const meetings = useRead(workspace.client, workspace.version, (c) => c.listMeetings(), []);
   const [owner, setOwner] = useState<string | null>(null);
@@ -559,14 +556,6 @@ function WorkspaceView({
         <p className="notice" role="status" data-testid="share-consent-result">
           <span>{shareConsent.result.message}</span>{" "}
           <button type="button" className="btn small ghost" onClick={shareConsent.dismiss}>
-            Dismiss
-          </button>
-        </p>
-      )}
-      {cloudAiConsent.result && (
-        <p className="notice" role="status" data-testid="cloud-ai-consent-result">
-          <span>{cloudAiConsent.result.message}</span>{" "}
-          <button type="button" className="btn small ghost" onClick={cloudAiConsent.dismiss}>
             Dismiss
           </button>
         </p>

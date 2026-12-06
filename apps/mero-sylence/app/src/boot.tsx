@@ -11,7 +11,6 @@ import { borrowExtensionSession, lendRequest } from "./native";
 import { closeSharedDialogsOnBackdrop } from "./backdropClose";
 import { invites } from "./lib/orgs";
 import { resumeShareConsentRoute } from "./lib/shareLinks";
-import { resumeCloudAiConsentRoute } from "./lib/cloudAi";
 import { BASE } from "./route";
 import { applyStoredTheme } from "./ui";
 import { watchPageErrors } from "./lib/devlog";
@@ -40,8 +39,6 @@ invites.capture(window.location, { basename: BASE });
 
 // Back from the node's consent page (public sharing): the meeting it left from.
 resumeShareConsentRoute();
-// Back from turning on Cloud AI: the page it left from.
-resumeCloudAiConsentRoute();
 
 applyStoredTheme();
 // The page's own errors go in the developer logs too (scrubbed).
