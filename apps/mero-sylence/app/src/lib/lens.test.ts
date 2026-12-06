@@ -397,7 +397,7 @@ describe("a Cloud AI run", () => {
       waitMs: 1_000,
     });
     expect(outcome.read).toBe(0);
-    expect(outcome.failed[0]).toMatchObject({ meetingId: "aa11", reason: expect.stringMatching(/not approved Cloud AI/) });
+    expect(outcome.failed[0]).toMatchObject({ meetingId: "aa11", reason: expect.stringMatching(/isn't turned on for this workspace/) });
     await expect(
       runLensWithCloudAi({ folderId: "f1", brief, calls: [], reviews: [], readTranscript: async () => [], act: fake.workspace.act, subscribe: undefined, model: "m", waitMs: 1 }),
     ).rejects.toThrow(/can't hear the workspace's events/);

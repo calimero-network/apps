@@ -396,9 +396,9 @@ describe("Cloud AI not approved", () => {
     render(<PeopleCard insights={null} stats={stats} actions={[]} displayName={names} canAnalyze analyze={analyze({ phase: "error", engine: "cloud", message })} />);
     const callout = screen.getByRole("alert");
     expect(callout.className).toMatch(/callout warn/);
-    expect(within(callout).getByText("Cloud AI isn't approved yet")).toBeTruthy();
-    expect(callout.textContent).toMatch(/has not approved Cloud AI for Sylence, so nothing was sent/);
-    expect(callout.textContent).toMatch(/approves Cloud AI in Calimero Cloud/);
+    expect(within(callout).getByText("Turn on Cloud AI for this workspace")).toBeTruthy();
+    expect(callout.textContent).toMatch(/Cloud AI isn't turned on for this workspace, so nothing was sent/);
+    expect(callout.textContent).toMatch(/owner turns it on once, with a passkey/);
   });
 
   it("keeps other errors as a plain error line", () => {
@@ -410,8 +410,11 @@ describe("Cloud AI not approved", () => {
 
 describe("explainAiFailure", () => {
   it("says in words why the node refused Cloud AI", () => {
-    expect(explainAiFailure("NotApproved: https://cloud-api.near.ai/v1/chat/completions")).toMatch(/has not approved Cloud AI/);
-    expect(explainAiFailure("AwaitingApproval: https://the Cloud AI endpoint/v1/")).toMatch(/has not approved it yet/);
+    expect(explainAiFailure("NotApproved: https://cloud-api.near.ai/v1/chat/completions")).toMatch(/isn't turned on for this workspace, so/);
+    expect(explainAiFailure("AwaitingApproval: https://the Cloud AI endpoint/v1/")).toMatch(/for this version of Sylence yet/);
+    // Private Inference's own words for the same refusals, as an answer it stored says them.
+    expect(explainAiFailure("not approved: the organization has not approved the inference service for this endpoint")).toMatch(/isn't turned on for this workspace, so/);
+    expect(explainAiFailure("awaiting approval: the organization has not approved the inference service's address yet")).toMatch(/for this version of Sylence yet/);
     expect(explainAiFailure("EgressOff: the organization turned egress off")).toMatch(/turned off requests outside/);
     expect(explainAiFailure("this node's operator has not turned on outbound requests")).toMatch(/does not send requests outside/);
     expect(explainAiFailure("its signed release declares no outbound prefix")).toMatch(/not a signed release/);

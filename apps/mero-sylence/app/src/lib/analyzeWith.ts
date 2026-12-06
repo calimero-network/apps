@@ -70,6 +70,9 @@ export function aiFailureOf(event: { kind: string; data?: unknown }): { method: 
  * out of allowance, a missing key, an endpoint the organization has not approved,
  * outbound requests turned off, or the model's own error.
  */
+/** The start of the message for a workspace whose organization has not approved Cloud AI; {@link aiFailureNotice} knows it. */
+export const CLOUD_AI_OFF = "Cloud AI isn't turned on for this workspace";
+
 export function explainAiFailure(reason: string): string {
   const r = reason.trim();
   if (/\bNotLinked\b/.test(r)) {
@@ -97,11 +100,12 @@ export function explainAiFailure(reason: string): string {
   if (/NoCredits:/.test(r)) {
     return `${OUT_OF_CREDITS}: nothing was sent. Buy more calls, or use the free local models.`;
   }
-  if (/NotApproved:/.test(r)) {
-    return "Your organization has not approved Cloud AI for Sylence, so nothing was sent. Ask its owner to approve it.";
+  // The node's reasons (a request Private Inference refused) and Private Inference's own words for them.
+  if (/NotApproved:|^not approved:/i.test(r)) {
+    return `${CLOUD_AI_OFF}, so nothing was sent.`;
   }
-  if (/AwaitingApproval:/.test(r)) {
-    return "This version of Sylence asks to reach Cloud AI, and your organization's owner has not approved it yet, so nothing was sent.";
+  if (/AwaitingApproval:|^awaiting approval:/i.test(r)) {
+    return `${CLOUD_AI_OFF} for this version of Sylence yet, so nothing was sent.`;
   }
   if (/EgressOff:/.test(r)) {
     return "Your organization turned off requests outside the workspace, so nothing was sent to Cloud AI.";
@@ -120,7 +124,7 @@ export function explainAiFailure(reason: string): string {
  * A title and what to do for an Analyze message the page shows as a callout
  * rather than a plain error line; `null` for any other message.
  */
-export function aiFailureNotice(message: string): { title: string; hint: string; buyCredits?: true } | null {
+export function aiFailureNotice(message: string): { title: string; hint: string; buyCredits?: true; turnOnCloudAi?: true } | null {
   if (message.startsWith(OUT_OF_CREDITS)) {
     return {
       title: "Out of Cloud AI calls",
@@ -134,10 +138,11 @@ export function aiFailureNotice(message: string): { title: string; hint: string;
       hint: "Meanwhile, pick Local model above to analyze on this laptop.",
     };
   }
-  if (/has not approved (Cloud AI|it yet)/.test(message)) {
+  if (message.startsWith(CLOUD_AI_OFF)) {
     return {
-      title: "Cloud AI isn't approved yet",
-      hint: "The organization's owner approves Cloud AI in Calimero Cloud, where the workspace's apps are listed. Until then, pick Local model above to analyze on this laptop.",
+      title: "Turn on Cloud AI for this workspace",
+      hint: "The workspace's owner turns it on once, with a passkey. Until then, pick Local model above to analyze on this laptop.",
+      turnOnCloudAi: true,
     };
   }
   return null;

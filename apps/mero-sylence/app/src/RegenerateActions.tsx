@@ -6,6 +6,7 @@ import { AI_MODEL, aiFailureNotice, CLOUD_AI_READY, getAnalyzeWith, setAnalyzeWi
 import { CLOUD_AI_WAIT_MS } from "./useAnalyze";
 import { billing as defaultBilling, gateCloudAiRun, meetingShape, type BillingClient } from "./lib/billing";
 import { BuyCreditsLink } from "./PlanCredits";
+import { TurnOnCloudAi } from "./TurnOnCloudAi";
 import { WRITERS, pickWriter } from "./ai/insightsProtocol";
 import { isModelStored } from "./lib/storedModels";
 import {
@@ -183,7 +184,7 @@ export function RegenerateActions({
                 title={notice.title}
                 hint={
                   <>
-                    {notice.hint} {notice.buyCredits && <BuyCreditsLink />}
+                    {notice.hint} {notice.buyCredits && <BuyCreditsLink />} {notice.turnOnCloudAi && <TurnOnCloudAi />}
                   </>
                 }
                 role="alert"

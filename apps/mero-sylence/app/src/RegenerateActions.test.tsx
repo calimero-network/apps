@@ -140,7 +140,7 @@ describe("Regenerate action items", () => {
     await waitFor(() => expect(fake.sent.some((s) => s.method === "analyzeWithAi")).toBe(true));
     fake.emit({ kind: "ActionFailed", data: { actionId: "x", method: "aiSummary", reason: "AwaitingApproval: the Cloud AI endpoint" } });
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain("Cloud AI isn't approved yet");
+    expect(alert.textContent).toContain("Turn on Cloud AI for this workspace");
     expect(fake.sent.map((s) => s.method)).toEqual(["removeAction", "analyzeWithAi", "addAction"]);
   });
 });
