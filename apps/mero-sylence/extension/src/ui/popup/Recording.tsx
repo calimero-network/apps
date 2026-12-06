@@ -3,8 +3,8 @@ import { TIERS } from "../../lib/tiers";
 import { NOTES_MODELS } from "../../lib/notes";
 import { clock, useCaps, useElapsed, useLevels } from "../hooks";
 import { loadingLabel } from "../modelLabels";
-import { PanelIcon, Spinner, StopIcon, UsersIcon } from "../icons";
-import { whoLabel } from "../../lib/format";
+import { ChipIcon, PanelIcon, Spinner, StopIcon, UsersIcon } from "../icons";
+import { sizeLabel, whoLabel } from "../../lib/format";
 import { PLATFORM_NAMES } from "../../lib/platform";
 import { ask } from "../rpc";
 
@@ -117,6 +117,17 @@ export function Recording({ status, tabId }: { status: RecorderStatus; tabId: nu
           </span>
         </div>
       )}
+      {status.cloudStopped && status.phase !== "stopping" && (
+        <div className="banner cloud-stopped" role="alert" data-testid="cloud-stopped">
+          <span>
+            <strong>Cloud AI stopped transcribing this call.</strong> {status.cloudStopped} Transcribe the rest on this
+            laptop? A small speech model downloads once if it isn&apos;t here yet ({sizeLabel(TIERS.ultralight.sizeMb)}).
+          </span>
+          <button className="btn primary sm" style={{ alignSelf: "flex-start" }} onClick={() => void ask({ type: "useLaptopSpeech" })}>
+            <ChipIcon size={12} /> Use this laptop
+          </button>
+        </div>
+      )}
       {status.notice && <div className="banner">{status.notice}</div>}
       {status.uploadError && <div className="banner">Saving is retrying: {status.uploadError}</div>}
 
@@ -134,7 +145,7 @@ export function Recording({ status, tabId }: { status: RecorderStatus; tabId: nu
           </button>
         </div>
         <p className="foot">
-          {tier ? `${tier.name} · on this laptop` : ""}
+          {status.engine === "cloud" ? "Cloud AI · live" : tier ? `${tier.name} · on this laptop` : ""}
           {status.pending > 0 ? ` · ${status.pending} lines saving` : ""}
         </p>
       </div>

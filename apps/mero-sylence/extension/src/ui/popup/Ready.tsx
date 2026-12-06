@@ -1,11 +1,11 @@
 import { useState } from "react";
-import { KEYS, type AuthState, type RecorderStatus, type Settings } from "../../lib/messages";
+import { KEYS, transcribesWithCloud, type AuthState, type RecorderStatus, type Settings } from "../../lib/messages";
 import { PLATFORM_NAMES, detectPlatform, isInCall, meetingTitle } from "../../lib/platform";
 import { write } from "../../lib/storage";
 import { TIERS, resolveTier } from "../../lib/tiers";
 import { sizeLabel } from "../../lib/format";
 import { useCaps, useMicAllowed, type ActiveTab } from "../hooks";
-import { AlertIcon, ChevronRightIcon, ChipIcon, DownloadIcon, ExternalIcon, LockIcon, MicIcon, MicOffIcon, Spinner, VideoIcon } from "../icons";
+import { AlertIcon, ChevronRightIcon, ChipIcon, CloudIcon, DownloadIcon, ExternalIcon, LockIcon, MicIcon, MicOffIcon, Spinner, VideoIcon } from "../icons";
 import { ask } from "../rpc";
 import { ModelSheet } from "./ModelSheet";
 
@@ -35,9 +35,11 @@ export function Ready({
   const platform = detectPlatform(tab?.url);
   const inCall = isInCall(tab?.url);
   const recordable = !!tab && /^https?:/.test(tab.url);
-  const tier = caps ? resolveTier(settings.tier, caps, settings.language) : null;
+  /** Cloud AI transcribes the call live: no speech model, nothing to download. */
+  const cloudSpeech = transcribesWithCloud(settings);
+  const tier = caps && !cloudSpeech ? resolveTier(settings.tier, caps, settings.language) : null;
   /** The model this recording would use is on the laptop: nothing is downloaded mid-call. */
-  const modelReady = !!tier && !!caps?.cached?.includes(tier);
+  const modelReady = cloudSpeech || (!!tier && !!caps?.cached?.includes(tier));
   const downloading = status.phase === "idle" && !!status.model;
   /** With the mic on, its permission must be granted first. */
   const micBlocked = settings.mic && micAllowed !== true;
@@ -80,11 +82,11 @@ export function Ready({
             </span>
           </span>
         </div>
-        {!caps || !tier ? (
+        {!cloudSpeech && (!caps || !tier) ? (
           <p className="small muted hstack" style={{ gap: 8 }} data-testid="checking">
             <Spinner size={13} /> Checking this laptop…
           </p>
-        ) : !modelReady ? (
+        ) : !modelReady && tier ? (
           <div className="need" data-testid="need-model">
             <p className="strong">Download the speech model first</p>
             <p className="small muted">
@@ -126,6 +128,11 @@ export function Ready({
               {busy ? <Spinner size={14} /> : <span className="dot" aria-hidden="true" />}
               {busy ? "Starting…" : inCall || platform !== "other" ? "Record meeting" : "Record this tab"}
             </button>
+            {cloudSpeech && (
+              <p className="small muted" data-testid="cloud-speech-note">
+                Transcribed live by Cloud AI. Nothing downloads.
+              </p>
+            )}
             {!settings.mic && (
               <p className="small muted" data-testid="mic-off-note">
                 Mic is off: only the other people are transcribed, not you.
@@ -145,13 +152,20 @@ export function Ready({
           {settings.mic ? <MicIcon size={14} /> : <MicOffIcon size={14} />}
           <span>{settings.mic ? "Mic on" : "Mic off"}</span>
         </button>
-        <button className="chip grow" style={{ flex: "0 1 auto" }} onClick={() => setSheet(true)} aria-label="Speech model">
-          <ChipIcon size={14} />
-          <span>
-            {settings.tier === "auto" ? "Auto · " : ""}
-            {tier ? TIERS[tier].name : "Checking this laptop…"}
+        {cloudSpeech ? (
+          <span className="chip grow" style={{ flex: "0 1 auto", cursor: "default" }} data-testid="cloud-speech-chip" title="Transcribed live by Cloud AI. Change it in Settings.">
+            <CloudIcon size={14} />
+            <span>Cloud AI · live</span>
           </span>
-        </button>
+        ) : (
+          <button className="chip grow" style={{ flex: "0 1 auto" }} onClick={() => setSheet(true)} aria-label="Speech model">
+            <ChipIcon size={14} />
+            <span>
+              {settings.tier === "auto" ? "Auto · " : ""}
+              {tier ? TIERS[tier].name : "Checking this laptop…"}
+            </span>
+          </button>
+        )}
       </div>
 
       {shown && (

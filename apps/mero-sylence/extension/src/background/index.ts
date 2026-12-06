@@ -3,7 +3,9 @@
  * recordings, and sends the transcript to the workspace. Capture and speech
  * recognition run in the offscreen document (a service worker has no media
  * or audio); the transcript queue lives here and in `chrome.storage.local`, so
- * a restarted worker carries on with what was waiting.
+ * a restarted worker carries on with what was waiting. With Cloud AI, the
+ * offscreen page encodes each stretch of speech and the pieces go to the
+ * workspace's contract from here (lib/cloudLive.ts), kept the same way.
  */
 import { pickWorkspaces, type AppRow } from "../lib/workspaces";
 import { audioParts, callAudioBytes, takeCallAudio, unkeptCallAudio } from "../lib/callAudio";
@@ -18,6 +20,7 @@ import {
   DEFAULT_SETTINGS,
   IDLE,
   KEYS,
+  transcribesWithCloud,
   usesCloudAi,
   type AuthState,
   type Line,
@@ -35,10 +38,13 @@ import { UploadQueue, type QueueState, type QueueStore, type QueuedSegment } fro
 import { describe, isSignedOut, withClient } from "../lib/session";
 import { read, write } from "../lib/storage";
 import { log } from "../lib/diagnostics";
-import { resolveTier, TIERS, type Capabilities, canImproveAfterCall, tierBlock } from "../lib/tiers";
+import { resolveTier, TIERS, TIER_ORDER, type Capabilities, type TierId, canImproveAfterCall, tierBlock } from "../lib/tiers";
+import { CloudQueue, type CloudNode, type CloudState, type CloudStore } from "../lib/cloudLive";
 import { nameFor, pushChange, type SpeakerChange } from "../lib/speakers";
 
 const OFFSCREEN = "offscreen.html";
+/** The meeting's `model` when Cloud AI transcribes it, as an upload transcribed by Cloud AI says. */
+const CLOUD_SPEECH_MODEL = "Cloud AI";
 const TRANSCRIPT_LIMIT = 5_000;
 
 // ── state ────────────────────────────────────────────────────────────────────
@@ -91,6 +97,127 @@ function onNode<T>(
 
 async function send(appId: string, meetingId: string, batch: QueuedSegment[]): Promise<void> {
   await onNode((_client, app) => app.appendSegments({ meetingId, segments: batch }), appId);
+}
+
+// ── Cloud AI, live ───────────────────────────────────────────────────────────
+
+const cloudStore: CloudStore = {
+  load: () => read<CloudState>("local", KEYS.cloud),
+  save: (s) => write("local", KEYS.cloud, s),
+  putAudio: (i, audio) => write("local", `${KEYS.cloudPiece}${i}`, audio),
+  getAudio: (i) => read<string>("local", `${KEYS.cloudPiece}${i}`),
+  dropAudio: (i) => write("local", `${KEYS.cloudPiece}${i}`, null),
+};
+
+const cloudNode: CloudNode = {
+  send: (st, p) =>
+    onNode(
+      (_c, app) =>
+        app.transcribePiece({
+          meetingId: st.meetingId,
+          index: p.index,
+          startMs: p.startMs,
+          mime: p.mime,
+          audio: p.audio,
+          language: /^[a-z]{2,3}$/.test(p.language) ? p.language : "",
+          speaker: p.speaker,
+        }),
+      st.appId,
+    ),
+  read: (st, fromIndex) => onNode((_c, app) => app.transcribing({ meetingId: st.meetingId, fromIndex }), st.appId),
+  landed: (st, piece) => nameLanded(st, piece),
+};
+
+/**
+ * A piece's lines are stored: each gets the name the call page showed for
+ * that moment, as the laptop's lines do (`lineName`), and shows in the popup
+ * and the side panel. Lines with no name keep You / Others.
+ */
+async function nameLanded(st: Readonly<CloudState>, piece: { index: number; speaker: "you" | "others"; lines: number }): Promise<void> {
+  if (piece.lines === 0) return;
+  const first = piece.index * 100;
+  const page = await onNode((_c, app) => app.transcript({ meetingId: st.meetingId, fromSeq: first, limit: 100 }), st.appId);
+  const mine = page.segments.filter((l) => l.seq < first + 100);
+  const names: { seq: number; name: string }[] = [];
+  const shown: Line[] = [];
+  for (const l of mine) {
+    const name = (await lineName(piece.speaker, st.startedAt || undefined, l.startMs, l.endMs)).slice(0, 100);
+    if (name && name !== l.name) names.push({ seq: l.seq, name });
+    shown.push({ speaker: piece.speaker, name: name || l.name, text: l.text, startMs: l.startMs });
+  }
+  if (names.length) await onNode((_c, app) => app.nameSegments({ meetingId: st.meetingId, names }), st.appId);
+  if (!shown.length) return;
+  const lines = (await read<Line[]>("session", KEYS.transcript)) ?? [];
+  const all = [...lines, ...shown].sort((a, b) => a.startMs - b.startMs).slice(-TRANSCRIPT_LIMIT);
+  await write("session", KEYS.transcript, all);
+  await setStatus((s) => ({ ...s, lines: [...s.lines, ...shown].sort((a, b) => a.startMs - b.startMs).slice(-6) }));
+}
+
+let cloud: CloudQueue | null = null;
+async function currentCloud(): Promise<CloudQueue | null> {
+  cloud ??= await CloudQueue.restore(cloudStore, cloudNode);
+  return cloud;
+}
+
+/** The notification that offers the laptop's speech model once Cloud AI stopped for a call. */
+export const CLOUD_STOPPED_NOTIFICATION = "sylence-cloud-stopped";
+
+/** Sends what waits for Cloud AI and reads how the pieces out went; tells the person once if Cloud AI stopped. */
+async function pumpCloud(force = false): Promise<void> {
+  const q = await currentCloud();
+  if (!q) return;
+  await q.pump(force);
+  const snap = q.snapshot;
+  const s = await status();
+  if (snap.stopped && !s.cloudStopped && s.engine === "cloud") await onCloudStopped(snap.stopped);
+  if (snap.lastError) await log(`cloud: ${q.pending} waiting, last error: ${snap.lastError}`);
+  await setStatus((st) => ({ ...st, cloudLost: snap.lost }));
+}
+
+/**
+ * Cloud AI refused the call for good (not approved, no access, the month's
+ * allowance used): no more pieces, and the person is asked whether the rest
+ * of the call is transcribed on this laptop instead. Nothing downloads unless
+ * they say yes.
+ */
+async function onCloudStopped(why: string): Promise<void> {
+  await log(`cloud: stopped (${why})`);
+  await setStatus((st) => ({ ...st, cloudStopped: why }));
+  await toOffscreen({ target: "offscreen", type: "cloudStopped" }).catch(() => undefined);
+  try {
+    await chrome.notifications?.create(CLOUD_STOPPED_NOTIFICATION, {
+      type: "basic",
+      iconUrl: chrome.runtime.getURL("icons/icon-128.png"),
+      title: "Cloud AI stopped transcribing this call",
+      message: `${why} Transcribe the rest of the call on this laptop?`,
+      buttons: [{ title: "Use this laptop" }],
+      requireInteraction: true,
+      priority: 2,
+    });
+  } catch (e) {
+    await log(`cloud: no notification (${describe(e)})`);
+  }
+}
+
+/** The speech model for the rest of a call Cloud AI stopped on: one already here, else the smallest English one. */
+function fallbackTier(caps: Capabilities | null): TierId {
+  const here = TIER_ORDER.filter((t) => (caps?.cached ?? []).includes(t) && !(caps && tierBlock(t, caps)));
+  return here.at(-1) ?? "ultralight";
+}
+
+/** The person chose this laptop for the rest of the call. */
+async function switchToLaptopSpeech(): Promise<void> {
+  const s = await status();
+  if ((s.phase !== "recording" && s.phase !== "loading-model") || s.engine !== "cloud") return;
+  const tier = fallbackTier(lastCaps);
+  // The laptop's lines are numbered after every piece Cloud AI may still store.
+  const c = await currentCloud();
+  const q = await currentQueue();
+  if (c && q) await q.reserve(c.nextSeq);
+  await log(`cloud: the rest of the call on this laptop (${tier})`);
+  await setStatus((st) => ({ ...st, engine: "local", tier, cloudStopped: null, notice: `The rest of the call is transcribed on this laptop by ${TIERS[tier].name}.` }));
+  await chrome.notifications?.clear?.(CLOUD_STOPPED_NOTIFICATION)?.catch?.(() => undefined);
+  await toOffscreen({ target: "offscreen", type: "localSpeech", tier });
 }
 
 let queue: UploadQueue | null = null;
@@ -493,34 +620,43 @@ async function start(tabId: number): Promise<void> {
     await ensureOffscreen();
     const caps = await toOffscreen<Capabilities>({ target: "offscreen", type: "caps" });
     lastCaps = caps;
-    const tier = resolveTier(s.tier, caps, s.language);
+    // Cloud AI transcribes live: no speech model is needed, loaded or downloaded.
+    const withCloud = transcribesWithCloud(s);
+    const tier = withCloud ? null : resolveTier(s.tier, caps, s.language);
     // Never record into a model that is not on the laptop: downloading it mid-call
     // is what overwhelms a small machine, and the call would go untranscribed.
-    if (!(caps.cached ?? []).includes(tier)) {
+    if (tier && !(caps.cached ?? []).includes(tier)) {
       throw new Error(`Download the speech model first (${TIERS[tier].name}): open the model chip below.`);
     }
     await log(
-      `start: platform=${platform} tier=${tier} choice=${s.tier} lang=${s.language || "auto"} mic=${s.mic} webgpu=${caps.webgpu} mem=${caps.deviceMemoryGb} cores=${caps.cores} cached=${(caps.cached ?? []).join(",") || "none"}`,
+      `start: platform=${platform} engine=${withCloud ? "cloud" : "local"} tier=${tier ?? "none"} choice=${s.tier} lang=${s.language || "auto"} mic=${s.mic} webgpu=${caps.webgpu} mem=${caps.deviceMemoryGb} cores=${caps.cores} cached=${(caps.cached ?? []).join(",") || "none"}`,
     );
     const id = await onNode((_c, app) =>
       app.startMeeting({
         title,
         platform,
         url: meetingUrl(tab.url),
-        model: TIERS[tier].modelId,
+        model: tier ? TIERS[tier].modelId : CLOUD_SPEECH_MODEL,
         language: s.language,
       }),
     );
     meetingId = id;
     queue = await UploadQueue.start(workspace.appId, id, queueStore, send);
+    await cloud?.clear();
+    cloud = withCloud
+      ? await CloudQueue.start({ appId: workspace.appId, meetingId: id, startedAt: 0, language: s.language }, cloudStore, cloudNode)
+      : null;
     recordingTab = tabId;
     recordingUrl = tab.url ?? null;
     // Kept for a restarted worker: Chrome stops an idle one during a long call.
     await chrome.storage.session.set({ "sylence:tab": tabId, "sylence:tab-url": recordingUrl });
     await setStatus((st) => ({
       ...st,
-      phase: "loading-model",
+      phase: withCloud ? "recording" : "loading-model",
       tier,
+      engine: withCloud ? "cloud" : "local",
+      cloudStopped: null,
+      cloudLost: 0,
       meeting: { id, appId: workspace.appId, title, platform, startedAt: Date.now() },
     }));
     // A tab's stream id lives only a few seconds and is used once: ask for it
@@ -533,7 +669,7 @@ async function start(tabId: number): Promise<void> {
       throw e;
     }
     await log("tab stream id taken, capturing");
-    await toOffscreen({ target: "offscreen", type: "capture", streamId, mic: s.mic, tier, language: s.language });
+    await toOffscreen({ target: "offscreen", type: "capture", streamId, mic: s.mic, tier, language: s.language, engine: withCloud ? "cloud" : "local" });
     const me = s.speakerNames ? await recorderName(workspace) : null;
     if (s.speakerNames && platform !== "other") await startSpeakerReader(tabId, me);
     else await saveSpeakers({ ...NO_SPEAKERS, me });
@@ -547,6 +683,8 @@ async function start(tabId: number): Promise<void> {
     }
     await queue?.clear();
     queue = null;
+    await cloud?.clear();
+    cloud = null;
     recordingTab = null;
     await closeOffscreen().catch(() => undefined);
     await setStatus((st) => ({ ...st, phase: "error", error: describe(e), meeting: null }));
@@ -641,6 +779,8 @@ async function abandon(message: string): Promise<void> {
   const q = await currentQueue();
   if (q) await q.clear();
   queue = null;
+  await (await currentCloud())?.clear();
+  cloud = null;
   recordingTab = null;
   await stopSpeakerReader();
   await closeOffscreen().catch(() => undefined);
@@ -832,6 +972,18 @@ function finish(durationMs: number): Promise<void> {
   stopping ??= (async () => {
     await stopSpeakerReader();
     const s = await status();
+    // Cloud AI's pieces first: the ones still out land (and are named) before the meeting ends.
+    const c = await currentCloud();
+    let cloudLost = 0;
+    if (c) {
+      await c.drain();
+      cloudLost = c.snapshot.lost;
+      await log(`cloud: ${c.snapshot.lines} lines, ${cloudLost} stretches lost`);
+      await c.clear();
+      cloud = null;
+    }
+    /** Cloud AI transcribed this call (or part of it): no second pass, it already used its best speech model. */
+    const usedCloud = !!c || s.engine === "cloud";
     const q = await currentQueue();
     const all = q ? await q.drain() : true;
     let link: string | null = null;
@@ -861,7 +1013,7 @@ function finish(durationMs: number): Promise<void> {
         await setStatus((st) => ({ ...st, savingAudio: false }));
       }
       const s = await settings();
-      if (all && !error && s.improveAfterCall) {
+      if (all && !error && s.improveAfterCall && !usedCloud) {
         // Never downloads the big model here: it runs only where it is allowed and already on the laptop.
         if (!lastCaps || !canImproveAfterCall(lastCaps)) {
           improved = {
@@ -962,7 +1114,13 @@ function finish(durationMs: number): Promise<void> {
       improve: null,
       notes: null,
       pending: q && !all ? q.pending : 0,
-      uploadError: all ? null : "Some lines are still waiting to be saved; they will be sent when you are back online.",
+      cloudLost,
+      cloudStopped: null,
+      uploadError: all
+        ? cloudLost > 0
+          ? `Cloud AI couldn't transcribe ${cloudLost === 1 ? "1 stretch" : `${cloudLost} stretches`} of the call, so the transcript has gaps there.`
+          : null
+        : "Some lines are still waiting to be saved; they will be sent when you are back online.",
       error: error ?? st.error,
     }));
   })().finally(() => {
@@ -975,6 +1133,7 @@ function finish(durationMs: number): Promise<void> {
 
 async function onOffscreen(event: OffscreenEvent): Promise<void> {
   if (event.type === "segment") await log(`segment: ${event.speaker} ${event.startMs}-${event.endMs}ms, ${event.text.length} chars`);
+  else if (event.type === "piece") await log(`piece: ${event.speaker} ${event.startMs}-${event.endMs}ms, ${event.mime}, ${event.audio.length} chars`);
   else if (event.type === "model" && event.state !== "loading") await log(`model ${event.tier}: ${event.state}${event.error ? ` (${event.error})` : ""}`);
   else if (event.type === "stepDown") await log(`step down: ${event.from} -> ${event.to}`);
   else if (event.type === "notice" || event.type === "captureError" || event.type === "log") await log(`${event.type}: ${event.message}`);
@@ -993,8 +1152,17 @@ async function onOffscreen(event: OffscreenEvent): Promise<void> {
       await flushQueue();
       return;
     }
+    case "piece": {
+      const c = await currentCloud();
+      if (!c) return;
+      const index = await c.add({ speaker: event.speaker, startMs: event.startMs, endMs: event.endMs, mime: event.mime, audio: event.audio, startedAt: event.startedAt });
+      if (index < 0) await log(`cloud: a ${event.speaker} stretch at ${event.startMs}ms was not kept`);
+      await pumpCloud();
+      return;
+    }
     case "tick":
       await flushQueue();
+      await pumpCloud();
       return;
     case "model":
       await setStatus((s) => ({
@@ -1091,6 +1259,8 @@ async function handle(req: Request): Promise<unknown> {
       return stop();
     case "keepRecording":
       return keepRecording();
+    case "useLaptopSpeech":
+      return switchToLaptopSpeech();
     case "dismiss":
       await setStatus(() => IDLE);
       return null;
@@ -1192,11 +1362,19 @@ chrome.notifications?.onButtonClicked?.addListener((id, button) => {
   void (button === 0 ? stop() : keepRecording()).catch((e: unknown) => log(`call ended answer failed: ${describe(e)}`));
 });
 
+chrome.notifications?.onButtonClicked?.addListener((id, button) => {
+  if (id !== CLOUD_STOPPED_NOTIFICATION || button !== 0) return;
+  void switchToLaptopSpeech().catch((e: unknown) => log(`cloud: laptop speech failed: ${describe(e)}`));
+});
+
 chrome.notifications?.onClicked?.addListener((id) => {
-  if (id !== CALL_ENDED_NOTIFICATION) return;
+  if (id !== CALL_ENDED_NOTIFICATION && id !== CLOUD_STOPPED_NOTIFICATION) return;
   // The notification itself: the popup asks the same question with more room.
   void chrome.action?.openPopup?.()?.catch?.(() => undefined);
 });
 
 // A restarted worker sends what was waiting.
-chrome.runtime.onStartup.addListener(() => void flushQueue(true));
+chrome.runtime.onStartup.addListener(() => {
+  void flushQueue(true);
+  void pumpCloud(true).catch((e: unknown) => log(`cloud: ${describe(e)}`));
+});
