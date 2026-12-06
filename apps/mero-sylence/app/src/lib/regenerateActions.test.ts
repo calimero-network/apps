@@ -171,7 +171,7 @@ describe("regenerating action items", () => {
       await vi.waitFor(() => expect(calls.some((c) => c.method === "analyzeWithAi")).toBe(true));
       ev.emit({ kind: "ActionFailed", data: { actionId: "x", method: "aiPerson", reason: "ignored" } });
       ev.emit({ kind: "ActionFailed", data: { actionId: "y", method: "aiSummary", reason: "NotApproved: the Cloud AI endpoint" } });
-      await expect(done).rejects.toThrow(/has not approved Cloud AI/);
+      await expect(done).rejects.toThrow(/isn't turned on for this workspace/);
       expect(calls.at(-1)).toEqual({ method: "addAction", args: { meetingId: "m1", text: "Send the deck", assignee: "Eve", sourceSeq: 4 } });
     });
 
