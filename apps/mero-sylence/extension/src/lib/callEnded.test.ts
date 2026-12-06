@@ -33,3 +33,23 @@ describe("telling that a recorded call ended", () => {
     expect(leftCall("https://meet.google.com/", "https://example.com/")).toBe(false);
   });
 });
+
+describe("EndWatch: the call is over in any page language", () => {
+  it("a Meet page that showed people and then none for a few seconds is over", async () => {
+    const { EndWatch, NO_TILES_MS } = await import("./callEnded");
+    const w = new EndWatch();
+    expect(w.update(0, 3, false)).toBe(false);
+    expect(w.update(1_000, 0, false)).toBe(false);
+    expect(w.update(1_000 + NO_TILES_MS, 0, false)).toBe(true);
+    // Back in the call (rejoined): not over any more.
+    expect(w.update(1_000 + NO_TILES_MS + 500, 2, false)).toBe(false);
+  });
+
+  it("a page still joining (no tile yet) is not over; its ended words still count", async () => {
+    const { EndWatch, NO_TILES_MS } = await import("./callEnded");
+    const w = new EndWatch();
+    expect(w.update(0, 0, false)).toBe(false);
+    expect(w.update(NO_TILES_MS * 3, 0, false)).toBe(false);
+    expect(w.update(NO_TILES_MS * 4, 0, true)).toBe(true);
+  });
+});

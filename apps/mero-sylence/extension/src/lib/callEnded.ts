@@ -48,3 +48,28 @@ export function callEnded(doc: Document, href: string): boolean {
   // Only a short page: an ended call shows a small screen, a live one a full meeting UI whose chat may quote these words.
   return text.length < 4_000 && saysEnded(platform, text);
 }
+
+/** How long a call page that showed people must show none before the call counts as over. */
+export const NO_TILES_MS = 4_000;
+
+/**
+ * Whether the call is over, in any page language: its ended screen's words
+ * (English only), or a Meet page that showed people's tiles and has shown none
+ * for {@link NO_TILES_MS} (Meet's ended screen has no tiles, whatever its
+ * language). A page that never showed a tile (still joining) is not over.
+ */
+export class EndWatch {
+  private sawTiles = false;
+  private noTilesSince: number | null = null;
+
+  update(now: number, tiles: number, saysOver: boolean): boolean {
+    if (tiles > 0) {
+      this.sawTiles = true;
+      this.noTilesSince = null;
+    } else if (this.sawTiles && this.noTilesSince === null) {
+      this.noTilesSince = now;
+    }
+    const tilesGone = this.noTilesSince !== null && now - this.noTilesSince >= NO_TILES_MS;
+    return saysOver || tilesGone;
+  }
+}

@@ -74,15 +74,26 @@ describe("toSegmentInputs", () => {
     expect(out[0]!.text.length).toBe(4_000);
   });
 
-  it("splits a line over 30 s at sentence ends, sharing out its time", () => {
+  it("splits a line over 12 s at sentence ends, sharing out its time", () => {
     const text = "One two three four. Five six seven eight. Nine ten eleven twelve.";
-    const out = toSegmentInputs([{ startMs: 10_000, endMs: 70_000, speakerIndex: 0, text, label: "Speaker 1" }]);
+    const out = toSegmentInputs([{ startMs: 10_000, endMs: 34_000, speakerIndex: 0, text, label: "Speaker 1" }]);
     expect(out.length).toBe(2);
     expect(out.map((s) => s.seq)).toEqual([0, 1]);
     expect(out[0]!.startMs).toBe(10_000);
-    expect(out[1]!.endMs).toBe(70_000);
+    expect(out[1]!.endMs).toBe(34_000);
     expect(out[0]!.endMs).toBe(out[1]!.startMs);
     expect(out.map((s) => s.text).join(" ")).toBe(text);
+  });
+});
+
+describe("long lines with no punctuation", () => {
+  it("are cut between words into lines of about 12 s", () => {
+    const words = Array.from({ length: 180 }, (_, i) => `word${i}`).join(" ");
+    const out = toSegmentInputs([{ startMs: 0, endMs: 71_000, speakerIndex: 0, text: words, label: "Speaker 1" }]);
+    expect(out.length).toBeGreaterThanOrEqual(5);
+    for (const s of out) expect(s.endMs - s.startMs).toBeLessThanOrEqual(14_000);
+    expect(out.map((s) => s.text).join(" ")).toBe(words);
+    expect(out.at(-1)!.endMs).toBe(71_000);
   });
 });
 

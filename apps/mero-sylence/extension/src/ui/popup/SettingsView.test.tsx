@@ -36,7 +36,7 @@ describe("settings: about", () => {
   it("shows the version, opens the web app and links to the registry page", async () => {
     render(<SettingsView auth={AUTH} settings={DEFAULT_SETTINGS} onBack={() => undefined} />);
     const about = screen.getByTestId("about");
-    expect(about.textContent).toContain("Sylence 0.1.2");
+    expect(about.textContent).toContain("Sylence 0.1.3");
     const registry = within(about).getByRole("link", { name: /View on App Registry/ });
     expect(registry.getAttribute("href")).toBe("https://apps.calimero.network/apps/com.calimero.sylence");
     expect(REGISTRY_URL).toBe(registry.getAttribute("href"));

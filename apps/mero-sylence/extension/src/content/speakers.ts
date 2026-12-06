@@ -5,7 +5,8 @@
  * it changes. It reads names only; no audio, video or chat leaves the page.
  */
 import { detectPlatform } from "../lib/platform";
-import { callEnded } from "../lib/callEnded";
+import { EndWatch, callEnded } from "../lib/callEnded";
+import { hideEndedBanner, showEndedBanner } from "./endedBanner";
 import { newReaderState, readSpeakers, type SpeakerSample } from "../lib/speakers";
 
 declare global {
@@ -30,19 +31,28 @@ export function start(href: string = location.href): { stop: () => void } {
       .sendMessage({ source: "speakers", type: "speakers", at: now, platform, hidden: document.hidden, ...s })
       .catch(() => stop());
 
-  // Said once per ended screen: the service worker then asks whether to stop.
+  // Said once per ended screen: the service worker then asks whether to stop,
+  // and this page asks too (a banner), as the system's notifications may be off.
   let ended = false;
   let lastEndCheck = 0;
+  const watch = new EndWatch();
+  const answer = (stopIt: boolean) =>
+    void chrome.runtime.sendMessage({ source: "speakers", type: stopIt ? "stopAsked" : "keepAsked", at: Date.now(), platform }).catch(() => undefined);
   const checkEnded = (now: number) => {
     if (now - lastEndCheck < 1_000) return;
     lastEndCheck = now;
     let over = false;
     try {
-      over = callEnded(document, location.href);
+      const tiles = platform === "meet" ? document.querySelectorAll("[data-participant-id]").length : 1;
+      over = watch.update(now, tiles, callEnded(document, location.href));
     } catch {
       return;
     }
-    if (over && !ended) void chrome.runtime.sendMessage({ source: "speakers", type: "ended", at: now, platform }).catch(() => undefined);
+    if (over && !ended) {
+      void chrome.runtime.sendMessage({ source: "speakers", type: "ended", at: now, platform }).catch(() => undefined);
+      showEndedBanner(document, answer);
+    }
+    if (!over && ended) hideEndedBanner(document);
     ended = over;
   };
 
@@ -90,6 +100,7 @@ export function start(href: string = location.href): { stop: () => void } {
   chrome.runtime.onMessage.addListener(onMessage);
 
   function stop() {
+    hideEndedBanner(document);
     window.clearInterval(timer);
     observer.disconnect();
     document.removeEventListener("visibilitychange", onVisibility);
