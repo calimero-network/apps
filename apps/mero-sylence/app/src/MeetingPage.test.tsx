@@ -505,6 +505,26 @@ describe("round-2 fixes", () => {
     await screen.findAllByTestId("segment");
     expect(screen.queryByTestId("regenerate-actions")).toBeNull();
   });
+
+  it("offers Generate summary to those who may edit, once the transcript is long enough", async () => {
+    const three = [[seg(0, "Morning all", "you"), seg(1, "Cy will send the deck"), seg(2, "Then demos", "you")]];
+    setup({ pages: three });
+    await screen.findByText("Then demos");
+    const summary = screen.getByRole("heading", { name: "Summary" }).closest("section")!;
+    expect(within(summary).getByTestId("regenerate-summary").textContent).toContain("Generate summary");
+    cleanup();
+    setup({ pages: three, me: "cy", isOwner: true });
+    await screen.findByText("Then demos");
+    expect(screen.getByTestId("regenerate-summary")).toBeTruthy();
+    cleanup();
+    setup({ pages: three, me: "cy" });
+    await screen.findByText("Then demos");
+    expect(screen.queryByTestId("regenerate-summary")).toBeNull();
+    cleanup();
+    setup();
+    await screen.findAllByTestId("segment");
+    expect(screen.queryByTestId("regenerate-summary")).toBeNull();
+  });
 });
 
 describe("sharing selected lines", () => {
