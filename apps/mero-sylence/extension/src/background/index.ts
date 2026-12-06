@@ -515,7 +515,8 @@ async function start(tabId: number): Promise<void> {
     queue = await UploadQueue.start(workspace.appId, id, queueStore, send);
     recordingTab = tabId;
     recordingUrl = tab.url ?? null;
-    await chrome.storage.session.set({ "sylence:tab": tabId });
+    // Kept for a restarted worker: Chrome stops an idle one during a long call.
+    await chrome.storage.session.set({ "sylence:tab": tabId, "sylence:tab-url": recordingUrl });
     await setStatus((st) => ({
       ...st,
       phase: "loading-model",
@@ -1111,6 +1112,17 @@ async function handle(req: Request): Promise<unknown> {
 chrome.runtime.onMessage.addListener((message: unknown, sender, respond) => {
   const m = message as Partial<OffscreenEvent> & Partial<OffscreenCommand> & { type?: string };
   if (m.target === "offscreen" || (m.target as string | undefined) === "speakers") return false;
+  // The call page's own banner answered the call-ended question.
+  const asked = (m as { type?: string }).type;
+  if ((m.source as string | undefined) === "speakers" && (asked === "stopAsked" || asked === "keepAsked")) {
+    const answer = asked;
+    void (async () => {
+      const { tab } = await recorded();
+      if (tab === undefined || tab !== sender.tab?.id) return;
+      await (answer === "stopAsked" ? stop() : keepRecording());
+    })().catch((err: unknown) => log(`call ended answer failed: ${describe(err)}`));
+    return false;
+  }
   if ((m.source as string | undefined) === "speakers" && (m.type as string | undefined) === "ended") {
     void (async () => {
       const tab = recordingTab ?? ((await chrome.storage.session.get("sylence:tab"))["sylence:tab"] as number | undefined);
@@ -1159,10 +1171,20 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   })();
 });
 
+/** The recorded tab and its call's address: this worker's, else what it kept before Chrome stopped it. */
+async function recorded(): Promise<{ tab: number | undefined; url: string | null }> {
+  if (recordingTab !== null) return { tab: recordingTab, url: recordingUrl };
+  const kept = await chrome.storage.session.get(["sylence:tab", "sylence:tab-url"]);
+  return { tab: kept["sylence:tab"] as number | undefined, url: (kept["sylence:tab-url"] as string | undefined) ?? null };
+}
+
 chrome.tabs.onUpdated.addListener((tabId, change) => {
-  if (!change.url || tabId !== recordingTab) return;
-  const before = recordingUrl;
-  if (leftCall(before, change.url)) void onCallEnded("the recorded tab left the call");
+  if (!change.url) return;
+  const url = change.url;
+  void (async () => {
+    const { tab, url: before } = await recorded();
+    if (tab === tabId && leftCall(before, url)) await onCallEnded("the recorded tab left the call");
+  })().catch((err: unknown) => log(`call ended failed: ${describe(err)}`));
 });
 
 chrome.notifications?.onButtonClicked?.addListener((id, button) => {

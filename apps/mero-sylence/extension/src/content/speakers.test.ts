@@ -205,3 +205,19 @@ describe("speaker reader in the call tab", () => {
     expect(window.__sylenceSpeakers).toBeUndefined();
   });
 });
+
+describe("the call ends", () => {
+  it("Meet in any language: the tiles go, the worker is told and the page asks whether to stop", async () => {
+    await reader("https://meet.google.com/abc-defg-hij", `<div data-participant-id="p1"><span class="zWGUib">Eve Parker</span></div>`);
+    expect(document.getElementById("sylence-call-ended")).toBeNull();
+    document.body.innerHTML = "<div>Napustili ste sastanak</div>";
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(sent.some((m) => (m as { type?: string }).type === "ended")).toBe(true);
+    const host = document.getElementById("sylence-call-ended");
+    expect(host).not.toBeNull();
+    const stop = Array.from(host!.shadowRoot!.querySelectorAll("button")).find((b) => b.textContent === "Stop and save")!;
+    stop.click();
+    expect(sent.some((m) => (m as { type?: string }).type === "stopAsked")).toBe(true);
+    expect(document.getElementById("sylence-call-ended")).toBeNull();
+  });
+});

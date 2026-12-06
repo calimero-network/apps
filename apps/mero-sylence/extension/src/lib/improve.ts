@@ -11,7 +11,7 @@ import { EchoGate, isMicPhantom, voicedMs } from "./echo";
 import type { Speaker } from "./queue";
 import { TARGET_RATE } from "./resample";
 import { Segmenter, type Chunk } from "./segmenter";
-import { cleanTranscript } from "./text";
+import { cleanTranscript, splitLine } from "./text";
 
 /** Kept per source at most; a longer recording keeps its live transcript. */
 export const MAX_KEEP_MS = 4 * 60 * 60_000;
@@ -90,7 +90,8 @@ export function windowsOf(store: AudioStore, speaker: Speaker, echo: EchoGate | 
     for (let i = 0; i < store.length; i += step) check(fine.push(store.read(i, i + step)));
     check(fine.flush());
   }
-  const long = new Segmenter({ offsetMs: store.offsetMs, hangoverMs: 1_200, minMs: 8_000, maxMs: 28_000, preRollMs: 300 });
+  // Whisper reads better with context, so windows run long; lines are cut shorter afterwards (`linesOf`).
+  const long = new Segmenter({ offsetMs: store.offsetMs, hangoverMs: 1_000, minMs: 4_000, maxMs: 28_000, preRollMs: 300 });
   const out: Window[] = [];
   for (let i = 0; i < store.length; i += step) {
     const piece = store.read(i, i + step);
@@ -141,7 +142,8 @@ export function linesOf(window: Window, chunks: readonly TimedText[] | undefined
     // Whisper sometimes repeats its last sentence over silence at a window's end.
     const last = out.at(-1);
     if (last && last.text === clean) continue;
-    out.push({ speaker: window.speaker, startMs, endMs, text: clean });
+    // A model that gives no sentence times answers the window as one piece: cut it to readable lines.
+    for (const piece of splitLine(clean, startMs, endMs)) out.push({ speaker: window.speaker, ...piece });
   }
   return out;
 }

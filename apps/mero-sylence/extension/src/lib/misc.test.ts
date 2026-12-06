@@ -173,3 +173,28 @@ describe("manifest", () => {
     expect(m.host_permissions).toEqual(["https://*.calimero.network/*"]);
   });
 });
+
+describe("splitLine", () => {
+  it("keeps a short line whole", async () => {
+    const { splitLine } = await import("./text");
+    expect(splitLine("Hello there.", 0, 5_000)).toEqual([{ startMs: 0, endMs: 5_000, text: "Hello there." }]);
+  });
+
+  it("cuts a long line with no punctuation between words, about 12 s each, sharing out its time", async () => {
+    const { splitLine } = await import("./text");
+    const words = Array.from({ length: 120 }, (_, i) => `w${i}`).join(" ");
+    const out = splitLine(words, 1_000, 49_000);
+    expect(out.length).toBeGreaterThanOrEqual(3);
+    for (const p of out) expect(p.endMs - p.startMs).toBeLessThanOrEqual(14_000);
+    expect(out[0]!.startMs).toBe(1_000);
+    expect(out.at(-1)!.endMs).toBe(49_000);
+    for (let i = 1; i < out.length; i++) expect(out[i]!.startMs).toBe(out[i - 1]!.endMs);
+    expect(out.map((p) => p.text).join(" ")).toBe(words);
+  });
+
+  it("prefers sentence ends", async () => {
+    const { splitLine } = await import("./text");
+    const out = splitLine("We agreed on the plan for Monday. Sam will send the deck and Eve books the room.", 0, 20_000);
+    expect(out.map((p) => p.text)).toEqual(["We agreed on the plan for Monday.", "Sam will send the deck and Eve books the room."]);
+  });
+});

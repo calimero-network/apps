@@ -155,3 +155,20 @@ describe("tiles", () => {
     expect(a.busiest(10)).toEqual([]);
   });
 });
+
+describe("meetAccountName", () => {
+  it("reads the recorder's name from Meet's Google account button, in any language", async () => {
+    const { meetAccountName } = await import("./speakers");
+    const doc = new DOMParser().parseFromString(
+      `<a href="https://accounts.google.com/SignOutOptions?hl=en" aria-label="Google Account: Eve Parker  (eve@example.com)"></a>`,
+      "text/html",
+    );
+    expect(meetAccountName(doc)).toBe("Eve Parker");
+    const hr = new DOMParser().parseFromString(
+      `<a href="https://accounts.google.com/SignOutOptions?hl=hr" aria-label="Google račun: Sam Lee (sam@example.com)"></a>`,
+      "text/html",
+    );
+    expect(meetAccountName(hr)).toBe("Sam Lee");
+    expect(meetAccountName(new DOMParser().parseFromString("<p>no account</p>", "text/html"))).toBeNull();
+  });
+});

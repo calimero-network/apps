@@ -16,7 +16,7 @@ import type { OffscreenCommand, OffscreenEvent } from "../lib/messages";
 import { Resampler, rms } from "../lib/resample";
 import { Scheduler } from "../lib/scheduler";
 import { Segmenter, type Chunk } from "../lib/segmenter";
-import { cleanTranscript } from "../lib/text";
+import { cleanTranscript, splitLine } from "../lib/text";
 import { stepDown, type TierId } from "../lib/tiers";
 import type { FromWorker, ToWorker } from "../transcribe/protocol";
 import { writeNotes, type ChatMessage, type NotesModelId } from "../lib/notes";
@@ -323,7 +323,11 @@ function onWorker(m: FromWorker): void {
           text = "";
         }
       }
-      if (job && text) void emit({ type: "segment", speaker: job.speaker, startMs: job.startMs, endMs: job.endMs, text, startedAt: r?.startedAt });
+      if (job && text) {
+        for (const piece of splitLine(text, job.startMs, job.endMs)) {
+          void emit({ type: "segment", speaker: job.speaker, startMs: piece.startMs, endMs: piece.endMs, text: piece.text, startedAt: r?.startedAt });
+        }
+      }
       pump();
       return;
     }

@@ -210,6 +210,22 @@ function tileName(tile: Element): string | null {
   return null;
 }
 
+/**
+ * Meet: the signed-in Google account's name, from the account button Meet
+ * shows on its pages (`aria-label` "Google Account: Eve Parker (eve@…)", the
+ * label's first words in the page's language). Meet labels the recorder's own
+ * tile "You", so this is where the recorder's name is.
+ */
+export function meetAccountName(doc: Document): string | null {
+  for (const el of Array.from(doc.querySelectorAll("a[href*='accounts.google.com/SignOutOptions']"))) {
+    const label = (el.getAttribute("aria-label") ?? "").replace(/\s+/g, " ").trim();
+    const m = /^[^:]{1,40}:\s*(.+?)\s*\(?[^\s()]+@[^\s()]+\)?\s*$/.exec(label);
+    const name = cleanName(m?.[1]);
+    if (name) return name;
+  }
+  return null;
+}
+
 /** Meet: participant tiles, and the recorder's own. */
 export function meetTiles(doc: Document): { name: string; tile: Element; self: boolean }[] {
   const out: { name: string; tile: Element; self: boolean }[] = [];
@@ -331,7 +347,7 @@ export function newReaderState(): ReaderState {
 export function readSpeakers(doc: Document, platform: Platform, state: ReaderState, now: number): SpeakerSample {
   if (platform === "meet") {
     const tiles = meetTiles(doc);
-    const self = tiles.find((t) => t.self)?.name ?? null;
+    const self = tiles.find((t) => t.self)?.name ?? meetAccountName(doc);
     const participants = unique(tiles.map((t) => t.name));
     const fromCaptions = state.captions.update(meetCaptions(doc), now);
     if (fromCaptions.length) return { speaking: fromCaptions, participants, self, via: "meet-captions" };
