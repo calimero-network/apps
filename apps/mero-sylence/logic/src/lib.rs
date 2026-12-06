@@ -3074,7 +3074,9 @@ impl Sylence {
     /// The node's report that an action this app started for the caller failed
     /// for good, run as its starter: a piece Cloud AI refused (`aiTranscribe`) is
     /// marked failed with why, for `transcribing`. Other actions reach their
-    /// starter as `ActionFailed` only.
+    /// starter as `ActionFailed` only. Any app may be told too: an action an
+    /// answer starts (`aiRead`) runs as the workspace's Private Inference.
+    #[app::allow(app = "*")]
     pub fn on_action_failed(
         &mut self,
         action_id: String,
