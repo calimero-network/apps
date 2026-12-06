@@ -7,6 +7,7 @@
     "BadPrincipal": {
       "principal": "string"
     },
+    "ManagedByUnit": {},
     "ModelNotAllowed": {
       "model": "string"
     },
