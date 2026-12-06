@@ -25,7 +25,9 @@
     "src",
     "../extension/src/lib/tiers.ts",
     "../extension/src/lib/actionItems.ts",
-    "../extension/src/lib/notes.ts"
+    "../extension/src/lib/notes.ts",
+    "../extension/src/lib/ogg.ts",
+    "../extension/src/lib/opus.ts"
   ],
   "exclude": [
     "src/**/*.test.ts",

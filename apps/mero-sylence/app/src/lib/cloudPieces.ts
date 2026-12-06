@@ -1,4 +1,4 @@
-import { muxOggOpus } from "./ogg";
+import { OPUS_BITRATE as BITRATE, OPUS_CONFIG, oggOpusEncoder, type WebCodecs } from "../../../extension/src/lib/opus";
 import { encodeWav } from "./toWav";
 import { cutPoints, RATE } from "./upload";
 
@@ -15,7 +15,7 @@ export const OPUS_PIECE_S = 30;
 /** The rate pieces are encoded at: what speech models listen at. */
 export const PIECE_RATE = RATE;
 /** Opus bit rate: clear speech at about 120 KB for 30 s. */
-export const OPUS_BITRATE = 32_000;
+export const OPUS_BITRATE = BITRATE;
 /** WAV pieces (16 kHz, 16-bit, mono: 32 KB a second): at most 7 s, which stays under the cap. */
 export const WAV_PIECE_S = 7;
 /** Pieces shorter than this are not split further when one comes out too large. */
@@ -50,78 +50,16 @@ export function wavEncoder(): PieceEncoder {
   };
 }
 
-/** What `AudioEncoder` is configured with. */
-export const OPUS_CONFIG = { codec: "opus", sampleRate: PIECE_RATE, numberOfChannels: 1, bitrate: OPUS_BITRATE } as const;
-
-type WebCodecs = {
-  AudioEncoder?: {
-    new (init: { output: (chunk: { byteLength: number; copyTo(dest: Uint8Array): void }) => void; error: (e: Error) => void }): {
-      configure(config: typeof OPUS_CONFIG): void;
-      encode(data: unknown): void;
-      flush(): Promise<void>;
-      close(): void;
-    };
-    isConfigSupported(config: typeof OPUS_CONFIG): Promise<{ supported?: boolean }>;
-  };
-  AudioData?: new (init: {
-    format: "f32";
-    sampleRate: number;
-    numberOfFrames: number;
-    numberOfChannels: number;
-    timestamp: number;
-    data: Float32Array;
-  }) => { close(): void };
-};
+export { OPUS_CONFIG };
 
 /**
- * An Opus encoder over WebCodecs (`AudioEncoder`), each piece muxed into Ogg;
- * `null` when this browser cannot encode Opus.
+ * An Opus encoder over WebCodecs (`AudioEncoder`), each piece muxed into Ogg
+ * (the extension's encoder, shared); `null` when this browser cannot encode Opus.
  */
-export async function opusEncoder(scope: WebCodecs = globalThis as unknown as WebCodecs): Promise<PieceEncoder | null> {
-  const { AudioEncoder, AudioData } = scope;
-  if (!AudioEncoder || !AudioData) return null;
-  try {
-    if (!(await AudioEncoder.isConfigSupported(OPUS_CONFIG)).supported) return null;
-  } catch {
-    return null;
-  }
-  return {
-    mime: "audio/ogg",
-    pieceSeconds: OPUS_PIECE_S,
-    searchSeconds: 5,
-    encode: async (samples) => {
-      const packets: Uint8Array[] = [];
-      let failed: Error | null = null;
-      const encoder = new AudioEncoder({
-        output: (chunk) => {
-          const p = new Uint8Array(chunk.byteLength);
-          chunk.copyTo(p);
-          packets.push(p);
-        },
-        error: (e) => {
-          failed = e;
-        },
-      });
-      try {
-        encoder.configure(OPUS_CONFIG);
-        const data = new AudioData({
-          format: "f32",
-          sampleRate: PIECE_RATE,
-          numberOfFrames: samples.length,
-          numberOfChannels: 1,
-          timestamp: 0,
-          data: samples,
-        });
-        encoder.encode(data);
-        data.close();
-        await encoder.flush();
-      } finally {
-        encoder.close();
-      }
-      if (failed) throw failed;
-      return muxOggOpus(packets, { inputRate: PIECE_RATE, samples: samples.length });
-    },
-  };
+export async function opusEncoder(scope?: WebCodecs): Promise<PieceEncoder | null> {
+  const encode = await oggOpusEncoder(scope);
+  if (!encode) return null;
+  return { mime: "audio/ogg", pieceSeconds: OPUS_PIECE_S, searchSeconds: 5, encode };
 }
 
 /** The encoder this browser has: Opus in Ogg, else WAV. */
