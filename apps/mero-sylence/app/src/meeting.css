@@ -334,6 +334,19 @@
   flex: 1 1 100%;
   margin: 0;
 }
+.summary-card .card-head .summary-regenerate {
+  flex: none;
+}
+.summary-card .card-head .regen-panel,
+.summary-card .card-head .regen-note,
+.summary-card .card-head .regen-callout {
+  order: 10;
+  flex: 1 1 100%;
+  margin: 0;
+}
+.summary-card .card-head .regen-engine {
+  margin-left: 0;
+}
 .regen-panel {
   display: grid;
   gap: 10px;

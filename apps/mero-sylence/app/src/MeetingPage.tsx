@@ -1,6 +1,6 @@
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { CheckSquare, Clock, Download, FileText, MessageCircle, Trash } from "@calimero-network/mero-icons";
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import type { MeetingView, SegmentView } from "./sylenceApi";
 import { deleteMeetingFully } from "./sylenceApi";
 import { ActionItems } from "./ActionItems";
@@ -24,7 +24,7 @@ import {
 } from "./lib/transcript";
 import { useTranscript } from "./useTranscript";
 import { audioPending } from "./lib/recordingState";
-import { useAutoSummary } from "./lib/autoSummary";
+import { AUTO_SUMMARY_MIN_LINES, useAutoSummary } from "./lib/autoSummary";
 import { billing, canAffordRun, meetingShape } from "./lib/billing";
 import type { Highlighter } from "./lib/transcript";
 import { useRead, type Workspace } from "./useWorkspace";
@@ -45,6 +45,7 @@ import { useAnalyze } from "./useAnalyze";
 import { MeetingSkeleton, TranscriptSkeleton } from "./Skeletons";
 import { MeetingInfo } from "./MeetingInfo";
 import { RegenerateActions } from "./RegenerateActions";
+import { RegenerateSummary } from "./RegenerateSummary";
 import { ConversationCharts } from "./ConversationCharts";
 import { ShareDialog } from "./ShareDialog";
 import { PlaybackOff } from "./PlaybackOff";
@@ -355,6 +356,7 @@ export function MeetingBody({
   };
 
   const analyze = useAnalyze({ workspace, meetingId: m.id, segments, labelOf, stats, subscribe: workspace.subscribe });
+  const analyzing = analyze.phase !== "idle" && analyze.phase !== "done" && analyze.phase !== "error";
   // Cloud AI credits on: the summary is written by itself only while the balance covers it.
   const canAfford = useMemo(() => {
     const client = billing();
@@ -368,7 +370,7 @@ export function MeetingBody({
     canEdit,
     lines: segments.length,
     complete: !more,
-    busy: analyze.phase !== "idle" && analyze.phase !== "done" && analyze.phase !== "error",
+    busy: analyzing,
     run: analyze.run,
     canAfford,
   });
@@ -632,6 +634,18 @@ export function MeetingBody({
             summary={m.summary}
             editable={recorder}
             onSave={(summary) => run(() => workspace.act((c) => c.setSummary({ meetingId: m.id, summary })))}
+            regenerate={
+              canEdit && !m.live && !more && (m.summary.trim() ? segments.length > 0 : segments.length >= AUTO_SUMMARY_MIN_LINES) ? (
+                <RegenerateSummary
+                  workspace={workspace}
+                  meetingId={m.id}
+                  summary={m.summary}
+                  segments={segments}
+                  canSave={recorder}
+                  busy={analyzing}
+                />
+              ) : undefined
+            }
           />
         </div>
 
@@ -950,9 +964,20 @@ function Title({
   );
 }
 
-function Summary({ summary, editable, onSave }: { summary: string; editable: boolean; onSave: (s: string) => Promise<unknown> }) {
+function Summary({
+  summary,
+  editable,
+  onSave,
+  regenerate,
+}: {
+  summary: string;
+  editable: boolean;
+  onSave: (s: string) => Promise<unknown>;
+  /** The "Generate summary" / "Regenerate" control, for those who may have it written. */
+  regenerate?: ReactNode;
+}) {
   const [draft, setDraft] = useState<string | null>(null);
-  if (!summary && !editable) return null;
+  if (!summary && !editable && !regenerate) return null;
   return (
     <section className="card summary-card" aria-labelledby="summary-title">
       <div className="card-head">
@@ -965,6 +990,7 @@ function Summary({ summary, editable, onSave }: { summary: string; editable: boo
             <Icon name="pen" size={14} /> {summary ? "Edit" : "Write one"}
           </button>
         )}
+        {draft === null && regenerate}
       </div>
       {draft !== null ? (
         <form
@@ -993,7 +1019,7 @@ function Summary({ summary, editable, onSave }: { summary: string; editable: boo
       ) : summary ? (
         <p className="summary-text">{summary}</p>
       ) : (
-        <p className="empty">No summary yet. Write a few lines for the people who missed the call.</p>
+        <p className="empty">{editable ? "No summary yet. Write a few lines for the people who missed the call." : "No summary yet."}</p>
       )}
     </section>
   );

@@ -1,0 +1,279 @@
+import { useEffect, useRef, useState } from "react";
+import { Refresh } from "@calimero-network/mero-icons";
+import type { SegmentView } from "./sylenceApi";
+import type { Workspace } from "./useWorkspace";
+import { AI_MODEL, aiFailureNotice, CLOUD_AI_READY, getAnalyzeWith, setAnalyzeWith, type AnalyzeWith } from "./lib/analyzeWith";
+import { CLOUD_AI_WAIT_MS } from "./useAnalyze";
+import { billing as defaultBilling, gateCloudAiRun, meetingShape, type BillingClient } from "./lib/billing";
+import { BuyCreditsLink } from "./PlanCredits";
+import { WRITERS, pickWriter } from "./ai/insightsProtocol";
+import { isModelStored } from "./lib/storedModels";
+import { writerOn, type WriterWorker } from "./lib/regenerateActions";
+import { summarizeWithCloudAi, writeSummaryWithModel } from "./lib/regenerateSummary";
+import { Callout, Icon } from "./ui";
+import { useModelConsent, type MissingModels } from "./useModelConsent";
+
+const defaultWorker = (): WriterWorker => new Worker(new URL("./ai/insights.worker.ts", import.meta.url), { type: "module" });
+const hasWebGpu = () => typeof navigator !== "undefined" && "gpu" in navigator;
+
+const ENGINE_NAME: Record<AnalyzeWith, string> = { local: "the Smart notes model", cloud: "Cloud AI" };
+
+type State =
+  | { phase: "idle" }
+  | { phase: "confirm" }
+  | { phase: "running"; step: string; fraction: number | null }
+  | { phase: "done"; note: string }
+  | { phase: "error"; message: string };
+
+/**
+ * "Generate summary" (no summary yet) or "Regenerate" (one exists) in the
+ * summary's header: writes the summary from the transcript with the model
+ * picked for Analyze (Local model or Cloud AI). Replacing a summary asks
+ * first, since people may have edited it.
+ */
+export function RegenerateSummary({
+  workspace,
+  meetingId,
+  summary,
+  segments,
+  canSave,
+  busy = false,
+  createWorker = defaultWorker,
+  webgpu = hasWebGpu,
+  model = AI_MODEL,
+  waitMs = CLOUD_AI_WAIT_MS,
+  modelsMissing,
+  billing = defaultBilling(),
+}: {
+  workspace: Pick<Workspace, "act"> & Partial<Pick<Workspace, "subscribe">>;
+  meetingId: string;
+  summary: string;
+  segments: readonly SegmentView[];
+  /** The signed-in account may save a summary itself (`setSummary`: the recorder); Cloud AI saves its own. */
+  canSave: boolean;
+  /** Something else is writing the summary already (Analyze, the automatic summary). */
+  busy?: boolean;
+  createWorker?: () => WriterWorker;
+  webgpu?: () => boolean;
+  model?: string;
+  waitMs?: number;
+  /** Which models still need downloading (lib/storedModels.ts); a test passes its own. */
+  modelsMissing?: MissingModels;
+  /** Cloud AI credits (`VITE_SYLENCE_BILLING`); `null` when billing is off: no check. */
+  billing?: BillingClient | null;
+}) {
+  const consent = useModelConsent(modelsMissing);
+  const [state, setState] = useState<State>({ phase: "idle" });
+  const [engine, setEngine] = useState<AnalyzeWith>(getAnalyzeWith);
+  const worker = useRef<WriterWorker | null>(null);
+  const runId = useRef(0);
+  useEffect(
+    () => () => {
+      runId.current += 1;
+      worker.current?.terminate();
+    },
+    [],
+  );
+  const has = !!summary.trim();
+
+  const choose = (next: AnalyzeWith) => {
+    setEngine(next);
+    setAnalyzeWith(next);
+  };
+
+  const stopWorker = () => {
+    worker.current?.terminate();
+    worker.current = null;
+  };
+
+  const cancel = () => {
+    runId.current += 1;
+    stopWorker();
+    setState({ phase: "idle" });
+  };
+
+  const start = async (using: AnalyzeWith) => {
+    const id = ++runId.current;
+    const live = () => id === runId.current;
+    setEngine(using);
+    try {
+      if (using === "cloud") {
+        if (billing) {
+          // For the person only: the server refuses an unpaid run itself.
+          const check = await gateCloudAiRun(billing, meetingShape(segments), meetingId);
+          if (!live()) return;
+          if (!check.ok) {
+            setState({ phase: "error", message: check.message });
+            return;
+          }
+        }
+        setState({ phase: "running", step: "Cloud AI is writing the summary", fraction: null });
+        await summarizeWithCloudAi({ act: workspace.act, subscribe: workspace.subscribe, meetingId, model, waitMs });
+        if (!live()) return;
+        setState({ phase: "done", note: "Summary written with Cloud AI." });
+        return;
+      }
+      if (!canSave) {
+        setState({
+          phase: "error",
+          message: "Only the person who recorded the call can save a summary written on this laptop. Pick Cloud AI instead.",
+        });
+        return;
+      }
+      if (!webgpu()) {
+        setState({
+          phase: "error",
+          message: "This browser has no WebGPU for the notes model, so it can't write a summary here. Pick Cloud AI instead.",
+        });
+        return;
+      }
+      const writer = pickWriter((navigator as { deviceMemory?: number }).deviceMemory);
+      // The notes model downloads only once approved; Cancel leaves the summary as it is.
+      const approved = await consent.confirm([WRITERS[writer].repo]);
+      if (!live()) return;
+      if (!approved) {
+        setState({ phase: "idle" });
+        return;
+      }
+      const cached = await isModelStored(WRITERS[writer].repo).catch(() => false);
+      if (!live()) return;
+      const loading = cached ? "Loading the notes model" : `Downloading the notes model (${WRITERS[writer].sizeMb} MB, once)`;
+      setState({ phase: "running", step: loading, fraction: 0 });
+      stopWorker();
+      worker.current = createWorker();
+      const generate = writerOn(worker.current, writer, (f) => live() && setState({ phase: "running", step: loading, fraction: f }));
+      const text = await writeSummaryWithModel(segments, generate, (done, of) => {
+        if (live()) setState({ phase: "running", step: "Reading the transcript", fraction: done / of });
+      });
+      stopWorker();
+      if (!live()) return;
+      if (!text) {
+        setState({ phase: "error", message: "The notes model didn't write a summary for this transcript. Try again, or write one yourself." });
+        return;
+      }
+      setState({ phase: "running", step: "Saving the summary", fraction: null });
+      await workspace.act((c) => c.setSummary({ meetingId, summary: text }));
+      if (!live()) return;
+      setState({ phase: "done", note: `Summary written with ${ENGINE_NAME.local}.` });
+    } catch (e) {
+      if (!live()) return;
+      stopWorker();
+      setState({ phase: "error", message: e instanceof Error ? e.message : String(e) });
+    }
+  };
+
+  if (state.phase === "idle" || state.phase === "done" || state.phase === "error") {
+    const notice = state.phase === "error" ? aiFailureNotice(state.message) : null;
+    const picked = getAnalyzeWith();
+    return (
+      <>
+        <button
+          type="button"
+          className="btn small ghost summary-regenerate"
+          onClick={() => {
+            if (!has) return void start(picked);
+            setEngine(picked);
+            setState({ phase: "confirm" });
+          }}
+          disabled={busy || !segments.length}
+          title={has ? "Write the summary again from the transcript" : `Write the summary from the transcript with ${ENGINE_NAME[picked]}`}
+          data-testid="regenerate-summary"
+        >
+          {has ? <Refresh size={14} aria-hidden="true" /> : <Icon name="sparkle" size={14} />} {has ? "Regenerate" : "Generate summary"}
+        </button>
+        {state.phase === "done" && (
+          <p className="regen-note dim" role="status">
+            <Icon name="check" size={14} /> {state.note}
+          </p>
+        )}
+        {state.phase === "error" &&
+          (notice ? (
+            <div className="regen-callout">
+              <Callout
+                title={notice.title}
+                hint={
+                  <>
+                    {notice.hint} {notice.buyCredits && <BuyCreditsLink />}
+                  </>
+                }
+                role="alert"
+              >
+                {state.message}
+              </Callout>
+            </div>
+          ) : (
+            <p className="regen-note err" role="alert">
+              {state.message}
+            </p>
+          ))}
+        {consent.dialog}
+      </>
+    );
+  }
+
+  if (state.phase === "running") {
+    const pct = state.fraction === null ? null : Math.round(state.fraction * 100);
+    return (
+      <div className="regen-panel" role="status" aria-live="polite" data-testid="regenerate-summary-running">
+        <div className="regen-progress-row">
+          <span className="regen-step">
+            <span className="btn-spinner" aria-hidden="true" /> {state.step}
+            {pct !== null ? ` · ${pct}%` : "…"}
+          </span>
+          {engine === "local" && pct !== null && (
+            <button type="button" className="btn small ghost" onClick={cancel}>
+              Cancel
+            </button>
+          )}
+        </div>
+        <div
+          className={`analyze-bar${pct === null ? " indeterminate" : ""}`}
+          role="progressbar"
+          aria-label={state.step}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={pct ?? undefined}
+        >
+          <span style={{ width: `${pct ?? 35}%` }} />
+        </div>
+      </div>
+    );
+  }
+
+  // confirm
+  return (
+    <div className="regen-panel" role="group" aria-label="Regenerate summary" data-testid="regenerate-summary-confirm">
+      <p className="regen-title">Replace the current summary?</p>
+      <p className="dim regen-text">A new summary is written from the transcript. Any changes made to the current one by hand are lost.</p>
+      <div className="segmented regen-engine" role="radiogroup" aria-label="Model">
+        {(["local", "cloud"] as const).map((v) => (
+          <button
+            key={v}
+            type="button"
+            role="radio"
+            aria-checked={engine === v}
+            className={engine === v ? "active" : ""}
+            disabled={v === "cloud" && !CLOUD_AI_READY}
+            title={v === "cloud" && !CLOUD_AI_READY ? "Cloud AI is coming soon" : undefined}
+            onClick={() => choose(v)}
+          >
+            <Icon name={v === "local" ? "monitor" : "sparkle"} size={12} /> {v === "local" ? "Local model" : "Cloud AI"}
+            {v === "cloud" && !CLOUD_AI_READY && <span className="soon-tag">Coming soon</span>}
+          </button>
+        ))}
+      </div>
+      {engine === "cloud" && (
+        <p className="dim small regen-text">The transcript is sent to Cloud AI. It also writes the people notes again and adds action items it finds.</p>
+      )}
+      <div className="regen-actions">
+        <button type="button" className="btn small ghost" onClick={() => setState({ phase: "idle" })}>
+          Cancel
+        </button>
+        <button type="button" className="btn small primary" onClick={() => void start(engine)}>
+          <Refresh size={14} aria-hidden="true" /> Replace summary
+        </button>
+      </div>
+      {consent.dialog}
+    </div>
+  );
+}
