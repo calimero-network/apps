@@ -2893,6 +2893,7 @@ impl Sylence {
     /// name (`TranscriptChanged`, then `PieceDone`). Sending an index again sends it again. Answers the action's
     /// id: a refusal reaches the caller as `ActionFailed`, a failure after as
     /// `AiFailed`, and `transcribing` shows either. The recorder only.
+    #[allow(clippy::too_many_arguments)]
     pub fn transcribe_piece(
         &mut self,
         meeting_id: String,
