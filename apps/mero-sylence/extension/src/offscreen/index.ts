@@ -217,7 +217,16 @@ function toCloud(r: Recording, chunk: Chunk, speaker: Speaker): void {
       for (let at = from; at < to; at += wavMax) await send(at, Math.min(to, at + wavMax));
       return;
     }
-    const bytes = r.opus ? await r.opus(audio) : wavBytes(audio, rate);
+    let bytes: Uint8Array;
+    try {
+      bytes = r.opus ? await r.opus(audio) : wavBytes(audio, rate);
+    } catch (e) {
+      if (!r.opus) throw e;
+      // The Opus encoder broke: WAV from now on.
+      void emit({ type: "log", message: `cloud: Opus encoding failed (${e instanceof Error ? e.message : String(e)}), WAV from now on` });
+      r.opus = null;
+      return send(from, to);
+    }
     if (bytes.length > MAX_PIECE_BYTES && to - from > 2 * rate) {
       const mid = from + Math.floor((to - from) / 2);
       await send(from, mid);

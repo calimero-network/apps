@@ -687,6 +687,25 @@ describe("offscreen pipeline with Cloud AI", () => {
     }
   });
 
+  it("falls to WAV when the Opus encoder breaks mid-call", async () => {
+    class Broken {
+      static isConfigSupported = async () => ({ supported: true });
+      constructor(private init: { error: (e: Error) => void }) {}
+      configure() {}
+      encode() {
+        this.init.error(new Error("codec gone"));
+      }
+      flush = async () => {};
+      close() {}
+    }
+    vi.stubGlobal("AudioEncoder", Broken);
+    vi.stubGlobal("AudioData", class { close() {} });
+    await cloudCapture();
+    for (const part of phrase()) tabNode().feed(part);
+    await vi.waitFor(() => expect(pieces()).toHaveLength(1));
+    expect(pieces()[0]!.mime).toBe("audio/wav");
+  });
+
   it("stop hands over the open stretch, then reports drained", async () => {
     fakeWebCodecs();
     await cloudCapture();
