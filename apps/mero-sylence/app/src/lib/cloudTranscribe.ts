@@ -27,7 +27,12 @@ const FATAL = /\b(NotLinked|NoAccess|OverMonthlyLimit|RequestOverLimit|NotUnitAd
 
 /** Whether a piece's failure stops the whole run. */
 export function isFatal(reason: string): boolean {
-  return FATAL.test(reason) || /^(not approved|awaiting approval):/i.test(reason.trim());
+  return (
+    FATAL.test(reason) ||
+    /^(not approved|awaiting approval):/i.test(reason.trim()) ||
+    // The workspace's own monthly limit on Cloud AI requests, checked on the node.
+    /Cloud AI requests/.test(reason)
+  );
 }
 
 /** A refusal that ends the run: its message is for the person, in words. */

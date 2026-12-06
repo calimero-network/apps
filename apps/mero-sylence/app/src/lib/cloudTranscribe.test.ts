@@ -204,3 +204,12 @@ describe("PieceTracker", () => {
     expect(await w).toEqual({ ok: false, reason: "cancelled" });
   });
 });
+
+
+describe("the monthly limit", () => {
+  it("stops the run rather than retrying", async () => {
+    const { isFatal } = await import("./cloudTranscribe");
+    expect(isFatal("Refused: you have used this month's 6000 Cloud AI requests; the local models still work")).toBe(true);
+    expect(isFatal("the inference service answered 500")).toBe(false);
+  });
+});

@@ -1844,18 +1844,19 @@ fn a_piece_goes_to_private_inference_and_its_lines_land_in_place() {
     );
     assert_eq!(named, json!(1));
 
-    // No client stores a transcript itself, and a piece landing again adds nothing.
+    // No client stores a transcript itself, and a done piece is not sent (nor paid for) again.
     let forged = t.as_("bob").call(
         "saveAiTranscript",
         json!({ "requestId": "req-1", "lines": [] }),
     );
     assert_eq!(code(forged), "Forbidden");
-    call(&mut t, "bob", "transcribePiece", piece(&id, 0, 0));
-    sent_all(t.run_started_actions());
-    sent_all(ai.land(&mut t, |_| transcript(&[(1.0, 4.0, "First piece.")])));
+    let again = t.as_("bob").call("transcribePiece", piece(&id, 0, 0));
+    assert!(
+        format!("{again:?}").contains("transcribed already"),
+        "{again:?}"
+    );
     let meeting = view(&mut t, "bob", "getMeeting", json!({ "meetingId": id }));
     assert_eq!(meeting["segments"], 5);
-    assert_eq!(pieces(&mut t, &id)[0]["lines"], 0);
 }
 
 #[test]
@@ -1929,6 +1930,64 @@ fn a_piece_that_fails_says_why_and_can_be_sent_again() {
         .as_("bob")
         .view("transcribing", json!({ "meetingId": id, "fromIndex": 0 }));
     assert_eq!(code(gone), "NotFound");
+}
+
+#[test]
+fn a_piece_is_sent_again_only_after_it_failed_and_at_most_three_times() {
+    let mut t = app();
+    let ai = common::FakeInference::install(&mut t);
+    let id = upload(&mut t);
+    call(&mut t, "bob", "transcribePiece", piece(&id, 0, 0));
+    // In flight: not sent twice.
+    let twice = t.as_("bob").call("transcribePiece", piece(&id, 0, 0));
+    assert!(
+        format!("{twice:?}").contains("being transcribed"),
+        "{twice:?}"
+    );
+    sent_all(t.run_started_actions());
+    sent_all(ai.land(&mut t, |_| transcript(&[(0.0, 1.5, "Hello.")])));
+    // Done: not sent again.
+    let done = t.as_("bob").call("transcribePiece", piece(&id, 0, 0));
+    assert!(
+        format!("{done:?}").contains("transcribed already"),
+        "{done:?}"
+    );
+    // A failing piece: three tries, then no more.
+    for _ in 0..3 {
+        call(&mut t, "bob", "transcribePiece", piece(&id, 1, 30_000));
+        sent_all(t.run_started_actions());
+        sent_all(ai.land(&mut t, |_| {
+            Err("the inference service answered 500".to_owned())
+        }));
+        assert_eq!(pieces(&mut t, &id)[1]["status"], "failed");
+    }
+    let fourth = t.as_("bob").call("transcribePiece", piece(&id, 1, 30_000));
+    assert!(format!("{fourth:?}").contains("sent 3 times"), "{fourth:?}");
+}
+
+#[test]
+fn an_account_starts_at_most_its_cloud_ai_requests_in_30_days() {
+    let mut t = app();
+    let _ai = common::FakeInference::install(&mut t);
+    let first = upload(&mut t);
+    let second = upload(&mut t);
+    let max = 6_000_u32; // MAX_CLOUD_AI_REQUESTS
+    let per = 4_000_u32; // MAX_PIECES
+    for n in 0..max {
+        let (id, index) = if n < per {
+            (&first, n)
+        } else {
+            (&second, n - per)
+        };
+        call(&mut t, "bob", "transcribePiece", piece(id, index, 0));
+    }
+    let over = t
+        .as_("bob")
+        .call("transcribePiece", piece(&second, max - per, 0));
+    assert!(
+        format!("{over:?}").contains("Cloud AI requests"),
+        "{over:?}"
+    );
 }
 
 #[test]

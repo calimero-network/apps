@@ -136,6 +136,14 @@ const PIECE_TYPES: [&str; 5] = [
 pub const MAX_PIECE_BYTES: usize = 240 * 1024;
 /// Pieces one recording may be sent in: 3 hours in pieces of 3 s or more.
 pub const MAX_PIECES: u32 = 4_000;
+/// How often one piece is sent: the first try and two retries of a failed one.
+pub const MAX_PIECE_TRIES: u32 = 3;
+/// The Cloud AI requests (a piece to transcribe, one person's or the summary's analysis, a
+/// review, a ranking) one account may start in 30 days, checked here on the node, whatever
+/// its page does.
+pub const MAX_CLOUD_AI_REQUESTS: u32 = 6_000;
+/// The window [`MAX_CLOUD_AI_REQUESTS`] counts over, ms.
+const CLOUD_AI_WINDOW_MS: u64 = 30 * 24 * 60 * 60 * 1_000;
 /// Lines one piece may add. Piece `i`'s lines are numbered from `i * LINES_PER_PIECE`,
 /// so the transcript stays in time order however the answers land.
 pub const LINES_PER_PIECE: u32 = 100;
@@ -1023,6 +1031,18 @@ pub struct PieceRow {
     pub by: String,
     #[serde(with = "calimero_sdk::json::u64_str")]
     pub updated_at: u64,
+    /// How many times it was sent.
+    #[serde(default)]
+    pub tries: u32,
+}
+
+/// The Cloud AI requests an account started in the current window ([`MAX_CLOUD_AI_REQUESTS`]).
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CloudAiSpent {
+    #[serde(with = "calimero_sdk::json::u64_str")]
+    pub window: u64,
+    pub requests: u32,
 }
 
 /// How one piece sent to Cloud AI went (`transcribing`).
@@ -1457,6 +1477,8 @@ pub struct Sylence {
     pieces: UnorderedMap<(String, u32), PieceRow>,
     /// The piece each `aiTranscribe` action sends, by action id, until it is done or failed.
     piece_actions: UnorderedMap<String, (String, u32)>,
+    /// The Cloud AI requests each account started in the current 30-day window.
+    cloud_ai_spent: UnorderedMap<String, CloudAiSpent>,
 }
 
 #[app::error]
@@ -2576,6 +2598,9 @@ impl Sylence {
         if turns.is_empty() {
             return Err(refused("the meeting has no transcript to analyze"));
         }
+        // One request per person (at most `MAX_PEOPLE`) and one for the summary.
+        let requests = u32::try_from(people.order.len().min(MAX_PEOPLE)).unwrap_or(u32::MAX) + 1;
+        self.spend_cloud_ai(&me()?, requests)?;
         let mut queued = 0;
         for key in people.order.iter().take(MAX_PEOPLE) {
             let lines = &people.lines[key];
@@ -2904,6 +2929,23 @@ impl Sylence {
                 "language must be 2 or 3 lowercase letters, or empty to detect it",
             ));
         }
+        // A piece goes again only after it failed, and at most `MAX_PIECE_TRIES` times: each
+        // send is a request Cloud AI answers, so neither a piece in flight nor a done one is
+        // sent again.
+        let tries = match self.pieces.get(&(meeting_id.clone(), index))? {
+            None => 0,
+            Some(old) if old.status == "failed" && old.tries < MAX_PIECE_TRIES => old.tries,
+            Some(old) if old.status == "failed" => {
+                return Err(refused(format!(
+                    "this piece was sent {MAX_PIECE_TRIES} times already"
+                )))
+            }
+            Some(old) if old.status == "done" => {
+                return Err(refused("this piece is transcribed already"))
+            }
+            Some(_) => return Err(refused("this piece is being transcribed")),
+        };
+        self.spend_cloud_ai(&by, 1)?;
         let job = PieceJob {
             meeting_id: meeting_id.clone(),
             index,
@@ -2932,6 +2974,7 @@ impl Sylence {
                 action_id: action_id.clone(),
                 by,
                 updated_at: env::time_now(),
+                tries: tries + 1,
             },
         )?;
         let _ = self.piece_actions.insert(&action_id, &key)?;
@@ -4111,6 +4154,7 @@ impl Sylence {
             text,
             lines: refs,
         };
+        self.spend_cloud_ai(&me()?, 1)?;
         let _ = env::start_action("aiReview", &JobArg { job: &job })?;
         Ok(())
     }
@@ -4171,6 +4215,7 @@ impl Sylence {
             names: list.iter().map(|r| r.name.clone()).collect(),
             overall: list.iter().map(|r| r.overall).collect(),
         };
+        self.spend_cloud_ai(&me()?, 1)?;
         let _ = env::start_action("aiRank", &JobArg { job: &job })?;
         Ok(())
     }
@@ -4560,6 +4605,31 @@ impl Sylence {
     }
 
     /// The meeting, if the caller recorded it.
+    /// Counts `requests` Cloud AI requests against `account`'s window, or refuses them all when
+    /// they would pass [`MAX_CLOUD_AI_REQUESTS`].
+    fn spend_cloud_ai(&mut self, account: &str, requests: u32) -> app::Result<()> {
+        let window = env::time_now() / CLOUD_AI_WINDOW_MS;
+        let mut spent = self
+            .cloud_ai_spent
+            .get(&account.to_owned())?
+            .unwrap_or_default();
+        if spent.window != window {
+            spent = CloudAiSpent {
+                window,
+                requests: 0,
+            };
+        }
+        let after = spent.requests.saturating_add(requests);
+        if after > MAX_CLOUD_AI_REQUESTS {
+            return Err(refused(format!(
+                "you have used this month's {MAX_CLOUD_AI_REQUESTS} Cloud AI requests; the local models still work"
+            )));
+        }
+        spent.requests = after;
+        let _ = self.cloud_ai_spent.insert(&account.to_owned(), &spent)?;
+        Ok(())
+    }
+
     fn recorders(&self, id: &str) -> app::Result<MeetingRow> {
         let caller = me()?;
         let row = self.meeting(id)?;
