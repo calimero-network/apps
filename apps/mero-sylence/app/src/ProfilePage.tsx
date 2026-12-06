@@ -18,14 +18,23 @@ function whereSignedIn(session: ReturnType<typeof useSessionApi>["api"]["session
   return { label: "Calimero Cloud", detail: cluster ?? t.cluster };
 }
 
+/** The way back from Profile: the open workspace by name, or the picker. */
+function backLabel(workspaceName: string | null): string {
+  if (workspaceName === null) return "Your workspaces";
+  return workspaceName ? `Back to ${workspaceName}` : "Back to your workspace";
+}
+
 /** You: your name, account, how and where you signed in, your role here, and the node's security details. */
 export function ProfilePage({
   workspaceName,
+  onBack,
   onSwitchWorkspace,
   onLogout,
 }: {
   /** `null` when no workspace is open. */
   workspaceName: string | null;
+  /** Back to the open workspace, or to the workspace picker when none is open. */
+  onBack?: () => void;
   onSwitchWorkspace?: () => void;
   onLogout: () => void;
 }) {
@@ -40,6 +49,11 @@ export function ProfilePage({
 
   return (
     <div className="profile-page">
+      {onBack && (
+        <button type="button" className="btn ghost back" onClick={onBack}>
+          <Icon name="left" /> {backLabel(workspaceName)}
+        </button>
+      )}
       <header className="page-head">
         <div>
           <h1>Profile</h1>

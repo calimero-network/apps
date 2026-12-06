@@ -1549,6 +1549,10 @@ dialog.dialog[open] {
   margin-left: -8px;
   color: var(--text-dim);
 }
+.profile-page > .back {
+  margin: 0 0 12px -8px;
+  color: var(--text-dim);
+}
 .meeting-head-main {
   display: flex;
   gap: 16px;

@@ -370,7 +370,7 @@ function SignedInApp({ theme, setTheme, onLogout }: { theme: Theme; setTheme: (t
         {route.page === "install" ? (
           <InstallPage onBack={() => go({ page: "meetings" })} backLabel="Your workspaces" />
         ) : route.page === "profile" ? (
-          <ProfilePage workspaceName={null} onLogout={onLogout} />
+          <ProfilePage workspaceName={null} onBack={() => go({ page: "meetings" })} onLogout={onLogout} />
         ) : (
           <>
             {deletedNotice}
@@ -609,7 +609,7 @@ function WorkspaceView({
         </nav>
       )}
       {route.page === "people" && <PeoplePage appId={appId} workspaceName={name} onLeft={onSwitchWorkspace} />}
-      {route.page === "profile" && <ProfilePage workspaceName={name} onSwitchWorkspace={onSwitchWorkspace} onLogout={onLogout} />}
+      {route.page === "profile" && <ProfilePage workspaceName={name} onBack={() => go({ page: "meetings" })} onSwitchWorkspace={onSwitchWorkspace} onLogout={onLogout} />}
       {route.page === "meetings" && (
         <MeetingsList
           meetings={meetings.data}
