@@ -124,7 +124,7 @@ export function explainAiFailure(reason: string): string {
  * A title and what to do for an Analyze message the page shows as a callout
  * rather than a plain error line; `null` for any other message.
  */
-export function aiFailureNotice(message: string): { title: string; hint: string; buyCredits?: true; turnOnCloudAi?: true } | null {
+export function aiFailureNotice(message: string): { title: string; hint: string; buyCredits?: true } | null {
   if (message.startsWith(OUT_OF_CREDITS)) {
     return {
       title: "Out of Cloud AI calls",
@@ -140,9 +140,8 @@ export function aiFailureNotice(message: string): { title: string; hint: string;
   }
   if (message.startsWith(CLOUD_AI_OFF)) {
     return {
-      title: "Turn on Cloud AI for this workspace",
-      hint: "The workspace's owner turns it on once, with a passkey. Until then, pick Local model above to analyze on this laptop.",
-      turnOnCloudAi: true,
+      title: "Cloud AI isn't on for this workspace yet",
+      hint: "Calimero turns Cloud AI on for workspaces; there is nothing to approve here. Until then, pick Local model above to analyze on this laptop.",
     };
   }
   return null;

@@ -2596,11 +2596,3 @@ button.text-close:hover:not(:disabled) {
   }
 }
 
-/* "Turn on Cloud AI" inside a callout's hint. */
-.turn-on-cloud-ai {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-top: 8px;
-}

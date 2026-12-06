@@ -396,9 +396,9 @@ describe("Cloud AI not approved", () => {
     render(<PeopleCard insights={null} stats={stats} actions={[]} displayName={names} canAnalyze analyze={analyze({ phase: "error", engine: "cloud", message })} />);
     const callout = screen.getByRole("alert");
     expect(callout.className).toMatch(/callout warn/);
-    expect(within(callout).getByText("Turn on Cloud AI for this workspace")).toBeTruthy();
+    expect(within(callout).getByText("Cloud AI isn't on for this workspace yet")).toBeTruthy();
     expect(callout.textContent).toMatch(/Cloud AI isn't turned on for this workspace, so nothing was sent/);
-    expect(callout.textContent).toMatch(/owner turns it on once, with a passkey/);
+    expect(callout.textContent).toMatch(/Calimero turns Cloud AI on for workspaces/);
   });
 
   it("keeps other errors as a plain error line", () => {
