@@ -1,9 +1,12 @@
-import { useState } from "react";
+import { useState, type SyntheticEvent } from "react";
 import { clusterName } from "@calimero-apps/connect";
+import { lastUsedName } from "@calimero-apps/names";
 import { NodeShield } from "@calimero-apps/passkey";
 
 import { roleName } from "./lib/manage";
-import { PersonName, useOrg, useSpaceNames } from "./names";
+import { saveNameToWorkspaces, type SavedName } from "./lib/orgs";
+import { MAX_NAME_LENGTH, nameProblem } from "./lib/people";
+import { useOrg, useSpaceNames } from "./names";
 import { useSessionApi, useSignedIn } from "./sessionContext";
 import { PlanCredits } from "./PlanCredits";
 import { StoredModels } from "./StoredModels";
@@ -24,6 +27,144 @@ function backLabel(workspaceName: string | null): string {
   return workspaceName ? `Back to ${workspaceName}` : "Back to your workspace";
 }
 
+/** "A", "A and B", "A, B and 2 more". */
+function listOf(names: string[]): string {
+  if (names.length <= 2) return names.join(" and ");
+  const shown = names.slice(0, 2).join(", ");
+  return names.length === 3 ? `${shown} and ${names[2]}` : `${shown} and ${names.length - 2} more`;
+}
+
+/** What to tell the person once a save came back. */
+function outcome(r: SavedName): { ok: boolean; text: string } {
+  if (r.failed.length === 0 && r.saved.length === 0) {
+    return { ok: true, text: "Saved on this browser. It is used when you create a workspace." };
+  }
+  if (r.failed.length === 0) return { ok: true, text: `Saved in ${listOf(r.saved)}.` };
+  if (r.saved.length === 0) return { ok: false, text: "Your name wasn't saved. Try again." };
+  return { ok: false, text: `Saved in ${listOf(r.saved)}, but not in ${listOf(r.failed)}. Try again.` };
+}
+
+/**
+ * Your name: what teammates see in every Sylence workspace you are in, and
+ * what the extension calls you when you record. Saved to the org of each of
+ * your workspaces, and kept in this browser for the next one you create.
+ */
+function NameSection({ workspaceName }: { workspaceName: string | null }) {
+  const { accountId, client, source } = useSignedIn();
+  const { org, reload } = useOrg();
+  const { nameOf } = useSpaceNames();
+  const [saved, setSaved] = useState<string | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const name = saved ?? nameOf(accountId);
+
+  function start() {
+    setEditing(name ?? lastUsedName());
+    setProblem(null);
+    setMessage(null);
+  }
+
+  function cancel() {
+    setEditing(null);
+    setProblem(null);
+  }
+
+  async function save(e: SyntheticEvent) {
+    e.preventDefault();
+    if (editing === null || busy) return;
+    const wrong = nameProblem(editing);
+    setProblem(wrong);
+    if (wrong) return;
+    const clean = editing.trim();
+    setBusy(true);
+    setMessage(null);
+    try {
+      const result = await saveNameToWorkspaces(client, source, accountId, clean, { org, name: workspaceName });
+      const said = outcome(result);
+      setMessage(said);
+      if (said.ok || result.saved.length > 0) {
+        setSaved(clean);
+        setEditing(null);
+        reload();
+      }
+    } catch {
+      setMessage({ ok: false, text: "Your name wasn't saved. Try again." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="card profile-card">
+      {name ? (
+        <Avatar account={accountId} size={64} />
+      ) : (
+        <span className="profile-icon large" aria-hidden="true">
+          <Icon name="user" size={30} />
+        </span>
+      )}
+      <div className="profile-who">
+        {editing === null ? (
+          <>
+            <h2 className="profile-name">{name ?? <span className="dim">No name set yet</span>}</h2>
+            <p className="small dim">Shown to your teammates in every Sylence workspace you are in, and used by the extension when you record.</p>
+            <button type="button" className="btn small ghost" onClick={start}>
+              <Icon name="pen" /> {name ? "Edit" : "Set your name"}
+            </button>
+          </>
+        ) : (
+          <form className="profile-name-form" onSubmit={(e) => void save(e)} noValidate>
+            <label className="small dim" htmlFor="profile-name-input">
+              Your name, up to {MAX_NAME_LENGTH} characters
+            </label>
+            <div className="row">
+              <input
+                id="profile-name-input"
+                autoFocus
+                autoComplete="name"
+                value={editing}
+                disabled={busy}
+                aria-invalid={problem ? true : undefined}
+                aria-describedby={problem ? "profile-name-problem" : undefined}
+                onChange={(e) => {
+                  setEditing(e.target.value);
+                  if (problem) setProblem(nameProblem(e.target.value));
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") cancel();
+                }}
+              />
+              <button type="submit" className="btn small primary" disabled={busy}>
+                {busy ? "Saving…" : "Save"}
+              </button>
+              <button type="button" className="btn small ghost" onClick={cancel} disabled={busy}>
+                Cancel
+              </button>
+            </div>
+            {problem && (
+              <p id="profile-name-problem" className="err" role="alert">
+                {problem}
+              </p>
+            )}
+          </form>
+        )}
+        {message &&
+          (message.ok ? (
+            <p className="small dim profile-name-saved" role="status">
+              <Icon name="check" /> {message.text}
+            </p>
+          ) : (
+            <p className="err" role="alert">
+              {message.text}
+            </p>
+          ))}
+      </div>
+    </section>
+  );
+}
+
 /** You: your name, account, how and where you signed in, your role here, and the node's security details. */
 export function ProfilePage({
   workspaceName,
@@ -40,12 +181,9 @@ export function ProfilePage({
 }) {
   const { accountId } = useSignedIn();
   const { api } = useSessionApi();
-  const { org, members } = useOrg();
-  const { nameOf, publish } = useSpaceNames();
-  const [editing, setEditing] = useState<string | null>(null);
+  const { members } = useOrg();
   const [copied, setCopied] = useState(false);
   const where = whereSignedIn(api.session);
-  const name = nameOf(accountId);
 
   return (
     <div className="profile-page">
@@ -61,44 +199,7 @@ export function ProfilePage({
         </div>
       </header>
 
-      <section className="card profile-card">
-        {name ? (
-          <Avatar account={accountId} size={64} />
-        ) : (
-          <span className="profile-icon large" aria-hidden="true">
-            <Icon name="user" size={30} />
-          </span>
-        )}
-        <div className="profile-who">
-          {editing === null ? (
-            <>
-              <h2 className="profile-name">{name ? <PersonName account={accountId} /> : <span className="dim">No name set yet</span>}</h2>
-              {org && (
-                <button type="button" className="btn small ghost" onClick={() => setEditing(name ?? "")}>
-                  <Icon name="pen" /> {name ? "Change name" : "Set your name"}
-                </button>
-              )}
-            </>
-          ) : (
-            <form
-              className="row"
-              onSubmit={(e) => {
-                e.preventDefault();
-                publish(accountId, editing);
-                setEditing(null);
-              }}
-            >
-              <input aria-label="your name" autoFocus maxLength={64} value={editing} onChange={(e) => setEditing(e.target.value)} />
-              <button type="submit" className="btn small primary" disabled={!editing.trim()}>
-                Save
-              </button>
-              <button type="button" className="btn small ghost" onClick={() => setEditing(null)}>
-                Cancel
-              </button>
-            </form>
-          )}
-        </div>
-      </section>
+      <NameSection workspaceName={workspaceName} />
 
       <section className="card">
         <h2>Account</h2>

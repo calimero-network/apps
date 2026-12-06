@@ -1799,3 +1799,18 @@ input[type="checkbox"].switch:focus-visible {
   font-size: 13px;
   color: var(--text-dim);
 }
+.profile-name-form {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  max-width: 420px;
+}
+.profile-name-form .err,
+.profile-who .err {
+  margin: 0;
+}
+.profile-name-saved {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}

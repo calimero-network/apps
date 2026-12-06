@@ -17,6 +17,7 @@ import {
   type KeyValueStorage,
   type PendingInvite,
 } from "@calimero-apps/connect";
+import { rememberLastUsedName, setOrgName, type OrgNameClient } from "@calimero-apps/names";
 import { nodeBasename } from "@calimero-apps/node-served";
 
 /**
@@ -163,6 +164,48 @@ export async function publishName(
   name: string,
 ): Promise<void> {
   await client.orgs.memberMetadata({ org, account, metadata: { name } });
+}
+
+/** Where a name was saved: the workspaces whose org took it, and those whose org refused. */
+export interface SavedName {
+  saved: string[];
+  failed: string[];
+}
+
+/**
+ * Sets `account`'s name in every org that holds one of their Sylence
+ * workspaces (the open one's org included even if the list can't be read),
+ * and remembers it in this browser for the next workspace they create.
+ * Answers the workspace names on each side.
+ */
+export async function saveNameToWorkspaces(
+  client: OrgNameClient & ClientRoutes<{ apps: "list" }>,
+  source: AppSource,
+  account: string,
+  name: string,
+  openOrg: { org: string | null; name: string | null },
+): Promise<SavedName> {
+  const clean = name.trim();
+  const rows = await listWorkspaces(client, source).catch(() => [] as WorkspaceRow[]);
+  const byOrg = new Map<string, string[]>();
+  if (openOrg.org) byOrg.set(openOrg.org, []);
+  for (const row of rows) {
+    if (row.org) byOrg.set(row.org, [...(byOrg.get(row.org) ?? []), row.name || "Unnamed workspace"]);
+  }
+  if (openOrg.org && byOrg.get(openOrg.org)?.length === 0) byOrg.set(openOrg.org, [openOrg.name || "this workspace"]);
+  const result: SavedName = { saved: [], failed: [] };
+  await Promise.all(
+    [...byOrg].map(([org, workspaces]) =>
+      setOrgName(client, org, account, clean).then(
+        () => result.saved.push(...workspaces),
+        () => result.failed.push(...workspaces),
+      ),
+    ),
+  );
+  rememberLastUsedName(clean);
+  result.saved.sort((a, b) => a.localeCompare(b));
+  result.failed.sort((a, b) => a.localeCompare(b));
+  return result;
 }
 
 // ── invitations ──────────────────────────────────────────────────────────────
