@@ -656,6 +656,7 @@ export interface TranscribePieceArgs {
   mime: string;
   audio: string;
   language: string;
+  speaker?: string | null;
 }
 
 /** The arguments of `transcribing`. */

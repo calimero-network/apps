@@ -1004,6 +1004,9 @@ pub struct PieceJob {
     pub mime: String,
     /// A 2- or 3-letter code; empty to detect it.
     pub language: String,
+    /// Who the lines are said by, `you` or `others`; none for `others`.
+    #[serde(default)]
+    pub speaker: Option<String>,
 }
 
 /// `aiTranscribe`'s arguments: the job, and the piece's bytes as base64url.
@@ -2886,8 +2889,8 @@ impl Sylence {
     /// recording; `language` is a 2- or 3-letter code, or empty to detect it. An
     /// action hands it to the workspace's Private Inference; when the transcript
     /// lands its lines are stored at their place in the recording, numbered from
-    /// `index * 100`, as speaker `others` with no name (`TranscriptChanged`, then
-    /// `PieceDone`). Sending an index again sends it again. Answers the action's
+    /// `index * 100`, as `speaker` (`you` or `others`; none for `others`) with no
+    /// name (`TranscriptChanged`, then `PieceDone`). Sending an index again sends it again. Answers the action's
     /// id: a refusal reaches the caller as `ActionFailed`, a failure after as
     /// `AiFailed`, and `transcribing` shows either. The recorder only.
     pub fn transcribe_piece(
@@ -2898,8 +2901,14 @@ impl Sylence {
         mime: String,
         audio: Vec<u8>,
         language: String,
+        speaker: Option<String>,
     ) -> app::Result<String> {
         let _ = self.recorders(&meeting_id)?;
+        let speaker = match speaker.as_deref().map(str::trim) {
+            None | Some("") | Some("others") => None,
+            Some("you") => Some("you".to_owned()),
+            Some(_) => return Err(invalid("speaker must be `you` or `others`")),
+        };
         let by = me()?;
         if index >= MAX_PIECES {
             return Err(invalid(format!(
@@ -2952,6 +2961,7 @@ impl Sylence {
             start_ms,
             mime,
             language,
+            speaker,
         };
         let action_id = env::start_action(
             TRANSCRIBE_ACTION,
@@ -3044,6 +3054,10 @@ impl Sylence {
             )));
         }
         let first = job.index * LINES_PER_PIECE;
+        let speaker = match job.speaker.as_deref() {
+            Some("you") => "you",
+            _ => "others",
+        };
         let (mut added, mut low, mut high) = (0u32, u32::MAX, 0u32);
         for (j, line) in (0u32..).zip(lines) {
             let text = clean("segment text", &line.text, MAX_SEGMENT_TEXT, false)?;
@@ -3062,7 +3076,7 @@ impl Sylence {
             row.next_seq = row.next_seq.max(seq + 1);
             row.duration_ms = row.duration_ms.max(line.end_ms);
             let who = Speaker {
-                speaker: "others".to_owned(),
+                speaker: speaker.to_owned(),
                 name: String::new(),
             };
             if row.speakers.len() < MAX_ALIASES && !row.speakers.contains(&who) {
@@ -3073,7 +3087,7 @@ impl Sylence {
                 &SegmentRow {
                     start_ms: line.start_ms,
                     end_ms: line.end_ms.max(line.start_ms),
-                    speaker: "others".to_owned(),
+                    speaker: speaker.to_owned(),
                     name: String::new(),
                     text,
                     edited: false,

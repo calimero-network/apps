@@ -5877,6 +5877,16 @@
           "mime": {
             "type": "string"
           },
+          "speaker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "startMs": {
             "maximum": 4294967295,
             "minimum": 0,
@@ -10160,7 +10170,7 @@
           "kind": "call",
           "public": false
         },
-        "x-calimero-publisher-description": "Sends piece `index` of the meeting's recording to Cloud AI to transcribe:\n`audio` (1 B to 240 KiB, base64url) as `mime` (`audio/ogg`, `audio/webm`,\n`audio/wav`, `audio/mpeg` or `audio/mp4`), starting `startMs` into the\nrecording; `language` is a 2- or 3-letter code, or empty to detect it. An\naction hands it to the workspace's Private Inference; when the transcript\nlands its lines are stored at their place in the recording, numbered from\n`index * 100`, as speaker `others` with no name (`TranscriptChanged`, then\n`PieceDone`). Sending an index again sends it again. Answers the action's\nid: a refusal reaches the caller as `ActionFailed`, a failure after as\n`AiFailed`, and `transcribing` shows either. The recorder only."
+        "x-calimero-publisher-description": "Sends piece `index` of the meeting's recording to Cloud AI to transcribe:\n`audio` (1 B to 240 KiB, base64url) as `mime` (`audio/ogg`, `audio/webm`,\n`audio/wav`, `audio/mpeg` or `audio/mp4`), starting `startMs` into the\nrecording; `language` is a 2- or 3-letter code, or empty to detect it. An\naction hands it to the workspace's Private Inference; when the transcript\nlands its lines are stored at their place in the recording, numbered from\n`index * 100`, as `speaker` (`you` or `others`; none for `others`) with no\nname (`TranscriptChanged`, then `PieceDone`). Sending an index again sends it again. Answers the action's\nid: a refusal reaches the caller as `ActionFailed`, a failure after as\n`AiFailed`, and `transcribing` shows either. The recorder only."
       }
     },
     "/apps/{app}/methods/transcribing": {

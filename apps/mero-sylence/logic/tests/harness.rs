@@ -1860,6 +1860,51 @@ fn a_piece_goes_to_private_inference_and_its_lines_land_in_place() {
 }
 
 #[test]
+fn a_piece_from_the_microphone_lands_as_you() {
+    let mut t = app();
+    let ai = common::FakeInference::install(&mut t);
+    let id = upload(&mut t);
+    let mut bad = piece(&id, 0, 0);
+    bad["speaker"] = json!("them");
+    assert_eq!(code(t.as_("bob").call("transcribePiece", bad)), "Invalid");
+
+    // Piece 0 from the microphone, piece 1 from the call (no speaker: others).
+    let mut mine = piece(&id, 0, 0);
+    mine["speaker"] = json!("you");
+    call(&mut t, "bob", "transcribePiece", mine);
+    let mut theirs = piece(&id, 1, 5_000);
+    theirs["speaker"] = json!("others");
+    call(&mut t, "bob", "transcribePiece", theirs);
+    sent_all(t.run_started_actions());
+    let answers = std::cell::RefCell::new(
+        vec![
+            transcript(&[(0.0, 2.0, "Mine.")]),
+            transcript(&[(0.0, 2.0, "Theirs.")]),
+        ]
+        .into_iter(),
+    );
+    sent_all(ai.land(&mut t, |_| answers.borrow_mut().next().expect("an answer")));
+    let page = view(
+        &mut t,
+        "bob",
+        "transcript",
+        json!({ "meetingId": id, "fromSeq": 0, "limit": 500 }),
+    );
+    let lines = page["segments"].as_array().unwrap();
+    let who: Vec<(u64, &str, &str)> = lines
+        .iter()
+        .map(|l| {
+            (
+                l["seq"].as_u64().unwrap(),
+                l["speaker"].as_str().unwrap(),
+                l["text"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(who, [(0, "you", "Mine."), (100, "others", "Theirs.")]);
+}
+
+#[test]
 fn a_piece_that_fails_says_why_and_can_be_sent_again() {
     let mut t = app();
     let ai = common::FakeInference::install(&mut t);
