@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FromSpeech, ToSpeech } from "./ai/speechProtocol";
 import type { DeviceInfo } from "./lib/device";
 import { CLOUD_SUMMARY, UploadRecording, type SpeechWorkerFactory } from "./UploadRecording";
-import { setAnalyzeWith } from "./lib/analyzeWith";
+import { CLOUD_AI_READY, setAnalyzeWith } from "./lib/analyzeWith";
 import type { PieceEncoder } from "./lib/cloudPieces";
 import type { PieceView, SegmentView } from "./generated/client";
 import { MAX_AUDIO_BYTES } from "./lib/upload";
@@ -463,7 +463,26 @@ describe("UploadRecording", () => {
 });
 
 describe("UploadRecording with Cloud AI", () => {
-  it("transcribes on this laptop by default, with Cloud AI as the other choice", async () => {
+  it.skipIf(CLOUD_AI_READY)("shows Cloud AI as coming soon and transcribes on this laptop, even where Cloud AI was kept", async () => {
+    setAnalyzeWith("cloud");
+    const { order, onDone, worker } = setup();
+    const cloud = screen.getByTestId("upload-engine-cloud");
+    expect(cloud.hasAttribute("disabled")).toBe(true);
+    expect(cloud.getAttribute("title")).toBe("Cloud AI is coming soon");
+    expect(cloud.textContent).toContain("Coming soon");
+    expect(screen.getByTestId("upload-engine-local").getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(cloud);
+    expect(screen.queryByTestId("upload-cloud")).toBeNull();
+    expect(await screen.findByTestId("upload-model")).toBeTruthy();
+    choose();
+    fireEvent.click(screen.getByTestId("upload-start"));
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith("m1"));
+    expect(order).toContain("appendSegments");
+    expect(order).not.toContain("transcribePiece");
+    expect(worker.runs[0]!.type).toBe("run");
+  });
+
+  it.skipIf(!CLOUD_AI_READY)("transcribes on this laptop by default, with Cloud AI as the other choice", async () => {
     setup();
     expect(screen.getByTestId("upload-engine-local").getAttribute("aria-checked")).toBe("true");
     expect(screen.getByTestId("upload-engine-cloud").textContent).toContain("Cloud AI");
@@ -473,7 +492,7 @@ describe("UploadRecording with Cloud AI", () => {
     expect(screen.getByTestId("upload-summary").textContent).toBe(CLOUD_SUMMARY);
   });
 
-  it("defaults to Cloud AI when the workspace analyzes with it, downloads only the voice models, and names the lines by voice", async () => {
+  it.skipIf(!CLOUD_AI_READY)("defaults to Cloud AI when the workspace analyzes with it, downloads only the voice models, and names the lines by voice", async () => {
     setAnalyzeWith("cloud");
     let ready = false;
     const contract = cloudContract(undefined, () => ready);
@@ -515,7 +534,7 @@ describe("UploadRecording with Cloud AI", () => {
     expect(sent.find((x) => x.method === "addAction")!.args).toMatchObject({ meetingId: "m1", sourceSeq: 0 });
   });
 
-  it("sends a failed piece again twice, then saves the rest and says what is missing", async () => {
+  it.skipIf(!CLOUD_AI_READY)("sends a failed piece again twice, then saves the rest and says what is missing", async () => {
     setAnalyzeWith("cloud");
     const contract = cloudContract((index) => (index === 1 ? { status: "failed", reason: "the inference service answered 502", lines: 0 } : { status: "done", lines: 1 }));
     const { sent, onDone } = setup(contract.handlers);
@@ -528,7 +547,7 @@ describe("UploadRecording with Cloud AI", () => {
     expect(String(note)).toMatch(/^Cloud AI could not transcribe 1 stretch of \d+, so the transcript has gaps there\. Cloud AI did not answer: the inference service answered 502/);
   });
 
-  it("stops on a refusal of the workspace's Cloud AI, says so in words, and ends the meeting", async () => {
+  it.skipIf(!CLOUD_AI_READY)("stops on a refusal of the workspace's Cloud AI, says so in words, and ends the meeting", async () => {
     setAnalyzeWith("cloud");
     const contract = cloudContract(() => ({ status: "failed", reason: "Refused: NoAccess: this workspace's Cloud AI does not let Sylence ask it", lines: 0 }));
     const { sent, order, onDone, upload } = setup(contract.handlers);

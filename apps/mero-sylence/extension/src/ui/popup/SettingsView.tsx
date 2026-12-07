@@ -48,7 +48,8 @@ export function SettingsView({
   const cloudSpeech = transcribesWithCloud(settings);
   // Action items come from the transcript, so a speech model must be on the laptop (or Cloud AI transcribes).
   const actionsOk = cloudSpeech || !!caps?.cached?.length;
-  const plan = useAccountPlan(auth, billing, loadPlan);
+  // Nothing to read or buy while Cloud AI is coming soon.
+  const plan = useAccountPlan(auth, billing && CLOUD_AI_READY, loadPlan);
   // A balance that can't be read leaves Cloud AI as it is: the server decides.
   const noCredits = billing && !!auth && plan.plan !== null && plan.plan.credits <= 0;
 
@@ -107,9 +108,11 @@ export function SettingsView({
               role="radio"
               aria-checked={cloudSpeech}
               disabled={!CLOUD_AI_READY || (noCredits && !cloudSpeech)}
+              title={CLOUD_AI_READY ? undefined : "Cloud AI is coming soon"}
               onClick={() => void save({ transcription: "cloud" })}
             >
               Cloud AI
+              {!CLOUD_AI_READY && <span className="soon-tag">Coming soon</span>}
             </button>
           </div>
         </div>
@@ -180,19 +183,6 @@ export function SettingsView({
         </div>
         <div className="row" style={{ cursor: "default" }}>
           <span className="grow">
-            <span className="name">Tell the call it’s recorded</span>
-            <span className="meta">Posts a short note in the Meet, Zoom or Teams chat when you start recording.</span>
-          </span>
-          <button
-            className="switch"
-            role="switch"
-            aria-checked={settings.announceRecording}
-            aria-label="Tell the call it’s recorded"
-            onClick={() => void save({ announceRecording: !settings.announceRecording })}
-          />
-        </div>
-        <div className="row" style={{ cursor: "default" }}>
-          <span className="grow">
             <span className="name">Improve the transcript after the call</span>
             <span className="meta">
               {cloudSpeech
@@ -239,6 +229,20 @@ export function SettingsView({
 
       {developer && (
         <div className="card stack" style={{ gap: 16 }} data-testid="developer">
+          <div className="row" style={{ cursor: "default", padding: 0 }}>
+            <span className="grow">
+              <span className="name">Tell the call it’s recorded</span>
+              <span className="meta">Posts a short note in the Meet, Zoom or Teams chat when you start recording.</span>
+            </span>
+            <button
+              className="switch"
+              role="switch"
+              aria-checked={settings.announceRecording}
+              aria-label="Tell the call it’s recorded"
+              onClick={() => void save({ announceRecording: !settings.announceRecording })}
+            />
+          </div>
+          <hr className="divider" />
           <div className="field">
             <label htmlFor="override">Sign-in page</label>
             <input

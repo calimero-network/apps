@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { CLOUD_AI_READY } from "./lib/analyzeWith";
 import { BILLING_ENABLED, CALLS_PER_PACK, CREDITS_HASH, PACK_PRICE_CENTS, dollars } from "./lib/billing";
 import { EMOTION_MODEL, WRITERS } from "./ai/insightsProtocol";
 import { VOICE_MODELS } from "./ai/speechProtocol";
@@ -13,6 +14,9 @@ const gb = (mb: number) => `${(mb / 1000).toFixed(1)} GB`;
 
 const PRICE = dollars(PACK_PRICE_CENTS);
 const PACK = `${CALLS_PER_PACK} calls`;
+
+/** The small "Coming soon" tag Cloud AI wears until it is ready. */
+const Soon = () => (CLOUD_AI_READY ? null : <span className="soon-tag">Coming soon</span>);
 
 // ── icons ────────────────────────────────────────────────────────────────────
 
@@ -132,7 +136,7 @@ const TIERS: Tier[] = [
     unit: `/ ${PACK}`,
     pitch: "Nothing to download. Fast on any laptop or desktop.",
     lead: "Everything in Free, plus:",
-    popular: true,
+    popular: CLOUD_AI_READY,
     features: [
       { icon: "cloud", text: "Transcription in the cloud" },
       { icon: "sparkle", text: "Every call analyzed by Cloud AI" },
@@ -173,12 +177,12 @@ export function PricingTiers({ onStart, startLabel = "Start free" }: { onStart?:
         </a>
       );
     }
-    return BILLING_ENABLED ? (
+    return CLOUD_AI_READY && BILLING_ENABLED ? (
       <a className="tier-cta primary" href={CREDITS_HASH}>
         Get {PACK}
       </a>
     ) : (
-      <button type="button" className="tier-cta primary" disabled>
+      <button type="button" className="tier-cta primary" disabled title="Cloud AI is coming soon">
         Coming soon
       </button>
     );
@@ -198,6 +202,7 @@ export function PricingTiers({ onStart, startLabel = "Start free" }: { onStart?:
             <header className="tier-head">
               <h3 id={`tier-${t.id}`}>{t.name}</h3>
               {t.popular && <span className="tier-badge">Popular</span>}
+              {t.id === "cloud" && <Soon />}
             </header>
             <Price tier={t} on={seen} />
             <p className="tier-pitch">{t.pitch}</p>
@@ -297,7 +302,10 @@ export function PricingExplainers({ more = "#/pricing" }: { more?: string }) {
         <span className="explainer-link">
           Learn about Cloud AI <span aria-hidden="true">›</span>
         </span>
-        <h3>Nothing to download</h3>
+        <h3>
+          Nothing to download
+          <Soon />
+        </h3>
         <p>
           No {gb(FULL_MB)} of models and no busy fan: Cloud AI turns your calls into transcripts, summaries and notes, so
           any laptop or desktop keeps up.
@@ -308,7 +316,10 @@ export function PricingExplainers({ more = "#/pricing" }: { more?: string }) {
         <span className="explainer-link">
           How buying works <span aria-hidden="true">›</span>
         </span>
-        <h3>Pay per call, nothing renews</h3>
+        <h3>
+          Pay per call, nothing renews
+          <Soon />
+        </h3>
         <p>
           {PACK} for {PRICE}. Each call Cloud AI works on uses one; when they&apos;re gone, Cloud AI pauses until you buy
           more.
@@ -408,7 +419,10 @@ export function CompareTable() {
       <div className="cmp-head" aria-hidden="true">
         <span />
         <span>Free</span>
-        <span className="cmp-cloud">Cloud AI</span>
+        <span className="cmp-cloud">
+          Cloud AI
+          <Soon />
+        </span>
       </div>
       {GROUPS.map((g) => (
         <div key={g.title} className="cmp-group">
@@ -496,7 +510,10 @@ export function ComputerNeeds() {
           </div>
         </div>
         <div className="needs-card cloud">
-          <p className="needs-tag cloud">Cloud AI</p>
+          <p className="needs-tag cloud">
+            Cloud AI
+            <Soon />
+          </p>
           <h3>Any computer is enough</h3>
           <ul className="needs-list">
             <li>
@@ -587,12 +604,16 @@ export function PricingPage() {
         <h1 id="info-title">
           Record free.
           <br />
-          <span className="grad">Pay only for Cloud AI.</span>
+          <span className="grad">{CLOUD_AI_READY ? "Pay only for Cloud AI." : "Cloud AI is coming soon."}</span>
         </h1>
-        <p>
-          Everything runs free on your own computer. When you&apos;d rather not download anything, {PACK} with Cloud AI are{" "}
-          {PRICE}, paid once.
-        </p>
+        {CLOUD_AI_READY ? (
+          <p>
+            Everything runs free on your own computer. When you&apos;d rather not download anything, {PACK} with Cloud AI are{" "}
+            {PRICE}, paid once.
+          </p>
+        ) : (
+          <p>Everything runs free on your own computer. Cloud AI, with nothing to download, is coming soon.</p>
+        )}
       </header>
       <PricingTiers />
       <PricingExplainers more="#/faq" />

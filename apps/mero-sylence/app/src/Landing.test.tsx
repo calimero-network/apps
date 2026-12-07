@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Landing } from "./Landing";
+import { CLOUD_AI_READY } from "./lib/analyzeWith";
 
 afterEach(cleanup);
 
@@ -28,11 +29,21 @@ describe("pricing", () => {
     expect(plans.getByRole("heading", { name: "Want to try it out?" })).toBeTruthy();
     expect(plans.getByLabelText("$0 forever")).toBeTruthy();
     expect(plans.getByLabelText("$14 per 10 calls")).toBeTruthy();
-    expect(plans.getByTestId("tier-cloud").textContent).toContain("Popular");
+    if (CLOUD_AI_READY) {
+      expect(plans.getByTestId("tier-cloud").textContent).toContain("Popular");
+    } else {
+      // Cloud AI is coming soon: nothing to buy yet.
+      const cloud = within(plans.getByTestId("tier-cloud"));
+      expect(cloud.queryByText("Popular")).toBeNull();
+      expect(cloud.getByText("Coming soon", { selector: ".soon-tag" })).toBeTruthy();
+      expect(cloud.getByRole("button", { name: "Coming soon" }).hasAttribute("disabled")).toBe(true);
+      expect(cloud.queryByRole("link")).toBeNull();
+      expect(section.textContent).toContain("Cloud AI, with nothing to download, is coming soon.");
+    }
     expect(plans.getByTestId("tier-cloud").textContent).toContain("Paid once, never renews");
     expect(plans.getByTestId("tier-free").textContent).toContain("Unlimited calls");
     expect(plans.getByTestId("tax-note").textContent).toContain("Calimero Limited, a company registered in the United Kingdom");
-    expect(plans.getByRole("heading", { name: "Pay per call, nothing renews" })).toBeTruthy();
+    expect(plans.getByRole("heading", { name: /^Pay per call, nothing renews/ })).toBeTruthy();
     expect(section.textContent).not.toMatch(/credit|token|stripe|bitcoin/i);
     expect(plans.getByRole("link", { name: "Refund policy" }).getAttribute("href")).toBe("#/refunds");
     expect(plans.getByRole("link", { name: "Compare plans" }).getAttribute("href")).toBe("#/pricing");

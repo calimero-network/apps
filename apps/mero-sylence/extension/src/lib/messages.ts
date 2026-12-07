@@ -42,7 +42,11 @@ export interface Settings {
    * its transcript replaces the live one (lib/improve.ts). Needs WebGPU.
    */
   improveAfterCall: boolean;
-  /** When recording starts, post a short note in the call's chat saying it is recorded with Sylence. */
+  /**
+   * When recording starts, post a short note in the call's chat saying it is
+   * recorded with Sylence. A developer setting: it takes effect only with
+   * `developer` on, whatever was stored before.
+   */
   announceRecording: boolean;
   /** Shows the sign-in page setting and diagnostics (off: hidden). On by itself when a page is set. */
   developer?: boolean;
@@ -59,7 +63,7 @@ export const DEFAULT_SETTINGS: Settings = {
   notesEngine: "local",
   speakerNames: true,
   improveAfterCall: true,
-  announceRecording: true,
+  announceRecording: false,
 };
 
 export interface Workspace {
@@ -251,6 +255,8 @@ export interface SpeakersEvent {
   speaking: string[];
   participants: string[];
   self: string | null;
+  /** Meet: the signed-in Google account's name (names the recorder's own lines only). */
+  account?: string | null;
   via: string | null;
   /** The call tab is in the background (the person is presenting another tab or window). */
   hidden?: boolean;
@@ -261,7 +267,7 @@ export interface SpeakersEvent {
  * notes are written on this laptop (also where `cloud` was kept), and Settings
  * shows Cloud AI as coming soon.
  */
-export const CLOUD_AI_READY = true;
+export const CLOUD_AI_READY = false;
 
 /** Whether Smart notes go to Cloud AI ("nearai" is what earlier versions kept for it). */
 export const usesCloudAi = (s: Pick<Settings, "notesEngine">): boolean =>

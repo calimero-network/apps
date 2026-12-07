@@ -238,9 +238,9 @@ test("an interview review: made, a call added, who's who and the brief set, read
   await page.getByTestId("save-brief").click();
   await expect(page).toHaveURL(/\/results$/);
   await expect(page.getByTestId("run-lens")).toHaveText(/Review 1 call/);
-  // Cloud AI is on: it can be picked for the review.
-  await expect(page.getByRole("radio", { name: /Cloud AI/ })).toBeEnabled();
-  await expect(page.getByRole("radio", { name: /Cloud AI/ })).not.toContainText("Coming soon");
+  // Cloud AI is coming soon: it can't be picked for the review yet.
+  await expect(page.getByRole("radio", { name: /Cloud AI/ })).toBeDisabled();
+  await expect(page.getByRole("radio", { name: /Cloud AI/ })).toContainText("Coming soon");
 
   // The call's own Collections menu shows it in the review.
   await page.getByRole("tab", { name: /Calls/ }).click();

@@ -955,6 +955,33 @@ describe("service worker: when recording goes wrong", () => {
     });
   });
 
+  describe.skipIf(CLOUD_AI_READY)("while Cloud AI is coming soon", () => {
+    it("a kept Cloud AI choice records, transcribes and writes notes on this laptop, and never asks Cloud AI", async () => {
+      h.local.set("sylence:settings", { tier: "auto", language: "en", mic: true, pageOverride: "", autoActions: true, smartNotes: true, notesModel: "auto", notesEngine: "cloud", transcription: "cloud", improveAfterCall: false });
+      await request({ type: "start", tabId: 7 });
+      expect(status().engine).toBe("local");
+      expect(h.toOffscreen.find((c) => c.type === "capture")).toMatchObject({ engine: "local" });
+      await event({ type: "model", tier: "light", state: "ready" });
+      await event(segment("others", 0, "Eve, can you send the deck by Friday?"));
+      await request({ type: "stop" });
+      await event({ type: "drained", durationMs: 20_000 });
+      expect(node.aiAsked).toEqual([]);
+      expect(node.pieceSends).toEqual([]);
+      expect(status().notesBy?.kind).not.toBe("cloud");
+    });
+
+    it("a request for the credits page opens the web app instead: nothing to buy", async () => {
+      h.local.set("sylence:auth", { ...AUTH, page: { origin: "https://abc.apps.calimero.network", version: "0.0.1" } });
+      vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ versions: ["0.0.1"], deployments: [{ id: "d1", version: "0.0.1" }] })));
+      try {
+        await request({ type: "openWebApp", action: "credits" });
+        expect(h.created.at(-1)).not.toMatch(/#\/plan$/);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+  });
+
   describe("notes written by the model on this laptop", () => {
     // Smart notes are experimental and off by default: these turn them on.
     beforeEach(() => {
@@ -1260,7 +1287,8 @@ describe("service worker: speaker names", () => {
     expect(status().speakers).toMatchObject({ participants: 3, self: "Fran" });
   });
 
-  it("tells the call it's recorded: one note in the call's chat when recording starts", async () => {
+  it("tells the call it's recorded: one note in the call's chat when recording starts (developer setting)", async () => {
+    h.local.set("sylence:settings", { ...DEFAULT_SETTINGS, developer: true, announceRecording: true });
     await request({ type: "start", tabId: 7 });
     await settle();
     expect(h.notices).toHaveLength(1);
@@ -1276,6 +1304,7 @@ describe("service worker: speaker names", () => {
   });
 
   it("tells the call the public Sylence page, when that is the page", async () => {
+    h.local.set("sylence:settings", { ...DEFAULT_SETTINGS, developer: true, announceRecording: true });
     h.local.set("sylence:auth", { ...AUTH, page: { origin: "https://abc.apps.calimero.network", version: "1.2.0" } });
     // Signed in at 1.2.0; the host has since deployed 1.3.0.
     vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ versions: ["1.2.0", "1.3.0"], deployments: [{ version: "1.3.0" }] })));
@@ -1306,10 +1335,55 @@ describe("service worker: speaker names", () => {
   });
 
   it("posts no note with the setting off", async () => {
-    h.local.set("sylence:settings", { ...DEFAULT_SETTINGS, announceRecording: false });
+    h.local.set("sylence:settings", { ...DEFAULT_SETTINGS, developer: true, announceRecording: false });
     await request({ type: "start", tabId: 7 });
     await settle();
     expect(h.notices).toHaveLength(0);
+  });
+
+  it("records silently by default: no note, and everyone's lines are still recorded and named", async () => {
+    await request({ type: "start", tabId: 7 });
+    expect(h.injected).toEqual([7]);
+    await event({ type: "model", tier: "light", state: "ready" });
+    await speakers(T0, ["Eve"], { participants: ["Eve", "Alex"], self: "Alex" });
+    await event(segment("others", 0, "Hi, Eve here", T0));
+    await event(segment("you", 3_000, "Hello Eve", T0));
+    await settle();
+    expect(h.notices).toHaveLength(0);
+    expect(node.notified).toEqual([]);
+    const lines = [...node.meetings.get("m1")!.segments.values()].sort((a, b) => a.seq - b.seq);
+    expect(lines.map((l) => [l.speaker, l.name, l.text])).toEqual([
+      ["others", "Eve", "Hi, Eve here"],
+      ["you", "Alex", "Hello Eve"],
+    ]);
+    await request({ type: "stop" });
+    await event({ type: "drained", durationMs: 6_000 });
+    await settle(40);
+    expect(status().phase).toBe("saved");
+    expect(node.meetings.get("m1")!.ended).toBe(true);
+  });
+
+  it("ignores a stored note setting from before it became a developer setting", async () => {
+    h.local.set("sylence:settings", { ...DEFAULT_SETTINGS, announceRecording: true });
+    await request({ type: "start", tabId: 7 });
+    await settle();
+    expect(h.notices).toHaveLength(0);
+  });
+
+  it("Meet: someone with the recorder's Google account name is still named; the account names only the recorder's lines", async () => {
+    await request({ type: "start", tabId: 7 });
+    await event({ type: "model", tier: "light", state: "ready" });
+    // The recorder's own tile says "You" (no name); the other person goes by the same name.
+    h.listener!(
+      { source: "speakers", type: "speakers", at: T0, platform: "meet", speaking: [], participants: ["Fran"], self: null, account: "Fran", via: null },
+      { tab: { id: 7 }, frameId: 0 },
+      () => undefined,
+    );
+    await settle();
+    await event(segment("others", 0, "Can you hear me?", T0));
+    await event(segment("you", 3_000, "Yes", T0));
+    const lines = [...node.meetings.get("m1")!.segments.values()].sort((a, b) => a.seq - b.seq);
+    expect(lines.map((l) => l.name)).toEqual(["Fran", "Fran"]);
   });
 
   it("ignores a reader in another tab, and leaves lines unnamed without one", async () => {
@@ -1331,7 +1405,7 @@ describe("service worker: speaker names", () => {
   });
 });
 
-describe("service worker: live Cloud AI transcription", () => {
+describe.skipIf(!CLOUD_AI_READY)("service worker: live Cloud AI transcription", () => {
   const T0 = 1_000_000;
   const piece = (speaker: "you" | "others", startMs: number, audio = `AUDIO-${speaker}-${startMs}`) =>
     ({ type: "piece", speaker, startMs, endMs: startMs + 5_000, mime: "audio/ogg", audio, startedAt: T0 }) as const;

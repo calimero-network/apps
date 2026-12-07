@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CALLS_PER_PACK, CREDITS_HASH, PACK_PRICE_CENTS, billing, dollars, type Balance, type BillingClient, type Pack } from "./lib/billing";
+import { CLOUD_AI_READY } from "./lib/analyzeWith";
 import { Icon } from "./ui";
 import "./billing.css";
 
 /** The link an "Out of Cloud AI calls" callout offers: the Profile page's Plan. */
 export function BuyCreditsLink() {
+  if (!CLOUD_AI_READY) return null;
   return (
     <a className="btn small buy-credits-link" href={CREDITS_HASH}>
       <Icon name="sparkle" size={12} /> Buy {CALLS_PER_PACK} calls
@@ -25,6 +27,62 @@ const calls = (n: number) => `${n.toLocaleString("en-US")} ${n === 1 ? "call" : 
  * recent use. Shown only with billing on (`VITE_SYLENCE_BILLING`).
  */
 export function PlanCredits({ client = billing() }: { client?: BillingClient | null }) {
+  if (!client) return null;
+  // Nothing to buy while Cloud AI is coming soon.
+  if (!CLOUD_AI_READY) return <PlanSoon />;
+  return <PlanBalance client={client} />;
+}
+
+/** Plan while Cloud AI is coming soon: Free, and Cloud AI with nothing to buy yet. */
+function PlanSoon() {
+  return (
+    <section id="credits" className="card plan-credits" data-testid="plan-credits" aria-labelledby="plan-credits-title">
+      <div className="plan-head">
+        <h2 id="plan-credits-title">Plan</h2>
+        <span className="dim small" data-testid="plan-name">
+          You&apos;re on Free
+        </span>
+      </div>
+      <div className="plan-cards">
+        <article className="plan-card current" aria-labelledby="plan-free">
+          <header>
+            <span className="plan-card-icon" aria-hidden="true">
+              <Icon name="monitor" size={16} />
+            </span>
+            <h3 id="plan-free">Free</h3>
+            <span className="plan-badge">Current</span>
+          </header>
+          <p className="plan-card-price">
+            <strong>$0</strong> <span className="dim">always</span>
+          </p>
+          <ul className="plan-list">
+            <li>Models download once and run on this computer</li>
+            <li>Unlimited calls</li>
+            <li>Nothing leaves this computer and your workspace</li>
+          </ul>
+        </article>
+        <article className="plan-card cloud" aria-labelledby="plan-cloud" data-testid="plan-cloud-soon">
+          <header>
+            <span className="plan-card-icon" aria-hidden="true">
+              <Icon name="sparkle" size={16} />
+            </span>
+            <h3 id="plan-cloud">Cloud AI</h3>
+            <span className="soon-tag">Coming soon</span>
+          </header>
+          <ul className="plan-list">
+            <li>Transcribed, saved and analyzed in the cloud</li>
+            <li>Nothing to download, on any laptop or desktop</li>
+          </ul>
+          <button type="button" className="btn primary plan-buy" disabled title="Cloud AI is coming soon">
+            Coming soon
+          </button>
+        </article>
+      </div>
+    </section>
+  );
+}
+
+function PlanBalance({ client }: { client: BillingClient }) {
   const [balance, setBalance] = useState<Balance | null>(null);
   const [packs, setPacks] = useState<Pack[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -32,7 +90,6 @@ export function PlanCredits({ client = billing() }: { client?: BillingClient | n
   const ref = useRef<HTMLElement | null>(null);
 
   const load = useCallback(() => {
-    if (!client) return;
     setError(null);
     void Promise.all([client.balance(), client.packs()])
       .then(([b, p]) => {
@@ -47,8 +104,6 @@ export function PlanCredits({ client = billing() }: { client?: BillingClient | n
   useEffect(() => {
     if (window.location.hash === CREDITS_HASH) ref.current?.scrollIntoView?.({ block: "start" });
   }, []);
-
-  if (!client) return null;
 
   const pack: Pack = packs[0] ?? { id: "calls-10", priceCents: PACK_PRICE_CENTS, credits: CALLS_PER_PACK };
   const buy = async () => {

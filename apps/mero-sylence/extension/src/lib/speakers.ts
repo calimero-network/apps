@@ -20,8 +20,14 @@ export interface SpeakerSample {
   speaking: string[];
   /** Everyone the page shows in the call, the recorder included. */
   participants: string[];
-  /** The recorder's own name, when the page shows it. */
+  /** The recorder's own name, when the page shows it on their tile. */
   self: string | null;
+  /**
+   * Meet: the signed-in Google account's name. It names the recorder's own
+   * lines only; it never takes a participant out of the call's lines, since
+   * someone else in the call may go by the same name (or the same account).
+   */
+  account?: string | null;
   /** Which reader found the speaker: for diagnostics. */
   via: string | null;
 }
@@ -214,7 +220,7 @@ function tileName(tile: Element): string | null {
  * Meet: the signed-in Google account's name, from the account button Meet
  * shows on its pages (`aria-label` "Google Account: Eve Parker (eve@…)", the
  * label's first words in the page's language). Meet labels the recorder's own
- * tile "You", so this is where the recorder's name is.
+ * tile "You", so this names the recorder's own lines (`account`).
  */
 export function meetAccountName(doc: Document): string | null {
   for (const el of Array.from(doc.querySelectorAll("a[href*='accounts.google.com/SignOutOptions']"))) {
@@ -347,13 +353,17 @@ export function newReaderState(): ReaderState {
 export function readSpeakers(doc: Document, platform: Platform, state: ReaderState, now: number): SpeakerSample {
   if (platform === "meet") {
     const tiles = meetTiles(doc);
-    const self = tiles.find((t) => t.self)?.name ?? meetAccountName(doc);
+    // One tile is the recorder's. When the page marks several, the mark is not
+    // telling who the recorder is: naming none beats leaving a person out.
+    const mine = tiles.filter((t) => t.self);
+    const self = mine.length === 1 ? mine[0]!.name : null;
+    const account = meetAccountName(doc);
     const participants = unique(tiles.map((t) => t.name));
     const fromCaptions = state.captions.update(meetCaptions(doc), now);
-    if (fromCaptions.length) return { speaking: fromCaptions, participants, self, via: "meet-captions" };
+    if (fromCaptions.length) return { speaking: fromCaptions, participants, self, account, via: "meet-captions" };
     const busy = state.activity.busiest(now);
     const speaking = unique(busy.map((b) => namedTile(tiles, b)?.name)).slice(0, 2);
-    return { speaking, participants, self, via: speaking.length ? "meet-tiles" : null };
+    return { speaking, participants, self, account, via: speaking.length ? "meet-tiles" : null };
   }
   if (platform === "teams") {
     const participants = teamsParticipants(doc);

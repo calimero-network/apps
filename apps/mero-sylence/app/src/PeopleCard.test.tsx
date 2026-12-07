@@ -285,7 +285,7 @@ describe("useAnalyze", () => {
     expect(terminate).toHaveBeenCalled();
   });
 
-  it("with Cloud AI asks the contract and finishes on the meeting's insights", async () => {
+  it.skipIf(!CLOUD_AI_READY)("with Cloud AI asks the contract and finishes on the meeting's insights", async () => {
     const analyzeWithAi = vi.fn(async () => 3);
     const workspace = { act: async <T,>(fn: (c: never) => Promise<T>) => fn({ analyzeWithAi } as never) };
     let listener: ((e: { kind: string; data: { meetingId: string } }) => void) | null = null;
@@ -326,7 +326,7 @@ describe("useAnalyze", () => {
     expect(listener).toBeNull();
   });
 
-  it("with Cloud AI says so when no answer comes, and needs a model", async () => {
+  it.skipIf(!CLOUD_AI_READY)("with Cloud AI says so when no answer comes, and needs a model", async () => {
     const workspace = { act: async <T,>(fn: (c: never) => Promise<T>) => fn({ analyzeWithAi: async () => 3 } as never) };
     const quiet = renderHook(() =>
       useAnalyze({
@@ -351,7 +351,7 @@ describe("useAnalyze", () => {
     expect(unnamed.result.current.message).toMatch(/No Cloud AI model is set/);
   });
 
-  it("with Cloud AI shows the node's reason when every request is refused", async () => {
+  it.skipIf(!CLOUD_AI_READY)("with Cloud AI shows the node's reason when every request is refused", async () => {
     let listener: ((e: { kind: string; data: Record<string, string> }) => void) | null = null;
     const subscribe = (fn: never) => {
       listener = fn;

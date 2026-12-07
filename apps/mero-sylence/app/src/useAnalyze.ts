@@ -6,7 +6,7 @@ import type { TalkStats } from "./lib/stats";
 import { buildPeople, llmPrompt, parseLlm, toInput, type AnalyzedLine } from "./lib/insights";
 import { EMOTION_MODEL, WRITERS, pickWriter, type FromInsightsWorker, type ToInsightsWorker } from "./ai/insightsProtocol";
 import { isModelStored } from "./lib/storedModels";
-import { AI_MODEL, NO_ANSWER_YET, aiFailureOf, explainAiFailure, isAiAction, type AnalyzeWith } from "./lib/analyzeWith";
+import { AI_MODEL, CLOUD_AI_READY, NO_ANSWER_YET, aiFailureOf, explainAiFailure, isAiAction, type AnalyzeWith } from "./lib/analyzeWith";
 import { billing as defaultBilling, gateCloudAiRun, meetingShape, type BillingClient } from "./lib/billing";
 
 /** How long Analyze with Cloud AI waits for the model's first answer before it says so. */
@@ -236,13 +236,15 @@ export function useAnalyze({
       const { workspace: ws, meetingId: mid, segments: segs, labelOf: label, stats: st } = latest.current;
       setMessage(null);
       setFraction(0);
-      setEngine(opts.engine ?? "local");
+      // While Cloud AI is coming soon, every run is on this laptop.
+      const using: AnalyzeWith = CLOUD_AI_READY && opts.engine === "cloud" ? "cloud" : "local";
+      setEngine(using);
       if (!segs.length || !st.speakers.length) {
         setPhase("error");
         setMessage("There is no transcript to analyze yet.");
         return;
       }
-      if (opts.engine === "cloud") {
+      if (using === "cloud") {
         await runWithCloudAi(live, ws, mid);
         return;
       }

@@ -2,6 +2,7 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { NotFound } from "./InfoPages";
 import { PricingPage } from "./PricingTiers";
+import { CLOUD_AI_READY } from "./lib/analyzeWith";
 
 afterEach(cleanup);
 
@@ -9,7 +10,7 @@ describe("the pricing page", () => {
   it("shows the tiers, the tax note, the comparison in groups and the questions, in calls only", () => {
     render(<PricingPage />);
     const page = screen.getByTestId("info-pricing");
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toContain("Pay only for Cloud AI.");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toContain(CLOUD_AI_READY ? "Pay only for Cloud AI." : "Cloud AI is coming soon.");
     expect(screen.getByLabelText("$14 per 10 calls")).toBeTruthy();
     expect(screen.getByTestId("tax-note").textContent).toContain("Calimero Limited");
     const compare = screen.getByRole("region", { name: "Compare plans" });
@@ -19,6 +20,19 @@ describe("the pricing page", () => {
     expect(within(compare).getByRole("row", { name: /Renews/ }).textContent).toContain("Never");
     expect(screen.getByText("Do prices include tax?")).toBeTruthy();
     expect(page.textContent).not.toMatch(/credit|token|stripe|bitcoin/i);
+  });
+});
+
+describe.skipIf(CLOUD_AI_READY)("the pricing page while Cloud AI is coming soon", () => {
+  it("marks Cloud AI as coming soon and offers nothing to buy", () => {
+    render(<PricingPage />);
+    const cloud = within(screen.getByTestId("tier-cloud"));
+    expect(cloud.getByText("Coming soon", { selector: ".soon-tag" })).toBeTruthy();
+    expect(cloud.getByRole("button", { name: "Coming soon" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.queryByRole("link", { name: /^Get / })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Buy/ })).toBeNull();
+    const compare = screen.getByRole("region", { name: "Compare plans" });
+    expect(compare.textContent).toContain("Coming soon");
   });
 });
 
