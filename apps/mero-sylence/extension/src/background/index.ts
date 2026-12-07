@@ -271,6 +271,8 @@ interface SpeakerState {
   timeline: SpeakerChange[];
   participants: string[];
   self: string | null;
+  /** Meet: the signed-in Google account's name. Names the recorder's own lines, never leaves a participant out. */
+  account?: string | null;
   /** The recorder's name in the workspace's organization: names their lines when the call page doesn't say who they are. */
   me?: string | null;
   /** The last reading of each frame of the call tab that has shown the call (by frame id). */
@@ -282,6 +284,7 @@ interface FrameReading {
   speaking: string[];
   participants: string[];
   self: string | null;
+  account?: string | null;
 }
 const NO_SPEAKERS: SpeakerState = { tab: null, timeline: [], participants: [], self: null, me: null };
 /** Changes kept: lines are named within minutes of being spoken, even when transcription lags. */
@@ -378,25 +381,26 @@ async function onSpeakers(e: SpeakersEvent, tabId: number | undefined, frameId =
   // nothing to say: its empty readings must not cut off who is talking.
   const key = String(frameId);
   const known = st.frames?.[key];
-  if (!known && !e.participants.length && !e.speaking.length && !e.self) return;
-  const frames = { ...st.frames, [key]: { speaking: e.speaking, participants: e.participants, self: e.self } };
+  if (!known && !e.participants.length && !e.speaking.length && !e.self && !e.account) return;
+  const frames = { ...st.frames, [key]: { speaking: e.speaking, participants: e.participants, self: e.self, account: e.account ?? null } };
   const readings = Object.values(frames);
   const names = [...new Set(readings.flatMap((f) => f.speaking))].sort();
   const seen = [...new Set(readings.flatMap((f) => f.participants))];
   const self = readings.find((f) => f.self)?.self ?? st.self;
+  const account = readings.find((f) => f.account)?.account ?? st.account ?? null;
   const participants = seen.length ? seen : st.participants;
   const hidden = !!e.hidden;
   const timeline = pushChange(st.timeline, { at: e.at, names }, TIMELINE_LIMIT);
   if (hidden !== !!st.hidden) {
     await log(hidden ? "speakers: the call tab went to the background (presenting?)" : "speakers: the call tab is shown again");
   }
-  await saveSpeakers({ ...st, timeline, self, participants, frames, hidden });
+  await saveSpeakers({ ...st, timeline, self, account, participants, frames, hidden });
   const via = e.via;
   await setStatus((s) =>
     s.phase === "recording" || s.phase === "loading-model"
       ? {
           ...s,
-          speakers: { via: via ?? s.speakers?.via ?? null, participants: participants.length, self },
+          speakers: { via: via ?? s.speakers?.via ?? null, participants: participants.length, self: self ?? account },
         }
       : s,
   );
@@ -406,7 +410,7 @@ async function onSpeakers(e: SpeakersEvent, tabId: number | undefined, frameId =
 async function lineName(speaker: "you" | "others", startedAt: number | undefined, startMs: number, endMs: number): Promise<string> {
   if (!(await settings()).speakerNames) return "";
   const st = await speakers();
-  if (speaker === "you") return st.self ?? st.me ?? "";
+  if (speaker === "you") return st.self ?? st.account ?? st.me ?? "";
   if (startedAt === undefined) return "";
   return nameFor(st.timeline, startedAt + startMs, startedAt + endMs, { exclude: [st.self, st.me ?? null], participants: st.participants });
 }
@@ -674,7 +678,8 @@ async function start(tabId: number): Promise<void> {
     const me = s.speakerNames ? await recorderName(workspace) : null;
     if (s.speakerNames && platform !== "other") await startSpeakerReader(tabId, me);
     else await saveSpeakers({ ...NO_SPEAKERS, me });
-    if (s.announceRecording && platform !== "other") void currentPage().then((page) => announceRecording(tabId, platform, page ?? a.page, { appId: workspace.appId, meetingId: id }));
+    // A developer setting: a value stored before it moved there doesn't count.
+    if ((s.developer ?? !!s.pageOverride) && s.announceRecording && platform !== "other") void currentPage().then((page) => announceRecording(tabId, platform, page ?? a.page, { appId: workspace.appId, meetingId: id }));
   } catch (e) {
     await log(`start failed: ${describe(e)}`);
     // No audio can come: drop the empty meeting rather than leave it behind.

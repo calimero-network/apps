@@ -183,19 +183,6 @@ export function SettingsView({
         </div>
         <div className="row" style={{ cursor: "default" }}>
           <span className="grow">
-            <span className="name">Tell the call it’s recorded</span>
-            <span className="meta">Posts a short note in the Meet, Zoom or Teams chat when you start recording.</span>
-          </span>
-          <button
-            className="switch"
-            role="switch"
-            aria-checked={settings.announceRecording}
-            aria-label="Tell the call it’s recorded"
-            onClick={() => void save({ announceRecording: !settings.announceRecording })}
-          />
-        </div>
-        <div className="row" style={{ cursor: "default" }}>
-          <span className="grow">
             <span className="name">Improve the transcript after the call</span>
             <span className="meta">
               {cloudSpeech
@@ -242,6 +229,20 @@ export function SettingsView({
 
       {developer && (
         <div className="card stack" style={{ gap: 16 }} data-testid="developer">
+          <div className="row" style={{ cursor: "default", padding: 0 }}>
+            <span className="grow">
+              <span className="name">Tell the call it’s recorded</span>
+              <span className="meta">Posts a short note in the Meet, Zoom or Teams chat when you start recording.</span>
+            </span>
+            <button
+              className="switch"
+              role="switch"
+              aria-checked={settings.announceRecording}
+              aria-label="Tell the call it’s recorded"
+              onClick={() => void save({ announceRecording: !settings.announceRecording })}
+            />
+          </div>
+          <hr className="divider" />
           <div className="field">
             <label htmlFor="override">Sign-in page</label>
             <input

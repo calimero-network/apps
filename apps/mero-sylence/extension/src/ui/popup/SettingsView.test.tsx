@@ -241,3 +241,19 @@ describe("settings: plan and Cloud AI calls (billing on)", () => {
     expect(loadPlan).not.toHaveBeenCalled();
   });
 });
+
+describe("settings: telling the call it's recorded", () => {
+  it("is off by default and shown only in the developer section", async () => {
+    expect(DEFAULT_SETTINGS.announceRecording).toBe(false);
+    const { unmount } = render(<SettingsView auth={AUTH} settings={DEFAULT_SETTINGS} onBack={() => undefined} />);
+    expect(screen.queryByRole("switch", { name: "Tell the call it’s recorded" })).toBeNull();
+    expect(screen.getByRole("switch", { name: "Speaker names" })).toBeTruthy();
+    unmount();
+    render(<SettingsView auth={AUTH} settings={{ ...DEFAULT_SETTINGS, developer: true }} onBack={() => undefined} />);
+    const dev = screen.getByTestId("developer");
+    const toggle = within(dev).getByRole("switch", { name: "Tell the call it’s recorded" });
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(toggle);
+    await waitFor(() => expect((chrome.areas.local.get(KEYS.settings) as { announceRecording: boolean }).announceRecording).toBe(true));
+  });
+});

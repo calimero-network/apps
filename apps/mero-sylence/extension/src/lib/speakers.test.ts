@@ -172,3 +172,28 @@ describe("meetAccountName", () => {
     expect(meetAccountName(new DOMParser().parseFromString("<p>no account</p>", "text/html"))).toBeNull();
   });
 });
+
+describe("Meet: who the recorder is", () => {
+  it("the account name never leaves a participant out of the call's lines", () => {
+    const doc = page(`
+      <a href="https://accounts.google.com/SignOutOptions" aria-label="Google Account: Eve Parker (eve@example.com)"></a>
+      <div data-participant-id="p1"><div class="zWGUib">Eve Parker</div></div>
+      <div data-participant-id="p2"><div class="zWGUib">You</div></div>`);
+    const s = readSpeakers(doc, "meet", newReaderState(), 1_000);
+    expect(s.self).toBeNull();
+    expect(s.account).toBe("Eve Parker");
+    expect(s.participants).toEqual(["Eve Parker"]);
+  });
+
+  it("a self mark on every tile names no one as the recorder", () => {
+    const doc = page(`
+      <div data-participant-id="p1"><div data-self-name="You">Eve</div></div>
+      <div data-participant-id="p2"><div data-self-name="You">John</div></div>`);
+    const s = readSpeakers(doc, "meet", newReaderState(), 1_000);
+    expect(s.participants).toEqual(["Eve", "John"]);
+    expect(s.self).toBeNull();
+    // With nobody left out, a two-person call names the other person.
+    expect(nameFor([], 0, 2_000, { exclude: [s.self], participants: ["Eve"] })).toBe("Eve");
+  });
+});
+
