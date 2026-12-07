@@ -11,8 +11,9 @@ name: Cloud smoke (served apps on a real TDX cluster)
 # sign in with "Load failed". This is the job that sees it.
 #
 # Separate from ci.yml on purpose: it needs no merod, touches production, and
-# makes one account per run, so it runs nightly and by hand after a rollout,
-# never per PR.
+# makes one account per run, so it runs by hand after a rollout, never per PR.
+# Not scheduled while the shared apps domain serves no app: every name under
+# apps.calimero.network gets a TLS unrecognized-name alert from the resolver.
 
 on:
   workflow_dispatch:
@@ -25,8 +26,6 @@ on:
         description: "Apps domain the packages are served under"
         required: false
         default: "apps.calimero.network"
-  schedule:
-    - cron: "17 4 * * *" # nightly, off the hour and clear of conformance.yml
 
 permissions:
   contents: read
@@ -62,7 +61,7 @@ jobs:
         working-directory: packages/cloud-smoke
         env:
           CI: "1"
-          # A schedule run has no inputs: the defaults in src/config.ts apply.
+          # Empty inputs fall back to the defaults in src/config.ts.
           SMOKE_PACKAGES: ${{ inputs.packages }}
           SMOKE_APPS_DOMAIN: ${{ inputs.apps_domain }}
         run: npx playwright test
