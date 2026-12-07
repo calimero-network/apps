@@ -249,7 +249,7 @@ describe("UploadRecording", () => {
   it("ends a half-saved meeting when cancelled and offers to open it", async () => {
     let release: () => void = () => {};
     const gate = new Promise<void>((r) => (release = r));
-    const { order, onDone } = setup({
+    const { order, onDone, upload } = setup({
       appendSegments: async (a) => {
         order.push("appendSegments");
         await gate;
@@ -264,9 +264,31 @@ describe("UploadRecording", () => {
     expect(screen.queryByText(/Nothing was saved/)).toBeNull();
     expect(screen.getByText(/the rest was cancelled/)).toBeTruthy();
     await act(async () => release());
+    // A cancel keeps nothing more: not the audio either.
+    expect(upload).not.toHaveBeenCalled();
     expect(order).not.toContain("attachAudio");
     expect(order).not.toContain("addAction");
     expect(screen.queryByTestId("upload-start")).toBeNull();
+    fireEvent.click(screen.getByTestId("upload-open"));
+    expect(onDone).toHaveBeenCalledWith("m1");
+  });
+
+  it("keeps the audio when saving the transcript fails after the meeting started", async () => {
+    const { order, onDone, upload } = setup({
+      appendSegments: () => {
+        order.push("appendSegments");
+        throw new Error("the node is unreachable");
+      },
+    });
+    choose();
+    fireEvent.click(screen.getByTestId("upload-start"));
+    expect(await screen.findByText("the node is unreachable")).toBeTruthy();
+    expect(upload).toHaveBeenCalledTimes(1);
+    expect(upload.mock.calls[0]!.slice(0, 1)).toEqual(["m1"]);
+    expect(order.indexOf("attachAudio")).toBeLessThan(order.indexOf("endMeeting"));
+    expect(order).not.toContain("addAction");
+    expect(screen.getByRole("status").textContent).toBe("The audio is saved, but the transcript is missing or incomplete; the rest did not finish.");
+    expect(onDone).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId("upload-open"));
     expect(onDone).toHaveBeenCalledWith("m1");
   });
@@ -509,12 +531,17 @@ describe("UploadRecording with Cloud AI", () => {
   it("stops on a refusal of the workspace's Cloud AI, says so in words, and ends the meeting", async () => {
     setAnalyzeWith("cloud");
     const contract = cloudContract(() => ({ status: "failed", reason: "Refused: NoAccess: this workspace's Cloud AI does not let Sylence ask it", lines: 0 }));
-    const { sent, order, onDone } = setup(contract.handlers);
+    const { sent, order, onDone, upload } = setup(contract.handlers);
     choose();
     fireEvent.click(screen.getByTestId("upload-start"));
     expect(await screen.findByText(/This workspace's Cloud AI doesn't let Sylence ask it/)).toBeTruthy();
     expect(onDone).not.toHaveBeenCalled();
     expect(order).toContain("endMeeting");
+    // Every piece failed, yet the recording is kept for playback.
+    expect(upload).toHaveBeenCalledTimes(1);
+    expect(sent.find((x) => x.method === "attachAudio")!.args).toMatchObject({ meetingId: "m1", mime: "audio/mpeg", durationMs: 150_000 });
+    expect(order.indexOf("attachAudio")).toBeLessThan(order.indexOf("endMeeting"));
+    expect(screen.getByRole("status").textContent).toMatch(/^The audio is saved, but the transcript is missing or incomplete/);
     expect(sent.filter((x) => x.method === "transcribePiece").length).toBeLessThanOrEqual(3);
     expect(screen.getByTestId("upload-open")).toBeTruthy();
   });

@@ -86,6 +86,14 @@ function formatDownload({ loaded, total }: { loaded: number; total: number }): s
 
 class Cancelled extends Error {}
 
+/** A meeting a run started: `note` says what is saved so far, `kept` that its audio is. */
+interface StartedMeeting {
+  id: string;
+  note: string;
+  durationMs: number;
+  kept?: boolean;
+}
+
 /** The speech model last picked for an upload, kept for the next one. */
 const TIER_KEY = "sylence.upload.tier";
 
@@ -248,7 +256,7 @@ export function UploadRecording({
   /** The run that counts; a cancelled or replaced run sees a different number and stops. */
   const runId = useRef(0);
   /** The meeting the current run started, once it has. */
-  const started = useRef<{ id: string; note: string; durationMs: number } | null>(null);
+  const started = useRef<StartedMeeting | null>(null);
   const workspaceRef = useRef(workspace);
   workspaceRef.current = workspace;
 
@@ -295,7 +303,7 @@ export function UploadRecording({
   }, [busy, onClose]);
 
   /** A meeting that will not be finished is ended, so it does not stay live; best effort. */
-  const settle = (meeting: { id: string; note: string; durationMs: number }, why: string) => {
+  const settle = (meeting: StartedMeeting, why: string) => {
     void workspace.act((c) => c.endMeeting({ meetingId: meeting.id, durationMs: meeting.durationMs })).catch(() => undefined);
     setSaved({
       meetingId: meeting.id,
@@ -410,7 +418,7 @@ export function UploadRecording({
       const id = await workspace.act((c) =>
         c.startMeeting({ title: titleFromFile(file.name), platform: "upload", url: "", model: modelId, language }),
       );
-      const meeting = { id, note: "", durationMs };
+      const meeting: StartedMeeting = { id, note: "", durationMs };
       if (!live()) {
         // Cancelled while the meeting was being started: it exists now, so end it.
         setError(null);
@@ -426,21 +434,68 @@ export function UploadRecording({
       meeting.note = "The transcript is saved";
       await finish(meeting, segments, live, step);
     } catch (e) {
-      fail(e, live);
+      await fail(e, live);
     }
   };
 
-  /** A run that stopped on an error: a started meeting is ended, and the error shown. */
-  const fail = (e: unknown, live: () => boolean) => {
+  /**
+   * A run that stopped on an error: a started meeting keeps its audio (the
+   * transcript is what failed, not the recording), is ended, and the error shown.
+   */
+  const fail = async (e: unknown, live: () => boolean) => {
     if (!live() || e instanceof Cancelled) return;
     worker.current?.terminate();
     worker.current = null;
     stopRun.current = null;
-    setRun(null);
     const meeting = started.current;
+    let audioNote: string | null = null;
+    if (meeting && !meeting.kept) {
+      try {
+        audioNote = await keepRecording(meeting, live, (fraction) => setRun({ step: "save", fraction }));
+      } catch {
+        // Cancelled while the audio went up: `cancel` ended the meeting.
+      }
+      if (!live()) return;
+    }
+    setRun(null);
     started.current = null;
-    if (meeting) settle(meeting, "the rest did not finish.");
+    if (meeting) settle(meeting, audioNote ? `the rest did not finish. ${audioNote}` : "the rest did not finish.");
     setError(e instanceof Error ? e.message : String(e));
+  };
+
+  /**
+   * The recording kept in the workspace for playback, when asked and it fits,
+   * whether or not its transcript was saved. Returns why it was not kept, when
+   * keeping it was asked for and failed; a cancel during it throws.
+   */
+  const keepRecording = async (
+    meeting: StartedMeeting,
+    live: () => boolean,
+    progress: (fraction: number) => void,
+  ): Promise<string | null> => {
+    const mime = file ? audioMime(file) : null;
+    if (!file || !keepAudio || audioRefusal || !mime) return null;
+    progress(0.75);
+    try {
+      // At the account's cap the upload would be refused after sending it all: ask first.
+      const left = await workspace.act((c) => c.recordingsLeft());
+      if (left === 0) throw new Error("you keep 100 recordings already; remove one to keep this one");
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      progress(0.8);
+      const audio = await workspace.blobs.upload(meeting.id, bytes, mime, meeting.durationMs);
+      meeting.kept = true;
+      progress(0.9);
+      // The uploader has the bytes already: keep them, so playback does not download them again.
+      void rememberRecording(workspace.blobs.appId, audio.blob, file.slice(0, file.size, mime));
+      meeting.note = meeting.note
+        ? "The transcript and the audio are saved"
+        : "The audio is saved, but the transcript is missing or incomplete";
+      return null;
+    } catch (e) {
+      if (e instanceof Cancelled || !live()) throw e;
+      // The transcript is the point; a recording that could not be kept is noted, and the run goes on.
+      return `The audio could not be kept: ${e instanceof Error ? e.message : String(e)}`;
+    }
   };
 
   /**
@@ -449,7 +504,7 @@ export function UploadRecording({
    * what did not go as asked.
    */
   const finish = async (
-    meeting: { id: string; note: string; durationMs: number },
+    meeting: StartedMeeting,
     lines: readonly { seq: number; speaker: string; name?: string; text: string }[],
     live: () => boolean,
     step: (id: StepId, fraction?: number) => void,
@@ -457,28 +512,8 @@ export function UploadRecording({
   ) => {
     if (!file) return;
     const { id, durationMs } = meeting;
-    const mime = audioMime(file);
     /** Why the audio was not kept, when keeping it was asked for and failed. */
-    let audioNote: string | null = null;
-    if (keepAudio && !audioRefusal && mime) {
-      step("save", 0.75);
-      try {
-        // At the account's cap the upload would be refused after sending it all: ask first.
-        const left = await workspace.act((c) => c.recordingsLeft());
-        if (left === 0) throw new Error("you keep 100 recordings already; remove one to keep this one");
-        const bytes = new Uint8Array(await file.arrayBuffer());
-        step("save", 0.8);
-        const audio = await workspace.blobs.upload(id, bytes, mime, durationMs);
-        step("save", 0.9);
-        // The uploader has the bytes already: keep them, so playback does not download them again.
-        void rememberRecording(workspace.blobs.appId, audio.blob, file.slice(0, file.size, mime));
-        meeting.note = "The transcript and the audio are saved";
-      } catch (e) {
-        if (e instanceof Cancelled || !live()) throw e;
-        // The transcript is the point; a recording that could not be kept is noted, and the run goes on.
-        audioNote = `The audio could not be kept: ${e instanceof Error ? e.message : String(e)}`;
-      }
-    }
+    const audioNote = await keepRecording(meeting, live, (fraction) => step("save", fraction));
     step("save", 0.95);
     await workspace.act((c) => c.endMeeting({ meetingId: id, durationMs }));
 
@@ -545,7 +580,7 @@ export function UploadRecording({
       const id = await workspace.act((c) =>
         c.startMeeting({ title: titleFromFile(file.name), platform: "upload", url: "", model: CLOUD_SPEECH_MODEL, language }),
       );
-      const meeting = { id, note: "", durationMs };
+      const meeting: StartedMeeting = { id, note: "", durationMs };
       if (!live()) {
         setError(null);
         settle(meeting, "the rest was cancelled.");
@@ -640,7 +675,7 @@ export function UploadRecording({
         gaps,
       );
     } catch (e) {
-      fail(e, live);
+      await fail(e, live);
     } finally {
       unsubscribe?.();
       tracker?.stop();
