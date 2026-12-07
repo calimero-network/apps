@@ -237,20 +237,12 @@ the same calls made as another account (`tests/harness.rs`,
 
 ### Images and SVGs
 
-Core's component blobs (#4815: `BlobRef`, blobs a run can reference, a grant to
-download) landed on core `master` **after** the `1.0.0-rc.7` tag this repo pins,
-and a `1.0.0-rc.7` node answers every blob route of a component app with "blobs
-are not available to it yet (R8)". So, until `component-core-tag` moves to a
-release that has them:
-
-- the frontend uploads an image to the board's app instance
-  (`client.uploadBlob`) and reads it back with `client.downloadBlob`; the element
-  keeps the blob's hex id in `blobId`, and the contract stores it as a string;
-- on a `1.0.0-rc.7` cluster the upload is refused, so an added image is shown
-  only in the session that added it, and the app says so.
-
-When the pin moves: make `blobId` a `BlobRef` (its JSON is the same 64-hex id),
-because a release with #4815 forgets a blob nothing references after an hour.
+An image or SVG is a file of the board's app instance. The frontend sends its
+bytes as the byte body of the contract's `uploadBlob` (editors only; at most
+16 MiB), which keeps the file (a `BlobRef` in its `files` map) and answers its
+hex id; the element keeps that id in `blobId` as a string. Any member reads the
+bytes back through the `blob` view, which answers a byte stream
+(`client.viewStream`; on mobile `CalimeroClient.viewStream`).
 
 ### Frontend
 

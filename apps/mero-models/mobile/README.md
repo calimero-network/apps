@@ -99,10 +99,9 @@ one self-contained file, `viewer/dist/viewer.html` (about 620 KB). Both apps shi
 local resource (iOS: a bundle resource from `project.yml`; Android: an asset directory in
 `app/build.gradle.kts`); nothing loads from a CDN. The native side reads the scene through the
 contract and hands it to the page as JSON; the page asks for blobs by id and the app reads them:
-with `MeroAppBackend.getBlob` (`GET /apps/{app}/blobs/{blob}`): meshes and textures are the scene's
-own blobs (core #4815). A node at `1.0.0-rc.7` answers blob routes `409 NOT_SUPPORTED`, so there
-meshes stay placeholder boxes until the cluster runs the next core release; nothing changes in
-the apps then.
+through the contract's `readBlob` stream view (the generated client's `readBlob`, over the
+signed-in `CalimeroClient`'s `viewStream`): meshes and textures are the scene's own files, and
+one sent in parts (ids joined by `+`) streams back whole.
 Everything around the viewport is native.
 
 Because it is one file and the studio's code, both platforms render identically (same lighting,

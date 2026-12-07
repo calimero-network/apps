@@ -165,7 +165,7 @@ needed; device builds need only a signing team (`mobile/ios/Config/Signing.xccon
 | --- | --- |
 | Writes (`join`, `addObject`, `updatePresence`, roles…) | `POST /apps/{room}/intents`, run once on the room's leader as the signed-in account |
 | Reads (`getRoom`, `getObjects`, `myRole`…) | `POST /apps/{room}/views` |
-| World map, room scan, photos | the room's blobs, `/apps/{room}/blobs` |
+| World map, room scan, photos | the room's files: `uploadBlob` (byte body) in, `blob` (stream view) out |
 | Live updates | the room's sealed SSE, `/apps/{room}/events`; while it is down the room re-reads every few seconds |
 | Homes | organizations: on Calimero Cloud a `createOrg` consent, on a development cluster `POST /orgs`; then metadata `{name, package}`; rooms `POST /apps` with access `org` |
 | Invitations | on Calimero Cloud `createInvite` / `acceptInvite` consents; on a development cluster `POST /orgs/{org}/invites` (role member), redeemed with `POST /invites/{token}/redeem` |
@@ -256,9 +256,10 @@ clock. Who wrote something, and when, is never an argument.
 ## The world map is a blob
 
 Relocalization is the one thing here that isn't contract state: the room's
-`ARWorldMap` is uploaded as a blob of the room's app instance and the contract
-stores only its id. Core 1.0 keeps an app's blobs on every node of its cluster,
-so there is nothing to announce; anyone who can reach the room can download it.
+`ARWorldMap` is sent as the byte body of the contract's `uploadBlob`, which keeps
+it as one of the room's files, and `setWorldMap` names its id. Core keeps an
+app's files on every node of its cluster, so there is nothing to announce;
+anyone who can reach the room reads it through the `blob` stream view.
 
 ## Status
 

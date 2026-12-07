@@ -7,7 +7,7 @@
 import { env, pipeline, type TextGenerationPipeline } from "@huggingface/transformers";
 import ortMjs from "@ort/ort-wasm-simd-threaded.asyncify.mjs?url";
 import ortWasm from "@ort/ort-wasm-simd-threaded.asyncify.wasm?url";
-import { NOTES_MODELS, MAX_NEW_TOKENS, type NotesModelId } from "../lib/notes";
+import { GENERATION, NOTES_MODELS, MAX_NEW_TOKENS, type NotesModelId } from "../lib/notes";
 import { aggregateProgress } from "../lib/text";
 import type { FromNotesWorker, ToNotesWorker } from "./protocol";
 
@@ -64,8 +64,7 @@ async function generate(id: number, messages: { role: string; content: string }[
   try {
     const out = (await loaded.gen(messages as never, {
       max_new_tokens: MAX_NEW_TOKENS,
-      do_sample: false,
-      repetition_penalty: 1.1,
+      ...GENERATION,
     } as never)) as { generated_text: string | { role: string; content: string }[] }[];
     const g = out[0]?.generated_text;
     const text = Array.isArray(g) ? (g.at(-1)?.content ?? "") : (g ?? "");

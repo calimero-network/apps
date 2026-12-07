@@ -234,7 +234,7 @@
     "listMeshes": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Every mesh's current reference, ordered by id. A client compares each\n`blob_id` with what it holds and downloads only the blobs it lacks.",
+      "doc": "Every mesh's current reference, ordered by id. A client compares each\n`blob_id` with what it holds and reads (`readBlob`) only the files it lacks.",
       "kind": "view",
       "params": [],
       "public": false,
@@ -261,7 +261,7 @@
     "putMesh": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Point a `mesh` object at a new blob of vertices, and record it as a new\nversion. Editors only. Upload the blob to the app first\n(`POST /apps/{app}/blobs`); write the object before or with it — a mesh with\nno object is stored but drawn by nobody. To restore an earlier version, write\nits `blob_id` (from `listHistory`) again.\n\n`mesh.author` and `mesh.updated_at` are set by the contract. At most\n4,000,000 vertices, 8,000,000 triangles and 47.25 MiB (`Invalid`);\n`Locked` when the mesh is checked out by someone else. Emits `MeshChanged`.",
+      "doc": "Point a `mesh` object at a new file of vertices, and record it as a new\nversion. Editors only. Send the file with `putPart` first; write the object\nbefore or with it — a mesh with no object is stored but drawn by nobody. To\nrestore an earlier version, write its `blob_id` (from `listHistory`) again.\n\n`mesh.author` and `mesh.updated_at` are set by the contract. At most\n4,000,000 vertices, 8,000,000 triangles and 47.25 MiB (`Invalid`);\n`Locked` when the mesh is checked out by someone else. Emits `MeshChanged`.",
       "kind": "call",
       "params": [
         [
@@ -294,10 +294,20 @@
       "public": false,
       "returns": "list<string>"
     },
+    "putPart": {
+      "acceptsBody": true,
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Keeps the call's byte body (1 byte to 16 MiB) as one part of a mesh or\ntexture and answers its id. Editors only. A file of at most 16 MiB is one\npart, and this id is its `blob_id`; a larger one is sent in up to 4 parts,\nand its `blob_id` is their ids, in order, joined by `+`. The part is kept\nuntil `putMesh` or `putTexture` names it; an account holds at most 32\nunused parts, and past that its older ones are forgotten.",
+      "kind": "call",
+      "params": [],
+      "public": false,
+      "returns": "string"
+    },
     "putTexture": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Add a texture, or point an existing one at a new image, and record it as a\nnew version. Editors only. Upload the image blob first. `texture.author` and\n`texture.updated_at` are set by the contract.\n\n`Invalid` when the scene already holds 1,000 textures, the blob id is not 64\nlowercase hex characters, the mime type or colour space is not one this app\nknows, a side is over 16,384 pixels or the blob over 47.25 MiB; `Locked`\nwhen the texture is checked out by someone else. Emits `TextureChanged`.",
+      "doc": "Add a texture, or point an existing one at a new image, and record it as a\nnew version. Editors only. Send the image with `putPart` first. `texture.author` and\n`texture.updated_at` are set by the contract.\n\n`Invalid` when the scene already holds 1,000 textures, the file id is not 64\nlowercase hex characters (or up to 4 such ids joined by `+`) of parts the\napp holds, the mime type or colour space is not one this app\nknows, a side is over 16,384 pixels or the blob over 47.25 MiB; `Locked`\nwhen the texture is checked out by someone else. Emits `TextureChanged`.",
       "kind": "call",
       "params": [
         [
@@ -307,6 +317,21 @@
         [
           "now",
           "u64"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "readBlob": {
+      "allowSystem": false,
+      "answersStream": true,
+      "confirm": false,
+      "doc": "The file `blobId` names (a mesh's or a texture's, current or in the\nhistory), streamed as one: its parts in order. Everyone the scene reaches.",
+      "kind": "view",
+      "params": [
+        [
+          "blobId",
+          "string"
         ]
       ],
       "public": false,
@@ -355,6 +380,7 @@
       "members": "unorderedMap",
       "meshes": "unorderedMap",
       "objects": "unorderedMap",
+      "pending": "unorderedMap",
       "textures": "unorderedMap"
     },
     "search": {
@@ -366,6 +392,7 @@
       "members": [],
       "meshes": [],
       "objects": [],
+      "pending": [],
       "textures": []
     },
     "version": 1
@@ -746,5 +773,5 @@
       "kind": "record"
     }
   },
-  "world": "calimero:app@0.5.7"
+  "world": "calimero:app@1.0.1"
 }

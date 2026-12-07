@@ -47,7 +47,7 @@ final class StreamsModelTests: XCTestCase {
         _ = try? await backend.createContext(groupId: "ns1", applicationId: "app1", name: "Daily", initArgs: .null)
         let model = StreamsModel(backend: backend)
         await model.load()
-        XCTAssertEqual(model.streams, [StreamSummary(id: "ns1", name: "Studio", memberCount: 3, roomCount: 1)])
+        XCTAssertEqual(model.streams, [StreamInfo(id: "ns1", name: "Studio", memberCount: 3, roomCount: 1)])
         XCTAssertNil(model.error)
     }
 
@@ -63,7 +63,7 @@ final class StreamsModelTests: XCTestCase {
     func testStreamInviteRoundTripsAndJoinLands() async throws {
         let backend = InMemoryAppBackend()
         let model = StreamsModel(backend: backend)
-        let minted = await model.inviteLink(for: StreamSummary(id: String(repeating: "0a", count: 32), name: "Studio"))
+        let minted = await model.inviteLink(for: StreamInfo(id: String(repeating: "0a", count: 32), name: "Studio"))
         let link = try XCTUnwrap(minted)
         XCTAssertTrue(link.hasPrefix("https://links.calimero.network/com.calimero.mero-stream/join?invitation="))
         let invitation = try XCTUnwrap(StreamInvitation.parse(link))
@@ -71,14 +71,14 @@ final class StreamsModelTests: XCTestCase {
         XCTAssertEqual(invitation.namespaceName, "Studio")
 
         let landing = await model.join(invitation)
-        XCTAssertEqual(landing, .stream(StreamSummary(id: invitation.namespaceId, name: "Studio")))
+        XCTAssertEqual(landing, .stream(StreamInfo(id: invitation.namespaceId, name: "Studio")))
         XCTAssertTrue(backend.log.contains("joinNamespace \(invitation.namespaceId)"))
     }
 }
 
 @MainActor
 final class RoomsModelTests: XCTestCase {
-    let stream = StreamSummary(id: "ns1", name: "Studio")
+    let stream = StreamInfo(id: "ns1", name: "Studio")
 
     func testCreateRoomMakesAnAppInstanceInTheStreamsOrg() async throws {
         let backend = InMemoryAppBackend()

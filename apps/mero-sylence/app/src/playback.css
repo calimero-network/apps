@@ -95,8 +95,58 @@
 .player-spacer {
   flex: 1;
 }
-.player-rate {
-  min-width: 52px;
+/* 10 s back and forward: the arrow with its seconds. */
+.icon-btn.player-skip {
+  display: inline-flex;
+  align-items: center;
+  width: auto;
+  gap: 2px;
+  padding: 0 8px;
+}
+.player-skip-n {
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+/* Speed: slower, the speed (resets to 1×), faster. */
+.player-speed {
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  overflow: hidden;
+}
+.player-speed button {
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+.player-speed button:hover:not(:disabled) {
+  background: var(--hover);
+}
+.player-speed button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.player-speed button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.player-speed-btn {
+  width: 30px;
+  font-size: 16px;
+  line-height: 1;
+}
+.player-speed .player-speed-value {
+  border-inline: 1px solid var(--border);
+  min-width: 48px;
+  padding: 0 4px;
+  font-size: 12.5px;
   font-variant-numeric: tabular-nums;
 }
 /* Follow the transcript: a labelled switch, coral when on. */
@@ -481,4 +531,81 @@
   background: var(--sunken);
   color: var(--text-2);
   font-size: 13px;
+}
+
+/* A recorded call whose audio is still being uploaded by the recorder's extension. */
+.audio-pending {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--sunken);
+  color: var(--text-2);
+}
+.audio-pending-title {
+  margin: 0 0 2px;
+  font-weight: 600;
+  color: var(--text);
+}
+.audio-pending-text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.audio-pending-spin {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  border-radius: 50%;
+  border: 2px solid var(--border-strong);
+  border-top-color: var(--coral);
+  animation: audio-pending-spin 0.9s linear infinite;
+}
+@keyframes audio-pending-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .audio-pending-spin {
+    animation: none;
+  }
+}
+
+/* The recording is saved but this page may not stream it: bytes egress is off (Cloud). */
+.playback-off {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  margin: 0 0 12px;
+  border: 1px solid color-mix(in srgb, var(--coral) 25%, var(--border));
+  border-radius: var(--r-lg);
+  background: color-mix(in srgb, var(--coral) 6%, var(--surface));
+  color: var(--text-2);
+}
+.playback-off > .icon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--coral);
+}
+.playback-off-text {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+.playback-off-text p {
+  margin: 0 0 4px;
+  line-height: 1.45;
+}
+.playback-off-title {
+  font-weight: 600;
+  color: var(--text);
+}
+.playback-off .btn {
+  flex: none;
+  align-self: center;
 }

@@ -749,6 +749,31 @@
       "public": false,
       "returns": "WatchView"
     },
+    "image": {
+      "acceptsBody": true,
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Keeps one image for a message of yours: this call's byte body, at most\n10 MiB. Answers the id an [`Attachment`] names it by; [`Self::say_with`]\nthen puts it on the message. Images sent and never put on a message are\nlet go once [`MAX_PENDING_IMAGES`] wait. The owner only.",
+      "kind": "call",
+      "params": [],
+      "public": false,
+      "returns": "ImageSent"
+    },
+    "imageBytes": {
+      "allowSystem": false,
+      "answersStream": true,
+      "confirm": false,
+      "doc": "The bytes of an image on a message (or one sent and not on a message\nyet), streamed. Anyone who reads the feed reads its images.",
+      "kind": "view",
+      "params": [
+        [
+          "blobId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
     "init": {
       "allowSystem": false,
       "confirm": false,
@@ -1172,7 +1197,7 @@
     "sayWith": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "[`Self::say`] with images: up to four, each a blob you uploaded to your\nnode and announced to this context. With an image, `text` may be empty.",
+      "doc": "[`Self::say`] with images: up to four, each sent with [`Self::image`]\nfirst. With an image, `text` may be empty.",
       "kind": "call",
       "params": [
         [
@@ -1540,6 +1565,7 @@
       "checkpoints": "unorderedMap",
       "guards": "unorderedMap",
       "headlines": "unorderedMap",
+      "images": "unorderedMap",
       "leases": "unorderedMap",
       "lenses": "unorderedMap",
       "links": "unorderedMap",
@@ -1547,6 +1573,7 @@
       "messages": "unorderedMap",
       "modes": "unorderedMap",
       "notifications": "unorderedMap",
+      "pendingImages": "unorderedMap",
       "policies": "unorderedMap",
       "presence": "unorderedMap",
       "progress": "unorderedMap",
@@ -1583,6 +1610,7 @@
       "checkpoints": [],
       "guards": [],
       "headlines": [],
+      "images": [],
       "leases": [],
       "lenses": [],
       "links": [],
@@ -1590,6 +1618,7 @@
       "messages": [],
       "modes": [],
       "notifications": [],
+      "pendingImages": [],
       "policies": [],
       "presence": [],
       "progress": [],
@@ -2330,6 +2359,19 @@
         [
           "enabled",
           "bool"
+        ]
+      ],
+      "kind": "record"
+    },
+    "ImageSent": {
+      "fields": [
+        [
+          "blob_id",
+          "string"
+        ],
+        [
+          "size",
+          "u64_number"
         ]
       ],
       "kind": "record"
@@ -3325,5 +3367,5 @@
       "kind": "record"
     }
   },
-  "world": "calimero:app@0.5.7"
+  "world": "calimero:app@1.0.1"
 }

@@ -1,7 +1,7 @@
 {
   "name": "mero-sylence-extension",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.4",
   "description": "Sylence browser extension — records a call tab, transcribes on the laptop, saves to a Calimero workspace",
   "type": "module",
   "scripts": {

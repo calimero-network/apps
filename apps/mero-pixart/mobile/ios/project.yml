@@ -32,7 +32,7 @@ options:
 packages:
   MeroKit:
     url: https://github.com/calimero-network/core
-    exactVersion: 1.0.0-rc.38
+    exactVersion: 1.0.0-rc.41
   PixartCore:
     path: PixartCore
 

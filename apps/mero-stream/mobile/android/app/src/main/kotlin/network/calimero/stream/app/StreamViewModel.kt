@@ -32,7 +32,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /** A room being called in. */
 data class CallTarget(
-    val stream: StreamSummary,
+    val stream: StreamInfo,
     val room: RoomSummary,
     val contextId: String,
 )
@@ -100,10 +100,10 @@ class StreamViewModel(
 
     private val prefs = app.getSharedPreferences("mero-stream", Context.MODE_PRIVATE)
 
-    private val _openStream = MutableStateFlow<StreamSummary?>(null)
+    private val _openStream = MutableStateFlow<StreamInfo?>(null)
 
     /** The stream whose rooms are on screen, or null for the stream list. */
-    val openStream: StateFlow<StreamSummary?> = _openStream.asStateFlow()
+    val openStream: StateFlow<StreamInfo?> = _openStream.asStateFlow()
 
     private val _call = MutableStateFlow<CallTarget?>(null)
 
@@ -211,7 +211,7 @@ class StreamViewModel(
         viewModelScope.launch { s.handle(url) }
     }
 
-    fun openStream(stream: StreamSummary?) {
+    fun openStream(stream: StreamInfo?) {
         _openStream.value = stream
     }
 

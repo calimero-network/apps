@@ -1,0 +1,180 @@
+/* ══════════════════════════════════════════════════════════════════════════
+   The Conversation card's charts. Every colour is a token: speaker colours
+   (--spk-*, playback.css) and chart colours (--chart-*, index.css), both
+   defined for light, `[data-theme="dark"]` and the OS-dark block.
+   Thin marks, hairline grid, text in text tokens, never in series colour.
+   ══════════════════════════════════════════════════════════════════════════ */
+
+.conversation-card {
+  display: grid;
+  gap: 18px;
+}
+.conversation-card .card-head {
+  margin-bottom: -4px;
+}
+
+.chart-fig {
+  margin: 0;
+  min-width: 0;
+  display: grid;
+  gap: 8px;
+}
+.chart-title {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+.chart-sub {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-dim);
+}
+.chart-box {
+  position: relative;
+  min-width: 0;
+}
+.chart-box svg {
+  display: block;
+  overflow: visible;
+}
+.chart-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  gap: 18px 24px;
+  align-items: start;
+}
+@media (max-width: 640px) {
+  .chart-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* text and recessive structure */
+.chart-label {
+  fill: var(--text-2);
+  font-size: 12px;
+}
+.chart-axis {
+  fill: var(--text-dim);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.chart-value {
+  fill: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.chart-grid {
+  stroke: var(--chart-grid);
+  stroke-width: 1;
+  shape-rendering: crispEdges;
+}
+.chart-baseline {
+  stroke: var(--border-strong);
+  stroke-width: 1;
+  shape-rendering: crispEdges;
+}
+.chart-track {
+  fill: var(--chart-track);
+}
+.chart-cursor {
+  stroke: var(--text-dim);
+  stroke-width: 1;
+  pointer-events: none;
+}
+.chart-hit {
+  fill: transparent;
+}
+.chart-hit.seekable {
+  cursor: pointer;
+}
+
+/* marks */
+.chart-pace-bar {
+  fill: var(--chart-pace);
+  transition: opacity 0.12s;
+}
+.chart-pace-bar.dim {
+  opacity: 0.4;
+}
+.tone-positive {
+  fill: var(--chart-pos);
+  --key: var(--chart-pos);
+}
+.tone-neutral {
+  fill: var(--chart-mid);
+  --key: var(--chart-mid);
+}
+.tone-concerned {
+  fill: var(--chart-neg);
+  --key: var(--chart-neg);
+}
+
+/* legend: a coloured key beside text-coloured names */
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.chart-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.chart-legend-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 16ch;
+}
+.chart-legend-value {
+  color: var(--text);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.chart-key {
+  flex: none;
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--key, var(--spk-7));
+}
+
+/* tooltip */
+.chart-tip {
+  position: absolute;
+  z-index: 5;
+  display: grid;
+  gap: 2px;
+  min-width: 120px;
+  max-width: 240px;
+  padding: 7px 10px;
+  border-radius: var(--r);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.4;
+  box-shadow: var(--shadow-float);
+  pointer-events: none;
+  white-space: nowrap;
+}
+.chart-tip-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.chart-tip-dim {
+  color: var(--text-dim);
+}

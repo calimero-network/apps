@@ -81,6 +81,7 @@
 //! added, which are attested code. Merge-time enforcement (a writer set) is the
 //! next step if a feed is ever shared with anyone else.
 
+use calimero_sdk::files;
 use calimero_sdk::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -162,10 +163,13 @@ const MAX_HEADLINE: usize = 80;
 /// A message's text when it has a headline: a long answer, a report, a list.
 /// The row shows the headline; the text is behind "more" and in the chat.
 const MAX_LONG_MESSAGE: usize = 32_000;
-/// Images on one message of yours. The bytes are node blobs; the feed keeps
-/// only what points at them.
+/// Images on one message of yours. The bytes are the app's files, sent with
+/// [`Hyperfeed::image`]; a message keeps what points at them.
 const MAX_ATTACHMENTS: usize = 4;
 const MAX_IMAGE_BYTES: u64 = 10 * 1024 * 1024;
+/// Images sent and not on a message yet, at most: one more clears them all, so
+/// images picked and never sent do not pile up.
+const MAX_PENDING_IMAGES: usize = 16;
 /// The shortest and longest lease a session may take on a chain at once. It
 /// renews while it works, so a session that dies lets go within one lease.
 pub const MIN_LEASE_MS: u64 = 1_000;
@@ -464,8 +468,9 @@ pub struct MessageMode {
     pub mode: String,
 }
 
-/// An image on a message: a blob on your node, announced to the feed's
-/// context, and what the client needs to show it before fetching it.
+/// An image on a message: a file of the feed's app (sent with
+/// [`Hyperfeed::image`], read with [`Hyperfeed::image_bytes`]), and what the
+/// client needs to show it before fetching it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, AbiType)]
 #[abi(plain)]
 pub struct Attachment {
@@ -475,6 +480,14 @@ pub struct Attachment {
     /// One of [`IMAGE_TYPES`].
     pub mime: String,
     /// Bytes, at most 10 MiB.
+    pub size: u64,
+}
+
+/// An image the feed now holds: its id for an [`Attachment`], and its size.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, AbiType)]
+#[abi(plain)]
+pub struct ImageSent {
+    pub blob_id: String,
     pub size: u64,
 }
 
@@ -1200,6 +1213,10 @@ pub struct Hyperfeed {
     progress: Map<Progress>,
     /// Images on your messages, by the message's id.
     attachments: Map<Attachments>,
+    /// The files of images on your messages, by file id: what keeps their bytes.
+    images: Map<BlobRef>,
+    /// Images sent with [`Hyperfeed::image`] that no message names yet, by file id.
+    pending_images: Map<BlobRef>,
     /// Your agent's turn on each of your messages it worked on, by message id.
     work: Map<Work>,
     /// Your requests to stop a turn, by message id.
@@ -2056,8 +2073,8 @@ impl Hyperfeed {
         }
     }
 
-    /// Images on a message of yours: blobs on your node, of a type your agent
-    /// can look at, within their limits.
+    /// Images on a message of yours: files sent with [`Self::image`], of a
+    /// type your agent can look at, within their limits.
     fn check_attachments(attachments: &[Attachment]) -> app::Result<()> {
         if attachments.len() > MAX_ATTACHMENTS {
             return Err(invalid(format!(
@@ -2905,8 +2922,8 @@ impl Hyperfeed {
         self.say_with(chain, text, Vec::new(), headline, mode)
     }
 
-    /// [`Self::say`] with images: up to four, each a blob you uploaded to your
-    /// node and announced to this context. With an image, `text` may be empty.
+    /// [`Self::say`] with images: up to four, each sent with [`Self::image`]
+    /// first. With an image, `text` may be empty.
     pub fn say_with(
         &mut self,
         chain: String,
@@ -2926,6 +2943,12 @@ impl Hyperfeed {
         if !chain.is_empty() {
             self.answer_asks(&chain, &text)?;
         }
+        // The message keeps its images' files from here on.
+        for a in &attachments {
+            if let Some(file) = self.pending_images.remove(&a.blob_id)? {
+                self.images.insert(a.blob_id.clone(), file)?;
+            }
+        }
         self.post_message(
             chain,
             FROM_YOU,
@@ -2937,6 +2960,50 @@ impl Hyperfeed {
             headline,
             mode,
         )
+    }
+
+    /// Keeps one image for a message of yours: this call's byte body, at most
+    /// 10 MiB. Answers the id an [`Attachment`] names it by; [`Self::say_with`]
+    /// then puts it on the message. Images sent and never put on a message are
+    /// let go once [`MAX_PENDING_IMAGES`] wait. The owner only.
+    #[app::accepts_body]
+    pub fn image(&mut self) -> app::Result<ImageSent> {
+        self.require_owner()?;
+        let Some(file) = files::body() else {
+            return Err(invalid("send the image as the call's byte body"));
+        };
+        let size = files::info(&file).map(|i| i.size).unwrap_or(0);
+        if size == 0 || size > MAX_IMAGE_BYTES {
+            return Err(invalid(format!(
+                "an image is 1 to {MAX_IMAGE_BYTES} bytes, not {size}"
+            )));
+        }
+        let blob_id = file.id();
+        if self.images.get(&blob_id)?.is_none() {
+            if self.pending_images.len()? >= MAX_PENDING_IMAGES {
+                let waiting: Vec<String> = self.pending_images.entries()?.map(|(k, _)| k).collect();
+                for key in waiting {
+                    let _ = self.pending_images.remove(&key)?;
+                }
+            }
+            self.pending_images.insert(blob_id.clone(), file)?;
+        }
+        Ok(ImageSent { blob_id, size })
+    }
+
+    /// The bytes of an image on a message (or one sent and not on a message
+    /// yet), streamed. Anyone who reads the feed reads its images.
+    #[app::view]
+    #[app::answers_stream]
+    pub fn image_bytes(&self, blob_id: String) -> app::Result<()> {
+        let file = match self.images.get(&blob_id)? {
+            Some(file) => Some(file),
+            None => self.pending_images.get(&blob_id)?,
+        };
+        let Some(file) = file else {
+            return Err(invalid(format!("the feed holds no image {blob_id}")));
+        };
+        app::stream(&[files::StreamPart { file, range: None }])
     }
 
     /// Answer one question your agent asked, from its buttons: `text` is the

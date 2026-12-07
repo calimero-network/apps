@@ -1,5 +1,5 @@
 // An image block's picture. The bytes are read through the folder's docs
-// context, so the node can find them on a peer, and checked again on the way
+// instance (its `image` view), and checked again on the way
 // in: a member writing to the contract directly can name any blob.
 
 import { useCallback, useEffect, useState } from 'react';

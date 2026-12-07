@@ -16,6 +16,14 @@ export const AUTH_WINDOW = { width: 460, height: 720 } as const;
  */
 export const CREATE_WINDOW = { width: 720, height: 760 } as const;
 
+/**
+ * Creating a workspace when already signed in: the page shows only a title, a
+ * line and two buttons, so the window is just that tall. It stays wider than
+ * 640 px (inside, on every platform's window frame) so the node's approval
+ * still opens in a window of its own.
+ */
+export const CREATE_SIGNED_IN_WINDOW = { width: 680, height: 420 } as const;
+
 type Tabs = Pick<typeof chrome.tabs, "onUpdated">;
 type Windows = Pick<typeof chrome.windows, "create" | "remove" | "onRemoved" | "getLastFocused"> &
   Partial<Pick<typeof chrome.windows, "update">>;

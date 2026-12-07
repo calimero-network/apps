@@ -3,10 +3,13 @@ import type { ActionView, Insights, PersonInsight } from "./generated/client";
 import type { Analyze } from "./useAnalyze";
 import { formatShare, type SpeakerStats, type TalkStats } from "./lib/stats";
 import { assignedTo, TONE_GROUPS, type Tone } from "./lib/insights";
-import { EMOTION_MODEL } from "./ai/insightsProtocol";
+import { EMOTION_MODEL, WRITERS, pickWriter } from "./ai/insightsProtocol";
 import { formatClock, formatWhen } from "./lib/transcript";
 import { speakerColor } from "./lib/playback";
-import { Icon } from "./ui";
+import { aiFailureNotice, CLOUD_AI_READY, getAnalyzeWith, setAnalyzeWith, type AnalyzeWith } from "./lib/analyzeWith";
+import { BuyCreditsLink } from "./PlanCredits";
+import { Callout, Icon } from "./ui";
+import { useModelConsent, type MissingModels } from "./useModelConsent";
 import "./people.css";
 
 const TONE_NAMES: Record<Tone, string> = {
@@ -30,10 +33,17 @@ const PHASE_TEXT: Record<Analyze["phase"], string> = {
   error: "",
 };
 
+/** What each choice of model does with the transcript, as the Analyze card says it. */
+const ENGINE_NOTE: Record<AnalyzeWith, string> = {
+  local: `Runs on this laptop: an emotion model of about ${EMOTION_MODEL.sizeMb} MB is downloaded once, and the transcript stays here.`,
+  cloud:
+    "The meeting's transcript is sent to Cloud AI, where a model writes each person's insights, the summary and the action items. The results are saved in this workspace.",
+};
+
 /**
  * Who was in the meeting and how they came across: per person, the tone, the
  * strongest emotions, a profile, their key points and their action items.
- * Without saved insights it offers to work them out on this laptop.
+ * Without saved insights it offers to work them out, with a local model or Cloud AI.
  */
 export function PeopleCard({
   insights,
@@ -43,6 +53,7 @@ export function PeopleCard({
   canAnalyze,
   analyze,
   onSeek,
+  modelsMissing,
 }: {
   insights: Insights | null;
   stats: TalkStats;
@@ -51,6 +62,8 @@ export function PeopleCard({
   canAnalyze: boolean;
   analyze: Analyze;
   onSeek?: (ms: number) => void;
+  /** Which models still need downloading (lib/storedModels.ts); a test passes its own. */
+  modelsMissing?: MissingModels;
 }) {
   const byLabel = useMemo(() => new Map((insights?.people ?? []).map((p) => [p.label, p])), [insights]);
   // People the stats know, then any the insights name that no longer speak.
@@ -65,12 +78,21 @@ export function PeopleCard({
   }, [stats, insights, byLabel]);
 
   const busy = analyze.phase !== "idle" && analyze.phase !== "done" && analyze.phase !== "error";
+  // Which model Analyze uses, kept per account in this browser.
+  const [engine, setEngine] = useState<AnalyzeWith>(getAnalyzeWith);
+  const choose = (next: AnalyzeWith) => {
+    setEngine(next);
+    setAnalyzeWith(next);
+  };
 
   if (!people.length && !canAnalyze) return null;
 
   return (
     <section className="card people-card" aria-labelledby="people-title">
       <div className="card-head">
+        <span className="section-icon violet" aria-hidden="true">
+          <Icon name="users" size={14} />
+        </span>
         <h2 id="people-title">People</h2>
         {insights && (
           <span className="dim people-updated">
@@ -83,13 +105,11 @@ export function PeopleCard({
       {!insights && !busy && (
         <p className="empty people-intro">
           See each person&rsquo;s tone, a short profile and the points they made.
-          {canAnalyze
-            ? ` It runs on this laptop: an emotion model of about ${EMOTION_MODEL.sizeMb} MB is downloaded once, and the transcript stays here.`
-            : " The meeting's recorder can analyze it."}
+          {!canAnalyze && " The meeting's recorder can analyze it."}
         </p>
       )}
 
-      {canAnalyze && <AnalyzeControls analyze={analyze} again={!!insights} busy={busy} />}
+      {canAnalyze && <AnalyzeControls analyze={analyze} again={!!insights} busy={busy} engine={engine} onEngine={choose} modelsMissing={modelsMissing} />}
 
       {people.length > 0 && <PeopleTabs people={people} stats={stats} actions={actions} displayName={displayName} onSeek={onSeek} />}
     </section>
@@ -191,16 +211,50 @@ function PeopleTabs({
   );
 }
 
-function AnalyzeControls({ analyze, again, busy }: { analyze: Analyze; again: boolean; busy: boolean }) {
+function AnalyzeControls({
+  analyze,
+  again,
+  busy,
+  engine,
+  onEngine,
+  modelsMissing,
+}: {
+  analyze: Analyze;
+  again: boolean;
+  busy: boolean;
+  engine: AnalyzeWith;
+  onEngine: (engine: AnalyzeWith) => void;
+  modelsMissing?: MissingModels;
+}) {
   const [useLlm, setUseLlm] = useState(false);
+  const consent = useModelConsent(modelsMissing);
+  /** On this laptop, the models a run downloads are approved first; Cloud AI downloads nothing. */
+  const start = async () => {
+    const opts = { useLlm: engine === "local" && useLlm, engine };
+    if (engine === "local") {
+      const repos: string[] = [EMOTION_MODEL.repo];
+      if (opts.useLlm && analyze.canWrite) repos.push(WRITERS[pickWriter((navigator as { deviceMemory?: number }).deviceMemory)].repo);
+      if (!(await consent.confirm(repos))) return;
+    }
+    void analyze.run(opts);
+  };
+  const notice = analyze.phase === "error" && analyze.message ? aiFailureNotice(analyze.message) : null;
   if (busy) {
     const pct = Math.round(analyze.fraction * 100);
+    const cloudAi = analyze.engine === "cloud";
+    const text = cloudAi
+      ? "Cloud AI is writing"
+      : analyze.phase === "model"
+        ? analyze.modelCached
+          ? "Loading the emotion model"
+          : `Downloading the emotion model (${EMOTION_MODEL.sizeMb} MB, once)`
+        : PHASE_TEXT[analyze.phase];
     return (
       <div className="analyze-progress" role="status" aria-live="polite">
         <div className="analyze-progress-row">
           <span>
-            {PHASE_TEXT[analyze.phase]}
-            {analyze.phase !== "saving" ? ` · ${pct}%` : "…"}
+            {text}
+            {analyze.phase !== "saving" && !cloudAi ? ` · ${pct}%` : "…"}
           </span>
           <button type="button" className="btn small ghost" onClick={analyze.cancel}>
             Cancel
@@ -209,34 +263,76 @@ function AnalyzeControls({ analyze, again, busy }: { analyze: Analyze; again: bo
         <div
           className="analyze-bar"
           role="progressbar"
-          aria-label={PHASE_TEXT[analyze.phase]}
+          aria-label={text}
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={pct}
         >
           <span style={{ width: `${pct}%` }} />
         </div>
+        {consent.dialog}
       </div>
     );
   }
   return (
-    <div className="analyze-controls">
-      <button type="button" className={`btn small${again ? " ghost" : " primary"}`} onClick={() => void analyze.run({ useLlm })}>
-        <Icon name="wave" size={14} /> {again ? "Re-analyze" : "Analyze"}
-      </button>
-      {analyze.canWrite && (
-        <label className="analyze-llm">
-          <input type="checkbox" checked={useLlm} onChange={(e) => setUseLlm(e.target.checked)} />
-          Write profiles with Smart notes model
-        </label>
-      )}
-      {analyze.phase === "done" && !analyze.message && <span className="dim">Saved for everyone in the workspace.</span>}
-      {analyze.message && (
-        <span className={analyze.phase === "error" ? "err" : "dim"} role={analyze.phase === "error" ? "alert" : undefined}>
-          {analyze.message}
+    <>
+      <div className="analyze-with">
+        <span className="dim" id="analyze-with-label">
+          Model
         </span>
+        <div className="segmented" role="radiogroup" aria-labelledby="analyze-with-label">
+          {(["local", "cloud"] as const).map((v) => (
+            <button
+              key={v}
+              type="button"
+              role="radio"
+              aria-checked={engine === v}
+              className={engine === v ? "active" : ""}
+              disabled={v === "cloud" && !CLOUD_AI_READY}
+              title={v === "cloud" && !CLOUD_AI_READY ? "Cloud AI is coming soon" : undefined}
+              onClick={() => onEngine(v)}
+            >
+              <Icon name={v === "local" ? "monitor" : "sparkle"} size={12} /> {v === "local" ? "Local model" : "Cloud AI"}
+              {v === "cloud" && !CLOUD_AI_READY && <span className="soon-tag">Coming soon</span>}
+            </button>
+          ))}
+        </div>
+      </div>
+      <p className="dim analyze-note" data-testid="analyze-note">
+        {ENGINE_NOTE[engine]}
+      </p>
+      <div className="analyze-controls">
+        <button type="button" className={`btn small${again ? " ghost" : " primary"}`} onClick={() => void start()}>
+          <Icon name="wave" size={14} /> {again ? "Re-analyze" : "Analyze"}
+        </button>
+        {engine === "local" && analyze.canWrite && (
+          <label className="analyze-llm">
+            <input type="checkbox" checked={useLlm} onChange={(e) => setUseLlm(e.target.checked)} />
+            Write profiles with Smart notes model
+          </label>
+        )}
+        {analyze.phase === "done" && !analyze.message && <span className="dim">Saved for everyone in the workspace.</span>}
+        {analyze.message && !notice && (
+          <span className={analyze.phase === "error" ? "err" : "dim"} role={analyze.phase === "error" ? "alert" : undefined}>
+            {analyze.message}
+          </span>
+        )}
+      </div>
+      {analyze.message && notice && (
+        <Callout
+          title={notice.title}
+          hint={
+            <>
+              {notice.hint} {notice.buyCredits && <BuyCreditsLink />}
+            </>
+          }
+          role="alert"
+        >
+          {analyze.message.replace(/\s*The local model still works\.$/, "")}
+        </Callout>
       )}
-    </div>
+      {consent.dialog}
+    </>
   );
 }
 

@@ -43,6 +43,9 @@ export function SpeakersCard({
   return (
     <section className="card talk-card" aria-labelledby="talk-title">
       <div className="card-head">
+        <span className="section-icon blue" aria-hidden="true">
+          <Icon name="wave" size={14} />
+        </span>
         <h2 id="talk-title">Talk time</h2>
         <span className="dim">{formatDuration(stats.totalTalkMs)} of speech</span>
       </div>

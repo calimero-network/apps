@@ -1,0 +1,85 @@
+/* The "Download a model to this browser?" dialog. Tokens from index.css, so it follows light and dark. */
+
+.model-dl-dialog {
+  width: min(440px, calc(100vw - 32px));
+}
+.model-dl-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--sunken);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+.model-dl-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  overflow: hidden;
+}
+.model-dl-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+}
+.model-dl-item + .model-dl-item {
+  border-top: 1px solid var(--border);
+}
+.model-dl-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.model-dl-name {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+}
+.model-dl-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--text-dim);
+  text-decoration: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.model-dl-link:hover {
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.model-dl-link:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.model-dl-link svg {
+  flex: none;
+}
+.model-dl-size {
+  flex: none;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-dim);
+}
+.model-dl-total {
+  background: var(--sunken);
+}
+.model-dl-total .model-dl-name {
+  flex: 1;
+}
+.model-dl-total .model-dl-size {
+  color: var(--text);
+  font-weight: 500;
+}

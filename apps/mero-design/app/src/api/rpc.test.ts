@@ -166,19 +166,23 @@ describe("teams and boards", () => {
 });
 
 describe("blobs", () => {
-  it("uploads to the board's instance and keeps the hex id", async () => {
-    const upload = vi.fn().mockResolvedValue({ blobId: "base58", id: "ab".repeat(32), size: 3 });
-    bind({ uploadBlob: upload });
+  it("sends the bytes as the body of the contract's uploadBlob and keeps the hex id", async () => {
+    const callWithBody = vi.fn().mockResolvedValue({ index: 3, result: "ab".repeat(32), events: [] });
+    bind({ callWithBody });
     expect(await uploadBlob(new Uint8Array([1, 2, 3]), "board-1")).toEqual({ blobId: "ab".repeat(32) });
-    expect(upload).toHaveBeenCalledWith("board-1", new Uint8Array([1, 2, 3]));
+    expect(callWithBody).toHaveBeenCalledWith("board-1", "uploadBlob", {}, new Uint8Array([1, 2, 3]));
     await expect(uploadBlob(new Uint8Array(), "")).rejects.toThrow(/board's id/);
   });
 
-  it("downloads from the board's instance", async () => {
-    const download = vi.fn().mockResolvedValue(new Uint8Array([7, 8]));
-    bind({ downloadBlob: download });
+  it("reads the file back whole through the contract's blob stream", async () => {
+    const viewStream = vi.fn(async function* () {
+      yield new Uint8Array([7, 8]);
+      yield new Uint8Array([9]);
+      return { size: 3, sha256: "" };
+    });
+    bind({ viewStream });
     const buf = await getBlob("cd".repeat(32), "board-1");
-    expect(new Uint8Array(buf)).toEqual(new Uint8Array([7, 8]));
-    expect(download).toHaveBeenCalledWith("board-1", "cd".repeat(32));
+    expect(new Uint8Array(buf)).toEqual(new Uint8Array([7, 8, 9]));
+    expect(viewStream).toHaveBeenCalledWith("board-1", "blob", { id: "cd".repeat(32) });
   });
 });

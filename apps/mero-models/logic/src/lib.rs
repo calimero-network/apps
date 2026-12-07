@@ -15,28 +15,34 @@
 //! version stamp, always moved past the stored value (see [`stamp`]): it is
 //! what lets a client tell a changed mesh from one it already holds.
 //!
-//! **Heavy data lives in blobs; state holds references.** A production mesh is
-//! hundreds of thousands of vertices and a texture is megabytes, far more than
-//! belongs in a stored record. So the vertices and the pixels are the app's
-//! own blobs (`POST /apps/{app}/blobs`), and state holds a small [`MeshRef`]
-//! or [`TextureRef`]: the blob id, its size and what is in it. Moving an
-//! object never touches its mesh; replacing a mesh is one new blob and one
-//! small record. Stored rows hold the id as a [`BlobRef`], core's typed
-//! reference, so a node that tracks blob references keeps every blob a row
-//! names (see `src/blob.rs`).
+//! **Heavy data lives in the app's files; state holds references.** A
+//! production mesh is hundreds of thousands of vertices and a texture is
+//! megabytes, far more than belongs in a stored record. So the vertices and the
+//! pixels are the app's own files, sent with `putPart` (the call's byte body,
+//! at most [`MAX_PART_BYTES`], 16 MiB), and state holds a small [`MeshRef`] or
+//! [`TextureRef`]: the file id, its size and what is in it. Moving an object
+//! never touches its mesh; replacing a mesh is new parts and one small record.
+//! Stored rows hold each part as a [`BlobRef`], core's typed reference, so the
+//! node keeps every file a row names. `readBlob` streams one back.
 //!
-//! **One blob is at most [`MAX_BLOB_BYTES`] (47.25 MiB).** A blob reaches the
-//! other nodes base64-encoded inside one sealed request of at most 64 MiB, with
-//! 1 MiB kept for the rest (core's `node::MAX_BLOB_BYTES`). v1 allowed 512 MiB.
-//! The mesh format is deflated (about 10 to 20 bytes a vertex for a typical
-//! scan or sculpt), so a mesh of a few million vertices fits; one that does
-//! not is refused when it is saved, and the editor says so before uploading.
+//! **A file id is its parts' ids joined by `+`.** A mesh or texture of at most
+//! 16 MiB is one part, and its id is the SHA-256 of its bytes (64 lowercase hex
+//! digits), as before rc.41. A larger one is sent in up to [`MAX_PARTS`] parts,
+//! in order, and named by their ids joined by `+`; `readBlob` streams the parts
+//! as one file. Either way an id names exactly one content, so clients cache by
+//! it.
+//!
+//! **One mesh or texture is at most [`MAX_BLOB_BYTES`] (47.25 MiB).** v1
+//! allowed 512 MiB. The mesh format is deflated (about 10 to 20 bytes a vertex
+//! for a typical scan or sculpt), so a mesh of a few million vertices fits; one
+//! that does not is refused when it is saved, and the editor says so before
+//! uploading.
 //!
 //! **Every version is kept.** Each mesh or texture write also adds a
 //! [`VersionRecord`] to `history`, keyed by asset and a per-asset sequence
 //! number, so any earlier version can be listed and restored. Restoring is
-//! writing the old blob id again; a history row is a reference too, so the
-//! blob of every version listed is still there to restore.
+//! writing the old file id again; a history row is a reference too, so the
+//! file of every version listed is still there to restore.
 //!
 //! **Check-out locks are coordination.** An editor checks an asset out; while
 //! the lock is live, every write to it by anyone else is refused. Locks expire,
@@ -66,16 +72,15 @@
 //! decimal string, the error shape, event payloads) is listed in
 //! `apps/mero-models/README.md`, "What changed in the port".
 
-mod blob;
-
 use std::collections::{BTreeMap, BTreeSet};
 
+use calimero_sdk::files;
 use calimero_sdk::prelude::*;
 use calimero_sdk::OrgRole;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-pub use blob::BlobRef;
+pub use calimero_sdk::BlobRef;
 
 // ── Limits ────────────────────────────────────────────────────────────────────
 
@@ -94,11 +99,20 @@ pub const MAX_VERTICES: u32 = 4_000_000;
 /// Triangles one mesh may carry.
 pub const MAX_TRIANGLES: u32 = 8_000_000;
 
-/// The largest blob a mesh or texture may name, in bytes: 47.25 MiB, the
-/// largest blob a node keeps (core's `node::MAX_BLOB_BYTES`,
-/// `(64 MiB − 1 MiB) / 4 × 3`: a blob travels base64-encoded inside one sealed
-/// request). A reference to anything larger names a blob no upload produced.
+/// The largest mesh or texture, in bytes: 47.25 MiB, the largest blob a node
+/// kept before rc.41 (`(64 MiB − 1 MiB) / 4 × 3`), kept so every scene saved
+/// before stays valid and the editor's limit does not move.
 pub const MAX_BLOB_BYTES: u64 = 49_545_216;
+
+/// The largest part `putPart` takes: a call's byte body, 16 MiB.
+pub const MAX_PART_BYTES: u64 = 16 * 1024 * 1024;
+
+/// The most parts one mesh or texture is sent in (4 × 16 MiB ≥ 47.25 MiB).
+pub const MAX_PARTS: usize = 4;
+
+/// Parts one account may have sent and not yet used in a mesh or texture.
+/// Past it, `putPart` forgets the account's unused parts first.
+pub const MAX_PENDING_PARTS: u32 = 32;
 
 /// The largest texture side, in pixels.
 pub const MAX_TEXTURE_SIDE: u32 = 16_384;
@@ -236,9 +250,10 @@ pub struct SceneObject {
 pub struct MeshRef {
     /// The object this is the shape of.
     pub id: String,
-    /// The blob, as the 64-character lowercase hex id the upload answered.
+    /// The file: the 64-character lowercase hex id `putPart` answered, or the
+    /// ids of its parts (at most [`MAX_PARTS`]) in order, joined by `+`.
     pub blob_id: String,
-    /// The blob's length in bytes, at most [`MAX_BLOB_BYTES`].
+    /// The file's length in bytes, at most [`MAX_BLOB_BYTES`].
     pub size: u64,
     pub vertex_count: u32,
     pub triangle_count: u32,
@@ -260,7 +275,7 @@ pub struct TextureRef {
     /// Chosen by the caller; use a fresh UUID.
     pub id: String,
     pub name: String,
-    /// The blob, as a 64-character lowercase hex id.
+    /// The file, as for [`MeshRef::blob_id`].
     pub blob_id: String,
     pub size: u64,
     pub width: u32,
@@ -284,8 +299,11 @@ pub struct VersionRecord {
     pub asset_id: String,
     /// `mesh` or `texture`.
     pub kind: String,
-    /// A reference, so the blob of every listed version is kept.
+    /// A reference, so the file of every listed version is kept.
     pub blob: BlobRef,
+    /// The file's other parts, in order, when it was sent in more than one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub more: Vec<BlobRef>,
     pub size: u64,
     /// Vertices and triangles for a mesh; width and height for a texture.
     pub a: u32,
@@ -299,6 +317,9 @@ pub struct VersionRecord {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct MeshRow {
     pub blob: BlobRef,
+    /// The file's other parts, in order, when it was sent in more than one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub more: Vec<BlobRef>,
     pub size: u64,
     pub vertex_count: u32,
     pub triangle_count: u32,
@@ -313,6 +334,9 @@ pub struct MeshRow {
 pub struct TextureRow {
     pub name: String,
     pub blob: BlobRef,
+    /// The file's other parts, in order, when it was sent in more than one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub more: Vec<BlobRef>,
     pub size: u64,
     pub width: u32,
     pub height: u32,
@@ -442,6 +466,9 @@ pub struct MeroModels {
     members: UnorderedMap<String, Member>,
     /// Accounts an admin granted the editor role.
     editors: Set<String>,
+    /// Parts sent with `putPart` and not yet used, keyed `(account, part id)`:
+    /// the reference keeps the bytes until `putMesh` or `putTexture` takes them.
+    pending: UnorderedMap<(String, String), BlobRef>,
 }
 
 /// A typed failure: `422 APP_ERROR` with `{ code, fields }` on the wire. v1
@@ -654,28 +681,79 @@ impl MeroModels {
         let _ = self.history.clear()?;
         let _ = self.history_len.clear()?;
         let _ = self.locks.clear()?;
+        let _ = self.pending.clear()?;
         env::emit(Event::SceneCleared, Audience::All)?;
         Ok(())
     }
 
     // ── Meshes ────────────────────────────────────────────────────────────
 
-    /// Point a `mesh` object at a new blob of vertices, and record it as a new
-    /// version. Editors only. Upload the blob to the app first
-    /// (`POST /apps/{app}/blobs`); write the object before or with it — a mesh with
-    /// no object is stored but drawn by nobody. To restore an earlier version, write
-    /// its `blob_id` (from `listHistory`) again.
+    /// Keeps the call's byte body (1 byte to 16 MiB) as one part of a mesh or
+    /// texture and answers its id. Editors only. A file of at most 16 MiB is one
+    /// part, and this id is its `blob_id`; a larger one is sent in up to 4 parts,
+    /// and its `blob_id` is their ids, in order, joined by `+`. The part is kept
+    /// until `putMesh` or `putTexture` names it; an account holds at most 32
+    /// unused parts, and past that its older ones are forgotten.
+    #[app::accepts_body]
+    pub fn put_part(&mut self) -> app::Result<String> {
+        self.require_editor()?;
+        let Some(part) = files::body() else {
+            return Err(invalid("send the part as the call's byte body"));
+        };
+        let size = files::info(&part).map_or(0, |i| i.size);
+        if size == 0 || size > MAX_PART_BYTES {
+            return Err(invalid(&format!(
+                "a part is 1 to {MAX_PART_BYTES} bytes, got {size}"
+            )));
+        }
+        let caller = me()?;
+        let mine = self.pending.prefix(
+            &[KeyPart::Str(caller.clone())],
+            FindOpts::default().limit(MAX_PENDING_PARTS),
+        )?;
+        if mine.items.len() >= MAX_PENDING_PARTS as usize {
+            for (key, _) in mine.items {
+                let _ = self.pending.remove(&key)?;
+            }
+        }
+        let id = part.id();
+        let _ = self.pending.insert(&(caller, id.clone()), &part)?;
+        Ok(id)
+    }
+
+    /// The file `blobId` names (a mesh's or a texture's, current or in the
+    /// history), streamed as one: its parts in order. Everyone the scene reaches.
+    #[app::view]
+    #[app::answers_stream]
+    pub fn read_blob(&self, blob_id: String) -> app::Result<()> {
+        let _ = me()?;
+        let (first, more) = require_blob(&blob_id)?;
+        require_held(first, &more)?;
+        let parts: Vec<files::StreamPart> = std::iter::once(first)
+            .chain(more)
+            .map(|file| files::StreamPart { file, range: None })
+            .collect();
+        app::stream(&parts)
+    }
+
+    /// Point a `mesh` object at a new file of vertices, and record it as a new
+    /// version. Editors only. Send the file with `putPart` first; write the object
+    /// before or with it — a mesh with no object is stored but drawn by nobody. To
+    /// restore an earlier version, write its `blob_id` (from `listHistory`) again.
     ///
     /// `mesh.author` and `mesh.updated_at` are set by the contract. At most
     /// 4,000,000 vertices, 8,000,000 triangles and 47.25 MiB (`Invalid`);
     /// `Locked` when the mesh is checked out by someone else. Emits `MeshChanged`.
     pub fn put_mesh(&mut self, mesh: MeshRef, now: u64) -> app::Result<()> {
         self.require_editor()?;
-        let blob = validate_mesh_ref(&mesh)?;
+        let (blob, more) = validate_mesh_ref(&mesh)?;
         self.require_unlocked(std::iter::once(mesh.id.as_str()), now)?;
+        require_held(blob, &more)?;
+        self.take_pending(blob, &more)?;
         let stored = self.meshes.get(&mesh.id)?.map(|m| m.updated_at);
         let row = MeshRow {
             blob,
+            more: more.clone(),
             size: mesh.size,
             vertex_count: mesh.vertex_count,
             triangle_count: mesh.triangle_count,
@@ -688,6 +766,7 @@ impl MeroModels {
             asset_id: mesh.id.clone(),
             kind: "mesh".to_owned(),
             blob,
+            more,
             size: row.size,
             a: row.vertex_count,
             b: row.triangle_count,
@@ -701,7 +780,7 @@ impl MeroModels {
     }
 
     /// Every mesh's current reference, ordered by id. A client compares each
-    /// `blob_id` with what it holds and downloads only the blobs it lacks.
+    /// `blob_id` with what it holds and reads (`readBlob`) only the files it lacks.
     #[app::view]
     pub fn list_meshes(&self) -> app::Result<Vec<MeshRef>> {
         // Keys are read in order, so this is ordered by id.
@@ -709,7 +788,7 @@ impl MeroModels {
             .into_iter()
             .map(|(id, r)| MeshRef {
                 id,
-                blob_id: r.blob.id(),
+                blob_id: file_id(&r.blob, &r.more),
                 size: r.size,
                 vertex_count: r.vertex_count,
                 triangle_count: r.triangle_count,
@@ -724,17 +803,18 @@ impl MeroModels {
     // ── Textures ──────────────────────────────────────────────────────────
 
     /// Add a texture, or point an existing one at a new image, and record it as a
-    /// new version. Editors only. Upload the image blob first. `texture.author` and
+    /// new version. Editors only. Send the image with `putPart` first. `texture.author` and
     /// `texture.updated_at` are set by the contract.
     ///
-    /// `Invalid` when the scene already holds 1,000 textures, the blob id is not 64
-    /// lowercase hex characters, the mime type or colour space is not one this app
+    /// `Invalid` when the scene already holds 1,000 textures, the file id is not 64
+    /// lowercase hex characters (or up to 4 such ids joined by `+`) of parts the
+    /// app holds, the mime type or colour space is not one this app
     /// knows, a side is over 16,384 pixels or the blob over 47.25 MiB; `Locked`
     /// when the texture is checked out by someone else. Emits `TextureChanged`.
     pub fn put_texture(&mut self, texture: TextureRef, now: u64) -> app::Result<()> {
         self.require_editor()?;
         let mut texture = texture;
-        let blob = validate_texture_ref(&mut texture)?;
+        let (blob, more) = validate_texture_ref(&mut texture)?;
         self.require_unlocked(std::iter::once(texture.id.as_str()), now)?;
         let stored = self.textures.get(&texture.id)?.map(|t| t.updated_at);
         if stored.is_none() && self.textures.len()? >= MAX_TEXTURES {
@@ -742,9 +822,12 @@ impl MeroModels {
                 "a scene holds at most {MAX_TEXTURES} textures"
             )));
         }
+        require_held(blob, &more)?;
+        self.take_pending(blob, &more)?;
         let row = TextureRow {
             name: texture.name,
             blob,
+            more: more.clone(),
             size: texture.size,
             width: texture.width,
             height: texture.height,
@@ -758,6 +841,7 @@ impl MeroModels {
             asset_id: texture.id.clone(),
             kind: "texture".to_owned(),
             blob,
+            more,
             size: row.size,
             a: row.width,
             b: row.height,
@@ -778,7 +862,7 @@ impl MeroModels {
             .map(|(id, t)| TextureRef {
                 id,
                 name: t.name,
-                blob_id: t.blob.id(),
+                blob_id: file_id(&t.blob, &t.more),
                 size: t.size,
                 width: t.width,
                 height: t.height,
@@ -815,8 +899,8 @@ impl MeroModels {
     #[app::view]
     pub fn list_history(&self, asset_id: String) -> app::Result<Vec<VersionView>> {
         let current = match self.meshes.get(&asset_id)? {
-            Some(m) => Some(m.blob),
-            None => self.textures.get(&asset_id)?.map(|t| t.blob),
+            Some(m) => Some((m.blob, m.more)),
+            None => self.textures.get(&asset_id)?.map(|t| (t.blob, t.more)),
         };
         let page = self.history.prefix(
             &[KeyPart::Str(asset_id)],
@@ -824,7 +908,11 @@ impl MeroModels {
         )?;
         let mut rows = page.items;
         rows.reverse();
-        let last = rows.iter().rposition(|(_, r)| Some(r.blob) == current);
+        let last = rows.iter().rposition(|(_, r)| {
+            current
+                .as_ref()
+                .is_some_and(|(blob, more)| r.blob == *blob && r.more == *more)
+        });
         Ok(rows
             .into_iter()
             .enumerate()
@@ -832,7 +920,7 @@ impl MeroModels {
                 number: u32::try_from(number).unwrap_or(u32::MAX),
                 kind: r.kind,
                 current: Some(i) == last,
-                blob_id: r.blob.id(),
+                blob_id: file_id(&r.blob, &r.more),
                 size: r.size,
                 a: r.a,
                 b: r.b,
@@ -1034,6 +1122,15 @@ impl MeroModels {
 
     fn environment_or_default(&self) -> app::Result<Environment> {
         Ok(self.environment.get()?.unwrap_or_else(default_environment))
+    }
+
+    /// Forgets the caller's unused parts that `blob` and `more` now hold in a row.
+    fn take_pending(&mut self, blob: BlobRef, more: &[BlobRef]) -> app::Result<()> {
+        let caller = me()?;
+        for part in std::iter::once(&blob).chain(more) {
+            let _ = self.pending.remove(&(caller.clone(), part.id()))?;
+        }
+        Ok(())
     }
 
     /// Add one version to an asset's history, numbered after the last.
@@ -1297,13 +1394,53 @@ fn validate_object(mut obj: SceneObject) -> app::Result<SceneObject> {
     Ok(obj)
 }
 
-/// A 64-character lowercase hex blob id, the form an upload answers as `id`.
-fn require_blob(blob_id: &str) -> app::Result<BlobRef> {
-    BlobRef::parse(blob_id).ok_or_else(|| {
-        invalid(&format!(
-            "{blob_id:?} is not a blob id — expected 64 lowercase hex characters"
-        ))
-    })
+/// A file id: one 64-character lowercase hex part id (what `putPart` answers),
+/// or up to [`MAX_PARTS`] of them joined by `+`. The first part, then the rest.
+fn require_blob(blob_id: &str) -> app::Result<(BlobRef, Vec<BlobRef>)> {
+    let bad = || {
+        if blob_id.contains('+') {
+            invalid(&format!(
+                "{blob_id:?} is not a file id — expected 1 to {MAX_PARTS} blob ids joined by \"+\""
+            ))
+        } else {
+            invalid(&format!(
+                "{blob_id:?} is not a blob id — expected 64 lowercase hex characters"
+            ))
+        }
+    };
+    let parts: Vec<BlobRef> = blob_id
+        .split('+')
+        .map(BlobRef::parse)
+        .collect::<Option<_>>()
+        .ok_or_else(bad)?;
+    if parts.len() > MAX_PARTS {
+        return Err(bad());
+    }
+    let mut parts = parts.into_iter();
+    let first = parts.next().ok_or_else(bad)?;
+    Ok((first, parts.collect()))
+}
+
+/// The id a client sees for a stored file: its parts' ids joined by `+`.
+fn file_id(blob: &BlobRef, more: &[BlobRef]) -> String {
+    std::iter::once(blob)
+        .chain(more)
+        .map(BlobRef::id)
+        .collect::<Vec<_>>()
+        .join("+")
+}
+
+/// `Invalid` unless the app holds every part (sent with `putPart`, or named by a row).
+fn require_held(blob: BlobRef, more: &[BlobRef]) -> app::Result<()> {
+    for part in std::iter::once(&blob).chain(more) {
+        if files::info(part).is_none() {
+            return Err(invalid(&format!(
+                "the app holds no part {}; send it with putPart first",
+                part.id()
+            )));
+        }
+    }
+    Ok(())
 }
 
 fn require_blob_size(what: &str, size: u64) -> app::Result<()> {
@@ -1315,7 +1452,7 @@ fn require_blob_size(what: &str, size: u64) -> app::Result<()> {
     Ok(())
 }
 
-fn validate_mesh_ref(mesh: &MeshRef) -> app::Result<BlobRef> {
+fn validate_mesh_ref(mesh: &MeshRef) -> app::Result<(BlobRef, Vec<BlobRef>)> {
     if mesh.id.is_empty() || mesh.id.len() > 64 {
         return Err(invalid("a mesh id is 1 to 64 characters"));
     }
@@ -1336,7 +1473,7 @@ fn validate_mesh_ref(mesh: &MeshRef) -> app::Result<BlobRef> {
     Ok(blob)
 }
 
-fn validate_texture_ref(texture: &mut TextureRef) -> app::Result<BlobRef> {
+fn validate_texture_ref(texture: &mut TextureRef) -> app::Result<(BlobRef, Vec<BlobRef>)> {
     if texture.id.is_empty() || texture.id.len() > 64 {
         return Err(invalid("a texture id is 1 to 64 characters"));
     }

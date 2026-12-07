@@ -32,6 +32,20 @@
   --danger: #b91c1c;
   --danger-soft: #fef2f2;
   --danger-line: #fecaca;
+  --warn: #8a4b00;
+  --warn-icon: #c2680a;
+  --warn-soft: #fff7ea;
+  --warn-line: #f5dcb0;
+  /* Text on a danger fill: white on the deep light-theme red. */
+  --on-danger: #ffffff;
+  /* Charts (charts.css): hairline grid, lane track, the single pace series,
+     and the diverging tone pair with its grey midpoint. */
+  --chart-grid: #efece6;
+  --chart-track: #f3f1ec;
+  --chart-pace: #6b6b75;
+  --chart-pos: #257de0;
+  --chart-mid: #d6d2c9;
+  --chart-neg: #ec4647;
   --focus: var(--coral);
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --shadow-sm: 0 1px 2px rgba(17, 17, 19, 0.04);
@@ -107,6 +121,17 @@
   --danger: #fca5a5;
   --danger-soft: #2a1215;
   --danger-line: #4c1d22;
+  --warn: #f5c98a;
+  --warn-icon: #f0a948;
+  --warn-soft: #261b0c;
+  --warn-line: #4a3414;
+  --on-danger: #1a0a0c;
+  --chart-grid: #232328;
+  --chart-track: #1f1f24;
+  --chart-pace: #9a9aa3;
+  --chart-pos: #338ced;
+  --chart-mid: #4a4a52;
+  --chart-neg: #eb6263;
   --shadow-sm: none;
   --shadow-float: 0 16px 40px -12px rgba(0, 0, 0, 0.6), 0 0 0 1px var(--border);
   --glass-tint: #f4f3f0;
@@ -132,6 +157,17 @@
     --danger: #fca5a5;
     --danger-soft: #2a1215;
     --danger-line: #4c1d22;
+    --warn: #f5c98a;
+    --warn-icon: #f0a948;
+    --warn-soft: #261b0c;
+    --warn-line: #4a3414;
+    --on-danger: #1a0a0c;
+    --chart-grid: #232328;
+    --chart-track: #1f1f24;
+    --chart-pace: #9a9aa3;
+    --chart-pos: #338ced;
+    --chart-mid: #4a4a52;
+    --chart-neg: #eb6263;
     --shadow-sm: none;
     --shadow-float:
       0 16px 40px -12px rgba(0, 0, 0, 0.6), 0 0 0 1px var(--border);
@@ -300,11 +336,56 @@ a:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
-input[type="checkbox"],
-input[type="radio"] {
+input[type="checkbox"] {
   flex: none;
   height: auto;
   accent-color: var(--ink);
+}
+
+/* Radios: drawn by hand so they are always circles. The generic `input` rule
+   above adds side padding and a flex basis; with border-box sizing that
+   padding alone made a 16px radio wider than tall (an oval). Zero padding,
+   equal fixed sides and flex:none keep every radio round in any layout. */
+input[type="radio"] {
+  -webkit-appearance: none;
+  appearance: none;
+  box-sizing: border-box;
+  flex: none;
+  display: inline-grid;
+  place-content: center;
+  width: 16px;
+  height: 16px;
+  min-width: 16px;
+  min-height: 16px;
+  max-width: 16px;
+  max-height: 16px;
+  aspect-ratio: 1;
+  margin: 1px 0 0;
+  padding: 0;
+  border: 1.5px solid var(--border-strong);
+  border-radius: 50%;
+  background: var(--surface);
+  cursor: pointer;
+  transition:
+    border-color 0.15s,
+    background-color 0.15s,
+    box-shadow 0.15s;
+}
+input[type="radio"]:hover {
+  border-color: var(--faint);
+}
+input[type="radio"]:checked {
+  border-color: var(--coral);
+  background: var(--coral);
+  box-shadow: inset 0 0 0 3px var(--surface);
+}
+input[type="radio"]:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+input[type="radio"]:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 /* Selects: one look everywhere, the chevron drawn at the right edge. */
@@ -411,7 +492,7 @@ button.icon-button {
 }
 button.danger {
   background: var(--danger);
-  color: #fff;
+  color: var(--on-danger);
 }
 button.ghost.danger-text,
 .menu-item.danger-text {
@@ -474,13 +555,14 @@ button.ghost.danger-text,
 }
 .btn.danger {
   background: var(--danger);
-  color: #fff;
+  color: var(--on-danger);
   border-color: transparent;
 }
-/* Its own hover: the generic one would paint a near-white fill under white text. */
+/* Its own hover: the generic one would paint a near-white fill under the text.
+   Mixing toward the page text darkens in light and lightens in dark. */
 .btn.danger:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--danger) 82%, #000);
-  color: #fff;
+  background: color-mix(in srgb, var(--danger) 86%, var(--text));
+  color: var(--on-danger);
 }
 .btn.danger-ghost {
   background: var(--surface);
@@ -669,6 +751,23 @@ td.mono {
   background: none;
   color: var(--text);
 }
+.segmented button:disabled {
+  cursor: not-allowed;
+  color: var(--faint);
+}
+/* An option that is not available yet (Cloud AI). */
+.soon-tag {
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--sunken);
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+  font-size: 10.5px;
+  font-weight: 550;
+  line-height: 16px;
+  white-space: nowrap;
+}
 .segmented button.active {
   background: var(--surface);
   color: var(--text);
@@ -696,6 +795,58 @@ td.mono {
   color: var(--danger);
   font-size: 13px;
   margin: 8px 0;
+}
+
+/* Inline callout: an icon, a short title, the explanation, and what to do. */
+.callout {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  background: var(--sunken);
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.5;
+  max-width: 68ch;
+}
+.callout > .icon {
+  flex: none;
+  margin-top: 2px;
+}
+.callout-body {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.callout-title {
+  margin: 0 0 2px;
+  color: var(--text);
+  font-weight: 600;
+}
+.callout-text {
+  margin: 0;
+}
+.callout-hint {
+  margin: 6px 0 0;
+  color: var(--text-dim);
+  font-size: 12.5px;
+}
+.callout.warn {
+  border-color: var(--warn-line);
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+.callout.warn > .icon {
+  color: var(--warn-icon);
+}
+.callout.warn .callout-title {
+  color: var(--warn);
+}
+.callout.warn .callout-hint {
+  color: var(--warn);
+  opacity: 0.85;
 }
 .count {
   display: inline-grid;
@@ -1328,6 +1479,32 @@ dialog.dialog[open] {
   font-size: 18px;
   margin-bottom: 8px;
 }
+.handoff .row {
+  justify-content: center;
+}
+/* A window made for this one card (the extension's create window): the card is the window. */
+.centered:has(> .handoff.fit) {
+  padding: 0;
+}
+.handoff.fit {
+  max-width: none;
+  min-height: 100vh;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 4px;
+  padding: 24px;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  margin: 0;
+}
+.handoff.fit > p {
+  max-width: 44ch;
+}
+.handoff.fit .handoff-mark {
+  margin-bottom: 12px;
+}
 .handoff .dialog-body,
 .handoff form {
   text-align: left;
@@ -1370,6 +1547,10 @@ dialog.dialog[open] {
 .meeting-head .back {
   justify-self: start;
   margin-left: -8px;
+  color: var(--text-dim);
+}
+.profile-page > .back {
+  margin: 0 0 12px -8px;
   color: var(--text-dim);
 }
 .meeting-head-main {
@@ -1915,6 +2096,7 @@ mark {
   max-width: 760px;
   margin: 0 auto;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 40px;
   animation: install-rise 0.7s var(--ease-out) both;
 }
@@ -2055,6 +2237,188 @@ mark {
   }
 }
 
+/* Pricing page: two plans, then what buying unlocks, then the comparison. */
+.prose ul,
+.prose ol {
+  margin: 4px 0 12px;
+  padding-left: 22px;
+  max-width: 68ch;
+}
+.prose li + li {
+  margin-top: 6px;
+}
+.prose li strong {
+  color: var(--text);
+}
+.info.wide {
+  max-width: 960px;
+}
+.price-section {
+  display: grid;
+  gap: 16px;
+}
+.price-section > h2 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  text-align: center;
+}
+.unlocks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.unlock {
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--text-dim);
+}
+.unlock svg {
+  color: var(--coral);
+}
+.unlock h3 {
+  margin: 10px 0 4px;
+  text-transform: none;
+  letter-spacing: -0.01em;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+}
+.unlock p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.price-steps {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+}
+.price-steps li {
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.price-step-n {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--on-ink);
+  font-size: 13px;
+  font-weight: 700;
+}
+.price-steps p {
+  margin: 12px 0 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text-dim);
+}
+.price-foot {
+  margin: 4px 0 0;
+  text-align: center;
+  font-size: 13.5px;
+  color: var(--text-dim);
+}
+@media (max-width: 860px) {
+  .price-steps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 560px) {
+  .unlocks,
+  .price-steps {
+    grid-template-columns: 1fr;
+  }
+}
+.compare-wrap {
+  overflow-x: auto;
+  margin: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.compare {
+  width: 100%;
+  min-width: 460px;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.compare th,
+.compare td {
+  padding: 10px 14px;
+  text-align: left;
+  vertical-align: top;
+  border-top: 1px solid var(--border);
+}
+.compare thead th {
+  border-top: 0;
+  background: var(--sunken);
+  color: var(--text);
+  font-weight: 650;
+}
+.compare tbody th {
+  font-weight: 500;
+  color: var(--text);
+  width: 34%;
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: inherit;
+}
+.compare thead th {
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: inherit;
+}
+.info-tabs {
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.info-tabs a {
+  white-space: nowrap;
+}
+/* 404 */
+.notfound {
+  padding: 40px 0;
+}
+.notfound-code {
+  font-size: clamp(64px, 12vw, 120px);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.06em;
+  color: color-mix(in srgb, var(--coral) 70%, var(--text));
+}
+.notfound-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 24px;
+}
+@media (max-width: 640px) {
+  .compare {
+    min-width: 0;
+    font-size: 13px;
+  }
+  .compare th,
+  .compare td {
+    padding: 8px 10px;
+  }
+  .info-tabs a {
+    padding: 6px 12px;
+  }
+}
+
 /* "Close" / "Not now" under the sign-in panel: quiet gray text that darkens on hover, no button box. */
 button.text-close,
 .dialog-body > button.text-close {
@@ -2081,3 +2445,154 @@ button.text-close:hover:not(:disabled) {
   flex: none;
   width: 100%;
 }
+
+/* ── AI models stored in this browser (profile) ────────────────────────── */
+.stored-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+}
+.stored-list li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+}
+.stored-list li + li {
+  border-top: 1px solid var(--border);
+}
+.stored-name {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.stored-size {
+  font-variant-numeric: tabular-nums;
+}
+.stored-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.stored-total {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.stored-where {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: var(--r-lg);
+  background: var(--sunken);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.stored-where-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+}
+.stored-where-text {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.stored-where-text p {
+  margin: 0;
+}
+.stored-where-text code {
+  font-family: var(--mono);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.stored-path {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.stored-path code {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  background: var(--surface);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.stored-path .btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* An error that stays until dismissed (ErrorToast): bottom of the screen, above the page. */
+.error-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 60;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: min(560px, calc(100vw - 32px));
+  padding: 14px 14px 14px 16px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--danger) 30%, var(--border));
+  background: var(--surface);
+  box-shadow: var(--shadow-float);
+  animation: error-toast-in 180ms ease-out;
+}
+.error-toast-icon {
+  color: var(--danger);
+  flex: none;
+  margin-top: 1px;
+}
+.error-toast-body {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+}
+.error-toast-message {
+  margin: 4px 0 0;
+  max-height: 160px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--danger);
+}
+.error-toast-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+@keyframes error-toast-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 8px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .error-toast {
+    animation: none;
+  }
+}
+

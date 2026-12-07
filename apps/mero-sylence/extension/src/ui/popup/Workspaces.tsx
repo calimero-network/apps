@@ -22,23 +22,15 @@ export function Workspaces({ auth, onDone, canClose = false }: { auth: AuthState
     void load();
   }, [load]);
 
-  // Deleting: the workspace asked about, the name typed back, and whether it is underway.
-  const [deleting, setDeleting] = useState<Workspace | null>(null);
-  const [typed, setTyped] = useState("");
-  const [removing, setRemoving] = useState(false);
-  const remove = async () => {
-    if (!deleting || typed.trim() !== deleting.name.trim()) return;
-    setRemoving(true);
+  // Deleting takes the person's passkey on their node's own page, which only the
+  // web app can open: "Delete" opens the page on the workspace's delete dialog.
+  // Back here, the list (and the chosen workspace) is read again.
+  const remove = async (w: Workspace) => {
     setError(null);
     try {
-      await ask({ type: "deleteWorkspace", appId: deleting.appId });
-      setDeleting(null);
-      setTyped("");
-      await load();
+      await ask({ type: "openWebApp", appId: w.appId, action: "delete" });
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setRemoving(false);
     }
   };
 
@@ -179,52 +171,19 @@ export function Workspaces({ auth, onDone, canClose = false }: { auth: AuthState
               </span>
               <span className="tick">{auth.workspace?.appId === w.appId ? <CheckIcon size={16} /> : null}</span>
             </button>
-            <button
-              className="icon-btn ws-delete"
-              aria-label={`Delete ${w.name}`}
-              title="Delete workspace"
-              onClick={() => {
-                setDeleting(w);
-                setTyped("");
-              }}
-            >
-              <TrashIcon size={14} />
-            </button>
+            {auth.page && (
+              <button
+                className="icon-btn ws-delete"
+                aria-label={`Delete ${w.name}`}
+                title="Delete on the Sylence page"
+                onClick={() => void remove(w)}
+              >
+                <TrashIcon size={14} />
+              </button>
+            )}
             </div>
           ))}
         </div>
-      )}
-      {deleting && (
-        <form
-          className="card stack danger-card"
-          style={{ gap: 10 }}
-          role="alertdialog"
-          aria-label={`Delete ${deleting.name}?`}
-          onSubmit={(e) => {
-            e.preventDefault();
-            void remove();
-          }}
-        >
-          <p className="strong">Delete {deleting.name}?</p>
-          <p className="small muted">
-            Every meeting, recording, transcript and action item in it is deleted for everyone. This can&apos;t be undone.
-          </p>
-          <div className="field">
-            <label htmlFor="confirm-name">
-              Type <b>{deleting.name}</b> to confirm
-            </label>
-            <input id="confirm-name" className="input" autoFocus value={typed} onChange={(e) => setTyped(e.target.value)} disabled={removing} />
-          </div>
-          <div className="hstack" style={{ gap: 8, justifyContent: "flex-end" }}>
-            <button type="button" className="btn ghost" onClick={() => setDeleting(null)} disabled={removing}>
-              Cancel
-            </button>
-            <button type="submit" className="btn danger" disabled={removing || typed.trim() !== deleting.name.trim()}>
-              {removing ? <Spinner size={14} /> : null}
-              {removing ? "Deleting…" : "Delete workspace"}
-            </button>
-          </div>
-        </form>
       )}
       {error && (
         <div className="banner bad" role="alert">
@@ -243,6 +202,11 @@ export function Workspaces({ auth, onDone, canClose = false }: { auth: AuthState
         >
           <ExternalIcon size={13} /> Open in the web app
         </button>
+      )}
+      {list && list.length > 0 && auth.page && (
+        <p className="small muted" data-testid="delete-hint">
+          Delete opens the Sylence page to confirm with your passkey.
+        </p>
       )}
       {list && list.length > 0 &&
         (form ? (

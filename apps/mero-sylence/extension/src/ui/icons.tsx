@@ -89,6 +89,12 @@ export const ChevronRightIcon = (p: P) => (
   </Svg>
 );
 
+export const ChevronDownIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="m6 9.5 6 6 6-6" />
+  </Svg>
+);
+
 export const SignOutIcon = (p: P) => (
   <Svg {...p}>
     <path d="M14 4h3a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3h-3M10 16l-4-4 4-4M6 12h10" />
@@ -175,5 +181,18 @@ export const PlusIcon = (p: P) => (
 export const TrashIcon = (p: P) => (
   <Svg {...p}>
     <path d="M4 7h16M10 7V4.5h4V7M6 7l1 13h10l1-13M10 11v6M14 11v6" />
+  </Svg>
+);
+
+export const CopyIcon = (p: P) => (
+  <Svg {...p}>
+    <rect x="9" y="9" width="11" height="11" rx="2" />
+    <path d="M5 15V6a2 2 0 0 1 2-2h9" />
+  </Svg>
+);
+
+export const CloudIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M7 18.5h10a4 4 0 0 0 .6-7.96A6 6 0 0 0 6.1 9.6 4.5 4.5 0 0 0 7 18.5Z" />
   </Svg>
 );

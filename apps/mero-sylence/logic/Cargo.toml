@@ -16,14 +16,20 @@ crate-type = ["cdylib"]
 
 # Core at `component-core-tag` (root Cargo.toml); scripts/check-component-pins.py asserts it.
 [dependencies]
-calimero-sdk = { git = "https://github.com/calimero-network/core", tag = "1.0.0-rc.39" }
+calimero-sdk = { git = "https://github.com/calimero-network/core", tag = "1.0.0-rc.43" }
 serde = { version = "1", features = ["derive"] }
 # Meeting and action ids are random bytes from the host, rendered as hex.
 hex = "0.4"
+# Cloud AI: the chat-completions requests sent through Private Inference and their answers (src/ai.rs).
+serde_json = "1"
+
+# The typed client of the Private Inference release this app `uses` (`app::uses!()`).
+[build-dependencies]
+calimero-app-build = { git = "https://github.com/calimero-network/core", tag = "1.0.0-rc.43" }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
-calimero-sdk       = { git = "https://github.com/calimero-network/core", tag = "1.0.0-rc.39", features = ["testing"] }
-calimero-app-build = { git = "https://github.com/calimero-network/core", tag = "1.0.0-rc.39" }
+calimero-sdk       = { git = "https://github.com/calimero-network/core", tag = "1.0.0-rc.43", features = ["testing"] }
+calimero-app-build = { git = "https://github.com/calimero-network/core", tag = "1.0.0-rc.43" }
 serde_json = "1"
 
 # Read by `meroctl app pack`.
@@ -40,12 +46,32 @@ category = "productivity"
 tags = ["meetings", "transcription", "notes", "action items", "productivity"]
 github = "https://github.com/calimero-network/apps"
 # `component-min-runtime-version` in the root Cargo.toml.
-min-runtime-version = "1.0.0-rc.39"
+min-runtime-version = "1.0.0-rc.43"
 # The listing's link. The production frontend is the one packed below: a Cloud
 # node trusts passkey ceremonies only from frontends it serves from a bundle.
 frontend = "https://sylence.vercel.app"
 # The built frontend the bundle carries. Build it first: `pnpm -F mero-sylence build`.
 frontend-dir = "../app/dist"
+# Where the served page downloads the speech, voice and notes models it runs in the
+# browser (transformers.js): Hugging Face and the file servers its downloads
+# redirect to. Signed into the manifest's `frontend.connect`; a node that knows
+# the field adds them to this page's `connect-src`, an older one ignores it.
+frontend-connect = ["https://huggingface.co", "https://*.huggingface.co", "https://*.hf.co"]
+
+# Recordings are played on Sylence's own page (the `audio` view streams them). Cloud
+# serves a stream to a session on the app's page only when the release declares bytes
+# egress and the workspace's owner has turned it on (core#5782).
+[package.metadata.calimero.bytes]
+egress = true
+
+# Cloud AI: Calimero's Private Inference, created with each workspace. Sylence is its
+# admin (`env::unit_of`): it allows the models it asks for with `setModelsFromUnit`, and
+# calls `complete`, `transcribe` and `forget` as itself, naming `aiAnswered` as the callback. Sylence
+# declares no outbound host and holds no key; Private Inference sends the requests.
+# `meroctl app uses update inference --from <its ABI, crate or .mpk>` pins it in
+# calimero.lock and vendors its ABI under calimero/abi/; `meroctl app pack` checks both.
+[package.metadata.calimero.uses]
+inference = { package = "com.calimero.private-inference", range = ">=0.1.8, <0.2", mode = "create" }
 
 # Standalone: excluded from the root workspace (root Cargo.toml), its own Cargo.lock.
 [workspace]

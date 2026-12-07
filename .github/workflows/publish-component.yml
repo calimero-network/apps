@@ -230,10 +230,14 @@ jobs:
 
       # core's released `meroctl` builds, packs, signs and inspects the bundle,
       # at the release scripts/install-meroctl.sh pins (cached by its hash).
+      # An app ahead of component-core-tag (component-core-ahead in the root
+      # Cargo.toml) builds and packs with its own release's meroctl.
+      - name: Resolve the app's meroctl release
+        run: echo "MEROCTL_TAG=$(scripts/core-tag.py --meroctl "${{ inputs.app }}")" >> "$GITHUB_ENV"
       - uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/meroctl
-          key: meroctl-${{ runner.os }}-${{ hashFiles('scripts/install-meroctl.sh') }}
+          key: meroctl-${{ runner.os }}-${{ hashFiles('scripts/install-meroctl.sh') }}-${{ env.MEROCTL_TAG }}
       - name: Install meroctl
         env:
           MEROCTL_ROOT: ${{ runner.temp }}/meroctl

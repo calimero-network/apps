@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { AssigneeChip, useMemberNames } from "./Assignee";
 import { assignables, type Assignable } from "./lib/assignee";
 import { Trash } from "@calimero-network/mero-icons";
@@ -26,6 +26,7 @@ export function ActionItems({
   segmentStart,
   speakers = [],
   segments,
+  regenerate,
 }: {
   workspace: Pick<Workspace, "act">;
   meetingId: string;
@@ -39,6 +40,8 @@ export function ActionItems({
   speakers?: readonly { name: string; color: string }[];
   /** The transcript, to find action items in after the call (the extension's switch may have been off). */
   segments?: readonly SegmentView[];
+  /** "Regenerate" (the meeting page's `RegenerateActions`), shown in the header for whoever may use it. */
+  regenerate?: ReactNode;
 }) {
   const memberNames = useMemberNames();
   const people = useMemo(() => assignables(speakers, memberNames), [speakers, memberNames]);
@@ -92,6 +95,9 @@ export function ActionItems({
   return (
     <section className="card actions-card" aria-labelledby="actions-title">
       <div className="card-head">
+        <span className="section-icon" aria-hidden="true">
+          <Icon name="check" size={14} />
+        </span>
         <h2 id="actions-title">Action items</h2>
         {actions && <span className="pill">{open} open</span>}
         {segments && segments.length > 0 && (
@@ -106,6 +112,7 @@ export function ActionItems({
             <Icon name="sparkle" size={14} /> {finding ? "Finding…" : (foundNote ?? "Find in transcript")}
           </button>
         )}
+        {regenerate}
       </div>
       {actions === null && <p className="empty">Loading…</p>}
       {actions && actions.length === 0 && (
