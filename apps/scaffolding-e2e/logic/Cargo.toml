@@ -59,6 +59,11 @@ frontend = "https://scaffolding-e2e-application.vercel.app/"
 # package's own origin. Build it first: `pnpm -F scaffolding-e2e build`.
 frontend-dir = "../app/dist"
 
+# The `blob` view streams files to the app's own page. Cloud refuses that stream unless
+# the release declares bytes egress.
+[package.metadata.calimero.bytes]
+egress = true
+
 # Standalone: excluded from the root workspace (root Cargo.toml), its own
 # Cargo.lock, as core's component apps are.
 [workspace]
