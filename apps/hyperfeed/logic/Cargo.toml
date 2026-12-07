@@ -66,6 +66,11 @@ frontend-dir = "../app/dist"
 # ask and carry out the user's decisions through the feed.
 guide = "GUIDE.md"
 
+# The `imageBytes` view streams files to the app's own page. Cloud refuses that stream unless
+# the release declares bytes egress.
+[package.metadata.calimero.bytes]
+egress = true
+
 # Standalone: excluded from the root workspace (root Cargo.toml), its own
 # Cargo.lock, as core's component apps are.
 [workspace]
