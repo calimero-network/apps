@@ -56,6 +56,11 @@ min-runtime-version = "1.0.0-rc.43"
 # No `outbound`: the contract makes no outbound HTTP calls. Core 1.0 refuses any
 # that are not declared here (as URL prefixes) and approved.
 
+# The `blob` view streams files to the app's own page. Cloud refuses that stream unless
+# the release declares bytes egress.
+[package.metadata.calimero.bytes]
+egress = true
+
 # Standalone: excluded from the root workspace (root Cargo.toml), its own
 # Cargo.lock, as core's component apps are.
 [workspace]

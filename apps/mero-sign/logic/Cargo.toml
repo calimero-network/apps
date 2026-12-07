@@ -60,6 +60,11 @@ frontend = "https://mero-sign-eta.vercel.app"
 # package's own origin. Build it first: `pnpm -F mero-sign build`.
 frontend-dir = "../app/dist"
 
+# The `fileContent` view streams files to the app's own page. Cloud refuses that stream unless
+# the release declares bytes egress.
+[package.metadata.calimero.bytes]
+egress = true
+
 # Standalone: excluded from the root workspace (root Cargo.toml), its own
 # Cargo.lock, as core's component apps are.
 [workspace]
