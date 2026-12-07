@@ -330,6 +330,16 @@ describe("startUpgrade", () => {
     });
   });
 
+  it("asks for the unit's upgrade when the instance has apps of its own", async () => {
+    const client = fakeClient();
+    await startUpgrade(client, "app-1", "1.2.0", "https://x/", { navigate: vi.fn(), storage: memoryStorage(), unit: true });
+    expect(client.requestConsent).toHaveBeenCalledWith({
+      kind: "upgradeUnit",
+      subject: { app: "app-1", toVersion: "1.2.0" },
+      returnTo: "https://x/",
+    });
+  });
+
   it("does not navigate when the node refuses the request", async () => {
     const client = fakeClient({ requestConsent: vi.fn(async () => Promise.reject(new Error("403 FORBIDDEN"))) });
     const navigate = vi.fn();
