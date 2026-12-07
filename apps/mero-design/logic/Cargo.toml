@@ -59,6 +59,11 @@ frontend-aliases = ["https://mero-design.vercel.app"]
 frontend-dir = "../app/dist"
 guide = "GUIDE.md"
 
+# Images are read on the app's own page (the `blob` view streams them). Cloud refuses
+# that stream unless the release declares bytes egress.
+[package.metadata.calimero.bytes]
+egress = true
+
 # Standalone: excluded from the root workspace (root Cargo.toml), its own
 # Cargo.lock, as core's component apps are.
 [workspace]
