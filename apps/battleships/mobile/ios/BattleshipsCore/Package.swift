@@ -20,7 +20,7 @@ let package = Package(
         // ../project.yml.
         .package(
             url: "https://github.com/calimero-network/core",
-            exact: "1.0.0-rc.41"),
+            exact: "1.0.0-rc.44"),
     ],
     targets: [
         .target(
