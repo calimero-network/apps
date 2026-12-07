@@ -284,7 +284,9 @@ export function usePasskeySession(app: string, deps: SessionDeps, options: Passk
         if (!live) return;
         setStore(sessions);
         setKnownAccount(knownAccountHere(target, hintStorage));
-        if (sessions.restore(client) && client.session) {
+        const restored = await sessions.restoreVerified(client);
+        if (!live) return;
+        if (restored && client.session) {
           setSession({ status: "signed-in", client, target, accountId: client.session.accountId });
         } else {
           setSession({ status: "signed-out", client, target });

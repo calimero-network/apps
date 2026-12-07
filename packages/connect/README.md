@@ -12,7 +12,7 @@ import { appSource, connectTarget, createClient, SessionStore } from "@calimero-
 const target = await connectTarget(import.meta.env, { app: "my-app" });
 const client = await createClient(target);
 const sessions = new SessionStore("my-app", target);
-if (!sessions.restore(client)) await client.signIn(browserPasskey());
+if (!(await sessions.restoreVerified(client))) await client.signIn(browserPasskey());
 sessions.sync(client);
 const app = await client.createApp("my-app", appSource(import.meta.env, "com.calimero.my-app"));
 ```

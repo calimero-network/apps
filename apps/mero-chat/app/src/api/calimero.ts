@@ -238,7 +238,7 @@ export function startCalimero(): Promise<void> {
       loadSignUpPolicy(client);
       set({ knownAccount: knownAccountHere(target) });
       // A native sign-in starts fresh: the app gets a session of its own.
-      if (!pendingNativeSignIn() && sessions.restore(client) && client.session) {
+      if (!pendingNativeSignIn() && (await sessions.restoreVerified(client)) && client.session) {
         set({ status: "signed-in", accountId: client.session.accountId, message: null });
       } else {
         set({ status: "signed-out", message: null });
