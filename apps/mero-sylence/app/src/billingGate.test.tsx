@@ -6,7 +6,7 @@ import { RegenerateActions } from "./RegenerateActions";
 import { PlanCredits } from "./PlanCredits";
 import { useAnalyze } from "./useAnalyze";
 import { useAutoSummary } from "./lib/autoSummary";
-import { setAnalyzeWith } from "./lib/analyzeWith";
+import { CLOUD_AI_READY, setAnalyzeWith } from "./lib/analyzeWith";
 import { PACKS, mockBilling } from "./lib/billing";
 import { talkStats } from "./lib/stats";
 
@@ -35,7 +35,61 @@ const generated: ActionView = {
   updatedAt: "1",
 };
 
-describe("Cloud AI with no calls left (billing on)", () => {
+describe("while Cloud AI is coming soon", () => {
+  it.skipIf(CLOUD_AI_READY)("Analyze asked for Cloud AI runs on this laptop and never asks the contract", async () => {
+    const analyzeWithAi = vi.fn(async () => 3);
+    const billing = mockBilling();
+    const balance = vi.spyOn(billing, "balance");
+    const workspace = { act: async <T,>(fn: (c: never) => Promise<T>) => fn({ analyzeWithAi } as never) };
+    const { result } = renderHook(() =>
+      useAnalyze({ workspace: workspace as never, meetingId: "m1", segments, labelOf, stats, subscribe: (() => () => undefined) as never, model: "qwen", billing, waitMs: 10 }),
+    );
+    await act(async () => {
+      await result.current.run({ engine: "cloud" }).catch(() => undefined);
+    });
+    expect(result.current.engine).toBe("local");
+    expect(analyzeWithAi).not.toHaveBeenCalled();
+    expect(balance).not.toHaveBeenCalled();
+  });
+
+  it.skipIf(CLOUD_AI_READY)("no automatic summary, even where Cloud AI was kept", async () => {
+    setAnalyzeWith("cloud");
+    const run = vi.fn(async () => undefined);
+    const canAfford = vi.fn(async () => true);
+    renderHook(() => useAutoSummary({ meetingId: "m1", live: false, summary: "", canEdit: true, lines: 12, complete: true, busy: false, run, canAfford }));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(canAfford).not.toHaveBeenCalled();
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it.skipIf(CLOUD_AI_READY)("Plan shows Cloud AI as coming soon, with nothing to buy and no balance read", () => {
+    const billing = mockBilling();
+    const balance = vi.spyOn(billing, "balance");
+    const checkout = vi.spyOn(billing, "checkout");
+    render(<PlanCredits client={billing} />);
+    expect(screen.getByTestId("plan-name").textContent).toContain("Free");
+    expect(screen.getByTestId("plan-cloud-soon").textContent).toContain("Coming soon");
+    expect(screen.queryByRole("button", { name: /Buy/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "Coming soon" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.queryByTestId("plan-balance")).toBeNull();
+    expect(balance).not.toHaveBeenCalled();
+    expect(checkout).not.toHaveBeenCalled();
+  });
+
+  it.skipIf(CLOUD_AI_READY)("Regenerate keeps Cloud AI disabled and offers no Buy link", () => {
+    const fake = fakeWorkspace({ removeAction: () => null, addAction: () => "x", analyzeWithAi: () => 2 });
+    render(
+      <RegenerateActions workspace={fake.workspace} meetingId="m1" actions={[generated]} segments={segments} writers={["bob"]} model="qwen" billing={mockBilling()} />,
+    );
+    fireEvent.click(screen.getByTestId("regenerate-actions"));
+    const cloud = screen.getByRole("radio", { name: /Cloud AI/ });
+    expect(cloud.hasAttribute("disabled")).toBe(true);
+    expect(cloud.textContent).toContain("Coming soon");
+    expect(screen.queryByRole("link", { name: /Buy/ })).toBeNull();
+  });
+});
+
+describe.skipIf(!CLOUD_AI_READY)("Cloud AI with no calls left (billing on)", () => {
   it("Analyze never asks the contract and says why", async () => {
     const analyzeWithAi = vi.fn(async () => 3);
     const workspace = { act: async <T,>(fn: (c: never) => Promise<T>) => fn({ analyzeWithAi } as never) };
@@ -109,7 +163,7 @@ describe("Cloud AI with no calls left (billing on)", () => {
 });
 
 describe("Plan", () => {
-  it("shows Free with no calls, then Cloud AI after buying 10, with the purchase in Recent", async () => {
+  it.skipIf(!CLOUD_AI_READY)("shows Free with no calls, then Cloud AI after buying 10, with the purchase in Recent", async () => {
     render(<PlanCredits client={mockBilling()} />);
     expect(screen.getByRole("note").textContent).toMatch(/Preview/);
     await waitFor(() => expect(screen.getByTestId("plan-name").textContent).toContain("Free"));

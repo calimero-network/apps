@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { AccountPlan } from "../../lib/billing";
-import type { AuthState } from "../../lib/messages";
+import { CLOUD_AI_READY, type AuthState } from "../../lib/messages";
 import { ExternalIcon } from "../icons";
 import { ask } from "../rpc";
 
@@ -32,6 +32,7 @@ export function useAccountPlan(
 
 /** Plan in Settings: Free or Cloud AI, the calls left, and Buy calls (the web app's page). */
 export function PlanCard({ plan, error, canOpen }: { plan: AccountPlan | null; error: string | null; canOpen: boolean }) {
+  if (!CLOUD_AI_READY) return <PlanSoon />;
   return (
     <section className="stack" aria-labelledby="plan-title" style={{ gap: 8 }}>
       <div className="section-head">
@@ -59,6 +60,39 @@ export function PlanCard({ plan, error, canOpen }: { plan: AccountPlan | null; e
               Buy calls <ExternalIcon size={12} />
             </button>
           )}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/** Plan while Cloud AI is coming soon: Free, with nothing to buy. */
+function PlanSoon() {
+  return (
+    <section className="stack" aria-labelledby="plan-title" style={{ gap: 8 }}>
+      <div className="section-head">
+        <h2 id="plan-title" className="label">
+          Plan
+        </h2>
+      </div>
+      <div className="list" data-testid="plan-card">
+        <div className="row" style={{ cursor: "default" }}>
+          <span className="grow">
+            <span className="name" data-testid="plan-name">
+              Free
+            </span>
+            <span className="meta" data-testid="plan-balance">
+              Local models on this computer, free and unlimited.
+            </span>
+          </span>
+        </div>
+        <div className="row" style={{ cursor: "default" }} data-testid="plan-cloud-soon">
+          <span className="grow">
+            <span className="name">
+              Cloud AI <span className="soon-tag">Coming soon</span>
+            </span>
+            <span className="meta">Nothing to download, on any laptop.</span>
+          </span>
         </div>
       </div>
     </section>

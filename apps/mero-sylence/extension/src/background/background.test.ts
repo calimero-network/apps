@@ -955,6 +955,33 @@ describe("service worker: when recording goes wrong", () => {
     });
   });
 
+  describe.skipIf(CLOUD_AI_READY)("while Cloud AI is coming soon", () => {
+    it("a kept Cloud AI choice records, transcribes and writes notes on this laptop, and never asks Cloud AI", async () => {
+      h.local.set("sylence:settings", { tier: "auto", language: "en", mic: true, pageOverride: "", autoActions: true, smartNotes: true, notesModel: "auto", notesEngine: "cloud", transcription: "cloud", improveAfterCall: false });
+      await request({ type: "start", tabId: 7 });
+      expect(status().engine).toBe("local");
+      expect(h.toOffscreen.find((c) => c.type === "capture")).toMatchObject({ engine: "local" });
+      await event({ type: "model", tier: "light", state: "ready" });
+      await event(segment("others", 0, "Eve, can you send the deck by Friday?"));
+      await request({ type: "stop" });
+      await event({ type: "drained", durationMs: 20_000 });
+      expect(node.aiAsked).toEqual([]);
+      expect(node.pieceSends).toEqual([]);
+      expect(status().notesBy?.kind).not.toBe("cloud");
+    });
+
+    it("a request for the credits page opens the web app instead: nothing to buy", async () => {
+      h.local.set("sylence:auth", { ...AUTH, page: { origin: "https://abc.apps.calimero.network", version: "0.0.1" } });
+      vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ versions: ["0.0.1"], deployments: [{ id: "d1", version: "0.0.1" }] })));
+      try {
+        await request({ type: "openWebApp", action: "credits" });
+        expect(h.created.at(-1)).not.toMatch(/#\/plan$/);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+  });
+
   describe("notes written by the model on this laptop", () => {
     // Smart notes are experimental and off by default: these turn them on.
     beforeEach(() => {
@@ -1331,7 +1358,7 @@ describe("service worker: speaker names", () => {
   });
 });
 
-describe("service worker: live Cloud AI transcription", () => {
+describe.skipIf(!CLOUD_AI_READY)("service worker: live Cloud AI transcription", () => {
   const T0 = 1_000_000;
   const piece = (speaker: "you" | "others", startMs: number, audio = `AUDIO-${speaker}-${startMs}`) =>
     ({ type: "piece", speaker, startMs, endMs: startMs + 5_000, mime: "audio/ogg", audio, startedAt: T0 }) as const;

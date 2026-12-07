@@ -97,7 +97,7 @@ export function RegenerateSummary({
     const live = () => id === runId.current;
     setEngine(using);
     try {
-      if (using === "cloud") {
+      if (using === "cloud" && CLOUD_AI_READY) {
         if (billing) {
           // For the person only: the server refuses an unpaid run itself.
           const check = await gateCloudAiRun(billing, meetingShape(segments), meetingId);

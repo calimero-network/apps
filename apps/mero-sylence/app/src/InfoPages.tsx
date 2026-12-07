@@ -1,5 +1,6 @@
 import { useEffect, type ReactNode } from "react";
 import { REPO_URL } from "./Landing";
+import { CLOUD_AI_READY } from "./lib/analyzeWith";
 import { CALLS_PER_PACK, PACK_PRICE_CENTS, dollars } from "./lib/billing";
 import { PricingPage } from "./PricingTiers";
 import type { Doc } from "./route";
@@ -118,7 +119,8 @@ const FAQ: { q: string; a: ReactNode }[] = [
       <p>
         On Free, everything runs on your own computer: the speech and notes models download once and then transcribe and
         analyze your calls there, as many as you like. With Cloud AI, your calls are transcribed, saved and analyzed in
-        the cloud instead, so there is nothing to download and it works on any laptop or desktop. See{" "}
+        the cloud instead, so there is nothing to download and it works on any laptop or desktop
+        {CLOUD_AI_READY ? "" : " (coming soon)"}. See{" "}
         <a href="#/pricing">pricing</a> for the details.
       </p>
     ),
@@ -127,6 +129,7 @@ const FAQ: { q: string; a: ReactNode }[] = [
     q: "How much does Cloud AI cost?",
     a: (
       <p>
+        {!CLOUD_AI_READY && <>Cloud AI is coming soon. </>}
         {PRICE} for {PACK}. You pay once and nothing renews. When you have used your calls, Cloud AI pauses until you buy
         another {PACK}; the free plan keeps working on your computer in the meantime.
       </p>

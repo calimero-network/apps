@@ -99,7 +99,7 @@ export function RegenerateActions({
     const { keep, replace } = plan;
     const kept = keep.map((a) => a.text);
     try {
-      if (engine === "cloud") {
+      if (engine === "cloud" && CLOUD_AI_READY) {
         if (billing) {
           // For the person only: the server refuses an unpaid run itself.
           const check = await gateCloudAiRun(billing, meetingShape(segments), meetingId);

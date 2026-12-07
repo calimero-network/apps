@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
-import { DEFAULT_SETTINGS, IDLE, KEYS, type AuthState, type RecorderStatus } from "../../lib/messages";
+import { CLOUD_AI_READY, DEFAULT_SETTINGS, IDLE, KEYS, type AuthState, type RecorderStatus } from "../../lib/messages";
 import { installFakeChrome, type FakeChrome } from "../../test/fakeChrome";
 import { App } from "./App";
 import { tierFiles } from "../../lib/caps";
@@ -474,7 +474,7 @@ describe("popup", () => {
     expect(types()).not.toContain("start");
   });
 
-  it("Cloud AI transcription: records with no speech model on the laptop, and never offers a download", async () => {
+  it.skipIf(!CLOUD_AI_READY)("Cloud AI transcription: records with no speech model on the laptop, and never offers a download", async () => {
     modelsCached([]);
     chrome.areas.local.set(KEYS.auth, AUTH);
     chrome.areas.local.set(KEYS.settings, { ...DEFAULT_SETTINGS, transcription: "cloud" });

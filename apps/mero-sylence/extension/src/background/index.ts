@@ -20,6 +20,7 @@ import {
   DEFAULT_SETTINGS,
   IDLE,
   KEYS,
+  CLOUD_AI_READY,
   transcribesWithCloud,
   usesCloudAi,
   type AuthState,
@@ -1241,7 +1242,7 @@ async function handle(req: Request): Promise<unknown> {
       const url =
         req.action === "delete" && req.appId
           ? deleteWorkspaceLink(page, req.appId)
-          : req.action === "credits"
+          : req.action === "credits" && CLOUD_AI_READY
             ? creditsLink(page)
             : workspaceLink(page, req.appId);
       await chrome.tabs.create({ url });

@@ -23,7 +23,7 @@ import {
   tooLargeForAudio,
 } from "./lib/upload";
 import { formatMb } from "./lib/modelDownloads";
-import { getAnalyzeWith, type AnalyzeWith } from "./lib/analyzeWith";
+import { CLOUD_AI_READY, getAnalyzeWith, type AnalyzeWith } from "./lib/analyzeWith";
 import { billing as defaultBilling, CALLS_PER_PACK, canAffordRun, gateCloudAiRun, OUT_OF_CREDITS, type BillingClient } from "./lib/billing";
 import { ahead, encodePieces, pieceBounds, pieceEncoder, toBase64Url, type PieceEncoder } from "./lib/cloudPieces";
 import { describeFailures, PieceTracker, sendPieces } from "./lib/cloudTranscribe";
@@ -206,7 +206,8 @@ export function UploadRecording({
   const [keepAudio, setKeepAudio] = useState(true);
   /** Who transcribes: this laptop, or Cloud AI when the workspace analyzes with it. */
   const [engine, setEngine] = useState<AnalyzeWith>(() => (getAnalyzeWith() === "cloud" ? "cloud" : "local"));
-  const cloud = engine === "cloud";
+  // While Cloud AI is coming soon, everything runs on this laptop.
+  const cloud = CLOUD_AI_READY && engine === "cloud";
   /** This device, read once the dialog opens; `null` while it is read. */
   const [device, setDevice] = useState<DeviceInfo | null>(null);
   /** The model the person picked here or last time; `null` follows the recommendation. */
@@ -762,12 +763,15 @@ export function UploadRecording({
                         key={v}
                         type="button"
                         role="radio"
-                        aria-checked={engine === v}
-                        className={engine === v ? "active" : ""}
+                        aria-checked={(v === "cloud") === cloud}
+                        className={(v === "cloud") === cloud ? "active" : ""}
+                        disabled={v === "cloud" && !CLOUD_AI_READY}
+                        title={v === "cloud" && !CLOUD_AI_READY ? "Cloud AI is coming soon" : undefined}
                         onClick={() => setEngine(v)}
                         data-testid={`upload-engine-${v}`}
                       >
                         <Icon name={v === "local" ? "monitor" : "sparkle"} size={12} /> {v === "local" ? "This laptop" : "Cloud AI"}
+                        {v === "cloud" && !CLOUD_AI_READY && <span className="soon-tag">Coming soon</span>}
                       </button>
                     ))}
                   </div>
@@ -864,9 +868,9 @@ export function UploadRecording({
               aria-label="Upload progress"
               aria-valuemin={0}
               aria-valuemax={100}
-              aria-valuenow={Math.round(overall(run, engine) * 100)}
+              aria-valuenow={Math.round(overall(run, cloud ? "cloud" : "local") * 100)}
             >
-              <span style={{ width: `${Math.max(2, overall(run, engine) * 100)}%` }} />
+              <span style={{ width: `${Math.max(2, overall(run, cloud ? "cloud" : "local") * 100)}%` }} />
             </div>
             <ol className="upload-steps">
               {steps.map((s, i) => {

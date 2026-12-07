@@ -6,6 +6,7 @@ import {
   type ReactNode,
 } from "react";
 
+import { CLOUD_AI_READY } from "./lib/analyzeWith";
 import { PRODUCT } from "./session";
 import { PricingExplainers, PricingTiers } from "./PricingTiers";
 import "./landing.css";
@@ -1068,7 +1069,9 @@ function Pricing({ cta, onStart }: { cta: string; onStart?: () => void }) {
             Want to try it out?
           </h2>
           <p className="lp-p">
-            Start free on your own computer. When you&apos;d rather not download anything, let Cloud AI do the work.
+            {CLOUD_AI_READY
+              ? "Start free on your own computer. When you’d rather not download anything, let Cloud AI do the work."
+              : "Start free on your own computer. Cloud AI, with nothing to download, is coming soon."}
           </p>
         </Reveal>
         <PricingTiers onStart={onStart} startLabel={cta} />
