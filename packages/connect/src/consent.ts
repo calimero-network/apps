@@ -6,7 +6,8 @@
  * bound to that app's package (core#4934; `/auth/me` answers its `app`). It
  * may use the app's own instances and the app's own teams, and is refused
  * everything organization-wide: creating an organization, inviting, joining,
- * removing a member, leaving, an org's or a team's default capabilities.
+ * removing a member, leaving, deleting an organization, an org's or a team's
+ * default capabilities.
  * The node's consent page does those for the person, with their passkey, on
  * the node's own origin (core#5014, #5018), and an organization created there
  * from an app's frontend gets that app's team in the same step (core#5034).
@@ -157,6 +158,8 @@ export type AppConsentIntent = { data?: unknown } & (
   | { kind: "acceptInvite"; token: string; org: string | null }
   | { kind: "removeMember"; org: string; account: string }
   | { kind: "leaveOrg"; org: string }
+  /** Deletes the organization with its teams, invites and apps (its owner; refused while it owns a deployment). */
+  | { kind: "deleteOrg"; org: string }
   | { kind: "setCapabilities"; org: string; account?: string; team?: string; capabilities: number }
 );
 
@@ -210,12 +213,14 @@ export function forgetAppConsentIntent(storage: SessionKV | undefined = sessionK
 /**
  * A consent request of any kind core's page takes. mero-js types the release,
  * upgrade, `createOrg`, `createInvite` and `acceptInvite` kinds; the
- * organization kinds of core#5018 are written here until it types them.
+ * organization kinds of core#5018 (and `deleteOrg`) are written here for a
+ * mero-js older than the one that types them.
  */
 export type AppConsentRequest =
   | ConsentRequest
   | { kind: "removeMember"; subject: { org: string; account: string }; returnTo: string }
   | { kind: "leaveOrg"; subject: { org: string }; returnTo: string }
+  | { kind: "deleteOrg"; subject: { org: string }; returnTo: string }
   | {
       kind: "setCapabilities";
       subject: { org: string; account?: string; team?: string; capabilities: number };
@@ -243,6 +248,8 @@ export function appConsentRequest(intent: AppConsentIntent, returnTo: string): A
       return { kind: "removeMember", subject: { org: intent.org, account: intent.account }, returnTo };
     case "leaveOrg":
       return { kind: "leaveOrg", subject: { org: intent.org }, returnTo };
+    case "deleteOrg":
+      return { kind: "deleteOrg", subject: { org: intent.org }, returnTo };
     case "setCapabilities": {
       const subject: { org: string; account?: string; team?: string; capabilities: number } = {
         org: intent.org,
@@ -382,6 +389,12 @@ export type AppConsentReturn = { requestId: string; approved: boolean } & (
   | { kind: "acceptInvite"; intent: Extract<AppConsentIntent, { kind: "acceptInvite" }> | null; org: string | null }
   | { kind: "removeMember"; intent: Extract<AppConsentIntent, { kind: "removeMember" }> | null }
   | { kind: "leaveOrg"; intent: Extract<AppConsentIntent, { kind: "leaveOrg" }> | null }
+  | {
+      kind: "deleteOrg";
+      intent: Extract<AppConsentIntent, { kind: "deleteOrg" }> | null;
+      /** Once approved: the instances deleted with the organization (`[]` when the node names none). */
+      deleted: { org: string | null; apps: string[] } | null;
+    }
   | { kind: "setCapabilities"; intent: Extract<AppConsentIntent, { kind: "setCapabilities" }> | null }
   | { kind: "other"; intent: null; result: unknown }
 );
@@ -453,6 +466,11 @@ export async function resumeAppConsent(
     case "acceptInvite": {
       const i = intent as Extract<AppConsentIntent, { kind: "acceptInvite" }> | null;
       return { ...base, kind: "acceptInvite", intent: i, org: text(outcome.org) ?? text(outcome.orgId) };
+    }
+    case "deleteOrg": {
+      const i = intent as Extract<AppConsentIntent, { kind: "deleteOrg" }> | null;
+      const apps = Array.isArray(outcome.apps) ? outcome.apps.filter((a): a is string => typeof a === "string") : [];
+      return { ...base, kind: "deleteOrg", intent: i, deleted: approved ? { org: i?.org ?? null, apps } : null };
     }
     case "removeMember":
     case "leaveOrg":

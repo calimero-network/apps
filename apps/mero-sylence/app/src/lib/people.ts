@@ -39,3 +39,14 @@ export function avatarHue(account: string): number {
   for (let i = 0; i < account.length; i++) h = (h * 31 + account.charCodeAt(i)) >>> 0;
   return h % 360;
 }
+
+/** The longest name a person can set for themselves. */
+export const MAX_NAME_LENGTH = 60;
+
+/** Why `name` can't be saved as someone's name, or null when it can (trimmed, 1–60 characters). */
+export function nameProblem(name: string): string | null {
+  const clean = name.trim();
+  if (!clean) return "Enter a name.";
+  if (clean.length > MAX_NAME_LENGTH) return `Use ${MAX_NAME_LENGTH} characters or fewer.`;
+  return null;
+}

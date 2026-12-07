@@ -99,6 +99,16 @@
       "public": false,
       "returns": "string"
     },
+    "addImage": {
+      "acceptsBody": true,
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Stores the call's byte body (1 byte to 10 MiB) as an image of this\nfolder and returns its file id. An image block names it with the\n`url` attribute `blob:<file id>`. The same bytes give the same id.",
+      "kind": "call",
+      "params": [],
+      "public": false,
+      "returns": "string"
+    },
     "addManager": {
       "allowSystem": false,
       "confirm": false,
@@ -516,6 +526,21 @@
       ],
       "public": false,
       "returns": "TitleState"
+    },
+    "image": {
+      "allowSystem": false,
+      "answersStream": true,
+      "confirm": false,
+      "doc": "Answers with the bytes of the image `addImage` stored as `id`.\n`NotFound` for an id this folder holds no image under.",
+      "kind": "view",
+      "params": [
+        [
+          "id",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
     },
     "init": {
       "allowSystem": false,
@@ -1084,6 +1109,7 @@
       "comments": "unorderedMap",
       "docTags": "set",
       "docs": "unorderedMap",
+      "images": "unorderedMap",
       "managers": "set",
       "order": "unorderedMap",
       "tags": "unorderedMap",
@@ -1096,6 +1122,7 @@
       "comments": [],
       "docTags": [],
       "docs": [],
+      "images": [],
       "managers": [],
       "order": [],
       "tags": [],
@@ -1432,5 +1459,5 @@
       "kind": "record"
     }
   },
-  "world": "calimero:app@0.5.7"
+  "world": "calimero:app@1.0.1"
 }

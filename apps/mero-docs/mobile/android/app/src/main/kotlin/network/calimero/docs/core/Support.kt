@@ -14,6 +14,7 @@ import com.calimero.mero.api.models.Org
 import com.calimero.mero.api.models.Team
 import com.calimero.mero.app.AppSubgroup
 import com.calimero.mero.app.CalimeroAppBackend
+import com.calimero.mero.app.CloudContextContract
 import com.calimero.mero.app.ContextContractCalling
 import com.calimero.mero.app.MeroAppBackend
 import com.calimero.mero.app.SignedOutException
@@ -28,6 +29,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import network.calimero.docs.app.Folder
 import network.calimero.docs.generated.DocsClient
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.URI
 import java.net.URLDecoder
@@ -140,8 +142,23 @@ class DocsDirectory(
 }
 
 /**
- * Image bytes stored as blobs on the folder's docs app instance, read through
- * `MeroAppBackend.getBlob` (`/apps/{app}/blobs` on Calimero 1.0).
+ * Image [id] of the folder's docs app instance [appId], read whole through its
+ * `image` stream view. Needs the node's client (a signed-in session).
+ * (Swift `MeroAppBackend.docsImage`.)
+ */
+suspend fun MeroAppBackend.docsImage(
+    id: String,
+    appId: String,
+): ByteArray {
+    val cloud = contract as? CloudContextContract ?: throw IOException("images need a signed-in session")
+    val out = ByteArrayOutputStream()
+    DocsClient(cloud.client, appId).image(id).chunks.collect { out.write(it) }
+    return out.toByteArray()
+}
+
+/**
+ * Image bytes stored as files of the folder's docs app instance (`addImage`),
+ * read through its `image` stream view ([docsImage]).
  */
 fun interface BlobLoading {
     suspend fun blob(

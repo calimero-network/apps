@@ -157,6 +157,8 @@ test("a meeting: rename, summary, edit a line, action items, Markdown", async ()
 
   await page.getByRole("textbox", { name: "New action item" }).fill("Draw the sheet");
   await page.getByRole("button", { name: "Assign the new action item" }).click();
+  // The line's own assignee popover may still be closing: wait until only the new one is open.
+  await expect(page.getByLabel("Assignee name")).toHaveCount(1);
   await page.getByLabel("Assignee name").fill("Cy");
   await page.getByRole("option", { name: /Assign to “Cy”/ }).click();
   await page.getByRole("button", { name: "Add" }).click();
@@ -198,6 +200,57 @@ test("deletes a meeting with its transcript and action items", async () => {
   await page.getByRole("searchbox", { name: "Search meetings" }).fill("pelican");
   await expect(page.getByTestId("no-match")).toBeVisible();
   await page.getByRole("searchbox", { name: "Search meetings" }).fill("");
+});
+
+test("an interview review: made, a call added, who's who and the brief set, ready to review", async () => {
+  await page.getByRole("tab", { name: "Collections" }).click();
+  await expect(page).toHaveURL(/#\/collections$/);
+  await page.getByTestId("new-interview-folder").click();
+  const dialog = page.getByTestId("new-folder-dialog");
+  await expect(dialog.getByRole("radio", { name: /Interview review/ })).toBeChecked();
+  await dialog.getByTestId("folder-name").fill("Backend engineer");
+  await dialog.getByTestId("create-folder").click();
+  await expect(page).toHaveURL(/#\/f\/[0-9a-f]+$/);
+  await expect(page.getByRole("heading", { level: 1, name: "Backend engineer" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: /Brief/ }).getByLabel("to write")).toBeVisible();
+
+  await page.getByTestId("add-calls").click();
+  await page.getByTestId("add-call").filter({ hasText: "Design review" }).click();
+  await expect(page.getByTestId("folder-call")).toHaveCount(1);
+  await expect(page.getByTestId("folder-call")).toContainText("Design review");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("tab", { name: /Calls/ }).locator(".count")).toHaveText("1");
+
+  // Who's who: the other speaker is the candidate, the recorder an interviewer.
+  await page.getByTestId("roles-button").click();
+  const picker = page.getByTestId("roles-picker");
+  await picker.getByTestId("candidate-select").selectOption("others");
+  await picker.getByRole("checkbox", { name: "Interviewer" }).check();
+  await picker.getByTestId("save-roles").click();
+  await expect(page.getByTestId("roles-button")).toContainText("Others");
+
+  await page.getByRole("tab", { name: /Brief/ }).click();
+  await expect(page).toHaveURL(/\/brief$/);
+  await page.getByTestId("brief-role").fill("Backend engineer");
+  await page.getByPlaceholder("Skills, experience, the team they join").fill("Distributed systems");
+  await page.getByTestId("add-criterion").click();
+  await page.getByRole("textbox", { name: "Criterion 1" }).fill("Systems");
+  await page.getByTestId("save-brief").click();
+  await expect(page).toHaveURL(/\/results$/);
+  await expect(page.getByTestId("run-lens")).toHaveText(/Review 1 call/);
+  // Cloud AI is on: it can be picked for the review.
+  await expect(page.getByRole("radio", { name: /Cloud AI/ })).toBeEnabled();
+  await expect(page.getByRole("radio", { name: /Cloud AI/ })).not.toContainText("Coming soon");
+
+  // The call's own Collections menu shows it in the review.
+  await page.getByRole("tab", { name: /Calls/ }).click();
+  await page.getByTestId("folder-call").click();
+  await expect(page.getByRole("heading", { level: 1, name: "Design review" })).toBeVisible();
+  await page.getByTestId("add-to-folder").click();
+  await expect(page.getByRole("menuitemcheckbox", { name: /Backend engineer/ })).toHaveAttribute("aria-checked", "true");
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "All meetings" }).click();
+  await expect(page.getByTestId("meeting-row")).toHaveCount(2);
 });
 
 test("dark theme, and back to the picker and into the workspace", async () => {

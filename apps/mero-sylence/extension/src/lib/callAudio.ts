@@ -104,3 +104,13 @@ export async function callAudioBytes(blob: Blob): Promise<Uint8Array> {
     r.readAsArrayBuffer(blob);
   });
 }
+
+/** The most one call's byte body carries: a recording goes up in parts of this size. */
+export const AUDIO_PART_BYTES = 16 * 1024 * 1024;
+
+/** The parts `bytes` is sent in (`audioPart`): at most {@link AUDIO_PART_BYTES} each. */
+export function audioParts(bytes: Uint8Array): Uint8Array[] {
+  const parts: Uint8Array[] = [];
+  for (let at = 0; at < bytes.byteLength; at += AUDIO_PART_BYTES) parts.push(bytes.subarray(at, at + AUDIO_PART_BYTES));
+  return parts;
+}

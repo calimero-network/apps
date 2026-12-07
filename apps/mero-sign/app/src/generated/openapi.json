@@ -244,6 +244,54 @@
       }
     },
     "schemas": {
+      "AddFileArgs": {
+        "description": "The arguments of `addFile`, by name.",
+        "properties": {},
+        "required": [],
+        "type": "object"
+      },
+      "AddFileRequest": {
+        "properties": {
+          "args": {
+            "$ref": "#/components/schemas/AddFileArgs"
+          },
+          "idempotencyKey": {
+            "description": "A retry with the same key is answered once, from the first run.",
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "AddFileResponse": {
+        "properties": {
+          "events": {
+            "description": "The events the call emitted that the caller is in the audience of.",
+            "items": {
+              "$ref": "#/components/schemas/CallEvent"
+            },
+            "type": "array"
+          },
+          "index": {
+            "description": "The log index the answer reflects.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/Receipt"
+          },
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "index",
+          "result",
+          "events",
+          "receipt"
+        ],
+        "type": "object"
+      },
       "AddParticipantArgs": {
         "description": "The arguments of `addParticipant`, by name.",
         "properties": {
@@ -1271,6 +1319,64 @@
             "type": "object"
           }
         ]
+      },
+      "FileContentArgs": {
+        "description": "The arguments of `fileContent`, by name.",
+        "properties": {
+          "blobId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "blobId"
+        ],
+        "type": "object"
+      },
+      "FileContentRequest": {
+        "properties": {
+          "args": {
+            "$ref": "#/components/schemas/FileContentArgs"
+          },
+          "consistency": {
+            "default": "strong",
+            "description": "`strong` reads the leader's latest state; `stale` any replica at least as new as `minIndex`.",
+            "enum": [
+              "strong",
+              "stale"
+            ],
+            "type": "string"
+          },
+          "minIndex": {
+            "default": 0,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "args"
+        ],
+        "type": "object"
+      },
+      "FileContentResponse": {
+        "properties": {
+          "index": {
+            "description": "The log index the answer reflects.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/Receipt"
+          },
+          "result": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "index",
+          "result",
+          "receipt"
+        ],
+        "type": "object"
       },
       "ForbiddenError": {
         "properties": {
@@ -3110,6 +3216,99 @@
         ]
       }
     },
+    "/apps/{app}/methods/addFile": {
+      "post": {
+        "description": "A call: runs as `POST /apps/{app}/intents` with `method: \"addFile\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
+        "operationId": "addFile",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/app"
+          },
+          {
+            "description": "The call's args: base64url of their JSON, at most 8 KiB (`400 BAD_ARGS_HEADER`). Only with a byte body.",
+            "in": "header",
+            "name": "x-calimero-args",
+            "required": false,
+            "schema": {
+              "maxLength": 8192,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The call's idempotency key, as `idempotencyKey` is in the JSON body. Only with a byte body.",
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddFileRequest"
+              }
+            },
+            "application/octet-stream": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddFileResponse"
+                }
+              }
+            },
+            "description": "The method ran."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "422": {
+            "$ref": "#/components/responses/AppError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "call `addFile`",
+        "tags": [
+          "call"
+        ],
+        "x-calimero-method": {
+          "acceptsBody": true,
+          "confirm": false,
+          "kind": "call",
+          "public": false
+        },
+        "x-calimero-publisher-description": "Keeps this call's byte body (at most 16 MiB: a PDF or a signature\nimage) for the caller's next `createSignature`, `uploadDocument` or\n`signDocument`, and answers its id (64 lowercase hex digits). Whoever\nmay write here: the owner of a private library, a participant at\n`Sign` or above in an agreement (`Forbidden`)."
+      }
+    },
     "/apps/{app}/methods/addParticipant": {
       "post": {
         "description": "A call: runs as `POST /apps/{app}/intents` with `method: \"addParticipant\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
@@ -3241,7 +3440,7 @@
           "kind": "call",
           "public": false
         },
-        "x-calimero-publisher-description": "Saves a signature image the caller uploaded as blob `blobIdStr` and\nreturns its id (below 2^53). Private library, owner only.\nEmits `SignatureCreated`."
+        "x-calimero-publisher-description": "Saves a signature image the caller sent with `addFile` as file\n`blobIdStr` and returns its id (below 2^53). Private library, owner\nonly.\nEmits `SignatureCreated`."
       }
     },
     "/apps/{app}/methods/deleteDocument": {
@@ -3308,7 +3507,7 @@
           "kind": "call",
           "public": false
         },
-        "x-calimero-publisher-description": "Deletes a document with its search content, signatures and consents.\nAdmins only (`Forbidden`); `NotFound` for an unknown id. The blobs stay\nin the app until the owner deletes them. Emits `DocumentDeleted`."
+        "x-calimero-publisher-description": "Deletes a document with its search content, signatures and consents.\nAdmins only (`Forbidden`); `NotFound` for an unknown id. Its files go\nwhen no other record names them. Emits `DocumentDeleted`."
       }
     },
     "/apps/{app}/methods/deleteSignature": {
@@ -3376,6 +3575,81 @@
           "public": false
         },
         "x-calimero-publisher-description": "Deletes a saved signature. Private library, owner only; `NotFound` for\nan unknown id. Emits `SignatureDeleted`."
+      }
+    },
+    "/apps/{app}/methods/fileContent": {
+      "post": {
+        "description": "A view: runs as `POST /apps/{app}/views` with `method: \"fileContent\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
+        "operationId": "fileContent",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/app"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FileContentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileContentResponse"
+                }
+              },
+              "application/vnd.calimero.stream": {
+                "schema": {
+                  "contentMediaType": "application/vnd.calimero.stream",
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The method ran."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "422": {
+            "$ref": "#/components/responses/AppError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "view `fileContent`",
+        "tags": [
+          "view"
+        ],
+        "x-calimero-method": {
+          "answersStream": true,
+          "confirm": false,
+          "kind": "view",
+          "public": false
+        },
+        "x-calimero-publisher-description": "The bytes of file `blobId`: a saved signature image (private library,\nowner only) or a version of a document (an agreement: whoever reads its\ndocuments). `NotFound` for a file the app does not hold."
       }
     },
     "/apps/{app}/methods/getContextDetails": {
@@ -4916,7 +5190,7 @@
           "kind": "call",
           "public": false
         },
-        "x-calimero-publisher-description": "Records the CALLER's signature: the PDF at the document's current\nversion (`baseHash`) with their mark on it, uploaded as blob\n`pdfBlobIdStr`, is the document's new version `newHash`. `Sign` or\nabove (`Forbidden`), after consenting (`Forbidden`); `Conflict` for a\nfully signed document, a second signature, or a `baseHash` that is no\nlonger current (someone signed in between: reopen and sign again).\nEmits `DocumentSigned`."
+        "x-calimero-publisher-description": "Records the CALLER's signature: the PDF at the document's current\nversion (`baseHash`) with their mark on it, sent with `addFile` as file\n`pdfBlobIdStr`, is the document's new version `newHash`. `Sign` or\nabove (`Forbidden`), after consenting (`Forbidden`); `Conflict` for a\nfully signed document, a second signature, or a `baseHash` that is no\nlonger current (someone signed in between: reopen and sign again).\nEmits `DocumentSigned`."
       }
     },
     "/apps/{app}/methods/uploadDocument": {
@@ -4983,7 +5257,7 @@
           "kind": "call",
           "public": false
         },
-        "x-calimero-publisher-description": "Adds a document the caller uploaded as blob `pdfBlobIdStr` and returns\nits id. `Sign` or above (`Forbidden`). Its required signers are every\nparticipant at `Sign` or above now (at most 1,000). Emits\n`DocumentUploaded`."
+        "x-calimero-publisher-description": "Adds a document the caller sent with `addFile` as file `pdfBlobIdStr` and returns\nits id. `Sign` or above (`Forbidden`). Its required signers are every\nparticipant at `Sign` or above now (at most 1,000). Emits\n`DocumentUploaded`."
       }
     },
     "/apps/{app}/methods/whoami": {
@@ -5076,6 +5350,6 @@
   "x-calimero": {
     "abiVersion": 1,
     "stateVersion": 1,
-    "world": "calimero:app@0.5.7"
+    "world": "calimero:app@1.0.1"
   }
 }

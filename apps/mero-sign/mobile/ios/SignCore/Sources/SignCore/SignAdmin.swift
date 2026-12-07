@@ -22,18 +22,20 @@ public struct SignInstance: Hashable, Sendable {
 /// What Hyperfeed Sign needs beyond ``MeroAppBackend``'s screens, from the signed-in
 /// ``CalimeroClient``, the same calls the web makes (`app/src/lib/agreements.ts`):
 ///
-/// - blobs: a document's PDF and every signed version, the signature images
-///   (`POST /apps/{app}/blobs` with their content type; the contract stores
-///   the 64-hex id);
+/// - files: a document's PDF and every signed version, the signature images
+///   (the contract's `addFile` with the bytes as the call's body, which
+///   answers the 64-hex id the contract stores; read back with its
+///   `fileContent` stream view);
 /// - this app's instances (`GET /apps?package=`) and creating the library
 ///   (`POST /apps`, in no org);
 /// - member names (the org's member metadata).
 ///
 /// The app uses ``ClientSignAdmin``; tests use a fake.
 public protocol SignAdmin: Sendable {
-    /// Store bytes as a blob of an app instance; returns its id as 64 lowercase hex.
+    /// Send bytes to an app instance (`addFile`); returns the file's id as 64 lowercase hex.
+    /// The node keeps them once a contract method names the id.
     func uploadBlob(_ data: Data, contentType: String, contextId: String) async throws -> String
-    /// A blob's bytes, read through the instance that holds it.
+    /// A file's bytes, streamed by the instance that holds it (`fileContent`).
     func getBlob(_ blobId: String, contextId: String) async throws -> Data
     /// Hyperfeed Sign's instances the account reaches.
     func instances() async throws -> [SignInstance]
@@ -65,14 +67,19 @@ public struct ClientSignAdmin: SignAdmin {
     private var isBundle: Bool { Hex.is32(applicationId) }
 
     public func uploadBlob(_ data: Data, contentType: String, contextId: String) async throws -> String {
-        let blob = try await signedIn().apps.blobUpload(app: contextId, body: data, contentType: contentType)
-        let id = SignIds.blobHex(blob.id)
-        guard !id.isEmpty else { throw SignModelError.message("Your cluster returned a blob id this app can't use.") }
+        // The body travels as `application/octet-stream`; the contract keeps no type.
+        let answer = try await signedIn().callWithBody(app: contextId, method: "addFile", data: data)
+        let id = SignIds.blobHex(answer.result?.stringValue ?? "")
+        guard !id.isEmpty else { throw SignModelError.message("Your cluster returned a file id this app can't use.") }
         return id
     }
 
     public func getBlob(_ blobId: String, contextId: String) async throws -> Data {
-        try await signedIn().blobContent(contextId, blobId).data
+        let stream = try await signedIn().viewStream(
+            app: contextId, method: "fileContent", args: ["blobId": .string(blobId)])
+        var out = Data()
+        for try await chunk in stream.bytes { out.append(chunk) }
+        return out
     }
 
     public func instances() async throws -> [SignInstance] {

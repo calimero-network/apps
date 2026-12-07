@@ -659,6 +659,21 @@
       "public": false,
       "returns": null
     },
+    "blob": {
+      "allowSystem": false,
+      "answersStream": true,
+      "confirm": false,
+      "doc": "The bytes of the app's file `id` (a record's `blobId`), as a stream.",
+      "kind": "view",
+      "params": [
+        [
+          "id",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
     "clear": {
       "allowSystem": false,
       "confirm": false,
@@ -1713,10 +1728,20 @@
       "public": false,
       "returns": null
     },
+    "uploadBlob": {
+      "acceptsBody": true,
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Keeps this call's byte body (at most 16 MiB) as one of the app's files\nand answers its id (64 hex), which `uploadFile` records as `blobIdStr`.",
+      "kind": "call",
+      "params": [],
+      "public": false,
+      "returns": "string"
+    },
     "uploadFile": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Records a file whose bytes the caller uploaded to this app's blob store\n(`blobIdStr`, 64 hex), and returns the record's id. Emits `FileUploaded`.",
+      "doc": "Records a file whose bytes the caller sent with `uploadBlob`\n(`blobIdStr`, 64 hex), and returns the record's id. Emits `FileUploaded`.",
       "kind": "call",
       "params": [
         [
@@ -1960,6 +1985,7 @@
       "aclRoles": "set",
       "authoredItems": "unorderedMap",
       "authoredVec": "vector",
+      "blobs": "unorderedMap",
       "files": "unorderedMap",
       "frozenItems": "frozen",
       "gCounters": "unorderedMap",
@@ -1998,6 +2024,7 @@
       "aclRoles": [],
       "authoredItems": [],
       "authoredVec": [],
+      "blobs": [],
       "files": [],
       "frozenItems": [],
       "gCounters": [],
@@ -2167,5 +2194,5 @@
       "kind": "record"
     }
   },
-  "world": "calimero:app@0.5.7"
+  "world": "calimero:app@1.0.1"
 }

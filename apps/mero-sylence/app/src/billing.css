@@ -1,0 +1,142 @@
+/* Plan (Profile page), behind VITE_SYLENCE_BILLING. */
+.plan-preview {
+  margin: 4px 0 12px;
+  padding: 8px 12px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--r);
+  background: var(--sunken);
+  color: var(--text-dim);
+  font-size: 13px;
+}
+.plan-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.plan-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+@media (max-width: 640px) {
+  .plan-cards {
+    grid-template-columns: 1fr;
+  }
+}
+.plan-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+}
+.plan-card.current {
+  border-color: color-mix(in srgb, var(--coral) 55%, var(--border));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--coral) 12%, transparent);
+}
+.plan-card header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.plan-card h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+}
+.plan-card-icon {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--sunken);
+  color: var(--text);
+}
+.plan-card.cloud .plan-card-icon {
+  background: color-mix(in srgb, var(--coral) 14%, var(--surface));
+  color: var(--coral);
+}
+.plan-badge {
+  margin-left: auto;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--coral) 14%, var(--surface));
+  color: var(--coral);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.plan-card-price {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.plan-card-price strong {
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.plan-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.plan-list li {
+  position: relative;
+  padding-left: 20px;
+}
+.plan-list li::before {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 0.35em;
+  width: 9px;
+  height: 5px;
+  border-left: 2px solid var(--coral);
+  border-bottom: 2px solid var(--coral);
+  transform: rotate(-45deg);
+}
+.plan-left {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  font-variant-numeric: tabular-nums;
+}
+.plan-left strong {
+  font-size: 18px;
+}
+.plan-buy {
+  width: 100%;
+  justify-content: center;
+}
+.plan-sub {
+  margin: 20px 0 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.plan-terms {
+  margin: 12px 0 0;
+  font-size: 12.5px;
+}
+.plan-recent .plan-amount {
+  min-width: 4ch;
+  text-align: right;
+}
+.plan-amount.plus {
+  color: var(--chart-pos);
+}
+.buy-credits-link {
+  margin-left: 4px;
+  vertical-align: middle;
+}

@@ -8,9 +8,8 @@ extension MeroAppBackend {
     }
 }
 
-/// Mesh and texture bytes, stored as blobs of the scene's app instance. The
-/// app reads them with `MeroAppBackend.getBlob(blobId:contextId:)`
-/// (`/apps/{app}/blobs` on the node).
+/// Mesh and texture bytes, stored as files of the scene's app instance. The
+/// app reads them through the contract's `readBlob` stream view.
 public protocol BlobLoading: Sendable {
     func blob(id: String, contextId: String) async throws -> Data
 }

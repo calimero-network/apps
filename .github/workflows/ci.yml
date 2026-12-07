@@ -538,6 +538,13 @@ jobs:
           # generated client has the script, and pnpm refuses a filtered run in
           # which no selected package has it.
           pnpm -r $PNPM_FILTER --if-present run codegen
+          # An app ahead of component-core-tag (component-core-ahead in the root
+          # Cargo.toml) generates with its own release's meroctl.
+          for app in $(scripts/core-tag.py --ahead); do
+            root="$RUNNER_TEMP/meroctl-$app"
+            MEROCTL_ROOT="$root" MEROCTL_TAG="$(scripts/core-tag.py --meroctl "$app")" scripts/install-meroctl.sh
+            PATH="$root/bin:$PATH" pnpm --filter "./apps/$app/**" --if-present run codegen
+          done
           # Same reason as the ABI gate: untracked generated output is invisible
           # to `git diff`, so a new app could pass with no client committed.
           git add --intent-to-add -- 'apps/*/app/src/generated' 'apps/*/extension/src/generated' 2>/dev/null || true

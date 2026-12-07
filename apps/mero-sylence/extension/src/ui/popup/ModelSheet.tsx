@@ -1,9 +1,12 @@
+import { useState } from "react";
+import { removeTier } from "../../lib/caps";
 import { sizeLabel } from "../../lib/format";
 import { KEYS, type RecorderStatus, type Settings } from "../../lib/messages";
 import { write } from "../../lib/storage";
 import { LANGUAGES, TIERS, TIER_ORDER, pickTier, tierBlock, tierFits, type Capabilities, type TierId } from "../../lib/tiers";
 import { describeCaps } from "../hooks";
-import { BackIcon, CheckIcon, DownloadIcon } from "../icons";
+import { loadingLabel } from "../modelLabels";
+import { BackIcon, CheckIcon, DownloadIcon, TrashIcon } from "../icons";
 import { ask } from "../rpc";
 
 export function ModelSheet({
@@ -11,12 +14,29 @@ export function ModelSheet({
   caps,
   status,
   onBack,
+  onRemoved,
 }: {
   settings: Settings;
   caps: Capabilities | null;
   status: RecorderStatus;
   onBack: () => void;
+  onRemoved: () => void;
 }) {
+  const [removing, setRemoving] = useState<TierId | null>(null);
+  const [removeError, setRemoveError] = useState<string | null>(null);
+  const downloaded = TIER_ORDER.filter((id) => caps?.cached?.includes(id));
+  const remove = async (id: TierId) => {
+    setRemoving(id);
+    setRemoveError(null);
+    try {
+      await removeTier(id);
+      onRemoved();
+    } catch (e) {
+      setRemoveError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setRemoving(null);
+    }
+  };
   const save = (s: Partial<Settings>) => write("local", KEYS.settings, { ...settings, ...s });
   const auto = caps ? pickTier(caps, settings.language) : null;
   const choose = (tier: TierId | "auto") => void save({ tier });
@@ -91,8 +111,8 @@ export function ModelSheet({
         !(caps && tierBlock(selected, caps)) &&
         (loading && status.model ? (
           <div className="stack" style={{ gap: 6 }}>
-            <span className="small muted">
-              Downloading {TIERS[status.tier ?? selected].name}… {Math.round(status.model.fraction * 100)}%
+            <span className="small muted" data-testid="model-progress">
+              {loadingLabel(TIERS[status.tier ?? selected].name, status.model.fraction, !caps || !!caps.cached?.includes(status.tier ?? selected))}
             </span>
             <div className="progress" role="progressbar" aria-valuenow={Math.round(status.model.fraction * 100)}>
               <span style={{ width: `${status.model.fraction * 100}%` }} />
@@ -109,6 +129,41 @@ export function ModelSheet({
             </button>
           )
         ))}
+
+      <section className="stack" style={{ gap: 6 }} aria-label="Stored in this browser" data-testid="stored-models">
+        <span className="label">Stored in this browser</span>
+        <p className="small muted">
+          Models are kept in your browser&apos;s storage for Sylence, not as files in a folder, so they work offline and only Sylence
+          can read them. Remove one to free its space.
+        </p>
+        {downloaded.length === 0 ? (
+          <p className="small muted">Nothing downloaded yet.</p>
+        ) : (
+          <div className="list">
+            {downloaded.map((id) => (
+              <div key={id} className="row tier">
+                <span className="grow">
+                  <span className="name">{TIERS[id].name}</span>
+                  <span className="meta">{sizeLabel(TIERS[id].sizeMb)}</span>
+                </span>
+                <button
+                  className="btn link"
+                  aria-label={`Remove ${TIERS[id].name}`}
+                  disabled={removing !== null || (!!loading && status.tier === id)}
+                  onClick={() => void remove(id)}
+                >
+                  <TrashIcon size={13} /> {removing === id ? "Removing…" : "Remove"}
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+        {removeError && (
+          <div className="banner bad" role="alert">
+            {removeError}
+          </div>
+        )}
+      </section>
     </main>
   );
 }

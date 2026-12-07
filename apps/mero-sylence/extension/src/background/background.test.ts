@@ -4,7 +4,7 @@
  * recording can go wrong on the way.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_SETTINGS, type AuthState, type OffscreenCommand, type OffscreenEvent, type RecorderStatus, type Reply } from "../lib/messages";
+import { CLOUD_AI_READY, DEFAULT_SETTINGS, type AuthState, type OffscreenCommand, type OffscreenEvent, type RecorderStatus, type Reply } from "../lib/messages";
 import type { QueuedSegment, QueueState } from "../lib/queue";
 
 // ── a fake node ──────────────────────────────────────────────────────────────
@@ -21,6 +21,23 @@ interface Meeting {
   summary?: string;
 }
 
+interface PieceArgs {
+  meetingId: string;
+  index: number;
+  startMs: number;
+  mime: string;
+  audio: string;
+  language: string;
+  speaker?: string | null;
+}
+
+interface Piece extends PieceArgs {
+  status: "sent" | "done" | "failed";
+  reason: string;
+  lines: number;
+  actionId: string;
+}
+
 class FakeNode {
   meetings = new Map<string, Meeting>();
   deleted: string[] = [];
@@ -34,13 +51,46 @@ class FakeNode {
   down = false;
   signedOut = false;
   actions: Array<{ meetingId: string; text: string; assignee: string; sourceSeq: number }> = [];
+  aiAsked: Array<{ meetingId: string; model: string }> = [];
+  aiRefused: string | null = null;
   apps: Array<{ appId: string; name: string; package: string }> = [{ appId: "app1", name: "Team", package: "com.calimero.sylence" }];
   /** Recordings uploaded as blobs, and the ones attached to meetings. */
-  blobs: Array<{ app: string; size: number; contentType: string }> = [];
-  attached: Array<{ meetingId: string; blob: string; mime: string; durationMs: number }> = [];
+  /** The recording parts sent as call bodies. */
+  blobs: Array<{ app: string; method: string; meetingId: string; index: number; size: number }> = [];
+  attached: Array<{ meetingId: string; parts: number; mime: string; durationMs: number }> = [];
   /** Meetings marked as told: the call's chat got the recording notice. */
   notified: string[] = [];
+  /** Cloud AI pieces, by meeting and index, as `transcribing` shows them. */
+  pieces = new Map<string, Piece>();
+  /** Every `transcribePiece` call that got through, in order. */
+  pieceSends: PieceArgs[] = [];
+  /** `transcribePiece` refuses with this. */
+  pieceRefusal: string | null = null;
+  named: Array<{ seq: number; name: string }> = [];
   private n = 0;
+  private actionN = 0;
+
+  /** Cloud AI's transcript of piece `index` lands: its lines, one a second from the piece's start. */
+  landPiece(meetingId: string, index: number, texts: string[]): void {
+    const p = this.pieces.get(`${meetingId}:${index}`)!;
+    const m = this.meetings.get(meetingId)!;
+    texts.forEach((text, j) => {
+      const seq = index * 100 + j;
+      m.segments.set(seq, { seq, speaker: (p.speaker ?? "others") as "you" | "others", name: "", text, startMs: p.startMs + j * 1_000, endMs: p.startMs + j * 1_000 + 900 });
+    });
+    p.status = "done";
+    p.lines = texts.length;
+  }
+
+  failPiece(meetingId: string, index: number, reason: string): void {
+    const p = this.pieces.get(`${meetingId}:${index}`)!;
+    p.status = "failed";
+    p.reason = reason;
+  }
+
+  inFlight(meetingId: string): number[] {
+    return [...this.pieces.values()].filter((p) => p.meetingId === meetingId && p.status === "sent").map((p) => p.index);
+  }
 
   private gate(): void {
     if (this.offline > 0) {
@@ -106,13 +156,44 @@ class FakeNode {
         return {};
       },
       listActions: async (a: { meetingId: string }) => this.actions.filter((x) => x.meetingId === a.meetingId),
+      analyzeWithAi: async (a: { meetingId: string; model: string }) => {
+        if (this.aiRefused) throw new Error(this.aiRefused);
+        this.aiAsked.push(a);
+        return 3;
+      },
       addAction: async (a: { meetingId: string; text: string; assignee: string; sourceSeq: number }) => {
         this.actions.push(a);
         return `a${this.actions.length}`;
       },
-      attachAudio: async (a: { meetingId: string; blob: string; mime: string; durationMs: number }) => {
+      attachAudio: async (a: { meetingId: string; parts: number; mime: string; durationMs: number }) => {
         this.attached.push(a);
         return {};
+      },
+      transcribePiece: async (a: PieceArgs) => {
+        this.gate();
+        if (this.pieceRefusal) throw new Error(this.pieceRefusal);
+        const key = `${a.meetingId}:${a.index}`;
+        const old = this.pieces.get(key);
+        if (old?.status === "sent") throw new Error("Refused: this piece is being transcribed");
+        if (old?.status === "done") throw new Error("Refused: this piece is transcribed already");
+        this.pieceSends.push(a);
+        const actionId = `a.${++this.actionN}`;
+        this.pieces.set(key, { ...a, status: "sent", reason: "", lines: 0, actionId });
+        return actionId;
+      },
+      transcribing: async (a: { meetingId: string; fromIndex: number }) =>
+        [...this.pieces.values()]
+          .filter((p) => p.meetingId === a.meetingId && p.index >= a.fromIndex)
+          .sort((x, y) => x.index - y.index)
+          .map((p) => ({ index: p.index, startMs: p.startMs, status: p.status, reason: p.reason, lines: p.lines, actionId: p.actionId })),
+      nameSegments: async (a: { meetingId: string; names: { seq: number; name: string }[] }) => {
+        const m = this.meetings.get(a.meetingId)!;
+        for (const n of a.names) {
+          const seg = m.segments.get(n.seq);
+          if (seg) seg.name = n.name;
+          this.named.push(n);
+        }
+        return a.names.length;
       },
       deleteMeeting: async (a: { meetingId: string }) => {
         this.deleted.push(a.meetingId);
@@ -151,10 +232,10 @@ vi.mock("../lib/session", () => ({
           node.apps = node.apps.filter((x) => x.appId !== a.app);
           return { appId: a.app, deleted: true };
         },
-        blobUpload: async (a: { app: string; body: Uint8Array; contentType: string }) => {
-          node.blobs.push({ app: a.app, size: a.body.byteLength, contentType: a.contentType });
-          return { id: `BLOB${node.blobs.length}`, size: a.body.byteLength };
-        },
+      },
+      callWithBody: async (app: string, method: string, args: { meetingId: string; index: number }, body: Uint8Array) => {
+        node.blobs.push({ app, method, meetingId: args.meetingId, index: args.index, size: body.byteLength });
+        return { result: args.index };
       },
       orgs: { get: async () => ({ memberMetadata: node.names }) },
     };
@@ -191,6 +272,11 @@ interface Harness {
   streamIdError: Error | null;
   streamIdsTaken: number;
   removedListeners: ((tabId: number) => void)[];
+  updatedListeners: ((tabId: number, change: { url?: string }) => void)[];
+  notifications: { id: string; options: { title: string; message: string; buttons?: { title: string }[] } }[];
+  cleared: string[];
+  badge: string;
+  buttonListeners: ((id: string, button: number) => void)[];
   startupListeners: (() => void)[];
   listener: Listener | null;
   /** The tab Record is pressed on. */
@@ -219,6 +305,11 @@ function installChrome(): Harness {
     streamIdError: null,
     streamIdsTaken: 0,
     removedListeners: [],
+    updatedListeners: [],
+    notifications: [],
+    cleared: [],
+    badge: "",
+    buttonListeners: [],
     startupListeners: [],
     listener: null,
     tab: { url: "https://meet.google.com/abc-defg-hij", title: "Meet - Weekly sync" },
@@ -272,6 +363,7 @@ function installChrome(): Harness {
     tabs: {
       get: async (id: number) => ({ id, ...h.tab }),
       onRemoved: { addListener: (l: (tabId: number) => void) => h.removedListeners.push(l) },
+      onUpdated: { addListener: (l: (tabId: number, change: { url?: string }) => void) => h.updatedListeners.push(l) },
       sendMessage: async (tabId: number, message: unknown) => {
         h.tabMessages.push({ tabId, message });
       },
@@ -279,6 +371,24 @@ function installChrome(): Harness {
         h.created.push(url);
         return { id: 99 };
       },
+    },
+    notifications: {
+      create: async (id: string, options: Harness["notifications"][number]["options"]) => {
+        h.notifications.push({ id, options });
+        return id;
+      },
+      clear: async (id: string) => {
+        h.cleared.push(id);
+        return true;
+      },
+      onButtonClicked: { addListener: (l: (id: string, button: number) => void) => h.buttonListeners.push(l) },
+      onClicked: { addListener() {} },
+    },
+    action: {
+      setBadgeText: async ({ text }: { text: string }) => {
+        h.badge = text;
+      },
+      setBadgeBackgroundColor: async () => undefined,
     },
     scripting: {
       executeScript: async ({ target, func, args }: { target: { tabId: number }; func?: unknown; args?: unknown[] }) => {
@@ -481,8 +591,22 @@ describe("service worker: the call's recording", () => {
   it("is saved with the meeting for playback, as an uploaded recording is", async () => {
     callAudio.current = { blob: new Blob([new Uint8Array(4_000)], { type: "audio/webm" }), mime: "audio/webm", durationMs: 60_500 };
     await recordAndStop();
-    expect(node.blobs).toEqual([{ app: "app1", size: 4_000, contentType: "audio/webm" }]);
-    expect(node.attached).toEqual([{ meetingId: "m1", blob: "blob1", mime: "audio/webm", durationMs: 60_500 }]);
+    expect(node.blobs).toEqual([{ app: "app1", method: "audioPart", meetingId: "m1", index: 0, size: 4_000 }]);
+    expect(node.attached).toEqual([{ meetingId: "m1", parts: 1, mime: "audio/webm", durationMs: 60_500 }]);
+    expect(status().audio).toEqual({ kept: true });
+    expect(status().savingAudio).toBe(false);
+    expect(logLines().some((l) => /finish: .*audio=true/.test(l))).toBe(true);
+  });
+
+  it("sends a recording over 16 MiB in parts, then attaches them together", async () => {
+    const size = 16 * 1024 * 1024 + 5;
+    callAudio.current = { blob: new Blob([new Uint8Array(size)], { type: "audio/webm" }), mime: "audio/webm", durationMs: 5_400_000 };
+    await recordAndStop();
+    expect(node.blobs.map((b) => [b.index, b.size])).toEqual([
+      [0, 16 * 1024 * 1024],
+      [1, 5],
+    ]);
+    expect(node.attached).toEqual([{ meetingId: "m1", parts: 2, mime: "audio/webm", durationMs: 5_400_000 }]);
     expect(status().audio).toEqual({ kept: true });
   });
 
@@ -497,15 +621,6 @@ describe("service worker: the call's recording", () => {
     await recordAndStop();
     expect(node.blobs).toEqual([]);
     expect(status().audio).toMatchObject({ kept: false, why: expect.stringMatching(/longer than one workspace file holds/) });
-  });
-});
-
-describe("service worker: workspaces", () => {
-  it("deletes a workspace, and forgets it when it was the one chosen", async () => {
-    const r = await request({ type: "deleteWorkspace", appId: "app1" });
-    expect(r).toEqual({ ok: true, value: null });
-    expect(node.apps.map((x) => x.appId)).not.toContain("app1");
-    expect((h.local.get("sylence:auth") as AuthState).workspace).toBeNull();
   });
 });
 
@@ -674,6 +789,47 @@ describe("service worker: when recording goes wrong", () => {
     expect(savedQueue()!.pending).toEqual([]);
   });
 
+  it("asks whether to stop when the call shows its ended screen, and stops on Stop and save", async () => {
+    await request({ type: "start", tabId: 7 });
+    await event({ type: "model", tier: "light", state: "ready" });
+    // Another tab's page saying so is not the recorded call.
+    h.listener!({ source: "speakers", type: "ended", at: 1, platform: "meet" }, { tab: { id: 8 } }, () => undefined);
+    await settle();
+    expect(status().callEnded).toBeFalsy();
+    h.listener!({ source: "speakers", type: "ended", at: 2, platform: "meet" }, { tab: { id: 7 } }, () => undefined);
+    await settle();
+    expect(status().callEnded).toBe(true);
+    expect(status().phase).toBe("recording");
+    expect(h.badge).toBe("END");
+    expect(h.notifications).toHaveLength(1);
+    expect(h.notifications[0]!.options.buttons?.map((b) => b.title)).toEqual(["Stop and save", "Keep recording"]);
+    // Asked once, not again while the question is open.
+    h.listener!({ source: "speakers", type: "ended", at: 3, platform: "meet" }, { tab: { id: 7 } }, () => undefined);
+    await settle();
+    expect(h.notifications).toHaveLength(1);
+    for (const l of h.buttonListeners) l("sylence-call-ended", 0);
+    await settle();
+    expect(status().phase).toBe("stopping");
+    expect(status().callEnded).toBe(false);
+    expect(h.badge).toBe("");
+    expect(h.cleared).toContain("sylence-call-ended");
+  });
+
+  it("asks when the recorded tab leaves the call, and Keep recording goes on", async () => {
+    await request({ type: "start", tabId: 7 });
+    await event({ type: "model", tier: "light", state: "ready" });
+    for (const l of h.updatedListeners) l(7, { url: "https://meet.google.com/abc-defg-hij?authuser=0" });
+    await settle();
+    expect(status().callEnded).toBeFalsy();
+    for (const l of h.updatedListeners) l(7, { url: "https://meet.google.com/landing" });
+    await settle();
+    expect(status().callEnded).toBe(true);
+    await request({ type: "keepRecording" });
+    expect(status().callEnded).toBe(false);
+    expect(status().phase).toBe("recording");
+    expect(h.badge).toBe("");
+  });
+
   it("stops when the meeting tab is closed", async () => {
     await request({ type: "start", tabId: 7 });
     await event({ type: "model", tier: "light", state: "ready" });
@@ -737,7 +893,16 @@ describe("service worker: when recording goes wrong", () => {
       expect((h.local.get("sylence:auth") as AuthState).workspace).toBeNull();
     });
 
+    it("forgets the chosen workspace when the list no longer has it (deleted on the web app)", async () => {
+      node.apps = [{ appId: "other", name: "Other", package: "com.calimero.sylence" }];
+      const r = await request({ type: "listWorkspaces" });
+      expect(r).toEqual({ ok: true, value: [{ appId: "other", name: "Other" }] });
+      expect((h.local.get("sylence:auth") as AuthState).workspace).toBeNull();
+    });
+
     it("keeps the workspace it still reaches", async () => {
+      await request({ type: "listWorkspaces" });
+      expect((h.local.get("sylence:auth") as AuthState).workspace).toEqual(AUTH.workspace);
       await request({ type: "checkSession" });
       expect((h.local.get("sylence:auth") as AuthState).workspace).toEqual(AUTH.workspace);
     });
@@ -747,6 +912,46 @@ describe("service worker: when recording goes wrong", () => {
       const r = await request({ type: "checkSession" });
       expect(r).toEqual({ ok: true, value: { signedIn: true } });
       expect(h.local.get("sylence:auth")).toEqual(AUTH);
+    });
+  });
+
+  it("writes no notes with a Smart notes model that isn't downloaded, and says how to get one", async () => {
+    h.local.set("sylence:settings", { tier: "auto", language: "en", mic: true, pageOverride: "", autoActions: true, smartNotes: true, notesModel: "auto", improveAfterCall: false });
+    h.offscreen = async (c) => (c.type === "caps" ? { webgpu: true, deviceMemoryGb: 8, cores: 8, cached: ["light"], cachedNotes: [] } : true);
+    await request({ type: "start", tabId: 7 });
+    await event({ type: "model", tier: "light", state: "ready" });
+    await event(segment("others", 0, "Eve, can you send the deck by Friday?"));
+    await request({ type: "stop" });
+    await event({ type: "drained", durationMs: 20_000 });
+    expect(h.toOffscreen.map((c) => c.type)).not.toContain("notes");
+    expect(status().notesBy).toMatchObject({ kind: "phrases", why: expect.stringMatching(/download the Smart notes model in Settings, or choose Cloud AI/) });
+  });
+
+  describe.skipIf(!CLOUD_AI_READY)("notes written by Cloud AI", () => {
+    beforeEach(() => {
+      h.local.set("sylence:settings", { tier: "auto", language: "en", mic: true, pageOverride: "", autoActions: true, smartNotes: true, notesModel: "auto", notesEngine: "cloud", improveAfterCall: false });
+    });
+    const recordAndStop = async () => {
+      await request({ type: "start", tabId: 7 });
+      await event({ type: "model", tier: "light", state: "ready" });
+      await event(segment("others", 0, "Eve, can you send the deck by Friday?"));
+      await request({ type: "stop" });
+      await event({ type: "drained", durationMs: 20_000 });
+    };
+
+    it("asks Cloud AI through the workspace and downloads no model", async () => {
+      await recordAndStop();
+      expect(node.aiAsked).toEqual([{ meetingId: "m1", model: "Qwen/Qwen3.6-35B-A3B-FP8" }]);
+      expect(h.toOffscreen.map((c) => c.type)).not.toContain("notes");
+      expect(status().notesBy).toEqual({ kind: "cloud", queued: 3 });
+      expect(node.actions).toEqual([]);
+    });
+
+    it("falls back to phrase matching when the node refuses", async () => {
+      node.aiRefused = "403 FORBIDDEN";
+      await recordAndStop();
+      expect(status().notesBy).toMatchObject({ kind: "phrases", why: expect.stringMatching(/Cloud AI couldn't be asked/) });
+      expect(node.actions.map((a) => a.text)).toEqual(["Send the deck by Friday"]);
     });
   });
 
@@ -767,7 +972,7 @@ describe("service worker: when recording goes wrong", () => {
 
     const gpu = (answer: (lines: { text: string }[]) => Event) => {
       h.offscreen = async (c) => {
-        if (c.type === "caps") return { webgpu: true, deviceMemoryGb: 8, cores: 8, cached: ["light"] };
+        if (c.type === "caps") return { webgpu: true, deviceMemoryGb: 8, cores: 8, cached: ["light"], cachedNotes: ["small", "better"] };
         if (c.type === "notes") {
           setTimeout(() => {
             void event({ type: "notesProgress", model: c.model, fraction: 0.5, step: "write" });
@@ -1091,6 +1296,8 @@ describe("service worker: speaker names", () => {
     try {
       await request({ type: "openWebApp", appId: "app1" });
       expect(h.created.at(-1)).toBe("https://abc.apps.calimero.network/0.0.3/#/w/app1");
+      await request({ type: "openWebApp", appId: "app1", action: "delete" });
+      expect(h.created.at(-1)).toBe("https://abc.apps.calimero.network/0.0.3/#/w/app1/delete");
       // Kept: the next link starts from it.
       expect((h.local.get("sylence:auth") as { page: { version: string } }).page.version).toBe("0.0.3");
     } finally {
@@ -1121,5 +1328,187 @@ describe("service worker: speaker names", () => {
     await speakers(T0, ["Eve"]);
     await event(segment("others", 0, "Hello", T0));
     expect([...node.meetings.get("m1")!.segments.values()][0]!.name).toBe("");
+  });
+});
+
+describe("service worker: live Cloud AI transcription", () => {
+  const T0 = 1_000_000;
+  const piece = (speaker: "you" | "others", startMs: number, audio = `AUDIO-${speaker}-${startMs}`) =>
+    ({ type: "piece", speaker, startMs, endMs: startMs + 5_000, mime: "audio/ogg", audio, startedAt: T0 }) as const;
+  /** Time moves on (Cloud AI is read at most every few seconds unless forced). */
+  const later = (ms = 5_000) => vi.setSystemTime(Date.now() + ms);
+  const tick = () => event({ type: "tick" });
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    h.local.set("sylence:settings", { ...DEFAULT_SETTINGS, transcription: "cloud" });
+  });
+
+  it("records with no speech model at all: nothing is checked, loaded or downloaded", async () => {
+    // Nothing on the laptop: with Cloud AI that doesn't matter.
+    h.offscreen = async (c) => (c.type === "caps" ? { webgpu: false, deviceMemoryGb: 8, cores: 8, cached: [] } : true);
+    const r = await request({ type: "start", tabId: 7 });
+    expect(r).toEqual({ ok: true, value: undefined });
+    expect(status()).toMatchObject({ phase: "recording", engine: "cloud", tier: null, model: null });
+    expect(h.toOffscreen.map((c) => c.type)).toEqual(["caps", "capture"]);
+    expect(h.toOffscreen[1]).toMatchObject({ type: "capture", engine: "cloud", tier: null, language: "en" });
+    expect(node.meetings.get("m1")!.model).toBe("Cloud AI");
+  });
+
+  it("follows Cloud AI notes when transcription was never chosen", async () => {
+    h.local.set("sylence:settings", { ...DEFAULT_SETTINGS, notesEngine: "cloud" });
+    await request({ type: "start", tabId: 7 });
+    expect(status().engine).toBe("cloud");
+    expect(h.toOffscreen[1]).toMatchObject({ engine: "cloud" });
+  });
+
+  it("sends each stretch in order with its index, start, language and speaker, then names the lines from the call page", async () => {
+    await request({ type: "start", tabId: 7 });
+    await speakers(T0, ["Eve"], { participants: ["Eve", "John", "Alex"], self: "Alex" });
+    await speakers(T0 + 4_000, []);
+    await event(piece("others", 0));
+    await event(piece("you", 6_000));
+    expect(node.pieceSends.map((p) => [p.index, p.startMs, p.speaker, p.language, p.mime, p.audio])).toEqual([
+      [0, 0, "others", "en", "audio/ogg", "AUDIO-others-0"],
+      [1, 6_000, "you", "en", "audio/ogg", "AUDIO-you-6000"],
+    ]);
+    node.landPiece("m1", 0, ["Hi, Eve here", "Shall we start?"]);
+    node.landPiece("m1", 1, ["Yes, let's"]);
+    later();
+    await tick();
+    const lines = [...node.meetings.get("m1")!.segments.values()].sort((a, b) => a.seq - b.seq);
+    expect(lines.map((l) => [l.seq, l.speaker, l.name, l.text])).toEqual([
+      [0, "others", "Eve", "Hi, Eve here"],
+      [1, "others", "Eve", "Shall we start?"],
+      [100, "you", "Alex", "Yes, let's"],
+    ]);
+    expect(status().lines.map((l) => [l.speaker, l.name, l.text])).toEqual([
+      ["others", "Eve", "Hi, Eve here"],
+      ["others", "Eve", "Shall we start?"],
+      ["you", "Alex", "Yes, let's"],
+    ]);
+    expect(h.session.get("sylence:transcript")).toHaveLength(3);
+    // The pieces are done: their audio is gone from storage.
+    expect([...h.local.keys()].filter((k) => k.startsWith("sylence:cloud-piece:"))).toEqual([]);
+  });
+
+  it("lines with no name on the call page keep You / Others", async () => {
+    h.tab = { url: "https://example.com/call", title: "A call" };
+    await request({ type: "start", tabId: 7 });
+    await event(piece("others", 0));
+    node.landPiece("m1", 0, ["Hello"]);
+    later();
+    await tick();
+    expect(node.named).toEqual([]);
+    expect(node.meetings.get("m1")!.segments.get(0)).toMatchObject({ speaker: "others", name: "" });
+  });
+
+  it("keeps at most three pieces out, and sends the next as one lands", async () => {
+    await request({ type: "start", tabId: 7 });
+    for (let i = 0; i < 5; i++) await event(piece("others", i * 6_000));
+    expect(node.pieceSends.map((p) => p.index)).toEqual([0, 1, 2]);
+    node.landPiece("m1", 1, ["two"]);
+    later();
+    await tick();
+    expect(node.pieceSends.map((p) => p.index)).toEqual([0, 1, 2, 3]);
+    expect(node.inFlight("m1")).toEqual([0, 2, 3]);
+  });
+
+  it("sends a piece again only after it failed", async () => {
+    await request({ type: "start", tabId: 7 });
+    await event(piece("others", 0));
+    later();
+    await tick();
+    expect(node.pieceSends).toHaveLength(1);
+    node.failPiece("m1", 0, "Cloud AI timed out");
+    later();
+    await tick();
+    expect(node.pieceSends.map((p) => p.index)).toEqual([0, 0]);
+    expect(status().cloudStopped ?? null).toBeNull();
+  });
+
+  it("a refusal no retry fixes stops Cloud AI for the call and offers this laptop, which takes over on yes", async () => {
+    await request({ type: "start", tabId: 7 });
+    await event(piece("others", 0));
+    await event(piece("others", 6_000));
+    node.failPiece("m1", 1, "NotApproved: the organization has not approved Sylence");
+    later();
+    await tick();
+    const st = status();
+    expect(st.cloudStopped).toBe("Your organization hasn't approved Cloud AI for Sylence yet.");
+    expect(st.engine).toBe("cloud");
+    expect(h.toOffscreen.at(-1)).toEqual({ target: "offscreen", type: "cloudStopped" });
+    const note = h.notifications.find((n) => n.id === "sylence-cloud-stopped")!;
+    expect(note.options.message).toMatch(/Transcribe the rest of the call on this laptop\?/);
+    expect(note.options.buttons).toEqual([{ title: "Use this laptop" }]);
+    // Nothing downloads until the person says yes.
+    expect(h.toOffscreen.map((c) => c.type)).not.toContain("localSpeech");
+    expect(h.toOffscreen.map((c) => c.type)).not.toContain("preload");
+    // No more pieces for this call.
+    await event(piece("others", 12_000));
+    expect(node.pieceSends.map((p) => p.index)).toEqual([0, 1]);
+
+    await request({ type: "useLaptopSpeech" });
+    expect(h.toOffscreen.at(-1)).toEqual({ target: "offscreen", type: "localSpeech", tier: "ultralight" });
+    expect(status()).toMatchObject({ engine: "local", tier: "ultralight", cloudStopped: null });
+    expect(h.cleared).toContain("sylence-cloud-stopped");
+    // The laptop's lines are numbered after every piece Cloud AI may still store.
+    await event({ type: "model", tier: "ultralight", state: "ready" });
+    await event(segment("others", 13_000, "From the laptop now"));
+    const seqs = [...node.meetings.get("m1")!.segments.keys()];
+    expect(Math.min(...seqs)).toBeGreaterThanOrEqual(200);
+  });
+
+  it("the notification's button takes this laptop too", async () => {
+    node.pieceRefusal = "Refused: you have used this month's 6000 Cloud AI requests";
+    await request({ type: "start", tabId: 7 });
+    await event(piece("you", 0));
+    expect(status().cloudStopped).toBe("You have used this month's Cloud AI requests.");
+    for (const l of h.buttonListeners) l("sylence-cloud-stopped", 0);
+    await settle();
+    expect(h.toOffscreen.at(-1)).toMatchObject({ type: "localSpeech" });
+  });
+
+  it("keeps waiting pieces across a service worker restart", async () => {
+    await request({ type: "start", tabId: 7 });
+    for (let i = 0; i < 4; i++) await event(piece("others", i * 6_000));
+    expect(node.pieceSends).toHaveLength(3);
+    // Chrome stops the worker; a new one starts with what storage kept.
+    const kept = { local: new Map(h.local), session: new Map(h.session), node };
+    vi.resetModules();
+    h = installChrome();
+    for (const [k, v] of kept.local) h.local.set(k, v);
+    for (const [k, v] of kept.session) h.session.set(k, v);
+    h.offscreenOpen = true;
+    node = kept.node;
+    await import("./index");
+    node.landPiece("m1", 0, ["first"]);
+    later();
+    await tick();
+    expect(node.pieceSends.map((p) => [p.index, p.audio])).toEqual([
+      [0, "AUDIO-others-0"],
+      [1, "AUDIO-others-6000"],
+      [2, "AUDIO-others-12000"],
+      [3, "AUDIO-others-18000"],
+    ]);
+    expect(node.texts("m1")).toEqual(["first"]);
+  });
+
+  it("at the end waits for the pieces out, and runs no second pass", async () => {
+    h.offscreen = async (c) => (c.type === "caps" ? { webgpu: true, deviceMemoryGb: 8, cores: 8, cached: ["best"] } : true);
+    h.local.set("sylence:settings", { ...DEFAULT_SETTINGS, transcription: "cloud", improveAfterCall: true });
+    await request({ type: "start", tabId: 7 });
+    await event(piece("others", 0));
+    await request({ type: "stop" });
+    node.landPiece("m1", 0, ["Last words"]);
+    await event({ type: "drained", durationMs: 9_000 });
+    await settle(40);
+    const done = status();
+    expect(done.phase).toBe("saved");
+    expect(done.improved ?? null).toBeNull();
+    expect(h.toOffscreen.map((c) => c.type)).not.toContain("improve");
+    expect(node.meetings.get("m1")!.ended).toBe(true);
+    expect(node.texts("m1")).toEqual(["Last words"]);
+    expect(h.local.get("sylence:cloud")).toBeUndefined();
   });
 });

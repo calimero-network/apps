@@ -9,6 +9,7 @@ import ortMjs from "/ort-dist/ort-wasm-simd-threaded.asyncify.mjs?url";
 import ortWasm from "/ort-dist/ort-wasm-simd-threaded.asyncify.wasm?url";
 import { EMOTION_MODEL, WRITERS, type FromInsightsWorker, type ToInsightsWorker, type WriterId } from "./insightsProtocol";
 import { pinnedFetch, revisionOf } from "./models";
+import { GENERATION, MAX_NEW_TOKENS } from "../../../extension/src/lib/notes";
 
 env.allowLocalModels = false;
 env.useBrowserCache = true;
@@ -111,14 +112,15 @@ function loadWriter(model: WriterId): Promise<TextGenerationPipeline> {
   return gen;
 }
 
-async function generate(id: number, messages: { role: string; content: string }[]): Promise<void> {
+async function generate(id: number, messages: { role: string; content: string }[], maxNewTokens = MAX_NEW_TOKENS): Promise<void> {
   if (!writer) {
     post({ type: "error", id, error: "no writing model loaded" });
     return;
   }
   try {
     const gen = await writer.gen;
-    const out = (await gen(messages as never, { max_new_tokens: 320, do_sample: false, repetition_penalty: 1.1 } as never)) as {
+    // The extension's decoding and answer length: the same writer serves people notes and Regenerate's notes prompt.
+    const out = (await gen(messages as never, { max_new_tokens: maxNewTokens, ...GENERATION } as never)) as {
       generated_text: string | { role: string; content: string }[];
     }[];
     const g = out[0]?.generated_text;
@@ -132,5 +134,5 @@ self.addEventListener("message", (event: MessageEvent<ToInsightsWorker>) => {
   const m = event.data;
   if (m.type === "classify") void classify(m.id, m.texts);
   else if (m.type === "loadWriter") void loadWriter(m.model).catch(() => undefined);
-  else void generate(m.id, m.messages);
+  else void generate(m.id, m.messages, m.maxNewTokens);
 });

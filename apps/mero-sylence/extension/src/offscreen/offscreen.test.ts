@@ -391,6 +391,87 @@ describe("offscreen pipeline", () => {
     });
   }
 
+  it("records in Opus when Chrome's AAC encoder fails to start, so the call is still kept", async () => {
+    kept.current = null;
+    const asked: string[] = [];
+    class FlakyRecorder {
+      static isTypeSupported = (t: string) => ["audio/mp4;codecs=mp4a.40.2", "audio/webm;codecs=opus"].includes(t);
+      state = "inactive";
+      mimeType: string;
+      ondataavailable: ((e: { data: Blob }) => void) | null = null;
+      onerror: ((e: { error: unknown }) => void) | null = null;
+      onstop: (() => void) | null = null;
+      constructor(_s: unknown, o: { mimeType: string }) {
+        this.mimeType = o.mimeType;
+        asked.push(o.mimeType);
+      }
+      start() {
+        this.state = "recording";
+        if (this.mimeType.startsWith("audio/mp4")) {
+          // As Chrome does: the error, then the recorder stops on its own.
+          this.state = "inactive";
+          this.onerror?.({ error: "EncodingError: Encoder initialization failed." });
+        }
+      }
+      stop() {
+        this.state = "inactive";
+        this.ondataavailable?.({ data: new Blob([new Uint8Array(777)]) });
+        this.onstop?.();
+      }
+    }
+    vi.stubGlobal("MediaRecorder", FlakyRecorder);
+    expect(await capture(true)).toBe(true);
+    await command({ type: "stop" });
+    await flushMicrotasks();
+    expect(asked).toEqual(["audio/mp4;codecs=mp4a.40.2", "audio/webm;codecs=opus"]);
+    expect(kept.current).toEqual({ size: 777, mime: "audio/webm" });
+    expect(ofType("log").some((l) => /mp4a\.40\.2 failed \(EncodingError/.test(l.message))).toBe(true);
+    vi.unstubAllGlobals();
+    vi.stubGlobal("AudioContext", FakeAudioContext);
+  });
+
+  it("never reports drained before the recording is saved, even when the last line comes back first", async () => {
+    kept.current = null;
+    let release = () => undefined as void;
+    class SlowRecorder {
+        static isTypeSupported = () => true;
+        state = "inactive";
+        mimeType = "audio/mp4";
+        ondataavailable: ((e: { data: Blob }) => void) | null = null;
+        onstop: (() => void) | null = null;
+        start() {
+          this.state = "recording";
+        }
+        stop() {
+          // The browser hands over the last data and stops a moment later.
+          release = () => {
+            this.state = "inactive";
+            this.ondataavailable?.({ data: new Blob([new Uint8Array(500)]) });
+            this.onstop?.();
+          };
+        }
+    }
+    vi.stubGlobal("MediaRecorder", SlowRecorder);
+    await capture(false);
+    worker().reply({ type: "ready", tier: "light", device: "wasm" });
+    tabNode().feed(tone(1_800));
+    tabNode().feed(silence(1_500)); // a finished line, already with the model
+    const job = worker().transcribes[0]!;
+    expect(job).toBeDefined();
+    const stopped = command({ type: "stop" });
+    // The line comes back while the recorder is still stopping.
+    worker().reply({ type: "text", id: job.id, text: "last words", ms: 100 });
+    await flushMicrotasks();
+    expect(ofType("drained")).toHaveLength(0);
+    release();
+    await stopped;
+    await flushMicrotasks();
+    expect(kept.current).toEqual({ size: 500, mime: "audio/mp4" });
+    expect(ofType("drained")).toHaveLength(1);
+    vi.unstubAllGlobals();
+    vi.stubGlobal("AudioContext", FakeAudioContext);
+  });
+
   it("tells the person once when their microphone gives no sound for a minute while the call talks", async () => {
     vi.useFakeTimers();
     try {
@@ -522,5 +603,145 @@ describe("the transcript redone after the call", () => {
     await command({ type: "improve", language: "en" } as Omit<OffscreenCommand, "target"> & { type: "improve" });
     await flushMicrotasks();
     expect(ofType("improveError")[0]).toMatchObject({ error: "nothing was recorded" });
+  });
+});
+
+describe("offscreen pipeline with Cloud AI", () => {
+  const cloudCapture = (mic = false) =>
+    command({ type: "capture", streamId: "s1", mic, tier: null, language: "en", engine: "cloud" } as Omit<OffscreenCommand, "target"> & { type: "capture" });
+  const bytesOf = (b64: string) => Uint8Array.from(atob(b64.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+  const pieces = () => ofType("piece");
+
+  /** WebCodecs that encode one 20 ms packet per 320 samples. */
+  function fakeWebCodecs() {
+    class Encoder {
+      static isConfigSupported = async () => ({ supported: true });
+      constructor(private init: { output: (c: { byteLength: number; copyTo(d: Uint8Array): void }) => void }) {}
+      configure() {}
+      encode(data: { numberOfFrames: number }) {
+        for (let i = 0; i < Math.ceil(data.numberOfFrames / 320); i++) {
+          const p = new Uint8Array(80).fill(1);
+          p[0] = 31 << 3;
+          this.init.output({ byteLength: p.length, copyTo: (d) => d.set(p) });
+        }
+      }
+      flush = async () => {};
+      close() {}
+    }
+    class Data {
+      numberOfFrames: number;
+      constructor(init: { numberOfFrames: number }) {
+        this.numberOfFrames = init.numberOfFrames;
+      }
+      close() {}
+    }
+    vi.stubGlobal("AudioEncoder", Encoder);
+    vi.stubGlobal("AudioData", Data);
+  }
+
+  it("loads no speech model at all, and hands each stretch over encoded as Opus in Ogg", async () => {
+    fakeWebCodecs();
+    expect(await cloudCapture()).toBe(true);
+    expect(FakeWorker.all).toHaveLength(0);
+    expect(ofType("model")).toHaveLength(0);
+    for (const part of phrase()) tabNode().feed(part);
+    await vi.waitFor(() => expect(pieces()).toHaveLength(1));
+    const [p] = pieces();
+    expect(p).toMatchObject({ speaker: "others", mime: "audio/ogg" });
+    expect(p!.startMs).toBeGreaterThanOrEqual(400);
+    expect(p!.startMs).toBeLessThanOrEqual(700);
+    expect(p!.endMs).toBeGreaterThan(2_600);
+    expect(p!.startedAt).toEqual(expect.any(Number));
+    expect(String.fromCharCode(...bytesOf(p!.audio).subarray(0, 4))).toBe("OggS");
+    expect(FakeWorker.all).toHaveLength(0);
+  });
+
+  it("tells the microphone's stretches apart, and cuts a long one at 25 s", async () => {
+    fakeWebCodecs();
+    await cloudCapture(true);
+    micNode().feed(silence(700));
+    // 30 s of talk with short breaths between phrases, never a pause long enough to end the stretch.
+    for (let i = 0; i < 15; i++) {
+      micNode().feed(tone(1_800));
+      micNode().feed(silence(200));
+    }
+    micNode().feed(silence(2_500));
+    await vi.waitFor(() => expect(pieces()).toHaveLength(2));
+    expect(pieces().map((p) => p.speaker)).toEqual(["you", "you"]);
+    for (const p of pieces()) expect(p.endMs - p.startMs).toBeLessThanOrEqual(25_000);
+    expect(pieces()[1]!.startMs).toBeGreaterThanOrEqual(pieces()[0]!.endMs - 50);
+  });
+
+  it("without WebCodecs sends short WAV pieces instead, each under the cap", async () => {
+    await cloudCapture();
+    tabNode().feed(silence(700));
+    tabNode().feed(tone(16_000));
+    tabNode().feed(silence(2_500));
+    await vi.waitFor(() => expect(pieces().length).toBeGreaterThanOrEqual(3));
+    for (const p of pieces()) {
+      expect(p.mime).toBe("audio/wav");
+      expect(p.endMs - p.startMs).toBeLessThanOrEqual(7_000);
+      const bytes = bytesOf(p.audio);
+      expect(String.fromCharCode(...bytes.subarray(0, 4))).toBe("RIFF");
+      expect(bytes.length).toBeLessThanOrEqual(240 * 1024);
+    }
+  });
+
+  it("falls to WAV when the Opus encoder breaks mid-call", async () => {
+    class Broken {
+      static isConfigSupported = async () => ({ supported: true });
+      constructor(private init: { error: (e: Error) => void }) {}
+      configure() {}
+      encode() {
+        this.init.error(new Error("codec gone"));
+      }
+      flush = async () => {};
+      close() {}
+    }
+    vi.stubGlobal("AudioEncoder", Broken);
+    vi.stubGlobal("AudioData", class { close() {} });
+    await cloudCapture();
+    for (const part of phrase()) tabNode().feed(part);
+    await vi.waitFor(() => expect(pieces()).toHaveLength(1));
+    expect(pieces()[0]!.mime).toBe("audio/wav");
+  });
+
+  it("stop hands over the open stretch, then reports drained", async () => {
+    fakeWebCodecs();
+    await cloudCapture();
+    tabNode().feed(silence(700));
+    tabNode().feed(tone(1_800));
+    await command({ type: "stop" });
+    await flushMicrotasks();
+    expect(h.events.map((e) => e.type).filter((t) => t === "piece" || t === "drained")).toEqual(["piece", "drained"]);
+    expect(FakeWorker.all).toHaveLength(0);
+  });
+
+  it("once Cloud AI stops, speech is held, and this laptop's model transcribes it when chosen", async () => {
+    fakeWebCodecs();
+    await cloudCapture();
+    await command({ type: "cloudStopped" });
+    for (const part of phrase()) tabNode().feed(part);
+    await flushMicrotasks();
+    expect(pieces()).toHaveLength(0);
+    expect(FakeWorker.all).toHaveLength(0);
+    await command({ type: "localSpeech", tier: "ultralight" } as Omit<OffscreenCommand, "target"> & { type: "localSpeech" });
+    expect(worker().loads).toEqual(["ultralight"]);
+    expect(ofType("model").at(-1)).toMatchObject({ tier: "ultralight", state: "loading" });
+    worker().reply({ type: "ready", tier: "ultralight", device: "wasm" });
+    const [job] = worker().transcribes;
+    worker().reply({ type: "text", id: job!.id, text: "Held while choosing", ms: 200 });
+    await flushMicrotasks();
+    expect(ofType("segment").map((s) => s.text)).toEqual(["Held while choosing"]);
+  });
+
+  it("stopping while paused drops the held speech and ends", async () => {
+    await cloudCapture();
+    await command({ type: "cloudStopped" });
+    for (const part of phrase()) tabNode().feed(part);
+    await command({ type: "stop" });
+    await flushMicrotasks();
+    expect(ofType("drained")).toHaveLength(1);
+    expect(FakeWorker.all).toHaveLength(0);
   });
 });

@@ -5,19 +5,25 @@ import { finishNativeSignIn, pendingNativeApproval, pendingNativeSignIn } from "
 import { AppFooter } from "./AppFooter";
 import { Tutorial, tutorialSeen } from "./Tutorial";
 import { usePresence } from "./usePresence";
-import { InfoPage } from "./InfoPages";
+import { InfoPage, NotFound } from "./InfoPages";
 import { InstallPage } from "./InstallPage";
 import { Landing, LandingPage } from "./Landing";
+import { screenKey, useScrollReset } from "./lib/scrollReset";
 import { MeetingPage } from "./MeetingPage";
 import { MeetingsList } from "./MeetingsList";
+import { SharedExcerptPage } from "./SharedExcerpt";
 import { UploadRecording } from "./UploadRecording";
 import { forgetWorkspaceRecordings, pruneRecordings } from "./useRecording";
 import { OpenActions } from "./OpenActions";
+import { FoldersPage } from "./Folders";
+import { FolderPage } from "./FolderPage";
 import { PeoplePage } from "./PeoplePage";
 import { ProfilePage } from "./ProfilePage";
 import { InvitationHost, SignInModal, SignInPanel } from "./SignIn";
 import { WorkspacePicker } from "./WorkspacePicker";
 import { listWorkspaces } from "./lib/orgs";
+import { useShareConsentReturn } from "./useShareConsent";
+import { finishWorkspaceDeletion, pendingWorkspaceDeletion, type DeletionReturn } from "./lib/manage";
 import { NATIVE_APPROVE_CALLBACK, NATIVE_CALLBACK, newAccountRequest, newWorkspaceRequest, signInIntent } from "./native";
 import { CreateNamedWorkspace } from "./CreateNamedWorkspace";
 import { TeamNamespace, useSpaceNames } from "./names";
@@ -204,20 +210,24 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (t: Theme) => voi
   const signedIn = useMaybeSignedIn();
   const [signingIn, setSigningIn] = useState(false);
   const [route, go] = useRoute();
+  useScrollReset(screenKey(!!signedIn, route));
   // Signed in, the sign-in popup is done with: logging out later must not reopen it.
   useEffect(() => {
     if (signedIn) setSigningIn(false);
   }, [signedIn]);
+  // A shared excerpt reads the same for everyone, signed in or out: the page calls the
+  // workspace as its share link's anonymous visitor, never as the signed-in account.
+  if (route.page === "shared") return <SharedExcerptPage target={route.target} theme={theme} setTheme={setTheme} />;
   // Signed in, `#/home` is the landing page with the way back to the dashboard.
   if (route.page === "home" && signedIn) {
     return <Landing onDashboard={() => go({ page: "meetings" })} />;
   }
-  // FAQ, privacy and terms read the same signed in or out, in the landing's frame.
-  if (route.page === "doc") {
+  // Help, pricing, the legal pages and the 404 read the same signed in or out, in the landing's frame.
+  if (route.page === "doc" || route.page === "notfound") {
     return (
       <>
         <LandingPage onSignIn={signedIn ? undefined : () => setSigningIn(true)}>
-          <InfoPage doc={route.doc} />
+          {route.page === "doc" ? <InfoPage doc={route.doc} /> : <NotFound />}
         </LandingPage>
         {!signedIn && <SignInModal open={signingIn} onClose={() => setSigningIn(false)} />}
       </>
@@ -278,6 +288,40 @@ function SignedInApp({ theme, setTheme, onLogout }: { theme: Theme; setTheme: (t
   const [lostNotice, setLostNotice] = useState(false);
   const { client, source, after, accountId } = useSignedIn();
   const [route, go] = useRoute();
+  /** `#/w/<appId>/delete` (the extension's "Delete"): the picker, with that workspace's delete dialog. */
+  const deleteAppId = route.page === "delete" ? route.appId : null;
+  // Back from the node's consent page with a workspace deletion: what came of it, before
+  // anything opens the workspace that may be gone.
+  const [resuming, setResuming] = useState(() => pendingWorkspaceDeletion());
+  const [deleted, setDeleted] = useState<DeletionReturn | null>(null);
+  const activeId = active?.appId ?? null;
+  useEffect(() => {
+    if (!resuming) return;
+    finishWorkspaceDeletion(client)
+      .then((r) => {
+        if (!r) return;
+        if (r.approved && r.appId) {
+          void forgetWorkspaceRecordings(r.appId);
+          if (activeId === r.appId) open(null);
+        }
+        setDeleted(r);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        setResuming(false);
+        after();
+      });
+    // Once, on load: `open` is a fresh function each render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [client, resuming]);
+  const deletedNotice = deleted && (
+    <div className="notice" role="status" data-testid="delete-result">
+      <span>{deleted.message}</span>{" "}
+      <button type="button" className="btn small ghost" onClick={() => setDeleted(null)}>
+        Dismiss
+      </button>
+    </div>
+  );
   // How Sylence works: by itself the first time on this browser, then from the menu.
   const [tutorial, setTutorial] = useState(() => !tutorialSeen());
   const showTutorial = useCallback(() => setTutorial(true), []);
@@ -287,7 +331,7 @@ function SignedInApp({ theme, setTheme, onLogout }: { theme: Theme; setTheme: (t
   // if this account reaches it; the picker shows otherwise.
   useEffect(() => {
     const wanted = linkedWorkspace(window.location.hash);
-    if (!wanted || wanted === active?.appId) return;
+    if (!wanted || wanted === active?.appId || deleteAppId) return;
     let live = true;
     listWorkspaces(client, source)
       .then((rows) => {
@@ -301,11 +345,21 @@ function SignedInApp({ theme, setTheme, onLogout }: { theme: Theme; setTheme: (t
     };
     // `open` is a fresh function each render; the link is read once per workspace.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [client, source, after, active?.appId]);
+  }, [client, source, after, active?.appId, deleteAppId]);
 
   if (leaving) return null;
 
-  if (!active) {
+  if (resuming) {
+    return (
+      <Shell>
+        <div className="card" role="status">
+          <p className="empty">Finishing the deletion…</p>
+        </div>
+      </Shell>
+    );
+  }
+
+  if (!active || deleteAppId) {
     return (
       <Shell
         right={<Menu me={accountId} theme={theme} setTheme={setTheme} onLogout={onLogout} onShowTutorial={showTutorial} />}
@@ -316,9 +370,10 @@ function SignedInApp({ theme, setTheme, onLogout }: { theme: Theme; setTheme: (t
         {route.page === "install" ? (
           <InstallPage onBack={() => go({ page: "meetings" })} backLabel="Your workspaces" />
         ) : route.page === "profile" ? (
-          <ProfilePage workspaceName={null} onLogout={onLogout} />
+          <ProfilePage workspaceName={null} onBack={() => go({ page: "meetings" })} onLogout={onLogout} />
         ) : (
           <>
+            {deletedNotice}
             {lostNotice && (
               <div className="card" role="status">
                 <p className="empty">You no longer have access to that workspace.</p>
@@ -327,8 +382,12 @@ function SignedInApp({ theme, setTheme, onLogout }: { theme: Theme; setTheme: (t
             <WorkspacePicker
               onOpen={(w) => {
                 setLostNotice(false);
+                setDeleted(null);
+                if (deleteAppId) window.location.hash = "";
                 open(w);
               }}
+              deleteAppId={deleteAppId}
+              onDeleteClosed={deleteAppId ? () => go({ page: "meetings" }) : undefined}
             />
           </>
         )}
@@ -354,6 +413,7 @@ function SignedInApp({ theme, setTheme, onLogout }: { theme: Theme; setTheme: (t
         }}
         onLogout={onLogout}
         onShowTutorial={showTutorial}
+        notice={deletedNotice || null}
       />
       {tutorialDialog}
     </TeamNamespace>
@@ -408,6 +468,7 @@ function WorkspaceView({
   onLost,
   onLogout,
   onShowTutorial,
+  notice = null,
 }: {
   appId: string;
   org: string | null;
@@ -417,6 +478,8 @@ function WorkspaceView({
   onLost: () => void;
   onLogout: () => void;
   onShowTutorial: () => void;
+  /** What came of a deletion this tab asked for (not approved, while the workspace stays open). */
+  notice?: ReactNode;
 }) {
   const { client: calimero, source, accountId, after } = useSignedIn();
   const lostHere = useCallback(() => {
@@ -425,6 +488,8 @@ function WorkspaceView({
     onLost();
   }, [appId, onLost]);
   const workspace = useWorkspace(appId, lostHere);
+  // Back from the node's consent page with public sharing turned on or off.
+  const shareConsent = useShareConsentReturn(appId, workspace.act);
   const [route, go] = useRoute();
   const meetings = useRead(workspace.client, workspace.version, (c) => c.listMeetings(), []);
   const [owner, setOwner] = useState<string | null>(null);
@@ -486,6 +551,15 @@ function WorkspaceView({
       footer={<AppFooter onShowTutorial={onShowTutorial} />}
       enter="in"
     >
+      {notice}
+      {shareConsent.result && (
+        <p className="notice" role="status" data-testid="share-consent-result">
+          <span>{shareConsent.result.message}</span>{" "}
+          <button type="button" className="btn small ghost" onClick={shareConsent.dismiss}>
+            Dismiss
+          </button>
+        </p>
+      )}
       <div className="ws-bar" data-testid="workspace-bar">
         <span className="ws-dot" aria-hidden="true">
           {(name || "W").slice(0, 1).toUpperCase()}
@@ -497,7 +571,7 @@ function WorkspaceView({
           <Icon name="list" size={14} /> Switch workspace
         </button>
       </div>
-      {(route.page === "meetings" || route.page === "actions" || route.page === "people") && (
+      {(route.page === "meetings" || route.page === "actions" || route.page === "folders" || route.page === "people") && (
         <nav className="tabs" role="tablist">
           <button
             role="tab"
@@ -518,6 +592,14 @@ function WorkspaceView({
           </button>
           <button
             role="tab"
+            aria-selected={route.page === "folders"}
+            className={route.page === "folders" ? "tab active" : "tab"}
+            onClick={() => go({ page: "folders" })}
+          >
+            Collections
+          </button>
+          <button
+            role="tab"
             aria-selected={route.page === "people"}
             className={route.page === "people" ? "tab active" : "tab"}
             onClick={() => go({ page: "people" })}
@@ -527,7 +609,7 @@ function WorkspaceView({
         </nav>
       )}
       {route.page === "people" && <PeoplePage appId={appId} workspaceName={name} onLeft={onSwitchWorkspace} />}
-      {route.page === "profile" && <ProfilePage workspaceName={name} onSwitchWorkspace={onSwitchWorkspace} onLogout={onLogout} />}
+      {route.page === "profile" && <ProfilePage workspaceName={name} onBack={() => go({ page: "meetings" })} onSwitchWorkspace={onSwitchWorkspace} onLogout={onLogout} />}
       {route.page === "meetings" && (
         <MeetingsList
           meetings={meetings.data}
@@ -550,6 +632,18 @@ function WorkspaceView({
       )}
       {route.page === "install" && <InstallPage onBack={() => go({ page: "meetings" })} backLabel="All meetings" />}
       {route.page === "actions" && <OpenActions workspace={workspace} onOpen={(id) => go({ page: "meeting", id })} />}
+      {route.page === "folders" && <FoldersPage workspace={workspace} onOpen={(id) => go({ page: "folder", id })} />}
+      {route.page === "folder" && (
+        <FolderPage
+          key={route.id}
+          workspace={workspace}
+          folderId={route.id}
+          tab={route.tab}
+          onTab={(tab) => go({ page: "folder", id: route.id, tab })}
+          onBack={() => go({ page: "folders" })}
+          onOpenMeeting={(id, seq) => go(seq === undefined ? { page: "meeting", id } : { page: "meeting", id, seq })}
+        />
+      )}
       {route.page === "meeting" && uploadNote?.meetingId === route.id && (
         <p className="notice" role="status">
           {uploadNote.note}{" "}

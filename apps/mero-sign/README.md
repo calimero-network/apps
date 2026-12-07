@@ -6,7 +6,7 @@ version.
 
 A component app on Calimero 1.0: the contract is on core's component SDK
 (`calimero-sdk`, `wasm32-wasip2`), the PDFs and signature images are the
-app's blobs, local development runs on `merod local`, and the frontend talks to
+app's files, local development runs on `merod local`, and the frontend talks to
 the local nodes in development and to Calimero Cloud in production through
 mero-js's `CalimeroClient` (`@calimero-apps/connect`). See
 [`docs/COMPONENT-APPS.md`](../../docs/COMPONENT-APPS.md).
@@ -19,15 +19,6 @@ mero-js's `CalimeroClient` (`@calimero-apps/connect`). See
 | `app/` | Vite + React frontend |
 | `mobile/` | native iOS and Android apps, **still v1** (see [Mobile](#mobile)) |
 
-> **Blobs need the next core release.** Uploading a PDF or a signature image is
-> `POST /apps/{app}/blobs`. Core `1.0.0-rc.7` (this repo's `component-core-tag`)
-> answers that route with `409 NOT_SUPPORTED` for a component app: component
-> blobs are core#4815, merged after rc.7 and not in a release yet. Until the pin
-> moves, everything that does not upload works on `merod local` (workspaces,
-> agreements, participants, roles, consents, the signature-status flow driven
-> by the scenarios), and an upload shows the node's message. See
-> [Blobs](#blobs).
-
 ## The model
 
 | | Calimero 1.0 | v1 |
@@ -35,7 +26,7 @@ mero-js's `CalimeroClient` (`@calimero-apps/connect`). See
 | a workspace | an organization | a namespace |
 | an agreement | an instance of this app in the workspace's org, set up shared (`setup(false, name)`) | a shared context in the namespace |
 | your signature library | your own instance of this app, no org, set up private (`setup(true, "default")`) | your private "default" context |
-| a PDF or a signature image | a blob of the instance (`POST /apps/{app}/blobs`), its id in the contract | a blob announced to the context |
+| a PDF or a signature image | a file of the instance, sent as the byte body of `addFile`, its id in the contract | a blob announced to the context |
 | joining | an org invite link, joined by the sign-up that carries it or redeemed after a passkey sign-in, then `registerSelfAsParticipant` | a namespace invitation, joining the context, waiting for it to sync |
 | who you are | an account, signed in with a passkey | a node identity (an account and a device key), signed in through the node |
 
@@ -159,22 +150,23 @@ another account, in `tests/harness.rs` and `scenarios/access.json`.
 
 ### Blobs
 
-The contract stores a blob's id (64 lowercase hex digits, its SHA-256) and never
+The contract stores a file's id (64 lowercase hex digits, its SHA-256) and never
 reads the bytes, as in v1. What moved is where the bytes go:
 
-- **Upload and download** are the app's blob routes (`client.uploadBlob(app,
-  bytes)`, `client.downloadBlob(app, id)`), per instance: a signature image is a
-  blob of your library, a PDF and each signed version a blob of the agreement.
+- **Upload** is the contract's `addFile`, whose byte body (at most 16 MiB) is the
+  file: it answers the id, and keeps the file for the caller's next
+  `createSignature`, `uploadDocument` or `signDocument`, which take that id as
+  before. A signature image is a file of your library, a PDF and each signed
+  version a file of the agreement. At most 16 files sent and not used are kept
+  per account; one more forgets them.
+- **Download** is the `fileContent` view, which streams the bytes: the library's
+  owner only, in an agreement whoever reads its documents.
+- **Retention.** The contract holds a `BlobRef` to each file a record names
+  (`files`, counted per record), so the node keeps it; deleting the last
+  signature or document that names it lets the node collect it.
 - **No announce.** v1 called `blob_announce_to_context` on every upload (a
-  prefetch hint); a 1.0 cluster stores a blob on a majority of its nodes at
-  upload, so there is nothing to announce.
-- **rc.7 refuses component blobs** (`409 NOT_SUPPORTED`); core#4815 adds them
-  after rc.7. It also adds `BlobRef`, a typed reference the host counts: a blob
-  no stored value refers to is forgotten an hour after upload. **When
-  `component-core-tag` moves past #4815, change the stored blob ids
-  (`SignatureRecord.blobId`, `Version.pdfBlobId`, `SignedVersion.pdfBlobId`) to
-  `BlobRef`**, or the cluster will drop every PDF an hour after it is uploaded.
-  Its JSON form is the same hex id, so no client changes.
+  prefetch hint); a 1.0 cluster stores a file on a majority of its nodes, so
+  there is nothing to announce.
 
 ### What a client sees
 
@@ -198,7 +190,7 @@ reads the bytes, as in v1. What moved is where the bytes go:
 | private-library methods | any member of the private context | its owner only (`Forbidden`) |
 | a signature by someone who was not a required signer and was later demoted below `Sign` | dropped off the document (a CRDT defence) | it stays: it was valid when made |
 | two signatures on the same version | both stored, one kept on the document by a fork rule, the other could re-sign | the second is refused (`Conflict`): it re-signs from the new version |
-| `deleteDocument` | removed the document | removes the document with its search content, chunks, signatures and consents; its blobs stay in the app until its owner deletes them |
+| `deleteDocument` | removed the document | removes the document with its search content, chunks, signatures and consents; its files go when no other record names them |
 | `setConsent` | in the caller's `UserStorage` | the same rule (the caller's own consent), stored by document |
 | `markParticipantSigned` without having signed | `"You have not signed this document yet"` | the same, as `Invalid` |
 | search snippets | cut at a byte offset (could panic on a multi-byte character) | cut at a character |
@@ -232,8 +224,8 @@ reads the bytes, as in v1. What moved is where the bytes go:
   the app's own URL, `?invite=<token>`, plus `&agreement=<app id>` to land in one
   agreement. "Invite one person" now adds an account already in the workspace to
   the roster at a level.
-- Blobs go through `client.uploadBlob` / `downloadBlob` on the instance. On rc.7
-  the node's `409 NOT_SUPPORTED` is shown as a plain sentence.
+- Files go through the generated client's `addFile` (byte body) and
+  `fileContent` (stream) on the instance.
 - The "Syncing…" states, the TEE badge and the node host in the shell are gone;
   errors show the contract's own message. Display names are org member
   metadata.

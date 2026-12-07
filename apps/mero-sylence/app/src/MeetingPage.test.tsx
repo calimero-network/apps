@@ -37,13 +37,15 @@ function setup({
   pages = [[seg(0, "Morning all", "you"), seg(1, "Cy will send the deck")]],
   focusSeq,
   notified = false,
-}: { me?: string; isOwner?: boolean; live?: boolean; pages?: SegmentView[][]; focusSeq?: number; notified?: boolean } = {}) {
+  endedAt,
+  segments,
+}: { me?: string; isOwner?: boolean; live?: boolean; pages?: SegmentView[][]; focusSeq?: number; notified?: boolean; endedAt?: string; segments?: number } = {}) {
   let actions: ActionView[] = [action()];
   let page = 0;
   const transcriptLines = new Map<number, SegmentView>();
   for (const p of pages) for (const s of p) transcriptLines.set(s.seq, s);
   const fake = fakeWorkspace({
-    getMeeting: () => meeting({ live, notified }),
+    getMeeting: () => meeting({ live, notified, ...(endedAt ? { endedAt } : {}), ...(segments === undefined ? {} : { segments }) }),
     listActions: () => actions,
     transcript: (args) => {
       const from = args.fromSeq as number;
@@ -66,6 +68,9 @@ function setup({
     },
     editSegment: (args) => ({ ...seg(args.seq as number, args.text as string), edited: true }),
     removeAction: () => null,
+    shareLinkStatus: () => ({ enabled: true, token: "pl_" + "T".repeat(43) }),
+    listShares: () => [],
+    shareLines: () => "0123456789abcdef0123456789abcdef",
     deleteMeeting: (() => {
       let left = 1_200;
       return () => {
@@ -81,6 +86,31 @@ function setup({
 
 
 describe("MeetingPage", () => {
+  it("offers developer logs from the call's menu: saved-correctly checks and its requests, nothing private", async () => {
+    setup();
+    await screen.findByText("Morning all");
+    fireEvent.click(screen.getByTestId("export-menu"));
+    fireEvent.click(await screen.findByTestId("get-dev-logs"));
+    const dialog = await screen.findByTestId("devlogs");
+    expect(within(dialog).getByTestId("check-ended").textContent).toContain("Call ended");
+    expect(within(dialog).getByTestId("check-transcript").textContent).toContain("2 lines, all loaded.");
+    expect(within(dialog).getByTestId("check-audio").textContent).toContain("No recording is attached");
+    // What this page logged for the call: the check, by name only.
+    expect(within(dialog).getByRole("list", { name: "Requests for this call" }).textContent).toContain("saved correctly");
+    expect(dialog.textContent).not.toContain("Morning all");
+    expect(dialog.textContent).not.toContain("Cy will send the deck");
+    // Saved fine: no warning on the page.
+    expect(screen.queryByTestId("save-check")).toBeNull();
+  });
+
+  it("says when part of a call didn't save, and leads to the developer logs", async () => {
+    setup({ pages: [[]], segments: 0 });
+    const notice = await screen.findByTestId("save-check");
+    expect(notice.textContent).toContain("transcript saved");
+    fireEvent.click(within(notice).getByRole("button", { name: "Get developer logs" }));
+    expect(within(await screen.findByTestId("devlogs")).getByTestId("check-transcript").textContent).toContain("no transcript lines");
+  });
+
   it("says when the call was told it is recorded", async () => {
     setup({ notified: true });
     expect((await screen.findByTestId("call-notified")).textContent).toContain("Call told it's recorded");
@@ -90,6 +120,17 @@ describe("MeetingPage", () => {
     setup();
     await screen.findByText("Morning all");
     expect(screen.queryByTestId("call-notified")).toBeNull();
+  });
+
+  it("says the recording is still being saved right after a recorded call ends", async () => {
+    setup({ endedAt: String(Date.now() - 20_000) });
+    expect((await screen.findByTestId("audio-pending")).textContent).toContain("Saving the recording");
+  });
+
+  it("says nothing about a recording being saved for an old call without one", async () => {
+    setup();
+    await screen.findByText("Morning all");
+    expect(screen.queryByTestId("audio-pending")).toBeNull();
   });
 
   it("shows the transcript with speakers and timestamps", async () => {
@@ -328,7 +369,7 @@ describe("talk time and playback", () => {
       listActions: () => [],
       transcript: () => ({ segments: lines, next: null }),
     });
-    fake.stored.set(id, bytes);
+    fake.stored.set("aa11", bytes);
     const created = vi.fn(() => "blob:recording");
     Object.assign(URL, { createObjectURL: created, revokeObjectURL: vi.fn() });
     render(<MeetingPage workspace={fake.workspace} meetingId="aa11" me="cy" isOwner={false} onBack={() => {}} />);
@@ -404,10 +445,133 @@ describe("round-2 fixes", () => {
       listActions: () => [],
       transcript: () => ({ segments: [{ ...seg(0, "From the start"), startMs: 0 }], next: null }),
     });
-    fake.stored.set(id, bytes);
+    fake.stored.set("aa11", bytes);
     Object.assign(URL, { createObjectURL: vi.fn(() => "blob:x"), revokeObjectURL: vi.fn() });
     render(<MeetingPage workspace={fake.workspace} meetingId="aa11" me="cy" isOwner={false} onBack={() => {}} />);
     await screen.findByText("From the start");
     expect(document.querySelector(".segment.playing")).toBeNull();
+  });
+
+  it("keeps the meeting's details behind Info in the header, with copy buttons, and no Details block", async () => {
+    const writeText = vi.fn(async () => undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+    setup();
+    await screen.findByText("Morning all");
+    expect(screen.queryByText("Details")).toBeNull();
+    expect(screen.queryByText("Meeting id")).toBeNull();
+    const head = document.querySelector(".meeting-head") as HTMLElement;
+    fireEvent.click(within(head).getByRole("button", { name: "Info" }));
+    const info = await screen.findByRole("dialog", { name: "Meeting info" });
+    for (const field of ["Speech model", "Language", "Call link", "Meeting id", "Recorder"]) expect(within(info).getByText(field)).toBeTruthy();
+    expect(within(info).getByText("whisper-large-v3-turbo")).toBeTruthy();
+    expect(within(info).getByText("https://meet.google.com/abc-defg-hij")).toBeTruthy();
+    expect(within(info).getByText("aa11")).toBeTruthy();
+    fireEvent.click(within(info).getByRole("button", { name: "Copy meeting id" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("aa11"));
+    fireEvent.click(within(info).getByRole("button", { name: "Copy call link" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("https://meet.google.com/abc-defg-hij"));
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Meeting info" })).toBeNull());
+  });
+
+  it("sums the meeting up in the header: the people who spoke and quick numbers", async () => {
+    setup({ me: "cy" });
+    await screen.findAllByTestId("segment");
+    const head = document.querySelector(".meeting-head") as HTMLElement;
+    expect(within(head).getByRole("list", { name: "Spoke: bob, Others" })).toBeTruthy();
+    const chips = within(head).getByRole("list", { name: "At a glance" });
+    expect(chips.textContent).toContain("30 min");
+    expect(chips.textContent).toContain("9 words");
+    expect(within(chips).getByTestId("speaker-count").textContent).toContain("2 speakers");
+    expect(chips.textContent).toContain("1 open");
+  });
+
+  it("puts summary and transcript in the main column and action items, people and talk time in the rail", async () => {
+    setup();
+    await screen.findAllByTestId("segment");
+    const rail = screen.getByRole("complementary", { name: "Action items and people" });
+    expect(within(rail).getByRole("heading", { name: "Action items" })).toBeTruthy();
+    expect(within(rail).getByRole("heading", { name: "Talk time" })).toBeTruthy();
+    expect(within(rail).queryByRole("heading", { name: "Transcript" })).toBeNull();
+    expect(screen.getByRole("heading", { name: "Summary" }).closest(".meeting-rail")).toBeNull();
+  });
+
+  it("offers Regenerate on the action items to the recorder only", async () => {
+    setup();
+    await screen.findAllByTestId("segment");
+    expect(await screen.findByTestId("regenerate-actions")).toBeTruthy();
+    cleanup();
+    setup({ me: "cy" });
+    await screen.findAllByTestId("segment");
+    expect(screen.queryByTestId("regenerate-actions")).toBeNull();
+  });
+
+  it("offers Generate summary to those who may edit, once the transcript is long enough", async () => {
+    const three = [[seg(0, "Morning all", "you"), seg(1, "Cy will send the deck"), seg(2, "Then demos", "you")]];
+    setup({ pages: three });
+    await screen.findByText("Then demos");
+    const summary = screen.getByRole("heading", { name: "Summary" }).closest("section")!;
+    expect(within(summary).getByTestId("regenerate-summary").textContent).toContain("Generate summary");
+    cleanup();
+    setup({ pages: three, me: "cy", isOwner: true });
+    await screen.findByText("Then demos");
+    expect(screen.getByTestId("regenerate-summary")).toBeTruthy();
+    cleanup();
+    setup({ pages: three, me: "cy" });
+    await screen.findByText("Then demos");
+    expect(screen.queryByTestId("regenerate-summary")).toBeNull();
+    cleanup();
+    setup();
+    await screen.findAllByTestId("segment");
+    expect(screen.queryByTestId("regenerate-summary")).toBeNull();
+  });
+});
+
+describe("sharing selected lines", () => {
+  const four = [[seg(0, "Morning all", "you"), seg(1, "Hi John", "others", "Eve"), seg(2, "Agenda first", "others", "Sam"), seg(3, "Then demos", "you")]];
+
+  it("selects lines with checkboxes and Shift ranges, then shares them", async () => {
+    const fake = setup({ pages: four });
+    await screen.findByText("Then demos");
+    fireEvent.click(screen.getByTestId("select-lines"));
+    const boxes = () => screen.getAllByTestId("segment-check") as HTMLInputElement[];
+    expect(boxes()).toHaveLength(4);
+    expect(screen.getByTestId("selected-count").textContent).toMatch(/^0 selected/);
+    expect((screen.getByRole("button", { name: /Share lines/ }) as HTMLButtonElement).disabled).toBe(true);
+
+    fireEvent.click(boxes()[0]!);
+    fireEvent.click(boxes()[2]!, { shiftKey: true });
+    expect(boxes().map((b) => b.checked)).toEqual([true, true, true, false]);
+    // A click on the row itself (a big target on touch) toggles it too.
+    fireEvent.click(screen.getByText("Then demos"));
+    expect(boxes()[3]!.checked).toBe(true);
+    fireEvent.click(boxes()[1]!);
+    expect(screen.getByTestId("selected-count").textContent).toMatch(/^3 selected/);
+
+    fireEvent.click(screen.getByRole("button", { name: "Share 3 lines" }));
+    const dialog = await screen.findByTestId("share-dialog");
+    const preview = within(dialog).getByRole("region", { name: "Preview of the shared page" });
+    expect(within(preview).getByText("Morning all")).toBeTruthy();
+    expect(within(preview).queryByText("Hi John")).toBeNull();
+    expect(within(preview).getByText("Agenda first")).toBeTruthy();
+    expect(within(preview).getByText("Sam")).toBeTruthy();
+
+    fireEvent.click(await within(dialog).findByRole("button", { name: /^Share$/ }));
+    const link = (await within(dialog).findByTestId("share-link")) as HTMLInputElement;
+    expect(link.value).toMatch(/#\/s\/app-sylence-1\/pl_T+\/0123456789abcdef0123456789abcdef$/);
+    expect(fake.sent.find((x) => x.method === "shareLines")?.args).toMatchObject({ meetingId: "aa11", seqs: [0, 2, 3] });
+  });
+
+  it("selects all lines in view, honouring the speaker filter, and Cancel leaves select mode", async () => {
+    setup({ pages: four });
+    await screen.findByText("Then demos");
+    fireEvent.click(within(screen.getByRole("group", { name: "Speakers" })).getByRole("button", { name: /^Eve(?!ryone)/ }));
+    fireEvent.click(screen.getByTestId("select-lines"));
+    fireEvent.click(screen.getByRole("button", { name: "Select all in view" }));
+    expect(screen.getByTestId("selected-count").textContent).toMatch(/^1 selected/);
+    expect(screen.getByRole("button", { name: "Clear all in view" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryAllByTestId("segment-check")).toHaveLength(0);
+    expect(screen.getByTestId("select-lines")).toBeTruthy();
   });
 });

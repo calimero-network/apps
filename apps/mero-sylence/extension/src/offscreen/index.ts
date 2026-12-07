@@ -1,12 +1,14 @@
 /**
  * The offscreen document: captures the meeting tab (and plays it back, so the
  * call stays audible) and the microphone, cuts speech out of each, and has the
- * speech worker transcribe it. The text goes to the service worker; the call's
+ * speech worker transcribe it (or, with Cloud AI, encodes each stretch as Opus
+ * in Ogg for the service worker to send). The text goes to the service worker; the call's
  * audio, recorded compressed, waits in the extension's storage until the
  * service worker saves it to the workspace (lib/callAudio.ts).
  */
 import tapUrl from "../audio/tap.worklet.ts?worker&url";
 import { keepCallAudio, plainMime, recorderFormat } from "../lib/callAudio";
+import { openMic } from "../lib/mic";
 import { MicWatch } from "../lib/micWatch";
 import { detectCaps } from "../lib/caps";
 import { EchoGate, isMicPhantom, voicedMs } from "../lib/echo";
@@ -15,12 +17,15 @@ import type { OffscreenCommand, OffscreenEvent } from "../lib/messages";
 import { Resampler, rms } from "../lib/resample";
 import { Scheduler } from "../lib/scheduler";
 import { Segmenter, type Chunk } from "../lib/segmenter";
-import { cleanTranscript } from "../lib/text";
+import { cleanTranscript, splitLine } from "../lib/text";
 import { stepDown, type TierId } from "../lib/tiers";
 import type { FromWorker, ToWorker } from "../transcribe/protocol";
 import { writeNotes, type ChatMessage, type NotesModelId } from "../lib/notes";
 import type { FromNotesWorker, ToNotesWorker } from "../notes/protocol";
 import type { Speaker } from "../lib/queue";
+import { b64url } from "../lib/b64url";
+import { CLOUD_MAX_STRETCH_MS } from "../lib/cloudLive";
+import { oggOpusEncoder, wavBytes } from "../lib/opus";
 
 type Event = OffscreenEvent extends infer E ? (E extends OffscreenEvent ? Omit<E, "source"> : never) : never;
 const emit = (e: Event): Promise<unknown> =>
@@ -35,12 +40,32 @@ function speechWorker(): Worker {
 }
 const toWorker = (m: ToWorker, transfer: Transferable[] = []) => speechWorker().postMessage(m, transfer);
 
+/**
+ * Who transcribes the speech: `local`, the speech worker; `cloud`, Cloud AI
+ * (each stretch encoded and handed to the service worker); `paused`, Cloud AI
+ * stopped for the call and speech is held for the laptop's model until the
+ * person chooses it.
+ */
+type Engine = "local" | "cloud" | "paused";
+
+/** The most speech held while paused, seconds: the latest few minutes. */
+const PAUSED_BACKLOG_S = 300;
+/** The largest piece the contract takes. */
+const MAX_PIECE_BYTES = 240 * 1024;
+/** WAV pieces (32 KB a second) are cut to this, to stay under the cap. */
+const WAV_PIECE_MS = 7_000;
+
 interface Recording {
   ctx: AudioContext;
   streams: MediaStream[];
   startedAt: number;
   language: string;
-  tier: TierId;
+  tier: TierId | null;
+  engine: Engine;
+  /** Pieces being encoded for Cloud AI, one after the other (in order). */
+  encoding: Promise<void>;
+  /** Opus in Ogg through WebCodecs; null where this browser can't (WAV then). */
+  opus: ((samples: Float32Array) => Promise<Uint8Array>) | null;
   ready: boolean;
   scheduler: Scheduler;
   segmenters: Map<Speaker, Segmenter>;
@@ -60,6 +85,8 @@ interface Recording {
   /** Whether the microphone still gives sound (`lib/micWatch.ts`); null with Mic off. */
   micWatch: MicWatch | null;
   recorded: Blob[];
+  /** The recording being stopped and saved, after Stop: the end waits for it. */
+  saving: Promise<void> | null;
 }
 
 /** The last recording's audio, kept after it drained for `improve`; gone with this page. */
@@ -100,26 +127,48 @@ async function tap(ctx: AudioContext, stream: MediaStream, speaker: Speaker, aud
  * transcript's times line up with it. Where the browser cannot, the call is
  * still transcribed; it is just not kept for playback.
  */
-function startRecorder(r: Recording): void {
+function startRecorder(r: Recording, failed: ReadonlySet<string> = new Set()): void {
   if (typeof MediaRecorder === "undefined") return;
-  const format = recorderFormat((t) => MediaRecorder.isTypeSupported(t));
-  if (!format) return;
+  // Chrome's AAC encoder sometimes fails to start ("EncodingError: Encoder
+  // initialization failed"), and the recorder then stops with nothing kept.
+  // Each format that fails is skipped and the next one (Opus in WebM) is tried.
+  const format = recorderFormat((t) => !failed.has(t) && MediaRecorder.isTypeSupported(t));
+  if (!format) {
+    if (failed.size) void emit({ type: "log", message: "recorder: no format left to record with" });
+    return;
+  }
+  const retry = (why: string) => {
+    void emit({ type: "log", message: `recorder: ${format.mimeType} failed (${why}), trying the next format` });
+    if (r.recorder === recorder) r.recorder = null;
+    r.recorded = [];
+    if (rec === r && !r.stopping) startRecorder(r, new Set([...failed, format.mimeType]));
+  };
+  let recorder: MediaRecorder | null = null;
   try {
-    const recorder = new MediaRecorder(r.mix.stream, { mimeType: format.mimeType, audioBitsPerSecond: format.bitrate });
-    recorder.ondataavailable = (e) => {
-      if (e.data.size) r.recorded.push(e.data);
+    recorder = new MediaRecorder(r.mix.stream, { mimeType: format.mimeType, audioBitsPerSecond: format.bitrate });
+    const self = recorder;
+    self.ondataavailable = (e) => {
+      if (e.data.size && r.recorder === self) r.recorded.push(e.data);
     };
-    recorder.start(10_000);
-    r.recorder = recorder;
+    self.onerror = (e) => {
+      const why = String((e as unknown as { error?: unknown }).error ?? "error");
+      if (r.recorder === self && !r.stopping) retry(why);
+      else void emit({ type: "log", message: `recorder: ${why}` });
+    };
+    r.recorder = self;
+    self.start(10_000);
   } catch (e) {
-    void emit({ type: "log", message: `recorder: ${e instanceof Error ? e.message : String(e)}` });
+    retry(e instanceof Error ? e.message : String(e));
   }
 }
 
 /** Stops the recorder and keeps the call's audio for the service worker to send. */
 async function stopRecorder(r: Recording): Promise<void> {
   const recorder = r.recorder;
-  if (!recorder || recorder.state === "inactive") return;
+  if (!recorder || recorder.state === "inactive") {
+    void emit({ type: "log", message: `recorder: nothing to keep (${recorder ? "it had stopped" : "none started"})` });
+    return;
+  }
   await new Promise<void>((resolve) => {
     recorder.onstop = () => resolve();
     recorder.stop();
@@ -143,8 +192,53 @@ function enqueue(chunk: Chunk, speaker: Speaker): void {
     void emit({ type: "log", message: `mic ${chunk.startMs}-${chunk.endMs}ms follows the call: echo, skipped` });
     return;
   }
+  if (r.engine === "cloud") {
+    toCloud(r, chunk, speaker);
+    return;
+  }
   const job = r.scheduler.enqueue(chunk, speaker);
   if (speaker === "you") r.voiced.set(job.id, voicedMs(chunk.audio));
+  if (r.engine === "paused") r.scheduler.trim(PAUSED_BACKLOG_S);
+}
+
+/**
+ * Encodes a stretch for Cloud AI and hands it to the service worker: Opus in
+ * Ogg, cut in two at its middle while it is over the contract's cap; WAV in
+ * short parts where this browser has no Opus encoder.
+ */
+function toCloud(r: Recording, chunk: Chunk, speaker: Speaker): void {
+  const rate = 16_000;
+  const send = async (from: number, to: number): Promise<void> => {
+    const audio = chunk.audio.subarray(from, to);
+    const startMs = chunk.startMs + Math.round((from * 1000) / rate);
+    const endMs = chunk.startMs + Math.round((to * 1000) / rate);
+    const wavMax = (WAV_PIECE_MS * rate) / 1000;
+    if (!r.opus && to - from > wavMax) {
+      for (let at = from; at < to; at += wavMax) await send(at, Math.min(to, at + wavMax));
+      return;
+    }
+    let bytes: Uint8Array;
+    try {
+      bytes = r.opus ? await r.opus(audio) : wavBytes(audio, rate);
+    } catch (e) {
+      if (!r.opus) throw e;
+      // The Opus encoder broke: WAV from now on.
+      void emit({ type: "log", message: `cloud: Opus encoding failed (${e instanceof Error ? e.message : String(e)}), WAV from now on` });
+      r.opus = null;
+      return send(from, to);
+    }
+    if (bytes.length > MAX_PIECE_BYTES && to - from > 2 * rate) {
+      const mid = from + Math.floor((to - from) / 2);
+      await send(from, mid);
+      await send(mid, to);
+      return;
+    }
+    if (bytes.length > MAX_PIECE_BYTES) return;
+    await emit({ type: "piece", speaker, startMs, endMs, mime: r.opus ? "audio/ogg" : "audio/wav", audio: b64url(bytes), startedAt: r.startedAt });
+  };
+  r.encoding = r.encoding
+    .then(() => send(0, chunk.audio.length))
+    .catch((e: unknown) => void emit({ type: "log", message: `cloud: a stretch could not be encoded: ${e instanceof Error ? e.message : String(e)}` }));
 }
 
 const MIC_STOPPED = "Your microphone stopped (unplugged, or taken by another app), so your side is no longer transcribed.";
@@ -160,15 +254,21 @@ async function capture(c: Extract<OffscreenCommand, { type: "capture" }>): Promi
     video: false,
   });
   const mix = ctx.createMediaStreamDestination();
+  const cloud = c.engine === "cloud";
+  // Cloud AI takes longer stretches than the laptop's models (a piece stays well under its cap).
+  const stretch = cloud ? { maxMs: CLOUD_MAX_STRETCH_MS } : {};
   rec = {
     ctx,
     streams: [tab],
     startedAt: Date.now(),
     language: c.language,
     tier: c.tier,
+    engine: cloud ? "cloud" : "local",
+    encoding: Promise.resolve(),
+    opus: cloud ? await oggOpusEncoder() : null,
     ready: false,
     scheduler: new Scheduler(),
-    segmenters: new Map([["others", new Segmenter()]]),
+    segmenters: new Map([["others", new Segmenter(stretch)]]),
     levels: { you: 0, others: 0 },
     timers: [],
     stopping: false,
@@ -179,6 +279,7 @@ async function capture(c: Extract<OffscreenCommand, { type: "capture" }>): Promi
     mix,
     recorder: null,
     recorded: [],
+    saving: null,
     micWatch: null,
   };
   kept = null;
@@ -186,9 +287,8 @@ async function capture(c: Extract<OffscreenCommand, { type: "capture" }>): Promi
   startRecorder(rec);
   if (c.mic) {
     try {
-      const mic = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-      });
+      // The laptop's own microphone, not whatever the system defaults to (an iPhone, over Continuity).
+      const mic = await openMic({ echoCancellation: true, noiseSuppression: true, autoGainControl: true });
       rec.streams.push(mic);
       const watch = new MicWatch(Date.now());
       rec.micWatch = watch;
@@ -203,7 +303,7 @@ async function capture(c: Extract<OffscreenCommand, { type: "capture" }>): Promi
       });
       // The mic starts a little after the tab: its times count from the recording's start.
       const micOffset = Date.now() - rec.startedAt;
-      rec.segmenters.set("you", new Segmenter({ offsetMs: micOffset }));
+      rec.segmenters.set("you", new Segmenter({ ...stretch, offsetMs: micOffset }));
       rec.stores.set("you", new AudioStore(micOffset));
       await tap(ctx, mic, "you", false, mix);
     } catch {
@@ -225,13 +325,33 @@ async function capture(c: Extract<OffscreenCommand, { type: "capture" }>): Promi
       if (r.micWatch?.silent(Date.now())) void emit({ type: "notice", message: MIC_SILENT });
     }, 4_000),
   );
+  // Cloud AI transcribes: no speech model is loaded at all.
+  if (cloud || !c.tier) return;
   emit({ type: "model", tier: c.tier, state: "loading", progress: { fraction: 0, file: "" } });
   toWorker({ type: "load", tier: c.tier });
 }
 
+/** Cloud AI stopped for the call: speech is held (the latest few minutes) for the laptop's model. */
+function cloudStopped(): void {
+  const r = rec;
+  if (!r || r.engine !== "cloud") return;
+  r.engine = "paused";
+}
+
+/** The rest of the call is transcribed on this laptop by `tier`, the speech held meanwhile first. */
+function localSpeech(tier: TierId): void {
+  const r = rec;
+  if (!r || r.engine === "local" || r.stopping) return;
+  r.engine = "local";
+  r.tier = tier;
+  r.ready = false;
+  emit({ type: "model", tier, state: "loading", progress: { fraction: 0, file: "" } });
+  toWorker({ type: "load", tier });
+}
+
 function pump(): void {
   const r = rec;
-  if (!r || !r.ready) return;
+  if (!r || !r.ready || !r.tier || r.engine !== "local") return;
   // Only between stretches: loading the next model disposes the current one,
   // which would fail the stretch it is transcribing.
   if (!r.scheduler.working && r.scheduler.behind()) {
@@ -264,7 +384,7 @@ function onWorker(m: FromWorker): void {
       return;
     case "ready":
       void emit({ type: "model", tier: m.tier, state: "ready" });
-      if (r && r.tier === m.tier) {
+      if (r && r.engine === "local" && r.tier === m.tier) {
         r.ready = true;
         pump();
       }
@@ -298,7 +418,11 @@ function onWorker(m: FromWorker): void {
           text = "";
         }
       }
-      if (job && text) void emit({ type: "segment", speaker: job.speaker, startMs: job.startMs, endMs: job.endMs, text, startedAt: r?.startedAt });
+      if (job && text) {
+        for (const piece of splitLine(text, job.startMs, job.endMs)) {
+          void emit({ type: "segment", speaker: job.speaker, startMs: piece.startMs, endMs: piece.endMs, text: piece.text, startedAt: r?.startedAt });
+        }
+      }
       pump();
       return;
     }
@@ -317,9 +441,19 @@ async function stop(): Promise<void> {
     return;
   }
   r.stopping = true;
-  await stopRecorder(r);
+  // Set before the first await: a transcript finishing meanwhile ends the
+  // recording (`drained`), and that end must wait for the audio to be saved.
+  r.saving = stopRecorder(r);
+  await r.saving;
   for (const [speaker, seg] of r.segmenters) for (const chunk of seg.flush()) enqueue(chunk, speaker);
   for (const s of r.streams) for (const t of s.getTracks()) t.stop();
+  if (r.engine !== "local") {
+    // Cloud AI: every piece handed over, then the end. Paused: the speech held for a model nobody chose is dropped.
+    r.scheduler.clear();
+    await r.encoding;
+    await drained();
+    return;
+  }
   // A model still loading transcribes what was captured once it is ready
   // (`ready` pumps the queue); only a model that cannot load at all ends empty.
   if (r.ready) pump();
@@ -331,6 +465,8 @@ async function drained(): Promise<void> {
   const r = rec;
   if (!r || finishing) return;
   finishing = true;
+  // Never before the recording is saved: the service worker reads it as soon as this ends, then closes the page.
+  await r.saving;
   for (const t of r.timers) clearInterval(t);
   await r.ctx.close().catch(() => undefined);
   rec = null;
@@ -503,6 +639,14 @@ chrome.runtime.onMessage.addListener((message: unknown, _sender, respond) => {
       return true;
     case "preload":
       toWorker({ type: "load", tier: m.tier });
+      respond(true);
+      return false;
+    case "cloudStopped":
+      cloudStopped();
+      respond(true);
+      return false;
+    case "localSpeech":
+      localSpeech(m.tier);
       respond(true);
       return false;
     case "preloadNotes":

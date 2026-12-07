@@ -242,32 +242,43 @@ export function labelSpeakers(lines: readonly SpokenLine[]): (SpokenLine & { lab
 
 /** The contract's limit on one line. */
 export const MAX_LINE_CHARS = 4_000;
-/** Lines longer than this are split at sentence ends. */
-export const MAX_LINE_MS = 30_000;
+/** Lines longer than this are split: long blocks are hard to read and to find a moment in. */
+export const MAX_LINE_MS = 12_000;
 
-/** `text` cut at sentence ends into pieces of at most `parts` roughly equal runs. */
+/**
+ * `text` in about `parts` runs of similar length, cut at the strongest break
+ * near each target: a sentence end, else a clause break, else between words
+ * (a model that writes no punctuation).
+ */
 function splitSentences(text: string, parts: number): string[] {
-  const sentences = text.match(/[^.!?]+(?:[.!?]+|$)/g)?.map((s) => s.trim()).filter(Boolean) ?? [text];
-  if (parts <= 1 || sentences.length <= 1) return [text];
+  const words = text.split(" ");
+  if (parts <= 1 || words.length <= 1) return [text];
   const target = text.length / parts;
   const out: string[] = [];
-  let cur = "";
-  for (const s of sentences) {
-    cur = cur ? `${cur} ${s}` : s;
-    if (cur.length >= target && out.length < parts - 1) {
-      out.push(cur);
-      cur = "";
+  let cur: string[] = [];
+  let len = 0;
+  const strength = (w: string) => (/[.!?…]["')\]]*$/.test(w) ? 3 : /[,;:—–-]["')\]]*$/.test(w) ? 2 : 1);
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i]!;
+    cur.push(w);
+    len += w.length + 1;
+    if (out.length >= parts - 1 || i === words.length - 1) continue;
+    const s = strength(w);
+    if ((len >= target * 0.7 && s === 3) || (len >= target * 0.9 && s >= 2) || len >= target * 1.1) {
+      out.push(cur.join(" "));
+      cur = [];
+      len = 0;
     }
   }
-  if (cur) out.push(cur);
+  if (cur.length) out.push(cur.join(" "));
   return out;
 }
 
 /**
  * Labelled lines as `appendSegments` input: numbered from 0, speaker
  * `others`, the label as the name; empty lines skipped, text capped at 4,000
- * characters, and a line over 30 s split at sentence ends with its time
- * shared out by length.
+ * characters, and a line over 12 s split (sentence ends, then clause breaks,
+ * then words) with its time shared out by length.
  */
 export function toSegmentInputs(lines: readonly (SpokenLine & { label: string })[]): SegmentInput[] {
   const out: SegmentInput[] = [];
@@ -275,7 +286,9 @@ export function toSegmentInputs(lines: readonly (SpokenLine & { label: string })
     const text = l.text.replace(/\s+/g, " ").trim();
     if (!text) continue;
     const span = Math.max(0, l.endMs - l.startMs);
-    const pieces = span > MAX_LINE_MS ? splitSentences(text, Math.ceil(span / MAX_LINE_MS)) : [text];
+    // A few words over a long stretch stay one line: each piece keeps 6 words or more.
+    const parts = Math.min(Math.ceil(span / MAX_LINE_MS), Math.max(1, Math.floor(text.split(" ").length / 6)));
+    const pieces = parts > 1 ? splitSentences(text, parts) : [text];
     const total = pieces.reduce((n, p) => n + p.length, 0) || 1;
     let at = l.startMs;
     pieces.forEach((p, i) => {

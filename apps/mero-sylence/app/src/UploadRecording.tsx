@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { describeDevice, describeModel, detectDevice, uploadPlan, type DeviceInfo } from "./lib/device";
+import { chosenTier, describeDevice, describeTime, detectDevice, uploadPlan, type DeviceInfo, type TierOption } from "./lib/device";
 import { Upload } from "@calimero-network/mero-icons";
-import { LANGUAGES } from "../../extension/src/lib/tiers";
+import { LANGUAGES, TIERS, type TierId } from "../../extension/src/lib/tiers";
 import { findActions } from "../../extension/src/lib/actionItems";
-import type { FromSpeech, SpeechStage, ToSpeech } from "./ai/speechProtocol";
+import { VOICE_MODELS, type FromSpeech, type SpeechStage, type ToSpeech } from "./ai/speechProtocol";
 import {
   ACCEPT,
   assignSpeakers,
@@ -22,7 +22,17 @@ import {
   toSegmentInputs,
   tooLargeForAudio,
 } from "./lib/upload";
+import { formatMb } from "./lib/modelDownloads";
+import { getAnalyzeWith, type AnalyzeWith } from "./lib/analyzeWith";
+import { billing as defaultBilling, CALLS_PER_PACK, canAffordRun, gateCloudAiRun, OUT_OF_CREDITS, type BillingClient } from "./lib/billing";
+import { ahead, encodePieces, pieceBounds, pieceEncoder, toBase64Url, type PieceEncoder } from "./lib/cloudPieces";
+import { describeFailures, PieceTracker, sendPieces } from "./lib/cloudTranscribe";
+import { inRuns, voiceNames } from "./lib/voices";
+import type { SegmentView } from "./sylenceApi";
+import { missingModels } from "./lib/storedModels";
+import { ModelPicker } from "./ModelPicker";
 import { Icon } from "./ui";
+import { useModelConsent, type MissingModels } from "./useModelConsent";
 import { rememberRecording } from "./useRecording";
 import type { Workspace } from "./useWorkspace";
 import "./upload.css";
@@ -39,14 +49,33 @@ const STEPS: { id: StepId; label: string }[] = [
   { id: "actions", label: "Finding action items" },
 ];
 
+/** With Cloud AI: no speech model to load; the voice models tell the voices apart while it transcribes. */
+const CLOUD_STEPS: { id: StepId; label: string }[] = [
+  { id: "decode", label: "Reading the recording" },
+  { id: "transcribe", label: "Transcribing with Cloud AI" },
+  { id: "voices", label: "Loading the voice models" },
+  { id: "diarize", label: "Telling voices apart" },
+  { id: "save", label: "Saving to the workspace" },
+  { id: "actions", label: "Finding action items" },
+];
+
 /** How much of the whole bar each step is. */
 const WEIGHT: Record<StepId, number> = { decode: 0.04, load: 0.12, transcribe: 0.52, voices: 0.04, diarize: 0.16, save: 0.1, actions: 0.02 };
+const CLOUD_WEIGHT: Record<StepId, number> = { decode: 0.04, load: 0, transcribe: 0.7, voices: 0.02, diarize: 0.08, save: 0.12, actions: 0.04 };
+
+/** The speech model a meeting Cloud AI transcribed names. */
+export const CLOUD_SPEECH_MODEL = "Cloud AI";
+
+/** What the dialog says about Cloud AI, and what it downloads. */
+export const CLOUD_SUMMARY = `Transcribed by Cloud AI. Only a small voice model (${formatMb(VOICE_MODELS.segmentation.sizeMb + VOICE_MODELS.embedding.sizeMb)}) downloads, to tell voices apart.`;
 
 interface Run {
   step: StepId;
   fraction: number;
   /** A download's bytes so far and in all. */
   bytes?: { loaded: number; total: number };
+  /** Cloud AI: pieces transcribed so far, and in all. */
+  count?: { done: number; total: number };
 }
 
 /** `12.3 / 30.1 MB`. */
@@ -57,19 +86,70 @@ function formatDownload({ loaded, total }: { loaded: number; total: number }): s
 
 class Cancelled extends Error {}
 
-function overall(run: Run): number {
+/** The speech model last picked for an upload, kept for the next one. */
+const TIER_KEY = "sylence.upload.tier";
+
+function rememberedTier(): TierId | null {
+  try {
+    const v = localStorage.getItem(TIER_KEY);
+    return v && v in TIERS ? (v as TierId) : null;
+  } catch {
+    return null;
+  }
+}
+
+function rememberTier(tier: TierId) {
+  try {
+    localStorage.setItem(TIER_KEY, tier);
+  } catch {
+    // Storage refused (private mode, quota): the choice lasts this dialog.
+  }
+}
+
+const VOICE_REPOS = [VOICE_MODELS.segmentation.repo, VOICE_MODELS.embedding.repo];
+
+/** "Downloads Whisper base (77 MB) and the voice models (9 MB) once, then transcribes here, about …". */
+function summary(o: TierOption, voicesMissing: boolean): string {
+  const downloads = [
+    ...(o.cached ? [] : [`${o.name} (${formatMb(o.sizeMb)})`]),
+    ...(voicesMissing ? [`the voice models (${formatMb(VOICE_MODELS.segmentation.sizeMb + VOICE_MODELS.embedding.sizeMb)})`] : []),
+  ];
+  const time = describeTime(o.minutesPerHour);
+  return downloads.length
+    ? `Downloads ${downloads.join(" and ")} once, then transcribes on this device: ${time}.`
+    : `Everything is on this device already: ${time}.`;
+}
+
+function overall(run: Run, engine: AnalyzeWith): number {
+  const [steps, weight] = engine === "cloud" ? [CLOUD_STEPS, CLOUD_WEIGHT] : [STEPS, WEIGHT];
   let done = 0;
-  for (const s of STEPS) {
-    if (s.id === run.step) return done + WEIGHT[s.id] * run.fraction;
-    done += WEIGHT[s.id];
+  for (const s of steps) {
+    if (s.id === run.step) return done + weight[s.id] * run.fraction;
+    done += weight[s.id];
   }
   return done;
 }
 
+type Read = <T>(fn: (c: NonNullable<Workspace["client"]>) => Promise<T>) => Promise<T>;
+
+/** Every line of a meeting, a page at a time. */
+async function allLines(read: Read, meetingId: string): Promise<SegmentView[]> {
+  const out: SegmentView[] = [];
+  let from: number | null = 0;
+  for (let round = 0; from !== null && round < 100; round++) {
+    const fromSeq: number = from;
+    const page = await read((c) => c.transcript({ meetingId, fromSeq, limit: 500 }));
+    out.push(...page.segments);
+    from = page.next ?? null;
+  }
+  return out;
+}
+
 
 /**
- * Upload a recording: it is decoded and transcribed on this laptop, its
- * voices told apart, and it becomes a meeting (platform `upload`) with the
+ * Upload a recording: it is decoded and transcribed on this laptop or by Cloud
+ * AI (in pieces, through the contract's `transcribePiece`), its voices told
+ * apart on this laptop, and it becomes a meeting (platform `upload`) with the
  * audio kept for playback when it fits in one blob.
  */
 /** The speech worker as the dialog starts it; a test passes its own. */
@@ -84,8 +164,16 @@ export function UploadRecording({
   decode = decodeTo16kMono,
   probe = probeDuration,
   detect = detectDevice,
+  modelsMissing,
+  makeEncoder = pieceEncoder,
+  billing = defaultBilling(),
+  pollMs,
 }: {
-  workspace: Pick<Workspace, "act" | "blobs">;
+  /**
+   * `subscribe` lets a Cloud AI run hear of each piece sooner than its poll; `client`
+   * reads how the pieces went without making the page re-read everything (`act` does).
+   */
+  workspace: Pick<Workspace, "act" | "blobs"> & Partial<Pick<Workspace, "subscribe" | "client">>;
   /** The meeting is saved; `note` says what did not go as asked (the audio not kept). */
   onDone: (meetingId: string, note?: string) => void;
   onClose: () => void;
@@ -94,16 +182,48 @@ export function UploadRecording({
   probe?: typeof probeDuration;
   /** What this device can run (lib/device.ts). */
   detect?: () => Promise<DeviceInfo>;
+  /** Which models still need downloading (lib/storedModels.ts); a test passes its own. */
+  modelsMissing?: MissingModels;
+  /** How Cloud AI pieces are encoded (lib/cloudPieces.ts); a test passes its own. */
+  makeEncoder?: () => Promise<PieceEncoder>;
+  /** Cloud AI calls (`VITE_SYLENCE_BILLING`); `null` when billing is off. */
+  billing?: BillingClient | null;
+  /** How often a Cloud AI run reads how its pieces went. */
+  pollMs?: number;
 }) {
+  const consent = useModelConsent(modelsMissing);
   const ref = useRef<HTMLDialogElement | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [language, setLanguage] = useState("en");
   const [keepAudio, setKeepAudio] = useState(true);
+  /** Who transcribes: this laptop, or Cloud AI when the workspace analyzes with it. */
+  const [engine, setEngine] = useState<AnalyzeWith>(() => (getAnalyzeWith() === "cloud" ? "cloud" : "local"));
+  const cloud = engine === "cloud";
   /** This device, read once the dialog opens; `null` while it is read. */
   const [device, setDevice] = useState<DeviceInfo | null>(null);
-  /** The person asked for the big model (offered only where it fits). */
-  const [wantBest, setWantBest] = useState(false);
-  const plan = device ? uploadPlan(device, wantBest) : null;
+  /** The model the person picked here or last time; `null` follows the recommendation. */
+  const [choice, setChoice] = useState<TierId | null>(rememberedTier);
+  const plan = device ? uploadPlan(device, language) : null;
+  const tier = plan?.ok ? chosenTier(plan, choice) : null;
+  const option = plan?.ok ? plan.options.find((o) => o.id === tier) : undefined;
+  const choose = (t: TierId) => {
+    setChoice(t);
+    rememberTier(t);
+  };
+  /** The voice models are still to download (for the summary); `null` until known. */
+  const [voicesMissing, setVoicesMissing] = useState<boolean | null>(null);
+  const missing = modelsMissing ?? missingModels;
+  useEffect(() => {
+    let live = true;
+    void missing(VOICE_REPOS)
+      .then((m) => live && setVoicesMissing(m.length > 0))
+      .catch(() => live && setVoicesMissing(true));
+    return () => {
+      live = false;
+    };
+    // Once per dialog: a test's inline function changes identity every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   /** The device check, started when the dialog opens; a run started before it ends waits for it. */
   const deviceCheck = useRef<Promise<DeviceInfo> | null>(null);
   useEffect(() => {
@@ -200,6 +320,28 @@ export function UploadRecording({
     }
   };
 
+  /**
+   * Transcribe, once the models this run downloads (the speech model for this
+   * device, and the voice models) are approved. Cancel leaves the dialog as it was.
+   */
+  const transcribe = async () => {
+    if (!file || saved) return;
+    if (cloud) {
+      // Cloud AI transcribes: only the voice models download.
+      if (!(await consent.confirm(VOICE_REPOS))) return;
+      await startCloud();
+      return;
+    }
+    const checked = device ?? (await deviceCheck.current);
+    const runPlan = checked ? uploadPlan(checked, language) : null;
+    // A device that cannot run it downloads nothing: `start` says why.
+    if (runPlan?.ok) {
+      const speech = TIERS[chosenTier(runPlan, choice)].repo;
+      if (!(await consent.confirm([speech, ...VOICE_REPOS]))) return;
+    }
+    await start();
+  };
+
   const start = async () => {
     if (!file || saved) return;
     const me = ++runId.current;
@@ -224,9 +366,9 @@ export function UploadRecording({
       if (durationMs < 1_000) throw new Error("This recording is shorter than a second.");
       step("load");
       const checked = device ?? (await deviceCheck.current);
-      const runPlan = checked ? uploadPlan(checked, wantBest) : null;
+      const runPlan = checked ? uploadPlan(checked, language) : null;
       if (!runPlan || !runPlan.ok) throw new Error(runPlan && !runPlan.ok ? runPlan.reason : "This device could not be checked.");
-      const tier = runPlan.tier;
+      const tier = chosenTier(runPlan, choice);
 
       const { chunks, turns, modelId } = await new Promise<{
         chunks: Extract<FromSpeech, { type: "done" }>["chunks"];
@@ -282,58 +424,231 @@ export function UploadRecording({
         await workspace.act((c) => c.appendSegments({ meetingId: id, segments: parts[i]! }));
       }
       meeting.note = "The transcript is saved";
-      const mime = audioMime(file);
-      /** Why the audio was not kept, when keeping it was asked for and failed. */
-      let audioNote: string | null = null;
-      if (keepAudio && !audioRefusal && mime) {
-        step("save", 0.75);
-        try {
-          // At the account's cap the upload would be refused after sending it all: ask first.
-          const left = await workspace.act((c) => c.recordingsLeft());
-          if (left === 0) throw new Error("you keep 100 recordings already; remove one to keep this one");
-          const bytes = new Uint8Array(await file.arrayBuffer());
-          step("save", 0.8);
-          const { blobId } = await workspace.blobs.upload(bytes, mime);
-          step("save", 0.9);
-          await workspace.act((c) => c.attachAudio({ meetingId: id, blob: blobId, mime, durationMs }));
-          // The uploader has the bytes already: keep them, so playback does not download them again.
-          void rememberRecording(workspace.blobs.appId, blobId, file.slice(0, file.size, mime));
-          meeting.note = "The transcript and the audio are saved";
-        } catch (e) {
-          if (e instanceof Cancelled || !live()) throw e;
-          // The transcript is the point; a recording that could not be kept is noted, and the run goes on.
-          audioNote = `The audio could not be kept: ${e instanceof Error ? e.message : String(e)}`;
-        }
-      }
-      step("save", 0.95);
-      await workspace.act((c) => c.endMeeting({ meetingId: id, durationMs }));
-
-      step("actions");
-      const found = findActions(segments.map((s) => ({ seq: s.seq, speaker: s.speaker, name: s.name, text: s.text })));
-      for (let i = 0; i < found.length; i++) {
-        step("actions", i / found.length);
-        const a = found[i]!;
-        await workspace.act((c) => c.addAction({ meetingId: id, text: a.text, assignee: a.assignee, sourceSeq: a.sourceSeq }));
-      }
-      if (!live()) return;
-      started.current = null;
-      setRun(null);
-      if (audioNote) onDone(id, audioNote);
-      else onDone(id);
+      await finish(meeting, segments, live, step);
     } catch (e) {
-      if (!live() || e instanceof Cancelled) return;
-      worker.current?.terminate();
-      worker.current = null;
-      stopRun.current = null;
-      setRun(null);
-      const meeting = started.current;
-      started.current = null;
-      if (meeting) settle(meeting, "the rest did not finish.");
-      setError(e instanceof Error ? e.message : String(e));
+      fail(e, live);
     }
   };
 
-  const currentIndex = run ? STEPS.findIndex((s) => s.id === run.step) : -1;
+  /** A run that stopped on an error: a started meeting is ended, and the error shown. */
+  const fail = (e: unknown, live: () => boolean) => {
+    if (!live() || e instanceof Cancelled) return;
+    worker.current?.terminate();
+    worker.current = null;
+    stopRun.current = null;
+    setRun(null);
+    const meeting = started.current;
+    started.current = null;
+    if (meeting) settle(meeting, "the rest did not finish.");
+    setError(e instanceof Error ? e.message : String(e));
+  };
+
+  /**
+   * With the transcript saved: the audio kept (when asked and it fits), the
+   * meeting ended, its action items found, and the dialog done. `note` says
+   * what did not go as asked.
+   */
+  const finish = async (
+    meeting: { id: string; note: string; durationMs: number },
+    lines: readonly { seq: number; speaker: string; name?: string; text: string }[],
+    live: () => boolean,
+    step: (id: StepId, fraction?: number) => void,
+    note: string | null = null,
+  ) => {
+    if (!file) return;
+    const { id, durationMs } = meeting;
+    const mime = audioMime(file);
+    /** Why the audio was not kept, when keeping it was asked for and failed. */
+    let audioNote: string | null = null;
+    if (keepAudio && !audioRefusal && mime) {
+      step("save", 0.75);
+      try {
+        // At the account's cap the upload would be refused after sending it all: ask first.
+        const left = await workspace.act((c) => c.recordingsLeft());
+        if (left === 0) throw new Error("you keep 100 recordings already; remove one to keep this one");
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        step("save", 0.8);
+        const audio = await workspace.blobs.upload(id, bytes, mime, durationMs);
+        step("save", 0.9);
+        // The uploader has the bytes already: keep them, so playback does not download them again.
+        void rememberRecording(workspace.blobs.appId, audio.blob, file.slice(0, file.size, mime));
+        meeting.note = "The transcript and the audio are saved";
+      } catch (e) {
+        if (e instanceof Cancelled || !live()) throw e;
+        // The transcript is the point; a recording that could not be kept is noted, and the run goes on.
+        audioNote = `The audio could not be kept: ${e instanceof Error ? e.message : String(e)}`;
+      }
+    }
+    step("save", 0.95);
+    await workspace.act((c) => c.endMeeting({ meetingId: id, durationMs }));
+
+    step("actions");
+    const found = findActions(lines.map((s) => ({ seq: s.seq, speaker: s.speaker, name: s.name ?? "", text: s.text })));
+    for (let i = 0; i < found.length; i++) {
+      step("actions", i / found.length);
+      const a = found[i]!;
+      await workspace.act((c) => c.addAction({ meetingId: id, text: a.text, assignee: a.assignee, sourceSeq: a.sourceSeq }));
+    }
+    if (!live()) return;
+    started.current = null;
+    setRun(null);
+    const notes = [note, audioNote].filter(Boolean).join(" ");
+    if (notes) onDone(id, notes);
+    else onDone(id);
+  };
+
+  /**
+   * Cloud AI: the recording is decoded here, cut at pauses into pieces of at
+   * most 240 KiB, and each sent through the contract (`transcribePiece`), a few
+   * at a time; the contract stores each piece's lines when its transcript
+   * lands. Meanwhile the voice models tell the voices apart on this laptop, and
+   * their labels name the lines after.
+   */
+  const startCloud = async () => {
+    if (!file || saved) return;
+    const me = ++runId.current;
+    started.current = null;
+    setError(null);
+    const live = () => me === runId.current;
+    const step = (id: StepId, fraction = 0) => {
+      if (!live()) throw new Cancelled();
+      setRun({ step: id, fraction });
+    };
+    let tracker: PieceTracker | null = null;
+    let unsubscribe: (() => void) | undefined;
+    /** Rejects the voice run in flight. */
+    let stopVoices: (() => void) | null = null;
+    stopRun.current = () => {
+      tracker?.stop();
+      stopVoices?.();
+    };
+    try {
+      step("decode");
+      const probed = await probe(file);
+      if (probed !== null && probed > MAX_DURATION_MS) throw new Error("Recordings up to 3 hours can be uploaded.");
+      if (probed === null && file.size > MAX_UNPROBED_BYTES) {
+        throw new Error("This browser cannot tell how long this recording is, and it is too large to read without knowing. Try an mp3 or m4a copy.");
+      }
+      step("decode", 0.2);
+      const { audio, durationMs } = await decode(file);
+      if (durationMs > MAX_DURATION_MS) throw new Error("Recordings up to 3 hours can be uploaded.");
+      if (durationMs < 1_000) throw new Error("This recording is shorter than a second.");
+      // One call per recording, whatever its length; a later Cloud AI run on it is covered.
+      const shape = { minutes: durationMs / 60_000, people: 0 };
+      if (billing && !(await canAffordRun(billing, shape))) {
+        throw new Error(`${OUT_OF_CREDITS}: you have none left. Buy ${CALLS_PER_PACK} more, or transcribe on this laptop for free.`);
+      }
+      step("decode", 0.6);
+      const encoder = await makeEncoder();
+      const bounds = pieceBounds(audio, encoder);
+      step("transcribe");
+      const id = await workspace.act((c) =>
+        c.startMeeting({ title: titleFromFile(file.name), platform: "upload", url: "", model: CLOUD_SPEECH_MODEL, language }),
+      );
+      const meeting = { id, note: "", durationMs };
+      if (!live()) {
+        setError(null);
+        settle(meeting, "the rest was cancelled.");
+        return;
+      }
+      started.current = meeting;
+      if (billing) {
+        const check = await gateCloudAiRun(billing, shape, id);
+        if (!check.ok) throw new Error(check.message);
+      }
+      // Reads go straight to the client: through `act` each poll would re-read the whole page.
+      const client = workspace.client;
+      const read: Read = client ? (fn) => fn(client) : workspace.act;
+      tracker = new PieceTracker((fromIndex) => read((c) => c.transcribing({ meetingId: id, fromIndex })), pollMs ? { pollMs } : {});
+      const t = tracker;
+      unsubscribe = workspace.subscribe?.((event) => t.onEvent(event, id));
+
+      // The voices, from the samples once every piece is made, while Cloud AI transcribes.
+      let voiceProgress: Run | null = null;
+      let encoded: () => void = () => undefined;
+      const allEncoded = new Promise<void>((resolve) => (encoded = resolve));
+      const voices = allEncoded.then(
+        () =>
+          new Promise<Extract<FromSpeech, { type: "done" }>["turns"]>((resolve) => {
+            if (!live()) {
+              resolve([]);
+              return;
+            }
+            // Without voices the lines are still saved, all as one speaker.
+            stopVoices = () => resolve([]);
+            const w = createWorker();
+            worker.current = w;
+            w.onmessage = (e: MessageEvent<FromSpeech>) => {
+              if (!live()) return;
+              const m = e.data;
+              if (m.type === "progress" && (m.stage === "voices" || m.stage === "diarize")) {
+                voiceProgress = { step: m.stage, fraction: m.fraction, ...(m.bytes ? { bytes: m.bytes } : {}) };
+              } else if (m.type === "done") resolve(m.turns);
+              else if (m.type === "error") resolve([]);
+            };
+            w.onerror = () => resolve([]);
+            const msg: ToSpeech = { type: "voices", audio };
+            w.postMessage(msg, [audio.buffer]);
+          }),
+      );
+      const pieces = ahead(encodePieces(audio, encoder, bounds), { onEnd: encoded });
+      const total = () => Math.max(bounds.length, pieces.made());
+      setRun({ step: "transcribe", fraction: 0, count: { done: 0, total: total() } });
+      const result = await sendPieces(
+        pieces,
+        total,
+        (piece) =>
+          workspace.act((c) =>
+            c.transcribePiece({ meetingId: id, index: piece.index, startMs: piece.startMs, mime: piece.mime, audio: toBase64Url(piece.bytes), language }),
+          ),
+        (piece, actionId) => t.wait(piece.index, actionId),
+        {
+          stopped: () => !live(),
+          onProgress: (done, all) => live() && setRun({ step: "transcribe", fraction: done / all, count: { done, total: all } }),
+        },
+      );
+      unsubscribe?.();
+      unsubscribe = undefined;
+      if (!live()) throw new Cancelled();
+      const gaps = describeFailures(result, total());
+      if (result.lines === 0) throw new Error(gaps ?? "No speech was found in this recording.");
+
+      // The voices: wait for them, showing how far they are.
+      step("voices", 0);
+      const shown = setInterval(() => live() && voiceProgress && setRun(voiceProgress), 250);
+      const turns = await voices.finally(() => clearInterval(shown));
+      worker.current?.terminate();
+      worker.current = null;
+      stopRun.current = null;
+      step("save", 0.1);
+      const lines = await allLines(read, id);
+      const named = turns.length
+        ? voiceNames(lines, turns, "Speaker")
+        : lines.filter((l) => l.speaker === "others" && !l.name.trim()).map((l) => ({ seq: l.seq, name: "Speaker 1" }));
+      const runs = inRuns(named);
+      for (let i = 0; i < runs.length; i++) {
+        step("save", 0.2 + (0.5 * i) / runs.length);
+        await workspace.act((c) => c.nameSegments({ meetingId: id, names: runs[i]! }));
+      }
+      const nameOf = new Map(named.map((n) => [n.seq, n.name]));
+      meeting.note = "The transcript is saved";
+      await finish(
+        meeting,
+        lines.map((l) => ({ ...l, name: nameOf.get(l.seq) ?? l.name })),
+        live,
+        step,
+        gaps,
+      );
+    } catch (e) {
+      fail(e, live);
+    } finally {
+      unsubscribe?.();
+      tracker?.stop();
+    }
+  };
+
+  const steps = cloud ? CLOUD_STEPS : STEPS;
+  const currentIndex = run ? steps.findIndex((s) => s.id === run.step) : -1;
 
   return (
     <dialog
@@ -354,7 +669,9 @@ export function UploadRecording({
           </button>
         </div>
         <p className="empty upload-lede">
-          Transcribed on this laptop, with the voices told apart. The models download once and stay in the browser.
+          {cloud
+            ? "Transcribed by Cloud AI, with the voices told apart on this laptop."
+            : "Transcribed on this laptop, with the voices told apart. The models download once and stay in the browser."}
         </p>
 
         {!busy && (
@@ -395,66 +712,111 @@ export function UploadRecording({
               )}
             </label>
 
-            <div className="upload-options">
-            <label className="upload-field">
-              <span className="upload-check-label">Spoken language</span>
-              <select value={language} onChange={(e) => setLanguage(e.target.value)}>
-                {LANGUAGES.map((l) => (
-                  <option key={l.code} value={l.code}>
-                    {l.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label className={`upload-check${audioRefusal ? " disabled" : ""}`}>
-              <span>
-                <span className="upload-check-label">Keep the audio for playback</span>
-                <span className="dim">
-                  {audioRefusal ?? `Saved in this workspace for everyone to play back. Recordings up to ${formatBytes(MAX_AUDIO_BYTES)} are kept; larger ones are transcribed only.`}
-                </span>
-              </span>
-              <input
-                type="checkbox"
-                role="switch"
-                className="switch"
-                checked={keepAudio && !audioRefusal}
-                disabled={!!audioRefusal}
-                onChange={(e) => setKeepAudio(e.target.checked)}
-              />
-            </label>
-            <div className={`upload-device${plan && !plan.ok ? " blocked" : ""}`} data-testid="upload-device">
-              <span className="upload-device-icon" aria-hidden="true">
-                <Icon name={plan && !plan.ok ? "x" : "sparkle"} size={14} />
-              </span>
-              <span className="upload-device-text">
-                {!device || !plan ? (
-                  <span className="dim">Checking this device…</span>
-                ) : !plan.ok ? (
-                  <>
-                    <span className="upload-check-label">This device can&apos;t transcribe recordings</span>
-                    <span className="dim">{plan.reason}</span>
-                  </>
-                ) : (
-                  <>
-                    <span className="upload-check-label">{describeModel(plan.tier, device)}</span>
-                    <span className="dim">
-                      {describeDevice(device)}
-                      {plan.slow ? " · this may take a few minutes per hour of audio" : ""}
-                    </span>
-                  </>
+            <section className="upload-section" aria-labelledby="upload-transcription">
+              <h3 id="upload-transcription" className="upload-section-title">
+                Transcription
+              </h3>
+              <div className="upload-options">
+                <div className="upload-field">
+                  <span className="upload-field-label" id="upload-engine-label">
+                    Engine
+                  </span>
+                  <div className="segmented upload-engine" role="radiogroup" aria-labelledby="upload-engine-label" data-testid="upload-engine">
+                    {(["local", "cloud"] as const).map((v) => (
+                      <button
+                        key={v}
+                        type="button"
+                        role="radio"
+                        aria-checked={engine === v}
+                        className={engine === v ? "active" : ""}
+                        onClick={() => setEngine(v)}
+                        data-testid={`upload-engine-${v}`}
+                      >
+                        <Icon name={v === "local" ? "monitor" : "sparkle"} size={12} /> {v === "local" ? "This laptop" : "Cloud AI"}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="upload-field">
+                  <label className="upload-field-label" htmlFor="upload-language">
+                    Language
+                  </label>
+                  <select id="upload-language" value={language} onChange={(e) => setLanguage(e.target.value)} data-testid="upload-language">
+                    {LANGUAGES.map((l) => (
+                      <option key={l.code} value={l.code}>
+                        {l.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                {cloud && (
+                  <div className="upload-about" data-testid="upload-cloud">
+                    <p className="upload-summary" data-testid="upload-summary">
+                      {CLOUD_SUMMARY}
+                    </p>
+                  </div>
                 )}
-              </span>
-            </div>
-            {plan?.ok && plan.canBest && !device?.cached.includes("best") && (
-              <label className="upload-check">
+                {!cloud && (
+                <div className="upload-field">
+                  <span className="upload-field-label" id="upload-model-label">
+                    Model
+                  </span>
+                  {!device || !plan ? (
+                    <span className="dim upload-checking" data-testid="upload-device">
+                      Checking this device…
+                    </span>
+                  ) : !plan.ok ? (
+                    <span className="upload-blocked" data-testid="upload-device" role="status">
+                      <Icon name="x" size={14} />
+                      <span>
+                        <span className="upload-check-label">This device can&apos;t transcribe recordings</span>
+                        <span className="dim">{plan.reason}</span>
+                      </span>
+                    </span>
+                  ) : (
+                    <ModelPicker options={plan.options} value={tier!} recommended={plan.recommended} onChange={choose} labelledBy="upload-model-label" />
+                  )}
+                </div>
+                )}
+                {!cloud && device && plan?.ok && option && (
+                  <div className="upload-about" data-testid="upload-device">
+                    {option.warning && (
+                      <p className="upload-warn" data-testid="upload-warning">
+                        <Icon name="alert" size={14} />
+                        {option.warning}
+                      </p>
+                    )}
+                    <p className="upload-summary" data-testid="upload-summary">
+                      {summary(option, voicesMissing ?? true)}
+                    </p>
+                    <p className="upload-device-line dim">
+                      <Icon name="monitor" size={13} />
+                      <span>
+                        This device: {describeDevice(device)}
+                      </span>
+                    </p>
+                  </div>
+                )}
+              </div>
+            </section>
+
+            <div className="upload-options">
+              <label className={`upload-check${audioRefusal ? " disabled" : ""}`}>
                 <span>
-                  <span className="upload-check-label">Use the most accurate model</span>
-                  <span className="dim">Whisper large-v3 turbo on the graphics chip: a one-time 1.5 GB download.</span>
+                  <span className="upload-check-label">Keep the audio for playback</span>
+                  <span className="dim">
+                    {audioRefusal ?? `Saved in this workspace for everyone to play back. Recordings up to ${formatBytes(MAX_AUDIO_BYTES)} are kept; larger ones are transcribed only.`}
+                  </span>
                 </span>
-                <input type="checkbox" role="switch" className="switch" checked={wantBest} onChange={(e) => setWantBest(e.target.checked)} />
+                <input
+                  type="checkbox"
+                  role="switch"
+                  className="switch"
+                  checked={keepAudio && !audioRefusal}
+                  disabled={!!audioRefusal}
+                  onChange={(e) => setKeepAudio(e.target.checked)}
+                />
               </label>
-            )}
             </div>
           </>
         )}
@@ -467,20 +829,23 @@ export function UploadRecording({
               aria-label="Upload progress"
               aria-valuemin={0}
               aria-valuemax={100}
-              aria-valuenow={Math.round(overall(run) * 100)}
+              aria-valuenow={Math.round(overall(run, engine) * 100)}
             >
-              <span style={{ width: `${Math.max(2, overall(run) * 100)}%` }} />
+              <span style={{ width: `${Math.max(2, overall(run, engine) * 100)}%` }} />
             </div>
             <ol className="upload-steps">
-              {STEPS.map((s, i) => {
+              {steps.map((s, i) => {
                 const state = i < currentIndex ? "done" : i === currentIndex ? "active" : "todo";
+                const counting = state === "active" && s.id === "transcribe" && run.count;
                 return (
                   <li key={s.id} className={`upload-step ${state}`}>
                     <span className="upload-step-mark" aria-hidden="true">
                       {state === "done" ? <Icon name="check" size={12} /> : null}
                     </span>
-                    <span>{s.label}</span>
-                    {state === "active" && (s.id === "load" || s.id === "transcribe" || s.id === "voices" || s.id === "diarize") && (
+                    <span data-testid={counting ? "upload-cloud-progress" : undefined}>
+                      {counting ? `Cloud AI is transcribing · ${run.count!.done} of ${run.count!.total}` : s.label}
+                    </span>
+                    {state === "active" && !counting && (s.id === "load" || s.id === "transcribe" || s.id === "voices" || s.id === "diarize") && (
                       <span className="dim mono">{run.bytes && run.bytes.total ? formatDownload(run.bytes) : `${Math.round(run.fraction * 100)}%`}</span>
                     )}
                     {state === "active" && (
@@ -535,8 +900,8 @@ export function UploadRecording({
                 <button
                   type="button"
                   className="btn primary"
-                  disabled={!file || (plan !== null && !plan.ok)}
-                  onClick={() => void start()}
+                  disabled={!file || (!cloud && plan !== null && !plan.ok)}
+                  onClick={() => void transcribe()}
                   data-testid="upload-start"
                 >
                   <Upload size={16} aria-hidden="true" /> Transcribe
@@ -546,6 +911,8 @@ export function UploadRecording({
           )}
         </div>
       </div>
+      {/* The model download question opens over this dialog. */}
+      {consent.dialog}
     </dialog>
   );
 }

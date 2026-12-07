@@ -4,9 +4,13 @@ import type { ActionView, Insights, SegmentView } from "./generated/client";
 import { PeopleCard } from "./PeopleCard";
 import { talkStats } from "./lib/stats";
 import { useAnalyze, type Analyze, type WorkerFactory } from "./useAnalyze";
+import { CLOUD_AI_READY, explainAiFailure, getAnalyzeWith, setAnalyzeWith } from "./lib/analyzeWith";
 import type { FromInsightsWorker, ToInsightsWorker } from "./ai/insightsProtocol";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+});
 
 const stats = talkStats(
   [
@@ -22,6 +26,7 @@ const analyze = (over: Partial<Analyze> = {}): Analyze => ({
   message: null,
   saved: null,
   canWrite: false,
+  engine: "local",
   run: vi.fn(async () => {}),
   cancel: vi.fn(),
   ...over,
@@ -61,22 +66,95 @@ const action: ActionView = {
 const names = (label: string) => (label === "Speaker 1" ? "Eve" : label);
 
 describe("PeopleCard", () => {
-  it("offers to analyze when nothing is saved", () => {
+  it("offers to analyze when nothing is saved", async () => {
     const a = analyze();
-    render(<PeopleCard insights={null} stats={stats} actions={[]} displayName={names} canAnalyze analyze={a} />);
-    expect(screen.getByText(/runs on this laptop/)).toBeTruthy();
+    render(<PeopleCard insights={null} stats={stats} actions={[]} displayName={names} canAnalyze analyze={a} modelsMissing={async () => []} />);
+    // Local model by default: the transcript stays on this laptop.
+    expect(screen.getByRole("radio", { name: /Local model/ }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByTestId("analyze-note").textContent).toMatch(/Runs on this laptop/);
     expect(screen.getAllByTestId("person")).toHaveLength(2);
     fireEvent.click(screen.getByRole("button", { name: /Analyze/ }));
-    expect(a.run).toHaveBeenCalledWith({ useLlm: false });
+    await waitFor(() => expect(a.run).toHaveBeenCalledWith({ useLlm: false, engine: "local" }));
+    expect(screen.queryByTestId("model-download-dialog")?.hasAttribute("open") ?? false).toBe(false);
     expect(screen.queryByLabelText(/Smart notes/)).toBeNull();
   });
 
-  it("offers the writing model with WebGPU", () => {
+  it("asks before downloading the local models: Cancel runs nothing, Download and continue runs", async () => {
     const a = analyze({ canWrite: true });
-    render(<PeopleCard insights={null} stats={stats} actions={[]} displayName={names} canAnalyze analyze={a} />);
+    render(<PeopleCard insights={null} stats={stats} actions={[]} displayName={names} canAnalyze analyze={a} modelsMissing={async (repos) => [...repos]} />);
     fireEvent.click(screen.getByLabelText(/Write profiles with Smart notes model/));
     fireEvent.click(screen.getByRole("button", { name: /Analyze/ }));
-    expect(a.run).toHaveBeenCalledWith({ useLlm: true });
+    let dialog = await screen.findByRole("dialog", { name: "Download a model to this browser?" });
+    const items = within(dialog).getAllByTestId("model-download-item");
+    expect(items.map((i) => i.textContent)).toEqual([expect.stringContaining("Tone and emotions · GoEmotions"), expect.stringMatching(/Profiles and notes · Qwen2\.5/)]);
+    expect(items[0]!.textContent).toContain("125 MB");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(a.run).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /Analyze/ }));
+    dialog = await screen.findByRole("dialog", { name: "Download a model to this browser?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Download and continue" }));
+    await waitFor(() => expect(a.run).toHaveBeenCalledWith({ useLlm: true, engine: "local" }));
+  });
+
+  it.skipIf(!CLOUD_AI_READY)("asks nothing before Cloud AI: no model is downloaded", async () => {
+    const a = analyze();
+    const missing = vi.fn(async (repos: readonly string[]) => [...repos]);
+    render(<PeopleCard insights={null} stats={stats} actions={[]} displayName={names} canAnalyze analyze={a} modelsMissing={missing} />);
+    fireEvent.click(screen.getByRole("radio", { name: /Cloud AI/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Analyze/ }));
+    await waitFor(() => expect(a.run).toHaveBeenCalledWith({ useLlm: false, engine: "cloud" }));
+    expect(missing).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("shows Cloud AI as coming soon until it is ready, and analyzes on this laptop even where Cloud AI was kept", async () => {
+    if (CLOUD_AI_READY) return;
+    setAnalyzeWith("cloud");
+    expect(getAnalyzeWith()).toBe("local");
+    const a = analyze({ canWrite: true });
+    render(<PeopleCard insights={null} stats={stats} actions={[]} displayName={names} canAnalyze analyze={a} modelsMissing={async () => []} />);
+    const cloud = screen.getByRole("radio", { name: /Cloud AI/ }) as HTMLButtonElement;
+    expect(cloud.disabled).toBe(true);
+    expect(cloud.textContent).toMatch(/Coming soon/);
+    expect(screen.getByRole("radio", { name: /Local model/ }).getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: /Analyze/ }));
+    await waitFor(() => expect(a.run).toHaveBeenCalledWith(expect.objectContaining({ engine: "local" })));
+  });
+
+  it.skipIf(!CLOUD_AI_READY)("analyzes with Cloud AI when chosen, says the transcript is sent there, and keeps the choice", () => {
+    const a = analyze({ canWrite: true });
+    const first = render(<PeopleCard insights={null} stats={stats} actions={[]} displayName={names} canAnalyze analyze={a} />);
+    fireEvent.click(screen.getByRole("radio", { name: /Cloud AI/ }));
+    expect(screen.getByRole("radio", { name: /Cloud AI/ }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByTestId("analyze-note").textContent).toMatch(/transcript is sent to Cloud AI/);
+    // Smart notes are the local model's: not offered with Cloud AI.
+    expect(screen.queryByLabelText(/Smart notes/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Analyze/ }));
+    expect(a.run).toHaveBeenCalledWith({ useLlm: false, engine: "cloud" });
+    expect(getAnalyzeWith()).toBe("cloud");
+
+    first.unmount();
+    render(<PeopleCard insights={null} stats={stats} actions={[]} displayName={names} canAnalyze analyze={a} />);
+    expect(screen.getByRole("radio", { name: /Cloud AI/ }).getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(screen.getByRole("radio", { name: /Local model/ }));
+    expect(screen.getByLabelText(/Write profiles with Smart notes model/)).toBeTruthy();
+    expect(getAnalyzeWith()).toBe("local");
+  });
+
+  it("shows Cloud AI's progress without a percentage", () => {
+    render(<PeopleCard insights={null} stats={stats} actions={[]} displayName={names} canAnalyze analyze={analyze({ phase: "writing", engine: "cloud" })} />);
+    expect(screen.getByRole("status").textContent).toMatch(/Cloud AI is writing…/);
+  });
+
+  it("offers the writing model with WebGPU", async () => {
+    const a = analyze({ canWrite: true });
+    render(<PeopleCard insights={null} stats={stats} actions={[]} displayName={names} canAnalyze analyze={a} modelsMissing={async () => []} />);
+    fireEvent.click(screen.getByLabelText(/Write profiles with Smart notes model/));
+    fireEvent.click(screen.getByRole("button", { name: /Analyze/ }));
+    await waitFor(() => expect(a.run).toHaveBeenCalledWith({ useLlm: true, engine: "local" }));
   });
 
   it("shows progress and cancels", () => {
@@ -85,6 +163,15 @@ describe("PeopleCard", () => {
     expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("40");
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(a.cancel).toHaveBeenCalled();
+  });
+
+  it("says loading, not downloading, when the emotion model is already in this browser", () => {
+    render(<PeopleCard insights={null} stats={stats} actions={[]} displayName={names} canAnalyze analyze={analyze({ phase: "model", modelCached: true })} />);
+    expect(screen.getByRole("status").textContent).toMatch(/Loading the emotion model/);
+    expect(screen.getByRole("status").textContent).not.toMatch(/Downloading/);
+    cleanup();
+    render(<PeopleCard insights={null} stats={stats} actions={[]} displayName={names} canAnalyze analyze={analyze({ phase: "model", modelCached: false })} />);
+    expect(screen.getByRole("status").textContent).toMatch(/Downloading the emotion model \(125 MB, once\)/);
   });
 
   it("shows tone, emotions, profile, key points and the person's action items", () => {
@@ -196,5 +283,153 @@ describe("useAnalyze", () => {
     act(() => result.current.cancel());
     await waitFor(() => expect(result.current.phase).toBe("idle"));
     expect(terminate).toHaveBeenCalled();
+  });
+
+  it("with Cloud AI asks the contract and finishes on the meeting's insights", async () => {
+    const analyzeWithAi = vi.fn(async () => 3);
+    const workspace = { act: async <T,>(fn: (c: never) => Promise<T>) => fn({ analyzeWithAi } as never) };
+    let listener: ((e: { kind: string; data: { meetingId: string } }) => void) | null = null;
+    const subscribe = vi.fn((fn: never) => {
+      listener = fn;
+      return () => {
+        listener = null;
+      };
+    });
+    const createWorker = vi.fn();
+    const { result } = renderHook(() =>
+      useAnalyze({
+        workspace: workspace as never,
+        meetingId: "m1",
+        segments: segs,
+        labelOf: (s) => s.name,
+        stats: segStats,
+        createWorker: createWorker as never,
+        subscribe: subscribe as never,
+        model: "qwen",
+      }),
+    );
+    let done!: Promise<void>;
+    act(() => {
+      done = result.current.run({ engine: "cloud" });
+    });
+    await waitFor(() => expect(analyzeWithAi).toHaveBeenCalledWith({ meetingId: "m1", model: "qwen" }));
+    await waitFor(() => expect(result.current.message).toMatch(/Cloud AI is reading the meeting \(3 requests\)/));
+    expect(result.current.phase).toBe("writing");
+    act(() => listener?.({ kind: "InsightsChanged", data: { meetingId: "other" } }));
+    expect(result.current.phase).toBe("writing");
+    await act(async () => {
+      listener?.({ kind: "InsightsChanged", data: { meetingId: "m1" } });
+      await done;
+    });
+    expect(result.current.phase).toBe("done");
+    expect(createWorker).not.toHaveBeenCalled();
+    expect(listener).toBeNull();
+  });
+
+  it("with Cloud AI says so when no answer comes, and needs a model", async () => {
+    const workspace = { act: async <T,>(fn: (c: never) => Promise<T>) => fn({ analyzeWithAi: async () => 3 } as never) };
+    const quiet = renderHook(() =>
+      useAnalyze({
+        workspace: workspace as never,
+        meetingId: "m1",
+        segments: segs,
+        labelOf: (s) => s.name,
+        stats: segStats,
+        subscribe: (() => () => undefined) as never,
+        model: "qwen",
+        waitMs: 10,
+      }),
+    );
+    await act(() => quiet.result.current.run({ engine: "cloud" }));
+    expect(quiet.result.current.phase).toBe("error");
+    expect(quiet.result.current.message).toMatch(/No answer from Cloud AI yet/);
+
+    const unnamed = renderHook(() =>
+      useAnalyze({ workspace: workspace as never, meetingId: "m1", segments: segs, labelOf: (s) => s.name, stats: segStats, model: "" }),
+    );
+    await act(() => unnamed.result.current.run({ engine: "cloud" }));
+    expect(unnamed.result.current.message).toMatch(/No Cloud AI model is set/);
+  });
+
+  it("with Cloud AI shows the node's reason when every request is refused", async () => {
+    let listener: ((e: { kind: string; data: Record<string, string> }) => void) | null = null;
+    const subscribe = (fn: never) => {
+      listener = fn;
+      return () => {
+        listener = null;
+      };
+    };
+    const refused = "secret NEAR_AI_API_KEY has no value for this app: its owner, its deployment or this node's operator sets it";
+    // The node refuses both requests while the call is answered.
+    const analyzeWithAi = vi.fn(async () => {
+      listener?.({ kind: "ActionFailed", data: { actionId: "1", method: "aiPerson", reason: refused } });
+      return 2;
+    });
+    const workspace = { act: async <T,>(fn: (c: never) => Promise<T>) => fn({ analyzeWithAi } as never) };
+    const { result } = renderHook(() =>
+      useAnalyze({ workspace: workspace as never, meetingId: "m1", segments: segs, labelOf: (s) => s.name, stats: segStats, subscribe: subscribe as never, model: "qwen" }),
+    );
+    let done!: Promise<void>;
+    act(() => {
+      done = result.current.run({ engine: "cloud" });
+    });
+    await waitFor(() => expect(analyzeWithAi).toHaveBeenCalled());
+    // Another action's failure is not Analyze's.
+    act(() => listener?.({ kind: "ActionFailed", data: { actionId: "2", method: "somethingElse", reason: "x" } }));
+    expect(result.current.phase).toBe("writing");
+    await act(async () => {
+      // Failed after Cloud AI took it: told to whoever asked.
+      listener?.({ kind: "AiFailed", data: { method: "aiSummary", reason: refused, meetingId: "m1", folderId: "" } });
+      await done;
+    });
+    expect(result.current.phase).toBe("error");
+    expect(result.current.engine).toBe("cloud");
+    expect(result.current.message).toMatch(/has no key on this deployment, so nothing was sent/);
+    expect(result.current.message).toMatch(/local model still works/);
+    expect(listener).toBeNull();
+  });
+});
+
+describe("Cloud AI not approved", () => {
+  it("shows the refusal as a callout with a title and what to do", () => {
+    const message = `${explainAiFailure("NotApproved: https://cloud-api.near.ai/v1/chat/completions")} The local model still works.`;
+    render(<PeopleCard insights={null} stats={stats} actions={[]} displayName={names} canAnalyze analyze={analyze({ phase: "error", engine: "cloud", message })} />);
+    const callout = screen.getByRole("alert");
+    expect(callout.className).toMatch(/callout warn/);
+    expect(within(callout).getByText("Cloud AI isn't on for this workspace yet")).toBeTruthy();
+    expect(callout.textContent).toMatch(/Cloud AI isn't turned on for this workspace, so nothing was sent/);
+    expect(callout.textContent).toMatch(/Calimero turns Cloud AI on for workspaces/);
+  });
+
+  it("keeps other errors as a plain error line", () => {
+    render(<PeopleCard insights={null} stats={stats} actions={[]} displayName={names} canAnalyze analyze={analyze({ phase: "error", message: "There is no transcript to analyze yet." })} />);
+    const line = screen.getByRole("alert");
+    expect(line.className).toBe("err");
+  });
+});
+
+describe("explainAiFailure", () => {
+  it("says in words why the node refused Cloud AI", () => {
+    expect(explainAiFailure("NotApproved: https://cloud-api.near.ai/v1/chat/completions")).toMatch(/isn't turned on for this workspace, so/);
+    expect(explainAiFailure("AwaitingApproval: https://the Cloud AI endpoint/v1/")).toMatch(/for this version of Sylence yet/);
+    // Private Inference's own words for the same refusals, as an answer it stored says them.
+    expect(explainAiFailure("not approved: the organization has not approved the inference service for this endpoint")).toMatch(/isn't turned on for this workspace, so/);
+    expect(explainAiFailure("awaiting approval: the organization has not approved the inference service's address yet")).toMatch(/for this version of Sylence yet/);
+    expect(explainAiFailure("EgressOff: the organization turned egress off")).toMatch(/turned off requests outside/);
+    expect(explainAiFailure("this node's operator has not turned on outbound requests")).toMatch(/does not send requests outside/);
+    expect(explainAiFailure("its signed release declares no outbound prefix")).toMatch(/not a signed release/);
+    expect(explainAiFailure("the model answered 401: bad key")).toBe("Cloud AI did not answer: the model answered 401: bad key");
+  });
+
+  it("says in words why the workspace's Cloud AI refused", () => {
+    const refused = (message: string) => JSON.stringify({ code: "Refused", fields: { message } });
+    expect(explainAiFailure(refused("NotLinked: this workspace has no Cloud AI endpoint yet"))).toMatch(/isn't connected to Cloud AI yet/);
+    expect(explainAiFailure(refused("NoAccess: this workspace's Cloud AI does not let Sylence ask it"))).toMatch(/doesn't let Sylence ask it/);
+    expect(explainAiFailure(refused("OverMonthlyLimit: this workspace used its Cloud AI allowance for the month"))).toMatch(/allowance for the month/);
+    expect(explainAiFailure("RequestOverLimit: the request is larger")).toMatch(/allowance for the month/);
+    expect(explainAiFailure("ModelNotAllowed: this workspace's Cloud AI does not allow m")).toMatch(/doesn't offer the model/);
+    expect(explainAiFailure("TooLarge: Cloud AI takes at most 65536 for prompt")).toMatch(/too long/);
+    expect(explainAiFailure("expired before an answer")).toMatch(/didn't answer within a day/);
+    expect(explainAiFailure("the inference service answered 500: busy")).toBe("Cloud AI did not answer: the inference service answered 500: busy");
   });
 });

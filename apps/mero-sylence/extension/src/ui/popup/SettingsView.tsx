@@ -1,16 +1,38 @@
 import { useState } from "react";
 import { readLog } from "../../lib/diagnostics";
 import { validOverride } from "../../lib/format";
-import { KEYS, type AuthState, type Settings } from "../../lib/messages";
+import { CLOUD_AI_READY, KEYS, transcribesWithCloud, type AuthState, type Settings } from "../../lib/messages";
 import { write } from "../../lib/storage";
 import { LANGUAGES, TIERS, TIER_ORDER, canImproveAfterCall, tierBlock, type TierId } from "../../lib/tiers";
 import { useCaps } from "../hooks";
 import { NotesSettings } from "./NotesSettings";
-import { BackIcon, SignOutIcon } from "../icons";
+import { PlanCard, useAccountPlan } from "./PlanCard";
+import { BILLING_ENABLED, accountPlan, type AccountPlan } from "../../lib/billing";
+import { StoredModels } from "./StoredModels";
+import { PACKAGE } from "../../lib/appHost";
+import { BackIcon, ExternalIcon, Mark, SignOutIcon } from "../icons";
 import { ask } from "../rpc";
 
-export function SettingsView({ auth, settings, onBack }: { auth: AuthState | null; settings: Settings; onBack: () => void }) {
-  const caps = useCaps();
+/** Sylence's page on the Calimero App Registry (the registry's per-package page, as the publish workflow links it). */
+export const REGISTRY_URL = `https://apps.calimero.network/apps/${PACKAGE}`;
+
+export function SettingsView({
+  auth,
+  settings,
+  onBack,
+  billing = BILLING_ENABLED,
+  loadPlan = accountPlan,
+}: {
+  auth: AuthState | null;
+  settings: Settings;
+  onBack: () => void;
+  /** Cloud AI credits (`VITE_SYLENCE_BILLING`): the Plan card, and Cloud AI only with credits. */
+  billing?: boolean;
+  loadPlan?: (auth: AuthState) => Promise<AccountPlan>;
+}) {
+  // Read again after a model is removed here, so the switches below follow.
+  const [removed, setRemoved] = useState(0);
+  const caps = useCaps(removed);
   const save = (s: Partial<Settings>) => write("local", KEYS.settings, { ...settings, ...s });
   const [override, setOverride] = useState(settings.pageOverride);
   const developer = settings.developer ?? !!settings.pageOverride;
@@ -22,8 +44,13 @@ export function SettingsView({ auth, settings, onBack }: { auth: AuthState | nul
     : tierBlock("best", caps)
       ? `Off on this laptop. ${tierBlock("best", caps)}`
       : "Unlocks once Whisper large-v3 turbo is downloaded (Speech model, on the record screen).";
-  // Action items come from the transcript, so a speech model must be on the laptop.
-  const actionsOk = !!caps?.cached?.length;
+  /** Calls are transcribed live by Cloud AI: no speech model on this laptop. */
+  const cloudSpeech = transcribesWithCloud(settings);
+  // Action items come from the transcript, so a speech model must be on the laptop (or Cloud AI transcribes).
+  const actionsOk = cloudSpeech || !!caps?.cached?.length;
+  const plan = useAccountPlan(auth, billing, loadPlan);
+  // A balance that can't be read leaves Cloud AI as it is: the server decides.
+  const noCredits = billing && !!auth && plan.plan !== null && plan.plan.credits <= 0;
 
   return (
     <main className="body">
@@ -36,26 +63,77 @@ export function SettingsView({ auth, settings, onBack }: { auth: AuthState | nul
         </h1>
       </div>
 
-      <div className="list">
-        <div className="row" style={{ cursor: "default" }}>
-          <label className="grow strong" htmlFor="model">
-            Speech model
-          </label>
-          <select
-            id="model"
-            className="select"
-            style={{ width: 168 }}
-            value={settings.tier}
-            onChange={(e) => void save({ tier: e.target.value as TierId | "auto" })}
-          >
-            <option value="auto">Automatic</option>
-            {TIER_ORDER.map((id) => (
-              <option key={id} value={id}>
-                {TIERS[id].name}
-              </option>
-            ))}
-          </select>
+      <div className="card about" data-testid="about">
+        <Mark size={32} />
+        <div className="grow">
+          <div className="about-name">
+            Sylence <span className="about-version">{chrome.runtime.getManifest().version}</span>
+          </div>
+          <div className="about-links">
+            {auth?.page && (
+              <button
+                type="button"
+                className="btn link"
+                onClick={() => void ask({ type: "openWebApp", appId: auth.workspace?.appId }).catch(() => undefined)}
+              >
+                Open Sylence <ExternalIcon size={12} />
+              </button>
+            )}
+            <a className="btn link" href={REGISTRY_URL} target="_blank" rel="noreferrer">
+              View on App Registry <ExternalIcon size={12} />
+            </a>
+          </div>
         </div>
+      </div>
+
+      <div className="list">
+        <div className="row transcription-row" style={{ cursor: "default" }} data-testid="transcription">
+          <span className="grow">
+            <span className="name" id="transcription-label">
+              Transcription
+            </span>
+            <span className="meta" data-testid="transcription-note">
+              {cloudSpeech
+                ? "Transcribed live by Cloud AI. Nothing downloads."
+                : "A speech model on this laptop. Audio never leaves it."}
+            </span>
+          </span>
+          <div className="segmented" role="radiogroup" aria-labelledby="transcription-label">
+            <button type="button" role="radio" aria-checked={!cloudSpeech} onClick={() => void save({ transcription: "local" })}>
+              This laptop
+            </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={cloudSpeech}
+              disabled={!CLOUD_AI_READY || (noCredits && !cloudSpeech)}
+              onClick={() => void save({ transcription: "cloud" })}
+            >
+              Cloud AI
+            </button>
+          </div>
+        </div>
+        {!cloudSpeech && (
+          <div className="row" style={{ cursor: "default" }}>
+            <label className="grow strong" htmlFor="model">
+              Speech model
+            </label>
+            <select
+              id="model"
+              className="select"
+              style={{ width: 168 }}
+              value={settings.tier}
+              onChange={(e) => void save({ tier: e.target.value as TierId | "auto" })}
+            >
+              <option value="auto">Automatic</option>
+              {TIER_ORDER.map((id) => (
+                <option key={id} value={id}>
+                  {TIERS[id].name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
         <div className="row" style={{ cursor: "default" }}>
           <label className="grow strong" htmlFor="lang">
             Spoken language
@@ -117,17 +195,19 @@ export function SettingsView({ auth, settings, onBack }: { auth: AuthState | nul
           <span className="grow">
             <span className="name">Improve the transcript after the call</span>
             <span className="meta">
-              {improveOk
-                ? "When you stop, Whisper large-v3 turbo goes over the whole recording again and replaces the live lines. The audio stays on this laptop and is deleted after."
-                : improveWhy}
+              {cloudSpeech
+                ? "Not needed with Cloud AI: it already transcribes with its most accurate speech model."
+                : improveOk
+                  ? "When you stop, Whisper large-v3 turbo goes over the whole recording again and replaces the live lines. The audio stays on this laptop and is deleted after."
+                  : improveWhy}
             </span>
           </span>
           <button
             className="switch"
             role="switch"
-            aria-checked={improveOk && settings.improveAfterCall}
+            aria-checked={!cloudSpeech && improveOk && settings.improveAfterCall}
             aria-label="Improve the transcript after the call"
-            disabled={!improveOk}
+            disabled={cloudSpeech || !improveOk}
             onClick={() => void save({ improveAfterCall: !settings.improveAfterCall })}
           />
         </div>
@@ -151,7 +231,11 @@ export function SettingsView({ auth, settings, onBack }: { auth: AuthState | nul
         </div>
       </div>
 
-      <NotesSettings settings={settings} caps={caps} />
+      {billing && auth && <PlanCard plan={plan.plan} error={plan.error} canOpen={!!auth.page} />}
+
+      <NotesSettings settings={settings} caps={caps} noCredits={noCredits} />
+
+      <StoredModels onChanged={() => setRemoved((n) => n + 1)} />
 
       {developer && (
         <div className="card stack" style={{ gap: 16 }} data-testid="developer">

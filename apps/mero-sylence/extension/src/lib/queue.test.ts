@@ -171,3 +171,16 @@ describe("upload queue", () => {
     expect(n.calls).toHaveLength(1);
   });
 });
+
+describe("reserving numbers", () => {
+  it("numbers what comes next past the reserved ones, and never goes back", async () => {
+    const store = memoryStore();
+    const q = await UploadQueue.start("app", "m", store, node().send);
+    await q.add({ startMs: 0, endMs: 1, speaker: "you", text: "before" });
+    await q.reserve(300);
+    expect(await q.add({ startMs: 1, endMs: 2, speaker: "others", text: "after" })).toBe(300);
+    await q.reserve(100);
+    expect(await q.add({ startMs: 2, endMs: 3, speaker: "others", text: "next" })).toBe(301);
+    expect(store.value!.nextSeq).toBe(302);
+  });
+});

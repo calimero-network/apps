@@ -1,0 +1,144 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { SegmentView } from "./sylenceApi";
+import type { FromInsightsWorker, ToInsightsWorker } from "./ai/insightsProtocol";
+import type { WriterWorker } from "./lib/regenerateActions";
+import { fakeWorkspace, meeting } from "./test/workspace";
+import { RegenerateSummary } from "./RegenerateSummary";
+import { CLOUD_AI_READY, setAnalyzeWith } from "./lib/analyzeWith";
+import type { BillingClient } from "./lib/billing";
+
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+});
+
+const segments: SegmentView[] = [
+  { seq: 0, name: "", speaker: "you", text: "Eve, can you send the pricing deck by Friday?", startMs: 0, endMs: 2_000, edited: false },
+  { seq: 1, name: "Eve", speaker: "others", text: "Sure, the pricing deck goes out Friday.", startMs: 2_100, endMs: 3_000, edited: false },
+  { seq: 2, name: "", speaker: "you", text: "Great, then we book the venue next week.", startMs: 3_100, endMs: 5_000, edited: false },
+];
+
+function notesWorker(answer: string): () => WriterWorker {
+  return () => {
+    const listeners = new Set<(e: Event) => void>();
+    return {
+      postMessage: (m: ToInsightsWorker) => {
+        if (m.type !== "generate") return;
+        setTimeout(() => listeners.forEach((fn) => fn({ data: { type: "text", id: m.id, text: answer } satisfies FromInsightsWorker } as MessageEvent)), 0);
+      },
+      terminate: vi.fn(),
+      addEventListener: ((_: string, fn: (e: Event) => void) => listeners.add(fn)) as never,
+      removeEventListener: ((_: string, fn: (e: Event) => void) => listeners.delete(fn)) as never,
+    };
+  };
+}
+
+const answer = "SUMMARY:\nPricing deck due Friday.\nACTION ITEMS:\n- Send the deck | Eve | Friday";
+
+describe("Generate and regenerate the summary", () => {
+  it("generates a missing summary with the local model, once the download is approved", async () => {
+    const fake = fakeWorkspace({ setSummary: (a) => meeting({ summary: String(a.summary) }) });
+    const createWorker = vi.fn(notesWorker(answer));
+    render(
+      <RegenerateSummary
+        workspace={fake.workspace}
+        meetingId="m1"
+        summary=""
+        segments={segments}
+        canSave
+        webgpu={() => true}
+        createWorker={createWorker}
+        modelsMissing={async (repos) => [...repos]}
+        billing={null}
+      />,
+    );
+    const button = screen.getByTestId("regenerate-summary");
+    expect(button.textContent).toContain("Generate summary");
+    fireEvent.click(button);
+    expect(screen.queryByTestId("regenerate-summary-confirm")).toBeNull();
+    const dialog = await screen.findByRole("dialog", { name: "Download a model to this browser?" });
+    expect(createWorker).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Download and continue" }));
+    expect(await screen.findByText(/Summary written with the Smart notes model/)).toBeTruthy();
+    expect(fake.sent.map((s) => [s.method, s.args])).toEqual([["setSummary", { meetingId: "m1", summary: "Pricing deck due Friday." }]]);
+  });
+
+  it("asks before replacing a summary: Cancel keeps it, Replace summary writes a new one", async () => {
+    const fake = fakeWorkspace({ setSummary: (a) => meeting({ summary: String(a.summary) }) });
+    render(
+      <RegenerateSummary
+        workspace={fake.workspace}
+        meetingId="m1"
+        summary="Edited by hand."
+        segments={segments}
+        canSave
+        webgpu={() => true}
+        createWorker={notesWorker(answer)}
+        modelsMissing={async () => []}
+        billing={null}
+      />,
+    );
+    const button = screen.getByTestId("regenerate-summary");
+    expect(button.textContent).toContain("Regenerate");
+    fireEvent.click(button);
+    expect(screen.getByTestId("regenerate-summary-confirm").textContent).toContain("Replace the current summary?");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByTestId("regenerate-summary-confirm")).toBeNull();
+    expect(fake.sent).toEqual([]);
+
+    fireEvent.click(screen.getByTestId("regenerate-summary"));
+    fireEvent.click(screen.getByRole("button", { name: /Replace summary/ }));
+    expect(await screen.findByText(/Summary written with the Smart notes model/)).toBeTruthy();
+    expect(fake.sent.map((s) => s.method)).toEqual(["setSummary"]);
+  });
+
+  it("says why when there is no WebGPU for the local model", async () => {
+    const fake = fakeWorkspace({});
+    render(<RegenerateSummary workspace={fake.workspace} meetingId="m1" summary="" segments={segments} canSave webgpu={() => false} billing={null} />);
+    fireEvent.click(screen.getByTestId("regenerate-summary"));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/no WebGPU.*Pick Cloud AI/);
+    expect(fake.sent).toEqual([]);
+  });
+
+  it.skipIf(!CLOUD_AI_READY)("waits for Cloud AI's summary when Cloud AI is picked", async () => {
+    setAnalyzeWith("cloud");
+    const fake = fakeWorkspace({ analyzeWithAi: () => 2 });
+    render(<RegenerateSummary workspace={fake.workspace} meetingId="m1" summary="" segments={segments} canSave={false} model="qwen" billing={null} />);
+    fireEvent.click(screen.getByTestId("regenerate-summary"));
+    expect((await screen.findByTestId("regenerate-summary-running")).textContent).toContain("Cloud AI is writing the summary");
+    await waitFor(() => expect(fake.sent.map((s) => s.method)).toEqual(["analyzeWithAi"]));
+    fake.emit({ kind: "MeetingChanged", data: { id: "m1" } });
+    expect(await screen.findByText(/Summary written with Cloud AI/)).toBeTruthy();
+  });
+
+  it.skipIf(!CLOUD_AI_READY)("explains a failed Cloud AI summary", async () => {
+    setAnalyzeWith("cloud");
+    const fake = fakeWorkspace({ analyzeWithAi: () => 2 });
+    render(<RegenerateSummary workspace={fake.workspace} meetingId="m1" summary="" segments={segments} canSave model="qwen" billing={null} />);
+    fireEvent.click(screen.getByTestId("regenerate-summary"));
+    await waitFor(() => expect(fake.sent.some((s) => s.method === "analyzeWithAi")).toBe(true));
+    // A person's request failing is not the summary's.
+    fake.emit({ kind: "AiFailed", data: { method: "aiPerson", reason: "NotLinked" } } as never);
+    expect(screen.queryByRole("alert")).toBeNull();
+    fake.emit({ kind: "AiFailed", data: { method: "aiSummary", reason: "NotLinked: no endpoint" } } as never);
+    expect((await screen.findByRole("alert")).textContent).toContain("isn't connected to Cloud AI yet");
+    expect(screen.getByTestId("regenerate-summary").textContent).toContain("Generate summary");
+  });
+
+  it.skipIf(!CLOUD_AI_READY)("stops at the Cloud AI billing gate when the calls are used up", async () => {
+    setAnalyzeWith("cloud");
+    const fake = fakeWorkspace({ analyzeWithAi: () => 2 });
+    const billing: BillingClient = {
+      mock: true,
+      balance: async () => ({ plan: "free", credits: 0, recent: [] }),
+      packs: async () => [],
+      checkout: async () => "",
+      estimate: () => 1,
+    };
+    render(<RegenerateSummary workspace={fake.workspace} meetingId="m1" summary="" segments={segments} canSave model="qwen" billing={billing} />);
+    fireEvent.click(screen.getByTestId("regenerate-summary"));
+    expect((await screen.findByRole("alert")).textContent).toContain("Out of Cloud AI calls");
+    expect(fake.sent).toEqual([]);
+  });
+});

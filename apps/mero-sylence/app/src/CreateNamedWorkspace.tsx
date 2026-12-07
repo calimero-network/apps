@@ -70,7 +70,7 @@ function Creating({ request, onDone }: { request: { name: string; self: string }
   const approving = flow.phase === "approving";
   const redirecting = flow.phase === "redirect";
   return (
-    <section className="card handoff" data-testid="extension-create" aria-live="polite">
+    <section className="card handoff fit" data-testid="extension-create" aria-live="polite">
       <div className="handoff-mark" aria-hidden="true">
         <Icon name="plus" size={22} />
       </div>

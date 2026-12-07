@@ -19,11 +19,35 @@
       "id": "string",
       "meetingId": "string"
     },
+    "AiFailed": {
+      "folderId": "string",
+      "meetingId": "string",
+      "method": "string",
+      "reason": "string"
+    },
+    "FolderChanged": {
+      "id": "string"
+    },
     "InsightsChanged": {
+      "meetingId": "string"
+    },
+    "LensChanged": {
+      "folderId": "string",
       "meetingId": "string"
     },
     "MeetingChanged": {
       "id": "string"
+    },
+    "PieceDone": {
+      "index": "u32",
+      "lines": "u32",
+      "meetingId": "string"
+    },
+    "ShareLinkChanged": {
+      "enabled": "bool"
+    },
+    "SharesChanged": {
+      "meetingId": "string"
     },
     "TranscriptChanged": {
       "from": "u32",
@@ -58,6 +82,154 @@
       "public": false,
       "returns": "string"
     },
+    "addToFolder": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Puts a meeting in a collection; putting it in again changes nothing.\nAnyone who reaches the app.",
+      "kind": "call",
+      "params": [
+        [
+          "folderId",
+          "string"
+        ],
+        [
+          "meetingId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "FolderView"
+    },
+    "aiAnswered": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Private Inference's callback: the answer to `requestId` landed (or the\nrequest failed). Starts `aiRead`, which reads and saves it. Only the\nworkspace's own Private Inference reaches it.",
+      "kind": "call",
+      "params": [
+        [
+          "requestId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "aiPerson": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "One person's request to the model, handed to Cloud AI; its answer goes\nto `saveAiPerson` when it lands (`aiAnswered`).",
+      "kind": "action",
+      "params": [
+        [
+          "job",
+          "PersonJob"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "aiRank": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The comparison's request to the model, handed to Cloud AI; its answer\ngoes to `saveAiReport` when it lands (`aiAnswered`).",
+      "kind": "action",
+      "params": [
+        [
+          "job",
+          "RankJob"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "aiRead": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Reads an answer from Private Inference and saves it as what its request\nwas for; a failed request or an answer that does not read is reported to\nwhoever asked (`AiFailed`). Private Inference forgets it after. Started\nby `aiAnswered`, so it runs as the workspace's Private Inference, which\nthe saving methods check.",
+      "kind": "action",
+      "params": [
+        [
+          "requestId",
+          "string"
+        ],
+        [
+          "request",
+          "AiRequest"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "aiReview": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "One call's request to the model, handed to Cloud AI; its answer goes to\n`saveAiReview` when it lands (`aiAnswered`).",
+      "kind": "action",
+      "params": [
+        [
+          "job",
+          "ReviewJob"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "aiSummary": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The meeting's request to the model, handed to Cloud AI; its answer goes\nto `saveAiSummary` when it lands (`aiAnswered`).",
+      "kind": "action",
+      "params": [
+        [
+          "job",
+          "SummaryJob"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "aiTranscribe": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "One piece's request to Cloud AI's speech model; its transcript goes to\n`saveAiTranscript` when it lands (`aiAnswered`).",
+      "kind": "action",
+      "params": [
+        [
+          "job",
+          "PieceJob"
+        ],
+        [
+          "audio",
+          "bytes"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "analyzeWithAi": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Asks the model `model` on Cloud AI about the meeting: one request per\nperson for their tone, emotions, profile and key points, and one for the\nsummary and action items. Each is an action that hands the request to the\nworkspace's Private Inference; each answer is saved when it lands\n(`InsightsChanged`, `MeetingChanged`, `ActionChanged`). Answers how many\nrequests it queued. A request Private Inference refuses reaches its\nstarter as `ActionFailed`, one that fails later as `AiFailed`. `model`\nis one of the Cloud AI models. The recorder or the instance's owner.",
+      "kind": "call",
+      "params": [
+        [
+          "meetingId",
+          "string"
+        ],
+        [
+          "model",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "u32"
+    },
     "appendSegments": {
       "allowSystem": false,
       "confirm": false,
@@ -79,7 +251,7 @@
     "attachAudio": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Gives the meeting its recording: blob `blob`, which the caller uploaded\nto the app first. Replaces any earlier one (whose blob the node then\ncollects). The recorder only.",
+      "doc": "Gives the meeting its recording: the `parts` parts sent with `audioPart`\n(indexes `0..parts`), played as `mime`. Replaces any earlier recording\n(whose files the node then collects). The recorder only.",
       "kind": "call",
       "params": [
         [
@@ -87,8 +259,8 @@
           "string"
         ],
         [
-          "blob",
-          "BlobRef"
+          "parts",
+          "u32"
         ],
         [
           "mime",
@@ -101,6 +273,81 @@
       ],
       "public": false,
       "returns": "MeetingView"
+    },
+    "audio": {
+      "allowSystem": false,
+      "answersStream": true,
+      "confirm": false,
+      "doc": "The meeting's recording as one stream of bytes (its parts in order). On a\nsession opened on Sylence's own page the node serves it only while the\nworkspace's bytes egress is on.",
+      "kind": "view",
+      "params": [
+        [
+          "meetingId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "audioPart": {
+      "acceptsBody": true,
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Keeps one part of the meeting's recording: this call's byte body (at most\n16 MiB), part `index` of at most [`MAX_AUDIO_PARTS`]. Sending an index again\nreplaces it. `attachAudio` then makes the parts the meeting's recording.\nThe recorder only.",
+      "kind": "call",
+      "params": [
+        [
+          "meetingId",
+          "string"
+        ],
+        [
+          "index",
+          "u32"
+        ]
+      ],
+      "public": false,
+      "returns": "u32"
+    },
+    "clearShareLink": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Turns public sharing off and returns the link's key (to revoke at\ncore), or `None` when it was off. Every share stops answering; they\nanswer again if the same link is set back. The instance's owner only.",
+      "kind": "call",
+      "params": [],
+      "public": false,
+      "returns": "option<string>"
+    },
+    "createFolder": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Makes a collection named `name` of kind `kind` (`plain` or\n`interview`). Anyone who reaches the app; the caller may manage it.",
+      "kind": "call",
+      "params": [
+        [
+          "name",
+          "string"
+        ],
+        [
+          "kind",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "FolderView"
+    },
+    "deleteFolder": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Deletes a collection, its brief and its reviews. Its meetings stay.\nIts maker, the workspace's owner or an org admin.",
+      "kind": "call",
+      "params": [
+        [
+          "folderId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
     },
     "deleteMeeting": {
       "allowSystem": false,
@@ -200,6 +447,56 @@
       "public": false,
       "returns": "MeetingView"
     },
+    "failAi": {
+      "allowAction": true,
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Drops a request whose answer failed and tells whoever asked\n(`AiFailed`). Only the app's own actions reach it.",
+      "kind": "call",
+      "params": [
+        [
+          "requestId",
+          "string"
+        ],
+        [
+          "reason",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "folderMeetings": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "A collection's meetings, newest first.",
+      "kind": "view",
+      "params": [
+        [
+          "folderId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "list<FolderMeeting>"
+    },
+    "getFolder": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "One collection.",
+      "kind": "view",
+      "params": [
+        [
+          "folderId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "FolderView"
+    },
     "getMeeting": {
       "allowSystem": false,
       "confirm": false,
@@ -236,6 +533,34 @@
       "public": false,
       "returns": "option<Insights>"
     },
+    "lensReport": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The latest comparison, if anyone ran one.",
+      "kind": "view",
+      "params": [
+        [
+          "folderId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "option<Report>"
+    },
+    "lensReviews": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The reviews of a collection's calls, best overall score first.",
+      "kind": "view",
+      "params": [
+        [
+          "folderId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "list<Review>"
+    },
     "listActions": {
       "allowSystem": false,
       "confirm": false,
@@ -250,6 +575,15 @@
       "public": false,
       "returns": "list<ActionView>"
     },
+    "listFolders": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Every collection, by name.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<FolderView>"
+    },
     "listMeetings": {
       "allowSystem": false,
       "confirm": false,
@@ -258,6 +592,20 @@
       "params": [],
       "public": false,
       "returns": "list<MeetingView>"
+    },
+    "listShares": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "A meeting's shares that still answer, newest first.",
+      "kind": "view",
+      "params": [
+        [
+          "meetingId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "list<ShareView>"
     },
     "markNotified": {
       "allowSystem": false,
@@ -272,6 +620,20 @@
       ],
       "public": false,
       "returns": "MeetingView"
+    },
+    "meetingFolders": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The ids of the collections a meeting is in.",
+      "kind": "view",
+      "params": [
+        [
+          "meetingId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "list<string>"
     },
     "myAccount": {
       "allowSystem": false,
@@ -300,6 +662,31 @@
       "public": false,
       "returns": "u32"
     },
+    "onActionFailed": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The node's report that an action this app started for the caller failed\nfor good, run as its starter: a piece Cloud AI refused (`aiTranscribe`) is\nmarked failed with why, for `transcribing`. Other actions reach their\nstarter as `ActionFailed` only. Any app may be told too: an action an\nanswer starts (`aiRead`) runs as the workspace's Private Inference.",
+      "kind": "call",
+      "params": [
+        [
+          "actionId",
+          "string"
+        ],
+        [
+          "method",
+          "string"
+        ],
+        [
+          "reason",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
     "openActions": {
       "allowSystem": false,
       "confirm": false,
@@ -308,6 +695,28 @@
       "params": [],
       "public": false,
       "returns": "list<ActionView>"
+    },
+    "rankWithAi": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Asks the model `model` on Cloud AI which reviewed candidate fits the\nbrief best, and why; the order is the reviews' scores. Saved as the\ncollection's comparison (`LensChanged` with no meeting). Anyone who reaches the app.",
+      "kind": "call",
+      "params": [
+        [
+          "folderId",
+          "string"
+        ],
+        [
+          "model",
+          "string"
+        ],
+        [
+          "key",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
     },
     "recordingsLeft": {
       "allowSystem": false,
@@ -346,6 +755,42 @@
       "public": false,
       "returns": "MeetingView"
     },
+    "removeFromFolder": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Takes a meeting out of a collection, with its review there. The\nmeeting stays. Anyone who reaches the app.",
+      "kind": "call",
+      "params": [
+        [
+          "folderId",
+          "string"
+        ],
+        [
+          "meetingId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "FolderView"
+    },
+    "renameFolder": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Renames a collection. Its maker, the workspace's owner or an org admin.",
+      "kind": "call",
+      "params": [
+        [
+          "folderId",
+          "string"
+        ],
+        [
+          "name",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "FolderView"
+    },
     "renameMeeting": {
       "allowSystem": false,
       "confirm": false,
@@ -363,6 +808,198 @@
       ],
       "public": false,
       "returns": "MeetingView"
+    },
+    "reviewWithAi": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Asks the model `model` on Cloud AI to review one call of the\ncollection: speaker `candidate`, shown as `name`, the questions they\nanswered and the criteria graded against the brief. `attitude` is the\npage's own score (emotion model and talk stats), saved as is. The\nanswer is saved as the call's review (`LensChanged`); a refused request\nreaches its starter as `ActionFailed`, one that fails later as\n`AiFailed`. `key` is the page's cache key for the review. Anyone who\nreaches the app.",
+      "kind": "call",
+      "params": [
+        [
+          "folderId",
+          "string"
+        ],
+        [
+          "meetingId",
+          "string"
+        ],
+        [
+          "candidate",
+          "string"
+        ],
+        [
+          "name",
+          "string"
+        ],
+        [
+          "attitude",
+          "option<Score>"
+        ],
+        [
+          "model",
+          "string"
+        ],
+        [
+          "key",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "saveAiPerson": {
+      "allowAction": true,
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Saves one person the model described, replacing that person in the\nmeeting's insights. Only the app's own actions reach it, with the answer\nto `requestId`.",
+      "kind": "call",
+      "params": [
+        [
+          "requestId",
+          "string"
+        ],
+        [
+          "person",
+          "PersonInsight"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "saveAiReport": {
+      "allowAction": true,
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Saves a comparison the model wrote. Only the app's own actions reach\nit, with the answer to `requestId`.",
+      "kind": "call",
+      "params": [
+        [
+          "requestId",
+          "string"
+        ],
+        [
+          "report",
+          "ReportInput"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "saveAiReview": {
+      "allowAction": true,
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Saves a review the model wrote. Only the app's own actions reach it,\nwith the answer to `requestId`.",
+      "kind": "call",
+      "params": [
+        [
+          "requestId",
+          "string"
+        ],
+        [
+          "review",
+          "ReviewInput"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "saveAiSummary": {
+      "allowAction": true,
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Saves the summary the model wrote and adds the action items it found\nthat the meeting does not have yet. Only the app's own actions reach\nit, with the answer to `requestId`.",
+      "kind": "call",
+      "params": [
+        [
+          "requestId",
+          "string"
+        ],
+        [
+          "summary",
+          "string"
+        ],
+        [
+          "actions",
+          "list<AiActionInput>"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "saveAiTranscript": {
+      "allowAction": true,
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Stores the lines of a piece's transcript at their place in the recording,\nnumbered from the piece's `index * 100`; a number already stored is\nskipped, so a piece that lands twice adds its lines once. Only the app's\nown actions reach it, with the answer to `requestId`.",
+      "kind": "call",
+      "params": [
+        [
+          "requestId",
+          "string"
+        ],
+        [
+          "lines",
+          "list<CloudLine>"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "saveReport": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Saves the comparison: the calls ranked by their reviews, and the best\nfit (`best`, a reviewed meeting, or empty for the top score) with why.\nAnyone who reaches the app.",
+      "kind": "call",
+      "params": [
+        [
+          "folderId",
+          "string"
+        ],
+        [
+          "report",
+          "ReportInput"
+        ]
+      ],
+      "public": false,
+      "returns": "Report"
+    },
+    "saveReview": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Saves one call's review, replacing the one before. The contract works\nout `knowledge` and `overall` (`lens::overall`). An `interview`\ncollection's meeting only. Anyone who reaches the app.",
+      "kind": "call",
+      "params": [
+        [
+          "folderId",
+          "string"
+        ],
+        [
+          "meetingId",
+          "string"
+        ],
+        [
+          "review",
+          "ReviewInput"
+        ]
+      ],
+      "public": false,
+      "returns": "Review"
     },
     "search": {
       "allowSystem": false,
@@ -400,6 +1037,42 @@
       "public": false,
       "returns": "ActionView"
     },
+    "setBrief": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Replaces a collection's brief: the role, what it needs, what to look\nfor, questions and weighted criteria. Anyone who reaches the app.",
+      "kind": "call",
+      "params": [
+        [
+          "folderId",
+          "string"
+        ],
+        [
+          "brief",
+          "Brief"
+        ]
+      ],
+      "public": false,
+      "returns": "FolderView"
+    },
+    "setFolderKind": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Makes a collection `plain` or `interview`. Its brief and reviews stay,\nfor when it is switched back. Its maker, the workspace's owner or an org admin.",
+      "kind": "call",
+      "params": [
+        [
+          "folderId",
+          "string"
+        ],
+        [
+          "kind",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "FolderView"
+    },
     "setInsights": {
       "allowSystem": false,
       "confirm": false,
@@ -417,6 +1090,54 @@
       ],
       "public": false,
       "returns": "option<Insights>"
+    },
+    "setRoles": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Confirms who's who in a call of the collection: the speaker label of\nthe candidate and those of the interviewers (every other speaker is\nread as an interviewer too). An empty candidate clears it, back to the\npage's guess. Anyone who reaches the app.",
+      "kind": "call",
+      "params": [
+        [
+          "folderId",
+          "string"
+        ],
+        [
+          "meetingId",
+          "string"
+        ],
+        [
+          "candidate",
+          "string"
+        ],
+        [
+          "interviewers",
+          "list<string>"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "setShareLink": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Turns public sharing on: `link` is the key (hex) of a public link of\nthis instance the caller made at core, `token` its token and\n`expiresAt` its expiry (ms, 0 for none). Replaces an earlier one, whose\nshares then answer no longer. The instance's owner only.",
+      "kind": "call",
+      "params": [
+        [
+          "link",
+          "string"
+        ],
+        [
+          "token",
+          "string"
+        ],
+        [
+          "expiresAt",
+          "u64"
+        ]
+      ],
+      "public": false,
+      "returns": "ShareLinkStatus"
     },
     "setSpeakerName": {
       "allowSystem": false,
@@ -458,6 +1179,89 @@
       "public": false,
       "returns": "MeetingView"
     },
+    "shareLines": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Stores a snapshot of lines `seqs` of a meeting for anyone with the\nworkspace's share link and returns its id (16 random bytes, hex).\n`includeNames` keeps who spoke (else \"Speaker 1\", …), `includeTimes`\neach line's minute; `youName` is how the recorder's own lines read when\nno name was given to them, `sharedBy` how the page names the sharer\n(may be empty). `expiresInDays` 1–365, 0 until stopped. Any account\nthat reaches the app; at most 500 lines, 30 shares an hour\nand 500 kept at once per account.",
+      "kind": "call",
+      "params": [
+        [
+          "meetingId",
+          "string"
+        ],
+        [
+          "seqs",
+          "list<u32>"
+        ],
+        [
+          "includeNames",
+          "bool"
+        ],
+        [
+          "includeTimes",
+          "bool"
+        ],
+        [
+          "youName",
+          "string"
+        ],
+        [
+          "sharedBy",
+          "string"
+        ],
+        [
+          "expiresInDays",
+          "u32"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "shareLinkStatus": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Whether the workspace shares, and the token its share addresses carry.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "ShareLinkStatus"
+    },
+    "sharedExcerpt": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Share `shareId`'s heading: title, platform, date, sharer, speakers\nand how many lines it holds. Public: the workspace share link's\nvisitors only; any share it may not read (unknown, stopped, expired,\nor through another link) gets the same refusal. A view's clock is the\nworkspace's newest change, so a share past its expiry stops answering\nat the workspace's next write; stopping one, or turning sharing off,\nstops it at once.",
+      "kind": "view",
+      "params": [
+        [
+          "shareId",
+          "string"
+        ]
+      ],
+      "public": true,
+      "returns": "SharedExcerpt"
+    },
+    "sharedLines": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Lines `offset..offset + limit` of share `shareId` (limit 1–200), in\ncall order. Public, with the same checks as `sharedExcerpt`.",
+      "kind": "view",
+      "params": [
+        [
+          "shareId",
+          "string"
+        ],
+        [
+          "offset",
+          "u32"
+        ],
+        [
+          "limit",
+          "u32"
+        ]
+      ],
+      "public": true,
+      "returns": "list<SharedLine>"
+    },
     "startMeeting": {
       "allowSystem": false,
       "confirm": false,
@@ -488,6 +1292,111 @@
       "public": false,
       "returns": "string"
     },
+    "stopSharing": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Stops a share: its address answers no longer. Its author, the\nmeeting's recorder or the instance's owner.",
+      "kind": "call",
+      "params": [
+        [
+          "shareId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "trackAi": {
+      "allowAction": true,
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Records a request Private Inference took, with the job its answer is\nfor, as the account that asked. Only the app's own actions reach it.",
+      "kind": "call",
+      "params": [
+        [
+          "requestId",
+          "string"
+        ],
+        [
+          "method",
+          "string"
+        ],
+        [
+          "meetingId",
+          "string"
+        ],
+        [
+          "folderId",
+          "string"
+        ],
+        [
+          "model",
+          "string"
+        ],
+        [
+          "job",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "transcribePiece": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Sends piece `index` of the meeting's recording to Cloud AI to transcribe:\n`audio` (1 B to 240 KiB, base64url) as `mime` (`audio/ogg`, `audio/webm`,\n`audio/wav`, `audio/mpeg` or `audio/mp4`), starting `startMs` into the\nrecording; `language` is a 2- or 3-letter code, or empty to detect it. An\naction hands it to the workspace's Private Inference; when the transcript\nlands its lines are stored at their place in the recording, numbered from\n`index * 100`, as `speaker` (`you` or `others`; none for `others`) with no\nname (`TranscriptChanged`, then `PieceDone`). Sending an index again sends it again. Answers the action's\nid: a refusal reaches the caller as `ActionFailed`, a failure after as\n`AiFailed`, and `transcribing` shows either. The recorder only.",
+      "kind": "call",
+      "params": [
+        [
+          "meetingId",
+          "string"
+        ],
+        [
+          "index",
+          "u32"
+        ],
+        [
+          "startMs",
+          "u32"
+        ],
+        [
+          "mime",
+          "string"
+        ],
+        [
+          "audio",
+          "bytes"
+        ],
+        [
+          "language",
+          "string"
+        ],
+        [
+          "speaker",
+          "option<string>"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "transcribing": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "How the pieces of the meeting's recording sent to Cloud AI went, from\npiece `fromIndex` on, in order, at most 500: `sent` (on its way), `done`\nwith the lines it added, or `failed` with why. Anyone who reaches the app.",
+      "kind": "view",
+      "params": [
+        [
+          "meetingId",
+          "string"
+        ],
+        [
+          "fromIndex",
+          "u32"
+        ]
+      ],
+      "public": false,
+      "returns": "list<PieceView>"
+    },
     "transcript": {
       "allowSystem": false,
       "confirm": false,
@@ -513,28 +1422,64 @@
   },
   "state": {
     "fields": {
+      "accountShares": "set",
       "actions": "unorderedMap",
+      "aiLanded": "set",
+      "aiRequests": "unorderedMap",
       "audioOwner": "unorderedMap",
+      "audioParts": "unorderedMap",
       "byTime": "set",
+      "cloudAiSpent": "unorderedMap",
       "deleting": "set",
+      "folderItems": "unorderedMap",
+      "folders": "unorderedMap",
       "insights": "unorderedMap",
       "meetingActions": "set",
+      "meetingFolders": "set",
+      "meetingShares": "set",
       "meetings": "unorderedMap",
       "openActions": "set",
+      "pieceActions": "unorderedMap",
+      "pieces": "unorderedMap",
       "recorded": "set",
-      "segments": "unorderedMap"
+      "reports": "unorderedMap",
+      "reviews": "unorderedMap",
+      "segments": "unorderedMap",
+      "shareHours": "unorderedMap",
+      "shareLines": "unorderedMap",
+      "shareLink": "unorderedMap",
+      "sharePurge": "set",
+      "shares": "unorderedMap"
     },
     "search": {
+      "accountShares": [],
       "actions": [],
+      "aiLanded": [],
+      "aiRequests": [],
       "audioOwner": [],
+      "audioParts": [],
       "byTime": [],
+      "cloudAiSpent": [],
       "deleting": [],
+      "folderItems": [],
+      "folders": [],
       "insights": [],
       "meetingActions": [],
+      "meetingFolders": [],
+      "meetingShares": [],
       "meetings": [],
       "openActions": [],
+      "pieceActions": [],
+      "pieces": [],
       "recorded": [],
-      "segments": []
+      "reports": [],
+      "reviews": [],
+      "segments": [],
+      "shareHours": [],
+      "shareLines": [],
+      "shareLink": [],
+      "sharePurge": [],
+      "shares": []
     },
     "version": 1
   },
@@ -580,6 +1525,77 @@
       ],
       "kind": "record"
     },
+    "AiActionInput": {
+      "fields": [
+        [
+          "text",
+          "string"
+        ],
+        [
+          "assignee",
+          "string"
+        ]
+      ],
+      "kind": "record"
+    },
+    "AiRequest": {
+      "fields": [
+        [
+          "method",
+          "string"
+        ],
+        [
+          "meetingId",
+          "string"
+        ],
+        [
+          "folderId",
+          "string"
+        ],
+        [
+          "model",
+          "string"
+        ],
+        [
+          "by",
+          "string"
+        ],
+        [
+          "job",
+          "string"
+        ],
+        [
+          "sentAt",
+          "u64"
+        ]
+      ],
+      "kind": "record"
+    },
+    "AnswerReview": {
+      "fields": [
+        [
+          "question",
+          "string"
+        ],
+        [
+          "score",
+          "u32"
+        ],
+        [
+          "note",
+          "string"
+        ],
+        [
+          "confidence",
+          "u32"
+        ],
+        [
+          "quotes",
+          "list<Quote>"
+        ]
+      ],
+      "kind": "record"
+    },
     "AppendResult": {
       "fields": [
         [
@@ -604,6 +1620,13 @@
           "BlobRef"
         ],
         [
+          "more",
+          "list<BlobRef>",
+          {
+            "optional": true
+          }
+        ],
+        [
           "mime",
           "string"
         ],
@@ -621,6 +1644,78 @@
     "BlobRef": {
       "kind": "newtype",
       "type": "string"
+    },
+    "Brief": {
+      "fields": [
+        [
+          "role",
+          "string"
+        ],
+        [
+          "needs",
+          "string"
+        ],
+        [
+          "lookFor",
+          "string"
+        ],
+        [
+          "questions",
+          "list<string>"
+        ],
+        [
+          "criteria",
+          "list<Criterion>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "CloudLine": {
+      "fields": [
+        [
+          "startMs",
+          "u32"
+        ],
+        [
+          "endMs",
+          "u32"
+        ],
+        [
+          "text",
+          "string"
+        ]
+      ],
+      "kind": "record"
+    },
+    "Criterion": {
+      "fields": [
+        [
+          "name",
+          "string"
+        ],
+        [
+          "weight",
+          "u32"
+        ]
+      ],
+      "kind": "record"
+    },
+    "CriterionScore": {
+      "fields": [
+        [
+          "name",
+          "string"
+        ],
+        [
+          "score",
+          "u32"
+        ],
+        [
+          "note",
+          "string"
+        ]
+      ],
+      "kind": "record"
     },
     "DeleteResult": {
       "fields": [
@@ -657,6 +1752,88 @@
       ],
       "kind": "record"
     },
+    "FolderMeeting": {
+      "fields": [
+        [
+          "meeting",
+          "MeetingView"
+        ],
+        [
+          "addedBy",
+          "string"
+        ],
+        [
+          "addedAt",
+          "u64"
+        ],
+        [
+          "candidate",
+          "string"
+        ],
+        [
+          "interviewers",
+          "list<string>"
+        ],
+        [
+          "rolesBy",
+          "string"
+        ],
+        [
+          "rolesAt",
+          "u64"
+        ]
+      ],
+      "kind": "record"
+    },
+    "FolderView": {
+      "fields": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "name",
+          "string"
+        ],
+        [
+          "kind",
+          "string"
+        ],
+        [
+          "createdBy",
+          "string"
+        ],
+        [
+          "createdAt",
+          "u64"
+        ],
+        [
+          "updatedAt",
+          "u64"
+        ],
+        [
+          "meetings",
+          "u32"
+        ],
+        [
+          "brief",
+          "Brief"
+        ],
+        [
+          "briefBy",
+          "string"
+        ],
+        [
+          "briefAt",
+          "u64"
+        ],
+        [
+          "canManage",
+          "bool"
+        ]
+      ],
+      "kind": "record"
+    },
     "Insights": {
       "fields": [
         [
@@ -687,6 +1864,19 @@
         [
           "people",
           "list<PersonInsight>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "LineRef": {
+      "fields": [
+        [
+          "seq",
+          "u32"
+        ],
+        [
+          "startMs",
+          "u32"
         ]
       ],
       "kind": "record"
@@ -801,6 +1991,385 @@
         [
           "keyPoints",
           "list<string>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "PersonJob": {
+      "fields": [
+        [
+          "meetingId",
+          "string"
+        ],
+        [
+          "key",
+          "string"
+        ],
+        [
+          "name",
+          "string"
+        ],
+        [
+          "model",
+          "string"
+        ],
+        [
+          "text",
+          "string"
+        ]
+      ],
+      "kind": "record"
+    },
+    "PieceJob": {
+      "fields": [
+        [
+          "meetingId",
+          "string"
+        ],
+        [
+          "index",
+          "u32"
+        ],
+        [
+          "startMs",
+          "u32"
+        ],
+        [
+          "mime",
+          "string"
+        ],
+        [
+          "language",
+          "string"
+        ],
+        [
+          "speaker",
+          "option<string>",
+          {
+            "optional": true
+          }
+        ]
+      ],
+      "kind": "record"
+    },
+    "PieceView": {
+      "fields": [
+        [
+          "index",
+          "u32"
+        ],
+        [
+          "startMs",
+          "u32"
+        ],
+        [
+          "status",
+          "string"
+        ],
+        [
+          "reason",
+          "string"
+        ],
+        [
+          "lines",
+          "u32"
+        ],
+        [
+          "actionId",
+          "string"
+        ]
+      ],
+      "kind": "record"
+    },
+    "Quote": {
+      "fields": [
+        [
+          "seq",
+          "u32"
+        ],
+        [
+          "startMs",
+          "u32"
+        ],
+        [
+          "text",
+          "string"
+        ]
+      ],
+      "kind": "record"
+    },
+    "RankJob": {
+      "fields": [
+        [
+          "folderId",
+          "string"
+        ],
+        [
+          "key",
+          "string"
+        ],
+        [
+          "model",
+          "string"
+        ],
+        [
+          "brief",
+          "Brief"
+        ],
+        [
+          "ids",
+          "list<string>"
+        ],
+        [
+          "names",
+          "list<string>"
+        ],
+        [
+          "overall",
+          "list<u32>"
+        ],
+        [
+          "text",
+          "string"
+        ]
+      ],
+      "kind": "record"
+    },
+    "Report": {
+      "fields": [
+        [
+          "key",
+          "string"
+        ],
+        [
+          "model",
+          "string"
+        ],
+        [
+          "order",
+          "list<string>"
+        ],
+        [
+          "best",
+          "string"
+        ],
+        [
+          "reason",
+          "string"
+        ],
+        [
+          "risks",
+          "list<RiskNote>"
+        ],
+        [
+          "updatedBy",
+          "string"
+        ],
+        [
+          "updatedAt",
+          "u64"
+        ]
+      ],
+      "kind": "record"
+    },
+    "ReportInput": {
+      "fields": [
+        [
+          "key",
+          "string"
+        ],
+        [
+          "model",
+          "string"
+        ],
+        [
+          "best",
+          "string"
+        ],
+        [
+          "reason",
+          "string"
+        ],
+        [
+          "risks",
+          "list<RiskNote>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "Review": {
+      "fields": [
+        [
+          "meetingId",
+          "string"
+        ],
+        [
+          "key",
+          "string"
+        ],
+        [
+          "candidate",
+          "string"
+        ],
+        [
+          "name",
+          "string"
+        ],
+        [
+          "model",
+          "string"
+        ],
+        [
+          "overall",
+          "u32"
+        ],
+        [
+          "attitude",
+          "option<Score>"
+        ],
+        [
+          "knowledge",
+          "option<u32>"
+        ],
+        [
+          "answers",
+          "list<AnswerReview>"
+        ],
+        [
+          "criteria",
+          "list<CriterionScore>"
+        ],
+        [
+          "risk",
+          "string"
+        ],
+        [
+          "summary",
+          "string"
+        ],
+        [
+          "updatedBy",
+          "string"
+        ],
+        [
+          "updatedAt",
+          "u64"
+        ]
+      ],
+      "kind": "record"
+    },
+    "ReviewInput": {
+      "fields": [
+        [
+          "key",
+          "string"
+        ],
+        [
+          "candidate",
+          "string"
+        ],
+        [
+          "name",
+          "string"
+        ],
+        [
+          "model",
+          "string"
+        ],
+        [
+          "attitude",
+          "option<Score>"
+        ],
+        [
+          "answers",
+          "list<AnswerReview>"
+        ],
+        [
+          "criteria",
+          "list<CriterionScore>"
+        ],
+        [
+          "risk",
+          "string"
+        ],
+        [
+          "summary",
+          "string"
+        ]
+      ],
+      "kind": "record"
+    },
+    "ReviewJob": {
+      "fields": [
+        [
+          "folderId",
+          "string"
+        ],
+        [
+          "meetingId",
+          "string"
+        ],
+        [
+          "key",
+          "string"
+        ],
+        [
+          "candidate",
+          "string"
+        ],
+        [
+          "name",
+          "string"
+        ],
+        [
+          "model",
+          "string"
+        ],
+        [
+          "title",
+          "string"
+        ],
+        [
+          "brief",
+          "Brief"
+        ],
+        [
+          "attitude",
+          "option<Score>"
+        ],
+        [
+          "text",
+          "string"
+        ],
+        [
+          "lines",
+          "list<LineRef>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "RiskNote": {
+      "fields": [
+        [
+          "meetingId",
+          "string"
+        ],
+        [
+          "text",
+          "string"
+        ]
+      ],
+      "kind": "record"
+    },
+    "Score": {
+      "fields": [
+        [
+          "score",
+          "u32"
+        ],
+        [
+          "note",
+          "string"
         ]
       ],
       "kind": "record"
@@ -937,6 +2506,102 @@
       ],
       "kind": "record"
     },
+    "ShareLinkStatus": {
+      "fields": [
+        [
+          "enabled",
+          "bool"
+        ],
+        [
+          "token",
+          "option<string>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "ShareView": {
+      "fields": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "meetingId",
+          "string"
+        ],
+        [
+          "createdBy",
+          "string"
+        ],
+        [
+          "createdAt",
+          "u64"
+        ],
+        [
+          "expiresAt",
+          "u64"
+        ],
+        [
+          "lines",
+          "u32"
+        ]
+      ],
+      "kind": "record"
+    },
+    "SharedExcerpt": {
+      "fields": [
+        [
+          "title",
+          "string"
+        ],
+        [
+          "platform",
+          "string"
+        ],
+        [
+          "startedAt",
+          "u64"
+        ],
+        [
+          "sharedAt",
+          "u64"
+        ],
+        [
+          "sharedBy",
+          "string"
+        ],
+        [
+          "expiresAt",
+          "u64"
+        ],
+        [
+          "speakers",
+          "list<string>"
+        ],
+        [
+          "lines",
+          "u32"
+        ]
+      ],
+      "kind": "record"
+    },
+    "SharedLine": {
+      "fields": [
+        [
+          "voice",
+          "u32"
+        ],
+        [
+          "startMs",
+          "option<u32>"
+        ],
+        [
+          "text",
+          "string"
+        ]
+      ],
+      "kind": "record"
+    },
     "Speaker": {
       "fields": [
         [
@@ -963,6 +2628,23 @@
       ],
       "kind": "record"
     },
+    "SummaryJob": {
+      "fields": [
+        [
+          "meetingId",
+          "string"
+        ],
+        [
+          "model",
+          "string"
+        ],
+        [
+          "text",
+          "string"
+        ]
+      ],
+      "kind": "record"
+    },
     "TranscriptPage": {
       "fields": [
         [
@@ -977,5 +2659,5 @@
       "kind": "record"
     }
   },
-  "world": "calimero:app@0.5.7"
+  "world": "calimero:app@1.0.1"
 }

@@ -13,6 +13,7 @@ import com.calimero.mero.ConsentStarted
 import com.calimero.mero.PasskeyProvider
 import com.calimero.mero.PendingApprovals
 import com.calimero.mero.SoftPasskey
+import com.calimero.mero.app.CalimeroAppBackend
 import com.calimero.mero.app.MeroAppBackend
 import com.calimero.mero.app.OrgInvitation
 import com.calimero.mero.compose.MeroAppSession
@@ -26,10 +27,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.fold
 import kotlinx.coroutines.launch
 import network.calimero.design.BuildConfig
 import network.calimero.design.core.BlobLoading
 import network.calimero.design.core.DesignFormat
+import network.calimero.design.generated.client.DesignClient
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.io.IOException
 
@@ -94,7 +97,8 @@ class DesignAppViewModel(
     val blobs =
         BlobLoading { id, contextId ->
             val current = _backend.value ?: throw IOException("Not signed in")
-            current.getBlob(id, contextId)
+            val client = (current as? CalimeroAppBackend)?.client ?: throw IOException("No client for blobs")
+            DesignClient(client, contextId).blob(id).chunks.fold(ByteArray(0)) { all, chunk -> all + chunk }
         }
 
     private var activityPasskey: PasskeyProvider? = null

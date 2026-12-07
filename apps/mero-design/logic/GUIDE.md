@@ -27,7 +27,7 @@ An element's `data` says what it is, tagged by `kind`:
 | `line`, `arrow` | `points`: `"x1,y1 x2,y2"` in pixels from the element's `x`, `y`; an arrow's head is at the second point |
 | `path` | `points`: SVG path data, e.g. `"M 0 0 L 40 40"` |
 | `text` | `content`, `fontSize`, `fontFamily`, `bold`, `italic`, optional `text_align` (`left`, `center`, `right`) and `vertical_align` (`top`, `middle`, `bottom`) |
-| `image`, `svg` | `naturalWidth`, `naturalHeight`, `blobId` (a blob uploaded to the node) |
+| `image`, `svg` | `naturalWidth`, `naturalHeight`, `blobId` (the id `uploadBlob` answered) |
 
 A plain `text` element is coloured by its `fill`.
 
@@ -119,9 +119,8 @@ Change text later with `updateTextStyle`; `null` leaves a field unchanged:
 
 ### Add an image
 
-Upload the image bytes as a blob of this board's app instance (`POST /apps/{app}/blobs`), then `addElement` with `data` `{"kind": "image", "naturalWidth": 800, "naturalHeight": 600, "blobId": "<the blob's hex id>"}` (`svg` works the same).
-The contract stores `blobId` as given; members read the blob from the same instance.
-On a `1.0.0-rc.7` cluster the node refuses blobs for component apps, so the upload fails there.
+Call `uploadBlob` with the image bytes as the call's byte body (at most 16 MiB; editors only): it answers the file's hex id. Then `addElement` with `data` `{"kind": "image", "naturalWidth": 800, "naturalHeight": 600, "blobId": "<that id>"}` (`svg` works the same).
+The contract stores `blobId` as given; members read the bytes back with the `blob` view (`{"id": "<that id>"}`), which answers a byte stream.
 
 ### Move, resize or restyle an element
 

@@ -12,7 +12,7 @@ A **component app**: the contract is on core's component SDK (`calimero-sdk`, a 
 - **Blend modes** (all 16), per-layer opacity, **layer masks** (paint to hide/reveal)
 - **Free transform** — move, scale, rotate, **shear** (skew X/Y), **mirror** (flip H/V) and a **corner-pin warp**, from either the on-canvas gizmo or the numeric Transform panel. Everything stays live transform params until you explicitly bake them with *Apply*
 - **Paint tools** — brush, eraser, bucket fill, eyedropper — re-render the raster layer to a new PNG blob
-- **Image upload** — pixels stored as PNG blobs of the document (`POST /apps/{app}/blobs`); a layer names its blob by id
+- **Image upload** — pixels stored as PNG files of the document (the bytes as the body of the contract's `uploadBlob`, read back through its `blob` stream view); a layer names its file by id
 - **Text layers** with font / size / color / style controls
 - **Export** the composited document to PNG or JPG; **project gallery** per team
 - **Showcase projects** — four complete documents (a product ad, an illustrated landscape, a geometric poster and a transform reference sheet) that load into a project from *File ▸ Open Showcase Project…*, or when you start a new project from one
@@ -154,7 +154,7 @@ Pixels never enter the state: the frontend uploads each PNG to the document
 | grants and transfers | any 64-hex account id | an account the team holds (any org role, guests included); anything else is `Invalid` |
 | `transferOwnership` | the previous owner lost admin and kept nothing | the previous owner becomes an editor |
 | layers | `IndexedMap` with indexes on `parent_id`, `layer_index`, merged last-writer-wins on `updated_at` | a map of at most 1,000 layers (`addLayer` refuses more), read in one page and ordered by `(layerIndex, id)`. One log orders every write, so the **later call wins** whatever `updatedAt` it carries; `updatedAt` is stored as given |
-| blob ids | base58 `BlobId`, announced to the context (`blob_announce_to_context`) | the 64-hex id `uploadBlob` answers (`id`); anything else is `Invalid`. No announce: an upload makes the blob the document's on every node |
+| blob ids | base58 `BlobId`, announced to the context (`blob_announce_to_context`) | the 64-hex id the contract's `uploadBlob` answers; anything else is `Invalid`. No announce: an upload makes the blob the document's on every node |
 | `join` / `updateMemberUsername` | any username | trimmed, 1 to 64 characters (`Invalid` otherwise) |
 | cursors | keyed by device (two windows, two pointers) | keyed by account (one pointer per person); `identity` and `account` are both the account |
 | `clearLayers` | admin only | owner only (the same person) |
@@ -164,15 +164,11 @@ Pixels never enter the state: the frontend uploads each PNG to the document
 | a person's name | namespace member metadata (`@calimero-apps/names`) | org member metadata (`setMemberMetadata`), shared by every app on the team |
 | delete a project | delete the subgroup and context (team admins, subgroup admins) | `deleteApp` (its creator, or a team owner or admin) |
 
-**Blobs on rc.7.** Component blobs are core#4815, which landed on core's master
-after the `1.0.0-rc.7` tag. A node at rc.7 answers a component app's blob routes
-with `409 NOT_SUPPORTED`, so on `merod local` at the pinned tag a raster layer's
-pixels cannot be uploaded yet (text, fill, group and adjustment layers, and
-everything else, work). The frontend already uses the blob routes #4815 serves.
-When `component-core-tag` moves to a release with #4815, `Layer.blobId` and
-`maskBlobId` should become `BlobRef`s (the SDK type #4815 adds): a blob that no
-stored `BlobRef` refers to is forgotten after an hour, and a string id is not a
-reference.
+**Pixels.** A PNG goes up as the byte body of `uploadBlob` (editors only, at
+most 16 MiB), which keeps the file (a `BlobRef` in the `files` map, so the node
+keeps its bytes) and answers its hex id; `Layer.blobId` and `maskBlobId` store
+that id as a string. Anyone who reaches the document reads the bytes back
+through the `blob` view, which answers a byte stream.
 
 Removed: the merobox workflows (`logic/workflows/`, now `scenarios/`), the
 `TestHost` unit tests (ported into `tests/harness.rs`), `res/state-schema.json`,

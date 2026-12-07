@@ -24,18 +24,26 @@ export function callNoticeText(sylence: string | null): string {
 }
 
 /** What happened in the tab. */
-export type NoticeResult = "posted" | "no-chat" | "not-sent" | "unsupported";
+/** `no-chat`: no chat button on the page; `no-chat-box`: the chat opened (or was open) but no message box appeared. */
+export type NoticeResult = "posted" | "no-chat" | "no-chat-box" | "not-sent" | "unsupported";
 
 /**
  * Opens the call's chat if it is closed, types `text`, sends it, and closes
  * the chat again if it opened it. Waits up to `waitMs` for each part of the
  * page. Self-contained (see the file's comment).
  */
-export async function postCallNotice(platform: Platform, text: string, waitMs = 5_000): Promise<NoticeResult> {
+export async function postCallNotice(platform: Platform, text: string, waitMs = 8_000): Promise<NoticeResult> {
   const PAGES: Record<string, { toggle: string[]; input: string[]; send: string[] } | undefined> = {
     meet: {
       toggle: ['button[aria-label*="Chat with everyone" i]', 'button[aria-label^="Chat" i]', 'button[data-panel-id="2"]'],
-      input: ['textarea[aria-label*="Send a message" i]', 'textarea[aria-label*="message" i]', 'div[contenteditable="true"][aria-label*="message" i]'],
+      input: [
+        'textarea[aria-label*="Send a message" i]',
+        'textarea[aria-label*="message" i]',
+        'textarea[placeholder*="message" i]',
+        'div[contenteditable="true"][aria-label*="message" i]',
+        '[role="complementary"] textarea',
+        '[role="complementary"] [role="textbox"][contenteditable="true"]',
+      ],
       send: ['button[aria-label*="Send a message" i]', 'button[aria-label="Send" i]', 'button[jsname="SoqoBf"]'],
     },
     teams: {
@@ -54,9 +62,14 @@ export async function postCallNotice(platform: Platform, text: string, waitMs = 
 
   const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
   const visible = (el: Element) => !(el as HTMLElement).hidden && el.getAttribute("aria-hidden") !== "true";
+  // On screen first: a call page keeps hidden copies of its toolbar (narrow
+  // layouts, overflow menus), and clicking one of those opens nothing.
+  const shown = (el: Element) => typeof el.getClientRects === "function" && el.getClientRects().length > 0;
   const find = (selectors: string[]): HTMLElement | null => {
-    for (const s of selectors) {
-      for (const el of Array.from(document.querySelectorAll<HTMLElement>(s))) if (visible(el)) return el;
+    for (const onScreen of [true, false]) {
+      for (const s of selectors) {
+        for (const el of Array.from(document.querySelectorAll<HTMLElement>(s))) if (visible(el) && (!onScreen || shown(el))) return el;
+      }
     }
     return null;
   };
@@ -77,7 +90,7 @@ export async function postCallNotice(platform: Platform, text: string, waitMs = 
     toggle.click();
     opened = true;
     input = await waitFor(page.input);
-    if (!input) return "no-chat";
+    if (!input) return "no-chat-box";
   }
 
   input.focus();

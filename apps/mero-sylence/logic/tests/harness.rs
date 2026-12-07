@@ -762,14 +762,10 @@ fn an_uploaded_recording_keeps_its_audio() {
     assert_eq!(m["platform"], "upload");
     assert_eq!(m["audio"], Value::Null);
 
-    let blob = t.upload_blob(&[7_u8; 4_096], "audio/mp4");
-    let m = call(
-        &mut t,
-        "bob",
-        "attachAudio",
-        json!({ "meetingId": id, "blob": blob, "mime": "Audio/MP4", "durationMs": 61_000 }),
-    );
-    assert_eq!(m["audio"]["blob"], blob);
+    let m = attach(&mut t, "bob", &id, &[&[7_u8; 4_096]], "Audio/MP4", 61_000).unwrap();
+    let blob = m["audio"]["blob"].as_str().unwrap().to_owned();
+    assert_eq!(blob.len(), 64);
+    assert_eq!(m["audio"].get("more"), None);
     assert_eq!(m["audio"]["mime"], "audio/mp4");
     assert_eq!(m["audio"]["size"], 4_096);
     assert_eq!(m["audio"]["durationMs"], 61_000);
@@ -782,31 +778,110 @@ fn an_uploaded_recording_keeps_its_audio() {
 }
 
 #[test]
+fn a_long_recording_is_sent_in_parts_and_streams_back_whole() {
+    let mut t = app();
+    let id = upload_meeting(&mut t, "bob");
+    let first = vec![1_u8; 3_000];
+    let second = vec![2_u8; 1_000];
+    let m = attach(
+        &mut t,
+        "bob",
+        &id,
+        &[&first, &second],
+        "audio/webm",
+        7_200_000,
+    )
+    .unwrap();
+    assert_eq!(m["audio"]["size"], 4_000);
+    assert_eq!(m["audio"]["more"].as_array().map(Vec::len), Some(1));
+    let parts = [
+        m["audio"]["blob"].as_str().unwrap().to_owned(),
+        m["audio"]["more"][0].as_str().unwrap().to_owned(),
+    ];
+    assert_eq!(t.blob_refs(&parts[0]), 1);
+    assert_eq!(t.blob_refs(&parts[1]), 1);
+
+    // Anyone who reaches the workspace plays it as one recording.
+    t.as_("cy")
+        .view("audio", json!({ "meetingId": id }))
+        .expect("streamed");
+    let mut whole = first.clone();
+    whole.extend_from_slice(&second);
+    assert_eq!(t.last_stream_bytes(), Some(whole));
+
+    // Removing it drops every part.
+    call(&mut t, "bob", "removeAudio", json!({ "meetingId": id }));
+    assert_eq!(t.blob_refs(&parts[0]), 0);
+    assert_eq!(t.blob_refs(&parts[1]), 0);
+    assert_eq!(
+        code(t.as_("cy").view("audio", json!({ "meetingId": id }))),
+        "NotFound"
+    );
+}
+
+#[test]
 fn audio_is_checked() {
     let mut t = app();
     let id = upload_meeting(&mut t, "bob");
-    let blob = t.upload_blob(&[1_u8; 64], "audio/mpeg");
-    let attach = |t: &mut TestApp, who: &str, blob: &str, mime: &str| {
-        t.as_(who).call(
-            "attachAudio",
-            json!({ "meetingId": id, "blob": blob, "mime": mime, "durationMs": 1_000 }),
+    let part = |t: &mut TestApp, who: &str, index: u32, body: &[u8]| {
+        t.as_(who).call_with_body(
+            "audioPart",
+            json!({ "meetingId": id, "index": index }),
+            body,
         )
     };
-    // Only the recorder.
-    assert_eq!(code(attach(&mut t, "cy", &blob, "audio/mpeg")), "Forbidden");
+    let attach_parts = |t: &mut TestApp, who: &str, parts: u32, mime: &str| {
+        t.as_(who).call(
+            "attachAudio",
+            json!({ "meetingId": id, "parts": parts, "mime": mime, "durationMs": 1_000 }),
+        )
+    };
+    // Only the recorder sends parts or attaches them.
+    assert_eq!(code(part(&mut t, "cy", 0, &[1; 64])), "Forbidden");
+    assert_eq!(code(part(&mut t, "owner", 0, &[1; 64])), "Forbidden");
+    // At most four parts, and only as a byte body.
+    assert_eq!(code(part(&mut t, "bob", 4, &[1; 64])), "Invalid");
+    assert!(t
+        .as_("bob")
+        .call("audioPart", json!({ "meetingId": id, "index": 0 }))
+        .is_err());
+    // A part that was never sent.
     assert_eq!(
-        code(attach(&mut t, "owner", &blob, "audio/mpeg")),
-        "Forbidden"
-    );
-    // Audio or video types only.
-    assert_eq!(code(attach(&mut t, "bob", &blob, "text/plain")), "Invalid");
-    // A blob the app does not hold.
-    let missing = "ab".repeat(32);
-    assert_eq!(
-        code(attach(&mut t, "bob", &missing, "audio/mpeg")),
+        code(attach_parts(&mut t, "bob", 1, "audio/mpeg")),
         "NotFound"
     );
-    attach(&mut t, "bob", &blob, "audio/mpeg").expect("attached");
+    part(&mut t, "bob", 0, &[1; 64]).expect("kept");
+    assert_eq!(
+        code(attach_parts(&mut t, "cy", 1, "audio/mpeg")),
+        "Forbidden"
+    );
+    assert_eq!(
+        code(attach_parts(&mut t, "owner", 1, "audio/mpeg")),
+        "Forbidden"
+    );
+    // Audio or video types only, and 1 to 4 parts.
+    assert_eq!(
+        code(attach_parts(&mut t, "bob", 1, "text/plain")),
+        "Invalid"
+    );
+    assert_eq!(
+        code(attach_parts(&mut t, "bob", 0, "audio/mpeg")),
+        "Invalid"
+    );
+    assert_eq!(
+        code(attach_parts(&mut t, "bob", 5, "audio/mpeg")),
+        "Invalid"
+    );
+    assert_eq!(
+        code(attach_parts(&mut t, "bob", 2, "audio/mpeg")),
+        "NotFound"
+    );
+    attach_parts(&mut t, "bob", 1, "audio/mpeg").expect("attached");
+    // Attached parts are used up: attaching again needs them sent again.
+    assert_eq!(
+        code(attach_parts(&mut t, "bob", 1, "audio/mpeg")),
+        "NotFound"
+    );
 }
 
 #[test]
@@ -897,13 +972,8 @@ fn people_insights_round_trip() {
 fn deleting_a_meeting_drops_its_audio_and_insights() {
     let mut t = app();
     let id = upload_meeting(&mut t, "bob");
-    let blob = t.upload_blob(&[3_u8; 128], "audio/webm");
-    call(
-        &mut t,
-        "bob",
-        "attachAudio",
-        json!({ "meetingId": id, "blob": blob, "mime": "audio/webm", "durationMs": 5_000 }),
-    );
+    let m = attach(&mut t, "bob", &id, &[&[3_u8; 128]], "audio/webm", 5_000).unwrap();
+    let blob = m["audio"]["blob"].as_str().unwrap().to_owned();
     call(
         &mut t,
         "bob",
@@ -923,28 +993,42 @@ fn deleting_a_meeting_drops_its_audio_and_insights() {
     );
 }
 
+/// Sends `parts` with `audioPart`, then attaches them as `mime`.
 fn attach(
     t: &mut TestApp,
     who: &str,
     id: &str,
-    blob: &str,
+    parts: &[&[u8]],
     mime: &str,
     ms: u32,
 ) -> Result<Value, Failure> {
+    for (index, body) in parts.iter().enumerate() {
+        t.as_(who).call_with_body(
+            "audioPart",
+            json!({ "meetingId": id, "index": index }),
+            body,
+        )?;
+    }
     t.as_(who).call(
         "attachAudio",
-        json!({ "meetingId": id, "blob": blob, "mime": mime, "durationMs": ms }),
+        json!({ "meetingId": id, "parts": parts.len(), "mime": mime, "durationMs": ms }),
     )
 }
 
 #[test]
-fn recordings_keep_audio_of_the_type_they_were_uploaded_as() {
+fn recordings_keep_audio_of_a_playable_type() {
     let mut t = app();
     // A call recorded by the extension keeps its audio, as an upload does.
     let call_id = start(&mut t, "bob", "Call");
-    let call_blob = t.upload_blob(&[6_u8; 256], "audio/mpeg");
-    let m = attach(&mut t, "bob", &call_id, &call_blob, "audio/mpeg", 1_000)
-        .expect("a call keeps its audio");
+    let m = attach(
+        &mut t,
+        "bob",
+        &call_id,
+        &[&[6_u8; 256]],
+        "audio/mpeg",
+        1_000,
+    )
+    .expect("a call keeps its audio");
     assert_eq!(m["audio"]["mime"], "audio/mpeg");
     // Only its recorder.
     assert_eq!(
@@ -952,32 +1036,30 @@ fn recordings_keep_audio_of_the_type_they_were_uploaded_as() {
             &mut t,
             "cy",
             &call_id,
-            &call_blob,
+            &[&[6_u8; 256]],
             "audio/mpeg",
             1_000
         )),
         "Forbidden"
     );
-    let blob = t.upload_blob(&[5_u8; 256], "audio/mpeg");
 
     let id = upload_meeting(&mut t, "bob");
-    // Not a playable type, or not the type the node serves.
+    let audio: &[u8] = &[5_u8; 256];
+    // Not a playable type.
     assert_eq!(
-        code(attach(&mut t, "bob", &id, &blob, "audio/x-made-up", 1_000)),
-        "Invalid"
-    );
-    assert_eq!(
-        code(attach(&mut t, "bob", &id, &blob, "audio/wav", 1_000)),
-        "Invalid"
-    );
-    let html = t.upload_blob(b"<script>alert(1)</script>", "text/html");
-    assert_eq!(
-        code(attach(&mut t, "bob", &id, &html, "audio/mpeg", 1_000)),
+        code(attach(
+            &mut t,
+            "bob",
+            &id,
+            &[audio],
+            "audio/x-made-up",
+            1_000
+        )),
         "Invalid"
     );
     // Durations out of range.
     assert_eq!(
-        code(attach(&mut t, "bob", &id, &blob, "audio/mpeg", 0)),
+        code(attach(&mut t, "bob", &id, &[audio], "audio/mpeg", 0)),
         "Invalid"
     );
     assert_eq!(
@@ -985,35 +1067,50 @@ fn recordings_keep_audio_of_the_type_they_were_uploaded_as() {
             &mut t,
             "bob",
             &id,
-            &blob,
+            &[audio],
             "audio/mpeg",
             6 * 3_600_000
         )),
         "Invalid"
     );
-    attach(&mut t, "bob", &id, &blob, "audio/mpeg", 1_000).expect("attached");
+    attach(&mut t, "bob", &id, &[audio], "audio/mpeg", 1_000).expect("attached");
 }
 
 #[test]
 fn a_new_recording_replaces_the_old_one() {
     let mut t = app();
     let id = upload_meeting(&mut t, "bob");
-    let first = t.upload_blob(&[1_u8; 100], "audio/mpeg");
-    let second = t.upload_blob(&[2_u8; 100], "audio/ogg");
-    attach(&mut t, "bob", &id, &first, "audio/mpeg", 1_000).unwrap();
-    let m = attach(&mut t, "bob", &id, &second, "audio/ogg", 2_000).unwrap();
-    assert_eq!(m["audio"]["blob"], second);
+    let m = attach(&mut t, "bob", &id, &[&[1_u8; 100]], "audio/mpeg", 1_000).unwrap();
+    let first = m["audio"]["blob"].as_str().unwrap().to_owned();
+    let m = attach(&mut t, "bob", &id, &[&[2_u8; 100]], "audio/ogg", 2_000).unwrap();
+    let second = m["audio"]["blob"].as_str().unwrap().to_owned();
+    assert_ne!(first, second);
     assert_eq!(t.blob_refs(&first), 0);
     assert_eq!(t.blob_refs(&second), 1);
 }
 
 #[test]
-fn a_blob_over_the_limit_is_refused() {
+fn a_part_or_a_recording_over_the_limit_is_refused() {
     let mut t = app();
     let id = upload_meeting(&mut t, "bob");
-    let big = t.upload_blob(&vec![0_u8; 49_545_217], "audio/mpeg");
+    // One part is at most one call body (16 MiB): the node refuses more before the call.
+    let big = vec![0_u8; 16 * 1024 * 1024 + 1];
+    assert!(t
+        .as_("bob")
+        .call_with_body("audioPart", json!({ "meetingId": id, "index": 0 }), &big)
+        .is_err());
+    // Four full parts pass 49,545,216 bytes in all.
+    let full = vec![0_u8; 16 * 1024 * 1024];
+    let parts: Vec<Vec<u8>> = (0..4_u8)
+        .map(|i| {
+            let mut p = full.clone();
+            p[0] = i;
+            p
+        })
+        .collect();
+    let refs: Vec<&[u8]> = parts.iter().map(Vec::as_slice).collect();
     assert_eq!(
-        code(attach(&mut t, "bob", &id, &big, "audio/mpeg", 1_000)),
+        code(attach(&mut t, "bob", &id, &refs, "audio/mpeg", 1_000)),
         "Invalid"
     );
 }
@@ -1022,38 +1119,38 @@ fn a_blob_over_the_limit_is_refused() {
 fn an_account_keeps_a_bounded_number_of_recordings() {
     let mut t = app();
     let mut n = 0_u32;
-    let mut fresh = |t: &mut TestApp| {
+    let mut fresh = || {
         n += 1;
-        t.upload_blob(&n.to_le_bytes(), "audio/mpeg")
+        n.to_le_bytes().to_vec()
     };
-    let first = fresh(&mut t);
+    let first = fresh();
     let mut ids = Vec::new();
     for i in 0..100 {
         let id = upload_meeting(&mut t, "bob");
-        let blob = if i == 0 { first.clone() } else { fresh(&mut t) };
-        attach(&mut t, "bob", &id, &blob, "audio/mpeg", 1_000).unwrap();
+        let audio = if i == 0 { first.clone() } else { fresh() };
+        attach(&mut t, "bob", &id, &[&audio], "audio/mpeg", 1_000).unwrap();
         ids.push(id);
     }
     let extra = upload_meeting(&mut t, "bob");
-    let b = fresh(&mut t);
+    let b = fresh();
     assert_eq!(
-        code(attach(&mut t, "bob", &extra, &b, "audio/mpeg", 1_000)),
+        code(attach(&mut t, "bob", &extra, &[&b], "audio/mpeg", 1_000)),
         "Refused"
     );
     // Re-attaching to a meeting that has one does not count twice.
-    attach(&mut t, "bob", &ids[0], &first, "audio/mpeg", 2_000).unwrap();
+    attach(&mut t, "bob", &ids[0], &[&first], "audio/mpeg", 2_000).unwrap();
     // Another account has its own allowance.
     let cy = upload_meeting(&mut t, "cy");
-    let b = fresh(&mut t);
-    attach(&mut t, "cy", &cy, &b, "audio/mpeg", 1_000).unwrap();
+    let b = fresh();
+    attach(&mut t, "cy", &cy, &[&b], "audio/mpeg", 1_000).unwrap();
     // Removing one, or deleting a meeting, frees a place.
     call(&mut t, "bob", "removeAudio", json!({ "meetingId": ids[0] }));
-    let b = fresh(&mut t);
-    attach(&mut t, "bob", &extra, &b, "audio/mpeg", 1_000).unwrap();
+    let b = fresh();
+    attach(&mut t, "bob", &extra, &[&b], "audio/mpeg", 1_000).unwrap();
     let another = upload_meeting(&mut t, "bob");
-    let b = fresh(&mut t);
+    let b = fresh();
     assert_eq!(
-        code(attach(&mut t, "bob", &another, &b, "audio/mpeg", 1_000)),
+        code(attach(&mut t, "bob", &another, &[&b], "audio/mpeg", 1_000)),
         "Refused"
     );
     // The owner deleting Bob's meeting frees Bob's place, not the owner's.
@@ -1066,8 +1163,8 @@ fn an_account_keeps_a_bounded_number_of_recordings() {
     );
     assert_eq!(view(&mut t, "bob", "recordingsLeft", json!({})), 1);
     assert_eq!(view(&mut t, "owner", "recordingsLeft", json!({})), 100);
-    let b = fresh(&mut t);
-    attach(&mut t, "bob", &another, &b, "audio/mpeg", 1_000).unwrap();
+    let b = fresh();
+    attach(&mut t, "bob", &another, &[&b], "audio/mpeg", 1_000).unwrap();
     // Removing twice, then deleting, never frees more than one place.
     call(&mut t, "bob", "removeAudio", json!({ "meetingId": ids[2] }));
     call(&mut t, "bob", "removeAudio", json!({ "meetingId": ids[2] }));
@@ -1175,24 +1272,24 @@ fn a_recording_belongs_to_one_meeting() {
     let mut t = app();
     let a = upload_meeting(&mut t, "bob");
     let b = upload_meeting(&mut t, "cy");
-    let blob = t.upload_blob(&[42_u8; 64], "audio/mpeg");
-    attach(&mut t, "bob", &a, &blob, "audio/mpeg", 1_000).unwrap();
+    // A file is named by its bytes: the same audio sent for another meeting is the same file.
+    let audio: &[u8] = &[42_u8; 64];
+    attach(&mut t, "bob", &a, &[audio], "audio/mpeg", 1_000).unwrap();
     // Another meeting cannot name it, so removing it from the first removes it.
     assert_eq!(
-        code(attach(&mut t, "cy", &b, &blob, "audio/mpeg", 1_000)),
+        code(attach(&mut t, "cy", &b, &[audio], "audio/mpeg", 1_000)),
         "Refused"
     );
     // Its own meeting can attach it again.
-    attach(&mut t, "bob", &a, &blob, "audio/mpeg", 2_000).unwrap();
+    attach(&mut t, "bob", &a, &[audio], "audio/mpeg", 2_000).unwrap();
     call(&mut t, "bob", "removeAudio", json!({ "meetingId": a }));
-    attach(&mut t, "cy", &b, &blob, "audio/mpeg", 1_000).unwrap();
+    attach(&mut t, "cy", &b, &[audio], "audio/mpeg", 1_000).unwrap();
     // Replaced or deleted, it is free again.
-    let other = t.upload_blob(&[43_u8; 64], "audio/mpeg");
-    attach(&mut t, "cy", &b, &other, "audio/mpeg", 1_000).unwrap();
-    attach(&mut t, "bob", &a, &blob, "audio/mpeg", 1_000).unwrap();
+    attach(&mut t, "cy", &b, &[&[43_u8; 64]], "audio/mpeg", 1_000).unwrap();
+    attach(&mut t, "bob", &a, &[audio], "audio/mpeg", 1_000).unwrap();
     call(&mut t, "bob", "deleteMeeting", json!({ "meetingId": a }));
     let c = upload_meeting(&mut t, "cy");
-    attach(&mut t, "cy", &c, &blob, "audio/mpeg", 1_000).unwrap();
+    attach(&mut t, "cy", &c, &[audio], "audio/mpeg", 1_000).unwrap();
 }
 
 #[test]
@@ -1310,4 +1407,646 @@ fn only_the_recorder_or_the_owner_names_lines_and_at_most_500_a_call() {
         .as_("bob")
         .call("nameSegments", json!({ "meetingId": id, "names": many }));
     assert_eq!(code(over), "Invalid");
+}
+
+/// The Cloud AI model the tests ask for.
+const MODEL: &str = "Qwen/Qwen3.6-35B-A3B-FP8";
+
+/// The model's answer to a request: a person when it was asked about one, else the meeting.
+fn model_answer(request: &Value) -> common::Answer {
+    let content = if common::instructions(request).contains("one participant") {
+        json!({ "tone": "curious", "profile": "Asked about the launch date.",
+                "emotions": [{ "label": "curious", "share": 700 }, { "label": "joy", "share": 300 }],
+                "keyPoints": ["Launch on Friday"] })
+    } else {
+        json!({ "summary": "The team agreed to launch on Friday.",
+                "actions": [{ "text": "Send the deck", "assignee": "Eve" }] })
+    };
+    Ok(content.to_string())
+}
+
+fn sent(results: Vec<Result<Value, Failure>>) {
+    for result in results {
+        result.expect("each request handed to Cloud AI");
+    }
+}
+
+#[test]
+fn a_model_analyzes_a_meeting_through_private_inference_and_its_answers_are_saved() {
+    let mut t = app();
+    let ai = common::FakeInference::install(&mut t);
+    let id = start(&mut t, "bob", "Launch sync");
+    let mut eve = seg(0, "others", "When do we launch?");
+    eve["name"] = json!("Eve Parker");
+    let mut john = seg(1, "others", "Friday. Eve, can you send the deck?");
+    john["name"] = json!("John");
+    append(&mut t, "bob", &id, vec![eve, john]);
+
+    // Only the recorder or the owner starts it, with a Cloud AI model.
+    let refused = t
+        .as_("cy")
+        .call("analyzeWithAi", json!({ "meetingId": id, "model": MODEL }));
+    assert_eq!(code(refused), "Forbidden");
+    let unknown = t
+        .as_("bob")
+        .call("analyzeWithAi", json!({ "meetingId": id, "model": "m" }));
+    assert_eq!(code(unknown), "Invalid");
+    // One request per person and one for the meeting.
+    let queued = call(
+        &mut t,
+        "bob",
+        "analyzeWithAi",
+        json!({ "meetingId": id, "model": MODEL }),
+    );
+    assert_eq!(queued, json!(3));
+    sent(t.run_started_actions());
+
+    // The endpoint had no model allowed: Sylence, its admin, allowed its own once.
+    assert_eq!(
+        ai.model_sets(),
+        [vec![
+            "z-ai/glm-5.3-flash",
+            "Qwen/Qwen3.8-27B",
+            "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+            "Qwen/Qwen3.6-35B-A3B-FP8",
+        ]]
+    );
+    let requests = ai.requests();
+    assert_eq!(requests.len(), 3);
+    for r in &requests {
+        assert_eq!(r["model"], MODEL);
+        assert_eq!(r["callback"], "aiAnswered");
+        assert_eq!(r["max_tokens"], 1_500);
+        assert_eq!(r["messages"][0]["role"], "system");
+        assert_eq!(r["messages"][1]["role"], "user");
+    }
+    // Nothing is saved before the answers land.
+    let insights = view(&mut t, "bob", "insights", json!({ "meetingId": id }));
+    assert_eq!(insights, Value::Null);
+
+    sent(ai.land(&mut t, model_answer));
+    let insights = view(&mut t, "bob", "insights", json!({ "meetingId": id }));
+    let mut labels: Vec<&str> = insights["people"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["label"].as_str().unwrap())
+        .collect();
+    labels.sort_unstable();
+    assert_eq!(labels, ["Eve Parker", "John"]);
+    let eve = &insights["people"][0];
+    assert_eq!(eve["tone"], "curious");
+    // An emotion outside the groups is dropped.
+    assert_eq!(
+        eve["emotions"],
+        json!([{ "label": "curious", "share": 700 }])
+    );
+    assert_eq!(insights["model"], MODEL);
+    assert_eq!(insights["updatedBy"], "bob");
+
+    let meeting = view(&mut t, "bob", "getMeeting", json!({ "meetingId": id }));
+    assert_eq!(meeting["summary"], "The team agreed to launch on Friday.");
+    let actions = view(&mut t, "bob", "listActions", json!({ "meetingId": id }));
+    assert_eq!(actions.as_array().unwrap().len(), 1);
+    assert_eq!(actions[0]["text"], "Send the deck");
+    assert_eq!(actions[0]["assignee"], "Eve");
+    assert_eq!(actions[0]["createdBy"], "bob");
+    // Each answer read is forgotten at Private Inference.
+    assert_eq!(ai.forgotten().len(), 3);
+
+    // Regenerated, the same action item is not added twice, and the models are set once.
+    call(
+        &mut t,
+        "bob",
+        "analyzeWithAi",
+        json!({ "meetingId": id, "model": MODEL }),
+    );
+    sent(t.run_started_actions());
+    sent(ai.land(&mut t, model_answer));
+    let actions = view(&mut t, "bob", "listActions", json!({ "meetingId": id }));
+    assert_eq!(actions.as_array().unwrap().len(), 1);
+    assert_eq!(ai.model_sets().len(), 1);
+    assert!(common::ai_failures(&t, "bob").is_empty());
+
+    // No client writes an answer itself, and no other app answers for Cloud AI.
+    let forged = t.as_("bob").call(
+        "saveAiSummary",
+        json!({ "requestId": "req-1", "summary": "forged", "actions": [] }),
+    );
+    assert_eq!(code(forged), "Forbidden");
+    let other = t.deliver("other-app", "aiAnswered", json!({ "requestId": "req-1" }));
+    assert_eq!(code(other), "Forbidden");
+    let other = t.deliver(
+        "other-app",
+        "failAi",
+        json!({ "requestId": "req-1", "reason": "x" }),
+    );
+    assert_eq!(code(other), "Forbidden");
+}
+
+#[test]
+fn private_inference_refusals_reach_the_starter_and_save_nothing() {
+    let mut t = app();
+    let id = start(&mut t, "bob", "Launch sync");
+    append(&mut t, "bob", &id, vec![seg(0, "you", "Hello")]);
+
+    // No endpoint linked (an instance made before Sylence used Private Inference).
+    call(
+        &mut t,
+        "bob",
+        "analyzeWithAi",
+        json!({ "meetingId": id, "model": MODEL }),
+    );
+    for result in t.run_started_actions() {
+        let failure = format!("{:?}", result.expect_err("no endpoint, no request"));
+        assert!(failure.contains("NotLinked"), "{failure}");
+    }
+
+    let ai = common::FakeInference::install(&mut t);
+    for (code, fields) in [
+        ("NoAccess", json!({})),
+        (
+            "OverMonthlyLimit",
+            json!({ "limit": "1000", "used": "900", "reserved": "200" }),
+        ),
+    ] {
+        ai.refuse(code, fields);
+        call(
+            &mut t,
+            "bob",
+            "analyzeWithAi",
+            json!({ "meetingId": id, "model": MODEL }),
+        );
+        for result in t.run_started_actions() {
+            let failure = format!("{:?}", result.expect_err("refused at Private Inference"));
+            assert!(failure.contains(code), "{failure}");
+        }
+    }
+    ai.accept();
+    assert_eq!(ai.queued(), 0);
+
+    // Taken, then failed at the provider, or answered with what does not read:
+    // whoever asked hears it (`AiFailed`), and nothing is saved.
+    call(
+        &mut t,
+        "bob",
+        "analyzeWithAi",
+        json!({ "meetingId": id, "model": MODEL }),
+    );
+    sent(t.run_started_actions());
+    sent(ai.land(&mut t, |_| {
+        Err("the inference service answered 401: no key".to_owned())
+    }));
+    let failures = common::ai_failures(&t, "bob");
+    assert_eq!(failures.len(), 2, "{failures:?}");
+    let mut methods: Vec<&str> = failures
+        .iter()
+        .map(|f| f["method"].as_str().unwrap())
+        .collect();
+    methods.sort_unstable();
+    assert_eq!(methods, ["aiPerson", "aiSummary"]);
+    assert!(failures
+        .iter()
+        .all(|f| f["reason"].as_str().unwrap().contains("401") && f["meetingId"] == id.as_str()));
+    // Told to whoever asked only.
+    assert!(common::ai_failures(&t, "cy").is_empty());
+
+    call(
+        &mut t,
+        "bob",
+        "analyzeWithAi",
+        json!({ "meetingId": id, "model": MODEL }),
+    );
+    sent(t.run_started_actions());
+    sent(ai.land(&mut t, |_| Ok("I cannot help with that.".to_owned())));
+    assert_eq!(common::ai_failures(&t, "bob").len(), 4);
+    let insights = view(&mut t, "bob", "insights", json!({ "meetingId": id }));
+    assert_eq!(insights, Value::Null);
+    let meeting = view(&mut t, "bob", "getMeeting", json!({ "meetingId": id }));
+    assert_eq!(meeting["summary"], "");
+
+    let empty = start(&mut t, "bob", "Empty");
+    let none = t.as_("bob").call(
+        "analyzeWithAi",
+        json!({ "meetingId": empty, "model": MODEL }),
+    );
+    assert_eq!(code(none), "Refused");
+}
+
+#[test]
+fn an_answer_for_a_deleted_meeting_is_reported_not_saved() {
+    let mut t = app();
+    let ai = common::FakeInference::install(&mut t);
+    let id = start(&mut t, "bob", "Gone soon");
+    append(&mut t, "bob", &id, vec![seg(0, "you", "Hello")]);
+    call(
+        &mut t,
+        "bob",
+        "analyzeWithAi",
+        json!({ "meetingId": id, "model": MODEL }),
+    );
+    sent(t.run_started_actions());
+    call(&mut t, "bob", "deleteMeeting", json!({ "meetingId": id }));
+    sent(ai.land(&mut t, model_answer));
+    assert_eq!(common::ai_failures(&t, "bob").len(), 2);
+}
+
+/// "OggS" and a little more, as base64url: a piece's bytes.
+const PIECE: &str = "T2dnUwACAAAAAAAAAAA";
+
+fn piece(id: &str, index: u32, start_ms: u32) -> Value {
+    json!({ "meetingId": id, "index": index, "startMs": start_ms, "mime": "audio/ogg",
+            "audio": PIECE, "language": "en" })
+}
+
+/// A transcript as Private Inference answers it, in seconds from the piece's start.
+fn transcript(segments: &[(f64, f64, &str)]) -> common::Answer {
+    let segments: Vec<Value> = segments
+        .iter()
+        .map(|(start, end, text)| json!({ "start": start, "end": end, "text": text }))
+        .collect();
+    Ok(json!({ "text": "", "segments": segments, "duration": 30.0 }).to_string())
+}
+
+fn pieces(t: &mut TestApp, id: &str) -> Vec<Value> {
+    view(
+        t,
+        "bob",
+        "transcribing",
+        json!({ "meetingId": id, "fromIndex": 0 }),
+    )
+    .as_array()
+    .cloned()
+    .unwrap_or_default()
+}
+
+fn upload(t: &mut TestApp) -> String {
+    let m = call(
+        t,
+        "bob",
+        "startMeeting",
+        json!({ "title": "Upload", "platform": "upload", "url": "", "model": "Cloud AI", "language": "en" }),
+    );
+    m.as_str().expect("an id").to_owned()
+}
+
+#[test]
+fn only_the_recorder_sends_pieces_and_bad_ones_are_refused() {
+    let mut t = app();
+    let ai = common::FakeInference::install(&mut t);
+    let id = upload(&mut t);
+    let other = t.as_("cy").call("transcribePiece", piece(&id, 0, 0));
+    assert_eq!(code(other), "Forbidden");
+    let missing = t.as_("bob").call("transcribePiece", piece("nope", 0, 0));
+    assert_eq!(code(missing), "NotFound");
+    let mut bad = Vec::new();
+    let mut p = piece(&id, 0, 0);
+    p["mime"] = json!("audio/flac");
+    bad.push(p);
+    let mut p = piece(&id, 0, 0);
+    p["audio"] = json!("");
+    bad.push(p);
+    let mut p = piece(&id, 0, 0);
+    p["language"] = json!("English");
+    bad.push(p);
+    bad.push(piece(&id, 4_000, 0));
+    bad.push(piece(&id, 0, 5 * 60 * 60 * 1_000 + 1));
+    for p in bad {
+        let refused = t.as_("bob").call("transcribePiece", p.clone());
+        assert_eq!(code(refused), "Invalid", "{p}");
+    }
+    // A codec named after the type is fine, and so is no language (detected).
+    let mut p = piece(&id, 0, 0);
+    p["mime"] = json!("audio/ogg; codecs=opus");
+    p["language"] = json!("");
+    call(&mut t, "bob", "transcribePiece", p);
+    assert!(t.events_for("bob").iter().all(|(n, _)| n != "PieceDone"));
+    sent_all(t.run_started_actions());
+
+    // The action itself, started by a client, sends nothing.
+    let job =
+        json!({ "meetingId": id, "index": 0, "startMs": 0, "mime": "audio/ogg", "language": "en" });
+    call(
+        &mut t,
+        "bob",
+        "aiTranscribe",
+        json!({ "job": job, "audio": PIECE }),
+    );
+    let ran = t.run_started_actions();
+    let failure = format!(
+        "{:?}",
+        ran[0].as_ref().expect_err("not sent by transcribePiece")
+    );
+    assert!(failure.contains("only transcribePiece"), "{failure}");
+    assert_eq!(ai.requests().len(), 1);
+}
+
+#[test]
+fn a_piece_goes_to_private_inference_and_its_lines_land_in_place() {
+    let mut t = app();
+    let ai = common::FakeInference::install(&mut t);
+    let id = upload(&mut t);
+
+    // Pieces 1 and 0, sent out of order.
+    let second = call(&mut t, "bob", "transcribePiece", piece(&id, 1, 30_000));
+    let first = call(&mut t, "bob", "transcribePiece", piece(&id, 0, 0));
+    assert!(first.as_str().unwrap().starts_with("a."), "{first}");
+    let sent = pieces(&mut t, &id);
+    assert_eq!(sent.len(), 2);
+    assert_eq!(sent[0]["index"], 0);
+    assert_eq!(sent[0]["status"], "sent");
+    assert_eq!(sent[0]["actionId"], first);
+    assert_eq!(sent[1]["startMs"], 30_000);
+    assert_eq!(sent[1]["actionId"], second);
+    sent_all(t.run_started_actions());
+
+    // Private Inference took both, with the callback, the type and the language.
+    let requests = ai.requests();
+    assert_eq!(requests.len(), 2);
+    for r in &requests {
+        assert_eq!(r["callback"], "aiAnswered");
+        assert_eq!(r["mime"], "audio/ogg");
+        assert_eq!(r["language"], "en");
+        assert_eq!(r["audio"], PIECE);
+    }
+    assert_eq!(ai.queued(), 2);
+    // Nothing is stored before the transcripts land.
+    let none = view(
+        &mut t,
+        "bob",
+        "transcript",
+        json!({ "meetingId": id, "fromSeq": 0, "limit": 500 }),
+    );
+    assert_eq!(none["segments"], json!([]));
+
+    // Piece 1 (sent first) has two stretches, one too long for one line; piece 0 one.
+    let long =
+        "We looked at the numbers for the quarter today. They are better than we hoped for. \
+                Sales went up in every region we sell in. Next we plan the launch for the spring.";
+    let answers = std::cell::RefCell::new(
+        vec![
+            transcript(&[(0.5, 2.0, " Second piece. "), (2.0, 28.0, long)]),
+            transcript(&[(1.0, 4.0, "First piece.")]),
+        ]
+        .into_iter(),
+    );
+    sent_all(ai.land(&mut t, |_| answers.borrow_mut().next().expect("an answer")));
+
+    let page = view(
+        &mut t,
+        "bob",
+        "transcript",
+        json!({ "meetingId": id, "fromSeq": 0, "limit": 500 }),
+    );
+    let lines = page["segments"].as_array().unwrap();
+    let seqs: Vec<u64> = lines.iter().map(|l| l["seq"].as_u64().unwrap()).collect();
+    assert_eq!(seqs, [0, 100, 101, 102, 103]);
+    let starts: Vec<u64> = lines
+        .iter()
+        .map(|l| l["startMs"].as_u64().unwrap())
+        .collect();
+    assert!(starts.windows(2).all(|w| w[0] <= w[1]), "{starts:?}");
+    assert_eq!(lines[0]["text"], "First piece.");
+    assert_eq!(lines[0]["startMs"], 1_000);
+    assert_eq!(lines[0]["endMs"], 4_000);
+    assert_eq!(lines[1]["text"], "Second piece.");
+    assert_eq!(lines[1]["startMs"], 30_500);
+    assert_eq!(lines[4]["endMs"], 58_000);
+    for l in lines {
+        assert_eq!(l["speaker"], "others");
+        assert_eq!(l["name"], "");
+        let span = l["endMs"].as_u64().unwrap() - l["startMs"].as_u64().unwrap();
+        assert!(span <= 12_000, "{l}");
+    }
+    let done = pieces(&mut t, &id);
+    assert_eq!(done[0]["status"], "done");
+    assert_eq!(done[0]["lines"], 1);
+    assert_eq!(done[1]["lines"], 4);
+    let told: Vec<Value> = t
+        .events_for("bob")
+        .into_iter()
+        .filter(|(n, _)| n == "PieceDone")
+        .map(|(_, d)| d)
+        .collect();
+    assert_eq!(told.len(), 2);
+    assert!(t.events_for("cy").iter().all(|(n, _)| n != "PieceDone"));
+    let meeting = view(&mut t, "bob", "getMeeting", json!({ "meetingId": id }));
+    assert_eq!(meeting["segments"], 5);
+    assert_eq!(ai.forgotten().len(), 2);
+    assert!(common::ai_failures(&t, "bob").is_empty());
+
+    // The voices are named after, as for any upload.
+    let named = call(
+        &mut t,
+        "bob",
+        "nameSegments",
+        json!({ "meetingId": id, "names": [{ "seq": 0, "name": "Speaker 1" }] }),
+    );
+    assert_eq!(named, json!(1));
+
+    // No client stores a transcript itself, and a done piece is not sent (nor paid for) again.
+    let forged = t.as_("bob").call(
+        "saveAiTranscript",
+        json!({ "requestId": "req-1", "lines": [] }),
+    );
+    assert_eq!(code(forged), "Forbidden");
+    let again = t.as_("bob").call("transcribePiece", piece(&id, 0, 0));
+    assert!(
+        format!("{again:?}").contains("transcribed already"),
+        "{again:?}"
+    );
+    let meeting = view(&mut t, "bob", "getMeeting", json!({ "meetingId": id }));
+    assert_eq!(meeting["segments"], 5);
+}
+
+#[test]
+fn a_piece_from_the_microphone_lands_as_you() {
+    let mut t = app();
+    let ai = common::FakeInference::install(&mut t);
+    let id = upload(&mut t);
+    let mut bad = piece(&id, 0, 0);
+    bad["speaker"] = json!("them");
+    assert_eq!(code(t.as_("bob").call("transcribePiece", bad)), "Invalid");
+
+    // Piece 0 from the microphone, piece 1 from the call (no speaker: others).
+    let mut mine = piece(&id, 0, 0);
+    mine["speaker"] = json!("you");
+    call(&mut t, "bob", "transcribePiece", mine);
+    let mut theirs = piece(&id, 1, 5_000);
+    theirs["speaker"] = json!("others");
+    call(&mut t, "bob", "transcribePiece", theirs);
+    sent_all(t.run_started_actions());
+    let answers = std::cell::RefCell::new(
+        vec![
+            transcript(&[(0.0, 2.0, "Mine.")]),
+            transcript(&[(0.0, 2.0, "Theirs.")]),
+        ]
+        .into_iter(),
+    );
+    sent_all(ai.land(&mut t, |_| answers.borrow_mut().next().expect("an answer")));
+    let page = view(
+        &mut t,
+        "bob",
+        "transcript",
+        json!({ "meetingId": id, "fromSeq": 0, "limit": 500 }),
+    );
+    let lines = page["segments"].as_array().unwrap();
+    let who: Vec<(u64, &str, &str)> = lines
+        .iter()
+        .map(|l| {
+            (
+                l["seq"].as_u64().unwrap(),
+                l["speaker"].as_str().unwrap(),
+                l["text"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(who, [(0, "you", "Mine."), (100, "others", "Theirs.")]);
+}
+
+#[test]
+fn a_piece_that_fails_says_why_and_can_be_sent_again() {
+    let mut t = app();
+    let ai = common::FakeInference::install(&mut t);
+    let id = upload(&mut t);
+
+    // Refused when it was sent: the node reports the action's failure to the app, as its starter.
+    ai.refuse(
+        "OverMonthlyLimit",
+        json!({ "limit": "1000", "used": "990", "reserved": "20" }),
+    );
+    let action = call(&mut t, "bob", "transcribePiece", piece(&id, 0, 0));
+    let ran = t.run_started_actions();
+    let failure = format!("{:?}", ran[0].as_ref().expect_err("refused"));
+    assert!(failure.contains("OverMonthlyLimit"), "{failure}");
+    let args = json!({ "actionId": action, "method": "aiTranscribe", "reason": failure });
+    let other = t.as_("cy").call("onActionFailed", args.clone());
+    assert_eq!(code(other), "Forbidden");
+    call(&mut t, "bob", "onActionFailed", args);
+    let p = &pieces(&mut t, &id)[0];
+    assert_eq!(p["status"], "failed");
+    assert!(
+        p["reason"].as_str().unwrap().contains("OverMonthlyLimit"),
+        "{p}"
+    );
+    ai.accept();
+
+    // Sent again, taken, then failed at Cloud AI: whoever sent it hears it.
+    let again = call(&mut t, "bob", "transcribePiece", piece(&id, 0, 0));
+    assert_ne!(again, action);
+    assert_eq!(pieces(&mut t, &id)[0]["status"], "sent");
+    // The old action's report no longer touches the piece.
+    call(
+        &mut t,
+        "bob",
+        "onActionFailed",
+        json!({ "actionId": action, "method": "aiTranscribe", "reason": "late" }),
+    );
+    assert_eq!(pieces(&mut t, &id)[0]["status"], "sent");
+    sent_all(t.run_started_actions());
+    sent_all(ai.land(&mut t, |_| {
+        Err("the inference service answered 413".to_owned())
+    }));
+    let failures = common::ai_failures(&t, "bob");
+    assert_eq!(failures.len(), 1, "{failures:?}");
+    assert_eq!(failures[0]["method"], "aiTranscribe");
+    assert_eq!(failures[0]["meetingId"], id.as_str());
+    let p = &pieces(&mut t, &id)[0];
+    assert_eq!(p["status"], "failed");
+    assert!(p["reason"].as_str().unwrap().contains("413"), "{p}");
+
+    // A third time it lands.
+    call(&mut t, "bob", "transcribePiece", piece(&id, 0, 0));
+    sent_all(t.run_started_actions());
+    sent_all(ai.land(&mut t, |_| transcript(&[(0.0, 1.5, "Hello.")])));
+    let p = &pieces(&mut t, &id)[0];
+    assert_eq!(
+        (p["status"].as_str(), p["reason"].as_str()),
+        (Some("done"), Some(""))
+    );
+
+    // A transcript for a meeting deleted meanwhile is reported, not stored.
+    call(&mut t, "bob", "transcribePiece", piece(&id, 1, 30_000));
+    sent_all(t.run_started_actions());
+    call(&mut t, "bob", "deleteMeeting", json!({ "meetingId": id }));
+    sent_all(ai.land(&mut t, |_| transcript(&[(0.0, 1.5, "Gone.")])));
+    assert_eq!(common::ai_failures(&t, "bob").len(), 2);
+    let gone = t
+        .as_("bob")
+        .view("transcribing", json!({ "meetingId": id, "fromIndex": 0 }));
+    assert_eq!(code(gone), "NotFound");
+}
+
+#[test]
+fn a_piece_is_sent_again_only_after_it_failed_and_at_most_three_times() {
+    let mut t = app();
+    let ai = common::FakeInference::install(&mut t);
+    let id = upload(&mut t);
+    call(&mut t, "bob", "transcribePiece", piece(&id, 0, 0));
+    // In flight: not sent twice.
+    let twice = t.as_("bob").call("transcribePiece", piece(&id, 0, 0));
+    assert!(
+        format!("{twice:?}").contains("being transcribed"),
+        "{twice:?}"
+    );
+    sent_all(t.run_started_actions());
+    sent_all(ai.land(&mut t, |_| transcript(&[(0.0, 1.5, "Hello.")])));
+    // Done: not sent again.
+    let done = t.as_("bob").call("transcribePiece", piece(&id, 0, 0));
+    assert!(
+        format!("{done:?}").contains("transcribed already"),
+        "{done:?}"
+    );
+    // A failing piece: three tries, then no more.
+    for _ in 0..3 {
+        call(&mut t, "bob", "transcribePiece", piece(&id, 1, 30_000));
+        sent_all(t.run_started_actions());
+        sent_all(ai.land(&mut t, |_| {
+            Err("the inference service answered 500".to_owned())
+        }));
+        assert_eq!(pieces(&mut t, &id)[1]["status"], "failed");
+    }
+    let fourth = t.as_("bob").call("transcribePiece", piece(&id, 1, 30_000));
+    assert!(format!("{fourth:?}").contains("sent 3 times"), "{fourth:?}");
+}
+
+#[test]
+fn an_account_starts_at_most_its_cloud_ai_requests_in_30_days() {
+    let mut t = app();
+    let _ai = common::FakeInference::install(&mut t);
+    let first = upload(&mut t);
+    let second = upload(&mut t);
+    let max = 6_000_u32; // MAX_CLOUD_AI_REQUESTS
+    let per = 4_000_u32; // MAX_PIECES
+    for n in 0..max {
+        let (id, index) = if n < per {
+            (&first, n)
+        } else {
+            (&second, n - per)
+        };
+        call(&mut t, "bob", "transcribePiece", piece(id, index, 0));
+    }
+    let over = t
+        .as_("bob")
+        .call("transcribePiece", piece(&second, max - per, 0));
+    assert!(
+        format!("{over:?}").contains("Cloud AI requests"),
+        "{over:?}"
+    );
+}
+
+#[test]
+fn without_cloud_ai_a_piece_is_refused_when_sent() {
+    let mut t = app();
+    let id = upload(&mut t);
+    call(&mut t, "bob", "transcribePiece", piece(&id, 0, 0));
+    let ran = t.run_started_actions();
+    let failure = format!("{:?}", ran[0].as_ref().expect_err("no endpoint"));
+    assert!(failure.contains("NotLinked"), "{failure}");
+}
+
+fn sent_all(results: Vec<Result<Value, Failure>>) {
+    for result in results {
+        result.expect("each piece handed to Cloud AI");
+    }
 }

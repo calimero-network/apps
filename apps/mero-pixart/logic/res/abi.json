@@ -50,6 +50,21 @@
       "public": false,
       "returns": "string"
     },
+    "blob": {
+      "allowSystem": false,
+      "answersStream": true,
+      "confirm": false,
+      "doc": "The bytes of the document's file `id` (a layer's `blobId` or\n`maskBlobId`), as a stream.",
+      "kind": "view",
+      "params": [
+        [
+          "id",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
     "bringToFront": {
       "allowSystem": false,
       "confirm": false,
@@ -685,6 +700,16 @@
       ],
       "public": false,
       "returns": null
+    },
+    "uploadBlob": {
+      "acceptsBody": true,
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Keeps this call's byte body (a PNG, at most 16 MiB) as one of the\ndocument's files and answers its id (64 hex), which a layer stores as\n`blobId` or `maskBlobId`. Editors only.",
+      "kind": "call",
+      "params": [],
+      "public": false,
+      "returns": "string"
     }
   },
   "state": {
@@ -692,6 +717,7 @@
       "cursors": "unorderedMap",
       "document": "cell",
       "editors": "set",
+      "files": "unorderedMap",
       "layers": "unorderedMap",
       "members": "unorderedMap"
     },
@@ -699,6 +725,7 @@
       "cursors": [],
       "document": [],
       "editors": [],
+      "files": [],
       "layers": [],
       "members": []
     },
@@ -1033,5 +1060,5 @@
       "kind": "record"
     }
   },
-  "world": "calimero:app@0.5.7"
+  "world": "calimero:app@1.0.1"
 }

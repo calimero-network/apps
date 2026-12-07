@@ -468,6 +468,22 @@ button.row:hover:not(:disabled) {
 .row:disabled {
   cursor: default;
 }
+/* A workspace: choose it, or delete it on the Sylence page. */
+.ws-row {
+  display: flex;
+  align-items: center;
+  padding-right: 8px;
+}
+.ws-row + .ws-row {
+  border-top: 1px solid var(--line);
+}
+.ws-row .row {
+  min-width: 0;
+}
+.ws-row .ws-delete:hover {
+  background: var(--bad-bg);
+  color: var(--rec);
+}
 .row.card {
   border: 1px solid var(--line);
 }
@@ -763,11 +779,111 @@ body.panel {
 .section-head h2 {
   margin: 0;
 }
+/* Smart notes: one card. Header row, then a disclosure that opens the model choices and download. */
+.notes-card .row:focus-visible {
+  outline-offset: -2px;
+}
+.notes-note,
+.notes-disclosure,
+.notes-panel,
+.notes-panel .notes-download {
+  border-top: 1px solid var(--line);
+}
+.notes-note {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 8px 12px;
+  background: var(--sunken);
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.notes-note svg {
+  flex: none;
+  margin-top: 1px;
+}
+.notes-disclosure {
+  min-height: 40px;
+}
+.notes-eyebrow {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+}
+.notes-summary {
+  display: block;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.notes-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.notes-state.ok {
+  color: var(--ink-2);
+}
+.notes-chevron {
+  flex: none;
+  color: var(--faint);
+  transition: transform 150ms ease-out;
+}
+.notes-disclosure[aria-expanded="true"] .notes-chevron {
+  transform: rotate(180deg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .notes-chevron {
+    transition: none;
+  }
+}
+.notes-panel {
+  background: var(--bg);
+}
+.notes-panel .row.tier {
+  padding-left: 16px;
+}
 .notes-download {
-  padding: 10px 12px;
+  padding: 10px 12px 10px 16px;
 }
 .notes-download .btn {
   flex: none;
+}
+
+/* Settings: the extension's name, version and where to open it. */
+.about {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+}
+.about-name {
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.about-version {
+  font-weight: 400;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.about-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: 2px;
+}
+.about-links .btn.link {
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-2);
+}
+.about-links .btn.link:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 2px;
 }
 .by-line {
   display: flex;
@@ -879,27 +995,6 @@ body.panel {
   cursor: not-allowed;
 }
 
-/* a workspace row with its delete beside it */
-.ws-row {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
-.ws-row .ws-delete {
-  flex: none;
-  opacity: 0.45;
-  color: var(--ink-2);
-}
-.ws-row:hover .ws-delete,
-.ws-row .ws-delete:focus-visible {
-  opacity: 1;
-}
-.ws-row .ws-delete:hover {
-  color: var(--bad-ink);
-}
-.danger-card {
-  border-color: var(--bad-ink);
-}
 .btn.danger {
   background: var(--bad-ink);
   color: #fff;
@@ -913,4 +1008,135 @@ body.panel {
   flex: none;
   align-self: stretch;
   height: auto;
+}
+
+/* The recorded call looks over: ask whether to stop. */
+.banner.call-ended {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  background: var(--bad-bg);
+  border-color: var(--bad-line);
+  color: var(--bad-ink);
+}
+.banner.call-ended strong {
+  font-weight: 600;
+}
+
+/* Settings: models on this laptop, with where Chrome keeps them. */
+.stored-row .icon-btn {
+  flex: none;
+  color: var(--ink-2);
+}
+.stored-row .icon-btn:hover:not(:disabled) {
+  color: var(--bad-ink);
+}
+.stored-confirm {
+  gap: 6px;
+  flex: none;
+}
+.stored-path {
+  gap: 8px;
+  align-items: center;
+}
+.stored-path code {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 4px 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--ink-2);
+  font: 11px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+  user-select: all;
+}
+.stored-path .btn {
+  flex: none;
+}
+.stored-show {
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.stored-show .btn {
+  flex: none;
+}
+
+/* Two choices side by side (Smart notes: This laptop / Cloud AI). */
+.segmented {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px;
+  padding: 2px;
+  margin: 8px 12px;
+  border-radius: var(--r);
+  background: var(--sunken);
+  border: 1px solid var(--line);
+}
+.segmented button {
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 6px 8px;
+  cursor: pointer;
+}
+.segmented button[aria-checked="true"] {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+}
+.segmented button:disabled {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 2px 6px;
+  cursor: not-allowed;
+  color: var(--faint);
+}
+.seg-label {
+  white-space: nowrap;
+}
+/* An option that is not available yet (Cloud AI). */
+.soon-tag {
+  padding: 0 6px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--sunken);
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 550;
+  line-height: 16px;
+  white-space: nowrap;
+}
+.segmented button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+[data-testid="notes-cloud"] {
+  margin: 0 12px 10px;
+  line-height: 1.45;
+}
+
+/* Transcription: the choice sits beside its label, no margin of its own. */
+.transcription-row .segmented {
+  flex: none;
+  width: 168px;
+  margin: 0;
+}
+.transcription-row .segmented button {
+  white-space: nowrap;
+}
+
+/* Cloud AI stopped for the call: the offer of the laptop's model. */
+.banner.cloud-stopped {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
 }

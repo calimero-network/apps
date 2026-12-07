@@ -4,9 +4,9 @@
  * the browser's cache; the ONNX runtime is bundled with the page. The audio
  * never leaves this worker.
  *
- * 1. Whisper (large-v3 turbo on WebGPU where the page found the device can
- *    hold it, else base on the processor) over
- *    ~30 s windows cut at quiet moments, with sentence timestamps.
+ * 1. The speech model the person picked (lib/device.ts): Whisper over ~30 s
+ *    windows cut at quiet moments, with sentence timestamps; Moonshine
+ *    (English only, no timestamps) over ~10 s windows, a line each.
  * 2. pyannote segmentation over 10 s windows finds up to three voices in
  *    each; a WeSpeaker voice embedding of each window's voice, clustered
  *    across windows, says which are the same person.
@@ -22,9 +22,9 @@ import {
 } from "@huggingface/transformers";
 import ortMjs from "/ort-dist/ort-wasm-simd-threaded.asyncify.mjs?url";
 import ortWasm from "/ort-dist/ort-wasm-simd-threaded.asyncify.wasm?url";
-import { TIERS, whisperLanguage } from "../../../extension/src/lib/tiers";
+import { TIERS, whisperLanguage, type TierId } from "../../../extension/src/lib/tiers";
 import { clusterVoices, cutPoints, RATE, type TimedChunk, type Turn } from "../lib/upload";
-import type { FromSpeech, SpeechStage, ToSpeech } from "./speechProtocol";
+import { VOICE_MODELS, type FromSpeech, type SpeechStage, type ToSpeech } from "./speechProtocol";
 import { pinnedFetch, revisionOf } from "./models";
 
 env.allowLocalModels = false;
@@ -39,8 +39,8 @@ if (env.backends.onnx.wasm) {
   };
 }
 
-const SEGMENTATION = "onnx-community/pyannote-segmentation-3.0";
-const EMBEDDING = "onnx-community/wespeaker-voxceleb-resnet34-LM";
+const SEGMENTATION = VOICE_MODELS.segmentation.repo;
+const EMBEDDING = VOICE_MODELS.embedding.repo;
 /** pyannote's window. */
 const DIARIZE_S = 10;
 /** Speech of one voice in a window shorter than this is not embedded. */
@@ -68,9 +68,9 @@ function downloads(stage: "load" | "voices") {
   };
 }
 
-async function loadAsr(tier: "best" | "balanced", onProgress: ReturnType<typeof downloads>) {
-  // The page chose the model for this device (lib/device.ts); turbo falls back to base if it cannot load.
-  const order = tier === "best" ? (["best", "balanced"] as const) : (["balanced"] as const);
+async function loadAsr(tier: TierId, onProgress: ReturnType<typeof downloads>) {
+  // The page chose the model (lib/device.ts); turbo falls back to base if it cannot load.
+  const order: TierId[] = tier === "best" ? ["best", "balanced"] : [tier];
   let last: unknown;
   for (const id of order) {
     const t = TIERS[id];
@@ -82,7 +82,7 @@ async function loadAsr(tier: "best" | "balanced", onProgress: ReturnType<typeof 
         progress_callback: onProgress,
       })) as AutomaticSpeechRecognitionPipeline;
       post({ type: "model", modelId: t.modelId, name: t.name });
-      return asr;
+      return { asr, whisper: id === "best" || id === "balanced" };
     } catch (e) {
       last = e;
     }
@@ -92,19 +92,25 @@ async function loadAsr(tier: "best" | "balanced", onProgress: ReturnType<typeof 
 
 type AsrChunk = { timestamp: [number, number | null]; text: string };
 
-async function transcribe(asr: AutomaticSpeechRecognitionPipeline, audio: Float32Array, language: string): Promise<TimedChunk[]> {
+/** Moonshine's window: it gives no timestamps, so each window is one line, and short windows keep the voices apart. */
+const MOONSHINE_S = 10;
+
+async function transcribe(
+  { asr, whisper }: { asr: AutomaticSpeechRecognitionPipeline; whisper: boolean },
+  audio: Float32Array,
+  language: string,
+): Promise<TimedChunk[]> {
   const lang = whisperLanguage(language);
-  const windows = cutPoints(audio);
+  const windows = whisper ? cutPoints(audio) : cutPoints(audio, MOONSHINE_S, 2);
   const out: TimedChunk[] = [];
   for (let w = 0; w < windows.length; w++) {
     const [a, b] = windows[w]!;
     const offset = a / RATE;
     const span = (b - a) / RATE;
-    const res = (await asr(audio.subarray(a, b), {
-      task: "transcribe",
-      return_timestamps: true,
-      ...(lang ? { language: lang } : {}),
-    } as never)) as unknown as { text: string; chunks?: AsrChunk[] };
+    const res = (await asr(
+      audio.subarray(a, b),
+      (whisper ? { task: "transcribe", return_timestamps: true, ...(lang ? { language: lang } : {}) } : {}) as never,
+    )) as unknown as { text: string; chunks?: AsrChunk[] };
     const chunks = res.chunks?.length ? res.chunks : [{ timestamp: [0, span] as [number, number], text: res.text }];
     for (const c of chunks) {
       const text = c.text.trim();
@@ -204,9 +210,9 @@ self.onmessage = async (e: MessageEvent<ToSpeech>) => {
   try {
     const onProgress = downloads("load");
     progress("load", 0);
-    const asr = await loadAsr(m.tier, onProgress);
-    const chunks = await transcribe(asr, m.audio, m.language);
-    await asr.dispose();
+    const model = await loadAsr(m.tier, onProgress);
+    const chunks = await transcribe(model, m.audio, m.language);
+    await model.asr.dispose();
     progress("voices", 0);
     let turns: Turn[] = [];
     try {

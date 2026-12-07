@@ -65,7 +65,7 @@ struct RootView: View {
                             case .board(let teamId, let contextId, let name):
                                 BoardScreen(
                                     backend: backend, teamId: teamId, contextId: contextId, name: name,
-                                    blobs: DemoMode.blobs ?? BackendBlobs(backend: backend))
+                                    blobs: DemoMode.blobs ?? BackendBlobs(client: (backend as? CalimeroAppBackend)?.client))
                             }
                         }
                 }

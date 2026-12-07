@@ -102,6 +102,13 @@ export class UploadQueue {
     return seq;
   }
 
+  /** Numbers the segments queued from now on from `seq` at least (numbers below it are someone else's). */
+  async reserve(seq: number): Promise<void> {
+    if (seq <= this.state.nextSeq) return;
+    this.state = { ...this.state, nextSeq: seq };
+    await this.store.save(this.state);
+  }
+
   /** Whether a send may go now. */
   due(): boolean {
     return this.state.pending.length > 0 && this.now() >= this.state.retryAt;

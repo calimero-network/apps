@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activeIndex, nextRate, speakerLanes } from "./playback";
+import { activeIndex, speakerLanes, stepRate } from "./playback";
 import { formatShare, talkStats } from "./stats";
 
 const line = (startMs: number, endMs: number, name: string, text = "a b c") => ({ startMs, endMs, name, text });
@@ -38,11 +38,13 @@ describe("speakerLanes", () => {
   });
 });
 
-describe("nextRate", () => {
-  it("cycles", () => {
-    expect(nextRate(1)).toBe(1.25);
-    expect(nextRate(2)).toBe(1);
-    expect(nextRate(3)).toBe(1);
+describe("stepRate", () => {
+  it("steps slower and faster, stopping at the ends", () => {
+    expect(stepRate(1, 1)).toBe(1.25);
+    expect(stepRate(1, -1)).toBe(0.75);
+    expect(stepRate(2, 1)).toBe(2);
+    expect(stepRate(0.5, -1)).toBe(0.5);
+    expect(stepRate(3, 1)).toBe(1);
   });
 });
 

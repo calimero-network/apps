@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { detectCaps } from "../lib/caps";
 import type { OffscreenEvent } from "../lib/messages";
 import type { Capabilities } from "../lib/tiers";
@@ -63,11 +63,26 @@ export function clock(seconds: number): string {
   return `${h ? `${h}:` : ""}${mm}:${String(s).padStart(2, "0")}`;
 }
 
-/** What this laptop can run, read again whenever `refresh` changes (a model finished downloading). */
+/**
+ * What this laptop can run, read again whenever `refresh` changes (a model
+ * finished downloading). The first read shares the popup's last look at the
+ * model cache, so screens opening together scan it once; a changed `refresh`
+ * reads it again. Status ticks don't re-read it: pass a key that changes only
+ * when a download starts or ends.
+ */
 export function useCaps(refresh: unknown = null): Capabilities | null {
   const [caps, setCaps] = useState<Capabilities | null>(null);
+  const first = useRef(true);
   useEffect(() => {
-    void detectCaps().then(setCaps);
+    let live = true;
+    const fresh = !first.current;
+    first.current = false;
+    void detectCaps(navigator, { fresh }).then((c) => {
+      if (live) setCaps(c);
+    });
+    return () => {
+      live = false;
+    };
   }, [refresh]);
   return caps;
 }

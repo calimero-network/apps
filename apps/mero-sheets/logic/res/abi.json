@@ -108,7 +108,7 @@
     "addAttachment": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Record a file attached to a cell. Upload the bytes to the app's blob\nstore first; this stores what the cell shows. Returns its id.",
+      "doc": "Attach a file to a cell: the `parts` parts sent with `attachmentPart`\nfor that cell (indexes `0..parts`), in order. Returns its id.",
       "kind": "call",
       "params": [
         [
@@ -124,20 +124,16 @@
           "string"
         ],
         [
-          "blobId",
-          "string"
-        ],
-        [
           "name",
           "string"
         ],
         [
-          "size",
-          "u64"
-        ],
-        [
           "mime",
           "string"
+        ],
+        [
+          "parts",
+          "u32"
         ]
       ],
       "public": false,
@@ -272,6 +268,48 @@
       ],
       "public": false,
       "returns": null
+    },
+    "attachment": {
+      "allowSystem": false,
+      "answersStream": true,
+      "confirm": false,
+      "doc": "Answers with the bytes of attachment `id`. `NotFound` for a missing\nattachment, or one attached before files (its plain blob is gone).",
+      "kind": "view",
+      "params": [
+        [
+          "id",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "attachmentPart": {
+      "acceptsBody": true,
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Send part `index` of a file to attach to a cell, as the call's byte\nbody (at most 16 MiB), part `index` of at most 4. Sending an index\nagain replaces it. `addAttachment` then attaches the parts. Returns\n`index`.",
+      "kind": "call",
+      "params": [
+        [
+          "sheetId",
+          "string"
+        ],
+        [
+          "rowId",
+          "string"
+        ],
+        [
+          "colId",
+          "string"
+        ],
+        [
+          "index",
+          "u32"
+        ]
+      ],
+      "public": false,
+      "returns": "u32"
     },
     "clearCell": {
       "allowSystem": false,
@@ -1192,6 +1230,7 @@
     "fields": {
       "activity": "unorderedMap",
       "alertState": "unorderedMap",
+      "attachmentParts": "unorderedMap",
       "attachments": "unorderedMap",
       "axes": "unorderedMap",
       "cellMeta": "unorderedMap",
@@ -1221,6 +1260,7 @@
     "search": {
       "activity": [],
       "alertState": [],
+      "attachmentParts": [],
       "attachments": [],
       "axes": [],
       "cellMeta": [],
@@ -2150,5 +2190,5 @@
       "kind": "record"
     }
   },
-  "world": "calimero:app@0.5.7"
+  "world": "calimero:app@1.0.1"
 }
