@@ -62,6 +62,11 @@ github      = "https://github.com/calimero-network/apps"
 # with its own release.
 min-runtime-version = "1.0.0-rc.43"
 
+# Attachments are read on chat's own page (the `downloadFile` view streams them). Cloud
+# refuses that stream unless the release declares bytes egress.
+[package.metadata.calimero.bytes]
+egress = true
+
 # Standalone: excluded from the root workspace (root Cargo.toml), its own
 # Cargo.lock, as core's component apps are.
 [workspace]
