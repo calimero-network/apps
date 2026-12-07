@@ -44,6 +44,11 @@ export interface AppUpdate {
   running: { package: string; version: string } | null;
   /** The release an upgrade would move it to now; `null` when there is none. */
   available: { package: string; version: string; source: "deployment" | "release" } | null;
+  /**
+   * Whether the instance has apps of its own (`uses` with `mode: create`): they move with
+   * it, so its update is an `upgradeUnit` ({@link ./upgrade.startUpgrade}'s `unit`).
+   */
+  unit: boolean;
   /** Whether the signed-in person may approve that upgrade. */
   mayApprove: boolean;
   approvers: UpdateApprovers;
@@ -77,6 +82,7 @@ export function parseAppUpdate(app: string, answer: unknown): AppUpdate {
     app: str(a.app) ?? app,
     running,
     available: offered ? { ...offered, source } : null,
+    unit: a.unit === true,
     // Never offered where nobody in the instance approves.
     mayApprove: a.mayApprove === true && approvers !== "operator",
     approvers,
@@ -108,6 +114,7 @@ async function fromReport(client: AppUpdateClient, app: string): Promise<AppUpda
       app,
       running: pkg ? { package: pkg, version: offer.current } : null,
       available: pkg && offer.reachable ? { package: pkg, version: offer.latest, source: "release" } : null,
+      unit: false,
       mayApprove: offer.canUpgrade && offer.heldBy === "owner",
       approvers: offer.heldBy === "operator" ? "operator" : "managers",
       via: "report",
@@ -119,6 +126,7 @@ async function fromReport(client: AppUpdateClient, app: string): Promise<AppUpda
     app,
     running: running ? { package: running.package, version: running.version } : null,
     available: null,
+    unit: false,
     mayApprove: false,
     approvers: "managers",
     via: "report",

@@ -52,10 +52,16 @@ describe("parseAppUpdate", () => {
       app: "app-1",
       running: { package: PKG, version: "1.0.0" },
       available: { package: PKG, version: "1.2.0", source: "deployment" },
+      unit: false,
       mayApprove: true,
       approvers: "owner-and-admins",
       via: "route",
     });
+  });
+
+  it("says when the instance has apps of its own (`unit`)", () => {
+    expect(parseAppUpdate("app-1", { available: null, unit: true }).unit).toBe(true);
+    expect(parseAppUpdate("app-1", { available: null, unit: "yes" }).unit).toBe(false);
   });
 
   it("never lets anyone approve an operator's upgrade, and reads a missing field as none", () => {
@@ -93,6 +99,7 @@ describe("readAppUpdate", () => {
       app: "app-1",
       running: { package: PKG, version: "1.0.0" },
       available: { package: PKG, version: "1.1.0", source: "release" },
+      unit: false,
       // A plain member without MANAGE_APPLICATION, not the instance's owner.
       mayApprove: false,
       approvers: "managers",

@@ -407,10 +407,16 @@ export interface StartUpgradeOptions {
   storage?: KeyValueStorage;
   /** The release the instance runs now, said again on the way back. */
   from?: string;
+  /**
+   * The instance has apps of its own (`AppUpdate.unit`): ask for `upgradeUnit`, which moves
+   * them with it (mero-js's `updateSheetConsent`), not `upgrade`, which moves it alone.
+   */
+  unit?: boolean;
 }
 
 /**
- * Ask the node for the consent request that upgrades `appId` to `version`,
+ * Ask the node for the consent request that upgrades `appId` (with `unit`, and
+ * the apps it created) to `version`,
  * remember it, and send the person to the node's consent page, which sends
  * them back to `returnTo`. Throws (and does not navigate) when the node
  * refuses, or answers a code that is not its request's.
@@ -422,7 +428,10 @@ export async function startUpgrade(
   returnTo: string,
   options: StartUpgradeOptions = {},
 ): Promise<void> {
-  const started = await client.consent.pageCreate({ body: upgradeConsent(appId, version, returnTo) });
+  const body = options.unit
+    ? { kind: "upgradeUnit" as const, subject: { app: appId, toVersion: version }, returnTo }
+    : upgradeConsent(appId, version, returnTo);
+  const started = await client.consent.pageCreate({ body });
   if (started.code && globalThis.crypto?.subtle && started.code !== (await confirmationCode(started.requestId))) {
     throw new Error("The node's answer did not match its request; nothing was opened.");
   }
