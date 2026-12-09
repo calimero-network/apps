@@ -151,6 +151,8 @@ pub const LINES_PER_PIECE: u32 = 100;
 const MAX_LINE_MS: u32 = 12_000;
 /// The method of this app's action that sends a piece to Cloud AI.
 const TRANSCRIBE_ACTION: &str = "aiTranscribe";
+/// The method of this app's action that asks for notes on one chunk of a long meeting.
+const NOTES_ACTION: &str = "aiNotes";
 /// Speaker names one meeting keeps.
 const MAX_ALIASES: usize = 50;
 /// People one insights record describes.
@@ -886,6 +888,9 @@ pub struct PersonJob {
     pub name: String,
     pub model: String,
     pub text: String,
+    /// The chunked request this one finishes, its `text` the notes on each chunk; else empty.
+    #[serde(default)]
+    pub chunked: String,
 }
 
 /// The whole meeting for the model (`aiSummary`).
@@ -895,6 +900,37 @@ pub struct SummaryJob {
     pub meeting_id: String,
     pub model: String,
     pub text: String,
+    /// The chunked request this one finishes, its `text` the notes on each chunk; else empty.
+    #[serde(default)]
+    pub chunked: String,
+}
+
+/// One chunk of a meeting too long for one request, for the model to take notes on (`aiNotes`).
+#[derive(Clone, Debug, Serialize, Deserialize, AbiType)]
+#[serde(rename_all = "camelCase")]
+pub struct NotesJob {
+    /// The chunked request the notes are for.
+    pub chunked: String,
+    /// The chunk's place, from 0, among `chunks`.
+    pub chunk: u32,
+    pub chunks: u32,
+    pub meeting_id: String,
+    pub model: String,
+    /// The participant whose lines these are; empty for the whole meeting.
+    pub about: String,
+    /// The most bytes the notes may take.
+    pub max: u32,
+    pub text: String,
+}
+
+/// A request too long to send whole, read in chunks: the request sent once every chunk's
+/// notes are in (its job's `text` what the notes follow), and the notes so far ("" not yet).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Chunked {
+    pub request: AiRequest,
+    pub notes: Vec<String>,
+    /// The actions it started: one per chunk, then the request over the notes.
+    pub actions: Vec<String>,
 }
 
 /// An action's arguments by parameter name: `aiPerson(job)`, `aiSummary(job)`.
@@ -909,6 +945,20 @@ struct JobArg<'a, T> {
 struct SavePerson<'a> {
     request_id: &'a str,
     person: PersonInsight,
+}
+
+/// `chunkActions`' arguments.
+#[derive(Serialize)]
+struct ChunkedArg<'a> {
+    chunked: &'a str,
+}
+
+/// What an answer to `aiNotes` keeps through `saveAiNotes`.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SaveNotes<'a> {
+    request_id: &'a str,
+    notes: String,
 }
 
 /// What an answer to `aiSummary` saves through `saveAiSummary`.
@@ -945,7 +995,7 @@ const AI_CALLBACK: &str = "aiAnswered";
 #[serde(rename_all = "camelCase")]
 pub struct AiRequest {
     /// The action that sent it, which says what the answer is: `aiPerson`,
-    /// `aiSummary`, `aiReview`, `aiRank` or `aiTranscribe`.
+    /// `aiSummary`, `aiNotes`, `aiReview`, `aiRank` or `aiTranscribe`.
     pub method: String,
     /// The meeting it reads; empty for a collection's comparison. What a
     /// billing gate would count a request against.
@@ -955,8 +1005,8 @@ pub struct AiRequest {
     pub model: String,
     /// The account that asked: it is told when the answer fails.
     pub by: String,
-    /// The action's job, as JSON (`PersonJob`, `SummaryJob`, `ReviewJob`, `RankJob`,
-    /// `PieceJob`).
+    /// The action's job, as JSON (`PersonJob`, `SummaryJob`, `NotesJob`, `ReviewJob`,
+    /// `RankJob`, `PieceJob`).
     pub job: String,
     #[serde(with = "calimero_sdk::json::u64_str")]
     pub sent_at: u64,
@@ -972,6 +1022,7 @@ struct Track<'a> {
     folder_id: &'a str,
     model: &'a str,
     job: String,
+    chunked: &'a str,
 }
 
 /// `aiRead`'s arguments: the request whose answer landed, and what it is for.
@@ -1208,6 +1259,14 @@ fn from_endpoint() -> app::Result<()> {
     }
 }
 
+/// Whether the caller is an account, or else the workspace's Private Inference.
+fn account_or_endpoint() -> app::Result<()> {
+    match env::caller() {
+        Caller::App(_) => from_endpoint(),
+        _ => Ok(()),
+    }
+}
+
 /// The models the workspace's Private Inference allows: [`ai::CLOUD_MODELS`].
 fn cloud_models() -> Vec<String> {
     ai::CLOUD_MODELS.iter().map(|m| (*m).to_owned()).collect()
@@ -1240,11 +1299,12 @@ fn ask_cloud<J: Serialize>(
     ctx: &mut ActionCtx,
     method: &str,
     (meeting_id, folder_id, model): (&str, &str, &str),
+    chunked: &str,
     body: Vec<u8>,
     job: &J,
 ) -> app::Result<()> {
     let request_id = app::block_on(send_request(body))?;
-    let job = serde_json::to_string(job).map_err(|e| invalid(e.to_string()))?;
+    let job = to_json(job)?;
     ctx.call::<(), _>(
         "trackAi",
         &Track {
@@ -1254,8 +1314,58 @@ fn ask_cloud<J: Serialize>(
             folder_id,
             model,
             job,
+            chunked,
         },
     )
+}
+
+/// `sent`, or, for a request read in chunks, its refusal told as `AiFailed` (`failAi`): one
+/// chunk's or the final request's refusal ends the whole request.
+fn or_fail_chunked(ctx: &mut ActionCtx, chunked: &str, sent: app::Result<()>) -> app::Result<()> {
+    match sent {
+        Err(e) if !chunked.is_empty() => ctx.call::<(), _>(
+            "failAi",
+            &FailArgs {
+                request_id: chunked,
+                reason: &message_of(&e),
+            },
+        ),
+        other => other,
+    }
+}
+
+/// Whether this action acts for chunked request `chunked`: false once the request has
+/// ended (another chunk failed); refused when the request did not start it for chunk
+/// `chunk` (`None`: the request over the notes), as when a client starts it itself.
+fn acts_for(ctx: &mut ActionCtx, chunked: &str, chunk: Option<u32>) -> app::Result<bool> {
+    if chunked.is_empty() && chunk.is_none() {
+        return Ok(true);
+    }
+    let actions: Vec<String> = ctx.view("chunkActions", &ChunkedArg { chunked })?;
+    if actions.is_empty() {
+        return Ok(false);
+    }
+    let started = match chunk {
+        Some(i) => actions.get(i as usize),
+        None => actions.last(),
+    };
+    if started != Some(&ctx.key()) {
+        return Err(forbidden("only analyzeWithAi reads a meeting in chunks"));
+    }
+    Ok(true)
+}
+
+/// An error's message, as `AiFailed` tells it.
+fn message_of(e: &AppError) -> String {
+    match e.fields.get("message") {
+        Some(serde_json::Value::String(m)) => m.clone(),
+        _ => e.to_string(),
+    }
+}
+
+/// A job as `trackAi` stores it.
+fn to_json<J: Serialize>(job: &J) -> app::Result<String> {
+    serde_json::to_string(job).map_err(|e| invalid(e.to_string()))
 }
 
 /// A job as `trackAi` stored it.
@@ -1295,10 +1405,7 @@ fn save_answer(
     request: &AiRequest,
     text: &str,
 ) -> Result<(), String> {
-    save_parsed(ctx, request_id, request, text).map_err(|e| match e.fields.get("message") {
-        Some(serde_json::Value::String(m)) => m.clone(),
-        _ => e.to_string(),
-    })
+    save_parsed(ctx, request_id, request, text).map_err(|e| message_of(&e))
 }
 
 fn save_parsed(
@@ -1331,6 +1438,11 @@ fn save_parsed(
                     .collect(),
             };
             ctx.call::<(), _>("saveAiPerson", &SavePerson { request_id, person })
+        }
+        NOTES_ACTION => {
+            let job: NotesJob = job_of(request)?;
+            let notes = ai::parse_notes(content, job.max as usize).map_err(refused)?;
+            ctx.call::<(), _>("saveAiNotes", &SaveNotes { request_id, notes })
         }
         "aiSummary" => {
             let job: SummaryJob = job_of(request)?;
@@ -1490,6 +1602,8 @@ pub struct Sylence {
     piece_actions: UnorderedMap<String, (String, u32)>,
     /// The Cloud AI requests each account started in the current 30-day window.
     cloud_ai_spent: UnorderedMap<String, CloudAiSpent>,
+    /// Requests read in chunks, by id, until the request over every chunk's notes is sent.
+    chunked: UnorderedMap<String, Chunked>,
 }
 
 #[app::error]
@@ -2589,20 +2703,18 @@ impl Sylence {
     /// person for their tone, emotions, profile and key points, and one for the
     /// summary and action items. Each is an action that hands the request to the
     /// workspace's Private Inference; each answer is saved when it lands
-    /// (`InsightsChanged`, `MeetingChanged`, `ActionChanged`). Answers how many
-    /// requests it queued. A request Private Inference refuses reaches its
-    /// starter as `ActionFailed`, one that fails later as `AiFailed`. `model`
-    /// is one of the Cloud AI models. The recorder or the instance's owner.
+    /// (`InsightsChanged`, `MeetingChanged`, `ActionChanged`). A request too long to
+    /// send whole is read in chunks first (`aiNotes`), then sent over their notes.
+    /// Answers how many requests it queued, chunks not counted. A request Private
+    /// Inference refuses reaches its starter as `ActionFailed`, one that fails later,
+    /// or a chunk of it that fails, as `AiFailed`. `model` is one of the Cloud AI
+    /// models. The recorder or the instance's owner.
     pub fn analyze_with_ai(&mut self, meeting_id: String, model: String) -> app::Result<u32> {
         let row = self.editors(&meeting_id)?;
         let model = cloud_model(&model)?;
-        let page = self.segments.prefix(
-            &[KeyPart::Str(meeting_id.clone())],
-            FindOpts::default().limit(MAX_SEGMENTS),
-        )?;
         let mut people = ai::People::default();
         let mut turns = Vec::new();
-        for (_, seg) in page.items {
+        for (_, seg) in self.meeting_segments(&meeting_id)? {
             let key = ai::speaker_key(&seg.speaker, &seg.name);
             let shown = alias_of(&row.aliases, &key).unwrap_or_else(|| key.clone());
             people.push(&key, &seg.text);
@@ -2614,10 +2726,19 @@ impl Sylence {
         if turns.is_empty() {
             return Err(refused("the meeting has no transcript to analyze"));
         }
-        // One request per person (at most `MAX_PEOPLE`) and one for the summary.
+        // One request per person (at most `MAX_PEOPLE`) and one for the summary, chunks free.
         let requests = u32::try_from(people.order.len().min(MAX_PEOPLE)).unwrap_or(u32::MAX) + 1;
-        self.spend_cloud_ai(&me()?, requests)?;
-        let mut queued = 0;
+        let by = me()?;
+        self.spend_cloud_ai(&by, requests)?;
+        let request = |method: &str, job: String| AiRequest {
+            method: method.to_owned(),
+            meeting_id: meeting_id.clone(),
+            folder_id: String::new(),
+            model: model.clone(),
+            by: by.clone(),
+            job,
+            sent_at: env::time_now(),
+        };
         for key in people.order.iter().take(MAX_PEOPLE) {
             let lines = &people.lines[key];
             let name = match alias_of(&row.aliases, key) {
@@ -2626,66 +2747,206 @@ impl Sylence {
                 None if key == "others" => "the other participants, together".to_owned(),
                 None => key.clone(),
             };
-            let job = PersonJob {
+            let instructions = ai::person_instructions(&name);
+            let whole = ai::lines_fit(&instructions, &ai::person_text(&name, ""), lines);
+            let mut job = PersonJob {
                 meeting_id: meeting_id.clone(),
                 key: key.clone(),
                 name,
                 model: model.clone(),
-                text: ai::fit_lines(lines, ai::MAX_AI_TEXT),
+                text: if whole {
+                    lines.join("\n")
+                } else {
+                    String::new()
+                },
+                chunked: String::new(),
             };
-            let _ = env::start_action("aiPerson", &JobArg { job: &job })?;
-            queued += 1;
+            if whole {
+                let _ = env::start_action("aiPerson", &JobArg { job: &job })?;
+                continue;
+            }
+            let head = ai::person_head(&job.name);
+            let chunks = ai::chunks(lines, &job.name, &instructions, &head);
+            job.text = head;
+            job.chunked = random_id();
+            let about = job.name.clone();
+            self.ask_in_chunks(
+                request("aiPerson", to_json(&job)?),
+                &job.chunked,
+                chunks,
+                &about,
+            )?;
         }
-        let job = SummaryJob {
-            meeting_id,
-            model,
-            text: ai::fit_lines(&turns, ai::MAX_AI_TEXT),
+        let instructions = ai::summary_instructions();
+        let speakers = ai::speakers_of(turns.iter().map(String::as_str));
+        let whole = ai::lines_fit(&instructions, &ai::summary_around(&speakers), &turns);
+        let mut job = SummaryJob {
+            meeting_id: meeting_id.clone(),
+            model: model.clone(),
+            text: if whole {
+                turns.join("\n")
+            } else {
+                String::new()
+            },
+            chunked: String::new(),
         };
-        let _ = env::start_action("aiSummary", &JobArg { job: &job })?;
-        Ok(queued + 1)
+        if whole {
+            let _ = env::start_action("aiSummary", &JobArg { job: &job })?;
+        } else {
+            let head = ai::summary_head(&speakers);
+            let chunks = ai::chunks(&turns, "", &instructions, &head);
+            job.text = head;
+            job.chunked = random_id();
+            self.ask_in_chunks(
+                request("aiSummary", to_json(&job)?),
+                &job.chunked,
+                chunks,
+                "",
+            )?;
+        }
+        Ok(requests)
     }
 
     /// One person's request to the model, handed to Cloud AI; its answer goes
-    /// to `saveAiPerson` when it lands (`aiAnswered`).
+    /// to `saveAiPerson` when it lands (`aiAnswered`). Over a chunked request's notes,
+    /// `saveAiNotes` starts it as the workspace's Private Inference.
     #[app::action]
+    #[app::allow(app = "*")]
     pub fn ai_person(ctx: &mut ActionCtx, job: PersonJob) -> app::Result<()> {
+        account_or_endpoint()?;
+        if !acts_for(ctx, &job.chunked, None)? {
+            return Ok(());
+        }
+        let text = if job.chunked.is_empty() {
+            ai::person_text(&job.name, &job.text)
+        } else {
+            job.text.clone()
+        };
         let body = ai::request_body_with(
             &job.model,
             &ai::person_instructions(&job.name),
-            &ai::person_text(&job.name, &job.text),
+            &text,
             ai::PERSON_TOKENS,
         );
-        ask_cloud(
+        let sent = ask_cloud(
             ctx,
             "aiPerson",
             (&job.meeting_id, "", &job.model),
+            &job.chunked,
             body,
             &job,
-        )
+        );
+        or_fail_chunked(ctx, &job.chunked, sent)
     }
 
     /// The meeting's request to the model, handed to Cloud AI; its answer goes
-    /// to `saveAiSummary` when it lands (`aiAnswered`).
+    /// to `saveAiSummary` when it lands (`aiAnswered`). Over a chunked request's notes,
+    /// `saveAiNotes` starts it as the workspace's Private Inference.
     #[app::action]
+    #[app::allow(app = "*")]
     pub fn ai_summary(ctx: &mut ActionCtx, job: SummaryJob) -> app::Result<()> {
+        account_or_endpoint()?;
+        if !acts_for(ctx, &job.chunked, None)? {
+            return Ok(());
+        }
+        let text = if job.chunked.is_empty() {
+            ai::summary_text(&job.text)
+        } else {
+            job.text.clone()
+        };
         let body = ai::request_body_with(
             &job.model,
             &ai::summary_instructions(),
-            &ai::summary_text(&job.text),
+            &text,
             ai::SUMMARY_TOKENS,
         );
-        ask_cloud(
+        let sent = ask_cloud(
             ctx,
             "aiSummary",
             (&job.meeting_id, "", &job.model),
+            &job.chunked,
             body,
             &job,
-        )
+        );
+        or_fail_chunked(ctx, &job.chunked, sent)
+    }
+
+    /// One chunk of a long meeting's request to the model, for notes, handed to
+    /// Cloud AI; its answer goes to `saveAiNotes` when it lands (`aiAnswered`).
+    #[app::action]
+    pub fn ai_notes(ctx: &mut ActionCtx, job: NotesJob) -> app::Result<()> {
+        if !acts_for(ctx, &job.chunked, Some(job.chunk))? {
+            return Ok(());
+        }
+        let body = ai::request_body_with(
+            &job.model,
+            &ai::notes_instructions(&job.about),
+            &ai::notes_text(job.chunk + 1, job.chunks, job.max as usize, &job.text),
+            ai::NOTES_TOKENS,
+        );
+        let sent = ask_cloud(
+            ctx,
+            NOTES_ACTION,
+            (&job.meeting_id, "", &job.model),
+            "",
+            body,
+            &job,
+        );
+        or_fail_chunked(ctx, &job.chunked, sent)
+    }
+
+    /// Keeps the notes the model took on one chunk of a long meeting; once every
+    /// chunk's are in, starts the request over all of them. Only the app's own
+    /// actions reach it, with the answer to `requestId`.
+    #[app::allow(action)]
+    #[app::allow(app = "*")]
+    pub fn save_ai_notes(&mut self, request_id: String, notes: String) -> app::Result<()> {
+        let request = self.take_ai(&request_id, NOTES_ACTION)?;
+        let job: NotesJob = job_of(&request)?;
+        // Gone when another chunk failed: these notes are dropped with it.
+        let Some(mut chunked) = self.chunked.get(&job.chunked)? else {
+            return Ok(());
+        };
+        *chunked
+            .notes
+            .get_mut(job.chunk as usize)
+            .ok_or_else(|| invalid("no such chunk"))? = notes;
+        if chunked.notes.iter().any(String::is_empty) {
+            let _ = self.chunked.insert(&job.chunked, &chunked)?;
+            return Ok(());
+        }
+        let mut whole: serde_json::Value = serde_json::from_str(&chunked.request.job)
+            .map_err(|e| invalid(format!("the job does not read: {e}")))?;
+        let head = whole["text"].as_str().unwrap_or_default().to_owned();
+        whole["text"] = ai::notes_joined(&head, &chunked.notes).into();
+        // The request keeps who asked until `trackAi` records it; the notes go now.
+        chunked.notes.clear();
+        let last = env::start_action(&chunked.request.method, &JobArg { job: &whole })?;
+        chunked.actions.push(last);
+        let _ = self.chunked.insert(&job.chunked, &chunked)?;
+        Ok(())
+    }
+
+    /// The actions chunked request `chunked` started: one per chunk, then the
+    /// request over their notes. Only the app's own actions read it.
+    #[app::view]
+    #[app::allow(action)]
+    #[app::allow(app = "*")]
+    pub fn chunk_actions(&self, chunked: String) -> app::Result<Vec<String>> {
+        Ok(self
+            .chunked
+            .get(&chunked)?
+            .map(|c| c.actions)
+            .unwrap_or_default())
     }
 
     /// Records a request Private Inference took, with the job its answer is
     /// for, as the account that asked. Only the app's own actions reach it.
+    /// `chunked` names the chunked request a request over notes finishes: it is
+    /// sent by an action of the workspace's Private Inference, for whoever asked.
     #[app::allow(action)]
+    #[app::allow(app = "*")]
+    #[allow(clippy::too_many_arguments)]
     pub fn track_ai(
         &mut self,
         request_id: String,
@@ -2694,13 +2955,24 @@ impl Sylence {
         folder_id: String,
         model: String,
         job: String,
+        chunked: String,
     ) -> app::Result<()> {
+        let by = if chunked.is_empty() {
+            me()?
+        } else {
+            from_endpoint()?;
+            self.chunked
+                .remove(&chunked)?
+                .ok_or_else(|| not_found("no such Cloud AI request"))?
+                .request
+                .by
+        };
         let request = AiRequest {
             method,
             meeting_id,
             folder_id,
             model,
-            by: me()?,
+            by,
             job,
             sent_at: env::time_now(),
         };
@@ -2774,12 +3046,22 @@ impl Sylence {
     }
 
     /// Drops a request whose answer failed and tells whoever asked
-    /// (`AiFailed`). Only the app's own actions reach it.
+    /// (`AiFailed`); a chunk's failure, or `requestId` naming a chunked request, drops
+    /// the whole chunked request and its notes. Only the app's own actions reach it.
     #[app::allow(action)]
     #[app::allow(app = "*")]
     pub fn fail_ai(&mut self, request_id: String, reason: String) -> app::Result<()> {
-        from_endpoint()?;
-        let Some(request) = self.ai_requests.remove(&request_id)? else {
+        account_or_endpoint()?;
+        let request = match self.ai_requests.remove(&request_id)? {
+            Some(r) if r.method == NOTES_ACTION => {
+                let job: NotesJob = job_of(&r)?;
+                self.chunked.remove(&job.chunked)?.map(|c| c.request)
+            }
+            Some(r) => Some(r),
+            None => self.chunked.remove(&request_id)?.map(|c| c.request),
+        };
+        // A chunked request is told failed once, by its first chunk that fails.
+        let Some(request) = request else {
             return Ok(());
         };
         if request.method == TRANSCRIBE_ACTION {
@@ -3035,7 +3317,7 @@ impl Sylence {
             callback: Some(AI_CALLBACK.to_owned()),
         };
         let request_id = app::block_on(client.transcribe(&request)).map_err(cloud_refusal)?;
-        let tracked = serde_json::to_string(&job).map_err(|e| invalid(e.to_string()))?;
+        let tracked = to_json(&job)?;
         ctx.call::<(), _>(
             "trackAi",
             &Track {
@@ -3045,6 +3327,7 @@ impl Sylence {
                 folder_id: "",
                 model: "speech",
                 job: tracked,
+                chunked: "",
             },
         )
     }
@@ -4117,13 +4400,11 @@ impl Sylence {
         let key = clean("key", &key, MAX_LENS_KEY, true)?;
         let candidate = clean("candidate", &candidate, MAX_ASSIGNEE, true)?;
         let name = clean("name", &name, MAX_ASSIGNEE, false)?;
-        let page = self.segments.prefix(
-            &[KeyPart::Str(meeting_id.clone())],
-            FindOpts::default().limit(MAX_SEGMENTS),
-        )?;
+        let segments = self.meeting_segments(&meeting_id)?;
         // Every line labelled with its role, never the raw speaker label.
         let mut lines = Vec::new();
-        for ((_, seq), seg) in page.items {
+        for (seq, seg) in &segments {
+            let seq = *seq;
             let speaker = ai::speaker_key(&seg.speaker, &seg.name);
             let role = if speaker == candidate {
                 lens::Role::Candidate
@@ -4144,16 +4425,8 @@ impl Sylence {
             }
         }
         let text = ai::fit_lines(&lines, lens::MAX_LENS_TEXT);
-        let starts: std::collections::BTreeMap<u32, u32> = self
-            .segments
-            .prefix(
-                &[KeyPart::Str(meeting_id.clone())],
-                FindOpts::default().limit(MAX_SEGMENTS),
-            )?
-            .items
-            .into_iter()
-            .map(|((_, seq), s)| (seq, s.start_ms))
-            .collect();
+        let starts: std::collections::BTreeMap<u32, u32> =
+            segments.iter().map(|(seq, s)| (*seq, s.start_ms)).collect();
         // The candidate's lines the model is shown: the only ones a quote may come from.
         let refs: Vec<LineRef> = lens::candidate_lines(&text)
             .into_iter()
@@ -4203,6 +4476,7 @@ impl Sylence {
             ctx,
             "aiReview",
             (&job.meeting_id, &job.folder_id, &job.model),
+            "",
             body,
             &job,
         )
@@ -4260,7 +4534,14 @@ impl Sylence {
             &job.text,
             lens::RANK_TOKENS,
         );
-        ask_cloud(ctx, "aiRank", ("", &job.folder_id, &job.model), body, &job)
+        ask_cloud(
+            ctx,
+            "aiRank",
+            ("", &job.folder_id, &job.model),
+            "",
+            body,
+            &job,
+        )
     }
 
     /// Saves a comparison the model wrote. Only the app's own actions reach
@@ -4626,6 +4907,54 @@ impl Sylence {
         piece.updated_at = env::time_now();
         let _ = self.pieces.insert(&key, &piece)?;
         Ok(())
+    }
+
+    /// Asks for notes on each of `chunks` (`aiNotes`, on `about`'s lines) of a request too
+    /// long to send whole: `request`, chunked as `id`, is sent over them once they are all in.
+    fn ask_in_chunks(
+        &mut self,
+        request: AiRequest,
+        id: &str,
+        (chunks, max): (Vec<String>, usize),
+        about: &str,
+    ) -> app::Result<()> {
+        let count = u32::try_from(chunks.len()).unwrap_or(u32::MAX);
+        let notes = vec![String::new(); chunks.len()];
+        let mut actions = Vec::with_capacity(chunks.len() + 1);
+        for (chunk, text) in (0..).zip(chunks) {
+            let job = NotesJob {
+                chunked: id.to_owned(),
+                chunk,
+                chunks: count,
+                meeting_id: request.meeting_id.clone(),
+                model: request.model.clone(),
+                about: about.to_owned(),
+                max: u32::try_from(max).unwrap_or(u32::MAX),
+                text,
+            };
+            actions.push(env::start_action(NOTES_ACTION, &JobArg { job: &job })?);
+        }
+        let chunked = Chunked {
+            request,
+            notes,
+            actions,
+        };
+        let _ = self.chunked.insert(&id.to_owned(), &chunked)?;
+        Ok(())
+    }
+
+    /// Every line of the meeting, in order: one storage read returns at most [`ROWS`].
+    fn meeting_segments(&self, id: &str) -> app::Result<Vec<(u32, SegmentRow)>> {
+        let mut out = Vec::new();
+        let mut opts = FindOpts::default().limit(ROWS);
+        loop {
+            let page = self.segments.prefix(&[KeyPart::Str(id.to_owned())], opts)?;
+            out.extend(page.items.into_iter().map(|((_, seq), s)| (seq, s)));
+            match page.next {
+                Some(next) => opts = FindOpts::default().limit(ROWS).cursor(next),
+                None => return Ok(out),
+            }
+        }
     }
 
     fn meeting(&self, id: &str) -> app::Result<MeetingRow> {

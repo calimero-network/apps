@@ -326,25 +326,49 @@ impl FakeInference {
         t: &mut TestApp,
         model: impl Fn(&Value) -> Answer,
     ) -> Vec<Result<Value, calimero_sdk::testing::Failure>> {
-        let landed: Vec<(String, String)> = {
-            let mut e = self.lock();
-            let queued = std::mem::take(&mut e.queued);
-            queued
-                .into_iter()
-                .map(|(id, request)| {
-                    let callback = request["callback"].as_str().unwrap_or_default().to_owned();
-                    let name = request["model"].as_str().unwrap_or_default().to_owned();
-                    e.answers.insert(id.clone(), (name, model(&request)));
-                    (id, callback)
-                })
-                .collect()
-        };
-        for (id, callback) in landed {
+        self.land_where(t, |_| true, model)
+    }
+
+    /// [`FakeInference::land`], for the queued requests `pick` takes only.
+    pub fn land_where(
+        &self,
+        t: &mut TestApp,
+        pick: impl Fn(&Value) -> bool,
+        model: impl Fn(&Value) -> Answer,
+    ) -> Vec<Result<Value, calimero_sdk::testing::Failure>> {
+        for (id, callback) in self.answer_where(pick, model) {
             assert_eq!(callback, "aiAnswered", "Sylence names its callback");
             t.deliver(INFERENCE, &callback, serde_json::json!({ "requestId": id }))
                 .unwrap_or_else(|e| panic!("callback {id}: {e:?}"));
         }
         t.run_started_actions()
+    }
+
+    /// Answers the queued requests `pick` takes without telling Sylence: their ids and callbacks.
+    pub fn answer_where(
+        &self,
+        pick: impl Fn(&Value) -> bool,
+        model: impl Fn(&Value) -> Answer,
+    ) -> Vec<(String, String)> {
+        let mut e = self.lock();
+        let (picked, kept) = std::mem::take(&mut e.queued)
+            .into_iter()
+            .partition::<Vec<_>, _>(|(_, request)| pick(request));
+        e.queued = kept;
+        picked
+            .into_iter()
+            .map(|(id, request)| {
+                let callback = request["callback"].as_str().unwrap_or_default().to_owned();
+                let name = request["model"].as_str().unwrap_or_default().to_owned();
+                e.answers.insert(id.clone(), (name, model(&request)));
+                (id, callback)
+            })
+            .collect()
+    }
+
+    /// The id the next request taken is given.
+    pub fn next_id(&self) -> String {
+        format!("req-{}", self.lock().next + 1)
     }
 }
 
@@ -365,5 +389,49 @@ pub fn ai_failures(t: &TestApp, account: &str) -> Vec<Value> {
         .into_iter()
         .filter(|(name, _)| name == "AiFailed")
         .map(|(_, data)| data)
+        .collect()
+}
+
+/// Whether any stored value holds `needle`.
+pub fn stored_has(t: &TestApp, needle: &str) -> bool {
+    stored_values(t)
+        .iter()
+        .any(|v| v.windows(needle.len()).any(|w| w == needle.as_bytes()))
+}
+
+/// The stored values, from `export_state`'s CBOR map of byte strings.
+pub fn stored_values(t: &TestApp) -> Vec<Vec<u8>> {
+    fn head(b: &[u8], i: &mut usize) -> (u8, usize) {
+        let first = b[*i];
+        *i += 1;
+        let width = match first & 0x1f {
+            n @ 0..=23 => return (first >> 5, usize::from(n)),
+            24 => 1,
+            25 => 2,
+            26 => 4,
+            27 => 8,
+            other => panic!("indefinite CBOR length {other}"),
+        };
+        let n = b[*i..*i + width]
+            .iter()
+            .fold(0usize, |acc, x| (acc << 8) | usize::from(*x));
+        *i += width;
+        (first >> 5, n)
+    }
+    fn bytes<'a>(b: &'a [u8], i: &mut usize) -> &'a [u8] {
+        let (major, n) = head(b, i);
+        assert_eq!(major, 2, "a byte string");
+        *i += n;
+        &b[*i - n..*i]
+    }
+    let state = t.export_state();
+    let mut i = 0;
+    let (major, n) = head(&state, &mut i);
+    assert_eq!(major, 5, "a map");
+    (0..n)
+        .map(|_| {
+            let _key = bytes(&state, &mut i);
+            bytes(&state, &mut i).to_vec()
+        })
         .collect()
 }

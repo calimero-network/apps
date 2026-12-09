@@ -6503,7 +6503,7 @@
           "kind": "call",
           "public": false
         },
-        "x-calimero-publisher-description": "Asks the model `model` on Cloud AI about the meeting: one request per\nperson for their tone, emotions, profile and key points, and one for the\nsummary and action items. Each is an action that hands the request to the\nworkspace's Private Inference; each answer is saved when it lands\n(`InsightsChanged`, `MeetingChanged`, `ActionChanged`). Answers how many\nrequests it queued. A request Private Inference refuses reaches its\nstarter as `ActionFailed`, one that fails later as `AiFailed`. `model`\nis one of the Cloud AI models. The recorder or the instance's owner."
+        "x-calimero-publisher-description": "Asks the model `model` on Cloud AI about the meeting: one request per\nperson for their tone, emotions, profile and key points, and one for the\nsummary and action items. Each is an action that hands the request to the\nworkspace's Private Inference; each answer is saved when it lands\n(`InsightsChanged`, `MeetingChanged`, `ActionChanged`). A request too long to\nsend whole is read in chunks first (`aiNotes`), then sent over their notes.\nAnswers how many requests it queued, chunks not counted. A request Private\nInference refuses reaches its starter as `ActionFailed`, one that fails later,\nor a chunk of it that fails, as `AiFailed`. `model` is one of the Cloud AI\nmodels. The recorder or the instance's owner."
       }
     },
     "/apps/{app}/methods/appendSegments": {
