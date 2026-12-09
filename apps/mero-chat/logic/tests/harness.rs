@@ -9,11 +9,13 @@ mod common;
 
 use calimero_sdk::testing::{Failure, Org, TestApp};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 
 /// The harness's clock at `init`, in seconds (what message timestamps are).
 const NOW: u64 = common::T0 / 1000;
 const MAX_MESSAGE_LEN: usize = 20_000;
 const MAX_SEARCH_BYTES: usize = 1 << 20;
+const MAC_KEY: [u8; 32] = [7; 32]; // the harness's app key
 const DAY: u64 = 24 * 60 * 60; // seconds
 
 /// The owner (creator, so the only admin), members `bob`, `cy` and `dee`, and
@@ -686,6 +688,136 @@ fn only_a_member_who_can_see_the_upload_gets_a_share_link() {
         "NotFound"
     );
     assert_eq!(code(share(&mut t, "cy", "nope", None)), "Invalid");
+}
+
+/// HMAC-SHA256 under the harness's app key: what `env::sign` answers there.
+fn mac(data: &[u8]) -> Vec<u8> {
+    let mut ipad = [0x36u8; 64];
+    let mut opad = [0x5cu8; 64];
+    for (i, k) in MAC_KEY.iter().enumerate() {
+        ipad[i] ^= k;
+        opad[i] ^= k;
+    }
+    let inner = Sha256::new()
+        .chain_update(ipad)
+        .chain_update(data)
+        .finalize();
+    Sha256::new()
+        .chain_update(opad)
+        .chain_update(inner)
+        .finalize()
+        .to_vec()
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// A correctly tagged token for `payload`, as `shareLink` would mint it.
+fn forged(payload: &Value) -> String {
+    let bytes = serde_json::to_vec(payload).unwrap();
+    format!("{}.{}", hex(&bytes), hex(&mac(&bytes)))
+}
+
+fn payload(purpose: &str, blob: &str, expiry: u64, epoch: u64) -> Value {
+    json!({ "purpose": purpose, "blobId": blob, "expiry": expiry, "epoch": epoch })
+}
+
+/// What the anonymous caller gets for `token`, with bytes egress on.
+fn get_shared(t: &mut TestApp, token: &str) -> Result<Value, Failure> {
+    t.set_bytes_egress(true);
+    t.anonymous().view("getShared", json!({ "token": token }))
+}
+
+fn token_of(link: Value) -> String {
+    link["token"].as_str().expect("a token").to_owned()
+}
+
+#[test]
+fn a_share_link_streams_the_file_to_anyone_while_public_links_are_allowed() {
+    let mut t = app();
+    let id = upload(&mut t, "bob", b"%PDF");
+    let token = token_of(share(&mut t, "cy", &id, None).unwrap());
+    get_shared(&mut t, &token).unwrap();
+    assert_eq!(t.last_stream_bytes(), Some(b"%PDF".to_vec()));
+    // With the deployer's egress off the route is a 404, whatever the token.
+    t.set_bytes_egress(false);
+    let off = t.anonymous().view("getShared", json!({ "token": token }));
+    assert!(matches!(off, Err(Failure::Refused { status: 404, .. })));
+    // An empty token is no token.
+    assert_eq!(code(get_shared(&mut t, "")), "Invalid");
+}
+
+#[test]
+fn an_expired_share_link_is_refused() {
+    let mut t = app();
+    let id = upload(&mut t, "bob", b"%PDF");
+    let token = token_of(share(&mut t, "cy", &id, Some(60)).unwrap());
+    // A view sees the newest log entry's time, so a write moves the clock it reads.
+    t.advance(59_000);
+    send(&mut t, "bob", "tick", NOW + 59);
+    get_shared(&mut t, &token).unwrap();
+    t.advance(2_000);
+    send(&mut t, "bob", "tock", NOW + 61);
+    assert_eq!(error(get_shared(&mut t, &token)).1, "This link has expired");
+    assert_eq!(code(get_shared(&mut t, &token)), "Forbidden");
+}
+
+#[test]
+fn a_token_signed_for_another_purpose_is_refused() {
+    let mut t = app();
+    let id = upload(&mut t, "bob", b"%PDF");
+    let good = forged(&payload("share", &id, NOW + 60, 0));
+    get_shared(&mut t, &good).unwrap();
+    let other = forged(&payload("avatar", &id, NOW + 60, 0));
+    assert_eq!(
+        error(get_shared(&mut t, &other)).1,
+        "This link is not valid"
+    );
+}
+
+#[test]
+fn a_tampered_or_malformed_token_is_refused() {
+    let mut t = app();
+    let id = upload(&mut t, "bob", b"%PDF");
+    let other = upload(&mut t, "bob", b"%PNG");
+    let token = token_of(share(&mut t, "cy", &id, None).unwrap());
+    let (body, tag) = token.split_once('.').unwrap();
+    // Another file's id under the first one's tag, a longer expiry under it,
+    // and a tag from the payload of another token.
+    let swapped = forged(&payload("share", &other, NOW + 60, 0));
+    let (swapped_body, _) = swapped.split_once('.').unwrap();
+    let longer = forged(&payload("share", &id, NOW + 60 * DAY, 0));
+    let (longer_body, _) = longer.split_once('.').unwrap();
+    for bad in [
+        format!("{swapped_body}.{tag}"),
+        format!("{longer_body}.{tag}"),
+        format!("{body}.{}", "00".repeat(32)),
+        format!("{body}."),
+        body.to_owned(),
+        format!("zz.{tag}"),
+        format!(".{tag}"),
+        String::new(),
+    ] {
+        assert_eq!(
+            error(get_shared(&mut t, &bad)),
+            ("Invalid".to_owned(), "This link is not valid".to_owned()),
+            "{bad}"
+        );
+    }
+}
+
+#[test]
+fn a_share_link_of_a_deleted_upload_is_refused() {
+    let mut t = app();
+    let id = upload(&mut t, "bob", b"draft image");
+    let token = token_of(share(&mut t, "bob", &id, None).unwrap());
+    get_shared(&mut t, &token).unwrap();
+    call(&mut t, "bob", "discardUpload", json!({ "blobId": id }));
+    assert_eq!(
+        error(get_shared(&mut t, &token)),
+        ("NotFound".to_owned(), "No such file".to_owned())
+    );
 }
 
 #[test]

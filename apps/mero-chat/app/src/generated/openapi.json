@@ -1600,6 +1600,64 @@
         ],
         "type": "object"
       },
+      "GetSharedArgs": {
+        "description": "The arguments of `getShared`, by name.",
+        "properties": {
+          "token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "type": "object"
+      },
+      "GetSharedRequest": {
+        "properties": {
+          "args": {
+            "$ref": "#/components/schemas/GetSharedArgs"
+          },
+          "consistency": {
+            "default": "strong",
+            "description": "`strong` reads the leader's latest state; `stale` any replica at least as new as `minIndex`.",
+            "enum": [
+              "strong",
+              "stale"
+            ],
+            "type": "string"
+          },
+          "minIndex": {
+            "default": 0,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "args"
+        ],
+        "type": "object"
+      },
+      "GetSharedResponse": {
+        "properties": {
+          "index": {
+            "description": "The log index the answer reflects.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/Receipt"
+          },
+          "result": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "index",
+          "result",
+          "receipt"
+        ],
+        "type": "object"
+      },
       "GetUnreadCountArgs": {
         "description": "The arguments of `getUnreadCount`, by name.",
         "properties": {},
@@ -4107,6 +4165,81 @@
           "public": false
         },
         "x-calimero-publisher-description": "Every member's profile, in account order; at most 1,000."
+      }
+    },
+    "/apps/{app}/methods/getShared": {
+      "post": {
+        "description": "A view: runs as `POST /apps/{app}/views` with `method: \"getShared\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
+        "operationId": "getShared",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/app"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GetSharedRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GetSharedResponse"
+                }
+              },
+              "application/vnd.calimero.stream": {
+                "schema": {
+                  "contentMediaType": "application/vnd.calimero.stream",
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The method ran."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "422": {
+            "$ref": "#/components/responses/AppError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "view `getShared`",
+        "tags": [
+          "view"
+        ],
+        "x-calimero-method": {
+          "answersStream": true,
+          "confirm": false,
+          "kind": "view",
+          "public": false
+        },
+        "x-calimero-publisher-description": "The bytes behind a `shareLink` token, as a stream, for anyone who holds\nit. Public: the token is the credential, so it is checked here, not by\nthe node. `Invalid` for a token that is forged, malformed or made for\nsomething else, `Forbidden` once expired or revoked, `NotFound` when the\nfile is gone. A view reads the newest log entry's time, so expiry\nlags on a conversation nobody writes to."
       }
     },
     "/apps/{app}/methods/getUnreadCount": {

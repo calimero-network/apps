@@ -173,6 +173,11 @@ export interface GetMessagesFromArgs {
   limit?: number | null;
 }
 
+/** The arguments of `getShared`. */
+export interface GetSharedArgs {
+  token: string;
+}
+
 /** The arguments of `markAsRead`. */
 export interface MarkAsReadArgs {
   timestamp: string;
@@ -457,6 +462,8 @@ export interface MeroChatApi {
   getMessagesFrom(args: GetMessagesFromArgs, options?: ViewOptions): Promise<FullMessageResponse>;
   /** view `getProfiles`. */
   getProfiles(options?: ViewOptions): Promise<UserProfile[]>;
+  /** view `getShared`; answers a stream read from the public route, whole and unverified. */
+  getShared(args: GetSharedArgs, options?: StreamOptions): Promise<Blob>;
   /** view `getUnreadCount`. */
   getUnreadCount(options?: ViewOptions): Promise<number>;
   /** view `getUnreadMentions`. */
@@ -722,6 +729,10 @@ export class MeroChatClient<T extends AppCallTransport = AppTransport> implement
     return (await this.#view<UserProfile[]>('getProfiles', {}, options)).result;
   }
 
+  /** view `getShared`; answers a stream read from the public route, whole and unverified. */
+  async getShared(this: MeroChatClient<AppBytesTransport>, args: GetSharedArgs, options: StreamOptions = {}): Promise<Blob> {
+    return this.#publicRead('getShared', args, options);
+  }
   /** view `getUnreadCount`. */
   async getUnreadCount(options: ViewOptions = {}): Promise<number> {
     return (await this.#view<number>('getUnreadCount', {}, options)).result;

@@ -903,6 +903,32 @@ impl MeroChat {
         })
     }
 
+    /// The bytes behind a `shareLink` token, as a stream, for anyone who holds
+    /// it. Public: the token is the credential, so it is checked here, not by
+    /// the node. `Invalid` for a token that is forged, malformed or made for
+    /// something else, `Forbidden` once expired or revoked, `NotFound` when the
+    /// file is gone. A view reads the newest log entry's time, so expiry
+    /// lags on a conversation nobody writes to.
+    #[app::view]
+    #[app::public_view]
+    #[app::answers_stream]
+    pub fn get_shared(&self, token: String) -> app::Result<()> {
+        let payload = self.open_share_token(&token)?;
+        if payload.expiry <= env::time_now() / 1000 {
+            return Err(forbidden("This link has expired"));
+        }
+        if payload.epoch != self.current_share_epoch(&payload.blob_id)? {
+            return Err(forbidden("This link has been revoked"));
+        }
+        let Some(upload) = self.uploads.get(&payload.blob_id)? else {
+            return Err(not_found("No such file"));
+        };
+        app::stream(&[files::StreamPart {
+            file: upload.file,
+            range: None,
+        }])
+    }
+
     /// A page of the channel, or of one thread (`parentMessage`), counted back
     /// from the END: offset 0 is the newest page. `limit` defaults to, and is
     /// capped at, 1,000. `searchTerm` keeps only messages whose text contains it
@@ -1239,6 +1265,24 @@ impl MeroChat {
             }
         }
         Ok(())
+    }
+
+    /// The payload of a token this app signed for `SHARE_PURPOSE`.
+    fn open_share_token(&self, token: &str) -> app::Result<SharePayload> {
+        let bad = || invalid("This link is not valid");
+        let (body, tag) = token.split_once('.').ok_or_else(bad)?;
+        let (body, tag) = (
+            hex::decode(body).map_err(|_| bad())?,
+            hex::decode(tag).map_err(|_| bad())?,
+        );
+        if !env::verify(&body, &tag)? {
+            return Err(bad());
+        }
+        let payload: SharePayload = serde_json::from_slice(&body).map_err(|_| bad())?;
+        if payload.purpose != SHARE_PURPOSE {
+            return Err(bad());
+        }
+        Ok(payload)
     }
 
     /// Moves on with every bump, of the whole conversation or of the file.

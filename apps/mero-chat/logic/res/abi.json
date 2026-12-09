@@ -236,6 +236,22 @@
       "public": false,
       "returns": "list<UserProfile>"
     },
+    "getShared": {
+      "allowSystem": false,
+      "answersStream": true,
+      "confirm": false,
+      "doc": "The bytes behind a `shareLink` token, as a stream, for anyone who holds\nit. Public: the token is the credential, so it is checked here, not by\nthe node. `Invalid` for a token that is forged, malformed or made for\nsomething else, `Forbidden` once expired or revoked, `NotFound` when the\nfile is gone. A view reads the newest log entry's time, so expiry\nlags on a conversation nobody writes to.",
+      "kind": "view",
+      "params": [
+        [
+          "token",
+          "string"
+        ]
+      ],
+      "public": false,
+      "publicView": true,
+      "returns": null
+    },
     "getUnreadCount": {
       "allowSystem": false,
       "confirm": false,

@@ -26,12 +26,15 @@ crate-type = ["cdylib"]
 calimero-sdk = { git = "https://github.com/calimero-network/core", tag = "1.0.0-rc.43" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+hex = "0.4"
 
 # The harness (`TestApp`, `run_scenario`) and the builder the tests build this
 # crate with, for `cargo test` on the host only.
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 calimero-sdk       = { git = "https://github.com/calimero-network/core", tag = "1.0.0-rc.43", features = ["testing"] }
 calimero-app-build = { git = "https://github.com/calimero-network/core", tag = "1.0.0-rc.43" }
+# Signs the tokens the share tests forge, under the harness's app key.
+sha2 = "0.10"
 # The reference `src/search/fold_table.rs` is checked against: search folds as
 # mero-docs' `foldForSearch` (NFKD). Test-only: its tables are ~130 KB of wasm.
 unicode-normalization = { version = "0.1.25", default-features = false }
