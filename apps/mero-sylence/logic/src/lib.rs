@@ -1920,6 +1920,11 @@ impl Sylence {
 
     /// Stores a batch of segments. Numbers already stored are skipped, so a
     /// batch can be resent safely. The recorder only.
+    ///
+    /// # Arguments
+    /// * `meetingId` - the meeting `startMeeting` returned.
+    /// * `segments` - each `{ seq, startMs, endMs, speaker, name?, text }`;
+    ///   `speaker` is `"you"` (the microphone) or `"others"` (the meeting tab), nothing else.
     pub fn append_segments(
         &mut self,
         meeting_id: String,

@@ -233,7 +233,7 @@
     "appendSegments": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Stores a batch of segments. Numbers already stored are skipped, so a\nbatch can be resent safely. The recorder only.",
+      "doc": "Stores a batch of segments. Numbers already stored are skipped, so a\nbatch can be resent safely. The recorder only.\n\n# Arguments\n* `meetingId` - the meeting `startMeeting` returned.\n* `segments` - each `{ seq, startMs, endMs, speaker, name?, text }`;\n  `speaker` is `\"you\"` (the microphone) or `\"others\"` (the meeting tab), nothing else.",
       "kind": "call",
       "params": [
         [
