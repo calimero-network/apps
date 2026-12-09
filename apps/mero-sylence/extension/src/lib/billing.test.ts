@@ -1,13 +1,29 @@
 import { describe, expect, it, vi } from "vitest";
-import { PREVIEW_PLAN, accountPlan, billingFlag } from "./billing";
+import { PREVIEW_PLAN, accountPlan, buildFlag } from "./billing";
 import { creditsLink } from "./appHost";
 
 const auth = { session: { accountId: "a", sessionToken: "tok", refreshToken: "r", expiresAt: 2e12 }, nodeUrl: "https://node.example" };
 
 describe("plan and Cloud AI credits", () => {
   it("is off unless the build turns it on", () => {
-    expect(billingFlag({})).toBe(false);
-    expect(billingFlag({ VITE_SYLENCE_BILLING: "1" })).toBe(true);
+    expect(buildFlag("VITE_SYLENCE_BILLING", {})).toBe(false);
+    for (const v of ["", "0", "false", "off"]) expect(buildFlag("VITE_SYLENCE_BILLING", { VITE_SYLENCE_BILLING: v })).toBe(false);
+    for (const v of ["1", "true", "ON", " yes "]) expect(buildFlag("VITE_SYLENCE_BILLING", { VITE_SYLENCE_BILLING: v })).toBe(true);
+  });
+
+  it("turns Cloud AI on with VITE_SYLENCE_CLOUD_AI, off by default", async () => {
+    const ready = async (value: string) => {
+      vi.stubEnv("VITE_SYLENCE_CLOUD_AI", value);
+      vi.resetModules();
+      return (await import("./messages")).CLOUD_AI_READY;
+    };
+    try {
+      expect(await ready("")).toBe(false);
+      expect(await ready("1")).toBe(true);
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
   });
 
   it("without a billing API says the preview answer: Free, no credits", async () => {
