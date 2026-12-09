@@ -2596,13 +2596,9 @@ impl Sylence {
     pub fn analyze_with_ai(&mut self, meeting_id: String, model: String) -> app::Result<u32> {
         let row = self.editors(&meeting_id)?;
         let model = cloud_model(&model)?;
-        let page = self.segments.prefix(
-            &[KeyPart::Str(meeting_id.clone())],
-            FindOpts::default().limit(MAX_SEGMENTS),
-        )?;
         let mut people = ai::People::default();
         let mut turns = Vec::new();
-        for (_, seg) in page.items {
+        for (_, seg) in self.meeting_segments(&meeting_id)? {
             let key = ai::speaker_key(&seg.speaker, &seg.name);
             let shown = alias_of(&row.aliases, &key).unwrap_or_else(|| key.clone());
             people.push(&key, &seg.text);
@@ -4117,13 +4113,11 @@ impl Sylence {
         let key = clean("key", &key, MAX_LENS_KEY, true)?;
         let candidate = clean("candidate", &candidate, MAX_ASSIGNEE, true)?;
         let name = clean("name", &name, MAX_ASSIGNEE, false)?;
-        let page = self.segments.prefix(
-            &[KeyPart::Str(meeting_id.clone())],
-            FindOpts::default().limit(MAX_SEGMENTS),
-        )?;
+        let segments = self.meeting_segments(&meeting_id)?;
         // Every line labelled with its role, never the raw speaker label.
         let mut lines = Vec::new();
-        for ((_, seq), seg) in page.items {
+        for (seq, seg) in &segments {
+            let seq = *seq;
             let speaker = ai::speaker_key(&seg.speaker, &seg.name);
             let role = if speaker == candidate {
                 lens::Role::Candidate
@@ -4144,16 +4138,8 @@ impl Sylence {
             }
         }
         let text = ai::fit_lines(&lines, lens::MAX_LENS_TEXT);
-        let starts: std::collections::BTreeMap<u32, u32> = self
-            .segments
-            .prefix(
-                &[KeyPart::Str(meeting_id.clone())],
-                FindOpts::default().limit(MAX_SEGMENTS),
-            )?
-            .items
-            .into_iter()
-            .map(|((_, seq), s)| (seq, s.start_ms))
-            .collect();
+        let starts: std::collections::BTreeMap<u32, u32> =
+            segments.iter().map(|(seq, s)| (*seq, s.start_ms)).collect();
         // The candidate's lines the model is shown: the only ones a quote may come from.
         let refs: Vec<LineRef> = lens::candidate_lines(&text)
             .into_iter()
@@ -4626,6 +4612,20 @@ impl Sylence {
         piece.updated_at = env::time_now();
         let _ = self.pieces.insert(&key, &piece)?;
         Ok(())
+    }
+
+    /// Every line of the meeting, in order: one storage read returns at most [`ROWS`].
+    fn meeting_segments(&self, id: &str) -> app::Result<Vec<(u32, SegmentRow)>> {
+        let mut out = Vec::new();
+        let mut opts = FindOpts::default().limit(ROWS);
+        loop {
+            let page = self.segments.prefix(&[KeyPart::Str(id.to_owned())], opts)?;
+            out.extend(page.items.into_iter().map(|((_, seq), s)| (seq, s)));
+            match page.next {
+                Some(next) => opts = FindOpts::default().limit(ROWS).cursor(next),
+                None => return Ok(out),
+            }
+        }
     }
 
     fn meeting(&self, id: &str) -> app::Result<MeetingRow> {

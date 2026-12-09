@@ -1678,6 +1678,83 @@ fn an_answer_for_a_deleted_meeting_is_reported_not_saved() {
     assert_eq!(common::ai_failures(&t, "bob").len(), 2);
 }
 
+/// What Priya commits to a minute before a long meeting ends.
+const LATE_COMMITMENT: &str = "Priya will send the contract by March 3.";
+
+/// The user message of a chat request.
+fn user_text(request: &Value) -> &str {
+    request["messages"][1]["content"]
+        .as_str()
+        .unwrap_or_default()
+}
+
+/// A model that notes the commitments in each part of a meeting, and writes the action items
+/// from the commitments it was shown.
+fn notes_model(request: &Value) -> common::Answer {
+    let text = user_text(request);
+    let content = if common::instructions(request).contains("You take notes") {
+        let noted: Vec<&str> = text.lines().filter(|l| l.contains("will send")).collect();
+        return Ok(if noted.is_empty() {
+            "- Nothing of substance.".to_owned()
+        } else {
+            noted.join("\n")
+        });
+    } else if common::instructions(request).contains("one participant") {
+        json!({ "tone": "neutral", "profile": "Ran the review.", "emotions": [], "keyPoints": [] })
+    } else if text.contains(LATE_COMMITMENT) {
+        json!({ "summary": "Priya takes the contract.",
+                "actions": [{ "text": "Send the contract", "assignee": "Priya", "due": "March 3" }] })
+    } else {
+        json!({ "summary": "A review.", "actions": [] })
+    };
+    Ok(content.to_string())
+}
+
+/// Hands every request on to Cloud AI and lands its answers until none is left.
+fn settle(t: &mut TestApp, ai: &common::FakeInference, model: fn(&Value) -> common::Answer) {
+    for _ in 0..10 {
+        sent(t.run_started_actions());
+        if ai.queued() == 0 {
+            return;
+        }
+        sent(ai.land(t, model));
+    }
+    panic!("Cloud AI still has requests");
+}
+
+#[test]
+fn every_line_of_a_meeting_is_read_past_one_page_of_storage() {
+    let mut t = app();
+    let ai = common::FakeInference::install(&mut t);
+    let id = start(&mut t, "bob", "Standup");
+    // Short lines: the whole meeting fits one request, past the 1,000 rows one read returns.
+    let segments: Vec<Value> = (0..1_200)
+        .map(|seq| {
+            let (name, text) = if seq == 1_190 {
+                ("Priya", LATE_COMMITMENT.to_owned())
+            } else {
+                ("Tom", format!("Item {seq}."))
+            };
+            let mut s = seg(seq, "others", &text);
+            s["name"] = json!(name);
+            s
+        })
+        .collect();
+    for batch in segments.chunks(100) {
+        append(&mut t, "bob", &id, batch.to_vec());
+    }
+    let queued = call(
+        &mut t,
+        "bob",
+        "analyzeWithAi",
+        json!({ "meetingId": id, "model": MODEL }),
+    );
+    assert_eq!(queued, json!(3), "Tom, Priya and the meeting");
+    settle(&mut t, &ai, notes_model);
+    let actions = view(&mut t, "bob", "listActions", json!({ "meetingId": id }));
+    assert_eq!(actions[0]["assignee"], "Priya", "{actions}");
+}
+
 /// "OggS" and a little more, as base64url: a piece's bytes.
 const PIECE: &str = "T2dnUwACAAAAAAAAAAA";
 
