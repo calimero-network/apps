@@ -315,4 +315,25 @@ with tempfile.TemporaryDirectory() as t:
     r = select(root, "--base", "0" * 40, "--head", "HEAD")
     assert r.returncode != 0, r
 
+    # --staging-pins (components.yml's staging legs): the apps pins/staging/ alone reaches
+    def staging_only(root, base):
+        r = select(root, "--base", base, "--head", "HEAD", "--staging-pins")
+        assert r.returncode == 0, r
+        return json.loads(r.stdout)
+
+    root, base = fresh()
+    commit(root, {"pins/staging/apps/b/logic/Cargo.lock": "b-stg-2\n"})
+    assert staging_only(root, base) == ["b"]
+    root, base = fresh()
+    commit(root, {"pins/staging/pins.toml": staging_pins(over={"Cargo.toml:mero-apps.component-core-tag": "rc.42"})})
+    assert staging_only(root, base) == list(APPS), staging_only(root, base)
+    root, base = fresh()
+    commit(root, {"pins/staging/Cargo.lock": "root-stg-2\n"})
+    assert staging_only(root, base) == []
+    # production-only changes reach no staging-pins app
+    root, base = fresh()
+    commit(root, {"apps/a/logic/Cargo.lock": "a-prod-2\n"})
+    assert staging_only(root, base) == []
+
+
 print("release-select-test: ok")

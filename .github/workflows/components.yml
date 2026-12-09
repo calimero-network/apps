@@ -93,13 +93,40 @@ jobs:
           fi
           echo "scope: $scope"
           # The rust and e2e legs run once per pin set (production = main's
-          # committed pins, staging = pins/staging/ via apply-pins.py), for the
-          # same apps: the ones the PR changes. A PR that adds a dependency
-          # without updating the staging lockfiles goes red on its staging leg.
-          # (scripts/release-select.py was not reused: it needs the base to be
-          # an ancestor and refuses non-component apps, both fatal for a PR.)
-          echo "rust=$(jq -c '[.rust[] as $a | ("production","staging") as $p | {app: $a, pins: $p}]' <<<"$scope")" >> "$GITHUB_OUTPUT"
-          echo "e2e=$(jq -c '[.e2e[] as $e | ("production","staging") as $p | $e + {pins: $p}]' <<<"$scope")" >> "$GITHUB_OUTPUT"
+          # committed pins, staging = pins/staging/ via apply-pins.py).
+          #
+          # The staging axis runs on pull_request and workflow_dispatch ONLY. On a
+          # push to main only production runs: the release run (release.yml)
+          # builds and tests what it publishes, per target, so a second
+          # full-fleet staging pass here would double the cost for nothing.
+          #
+          # Production legs: the apps ci-scope selects (the PR's own changes).
+          # Staging legs: those same apps PLUS the apps pins/staging/ alone
+          # reaches (release-select.py --staging-pins: pins.toml by moved key,
+          # its pnpm-lock by importer, its app lockfiles by app), so a PR that
+          # bumps the staging set builds and tests it, and runs no production leg.
+          # (release-select.py as a whole is not used: it needs the base to be an
+          # ancestor and refuses non-component apps, both fatal for a PR.)
+          extra='[]'
+          if [ "$EVENT" = "pull_request" ]; then
+            if ! extra=$(python3 scripts/release-select.py --base "$BASE" --head HEAD --staging-pins); then
+              echo "::warning::release-select.py --staging-pins failed: covering every app on staging"
+              extra=$(jq -c '.rust' <<<"$(python3 scripts/ci-scope.py components --all)")
+            fi
+          fi
+          if [ "$EVENT" = "push" ]; then sets='["production"]'; else sets='["production","staging"]'; fi
+          jq -c --argjson extra "$extra" --argjson sets "$sets" '
+            . as $in | (.rust + $extra | unique) as $staging_rust
+            | [($sets[] | select(. == "production") | . as $p | $in.rust[] | {app: ., pins: $p})]
+              + [($sets[] | select(. == "staging") | . as $p | $staging_rust[] | {app: ., pins: $p})]
+          ' <<<"$scope" | sed 's/^/rust=/' >> "$GITHUB_OUTPUT"
+          jq -c --argjson extra "$extra" --argjson sets "$sets" '
+            (.e2e | map(.app)) as $have
+            | . as $in
+            | (.e2e + [$extra[] | select(. as $a | $have | index($a) | not) | {app: ., build: false}]) as $staging_e2e
+            | [($sets[] | select(. == "production") | . as $p | $in.e2e[] | . + {pins: $p})]
+              + [($sets[] | select(. == "staging") | . as $p | $staging_e2e[] | . + {pins: $p})]
+          ' <<<"$scope" | sed 's/^/e2e=/' >> "$GITHUB_OUTPUT"
           echo "browser=$(jq -c .browser <<<"$scope")" >> "$GITHUB_OUTPUT"
           echo "cross_app=$(jq -r '.cross_app' <<<"$scope")" >> "$GITHUB_OUTPUT"
           echo "::notice::rust: $(jq -c .rust <<<"$scope") | e2e: $(jq -c '[.e2e[].app]' <<<"$scope") | browser: $(jq -c .browser <<<"$scope") | cross-app: $(jq -r .cross_app <<<"$scope") (core $tag)"
@@ -200,8 +227,16 @@ jobs:
 
       - name: Release build
         run: scripts/component-build.sh "$LOGIC"
+      # res/abi.json is generated from production's pins. A staging leg builds
+      # with the staging core, whose emitter may differ, so it skips this.
       - name: Assert the committed ABI matches the build
+        env:
+          PINS: ${{ matrix.pins }}
         run: |
+          if [ "$PINS" != production ]; then
+            echo "::notice::ABI comparison skipped on the $PINS leg: the committed abi.json comes from production's pins"
+            exit 0
+          fi
           git add --intent-to-add -- "$LOGIC/res/abi.json" 2>/dev/null || true
           if ! git diff --quiet -- "$LOGIC/res/abi.json"; then
             echo "::error::$LOGIC/res/abi.json is stale. Run 'scripts/component-build.sh $LOGIC' (meroctl from scripts/install-meroctl.sh) and commit it."
@@ -248,10 +283,11 @@ jobs:
     needs: [changes, rust]
     # `rust` is skipped when no contract changed (a merod-local or mero-js
     # change), and a skipped `needs:` skips this job unless the `if:` says
-    # otherwise. A failed or cancelled `rust` still stops it.
-    if: >-
-      !cancelled() && needs.changes.outputs.e2e != '[]'
-      && (needs.rust.result == 'success' || needs.rust.result == 'skipped')
+    # otherwise. The pin sets are independent: one set's rust failure (a
+    # `needs` on the whole matrix cannot tell which) must not skip the other
+    # set's e2e, so this runs whatever `rust` did, short of a cancel. A leg
+    # whose own build failed then fails at its artifact download, naming it.
+    if: ${{ !cancelled() && needs.changes.outputs.e2e != '[]' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -344,7 +380,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: merod-local-${{ matrix.app }}-${{ github.sha }}
+          name: merod-local-${{ matrix.app }}-${{ matrix.pins }}-${{ github.sha }}-${{ github.run_attempt }}
           path: .merod-local/merod.log
           if-no-files-found: ignore
           retention-days: 7

@@ -175,6 +175,18 @@ def _try(cmd: list[str], cwd: Path, offline_flag: str) -> tuple[bool, str]:
     return ok, out if ok else _run(cmd, cwd)[1]
 
 
+def _problem(which: str, lock: str, out: str) -> str:
+    """One line per fact. Staging: name the pins/staging/ copy the author must fix."""
+    if which != "staging":
+        return f"{lock}: {out[-600:]}"
+    first = next((ln for ln in out.splitlines() if "error" in ln.lower()), out.strip()[:200])
+    return (
+        f"pins/staging/{lock}: {first.strip()[:300]}\n"
+        f"  fix: in a scratch copy run `python3 scripts/apply-pins.py staging`, refresh the lock there "
+        f"(`cargo update -p <dep>` / `pnpm install`), then copy it back to pins/staging/{lock}"
+    )
+
+
 def check(which: str, root: Path) -> list[str]:
     root = root.resolve()
     problems: list[str] = completeness(root) if which == "staging" else []
@@ -187,7 +199,7 @@ def check(which: str, root: Path) -> list[str]:
             apply_staging(scratch)
         ok, out = _try(["pnpm", "install", "--frozen-lockfile", "--lockfile-only"], scratch, "--offline")
         if not ok:
-            problems.append(f"pnpm-lock.yaml: {out[-600:]}")
+            problems.append(_problem(which, "pnpm-lock.yaml", out))
         for lock in pins.lockfiles(scratch):
             if lock == "Cargo.lock" or not lock.endswith("Cargo.lock"):
                 continue  # root Cargo.lock: virtual manifest, nothing builds from it
@@ -195,7 +207,7 @@ def check(which: str, root: Path) -> list[str]:
             cmd = ["cargo", "metadata", "--locked", "--format-version", "1", "--manifest-path", str(manifest)]
             ok, out = _try(cmd, scratch, "--offline")
             if not ok:
-                problems.append(f"{lock}: {out[-600:]}")
+                problems.append(_problem(which, lock, out))
     return problems
 
 

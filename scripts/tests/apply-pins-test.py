@@ -139,4 +139,16 @@ with tempfile.TemporaryDirectory() as t:
     r = apply(root, "production")
     assert r.returncode == 1 and "git checkout -- " in r.stderr and "apps/a/logic/Cargo.lock" in r.stderr, r
 
+# the --check staging message names the pins/staging/ copy and the fix; production's stays as is
+import importlib.util
+
+_spec = importlib.util.spec_from_file_location("apply_pins", SCRIPT)
+_ap = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_ap)
+_out = "error: the lock file /tmp/x/Cargo.lock needs to be updated but --locked was passed\nIf you want, use --offline"
+_m = _ap._problem("staging", "apps/a/logic/Cargo.lock", _out)
+assert _m.startswith("pins/staging/apps/a/logic/Cargo.lock: error: the lock file"), _m
+assert "--offline" not in _m and "apply-pins.py staging" in _m and "cargo update -p" in _m and "copy it back to pins/staging/apps/a/logic/Cargo.lock" in _m, _m
+assert _ap._problem("production", "apps/a/logic/Cargo.lock", _out).startswith("apps/a/logic/Cargo.lock: error")
+
 print("ok")

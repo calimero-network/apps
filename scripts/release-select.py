@@ -231,6 +231,36 @@ def staging_pin_keys(root: Path, base: str, head: str) -> set[str] | None:
 # ── selection ───────────────────────────────────────────────────────────────
 
 
+def staging_pin_apps(repo: Repo, base: str, head: str, changed: list[str] | None = None) -> set[str]:
+    """The apps whose STAGING build base..head reaches through pins/staging/ alone:
+    pins.toml by the keys that moved, its pnpm-lock.yaml by importer, its
+    apps/<a>/logic/Cargo.lock by app. pins/staging/Cargo.lock reaches no app.
+    components.yml uses this to add legs for a PR that changes only the set."""
+    root = repo.root
+    changed = changed_files(root, base, head) if changed is None else changed
+    apps: set[str] = set()
+    for path in changed:
+        if not path.startswith(STAGING):
+            continue
+        rel = path[len(STAGING):]
+        if rel == "pins.toml":
+            keys = staging_pin_keys(root, base, head)
+            if keys is None:
+                apps |= repo.every
+                continue
+            pnpm_changed = STAGING + PNPM_LOCK in changed
+            for key in keys:
+                reach = repo.pin_key_apps(key)
+                if reach is None:
+                    reach = set() if pnpm_changed else set(repo.every)
+                apps |= reach
+        elif rel == PNPM_LOCK:
+            apps |= repo.pnpm_apps(show(root, base, path), show(root, head, path))
+        elif m := APP_LOCK_RE.match(rel):
+            apps |= {m["app"]} & repo.every
+    return apps
+
+
 def select_diff(repo: Repo, base: str, head: str) -> set[tuple[str, str]]:
     root = repo.root
     changed = changed_files(root, base, head)
@@ -260,27 +290,10 @@ def select_diff(repo: Repo, base: str, head: str) -> set[tuple[str, str]]:
                 apps = set() if pnpm_changed else set(repo.every)
             add(apps, ["production"])
 
+    picked.update((a, "staging") for a in staging_pin_apps(repo, base, head, changed))
+
     for path in changed:
-        if is_pin_file(path):
-            continue
-        if path.startswith(STAGING):
-            rel = path[len(STAGING):]
-            if rel == "pins.toml":
-                keys = staging_pin_keys(root, base, head)
-                if keys is None:
-                    add(repo.every, ["staging"])
-                    continue
-                pnpm_changed = STAGING + PNPM_LOCK in changed
-                for key in keys:
-                    apps = repo.pin_key_apps(key)
-                    if apps is None:
-                        apps = set() if pnpm_changed else set(repo.every)
-                    add(apps, ["staging"])
-            elif rel == PNPM_LOCK:
-                add(repo.pnpm_apps(show(root, base, path), show(root, head, path)), ["staging"])
-            elif m := APP_LOCK_RE.match(rel):
-                add({m["app"]} & repo.every, ["staging"])
-            # pins/staging/Cargo.lock and anything else: no component app reads it.
+        if is_pin_file(path) or path.startswith(STAGING):
             continue
         if path == ROOT_LOCK:
             continue
@@ -314,10 +327,17 @@ def main(argv: list[str]) -> int:
     mode.add_argument("--app", help="one app directory under apps/ (a dispatch)")
     mode.add_argument("--all", action="store_true", help="every app (a dispatch, or no usable base)")
     ap.add_argument("--head", default="HEAD")
+    ap.add_argument("--staging-pins", action="store_true", help="with --base: only the apps pins/staging/ changes reach, as a JSON list (components.yml)")
     ap.add_argument("--root", type=Path, default=Path.cwd())
     args = ap.parse_args(argv)
 
     repo = Repo(args.root.resolve())
+    if args.staging_pins:
+        if not args.base:
+            print("::error::--staging-pins needs --base", file=sys.stderr)
+            return 1
+        print(json.dumps(sorted(staging_pin_apps(repo, args.base, args.head)), separators=(",", ":")))
+        return 0
     try:
         if args.app is not None:
             if args.app not in repo.components:
