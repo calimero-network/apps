@@ -9,6 +9,7 @@
  *
  * The choice is kept per cluster and account in this browser.
  */
+import { CLOUD_AI_MODEL } from "../../../extension/src/lib/notes";
 import { OUT_OF_CREDITS, buildFlag } from "./billing";
 import { scopedKey } from "./workspaceStore";
 
@@ -20,9 +21,8 @@ export type AnalyzeWith = "local" | "cloud";
  */
 export const CLOUD_AI_READY = buildFlag("VITE_SYLENCE_CLOUD_AI");
 
-/** The model Cloud AI is asked for, from the build's `VITE_SYLENCE_AI_MODEL`. */
-export const DEFAULT_AI_MODEL = "Qwen/Qwen3.6-35B-A3B-FP8";
-export const AI_MODEL: string = String(import.meta.env.VITE_SYLENCE_AI_MODEL ?? "").trim() || DEFAULT_AI_MODEL;
+/** The model Cloud AI is asked for: the build's `VITE_SYLENCE_AI_MODEL`, else the extension's. */
+export const AI_MODEL: string = String(import.meta.env.VITE_SYLENCE_AI_MODEL ?? "").trim() || CLOUD_AI_MODEL;
 
 const KEY = "analyze-with";
 

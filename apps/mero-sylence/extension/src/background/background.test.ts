@@ -941,7 +941,7 @@ describe("service worker: when recording goes wrong", () => {
 
     it("asks Cloud AI through the workspace and downloads no model", async () => {
       await recordAndStop();
-      expect(node.aiAsked).toEqual([{ meetingId: "m1", model: "Qwen/Qwen3.6-35B-A3B-FP8" }]);
+      expect(node.aiAsked).toEqual([{ meetingId: "m1", model: "z-ai/glm-5.3-flash" }]);
       expect(h.toOffscreen.map((c) => c.type)).not.toContain("notes");
       expect(status().notesBy).toEqual({ kind: "cloud", queued: 3 });
       expect(node.actions).toEqual([]);

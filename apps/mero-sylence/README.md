@@ -87,7 +87,7 @@ actions reach them), and `forget`s it. Action items already on the meeting are n
 `model` is one of the Cloud AI models in `logic/src/ai.rs` (`CLOUD_MODELS`), all offered by Private
 Inference; Sylence allows them on its endpoint with `setModelsFromUnit` when the workspace is made,
 and again if the endpoint refuses a model. `VITE_SYLENCE_AI_MODEL` names the model (default
-`Qwen/Qwen3.6-35B-A3B-FP8`).
+`z-ai/glm-5.3-flash`).
 
 A request Private Inference refuses (no endpoint linked, `NoAccess`, `OverMonthlyLimit`, ...)
 fails its action (`ActionFailed`); one that fails after it was taken (the provider refused it, it
