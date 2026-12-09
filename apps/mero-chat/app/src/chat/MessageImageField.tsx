@@ -5,6 +5,8 @@ import { downloadBlob } from "../api/meroJsClient";
 import { PhotoProvider, PhotoView } from "react-photo-view";
 import ShareControls from "./ShareControls";
 
+const LOAD_TIMEOUT_MS = 20_000; // a stalled download shows a retry instead of "Loading…" forever
+
 const Column = styled.div`
   display: inline-flex;
   flex-direction: column;
@@ -34,6 +36,8 @@ const StyledImg = styled.img`
 
 const Placeholder = styled.div`
   display: flex;
+  flex-direction: column;
+  gap: 6px;
   align-items: center;
   justify-content: center;
   width: 120px;
@@ -80,6 +84,11 @@ const IconButton = styled.button`
   line-height: 1;
 `;
 
+const RetryButton = styled(IconButton)`
+  color: var(--glass-accent);
+  font-size: 12px;
+`;
+
 const DownloadButton = styled(IconButton)`
   color: var(--glass-accent);
   font-size: 16px;
@@ -92,6 +101,16 @@ const RemoveButton = styled(IconButton)`
   padding: 0 3px;
 `;
 
+function withTimeout<T>(work: Promise<T>, ms: number, onTimeout: () => void): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      onTimeout();
+      reject(new Error("timed out"));
+    }, ms);
+    work.then(resolve, reject).finally(() => clearTimeout(timer));
+  });
+}
+
 export default function MessageImageField({
   file,
   previewUrl,
@@ -103,6 +122,7 @@ export default function MessageImageField({
   const [imageSrc, setImageSrc] = useState<string | undefined>(previewUrl);
   const [isLoading, setIsLoading] = useState(!previewUrl);
   const [hasError, setHasError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [isHovering, setIsHovering] = useState(false);
   const [blockHovering, setBlockHovering] = useState(false);
 
@@ -121,13 +141,16 @@ export default function MessageImageField({
 
   useEffect(() => {
     let objectUrl: string | null = null;
+    let cancelled = false;
+    const abort = new AbortController();
 
     if (!previewUrl && contextId && file.blobId) {
       setIsLoading(true);
       setHasError(false);
 
-      downloadBlob(file.blobId, contextId)
+      withTimeout(downloadBlob(file.blobId, contextId, abort.signal), LOAD_TIMEOUT_MS, () => abort.abort())
         .then((blob) => {
+          if (cancelled) return;
           if (!blob) {
             setHasError(true);
             return;
@@ -136,10 +159,10 @@ export default function MessageImageField({
           setImageSrc(objectUrl);
         })
         .catch(() => {
-          setHasError(true);
+          if (!cancelled) setHasError(true);
         })
         .finally(() => {
-          setIsLoading(false);
+          if (!cancelled) setIsLoading(false);
         });
     } else if (!previewUrl) {
       setIsLoading(false);
@@ -149,11 +172,13 @@ export default function MessageImageField({
     }
 
     return () => {
+      cancelled = true;
+      abort.abort();
       if (!previewUrl && objectUrl) {
         URL.revokeObjectURL(objectUrl);
       }
     };
-  }, [previewUrl, contextId, file.blobId]);
+  }, [previewUrl, contextId, file.blobId, attempt]);
 
   const handleDownload = async (e: React.MouseEvent<HTMLButtonElement>) => {
     e.stopPropagation();
@@ -177,7 +202,14 @@ export default function MessageImageField({
   };
 
   if (hasError) {
-    return <Placeholder>Failed to load image</Placeholder>;
+    return (
+      <Placeholder>
+        Failed to load image
+        <RetryButton type="button" onClick={() => setAttempt((n) => n + 1)}>
+          Retry
+        </RetryButton>
+      </Placeholder>
+    );
   }
 
   if (isLoading && !imageSrc) {
