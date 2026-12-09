@@ -148,6 +148,48 @@ skew; the unread window of the newest 500 messages; the username frozen after th
 first `setProfile`; search pages of 20 by default and 50 at most, stopping after
 2,000 rows or 1 MiB of text) is as in v1.
 
+### Share links
+
+A link lives only while its minter's own counted, visible message carries the file.
+Who can mint: only someone who uploaded the file's bytes (`uploadFile`; everyone who uploads the same bytes is an uploader), and only while one of their own visible messages carries it.
+Each account has its own count of such messages per file (`sender_refs`); another uploader's message gives no claim, so re-uploading someone's bytes without sending them does not allow a link.
+`sendMessage` still shows any file a message names, but counts it only when its sender uploaded it, so naming someone else's file or avatar gives no claim on it.
+An avatar-only upload is never linkable unless its uploader also sends it in a message.
+`shareLink` signs a link to such a file; `getShared` is the one public view, so anyone holding the token reads that file until it expires or is revoked.
+A file sent before counting existed needs to be sent again to be shareable; its first uploader still counts as an uploader.
+A message releases only the files it counted when sent, so naming an id nobody uploaded, or one the sender did not upload, touches nothing when it is deleted.
+A view's clock is the newest applied entry's time, and a 15 minute timer's tick moves it, so an idle conversation expires a link at most 15 minutes late.
+A link dies when:
+
+- its minter's count for the file reaches 0 (they delete or lose their last message carrying it), which ends only that account's links;
+- staff hide or remove one of the minter's messages that names the file (the bar below);
+- its minter is banned, and unbanning does not revive it;
+- its minter leaves the org (read when the link is opened);
+- it expires, or on `revokeShares`.
+
+Who can withdraw: a member withdraws only the links they minted (`revokeShares` with a file); an admin withdraws every link of a file, or of the conversation (`revokeShares` with no file).
+The bar: a staff hide or removal bars the pair (file, sender of that message), even when the sender had already deleted it.
+A barred sender cannot send the file again, share it or set it as their avatar, and their links to it die.
+Other uploaders' own messages and links are unaffected.
+A bar governs sending, avatars and links only: `downloadFile` still serves any member any upload, as before share links existed.
+An admin lifts one pair's bar with `unbarFile(blobId, account)`; the pair's earlier links stay dead, and the sender can mint again while one of their visible messages carries the file.
+A file another member uploaded too cannot be discarded.
+A token is bound to the conversation that minted it (its app id) and `getShared` reads at most 2 KiB of it.
+A guest of the instance (no `env::org_role`) cannot make links, since `getShared` would refuse them.
+Limits to know:
+
+- A token's signed payload names its minter's account id in the clear (hex-encoded JSON), so whoever holds a link can read who made it. Hiding it needs per-link state or a host-side cipher, since `getShared` must recover the minter to check their ban and org membership.
+
+- Restoring a backup from before a revoke brings the revoked links back, the unexpired ones only.
+- The token travels in the URL, so it shows up in logs and browser history until it expires.
+- A stream that already started is not cut when its link is revoked.
+- Org membership is read when a link is opened (`env::org_role`), and leaving the org has no hook: a member who rejoins the org revives their unexpired links. The remedy is an admin's "Revoke all links".
+- Re-adding a member to the org revives their unexpired links, because org membership is read when a link is opened; an admin's revoke-all ends them.
+- Public successes are cached for up to 60 seconds, so a revoke, a ban or a hide reaches a cached reader about a minute late.
+- Expiry stops advancing while no node leads the app, since the clock only moves with the timer or a write.
+- The 15 minute tick is logged, so each chat instance adds 96 entries a day.
+- Liveness follows org membership, not the instance's own grants: a member whose instance grant is removed but who is still in the org keeps their links.
+
 ### What `1.0.0-rc.7` does not have
 
 The pinned core tag predates two features this app used, which landed in core

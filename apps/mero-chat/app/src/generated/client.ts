@@ -88,6 +88,12 @@ export interface SearchPage {
   frontierTimestamp: string | null;
 }
 
+/** The app type `ShareLink`. */
+export interface ShareLink {
+  token: string;
+  expiresAt: string;
+}
+
 /** The app type `UploadResult`. */
 export interface UploadResult {
   blobId: string;
@@ -167,6 +173,11 @@ export interface GetMessagesFromArgs {
   limit?: number | null;
 }
 
+/** The arguments of `getShared`. */
+export interface GetSharedArgs {
+  token: string;
+}
+
 /** The arguments of `markAsRead`. */
 export interface MarkAsReadArgs {
   timestamp: string;
@@ -181,6 +192,11 @@ export interface MarkMessagesAsReadArgs {
 /** The arguments of `messagePosition`. */
 export interface MessagePositionArgs {
   messageId: string;
+}
+
+/** The arguments of `revokeShares`. */
+export interface RevokeSharesArgs {
+  blobId?: string | null;
 }
 
 /** The arguments of `saveDraft`. */
@@ -224,6 +240,18 @@ export interface SetMemberRoleArgs {
 export interface SetProfileArgs {
   username: string;
   avatar?: string | null;
+}
+
+/** The arguments of `shareLink`. */
+export interface ShareLinkArgs {
+  blobId: string;
+  ttlSecs?: string | null;
+}
+
+/** The arguments of `unbarFile`. */
+export interface UnbarFileArgs {
+  blobId: string;
+  account: string;
 }
 
 /** The arguments of `updateInfo`. */
@@ -445,6 +473,8 @@ export interface MeroChatApi {
   getMessagesFrom(args: GetMessagesFromArgs, options?: ViewOptions): Promise<FullMessageResponse>;
   /** view `getProfiles`. */
   getProfiles(options?: ViewOptions): Promise<UserProfile[]>;
+  /** view `getShared`; answers a stream read from the public route, whole and unverified. */
+  getShared(args: GetSharedArgs, options?: StreamOptions): Promise<Blob>;
   /** view `getUnreadCount`. */
   getUnreadCount(options?: ViewOptions): Promise<number>;
   /** view `getUnreadMentions`. */
@@ -457,6 +487,8 @@ export interface MeroChatApi {
   markMessagesAsRead(args: MarkMessagesAsReadArgs, options?: ViewOptions): Promise<string>;
   /** view `messagePosition`. */
   messagePosition(args: MessagePositionArgs, options?: ViewOptions): Promise<string | null>;
+  /** call `revokeShares`. */
+  revokeShares(args: RevokeSharesArgs, options?: CallOptions): Promise<null>;
   /** call `saveDraft`. */
   saveDraft(args: SaveDraftArgs, options?: CallOptions): Promise<null>;
   /** view `searchMessages`. */
@@ -469,6 +501,10 @@ export interface MeroChatApi {
   setMemberRole(args: SetMemberRoleArgs, options?: CallOptions): Promise<string>;
   /** call `setProfile`. */
   setProfile(args: SetProfileArgs, options?: CallOptions): Promise<string>;
+  /** call `shareLink`. */
+  shareLink(args: ShareLinkArgs, options?: CallOptions): Promise<ShareLink>;
+  /** call `unbarFile`. */
+  unbarFile(args: UnbarFileArgs, options?: CallOptions): Promise<null>;
   /** call `updateInfo`. */
   updateInfo(args: UpdateInfoArgs, options?: CallOptions): Promise<string>;
   /** call `updateReaction`. */
@@ -520,6 +556,8 @@ export interface MeroChatRawApi {
   markMessagesAsRead(args: MarkMessagesAsReadArgs, options?: ViewOptions): Promise<ViewAnswer<string>>;
   /** view `messagePosition`. */
   messagePosition(args: MessagePositionArgs, options?: ViewOptions): Promise<ViewAnswer<string | null>>;
+  /** call `revokeShares`. */
+  revokeShares(args: RevokeSharesArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `saveDraft`. */
   saveDraft(args: SaveDraftArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** view `searchMessages`. */
@@ -532,6 +570,10 @@ export interface MeroChatRawApi {
   setMemberRole(args: SetMemberRoleArgs, options?: CallOptions): Promise<CallAnswer<string>>;
   /** call `setProfile`. */
   setProfile(args: SetProfileArgs, options?: CallOptions): Promise<CallAnswer<string>>;
+  /** call `shareLink`. */
+  shareLink(args: ShareLinkArgs, options?: CallOptions): Promise<CallAnswer<ShareLink>>;
+  /** call `unbarFile`. */
+  unbarFile(args: UnbarFileArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `updateInfo`. */
   updateInfo(args: UpdateInfoArgs, options?: CallOptions): Promise<CallAnswer<string>>;
   /** call `updateReaction`. */
@@ -575,12 +617,15 @@ export class MeroChatClient<T extends AppCallTransport = AppTransport> implement
       markAsRead: (args, options = {}) => this.#call<string>('markAsRead', args, options),
       markMessagesAsRead: (args, options = {}) => this.#view<string>('markMessagesAsRead', args, options),
       messagePosition: (args, options = {}) => this.#view<string | null>('messagePosition', args, options),
+      revokeShares: (args, options = {}) => this.#call<null>('revokeShares', args, options),
       saveDraft: (args, options = {}) => this.#call<null>('saveDraft', args, options),
       searchMessages: (args, options = {}) => this.#view<SearchPage>('searchMessages', args, options),
       searchMessagesScan: (args, options = {}) => this.#view<SearchPage>('searchMessagesScan', args, options),
       sendMessage: (args, options = {}) => this.#call<MessageView>('sendMessage', args, options),
       setMemberRole: (args, options = {}) => this.#call<string>('setMemberRole', args, options),
       setProfile: (args, options = {}) => this.#call<string>('setProfile', args, options),
+      shareLink: (args, options = {}) => this.#call<ShareLink>('shareLink', args, options),
+      unbarFile: (args, options = {}) => this.#call<null>('unbarFile', args, options),
       updateInfo: (args, options = {}) => this.#call<string>('updateInfo', args, options),
       updateReaction: (args, options = {}) => this.#call<string>('updateReaction', args, options),
     };
@@ -705,6 +750,10 @@ export class MeroChatClient<T extends AppCallTransport = AppTransport> implement
     return (await this.#view<UserProfile[]>('getProfiles', {}, options)).result;
   }
 
+  /** view `getShared`; answers a stream read from the public route, whole and unverified. */
+  async getShared(this: MeroChatClient<AppBytesTransport>, args: GetSharedArgs, options: StreamOptions = {}): Promise<Blob> {
+    return this.#publicRead('getShared', args, options);
+  }
   /** view `getUnreadCount`. */
   async getUnreadCount(options: ViewOptions = {}): Promise<number> {
     return (await this.#view<number>('getUnreadCount', {}, options)).result;
@@ -735,6 +784,11 @@ export class MeroChatClient<T extends AppCallTransport = AppTransport> implement
     return (await this.#view<string | null>('messagePosition', args, options)).result;
   }
 
+  /** call `revokeShares`. */
+  async revokeShares(args: RevokeSharesArgs, options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('revokeShares', args, options)).result;
+  }
+
   /** call `saveDraft`. */
   async saveDraft(args: SaveDraftArgs, options: CallOptions = {}): Promise<null> {
     return (await this.#call<null>('saveDraft', args, options)).result;
@@ -763,6 +817,16 @@ export class MeroChatClient<T extends AppCallTransport = AppTransport> implement
   /** call `setProfile`. */
   async setProfile(args: SetProfileArgs, options: CallOptions = {}): Promise<string> {
     return (await this.#call<string>('setProfile', args, options)).result;
+  }
+
+  /** call `shareLink`. */
+  async shareLink(args: ShareLinkArgs, options: CallOptions = {}): Promise<ShareLink> {
+    return (await this.#call<ShareLink>('shareLink', args, options)).result;
+  }
+
+  /** call `unbarFile`. */
+  async unbarFile(args: UnbarFileArgs, options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('unbarFile', args, options)).result;
   }
 
   /** call `updateInfo`. */

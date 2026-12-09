@@ -71,14 +71,55 @@ export async function uploadBlob(
 }
 
 /** A file of the app instance `contextId` (`downloadFile`), as a `Blob` (for object URLs). */
-export async function downloadBlob(blobId: string, contextId: string): Promise<Blob> {
+export async function downloadBlob(blobId: string, contextId: string, signal?: AbortSignal): Promise<Blob> {
   const app = requireApp(contextId, "downloadBlob");
   const id = toBlobIdHex(blobId);
   if (!id) throw new Error(`Not a usable blob id: ${blobId}`);
   try {
     const parts: BlobPart[] = [];
-    for await (const chunk of files(app).downloadFile({ blobId: id })) parts.push(chunk as BlobPart);
+    for await (const chunk of files(app).downloadFile({ blobId: id }, signal ? { signal } : {})) parts.push(chunk as BlobPart);
     return new Blob(parts);
+  } finally {
+    after();
+  }
+}
+
+/** The public route a `getShared` token is read on: the token travels in the query string. */
+export function shareUrl(nodeUrl: string, app: string, token: string): string {
+  const args = encodeURIComponent(JSON.stringify({ token }));
+  return `${nodeUrl.replace(/\/+$/, "")}/apps/${encodeURIComponent(app)}/public/getShared?args=${args}`;
+}
+
+/** A short-lived public link to a file of `contextId` (`shareLink`); `expiresAt` is in seconds. */
+export async function shareFile(blobId: string, contextId: string): Promise<{ url: string; expiresAt: number }> {
+  const app = requireApp(contextId, "shareFile");
+  const id = toBlobIdHex(blobId);
+  if (!id) throw new Error(`Not a usable blob id: ${blobId}`);
+  try {
+    const link = await files(app).shareLink({ blobId: id });
+    return { url: shareUrl(getClient().nodeUrl, app, link.token), expiresAt: Number(link.expiresAt) };
+  } finally {
+    after();
+  }
+}
+
+/** Withdraws the caller's links to a file of `contextId`, or every link of it for an admin (`revokeShares`). */
+export async function revokeFileShares(blobId: string, contextId: string): Promise<void> {
+  const app = requireApp(contextId, "revokeFileShares");
+  const id = toBlobIdHex(blobId);
+  if (!id) throw new Error(`Not a usable blob id: ${blobId}`);
+  try {
+    await files(app).revokeShares({ blobId: id });
+  } finally {
+    after();
+  }
+}
+
+/** Withdraws every share link of the conversation `contextId` (`revokeShares` with no file); admins only. */
+export async function revokeAllShares(contextId: string): Promise<void> {
+  const app = requireApp(contextId, "revokeAllShares");
+  try {
+    await files(app).revokeShares({ blobId: null });
   } finally {
     after();
   }

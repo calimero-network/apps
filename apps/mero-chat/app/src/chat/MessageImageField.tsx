@@ -3,11 +3,21 @@ import { styled } from "styled-components";
 import type { FileObject } from "../types/Common";
 import { downloadBlob } from "../api/meroJsClient";
 import { PhotoProvider, PhotoView } from "react-photo-view";
+import ShareControls from "./ShareControls";
+
+const LOAD_TIMEOUT_MS = 20_000; // a stalled download shows a retry instead of "Loading…" forever
+
+const Column = styled.div`
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  max-width: 220px;
+  margin: 4px 8px 4px 0;
+`;
 
 const ImageWrapper = styled.div<{ $size: number }>`
   position: relative;
   display: inline-flex;
-  margin: 4px 8px 4px 0;
   border-radius: 10px;
   overflow: hidden;
   width: ${({ $size }) => $size}px;
@@ -26,6 +36,8 @@ const StyledImg = styled.img`
 
 const Placeholder = styled.div`
   display: flex;
+  flex-direction: column;
+  gap: 6px;
   align-items: center;
   justify-content: center;
   width: 120px;
@@ -72,6 +84,11 @@ const IconButton = styled.button`
   line-height: 1;
 `;
 
+const RetryButton = styled(IconButton)`
+  color: var(--glass-accent);
+  font-size: 12px;
+`;
+
 const DownloadButton = styled(IconButton)`
   color: var(--glass-accent);
   font-size: 16px;
@@ -84,6 +101,16 @@ const RemoveButton = styled(IconButton)`
   padding: 0 3px;
 `;
 
+function withTimeout<T>(work: Promise<T>, ms: number, onTimeout: () => void): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      onTimeout();
+      reject(new Error("timed out"));
+    }, ms);
+    work.then(resolve, reject).finally(() => clearTimeout(timer));
+  });
+}
+
 export default function MessageImageField({
   file,
   previewUrl,
@@ -95,6 +122,7 @@ export default function MessageImageField({
   const [imageSrc, setImageSrc] = useState<string | undefined>(previewUrl);
   const [isLoading, setIsLoading] = useState(!previewUrl);
   const [hasError, setHasError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [isHovering, setIsHovering] = useState(false);
   const [blockHovering, setBlockHovering] = useState(false);
 
@@ -113,13 +141,16 @@ export default function MessageImageField({
 
   useEffect(() => {
     let objectUrl: string | null = null;
+    let cancelled = false;
+    const abort = new AbortController();
 
     if (!previewUrl && contextId && file.blobId) {
       setIsLoading(true);
       setHasError(false);
 
-      downloadBlob(file.blobId, contextId)
+      withTimeout(downloadBlob(file.blobId, contextId, abort.signal), LOAD_TIMEOUT_MS, () => abort.abort())
         .then((blob) => {
+          if (cancelled) return;
           if (!blob) {
             setHasError(true);
             return;
@@ -128,10 +159,10 @@ export default function MessageImageField({
           setImageSrc(objectUrl);
         })
         .catch(() => {
-          setHasError(true);
+          if (!cancelled) setHasError(true);
         })
         .finally(() => {
-          setIsLoading(false);
+          if (!cancelled) setIsLoading(false);
         });
     } else if (!previewUrl) {
       setIsLoading(false);
@@ -141,11 +172,13 @@ export default function MessageImageField({
     }
 
     return () => {
+      cancelled = true;
+      abort.abort();
       if (!previewUrl && objectUrl) {
         URL.revokeObjectURL(objectUrl);
       }
     };
-  }, [previewUrl, contextId, file.blobId]);
+  }, [previewUrl, contextId, file.blobId, attempt]);
 
   const handleDownload = async (e: React.MouseEvent<HTMLButtonElement>) => {
     e.stopPropagation();
@@ -169,7 +202,14 @@ export default function MessageImageField({
   };
 
   if (hasError) {
-    return <Placeholder>Failed to load image</Placeholder>;
+    return (
+      <Placeholder>
+        Failed to load image
+        <RetryButton type="button" onClick={() => setAttempt((n) => n + 1)}>
+          Retry
+        </RetryButton>
+      </Placeholder>
+    );
   }
 
   if (isLoading && !imageSrc) {
@@ -181,78 +221,86 @@ export default function MessageImageField({
   }
 
   return (
-    <PhotoProvider>
-      <ImageWrapper
-        $size={containerSize}
-        onMouseEnter={() => {
-          if (!blockHovering) {
-            setIsHovering(true);
-          }
-        }}
-        onMouseLeave={() => {
-          if (!blockHovering) {
-            setIsHovering(false);
-          }
-        }}
-      >
-        <PhotoView src={imageSrc}>
-          <div>
-            <StyledImg src={imageSrc} alt={file.name || "attachment"} />
-            {!isInput && isHovering && (
-              <HoverContainer>
-                <DownloadButton
-                  aria-label="Download attachment"
-                  onClick={handleDownload}
-                >
-                  <svg
-                    width="16"
-                    height="16"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    xmlns="http://www.w3.org/2000/svg"
+    <Column>
+      <PhotoProvider>
+        <ImageWrapper
+          $size={containerSize}
+          onMouseEnter={() => {
+            if (!blockHovering) {
+              setIsHovering(true);
+            }
+          }}
+          onMouseLeave={() => {
+            if (!blockHovering) {
+              setIsHovering(false);
+            }
+          }}
+        >
+          <PhotoView src={imageSrc}>
+            <div>
+              <StyledImg src={imageSrc} alt={file.name || "attachment"} />
+              {!isInput && isHovering && (
+                <HoverContainer>
+                  <DownloadButton
+                    aria-label="Download attachment"
+                    onClick={handleDownload}
                   >
-                    <path
-                      d="M12 4v10m0 0 4-4m-4 4-4-4"
-                      stroke="currentColor"
-                      strokeWidth="1.5"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                    <path
-                      d="M5 18h14"
-                      stroke="currentColor"
-                      strokeWidth="1.5"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  </svg>
-                </DownloadButton>
-              </HoverContainer>
-            )}
-            {isInput && isHovering && (
-              <HoverContainerRemove>
-                <RemoveButton aria-label="Remove attachment" onClick={onRemove}>
-                  <svg
-                    width="14"
-                    height="14"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    xmlns="http://www.w3.org/2000/svg"
+                    <svg
+                      width="16"
+                      height="16"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      xmlns="http://www.w3.org/2000/svg"
+                    >
+                      <path
+                        d="M12 4v10m0 0 4-4m-4 4-4-4"
+                        stroke="currentColor"
+                        strokeWidth="1.5"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                      <path
+                        d="M5 18h14"
+                        stroke="currentColor"
+                        strokeWidth="1.5"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                  </DownloadButton>
+                </HoverContainer>
+              )}
+              {isInput && isHovering && (
+                <HoverContainerRemove>
+                  <RemoveButton
+                    aria-label="Remove attachment"
+                    onClick={onRemove}
                   >
-                    <path
-                      d="M6 18L18 6M6 6l12 12"
-                      stroke="currentColor"
-                      strokeWidth="1.5"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  </svg>
-                </RemoveButton>
-              </HoverContainerRemove>
-            )}
-          </div>
-        </PhotoView>
-      </ImageWrapper>
-    </PhotoProvider>
+                    <svg
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      xmlns="http://www.w3.org/2000/svg"
+                    >
+                      <path
+                        d="M6 18L18 6M6 6l12 12"
+                        stroke="currentColor"
+                        strokeWidth="1.5"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                  </RemoveButton>
+                </HoverContainerRemove>
+              )}
+            </div>
+          </PhotoView>
+        </ImageWrapper>
+      </PhotoProvider>
+      {!isInput && contextId && file.blobId && (
+        <ShareControls blobId={file.blobId} contextId={contextId} compact />
+      )}
+    </Column>
   );
 }

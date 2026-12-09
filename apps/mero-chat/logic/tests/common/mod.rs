@@ -2,8 +2,10 @@
 
 #![allow(dead_code)]
 
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::process::{Command, Stdio};
+use std::sync::{Mutex, OnceLock};
 
 use calimero_app_build::build_component;
 use calimero_sdk::testing::{Org, TestApp};
@@ -23,6 +25,49 @@ pub fn component() -> &'static [u8] {
             .unwrap_or_else(|e| panic!("build {}: {e}", dir.display()))
             .component
     })
+}
+
+/// This crate as `rev` built it, for tests that start on the state an earlier version wrote.
+pub fn component_at(rev: &str) -> Vec<u8> {
+    static EXTRACT: Mutex<()> = Mutex::new(());
+    let _held = EXTRACT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("legacy-{rev}"));
+    if !dir.join("Cargo.toml").exists() {
+        // Extract beside it and rename into place, so parallel test processes never share a half-written tree.
+        let tmp = dir.with_extension(format!("tmp-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).expect("legacy dir");
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let archive = Command::new("git")
+            .args(["archive", rev, "--", "."])
+            .current_dir(repo)
+            .output()
+            .expect("git archive");
+        assert!(
+            archive.status.success(),
+            "git archive {rev}: needs full history"
+        );
+        let mut tar = Command::new("tar")
+            .args(["-x", "-C"])
+            .arg(&tmp)
+            .stdin(Stdio::piped())
+            .spawn()
+            .expect("tar");
+        tar.stdin
+            .take()
+            .expect("stdin")
+            .write_all(&archive.stdout)
+            .expect("pipe");
+        assert!(tar.wait().expect("tar").success());
+        // Another process may have won the rename; its tree is the same.
+        if std::fs::rename(&tmp, &dir).is_err() {
+            let _ = std::fs::remove_dir_all(&tmp);
+        }
+    }
+    let target = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("legacy-guests");
+    build_component(&dir, &target)
+        .unwrap_or_else(|e| panic!("build {rev}: {e}"))
+        .component
 }
 
 /// The app in an org with these accounts besides the owner.

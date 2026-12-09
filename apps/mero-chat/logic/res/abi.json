@@ -37,6 +37,16 @@
     }
   },
   "methods": {
+    "advanceClock": {
+      "allowSystem": true,
+      "confirm": false,
+      "doc": "Logged and stamped by the leader on every tick, so it moves a view's clock without\nwriting. The interval bounds that lateness (the attribute takes only a literal).",
+      "every": "15m",
+      "kind": "timer",
+      "params": [],
+      "public": false,
+      "returns": null
+    },
     "deleteDraft": {
       "allowSystem": false,
       "confirm": false,
@@ -72,7 +82,7 @@
     "discardUpload": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Forgets a file the caller uploaded and no message or profile names yet\n(an attachment taken off before sending), so the node collects its\nbytes. Answers whether it was forgotten; anything else is kept.",
+      "doc": "Forgets a file the caller uploaded and no message or profile names yet\n(an attachment taken off before sending), so the node collects its\nbytes. Answers whether it was forgotten; anything else is kept, a file\nanother member uploaded too among it.",
       "kind": "call",
       "params": [
         [
@@ -236,6 +246,22 @@
       "public": false,
       "returns": "list<UserProfile>"
     },
+    "getShared": {
+      "allowSystem": false,
+      "answersStream": true,
+      "confirm": false,
+      "doc": "The bytes behind a `shareLink` token, as a stream, for anyone who holds\nit. Public: the token is the credential, so it is checked here, not by\nthe node. `Invalid` for a token that is forged, malformed or made for\nsomething else, `Forbidden` once expired or revoked, `NotFound` when the\nfile is gone or no visible message carries it, and `Forbidden` once the\nminter is banned or has left the org. A view reads the newest log entry's\ntime, which the clock timer moves every 15 minutes, so an idle\nconversation expires a link at most 15 minutes late.",
+      "kind": "view",
+      "params": [
+        [
+          "token",
+          "string"
+        ]
+      ],
+      "public": false,
+      "publicView": true,
+      "returns": null
+    },
     "getUnreadCount": {
       "allowSystem": false,
       "confirm": false,
@@ -335,6 +361,20 @@
       "public": false,
       "returns": "option<u64>"
     },
+    "revokeShares": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Withdraws the share links of file `blobId`, or of every file when it is\nnull. A member withdraws only the links they made; an admin withdraws\nevery link of the file, and only an admin may withdraw every file's\n(`Forbidden`). Links minted afterwards are unaffected.",
+      "kind": "call",
+      "params": [
+        [
+          "blobId",
+          "option<string>"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
     "saveDraft": {
       "allowSystem": false,
       "confirm": false,
@@ -400,7 +440,7 @@
     "sendMessage": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Sends a message as the caller: top-level, or a reply to the top-level\nmessage `parentMessage`. `timestamp` is the client's clock in seconds, at\nmost `MAX_CLOCK_SKEW_SECS` ahead of the log's. Attachments name blobs\nuploaded to this app. Emits `MessageSent` or `MessageSentThread`.",
+      "doc": "Sends a message as the caller: top-level, or a reply to the top-level\nmessage `parentMessage`. `timestamp` is the client's clock in seconds, at\nmost `MAX_CLOCK_SKEW_SECS` ahead of the log's. Attachments name blobs\nuploaded to this app; a file counts toward share links only when the\nsender uploaded it, and shows either way. Emits `MessageSent` or\n`MessageSentThread`.",
       "kind": "call",
       "params": [
         [
@@ -471,6 +511,42 @@
       "public": false,
       "returns": "string"
     },
+    "shareLink": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "A link anyone holding it can read file `blobId` through while the\ndeployer allows public file links. Lasts `ttlSecs` seconds (default one\nday, at most seven). Only someone who uploaded the file can make one, and\nonly while one of their own visible messages carries it. `NotFound` for a\nfile this conversation does not hold or none of the caller's messages\ncarries, `Forbidden` for a file a moderator barred for the caller, a\ncaller who did not upload it and a guest of the instance (whose links\n`getShared` would refuse), `Banned` for a banned member.",
+      "kind": "call",
+      "params": [
+        [
+          "blobId",
+          "string"
+        ],
+        [
+          "ttlSecs",
+          "option<u64>"
+        ]
+      ],
+      "public": false,
+      "returns": "ShareLink"
+    },
+    "unbarFile": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Lifts the bar a staff hide or removal put on file `blobId` for `account`, so a mistaken\nhide is not permanent: they can send and link it again, but links made before stay dead.\nAdmin only (`Forbidden`); `NotFound` for a pair that is not barred.",
+      "kind": "call",
+      "params": [
+        [
+          "blobId",
+          "string"
+        ],
+        [
+          "account",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
     "updateInfo": {
       "allowSystem": false,
       "confirm": false,
@@ -515,7 +591,7 @@
       "acceptsBody": true,
       "allowSystem": false,
       "confirm": false,
-      "doc": "Keeps this call's byte body (at most 16 MiB) as a file of the\nconversation, for an attachment or an avatar; answers its id, which\n`sendMessage` and `setProfile` then name. Sending the same bytes again\nanswers the same id. A banned member is refused (`Banned`).",
+      "doc": "Keeps this call's byte body (at most 16 MiB) as a file of the\nconversation, for an attachment or an avatar; answers its id, which\n`sendMessage` and `setProfile` then name. Sending the same bytes again\nanswers the same id, and every sender is an uploader of it. A banned\nmember is refused (`Banned`).",
       "kind": "call",
       "params": [],
       "public": false,
@@ -525,36 +601,50 @@
   "state": {
     "fields": {
       "admins": "set",
+      "banEpochs": "unorderedMap",
       "banned": "set",
+      "barred": "set",
+      "blobShareEpochs": "unorderedMap",
       "drafts": "unorderedMap",
       "founding": "cell",
       "hidden": "set",
       "info": "cell",
       "messageIds": "unorderedMap",
       "messages": "vector",
+      "minterEpochs": "unorderedMap",
       "mods": "set",
       "profiles": "unorderedMap",
       "reactions": "set",
       "readReceipts": "perUser",
+      "senderRefs": "unorderedMap",
+      "shareEpoch": "cell",
       "threadStats": "unorderedMap",
       "threads": "unorderedMap",
+      "uploaders": "set",
       "uploads": "unorderedMap"
     },
     "search": {
       "admins": [],
+      "banEpochs": [],
       "banned": [],
+      "barred": [],
+      "blobShareEpochs": [],
       "drafts": [],
       "founding": [],
       "hidden": [],
       "info": [],
       "messageIds": [],
       "messages": [],
+      "minterEpochs": [],
       "mods": [],
       "profiles": [],
       "reactions": [],
       "readReceipts": [],
+      "senderRefs": [],
+      "shareEpoch": [],
       "threadStats": [],
       "threads": [],
+      "uploaders": [],
       "uploads": []
     },
     "version": 1
@@ -795,6 +885,19 @@
         [
           "frontierTimestamp",
           "option<u64>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "ShareLink": {
+      "fields": [
+        [
+          "token",
+          "string"
+        ],
+        [
+          "expiresAt",
+          "u64"
         ]
       ],
       "kind": "record"

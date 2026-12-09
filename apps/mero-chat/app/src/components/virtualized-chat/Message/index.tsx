@@ -699,6 +699,7 @@ const Message = (props: MessageProps) => {
                   key={key}
                   file={file}
                   truncate={false}
+                  contextId={props.contextId}
                   onDownload={() => handleFileDownload(attachment)}
                 />
               ))}
