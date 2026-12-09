@@ -4,20 +4,19 @@
 //! (`app/src/utils/rank.ts`) and the MCP server (`mcp/src/rank.ts`): the
 //! contract only needs it to append, clients compute "between".
 
-use board_types::Error;
-
 pub const DIGITS: &[u8; 36] = b"0123456789abcdefghijklmnopqrstuvwxyz";
 
-/// Non-empty, only `0-9a-z`, no trailing `0`.
-pub fn validate_rank(rank: &str) -> Result<(), Error> {
+/// Non-empty, only `0-9a-z`, no trailing `0`. The error is the message the
+/// contract's `Invalid` carries.
+pub fn validate_rank(rank: &str) -> Result<(), &'static str> {
     if rank.is_empty() {
-        return Err(Error::Invalid("rank must not be empty".into()));
+        return Err("rank must not be empty");
     }
     if !rank.bytes().all(|b| DIGITS.contains(&b)) {
-        return Err(Error::Invalid("rank must use only 0-9a-z".into()));
+        return Err("rank must use only 0-9a-z");
     }
     if rank.ends_with('0') {
-        return Err(Error::Invalid("rank must not end in 0".into()));
+        return Err("rank must not end in 0");
     }
     Ok(())
 }

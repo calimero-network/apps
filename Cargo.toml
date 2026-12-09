@@ -59,6 +59,7 @@ exclude = [
   "apps/mero-sylence/logic",
   "apps/mero-updates/logic",
   "apps/mero-issue-tracker/logic",
+  "apps/mero-board/logic",
   "apps/mero-pixart/logic",
   "apps/mero-models/logic",
   "apps/mero-design/logic",

@@ -1,0 +1,316 @@
+[
+ {
+  "as": "gus",
+  "op": "call",
+  "method": "createBoard",
+  "args": {
+   "name": "Guest board"
+  },
+  "save": "gboard"
+ },
+ {
+  "as": "gus",
+  "op": "call",
+  "method": "createList",
+  "args": {
+   "boardId": "$gboard",
+   "name": "Todo"
+  },
+  "save": "glist"
+ },
+ {
+  "as": "gus",
+  "op": "call",
+  "method": "createCard",
+  "args": {
+   "boardId": "$gboard",
+   "listId": "$glist",
+   "title": "Guest card"
+  },
+  "save": "gcard"
+ },
+ {
+  "as": "bob",
+  "op": "call",
+  "method": "deleteCard",
+  "args": {
+   "cardId": "$gcard"
+  },
+  "expect": {
+   "error": "Forbidden",
+   "fields": {
+    "message": "only the creator may delete this card"
+   }
+  }
+ },
+ {
+  "as": "ada",
+  "op": "call",
+  "method": "deleteCard",
+  "args": {
+   "cardId": "$gcard"
+  },
+  "expect": {
+   "error": "Forbidden",
+   "fields": {
+    "message": "only the creator may delete this card"
+   }
+  }
+ },
+ {
+  "as": "owner",
+  "op": "call",
+  "method": "deleteCard",
+  "args": {
+   "cardId": "$gcard"
+  },
+  "expect": {
+   "error": "Forbidden",
+   "fields": {
+    "message": "only the creator may delete this card"
+   }
+  }
+ },
+ {
+  "as": "bob",
+  "op": "call",
+  "method": "deleteBoard",
+  "args": {
+   "boardId": "$gboard"
+  },
+  "expect": {
+   "error": "Forbidden",
+   "fields": {
+    "message": "only the creator may delete this board"
+   }
+  }
+ },
+ {
+  "as": "owner",
+  "op": "call",
+  "method": "deleteBoard",
+  "args": {
+   "boardId": "$gboard"
+  },
+  "expect": {
+   "error": "Forbidden",
+   "fields": {
+    "message": "only the creator may delete this board"
+   }
+  }
+ },
+ {
+  "as": "bob",
+  "op": "call",
+  "method": "setCardTitle",
+  "args": {
+   "cardId": "$gcard",
+   "title": "Triaged by bob"
+  },
+  "expect": {
+   "ok": null
+  }
+ },
+ {
+  "as": "ada",
+  "op": "call",
+  "method": "setCardAssignee",
+  "args": {
+   "cardId": "$gcard",
+   "assignee": "@bob"
+  },
+  "expect": {
+   "ok": null
+  }
+ },
+ {
+  "as": "owner",
+  "op": "call",
+  "method": "addLabel",
+  "args": {
+   "cardId": "$gcard",
+   "label": "triaged"
+  },
+  "expect": {
+   "ok": null
+  }
+ },
+ {
+  "as": "bob",
+  "op": "call",
+  "method": "renameBoard",
+  "args": {
+   "boardId": "$gboard",
+   "name": "Renamed by bob"
+  },
+  "expect": {
+   "ok": null
+  }
+ },
+ {
+  "as": "bob",
+  "op": "call",
+  "method": "addComment",
+  "args": {
+   "cardId": "$gcard",
+   "body": "bob's note"
+  },
+  "save": "note"
+ },
+ {
+  "as": "gus",
+  "op": "call",
+  "method": "editComment",
+  "args": {
+   "commentId": "$note",
+   "body": "rewritten"
+  },
+  "expect": {
+   "error": "Forbidden",
+   "fields": {
+    "message": "only the author may edit this comment"
+   }
+  }
+ },
+ {
+  "as": "owner",
+  "op": "call",
+  "method": "deleteComment",
+  "args": {
+   "commentId": "$note"
+  },
+  "expect": {
+   "error": "Forbidden",
+   "fields": {
+    "message": "only the author may delete this comment"
+   }
+  }
+ },
+ {
+  "as": "bob",
+  "op": "call",
+  "method": "editComment",
+  "args": {
+   "commentId": "$note",
+   "body": "bob's note, edited"
+  },
+  "expect": {
+   "ok": null
+  }
+ },
+ {
+  "as": "mallory",
+  "op": "view",
+  "method": "getCard",
+  "args": {
+   "cardId": "$gcard"
+  },
+  "expect": {
+   "refused": "NOT_FOUND"
+  }
+ },
+ {
+  "as": "mallory",
+  "op": "call",
+  "method": "deleteCard",
+  "args": {
+   "cardId": "$gcard"
+  },
+  "expect": {
+   "refused": "NOT_FOUND"
+  }
+ },
+ {
+  "as": "mallory",
+  "op": "call",
+  "method": "createBoard",
+  "args": {
+   "name": "x"
+  },
+  "expect": {
+   "refused": "NOT_FOUND"
+  }
+ },
+ {
+  "as": "@anonymous",
+  "op": "view",
+  "method": "listBoards",
+  "args": {
+   "includeArchived": true
+  },
+  "expect": {
+   "refused": "UNAUTHENTICATED"
+  }
+ },
+ {
+  "as": "@anonymous",
+  "op": "call",
+  "method": "createBoard",
+  "args": {
+   "name": "x"
+  },
+  "expect": {
+   "refused": "UNAUTHENTICATED"
+  }
+ },
+ {
+  "as": "gus",
+  "op": "view",
+  "method": "listCards",
+  "args": {
+   "assignee": "nobody",
+   "includeArchived": true
+  },
+  "expect": {
+   "ok": []
+  }
+ },
+ {
+  "as": "gus",
+  "op": "call",
+  "method": "deleteCard",
+  "args": {
+   "cardId": "$gcard"
+  },
+  "expect": {
+   "ok": null
+  }
+ },
+ {
+  "as": "bob",
+  "op": "call",
+  "method": "editComment",
+  "args": {
+   "commentId": "$note",
+   "body": "gone"
+  },
+  "expect": {
+   "error": "NotFound",
+   "fields": {
+    "id": "$note"
+   }
+  }
+ },
+ {
+  "as": "gus",
+  "op": "call",
+  "method": "deleteBoard",
+  "args": {
+   "boardId": "$gboard"
+  },
+  "expect": {
+   "ok": null
+  }
+ },
+ {
+  "as": "bob",
+  "op": "view",
+  "method": "listBoards",
+  "args": {
+   "includeArchived": true
+  },
+  "expect": {
+   "ok": []
+  }
+ }
+]

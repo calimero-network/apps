@@ -1,0 +1,542 @@
+[
+ {
+  "as": "bob",
+  "op": "view",
+  "method": "listBoards",
+  "args": {
+   "includeArchived": true
+  },
+  "expect": {
+   "ok": []
+  }
+ },
+ {
+  "as": "owner",
+  "op": "call",
+  "method": "createBoard",
+  "args": {
+   "name": "Launch",
+   "rank": null
+  },
+  "save": "board"
+ },
+ {
+  "as": "owner",
+  "op": "call",
+  "method": "renameBoard",
+  "args": {
+   "boardId": "$board",
+   "name": "Q4 launch"
+  },
+  "expect": {
+   "ok": null
+  }
+ },
+ {
+  "as": "owner",
+  "op": "call",
+  "method": "moveBoard",
+  "args": {
+   "boardId": "$board",
+   "rank": "r"
+  },
+  "expect": {
+   "ok": null
+  }
+ },
+ {
+  "as": "owner",
+  "op": "call",
+  "method": "createList",
+  "args": {
+   "boardId": "$board",
+   "name": "Todo",
+   "rank": null
+  },
+  "save": "todo"
+ },
+ {
+  "as": "owner",
+  "op": "call",
+  "method": "createList",
+  "args": {
+   "boardId": "$board",
+   "name": "Doing",
+   "rank": null
+  },
+  "save": "doing"
+ },
+ {
+  "as": "owner",
+  "op": "call",
+  "method": "createList",
+  "args": {
+   "boardId": "$board",
+   "name": "Spare",
+   "rank": null
+  },
+  "save": "spare"
+ },
+ {
+  "as": "owner",
+  "op": "call",
+  "method": "renameList",
+  "args": {
+   "listId": "$spare",
+   "name": "Spare list"
+  },
+  "expect": {
+   "ok": null
+  }
+ },
+ {
+  "as": "owner",
+  "op": "call",
+  "method": "moveList",
+  "args": {
+   "listId": "$spare",
+   "rank": "a"
+  },
+  "expect": {
+   "ok": null
+  }
+ },
+ {
+  "as": "owner",
+  "op": "call",
+  "method": "deleteList",
+  "args": {
+   "listId": "$spare"
+  },
+  "expect": {
+   "ok": null
+  }
+ },
+ {
+  "as": "bob",
+  "op": "call",
+  "method": "renameList",
+  "args": {
+   "listId": "$spare",
+   "name": "x"
+  },
+  "expect": {
+   "error": "NotFound",
+   "fields": {
+    "id": "$spare"
+   }
+  }
+ },
+ {
+  "as": "owner",
+  "op": "call",
+  "method": "createCard",
+  "args": {
+   "boardId": "$board",
+   "listId": "$todo",
+   "title": "Write the post",
+   "description": "Draft in doc",
+   "assignee": null,
+   "dueAt": "1767225600000",
+   "labels": [
+    "marketing"
+   ],
+   "rank": null
+  },
+  "save": "card"
+ },
+ {
+  "as": "bob",
+  "op": "call",
+  "method": "deleteList",
+  "args": {
+   "listId": "$todo"
+  },
+  "expect": {
+   "error": "Invalid",
+   "fields": {
+    "message": "list still holds cards; move or archive them first"
+   }
+  }
+ },
+ {
+  "as": "owner",
+  "op": "call",
+  "method": "moveCard",
+  "args": {
+   "cardId": "$card",
+   "listId": "$doing",
+   "rank": "n"
+  },
+  "expect": {
+   "ok": null
+  }
+ },
+ {
+  "as": "bob",
+  "op": "view",
+  "method": "listCards",
+  "args": {
+   "boardId": null,
+   "listId": "$todo",
+   "assignee": null,
+   "label": null,
+   "includeArchived": true
+  },
+  "expect": {
+   "ok": []
+  }
+ },
+ {
+  "as": "owner",
+  "op": "call",
+  "method": "setCardTitle",
+  "args": {
+   "cardId": "$card",
+   "title": "Write the launch post"
+  },
+  "expect": {
+   "ok": null
+  }
+ },
+ {
+  "as": "owner",
+  "op": "call",
+  "method": "setCardDescription",
+  "args": {
+   "cardId": "$card",
+   "description": "Draft is in the shared doc."
+  },
+  "expect": {
+   "ok": null
+  }
+ },
+ {
+  "as": "owner",
+  "op": "call",
+  "method": "setCardAssignee",
+  "args": {
+   "cardId": "$card",
+   "assignee": "alice"
+  },
+  "expect": {
+   "ok": null
+  }
+ },
+ {
+  "as": "owner",
+  "op": "call",
+  "method": "setCardDue",
+  "args": {
+   "cardId": "$card",
+   "dueAt": "1767312000000"
+  },
+  "expect": {
+   "ok": null
+  }
+ },
+ {
+  "as": "owner",
+  "op": "call",
+  "method": "addLabel",
+  "args": {
+   "cardId": "$card",
+   "label": "launch"
+  },
+  "expect": {
+   "ok": null
+  }
+ },
+ {
+  "as": "owner",
+  "op": "call",
+  "method": "removeLabel",
+  "args": {
+   "cardId": "$card",
+   "label": "marketing"
+  },
+  "expect": {
+   "ok": null
+  }
+ },
+ {
+  "as": "bob",
+  "op": "view",
+  "method": "listCards",
+  "args": {
+   "boardId": null,
+   "listId": null,
+   "assignee": null,
+   "label": "marketing",
+   "includeArchived": true
+  },
+  "expect": {
+   "ok": []
+  }
+ },
+ {
+  "as": "bob",
+  "op": "view",
+  "method": "listCards",
+  "args": {
+   "boardId": null,
+   "listId": null,
+   "assignee": "nobody",
+   "label": null,
+   "includeArchived": true
+  },
+  "expect": {
+   "ok": []
+  }
+ },
+ {
+  "as": "owner",
+  "op": "call",
+  "method": "addChecklistItem",
+  "args": {
+   "cardId": "$card",
+   "text": "Outline",
+   "rank": null
+  },
+  "save": "item"
+ },
+ {
+  "as": "owner",
+  "op": "call",
+  "method": "setChecklistItemText",
+  "args": {
+   "itemId": "$item",
+   "text": "Outline the post"
+  },
+  "expect": {
+   "ok": null
+  }
+ },
+ {
+  "as": "owner",
+  "op": "call",
+  "method": "setChecklistItemDone",
+  "args": {
+   "itemId": "$item",
+   "done": true
+  },
+  "expect": {
+   "ok": null
+  }
+ },
+ {
+  "as": "owner",
+  "op": "call",
+  "method": "moveChecklistItem",
+  "args": {
+   "itemId": "$item",
+   "rank": "r"
+  },
+  "expect": {
+   "ok": null
+  }
+ },
+ {
+  "as": "owner",
+  "op": "call",
+  "method": "addComment",
+  "args": {
+   "cardId": "$card",
+   "body": "Venue confirmed"
+  },
+  "save": "comment"
+ },
+ {
+  "as": "bob",
+  "op": "call",
+  "method": "editComment",
+  "args": {
+   "commentId": "$comment",
+   "body": "malicious edit"
+  },
+  "expect": {
+   "error": "Forbidden",
+   "fields": {
+    "message": "only the author may edit this comment"
+   }
+  }
+ },
+ {
+  "as": "owner",
+  "op": "call",
+  "method": "editComment",
+  "args": {
+   "commentId": "$comment",
+   "body": "Venue confirmed for the 12th"
+  },
+  "expect": {
+   "ok": null
+  }
+ },
+ {
+  "as": "owner",
+  "op": "call",
+  "method": "deleteComment",
+  "args": {
+   "commentId": "$comment"
+  },
+  "expect": {
+   "ok": null
+  }
+ },
+ {
+  "as": "owner",
+  "op": "call",
+  "method": "deleteComment",
+  "args": {
+   "commentId": "$comment"
+  },
+  "expect": {
+   "error": "NotFound",
+   "fields": {
+    "id": "$comment"
+   }
+  }
+ },
+ {
+  "as": "owner",
+  "op": "call",
+  "method": "removeChecklistItem",
+  "args": {
+   "itemId": "$item"
+  },
+  "expect": {
+   "ok": null
+  }
+ },
+ {
+  "as": "owner",
+  "op": "call",
+  "method": "setCardArchived",
+  "args": {
+   "cardId": "$card",
+   "archived": true
+  },
+  "expect": {
+   "ok": null
+  }
+ },
+ {
+  "as": "bob",
+  "op": "view",
+  "method": "listCards",
+  "args": {
+   "boardId": "$board",
+   "listId": null,
+   "assignee": null,
+   "label": null,
+   "includeArchived": false
+  },
+  "expect": {
+   "ok": []
+  }
+ },
+ {
+  "as": "owner",
+  "op": "call",
+  "method": "setBoardArchived",
+  "args": {
+   "boardId": "$board",
+   "archived": true
+  },
+  "expect": {
+   "ok": null
+  }
+ },
+ {
+  "as": "bob",
+  "op": "view",
+  "method": "listBoards",
+  "args": {
+   "includeArchived": false
+  },
+  "expect": {
+   "ok": []
+  }
+ },
+ {
+  "as": "owner",
+  "op": "call",
+  "method": "deleteCard",
+  "args": {
+   "cardId": "$card"
+  },
+  "expect": {
+   "ok": null
+  }
+ },
+ {
+  "as": "bob",
+  "op": "view",
+  "method": "getCard",
+  "args": {
+   "cardId": "$card"
+  },
+  "expect": {
+   "error": "NotFound",
+   "fields": {
+    "id": "$card"
+   }
+  }
+ },
+ {
+  "as": "owner",
+  "op": "call",
+  "method": "deleteBoard",
+  "args": {
+   "boardId": "$board"
+  },
+  "expect": {
+   "ok": null
+  }
+ },
+ {
+  "as": "bob",
+  "op": "view",
+  "method": "listBoards",
+  "args": {
+   "includeArchived": true
+  },
+  "expect": {
+   "ok": []
+  },
+  "events": {
+   "bob": [
+    "BoardCreated",
+    "BoardChanged",
+    "BoardChanged",
+    "ListCreated",
+    "ListCreated",
+    "ListCreated",
+    "ListChanged",
+    "ListChanged",
+    "ListDeleted",
+    "CardCreated",
+    "CardMoved",
+    "CardChanged",
+    "CardChanged",
+    "CardChanged",
+    "CardChanged",
+    "CardChanged",
+    "CardChanged",
+    "ChecklistChanged",
+    "ChecklistChanged",
+    "ChecklistChanged",
+    "ChecklistChanged",
+    "CommentAdded",
+    "CommentEdited",
+    "CommentDeleted",
+    "ChecklistChanged",
+    "CardChanged",
+    "BoardChanged",
+    "CardDeleted",
+    "BoardDeleted"
+   ]
+  }
+ }
+]
