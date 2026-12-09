@@ -185,6 +185,14 @@ jobs:
     needs: check
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    # MERO_SIGN_KEY is readable only here, and (once an admin applies
+    # docs/RELEASE-SETTINGS.md) only from `main`. Until the admin creates the
+    # environment with its branch policy and moves the secrets into it, this job
+    # still reads them at repo/org level: a missing environment is created on
+    # first use WITHOUT protection. That is why the checklist matters. The
+    # publish job deliberately does not use this environment, so that no other
+    # job can read the signing key.
+    environment: apps-signing
     outputs:
       bundle-hash: ${{ steps.verify.outputs.bundle-hash }}
       wasm: ${{ steps.stage.outputs.wasm }}

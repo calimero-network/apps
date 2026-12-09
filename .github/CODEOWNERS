@@ -1,0 +1,10 @@
+# PLACEHOLDER: owners pending (only the infra team exists); replace before enabling code-owner review.
+*                          @calimero-network/infra
+
+# Release paths: workflows, the pin sets, and the release/registry/pin tooling.
+/.github/                  @calimero-network/infra
+/pins/                     @calimero-network/infra
+/scripts/pins.*            @calimero-network/infra
+/scripts/apply-pins.*      @calimero-network/infra
+/scripts/release-*         @calimero-network/infra
+/scripts/registry-*        @calimero-network/infra
