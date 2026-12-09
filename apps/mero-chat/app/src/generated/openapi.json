@@ -3546,7 +3546,7 @@
           "kind": "call",
           "public": false
         },
-        "x-calimero-publisher-description": "Forgets a file the caller uploaded and no message or profile names yet\n(an attachment taken off before sending), so the node collects its\nbytes. Answers whether it was forgotten; anything else is kept."
+        "x-calimero-publisher-description": "Forgets a file the caller uploaded and no message or profile names yet\n(an attachment taken off before sending), so the node collects its\nbytes. Answers whether it was forgotten; anything else is kept, a file\nanother member uploaded too among it."
       }
     },
     "/apps/{app}/methods/downloadFile": {
@@ -4298,7 +4298,7 @@
           "kind": "view",
           "public": false
         },
-        "x-calimero-publisher-description": "The bytes behind a `shareLink` token, as a stream, for anyone who holds\nit. Public: the token is the credential, so it is checked here, not by\nthe node. `Invalid` for a token that is forged, malformed or made for\nsomething else, `Forbidden` once expired or revoked, `NotFound` when the\nfile is gone or no visible message carries it, and `Forbidden` once the\nminter is banned or has left the org. A view reads the newest log\nentry's time, which the clock timer moves every 15 minutes while any\nlink may be live, so an idle conversation expires a link at most\n15 minutes late."
+        "x-calimero-publisher-description": "The bytes behind a `shareLink` token, as a stream, for anyone who holds\nit. Public: the token is the credential, so it is checked here, not by\nthe node. `Invalid` for a token that is forged, malformed or made for\nsomething else, `Forbidden` once expired or revoked, `NotFound` when the\nfile is gone or no visible message carries it, and `Forbidden` once the\nminter is banned or has left the org, and `Forbidden` while the files of\nolder messages are still being counted. A view reads the newest log\nentry's time, which the clock timer moves every 15 minutes, so an idle\nconversation expires a link at most 15 minutes late."
       }
     },
     "/apps/{app}/methods/getUnreadCount": {
@@ -4767,7 +4767,7 @@
           "kind": "call",
           "public": false
         },
-        "x-calimero-publisher-description": "Withdraws the share links of file `blobId`, or of every file when it is\nnull. The file's uploader or an admin may do the first, only an admin\nthe second (`Forbidden`); links minted afterwards are unaffected."
+        "x-calimero-publisher-description": "Withdraws the share links of file `blobId`, or of every file when it is\nnull. A member who uploaded the file or sent a message carrying it, or an\nadmin, may do the first, only an admin the second (`Forbidden`); links\nminted afterwards are unaffected."
       }
     },
     "/apps/{app}/methods/saveDraft": {
@@ -5236,7 +5236,7 @@
           "kind": "call",
           "public": false
         },
-        "x-calimero-publisher-description": "A link anyone holding it can read file `blobId` through while the\ndeployer allows public file links. Lasts `ttlSecs` seconds (default one\nday, at most seven). `NotFound` for a file this conversation does not\nhold, `Banned` for a banned member."
+        "x-calimero-publisher-description": "A link anyone holding it can read file `blobId` through while the\ndeployer allows public file links. Lasts `ttlSecs` seconds (default one\nday, at most seven). `NotFound` for a file this conversation does not\nhold or no visible message carries, `Forbidden` for an avatar, a file a\nmoderator removed, a guest of the instance (whose links `getShared`\nwould refuse) and while the files of older messages are still being\ncounted, `Banned` for a banned member."
       }
     },
     "/apps/{app}/methods/updateInfo": {

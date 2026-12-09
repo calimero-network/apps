@@ -15,6 +15,8 @@ use sha2::{Digest, Sha256};
 const NOW: u64 = common::T0 / 1000;
 const MAX_MESSAGE_LEN: usize = 20_000;
 const MAX_SEARCH_BYTES: usize = 1 << 20;
+const MAX_BACKFILL_ITEMS: usize = 200; // `MAX_BACKFILL_ITEMS` in the logic
+const MAX_HOLDERS: usize = 16; // `MAX_HOLDERS` in the logic
 const MAC_KEY: [u8; 32] = [7; 32]; // the harness's app key
 /// The commit before upload counting: its state has no `refs`.
 const LEGACY_REV: &str = "6f1c81f93";
@@ -840,7 +842,7 @@ fn only_an_upload_a_visible_message_carries_gets_a_link() {
         "setProfile",
         json!({ "username": "Bob", "avatar": avatar }),
     );
-    assert_eq!(code(share(&mut t, "bob", &avatar, None)), "NotFound");
+    assert_eq!(code(share(&mut t, "bob", &avatar, None)), "Forbidden");
     // A token minted before the file lost its message, or for a draft, is refused too.
     let forged_draft = forged(&payload("share", &draft, NOW + 60, 0));
     assert_eq!(code(get_shared(&mut t, &forged_draft)), "NotFound");
@@ -960,28 +962,204 @@ fn an_idle_conversation_still_lets_a_link_expire() {
     assert_eq!(error(get_shared(&mut t, &token)).1, "This link has expired");
 }
 
-#[test]
-fn an_upload_from_before_counting_is_counted_when_first_shared() {
+/// What `shareLink` and `getShared` answer for a file the backfill has not reached.
+const NOT_READY: &str = "Share links are not ready yet, try again later";
+const LEGACY_FILLER: usize = 6_000; // legacy messages: more than one call's fuel can scan
+const CALL_FUEL: u64 = 200_000_000; // `DEFAULT_FUEL`, what one call or tick may spend
+const MAX_TICKS: usize = 500; // a backfill that needs more is not chunked sensibly
+
+/// The files and messages of a store written before upload counting.
+struct Legacy {
+    one: String,
+    one_msg: String,
+    two: String,
+    two_top: String,
+    two_reply: String,
+    gone: String,
+}
+
+/// A store from before counting: `one` in one message, `two` in a message and a reply, `gone`
+/// in two deleted messages, then `LEGACY_FILLER` plain messages; upgraded to this build.
+fn legacy_store() -> (TestApp, Legacy) {
     let mut t = TestApp::new(
         &common::component_at(LEGACY_REV),
         Org::new().members(["bob", "cy"]),
         common::T0,
     );
-    let kept = shared_file(&mut t, "bob", b"kept");
-    let half = upload(&mut t, "bob", b"half");
-    attach(&mut t, "bob", &half, 4);
-    let half_second = attach(&mut t, "bob", &half, 4);
+    let one = upload(&mut t, "bob", b"one");
+    let one_msg = attach(&mut t, "bob", &one, 3);
+    let two = upload(&mut t, "bob", b"two");
+    let two_top = attach(&mut t, "bob", &two, 3);
+    let two_reply = reply_with(&mut t, "bob", &two_top, &two);
     let gone = upload(&mut t, "bob", b"gone");
-    let gone_first = attach(&mut t, "bob", &gone, 4);
-    let gone_second = attach(&mut t, "bob", &gone, 4);
-    for id in [half_second, gone_first, gone_second] {
+    for _ in 0..2 {
+        let id = attach(&mut t, "bob", &gone, 4);
         call(&mut t, "bob", "deleteMessage", json!({ "messageId": id }));
     }
+    for i in 0..LEGACY_FILLER {
+        send(&mut t, "cy", &"filler ".repeat(1_200), NOW + i as u64 % 60);
+    }
     t.upgrade(common::component()).unwrap();
-    let token = token_of(share(&mut t, "cy", &kept, None).unwrap());
-    get_shared(&mut t, &token).unwrap();
-    share(&mut t, "cy", &half, None).unwrap();
-    assert_eq!(code(share(&mut t, "cy", &gone, None)), "NotFound");
+    let legacy = Legacy {
+        one,
+        one_msg,
+        two,
+        two_top,
+        two_reply,
+        gone,
+    };
+    (t, legacy)
+}
+
+/// A reply to `parent` from `who` carrying the upload `blob`; its id.
+fn reply_with(t: &mut TestApp, who: &str, parent: &str, blob: &str) -> String {
+    let mut args = send_args("r", Some(parent), NOW);
+    args["files"] = json!([{ "name": "a", "mimeType": "x", "size": 3, "blobIdStr": blob }]);
+    call(t, who, "sendMessage", args)["id"]
+        .as_str()
+        .expect("an id")
+        .to_owned()
+}
+
+fn delete(t: &mut TestApp, who: &str, id: &str, parent: Option<&str>) {
+    call(
+        t,
+        who,
+        "deleteMessage",
+        json!({ "messageId": id, "parentId": parent }),
+    );
+}
+
+/// Ticks until links are ready; the ticks it took. No tick may spend more than half a call's fuel.
+fn backfill(t: &mut TestApp, probe: &str) -> usize {
+    for ticks in 1..=MAX_TICKS {
+        t.tick("advanceClock").unwrap();
+        assert!(t.last_usage().fuel < CALL_FUEL / 2, "{:?}", t.last_usage());
+        let waiting = matches!(
+            share(t, "cy", probe, None),
+            Err(Failure::App { fields, .. }) if fields["message"] == json!(NOT_READY)
+        );
+        if !waiting {
+            return ticks;
+        }
+    }
+    panic!("the backfill did not finish in {MAX_TICKS} ticks");
+}
+
+#[test]
+fn every_tick_over_the_largest_legacy_messages_stays_within_its_limits() {
+    let mut t = TestApp::new(
+        &common::component_at(LEGACY_REV),
+        Org::new().members(["bob", "cy"]),
+        common::T0,
+    );
+    let probe = upload(&mut t, "bob", b"probe");
+    // Full text, ten files and ten images, none a file any other message names: the most
+    // distinct counts a tick can have to write (a run may write 1 MiB), as messages and replies.
+    let named = |first: usize| -> Value {
+        Value::Array(
+            (first..first + 10)
+                .map(|i| json!({ "name": "n".repeat(100), "mimeType": "application/octet-stream", "size": 6, "blobIdStr": format!("{i:064x}") }))
+                .collect(),
+        )
+    };
+    let parent = send(&mut t, "bob", "parent", NOW);
+    for i in 0..2 * MAX_BACKFILL_ITEMS {
+        let mut args = send_args(
+            &"x".repeat(MAX_MESSAGE_LEN),
+            (i % 2 == 1).then_some(parent.as_str()),
+            NOW,
+        );
+        args["files"] = named(i * 20);
+        args["images"] = named(i * 20 + 10);
+        call(&mut t, "bob", "sendMessage", args);
+    }
+    t.upgrade(common::component()).unwrap();
+    assert!(backfill(&mut t, &probe) > 1);
+}
+
+#[test]
+fn a_big_legacy_store_still_deletes_sends_and_refuses_links_until_counted() {
+    let (mut t, l) = legacy_store();
+    // The scans these used to run trapped out of fuel on a store this size.
+    delete(&mut t, "bob", &l.one_msg, None);
+    attach(&mut t, "cy", &l.two, 3);
+    send(&mut t, "bob", "after", NOW);
+    assert_eq!(
+        error(share(&mut t, "cy", &l.two, None)),
+        ("Forbidden".to_owned(), NOT_READY.to_owned())
+    );
+    let token = forged(&payload("share", &l.two, NOW + 60, 0));
+    assert_eq!(
+        error(get_shared(&mut t, &token)),
+        ("Forbidden".to_owned(), NOT_READY.to_owned())
+    );
+    // A revoke still ends the file's old links, and touches no count.
+    revoke(&mut t, "bob", Some(&l.two)).unwrap();
+    // Once counted: `one`'s only message was deleted before its count, `two` has the three
+    // that stayed (a message, a reply and the new one).
+    backfill(&mut t, &l.gone);
+    assert_eq!(code(share(&mut t, "cy", &l.one, None)), "NotFound");
+    share(&mut t, "cy", &l.two, None).unwrap();
+}
+
+#[test]
+fn a_moderator_hide_before_or_during_the_backfill_bars_the_file() {
+    let mut t = TestApp::new(
+        &common::component_at(LEGACY_REV),
+        Org::new().members(["bob", "cy"]),
+        common::T0,
+    );
+    let (hid_before, hid_during, kept) = (
+        upload(&mut t, "bob", b"before"),
+        upload(&mut t, "bob", b"during"),
+        upload(&mut t, "bob", b"kept"),
+    );
+    let before_msg = attach(&mut t, "bob", &hid_before, 6);
+    attach(&mut t, "bob", &hid_during, 6);
+    attach(&mut t, "bob", &kept, 4);
+    call(
+        &mut t,
+        "owner",
+        "deleteMessage",
+        json!({ "messageId": before_msg }),
+    );
+    t.upgrade(common::component()).unwrap();
+    // Hidden after the upgrade but before the walk reached it.
+    let during_msg = message_at(&mut t, 1)["id"].as_str().unwrap().to_owned();
+    delete(&mut t, "owner", &during_msg, None);
+    backfill(&mut t, &kept);
+    for blob in [&hid_before, &hid_during] {
+        assert_eq!(code(try_attach(&mut t, "cy", blob)), "Forbidden");
+        assert_eq!(code(share(&mut t, "cy", blob, None)), "Forbidden");
+    }
+    share(&mut t, "cy", &kept, None).unwrap();
+}
+
+#[test]
+fn the_backfill_counts_one_two_and_no_carrying_messages_and_new_sends_once() {
+    let (mut t, l) = legacy_store();
+    // Sent before the backfill starts, and in the middle of it: each counts itself only.
+    let fresh = attach(&mut t, "cy", &l.one, 3);
+    t.tick("advanceClock").unwrap();
+    let parent = send(&mut t, "cy", "parent", NOW);
+    let fresh_reply = reply_with(&mut t, "cy", &parent, &l.two);
+    assert!(backfill(&mut t, &l.gone) > 1, "one tick scanned the store");
+    // `one`: the legacy message and the new one.
+    share(&mut t, "cy", &l.one, None).unwrap();
+    delete(&mut t, "cy", &fresh, None);
+    let kept = token_of(share(&mut t, "cy", &l.one, None).unwrap());
+    get_shared(&mut t, &kept).unwrap();
+    delete(&mut t, "bob", &l.one_msg, None);
+    assert_eq!(code(share(&mut t, "cy", &l.one, None)), "NotFound");
+    // `two`: a message, a legacy reply and a new reply.
+    delete(&mut t, "cy", &fresh_reply, Some(&parent));
+    delete(&mut t, "bob", &l.two_reply, Some(&l.two_top));
+    share(&mut t, "cy", &l.two, None).unwrap();
+    delete(&mut t, "bob", &l.two_top, None);
+    assert_eq!(code(share(&mut t, "cy", &l.two, None)), "NotFound");
+    // `gone`: both messages were deleted before the upgrade.
+    assert_eq!(code(share(&mut t, "cy", &l.gone, None)), "NotFound");
 }
 
 #[test]
@@ -1002,13 +1180,158 @@ fn a_discarded_and_re_uploaded_file_does_not_revive_an_old_token() {
     get_shared(&mut t, &fresh).unwrap();
 }
 
+/// A message from `who` naming the upload `blob`, as the call that may be refused.
+fn try_attach(t: &mut TestApp, who: &str, blob: &str) -> Result<Value, Failure> {
+    let mut args = send_args("again", None, NOW);
+    args["files"] = json!([{ "name": "a", "mimeType": "x", "size": 4, "blobIdStr": blob }]);
+    t.as_(who).call("sendMessage", args)
+}
+
 #[test]
-fn a_re_upload_by_another_member_does_not_make_them_the_uploader() {
+fn a_re_upload_adds_an_uploader_without_replacing_the_first() {
     let mut t = app();
     let id = upload(&mut t, "bob", b"%PDF");
     assert_eq!(upload(&mut t, "cy", b"%PDF"), id);
-    assert_eq!(code(revoke(&mut t, "cy", Some(&id))), "Forbidden");
+    assert_eq!(code(revoke(&mut t, "dee", Some(&id))), "Forbidden");
+    revoke(&mut t, "cy", Some(&id)).unwrap();
     revoke(&mut t, "bob", Some(&id)).unwrap();
+}
+
+#[test]
+fn a_member_who_sent_a_file_revokes_its_links_whoever_uploaded_first() {
+    let mut t = app();
+    let id = upload(&mut t, "cy", b"%PDF");
+    attach(&mut t, "bob", &id, 4);
+    let token = token_of(share(&mut t, "dee", &id, None).unwrap());
+    // Dee only minted a link; bob sent the file, so he may withdraw it.
+    assert_eq!(code(revoke(&mut t, "dee", Some(&id))), "Forbidden");
+    revoke(&mut t, "bob", Some(&id)).unwrap();
+    assert_eq!(code(get_shared(&mut t, &token)), "Forbidden");
+}
+
+#[test]
+fn a_second_uploader_of_the_same_bytes_keeps_either_from_discarding_them() {
+    let mut t = app();
+    let id = upload(&mut t, "cy", b"%PDF");
+    assert_eq!(upload(&mut t, "bob", b"%PDF"), id);
+    for who in ["cy", "bob"] {
+        assert_eq!(
+            call(&mut t, who, "discardUpload", json!({ "blobId": id })),
+            json!(false)
+        );
+    }
+    t.as_("cy")
+        .view("downloadFile", json!({ "blobId": id }))
+        .unwrap();
+}
+
+#[test]
+fn an_upload_remembers_a_bounded_set_of_uploaders() {
+    let members: Vec<String> = (0..=MAX_HOLDERS + 1).map(|i| format!("m{i}")).collect();
+    let mut t = common::app(Org::new().members(members.iter().map(String::as_str)));
+    let id = upload(&mut t, "m0", b"%PDF");
+    for m in &members[1..] {
+        assert_eq!(upload(&mut t, m, b"%PDF"), id);
+    }
+    // The first sender and the next `MAX_HOLDERS` are remembered, the last one is not.
+    revoke(&mut t, "m0", Some(&id)).unwrap();
+    revoke(&mut t, &members[MAX_HOLDERS], Some(&id)).unwrap();
+    assert_eq!(
+        code(revoke(&mut t, &members[MAX_HOLDERS + 1], Some(&id))),
+        "Forbidden"
+    );
+    assert_eq!(
+        call(&mut t, "m0", "discardUpload", json!({ "blobId": id })),
+        json!(false)
+    );
+}
+
+#[test]
+fn a_staff_hidden_file_is_neither_re_attached_nor_linked() {
+    let mut t = app();
+    let id = upload(&mut t, "bob", b"%PDF");
+    let msg = attach(&mut t, "bob", &id, 4);
+    delete(&mut t, "owner", &msg, None);
+    assert_eq!(code(try_attach(&mut t, "cy", &id)), "Forbidden");
+    assert_eq!(code(share(&mut t, "cy", &id, None)), "Forbidden");
+    // A reply a moderator removes is the same.
+    let other = upload(&mut t, "bob", b"%PNG");
+    let parent = send(&mut t, "cy", "parent", NOW);
+    let r = reply_with(&mut t, "bob", &parent, &other);
+    delete(&mut t, "owner", &r, Some(&parent));
+    assert_eq!(code(try_attach(&mut t, "cy", &other)), "Forbidden");
+    assert_eq!(code(share(&mut t, "cy", &other, None)), "Forbidden");
+}
+
+#[test]
+fn a_staff_hide_keeps_a_file_another_message_still_carries() {
+    let mut t = app();
+    let id = upload(&mut t, "bob", b"%PDF");
+    let (one, _two) = (attach(&mut t, "bob", &id, 4), attach(&mut t, "cy", &id, 4));
+    delete(&mut t, "owner", &one, None);
+    share(&mut t, "dee", &id, None).unwrap();
+    try_attach(&mut t, "dee", &id).unwrap();
+}
+
+#[test]
+fn an_avatar_gets_no_link_even_when_a_message_carries_it() {
+    let mut t = app();
+    let avatar = upload(&mut t, "bob", b"png");
+    call(
+        &mut t,
+        "bob",
+        "setProfile",
+        json!({ "username": "Bob", "avatar": avatar }),
+    );
+    try_attach(&mut t, "cy", &avatar).unwrap();
+    assert_eq!(code(share(&mut t, "cy", &avatar, None)), "Forbidden");
+    // Naming a file a message already carries as an avatar does not withdraw its links.
+    let file = shared_file(&mut t, "bob", b"%PDF");
+    assert_eq!(upload(&mut t, "cy", b"%PDF"), file);
+    call(
+        &mut t,
+        "cy",
+        "setProfile",
+        json!({ "username": "Cy", "avatar": file }),
+    );
+    share(&mut t, "dee", &file, None).unwrap();
+}
+
+#[test]
+fn a_deleted_or_hidden_message_shows_no_files() {
+    let mut t = app();
+    let (mine, hidden) = (
+        upload(&mut t, "bob", b"%PDF"),
+        upload(&mut t, "cy", b"%PNG"),
+    );
+    let own_msg = attach(&mut t, "bob", &mine, 4);
+    let staff_msg = attach(&mut t, "cy", &hidden, 4);
+    let mut args = send_args("img", None, NOW);
+    args["images"] =
+        json!([{ "name": "i", "mimeType": "image/png", "size": 4, "blobIdStr": hidden }]);
+    let image_msg = call(&mut t, "cy", "sendMessage", args)["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(message_at(&mut t, 2)["images"][0]["blobId"], json!(hidden));
+    delete(&mut t, "bob", &own_msg, None);
+    delete(&mut t, "owner", &staff_msg, None);
+    delete(&mut t, "owner", &image_msg, None);
+    for index in 0..3 {
+        let m = message_at(&mut t, index);
+        assert_eq!(m["deleted"], json!(true), "{m}");
+        assert_eq!((&m["files"], &m["images"]), (&json!([]), &json!([])), "{m}");
+    }
+}
+
+#[test]
+fn an_org_guest_mints_a_link_that_dies_when_they_leave() {
+    let mut t = app();
+    let id = shared_file(&mut t, "gus", b"%PDF");
+    let token = token_of(share(&mut t, "gus", &id, None).unwrap());
+    get_shared(&mut t, &token).unwrap();
+    t.remove_member("gus");
+    assert_eq!(code(get_shared(&mut t, &token)), "Forbidden");
 }
 
 #[test]

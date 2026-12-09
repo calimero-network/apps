@@ -89,6 +89,11 @@ pub const MAX_PAGE: u32 = 1_000;
 
 /// The `purpose` a share token is signed for.
 const SHARE_PURPOSE: &str = "share";
+const NOT_READY: &str = "Share links are not ready yet, try again later"; // until the backfill is done
+const MAX_BACKFILL_ITEMS: usize = 200; // messages or replies one clock tick reads
+const MAX_BACKFILL_BLOBS: usize = 400; // distinct files one clock tick counts (about 75k fuel each)
+const BACKFILL_PAGE: u32 = 10; // replies read at once, so the file budget is checked between pages
+const MAX_HOLDERS: usize = 16; // accounts an upload remembers besides its first sender
 
 /// Emoji containing it are refused (v1 used it to join key parts; kept so the
 /// same emoji are accepted as before).
@@ -168,6 +173,10 @@ pub struct StoredMessage {
     pub edited_on: Option<u64>,
     /// Blanked by its sender.
     pub deleted: bool,
+    /// Its files are in `blob_refs`; false for a message from before counting, which the backfill
+    /// counts (`backfilled`).
+    #[serde(default)]
+    pub counted: bool,
 }
 
 /// Where a message lives.
@@ -206,9 +215,46 @@ pub struct Upload {
     pub by: String,
     /// A message or a profile names it, so `discardUpload` keeps it.
     pub attached: bool,
-    /// Visible messages carrying it (a link needs one); `None` for an upload from before
-    /// counting, which `settled_upload` counts on first use.
-    pub refs: Option<u64>,
+    /// Accounts besides `by` that uploaded these bytes or sent a message carrying them.
+    #[serde(default)]
+    pub holders: Vec<String>,
+    /// A profile named it before any message did: an avatar, never linked.
+    #[serde(default)]
+    pub avatar: bool,
+}
+
+impl Upload {
+    fn is_held_by(&self, account: &str) -> bool {
+        self.by == account || self.holders.iter().any(|h| h == account)
+    }
+
+    fn hold(&mut self, account: &str) {
+        if !self.is_held_by(account) && self.holders.len() < MAX_HOLDERS {
+            self.holders.push(account.to_owned());
+        }
+    }
+}
+
+/// What one backfill tick has counted, written when it ends.
+#[derive(Default)]
+struct Walk {
+    refs: BTreeMap<String, u64>,
+    removed: Vec<String>,
+    ids: Vec<String>,
+}
+
+/// How far the count of the files of messages from before counting has got.
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+struct Backfill {
+    /// Every message from before counting is counted: `blob_refs` is whole.
+    done: bool,
+    /// The top-level messages are done; the replies are being walked.
+    threads: bool,
+    /// The next top-level message.
+    next: u64,
+    /// Where the walk over the replies stopped.
+    cursor: Option<String>,
 }
 
 // ── arguments and results ────────────────────────────────────────────────────
@@ -406,6 +452,15 @@ pub struct MeroChat {
     share_epoch: Cell<u64>,
     /// File id → bumps that withdraw that file's links only.
     blob_share_epochs: UnorderedMap<String, u64>,
+    /// File id → visible counted messages carrying it (a link needs one); partial until the
+    /// backfill is done.
+    blob_refs: UnorderedMap<String, u64>,
+    /// Files a moderator's hide or removal took the last message of: no new message or link.
+    removed_blobs: Set<String>,
+    /// Messages from before counting that the backfill has counted.
+    backfilled: Set<String>,
+    /// Counting the files of messages from before it existed; the clock timer moves it.
+    backfill: Cell<Backfill>,
 }
 
 #[app::logic]
@@ -431,6 +486,10 @@ impl MeroChat {
         chat.info.set(&ChannelText {
             name: name.unwrap_or_default(),
             description: description.unwrap_or_default(),
+        })?;
+        chat.backfill.set(&Backfill {
+            done: true,
+            ..Backfill::default()
         })?;
         let _new = chat.admins.insert(&creator)?;
         if let Some(username) = creator_username.filter(|u| !u.trim().is_empty()) {
@@ -567,7 +626,13 @@ impl MeroChat {
             }
         }
         if let Some(blob) = &avatar {
-            self.mark_attached(blob, 0)?;
+            if let Some(mut u) = self.uploads.get(blob)? {
+                if !u.attached {
+                    u.attached = true;
+                    u.avatar = true;
+                    let _ = self.uploads.insert(blob, &u)?;
+                }
+            }
         }
         let profile = match self.profiles.get(&me)? {
             Some(existing) => Profile {
@@ -755,14 +820,10 @@ impl MeroChat {
         let now = env::time_now();
         let files = attachments(files, now)?;
         let images = attachments(images, now)?;
-        let mut blobs: Vec<&str> = Vec::new();
         for a in files.iter().chain(&images) {
-            if !blobs.contains(&a.blob_id.as_str()) {
-                blobs.push(&a.blob_id);
+            if self.removed_blobs.contains(&a.blob_id)? {
+                return Err(forbidden("A moderator removed this file"));
             }
-        }
-        for blob in blobs {
-            self.mark_attached(blob, 1)?;
         }
         let mut unique_mentions: Vec<String> = Vec::with_capacity(mentions.len());
         for m in mentions {
@@ -774,7 +835,7 @@ impl MeroChat {
         let msg = StoredMessage {
             id: id.clone(),
             timestamp,
-            sender: me,
+            sender: me.clone(),
             mentions: unique_mentions,
             mentions_usernames,
             files,
@@ -782,7 +843,18 @@ impl MeroChat {
             text: message,
             edited_on: None,
             deleted: false,
+            counted: true,
         };
+        for blob in blobs_of(&msg) {
+            self.add_refs(blob, 1)?;
+            if let Some(mut u) = self.uploads.get(blob)? {
+                if !u.attached || !u.is_held_by(&me) {
+                    u.attached = true;
+                    u.hold(&me);
+                    let _ = self.uploads.insert(blob, &u)?;
+                }
+            }
+        }
         if let Some(parent) = parent_message {
             let position = self.thread_stats.get(&parent)?.unwrap_or_default().count;
             let _ = self
@@ -839,27 +911,31 @@ impl MeroChat {
             return Err(invalid("The file is empty"));
         }
         let blob_id = file.id();
-        if self.uploads.get(&blob_id)?.is_none() {
-            let _ = self.uploads.insert(
-                &blob_id,
-                &Upload {
-                    file,
-                    by: me,
-                    attached: false,
-                    refs: Some(0),
-                },
-            )?;
-        }
+        let upload = match self.uploads.get(&blob_id)? {
+            Some(mut u) => {
+                u.hold(&me);
+                u
+            }
+            None => Upload {
+                file,
+                by: me,
+                attached: false,
+                holders: Vec::new(),
+                avatar: false,
+            },
+        };
+        let _ = self.uploads.insert(&blob_id, &upload)?;
         Ok(UploadResult { blob_id, size })
     }
 
     /// Forgets a file the caller uploaded and no message or profile names yet
     /// (an attachment taken off before sending), so the node collects its
-    /// bytes. Answers whether it was forgotten; anything else is kept.
+    /// bytes. Answers whether it was forgotten; anything else is kept, a file
+    /// another member uploaded too among it.
     pub fn discard_upload(&mut self, blob_id: String) -> app::Result<bool> {
         let me = self.member()?;
         match self.uploads.get(&blob_id)? {
-            Some(u) if u.by == me && !u.attached => {
+            Some(u) if u.by == me && u.holders.is_empty() && !u.attached => {
                 let _ = self.uploads.remove(&blob_id)?;
                 self.bump_epoch(&blob_id)?;
                 Ok(true)
@@ -889,18 +965,30 @@ impl MeroChat {
     /// A link anyone holding it can read file `blobId` through while the
     /// deployer allows public file links. Lasts `ttlSecs` seconds (default one
     /// day, at most seven). `NotFound` for a file this conversation does not
-    /// hold, `Banned` for a banned member.
+    /// hold or no visible message carries, `Forbidden` for an avatar, a file a
+    /// moderator removed, a guest of the instance (whose links `getShared`
+    /// would refuse) and while the files of older messages are still being
+    /// counted, `Banned` for a banned member.
     pub fn share_link(&mut self, blob_id: String, ttl_secs: Option<u64>) -> app::Result<ShareLink> {
         let me = self.member()?;
         if !is_blob_id(&blob_id) {
             return Err(invalid(format!("Invalid blob ID: {blob_id}")));
         }
-        if self
-            .settled_upload(&blob_id)?
-            .and_then(|u| u.refs)
-            .unwrap_or(0)
-            == 0
-        {
+        if env::org().is_some() && env::org_role(&me).is_none() {
+            return Err(forbidden(
+                "A guest of this instance cannot make share links",
+            ));
+        }
+        let Some(upload) = self.uploads.get(&blob_id)? else {
+            return Err(not_found("No such file"));
+        };
+        if upload.avatar || self.removed_blobs.contains(&blob_id)? {
+            return Err(forbidden("This file cannot be shared"));
+        }
+        if !self.backfill_done()? {
+            return Err(forbidden(NOT_READY));
+        }
+        if self.blob_refs.get(&blob_id)?.unwrap_or(0) == 0 {
             return Err(not_found("No such file"));
         }
         let ttl = ttl_secs.unwrap_or(DEFAULT_SHARE_TTL_SECS);
@@ -924,8 +1012,9 @@ impl MeroChat {
     }
 
     /// Withdraws the share links of file `blobId`, or of every file when it is
-    /// null. The file's uploader or an admin may do the first, only an admin
-    /// the second (`Forbidden`); links minted afterwards are unaffected.
+    /// null. A member who uploaded the file or sent a message carrying it, or an
+    /// admin, may do the first, only an admin the second (`Forbidden`); links
+    /// minted afterwards are unaffected.
     pub fn revoke_shares(&mut self, blob_id: Option<String>) -> app::Result<()> {
         let me = self.member()?;
         let admin = self.role_of(&me)? == Role::Admin;
@@ -942,9 +1031,9 @@ impl MeroChat {
         let Some(upload) = self.uploads.get(&blob_id)? else {
             return Err(not_found("No such file"));
         };
-        if upload.by != me && !admin {
+        if !upload.is_held_by(&me) && !admin {
             return Err(forbidden(
-                "Only the uploader or an admin can revoke this file's links",
+                "Only a member who sent the file or an admin can revoke its links",
             ));
         }
         self.bump_epoch(&blob_id)
@@ -955,7 +1044,8 @@ impl MeroChat {
     /// the node. `Invalid` for a token that is forged, malformed or made for
     /// something else, `Forbidden` once expired or revoked, `NotFound` when the
     /// file is gone or no visible message carries it, and `Forbidden` once the
-    /// minter is banned or has left the org. A view reads the newest log
+    /// minter is banned or has left the org, and `Forbidden` while the files of
+    /// older messages are still being counted. A view reads the newest log
     /// entry's time, which the clock timer moves every 15 minutes, so an idle
     /// conversation expires a link at most 15 minutes late.
     #[app::view]
@@ -969,13 +1059,17 @@ impl MeroChat {
         if payload.epoch != self.current_share_epoch(&payload.blob_id)? {
             return Err(forbidden("This link has been revoked"));
         }
-        let Some(upload) = self
-            .uploads
-            .get(&payload.blob_id)?
-            .filter(|u| u.refs.unwrap_or(0) > 0)
-        else {
+        if !self.backfill_done()? {
+            return Err(forbidden(NOT_READY));
+        }
+        let Some(upload) = self.uploads.get(&payload.blob_id)? else {
             return Err(not_found("No such file"));
         };
+        if self.blob_refs.get(&payload.blob_id)?.unwrap_or(0) == 0
+            || self.removed_blobs.contains(&payload.blob_id)?
+        {
+            return Err(not_found("No such file"));
+        }
         if self.role_of(&payload.by)? == Role::Banned
             || (env::org().is_some() && env::org_role(&payload.by).is_none())
         {
@@ -988,10 +1082,11 @@ impl MeroChat {
     }
 
     /// Logged and stamped by the leader on every tick, so it moves a view's clock without
-    /// writing. The interval bounds that lateness (the attribute takes only a literal).
+    /// writing. The interval bounds that lateness (the attribute takes only a literal). Until
+    /// the files of messages from before counting are counted it also counts a chunk of them.
     #[app::every("15m")]
     pub fn advance_clock(&mut self) -> app::Result<()> {
-        Ok(())
+        self.backfill_step()
     }
 
     /// A page of the channel, or of one thread (`parentMessage`), counted back
@@ -1277,12 +1372,12 @@ impl MeroChat {
                     return Err(not_found("Message not found"));
                 };
                 if reply.sender == me {
-                    self.release_files(&reply)?;
+                    self.release_files(&reply, false)?;
                     reply.text = String::new();
                     reply.deleted = true;
                     let _ = self.threads.insert(&key, &reply)?;
                 } else if staff {
-                    self.release_files(&reply)?;
+                    self.release_files(&reply, true)?;
                     let _ = self.threads.remove(&key)?;
                     let _ = self.message_ids.remove(&message_id)?;
                     self.clear_reactions(&message_id)?;
@@ -1300,12 +1395,12 @@ impl MeroChat {
                     return Err(not_found("Message not found"));
                 };
                 if message.sender == me {
-                    self.release_files(&message)?;
+                    self.release_files(&message, false)?;
                     message.text = String::new();
                     message.deleted = true;
                     let _ = self.messages.set(position, &message)?;
                 } else if staff {
-                    self.release_files(&message)?;
+                    self.release_files(&message, true)?;
                     let _ = self.hidden.insert(&message_id)?;
                 } else {
                     return Err(forbidden(
@@ -1323,49 +1418,116 @@ impl MeroChat {
 // ── internal ─────────────────────────────────────────────────────────────────
 
 impl MeroChat {
-    /// The caller, refused when banned.
-    /// Marks an uploaded file as named by a message (`refs` of them) or a profile.
-    fn mark_attached(&mut self, blob_id: &str, refs: u64) -> app::Result<()> {
+    /// Adds `n` to the count of messages carrying `blob_id`.
+    fn add_refs(&mut self, blob_id: &str, n: u64) -> app::Result<()> {
         let key = blob_id.to_owned();
-        // Counted before the new message exists, so a legacy upload is not counted twice.
-        let upload = if refs > 0 {
-            self.settled_upload(blob_id)?
-        } else {
-            self.uploads.get(&key)?
-        };
-        if let Some(mut u) = upload {
-            if !u.attached || refs > 0 {
-                u.attached = true;
-                u.refs = Some(u.refs.unwrap_or(0) + refs);
-                let _ = self.uploads.insert(&key, &u)?;
+        let refs = self.blob_refs.get(&key)?.unwrap_or(0) + n;
+        let _ = self.blob_refs.insert(&key, &refs)?;
+        Ok(())
+    }
+
+    /// A message the readers no longer see: its files lose a reference, and a file left with
+    /// none has its links withdrawn so a later message cannot bring them back. A moderator's
+    /// hide also bars the file from new messages. A message the backfill has not counted
+    /// yet changes no count (it will see the message gone) and bars the file when a moderator
+    /// hid it, since another uncounted message may still carry it.
+    fn release_files(&mut self, message: &StoredMessage, staff: bool) -> app::Result<()> {
+        if self.is_deleted(message)? {
+            return Ok(());
+        }
+        let counted = self.is_counted(message)?;
+        for blob in blobs_of(message) {
+            let key = blob.to_owned();
+            let left = self.blob_refs.get(&key)?.unwrap_or(0);
+            let left = if counted {
+                left.saturating_sub(1)
+            } else {
+                left
+            };
+            if counted {
+                let _ = match left {
+                    0 => self.blob_refs.remove(&key)?.is_some(),
+                    n => self.blob_refs.insert(&key, &n)?.is_some(),
+                };
+            }
+            if !counted || left == 0 {
+                self.bump_epoch(blob)?;
+                if staff {
+                    let _ = self.removed_blobs.insert(&key)?;
+                }
             }
         }
         Ok(())
     }
 
-    /// A message the readers no longer see: its files lose a reference, and a file left with
-    /// none has its links withdrawn so a later message cannot bring them back.
-    fn release_files(&mut self, message: &StoredMessage) -> app::Result<()> {
-        if self.is_deleted(message)? {
+    fn backfill_done(&self) -> app::Result<bool> {
+        Ok(self.backfill.get()?.is_some_and(|b| b.done))
+    }
+
+    /// Whether `message`'s files are in `blob_refs`.
+    fn is_counted(&self, message: &StoredMessage) -> app::Result<bool> {
+        Ok(message.counted || self.backfill_done()? || self.backfilled.contains(&message.id)?)
+    }
+
+    /// Counts the files of messages from before counting, the top-level ones first and then
+    /// the replies, until a tick has read `MAX_BACKFILL_ITEMS` of them or counted
+    /// `MAX_BACKFILL_BLOBS` files; marks the store done after the last.
+    fn backfill_step(&mut self) -> app::Result<()> {
+        let mut state = self.backfill.get()?.unwrap_or_default();
+        let mut walk = Walk::default();
+        let total = self.messages.len()?;
+        let mut left = MAX_BACKFILL_ITEMS;
+        while !state.done && left > 0 && walk.refs.len() + walk.removed.len() < MAX_BACKFILL_BLOBS {
+            if !state.threads && state.next >= total {
+                state.threads = true;
+            } else if !state.threads {
+                if let Some(m) = self.messages.get(state.next)? {
+                    self.tally_legacy(&m, &mut walk)?;
+                }
+                state.next += 1;
+                left -= 1;
+            } else {
+                let mut opts = FindOpts::default().limit(BACKFILL_PAGE);
+                if let Some(c) = state.cursor.take() {
+                    opts = opts.cursor(c);
+                }
+                let page = self.threads.page(opts)?;
+                for (_, m) in &page.items {
+                    self.tally_legacy(m, &mut walk)?;
+                }
+                left = left.saturating_sub(page.items.len().max(1));
+                match page.next {
+                    Some(next) => state.cursor = Some(next),
+                    None => state.done = true,
+                }
+            }
+        }
+        for (blob, n) in &walk.refs {
+            self.add_refs(blob, *n)?;
+        }
+        for blob in &walk.removed {
+            let _ = self.removed_blobs.insert(blob)?;
+        }
+        for id in &walk.ids {
+            let _ = self.backfilled.insert(id)?;
+        }
+        Ok(self.backfill.set(&state)?)
+    }
+
+    /// Adds the files of a message from before counting to `walk`: counted, or barred when a
+    /// moderator hid it, as a hide does now.
+    fn tally_legacy(&self, message: &StoredMessage, walk: &mut Walk) -> app::Result<()> {
+        if message.counted || message.deleted || blobs_of(message).is_empty() {
             return Ok(());
         }
-        let mut blobs: Vec<&String> = Vec::new();
-        for a in message.files.iter().chain(&message.images) {
-            if !blobs.contains(&&a.blob_id) {
-                blobs.push(&a.blob_id);
-            }
+        if self.hidden.contains(&message.id)? {
+            walk.removed.extend(blobs_of(message).into_iter().cloned());
+            return Ok(());
         }
-        for blob in blobs {
-            let Some(mut u) = self.settled_upload(blob)? else {
-                continue;
-            };
-            let left = u.refs.unwrap_or(0).saturating_sub(1);
-            u.refs = Some(left);
-            let _ = self.uploads.insert(blob, &u)?;
-            if left == 0 {
-                self.bump_epoch(blob)?;
-            }
+        for blob in blobs_of(message) {
+            *walk.refs.entry(blob.to_owned()).or_default() += 1;
         }
+        walk.ids.push(message.id.clone());
         Ok(())
     }
 
@@ -1402,61 +1564,6 @@ impl MeroChat {
                 .blob_share_epochs
                 .get(&blob_id.to_owned())?
                 .unwrap_or(0))
-    }
-
-    /// The upload of `blob_id` with its `refs` counted: an upload from before counting is
-    /// counted from the visible messages here and stored, since there is no migration hook.
-    fn settled_upload(&mut self, blob_id: &str) -> app::Result<Option<Upload>> {
-        let key = blob_id.to_owned();
-        let Some(mut u) = self.uploads.get(&key)? else {
-            return Ok(None);
-        };
-        if u.refs.is_none() {
-            u.refs = Some(self.count_refs(blob_id)?);
-            let _ = self.uploads.insert(&key, &u)?;
-        }
-        Ok(Some(u))
-    }
-
-    /// The visible messages, top-level and replies, that carry file `blob_id`.
-    fn count_refs(&self, blob_id: &str) -> app::Result<u64> {
-        let carries = |m: &StoredMessage| {
-            m.files
-                .iter()
-                .chain(&m.images)
-                .any(|a| a.blob_id == blob_id)
-        };
-        let mut n = 0;
-        let mut cursor: Option<String> = None;
-        loop {
-            let mut opts = FindOpts::default().limit(MAX_PAGE);
-            if let Some(c) = cursor.take() {
-                opts = opts.cursor(c);
-            }
-            let page = self.messages.page(opts)?;
-            for m in &page.items {
-                n += u64::from(carries(m) && !self.is_deleted(m)?);
-            }
-            match page.next {
-                Some(next) => cursor = Some(next),
-                None => break,
-            }
-        }
-        loop {
-            let mut opts = FindOpts::default().limit(MAX_PAGE);
-            if let Some(c) = cursor.take() {
-                opts = opts.cursor(c);
-            }
-            let page = self.threads.page(opts)?;
-            for (_, m) in &page.items {
-                n += u64::from(carries(m) && !self.is_deleted(m)?);
-            }
-            match page.next {
-                Some(next) => cursor = Some(next),
-                None => break,
-            }
-        }
-        Ok(n)
     }
 
     fn member(&self) -> app::Result<String> {
@@ -1636,14 +1743,21 @@ impl MeroChat {
         } else {
             (message.text.clone(), self.reactions_of(&message.id)?)
         };
+        let attachments = |list: &[Attachment]| {
+            if deleted {
+                Vec::new()
+            } else {
+                list.iter().map(attachment_view).collect()
+            }
+        };
         Ok(MessageView {
             index,
             timestamp: message.timestamp,
             sender: message.sender.clone(),
             mentions: message.mentions.clone(),
             mentions_usernames: message.mentions_usernames.clone(),
-            files: message.files.iter().map(attachment_view).collect(),
-            images: message.images.iter().map(attachment_view).collect(),
+            files: attachments(&message.files),
+            images: attachments(&message.images),
             id: message.id.clone(),
             text,
             edited_on: message.edited_on,
@@ -1842,6 +1956,17 @@ fn not_found(message: impl Into<String>) -> AppError {
 /// A blob id: 64 lowercase hex digits (what an upload answers as `id`).
 pub fn is_blob_id(id: &str) -> bool {
     id.len() == 64 && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// The distinct files `message` carries.
+fn blobs_of(message: &StoredMessage) -> Vec<&String> {
+    let mut blobs: Vec<&String> = Vec::new();
+    for a in message.files.iter().chain(&message.images) {
+        if !blobs.contains(&&a.blob_id) {
+            blobs.push(&a.blob_id);
+        }
+    }
+    blobs
 }
 
 fn attachments(inputs: Vec<AttachmentInput>, now: u64) -> app::Result<Vec<Attachment>> {

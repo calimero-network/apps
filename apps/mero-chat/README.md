@@ -153,13 +153,21 @@ first `setProfile`; search pages of 20 by default and 50 at most, stopping after
 `shareLink` signs a link to a file a visible message carries; `getShared` is the one public view, so anyone holding the token reads that file until it expires or is revoked.
 A link dies when its minter is banned or leaves the org, when the last visible message carrying the file is deleted or hidden, and on `revokeShares` (one file, or every file for an admin).
 A view's clock is the newest applied entry's time, and a 15 minute timer's tick moves it, so an idle conversation expires a link at most 15 minutes late.
-A file sent before links existed is counted from the visible messages the first time it is shared or attached again.
+The files of messages sent before links existed are counted by the same timer, 200 messages or 400 files per tick, so no call scans the history; until it finishes, `shareLink` and `getShared` answer "not ready yet".
+A file a moderator hid or removed the last message of cannot be sent again or linked; an avatar is never linked.
+Whoever uploaded a file, sent a message carrying it, or an admin may revoke its links, and an uploaded file another member uploaded too cannot be discarded.
+A guest of the instance (no `env::org_role`) cannot make links, since `getShared` would refuse them.
 Limits to know:
 
 - Restoring a backup from before a revoke brings the revoked links back, the unexpired ones only.
 - The token travels in the URL, so it shows up in logs and browser history until it expires.
 - A stream that already started is not cut when its link is revoked.
 - Org membership is read when a link is opened (`env::org_role`), so a removed member's links die without a hook; an admin's "Revoke all links" sweeps every link at once.
+- Unbanning or re-adding a member revives their unexpired links, because liveness is read from org membership and the ban list when a link is opened.
+- Public successes are cached for up to 60 seconds, so a revoke, a ban or a hide reaches a cached reader about a minute late.
+- Expiry stops advancing while no node leads the app, since the clock only moves with the timer or a write.
+- The 15 minute tick is logged, so each chat instance adds 96 entries a day.
+- Liveness follows org membership, not the instance's own grants: a member whose instance grant is removed but who is still in the org keeps their links.
 
 ### What `1.0.0-rc.7` does not have
 
