@@ -929,6 +929,8 @@ pub struct NotesJob {
 pub struct Chunked {
     pub request: AiRequest,
     pub notes: Vec<String>,
+    /// The actions it started: one per chunk, then the request over the notes.
+    pub actions: Vec<String>,
 }
 
 /// An action's arguments by parameter name: `aiPerson(job)`, `aiSummary(job)`.
@@ -943,6 +945,12 @@ struct JobArg<'a, T> {
 struct SavePerson<'a> {
     request_id: &'a str,
     person: PersonInsight,
+}
+
+/// `chunkActions`' arguments.
+#[derive(Serialize)]
+struct ChunkedArg<'a> {
+    chunked: &'a str,
 }
 
 /// What an answer to `aiNotes` keeps through `saveAiNotes`.
@@ -1324,6 +1332,27 @@ fn or_fail_chunked(ctx: &mut ActionCtx, chunked: &str, sent: app::Result<()>) ->
         ),
         other => other,
     }
+}
+
+/// Whether this action acts for chunked request `chunked`: false once the request has
+/// ended (another chunk failed); refused when the request did not start it for chunk
+/// `chunk` (`None`: the request over the notes), as when a client starts it itself.
+fn acts_for(ctx: &mut ActionCtx, chunked: &str, chunk: Option<u32>) -> app::Result<bool> {
+    if chunked.is_empty() && chunk.is_none() {
+        return Ok(true);
+    }
+    let actions: Vec<String> = ctx.view("chunkActions", &ChunkedArg { chunked })?;
+    if actions.is_empty() {
+        return Ok(false);
+    }
+    let started = match chunk {
+        Some(i) => actions.get(i as usize),
+        None => actions.last(),
+    };
+    if started != Some(&ctx.key()) {
+        return Err(forbidden("only analyzeWithAi reads a meeting in chunks"));
+    }
+    Ok(true)
 }
 
 /// An error's message, as `AiFailed` tells it.
@@ -2785,6 +2814,9 @@ impl Sylence {
     #[app::allow(app = "*")]
     pub fn ai_person(ctx: &mut ActionCtx, job: PersonJob) -> app::Result<()> {
         account_or_endpoint()?;
+        if !acts_for(ctx, &job.chunked, None)? {
+            return Ok(());
+        }
         let text = if job.chunked.is_empty() {
             ai::person_text(&job.name, &job.text)
         } else {
@@ -2814,6 +2846,9 @@ impl Sylence {
     #[app::allow(app = "*")]
     pub fn ai_summary(ctx: &mut ActionCtx, job: SummaryJob) -> app::Result<()> {
         account_or_endpoint()?;
+        if !acts_for(ctx, &job.chunked, None)? {
+            return Ok(());
+        }
         let text = if job.chunked.is_empty() {
             ai::summary_text(&job.text)
         } else {
@@ -2840,6 +2875,9 @@ impl Sylence {
     /// Cloud AI; its answer goes to `saveAiNotes` when it lands (`aiAnswered`).
     #[app::action]
     pub fn ai_notes(ctx: &mut ActionCtx, job: NotesJob) -> app::Result<()> {
+        if !acts_for(ctx, &job.chunked, Some(job.chunk))? {
+            return Ok(());
+        }
         let body = ai::request_body_with(
             &job.model,
             &ai::notes_instructions(&job.about),
@@ -2883,9 +2921,23 @@ impl Sylence {
         whole["text"] = ai::notes_joined(&head, &chunked.notes).into();
         // The request keeps who asked until `trackAi` records it; the notes go now.
         chunked.notes.clear();
+        let last = env::start_action(&chunked.request.method, &JobArg { job: &whole })?;
+        chunked.actions.push(last);
         let _ = self.chunked.insert(&job.chunked, &chunked)?;
-        let _ = env::start_action(&chunked.request.method, &JobArg { job: &whole })?;
         Ok(())
+    }
+
+    /// The actions chunked request `chunked` started: one per chunk, then the
+    /// request over their notes. Only the app's own actions read it.
+    #[app::view]
+    #[app::allow(action)]
+    #[app::allow(app = "*")]
+    pub fn chunk_actions(&self, chunked: String) -> app::Result<Vec<String>> {
+        Ok(self
+            .chunked
+            .get(&chunked)?
+            .map(|c| c.actions)
+            .unwrap_or_default())
     }
 
     /// Records a request Private Inference took, with the job its answer is
@@ -4868,6 +4920,7 @@ impl Sylence {
     ) -> app::Result<()> {
         let count = u32::try_from(chunks.len()).unwrap_or(u32::MAX);
         let notes = vec![String::new(); chunks.len()];
+        let mut actions = Vec::with_capacity(chunks.len() + 1);
         for (chunk, text) in (0..).zip(chunks) {
             let job = NotesJob {
                 chunked: id.to_owned(),
@@ -4879,11 +4932,14 @@ impl Sylence {
                 max: u32::try_from(max).unwrap_or(u32::MAX),
                 text,
             };
-            let _ = env::start_action(NOTES_ACTION, &JobArg { job: &job })?;
+            actions.push(env::start_action(NOTES_ACTION, &JobArg { job: &job })?);
         }
-        let _ = self
-            .chunked
-            .insert(&id.to_owned(), &Chunked { request, notes })?;
+        let chunked = Chunked {
+            request,
+            notes,
+            actions,
+        };
+        let _ = self.chunked.insert(&id.to_owned(), &chunked)?;
         Ok(())
     }
 

@@ -328,6 +328,24 @@
       "public": false,
       "returns": "u32"
     },
+    "chunkActions": {
+      "allowAction": true,
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The actions chunked request `chunked` started: one per chunk, then the\nrequest over their notes. Only the app's own actions read it.",
+      "kind": "view",
+      "params": [
+        [
+          "chunked",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "list<string>"
+    },
     "clearShareLink": {
       "allowSystem": false,
       "confirm": false,

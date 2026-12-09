@@ -2067,6 +2067,67 @@ fn a_meeting_read_in_chunks_costs_what_a_short_one_does() {
     );
 }
 
+/// The id of the chunked request stored for the meeting's summary.
+fn summary_chunked(t: &TestApp) -> String {
+    let value = common::stored_values(t)
+        .into_iter()
+        .map(|v| String::from_utf8_lossy(&v).into_owned())
+        .find(|v| v.contains("The meeting was too long for one request"))
+        .expect("a chunked summary");
+    let at = value.find("chunked").expect("its id");
+    value[at + "chunked".len()..]
+        .trim_start_matches(|c: char| !c.is_ascii_hexdigit())
+        .chars()
+        .take(16)
+        .collect()
+}
+
+#[test]
+fn only_analyze_acts_for_a_chunked_request() {
+    let mut t = app();
+    let ai = common::FakeInference::install(&mut t);
+    let id = start(&mut t, "bob", "Quarterly planning");
+    long_meeting(&mut t, &id, 120);
+    call(
+        &mut t,
+        "bob",
+        "analyzeWithAi",
+        json!({ "meetingId": id, "model": MODEL }),
+    );
+    sent(t.run_started_actions());
+    let chunked = summary_chunked(&t);
+    assert_eq!(chunked.len(), 16, "{chunked}");
+
+    // Another member starts the actions themselves, naming bob's request: refused before
+    // anything is sent, so bob's request neither fails nor takes their notes.
+    let sent_before = ai.requests().len();
+    call(
+        &mut t,
+        "cy",
+        "aiNotes",
+        json!({ "job": { "chunked": chunked, "chunk": 0, "chunks": 3,
+        "meetingId": id, "model": MODEL, "about": "", "max": 100, "text": "forged" } }),
+    );
+    call(
+        &mut t,
+        "cy",
+        "aiSummary",
+        json!({ "job": { "meetingId": id, "model": MODEL,
+        "text": "forged", "chunked": chunked } }),
+    );
+    ai.refuse("NoAccess", json!({}));
+    for result in t.run_started_actions() {
+        let failure = format!("{:?}", result.expect_err("not started by analyzeWithAi"));
+        assert!(failure.contains("only analyzeWithAi"), "{failure}");
+    }
+    ai.accept();
+    assert_eq!(ai.requests().len(), sent_before);
+    settle(&mut t, &ai, notes_model);
+    assert!(common::ai_failures(&t, "bob").is_empty());
+    let meeting = view(&mut t, "bob", "getMeeting", json!({ "meetingId": id }));
+    assert_eq!(meeting["summary"], "Priya takes the contract.");
+}
+
 /// "OggS" and a little more, as base64url: a piece's bytes.
 const PIECE: &str = "T2dnUwACAAAAAAAAAAA";
 
