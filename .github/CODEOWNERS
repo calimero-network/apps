@@ -1,18 +1,17 @@
-# PLACEHOLDER: owners pending (only the infra team exists); replace before enabling code-owner review.
-*                          @calimero-network/infra
+# Release paths only: changes here can reach the signing and registry keys or production pins.
 
 # Release paths: workflows, the pin sets, and the release/registry/pin tooling.
-/.github/                  @calimero-network/infra
-/pins/                     @calimero-network/infra
-/scripts/pins.*            @calimero-network/infra
-/scripts/apply-pins.*      @calimero-network/infra
-/scripts/release-*         @calimero-network/infra
-/scripts/registry-*        @calimero-network/infra
+/.github/                  @xilosada @chefsale
+/pins/                     @xilosada @chefsale
+/scripts/pins.*            @xilosada @chefsale
+/scripts/apply-pins.*      @xilosada @chefsale
+/scripts/release-*         @xilosada @chefsale
+/scripts/registry-*        @xilosada @chefsale
 
 # Production pin files (what `main` builds against).
-/Cargo.toml                @calimero-network/infra
-/pnpm-workspace.yaml       @calimero-network/infra
-/pnpm-lock.yaml            @calimero-network/infra
-/apps/*/logic/Cargo.lock   @calimero-network/infra
-/scripts/install-meroctl.sh @calimero-network/infra
-/.github/actions/install-cargo-mero/ @calimero-network/infra
+/Cargo.toml                @xilosada @chefsale
+/pnpm-workspace.yaml       @xilosada @chefsale
+/pnpm-lock.yaml            @xilosada @chefsale
+/apps/*/logic/Cargo.lock   @xilosada @chefsale
+/scripts/install-meroctl.sh @xilosada @chefsale
+/.github/actions/install-cargo-mero/ @xilosada @chefsale

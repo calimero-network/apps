@@ -98,29 +98,27 @@ Today: MERO_SIGN_KEY and CALIMERO_REGISTRY_API_KEY `all` (the repositories call 
 
 ## Step 5. `main` ruleset
 
-**Before this step, replace the CODEOWNERS placeholder.** `.github/CODEOWNERS` names
-`@calimero-network/infra` on every path as a PLACEHOLDER (it is the only team that exists today).
-A ruleset that requires code owner review with that file in place makes the infra team the sole
-approver of every change. Put the real owners in `.github/CODEOWNERS`, merge that, and check it
-(see "CODEOWNERS" below) before applying the ruleset.
+Applied 2026-12-09: ruleset 29108547 "main: CI OK required", target the default branch, enforcement
+active. It requires the status checks "CI OK" and "Components OK" (GitHub Actions, integration 15368).
+Repository admins may bypass it on a pull request only. It does not require an approving review or
+code owner review: with two maintainers a required review blocks more than it protects. CODEOWNERS
+still requests a review from the release owners on release paths.
 
 Verify:
 
-    gh api repos/calimero-network/apps/rulesets --jq '[.[]|.id]'
-    gh api repos/calimero-network/apps/rules/branches/main --jq '[.[]|select(.type=="pull_request")|.parameters|{n:.required_approving_review_count,co:.require_code_owner_review,lp:.require_last_push_approval}]'
     gh api repos/calimero-network/apps/rules/branches/main --jq '[.[]|select(.type=="required_status_checks")|.parameters.required_status_checks[].context]|sort'
-    gh api repos/calimero-network/apps/rulesets/<id> --jq '{enforcement,bypass:.bypass_actors}'
+    gh api repos/calimero-network/apps/rulesets/29108547 --jq '{enforcement,bypass:.bypass_actors}'
 
-(the list call does not return `bypass_actors`; the per-ruleset GET does.)
-Expected: one id; `[{"n":1,"co":true,"lp":true}]`; `["CI OK","Components OK"]`; `{"enforcement":"active","bypass":[]}`.
-Today: `[]`, `[]`, `[]`, nothing to query (no rulesets; `gh api repos/calimero-network/apps/branches/main/protection` is 404).
+Expected: `["CI OK","Components OK"]`; `{"enforcement":"active","bypass":[{"actor_id":5,"actor_type":"RepositoryRole","bypass_mode":"pull_request"}]}`.
 
-Admin applies (Settings > Rules > New branch ruleset, target `main`, enforcement Active, empty bypass list; Require a pull request with 1 approval, code owner review and approval of the most recent push; Require status checks "CI OK" and "Components OK").
+To require code owner review later, add a `pull_request` rule with `require_code_owner_review: true`
+to the same ruleset.
 
 ## Repo variables (already set)
 
-Set on 2026-12-09. `RELEASE_COMPONENTS_ON_PUSH` is `true` today: set it to `false` before the release line merges and back to `true` after step 3 ([`RELEASING.md`](../RELEASING.md), "Landing this change"). Verify: `gh variable list -R calimero-network/apps`. Expected rows `CALIMERO_STAGING_CLUSTER eu-shared-staging-1` and `CALIMERO_STAGING_MIN_RELEASE 2.3.168`. Today: both present (also CALIMERO_MIN_RELEASE 2.3.137, RELEASE_COMPONENTS_ON_PUSH true). If missing, admin applies: `gh variable set CALIMERO_STAGING_CLUSTER -R calimero-network/apps -b eu-shared-staging-1` and `gh variable set CALIMERO_STAGING_MIN_RELEASE -R calimero-network/apps -b 2.3.168`.
+Set on 2026-12-09. `RELEASE_COMPONENTS_ON_PUSH` is `true` (the release line landed on 2026-12-09). Verify: `gh variable list -R calimero-network/apps`. Expected rows `CALIMERO_STAGING_CLUSTER eu-shared-staging-1` and `CALIMERO_STAGING_MIN_RELEASE 2.3.168`. Today: both present (also CALIMERO_MIN_RELEASE 2.3.137, RELEASE_COMPONENTS_ON_PUSH true). If missing, admin applies: `gh variable set CALIMERO_STAGING_CLUSTER -R calimero-network/apps -b eu-shared-staging-1` and `gh variable set CALIMERO_STAGING_MIN_RELEASE -R calimero-network/apps -b 2.3.168`.
 
 ## CODEOWNERS
 
-Needs a pushed branch: `gh api 'repos/calimero-network/apps/codeowners/errors?ref=<branch>' --jq '.errors|length'`, expected `0`. Not run yet.
+Release paths only (workflows, pin sets, release and registry scripts, production pin files), owned by
+@xilosada and @chefsale. Verify: `gh api 'repos/calimero-network/apps/codeowners/errors?ref=main' --jq '.errors|length'`, expected `0`.
