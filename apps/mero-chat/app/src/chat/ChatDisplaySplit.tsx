@@ -20,6 +20,7 @@ import EmojiSelectorPopup from "../emojiSelector/EmojiSelectorPopup";
 import { ClientApiDataSource } from "../api/dataSource/clientApiDataSource";
 import { scrollbarStyles } from "../styles/scrollbar";
 import { log } from "../utils/logger";
+import { ChannelRoleContext } from "./ChannelRoleContext";
 import { useMyChannelRole } from "../hooks/useMyChannelRole";
 import RevokeAllLinks from "./RevokeAllLinks";
 import { isSelfSender } from "../utils/selfIdentity";
@@ -427,7 +428,7 @@ const ChatDisplaySplit = memo(function ChatDisplaySplit({
   };
 
   return (
-    <>
+    <ChannelRoleContext.Provider value={myChannelRole}>
       <Wrapper style={currentWrapperStyle}>
         <ContainerPadding 
           style={currentContainerPaddingStyle}
@@ -513,7 +514,7 @@ const ChatDisplaySplit = memo(function ChatDisplaySplit({
           key="chat-emojis-component"
         />
       )}
-    </>
+    </ChannelRoleContext.Provider>
   );
 });
 

@@ -150,15 +150,20 @@ first `setProfile`; search pages of 20 by default and 50 at most, stopping after
 
 ### Share links
 
-`shareLink` signs a link to a file a visible message carries; `getShared` is the one public view, so anyone holding the token reads that file until it expires or is revoked.
-A link dies when its minter is banned or leaves the org, when the last visible message carrying the file is deleted or hidden, when staff hide or remove any message that carries it, and on `revokeShares`.
+Who can mint: only someone who uploaded the file's bytes (`uploadFile`; everyone who uploads the same bytes is an uploader), and only while a visible message sent by an uploader carries it.
+`sendMessage` still shows any file a message names, but counts it toward linking only when its sender uploaded it, so naming someone else's file or avatar gives no claim on it.
+An avatar-only upload is never linkable unless its uploader also sends it in a message.
+`shareLink` signs a link to such a file; `getShared` is the one public view, so anyone holding the token reads that file until it expires or is revoked.
+A link dies when its minter is banned or leaves the org, when the last visible message carrying the file is deleted or hidden, when staff hide or remove a message that counted it, and on `revokeShares`.
 A view's clock is the newest applied entry's time, and a 15 minute timer's tick moves it, so an idle conversation expires a link at most 15 minutes late.
-A file is shareable only while a message sent since sharing existed carries it and is still visible, so a file sent before that needs to be sent again to be shareable; deleting or hiding the old message only withdraws its existing links.
-Only a file an upload (`uploadFile`) created counts, and a message releases only the files it counted when sent, so naming an id nobody uploaded gives no claim on it and its deletion touches nothing.
-An avatar is no different: a file is linkable while a visible message carries it, because its sender chose to share it.
-When staff hide or remove a message that carries a file, the file is barred for good: no new message or link, and every live link dies, even if other messages still carry it.
-A member withdraws only the links they minted (`revokeShares` with a file); an admin withdraws every link of a file, or of the conversation (`revokeShares` with no file).
+A file sent before counting existed needs to be sent again to be shareable; its first uploader still counts as an uploader.
+A message releases only the files it counted when sent, so naming an id nobody uploaded, or one the sender did not upload, touches nothing when it is deleted.
+Who can withdraw: a member withdraws only the links they minted (`revokeShares` with a file); an admin withdraws every link of a file, or of the conversation (`revokeShares` with no file).
+The bar: when staff hide or remove a message that counted a file, even one its sender had already deleted, the file is barred.
+A barred file takes no new message, avatar or link, every live link dies, and `downloadFile` refuses it for everyone except admins and moderators.
+An admin lifts the bar with `unbarFile`; links made before it stay dead, and the file needs a new message from an uploader to be shareable again.
 A file another member uploaded too cannot be discarded.
+A token is bound to the conversation that minted it (its app id) and `getShared` reads at most 2 KiB of it.
 A guest of the instance (no `env::org_role`) cannot make links, since `getShared` would refuse them.
 Limits to know:
 

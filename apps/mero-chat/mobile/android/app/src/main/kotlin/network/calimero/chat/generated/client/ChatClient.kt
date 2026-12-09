@@ -517,6 +517,21 @@ class ChatClient private constructor(
             ShareLink.serializer(),
         )
 
+    /** call `unbarFile`. */
+    suspend fun unbarFile(
+        blobId: String,
+        idempotencyKey: String? = null,
+    ) {
+        invokeCall(
+            "unbarFile",
+            buildJsonObject {
+                put("blobId", encode(String.serializer(), blobId))
+            },
+            idempotencyKey,
+            JsonElement.serializer(),
+        )
+    }
+
     /** call `updateInfo`. */
     suspend fun updateInfo(
         name: String? = null,

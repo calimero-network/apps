@@ -35,8 +35,8 @@ describe("the adapter's method table", () => {
     // Every v1 name runs its generated method with v1's (empty) arguments.
     await Promise.all(Object.keys(METHODS).map((name) => execute("app-1", name, {}, client).catch(() => undefined)));
     // A file's bytes and links (uploadFile, downloadFile, discardUpload, shareLink, getShared,
-    // revokeShares) go through api/blobs.ts or the share controls, not this table.
-    const viaBlobs = ["uploadFile", "downloadFile", "discardUpload", "shareLink", "getShared", "revokeShares"];
+    // revokeShares) go through api/blobs.ts or the share controls, not this table; unbarFile has no UI.
+    const viaBlobs = ["uploadFile", "downloadFile", "discardUpload", "shareLink", "getShared", "revokeShares", "unbarFile"];
     const abiNames = Object.keys(abi.methods)
       .filter((m) => !["init", "timer"].includes(abi.methods[m].kind) && !viaBlobs.includes(m))
       .sort();

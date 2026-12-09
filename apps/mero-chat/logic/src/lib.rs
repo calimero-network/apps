@@ -93,6 +93,9 @@ pub const MAX_PAGE: u32 = 1_000;
 /// The `purpose` a share token is signed for.
 const SHARE_PURPOSE: &str = "share";
 
+/// The longest token `getShared` decodes; a real one is under 1 KiB.
+const MAX_SHARE_TOKEN_LEN: usize = 2_048;
+
 /// Emoji containing it are refused (v1 used it to join key parts; kept so the
 /// same emoji are accepted as before).
 const KEY_SEP: char = '\u{1f}';
@@ -239,6 +242,7 @@ struct SharePayload {
     by: String,  // the minter
     expiry: u64, // seconds
     epoch: u64,
+    app_id: String, // the conversation it was minted in
 }
 
 /// What `uploadFile` answers.
@@ -416,6 +420,8 @@ pub struct MeroChat {
     blob_refs: UnorderedMap<String, u64>,
     /// Files a moderator's hide or removal took: no new message or link, and live links die.
     removed_blobs: Set<String>,
+    /// `(file, account)`: who uploaded the bytes. Only they can count or share the file.
+    uploaders: Set<(String, String)>,
     /// `(file, minter)` → bumps that withdraw one member's links of a file.
     minter_epochs: UnorderedMap<(String, String), u64>,
 }
@@ -579,6 +585,9 @@ impl MeroChat {
             }
         }
         if let Some(blob) = &avatar {
+            if self.removed_blobs.contains(blob)? {
+                return Err(forbidden("A moderator removed this file"));
+            }
             self.mark_attached(blob)?;
         }
         let profile = match self.profiles.get(&me)? {
@@ -728,7 +737,9 @@ impl MeroChat {
     /// Sends a message as the caller: top-level, or a reply to the top-level
     /// message `parentMessage`. `timestamp` is the client's clock in seconds, at
     /// most `MAX_CLOCK_SKEW_SECS` ahead of the log's. Attachments name blobs
-    /// uploaded to this app. Emits `MessageSent` or `MessageSentThread`.
+    /// uploaded to this app; a file counts toward share links only when the
+    /// sender uploaded it, and shows either way. Emits `MessageSent` or
+    /// `MessageSentThread`.
     #[allow(clippy::too_many_arguments)]
     pub fn send_message(
         &mut self,
@@ -801,7 +812,7 @@ impl MeroChat {
         };
         let carried: Vec<String> = blobs_of(&msg).into_iter().cloned().collect();
         for blob in carried {
-            if self.mark_attached(&blob)? {
+            if self.mark_attached(&blob)? && self.is_uploader(&blob, &msg.sender)? {
                 self.add_ref(&blob)?;
                 msg.counted.get_or_insert_with(Vec::new).push(blob);
             }
@@ -849,7 +860,7 @@ impl MeroChat {
     /// Keeps this call's byte body (at most 16 MiB) as a file of the
     /// conversation, for an attachment or an avatar; answers its id, which
     /// `sendMessage` and `setProfile` then name. Sending the same bytes again
-    /// answers the same id, and the first sender stays its uploader. A banned
+    /// answers the same id, and every sender is an uploader of it. A banned
     /// member is refused (`Banned`).
     #[app::accepts_body]
     pub fn upload_file(&mut self) -> app::Result<UploadResult> {
@@ -862,6 +873,7 @@ impl MeroChat {
             return Err(invalid("The file is empty"));
         }
         let blob_id = file.id();
+        let _ = self.uploaders.insert(&(blob_id.clone(), me.clone()))?;
         match self.uploads.get(&blob_id)? {
             Some(mut u) if u.by != me && !u.reuploaded => {
                 u.reuploaded = true;
@@ -890,7 +902,7 @@ impl MeroChat {
         match self.uploads.get(&blob_id)? {
             Some(u) if u.by == me && !u.reuploaded && !u.attached => {
                 let _ = self.uploads.remove(&blob_id)?;
-                self.bump_epoch(&blob_id)?;
+                let _ = self.uploaders.remove(&(blob_id, me))?;
                 Ok(true)
             }
             _ => Ok(false),
@@ -909,6 +921,12 @@ impl MeroChat {
         let Some(upload) = self.uploads.get(&blob_id)? else {
             return Err(not_found("No such file"));
         };
+        if self.removed_blobs.contains(&blob_id)? {
+            let role = self.role_of(&account()?)?;
+            if role != Role::Admin && role != Role::Mod {
+                return Err(forbidden("A moderator removed this file"));
+            }
+        }
         app::stream(&[files::StreamPart {
             file: upload.file,
             range: None,
@@ -917,11 +935,12 @@ impl MeroChat {
 
     /// A link anyone holding it can read file `blobId` through while the
     /// deployer allows public file links. Lasts `ttlSecs` seconds (default one
-    /// day, at most seven). `NotFound` for a file this conversation does not
-    /// hold or no visible message sent since counting began carries (a file of
+    /// day, at most seven). Only someone who uploaded the file can make one, and
+    /// only while a visible message of an uploader carries it. `NotFound` for a
+    /// file this conversation does not hold or no such message carries (a file of
     /// an older message needs to be sent again), `Forbidden` for a file a
-    /// moderator removed and a guest of the instance (whose links `getShared`
-    /// would refuse), `Banned` for a banned member.
+    /// moderator removed, a caller who did not upload it and a guest of the
+    /// instance (whose links `getShared` would refuse), `Banned` for a banned member.
     pub fn share_link(&mut self, blob_id: String, ttl_secs: Option<u64>) -> app::Result<ShareLink> {
         let me = self.member()?;
         if !is_blob_id(&blob_id) {
@@ -938,6 +957,11 @@ impl MeroChat {
         if self.removed_blobs.contains(&blob_id)? {
             return Err(forbidden("This file cannot be shared"));
         }
+        if !self.is_uploader(&blob_id, &me)? {
+            return Err(forbidden(
+                "Only someone who uploaded this file can share it",
+            ));
+        }
         if self.blob_refs.get(&blob_id)?.unwrap_or(0) == 0 {
             return Err(not_found("No such file"));
         }
@@ -952,6 +976,7 @@ impl MeroChat {
             blob_id,
             by: me,
             expiry,
+            app_id: env::app_id(),
         };
         let bytes = serde_json::to_vec(&payload).map_err(|e| invalid(e.to_string()))?;
         let tag = env::sign(&bytes)?;
@@ -990,6 +1015,20 @@ impl MeroChat {
         Ok(())
     }
 
+    /// Lifts the bar a staff hide or removal put on file `blobId`, so a mistaken hide is not
+    /// permanent: it can be named in a message and linked again, but links made before stay
+    /// dead. Admin only (`Forbidden`); `NotFound` for a file that is not barred.
+    pub fn unbar_file(&mut self, blob_id: String) -> app::Result<()> {
+        let me = self.member()?;
+        if self.role_of(&me)? != Role::Admin {
+            return Err(forbidden("Only an admin can lift a moderator's removal"));
+        }
+        if !self.removed_blobs.remove(&blob_id)? {
+            return Err(not_found("This file is not removed"));
+        }
+        self.bump_epoch(&blob_id)
+    }
+
     /// The bytes behind a `shareLink` token, as a stream, for anyone who holds
     /// it. Public: the token is the credential, so it is checked here, not by
     /// the node. `Invalid` for a token that is forged, malformed or made for
@@ -1003,6 +1042,9 @@ impl MeroChat {
     #[app::answers_stream]
     pub fn get_shared(&self, token: String) -> app::Result<()> {
         let payload = self.open_share_token(&token)?;
+        if payload.app_id != env::app_id() {
+            return Err(invalid("This link is not valid"));
+        }
         if payload.expiry <= env::time_now() / 1000 {
             return Err(forbidden("This link has expired"));
         }
@@ -1377,6 +1419,21 @@ impl MeroChat {
         Ok(true)
     }
 
+    /// Whether `who` uploaded the bytes of `blob_id`; the first uploader of a file from
+    /// before `uploaders` counts too.
+    fn is_uploader(&self, blob_id: &str, who: &str) -> app::Result<bool> {
+        if self
+            .uploaders
+            .contains(&(blob_id.to_owned(), who.to_owned()))?
+        {
+            return Ok(true);
+        }
+        Ok(self
+            .uploads
+            .get(&blob_id.to_owned())?
+            .is_some_and(|u| u.by == who))
+    }
+
     fn add_ref(&mut self, blob_id: &str) -> app::Result<()> {
         let key = blob_id.to_owned();
         let refs = self.blob_refs.get(&key)?.unwrap_or(0) + 1;
@@ -1389,7 +1446,8 @@ impl MeroChat {
     /// hide or removal also bars the file whatever its count. A legacy message (`counted` is
     /// `None`) only withdraws the links of every file it names.
     fn release_files(&mut self, message: &StoredMessage, staff: bool) -> app::Result<()> {
-        if self.is_deleted(message)? {
+        let gone = self.is_deleted(message)?;
+        if gone && !staff {
             return Ok(());
         }
         let legacy = message.counted.is_none();
@@ -1400,6 +1458,9 @@ impl MeroChat {
         for blob in blobs {
             if staff {
                 let _ = self.removed_blobs.insert(blob)?;
+            }
+            if gone {
+                continue; // already released when it was blanked; only the bar is new
             }
             if legacy {
                 self.bump_epoch(blob)?;
@@ -1426,6 +1487,9 @@ impl MeroChat {
     /// The payload of a token this app signed for `SHARE_PURPOSE`.
     fn open_share_token(&self, token: &str) -> app::Result<SharePayload> {
         let bad = || invalid("This link is not valid");
+        if token.len() > MAX_SHARE_TOKEN_LEN {
+            return Err(bad());
+        }
         let (body, tag) = token.split_once('.').ok_or_else(bad)?;
         let (body, tag) = (
             hex::decode(body).map_err(|_| bad())?,

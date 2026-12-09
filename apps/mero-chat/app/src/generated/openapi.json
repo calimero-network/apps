@@ -3056,6 +3056,62 @@
         ],
         "type": "object"
       },
+      "UnbarFileArgs": {
+        "description": "The arguments of `unbarFile`, by name.",
+        "properties": {
+          "blobId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "blobId"
+        ],
+        "type": "object"
+      },
+      "UnbarFileRequest": {
+        "properties": {
+          "args": {
+            "$ref": "#/components/schemas/UnbarFileArgs"
+          },
+          "idempotencyKey": {
+            "description": "A retry with the same key is answered once, from the first run.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "args"
+        ],
+        "type": "object"
+      },
+      "UnbarFileResponse": {
+        "properties": {
+          "events": {
+            "description": "The events the call emitted that the caller is in the audience of.",
+            "items": {
+              "$ref": "#/components/schemas/CallEvent"
+            },
+            "type": "array"
+          },
+          "index": {
+            "description": "The log index the answer reflects.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/Receipt"
+          },
+          "result": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "index",
+          "result",
+          "events",
+          "receipt"
+        ],
+        "type": "object"
+      },
       "UpdateInfoArgs": {
         "description": "The arguments of `updateInfo`, by name.",
         "properties": {
@@ -4767,7 +4823,7 @@
           "kind": "call",
           "public": false
         },
-        "x-calimero-publisher-description": "Withdraws the share links of file `blobId`, or of every file when it is\nnull. The file's first uploader or an admin withdraws every link of the\nfile, any other member only the links they made; only an admin may\nwithdraw every file's (`Forbidden`). Links minted afterwards are unaffected."
+        "x-calimero-publisher-description": "Withdraws the share links of file `blobId`, or of every file when it is\nnull. A member withdraws only the links they made; an admin withdraws\nevery link of the file, and only an admin may withdraw every file's\n(`Forbidden`). Links minted afterwards are unaffected."
       }
     },
     "/apps/{app}/methods/saveDraft": {
@@ -5035,7 +5091,7 @@
           "kind": "call",
           "public": false
         },
-        "x-calimero-publisher-description": "Sends a message as the caller: top-level, or a reply to the top-level\nmessage `parentMessage`. `timestamp` is the client's clock in seconds, at\nmost `MAX_CLOCK_SKEW_SECS` ahead of the log's. Attachments name blobs\nuploaded to this app. Emits `MessageSent` or `MessageSentThread`."
+        "x-calimero-publisher-description": "Sends a message as the caller: top-level, or a reply to the top-level\nmessage `parentMessage`. `timestamp` is the client's clock in seconds, at\nmost `MAX_CLOCK_SKEW_SECS` ahead of the log's. Attachments name blobs\nuploaded to this app; a file counts toward share links only when the\nsender uploaded it, and shows either way. Emits `MessageSent` or\n`MessageSentThread`."
       }
     },
     "/apps/{app}/methods/setMemberRole": {
@@ -5236,7 +5292,74 @@
           "kind": "call",
           "public": false
         },
-        "x-calimero-publisher-description": "A link anyone holding it can read file `blobId` through while the\ndeployer allows public file links. Lasts `ttlSecs` seconds (default one\nday, at most seven). `NotFound` for a file this conversation does not\nhold or no visible message sent since counting began carries (a file of\nan older message needs to be sent again), `Forbidden` for a file a\nprofile uses as its avatar, a file a moderator removed and a guest of\nthe instance (whose links `getShared` would refuse), `Banned` for a\nbanned member."
+        "x-calimero-publisher-description": "A link anyone holding it can read file `blobId` through while the\ndeployer allows public file links. Lasts `ttlSecs` seconds (default one\nday, at most seven). Only someone who uploaded the file can make one, and\nonly while a visible message of an uploader carries it. `NotFound` for a\nfile this conversation does not hold or no such message carries (a file of\nan older message needs to be sent again), `Forbidden` for a file a\nmoderator removed, a caller who did not upload it and a guest of the\ninstance (whose links `getShared` would refuse), `Banned` for a banned member."
+      }
+    },
+    "/apps/{app}/methods/unbarFile": {
+      "post": {
+        "description": "A call: runs as `POST /apps/{app}/intents` with `method: \"unbarFile\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
+        "operationId": "unbarFile",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/app"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnbarFileRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnbarFileResponse"
+                }
+              }
+            },
+            "description": "The method ran."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "422": {
+            "$ref": "#/components/responses/AppError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "call `unbarFile`",
+        "tags": [
+          "call"
+        ],
+        "x-calimero-method": {
+          "confirm": false,
+          "kind": "call",
+          "public": false
+        },
+        "x-calimero-publisher-description": "Lifts the bar a staff hide or removal put on file `blobId`, so a mistaken hide is not\npermanent: it can be named in a message and linked again, but links made before stay\ndead. Admin only (`Forbidden`); `NotFound` for a file that is not barred."
       }
     },
     "/apps/{app}/methods/updateInfo": {
@@ -5463,7 +5586,7 @@
           "kind": "call",
           "public": false
         },
-        "x-calimero-publisher-description": "Keeps this call's byte body (at most 16 MiB) as a file of the\nconversation, for an attachment or an avatar; answers its id, which\n`sendMessage` and `setProfile` then name. Sending the same bytes again\nanswers the same id, and the first sender stays its uploader. A banned\nmember is refused (`Banned`)."
+        "x-calimero-publisher-description": "Keeps this call's byte body (at most 16 MiB) as a file of the\nconversation, for an attachment or an avatar; answers its id, which\n`sendMessage` and `setProfile` then name. Sending the same bytes again\nanswers the same id, and every sender is an uploader of it. A banned\nmember is refused (`Banned`)."
       }
     }
   },

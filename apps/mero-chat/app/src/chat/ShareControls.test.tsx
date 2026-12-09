@@ -3,11 +3,18 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 
 const h = vi.hoisted(() => ({ shareFile: vi.fn(), revokeFileShares: vi.fn() }));
 vi.mock("../api/blobs", () => h);
-vi.mock("../api/calimero", () => ({ getContextIdentity: () => "me" }));
-const role = vi.hoisted(() => ({ value: "User" }));
-vi.mock("../hooks/useMyChannelRole", () => ({ useMyChannelRole: () => role.value }));
 
+import type { Role } from "../api/clientApi";
+import { ChannelRoleContext } from "./ChannelRoleContext";
 import ShareControls from "./ShareControls";
+
+const role = { value: "User" as Role };
+const renderControls = () =>
+  render(
+    <ChannelRoleContext.Provider value={role.value}>
+      <ShareControls blobId={ID} contextId="app-1" />
+    </ChannelRoleContext.Provider>,
+  );
 
 const ID = "ab".repeat(32);
 const writeText = vi.fn();
@@ -30,7 +37,7 @@ describe("ShareControls", () => {
       url: "https://node.example/apps/a/public/getShared?args=x",
       expiresAt: 1,
     });
-    render(<ShareControls blobId={ID} contextId="app-1" />);
+    renderControls();
     fireEvent.click(screen.getByRole("button", { name: "Copy share link" }));
     expect(await screen.findByRole("status")).toHaveTextContent(
       /only while the deployer allows public file links/,
@@ -43,7 +50,7 @@ describe("ShareControls", () => {
 
   it("lets a member withdraw only their own links", async () => {
     h.revokeFileShares.mockResolvedValue(undefined);
-    render(<ShareControls blobId={ID} contextId="app-1" />);
+    renderControls();
     fireEvent.click(screen.getByRole("button", { name: "Withdraw my links" }));
     expect(await screen.findByRole("status")).toHaveTextContent(
       "Your links to this file withdrawn",
@@ -54,7 +61,7 @@ describe("ShareControls", () => {
   it("lets an admin revoke every link of the file", async () => {
     role.value = "Admin";
     h.revokeFileShares.mockResolvedValue(undefined);
-    render(<ShareControls blobId={ID} contextId="app-1" />);
+    renderControls();
     fireEvent.click(screen.getByRole("button", { name: "Revoke all links" }));
     expect(await screen.findByRole("status")).toHaveTextContent(
       "All links to this file revoked",
@@ -62,13 +69,13 @@ describe("ShareControls", () => {
   });
 
   it("shows why a request was refused", async () => {
-    h.revokeFileShares.mockRejectedValue(
-      new Error("Only the uploader or an admin can revoke this file's links"),
+    h.shareFile.mockRejectedValue(
+      new Error("Only someone who uploaded this file can share it"),
     );
-    render(<ShareControls blobId={ID} contextId="app-1" />);
-    fireEvent.click(screen.getByRole("button", { name: "Withdraw my links" }));
+    renderControls();
+    fireEvent.click(screen.getByRole("button", { name: "Copy share link" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      /Only the uploader or an admin/,
+      /Only someone who uploaded this file/,
     );
   });
 
@@ -78,7 +85,7 @@ describe("ShareControls", () => {
       expiresAt: 1,
     });
     writeText.mockRejectedValue(new Error("denied"));
-    render(<ShareControls blobId={ID} contextId="app-1" />);
+    renderControls();
     fireEvent.click(screen.getByRole("button", { name: "Copy share link" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(/denied/);
   });

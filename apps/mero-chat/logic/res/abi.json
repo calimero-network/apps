@@ -440,7 +440,7 @@
     "sendMessage": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Sends a message as the caller: top-level, or a reply to the top-level\nmessage `parentMessage`. `timestamp` is the client's clock in seconds, at\nmost `MAX_CLOCK_SKEW_SECS` ahead of the log's. Attachments name blobs\nuploaded to this app. Emits `MessageSent` or `MessageSentThread`.",
+      "doc": "Sends a message as the caller: top-level, or a reply to the top-level\nmessage `parentMessage`. `timestamp` is the client's clock in seconds, at\nmost `MAX_CLOCK_SKEW_SECS` ahead of the log's. Attachments name blobs\nuploaded to this app; a file counts toward share links only when the\nsender uploaded it, and shows either way. Emits `MessageSent` or\n`MessageSentThread`.",
       "kind": "call",
       "params": [
         [
@@ -514,7 +514,7 @@
     "shareLink": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "A link anyone holding it can read file `blobId` through while the\ndeployer allows public file links. Lasts `ttlSecs` seconds (default one\nday, at most seven). `NotFound` for a file this conversation does not\nhold or no visible message sent since counting began carries (a file of\nan older message needs to be sent again), `Forbidden` for a file a\nmoderator removed and a guest of the instance (whose links `getShared`\nwould refuse), `Banned` for a banned member.",
+      "doc": "A link anyone holding it can read file `blobId` through while the\ndeployer allows public file links. Lasts `ttlSecs` seconds (default one\nday, at most seven). Only someone who uploaded the file can make one, and\nonly while a visible message of an uploader carries it. `NotFound` for a\nfile this conversation does not hold or no such message carries (a file of\nan older message needs to be sent again), `Forbidden` for a file a\nmoderator removed, a caller who did not upload it and a guest of the\ninstance (whose links `getShared` would refuse), `Banned` for a banned member.",
       "kind": "call",
       "params": [
         [
@@ -528,6 +528,20 @@
       ],
       "public": false,
       "returns": "ShareLink"
+    },
+    "unbarFile": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Lifts the bar a staff hide or removal put on file `blobId`, so a mistaken hide is not\npermanent: it can be named in a message and linked again, but links made before stay\ndead. Admin only (`Forbidden`); `NotFound` for a file that is not barred.",
+      "kind": "call",
+      "params": [
+        [
+          "blobId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
     },
     "updateInfo": {
       "allowSystem": false,
@@ -573,7 +587,7 @@
       "acceptsBody": true,
       "allowSystem": false,
       "confirm": false,
-      "doc": "Keeps this call's byte body (at most 16 MiB) as a file of the\nconversation, for an attachment or an avatar; answers its id, which\n`sendMessage` and `setProfile` then name. Sending the same bytes again\nanswers the same id, and the first sender stays its uploader. A banned\nmember is refused (`Banned`).",
+      "doc": "Keeps this call's byte body (at most 16 MiB) as a file of the\nconversation, for an attachment or an avatar; answers its id, which\n`sendMessage` and `setProfile` then name. Sending the same bytes again\nanswers the same id, and every sender is an uploader of it. A banned\nmember is refused (`Banned`).",
       "kind": "call",
       "params": [],
       "public": false,
@@ -601,6 +615,7 @@
       "shareEpoch": "cell",
       "threadStats": "unorderedMap",
       "threads": "unorderedMap",
+      "uploaders": "set",
       "uploads": "unorderedMap"
     },
     "search": {
@@ -623,6 +638,7 @@
       "shareEpoch": [],
       "threadStats": [],
       "threads": [],
+      "uploaders": [],
       "uploads": []
     },
     "version": 1

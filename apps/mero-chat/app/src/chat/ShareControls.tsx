@@ -1,8 +1,7 @@
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { styled } from "styled-components";
-import { getContextIdentity } from "../api/calimero";
 import { revokeFileShares, shareFile } from "../api/blobs";
-import { useMyChannelRole } from "../hooks/useMyChannelRole";
+import { ChannelRoleContext } from "./ChannelRoleContext";
 
 const PUBLIC_LINKS_NOTE =
   "Link copied. It works only while the deployer allows public file links; otherwise it answers 404.";
@@ -43,8 +42,7 @@ export default function ShareControls({
   compact = false,
 }: ShareControlsProps) {
   const [outcome, setOutcome] = useState<Outcome>(null);
-  const admin =
-    useMyChannelRole(contextId, getContextIdentity() ?? undefined) === "Admin";
+  const admin = useContext(ChannelRoleContext) === "Admin";
   const revokeLabel = admin ? "Revoke all links" : "Withdraw my links";
 
   const run = async (work: () => Promise<string>) => {

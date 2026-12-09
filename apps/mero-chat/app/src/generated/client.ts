@@ -248,6 +248,11 @@ export interface ShareLinkArgs {
   ttlSecs?: string | null;
 }
 
+/** The arguments of `unbarFile`. */
+export interface UnbarFileArgs {
+  blobId: string;
+}
+
 /** The arguments of `updateInfo`. */
 export interface UpdateInfoArgs {
   name?: string | null;
@@ -497,6 +502,8 @@ export interface MeroChatApi {
   setProfile(args: SetProfileArgs, options?: CallOptions): Promise<string>;
   /** call `shareLink`. */
   shareLink(args: ShareLinkArgs, options?: CallOptions): Promise<ShareLink>;
+  /** call `unbarFile`. */
+  unbarFile(args: UnbarFileArgs, options?: CallOptions): Promise<null>;
   /** call `updateInfo`. */
   updateInfo(args: UpdateInfoArgs, options?: CallOptions): Promise<string>;
   /** call `updateReaction`. */
@@ -564,6 +571,8 @@ export interface MeroChatRawApi {
   setProfile(args: SetProfileArgs, options?: CallOptions): Promise<CallAnswer<string>>;
   /** call `shareLink`. */
   shareLink(args: ShareLinkArgs, options?: CallOptions): Promise<CallAnswer<ShareLink>>;
+  /** call `unbarFile`. */
+  unbarFile(args: UnbarFileArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `updateInfo`. */
   updateInfo(args: UpdateInfoArgs, options?: CallOptions): Promise<CallAnswer<string>>;
   /** call `updateReaction`. */
@@ -615,6 +624,7 @@ export class MeroChatClient<T extends AppCallTransport = AppTransport> implement
       setMemberRole: (args, options = {}) => this.#call<string>('setMemberRole', args, options),
       setProfile: (args, options = {}) => this.#call<string>('setProfile', args, options),
       shareLink: (args, options = {}) => this.#call<ShareLink>('shareLink', args, options),
+      unbarFile: (args, options = {}) => this.#call<null>('unbarFile', args, options),
       updateInfo: (args, options = {}) => this.#call<string>('updateInfo', args, options),
       updateReaction: (args, options = {}) => this.#call<string>('updateReaction', args, options),
     };
@@ -811,6 +821,11 @@ export class MeroChatClient<T extends AppCallTransport = AppTransport> implement
   /** call `shareLink`. */
   async shareLink(args: ShareLinkArgs, options: CallOptions = {}): Promise<ShareLink> {
     return (await this.#call<ShareLink>('shareLink', args, options)).result;
+  }
+
+  /** call `unbarFile`. */
+  async unbarFile(args: UnbarFileArgs, options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('unbarFile', args, options)).result;
   }
 
   /** call `updateInfo`. */
