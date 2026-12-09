@@ -30,8 +30,8 @@ use crate::{AnswerReview, Brief, CriterionScore, Quote, Score};
 pub const MAX_LENS_TEXT: usize = 40 * 1024;
 
 /// The most tokens a request may spend, thinking included ([`crate::ai::SUMMARY_TOKENS`]).
-pub const REVIEW_TOKENS: u32 = 10_000; // ~3,000 for 12 answers with quotes, 7,000 to think
-pub const RANK_TOKENS: u32 = 12_000; // ~4,500 for a risk per candidate (100), 7,000 to think
+pub const REVIEW_TOKENS: u32 = 32_768; // ~3,000 for 12 answers with quotes, the rest to think
+pub const RANK_TOKENS: u32 = 32_768; // ~4,500 for a risk per candidate (100), the rest to think
 
 /// Answers and quotes a review keeps.
 pub const MAX_ANSWERS: usize = 12;

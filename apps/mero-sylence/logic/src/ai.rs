@@ -38,10 +38,10 @@ pub fn cloud_model(model: &str) -> bool {
 /// need the rest.
 pub const MAX_AI_TEXT: usize = 48 * 1024;
 
-/// The most tokens a request may spend, thinking included: a reasoning model spent 958 on a
-/// 3-line meeting. Private Inference clamps any budget to 16,384.
-pub const SUMMARY_TOKENS: u32 = 8_000; // ~1,000 to answer, the rest to think over up to 48 KiB
-pub const PERSON_TOKENS: u32 = 4_000; // ~400 to answer, the rest to think over one person's lines
+/// The most tokens a request may spend, thinking included, sized as reasoning models are (25k
+/// to 32k). Private Inference clamps a budget to its own cap, so a larger one waits on it.
+pub const SUMMARY_TOKENS: u32 = 32_768; // ~1,000 to answer, the rest to think over up to 48 KiB
+pub const PERSON_TOKENS: u32 = 16_384; // ~400 to answer, the rest to think over one person's lines
 
 /// The most action items one summary may add.
 pub const MAX_AI_ACTIONS: usize = 10;
