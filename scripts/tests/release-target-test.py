@@ -12,10 +12,10 @@ spec = importlib.util.spec_from_file_location("release_target", SCRIPT)
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 
-assert mod.target_for("refs/heads/main") == "staging"
-assert mod.target_for("refs/heads/production") == "production"
+assert mod.targets_for("refs/heads/main") == ["staging", "production"]
 
 for ref in (
+    "refs/heads/production",
     "refs/heads/feat/x",
     "refs/heads/chore/core-1.0.0-rc.45",
     "refs/heads/main2",
@@ -26,7 +26,7 @@ for ref in (
     "",
 ):
     try:
-        mod.target_for(ref)
+        mod.targets_for(ref)
     except ValueError:
         continue
     raise AssertionError(f"{ref!r} must be refused")
@@ -37,9 +37,9 @@ def cli(ref):
 
 
 r = cli("refs/heads/main")
-assert r.returncode == 0 and r.stdout.strip() == "staging", r
+assert r.returncode == 0 and r.stdout.split() == ["staging", "production"], r
 r = cli("refs/heads/production")
-assert r.returncode == 0 and r.stdout.strip() == "production", r
+assert r.returncode == 2 and r.stdout == "", r
 r = cli("refs/heads/feat/x")
 assert r.returncode == 2 and r.stdout == "" and r.stderr.strip(), r
 print("ok")

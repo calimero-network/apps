@@ -74,7 +74,9 @@ jobs:
           REF: ${{ github.ref }}
         run: |
           set -euo pipefail
-          target=$(python3 scripts/release-target.py "$REF")
+          # main now yields two targets (staging, production); until the matrix
+          # fans out over both, keep today's single target: the first line.
+          target=$(python3 scripts/release-target.py "$REF" | sed -n 1p)
           echo "target=$target" >> "$GITHUB_OUTPUT"
           echo "::notice::$REF releases to $target"
 
