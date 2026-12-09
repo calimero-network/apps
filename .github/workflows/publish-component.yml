@@ -191,21 +191,29 @@ jobs:
       - name: Check required secrets and frontend settings
         env:
           MERO_SIGN_KEY: ${{ secrets.MERO_SIGN_KEY }}
-          CALIMERO_REGISTRY_API_KEY: ${{ secrets.CALIMERO_REGISTRY_API_KEY }}
-          STAGING_REGISTRY_API_KEY: ${{ secrets.STAGING_REGISTRY_API_KEY }}
           TARGET: ${{ inputs.target }}
         run: |
           missing=0
           [ -n "$MERO_SIGN_KEY" ] || { echo "::error::MERO_SIGN_KEY is not set"; missing=1; }
-          case "$TARGET" in
-            production) [ -n "$CALIMERO_REGISTRY_API_KEY" ] || { echo "::error::CALIMERO_REGISTRY_API_KEY is not set"; missing=1; } ;;
-            staging) [ -n "$STAGING_REGISTRY_API_KEY" ] || { echo "::error::STAGING_REGISTRY_API_KEY is not set"; missing=1; } ;;
-          esac
           # A served build without these throws ConfigError in the browser:
           # the bundle would publish fine and sign nobody in.
           [[ "$CLUSTER" =~ ^[a-z0-9][a-z0-9.-]*$ ]] || { echo "::error::cluster '$CLUSTER' is not a cluster name for target $TARGET (repository variable CALIMERO_CLUSTER or CALIMERO_STAGING_CLUSTER)"; missing=1; }
           [[ "$MIN_RELEASE" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::min-release '$MIN_RELEASE' is not X.Y.Z for target $TARGET (repository variable CALIMERO_MIN_RELEASE or CALIMERO_STAGING_MIN_RELEASE)"; missing=1; }
           exit $missing
+
+      # Each run references only its own target's registry key, in no other
+      # step's env: a staging run never holds the production key.
+      - name: Check the production registry key
+        if: inputs.target == 'production'
+        env:
+          CALIMERO_REGISTRY_API_KEY: ${{ secrets.CALIMERO_REGISTRY_API_KEY }}
+        run: '[ -n "$CALIMERO_REGISTRY_API_KEY" ] || { echo "::error::CALIMERO_REGISTRY_API_KEY is not set"; exit 1; }'
+
+      - name: Check the staging registry key
+        if: inputs.target == 'staging'
+        env:
+          STAGING_REGISTRY_API_KEY: ${{ secrets.STAGING_REGISTRY_API_KEY }}
+        run: '[ -n "$STAGING_REGISTRY_API_KEY" ] || { echo "::error::STAGING_REGISTRY_API_KEY is not set"; exit 1; }'
 
       - uses: actions/checkout@v4
 
@@ -347,21 +355,17 @@ jobs:
           CALIMERO_REGISTRY_URL="$REGISTRY" python3 scripts/registry-unchanged.py \
             "$RUNNER_TEMP/inspect.json" "$PACKAGE" "$INPUT_VERSION" >> "$GITHUB_OUTPUT"
 
-      - name: Publish to the App Registry
-        if: steps.unchanged.outputs.same != 'true'
+      - name: Publish to the production App Registry
+        if: steps.unchanged.outputs.same != 'true' && inputs.target == 'production'
         env:
-          PROD_API_KEY: ${{ secrets.CALIMERO_REGISTRY_API_KEY }}
-          STAGING_API_KEY: ${{ secrets.STAGING_REGISTRY_API_KEY }}
-          TARGET: ${{ inputs.target }}
-        run: |
-          set -euo pipefail
-          case "$TARGET" in
-            production) CALIMERO_API_KEY=$PROD_API_KEY ;;
-            staging) CALIMERO_API_KEY=$STAGING_API_KEY ;;
-            *) echo "::error::unknown target '$TARGET'"; exit 1 ;;
-          esac
-          export CALIMERO_API_KEY
-          CALIMERO_REGISTRY_URL="$REGISTRY" bash scripts/publish-bundle.sh "$MPK"
+          CALIMERO_API_KEY: ${{ secrets.CALIMERO_REGISTRY_API_KEY }}
+        run: CALIMERO_REGISTRY_URL="$REGISTRY" bash scripts/publish-bundle.sh "$MPK"
+
+      - name: Publish to the staging App Registry
+        if: steps.unchanged.outputs.same != 'true' && inputs.target == 'staging'
+        env:
+          CALIMERO_API_KEY: ${{ secrets.STAGING_REGISTRY_API_KEY }}
+        run: CALIMERO_REGISTRY_URL="$REGISTRY" bash scripts/publish-bundle.sh "$MPK"
 
       - name: Summary
         if: steps.unchanged.outputs.same != 'true'

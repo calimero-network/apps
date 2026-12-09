@@ -32,19 +32,10 @@ name: Release
 
 on:
   push:
+    # No `paths:` filter: GitHub matches it against only the first 300 changed
+    # files, so a large merge into production could silently not run. The select
+    # job's own diff decides which apps changed.
     branches: [main, production]
-    paths:
-      # Add "crates/**" when that directory exists.
-      - "apps/*/logic/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      # Component apps: the bundle packs the frontend, built with these.
-      - "apps/*/app/**"
-      - "scripts/component-build.sh"
-      - "scripts/install-meroctl.sh"
-      - "packages/connect/**"
-      - "pnpm-lock.yaml"
-      - "pnpm-workspace.yaml"
   workflow_dispatch:
     inputs:
       app:
@@ -236,7 +227,9 @@ jobs:
   publish:
     name: Publish
     needs: select
-    if: needs.select.outputs.apps != '[]'
+    # v1 has no staging path: publish-bundle.yml hard-codes the production
+    # registry, so it must never run for a staging target (no v1 apps remain).
+    if: needs.select.outputs.apps != '[]' && needs.select.outputs.target == 'production'
     strategy:
       fail-fast: false
       matrix:
