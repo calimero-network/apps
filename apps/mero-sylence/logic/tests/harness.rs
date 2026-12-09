@@ -1476,10 +1476,12 @@ fn a_model_analyzes_a_meeting_through_private_inference_and_its_answers_are_save
     for r in &requests {
         assert_eq!(r["model"], MODEL);
         assert_eq!(r["callback"], "aiAnswered");
-        assert_eq!(r["max_tokens"], 1_500);
         assert_eq!(r["messages"][0]["role"], "system");
         assert_eq!(r["messages"][1]["role"], "user");
     }
+    // A reasoning model thinks inside its budget, so each kind has room to think and answer.
+    let budgets: Vec<&Value> = requests.iter().map(|r| &r["max_tokens"]).collect();
+    assert_eq!(budgets, [&json!(16_384), &json!(16_384), &json!(32_768)]);
     // Nothing is saved before the answers land.
     let insights = view(&mut t, "bob", "insights", json!({ "meetingId": id }));
     assert_eq!(insights, Value::Null);
@@ -1631,6 +1633,31 @@ fn private_inference_refusals_reach_the_starter_and_save_nothing() {
         json!({ "meetingId": empty, "model": MODEL }),
     );
     assert_eq!(code(none), "Refused");
+}
+
+#[test]
+fn an_answer_cut_off_by_its_budget_is_reported_as_cut_off() {
+    let mut t = app();
+    let ai = common::FakeInference::install(&mut t);
+    let id = start(&mut t, "bob", "Launch sync");
+    append(&mut t, "bob", &id, vec![seg(0, "you", "Hello")]);
+    call(
+        &mut t,
+        "bob",
+        "analyzeWithAi",
+        json!({ "meetingId": id, "model": MODEL }),
+    );
+    sent(t.run_started_actions());
+    ai.finish_with("length");
+    sent(ai.land(&mut t, |_| Ok("{\"summary\": \"The team agr".to_owned())));
+    let failures = common::ai_failures(&t, "bob");
+    assert_eq!(failures.len(), 2, "{failures:?}");
+    for f in &failures {
+        let reason = f["reason"].as_str().unwrap();
+        assert!(reason.contains("cut off at 20 tokens"), "{reason}");
+    }
+    let meeting = view(&mut t, "bob", "getMeeting", json!({ "meetingId": id }));
+    assert_eq!(meeting["summary"], "");
 }
 
 #[test]

@@ -105,10 +105,12 @@ describe("Regenerate action items", () => {
     expect(dialog.textContent).toMatch(/Profiles and notes · Qwen2\.5/);
     expect(within(dialog).getByRole("link").getAttribute("href")).toMatch(/^https:\/\/huggingface\.co\/onnx-community\/Qwen2\.5-[\d.]+B-Instruct\/tree\/[0-9a-f]{40}$/);
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(screen.queryByTestId("regenerate-confirm")).toBeNull();
+    });
     expect(createWorker).not.toHaveBeenCalled();
     expect(fake.sent).toEqual([]);
-    expect(screen.queryByTestId("regenerate-confirm")).toBeNull();
     expect(screen.queryByTestId("regenerate-running")).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
 

@@ -1,4 +1,5 @@
 /** What the extension's parts say to each other, and what they keep. */
+import { buildFlag } from "./billing";
 import type { Platform } from "./platform";
 import type { Speaker } from "./queue";
 import type { Capabilities, TierId } from "./tiers";
@@ -263,11 +264,11 @@ export interface SpeakersEvent {
 }
 
 /**
- * Whether Cloud AI can be chosen for Smart notes. Off until it is ready: Smart
- * notes are written on this laptop (also where `cloud` was kept), and Settings
- * shows Cloud AI as coming soon.
+ * Whether Cloud AI can be chosen for Smart notes and transcription: the build's
+ * `VITE_SYLENCE_CLOUD_AI`. Off by default: both run on this laptop (also where `cloud`
+ * was kept), and Settings shows Cloud AI as coming soon.
  */
-export const CLOUD_AI_READY = false;
+export const CLOUD_AI_READY = buildFlag("VITE_SYLENCE_CLOUD_AI");
 
 /** Whether Smart notes go to Cloud AI ("nearai" is what earlier versions kept for it). */
 export const usesCloudAi = (s: Pick<Settings, "notesEngine">): boolean =>

@@ -108,6 +108,8 @@ struct Cluster {
     answers: Arc<Mutex<VecDeque<Result<String, u16>>>>,
     /// The bodies the provider received.
     sent: Arc<Mutex<Vec<Value>>>,
+    /// The requests Private Inference's `complete` took from Sylence.
+    asked: Arc<Mutex<Vec<Value>>>,
 }
 
 impl Cluster {
@@ -151,11 +153,21 @@ impl Cluster {
         let mut sylence = common::app(Org::new().members(["bob", "cy"]));
         sylence.link("inference", Some(common::INFERENCE));
         let target = Arc::clone(&inference);
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let complete = Arc::clone(&asked);
         // Sylence's synchronous xcalls run on Private Inference as Sylence.
         sylence.mock_app(common::INFERENCE, move |c: &OtherAppCall| {
             let mut inference = target.lock().expect("inference");
             match inference.deliver(SYLENCE, &c.method, c.args.clone()) {
-                Ok(v) => Ok(v),
+                Ok(v) => {
+                    if c.method == "complete" {
+                        complete
+                            .lock()
+                            .expect("asked")
+                            .push(c.args["request"].clone());
+                    }
+                    Ok(v)
+                }
                 Err(Failure::App { code, fields }) => {
                     Err(json!({ "code": code, "fields": fields }))
                 }
@@ -169,6 +181,7 @@ impl Cluster {
             inference,
             answers,
             sent,
+            asked,
         })
     }
 
@@ -210,6 +223,26 @@ impl Cluster {
 
     fn sent(&self) -> Vec<Value> {
         self.sent.lock().expect("log").clone()
+    }
+
+    /// Each budget Sylence asked for, with the one the provider got: at most it, as
+    /// Private Inference clamps a budget to its own cap.
+    fn budgets(&self) -> Vec<u64> {
+        let asked = self.asked.lock().expect("asked").clone();
+        let sent = self.sent();
+        assert_eq!(asked.len(), sent.len());
+        asked
+            .iter()
+            .zip(&sent)
+            .map(|(a, s)| {
+                let (asked, got) = (a["max_tokens"].as_u64(), s["max_tokens"].as_u64());
+                assert!(
+                    got.is_some_and(|g| g > 0 && Some(g) <= asked),
+                    "{got:?} of {asked:?}"
+                );
+                asked.expect("a budget")
+            })
+            .collect()
     }
 
     fn call(&mut self, who: &str, method: &str, args: Value) -> Value {
@@ -297,9 +330,9 @@ fn analyze_goes_through_the_real_private_inference() {
     assert_eq!(sent.len(), 3);
     for body in &sent {
         assert_eq!(body["model"], MODEL);
-        assert_eq!(body["max_tokens"], 1_500);
         assert!(body.get("callback").is_none(), "{body}");
     }
+    assert_eq!(c.budgets(), [16_384, 16_384, 32_768]);
     let insights = c.view("bob", "insights", json!({ "meetingId": id }));
     assert_eq!(insights["people"].as_array().map(Vec::len), Some(2));
     assert_eq!(insights["people"][0]["tone"], "curious");
@@ -371,7 +404,7 @@ fn reviews_and_comparisons_go_through_the_real_private_inference() {
     let report = c.view("bob", "lensReport", json!({ "folderId": f }));
     assert_eq!(report["best"], m.as_str());
     assert_eq!(report["reason"], "The only one read.");
-    assert_eq!(c.sent()[0]["max_tokens"], 3_000);
+    assert_eq!(c.budgets(), [32_768, 32_768]);
 }
 
 #[test]

@@ -16,12 +16,13 @@ import type { AuthState } from "./messages";
 
 const env = import.meta.env as Record<string, string | undefined>;
 
-/** Whether this build has billing on. */
-export function billingFlag(e: Record<string, string | undefined> = env): boolean {
-  return /^(1|true|on|yes)$/i.test(String(e.VITE_SYLENCE_BILLING ?? "").trim());
+/** Whether the build turned flag `name` on: 1, true, on or yes (as the web app's `buildFlag`). */
+export function buildFlag(name: string, e: Record<string, string | undefined> = env): boolean {
+  return /^(1|true|on|yes)$/i.test(String(e[name] ?? "").trim());
 }
 
-export const BILLING_ENABLED = billingFlag();
+/** Whether this build has billing on. */
+export const BILLING_ENABLED = buildFlag("VITE_SYLENCE_BILLING");
 
 /** The billing API's base URL, or "" for the preview (mock). */
 export const BILLING_API = String(env.VITE_SYLENCE_BILLING_API ?? "").trim().replace(/\/+$/, "");

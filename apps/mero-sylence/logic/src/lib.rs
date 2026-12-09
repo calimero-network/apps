@@ -1263,12 +1263,20 @@ fn job_of<T: serde::de::DeserializeOwned>(request: &AiRequest) -> app::Result<T>
     serde_json::from_str(&request.job).map_err(|e| invalid(format!("the job does not read: {e}")))
 }
 
-/// What the model answered: its message's text.
+/// What the model answered: its message's text; an answer its budget cut off does not read.
 fn answer_text(c: pi::Completion) -> Result<String, String> {
     match c.status.as_str() {
-        "done" => match c.answer.map(|a| a.message) {
-            Some(pi::Message::Assistant {
-                content: Some(text),
+        "done" => match c.answer {
+            Some(a) if a.finish_reason == "length" => Err(format!(
+                "the model ran out of tokens: its answer was cut off at {} tokens",
+                a.usage.completion_tokens
+            )),
+            Some(pi::Answer {
+                message:
+                    pi::Message::Assistant {
+                        content: Some(text),
+                        ..
+                    },
                 ..
             }) if !text.trim().is_empty() => Ok(text),
             _ => Err("the model answered no text".to_owned()),
@@ -1912,6 +1920,11 @@ impl Sylence {
 
     /// Stores a batch of segments. Numbers already stored are skipped, so a
     /// batch can be resent safely. The recorder only.
+    ///
+    /// # Arguments
+    /// * `meetingId` - the meeting `startMeeting` returned.
+    /// * `segments` - each `{ seq, startMs, endMs, speaker, name?, text }`;
+    ///   `speaker` is `"you"` (the microphone) or `"others"` (the meeting tab), nothing else.
     pub fn append_segments(
         &mut self,
         meeting_id: String,
@@ -2636,10 +2649,11 @@ impl Sylence {
     /// to `saveAiPerson` when it lands (`aiAnswered`).
     #[app::action]
     pub fn ai_person(ctx: &mut ActionCtx, job: PersonJob) -> app::Result<()> {
-        let body = ai::request_body(
+        let body = ai::request_body_with(
             &job.model,
             &ai::person_instructions(&job.name),
             &ai::person_text(&job.name, &job.text),
+            ai::PERSON_TOKENS,
         );
         ask_cloud(
             ctx,
@@ -2654,10 +2668,11 @@ impl Sylence {
     /// to `saveAiSummary` when it lands (`aiAnswered`).
     #[app::action]
     pub fn ai_summary(ctx: &mut ActionCtx, job: SummaryJob) -> app::Result<()> {
-        let body = ai::request_body(
+        let body = ai::request_body_with(
             &job.model,
             &ai::summary_instructions(),
             &ai::summary_text(&job.text),
+            ai::SUMMARY_TOKENS,
         );
         ask_cloud(
             ctx,
@@ -4182,7 +4197,7 @@ impl Sylence {
             &job.model,
             &lens::review_instructions(&job.brief, &job.name),
             &lens::review_text(&job.title, &job.text),
-            lens::MAX_LENS_ANSWER_TOKENS,
+            lens::REVIEW_TOKENS,
         );
         ask_cloud(
             ctx,
@@ -4243,7 +4258,7 @@ impl Sylence {
             &job.model,
             &lens::rank_instructions(&job.brief),
             &job.text,
-            ai::MAX_AI_ANSWER_TOKENS,
+            lens::RANK_TOKENS,
         );
         ask_cloud(ctx, "aiRank", ("", &job.folder_id, &job.model), body, &job)
     }

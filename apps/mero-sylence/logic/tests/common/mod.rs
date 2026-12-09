@@ -131,6 +131,8 @@ struct Endpoint {
     models: Vec<String>,
     /// What `complete` refuses with next, as `{ code, fields }`.
     refuse: Option<Value>,
+    /// The `finish_reason` answers land with; `stop` when unset.
+    finish: Option<String>,
     next: u32,
     /// Requests taken and not yet answered, oldest first.
     queued: Vec<(String, Value)>,
@@ -180,6 +182,11 @@ impl FakeInference {
 
     pub fn accept(&self) {
         self.lock().refuse = None;
+    }
+
+    /// Answers land with `finish_reason` `reason`, as `length` when the budget ran out.
+    pub fn finish_with(&self, reason: &str) {
+        self.lock().finish = Some(reason.to_owned());
     }
 
     pub fn requests(&self) -> Vec<Value> {
@@ -272,11 +279,12 @@ impl FakeInference {
                                           "answer": null, "transcript": transcript, "error": error,
                                           "createdAt": "0", "action": null }));
                     }
+                    let finish = e.finish.as_deref().unwrap_or("stop");
                     let (status, answer, error) = match answer {
                         Ok(text) => (
                             "done",
                             json!({ "message": { "role": "assistant", "content": text },
-                                    "finish_reason": "stop",
+                                    "finish_reason": finish,
                                     "usage": { "prompt_tokens": 10, "completion_tokens": 20, "total_tokens": 30 } }),
                             Value::Null,
                         ),

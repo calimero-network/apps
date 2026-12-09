@@ -571,7 +571,7 @@ fn cloud_ai_reads_each_call_and_then_compares_them() {
     );
     let asked = ai.requests();
     assert_eq!(asked[0]["model"], MODEL);
-    assert_eq!(asked[0]["max_tokens"], 3_000);
+    assert_eq!(asked[0]["max_tokens"], 32_768);
     assert_eq!(asked[0]["callback"], "aiAnswered");
     sent(ai.land(&mut t, model_answer));
     let reviews = view(&mut t, "bob", "lensReviews", json!({ "folderId": f }));
@@ -599,6 +599,7 @@ fn cloud_ai_reads_each_call_and_then_compares_them() {
         json!({ "folderId": f, "model": MODEL, "key": "r1" }),
     );
     sent(t.run_started_actions());
+    assert_eq!(ai.requests()[1]["max_tokens"], 32_768);
     sent(ai.land(&mut t, model_answer));
     assert_eq!(ai.forgotten().len(), 2);
     let report = view(&mut t, "bob", "lensReport", json!({ "folderId": f }));

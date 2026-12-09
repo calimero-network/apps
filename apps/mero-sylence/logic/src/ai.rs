@@ -38,9 +38,10 @@ pub fn cloud_model(model: &str) -> bool {
 /// need the rest.
 pub const MAX_AI_TEXT: usize = 48 * 1024;
 
-/// The most tokens a model may answer with: a summary of a sentence and five
-/// bullets plus ten action items, or one person, with room to spare.
-pub const MAX_AI_ANSWER_TOKENS: u32 = 1_500;
+/// The most tokens a request may spend, thinking included, sized as reasoning models are (25k
+/// to 32k). Private Inference clamps a budget to its own cap, so a larger one waits on it.
+pub const SUMMARY_TOKENS: u32 = 32_768; // ~1,000 to answer, the rest to think over up to 48 KiB
+pub const PERSON_TOKENS: u32 = 16_384; // ~400 to answer, the rest to think over one person's lines
 
 /// The most action items one summary may add.
 pub const MAX_AI_ACTIONS: usize = 10;
@@ -248,14 +249,8 @@ impl People {
 }
 
 /// A chat-completions request, as Private Inference's `complete` takes it: the
-/// instructions, then `text`. Private Inference takes no `response_format`, so
-/// the instructions ask for one JSON object and the parsers read it from prose.
-#[must_use]
-pub fn request_body(model: &str, instructions: &str, text: &str) -> Vec<u8> {
-    request_body_with(model, instructions, text, MAX_AI_ANSWER_TOKENS)
-}
-
-/// [`request_body`] with its own answer budget, in tokens.
+/// instructions, then `text`, and at most `max_tokens`. Private Inference takes no
+/// `response_format`, so the instructions ask for one JSON object and the parsers read it from prose.
 #[must_use]
 pub fn request_body_with(model: &str, instructions: &str, text: &str, max_tokens: u32) -> Vec<u8> {
     json!({
@@ -940,7 +935,8 @@ mod tests {
 
     #[test]
     fn a_request_is_chat_with_the_text() {
-        let body: Value = serde_json::from_slice(&request_body("m", "do", "text")).unwrap();
+        let body: Value =
+            serde_json::from_slice(&request_body_with("m", "do", "text", PERSON_TOKENS)).unwrap();
         assert_eq!(body["model"], "m");
         assert_eq!(body["messages"][0]["role"], "system");
         assert_eq!(body["messages"][1]["content"], "text");
@@ -948,9 +944,19 @@ mod tests {
         let keys: Vec<&String> = body.as_object().unwrap().keys().collect();
         assert_eq!(keys, ["max_tokens", "messages", "model", "temperature"]);
         let at_limit = "x".repeat(MAX_AI_TEXT);
-        assert!(request_body("m", &summary_instructions(), &at_limit).len() < 64 * 1024);
         assert!(
-            request_body("m", &person_instructions(&"n".repeat(100)), &at_limit).len() < 64 * 1024
+            request_body_with("m", &summary_instructions(), &at_limit, SUMMARY_TOKENS).len()
+                < 64 * 1024
+        );
+        assert!(
+            request_body_with(
+                "m",
+                &person_instructions(&"n".repeat(100)),
+                &at_limit,
+                PERSON_TOKENS
+            )
+            .len()
+                < 64 * 1024
         );
     }
 
@@ -1021,14 +1027,16 @@ mod tests {
         );
         let at_limit = "x".repeat(MAX_AI_TEXT);
         assert!(
-            request_body("m", &summary, &summary_text(&at_limit)).len() < 64 * 1024,
+            request_body_with("m", &summary, &summary_text(&at_limit), SUMMARY_TOKENS).len()
+                < 64 * 1024,
             "a full transcript still fits the node's request limit"
         );
         assert!(
-            request_body(
+            request_body_with(
                 "m",
                 &person_instructions(&"n".repeat(100)),
-                &person_text(&"n".repeat(100), &at_limit)
+                &person_text(&"n".repeat(100), &at_limit),
+                PERSON_TOKENS
             )
             .len()
                 < 64 * 1024

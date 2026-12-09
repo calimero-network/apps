@@ -80,6 +80,16 @@ live in `src/lib/speakers.ts` (tested against page fixtures in
 pnpm -F mero-sylence-extension build:store   # no localhost hosts, zipped without the dev key
 ```
 
+## Cloud AI
+
+Cloud AI notes and live Cloud AI transcription are off, shown as coming soon, unless the build sets `VITE_SYLENCE_CLOUD_AI` to 1, true, on or yes, as the web app's build does.
+The downloadable zip (`.github/workflows/sylence-extension.yml`) and the store build leave it off.
+A staging extension is built with it on and loaded unpacked from `dist/`:
+
+```bash
+VITE_SYLENCE_CLOUD_AI=1 pnpm -F mero-sylence-extension build
+```
+
 ## Speech models
 
 All run in the browser with transformers.js; the files download once from
@@ -124,6 +134,7 @@ on `localhost`/`127.0.0.1`.
 
 ```bash
 pnpm -F mero-sylence-extension test     # vitest: lib + popup/side panel with a fake chrome API
+VITE_SYLENCE_CLOUD_AI=1 pnpm -F mero-sylence-extension test   # the same with Cloud AI on
 pnpm -F mero-sylence-extension build && pnpm -F mero-sylence-extension e2e
 SYLENCE_E2E_MODEL=ultralight,light,balanced pnpm -F mero-sylence-extension e2e   # downloads models
 ```

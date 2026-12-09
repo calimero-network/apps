@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   PACKS,
   bindBillingAuth,
-  billingFlag,
+  buildFlag,
   canAffordRun,
   dollars,
   gateCloudAiCalls,
@@ -43,13 +43,26 @@ describe("what Cloud AI costs", () => {
   });
 });
 
-describe("the flag", () => {
-  it("is off unless set", () => {
-    expect(billingFlag({})).toBe(false);
-    expect(billingFlag({ VITE_SYLENCE_BILLING: "" })).toBe(false);
-    expect(billingFlag({ VITE_SYLENCE_BILLING: "0" })).toBe(false);
-    expect(billingFlag({ VITE_SYLENCE_BILLING: "1" })).toBe(true);
-    expect(billingFlag({ VITE_SYLENCE_BILLING: "true" })).toBe(true);
+describe("a build flag", () => {
+  it("is off unless set to 1, true, on or yes", () => {
+    expect(buildFlag("VITE_SYLENCE_BILLING", {})).toBe(false);
+    for (const v of ["", "0", "false", "off"]) expect(buildFlag("VITE_SYLENCE_BILLING", { VITE_SYLENCE_BILLING: v })).toBe(false);
+    for (const v of ["1", "true", "ON", " yes "]) expect(buildFlag("VITE_SYLENCE_BILLING", { VITE_SYLENCE_BILLING: v })).toBe(true);
+  });
+
+  it("turns Cloud AI on with VITE_SYLENCE_CLOUD_AI, off by default", async () => {
+    const ready = async (value: string) => {
+      vi.stubEnv("VITE_SYLENCE_CLOUD_AI", value);
+      vi.resetModules();
+      return (await import("./analyzeWith")).CLOUD_AI_READY;
+    };
+    try {
+      expect(await ready("")).toBe(false);
+      expect(await ready("1")).toBe(true);
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
   });
 });
 

@@ -9,17 +9,16 @@
  *
  * The choice is kept per cluster and account in this browser.
  */
-import { OUT_OF_CREDITS } from "./billing";
+import { OUT_OF_CREDITS, buildFlag } from "./billing";
 import { scopedKey } from "./workspaceStore";
 
 export type AnalyzeWith = "local" | "cloud";
 
 /**
- * Whether Cloud AI can be chosen. Off until it is ready: every choice answers
- * `local` (also for a browser that kept `cloud`), and the pickers show it as
- * coming soon.
+ * Whether Cloud AI can be chosen: the build's `VITE_SYLENCE_CLOUD_AI`. Off by default: every
+ * choice answers `local` (also for a browser that kept `cloud`), and the pickers show it as coming soon.
  */
-export const CLOUD_AI_READY = false;
+export const CLOUD_AI_READY = buildFlag("VITE_SYLENCE_CLOUD_AI");
 
 /** The model Cloud AI is asked for, from the build's `VITE_SYLENCE_AI_MODEL`. */
 export const DEFAULT_AI_MODEL = "Qwen/Qwen3.6-35B-A3B-FP8";
