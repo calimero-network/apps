@@ -13,9 +13,13 @@
 # without it a push only reports what it would have released, and a release is
 # a dispatch.
 #
-# The pushed ref decides the target (scripts/release-target.py): only main
-# releases, and until the per-target matrix lands it builds staging only; any
-# other ref is refused. There is no production branch.
+# The pushed ref decides the targets (scripts/release-target.py): only main
+# releases, to staging AND production; any other ref is refused. There is no
+# production branch. main's committed pins are production's; each component
+# app is built once per target (publish-component.yml applies that target's
+# pins, scripts/apply-pins.py), e2e-tested on that exact wasm, and that same
+# signed .mpk is uploaded to that target's registry: a matrix over
+# {app, target}.
 #
 # The served frontend is built for the cloud cluster named by the repository
 # variable CALIMERO_CLUSTER (production; default eu-shared-1, the cluster in the
@@ -34,9 +38,10 @@ name: Release
 on:
   push:
     # No `paths:` filter: GitHub matches it against only the first 300 changed
-    # files, so a large merge into production could silently not run. The select
-    # job's own diff decides which apps changed.
-    branches: [main, production]
+    # files, so a large merge into main could silently not run. The select
+    # job's own diff decides which apps changed. main only: there is no
+    # production branch (scripts/release-target.py refuses any other ref).
+    branches: [main]
   workflow_dispatch:
     inputs:
       app:
@@ -59,27 +64,29 @@ jobs:
     outputs:
       apps: ${{ steps.pick.outputs.apps }}
       components: ${{ steps.components.outputs.apps }}
-      target: ${{ steps.target.outputs.target }}
+      targets: ${{ steps.target.outputs.targets }}
     steps:
-      # The ref decides the target (scripts/release-target.py): main builds
-      # staging only until the per-target matrix lands; any other ref (a
-      # dispatch from a feature branch) is refused before anything runs.
+      # The ref decides the targets (scripts/release-target.py): main builds
+      # for staging and production; any other ref (a dispatch from a feature
+      # branch) is refused before anything runs.
       - uses: actions/checkout@v4
         with:
           # The component selection diffs against the push's `before`.
           fetch-depth: 0
 
-      - name: Decide the release target from the ref
+      - name: Decide the release targets from the ref
         id: target
         env:
           REF: ${{ github.ref }}
         run: |
           set -euo pipefail
-          # main now yields two targets (staging, production); until the matrix
-          # fans out over both, keep today's single target: the first line.
-          target=$(python3 scripts/release-target.py "$REF" | sed -n 1p)
-          echo "target=$target" >> "$GITHUB_OUTPUT"
-          echo "::notice::$REF releases to $target"
+          # One target per line; a refused ref exits non-zero and stops here.
+          lines=$(python3 scripts/release-target.py "$REF")
+          targets=$(jq -Rnc '[inputs | select(length > 0)]' <<<"$lines")
+          jq -e 'length > 0 and all(. == "staging" or . == "production")' <<<"$targets" >/dev/null ||
+            { echo "::error::release-target.py printed no valid target for $REF: $lines"; exit 1; }
+          echo "targets=$targets" >> "$GITHUB_OUTPUT"
+          echo "::notice::$REF releases to $targets"
 
       - uses: dorny/paths-filter@v3
         id: filter
@@ -231,8 +238,9 @@ jobs:
     name: Publish
     needs: select
     # v1 has no staging path: publish-bundle.yml hard-codes the production
-    # registry, so it must never run for a staging target (no v1 apps remain).
-    if: needs.select.outputs.apps != '[]' && needs.select.outputs.target == 'production'
+    # registry, so it runs once, only when production is among the targets (no
+    # v1 apps remain).
+    if: needs.select.outputs.apps != '[]' && contains(fromJSON(needs.select.outputs.targets), 'production')
     strategy:
       fail-fast: false
       matrix:
@@ -255,20 +263,24 @@ jobs:
       CALIMERO_REGISTRY_API_KEY: ${{ secrets.CALIMERO_REGISTRY_API_KEY }}
 
   publish-components:
-    name: Publish component
+    name: Publish component (${{ matrix.app }}, ${{ matrix.target }})
     needs: select
     if: needs.select.outputs.components != '[]'
+    # Every selected app x every target: each leg builds, e2e-tests and
+    # uploads its own bundle (artifact bundle-<app>-<target>).
     strategy:
       fail-fast: false
       matrix:
         app: ${{ fromJSON(needs.select.outputs.components) }}
+        target: ${{ fromJSON(needs.select.outputs.targets) }}
     uses: ./.github/workflows/publish-component.yml
     with:
       app: ${{ matrix.app }}
       version: ${{ inputs.version || '' }}
-      # staging or production: publish-component.yml derives the registry, its
-      # key and the served frontend's cluster and release floor from it.
-      target: ${{ needs.select.outputs.target }}
+      # staging or production: publish-component.yml applies its pins and
+      # derives the registry, its key and the served frontend's cluster and
+      # release floor from it.
+      target: ${{ matrix.target }}
     # The three the publish needs, never `inherit` (see the job above).
     secrets:
       MERO_SIGN_KEY: ${{ secrets.MERO_SIGN_KEY }}
