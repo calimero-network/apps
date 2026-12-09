@@ -105,12 +105,13 @@ export interface BillingClient {
   simulateRun?(meetingId: string, credits: number): void;
 }
 
-/** Whether this build has billing on (`VITE_SYLENCE_BILLING`). */
-export function billingFlag(env: Record<string, unknown> = import.meta.env): boolean {
-  return /^(1|true|on|yes)$/i.test(String(env.VITE_SYLENCE_BILLING ?? "").trim());
+/** Whether the build turned flag `name` on: 1, true, on or yes. */
+export function buildFlag(name: string, env: Record<string, unknown> = import.meta.env): boolean {
+  return /^(1|true|on|yes)$/i.test(String(env[name] ?? "").trim());
 }
 
-export const BILLING_ENABLED = billingFlag();
+/** Whether this build has billing on (`VITE_SYLENCE_BILLING`). */
+export const BILLING_ENABLED = buildFlag("VITE_SYLENCE_BILLING");
 
 /** The billing API's base URL (`VITE_SYLENCE_BILLING_API`), or "" for the mock. */
 export const BILLING_API: string = String(import.meta.env.VITE_SYLENCE_BILLING_API ?? "").trim().replace(/\/+$/, "");
