@@ -121,4 +121,4 @@ Set on 2026-12-09. `RELEASE_COMPONENTS_ON_PUSH` is `true` (the release line land
 ## CODEOWNERS
 
 Release paths only (workflows, pin sets, release and registry scripts, production pin files), owned by
-@xilosada and @chefsale. Verify: `gh api 'repos/calimero-network/apps/codeowners/errors?ref=main' --jq '.errors|length'`, expected `0`.
+@xilosada, @chefsale, @frdomovic and @rtb-12. Verify: `gh api 'repos/calimero-network/apps/codeowners/errors?ref=main' --jq '.errors|length'`, expected `0`.

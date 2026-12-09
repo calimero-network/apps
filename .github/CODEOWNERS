@@ -1,17 +1,17 @@
 # Release paths only: changes here can reach the signing and registry keys or production pins.
 
 # Release paths: workflows, the pin sets, and the release/registry/pin tooling.
-/.github/                  @xilosada @chefsale
-/pins/                     @xilosada @chefsale
-/scripts/pins.*            @xilosada @chefsale
-/scripts/apply-pins.*      @xilosada @chefsale
-/scripts/release-*         @xilosada @chefsale
-/scripts/registry-*        @xilosada @chefsale
+/.github/                  @xilosada @chefsale @frdomovic @rtb-12
+/pins/                     @xilosada @chefsale @frdomovic @rtb-12
+/scripts/pins.*            @xilosada @chefsale @frdomovic @rtb-12
+/scripts/apply-pins.*      @xilosada @chefsale @frdomovic @rtb-12
+/scripts/release-*         @xilosada @chefsale @frdomovic @rtb-12
+/scripts/registry-*        @xilosada @chefsale @frdomovic @rtb-12
 
 # Production pin files (what `main` builds against).
-/Cargo.toml                @xilosada @chefsale
-/pnpm-workspace.yaml       @xilosada @chefsale
-/pnpm-lock.yaml            @xilosada @chefsale
-/apps/*/logic/Cargo.lock   @xilosada @chefsale
-/scripts/install-meroctl.sh @xilosada @chefsale
-/.github/actions/install-cargo-mero/ @xilosada @chefsale
+/Cargo.toml                @xilosada @chefsale @frdomovic @rtb-12
+/pnpm-workspace.yaml       @xilosada @chefsale @frdomovic @rtb-12
+/pnpm-lock.yaml            @xilosada @chefsale @frdomovic @rtb-12
+/apps/*/logic/Cargo.lock   @xilosada @chefsale @frdomovic @rtb-12
+/scripts/install-meroctl.sh @xilosada @chefsale @frdomovic @rtb-12
+/.github/actions/install-cargo-mero/ @xilosada @chefsale @frdomovic @rtb-12
