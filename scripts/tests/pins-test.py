@@ -35,6 +35,9 @@ serde_json = "1"
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 calimero-sdk       = { git = "https://github.com/calimero-network/core", tag = "1.0.0-rc.43", features = ["testing"] }
 calimero-app-build = { git = "https://github.com/calimero-network/core", tag = "1.0.0-rc.43" }
+[package.metadata.calimero]
+package = "com.calimero.kv-store"
+min-runtime-version = "1.0.0-rc.43"
 '''
 SH = '#!/bin/sh\nset -euo pipefail\n\nTAG="${MEROCTL_TAG:-1.0.0-rc.43}"\nROOT="${MEROCTL_ROOT:-$HOME/.local}"\n'
 ACTION = '''name: x
@@ -79,6 +82,7 @@ EXPECT = {
     "apps/kv-store/logic/Cargo.toml:dependencies.calimero-sdk": "1.0.0-rc.43",
     "apps/kv-store/logic/Cargo.toml:target.'cfg(not(target_arch = \"wasm32\"))'.dev-dependencies.calimero-sdk": "1.0.0-rc.43",
     "apps/kv-store/logic/Cargo.toml:target.'cfg(not(target_arch = \"wasm32\"))'.dev-dependencies.calimero-app-build": "1.0.0-rc.43",
+    "apps/kv-store/logic/Cargo.toml:package.metadata.calimero.min-runtime-version": "1.0.0-rc.43",
     "scripts/install-meroctl.sh:TAG": "1.0.0-rc.43",
     ".github/actions/install-cargo-mero/action.yml:version.default": "1.0.0-rc.43",
     "pnpm-workspace.yaml:catalog.@calimero-network/mero-js": "26.11.0",
@@ -136,7 +140,7 @@ count = 0
 for manifest in sorted(REPO.glob(pins.APP_MANIFESTS)):
     for _label, table in pins._cp.dependency_tables(tomllib.loads(manifest.read_text())):
         count += sum(1 for s in table.values() if isinstance(s, dict) and pins._cp.CORE in s.get("git", ""))
-app_pins = [k for k in real if k.startswith("apps/")]
+app_pins = [k for k in real if k.startswith("apps/") and not k.endswith("min-runtime-version")]
 assert len(app_pins) == count, (len(app_pins), count)
 assert real["Cargo.toml:mero-apps.component-core-tag"] and real["scripts/install-meroctl.sh:TAG"]
 print("pins: ok")

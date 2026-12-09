@@ -11,6 +11,7 @@ A key is `<file>:<name>`:
                                                  component-min-runtime-version
   Cargo.toml:mero-apps.component-core-ahead.<app>
   apps/<app>/logic/Cargo.toml:<table>.<dep>      core git tag, per dependency table
+  apps/<app>/logic/Cargo.toml:package.metadata.calimero.min-runtime-version
   scripts/install-meroctl.sh:TAG
   .github/actions/install-cargo-mero/action.yml:version.default
   pnpm-workspace.yaml:catalog.<@calimero-network/pkg>
@@ -75,6 +76,10 @@ def _scan_cargo(path: str, lines: list[str]) -> list[Span]:
             m = CARGO_STR.match(line)
             if m:
                 out.append((f"{path}:mero-apps.component-core-ahead.{m.group(2)}", i, m.start(4), m.end(4)))
+        elif not root and table == "package.metadata.calimero":
+            m = CARGO_STR.match(line)
+            if m and m.group(2) == "min-runtime-version":
+                out.append((f"{path}:{table}.min-runtime-version", i, m.start(4), m.end(4)))
         elif not root and "dependencies" in table:
             m = CARGO_CORE.match(line)
             if m and _cp.CORE in line:
