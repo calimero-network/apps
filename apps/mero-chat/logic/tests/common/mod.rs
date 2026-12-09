@@ -2,7 +2,9 @@
 
 #![allow(dead_code)]
 
+use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 
 use calimero_app_build::build_component;
@@ -23,6 +25,41 @@ pub fn component() -> &'static [u8] {
             .unwrap_or_else(|e| panic!("build {}: {e}", dir.display()))
             .component
     })
+}
+
+/// This crate as `rev` built it, for tests that start on the state an earlier version wrote.
+pub fn component_at(rev: &str) -> Vec<u8> {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("legacy-{rev}"));
+    if !dir.join("Cargo.toml").exists() {
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("legacy dir");
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let archive = Command::new("git")
+            .args(["archive", rev, "--", "."])
+            .current_dir(repo)
+            .output()
+            .expect("git archive");
+        assert!(
+            archive.status.success(),
+            "git archive {rev}: needs full history"
+        );
+        let mut tar = Command::new("tar")
+            .args(["-x", "-C"])
+            .arg(&dir)
+            .stdin(Stdio::piped())
+            .spawn()
+            .expect("tar");
+        tar.stdin
+            .take()
+            .expect("stdin")
+            .write_all(&archive.stdout)
+            .expect("pipe");
+        assert!(tar.wait().expect("tar").success());
+    }
+    let target = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("legacy-guests");
+    build_component(&dir, &target)
+        .unwrap_or_else(|e| panic!("build {rev}: {e}"))
+        .component
 }
 
 /// The app in an org with these accounts besides the owner.

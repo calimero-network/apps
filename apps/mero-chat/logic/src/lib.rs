@@ -206,9 +206,9 @@ pub struct Upload {
     pub by: String,
     /// A message or a profile names it, so `discardUpload` keeps it.
     pub attached: bool,
-    /// Visible messages carrying it; a link needs at least one.
-    #[serde(default)]
-    pub refs: u64,
+    /// Visible messages carrying it (a link needs one); `None` for an upload from before
+    /// counting, which `settled_upload` counts on first use.
+    pub refs: Option<u64>,
 }
 
 // ── arguments and results ────────────────────────────────────────────────────
@@ -406,10 +406,6 @@ pub struct MeroChat {
     share_epoch: Cell<u64>,
     /// File id → bumps that withdraw that file's links only.
     blob_share_epochs: UnorderedMap<String, u64>,
-    /// The latest expiry any link was given (seconds); the clock timer stops writing past it.
-    latest_expiry: Cell<u64>,
-    /// The clock timer's tick (milliseconds): its write is what moves a view's clock.
-    clock: Cell<u64>,
 }
 
 #[app::logic]
@@ -850,7 +846,7 @@ impl MeroChat {
                     file,
                     by: me,
                     attached: false,
-                    refs: 0,
+                    refs: Some(0),
                 },
             )?;
         }
@@ -899,7 +895,12 @@ impl MeroChat {
         if !is_blob_id(&blob_id) {
             return Err(invalid(format!("Invalid blob ID: {blob_id}")));
         }
-        if !self.is_visible(&blob_id)? {
+        if self
+            .settled_upload(&blob_id)?
+            .and_then(|u| u.refs)
+            .unwrap_or(0)
+            == 0
+        {
             return Err(not_found("No such file"));
         }
         let ttl = ttl_secs.unwrap_or(DEFAULT_SHARE_TTL_SECS);
@@ -907,8 +908,6 @@ impl MeroChat {
             return Err(invalid("The link must last at least a second"));
         }
         let expiry = env::time_now() / 1000 + ttl.min(MAX_SHARE_TTL_SECS);
-        self.latest_expiry
-            .set(&expiry.max(self.latest_expiry.get()?.unwrap_or(0)))?;
         let payload = SharePayload {
             purpose: SHARE_PURPOSE.to_owned(),
             epoch: self.current_share_epoch(&blob_id)?,
@@ -957,9 +956,8 @@ impl MeroChat {
     /// something else, `Forbidden` once expired or revoked, `NotFound` when the
     /// file is gone or no visible message carries it, and `Forbidden` once the
     /// minter is banned or has left the org. A view reads the newest log
-    /// entry's time, which the clock timer moves every 15 minutes while any
-    /// link may be live, so an idle conversation expires a link at most
-    /// 15 minutes late.
+    /// entry's time, which the clock timer moves every 15 minutes, so an idle
+    /// conversation expires a link at most 15 minutes late.
     #[app::view]
     #[app::public_view]
     #[app::answers_stream]
@@ -971,7 +969,11 @@ impl MeroChat {
         if payload.epoch != self.current_share_epoch(&payload.blob_id)? {
             return Err(forbidden("This link has been revoked"));
         }
-        let Some(upload) = self.uploads.get(&payload.blob_id)?.filter(|u| u.refs > 0) else {
+        let Some(upload) = self
+            .uploads
+            .get(&payload.blob_id)?
+            .filter(|u| u.refs.unwrap_or(0) > 0)
+        else {
             return Err(not_found("No such file"));
         };
         if self.role_of(&payload.by)? == Role::Banned
@@ -985,14 +987,10 @@ impl MeroChat {
         }])
     }
 
-    /// Moves a view's clock on while a link may still be live, so an idle conversation expires
-    /// them. The interval bounds that lateness (the attribute takes only a literal).
+    /// Logged and stamped by the leader on every tick, so it moves a view's clock without
+    /// writing. The interval bounds that lateness (the attribute takes only a literal).
     #[app::every("15m")]
     pub fn advance_clock(&mut self) -> app::Result<()> {
-        let now = env::time_now();
-        if now / 1000 <= self.latest_expiry.get()?.unwrap_or(0) {
-            self.clock.set(&now)?;
-        }
         Ok(())
     }
 
@@ -1329,10 +1327,16 @@ impl MeroChat {
     /// Marks an uploaded file as named by a message (`refs` of them) or a profile.
     fn mark_attached(&mut self, blob_id: &str, refs: u64) -> app::Result<()> {
         let key = blob_id.to_owned();
-        if let Some(mut u) = self.uploads.get(&key)? {
+        // Counted before the new message exists, so a legacy upload is not counted twice.
+        let upload = if refs > 0 {
+            self.settled_upload(blob_id)?
+        } else {
+            self.uploads.get(&key)?
+        };
+        if let Some(mut u) = upload {
             if !u.attached || refs > 0 {
                 u.attached = true;
-                u.refs += refs;
+                u.refs = Some(u.refs.unwrap_or(0) + refs);
                 let _ = self.uploads.insert(&key, &u)?;
             }
         }
@@ -1352,12 +1356,13 @@ impl MeroChat {
             }
         }
         for blob in blobs {
-            let Some(mut u) = self.uploads.get(blob)? else {
+            let Some(mut u) = self.settled_upload(blob)? else {
                 continue;
             };
-            u.refs = u.refs.saturating_sub(1);
+            let left = u.refs.unwrap_or(0).saturating_sub(1);
+            u.refs = Some(left);
             let _ = self.uploads.insert(blob, &u)?;
-            if u.refs == 0 {
+            if left == 0 {
                 self.bump_epoch(blob)?;
             }
         }
@@ -1399,12 +1404,59 @@ impl MeroChat {
                 .unwrap_or(0))
     }
 
-    /// Whether a visible message carries file `blob_id`.
-    fn is_visible(&self, blob_id: &str) -> app::Result<bool> {
-        Ok(self
-            .uploads
-            .get(&blob_id.to_owned())?
-            .is_some_and(|u| u.refs > 0))
+    /// The upload of `blob_id` with its `refs` counted: an upload from before counting is
+    /// counted from the visible messages here and stored, since there is no migration hook.
+    fn settled_upload(&mut self, blob_id: &str) -> app::Result<Option<Upload>> {
+        let key = blob_id.to_owned();
+        let Some(mut u) = self.uploads.get(&key)? else {
+            return Ok(None);
+        };
+        if u.refs.is_none() {
+            u.refs = Some(self.count_refs(blob_id)?);
+            let _ = self.uploads.insert(&key, &u)?;
+        }
+        Ok(Some(u))
+    }
+
+    /// The visible messages, top-level and replies, that carry file `blob_id`.
+    fn count_refs(&self, blob_id: &str) -> app::Result<u64> {
+        let carries = |m: &StoredMessage| {
+            m.files
+                .iter()
+                .chain(&m.images)
+                .any(|a| a.blob_id == blob_id)
+        };
+        let mut n = 0;
+        let mut cursor: Option<String> = None;
+        loop {
+            let mut opts = FindOpts::default().limit(MAX_PAGE);
+            if let Some(c) = cursor.take() {
+                opts = opts.cursor(c);
+            }
+            let page = self.messages.page(opts)?;
+            for m in &page.items {
+                n += u64::from(carries(m) && !self.is_deleted(m)?);
+            }
+            match page.next {
+                Some(next) => cursor = Some(next),
+                None => break,
+            }
+        }
+        loop {
+            let mut opts = FindOpts::default().limit(MAX_PAGE);
+            if let Some(c) = cursor.take() {
+                opts = opts.cursor(c);
+            }
+            let page = self.threads.page(opts)?;
+            for (_, m) in &page.items {
+                n += u64::from(carries(m) && !self.is_deleted(m)?);
+            }
+            match page.next {
+                Some(next) => cursor = Some(next),
+                None => break,
+            }
+        }
+        Ok(n)
     }
 
     fn member(&self) -> app::Result<String> {

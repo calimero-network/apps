@@ -16,6 +16,8 @@ const NOW: u64 = common::T0 / 1000;
 const MAX_MESSAGE_LEN: usize = 20_000;
 const MAX_SEARCH_BYTES: usize = 1 << 20;
 const MAC_KEY: [u8; 32] = [7; 32]; // the harness's app key
+/// The commit before upload counting: its state has no `refs`.
+const LEGACY_REV: &str = "6f1c81f93";
 const DAY: u64 = 24 * 60 * 60; // seconds
 
 /// The owner (creator, so the only admin), members `bob`, `cy` and `dee`, and
@@ -959,24 +961,27 @@ fn an_idle_conversation_still_lets_a_link_expire() {
 }
 
 #[test]
-fn the_clock_timer_writes_only_while_a_link_may_be_live() {
-    let mut t = app();
-    let id = shared_file(&mut t, "bob", b"%PDF");
-    let before = t.export_state();
-    t.advance(60_000);
-    t.tick("advanceClock").unwrap();
-    assert_eq!(t.export_state(), before, "no link was ever made");
-    share(&mut t, "cy", &id, Some(60)).unwrap();
-    let live = t.export_state();
-    t.advance(30_000);
-    t.tick("advanceClock").unwrap();
-    assert_ne!(t.export_state(), live, "a link is live");
-    t.advance(60_000);
-    t.tick("advanceClock").unwrap();
-    let past = t.export_state();
-    t.advance(60_000);
-    t.tick("advanceClock").unwrap();
-    assert_eq!(t.export_state(), past, "every link has expired");
+fn an_upload_from_before_counting_is_counted_when_first_shared() {
+    let mut t = TestApp::new(
+        &common::component_at(LEGACY_REV),
+        Org::new().members(["bob", "cy"]),
+        common::T0,
+    );
+    let kept = shared_file(&mut t, "bob", b"kept");
+    let half = upload(&mut t, "bob", b"half");
+    attach(&mut t, "bob", &half, 4);
+    let half_second = attach(&mut t, "bob", &half, 4);
+    let gone = upload(&mut t, "bob", b"gone");
+    let gone_first = attach(&mut t, "bob", &gone, 4);
+    let gone_second = attach(&mut t, "bob", &gone, 4);
+    for id in [half_second, gone_first, gone_second] {
+        call(&mut t, "bob", "deleteMessage", json!({ "messageId": id }));
+    }
+    t.upgrade(common::component()).unwrap();
+    let token = token_of(share(&mut t, "cy", &kept, None).unwrap());
+    get_shared(&mut t, &token).unwrap();
+    share(&mut t, "cy", &half, None).unwrap();
+    assert_eq!(code(share(&mut t, "cy", &gone, None)), "NotFound");
 }
 
 #[test]

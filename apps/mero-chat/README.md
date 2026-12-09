@@ -152,7 +152,8 @@ first `setProfile`; search pages of 20 by default and 50 at most, stopping after
 
 `shareLink` signs a link to a file a visible message carries; `getShared` is the one public view, so anyone holding the token reads that file until it expires or is revoked.
 A link dies when its minter is banned or leaves the org, when the last visible message carrying the file is deleted or hidden, and on `revokeShares` (one file, or every file for an admin).
-A view's clock is the newest applied entry's time, so a 15 minute timer keeps it moving while any link may be live, and an idle conversation expires a link at most 15 minutes late.
+A view's clock is the newest applied entry's time, and a 15 minute timer's tick moves it, so an idle conversation expires a link at most 15 minutes late.
+A file sent before links existed is counted from the visible messages the first time it is shared or attached again.
 Limits to know:
 
 - Restoring a backup from before a revoke brings the revoked links back, the unexpired ones only.
