@@ -53,17 +53,34 @@ The environments, secrets and variables are an admin's settings:
 The first push to `main` after this change selects **all 30 apps for both targets**: the release
 machinery (workflows and scripts) is itself an input of every app, and it changed. Apply the admin
 checklist in [docs/RELEASE-SETTINGS.md](docs/RELEASE-SETTINGS.md) **first**; until the environments
-exist the first run creates them unprotected.
+exist the first run creates them unprotected. Nothing publishes on push unless the repository variable
+`RELEASE_COMPONENTS_ON_PUSH` is `true`; otherwise the push run cancels itself and the release is a
+dispatch on `main`.
 
 ## `pins/staging/` and who writes it
 
-Core's `fleet-bump` workflow writes the pins. It has two modes:
+**Today**, core's `fleet-bump` workflow has no modes: every cut bumps `main`'s committed pins
+(production's), which publishes to both registries, and nothing writes `pins/staging/`.
 
-- `mode: cut` writes `pins/staging/` (a candidate core release, published to staging only);
-- `mode: promotion` writes `main`'s committed pins (the same set, now production's).
+The change pending in core (branch `ci/fleet-bump-apps-pins`) adds two modes. Once it lands:
 
-**Until that core change lands, a cut still bumps `main`'s committed pins**, which publishes to both
-registries. `main`'s committed pins move only at a promotion.
+- `mode: cut` will write `pins/staging/` (a candidate core release, published to staging only);
+- `mode: promotion` will write `main`'s committed pins (the same set, now production's), so
+  `main`'s committed pins will move only at a promotion.
+
+Until then, keep `pins/staging/` in step by hand after each cut, on a branch from `main` once the
+cut's bump has merged:
+
+```bash
+sed -i '' 's/<old-tag>/<new-tag>/g' pins/staging/pins.toml     # GNU sed: drop the ''
+cp Cargo.lock pnpm-lock.yaml pins/staging/                      # Cargo.lock to pins/staging/Cargo.lock
+for a in apps/*/logic; do mkdir -p "pins/staging/$a" && cp "$a/Cargo.lock" "pins/staging/$a/Cargo.lock"; done
+python3 scripts/apply-pins.py --check staging                   # must print ok
+```
+
+Any other pin the cut moved (the mero-js catalog entry, meroctl's `TAG`) must be given its new value
+in `pins/staging/pins.toml` too: `--check staging` and the `pins` job go red when the set disagrees
+with its lockfiles. Open it as a normal PR; it publishes to staging only.
 
 To see or try the staging set by hand:
 
@@ -90,13 +107,17 @@ sets, so the staging legs show whether it works on the candidate core.
 
 A normal PR to `main`. There is no faster lane: it is built and tested against both sets and
 published to both registries as soon as it merges. If a hotfix must go out before the push
-release is on, dispatch `release.yml` for the app.
+release is on, dispatch `release.yml` on `main` for the app (`gh workflow run release.yml --ref main
+-f app=<app>`; a dispatch from any other ref is refused). Adding `-f version=X.Y.Z` forces that
+version and is never skipped as identical to the registry's latest; it applies to both targets, so
+use it only when both registries are free at that number.
 
 ## Rollback
 
-Revert the change on `main`. The revert is a normal merge: it publishes a **new** version (a registry
-never reuses or lowers a version) to both registries. Withdrawing a published version from a registry
-is a registry operation, not something this repository does; none of its workflows or scripts do it.
+There is no yank, unpublish or withdraw in this repository or in `meroctl`. The only rollback is to
+revert the change on `main`. The revert is a normal merge: it publishes a **new** version (a registry
+never reuses or lowers a version) to **both** registries. Reverting a production promotion is the
+change that moves production's pins back.
 
 ## Why staging and production versions differ
 

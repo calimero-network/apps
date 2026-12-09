@@ -1,6 +1,6 @@
 # Mero Apps
 
-**Twenty-eight real apps on [Calimero](https://github.com/calimero-network/core), built so the host
+**Thirty real apps on [Calimero](https://github.com/calimero-network/core), built so the host
 can't read them.**
 
 Calimero is your app's whole backend, like Firebase. Except nobody can read your data, not even us.
@@ -65,7 +65,7 @@ single atomic change with a single CI signal.
 
 ## Apps
 
-Twenty-eight apps, each `apps/<name>/{logic,app}`, every one a component app (Calimero 1.0). **Package** is the registry id; the linked name is the
+Thirty apps, each `apps/<name>/{logic,app}`, every one a component app (Calimero 1.0). **Package** is the registry id; the linked name is the
 live deployment. Versions are owned by the registries, not by `Cargo.toml` — the release workflow
 increments them on publish, and the staging and production registries each number their own, so
 one app is routinely at a different version in each.
@@ -393,11 +393,12 @@ Production sits on **`1.0.0-rc.44`** (`component-core-tag` in `main`'s `Cargo.to
 *exact* same tag — a version string cannot express it, because core's workspace
 version at a tag is `0.0.0`.
 
-Core's `fleet-bump` workflow does the bump in two modes: `mode: cut` writes `pins/staging/`
-(a candidate, published to staging only), and `mode: promotion` writes `main`'s committed pins
-(published to production). **Until that core change lands, a cut still bumps `main`'s pins**,
-which publishes to both registries. The committed pins move only at promotion; a change that needs
-an SDK API production does not have yet waits on a branch (see [`RELEASING.md`](RELEASING.md)).
+Today core's `fleet-bump` has no modes: a cut bumps `main`'s pins, which publishes to both
+registries, and `pins/staging/` is kept in step by hand ([`RELEASING.md`](RELEASING.md)). The
+pending core change (branch `ci/fleet-bump-apps-pins`) adds `mode: cut`, which will write
+`pins/staging/` (a candidate, published to staging only), and `mode: promotion`, which will write
+`main`'s committed pins (published to production), so they will move only at promotion. A change
+that needs an SDK API production does not have yet waits on a branch.
 The steps below are what either mode edits, in its own set (`docs/COMPONENT-APPS.md`, "Moving to a
 new core release"):
 
@@ -418,8 +419,8 @@ CI rebuilds every app and the release workflow republishes all of them — to th
 set that moved, staging for a cut, production for a promotion — because the SDK pin changes every
 contract's bytes.
 
-⚠️ **Keep `min-runtime-version` equal to the tag**, unless the new release added
-no host function (rc.21 to rc.23 did not, which is why it stays at rc.20). A newer SDK can import host
+⚠️ **Keep `min-runtime-version` equal to the tag** (it is `1.0.0-rc.44` in `main` today),
+unless the new release added no host function. A newer SDK can import host
 functions an older `merod` has no implementation for; such a package installs
 happily and then fails when an app instance is created with `unknown import`.
 That is what `min-runtime-version` guards, so keep each app's equal to

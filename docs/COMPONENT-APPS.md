@@ -403,9 +403,9 @@ The environments, secrets and variables are set up by an admin from
 
 ## Moving to a new core release
 
-Core's `fleet-bump` does this in two modes: `mode: cut` edits the staging set (`pins/staging/`),
-`mode: promotion` edits `main`'s committed pins. Until that lands, a cut still edits `main`'s.
-The edits are the same in either set:
+Today core's `fleet-bump` edits `main`'s committed pins on every cut. The pending core change adds
+`mode: cut` (will edit `pins/staging/`) and `mode: promotion` (will edit `main`'s committed pins);
+see [`RELEASING.md`](../RELEASING.md). The edits are the same in either set:
 
 1. `component-core-tag` and `component-min-runtime-version` in the root `Cargo.toml`.
 2. The tag in each component app's `Cargo.toml` (`python3
