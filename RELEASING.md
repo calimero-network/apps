@@ -48,47 +48,88 @@ The environments, secrets and variables are an admin's settings:
 [docs/RELEASE-SETTINGS.md](docs/RELEASE-SETTINGS.md). The mechanics, job by job, are in
 [docs/COMPONENT-APPS.md](docs/COMPONENT-APPS.md#release-to-the-app-registry).
 
-## First release after this lands
-
-The first push to `main` after this change selects **all 30 apps for both targets**: the release
-machinery (workflows and scripts) is itself an input of every app, and it changed. Apply the admin
-checklist in [docs/RELEASE-SETTINGS.md](docs/RELEASE-SETTINGS.md) **first**; until the environments
-exist the first run creates them unprotected. Nothing publishes on push unless the repository variable
-`RELEASE_COMPONENTS_ON_PUSH` is `true`; otherwise the push run cancels itself and the release is a
-dispatch on `main`.
-
 ## `pins/staging/` and who writes it
 
-**Today**, core's `fleet-bump` workflow has no modes: every cut bumps `main`'s committed pins
-(production's), which publishes to both registries, and nothing writes `pins/staging/`.
+Core's `fleet-bump` workflow (`.github/workflows/fleet-bump.yml` in calimero-network/core) writes
+both sets. Which behaviour a run gets depends on two things: whether core's fleet-bump change
+(branch `ci/fleet-bump-apps-pins`) has merged, and whether `main` here has `pins/staging/`.
 
-The change pending in core (branch `ci/fleet-bump-apps-pins`) adds two modes. Once it lands:
+- **Old fleet-bump (core before that change), any `main`.** It has no modes: every core release
+  opens `chore/core-X` (cargo) and `chore/core-sdks-X` (npm), which rewrite `main`'s committed
+  pins and lockfiles straight to `X` and never touch `pins/staging/`. On a `main` with
+  `pins/staging/` such a pull request is **red**: the `pins` job's promotion guard
+  (`scripts/apply-pins.py --check-promotion`, below) refuses every committed pin that moves to a
+  value `pins/staging/pins.toml` does not hold. Close it unmerged; do not hand-sync
+  `pins/staging/` to make it pass.
+- **New fleet-bump, `main` without `pins/staging/`.** Both modes fall back to the old rewrite of
+  the committed pins, with a warning. That is today's behaviour, unchanged.
+- **New fleet-bump, `main` with `pins/staging/`** (this repository once this change lands):
+  - `mode: cut` (what core's `release.yml` runs on every release) moves `pins/staging/` only:
+    `pins.toml` and the lockfiles beside it, on the branch `chore/core-staging-X` for cargo and
+    `chore/core-staging-sdks-X` for npm. Merging it publishes nothing to production; staging
+    builds pick it up. Its staging builds are only meaningful once `eu-shared-staging-1` runs `X`.
+  - `mode: promotion` copies the staged set onto `main`'s committed pins and lockfiles, unchanged,
+    then regenerates the committed ABIs and clients with `X`'s meroctl. Dispatch it in core with
+    `mode: promotion`, `only: apps`, `surfaces: cargo`, `dry_run: false` and the version `X`, only
+    once staging has run `X` and `eu-shared-1` (production) runs `X`. It opens `chore/core-X`;
+    merging it publishes every app to production.
 
-- `mode: cut` will write `pins/staging/` (a candidate core release, published to staging only);
-- `mode: promotion` will write `main`'s committed pins (the same set, now production's), so
-  `main`'s committed pins will move only at a promotion.
-
-Until then, keep `pins/staging/` in step by hand after each cut, on a branch from `main` once the
-cut's bump has merged. OLD is the tag in `pins/staging/pins.toml` now (`component-core-tag`), NEW is
-the tag the cut put in `main`:
+So `main`'s committed pins move only at a promotion, and the guard enforces it: on every pull
+request, every committed pin whose value changed since the base must now equal its
+`pins/staging/pins.toml` value, and when any pin moved, every changed lockfile must be
+byte-identical to its `pins/staging/` copy. A pull request that moves no pin may change lockfiles
+(an app adding a dependency); `--check staging` then requires the staged copy to follow. New keys
+(a new app) are exempt. On failure the job names each pin with its old, new and staged value.
 
 ```bash
-OLD=1.0.0-rc.43 NEW=1.0.0-rc.44
-python3 -c "import importlib.util as u,sys; s=u.spec_from_file_location('p','scripts/pins.py'); m=u.module_from_spec(s); s.loader.exec_module(m); print('\n'.join(m.staging_bump('.', sys.argv[1], sys.argv[2])))" "$OLD" "$NEW"
-cp Cargo.lock pnpm-lock.yaml pins/staging/        # both land in pins/staging/
-for a in apps/*/logic; do mkdir -p "pins/staging/$a" && cp "$a/Cargo.lock" "pins/staging/$a/Cargo.lock"; done
-python3 scripts/apply-pins.py --check staging     # must print ok
-python3 scripts/tests/pins-test.py                # must print "pins: ok"
-git status --short                                # only paths under pins/staging/
+python3 scripts/apply-pins.py --check-promotion --base origin/main   # what the pins job runs
 ```
 
-The rule is exact: only values equal to OLD move (plus the tag in the merod image
-`ghcr.io/calimero-network/merod:OLD`). Caret ranges and every other value, for example the
-`^1.0.0-rc.43` catalog entries of `mero-design` and `mero-icons`, are left as they are, because the
-cut did not move them in `main` either. The lockfiles are copied from `main`, which is why the cut's
-bump must have merged first. Open the result as a normal PR; it publishes to staging only.
+A pull request that moves a value in both sets at once (a non-core package bumped in `main` and
+in `pins/staging/` together) passes the guard. A core version reaches `pins/staging/` through a
+cut, and `main` through a promotion, never by hand.
 
-To see or try the staging set by hand:
+## Landing this change
+
+This change and core's fleet-bump change land together, in this order. The order matters
+because the release machinery has never run in Actions: the first push run after the merge
+would select every app for both targets (60 legs) and publish them unsupervised, and an
+old-style bump merged after it would move production's pins with no staging gate.
+
+`main` reached rc.44 through apps pull requests #1117 and #1118 (the old one-set rc.44 bumps of
+the Rust SDK and of the JS SDKs and components), merged on 2026-12-09 before this change landed.
+
+1. Merge core's fleet-bump change (`ci/fleet-bump-apps-pins`). Nothing changes here until step 4:
+   without `pins/staging/` on `main`, a cut still falls back to the old rewrite.
+2. Set the repository variable `RELEASE_COMPONENTS_ON_PUSH` to `false`.
+3. Apply steps 1 and 2 of [docs/RELEASE-SETTINGS.md](docs/RELEASE-SETTINGS.md) (the environments
+   and their secrets).
+4. Merge this branch. Its push run lists the 60 legs it would release and cancels itself.
+5. Dispatch one app: `gh workflow run release.yml --ref main -f app=kv-store`. Check both targets:
+   the run's staging and production legs are green, and each registry lists the new version
+   (`curl -s 'https://apps.staging.cloud.calimero.network/api/bundles?package=com.calimero.kv-store'`
+   and the same on `https://apps.calimero.network`).
+6. Set `RELEASE_COMPONENTS_ON_PUSH` back to `true`. The next push run then selects all 60 legs (30
+   apps × 2 targets), measured from the base below.
+
+If a core release is cut between steps 1 and 4, it opens an old-shape `chore/core-X` (no
+`pins/staging/` on `main` yet): close it unmerged, and after step 4 re-dispatch core's `fleet-bump` with
+`mode: cut`, `only: apps` and that version.
+
+**The selection base across the switch.** `select` measures from the last *successful push* run of
+`release.yml` on `main`. A push run with the variable not `true` cancels itself, and a cancelled
+run never becomes a base; a dispatch is not a push run and never becomes one either. So steps 4
+and 5 leave the base where it was (the last green push release before this change: 6f1c81f93 when this was written, or a later
+one if a push release has gone green since), and
+the first push after step 6 selects every app for both targets, because the release machinery is
+itself an input of every app. Every later push measures from that run once it is fully green.
+
+**A failed leg.** One red leg keeps the base where it was, so the next merge rebuilds all 60 legs
+again until one push run is fully green. Re-run the failed jobs (`gh run rerun <run-id> --failed`)
+while that run's commit is still `main`'s tip; once `main` has moved past it,
+`scripts/release-stale-gate.sh` refuses its publish, and the next push run retries instead.
+
+## Trying the staging set by hand
 
 ```bash
 python3 scripts/apply-pins.py --check staging      # its lockfiles agree with its pins and manifests

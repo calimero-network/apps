@@ -98,7 +98,11 @@ Today: MERO_SIGN_KEY and CALIMERO_REGISTRY_API_KEY `all` (the repositories call 
 
 ## Step 5. `main` ruleset
 
-Do this only after CODEOWNERS owners are real (the file carries a PLACEHOLDER: only the infra team exists today).
+**Before this step, replace the CODEOWNERS placeholder.** `.github/CODEOWNERS` names
+`@calimero-network/infra` on every path as a PLACEHOLDER (it is the only team that exists today).
+A ruleset that requires code owner review with that file in place makes the infra team the sole
+approver of every change. Put the real owners in `.github/CODEOWNERS`, merge that, and check it
+(see "CODEOWNERS" below) before applying the ruleset.
 
 Verify:
 
@@ -115,7 +119,7 @@ Admin applies (Settings > Rules > New branch ruleset, target `main`, enforcement
 
 ## Repo variables (already set)
 
-Set on 2026-12-09. Verify: `gh variable list -R calimero-network/apps`. Expected rows `CALIMERO_STAGING_CLUSTER eu-shared-staging-1` and `CALIMERO_STAGING_MIN_RELEASE 2.3.168`. Today: both present (also CALIMERO_MIN_RELEASE 2.3.137, RELEASE_COMPONENTS_ON_PUSH true). If missing, admin applies: `gh variable set CALIMERO_STAGING_CLUSTER -R calimero-network/apps -b eu-shared-staging-1` and `gh variable set CALIMERO_STAGING_MIN_RELEASE -R calimero-network/apps -b 2.3.168`.
+Set on 2026-12-09. `RELEASE_COMPONENTS_ON_PUSH` is `true` today: set it to `false` before the release line merges and back to `true` after step 3 ([`RELEASING.md`](../RELEASING.md), "Landing this change"). Verify: `gh variable list -R calimero-network/apps`. Expected rows `CALIMERO_STAGING_CLUSTER eu-shared-staging-1` and `CALIMERO_STAGING_MIN_RELEASE 2.3.168`. Today: both present (also CALIMERO_MIN_RELEASE 2.3.137, RELEASE_COMPONENTS_ON_PUSH true). If missing, admin applies: `gh variable set CALIMERO_STAGING_CLUSTER -R calimero-network/apps -b eu-shared-staging-1` and `gh variable set CALIMERO_STAGING_MIN_RELEASE -R calimero-network/apps -b 2.3.168`.
 
 ## CODEOWNERS
 

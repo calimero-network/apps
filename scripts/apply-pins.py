@@ -8,6 +8,9 @@
   apply-pins.py --check <set> [--root DIR]
                                          the set's lockfiles agree with its pins and
                                          manifests, checked in a scratch copy
+  apply-pins.py --check-promotion --base SHA [--root DIR]
+                                         committed pins move only to staged values
+                                         (see check_promotion)
 
 `staging` first refuses (exit 1, nothing changed) unless pins/staging/ is
 complete: its pins.toml keys equal pins.read(root) keys, and every lockfile the
@@ -35,6 +38,7 @@ skips it (cargo metadata --locked cannot run there); the file is still copied.
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import hashlib
 import importlib.util
 import json
@@ -211,13 +215,114 @@ def check(which: str, root: Path) -> list[str]:
     return problems
 
 
+PROMOTION_HINT = "committed pins move only by promotion: run fleet-bump with mode: promotion after staging runs this version"
+
+
+def _git_tree_files(root: Path, base: str) -> list[str]:
+    r = subprocess.run(["git", "-C", str(root), "ls-tree", "-r", "--name-only", base], capture_output=True, text=True)
+    if r.returncode != 0:
+        raise RuntimeError(f"cannot list {base} in {root}: {r.stderr.strip()} (does the checkout have fetch-depth: 0?)")
+    return r.stdout.splitlines()
+
+
+PIN_FILE_PATTERNS = ["Cargo.toml", pins.MEROCTL, pins.ACTION, pins.WORKSPACE, pins.APP_MANIFESTS]
+
+
+def _matches(rel: str, pats: list[str]) -> bool:
+    """rel matches one of pins.py's glob patterns (`*` within one path segment)."""
+    parts = rel.split("/")
+    return any(len(parts) == len(p.split("/")) and all(fnmatch.fnmatchcase(a, b) for a, b in zip(parts, p.split("/"))) for p in pats)
+
+
+def _materialize(root: Path, base: str, rels: list[str], dest: Path) -> None:
+    for rel in rels:
+        r = subprocess.run(["git", "-C", str(root), "show", f"{base}:{rel}"], capture_output=True)
+        if r.returncode != 0:
+            raise RuntimeError(f"git show {base}:{rel} failed: {r.stderr.decode().strip()}")
+        (dest / rel).parent.mkdir(parents=True, exist_ok=True)
+        (dest / rel).write_bytes(r.stdout)
+
+
+def check_promotion(root: Path, base: str) -> list[str]:
+    """Main's committed pins move only to the staged set.
+
+    For every pin key present at `base` and in the working tree whose value
+    differs, the new value must equal the working tree's pins/staging/pins.toml
+    value. New and removed keys (an app added or deleted) are exempt. A change
+    that moves a value in both sets at once (a non-core package bumped
+    everywhere) passes; the old one-set bump of the committed pins does not.
+
+    When at least one pin key moved, every lockfile that differs from `base`
+    must be byte-identical to its pins/staging/ copy. When no pin key moved, a
+    lockfile change is an app change (a dependency added) and is allowed:
+    `--check staging` already forces its pins/staging/ copy to follow.
+
+    A `base` without pins/staging/pins.toml predates the release line: there is
+    nothing to promote from yet, so the guard does not apply (noted on stderr).
+    """
+    root = root.resolve()
+    files = _git_tree_files(root, base)
+    stage_rel = f"{STAGING}/pins.toml"
+    if stage_rel not in files:
+        print(f"note: {base} has no {stage_rel}: the release line starts with this change, nothing to guard", file=sys.stderr)
+        return []
+    if not (root / stage_rel).exists():
+        return [f"{stage_rel} is missing from the tree"]
+    guarded = [f for f in files if _matches(f, PIN_FILE_PATTERNS + pins.LOCKFILES)]
+    with tempfile.TemporaryDirectory(prefix="apply-pins-base-") as tmp:
+        old_root = Path(tmp)
+        _materialize(root, base, guarded, old_root)
+        old = pins.read(old_root)
+        old_locks = {rel: (old_root / rel).read_bytes() for rel in pins.lockfiles(old_root)}
+    new = pins.read(root)
+    staged = tomllib.loads((root / stage_rel).read_text())
+    stage = root / STAGING
+
+    problems: list[str] = []
+    moved = sorted(k for k in old.keys() & new.keys() if old[k] != new[k])
+    for k in moved:
+        want = staged.get(k)
+        if new[k] != want:
+            problems.append(f"{k}: {old[k]} -> {new[k]}, staged {want if want is not None else '(no staged value)'}")
+    if moved:
+        new_locks = set(pins.lockfiles(root))
+        for rel in sorted(new_locks | set(old_locks)):
+            here = (root / rel).read_bytes() if rel in new_locks else None
+            if here == old_locks.get(rel):
+                continue
+            copy = (stage / rel).read_bytes() if (stage / rel).exists() else None
+            if here is None:
+                problems.append(f"{rel}: deleted while pins moved")
+            elif copy is None:
+                problems.append(f"{rel}: changed while pins moved, and pins/staging/{rel} does not exist")
+            elif here != copy:
+                problems.append(f"{rel}: changed while pins moved, and differs from pins/staging/{rel}")
+    return problems
+
+
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("set", choices=["staging", "production"])
+    ap.add_argument("set", nargs="?", choices=["staging", "production"])
     ap.add_argument("--root", type=Path, default=HERE.parent)
     ap.add_argument("--check", action="store_true")
+    ap.add_argument("--check-promotion", action="store_true")
+    ap.add_argument("--base", help="with --check-promotion: the commit the change is measured from")
     a = ap.parse_args(argv[1:])
+    if a.check_promotion:
+        if a.set or a.check or not a.base:
+            ap.error("--check-promotion takes --base SHA and no set")
+    elif not a.set:
+        ap.error("a set (staging or production) is required")
     try:
+        if a.check_promotion:
+            problems = check_promotion(a.root, a.base)
+            for p in problems:
+                print(f"error: {p}", file=sys.stderr)
+            if problems:
+                print(f"hint: {PROMOTION_HINT}", file=sys.stderr)
+                return 1
+            print(f"ok: every committed pin that moved since {a.base} moved to its staged value")
+            return 0
         if a.check:
             problems = check(a.set, a.root)
             for p in problems:

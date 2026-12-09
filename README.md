@@ -393,12 +393,14 @@ Production sits on **`1.0.0-rc.44`** (`component-core-tag` in `main`'s `Cargo.to
 *exact* same tag — a version string cannot express it, because core's workspace
 version at a tag is `0.0.0`.
 
-Today core's `fleet-bump` has no modes: a cut bumps `main`'s pins, which publishes to both
-registries, and `pins/staging/` is kept in step by hand ([`RELEASING.md`](RELEASING.md)). The
-pending core change (branch `ci/fleet-bump-apps-pins`) adds `mode: cut`, which will write
-`pins/staging/` (a candidate, published to staging only), and `mode: promotion`, which will write
-`main`'s committed pins (published to production), so they will move only at promotion. A change
-that needs an SDK API production does not have yet waits on a branch.
+Core's `fleet-bump` writes both sets ([`RELEASING.md`](RELEASING.md), "`pins/staging/` and who
+writes it"): `mode: cut`, on every core release, moves `pins/staging/` (a candidate, published to
+staging only); `mode: promotion`, dispatched once production runs the version, copies the staged
+set onto `main`'s committed pins (published to production). `main`'s committed pins move only at a
+promotion, and the `pins` CI job enforces it: an old-style fleet-bump pull request that rewrites
+them straight to a new core is red. Core's fleet-bump change must land before this repository's
+release line ([`RELEASING.md`](RELEASING.md), "Landing this change"). A change that needs an SDK
+API production does not have yet waits on a branch.
 The steps below are what either mode edits, in its own set (`docs/COMPONENT-APPS.md`, "Moving to a
 new core release"):
 

@@ -405,6 +405,8 @@ jobs:
 
       - name: Assert apply-pins swaps the staging set in atomically
         run: python3 scripts/tests/apply-pins-test.py
+      - name: Assert committed pins move only to the staged set
+        run: python3 scripts/tests/promotion-check-test.py
 
       - name: Assert a release rebuilds only what changed, per target, since the last good release
         run: python3 scripts/tests/release-select-test.py
@@ -612,12 +614,24 @@ jobs:
   # dependency added to an app without its staging lockfile goes red here, not
   # at the next release. scripts/apply-pins.py --check installs each set's
   # lockfiles frozen/locked in a scratch copy (offline first, then online).
+  #
+  # On a pull request it also checks that main's committed pins move only by
+  # promotion: a pin that changes must change to its pins/staging/ value, and
+  # with it every changed lockfile must be its staged copy (apply-pins.py
+  # --check-promotion). An old-style bump straight to a new core goes red here.
   pins:
     name: Pin sets (production, staging)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Committed pins move only to the staged set
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 scripts/apply-pins.py --check-promotion --base "$BASE_SHA"
       - uses: dtolnay/rust-toolchain@stable
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
