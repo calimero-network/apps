@@ -4298,7 +4298,7 @@
           "kind": "view",
           "public": false
         },
-        "x-calimero-publisher-description": "The bytes behind a `shareLink` token, as a stream, for anyone who holds\nit. Public: the token is the credential, so it is checked here, not by\nthe node. `Invalid` for a token that is forged, malformed or made for\nsomething else, `Forbidden` once expired or revoked, `NotFound` when the\nfile is gone. A view reads the newest log entry's time, so expiry\nlags on a conversation nobody writes to."
+        "x-calimero-publisher-description": "The bytes behind a `shareLink` token, as a stream, for anyone who holds\nit. Public: the token is the credential, so it is checked here, not by\nthe node. `Invalid` for a token that is forged, malformed or made for\nsomething else, `Forbidden` once expired or revoked, `NotFound` when the\nfile is gone or no visible message carries it, and `Forbidden` once the\nminter is banned or has left the org. A view reads the newest log\nentry's time, which the clock timer moves every 15 minutes while any\nlink may be live, so an idle conversation expires a link at most\n15 minutes late."
       }
     },
     "/apps/{app}/methods/getUnreadCount": {
@@ -5463,7 +5463,7 @@
           "kind": "call",
           "public": false
         },
-        "x-calimero-publisher-description": "Keeps this call's byte body (at most 16 MiB) as a file of the\nconversation, for an attachment or an avatar; answers its id, which\n`sendMessage` and `setProfile` then name. Sending the same bytes again\nanswers the same id. A banned member is refused (`Banned`)."
+        "x-calimero-publisher-description": "Keeps this call's byte body (at most 16 MiB) as a file of the\nconversation, for an attachment or an avatar; answers its id, which\n`sendMessage` and `setProfile` then name. Sending the same bytes again\nanswers the same id, and the first sender stays its uploader. A banned\nmember is refused (`Banned`)."
       }
     }
   },

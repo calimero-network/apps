@@ -37,6 +37,16 @@
     }
   },
   "methods": {
+    "advanceClock": {
+      "allowSystem": true,
+      "confirm": false,
+      "doc": "Moves a view's clock on while a link may still be live, so an idle conversation expires\nthem. The interval bounds that lateness (the attribute takes only a literal).",
+      "every": "15m",
+      "kind": "timer",
+      "params": [],
+      "public": false,
+      "returns": null
+    },
     "deleteDraft": {
       "allowSystem": false,
       "confirm": false,
@@ -240,7 +250,7 @@
       "allowSystem": false,
       "answersStream": true,
       "confirm": false,
-      "doc": "The bytes behind a `shareLink` token, as a stream, for anyone who holds\nit. Public: the token is the credential, so it is checked here, not by\nthe node. `Invalid` for a token that is forged, malformed or made for\nsomething else, `Forbidden` once expired or revoked, `NotFound` when the\nfile is gone. A view reads the newest log entry's time, so expiry\nlags on a conversation nobody writes to.",
+      "doc": "The bytes behind a `shareLink` token, as a stream, for anyone who holds\nit. Public: the token is the credential, so it is checked here, not by\nthe node. `Invalid` for a token that is forged, malformed or made for\nsomething else, `Forbidden` once expired or revoked, `NotFound` when the\nfile is gone or no visible message carries it, and `Forbidden` once the\nminter is banned or has left the org. A view reads the newest log\nentry's time, which the clock timer moves every 15 minutes while any\nlink may be live, so an idle conversation expires a link at most\n15 minutes late.",
       "kind": "view",
       "params": [
         [
@@ -563,7 +573,7 @@
       "acceptsBody": true,
       "allowSystem": false,
       "confirm": false,
-      "doc": "Keeps this call's byte body (at most 16 MiB) as a file of the\nconversation, for an attachment or an avatar; answers its id, which\n`sendMessage` and `setProfile` then name. Sending the same bytes again\nanswers the same id. A banned member is refused (`Banned`).",
+      "doc": "Keeps this call's byte body (at most 16 MiB) as a file of the\nconversation, for an attachment or an avatar; answers its id, which\n`sendMessage` and `setProfile` then name. Sending the same bytes again\nanswers the same id, and the first sender stays its uploader. A banned\nmember is refused (`Banned`).",
       "kind": "call",
       "params": [],
       "public": false,
@@ -575,10 +585,12 @@
       "admins": "set",
       "banned": "set",
       "blobShareEpochs": "unorderedMap",
+      "clock": "cell",
       "drafts": "unorderedMap",
       "founding": "cell",
       "hidden": "set",
       "info": "cell",
+      "latestExpiry": "cell",
       "messageIds": "unorderedMap",
       "messages": "vector",
       "mods": "set",
@@ -594,10 +606,12 @@
       "admins": [],
       "banned": [],
       "blobShareEpochs": [],
+      "clock": [],
       "drafts": [],
       "founding": [],
       "hidden": [],
       "info": [],
+      "latestExpiry": [],
       "messageIds": [],
       "messages": [],
       "mods": [],

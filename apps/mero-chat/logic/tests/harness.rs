@@ -649,6 +649,24 @@ fn an_attachment_is_uploaded_as_a_byte_body_and_read_back_as_a_stream() {
     );
 }
 
+/// A message from `who` carrying the upload `blob`; its id.
+fn attach(t: &mut TestApp, who: &str, blob: &str, size: usize) -> String {
+    let files = json!([{ "name": "a.bin", "mimeType": "application/octet-stream", "size": size, "blobIdStr": blob }]);
+    let mut args = send_args("the file", None, NOW);
+    args["files"] = files;
+    call(t, who, "sendMessage", args)["id"]
+        .as_str()
+        .expect("an id")
+        .to_owned()
+}
+
+/// `who` uploads `bytes` and sends them in a message, so a link may be made for them.
+fn shared_file(t: &mut TestApp, who: &str, bytes: &[u8]) -> String {
+    let id = upload(t, who, bytes);
+    attach(t, who, &id, bytes.len());
+    id
+}
+
 /// A share link `who` asks for `blob`, with `ttl` seconds (or none).
 fn share(t: &mut TestApp, who: &str, blob: &str, ttl: Option<u64>) -> Result<Value, Failure> {
     t.as_(who).call(
@@ -660,7 +678,7 @@ fn share(t: &mut TestApp, who: &str, blob: &str, ttl: Option<u64>) -> Result<Val
 #[test]
 fn a_share_link_lasts_a_day_by_default_and_a_week_at_most() {
     let mut t = app();
-    let id = upload(&mut t, "bob", b"%PDF");
+    let id = shared_file(&mut t, "bob", b"%PDF");
     let day = share(&mut t, "cy", &id, None).unwrap();
     assert_eq!(day["expiresAt"], json!((NOW + DAY).to_string()));
     assert!(!day["token"].as_str().unwrap().is_empty());
@@ -674,7 +692,7 @@ fn a_share_link_lasts_a_day_by_default_and_a_week_at_most() {
 #[test]
 fn only_a_member_who_can_see_the_upload_gets_a_share_link() {
     let mut t = app();
-    let id = upload(&mut t, "bob", b"%PDF");
+    let id = shared_file(&mut t, "bob", b"%PDF");
     // Not in the conversation at all.
     assert!(matches!(
         share(&mut t, "mallory", &id, None),
@@ -720,7 +738,7 @@ fn forged(payload: &Value) -> String {
 }
 
 fn payload(purpose: &str, blob: &str, expiry: u64, epoch: u64) -> Value {
-    json!({ "purpose": purpose, "blobId": blob, "expiry": expiry, "epoch": epoch })
+    json!({ "purpose": purpose, "blobId": blob, "by": "bob", "expiry": expiry, "epoch": epoch })
 }
 
 /// What the anonymous caller gets for `token`, with bytes egress on.
@@ -736,7 +754,7 @@ fn token_of(link: Value) -> String {
 #[test]
 fn a_share_link_streams_the_file_to_anyone_while_public_links_are_allowed() {
     let mut t = app();
-    let id = upload(&mut t, "bob", b"%PDF");
+    let id = shared_file(&mut t, "bob", b"%PDF");
     let token = token_of(share(&mut t, "cy", &id, None).unwrap());
     get_shared(&mut t, &token).unwrap();
     assert_eq!(t.last_stream_bytes(), Some(b"%PDF".to_vec()));
@@ -751,7 +769,7 @@ fn a_share_link_streams_the_file_to_anyone_while_public_links_are_allowed() {
 #[test]
 fn an_expired_share_link_is_refused() {
     let mut t = app();
-    let id = upload(&mut t, "bob", b"%PDF");
+    let id = shared_file(&mut t, "bob", b"%PDF");
     let token = token_of(share(&mut t, "cy", &id, Some(60)).unwrap());
     // A view sees the newest log entry's time, so a write moves the clock it reads.
     t.advance(59_000);
@@ -766,7 +784,7 @@ fn an_expired_share_link_is_refused() {
 #[test]
 fn a_token_signed_for_another_purpose_is_refused() {
     let mut t = app();
-    let id = upload(&mut t, "bob", b"%PDF");
+    let id = shared_file(&mut t, "bob", b"%PDF");
     let good = forged(&payload("share", &id, NOW + 60, 0));
     get_shared(&mut t, &good).unwrap();
     let other = forged(&payload("avatar", &id, NOW + 60, 0));
@@ -779,8 +797,8 @@ fn a_token_signed_for_another_purpose_is_refused() {
 #[test]
 fn a_tampered_or_malformed_token_is_refused() {
     let mut t = app();
-    let id = upload(&mut t, "bob", b"%PDF");
-    let other = upload(&mut t, "bob", b"%PNG");
+    let id = shared_file(&mut t, "bob", b"%PDF");
+    let other = shared_file(&mut t, "bob", b"%PNG");
     let token = token_of(share(&mut t, "cy", &id, None).unwrap());
     let (body, tag) = token.split_once('.').unwrap();
     // Another file's id under the first one's tag, a longer expiry under it,
@@ -808,15 +826,214 @@ fn a_tampered_or_malformed_token_is_refused() {
 }
 
 #[test]
-fn a_share_link_of_a_deleted_upload_is_refused() {
+fn only_an_upload_a_visible_message_carries_gets_a_link() {
+    let mut t = app();
+    // An unsent draft, and an avatar.
+    let draft = upload(&mut t, "bob", b"draft image");
+    assert_eq!(code(share(&mut t, "bob", &draft, None)), "NotFound");
+    let avatar = upload(&mut t, "bob", b"png");
+    call(
+        &mut t,
+        "bob",
+        "setProfile",
+        json!({ "username": "Bob", "avatar": avatar }),
+    );
+    assert_eq!(code(share(&mut t, "bob", &avatar, None)), "NotFound");
+    // A token minted before the file lost its message, or for a draft, is refused too.
+    let forged_draft = forged(&payload("share", &draft, NOW + 60, 0));
+    assert_eq!(code(get_shared(&mut t, &forged_draft)), "NotFound");
+}
+
+#[test]
+fn deleting_the_message_that_carries_a_file_kills_its_links() {
+    let mut t = app();
+    let id = upload(&mut t, "bob", b"%PDF");
+    let msg = attach(&mut t, "bob", &id, 4);
+    let token = token_of(share(&mut t, "cy", &id, None).unwrap());
+    get_shared(&mut t, &token).unwrap();
+    call(
+        &mut t,
+        "bob",
+        "deleteMessage",
+        json!({ "messageId": msg, "parentId": null }),
+    );
+    assert_eq!(code(get_shared(&mut t, &token)), "Forbidden");
+    assert_eq!(code(share(&mut t, "cy", &id, None)), "NotFound");
+    // Sending the file again does not bring the old link back.
+    attach(&mut t, "bob", &id, 4);
+    assert_eq!(code(get_shared(&mut t, &token)), "Forbidden");
+    let fresh = token_of(share(&mut t, "cy", &id, None).unwrap());
+    get_shared(&mut t, &fresh).unwrap();
+}
+
+#[test]
+fn a_staff_hide_or_removed_reply_kills_the_links_of_its_files() {
+    let mut t = app();
+    let id = upload(&mut t, "bob", b"%PDF");
+    let msg = attach(&mut t, "bob", &id, 4);
+    let token = token_of(share(&mut t, "cy", &id, None).unwrap());
+    call(
+        &mut t,
+        "owner",
+        "deleteMessage",
+        json!({ "messageId": msg, "parentId": null }),
+    );
+    assert_eq!(code(get_shared(&mut t, &token)), "Forbidden");
+    // The sender blanking an already hidden message changes nothing more.
+    call(
+        &mut t,
+        "bob",
+        "deleteMessage",
+        json!({ "messageId": msg, "parentId": null }),
+    );
+    let other = upload(&mut t, "bob", b"%PNG");
+    let parent = send(&mut t, "cy", "parent", NOW);
+    let mut args = send_args("r", Some(&parent), NOW);
+    args["files"] = json!([{ "name": "a", "mimeType": "x", "size": 4, "blobIdStr": other }]);
+    let r = call(&mut t, "bob", "sendMessage", args)["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let token = token_of(share(&mut t, "cy", &other, None).unwrap());
+    call(
+        &mut t,
+        "owner",
+        "deleteMessage",
+        json!({ "messageId": r, "parentId": parent }),
+    );
+    assert_eq!(code(get_shared(&mut t, &token)), "Forbidden");
+}
+
+#[test]
+fn a_file_in_two_messages_keeps_its_link_until_both_are_gone() {
+    let mut t = app();
+    let id = upload(&mut t, "bob", b"%PDF");
+    let (one, two) = (attach(&mut t, "bob", &id, 4), attach(&mut t, "cy", &id, 4));
+    let token = token_of(share(&mut t, "cy", &id, None).unwrap());
+    call(
+        &mut t,
+        "bob",
+        "deleteMessage",
+        json!({ "messageId": one, "parentId": null }),
+    );
+    get_shared(&mut t, &token).unwrap();
+    call(
+        &mut t,
+        "cy",
+        "deleteMessage",
+        json!({ "messageId": two, "parentId": null }),
+    );
+    assert_eq!(code(get_shared(&mut t, &token)), "Forbidden");
+}
+
+#[test]
+fn a_link_dies_with_its_minter() {
+    let mut t = app();
+    let id = shared_file(&mut t, "bob", b"%PDF");
+    let (bobs, cys) = (
+        token_of(share(&mut t, "bob", &id, None).unwrap()),
+        token_of(share(&mut t, "cy", &id, None).unwrap()),
+    );
+    get_shared(&mut t, &bobs).unwrap();
+    set_role(&mut t, "owner", "bob", "Banned").unwrap();
+    assert_eq!(code(get_shared(&mut t, &bobs)), "Forbidden");
+    get_shared(&mut t, &cys).unwrap();
+    // Leaving the org ends the links of the one who left, not the others'.
+    t.remove_member("cy");
+    assert_eq!(code(get_shared(&mut t, &cys)), "Forbidden");
+    let owners = token_of(share(&mut t, "owner", &id, None).unwrap());
+    get_shared(&mut t, &owners).unwrap();
+}
+
+#[test]
+fn an_idle_conversation_still_lets_a_link_expire() {
+    let mut t = app();
+    let id = shared_file(&mut t, "bob", b"%PDF");
+    let token = token_of(share(&mut t, "cy", &id, Some(3600)).unwrap());
+    t.advance(30 * 60 * 1000);
+    t.tick("advanceClock").unwrap();
+    get_shared(&mut t, &token).unwrap();
+    t.advance(31 * 60 * 1000);
+    t.tick("advanceClock").unwrap();
+    assert_eq!(error(get_shared(&mut t, &token)).1, "This link has expired");
+}
+
+#[test]
+fn the_clock_timer_writes_only_while_a_link_may_be_live() {
+    let mut t = app();
+    let id = shared_file(&mut t, "bob", b"%PDF");
+    let before = t.export_state();
+    t.advance(60_000);
+    t.tick("advanceClock").unwrap();
+    assert_eq!(t.export_state(), before, "no link was ever made");
+    share(&mut t, "cy", &id, Some(60)).unwrap();
+    let live = t.export_state();
+    t.advance(30_000);
+    t.tick("advanceClock").unwrap();
+    assert_ne!(t.export_state(), live, "a link is live");
+    t.advance(60_000);
+    t.tick("advanceClock").unwrap();
+    let past = t.export_state();
+    t.advance(60_000);
+    t.tick("advanceClock").unwrap();
+    assert_eq!(t.export_state(), past, "every link has expired");
+}
+
+#[test]
+fn a_discarded_and_re_uploaded_file_does_not_revive_an_old_token() {
     let mut t = app();
     let id = upload(&mut t, "bob", b"draft image");
-    let token = token_of(share(&mut t, "bob", &id, None).unwrap());
-    get_shared(&mut t, &token).unwrap();
-    call(&mut t, "bob", "discardUpload", json!({ "blobId": id }));
+    // A token minted for it before it was discarded (forged: a draft gets none now).
+    let old = forged(&payload("share", &id, NOW + 3600, 0));
     assert_eq!(
-        error(get_shared(&mut t, &token)),
-        ("NotFound".to_owned(), "No such file".to_owned())
+        call(&mut t, "bob", "discardUpload", json!({ "blobId": id })),
+        json!(true)
+    );
+    let again = upload(&mut t, "bob", b"draft image");
+    assert_eq!(again, id);
+    attach(&mut t, "bob", &id, 11);
+    assert_eq!(code(get_shared(&mut t, &old)), "Forbidden");
+    let fresh = token_of(share(&mut t, "bob", &id, None).unwrap());
+    get_shared(&mut t, &fresh).unwrap();
+}
+
+#[test]
+fn a_re_upload_by_another_member_does_not_make_them_the_uploader() {
+    let mut t = app();
+    let id = upload(&mut t, "bob", b"%PDF");
+    assert_eq!(upload(&mut t, "cy", b"%PDF"), id);
+    assert_eq!(code(revoke(&mut t, "cy", Some(&id))), "Forbidden");
+    revoke(&mut t, "bob", Some(&id)).unwrap();
+}
+
+#[test]
+fn an_anonymous_caller_reaches_get_shared_and_nothing_else_about_files() {
+    let mut t = app();
+    let id = shared_file(&mut t, "bob", b"%PDF");
+    t.set_bytes_egress(true);
+    let download = t.anonymous().view("downloadFile", json!({ "blobId": id }));
+    assert!(
+        matches!(download, Err(Failure::Refused { status: 401, .. })),
+        "{download:?}"
+    );
+    let link = t
+        .anonymous()
+        .call("shareLink", json!({ "blobId": id, "ttlSecs": null }));
+    assert!(
+        matches!(link, Err(Failure::Refused { status: 401, .. })),
+        "{link:?}"
+    );
+}
+
+#[test]
+fn a_link_is_refused_at_the_second_it_expires() {
+    let mut t = app();
+    let id = shared_file(&mut t, "bob", b"%PDF");
+    // The view's clock reads NOW.
+    get_shared(&mut t, &forged(&payload("share", &id, NOW + 1, 0))).unwrap();
+    assert_eq!(
+        code(get_shared(&mut t, &forged(&payload("share", &id, NOW, 0)))),
+        "Forbidden"
     );
 }
 
@@ -828,8 +1045,8 @@ fn revoke(t: &mut TestApp, who: &str, blob: Option<&str>) -> Result<Value, Failu
 fn the_uploader_revokes_the_links_of_one_file_only() {
     let mut t = app();
     let (a, b) = (
-        upload(&mut t, "bob", b"%PDF"),
-        upload(&mut t, "bob", b"%PNG"),
+        shared_file(&mut t, "bob", b"%PDF"),
+        shared_file(&mut t, "bob", b"%PNG"),
     );
     let (link_a, link_b) = (
         token_of(share(&mut t, "cy", &a, None).unwrap()),
@@ -855,8 +1072,8 @@ fn the_uploader_revokes_the_links_of_one_file_only() {
 fn an_admin_revokes_every_link_or_one_file_of_anyone() {
     let mut t = app();
     let (a, b) = (
-        upload(&mut t, "bob", b"%PDF"),
-        upload(&mut t, "cy", b"%PNG"),
+        shared_file(&mut t, "bob", b"%PDF"),
+        shared_file(&mut t, "cy", b"%PNG"),
     );
     let (link_a, link_b) = (
         token_of(share(&mut t, "bob", &a, None).unwrap()),
@@ -875,7 +1092,7 @@ fn an_admin_revokes_every_link_or_one_file_of_anyone() {
 #[test]
 fn only_the_uploader_or_an_admin_revokes() {
     let mut t = app();
-    let id = upload(&mut t, "bob", b"%PDF");
+    let id = shared_file(&mut t, "bob", b"%PDF");
     let token = token_of(share(&mut t, "bob", &id, None).unwrap());
     assert_eq!(code(revoke(&mut t, "cy", Some(&id))), "Forbidden");
     // Revoking everything is the admins'; the uploader of one file is not one.
