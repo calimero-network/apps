@@ -567,12 +567,17 @@ jobs:
           echo "generated clients match the committed ABIs"
 
       - run: pnpm -r $PNPM_TEST_CONCURRENCY $PNPM_FILTER test
-      # The run above has Cloud AI off, which skips every test of it on the page.
+      # The run above has Cloud AI off, which skips every test of it on the page and in the extension.
       - name: Test Sylence with Cloud AI on
         if: env.PNPM_FILTER == '' || contains(env.PNPM_FILTER, 'apps/mero-sylence/app')
         env:
           VITE_SYLENCE_CLOUD_AI: "1"
         run: pnpm --filter mero-sylence test
+      - name: Test the Sylence extension with Cloud AI on
+        if: env.PNPM_FILTER == '' || contains(env.PNPM_FILTER, 'apps/mero-sylence/extension')
+        env:
+          VITE_SYLENCE_CLOUD_AI: "1"
+        run: pnpm --filter mero-sylence-extension test
       - run: pnpm -r $PNPM_FILTER build
       - run: pnpm -r $PNPM_FILTER --if-present run check:bundle
       - run: pnpm -r $PNPM_FILTER --if-present run format:check
