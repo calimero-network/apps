@@ -58,12 +58,6 @@ frontend-dir = "../app/dist"
 # the field adds them to this page's `connect-src`, an older one ignores it.
 frontend-connect = ["https://huggingface.co", "https://*.huggingface.co", "https://*.hf.co"]
 
-# Recordings are played on Sylence's own page (the `audio` view streams them). Cloud
-# serves a stream to a session on the app's page only when the release declares bytes
-# egress and the workspace's owner has turned it on (core#5782).
-[package.metadata.calimero.bytes]
-egress = true
-
 # Cloud AI: Calimero's Private Inference, created with each workspace. Sylence is its
 # admin (`env::unit_of`): it allows the models it asks for with `setModelsFromUnit`, and
 # calls `complete`, `transcribe` and `forget` as itself, naming `aiAnswered` as the callback. Sylence

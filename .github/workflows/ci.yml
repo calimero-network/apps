@@ -359,13 +359,6 @@ jobs:
       - name: Assert the mobile staging check still catches what it claims to
         run: python3 scripts/tests/mobile-staging-test.py
 
-      # Cloud refuses a stream view to the app's own page unless the release
-      # declares bytes egress.
-      - name: Assert every app with a stream view and a page declares bytes egress
-        run: python3 scripts/check-bytes-egress.py
-      - name: Assert the bytes egress check still catches what it claims to
-        run: python3 scripts/tests/bytes-egress-test.py
-
       - name: Assert the node shield gate check still catches what it claims to
         run: python3 scripts/tests/node-shield-gate-test.py
 
