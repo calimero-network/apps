@@ -150,18 +150,29 @@ first `setProfile`; search pages of 20 by default and 50 at most, stopping after
 
 ### Share links
 
-Who can mint: only someone who uploaded the file's bytes (`uploadFile`; everyone who uploads the same bytes is an uploader), and only while a visible message sent by an uploader carries it.
-`sendMessage` still shows any file a message names, but counts it toward linking only when its sender uploaded it, so naming someone else's file or avatar gives no claim on it.
+A link lives only while its minter's own counted, visible message carries the file.
+Who can mint: only someone who uploaded the file's bytes (`uploadFile`; everyone who uploads the same bytes is an uploader), and only while one of their own visible messages carries it.
+Each account has its own count of such messages per file (`sender_refs`); another uploader's message gives no claim, so re-uploading someone's bytes without sending them does not allow a link.
+`sendMessage` still shows any file a message names, but counts it only when its sender uploaded it, so naming someone else's file or avatar gives no claim on it.
 An avatar-only upload is never linkable unless its uploader also sends it in a message.
 `shareLink` signs a link to such a file; `getShared` is the one public view, so anyone holding the token reads that file until it expires or is revoked.
-A link dies when its minter is banned or leaves the org, when the last visible message carrying the file is deleted or hidden, when staff hide or remove a message that counted it, and on `revokeShares`.
-A view's clock is the newest applied entry's time, and a 15 minute timer's tick moves it, so an idle conversation expires a link at most 15 minutes late.
 A file sent before counting existed needs to be sent again to be shareable; its first uploader still counts as an uploader.
 A message releases only the files it counted when sent, so naming an id nobody uploaded, or one the sender did not upload, touches nothing when it is deleted.
+A view's clock is the newest applied entry's time, and a 15 minute timer's tick moves it, so an idle conversation expires a link at most 15 minutes late.
+A link dies when:
+
+- its minter's count for the file reaches 0 (they delete or lose their last message carrying it), which ends only that account's links;
+- staff hide or remove one of the minter's messages that names the file (the bar below);
+- its minter is banned, and unbanning does not revive it;
+- its minter leaves the org (read when the link is opened);
+- it expires, or on `revokeShares`.
+
 Who can withdraw: a member withdraws only the links they minted (`revokeShares` with a file); an admin withdraws every link of a file, or of the conversation (`revokeShares` with no file).
-The bar: when staff hide or remove a message that counted a file, even one its sender had already deleted, the file is barred.
-A barred file takes no new message, avatar or link, every live link dies, and `downloadFile` refuses it for everyone except admins and moderators.
-An admin lifts the bar with `unbarFile`; links made before it stay dead, and the file needs a new message from an uploader to be shareable again.
+The bar: a staff hide or removal bars the pair (file, sender of that message), even when the sender had already deleted it.
+A barred sender cannot send the file again, share it or set it as their avatar, and their links to it die.
+Other uploaders' own messages and links are unaffected.
+`downloadFile` is not restricted by a bar: a file is downloadable while any visible message carries it, as before share links existed.
+An admin lifts one pair's bar with `unbarFile(blobId, account)`; the pair's earlier links stay dead, and the sender needs a new message to be shareable again.
 A file another member uploaded too cannot be discarded.
 A token is bound to the conversation that minted it (its app id) and `getShared` reads at most 2 KiB of it.
 A guest of the instance (no `env::org_role`) cannot make links, since `getShared` would refuse them.
@@ -172,7 +183,7 @@ Limits to know:
 - Restoring a backup from before a revoke brings the revoked links back, the unexpired ones only.
 - The token travels in the URL, so it shows up in logs and browser history until it expires.
 - A stream that already started is not cut when its link is revoked.
-- Org membership is read when a link is opened (`env::org_role`), so a removed member's links die without a hook; an admin's "Revoke all links" sweeps every link at once.
+- Org membership is read when a link is opened (`env::org_role`), and leaving the org has no hook: a member who rejoins the org revives their unexpired links. The remedy is an admin's "Revoke all links".
 - Unbanning or re-adding a member revives their unexpired links, because liveness is read from org membership and the ban list when a link is opened.
 - Public successes are cached for up to 60 seconds, so a revoke, a ban or a hide reaches a cached reader about a minute late.
 - Expiry stops advancing while no node leads the app, since the clock only moves with the timer or a write.

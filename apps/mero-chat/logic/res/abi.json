@@ -514,7 +514,7 @@
     "shareLink": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "A link anyone holding it can read file `blobId` through while the\ndeployer allows public file links. Lasts `ttlSecs` seconds (default one\nday, at most seven). Only someone who uploaded the file can make one, and\nonly while a visible message of an uploader carries it. `NotFound` for a\nfile this conversation does not hold or no such message carries (a file of\nan older message needs to be sent again), `Forbidden` for a file a\nmoderator removed, a caller who did not upload it and a guest of the\ninstance (whose links `getShared` would refuse), `Banned` for a banned member.",
+      "doc": "A link anyone holding it can read file `blobId` through while the\ndeployer allows public file links. Lasts `ttlSecs` seconds (default one\nday, at most seven). Only someone who uploaded the file can make one, and\nonly while one of their own visible messages carries it. `NotFound` for a\nfile this conversation does not hold or none of the caller's messages\ncarries, `Forbidden` for a file a moderator barred for the caller, a\ncaller who did not upload it and a guest of the instance (whose links\n`getShared` would refuse), `Banned` for a banned member.",
       "kind": "call",
       "params": [
         [
@@ -532,11 +532,15 @@
     "unbarFile": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Lifts the bar a staff hide or removal put on file `blobId`, so a mistaken hide is not\npermanent: it can be named in a message and linked again, but links made before stay\ndead. Admin only (`Forbidden`); `NotFound` for a file that is not barred.",
+      "doc": "Lifts the bar a staff hide or removal put on file `blobId` for `account`, so a mistaken\nhide is not permanent: they can send and link it again, but links made before stay dead.\nAdmin only (`Forbidden`); `NotFound` for a pair that is not barred.",
       "kind": "call",
       "params": [
         [
           "blobId",
+          "string"
+        ],
+        [
+          "account",
           "string"
         ]
       ],
@@ -597,8 +601,9 @@
   "state": {
     "fields": {
       "admins": "set",
+      "banEpochs": "unorderedMap",
       "banned": "set",
-      "blobRefs": "unorderedMap",
+      "barred": "set",
       "blobShareEpochs": "unorderedMap",
       "drafts": "unorderedMap",
       "founding": "cell",
@@ -611,7 +616,7 @@
       "profiles": "unorderedMap",
       "reactions": "set",
       "readReceipts": "perUser",
-      "removedBlobs": "set",
+      "senderRefs": "unorderedMap",
       "shareEpoch": "cell",
       "threadStats": "unorderedMap",
       "threads": "unorderedMap",
@@ -620,8 +625,9 @@
     },
     "search": {
       "admins": [],
+      "banEpochs": [],
       "banned": [],
-      "blobRefs": [],
+      "barred": [],
       "blobShareEpochs": [],
       "drafts": [],
       "founding": [],
@@ -634,7 +640,7 @@
       "profiles": [],
       "reactions": [],
       "readReceipts": [],
-      "removedBlobs": [],
+      "senderRefs": [],
       "shareEpoch": [],
       "threadStats": [],
       "threads": [],

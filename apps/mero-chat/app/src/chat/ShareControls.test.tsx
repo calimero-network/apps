@@ -68,6 +68,15 @@ describe("ShareControls", () => {
     );
   });
 
+  it("says all links are revoked only once an admin's revoke succeeded", async () => {
+    role.value = "Admin";
+    h.revokeFileShares.mockRejectedValue(new Error("Only an admin"));
+    renderControls();
+    fireEvent.click(screen.getByRole("button", { name: "Revoke all links" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Only an admin/);
+    expect(screen.queryByText(/All links to this file revoked/)).toBeNull();
+  });
+
   it("shows why a request was refused", async () => {
     h.shareFile.mockRejectedValue(
       new Error("Only someone who uploaded this file can share it"),

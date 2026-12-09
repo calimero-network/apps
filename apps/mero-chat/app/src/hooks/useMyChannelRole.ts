@@ -18,7 +18,13 @@ export function useMyChannelRole(
   contextId: string | undefined,
   executorPublicKey: string | undefined,
 ): Role {
-  const [role, setRole] = useState<Role>("User");
+  // Keyed by context so a switch reads "User" at once, not the old context's role.
+  const key = `${contextId}:${executorPublicKey}`;
+  const [held, setHeld] = useState<{ key: string; role: Role }>({
+    key,
+    role: "User",
+  });
+  const role = held.key === key ? held.role : "User";
 
   // Keep a stable ref so the SSE callback can call refresh without
   // being added to its own dependency array.
@@ -26,7 +32,7 @@ export function useMyChannelRole(
 
   useEffect(() => {
     if (!contextId || !executorPublicKey) {
-      setRole("User");
+      setHeld({ key, role: "User" });
       return;
     }
     let cancelled = false;
@@ -39,7 +45,7 @@ export function useMyChannelRole(
       if (cancelled) return;
       if (resp.error || !resp.data) return; // keep last known-good
       const entry = resp.data.find((r) => r.identity === executorPublicKey);
-      setRole(entry?.role ?? "User");
+      setHeld({ key, role: entry?.role ?? "User" });
     };
 
     refreshRef.current = refresh;
@@ -53,7 +59,7 @@ export function useMyChannelRole(
       cancelled = true;
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [contextId, executorPublicKey]);
+  }, [contextId, executorPublicKey, key]);
 
   // Immediately re-fetch when any RoleUpdated event arrives in this context.
   useWebSocketEvents(

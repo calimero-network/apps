@@ -520,12 +520,14 @@ class ChatClient private constructor(
     /** call `unbarFile`. */
     suspend fun unbarFile(
         blobId: String,
+        account: String,
         idempotencyKey: String? = null,
     ) {
         invokeCall(
             "unbarFile",
             buildJsonObject {
                 put("blobId", encode(String.serializer(), blobId))
+                put("account", encode(String.serializer(), account))
             },
             idempotencyKey,
             JsonElement.serializer(),

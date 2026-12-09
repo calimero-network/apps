@@ -939,6 +939,7 @@ fn a_link_dies_with_its_minter() {
     let id = shared_file(&mut t, "bob", b"%PDF");
     for who in ["cy", "owner"] {
         assert_eq!(upload(&mut t, who, b"%PDF"), id);
+        attach(&mut t, who, &id, 4);
     }
     let (bobs, cys) = (
         token_of(share(&mut t, "bob", &id, None).unwrap()),
@@ -1013,15 +1014,14 @@ fn a_file_from_before_counting_is_shareable_only_once_sent_again() {
     }
     assert_eq!(code(share(&mut t, "cy", &id, None)), "NotFound");
     let again = attach(&mut t, "cy", &id, 3);
-    let token = token_of(share(&mut t, "dee", &id, None).unwrap());
+    let token = token_of(share(&mut t, "cy", &id, None).unwrap());
     get_shared(&mut t, &token).unwrap();
-    // Deleting the legacy message only withdraws the links made so far.
+    // The legacy message counted nothing, so deleting it touches no one's links.
     delete(&mut t, "bob", &old, None);
-    assert_eq!(code(get_shared(&mut t, &token)), "Forbidden");
-    let fresh = token_of(share(&mut t, "dee", &id, None).unwrap());
-    get_shared(&mut t, &fresh).unwrap();
+    get_shared(&mut t, &token).unwrap();
     delete(&mut t, "cy", &again, None);
-    assert_eq!(code(share(&mut t, "dee", &id, None)), "NotFound");
+    assert_eq!(code(get_shared(&mut t, &token)), "Forbidden");
+    assert_eq!(code(share(&mut t, "cy", &id, None)), "NotFound");
 }
 
 #[test]
@@ -1032,8 +1032,8 @@ fn a_hidden_legacy_message_bars_its_files() {
     attach(&mut t, "bob", &id, 3);
     t.upgrade(common::component()).unwrap();
     delete(&mut t, "owner", &hidden, None);
-    assert_eq!(code(try_attach(&mut t, "dee", &id)), "Forbidden");
-    assert_eq!(code(share(&mut t, "dee", &id, None)), "Forbidden");
+    assert_eq!(code(try_attach(&mut t, "cy", &id)), "Forbidden");
+    try_attach(&mut t, "dee", &id).unwrap();
 }
 
 #[test]
@@ -1168,34 +1168,44 @@ fn a_staff_hidden_file_is_neither_re_attached_nor_linked() {
     let id = upload(&mut t, "bob", b"%PDF");
     let msg = attach(&mut t, "bob", &id, 4);
     delete(&mut t, "owner", &msg, None);
-    assert_eq!(code(try_attach(&mut t, "cy", &id)), "Forbidden");
-    assert_eq!(code(share(&mut t, "cy", &id, None)), "Forbidden");
+    assert_eq!(code(try_attach(&mut t, "bob", &id)), "Forbidden");
+    assert_eq!(code(share(&mut t, "bob", &id, None)), "Forbidden");
     // A reply a moderator removes is the same.
     let other = upload(&mut t, "bob", b"%PNG");
     let parent = send(&mut t, "cy", "parent", NOW);
     let r = reply_with(&mut t, "bob", &parent, &other);
     delete(&mut t, "owner", &r, Some(&parent));
-    assert_eq!(code(try_attach(&mut t, "cy", &other)), "Forbidden");
-    assert_eq!(code(share(&mut t, "cy", &other, None)), "Forbidden");
+    assert_eq!(code(try_attach(&mut t, "bob", &other)), "Forbidden");
+    assert_eq!(code(share(&mut t, "bob", &other, None)), "Forbidden");
 }
 
 #[test]
-fn a_staff_hide_bars_a_file_another_message_still_carries() {
+fn a_bait_post_bars_only_its_sender() {
     let mut t = app();
-    let id = upload(&mut t, "bob", b"%PDF");
-    for who in ["cy", "dee"] {
-        assert_eq!(upload(&mut t, who, b"%PDF"), id);
-    }
-    let (one, two) = (attach(&mut t, "bob", &id, 4), attach(&mut t, "cy", &id, 4));
-    let token = token_of(share(&mut t, "dee", &id, None).unwrap());
-    delete(&mut t, "owner", &one, None);
-    assert_eq!(code(get_shared(&mut t, &token)), "NotFound");
-    assert_eq!(code(share(&mut t, "dee", &id, None)), "Forbidden");
-    assert_eq!(code(try_attach(&mut t, "dee", &id)), "Forbidden");
-    // The sender blanking the other message does not lift the bar.
-    delete(&mut t, "cy", &two, None);
-    assert_eq!(code(try_attach(&mut t, "dee", &id)), "Forbidden");
-    assert_eq!(code(share(&mut t, "dee", &id, None)), "Forbidden");
+    let id = shared_file(&mut t, "bob", b"%PDF");
+    let token = token_of(share(&mut t, "bob", &id, None).unwrap());
+    assert_eq!(upload(&mut t, "cy", b"%PDF"), id);
+    let bait = attach(&mut t, "cy", &id, 4);
+    let cys = token_of(share(&mut t, "cy", &id, None).unwrap());
+    delete(&mut t, "owner", &bait, None);
+    // cy is barred: no link, no new message, no avatar, and their old link is dead.
+    assert_eq!(code(share(&mut t, "cy", &id, None)), "Forbidden");
+    assert_eq!(code(try_attach(&mut t, "cy", &id)), "Forbidden");
+    assert_eq!(
+        code(
+            t.as_("cy")
+                .call("setProfile", json!({ "username": "cy", "avatar": id }))
+        ),
+        "Forbidden"
+    );
+    assert_eq!(code(get_shared(&mut t, &cys)), "Forbidden");
+    // bob's message, link and re-share are untouched, and anyone may still download it.
+    get_shared(&mut t, &token).unwrap();
+    share(&mut t, "bob", &id, None).unwrap();
+    attach(&mut t, "bob", &id, 4);
+    t.as_("dee")
+        .view("downloadFile", json!({ "blobId": id }))
+        .unwrap();
 }
 
 #[test]
@@ -1368,6 +1378,7 @@ fn a_member_withdraws_only_the_links_they_made() {
         assert_eq!(upload(&mut t, who, b"%PDF"), id);
     }
     attach(&mut t, "bob", &id, 4);
+    attach(&mut t, "dee", &id, 4);
     let (bobs, dees) = (
         token_of(share(&mut t, "bob", &id, None).unwrap()),
         token_of(share(&mut t, "dee", &id, None).unwrap()),
@@ -1376,8 +1387,7 @@ fn a_member_withdraws_only_the_links_they_made() {
     revoke(&mut t, "bob", Some(&id)).unwrap();
     assert_eq!(code(get_shared(&mut t, &bobs)), "Forbidden");
     get_shared(&mut t, &dees).unwrap();
-    // A member who only re-sends a visible file ends just the link they made themselves.
-    attach(&mut t, "dee", &id, 4);
+    // Each member ends just the link they made themselves.
     let again = token_of(share(&mut t, "bob", &id, None).unwrap());
     revoke(&mut t, "dee", Some(&id)).unwrap();
     assert_eq!(code(get_shared(&mut t, &dees)), "Forbidden");
@@ -2538,31 +2548,48 @@ fn a_planted_message_bars_nothing_of_anothers_file() {
     share(&mut t, "bob", &id, None).unwrap();
 }
 
+fn unbar(t: &mut TestApp, who: &str, blob: &str, account: &str) -> Result<Value, Failure> {
+    t.as_(who)
+        .call("unbarFile", json!({ "blobId": blob, "account": account }))
+}
+
 #[test]
-fn an_admin_lifts_a_bar_and_a_member_cannot() {
+fn an_admin_lifts_a_bar_and_old_links_stay_dead() {
     let mut t = app();
-    let id = barred_file(&mut t, b"%PDF");
-    let old = forged(&payload("share", &id, NOW + 3600, 0));
+    let id = upload(&mut t, "bob", b"%PDF");
+    assert_eq!(upload(&mut t, "cy", b"%PDF"), id);
+    let one = attach(&mut t, "bob", &id, 4);
+    attach(&mut t, "cy", &id, 4);
+    let tok = token_of(share(&mut t, "bob", &id, None).unwrap());
+    delete(&mut t, "owner", &one, None);
     assert_eq!(code(share(&mut t, "bob", &id, None)), "Forbidden");
-    assert_eq!(
-        code(t.as_("bob").call("unbarFile", json!({ "blobId": id }))),
-        "Forbidden"
-    );
+    assert_eq!(code(unbar(&mut t, "bob", &id, "bob")), "Forbidden");
     set_role(&mut t, "owner", "dee", "Mod").unwrap();
-    assert_eq!(
-        code(t.as_("dee").call("unbarFile", json!({ "blobId": id }))),
-        "Forbidden"
-    );
-    call(&mut t, "owner", "unbarFile", json!({ "blobId": id }));
-    assert_eq!(
-        code(t.as_("owner").call("unbarFile", json!({ "blobId": id }))),
-        "NotFound"
-    );
-    // Free again once the uploader sends it; links from before stay dead.
+    assert_eq!(code(unbar(&mut t, "dee", &id, "bob")), "Forbidden");
+    // The pair is named exactly: cy was never barred.
+    assert_eq!(code(unbar(&mut t, "owner", &id, "cy")), "NotFound");
+    unbar(&mut t, "owner", &id, "bob").unwrap();
+    assert_eq!(code(unbar(&mut t, "owner", &id, "bob")), "NotFound");
+    // Free again once bob sends it; the link from before the bar stays dead.
     assert_eq!(code(share(&mut t, "bob", &id, None)), "NotFound");
     attach(&mut t, "bob", &id, 4);
     share(&mut t, "bob", &id, None).unwrap();
-    assert_eq!(code(get_shared(&mut t, &old)), "Forbidden");
+    assert_eq!(code(get_shared(&mut t, &tok)), "Forbidden");
+}
+
+#[test]
+fn an_unbar_alone_keeps_the_old_token_dead() {
+    let mut t = app();
+    let id = upload(&mut t, "bob", b"%PDF");
+    assert_eq!(upload(&mut t, "cy", b"%PDF"), id);
+    attach(&mut t, "bob", &id, 4);
+    let cys_msg = attach(&mut t, "cy", &id, 4);
+    let tok = token_of(share(&mut t, "cy", &id, None).unwrap());
+    delete(&mut t, "owner", &cys_msg, None);
+    unbar(&mut t, "owner", &id, "cy").unwrap();
+    // cy carries it again, which alone must not revive the token.
+    attach(&mut t, "cy", &id, 4);
+    assert_eq!(code(get_shared(&mut t, &tok)), "Forbidden");
 }
 
 #[test]
@@ -2572,7 +2599,7 @@ fn a_self_delete_does_not_dodge_the_staff_bar() {
     let msg = attach(&mut t, "bob", &id, 4);
     delete(&mut t, "bob", &msg, None);
     delete(&mut t, "owner", &msg, None);
-    assert_eq!(code(try_attach(&mut t, "cy", &id)), "Forbidden");
+    assert_eq!(code(try_attach(&mut t, "bob", &id)), "Forbidden");
     assert_eq!(code(share(&mut t, "bob", &id, None)), "Forbidden");
     // A reply, and a message another one still carries.
     let other = upload(&mut t, "bob", b"%PNG");
@@ -2585,20 +2612,18 @@ fn a_self_delete_does_not_dodge_the_staff_bar() {
 }
 
 #[test]
-fn a_barred_file_is_no_avatar_and_no_download_for_members() {
+fn a_barred_sender_gets_no_avatar_but_every_member_still_downloads() {
     let mut t = app();
     let id = barred_file(&mut t, b"%PDF");
     let avatar = t
         .as_("bob")
         .call("setProfile", json!({ "username": "bob", "avatar": id }));
     assert_eq!(code(avatar), "Forbidden");
-    let download =
-        |t: &mut TestApp, who: &str| t.as_(who).view("downloadFile", json!({ "blobId": id }));
-    assert_eq!(code(download(&mut t, "cy")), "Forbidden");
-    assert_eq!(code(download(&mut t, "bob")), "Forbidden");
-    set_role(&mut t, "owner", "dee", "Mod").unwrap();
-    download(&mut t, "dee").unwrap();
-    download(&mut t, "owner").unwrap();
+    for who in ["cy", "bob", "owner"] {
+        t.as_(who)
+            .view("downloadFile", json!({ "blobId": id }))
+            .unwrap_or_else(|e| panic!("{who} downloadFile: {e:?}"));
+    }
 }
 
 #[test]
@@ -2678,4 +2703,40 @@ fn the_first_uploader_of_a_file_from_before_the_uploader_set_still_counts() {
     share(&mut t, "bob", &id, None).unwrap();
     attach(&mut t, "cy", &id, 3);
     assert_eq!(code(share(&mut t, "cy", &id, None)), "Forbidden");
+}
+
+#[test]
+fn an_uploader_who_sent_nothing_cannot_link_another_senders_file() {
+    let mut t = app();
+    let id = shared_file(&mut t, "bob", b"%PDF");
+    assert_eq!(upload(&mut t, "dee", b"%PDF"), id);
+    assert_eq!(code(share(&mut t, "dee", &id, None)), "NotFound");
+    share(&mut t, "bob", &id, None).unwrap();
+}
+
+#[test]
+fn deleting_ones_own_message_kills_only_ones_own_links() {
+    let mut t = app();
+    let id = upload(&mut t, "bob", b"%PDF");
+    assert_eq!(upload(&mut t, "cy", b"%PDF"), id);
+    let (a, _b) = (attach(&mut t, "bob", &id, 4), attach(&mut t, "cy", &id, 4));
+    let (bobs, cys) = (
+        token_of(share(&mut t, "bob", &id, None).unwrap()),
+        token_of(share(&mut t, "cy", &id, None).unwrap()),
+    );
+    delete(&mut t, "bob", &a, None);
+    assert_eq!(code(get_shared(&mut t, &bobs)), "Forbidden");
+    get_shared(&mut t, &cys).unwrap();
+}
+
+#[test]
+fn a_ban_then_unban_does_not_revive_the_old_links() {
+    let mut t = app();
+    let id = shared_file(&mut t, "bob", b"%PDF");
+    let old = token_of(share(&mut t, "bob", &id, None).unwrap());
+    set_role(&mut t, "owner", "bob", "Banned").unwrap();
+    set_role(&mut t, "owner", "bob", "User").unwrap();
+    assert_eq!(code(get_shared(&mut t, &old)), "Forbidden");
+    let fresh = token_of(share(&mut t, "bob", &id, None).unwrap());
+    get_shared(&mut t, &fresh).unwrap();
 }

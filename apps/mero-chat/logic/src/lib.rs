@@ -174,7 +174,7 @@ pub struct StoredMessage {
     pub edited_on: Option<u64>,
     /// Blanked by its sender.
     pub deleted: bool,
-    /// The files counted in `blob_refs` at send; `None` for a message from before counting.
+    /// The files counted in `sender_refs` at send; `None` for a message from before counting.
     #[serde(default)]
     pub counted: Option<Vec<String>>,
 }
@@ -416,10 +416,12 @@ pub struct MeroChat {
     share_epoch: Cell<u64>,
     /// File id → bumps that withdraw that file's links only.
     blob_share_epochs: UnorderedMap<String, u64>,
-    /// File id → visible messages sent since counting began that carry it; a link needs one.
-    blob_refs: UnorderedMap<String, u64>,
-    /// Files a moderator's hide or removal took: no new message or link, and live links die.
-    removed_blobs: Set<String>,
+    /// `(file, account)` → that account's counted, visible messages carrying it; a link needs one.
+    sender_refs: UnorderedMap<(String, String), u64>,
+    /// `(file, sender)` pairs a staff hide or removal barred: no new message, avatar or link.
+    barred: Set<(String, String)>,
+    /// Account → bumps on each ban, so unbanning does not revive the account's links.
+    ban_epochs: UnorderedMap<String, u64>,
     /// `(file, account)`: who uploaded the bytes. Only they can count or share the file.
     uploaders: Set<(String, String)>,
     /// `(file, minter)` → bumps that withdraw one member's links of a file.
@@ -585,7 +587,7 @@ impl MeroChat {
             }
         }
         if let Some(blob) = &avatar {
-            if self.removed_blobs.contains(blob)? {
+            if self.is_barred(blob, &me)? {
                 return Err(forbidden("A moderator removed this file"));
             }
             self.mark_attached(blob)?;
@@ -716,6 +718,8 @@ impl MeroChat {
                     let _ = self.admins.remove(&target)?;
                 }
                 let _ = self.banned.insert(&target)?;
+                let bans = self.ban_epochs.get(&target)?.unwrap_or(0);
+                let _ = self.ban_epochs.insert(&target, &(bans + 1))?;
             }
             Role::User => {
                 if by_admin {
@@ -786,7 +790,7 @@ impl MeroChat {
         let files = attachments(files, now)?;
         let images = attachments(images, now)?;
         for a in files.iter().chain(&images) {
-            if self.removed_blobs.contains(&a.blob_id)? {
+            if self.is_barred(&a.blob_id, &me)? {
                 return Err(forbidden("A moderator removed this file"));
             }
         }
@@ -813,7 +817,7 @@ impl MeroChat {
         let carried: Vec<String> = blobs_of(&msg).into_iter().cloned().collect();
         for blob in carried {
             if self.mark_attached(&blob)? && self.is_uploader(&blob, &msg.sender)? {
-                self.add_ref(&blob)?;
+                self.add_ref(&blob, &msg.sender)?;
                 msg.counted.get_or_insert_with(Vec::new).push(blob);
             }
         }
@@ -921,12 +925,6 @@ impl MeroChat {
         let Some(upload) = self.uploads.get(&blob_id)? else {
             return Err(not_found("No such file"));
         };
-        if self.removed_blobs.contains(&blob_id)? {
-            let role = self.role_of(&account()?)?;
-            if role != Role::Admin && role != Role::Mod {
-                return Err(forbidden("A moderator removed this file"));
-            }
-        }
         app::stream(&[files::StreamPart {
             file: upload.file,
             range: None,
@@ -936,11 +934,11 @@ impl MeroChat {
     /// A link anyone holding it can read file `blobId` through while the
     /// deployer allows public file links. Lasts `ttlSecs` seconds (default one
     /// day, at most seven). Only someone who uploaded the file can make one, and
-    /// only while a visible message of an uploader carries it. `NotFound` for a
-    /// file this conversation does not hold or no such message carries (a file of
-    /// an older message needs to be sent again), `Forbidden` for a file a
-    /// moderator removed, a caller who did not upload it and a guest of the
-    /// instance (whose links `getShared` would refuse), `Banned` for a banned member.
+    /// only while one of their own visible messages carries it. `NotFound` for a
+    /// file this conversation does not hold or none of the caller's messages
+    /// carries, `Forbidden` for a file a moderator barred for the caller, a
+    /// caller who did not upload it and a guest of the instance (whose links
+    /// `getShared` would refuse), `Banned` for a banned member.
     pub fn share_link(&mut self, blob_id: String, ttl_secs: Option<u64>) -> app::Result<ShareLink> {
         let me = self.member()?;
         if !is_blob_id(&blob_id) {
@@ -954,7 +952,7 @@ impl MeroChat {
         if self.uploads.get(&blob_id)?.is_none() {
             return Err(not_found("No such file"));
         }
-        if self.removed_blobs.contains(&blob_id)? {
+        if self.is_barred(&blob_id, &me)? {
             return Err(forbidden("This file cannot be shared"));
         }
         if !self.is_uploader(&blob_id, &me)? {
@@ -962,7 +960,7 @@ impl MeroChat {
                 "Only someone who uploaded this file can share it",
             ));
         }
-        if self.blob_refs.get(&blob_id)?.unwrap_or(0) == 0 {
+        if self.refs_of(&blob_id, &me)? == 0 {
             return Err(not_found("No such file"));
         }
         let ttl = ttl_secs.unwrap_or(DEFAULT_SHARE_TTL_SECS);
@@ -1009,24 +1007,21 @@ impl MeroChat {
         if admin {
             return self.bump_epoch(&blob_id);
         }
-        let key = (blob_id, me);
-        let bumps = self.minter_epochs.get(&key)?.unwrap_or(0);
-        let _ = self.minter_epochs.insert(&key, &(bumps + 1))?;
-        Ok(())
+        self.bump_minter_epoch(&blob_id, &me)
     }
 
-    /// Lifts the bar a staff hide or removal put on file `blobId`, so a mistaken hide is not
-    /// permanent: it can be named in a message and linked again, but links made before stay
-    /// dead. Admin only (`Forbidden`); `NotFound` for a file that is not barred.
-    pub fn unbar_file(&mut self, blob_id: String) -> app::Result<()> {
+    /// Lifts the bar a staff hide or removal put on file `blobId` for `account`, so a mistaken
+    /// hide is not permanent: they can send and link it again, but links made before stay dead.
+    /// Admin only (`Forbidden`); `NotFound` for a pair that is not barred.
+    pub fn unbar_file(&mut self, blob_id: String, account: String) -> app::Result<()> {
         let me = self.member()?;
         if self.role_of(&me)? != Role::Admin {
             return Err(forbidden("Only an admin can lift a moderator's removal"));
         }
-        if !self.removed_blobs.remove(&blob_id)? {
+        if !self.barred.remove(&(blob_id.clone(), account.clone()))? {
             return Err(not_found("This file is not removed"));
         }
-        self.bump_epoch(&blob_id)
+        self.bump_minter_epoch(&blob_id, &account)
     }
 
     /// The bytes behind a `shareLink` token, as a stream, for anyone who holds
@@ -1054,8 +1049,8 @@ impl MeroChat {
         let Some(upload) = self.uploads.get(&payload.blob_id)? else {
             return Err(not_found("No such file"));
         };
-        if self.blob_refs.get(&payload.blob_id)?.unwrap_or(0) == 0
-            || self.removed_blobs.contains(&payload.blob_id)?
+        if self.refs_of(&payload.blob_id, &payload.by)? == 0
+            || self.is_barred(&payload.blob_id, &payload.by)?
         {
             return Err(not_found("No such file"));
         }
@@ -1434,45 +1429,55 @@ impl MeroChat {
             .is_some_and(|u| u.by == who))
     }
 
-    fn add_ref(&mut self, blob_id: &str) -> app::Result<()> {
-        let key = blob_id.to_owned();
-        let refs = self.blob_refs.get(&key)?.unwrap_or(0) + 1;
-        let _ = self.blob_refs.insert(&key, &refs)?;
+    fn refs_of(&self, blob_id: &str, who: &str) -> app::Result<u64> {
+        let key = (blob_id.to_owned(), who.to_owned());
+        Ok(self.sender_refs.get(&key)?.unwrap_or(0))
+    }
+
+    fn is_barred(&self, blob_id: &str, who: &str) -> app::Result<bool> {
+        Ok(self
+            .barred
+            .contains(&(blob_id.to_owned(), who.to_owned()))?)
+    }
+
+    fn add_ref(&mut self, blob_id: &str, who: &str) -> app::Result<()> {
+        let refs = self.refs_of(blob_id, who)? + 1;
+        let _ = self
+            .sender_refs
+            .insert(&(blob_id.to_owned(), who.to_owned()), &refs)?;
         Ok(())
     }
 
-    /// A message the readers no longer see: each file it counted loses a reference, and one
-    /// left with none has its links withdrawn so a later message cannot bring them back. A staff
-    /// hide or removal also bars the file whatever its count. A legacy message (`counted` is
-    /// `None`) only withdraws the links of every file it names.
+    /// A message the readers no longer see: each file it counted loses one of its sender's
+    /// references, and the sender's links die when none is left. A staff hide or removal also
+    /// bars each file it names for its sender and kills their links at once, even when the
+    /// sender had already blanked it. A legacy message (`counted` is `None`) counted nothing.
     fn release_files(&mut self, message: &StoredMessage, staff: bool) -> app::Result<()> {
         let gone = self.is_deleted(message)?;
         if gone && !staff {
             return Ok(());
         }
-        let legacy = message.counted.is_none();
-        let blobs: Vec<&String> = match &message.counted {
-            Some(counted) => counted.iter().collect(),
-            None => blobs_of(message),
-        };
-        for blob in blobs {
-            if staff {
-                let _ = self.removed_blobs.insert(blob)?;
+        let who = &message.sender;
+        if staff {
+            for blob in blobs_of(message) {
+                let _ = self.barred.insert(&(blob.clone(), who.clone()))?;
+                self.bump_minter_epoch(blob, who)?;
             }
-            if gone {
-                continue; // already released when it was blanked; only the bar is new
-            }
-            if legacy {
-                self.bump_epoch(blob)?;
-                continue;
-            }
-            let left = self.blob_refs.get(blob)?.unwrap_or(0).saturating_sub(1);
+        }
+        if gone {
+            return Ok(()); // already released when it was blanked; only the bar is new
+        }
+        for blob in message.counted.iter().flatten() {
+            let key = (blob.clone(), who.clone());
+            let left = self.refs_of(blob, who)?.saturating_sub(1);
             if left > 0 {
-                let _ = self.blob_refs.insert(blob, &left)?;
+                let _ = self.sender_refs.insert(&key, &left)?;
                 continue;
             }
-            let _ = self.blob_refs.remove(blob)?;
-            self.bump_epoch(blob)?;
+            let _ = self.sender_refs.remove(&key)?;
+            if !staff {
+                self.bump_minter_epoch(blob, who)?;
+            }
         }
         Ok(())
     }
@@ -1481,6 +1486,13 @@ impl MeroChat {
         let key = blob_id.to_owned();
         let bumps = self.blob_share_epochs.get(&key)?.unwrap_or(0);
         let _ = self.blob_share_epochs.insert(&key, &(bumps + 1))?;
+        Ok(())
+    }
+
+    fn bump_minter_epoch(&mut self, blob_id: &str, who: &str) -> app::Result<()> {
+        let key = (blob_id.to_owned(), who.to_owned());
+        let bumps = self.minter_epochs.get(&key)?.unwrap_or(0);
+        let _ = self.minter_epochs.insert(&key, &(bumps + 1))?;
         Ok(())
     }
 
@@ -1505,8 +1517,8 @@ impl MeroChat {
         Ok(payload)
     }
 
-    /// Moves on with every bump, of the whole conversation or of the file.
-    /// Only ever grows, so a token minted at one value fails once any of the three bumps.
+    /// Moves on with every bump, of the whole conversation, the file, the minter's own links of
+    /// it or the minter's bans. Only ever grows, so a token fails once any of them bumps.
     fn current_share_epoch(&self, blob_id: &str, minter: &str) -> app::Result<u64> {
         let all = self.share_epoch.get()?.unwrap_or(0);
         let file = self
@@ -1517,7 +1529,8 @@ impl MeroChat {
             .minter_epochs
             .get(&(blob_id.to_owned(), minter.to_owned()))?
             .unwrap_or(0);
-        Ok(all + file + own)
+        let bans = self.ban_epochs.get(&minter.to_owned())?.unwrap_or(0);
+        Ok(all + file + own + bans)
     }
 
     fn member(&self) -> app::Result<String> {

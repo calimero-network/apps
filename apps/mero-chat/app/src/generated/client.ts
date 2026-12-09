@@ -251,6 +251,7 @@ export interface ShareLinkArgs {
 /** The arguments of `unbarFile`. */
 export interface UnbarFileArgs {
   blobId: string;
+  account: string;
 }
 
 /** The arguments of `updateInfo`. */
