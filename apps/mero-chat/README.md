@@ -148,6 +148,18 @@ skew; the unread window of the newest 500 messages; the username frozen after th
 first `setProfile`; search pages of 20 by default and 50 at most, stopping after
 2,000 rows or 1 MiB of text) is as in v1.
 
+### Share links
+
+`shareLink` signs a link to a file a visible message carries; `getShared` is the one public view, so anyone holding the token reads that file until it expires or is revoked.
+A link dies when its minter is banned or leaves the org, when the last visible message carrying the file is deleted or hidden, and on `revokeShares` (one file, or every file for an admin).
+A view's clock is the newest applied entry's time, so a 15 minute timer keeps it moving while any link may be live, and an idle conversation expires a link at most 15 minutes late.
+Limits to know:
+
+- Restoring a backup from before a revoke brings the revoked links back, the unexpired ones only.
+- The token travels in the URL, so it shows up in logs and browser history until it expires.
+- A stream that already started is not cut when its link is revoked.
+- Org membership is read when a link is opened (`env::org_role`), so a removed member's links die without a hook; an admin's "Revoke all links" sweeps every link at once.
+
 ### What `1.0.0-rc.7` does not have
 
 The pinned core tag predates two features this app used, which landed in core
