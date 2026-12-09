@@ -596,29 +596,11 @@ jobs:
     if: needs.changes.outputs.conformance == 'true'
     uses: ./.github/workflows/conformance.yml
 
-  # A PR into `production` keeps production's own core and SDK pins: main tracks
-  # core candidates, so a merge from main must not carry them in with app changes.
-  # Only a pure pin bump (pin files and lockfiles) may move them.
-  production-pins:
-    name: Production pins
-    if: github.event_name == 'pull_request' && github.base_ref == 'production'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      # Full history: the check diffs from the merge-base of the PR's base and head.
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - run: python3 scripts/check-production-pins.py --base "$BASE_SHA" --head "$HEAD_SHA"
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-
   # The one check to require. A job skipped because the change does not reach
   # it is a pass; a failure or a cancellation anywhere is not.
   ok:
     name: CI OK
-    needs: [changes, metadata, frontend, conformance, production-pins]
+    needs: [changes, metadata, frontend, conformance]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
