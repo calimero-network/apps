@@ -29,8 +29,9 @@ use crate::{AnswerReview, Brief, CriterionScore, Quote, Score};
 /// and the instructions take the rest of the node's 64 KiB request body.
 pub const MAX_LENS_TEXT: usize = 40 * 1024;
 
-/// The most tokens one lens answer may take: a dozen answers with quotes.
-pub const MAX_LENS_ANSWER_TOKENS: u32 = 3_000;
+/// The most tokens a request may spend, thinking included ([`crate::ai::SUMMARY_TOKENS`]).
+pub const REVIEW_TOKENS: u32 = 10_000; // ~3,000 for 12 answers with quotes, 7,000 to think
+pub const RANK_TOKENS: u32 = 12_000; // ~4,500 for a risk per candidate (100), 7,000 to think
 
 /// Answers and quotes a review keeps.
 pub const MAX_ANSWERS: usize = 12;
@@ -883,8 +884,12 @@ mod tests {
             ],
         };
         let text = review_text(&"t".repeat(200), &"x".repeat(MAX_LENS_TEXT));
-        let body =
-            crate::ai::request_body("m", &review_instructions(&big, &"n".repeat(100)), &text);
+        let body = crate::ai::request_body_with(
+            "m",
+            &review_instructions(&big, &"n".repeat(100)),
+            &text,
+            REVIEW_TOKENS,
+        );
         assert!(body.len() < 64 * 1024, "{}", body.len());
     }
 }

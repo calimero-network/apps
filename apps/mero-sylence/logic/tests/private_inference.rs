@@ -297,9 +297,11 @@ fn analyze_goes_through_the_real_private_inference() {
     assert_eq!(sent.len(), 3);
     for body in &sent {
         assert_eq!(body["model"], MODEL);
-        assert_eq!(body["max_tokens"], 1_500);
         assert!(body.get("callback").is_none(), "{body}");
     }
+    // Each budget reaches the provider whole: under Private Inference's cap, which it clamps to.
+    let budgets: Vec<&Value> = sent.iter().map(|b| &b["max_tokens"]).collect();
+    assert_eq!(budgets, [&json!(4_000), &json!(4_000), &json!(8_000)]);
     let insights = c.view("bob", "insights", json!({ "meetingId": id }));
     assert_eq!(insights["people"].as_array().map(Vec::len), Some(2));
     assert_eq!(insights["people"][0]["tone"], "curious");
@@ -371,7 +373,8 @@ fn reviews_and_comparisons_go_through_the_real_private_inference() {
     let report = c.view("bob", "lensReport", json!({ "folderId": f }));
     assert_eq!(report["best"], m.as_str());
     assert_eq!(report["reason"], "The only one read.");
-    assert_eq!(c.sent()[0]["max_tokens"], 3_000);
+    let budgets: Vec<Value> = c.sent().iter().map(|b| b["max_tokens"].clone()).collect();
+    assert_eq!(budgets, [json!(10_000), json!(12_000)]);
 }
 
 #[test]

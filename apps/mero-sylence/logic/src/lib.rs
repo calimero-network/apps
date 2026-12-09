@@ -2636,10 +2636,11 @@ impl Sylence {
     /// to `saveAiPerson` when it lands (`aiAnswered`).
     #[app::action]
     pub fn ai_person(ctx: &mut ActionCtx, job: PersonJob) -> app::Result<()> {
-        let body = ai::request_body(
+        let body = ai::request_body_with(
             &job.model,
             &ai::person_instructions(&job.name),
             &ai::person_text(&job.name, &job.text),
+            ai::PERSON_TOKENS,
         );
         ask_cloud(
             ctx,
@@ -2654,10 +2655,11 @@ impl Sylence {
     /// to `saveAiSummary` when it lands (`aiAnswered`).
     #[app::action]
     pub fn ai_summary(ctx: &mut ActionCtx, job: SummaryJob) -> app::Result<()> {
-        let body = ai::request_body(
+        let body = ai::request_body_with(
             &job.model,
             &ai::summary_instructions(),
             &ai::summary_text(&job.text),
+            ai::SUMMARY_TOKENS,
         );
         ask_cloud(
             ctx,
@@ -4182,7 +4184,7 @@ impl Sylence {
             &job.model,
             &lens::review_instructions(&job.brief, &job.name),
             &lens::review_text(&job.title, &job.text),
-            lens::MAX_LENS_ANSWER_TOKENS,
+            lens::REVIEW_TOKENS,
         );
         ask_cloud(
             ctx,
@@ -4243,7 +4245,7 @@ impl Sylence {
             &job.model,
             &lens::rank_instructions(&job.brief),
             &job.text,
-            ai::MAX_AI_ANSWER_TOKENS,
+            lens::RANK_TOKENS,
         );
         ask_cloud(ctx, "aiRank", ("", &job.folder_id, &job.model), body, &job)
     }

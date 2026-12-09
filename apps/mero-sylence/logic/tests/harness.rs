@@ -1476,10 +1476,12 @@ fn a_model_analyzes_a_meeting_through_private_inference_and_its_answers_are_save
     for r in &requests {
         assert_eq!(r["model"], MODEL);
         assert_eq!(r["callback"], "aiAnswered");
-        assert_eq!(r["max_tokens"], 1_500);
         assert_eq!(r["messages"][0]["role"], "system");
         assert_eq!(r["messages"][1]["role"], "user");
     }
+    // A reasoning model thinks inside its budget, so each kind has room to think and answer.
+    let budgets: Vec<&Value> = requests.iter().map(|r| &r["max_tokens"]).collect();
+    assert_eq!(budgets, [&json!(4_000), &json!(4_000), &json!(8_000)]);
     // Nothing is saved before the answers land.
     let insights = view(&mut t, "bob", "insights", json!({ "meetingId": id }));
     assert_eq!(insights, Value::Null);
