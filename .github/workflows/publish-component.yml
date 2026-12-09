@@ -620,6 +620,22 @@ jobs:
           CALIMERO_REGISTRY_URL="$REGISTRY" python3 scripts/registry-unchanged.py \
             "$RUNNER_TEMP/inspect.json" "$PACKAGE" "$INPUT_VERSION" >> "$GITHUB_OUTPUT"
 
+      # A re-run of an older Release run must not publish older code over a
+      # newer merge's (scripts/release-stale-gate.sh says why first attempts
+      # are safe). Read main's tip only now, right before the upload.
+      - name: Refuse a re-run that main has moved past
+        if: steps.unchanged.outputs.same != 'true'
+        env:
+          ATTEMPT: ${{ github.run_attempt }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          tip=""
+          if [ "$ATTEMPT" -gt 1 ]; then
+            tip=$(git ls-remote origin refs/heads/main | cut -f1) || tip=""
+          fi
+          scripts/release-stale-gate.sh "$ATTEMPT" "$SHA" "$tip"
+
       - name: Publish to the production App Registry
         if: steps.unchanged.outputs.same != 'true' && inputs.target == 'production'
         env:

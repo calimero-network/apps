@@ -19,8 +19,9 @@
 # workflows) count; the committed pins and lockfiles count for production only
 # and pins/staging/ for staging only.
 # That is opt-in through the repository variable RELEASE_COMPONENTS_ON_PUSH=true;
-# without it a push only reports what it would have released, and a release is
-# a dispatch.
+# without it a push reports what it would have released and cancels its own
+# run (a cancelled run is never the base the next push measures from), and a
+# release is a dispatch.
 #
 # The pushed ref decides the targets (scripts/release-target.py): only main
 # releases, to staging AND production; any other ref is refused. There is no
@@ -77,11 +78,13 @@ jobs:
   select:
     name: Select apps
     runs-on: ubuntu-latest
-    timeout-minutes: 5
-    # actions: read lists this workflow's earlier runs (the base).
+    # Room for the self-cancel's wait while publishing on push is off.
+    timeout-minutes: 10
+    # actions: write lists this workflow's earlier runs (the base) and lets a
+    # push run cancel itself while publishing on push is off.
     permissions:
       contents: read
-      actions: read
+      actions: write
     outputs:
       matrix: ${{ steps.components.outputs.matrix }}
     steps:
@@ -128,6 +131,11 @@ jobs:
           elif ! git cat-file -e "$base^{commit}" 2>/dev/null; then
             echo "::warning::the last successful release ($base) is not in this checkout: selecting every app"
             base=""
+          elif ! git merge-base --is-ancestor "$base" HEAD; then
+            # A base that is not behind HEAD (this is a re-run of an older
+            # run, or main's history was rewritten) cannot bound the change.
+            echo "::notice::the last successful release ($base) is not an ancestor of $GITHUB_SHA: selecting every app"
+            base=""
           else
             echo "::notice::measuring from the last successful release, $base"
           fi
@@ -145,6 +153,9 @@ jobs:
           BASE: ${{ steps.base.outputs.sha }}
           ON_PUSH: ${{ vars.RELEASE_COMPONENTS_ON_PUSH }}
           TARGETS: ${{ steps.target.outputs.targets }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
         run: |
           set -euo pipefail
           if [ "$EVENT" = "workflow_dispatch" ]; then
@@ -170,11 +181,21 @@ jobs:
               exit 1
             fi
             echo "::notice::dispatch: publishing $matrix"
+          elif [ "$ON_PUSH" != "true" ]; then
+            # CANCEL, NOT PASS. A green push run becomes the next run's base
+            # ("Find the last successful release"), so passing here would mark
+            # these apps released when nothing was published, and once the
+            # variable is back on they would never be selected again. A
+            # cancelled run is never a base: the next push measures from the
+            # last run that really published.
+            echo "::notice::would publish $matrix; publishing on push is off (repository variable RELEASE_COMPONENTS_ON_PUSH): dispatch this workflow to release. Cancelling this run so it does not count as a release."
+            gh run cancel "$RUN_ID" --repo "$REPO"
+            # The cancel lands asynchronously; wait for it rather than finish.
+            sleep 240
+            echo "::error::this run was not cancelled; failing it so it does not count as a release"
+            exit 1
           elif [ "$matrix" = "[]" ]; then
             echo "::notice::no component app changed since the last successful release: nothing to publish"
-          elif [ "$ON_PUSH" != "true" ]; then
-            echo "::notice::would publish $matrix; publishing on push is off (repository variable RELEASE_COMPONENTS_ON_PUSH): dispatch this workflow to release"
-            matrix="[]"
           else
             echo "::notice::publishing $matrix"
           fi

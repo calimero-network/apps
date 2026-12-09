@@ -96,6 +96,8 @@ def make(tmp, v1=()):
         "Cargo.toml": ROOT_TOML.format(core=CORE, v="rc.44"),
         "Cargo.lock": "root\n",
         "package.json": '{"name": "root"}\n',
+        "tsconfig.base.json": '{"compilerOptions": {"strict": true}}\n',
+        ".github/actions/install-cargo-mero/action.yml": 'inputs:\n  version:\n    default: "rc.44"\n',
         "pnpm-workspace.yaml": WORKSPACE.format(js="1.0.0"),
         "pnpm-lock.yaml": lock(),
         "scripts/install-meroctl.sh": MEROCTL.format(v="rc.44", extra="hi"),
@@ -285,6 +287,28 @@ with tempfile.TemporaryDirectory() as t:
     root, base = fresh(v1=("old",))
     commit(root, {"apps/a/app/main.ts": "export const x = 1\n"})
     assert picks(root, base) == every(["a"])
+
+    # build inputs outside apps/ and packages/ are shared: tsconfig.base.json, .github/actions
+    root, base = fresh()
+    commit(root, {"tsconfig.base.json": '{"compilerOptions": {"strict": false}}\n'})
+    assert picks(root, base) == every(), picks(root, base)
+    root, base = fresh()
+    commit(root, {".github/actions/install-cargo-mero/action.yml": 'inputs:\n  version:\n    default: "rc.44"\n    description: x\n'})
+    assert picks(root, base) == every(), picks(root, base)
+    # ... while its pin alone moving is production's
+    root, base = fresh()
+    commit(root, {".github/actions/install-cargo-mero/action.yml": 'inputs:\n  version:\n    default: "rc.45"\n'})
+    assert picks(root, base) == every(targets=["production"]), picks(root, base)
+
+    # a base that is not an ancestor of head selects every pair: a base newer than
+    # head (a stale re-run), or one on an unrelated branch
+    root, base = fresh()
+    old = commit(root, {"docs/README.md": "one\n"})
+    newer = commit(root, {"docs/README.md": "two\n"})
+    assert picks(root, newer, old) == every()
+    assert sh("git", "checkout", "-q", "--orphan", "other", cwd=root).returncode == 0
+    unrelated = commit(root, {"docs/README.md": "three\n"}, "unrelated root")
+    assert picks(root, unrelated, newer) == every()
 
     # an unreadable base fails rather than guess (the workflow checks it and passes --all)
     root, base = fresh()

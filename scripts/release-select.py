@@ -13,6 +13,8 @@ finds it (the newest successful Release run on main) and passes its head_sha.
 So the apps of a failed run, or of a run the concurrency group cancelled while
 it waited, are still in base..head on the next run and are built again. With no
 such run, or one whose commit is not in the checkout, release.yml passes --all.
+A base that is not an ancestor of head (a re-run of an older run, rewritten
+history) selects every app too: release.yml checks it, and so does this script.
 
 EACH TARGET BUILDS ITS OWN TREE (scripts/apply-pins.py): production builds the
 committed pins and lockfiles, staging overwrites every pin value and lockfile
@@ -79,18 +81,27 @@ scope = _load("ci_scope", "ci-scope.py")
 TARGETS = ("production", "staging")
 
 # What every component app is built, checked or published with: a change here
-# reaches every app, for both targets. pnpm-workspace.yaml and
-# scripts/install-meroctl.sh hold pins too; a change to ONLY their pin values is
-# judged as a pin move instead (production only).
+# reaches every app, for both targets. pnpm-workspace.yaml,
+# scripts/install-meroctl.sh and .github/actions/install-cargo-mero hold pins
+# too; a change to ONLY their pin values is judged as a pin move instead.
+#
+# Outside apps/ and packages/, the build reads: the root package.json (pnpm
+# overrides), pnpm-workspace.yaml, tsconfig.base.json (every app tsconfig
+# `extends` it; Vite honours its jsx/target flags, `tsc -b` its strict flags),
+# pnpm's and node's own config (.npmrc, .nvmrc, absent today), the Rust
+# toolchain file (absent today), composite actions, and the release scripts and
+# workflows themselves.
 SHARED = re.compile(
     r"^("
-    r"pnpm-workspace\.yaml|package\.json|rust-toolchain(\.toml)?"
-    r"|packages/connect/"
+    r"pnpm-workspace\.yaml|package\.json|tsconfig\.base\.json|\.npmrc|\.nvmrc"
+    r"|rust-toolchain(\.toml)?"
+    r"|packages/connect/|\.github/actions/"
     r"|scripts/(component-build\.sh|install-meroctl\.sh|component-apps\.sh"
     r"|apply-pins\.py|pins\.py|pin-state\.py|check-component-pins\.py"
     r"|check-bundle\.sh|core-tag\.py|frontend-dir\.py|release-target\.py"
     r"|release-select\.py|lockfile-fanout\.py|ci-scope\.py"
-    r"|registry-release\.sh|registry-unchanged\.py|publish-bundle\.sh)$"
+    r"|registry-release\.sh|registry-unchanged\.py|publish-bundle\.sh"
+    r"|release-stale-gate\.sh)$"
     r"|\.github/workflows/(release|publish-component)\.yml$"
     r")"
 )
@@ -325,7 +336,14 @@ def main(argv: list[str]) -> int:
             if git(repo.root, "cat-file", "-e", f"{args.base}^{{commit}}").returncode != 0:
                 print(f"::error::base {args.base} is not a commit in {repo.root}", file=sys.stderr)
                 return 1
-            picked = select_diff(repo, args.base, args.head)
+            if git(repo.root, "merge-base", "--is-ancestor", args.base, args.head).returncode != 0:
+                # A base that is not behind head (a re-run of an older run, or
+                # a base from another line of history) cannot bound the change.
+                print(f"::notice::base {args.base} is not an ancestor of {args.head}: selecting every app", file=sys.stderr)
+                refuse_v1(repo, repo.every)
+                picked = {(a, t) for a in repo.every for t in TARGETS}
+            else:
+                picked = select_diff(repo, args.base, args.head)
             refuse_v1(repo, {a for a, _ in picked})
     except Refused:
         return 1

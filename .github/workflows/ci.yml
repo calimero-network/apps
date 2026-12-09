@@ -409,6 +409,9 @@ jobs:
       - name: Assert a release rebuilds only what changed, per target, since the last good release
         run: python3 scripts/tests/release-select-test.py
 
+      - name: Assert a re-run older than main's tip never publishes
+        run: python3 scripts/tests/release-stale-gate-test.py
+
       # The vitest copy-lint suite only scans string literals and JSX text in a
       # handful of files, so an em dash in a comment, a test name or a Rust doc
       # comment slips past review every time. This scans
