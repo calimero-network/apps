@@ -157,4 +157,21 @@ assert real["Cargo.toml:mero-apps.component-core-tag"] and real["scripts/install
 # the staging set carries exactly the tree's pin keys: apply-pins staging must leave none at production's value
 staging = tomllib.loads((REPO / "pins/staging/pins.toml").read_text())
 assert set(staging) == set(real), {"missing": sorted(set(real) - set(staging)), "extra": sorted(set(staging) - set(real))}
+
+# staging_bump: exact values (and the merod image tag) move; caret ranges and others stay
+with tempfile.TemporaryDirectory() as d:
+    (pathlib.Path(d) / "pins").mkdir()
+    (pathlib.Path(d) / "pins/staging").mkdir()
+    sp = pathlib.Path(d) / "pins/staging/pins.toml"
+    sp.write_text('# c\n"Cargo.toml:mero-apps.component-core-tag" = "1.0.0-rc.43"\n'
+                  '"Cargo.toml:mero-apps.merod-image" = "ghcr.io/x/merod:1.0.0-rc.43"\n'
+                  '"pnpm-workspace.yaml:catalog.@calimero-network/mero-design" = "^1.0.0-rc.43"\n'
+                  '"pnpm-workspace.yaml:catalog.@calimero-network/other" = "1.0.0-rc.42"\n')
+    got = pins.staging_bump(d, "1.0.0-rc.43", "1.0.0-rc.44")
+    assert got == ["Cargo.toml:mero-apps.component-core-tag", "Cargo.toml:mero-apps.merod-image"], got
+    assert sp.read_text() == ('# c\n"Cargo.toml:mero-apps.component-core-tag" = "1.0.0-rc.44"\n'
+                              '"Cargo.toml:mero-apps.merod-image" = "ghcr.io/x/merod:1.0.0-rc.44"\n'
+                              '"pnpm-workspace.yaml:catalog.@calimero-network/mero-design" = "^1.0.0-rc.43"\n'
+                              '"pnpm-workspace.yaml:catalog.@calimero-network/other" = "1.0.0-rc.42"\n'), sp.read_text()
+    assert pins.staging_bump(d, "1.0.0-rc.43", "1.0.0-rc.44") == []
 print("pins: ok")

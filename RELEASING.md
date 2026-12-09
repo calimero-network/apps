@@ -69,18 +69,24 @@ The change pending in core (branch `ci/fleet-bump-apps-pins`) adds two modes. On
   `main`'s committed pins will move only at a promotion.
 
 Until then, keep `pins/staging/` in step by hand after each cut, on a branch from `main` once the
-cut's bump has merged:
+cut's bump has merged. OLD is the tag in `pins/staging/pins.toml` now (`component-core-tag`), NEW is
+the tag the cut put in `main`:
 
 ```bash
-sed -i '' 's/<old-tag>/<new-tag>/g' pins/staging/pins.toml     # GNU sed: drop the ''
-cp Cargo.lock pnpm-lock.yaml pins/staging/                      # Cargo.lock to pins/staging/Cargo.lock
+OLD=1.0.0-rc.43 NEW=1.0.0-rc.44
+python3 -c "import importlib.util as u,sys; s=u.spec_from_file_location('p','scripts/pins.py'); m=u.module_from_spec(s); s.loader.exec_module(m); print('\n'.join(m.staging_bump('.', sys.argv[1], sys.argv[2])))" "$OLD" "$NEW"
+cp Cargo.lock pnpm-lock.yaml pins/staging/        # both land in pins/staging/
 for a in apps/*/logic; do mkdir -p "pins/staging/$a" && cp "$a/Cargo.lock" "pins/staging/$a/Cargo.lock"; done
-python3 scripts/apply-pins.py --check staging                   # must print ok
+python3 scripts/apply-pins.py --check staging     # must print ok
+python3 scripts/tests/pins-test.py                # must print "pins: ok"
+git status --short                                # only paths under pins/staging/
 ```
 
-Any other pin the cut moved (the mero-js catalog entry, meroctl's `TAG`) must be given its new value
-in `pins/staging/pins.toml` too: `--check staging` and the `pins` job go red when the set disagrees
-with its lockfiles. Open it as a normal PR; it publishes to staging only.
+The rule is exact: only values equal to OLD move (plus the tag in the merod image
+`ghcr.io/calimero-network/merod:OLD`). Caret ranges and every other value, for example the
+`^1.0.0-rc.43` catalog entries of `mero-design` and `mero-icons`, are left as they are, because the
+cut did not move them in `main` either. The lockfiles are copied from `main`, which is why the cut's
+bump must have merged first. Open the result as a normal PR; it publishes to staging only.
 
 To see or try the staging set by hand:
 

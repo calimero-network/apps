@@ -32,6 +32,7 @@ from __future__ import annotations
 import importlib.util
 import re
 import subprocess
+import tomllib
 from pathlib import Path
 
 _spec = importlib.util.spec_from_file_location("check_component_pins", Path(__file__).with_name("check-component-pins.py"))
@@ -171,6 +172,38 @@ def write(root: Path, values: dict[str, str]) -> None:
         for i, s, e, new in sorted(edits, key=lambda t: (t[0], -t[1])):
             lines[i] = lines[i][:s] + new + lines[i][e:]
         (root / path).write_text("\n".join(lines))
+
+
+STAGING_PINS = "pins/staging/pins.toml"
+_STAGING_LINE = re.compile(r'^("(?:[^"\\]|\\.)*"\s*=\s*")([^"]*)(".*)$')
+
+
+def staging_bump(root: Path, old: str, new: str) -> list[str]:
+    """Set `new` on every pins/staging/pins.toml value that is exactly `old`.
+
+    A value that merely contains it (a caret range such as ^1.0.0-rc.43) is left alone;
+    the one exception is the merod image, whose value is `<image>:<tag>`, so a
+    `...:old` there becomes `...:new`. Only value text changes. Returns the keys changed."""
+    path = Path(root) / STAGING_PINS
+    lines = path.read_text().split("\n")
+    changed: list[str] = []
+    for i, line in enumerate(lines):
+        m = _STAGING_LINE.match(line)
+        if not m:
+            continue
+        key = tomllib.loads(m.group(1) + 'x"')
+        (name,) = key
+        value = m.group(2)
+        if value == old:
+            fresh = new
+        elif name.endswith("mero-apps.merod-image") and value.endswith(":" + old):
+            fresh = value[: -len(old)] + new
+        else:
+            continue
+        lines[i] = m.group(1) + fresh + m.group(3)
+        changed.append(name)
+    path.write_text("\n".join(lines))
+    return changed
 
 
 # ── the files that decide a build's pins (apply-pins.py, pin-state.py) ──────────
