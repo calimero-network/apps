@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import importlib.util
 import re
+import subprocess
 from pathlib import Path
 
 _spec = importlib.util.spec_from_file_location("check_component_pins", Path(__file__).with_name("check-component-pins.py"))
@@ -170,3 +171,41 @@ def write(root: Path, values: dict[str, str]) -> None:
         for i, s, e, new in sorted(edits, key=lambda t: (t[0], -t[1])):
             lines[i] = lines[i][:s] + new + lines[i][e:]
         (root / path).write_text("\n".join(lines))
+
+
+# ── the files that decide a build's pins (apply-pins.py, pin-state.py) ──────────
+
+
+def pin_files(root: Path) -> list[str]:
+    """Every file holding a pin, relative to root."""
+    return sorted(_scan(Path(root)))
+
+
+def lockfiles(base: Path) -> list[str]:
+    """Every lockfile under base (a tree, or pins/staging/), relative to it."""
+    base = Path(base)
+    out: list[str] = []
+    for pat in LOCKFILES:
+        out += sorted(str(p.relative_to(base)) for p in base.glob(pat))
+    return out
+
+
+def guarded_pathspecs(root: Path) -> list[str]:
+    """Git pathspecs for every pin file, lockfile and app manifest, including
+    ones deleted from the tree (globs match what git tracks)."""
+    return pin_files(root) + [":(glob)" + p for p in LOCKFILES + [APP_MANIFESTS]]
+
+
+def guarded_paths(root: Path) -> list[str]:
+    """Every pin file, lockfile and app manifest: those in the tree plus those
+    git tracks, so a deleted one is still listed. Raises when git fails, so the
+    guarded set never silently shrinks."""
+    root = Path(root)
+    found = set(pin_files(root)) | set(lockfiles(root))
+    found |= {str(p.relative_to(root)) for p in root.glob(APP_MANIFESTS)}
+    globs = [":(glob)" + p for p in LOCKFILES + [APP_MANIFESTS]]
+    r = subprocess.run(["git", "-C", str(root), "ls-files", "--", *globs], capture_output=True, text=True)
+    if r.returncode != 0:
+        raise RuntimeError(f"git ls-files failed in {root}: {r.stderr.strip()}")
+    found |= {line for line in r.stdout.splitlines() if line}
+    return sorted(found)

@@ -55,18 +55,6 @@ STAGING = Path("pins/staging")
 FAIL_AFTER = "APPLY_PINS_FAIL_AFTER"  # test hook: raise after N os.replace calls
 
 
-def _lockfiles(base: Path) -> list[str]:
-    out: list[str] = []
-    for pat in pins.LOCKFILES:
-        out += sorted(str(p.relative_to(base)) for p in base.glob(pat))
-    return out
-
-
-def _pin_files(root: Path) -> list[str]:
-    found = pins._scan(root)
-    return sorted(found)
-
-
 def _scratch(root: Path) -> Path:
     r = subprocess.run(["git", "-C", str(root), "rev-parse", "--absolute-git-dir"], capture_output=True, text=True)
     if r.returncode == 0:
@@ -95,7 +83,7 @@ def completeness(root: Path) -> list[str]:
     have = set(pins.read(root))
     out = [f"pins.toml lacks key: {k}" for k in sorted(have - set(values))]
     out += [f"pins.toml has key the tree does not: {k}" for k in sorted(set(values) - have)]
-    tree, stg = set(_lockfiles(root)), set(_lockfiles(stage))
+    tree, stg = set(pins.lockfiles(root)), set(pins.lockfiles(stage))
     out += [f"no staging copy of lockfile: {k}" for k in sorted(tree - stg)]
     out += [f"staging lockfile with no counterpart in the tree: {k}" for k in sorted(stg - tree)]
     return out
@@ -141,17 +129,17 @@ def apply_staging(root: Path) -> None:
     new = scratch / "new"
     work = scratch / "work"
     # pins.write works on a root: give it copies of the files that hold pins.
-    for rel in _pin_files(root):
+    for rel in pins.pin_files(root):
         (work / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(root / rel, work / rel)
     pins.write(work, values)
     changed: list[str] = []
-    for rel in _pin_files(root):
+    for rel in pins.pin_files(root):
         if (work / rel).read_bytes() != (root / rel).read_bytes():
             changed.append(rel)
             (new / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(work / rel, new / rel)
-    for rel in _lockfiles(stage):
+    for rel in pins.lockfiles(stage):
         if not (root / rel).exists() or (root / rel).read_bytes() != (stage / rel).read_bytes():
             changed.append(rel)
             (new / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -166,7 +154,7 @@ def verify_production(root: Path) -> str | None:
     root = root.resolve()
     if (_scratch(root) / "journal.json").exists():
         return f"an interrupted apply-pins run is pending: remove {_scratch(root)} (the tree is mixed: also restore it with `git checkout -- .`), or re-run `apply-pins.py staging` to finish it, which makes a staging tree"
-    paths = _pin_files(root) + [":(glob)" + p for p in pins.LOCKFILES + [pins.APP_MANIFESTS]]
+    paths = pins.guarded_pathspecs(root)
     r = subprocess.run(["git", "-C", str(root), "status", "--porcelain", "--", *paths], capture_output=True, text=True)
     if r.returncode != 0:
         return f"git status failed: {r.stderr.strip()}"
@@ -200,7 +188,7 @@ def check(which: str, root: Path) -> list[str]:
         ok, out = _try(["pnpm", "install", "--frozen-lockfile", "--lockfile-only"], scratch, "--offline")
         if not ok:
             problems.append(f"pnpm-lock.yaml: {out[-600:]}")
-        for lock in _lockfiles(scratch):
+        for lock in pins.lockfiles(scratch):
             if lock == "Cargo.lock" or not lock.endswith("Cargo.lock"):
                 continue  # root Cargo.lock: virtual manifest, nothing builds from it
             manifest = scratch / lock[: -len("Cargo.lock")] / "Cargo.toml"

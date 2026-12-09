@@ -87,9 +87,15 @@ permissions:
 
 # Per app and target, never cancelled: a half-finished signed publish is worse
 # than a queued one, and two runs for one registry would resolve the same next
-# version. Production keeps the group publish-bundle.yml uses (that pipeline
-# publishes to production only), so an app is never in both at once; staging has
-# its own, so an app's two targets build side by side.
+# version. Production keeps the group publish-bundle.yml uses, so an app is
+# never in both at once; staging has its own, so an app's two targets build side
+# by side.
+#
+# release.yml's workflow-level group (release-<ref>) already serialises whole
+# release runs in push order, and within one run every (app, target) leg is
+# unique, so this group never queues a release leg today. It is kept as the
+# guard for any other caller of this workflow; its names differ from the
+# release group's, so the two cannot wait on each other.
 concurrency:
   group: publish-${{ inputs.app }}${{ inputs.target == 'staging' && '-staging' || '' }}
   cancel-in-progress: false
@@ -326,6 +332,21 @@ jobs:
             { echo "::error::$dir does not mention cluster $VITE_CALIMERO_CLUSTER — the VITE_CALIMERO_* env did not reach the build"; exit 1; }
           echo "dir=$dir" >> "$GITHUB_OUTPUT"
 
+      # Built first and passed as `--wasm`, so the build uses CARGO_TARGET_DIR
+      # (the cache above), which `meroctl app pack DIR` does not. Its own step,
+      # before the key exists: cargo build scripts and proc-macros of every
+      # dependency run here, and must never find the signing key on disk.
+      - name: Build the component
+        id: wasm
+        run: |
+          set -euo pipefail
+          wasm=$(scripts/component-build.sh "$LOGIC")
+          [ -f "$wasm" ] || { echo "::error::component-build.sh printed no wasm path ($wasm)"; exit 1; }
+          echo "path=$wasm" >> "$GITHUB_OUTPUT"
+
+      # The key exists on disk only from here to "Remove signing key": the
+      # frontend and the wasm are already built, so only `meroctl app pack`
+      # runs while it is there.
       - name: Write signing key
         env:
           MERO_SIGN_KEY: ${{ secrets.MERO_SIGN_KEY }}
@@ -336,19 +357,16 @@ jobs:
       # `--app-version`: the check job already resolved it against the registry.
       # `--out` pins the file name, so the publish can never pick up another
       # .mpk. The frontend is `frontend-dir` from the metadata, built above.
-      # Built first and passed as `--wasm`, so the build uses CARGO_TARGET_DIR
-      # (the cache above), which `meroctl app pack DIR` does not.
-      - name: Build & sign bundle
-        id: pack
+      - name: Sign the bundle
+        env:
+          WASM: ${{ steps.wasm.outputs.path }}
         run: |
           set -euo pipefail
-          wasm=$(scripts/component-build.sh "$LOGIC")
           meroctl app pack "$LOGIC" \
-            --wasm "$wasm" \
+            --wasm "$WASM" \
             --key "$RUNNER_TEMP/mero-sign-key.json" \
             --app-version "$VERSION" \
             --out "$MPK"
-          echo "wasm=$wasm" >> "$GITHUB_OUTPUT"
 
       - name: Remove signing key
         if: always()
@@ -394,7 +412,7 @@ jobs:
       - name: Stage the bundle
         id: stage
         env:
-          WASM: ${{ steps.pack.outputs.wasm }}
+          WASM: ${{ steps.wasm.outputs.path }}
         run: |
           set -euo pipefail
           rm -rf release-bundle && mkdir release-bundle
@@ -502,7 +520,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: merod-local-${{ inputs.app }}-${{ inputs.target }}-${{ github.sha }}
+          name: merod-local-${{ inputs.app }}-${{ inputs.target }}-${{ github.sha }}-${{ github.run_attempt }}
           path: .merod-local/merod.log
           if-no-files-found: ignore
           retention-days: 7

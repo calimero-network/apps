@@ -1,9 +1,14 @@
-# Decide which apps to publish, then call the reusable pipeline once per app:
-# publish-bundle.yml for a v1 app (cargo-mero, found through `cargo metadata` of
-# the root workspace), publish-component.yml for a component app (the 1.0
-# runtime, excluded from that workspace; scripts/component-apps.sh). Since every
-# app moved to the component SDK the v1 list is empty, and this says so instead
-# of "publishing every app: []" and succeeding with nothing published.
+# Decide which component apps to publish, then call publish-component.yml once
+# per (app, target). Every app under apps/ is a component app (calimero-sdk from
+# core's git, the 1.0 runtime; scripts/component-apps.sh).
+#
+# A NON-COMPONENT APP IS REFUSED, NOT PUBLISHED. A v1 app (cargo-mero, its
+# calimero-sdk inherited from the root workspace) has no staging path and no
+# e2e: publish-bundle.yml hard-codes the production registry. So `select` fails
+# with an error naming every such app the diff or the dispatch selects, rather
+# than send it to production unchecked. Port it to the component SDK (or give
+# publish-bundle.yml a staging leg and e2e) first. publish-bundle.yml is kept
+# but unreachable from here.
 #
 # Component apps on push: the bundle carries the frontend the cluster serves, so
 # a change to the app's frontend, its logic, or what every component app builds
@@ -27,11 +32,6 @@
 # mero-tee release floor CALIMERO_MIN_RELEASE / CALIMERO_STAGING_MIN_RELEASE (no
 # default: it is a trust decision, and publish-component.yml refuses to build
 # without it).
-#
-# The `shared` filter is the capability the per-repo setup could not express at
-# all: bumping the SDK changes EVERY contract's bytes, so a change to the
-# workspace root must fan out to every app. Before this, that meant remembering
-# to touch nine repos and hoping each one's own `paths:` filter fired.
 
 name: Release
 
@@ -56,13 +56,25 @@ on:
 permissions:
   contents: read
 
+# One release run per ref at a time, in the order runs are created (push
+# order), never cancelled mid-publish. Without it each (app, target) entered its
+# own group only after `select`, so an older commit whose `select` was slower
+# could publish after a newer one and become the registry's latest.
+#
+# GitHub keeps only the NEWEST pending run in a group: a third run arriving
+# while one runs and one waits cancels the waiting one. The apps that
+# superseded run would have released rely on the next run's selection
+# (a dispatch, or the diff of the run that does go ahead) to pick them up.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   select:
     name: Select apps
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      apps: ${{ steps.pick.outputs.apps }}
       components: ${{ steps.components.outputs.apps }}
       targets: ${{ steps.target.outputs.targets }}
     steps:
@@ -88,79 +100,6 @@ jobs:
           echo "targets=$targets" >> "$GITHUB_OUTPUT"
           echo "::notice::$REF releases to $targets"
 
-      - uses: dorny/paths-filter@v3
-        id: filter
-        with:
-          # `list-files: shell` so the per-app decision below reads real paths
-          # rather than re-deriving them.
-          list-files: shell
-          filters: |
-            shared:
-              # Add 'crates/**' when that directory exists.
-              - 'Cargo.toml'
-              - 'Cargo.lock'
-            logic:
-              - 'apps/*/logic/**'
-
-      - name: Pick the apps to publish
-        id: pick
-        env:
-          DISPATCH_APP: ${{ inputs.app }}
-          SHARED: ${{ steps.filter.outputs.shared }}
-          LOGIC_FILES: ${{ steps.filter.outputs.logic_files }}
-        run: |
-          set -euo pipefail
-
-          all=$(bash scripts/app-packages.sh all)
-          components=$(bash scripts/component-apps.sh all)
-
-          if [ -n "$DISPATCH_APP" ] && jq -e --arg a "$DISPATCH_APP" 'index($a)' >/dev/null <<<"$components"; then
-            # A component app: the next step publishes it, this pipeline does not.
-            apps="[]"
-
-          elif [ -n "$DISPATCH_APP" ]; then
-            # An explicit dispatch must name a real app, or the run would
-            # silently publish nothing.
-            if ! jq -e --arg a "$DISPATCH_APP" 'index($a)' >/dev/null <<<"$all"; then
-              echo "::error::'$DISPATCH_APP' is not an app in this repo. v1 apps: $all; component apps: $components"
-              exit 1
-            fi
-            apps=$(jq -c --arg a "$DISPATCH_APP" '[$a]' <<<"$all")
-            echo "::notice::explicit dispatch — publishing $DISPATCH_APP only"
-
-          elif [ "$SHARED" = "true" ]; then
-            # The SDK pin or a shared crate moved, so every contract's bytes
-            # changed. Publish all of them.
-            apps="$all"
-            echo "::notice::workspace-level change — publishing every app: $apps"
-
-          else
-            # Map changed paths to CARGO PACKAGE NAMES via the shared script.
-            #
-            # This used to `sed` the directory name out of the path, while the
-            # two branches above take it from `cargo metadata | .name`. Those
-            # agree only while every app directory is named exactly like its
-            # crate — publish-bundle.yml uses the value as both a directory AND
-            # a package name, so the first app where they differ fails with
-            # "no [package.metadata.calimero].package", on this path only and
-            # never on a dispatch.
-            #
-            # `printf '%s'` quoted, not an unquoted expansion of $LOGIC_FILES:
-            # paths-filter shell-quotes its file list, so an unquoted expansion
-            # would re-split it and mangle any path containing a space.
-            apps=$(printf '%s' "$LOGIC_FILES" | bash scripts/app-packages.sh from-paths)
-            echo "::notice::changed apps: $apps"
-          fi
-
-          # An empty matrix would make the publish job vanish, which reads as
-          # success. Say so instead.
-          if [ "$all" = "[]" ]; then
-            echo "::notice::no v1 (cargo-mero) apps remain — every app is a component app, published by publish-component.yml"
-          elif [ "$apps" = "[]" ]; then
-            echo "::notice::no v1 app logic changed — nothing to publish through publish-bundle.yml"
-          fi
-          echo "apps=$apps" >> "$GITHUB_OUTPUT"
-
       - name: Pick the component apps to publish
         id: components
         env:
@@ -168,25 +107,40 @@ jobs:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event.before }}
           ON_PUSH: ${{ vars.RELEASE_COMPONENTS_ON_PUSH }}
-          V1_APPS: ${{ steps.pick.outputs.apps }}
         run: |
           set -euo pipefail
 
           all=$(bash scripts/component-apps.sh all)
+          # Every app with a contract (apps/<dir>/logic/Cargo.toml) that is not
+          # a component app: a v1 app, which has no gated release path.
+          others=$(for manifest in apps/*/logic/Cargo.toml; do
+                     [ -f "$manifest" ] || continue
+                     basename "$(dirname "$(dirname "$manifest")")"
+                   done | jq -Rsc --argjson all "$all" 'split("\n") | map(select(length > 0 and (. as $d | $all | index($d) | not))) | sort')
+
+          # Fails naming each app in the JSON array $1, when it is not empty.
+          refuse() {
+            [ "$1" = "[]" ] && return 0
+            for app in $(jq -r '.[]' <<<"$1"); do
+              echo "::error::$app is selected for release but is not a component app (scripts/component-apps.sh): a v1 app has no staging path or e2e, so it is never published from here. Port it to the component SDK first."
+            done
+            exit 1
+          }
 
           if [ "$EVENT" = "workflow_dispatch" ]; then
             if [ -z "$DISPATCH_APP" ]; then
+              refuse "$others"
               apps="$all"
               echo "::notice::dispatch — publishing every component app: $apps"
             elif jq -e --arg a "$DISPATCH_APP" 'index($a)' >/dev/null <<<"$all"; then
               apps=$(jq -c --arg a "$DISPATCH_APP" '[$a]' <<<"$all")
               echo "::notice::explicit dispatch — publishing component app $DISPATCH_APP only"
             else
-              apps="[]"
+              refuse "$(jq -nc --arg a "$DISPATCH_APP" '[$a]')"
             fi
             # A dispatch that publishes nothing at all is a mistake, not a
             # green run.
-            if [ "$apps" = "[]" ] && [ "$V1_APPS" = "[]" ]; then
+            if [ "$apps" = "[]" ]; then
               echo "::error::this dispatch selects no app to publish"
               exit 1
             fi
@@ -195,12 +149,14 @@ jobs:
             # What every component app builds with, as in components.yml (minus
             # what only tests use): a change here reaches every bundle.
             shared='^(pnpm-workspace\.yaml|package\.json|scripts/component-build\.sh|scripts/install-meroctl\.sh|packages/connect/)'
+            changed=""
             if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ] \
                || ! changed=$(git diff --name-only "$BASE" HEAD); then
-              apps="$all"
+              apps="$all"; fanout=true
             elif grep -Eq "$shared" <<<"$changed"; then
-              apps="$all"
+              apps="$all"; fanout=true
             else
+              fanout=false
               extra=""
               # Every port edits the root Cargo.toml and pnpm-lock.yaml; judge
               # them by what moved, as components.yml does.
@@ -217,10 +173,19 @@ jobs:
                 fi
               fi
               if [ "$extra" = "all" ]; then
-                apps="$all"
+                apps="$all"; fanout=true
               else
                 apps=$(bash scripts/component-apps.sh from-paths <<<"$changed")
               fi
+            fi
+
+            # A fan-out reaches every app, a v1 one included; otherwise only
+            # the v1 apps whose directory the diff touched.
+            if [ "$fanout" = true ]; then
+              refuse "$others"
+            else
+              touched=$({ grep -o '^apps/[^/]*/' <<<"$changed" || true; } | cut -d/ -f2 | jq -Rsc 'split("\n") | map(select(length > 0)) | unique')
+              refuse "$(jq -nc --argjson t "$touched" --argjson o "$others" '[$t[] | select(. as $d | $o | index($d))]')"
             fi
 
             if [ "$apps" = "[]" ]; then
@@ -233,34 +198,6 @@ jobs:
             fi
           fi
           echo "apps=$apps" >> "$GITHUB_OUTPUT"
-
-  publish:
-    name: Publish
-    needs: select
-    # v1 has no staging path: publish-bundle.yml hard-codes the production
-    # registry, so it runs once, only when production is among the targets (no
-    # v1 apps remain).
-    if: needs.select.outputs.apps != '[]' && contains(fromJSON(needs.select.outputs.targets), 'production')
-    strategy:
-      fail-fast: false
-      matrix:
-        app: ${{ fromJSON(needs.select.outputs.apps) }}
-    uses: ./.github/workflows/publish-bundle.yml
-    with:
-      app: ${{ matrix.app }}
-      version: ${{ inputs.version || '' }}
-    # Only the two the publish needs — not `inherit`, which would forward every
-    # org secret into a job holding a production signing key.
-    #
-    # NOTE for whoever owns this repo: a publish here is irreversible (the
-    # registry rejects a duplicate version, so a mistaken release can only be
-    # superseded, never withdrawn) and any account with write access can trigger
-    # one by merging. An `environment:` with required reviewers on the deploy job
-    # is the gate for that, and it has to be configured in repo settings — it
-    # cannot be added from here alone.
-    secrets:
-      MERO_SIGN_KEY: ${{ secrets.MERO_SIGN_KEY }}
-      CALIMERO_REGISTRY_API_KEY: ${{ secrets.CALIMERO_REGISTRY_API_KEY }}
 
   publish-components:
     name: Publish component (${{ matrix.app }}, ${{ matrix.target }})
@@ -281,7 +218,15 @@ jobs:
       # derives the registry, its key and the served frontend's cluster and
       # release floor from it.
       target: ${{ matrix.target }}
-    # The three the publish needs, never `inherit` (see the job above).
+    # The three the publish needs — not `inherit`, which would forward every
+    # org secret into a job holding a production signing key.
+    #
+    # NOTE for whoever owns this repo: a publish here is irreversible (the
+    # registry rejects a duplicate version, so a mistaken release can only be
+    # superseded, never withdrawn) and any account with write access can trigger
+    # one by merging. An `environment:` with required reviewers on the signing
+    # job is the gate for that, and it has to be configured in repo settings —
+    # it cannot be added from here alone.
     secrets:
       MERO_SIGN_KEY: ${{ secrets.MERO_SIGN_KEY }}
       CALIMERO_REGISTRY_API_KEY: ${{ secrets.CALIMERO_REGISTRY_API_KEY }}
