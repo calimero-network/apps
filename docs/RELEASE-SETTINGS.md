@@ -20,7 +20,7 @@ Each: deployment branch policy `main` only, no reviewers, can_admins_bypass fals
 
 Verify (run for both names):
 
-    for e in apps-signing apps-publish; do gh api repos/calimero-network/apps/environments/$e --jq '{n:.name,bypass:.can_admins_bypass,reviewers:([.protection_rules[]|select(.type=="required_reviewers")]|length),custom:.deployment_branch_policy.custom_branch_policies,protected:.deployment_branch_policy.protected_branches}'; gh api repos/calimero-network/apps/environments/$e/deployment-branch-policies --jq '[.branch_policies[].name]'; done
+    for e in apps-signing apps-publish; do gh api repos/calimero-network/apps/environments/$e --jq '{n:.name,bypass:.can_admins_bypass,reviewers:([(.protection_rules // [])[]|select(.type=="required_reviewers")]|length),custom:.deployment_branch_policy.custom_branch_policies,protected:.deployment_branch_policy.protected_branches}'; gh api repos/calimero-network/apps/environments/$e/deployment-branch-policies --jq '[(.branch_policies // [])[].name]'; done
 
 Expected, per environment: `{"n":"<name>","bypass":false,"reviewers":0,"custom":true,"protected":false}` then `["main"]`.
 Today: HTTP 404 for both. Existing environments are `Production` (can_admins_bypass true, no rules, no branch policy) and Vercel `Preview - *`.
@@ -54,11 +54,13 @@ Keep the caller's `MERO_SIGN_KEY: ${{ secrets.MERO_SIGN_KEY }}` pass-through in 
 
 ## Step 3. Verify with a real release
 
-Admin applies: dispatch `release.yml` for kv-store on `main`:
+Admin applies: dispatch `release.yml` for kv-store only (`scripts/component-apps.sh all` lists `kv-store`, so it is a component app; the input is named `app`):
 
-    gh workflow run release.yml -R calimero-network/apps --ref main
+    gh workflow run release.yml -R calimero-network/apps --ref main -f app=kv-store
 
-(choose kv-store in the inputs if the workflow offers them). Verify both targets published and the jobs ran in the environments:
+**Never dispatch release.yml without `app`: an empty `app` means every app, published to both registries, and a publish cannot be undone.**
+
+Verify both targets published and the jobs ran in the environments:
 
     gh run list -R calimero-network/apps --workflow release.yml --branch main --limit 1 --json databaseId,conclusion
     gh run view <databaseId> -R calimero-network/apps --json jobs --jq '[.jobs[]|select(.name|test("Build & sign|Publish"))|{name,conclusion}]'
@@ -79,10 +81,11 @@ Do NOT delete the org secrets: other repos read them. Readers found with `gh sea
 
 The code search may miss private repos or unindexed files; re-run it and ask the repo owners before narrowing.
 
-Admin applies: set each org secret to `selected`: MERO_SIGN_KEY and CALIMERO_REGISTRY_API_KEY to `mdma` and `sylence`; STAGING_REGISTRY_API_KEY to `mdma` (apps drops off). Then delete the apps repo-level STAGING_REGISTRY_API_KEY duplicate (its value now lives in `apps-publish`).
+Admin applies: set each org secret to `selected`: MERO_SIGN_KEY and CALIMERO_REGISTRY_API_KEY to `mdma` and `sylence`; STAGING_REGISTRY_API_KEY to `mdma` (apps drops off). UI path: Org settings > Secrets and variables > Actions > the secret > Repository access > Selected repositories. API for the repo list (applies only once visibility is already `selected`, so set that in the UI first; a visibility-only PUT on the secret itself may demand `encrypted_value`/`key_id`, so do not rely on it):
 
-    gh api -X PUT orgs/calimero-network/actions/secrets/MERO_SIGN_KEY -f visibility=selected -F 'selected_repository_ids[]=<mdma id>' -F 'selected_repository_ids[]=<sylence id>'
-    gh secret delete STAGING_REGISTRY_API_KEY -R calimero-network/apps
+    gh api -X PUT orgs/calimero-network/actions/secrets/<name>/repositories -F 'selected_repository_ids[]=<mdma id>' -F 'selected_repository_ids[]=<sylence id>'
+
+Then delete the apps repo-level STAGING_REGISTRY_API_KEY duplicate (its value now lives in `apps-publish`): `gh secret delete STAGING_REGISTRY_API_KEY -R calimero-network/apps`.
 
 Verify:
 
