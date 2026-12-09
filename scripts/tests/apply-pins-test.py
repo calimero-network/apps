@@ -151,4 +151,14 @@ assert _m.startswith("pins/staging/apps/a/logic/Cargo.lock: error: the lock file
 assert "--offline" not in _m and "apply-pins.py staging" in _m and "cargo update -p" in _m and "copy it back to pins/staging/apps/a/logic/Cargo.lock" in _m, _m
 assert _ap._problem("production", "apps/a/logic/Cargo.lock", _out).startswith("apps/a/logic/Cargo.lock: error")
 
+# a cold cache: offline fails, the online retry passes -> the check passes (every fresh CI runner)
+_calls = []
+_real_run = _ap._run
+_ap._run = lambda cmd, cwd: (_calls.append(cmd) or ("--offline" not in cmd), "offline miss" if "--offline" in cmd else "online ok")
+assert _ap._try(["cargo", "metadata"], pathlib.Path("."), "--offline") == (True, "online ok"), _calls
+assert _ap._try(["x"], pathlib.Path("."), "--offline")[0] is True
+_ap._run = lambda cmd, cwd: (False, "both fail")
+assert _ap._try(["x"], pathlib.Path("."), "--offline") == (False, "both fail")
+_ap._run = _real_run
+
 print("ok")

@@ -176,7 +176,9 @@ def _run(cmd: list[str], cwd: Path) -> tuple[bool, str]:
 def _try(cmd: list[str], cwd: Path, offline_flag: str) -> tuple[bool, str]:
     """Offline first (works with warm caches); fall back to online."""
     ok, out = _run(cmd + [offline_flag], cwd)
-    return ok, out if ok else _run(cmd, cwd)[1]
+    # The online retry decides the result: a cold cache (every fresh CI runner)
+    # fails offline and must still pass when the lock agrees.
+    return (ok, out) if ok else _run(cmd, cwd)
 
 
 def _problem(which: str, lock: str, out: str) -> str:
