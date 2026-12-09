@@ -2,85 +2,118 @@
 
 Repo settings the release line depends on. The workflow and CODEOWNERS changes
 are in the tree; everything here is a setting a person with admin rights applies.
-Every item has a read-only verify call and, marked "admin applies", how to set it.
-State below was read on 2026-12-09 with `gh` (GET only).
+Do the steps IN ORDER: a step starts only once the previous one verifies. Every
+step has a read-only verify call (expected output, and what it returned on
+2026-12-09) and how to apply it, marked "admin applies". Nothing here is applied
+by the workflow.
 
-## 1. Environment `apps-signing`
+Design: `build` (in `publish-component.yml`) runs in environment `apps-signing`
+and is the only job that reads MERO_SIGN_KEY. `publish` runs in environment
+`apps-publish` and is the only job that reads the two registry keys. Two
+environments, so the publish job can never read the signing key. Both are limited
+to `main`. Until step 1 exists, the first run creates them UNPROTECTED (a missing
+environment is created on first use), which is why step 1 comes first.
 
-Until it exists with a branch policy, `environment: apps-signing` on the `build`
-job of `publish-component.yml` creates it on first use with NO protection.
+## Step 1. Create environments `apps-signing` and `apps-publish`
+
+Each: deployment branch policy `main` only, no reviewers, can_admins_bypass false.
+
+Verify (run for both names):
+
+    for e in apps-signing apps-publish; do gh api repos/calimero-network/apps/environments/$e --jq '{n:.name,bypass:.can_admins_bypass,reviewers:([.protection_rules[]|select(.type=="required_reviewers")]|length),custom:.deployment_branch_policy.custom_branch_policies,protected:.deployment_branch_policy.protected_branches}'; gh api repos/calimero-network/apps/environments/$e/deployment-branch-policies --jq '[.branch_policies[].name]'; done
+
+Expected, per environment: `{"n":"<name>","bypass":false,"reviewers":0,"custom":true,"protected":false}` then `["main"]`.
+Today: HTTP 404 for both. Existing environments are `Production` (can_admins_bypass true, no rules, no branch policy) and Vercel `Preview - *`.
+
+Admin applies (Settings > Environments > New environment; no required reviewers; untick "Allow administrators to bypass"; Deployment branches: Selected branches, add `main`), or for each name:
+
+    gh api -X PUT repos/calimero-network/apps/environments/<name> -F can_admins_bypass=false -F 'deployment_branch_policy[protected_branches]=false' -F 'deployment_branch_policy[custom_branch_policies]=true'
+    gh api -X POST repos/calimero-network/apps/environments/<name>/deployment-branch-policies -f name=main -f type=branch
+
+## Step 2. Add the environment secrets
+
+MERO_SIGN_KEY into `apps-signing`; CALIMERO_REGISTRY_API_KEY and STAGING_REGISTRY_API_KEY into `apps-publish`. Values cannot be copied through the API: admin applies in the UI (Settings > Environments > the environment > Add secret).
 
 Verify:
 
-    gh api repos/calimero-network/apps/environments/apps-signing --jq '{n:.name,bypass:.can_admins_bypass,reviewers:[.protection_rules[]|select(.type=="required_reviewers")]|length,custom:.deployment_branch_policy.custom_branch_policies,protected:.deployment_branch_policy.protected_branches}'
-    gh api repos/calimero-network/apps/environments/apps-signing/deployment-branch-policies --jq '[.branch_policies[].name]'
+    gh api repos/calimero-network/apps/environments/apps-signing/secrets --jq '[.secrets[].name]|sort'
+    gh api repos/calimero-network/apps/environments/apps-publish/secrets --jq '[.secrets[].name]|sort'
 
-Expected: `{"n":"apps-signing","bypass":false,"reviewers":0,"custom":true,"protected":false}` and `["main"]`.
-Today: HTTP 404 (environment does not exist). Existing environments: `Production`
-(can_admins_bypass true, no rules, no branch policy) and Vercel `Preview - *`.
+Expected: `["MERO_SIGN_KEY"]` and `["CALIMERO_REGISTRY_API_KEY","STAGING_REGISTRY_API_KEY"]`.
+Today: 404 for both (environments do not exist).
 
-Admin applies (Settings > Environments > New environment `apps-signing`; no required reviewers; untick "Allow administrators to bypass"; Deployment branches: Selected branches, add `main`), or:
-
-    gh api -X PUT repos/calimero-network/apps/environments/apps-signing -F can_admins_bypass=false -F 'deployment_branch_policy[protected_branches]=false' -F 'deployment_branch_policy[custom_branch_policies]=true'
-    gh api -X POST repos/calimero-network/apps/environments/apps-signing/deployment-branch-policies -f name=main -f type=branch
-
-## 2. Secrets
-
-Where they live today (names only):
+Where the secrets live today (names only, `gh secret list -R calimero-network/apps` and `gh secret list -o calimero-network`):
 
 | Secret | Repo `apps` | Org `calimero-network` |
 |---|---|---|
 | MERO_SIGN_KEY | no | yes, visibility ALL |
 | CALIMERO_REGISTRY_API_KEY | no | yes, visibility ALL |
-| STAGING_REGISTRY_API_KEY | yes | yes, visibility SELECTED |
+| STAGING_REGISTRY_API_KEY | yes | yes, visibility SELECTED (apps, mdma) |
+
+Keep the caller's `MERO_SIGN_KEY: ${{ secrets.MERO_SIGN_KEY }}` pass-through in `release.yml` permanently. GitHub requires the caller to pass the secret; after the move it resolves empty in the caller and the environment secret takes precedence inside the job that names the environment ("Reuse workflows", "Using inputs and secrets in a reusable workflow"). The same holds for the two registry keys.
+
+## Step 3. Verify with a real release
+
+Admin applies: dispatch `release.yml` for kv-store on `main`:
+
+    gh workflow run release.yml -R calimero-network/apps --ref main
+
+(choose kv-store in the inputs if the workflow offers them). Verify both targets published and the jobs ran in the environments:
+
+    gh run list -R calimero-network/apps --workflow release.yml --branch main --limit 1 --json databaseId,conclusion
+    gh run view <databaseId> -R calimero-network/apps --json jobs --jq '[.jobs[]|select(.name|test("Build & sign|Publish"))|{name,conclusion}]'
+    gh api repos/calimero-network/apps/deployments --jq '[.[0:6][]|{environment,ref}]'
+
+Expected: conclusion `success`; every "Build & sign (...)" and "Publish (...)" job `success` for both staging and production; deployments list `apps-signing` and `apps-publish` with ref `main`. The signer and ApplicationId in the run summary must be unchanged from the previous release.
+Today: not run (the environments do not exist).
+
+## Step 4. Narrow the org secrets; delete the repo duplicate
+
+Do NOT delete the org secrets: other repos read them. Readers found with `gh search code --owner calimero-network '<NAME>' --json repository,path` (workflow files only; the other hits are docs or code):
+
+| Repo | Workflow | Secrets read |
+|---|---|---|
+| mdma | `.github/workflows/products-release.yml` (push to master) | MERO_SIGN_KEY, CALIMERO_REGISTRY_API_KEY, STAGING_REGISTRY_API_KEY |
+| sylence | `.github/workflows/release.yml`, `.github/workflows/publish-component.yml` | MERO_SIGN_KEY, CALIMERO_REGISTRY_API_KEY |
+| apps | `release.yml`, `publish-component.yml`, `publish-bundle.yml` | all three, but apps gets its own copies in step 2; `publish-bundle.yml` still reads MERO_SIGN_KEY and the registry keys from the repo/org level, so it breaks once apps loses org access unless it is also moved or retired. Decide before narrowing. |
+
+The code search may miss private repos or unindexed files; re-run it and ask the repo owners before narrowing.
+
+Admin applies: set each org secret to `selected`: MERO_SIGN_KEY and CALIMERO_REGISTRY_API_KEY to `mdma` and `sylence`; STAGING_REGISTRY_API_KEY to `mdma` (apps drops off). Then delete the apps repo-level STAGING_REGISTRY_API_KEY duplicate (its value now lives in `apps-publish`).
+
+    gh api -X PUT orgs/calimero-network/actions/secrets/MERO_SIGN_KEY -f visibility=selected -F 'selected_repository_ids[]=<mdma id>' -F 'selected_repository_ids[]=<sylence id>'
+    gh secret delete STAGING_REGISTRY_API_KEY -R calimero-network/apps
 
 Verify:
 
+    gh api orgs/calimero-network/actions/secrets --jq '[.secrets[]|select(.name|test("MERO_SIGN_KEY|REGISTRY_API_KEY"))|{name,visibility}]'
+    for s in MERO_SIGN_KEY CALIMERO_REGISTRY_API_KEY STAGING_REGISTRY_API_KEY; do gh api orgs/calimero-network/actions/secrets/$s/repositories --jq '[.repositories[].name]|sort'; done
     gh secret list -R calimero-network/apps
-    gh secret list -o calimero-network
-    gh api repos/calimero-network/apps/environments/apps-signing/secrets --jq '[.secrets[].name]|sort'
 
-Expected: MERO_SIGN_KEY in the environment's list and in neither of the first two
-lists. Today: first list shows only STAGING_REGISTRY_API_KEY; second shows all
-three (MERO_SIGN_KEY and CALIMERO_REGISTRY_API_KEY visible to ALL org repos);
-third is 404.
+Expected: all three `selected`; repositories `["mdma","sylence"]`, `["mdma","sylence"]`, `["mdma"]`; the apps list has no registry or signing key.
+Today: MERO_SIGN_KEY and CALIMERO_REGISTRY_API_KEY `all` (the repositories call returns nothing useful), STAGING_REGISTRY_API_KEY `selected` = `["apps","mdma"]`; apps repo list shows STAGING_REGISTRY_API_KEY.
 
-Decision on the registry keys: only MERO_SIGN_KEY moves into `apps-signing`. The
-registry keys are read by the `publish` job, not `build`. Putting `publish` in
-`apps-signing` would let that job read MERO_SIGN_KEY too (an environment's secrets
-are all visible to every job that names it). The goal is that no job but `build`
-can read the signing key, so the registry keys stay at repo level (create them
-as repo secrets, then delete the org copies so other repos cannot read them),
-guarded by the `main` ruleset below. Residual risk: a branch workflow with write
-access can still read repo-level secrets; a follow-up second environment
-(`apps-publish`, branch `main`) closes that.
+## Step 5. `main` ruleset
 
-Admin applies (move the value in the UI: environment secrets for MERO_SIGN_KEY, repo secrets for the two registry keys; then delete the org-level MERO_SIGN_KEY, CALIMERO_REGISTRY_API_KEY and STAGING_REGISTRY_API_KEY). Values cannot be copied through the API. After the move, remove the three `secrets:` pass-through lines for MERO_SIGN_KEY in `release.yml` callers only once the first run confirms the environment secret reaches the called job.
-
-## 3. `main` ruleset
+Do this only after CODEOWNERS owners are real (the file carries a PLACEHOLDER: only the infra team exists today).
 
 Verify:
 
-    gh api repos/calimero-network/apps/rulesets --jq 'length'
+    gh api repos/calimero-network/apps/rulesets --jq '[.[]|.id]'
     gh api repos/calimero-network/apps/rules/branches/main --jq '[.[]|select(.type=="pull_request")|.parameters|{n:.required_approving_review_count,co:.require_code_owner_review,lp:.require_last_push_approval}]'
     gh api repos/calimero-network/apps/rules/branches/main --jq '[.[]|select(.type=="required_status_checks")|.parameters.required_status_checks[].context]|sort'
-    gh api repos/calimero-network/apps/rulesets --jq '[.[]|.bypass_actors]'
+    gh api repos/calimero-network/apps/rulesets/<id> --jq '{enforcement,bypass:.bypass_actors}'
 
-Expected: length 1; `[{"n":1,"co":true,"lp":true}]`; `["CI OK","Components OK"]`; bypass actors `[[]]`.
-Today: `0`, `[]`, `[]`, `[]` (no rulesets; classic protection on `main` also absent: `gh api repos/calimero-network/apps/branches/main/protection` is 404).
+(the list call does not return `bypass_actors`; the per-ruleset GET does.)
+Expected: one id; `[{"n":1,"co":true,"lp":true}]`; `["CI OK","Components OK"]`; `{"enforcement":"active","bypass":[]}`.
+Today: `[]`, `[]`, `[]`, nothing to query (no rulesets; `gh api repos/calimero-network/apps/branches/main/protection` is 404).
 
-Admin applies (Settings > Rules > New branch ruleset, target `main`, enforcement Active, no bypass list; Require a pull request with 1 approval, code owner review and approval of the most recent push; Require status checks "CI OK" and "Components OK"). Do this only after CODEOWNERS owners are real (the file carries a PLACEHOLDER: only the infra team exists today).
+Admin applies (Settings > Rules > New branch ruleset, target `main`, enforcement Active, empty bypass list; Require a pull request with 1 approval, code owner review and approval of the most recent push; Require status checks "CI OK" and "Components OK").
 
-## 4. Repo variables
+## Repo variables (already set)
 
-Set on 2026-12-09. Verify:
+Set on 2026-12-09. Verify: `gh variable list -R calimero-network/apps`. Expected rows `CALIMERO_STAGING_CLUSTER eu-shared-staging-1` and `CALIMERO_STAGING_MIN_RELEASE 2.3.168`. Today: both present (also CALIMERO_MIN_RELEASE 2.3.137, RELEASE_COMPONENTS_ON_PUSH true). If missing, admin applies: `gh variable set CALIMERO_STAGING_CLUSTER -R calimero-network/apps -b eu-shared-staging-1` and `gh variable set CALIMERO_STAGING_MIN_RELEASE -R calimero-network/apps -b 2.3.168`.
 
-    gh variable list -R calimero-network/apps
+## CODEOWNERS
 
-Expected rows: `CALIMERO_STAGING_CLUSTER eu-shared-staging-1`, `CALIMERO_STAGING_MIN_RELEASE 2.3.168`.
-Today: both present with those values (also CALIMERO_MIN_RELEASE 2.3.137, RELEASE_COMPONENTS_ON_PUSH true).
-Admin applies (if missing): `gh variable set CALIMERO_STAGING_CLUSTER -R calimero-network/apps -b eu-shared-staging-1` and `gh variable set CALIMERO_STAGING_MIN_RELEASE -R calimero-network/apps -b 2.3.168`.
-
-## 5. CODEOWNERS
-
-Needs a pushed branch: `gh api 'repos/calimero-network/apps/codeowners/errors?ref=<branch>' --jq '.errors|length'` expected `0`. Not run yet.
+Needs a pushed branch: `gh api 'repos/calimero-network/apps/codeowners/errors?ref=<branch>' --jq '.errors|length'`, expected `0`. Not run yet.

@@ -50,11 +50,15 @@
 #   publish  only that target's registry key: the hash check again, skip when
 #            the registry's latest is identical, publish, summary.
 #
-# Required secrets (organization level), passed explicitly by the caller:
+# Required secrets, passed explicitly by the caller (which must keep passing
+# them even once they live in an environment: GitHub requires it, and the
+# environment secret takes precedence over the passed value):
 #   MERO_SIGN_KEY             full JSON of the signing key
-#                             ({private_key, public_key, signer_id}).
-#   CALIMERO_REGISTRY_API_KEY production registry API token.
-#   STAGING_REGISTRY_API_KEY  staging registry API token.
+#                             ({private_key, public_key, signer_id}); read only
+#                             by `build`, from environment `apps-signing`.
+#   CALIMERO_REGISTRY_API_KEY production registry API token; read only by
+#   STAGING_REGISTRY_API_KEY  staging registry API token;    `publish`, from
+#                                                            environment `apps-publish`.
 
 name: Publish component
 
@@ -538,6 +542,13 @@ jobs:
     needs: [check, build, e2e]
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # The registry keys are readable only here, and (once an admin applies
+    # docs/RELEASE-SETTINGS.md) only from `main`. Until the admin creates the
+    # environment with its branch policy and moves the secrets into it, this job
+    # still reads them at repo/org level: a missing environment is created on
+    # first use WITHOUT protection. This is a separate environment from
+    # `apps-signing` so that this job can never read MERO_SIGN_KEY.
+    environment: apps-publish
     env:
       APP: ${{ inputs.app }}
       TARGET: ${{ inputs.target }}
