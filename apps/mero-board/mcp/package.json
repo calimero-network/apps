@@ -30,6 +30,7 @@
     "prepublishOnly": "npm run build"
   },
   "dependencies": {
+    "@calimero-apps/connect": "workspace:*",
     "@calimero-network/mero-js": "catalog:component",
     "@modelcontextprotocol/sdk": "^1.29.0",
     "zod": "^4.4.3"

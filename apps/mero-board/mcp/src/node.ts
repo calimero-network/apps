@@ -2,6 +2,7 @@
  * The cluster side: one `CalimeroClient` per process, the workspace and
  * folder resolution, and the contract's methods by their ABI (camelCase) names.
  */
+import { createClient, type Target } from '@calimero-apps/connect';
 import { AppError, CalimeroClient, CalimeroError, TrapError } from '@calimero-network/mero-js';
 
 import type { Config } from './config.ts';
@@ -23,31 +24,37 @@ export interface WorkspaceFolder {
   name: string;
 }
 
-/** A client for the configured cluster, acting with the API key. Attests a node before anything is sent. */
+/**
+ * A client for the configured cluster, acting with the API key. Made through
+ * `@calimero-apps/connect`'s `createClient`, so every node is attested under the
+ * same `policyFor` the apps' frontends use before anything is sent.
+ */
 export async function connect(cfg: Config): Promise<Client> {
-  const t = cfg.target;
-  let client: CalimeroClient;
-  if (t.kind === 'local') {
-    const [baseUrl, ...nodes] = t.nodes;
-    client = new CalimeroClient({ baseUrl: baseUrl as string, nodes, policy: { allowMock: true } });
-  } else if (t.kind === 'node') {
-    // Attested under the release policy, as a cloud node is; reached by URL.
-    const [baseUrl, ...nodes] = t.nodes;
-    client = new CalimeroClient({
-      baseUrl: baseUrl as string,
-      nodes,
-      policy: { release: { minReleaseVersion: t.minReleaseVersion } },
-    });
-  } else {
-    client = await CalimeroClient.connect({
-      cluster: t.cluster,
-      policy: { release: { minReleaseVersion: t.minReleaseVersion } },
-      ...(t.zone ? { zone: t.zone } : {}),
-      ...(t.directory ? { directory: t.directory } : {}),
-    });
-  }
+  const client = await createClient(connectTarget(cfg.target));
   client.useApiKey(cfg.apiKey);
   return client;
+}
+
+/** The configured target as `@calimero-apps/connect` names it. */
+export function connectTarget(t: Config['target']): Target {
+  if (t.kind === 'local') return { kind: 'local', nodes: [...t.nodes] };
+  if (t.kind === 'node') {
+    // An attested node reached by URL: no directory, the first node's host names it.
+    return {
+      kind: 'cloud',
+      cluster: new URL(t.nodes[0] as string).host,
+      direct: true,
+      nodes: [...t.nodes],
+      minReleaseVersion: t.minReleaseVersion,
+    };
+  }
+  return {
+    kind: 'cloud',
+    cluster: t.cluster,
+    minReleaseVersion: t.minReleaseVersion,
+    ...(t.zone ? { zone: t.zone } : {}),
+    ...(t.directory ? { directory: t.directory } : {}),
+  };
 }
 
 /** The node's refusal as one line an agent can act on. */

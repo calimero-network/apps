@@ -757,6 +757,9 @@ importers:
 
   apps/mero-board/mcp:
     dependencies:
+      '@calimero-apps/connect':
+        specifier: workspace:*
+        version: link:../../../packages/connect
       '@calimero-network/mero-js':
         specifier: catalog:component
         version: 1.0.0-rc.43
