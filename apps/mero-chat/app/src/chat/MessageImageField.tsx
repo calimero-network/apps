@@ -3,11 +3,19 @@ import { styled } from "styled-components";
 import type { FileObject } from "../types/Common";
 import { downloadBlob } from "../api/meroJsClient";
 import { PhotoProvider, PhotoView } from "react-photo-view";
+import ShareControls from "./ShareControls";
+
+const Column = styled.div`
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  max-width: 220px;
+  margin: 4px 8px 4px 0;
+`;
 
 const ImageWrapper = styled.div<{ $size: number }>`
   position: relative;
   display: inline-flex;
-  margin: 4px 8px 4px 0;
   border-radius: 10px;
   overflow: hidden;
   width: ${({ $size }) => $size}px;
@@ -181,78 +189,86 @@ export default function MessageImageField({
   }
 
   return (
-    <PhotoProvider>
-      <ImageWrapper
-        $size={containerSize}
-        onMouseEnter={() => {
-          if (!blockHovering) {
-            setIsHovering(true);
-          }
-        }}
-        onMouseLeave={() => {
-          if (!blockHovering) {
-            setIsHovering(false);
-          }
-        }}
-      >
-        <PhotoView src={imageSrc}>
-          <div>
-            <StyledImg src={imageSrc} alt={file.name || "attachment"} />
-            {!isInput && isHovering && (
-              <HoverContainer>
-                <DownloadButton
-                  aria-label="Download attachment"
-                  onClick={handleDownload}
-                >
-                  <svg
-                    width="16"
-                    height="16"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    xmlns="http://www.w3.org/2000/svg"
+    <Column>
+      <PhotoProvider>
+        <ImageWrapper
+          $size={containerSize}
+          onMouseEnter={() => {
+            if (!blockHovering) {
+              setIsHovering(true);
+            }
+          }}
+          onMouseLeave={() => {
+            if (!blockHovering) {
+              setIsHovering(false);
+            }
+          }}
+        >
+          <PhotoView src={imageSrc}>
+            <div>
+              <StyledImg src={imageSrc} alt={file.name || "attachment"} />
+              {!isInput && isHovering && (
+                <HoverContainer>
+                  <DownloadButton
+                    aria-label="Download attachment"
+                    onClick={handleDownload}
                   >
-                    <path
-                      d="M12 4v10m0 0 4-4m-4 4-4-4"
-                      stroke="currentColor"
-                      strokeWidth="1.5"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                    <path
-                      d="M5 18h14"
-                      stroke="currentColor"
-                      strokeWidth="1.5"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  </svg>
-                </DownloadButton>
-              </HoverContainer>
-            )}
-            {isInput && isHovering && (
-              <HoverContainerRemove>
-                <RemoveButton aria-label="Remove attachment" onClick={onRemove}>
-                  <svg
-                    width="14"
-                    height="14"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    xmlns="http://www.w3.org/2000/svg"
+                    <svg
+                      width="16"
+                      height="16"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      xmlns="http://www.w3.org/2000/svg"
+                    >
+                      <path
+                        d="M12 4v10m0 0 4-4m-4 4-4-4"
+                        stroke="currentColor"
+                        strokeWidth="1.5"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                      <path
+                        d="M5 18h14"
+                        stroke="currentColor"
+                        strokeWidth="1.5"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                  </DownloadButton>
+                </HoverContainer>
+              )}
+              {isInput && isHovering && (
+                <HoverContainerRemove>
+                  <RemoveButton
+                    aria-label="Remove attachment"
+                    onClick={onRemove}
                   >
-                    <path
-                      d="M6 18L18 6M6 6l12 12"
-                      stroke="currentColor"
-                      strokeWidth="1.5"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  </svg>
-                </RemoveButton>
-              </HoverContainerRemove>
-            )}
-          </div>
-        </PhotoView>
-      </ImageWrapper>
-    </PhotoProvider>
+                    <svg
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      xmlns="http://www.w3.org/2000/svg"
+                    >
+                      <path
+                        d="M6 18L18 6M6 6l12 12"
+                        stroke="currentColor"
+                        strokeWidth="1.5"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                  </RemoveButton>
+                </HoverContainerRemove>
+              )}
+            </div>
+          </PhotoView>
+        </ImageWrapper>
+      </PhotoProvider>
+      {!isInput && contextId && file.blobId && (
+        <ShareControls blobId={file.blobId} contextId={contextId} compact />
+      )}
+    </Column>
   );
 }

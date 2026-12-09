@@ -1,5 +1,6 @@
 import { styled } from "styled-components";
 import type { FileObject } from "../types/Common";
+import ShareControls from "./ShareControls";
 
 const FileContainer = styled.div<{ $truncate: boolean }>`
   position: relative;
@@ -12,7 +13,7 @@ const FileContainer = styled.div<{ $truncate: boolean }>`
   padding: 6px;
   margin: 4px 6px 0 0;
   max-width: ${({ $truncate }) => ($truncate ? "160px" : "100%")};
-  height: 46px;
+  min-height: 46px;
   box-sizing: border-box;
 `;
 
@@ -99,6 +100,7 @@ interface MessageFileFieldProps {
   file: FileObject;
   onRemove?: () => void;
   onDownload?: () => void;
+  contextId?: string;
   truncate?: boolean;
 }
 
@@ -106,6 +108,7 @@ export default function MessageFileField({
   file,
   onRemove,
   onDownload,
+  contextId,
   truncate = true,
 }: MessageFileFieldProps) {
   if (!file) return null;
@@ -150,6 +153,9 @@ export default function MessageFileField({
             </CloseButton>
           )}
         </ButtonGroup>
+        {!onRemove && contextId && file.blobId && (
+          <ShareControls blobId={file.blobId} contextId={contextId} />
+        )}
       </FileInfo>
     </FileContainer>
   );

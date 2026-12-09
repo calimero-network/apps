@@ -34,8 +34,9 @@ describe("the adapter's method table", () => {
     const client = withRoutes({ call: vi.fn(record("call")), view: vi.fn(record("view")) });
     // Every v1 name runs its generated method with v1's (empty) arguments.
     await Promise.all(Object.keys(METHODS).map((name) => execute("app-1", name, {}, client).catch(() => undefined)));
-    // A file's bytes (uploadFile, downloadFile, discardUpload) go through api/blobs.ts, not this table.
-    const viaBlobs = ["uploadFile", "downloadFile", "discardUpload"];
+    // A file's bytes and links (uploadFile, downloadFile, discardUpload, shareLink, getShared,
+    // revokeShares) go through api/blobs.ts or the share controls, not this table.
+    const viaBlobs = ["uploadFile", "downloadFile", "discardUpload", "shareLink", "getShared", "revokeShares"];
     const abiNames = Object.keys(abi.methods)
       .filter((m) => abi.methods[m].kind !== "init" && !viaBlobs.includes(m))
       .sort();
