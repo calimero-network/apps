@@ -103,7 +103,7 @@ export async function shareFile(blobId: string, contextId: string): Promise<{ ur
   }
 }
 
-/** Withdraws every link made to a file of `contextId` so far (`revokeShares`). */
+/** Withdraws the caller's links to a file of `contextId`, or every link of it for an admin (`revokeShares`). */
 export async function revokeFileShares(blobId: string, contextId: string): Promise<void> {
   const app = requireApp(contextId, "revokeFileShares");
   const id = toBlobIdHex(blobId);

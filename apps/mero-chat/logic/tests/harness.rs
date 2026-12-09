@@ -830,7 +830,7 @@ fn a_tampered_or_malformed_token_is_refused() {
 #[test]
 fn only_an_upload_a_visible_message_carries_gets_a_link() {
     let mut t = app();
-    // An unsent draft, and an avatar.
+    // An unsent draft, and an avatar nobody sent.
     let draft = upload(&mut t, "bob", b"draft image");
     assert_eq!(code(share(&mut t, "bob", &draft, None)), "NotFound");
     let avatar = upload(&mut t, "bob", b"png");
@@ -840,7 +840,7 @@ fn only_an_upload_a_visible_message_carries_gets_a_link() {
         "setProfile",
         json!({ "username": "Bob", "avatar": avatar }),
     );
-    assert_eq!(code(share(&mut t, "bob", &avatar, None)), "Forbidden");
+    assert_eq!(code(share(&mut t, "bob", &avatar, None)), "NotFound");
     // A token minted before the file lost its message, or for a draft, is refused too.
     let forged_draft = forged(&payload("share", &draft, NOW + 60, 0));
     assert_eq!(code(get_shared(&mut t, &forged_draft)), "NotFound");
@@ -1014,16 +1014,15 @@ fn a_file_from_before_counting_is_shareable_only_once_sent_again() {
 }
 
 #[test]
-fn a_hidden_legacy_message_bars_nothing() {
+fn a_hidden_legacy_message_bars_its_files() {
     let mut t = legacy_app();
     let id = upload(&mut t, "bob", b"doc");
     let hidden = attach(&mut t, "cy", &id, 3);
     attach(&mut t, "bob", &id, 3);
     t.upgrade(common::component()).unwrap();
     delete(&mut t, "owner", &hidden, None);
-    // Sent again, the file is shareable: no tombstone came from a legacy hide.
-    try_attach(&mut t, "dee", &id).unwrap();
-    share(&mut t, "dee", &id, None).unwrap();
+    assert_eq!(code(try_attach(&mut t, "dee", &id)), "Forbidden");
+    assert_eq!(code(share(&mut t, "dee", &id, None)), "Forbidden");
 }
 
 #[test]
@@ -1090,6 +1089,19 @@ fn only_an_uploaded_file_counts_for_a_message() {
     attach(&mut t, "bob", &id, 12);
     delete(&mut t, "cy", &early, None);
     share(&mut t, "cy", &id, None).unwrap();
+}
+
+#[test]
+fn deleting_a_message_that_named_an_unuploaded_id_leaves_other_links_alone() {
+    let mut t = app();
+    let bytes = b"victim draft";
+    let guess = upload(&mut app(), "bob", bytes);
+    let early = attach(&mut t, "cy", &guess, 12);
+    let id = upload(&mut t, "bob", bytes);
+    attach(&mut t, "bob", &id, 12);
+    let token = token_of(share(&mut t, "dee", &id, None).unwrap());
+    delete(&mut t, "cy", &early, None);
+    get_shared(&mut t, &token).unwrap();
 }
 
 #[test]
@@ -1175,34 +1187,52 @@ fn a_staff_hidden_file_is_neither_re_attached_nor_linked() {
 }
 
 #[test]
-fn a_staff_hide_keeps_a_file_another_message_still_carries() {
+fn a_staff_hide_bars_a_file_another_message_still_carries() {
     let mut t = app();
     let id = upload(&mut t, "bob", b"%PDF");
-    let (one, _two) = (attach(&mut t, "bob", &id, 4), attach(&mut t, "cy", &id, 4));
+    let (one, two) = (attach(&mut t, "bob", &id, 4), attach(&mut t, "cy", &id, 4));
+    let token = token_of(share(&mut t, "dee", &id, None).unwrap());
     delete(&mut t, "owner", &one, None);
-    share(&mut t, "dee", &id, None).unwrap();
-    try_attach(&mut t, "dee", &id).unwrap();
+    assert_eq!(code(get_shared(&mut t, &token)), "NotFound");
+    assert_eq!(code(share(&mut t, "dee", &id, None)), "Forbidden");
+    assert_eq!(code(try_attach(&mut t, "dee", &id)), "Forbidden");
+    // The sender blanking the other message does not lift the bar.
+    delete(&mut t, "cy", &two, None);
+    assert_eq!(code(try_attach(&mut t, "dee", &id)), "Forbidden");
+    assert_eq!(code(share(&mut t, "dee", &id, None)), "Forbidden");
 }
 
 #[test]
-fn an_avatar_bars_links_while_a_profile_uses_it() {
+fn blanking_a_message_twice_releases_its_file_once() {
     let mut t = app();
-    let avatar = upload(&mut t, "bob", b"png");
-    set_avatar(&mut t, "bob", &avatar);
-    // A message carries it, a second member uses it too: no link while either uses it.
-    try_attach(&mut t, "cy", &avatar).unwrap();
-    set_avatar(&mut t, "cy", &avatar);
-    assert_eq!(code(share(&mut t, "dee", &avatar, None)), "Forbidden");
-    let other = upload(&mut t, "bob", b"other");
-    set_avatar(&mut t, "bob", &other);
-    assert_eq!(code(share(&mut t, "dee", &avatar, None)), "Forbidden");
-    set_avatar(&mut t, "cy", &other);
-    share(&mut t, "dee", &avatar, None).unwrap();
-    // A file a message already carried is barred too once a profile names it.
-    let file = shared_file(&mut t, "bob", b"%PDF");
-    assert_eq!(upload(&mut t, "cy", b"%PDF"), file);
-    set_avatar(&mut t, "cy", &file);
-    assert_eq!(code(share(&mut t, "dee", &file, None)), "Forbidden");
+    let id = upload(&mut t, "bob", b"%PDF");
+    let (one, _two) = (attach(&mut t, "bob", &id, 4), attach(&mut t, "bob", &id, 4));
+    let token = token_of(share(&mut t, "dee", &id, None).unwrap());
+    delete(&mut t, "bob", &one, None);
+    delete(&mut t, "bob", &one, None);
+    get_shared(&mut t, &token).unwrap();
+    share(&mut t, "dee", &id, None).unwrap();
+}
+
+#[test]
+fn a_first_uploader_cannot_squat_the_links_of_a_file_others_send() {
+    let mut t = app();
+    let id = upload(&mut t, "cy", b"public logo");
+    assert_eq!(upload(&mut t, "bob", b"public logo"), id);
+    attach(&mut t, "bob", &id, 11);
+    let token = token_of(share(&mut t, "bob", &id, None).unwrap());
+    revoke(&mut t, "cy", Some(&id)).unwrap();
+    get_shared(&mut t, &token).unwrap();
+}
+
+#[test]
+fn an_avatar_does_not_bar_or_kill_a_link() {
+    let mut t = app();
+    let id = shared_file(&mut t, "bob", b"%PDF");
+    let token = token_of(share(&mut t, "bob", &id, None).unwrap());
+    set_avatar(&mut t, "cy", &id);
+    get_shared(&mut t, &token).unwrap();
+    share(&mut t, "bob", &id, None).unwrap();
 }
 
 fn set_avatar(t: &mut TestApp, who: &str, blob: &str) {
@@ -1212,23 +1242,6 @@ fn set_avatar(t: &mut TestApp, who: &str, blob: &str) {
         "setProfile",
         json!({ "username": who, "avatar": blob }),
     );
-}
-
-#[test]
-fn an_avatar_from_before_counting_is_barred_after_its_owners_next_profile_call() {
-    let mut t = legacy_app();
-    let avatar = upload(&mut t, "bob", b"bob face");
-    set_avatar(&mut t, "bob", &avatar);
-    t.upgrade(common::component()).unwrap();
-    call(
-        &mut t,
-        "bob",
-        "setProfile",
-        json!({ "username": "bob", "avatar": null }),
-    );
-    t.tick("advanceClock").unwrap();
-    try_attach(&mut t, "cy", &avatar).unwrap();
-    assert_eq!(code(share(&mut t, "cy", &avatar, None)), "Forbidden");
 }
 
 #[test]
@@ -1304,15 +1317,15 @@ fn revoke(t: &mut TestApp, who: &str, blob: Option<&str>) -> Result<Value, Failu
 }
 
 #[test]
-fn the_uploader_revokes_the_links_of_one_file_only() {
+fn a_member_revokes_the_links_of_one_file_only() {
     let mut t = app();
     let (a, b) = (
         shared_file(&mut t, "bob", b"%PDF"),
         shared_file(&mut t, "bob", b"%PNG"),
     );
     let (link_a, link_b) = (
-        token_of(share(&mut t, "cy", &a, None).unwrap()),
-        token_of(share(&mut t, "cy", &b, None).unwrap()),
+        token_of(share(&mut t, "bob", &a, None).unwrap()),
+        token_of(share(&mut t, "bob", &b, None).unwrap()),
     );
     revoke(&mut t, "bob", Some(&a)).unwrap();
     assert_eq!(
@@ -1324,7 +1337,7 @@ fn the_uploader_revokes_the_links_of_one_file_only() {
     );
     get_shared(&mut t, &link_b).unwrap();
     // A link minted after the revoke works, and a second revoke ends it too.
-    let again = token_of(share(&mut t, "cy", &a, None).unwrap());
+    let again = token_of(share(&mut t, "bob", &a, None).unwrap());
     get_shared(&mut t, &again).unwrap();
     revoke(&mut t, "bob", Some(&a)).unwrap();
     assert_eq!(code(get_shared(&mut t, &again)), "Forbidden");
@@ -1370,18 +1383,21 @@ fn a_member_withdraws_only_the_links_they_made() {
     revoke(&mut t, "dee", Some(&id)).unwrap();
     assert_eq!(code(get_shared(&mut t, &dees)), "Forbidden");
     get_shared(&mut t, &again).unwrap();
-    // The first uploader ends every link of the file.
+    // The first uploader has no file-wide right: only their own links end.
     revoke(&mut t, "cy", Some(&id)).unwrap();
+    get_shared(&mut t, &again).unwrap();
+    // An admin ends every link of the file.
+    revoke(&mut t, "owner", Some(&id)).unwrap();
     assert_eq!(code(get_shared(&mut t, &again)), "Forbidden");
 }
 
 #[test]
-fn only_the_uploader_or_an_admin_revokes() {
+fn only_an_admin_revokes_beyond_their_own_links() {
     let mut t = app();
     let id = shared_file(&mut t, "bob", b"%PDF");
     let token = token_of(share(&mut t, "bob", &id, None).unwrap());
     revoke(&mut t, "cy", Some(&id)).unwrap();
-    // Revoking everything is the admins'; the uploader of one file is not one.
+    // Revoking everything is the admins'.
     assert_eq!(code(revoke(&mut t, "bob", None)), "Forbidden");
     assert_eq!(
         code(revoke(&mut t, "owner", Some(&"0f".repeat(32)))),

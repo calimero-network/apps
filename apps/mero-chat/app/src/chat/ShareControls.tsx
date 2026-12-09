@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { styled } from "styled-components";
+import { getContextIdentity } from "../api/calimero";
 import { revokeFileShares, shareFile } from "../api/blobs";
+import { useMyChannelRole } from "../hooks/useMyChannelRole";
 
 const PUBLIC_LINKS_NOTE =
   "Link copied. It works only while the deployer allows public file links; otherwise it answers 404.";
@@ -41,6 +43,9 @@ export default function ShareControls({
   compact = false,
 }: ShareControlsProps) {
   const [outcome, setOutcome] = useState<Outcome>(null);
+  const admin =
+    useMyChannelRole(contextId, getContextIdentity() ?? undefined) === "Admin";
+  const revokeLabel = admin ? "Revoke all links" : "Withdraw my links";
 
   const run = async (work: () => Promise<string>) => {
     try {
@@ -63,7 +68,9 @@ export default function ShareControls({
   const revoke = () =>
     run(async () => {
       await revokeFileShares(blobId, contextId);
-      return "Share links revoked.";
+      return admin
+        ? "All links to this file revoked."
+        : "Your links to this file withdrawn.";
     });
 
   return (
@@ -79,11 +86,11 @@ export default function ShareControls({
       <TextButton
         type="button"
         $danger
-        aria-label="Revoke share links"
-        title="Revoke share links"
+        aria-label={revokeLabel}
+        title={revokeLabel}
         onClick={revoke}
       >
-        Revoke
+        {revokeLabel}
       </TextButton>
       {outcome && (
         <Note

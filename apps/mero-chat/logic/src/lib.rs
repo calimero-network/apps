@@ -171,9 +171,9 @@ pub struct StoredMessage {
     pub edited_on: Option<u64>,
     /// Blanked by its sender.
     pub deleted: bool,
-    /// The files counted in `blob_refs` at send; empty for a message from before counting.
+    /// The files counted in `blob_refs` at send; `None` for a message from before counting.
     #[serde(default)]
-    pub counted: Vec<String>,
+    pub counted: Option<Vec<String>>,
 }
 
 /// Where a message lives.
@@ -414,12 +414,10 @@ pub struct MeroChat {
     blob_share_epochs: UnorderedMap<String, u64>,
     /// File id → visible messages sent since counting began that carry it; a link needs one.
     blob_refs: UnorderedMap<String, u64>,
-    /// Files a moderator's hide or removal took the last counted message of: no new message or link.
+    /// Files a moderator's hide or removal took: no new message or link, and live links die.
     removed_blobs: Set<String>,
     /// `(file, minter)` → bumps that withdraw one member's links of a file.
     minter_epochs: UnorderedMap<(String, String), u64>,
-    /// `(file, account)`: the file is that account's avatar; no link while one is.
-    avatars: Set<(String, String)>,
 }
 
 #[app::logic]
@@ -583,24 +581,13 @@ impl MeroChat {
         if let Some(blob) = &avatar {
             self.mark_attached(blob)?;
         }
-        let (old, profile) = match self.profiles.get(&me)? {
-            Some(existing) => (
-                existing.avatar.clone(),
-                Profile {
-                    username: existing.username,
-                    avatar: avatar.or(existing.avatar),
-                },
-            ),
-            None => (None, Profile { username, avatar }),
+        let profile = match self.profiles.get(&me)? {
+            Some(existing) => Profile {
+                username: existing.username,
+                avatar: avatar.or(existing.avatar),
+            },
+            None => Profile { username, avatar },
         };
-        if old != profile.avatar {
-            if let Some(old) = old {
-                let _ = self.avatars.remove(&(old, me.clone()))?;
-            }
-        }
-        if let Some(blob) = &profile.avatar {
-            let _ = self.avatars.insert(&(blob.clone(), me.clone()))?;
-        }
         let _ = self.profiles.insert(&me, &profile)?;
         env::emit(Event::ProfileUpdated { account: me }, Audience::All)?;
         Ok("Profile set".to_owned())
@@ -810,13 +797,13 @@ impl MeroChat {
             text: message,
             edited_on: None,
             deleted: false,
-            counted: Vec::new(),
+            counted: Some(Vec::new()),
         };
         let carried: Vec<String> = blobs_of(&msg).into_iter().cloned().collect();
         for blob in carried {
             if self.mark_attached(&blob)? {
                 self.add_ref(&blob)?;
-                msg.counted.push(blob);
+                msg.counted.get_or_insert_with(Vec::new).push(blob);
             }
         }
         if let Some(parent) = parent_message {
@@ -933,9 +920,8 @@ impl MeroChat {
     /// day, at most seven). `NotFound` for a file this conversation does not
     /// hold or no visible message sent since counting began carries (a file of
     /// an older message needs to be sent again), `Forbidden` for a file a
-    /// profile uses as its avatar, a file a moderator removed and a guest of
-    /// the instance (whose links `getShared` would refuse), `Banned` for a
-    /// banned member.
+    /// moderator removed and a guest of the instance (whose links `getShared`
+    /// would refuse), `Banned` for a banned member.
     pub fn share_link(&mut self, blob_id: String, ttl_secs: Option<u64>) -> app::Result<ShareLink> {
         let me = self.member()?;
         if !is_blob_id(&blob_id) {
@@ -949,7 +935,7 @@ impl MeroChat {
         if self.uploads.get(&blob_id)?.is_none() {
             return Err(not_found("No such file"));
         }
-        if self.removed_blobs.contains(&blob_id)? || self.is_avatar(&blob_id)? {
+        if self.removed_blobs.contains(&blob_id)? {
             return Err(forbidden("This file cannot be shared"));
         }
         if self.blob_refs.get(&blob_id)?.unwrap_or(0) == 0 {
@@ -976,9 +962,9 @@ impl MeroChat {
     }
 
     /// Withdraws the share links of file `blobId`, or of every file when it is
-    /// null. The file's first uploader or an admin withdraws every link of the
-    /// file, any other member only the links they made; only an admin may
-    /// withdraw every file's (`Forbidden`). Links minted afterwards are unaffected.
+    /// null. A member withdraws only the links they made; an admin withdraws
+    /// every link of the file, and only an admin may withdraw every file's
+    /// (`Forbidden`). Links minted afterwards are unaffected.
     pub fn revoke_shares(&mut self, blob_id: Option<String>) -> app::Result<()> {
         let me = self.member()?;
         let admin = self.role_of(&me)? == Role::Admin;
@@ -992,10 +978,10 @@ impl MeroChat {
         if !is_blob_id(&blob_id) {
             return Err(invalid(format!("Invalid blob ID: {blob_id}")));
         }
-        let Some(upload) = self.uploads.get(&blob_id)? else {
+        if self.uploads.get(&blob_id)?.is_none() {
             return Err(not_found("No such file"));
-        };
-        if upload.by == me || admin {
+        }
+        if admin {
             return self.bump_epoch(&blob_id);
         }
         let key = (blob_id, me);
@@ -1398,24 +1384,24 @@ impl MeroChat {
         Ok(())
     }
 
-    fn is_avatar(&self, blob_id: &str) -> app::Result<bool> {
-        let any = self.avatars.prefix(
-            &[KeyPart::Str(blob_id.to_owned())],
-            FindOpts::default().limit(1),
-        )?;
-        Ok(!any.items.is_empty())
-    }
-
-    /// A message the readers no longer see: a file it counted loses a reference, and one left
-    /// with none has its links withdrawn so a later message cannot bring them back (a
-    /// moderator's hide also bars it from new messages). A file of an uncounted message only
-    /// has its links withdrawn.
+    /// A message the readers no longer see: each file it counted loses a reference, and one
+    /// left with none has its links withdrawn so a later message cannot bring them back. A staff
+    /// hide or removal also bars the file whatever its count. A legacy message (`counted` is
+    /// `None`) only withdraws the links of every file it names.
     fn release_files(&mut self, message: &StoredMessage, staff: bool) -> app::Result<()> {
         if self.is_deleted(message)? {
             return Ok(());
         }
-        for blob in blobs_of(message) {
-            if !message.counted.contains(blob) {
+        let legacy = message.counted.is_none();
+        let blobs: Vec<&String> = match &message.counted {
+            Some(counted) => counted.iter().collect(),
+            None => blobs_of(message),
+        };
+        for blob in blobs {
+            if staff {
+                let _ = self.removed_blobs.insert(blob)?;
+            }
+            if legacy {
                 self.bump_epoch(blob)?;
                 continue;
             }
@@ -1426,9 +1412,6 @@ impl MeroChat {
             }
             let _ = self.blob_refs.remove(blob)?;
             self.bump_epoch(blob)?;
-            if staff {
-                let _ = self.removed_blobs.insert(blob)?;
-            }
         }
         Ok(())
     }

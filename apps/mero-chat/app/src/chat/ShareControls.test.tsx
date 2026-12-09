@@ -3,6 +3,9 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 
 const h = vi.hoisted(() => ({ shareFile: vi.fn(), revokeFileShares: vi.fn() }));
 vi.mock("../api/blobs", () => h);
+vi.mock("../api/calimero", () => ({ getContextIdentity: () => "me" }));
+const role = vi.hoisted(() => ({ value: "User" }));
+vi.mock("../hooks/useMyChannelRole", () => ({ useMyChannelRole: () => role.value }));
 
 import ShareControls from "./ShareControls";
 
@@ -12,6 +15,7 @@ const writeText = vi.fn();
 beforeEach(() => {
   h.shareFile.mockReset();
   h.revokeFileShares.mockReset();
+  role.value = "User";
   writeText.mockReset().mockResolvedValue(undefined);
   Object.defineProperty(navigator, "clipboard", {
     value: { writeText },
@@ -37,14 +41,24 @@ describe("ShareControls", () => {
     );
   });
 
-  it("revokes the file's links", async () => {
+  it("lets a member withdraw only their own links", async () => {
     h.revokeFileShares.mockResolvedValue(undefined);
     render(<ShareControls blobId={ID} contextId="app-1" />);
-    fireEvent.click(screen.getByRole("button", { name: "Revoke share links" }));
+    fireEvent.click(screen.getByRole("button", { name: "Withdraw my links" }));
     expect(await screen.findByRole("status")).toHaveTextContent(
-      "Share links revoked",
+      "Your links to this file withdrawn",
     );
     expect(h.revokeFileShares).toHaveBeenCalledWith(ID, "app-1");
+  });
+
+  it("lets an admin revoke every link of the file", async () => {
+    role.value = "Admin";
+    h.revokeFileShares.mockResolvedValue(undefined);
+    render(<ShareControls blobId={ID} contextId="app-1" />);
+    fireEvent.click(screen.getByRole("button", { name: "Revoke all links" }));
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "All links to this file revoked",
+    );
   });
 
   it("shows why a request was refused", async () => {
@@ -52,7 +66,7 @@ describe("ShareControls", () => {
       new Error("Only the uploader or an admin can revoke this file's links"),
     );
     render(<ShareControls blobId={ID} contextId="app-1" />);
-    fireEvent.click(screen.getByRole("button", { name: "Revoke share links" }));
+    fireEvent.click(screen.getByRole("button", { name: "Withdraw my links" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
       /Only the uploader or an admin/,
     );

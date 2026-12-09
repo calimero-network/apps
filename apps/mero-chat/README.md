@@ -151,16 +151,18 @@ first `setProfile`; search pages of 20 by default and 50 at most, stopping after
 ### Share links
 
 `shareLink` signs a link to a file a visible message carries; `getShared` is the one public view, so anyone holding the token reads that file until it expires or is revoked.
-A link dies when its minter is banned or leaves the org, when the last visible message carrying the file is deleted or hidden, and on `revokeShares` (one file, or every file for an admin).
+A link dies when its minter is banned or leaves the org, when the last visible message carrying the file is deleted or hidden, when staff hide or remove any message that carries it, and on `revokeShares`.
 A view's clock is the newest applied entry's time, and a 15 minute timer's tick moves it, so an idle conversation expires a link at most 15 minutes late.
 A file is shareable only while a message sent since sharing existed carries it and is still visible, so a file sent before that needs to be sent again to be shareable; deleting or hiding the old message only withdraws its existing links.
-Only a file an upload (`uploadFile`) created counts, so naming an id nobody uploaded gives no claim on it.
-A file a moderator hid or removed the last such message of cannot be sent again or linked.
-A file any member's profile uses as its avatar cannot be linked until that avatar changes; an avatar from before sharing existed is covered after its owner's next `setProfile`.
-The first member to upload a file, or an admin, withdraws every link of it; any other member withdraws only the links they made.
+Only a file an upload (`uploadFile`) created counts, and a message releases only the files it counted when sent, so naming an id nobody uploaded gives no claim on it and its deletion touches nothing.
+An avatar is no different: a file is linkable while a visible message carries it, because its sender chose to share it.
+When staff hide or remove a message that carries a file, the file is barred for good: no new message or link, and every live link dies, even if other messages still carry it.
+A member withdraws only the links they minted (`revokeShares` with a file); an admin withdraws every link of a file, or of the conversation (`revokeShares` with no file).
 A file another member uploaded too cannot be discarded.
 A guest of the instance (no `env::org_role`) cannot make links, since `getShared` would refuse them.
 Limits to know:
+
+- A token's signed payload names its minter's account id in the clear (hex-encoded JSON), so whoever holds a link can read who made it. Hiding it needs per-link state or a host-side cipher, since `getShared` must recover the minter to check their ban and org membership.
 
 - Restoring a backup from before a revoke brings the revoked links back, the unexpired ones only.
 - The token travels in the URL, so it shows up in logs and browser history until it expires.
