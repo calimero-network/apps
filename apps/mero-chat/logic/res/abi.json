@@ -40,7 +40,7 @@
     "advanceClock": {
       "allowSystem": true,
       "confirm": false,
-      "doc": "Logged and stamped by the leader on every tick, so it moves a view's clock without\nwriting. The interval bounds that lateness (the attribute takes only a literal). Until\nthe files of messages from before counting are counted it also counts a chunk of them.",
+      "doc": "Logged and stamped by the leader on every tick, so it moves a view's clock without\nwriting. The interval bounds that lateness (the attribute takes only a literal).",
       "every": "15m",
       "kind": "timer",
       "params": [],
@@ -250,7 +250,7 @@
       "allowSystem": false,
       "answersStream": true,
       "confirm": false,
-      "doc": "The bytes behind a `shareLink` token, as a stream, for anyone who holds\nit. Public: the token is the credential, so it is checked here, not by\nthe node. `Invalid` for a token that is forged, malformed or made for\nsomething else, `Forbidden` once expired or revoked, `NotFound` when the\nfile is gone or no visible message carries it, and `Forbidden` once the\nminter is banned or has left the org, and `Forbidden` while the files of\nolder messages are still being counted. A view reads the newest log\nentry's time, which the clock timer moves every 15 minutes, so an idle\nconversation expires a link at most 15 minutes late.",
+      "doc": "The bytes behind a `shareLink` token, as a stream, for anyone who holds\nit. Public: the token is the credential, so it is checked here, not by\nthe node. `Invalid` for a token that is forged, malformed or made for\nsomething else, `Forbidden` once expired or revoked, `NotFound` when the\nfile is gone or no visible message carries it, and `Forbidden` once the\nminter is banned or has left the org. A view reads the newest log entry's\ntime, which the clock timer moves every 15 minutes, so an idle\nconversation expires a link at most 15 minutes late.",
       "kind": "view",
       "params": [
         [
@@ -364,7 +364,7 @@
     "revokeShares": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Withdraws the share links of file `blobId`, or of every file when it is\nnull. A member who uploaded the file or sent a message carrying it, or an\nadmin, may do the first, only an admin the second (`Forbidden`); links\nminted afterwards are unaffected.",
+      "doc": "Withdraws the share links of file `blobId`, or of every file when it is\nnull. The file's first uploader or an admin withdraws every link of the\nfile, any other member only the links they made; only an admin may\nwithdraw every file's (`Forbidden`). Links minted afterwards are unaffected.",
       "kind": "call",
       "params": [
         [
@@ -514,7 +514,7 @@
     "shareLink": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "A link anyone holding it can read file `blobId` through while the\ndeployer allows public file links. Lasts `ttlSecs` seconds (default one\nday, at most seven). `NotFound` for a file this conversation does not\nhold or no visible message carries, `Forbidden` for an avatar, a file a\nmoderator removed, a guest of the instance (whose links `getShared`\nwould refuse) and while the files of older messages are still being\ncounted, `Banned` for a banned member.",
+      "doc": "A link anyone holding it can read file `blobId` through while the\ndeployer allows public file links. Lasts `ttlSecs` seconds (default one\nday, at most seven). `NotFound` for a file this conversation does not\nhold or no visible message sent since counting began carries (a file of\nan older message needs to be sent again), `Forbidden` for a file a\nprofile uses as its avatar, a file a moderator removed and a guest of\nthe instance (whose links `getShared` would refuse), `Banned` for a\nbanned member.",
       "kind": "call",
       "params": [
         [
@@ -583,8 +583,7 @@
   "state": {
     "fields": {
       "admins": "set",
-      "backfill": "cell",
-      "backfilled": "set",
+      "avatars": "set",
       "banned": "set",
       "blobRefs": "unorderedMap",
       "blobShareEpochs": "unorderedMap",
@@ -594,6 +593,7 @@
       "info": "cell",
       "messageIds": "unorderedMap",
       "messages": "vector",
+      "minterEpochs": "unorderedMap",
       "mods": "set",
       "profiles": "unorderedMap",
       "reactions": "set",
@@ -606,8 +606,7 @@
     },
     "search": {
       "admins": [],
-      "backfill": [],
-      "backfilled": [],
+      "avatars": [],
       "banned": [],
       "blobRefs": [],
       "blobShareEpochs": [],
@@ -617,6 +616,7 @@
       "info": [],
       "messageIds": [],
       "messages": [],
+      "minterEpochs": [],
       "mods": [],
       "profiles": [],
       "reactions": [],

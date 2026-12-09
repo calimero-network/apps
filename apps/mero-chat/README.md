@@ -153,9 +153,12 @@ first `setProfile`; search pages of 20 by default and 50 at most, stopping after
 `shareLink` signs a link to a file a visible message carries; `getShared` is the one public view, so anyone holding the token reads that file until it expires or is revoked.
 A link dies when its minter is banned or leaves the org, when the last visible message carrying the file is deleted or hidden, and on `revokeShares` (one file, or every file for an admin).
 A view's clock is the newest applied entry's time, and a 15 minute timer's tick moves it, so an idle conversation expires a link at most 15 minutes late.
-The files of messages sent before links existed are counted by the same timer, 200 messages or 400 files per tick, so no call scans the history; until it finishes, `shareLink` and `getShared` answer "not ready yet".
-A file a moderator hid or removed the last message of cannot be sent again or linked; an avatar is never linked.
-Whoever uploaded a file, sent a message carrying it, or an admin may revoke its links, and an uploaded file another member uploaded too cannot be discarded.
+A file is shareable only while a message sent since sharing existed carries it and is still visible, so a file sent before that needs to be sent again to be shareable; deleting or hiding the old message only withdraws its existing links.
+Only a file an upload (`uploadFile`) created counts, so naming an id nobody uploaded gives no claim on it.
+A file a moderator hid or removed the last such message of cannot be sent again or linked.
+A file any member's profile uses as its avatar cannot be linked until that avatar changes; an avatar from before sharing existed is covered after its owner's next `setProfile`.
+The first member to upload a file, or an admin, withdraws every link of it; any other member withdraws only the links they made.
+A file another member uploaded too cannot be discarded.
 A guest of the instance (no `env::org_role`) cannot make links, since `getShared` would refuse them.
 Limits to know:
 
