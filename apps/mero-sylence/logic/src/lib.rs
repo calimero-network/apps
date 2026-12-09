@@ -2719,15 +2719,20 @@ impl Sylence {
                 None => key.clone(),
             };
             let instructions = ai::person_instructions(&name);
+            let whole = ai::lines_fit(&instructions, &ai::person_text(&name, ""), lines);
             let mut job = PersonJob {
                 meeting_id: meeting_id.clone(),
                 key: key.clone(),
                 name,
                 model: model.clone(),
-                text: lines.join("\n"),
+                text: if whole {
+                    lines.join("\n")
+                } else {
+                    String::new()
+                },
                 chunked: String::new(),
             };
-            if ai::fits(&instructions, &ai::person_text(&job.name, &job.text)) {
+            if whole {
                 let _ = env::start_action("aiPerson", &JobArg { job: &job })?;
                 continue;
             }
@@ -2744,16 +2749,22 @@ impl Sylence {
             )?;
         }
         let instructions = ai::summary_instructions();
+        let speakers = ai::speakers_of(turns.iter().map(String::as_str));
+        let whole = ai::lines_fit(&instructions, &ai::summary_around(&speakers), &turns);
         let mut job = SummaryJob {
             meeting_id: meeting_id.clone(),
             model: model.clone(),
-            text: turns.join("\n"),
+            text: if whole {
+                turns.join("\n")
+            } else {
+                String::new()
+            },
             chunked: String::new(),
         };
-        if ai::fits(&instructions, &ai::summary_text(&job.text)) {
+        if whole {
             let _ = env::start_action("aiSummary", &JobArg { job: &job })?;
         } else {
-            let head = ai::summary_head(&job.text);
+            let head = ai::summary_head(&speakers);
             let chunks = ai::chunks(&turns, "", &instructions, &head);
             job.text = head;
             job.chunked = random_id();

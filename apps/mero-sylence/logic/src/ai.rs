@@ -264,10 +264,12 @@ fn prompt_bytes(instructions: &str, text: &str) -> usize {
     serde_json::to_vec(&messages(instructions, text)).map_or(usize::MAX, |b| b.len())
 }
 
-/// Whether a request of `instructions` and `text` fits [`MAX_PROMPT_BYTES`].
+/// Whether `lines`, joined with newlines after `around`, fit one request of `instructions`
+/// ([`MAX_PROMPT_BYTES`]). Measured line by line: a long transcript is never joined to measure it.
 #[must_use]
-pub fn fits(instructions: &str, text: &str) -> bool {
-    prompt_bytes(instructions, text) <= MAX_PROMPT_BYTES
+pub fn lines_fit(instructions: &str, around: &str, lines: &[String]) -> bool {
+    let text = lines.iter().map(|l| json_len(l) + 2).sum::<usize>();
+    text.saturating_sub(2) <= room(instructions, around)
 }
 
 /// The bytes left for text in a request of `instructions` whose message without it is `around`.
@@ -284,9 +286,16 @@ fn escaped_len(c: char) -> usize {
     }
 }
 
-/// The bytes `s` takes in a JSON string.
+/// The bytes `s` takes in a JSON string: by bytes, as a long transcript is measured often.
 fn json_len(s: &str) -> usize {
-    s.chars().map(escaped_len).sum()
+    s.len()
+        + s.bytes()
+            .map(|b| match b {
+                b'"' | b'\\' | b'\n' | b'\r' | b'\t' | 0x08 | 0x0c => 1,
+                0..0x20 => 5,
+                _ => 0,
+            })
+            .sum::<usize>()
 }
 
 /// `s` cut to at most `max` bytes as a JSON string carries it.
@@ -450,12 +459,12 @@ pub fn notes_joined(head: &str, notes: &[String]) -> String {
     format!("{head}\n\n{parts}")
 }
 
-/// What a summary over notes opens with: who spoke in `transcript`.
+/// What a summary over notes opens with: who spoke.
 #[must_use]
-pub fn summary_head(transcript: &str) -> String {
+pub fn summary_head(speakers: &[String]) -> String {
     format!(
         "Speakers (as labelled): {}\n\nThe meeting was too long for one request: notes taken on each part of it, in order.",
-        speakers_in(transcript).join(", ")
+        speakers.join(", ")
     )
 }
 
@@ -502,8 +511,14 @@ pub fn summary_instructions() -> String {
 /// The speaker labels of a transcript of `Speaker: text` lines, each once, in the order they first spoke.
 #[must_use]
 pub fn speakers_in(transcript: &str) -> Vec<String> {
+    speakers_of(transcript.lines())
+}
+
+/// The speaker labels of `Speaker: text` lines, each once, in the order they first spoke.
+#[must_use]
+pub fn speakers_of<'a>(lines: impl IntoIterator<Item = &'a str>) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    for line in transcript.lines() {
+    for line in lines {
         if let Some((who, _)) = line.split_once(": ") {
             let who = who.trim();
             if !who.is_empty() && who.len() <= 100 && !out.iter().any(|w| w == who) {
@@ -517,9 +532,15 @@ pub fn speakers_in(transcript: &str) -> Vec<String> {
 /// What a summary request sends after the instructions: who spoke, then the transcript.
 #[must_use]
 pub fn summary_text(transcript: &str) -> String {
+    format!("{}{transcript}", summary_around(&speakers_in(transcript)))
+}
+
+/// What a summary request sends before the transcript: who spoke.
+#[must_use]
+pub fn summary_around(speakers: &[String]) -> String {
     format!(
-        "Speakers (as labelled): {}\n\nTranscript:\n{transcript}",
-        speakers_in(transcript).join(", ")
+        "Speakers (as labelled): {}\n\nTranscript:\n",
+        speakers.join(", ")
     )
 }
 
@@ -1127,9 +1148,26 @@ mod tests {
         assert_eq!(cut_json("é", 1), "");
         let instructions = summary_instructions();
         let room = room(&instructions, "");
-        assert!(fits(&instructions, &"x".repeat(room)));
-        assert!(!fits(&instructions, &"x".repeat(room + 1)));
-        assert!(!fits(&instructions, &"\"".repeat(room / 2 + 1)));
+        let fits = |text: String| lines_fit(&instructions, "", &[text]);
+        assert!(fits("x".repeat(room)));
+        assert!(!fits("x".repeat(room + 1)));
+        assert!(!fits("\"".repeat(room / 2 + 1)));
+        // Lines are measured as they are joined.
+        let lines = vec!["a\"b".to_owned(), "c".to_owned()];
+        assert_eq!(
+            lines_fit(&instructions, "", &lines),
+            json_len(&lines.join("\n")) <= room
+        );
+        assert!(lines_fit(
+            &instructions,
+            "",
+            &["x".repeat(room - 3), "y".to_owned()]
+        ));
+        assert!(!lines_fit(
+            &instructions,
+            "",
+            &["x".repeat(room - 2), "y".to_owned()]
+        ));
     }
 
     #[test]
@@ -1171,12 +1209,16 @@ mod tests {
             .map(|i| format!("Tom: point {i} {}", "y".repeat(90)))
             .collect();
         let instructions = summary_instructions();
-        let head = summary_head(&lines.join("\n"));
+        let head = summary_head(&speakers_of(lines.iter().map(String::as_str)));
         let (chunks, max) = chunks(&lines, "", &instructions, &head);
         assert!(chunks.len() >= 5, "{}", chunks.len());
         let around = notes_text(chunks.len() as u32, chunks.len() as u32, max, "");
         for c in &chunks {
-            assert!(fits(&notes_instructions(""), &format!("{around}{c}")));
+            assert!(lines_fit(
+                &notes_instructions(""),
+                &around,
+                std::slice::from_ref(c)
+            ));
         }
         // Notes at their most, quotes and newlines included, still fit one request.
         let wordy = "- \"a\"\n".repeat(max);
@@ -1184,7 +1226,7 @@ mod tests {
             .iter()
             .map(|_| parse_notes(&wordy, max).unwrap())
             .collect();
-        assert!(fits(&instructions, &notes_joined(&head, &notes)));
+        assert!(lines_fit(&instructions, "", &[notes_joined(&head, &notes)]));
         assert!(notes_joined(&head, &notes).starts_with("Speakers (as labelled): Tom\n"));
     }
 
