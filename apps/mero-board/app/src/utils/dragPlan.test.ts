@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { UNSORTED, appendRank, groupCards, planCardDrop, planListDrop } from './dragPlan';
-import type { CardView, ListView } from '../generated/BoardClient';
+import type { CardView, ListView } from '../board';
 
 const card = (id: string, list_id: string, rank: string, archived = false): CardView => ({
   id, board_id: 'b', list_id, rank, title: id, description: '', assignee: null, due_at: null,

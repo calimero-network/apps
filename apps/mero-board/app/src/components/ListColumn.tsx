@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import styled from 'styled-components';
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import type { CardView, ListView } from '../generated/BoardClient';
+import type { CardView, ListView } from '../board';
 import { tokens as t } from '../theme';
 import CardTile from './CardTile';
 import InlineForm from './InlineForm';

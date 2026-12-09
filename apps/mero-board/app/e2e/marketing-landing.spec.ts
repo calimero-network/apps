@@ -6,7 +6,7 @@
  */
 import { test, expect } from '@playwright/test';
 
-const DOC_SECTIONS = ["concepts","start","sharing","storage","offline","trouble"];
+const DOC_SECTIONS = ["concepts","start","sharing","storage","trouble"];
 
 test.describe('Mero Board landing page', () => {
   test.beforeEach(async ({ page }) => {
@@ -23,7 +23,7 @@ test.describe('Mero Board landing page', () => {
     // again in the trust strip, and an unscoped getByText is a strict-mode
     // violation the moment an app says both.
     await expect(
-      page.locator('.cal-lp-badge').filter({ hasText: "Web + Desktop" }),
+      page.locator('.cal-lp-badge').filter({ hasText: "Web only" }),
     ).toHaveCount(1);
   });
 
@@ -129,7 +129,7 @@ test.describe('Mero Board landing page', () => {
   test('the docs page has a table of contents that points at real sections', async ({ page }) => {
     await page.goto('/docs');
     const links = page.locator('.cal-lp-toclink');
-    await expect(links).toHaveCount(9);
+    await expect(links).toHaveCount(8);
     // Every entry must resolve to an element that exists - a TOC pointing at a
     // renamed section is worse than no TOC.
     const hrefs = await links.evaluateAll((els) => els.map((e) => e.getAttribute('href')));
@@ -158,8 +158,8 @@ test.describe('Mero Board landing page', () => {
 
 
 
-  test('connecting does not navigate to another page', async ({ page }) => {
-    const cta = page.locator('button').filter({ hasText: /^Connect to node$/ }).first();
+  test('signing in does not navigate to another page', async ({ page }) => {
+    const cta = page.locator('button').filter({ hasText: /^Sign in$/ }).first();
     await expect(cta).toBeVisible();
     // ⚠️ Compared against the URL we are ACTUALLY on, not against the root.
     // mero-stream and mero-meet redirect / to a picker route and render the
@@ -174,11 +174,6 @@ test.describe('Mero Board landing page', () => {
     await expect(page).toHaveURL(before);
   });
 
-  test('and the landing page stays put underneath it', async ({ page }) => {
-    await page.locator('button').filter({ hasText: /^Connect to node$/ }).first().click();
-    await expect(page.locator('.cal-lp-root')).toHaveAttribute('data-cal-lp-view', 'overview');
-  });
-
 
 
   // ── Overview extras ─────────────────────────────────────────────────────
@@ -187,18 +182,19 @@ test.describe('Mero Board landing page', () => {
     for (const id of ["compare","start"]) {
       await expect(page.locator(`#${id}`)).toBeVisible();
     }
-    await expect(page.locator('.cal-lp-cmprow:not(.cal-lp-cmprow--head)')).toHaveCount(5);
+    await expect(page.locator('.cal-lp-cmprow:not(.cal-lp-cmprow--head)')).toHaveCount(4);
   });
 
   test('the closing call to action replaces the low desktop band', async ({ page }) => {
-    await expect(page.locator('#start').locator('button').filter({ hasText: /^Connect to node$/ })).toBeVisible();
+    await expect(page.locator('#start').locator('button').filter({ hasText: /^Sign in$/ })).toBeVisible();
     await expect(page.locator('.cal-lp-band')).toHaveCount(0);
   });
 
-  test('offers the desktop download', async ({ page }) => {
-    await expect(
-      page.locator('a[href="https://calimero.network/download"]').first(),
-    ).toBeVisible();
+  test('a web-only app offers no desktop download', async ({ page }) => {
+    // The badge says "Web only"; a desktop button beside it contradicts it.
+    // Wait for the page first: `toHaveCount(0)` passes on a blank document.
+    await expect(page.getByRole('heading', { level: 1, name: "Mero Board" })).toBeVisible();
+    await expect(page.locator('a[href="https://calimero.network/download"]')).toHaveCount(0);
   });
 
   // ── Mobile ──────────────────────────────────────────────────────────────

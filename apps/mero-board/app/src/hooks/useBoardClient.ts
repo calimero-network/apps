@@ -1,12 +1,9 @@
 import { useMemo } from 'react';
-import { useMero } from '@calimero-network/mero-react';
-import { BoardClient } from '../generated/BoardClient';
+import { useSignedIn } from '../sessionContext';
+import { MeroBoardClient } from '../generated/client';
 
-/** Typed client for the active folder, null until context + identity resolve. */
-export function useBoardClient(contextId: string | null, executorPublicKey: string | null): BoardClient | null {
-  const { mero } = useMero();
-  return useMemo(
-    () => (mero && contextId && executorPublicKey ? new BoardClient(mero, contextId) : null),
-    [mero, contextId, executorPublicKey],
-  );
+/** The typed client for a folder (an app instance id), null when none is open. */
+export function useBoardClient(appId: string | null): MeroBoardClient | null {
+  const { client, after } = useSignedIn();
+  return useMemo(() => (appId ? new MeroBoardClient(client, appId, { after }) : null), [client, appId, after]);
 }

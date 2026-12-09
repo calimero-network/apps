@@ -1,4 +1,4 @@
-// Deterministic presentation helpers shared across the tracker views: stable
+// Deterministic presentation helpers shared across the board views: stable
 // avatar/label colours from a seed string, key truncation, and compact relative
 // time. All pure so they are trivially unit-testable.
 

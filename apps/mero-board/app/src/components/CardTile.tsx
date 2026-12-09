@@ -2,7 +2,7 @@ import React from 'react';
 import styled from 'styled-components';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import type { CardView } from '../generated/BoardClient';
+import type { CardView } from '../board';
 import { tokens as t } from '../theme';
 import LabelChip from './LabelChip';
 import AvatarGlyph from './AvatarGlyph';

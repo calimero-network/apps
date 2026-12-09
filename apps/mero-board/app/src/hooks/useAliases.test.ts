@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildAliasMap, resolveFromMap } from './useAliases';
+import { buildAliasMap, makeAliases, resolveFromMap } from './useAliases';
 
 describe('buildAliasMap', () => {
   it('maps identity value -> alias name', () => {
@@ -43,5 +43,16 @@ describe('resolveFromMap (the actual resolve() logic)', () => {
     // Simulates what refresh() does: re-fetch, rebuild the map, swap it in.
     map = buildAliasMap([{ name: 'alice', value: 'pk-1' }]);
     expect(resolveFromMap(map, 'pk-1')).toBe('alice');
+  });
+});
+
+// One spelling on Calimero 1.0: the org's member list and the contract's
+// `createdBy`/`author` (`env::caller()`) name the same account id.
+describe('account ids', () => {
+  it('names an author from the member name keyed by the same account id', () => {
+    const aliases = makeAliases(buildAliasMap([{ name: 'Sandi', value: 'acct-1' }]), async () => {}, async () => {}, false, true);
+    expect(aliases.hasAlias('acct-1')).toBe(true);
+    expect(aliases.resolve('acct-1')).toBe('Sandi');
+    expect(aliases.hasAlias('acct-2')).toBe(false);
   });
 });

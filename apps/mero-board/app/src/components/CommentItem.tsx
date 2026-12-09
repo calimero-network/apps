@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import styled from 'styled-components';
-import type { CommentView } from '../generated/BoardClient';
+import type { CommentView } from '../board';
 import { tokens as t } from '../theme';
 import { relativeTime, truncateKey } from '../utils/display';
 import AvatarGlyph from './AvatarGlyph';

@@ -1,9 +1,9 @@
 import { useCallback, useMemo } from 'react';
-import type { CardDetail } from '../generated/BoardClient';
+import { useSignedIn } from '../sessionContext';
+import { toCardDetail, toWireMillis, type CardDetail } from '../board';
 import { useBoardClient } from './useBoardClient';
 import { useLiveRead, type LiveRead } from './useLiveRead';
 import { rankAfter } from '../utils/rank';
-import type { Workspace } from './useBoards';
 
 export interface UseCardReturn extends Omit<LiveRead<CardDetail>, 'data' | 'patch'> {
   detail: CardDetail | null;
@@ -25,13 +25,15 @@ export interface UseCardReturn extends Omit<LiveRead<CardDetail>, 'data' | 'patc
   deleteCard: () => Promise<void>;
 }
 
-export function useCard(ws: Workspace, cardId: string | null): UseCardReturn {
-  const client = useBoardClient(ws.contextId, ws.executorPublicKey);
+/** One card of the folder `appId` (an app instance), with its checklist and comments. */
+export function useCard(appId: string | null, cardId: string | null): UseCardReturn {
+  const { client: calimero } = useSignedIn();
+  const client = useBoardClient(appId);
   const read = useMemo(
-    () => (client && cardId ? () => client.getCard({ card_id: cardId }) : null),
+    () => (client && cardId ? () => client.getCard({ cardId }).then(toCardDetail) : null),
     [client, cardId],
   );
-  const live = useLiveRead<CardDetail>(ws.contextId, read);
+  const live = useLiveRead<CardDetail>(calimero, appId, read);
   const { refresh: refreshLive } = live;
   const detail = live.data;
   const id = cardId ?? '';
@@ -41,30 +43,29 @@ export function useCard(ws: Workspace, cardId: string | null): UseCardReturn {
     if (!client) return;
     const items = detail?.checklist ?? [];
     const rank = rankAfter(items.length ? items[items.length - 1].rank : null);
-    await after(client.addChecklistItem({ card_id: id, text, rank }));
+    await after(client.addChecklistItem({ cardId: id, text, rank }));
   }, [client, detail, id, after]);
 
   return {
     detail,
     loading: live.loading,
     error: live.error,
-    warmingUp: live.warmingUp,
     refresh: live.refresh,
-    setTitle: useCallback((title: string) => after(client!.setCardTitle({ card_id: id, title })), [client, id, after]),
-    setDescription: useCallback((description: string) => after(client!.setCardDescription({ card_id: id, description })), [client, id, after]),
-    setAssignee: useCallback((assignee: string | null) => after(client!.setCardAssignee({ card_id: id, assignee })), [client, id, after]),
-    setDue: useCallback((due_at: number | null) => after(client!.setCardDue({ card_id: id, due_at })), [client, id, after]),
-    setArchived: useCallback((archived: boolean) => after(client!.setCardArchived({ card_id: id, archived })), [client, id, after]),
-    addLabel: useCallback((label: string) => after(client!.addLabel({ card_id: id, label })), [client, id, after]),
-    removeLabel: useCallback((label: string) => after(client!.removeLabel({ card_id: id, label })), [client, id, after]),
+    setTitle: useCallback((title: string) => after(client!.setCardTitle({ cardId: id, title })), [client, id, after]),
+    setDescription: useCallback((description: string) => after(client!.setCardDescription({ cardId: id, description })), [client, id, after]),
+    setAssignee: useCallback((assignee: string | null) => after(client!.setCardAssignee({ cardId: id, assignee })), [client, id, after]),
+    setDue: useCallback((dueAt: number | null) => after(client!.setCardDue({ cardId: id, dueAt: toWireMillis(dueAt) })), [client, id, after]),
+    setArchived: useCallback((archived: boolean) => after(client!.setCardArchived({ cardId: id, archived })), [client, id, after]),
+    addLabel: useCallback((label: string) => after(client!.addLabel({ cardId: id, label })), [client, id, after]),
+    removeLabel: useCallback((label: string) => after(client!.removeLabel({ cardId: id, label })), [client, id, after]),
     addChecklistItem,
-    setItemText: useCallback((item_id: string, text: string) => after(client!.setChecklistItemText({ item_id, text })), [client, after]),
-    setItemDone: useCallback((item_id: string, done: boolean) => after(client!.setChecklistItemDone({ item_id, done })), [client, after]),
-    moveItem: useCallback((item_id: string, rank: string) => after(client!.moveChecklistItem({ item_id, rank })), [client, after]),
-    removeItem: useCallback((item_id: string) => after(client!.removeChecklistItem({ item_id })), [client, after]),
-    addComment: useCallback((body: string) => after(client!.addComment({ card_id: id, body })), [client, id, after]),
-    editComment: useCallback((comment_id: string, body: string) => after(client!.editComment({ comment_id, body })), [client, after]),
-    deleteComment: useCallback((comment_id: string) => after(client!.deleteComment({ comment_id })), [client, after]),
-    deleteCard: useCallback(() => client!.deleteCard({ card_id: id }).then(() => undefined), [client, id]),
+    setItemText: useCallback((itemId: string, text: string) => after(client!.setChecklistItemText({ itemId, text })), [client, after]),
+    setItemDone: useCallback((itemId: string, done: boolean) => after(client!.setChecklistItemDone({ itemId, done })), [client, after]),
+    moveItem: useCallback((itemId: string, rank: string) => after(client!.moveChecklistItem({ itemId, rank })), [client, after]),
+    removeItem: useCallback((itemId: string) => after(client!.removeChecklistItem({ itemId })), [client, after]),
+    addComment: useCallback((body: string) => after(client!.addComment({ cardId: id, body })), [client, id, after]),
+    editComment: useCallback((commentId: string, body: string) => after(client!.editComment({ commentId, body })), [client, after]),
+    deleteComment: useCallback((commentId: string) => after(client!.deleteComment({ commentId })), [client, after]),
+    deleteCard: useCallback(() => client!.deleteCard({ cardId: id }).then(() => undefined), [client, id]),
   };
 }

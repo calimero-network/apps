@@ -9,9 +9,6 @@
 const LEGACY_ACTIVE_NS_KEY = 'mero-board:activeNs';
 const ACTIVE_NS_KEY = 'mero-board:activeNs:v2';
 const activeFolderKey = (nsId: string) => `mero-board:activeFolder:v2:${nsId}`;
-// The SSO callback context that was current when the folder pick was made
-// (see hooks/activeFolder). Same prefix, so the clears below drop it too.
-const folderCallbackKey = (nsId: string) => `mero-board:activeFolder:callback:v2:${nsId}`;
 
 function readLs(key: string): string | null {
   try {
@@ -47,13 +44,6 @@ export function writeActiveFolder(nsId: string, id: string | null): void {
   writeLs(activeFolderKey(nsId), id);
 }
 
-export function readFolderCallback(nsId: string): string | null {
-  return readLs(folderCallbackKey(nsId));
-}
-export function writeFolderCallback(nsId: string, id: string | null): void {
-  writeLs(folderCallbackKey(nsId), id);
-}
-
 export function clearPersistedWorkspace(): void {
   writeLs(ACTIVE_NS_KEY, null);
   try {
@@ -64,4 +54,13 @@ export function clearPersistedWorkspace(): void {
       }
     }
   } catch { /* storage unavailable */ }
+}
+
+/** Fired when an invitation was redeemed into `org`: the workspace hook opens it. */
+export const JOINED_EVENT = 'mero-board:joined';
+
+/** Remember `org` as the active workspace and tell a mounted workspace hook. */
+export function announceJoined(org: string): void {
+  writeActiveNs(org);
+  window.dispatchEvent(new CustomEvent<string>(JOINED_EVENT, { detail: org }));
 }

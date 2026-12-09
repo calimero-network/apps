@@ -1,10 +1,9 @@
 import { useCallback, useMemo } from 'react';
-import type { BoardView } from '../generated/BoardClient';
+import { useSignedIn } from '../sessionContext';
+import { toBoards, type BoardView } from '../board';
 import { useBoardClient } from './useBoardClient';
 import { useLiveRead, type LiveRead } from './useLiveRead';
 import { rankAfter } from '../utils/rank';
-
-export type Workspace = { contextId: string | null; executorPublicKey: string | null };
 
 export interface UseBoardsReturn extends Omit<LiveRead<BoardView[]>, 'data' | 'patch'> {
   boards: BoardView[];
@@ -18,38 +17,39 @@ export interface UseBoardsReturn extends Omit<LiveRead<BoardView[]>, 'data' | 'p
   deleteBoard: (boardId: string) => Promise<void>;
 }
 
-export function useBoards(ws: Workspace, includeArchived = false): UseBoardsReturn {
-  const client = useBoardClient(ws.contextId, ws.executorPublicKey);
+/** The boards of the folder `appId` (an app instance), by rank. */
+export function useBoards(appId: string | null, includeArchived = false): UseBoardsReturn {
+  const { client } = useSignedIn();
+  const board = useBoardClient(appId);
   const read = useMemo(
-    () => (client ? () => client.listBoards({ include_archived: includeArchived }) : null),
-    [client, includeArchived],
+    () => (board ? () => board.listBoards({ includeArchived }).then(toBoards) : null),
+    [board, includeArchived],
   );
-  const live = useLiveRead<BoardView[]>(ws.contextId, read);
+  const live = useLiveRead<BoardView[]>(client, appId, read);
   const { refresh: refreshLive } = live;
-  const boards = live.data ?? [];
+  const boards = useMemo(() => live.data ?? [], [live.data]);
 
   const after = useCallback(async (p: Promise<unknown>) => { await p; await refreshLive(); }, [refreshLive]);
 
   const createBoard = useCallback(async (name: string) => {
-    if (!client) return null;
+    if (!board) return null;
     const rank = rankAfter(boards.length ? boards[boards.length - 1].rank : null);
-    const id = await client.createBoard({ name, rank });
+    const id = await board.createBoard({ name, rank });
     await refreshLive();
     return id;
-  }, [client, boards, refreshLive]);
+  }, [board, boards, refreshLive]);
 
   return {
     boards,
     loading: live.loading,
     error: live.error,
-    warmingUp: live.warmingUp,
     refresh: live.refresh,
-    ready: client !== null,
+    ready: board !== null,
     loaded: live.data !== null,
     createBoard,
-    renameBoard: useCallback((board_id: string, name: string) => after(client!.renameBoard({ board_id, name })), [client, after]),
-    archiveBoard: useCallback((board_id: string, archived: boolean) => after(client!.setBoardArchived({ board_id, archived })), [client, after]),
-    moveBoard: useCallback((board_id: string, rank: string) => after(client!.moveBoard({ board_id, rank })), [client, after]),
-    deleteBoard: useCallback((board_id: string) => after(client!.deleteBoard({ board_id })), [client, after]),
+    renameBoard: useCallback((boardId: string, name: string) => after(board!.renameBoard({ boardId, name })), [board, after]),
+    archiveBoard: useCallback((boardId: string, archived: boolean) => after(board!.setBoardArchived({ boardId, archived })), [board, after]),
+    moveBoard: useCallback((boardId: string, rank: string) => after(board!.moveBoard({ boardId, rank })), [board, after]),
+    deleteBoard: useCallback((boardId: string) => after(board!.deleteBoard({ boardId })), [board, after]),
   };
 }

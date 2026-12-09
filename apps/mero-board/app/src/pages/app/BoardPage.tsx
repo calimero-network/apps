@@ -6,7 +6,7 @@ import {
   type CollisionDetection, type DragEndEvent, type DragStartEvent,
 } from '@dnd-kit/core';
 import { SortableContext, horizontalListSortingStrategy, verticalListSortingStrategy } from '@dnd-kit/sortable';
-import { useToast } from '@calimero-network/mero-ui';
+import { useToast } from '@calimero-network/mero-design';
 import { tokens as t } from '../../theme';
 import { APP_ROUTE } from '../../config';
 import { useBoard } from '../../hooks/useBoard';
@@ -38,9 +38,8 @@ export default function BoardPage(): React.ReactElement {
   const { ws, aliases, currentUser, members } = useAppCtx();
   const navigate = useNavigate();
   const toast = useToast();
-  const wsRef = { contextId: ws.contextId, executorPublicKey: ws.executorPublicKey };
-  const board = useBoard(wsRef, boardId);
-  const boards = useBoards(wsRef, true);
+  const board = useBoard(ws.activeFolder, boardId);
+  const boards = useBoards(ws.activeFolder, true);
   const [addingList, setAddingList] = useState(false);
   const [activeCard, setActiveCard] = useState<string | null>(null);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
@@ -92,7 +91,6 @@ export default function BoardPage(): React.ReactElement {
             onChange={(e) => board.setShowArchived(e.target.checked)} />
           Show archived cards
         </label>
-        {board.warmingUp && <span className="muted">syncing…</span>}
         {board.error && <span className="err">{describeError(board.error)}</span>}
       </Bar>
       <DndContext sensors={sensors} collisionDetection={collision} onDragStart={onDragStart} onDragEnd={onDragEnd}>
@@ -136,10 +134,10 @@ export default function BoardPage(): React.ReactElement {
         </Lists>
         <DragOverlay>{dragged ? <CardDragPreview card={dragged} aliases={aliases} /> : null}</DragOverlay>
       </DndContext>
-      {cardId && boardId && (
+      {cardId && boardId && ws.activeFolder && (
         <CardModal
           cardId={cardId}
-          ws={ws}
+          appId={ws.activeFolder ?? ''}
           aliases={aliases}
           currentUser={currentUser}
           members={members}

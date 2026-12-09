@@ -1,16 +1,16 @@
 /**
- * Mero Board — a minimal mock of the app itself.
+ * Hyperfeed Issue Tracker — a minimal mock of the app itself.
  *
  * HAND-OWNED: `pnpm landing:generate` wires this in but never rewrites it.
  *
- * Shows REAL list names and card titles: "Todo / Doing / Done" with a card
- * dragged across says what the app is for before a word of copy is read.
- * Each card carries the two things the board shows on its face, a checklist
- * count and a due date. The dragged card lands in Doing's empty third slot,
- * so it never covers a card already there.
+ * Shows REAL labels, the way the bespoke previews this replaced did. An
+ * abstract rectangle says nothing about what the app is for; "Todo / In
+ * progress / Done" says it immediately.
  *
- * Same geometry as mero-issue-tracker's board (152px column pitch, so list
- * names and card titles fit on one line in a 495px frame).
+ * ⚠️ Sized to the frame. A 74px column pitch was narrower than the words
+ * "In progress" — so the headers ran together and every card wrapped to two
+ * words a line — and three of those columns filled 60% of the width. At 152px
+ * the titles fit on one line and the board uses the frame it is given.
  *
  * Coordinates are literal pixels against a 495x341 box — see STAGE_DESIGN_W in
  * LandingPage.tsx.
@@ -23,22 +23,22 @@ const CARD_H = 46;
 const COL_X = 22;
 const CARD_TOP = 48;
 
-const LISTS: [string, [string, string][]][] = [
-  ['Todo', [['Draft the launch post', '0/3 · Fri'], ['Book the venue', '1/2 · Mon'], ['Order the banners', '0/1 · Tue']]],
-  ['Doing', [['Record the demo', '2/4 · Thu'], ['Update pricing', '1/3 · Wed']]],
-  ['Done', [['Pick a launch date', '2/2'], ['Write the press list', '5/5']]],
+const COLS: [string, string[]][] = [
+  ['Todo', ['Sync drops on reconnect', 'Invite link 404s', 'Key delivery races join']],
+  ['In progress', ['Blob upload stalls', 'Docs deep link 404s']],
+  ['Done', ['Fix stale cursor', 'Pin the SDK version']],
 ];
 
-/** Label colours, so the board reads as sorted rather than as a list. */
-const LABEL = ['var(--cal-lp-accent)', 'var(--cal-lp-border-strong)', 'var(--cal-lp-border-strong)'];
+/** Priority dot colours, so the board reads as triaged rather than as a list. */
+const PRIORITY = ['var(--cal-lp-accent)', 'var(--cal-lp-border-strong)', 'var(--cal-lp-border-strong)'];
 
-export default function BoardAnimation() {
+export default function IssueTrackerAnimation() {
   return (
     <div className="cal-lp-a" aria-hidden="true">
-      <span className="cal-lp-a-txt cal-lp-a-txt--head" style={{ left: COL_X + 4, top: 10 }}>Q4 launch</span>
-      <span className="cal-lp-a-txt cal-lp-a-txt--accent" style={{ right: 20, top: 10 }}>marketing · 3 members</span>
+      <span className="cal-lp-a-txt cal-lp-a-txt--head" style={{ left: COL_X + 4, top: 10 }}>Board</span>
+      <span className="cal-lp-a-txt cal-lp-a-txt--accent" style={{ right: 20, top: 10 }}>4 members · 7 open</span>
 
-      {LISTS.map(([name, cards], ci) => (
+      {COLS.map(([name, cards], ci) => (
         <span key={name}>
           <span className="cal-lp-a-txt cal-lp-a-txt--head" style={{ left: COL_X + 6 + ci * PITCH, top: 30 }}>
             {name}
@@ -50,15 +50,15 @@ export default function BoardAnimation() {
             {cards.length}
           </span>
           <span className="cal-lp-a-pane" style={{ left: COL_X + ci * PITCH, top: 42, width: PANE_W, bottom: 26 }} />
-          {cards.map(([title, meta], i) => (
-            <span key={title}>
+          {cards.map((t, i) => (
+            <span key={t}>
               <span
                 className="cal-lp-a-box"
                 style={{ left: COL_X + 8 + ci * PITCH, top: CARD_TOP + i * (CARD_H + 8), width: CARD_W, height: CARD_H, borderRadius: 5 }}
               />
               <span
                 className="cal-lp-a-dot"
-                style={{ left: COL_X + 18 + ci * PITCH, top: CARD_TOP + 10 + i * (CARD_H + 8), width: 5, height: 5, background: LABEL[i % LABEL.length] }}
+                style={{ left: COL_X + 18 + ci * PITCH, top: CARD_TOP + 10 + i * (CARD_H + 8), width: 5, height: 5, background: PRIORITY[i % PRIORITY.length] }}
               />
               <span
                 className="cal-lp-a-txt"
@@ -71,20 +71,20 @@ export default function BoardAnimation() {
                   lineHeight: 1.35,
                 }}
               >
-                {title}
+                {t}
               </span>
               <span
                 className="cal-lp-a-txt cal-lp-a-txt--dim"
                 style={{ left: COL_X + 18 + ci * PITCH, top: CARD_TOP + CARD_H - 13 + i * (CARD_H + 8), fontSize: 7.5 }}
               >
-                ☑ {meta}
+                #{ci * 4 + i + 12} · repro ✓
               </span>
             </span>
           ))}
         </span>
       ))}
 
-      {/* The card in motion: Todo → Doing, with a teammate's cursor on it. */}
+      {/* The card in motion: Todo → In progress, with a peer's cursor on it. */}
       <span
         className="cal-lp-a-box cal-lp-a-drift"
         style={{
@@ -96,7 +96,7 @@ export default function BoardAnimation() {
           background: 'var(--cal-lp-accent-soft)',
           borderColor: 'transparent',
           ['--dx' as string]: `${PITCH}px`,
-          ['--dy' as string]: '0px',
+          ['--dy' as string]: `${-(CARD_H + 8)}px`,
           ['--t' as string]: '6s',
         }}
       />
@@ -110,11 +110,11 @@ export default function BoardAnimation() {
           fontSize: 9,
           lineHeight: 1.35,
           ['--dx' as string]: `${PITCH}px`,
-          ['--dy' as string]: '0px',
+          ['--dy' as string]: `${-(CARD_H + 8)}px`,
           ['--t' as string]: '6s',
         }}
       >
-        Order the banners
+        Key delivery races join
       </span>
       <span
         className="cal-lp-a-cursor cal-lp-a-drift"
@@ -122,13 +122,13 @@ export default function BoardAnimation() {
           left: COL_X + 110,
           top: CARD_TOP + 26 + 2 * (CARD_H + 8),
           ['--dx' as string]: `${PITCH}px`,
-          ['--dy' as string]: '4px',
+          ['--dy' as string]: `${-(CARD_H + 4)}px`,
           ['--t' as string]: '6s',
         }}
       />
 
       <span className="cal-lp-a-txt cal-lp-a-txt--dim" style={{ left: COL_X + 4, bottom: 6, fontSize: 8.5 }}>
-        Lists you define · checklists · due dates — on every member’s node
+        Summary · impact · repro · resolution criteria — on every issue
       </span>
     </div>
   );

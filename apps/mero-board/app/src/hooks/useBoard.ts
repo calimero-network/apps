@@ -1,10 +1,10 @@
 import { useCallback, useMemo, useState } from 'react';
-import type { BoardDetail, CardView } from '../generated/BoardClient';
+import { useSignedIn } from '../sessionContext';
+import { toBoardDetail, type BoardDetail, type CardView } from '../board';
 import { useBoardClient } from './useBoardClient';
 import { useLiveRead, type LiveRead } from './useLiveRead';
 import { byRank, rankAfter } from '../utils/rank';
 import { groupCards } from '../utils/dragPlan';
-import type { Workspace } from './useBoards';
 
 export { groupCards };
 
@@ -32,13 +32,15 @@ export interface UseBoardReturn extends Omit<LiveRead<BoardDetail>, 'data' | 'pa
   moveCard: (cardId: string, listId: string, rank: string) => Promise<void>;
 }
 
-export function useBoard(ws: Workspace, boardId: string | null): UseBoardReturn {
-  const client = useBoardClient(ws.contextId, ws.executorPublicKey);
+/** One board of the folder `appId` (an app instance): its lists and every card on it. */
+export function useBoard(appId: string | null, boardId: string | null): UseBoardReturn {
+  const { client: calimero } = useSignedIn();
+  const client = useBoardClient(appId);
   const read = useMemo(
-    () => (client && boardId ? () => client.getBoard({ board_id: boardId }) : null),
+    () => (client && boardId ? () => client.getBoard({ boardId }).then(toBoardDetail) : null),
     [client, boardId],
   );
-  const live = useLiveRead<BoardDetail>(ws.contextId, read);
+  const live = useLiveRead<BoardDetail>(calimero, appId, read);
   const { refresh: refreshLive, patch: patchLive } = live;
   const detail = live.data;
   const cardsByList = useMemo(() => groupCards(detail?.lists ?? [], detail?.cards ?? []), [detail]);
@@ -51,7 +53,7 @@ export function useBoard(ws: Workspace, boardId: string | null): UseBoardReturn 
     if (!client || !boardId) return null;
     const lists = detail?.lists ?? [];
     const rank = rankAfter(lists.length ? lists[lists.length - 1].rank : null);
-    const id = await client.createList({ board_id: boardId, name, rank });
+    const id = await client.createList({ boardId, name, rank });
     await refreshLive();
     return id;
   }, [client, boardId, detail, refreshLive]);
@@ -61,7 +63,7 @@ export function useBoard(ws: Workspace, boardId: string | null): UseBoardReturn 
     // `rank: null`: the contract appends after every card in the list,
     // archived ones included, so the new rank never collides with a hidden one.
     const id = await client.createCard({
-      board_id: boardId, list_id: listId, title, description: null, assignee: null, due_at: null, labels: [], rank: null,
+      boardId, listId, title, description: null, assignee: null, dueAt: null, labels: [], rank: null,
     });
     await refreshLive();
     return id;
@@ -74,7 +76,7 @@ export function useBoard(ws: Workspace, boardId: string | null): UseBoardReturn 
       cards: prev.cards.map((c) => (c.id === cardId ? { ...c, list_id: listId, rank } : c)),
     });
     try {
-      await client.moveCard({ card_id: cardId, list_id: listId, rank });
+      await client.moveCard({ cardId, listId, rank });
     } finally {
       await refreshLive();
     }
@@ -87,7 +89,7 @@ export function useBoard(ws: Workspace, boardId: string | null): UseBoardReturn 
       lists: prev.lists.map((l) => (l.id === listId ? { ...l, rank } : l)).sort(byRank),
     });
     try {
-      await client.moveList({ list_id: listId, rank });
+      await client.moveList({ listId, rank });
     } finally {
       await refreshLive();
     }
@@ -101,13 +103,12 @@ export function useBoard(ws: Workspace, boardId: string | null): UseBoardReturn 
     isShown,
     loading: live.loading,
     error: live.error,
-    warmingUp: live.warmingUp,
     refresh: live.refresh,
     ready: client !== null,
     createList,
-    renameList: useCallback((list_id: string, name: string) => after(client!.renameList({ list_id, name })), [client, after]),
+    renameList: useCallback((listId: string, name: string) => after(client!.renameList({ listId, name })), [client, after]),
     moveList,
-    deleteList: useCallback((list_id: string) => after(client!.deleteList({ list_id })), [client, after]),
+    deleteList: useCallback((listId: string) => after(client!.deleteList({ listId })), [client, after]),
     createCard,
     moveCard,
   };

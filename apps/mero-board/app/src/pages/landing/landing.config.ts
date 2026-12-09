@@ -11,7 +11,6 @@
 import { FileCheck, Package, Refresh, Shield, Zap } from '@calimero-network/mero-icons';
 
 import Animation from './animation';
-import LoginPopup from './loginPopup';
 import type { LandingConfig } from './landingTypes';
 
 export const CONFIG: LandingConfig = {
@@ -21,18 +20,18 @@ export const CONFIG: LandingConfig = {
   dir: "mero-board",
   markSrc: "/favicon.svg",
   iconSrc: '/icon-512.png',
-  availability: "web+desktop",
-  themeStorageKey: "app:theme",
+  availability: "web",
+  themeStorageKey: "mero-board:theme",
   trust: ["Boards you drag together", "MCP server included", "Private to your team"],
   explainer: [
-    "A kanban board for any team. A workspace holds folders, a folder holds boards, a board holds the lists you define, and a list holds cards you drag between them. Each folder is a Calimero context that replicates directly between its members’ nodes, so the board is a thing the team has, not a tenant in somebody else’s database.",
-    "It also ships an MCP server, so an AI agent can file a card, move it along and tick its checklist for you, by talking to your own node. Nothing about the board passes through a service you do not run.",
+    "A kanban board for any team. A workspace holds folders, a folder holds boards, a board holds the lists you define, and a list holds cards you drag between them. Each folder is an app your workspace owns on attested Calimero nodes, so the board is a thing the team has, not a tenant in somebody else’s database.",
+    "It also ships an MCP server, so an AI agent can file a card, move it along and tick its checklist for you, with an API key acting for your account.",
   ],
   features: [
     {
       icon: Refresh,
       title: "Real-time board",
-      body: "Drag a card and it moves on every member’s node as they sync. Concurrent moves converge to one order.",
+      body: "Drag a card and it moves on every member’s screen as it happens. Moves are ordered, so the later one holds.",
     },
     {
       icon: Package,
@@ -52,7 +51,7 @@ export const CONFIG: LandingConfig = {
     {
       icon: Shield,
       title: "Private to your team",
-      body: "A folder replicates only to the people who joined it, not to a workspace in a product that reserves the right to read it.",
+      body: "A workspace you own, on attested nodes, not a product that reserves the right to read it.",
     },
   ],
   overview: {
@@ -62,14 +61,13 @@ export const CONFIG: LandingConfig = {
       sub: "Folders, boards, lists and cards you drag between them. The difference is where the board lives, and who can read it.",
       themLabel: "A typical hosted kanban tool",
       rows: [
-        { label: "Where the board lives", them: "In the vendor’s database", us: "On your node and your teammates’ nodes" },
+        { label: "Where the board lives", them: "In the vendor’s database", us: "In an app your workspace owns, on attested Calimero nodes" },
         { label: "Who can read it", them: "The vendor, and whoever it grants access", us: "Only the members of the folder" },
         { label: "Adding a teammate", them: "Another seat on the monthly bill", us: "An invite. The app is open source and free" },
-        { label: "Letting an agent help", them: "A paid integration, if there is one", us: "An MCP server that talks to your own node" },
-        { label: "If the service goes away", them: "Your boards may go with it", us: "Your node still has every card" },
+        { label: "Letting an agent help", them: "A paid integration, if there is one", us: "An MCP server with your own API key" },
       ],
     },
-    closing: { title: "Set up a board", body: "Connect a node, or install the desktop app that bundles one, then invite your team to a folder." },
+    closing: { title: "Set up a board", body: "Sign in with a passkey, create a workspace and a folder, then invite your team." },
   },
   animation: Animation,
   docs: [
@@ -77,32 +75,32 @@ export const CONFIG: LandingConfig = {
       id: "concepts",
       heading: "The words, and what they mean here",
       paragraphs: [
-        "A board here is shaped like the kanban boards you know: lists across, cards down. What is different is that each folder of boards is a Calimero context, held by its members’ own nodes.",
+        "A board here is shaped like the kanban boards you know: lists across, cards down. What is different is where it lives: each folder of boards is an app your workspace owns, on attested Calimero nodes.",
       ],
       concepts: [
-        { term: "Namespace", def: "A workspace: the team. Its members can be invited into its folders." },
-        { term: "Folder", def: "One context in the workspace. All of a folder’s boards replicate to everyone who joined it; boards nobody else should see go in another folder." },
+        { term: "Workspace", def: "A team: an organization whose members are the people who can see and edit its folders." },
+        { term: "Folder", def: "One instance of the app in the workspace, named after the folder. Its boards are shared with everyone who has the app in the workspace; boards nobody else should see go in another workspace." },
         { term: "Board", def: "A set of lists inside a folder. Any member may rename, reorder or archive it; only its creator may delete it." },
         { term: "List", def: "A column on a board. Lists are yours to define, and a list holding unarchived cards cannot be deleted." },
         { term: "Card", def: "A title, description, assignee, due date, labels, a checklist and a comment thread. Any member may edit or move it; only its creator may delete it." },
-        { term: "Rank", def: "A short string that sorts siblings. Moving a card writes a rank between its new neighbours, so two people reordering different cards never collide." },
+        { term: "Rank", def: "A short string that sorts siblings. Moving a card writes a rank between its new neighbours, and touches nothing else on it." },
       ],
     },
     {
       id: "start",
       heading: "Getting started",
       steps: [
-        { title: "Connect a node", body: "Press Connect to node and pick your node in the popup." },
+        { title: "Sign in", body: "Press Sign in and use a passkey, or create an account with a new one." },
         { title: "Create a workspace and a folder", body: "A workspace you own, with one folder in it for the boards your team shares." },
         { title: "Add a board and its lists", body: "Name the board, then add the columns you work in, in the order you want them." },
-        { title: "Add cards and drag them", body: "File a card in a list, open it for its details, and drag it across as the work moves." },
+        { title: "Add cards and drag them", body: "File a card in a list, open it for its details, and drag it across as the work moves. Invite your team from Members." },
       ],
     },
     {
       id: "sharing",
       heading: "Working with an agent",
       paragraphs: [
-        "The MCP server exposes a folder’s boards to an AI agent over Model Context Protocol, by talking to your own node. Point it at a workspace with BOARD_NAMESPACE and, optionally, a default folder with BOARD_FOLDER.",
+        "The MCP server exposes a workspace’s folders to an AI agent over Model Context Protocol, with an API key acting for your account. Point it at a workspace with BOARD_WORKSPACE and, optionally, a default folder with BOARD_FOLDER.",
         "The agent can list boards, read a board, file cards, move them by position, set assignees and due dates, tick checklist items and comment. It never handles ranks: the server reads the board and computes them.",
         "Ownership is enforced in the contract, not the client: only a board’s or card’s creator may delete it, and only a comment’s author may edit or delete the comment, whether the call comes from the app or an agent.",
       ],
@@ -111,36 +109,27 @@ export const CONFIG: LandingConfig = {
       id: "storage",
       heading: "What is stored, and where",
       bullets: [
-        "Boards, lists and cards, keyed by id, with a rank that orders each among its siblings.",
-        "An immutable creator header for each board and card, which is what the delete rule checks.",
-        "Checklist items keyed by id, each with its own done flag and rank.",
-        "A flat label index keyed by card and label together, so concurrent adds converge to one entry.",
-        "Comments, each carrying an immutable author.",
-      ],
-    },
-    {
-      id: "offline",
-      heading: "Offline, and what happens when you reconnect",
-      paragraphs: [
-        "Your node holds the whole state, so the app keeps working with no network — every change is written locally and queued.",
-        "When your node reaches a peer again, the two exchange changes and merge them. Merging is CRDT-based, not last-write-wins-by-clock, so two people editing different things at the same time both keep their work. Where two people genuinely changed the same single value, the later write wins on that one value and nothing else is lost.",
+        "Boards, lists and cards, keyed by id, with a rank that orders each among its siblings and the creator of each board and card, which is what the delete rule checks.",
+        "Checklist items keyed by id, each with its own done flag and rank, and a maintained done and total count per card.",
+        "Labels, one row per card and label.",
+        "Comments, each carrying its author.",
+        "All of it in one app on attested Calimero nodes, which apply every change in one ordered log.",
       ],
     },
     {
       id: "trouble",
       heading: "When something looks wrong",
       concepts: [
-        { term: "A card jumped back", def: "A teammate moved it at the same time. Both moves are ranks on the same card, so the later one wins and every node agrees." },
+        { term: "A card jumped back", def: "A teammate moved it at the same time. The moves are ordered: the later one holds, and everyone sees the same board." },
         { term: "A list will not delete", def: "It still holds unarchived cards. Move or archive them first." },
-        { term: "A teammate’s board is stale", def: "Their node is behind. The board catches up on sync without any action." },
+        { term: "You cannot delete a card", def: "Only the person who created it may delete it. Anyone may edit, move or archive it." },
       ],
     },
   ],
   previewSteps: [
-    { title: "Lists across", body: "Todo, doing, done: the board every member of the folder replicates, with no service hosting it." },
+    { title: "Lists across", body: "Todo, doing, done: the board every member of the workspace sees, with no vendor hosting it." },
     { title: "A card moves", body: "Moving a card writes its list and a rank between its new neighbours, and touches nothing else on it." },
-    { title: "A teammate drags one too", body: "Concurrent moves converge: every node lands on the same order." },
+    { title: "A teammate drags one too", body: "The calls are ordered: the later move holds, and every screen shows the same order." },
     { title: "An agent files one", body: "The same board is available over MCP, so an agent can file and move cards for you." },
   ],
-  loginPopup: LoginPopup,
 };

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import styled from 'styled-components';
-import type { BoardView } from '../generated/BoardClient';
+import type { BoardView } from '../board';
 import { tokens as t } from '../theme';
 import InlineForm from './InlineForm';
 import { describeError } from '../utils/errors';

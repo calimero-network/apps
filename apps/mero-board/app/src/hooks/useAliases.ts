@@ -22,15 +22,22 @@ export interface UseAliasesReturn {
   loaded: boolean;
 }
 
-/** publicKey -> name, given the raw {name, value} entries. */
+/** The map key for an identity: the account id, spelled the same by the org's
+ *  member list and by the contract's `createdBy`/`author`. */
+function aliasKey(publicKey: string): string {
+  return publicKey;
+}
+
+/** publicKey -> name, given the raw {name, value} entries. Keyed canonically,
+ *  so a hex and a base58 spelling of one account find the same name. */
 export function buildAliasMap(entries: { name: string; value: string }[]): Map<string, string> {
-  return new Map(entries.map((e) => [e.value, e.name]));
+  return new Map(entries.map((e) => [aliasKey(e.value), e.name]));
 }
 
 /** The actual `resolve()` logic: name if known, else a truncated key. Exported so
  *  tests exercise this directly instead of a parallel re-implementation. */
 export function resolveFromMap(map: Map<string, string>, publicKey: string): string {
-  return map.get(publicKey) ?? truncateKey(publicKey);
+  return map.get(aliasKey(publicKey)) ?? truncateKey(publicKey);
 }
 
 /** Adapt the namespace member-name map into the `UseAliasesReturn` surface. */
@@ -43,7 +50,7 @@ export function makeAliases(
 ): UseAliasesReturn {
   return {
     resolve: (publicKey: string) => resolveFromMap(memberNames, publicKey),
-    hasAlias: (publicKey: string) => memberNames.has(publicKey),
+    hasAlias: (publicKey: string) => memberNames.has(aliasKey(publicKey)),
     refresh,
     setAlias: (alias: string) => setMemberName(alias),
     loading,

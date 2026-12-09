@@ -1,4 +1,4 @@
-import type { CardView, ListView } from '../generated/BoardClient';
+import type { CardView, ListView } from '../board';
 import { byRank, rankFor } from './rank';
 
 export interface DropPlan { listId: string; rank: string }

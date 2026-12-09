@@ -1,11 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import styled from 'styled-components';
-import { useToast } from '@calimero-network/mero-ui';
-import type { ListView } from '../generated/BoardClient';
+import { useToast } from '@calimero-network/mero-design';
+import type { ListView } from '../board';
 import { tokens as t } from '../theme';
 import { useCard } from '../hooks/useCard';
 import type { UseAliasesReturn } from '../hooks/useAliases';
-import type { Workspace } from '../hooks/useBoards';
 import { describeError } from '../utils/errors';
 import { formatDate, fromDateInput, relativeTime, toDateInput } from '../utils/display';
 import { Overlay, Dialog, Close } from './modalKit';
@@ -15,7 +14,8 @@ import CommentItem from './CommentItem';
 
 export interface CardModalProps {
   cardId: string;
-  ws: Workspace;
+  /** The folder (an app instance id) the card is in. */
+  appId: string;
   aliases: UseAliasesReturn;
   currentUser: string;
   members: string[];
@@ -27,8 +27,8 @@ export interface CardModalProps {
 }
 
 /** The card detail dialog: title, description, assignee, due, labels, checklist, comments. */
-export default function CardModal({ cardId, ws, aliases, currentUser, members, lists, onMoveToList, onClose, onChanged }: CardModalProps): React.ReactElement {
-  const card = useCard(ws, cardId);
+export default function CardModal({ cardId, appId, aliases, currentUser, members, lists, onMoveToList, onClose, onChanged }: CardModalProps): React.ReactElement {
+  const card = useCard(appId, cardId);
   const toast = useToast();
   const d = card.detail;
   const [title, setTitle] = useState('');

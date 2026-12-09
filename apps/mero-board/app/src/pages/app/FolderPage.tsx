@@ -14,7 +14,7 @@ export default function FolderPage(): React.ReactElement {
   const navigate = useNavigate();
   const [showArchived, setShowArchived] = useState(false);
   const [creating, setCreating] = useState(false);
-  const data = useBoards({ contextId: ws.contextId, executorPublicKey: ws.executorPublicKey }, showArchived);
+  const data = useBoards(ws.activeFolder, showArchived);
 
   return (
     <Wrap data-testid="folder-page">
@@ -25,7 +25,6 @@ export default function FolderPage(): React.ReactElement {
           Show archived
         </label>
       </header>
-      {data.warmingUp && <p className="muted" data-testid="folder-syncing">Syncing this folder…</p>}
       <Grid>
         {data.boards.map((b) => (
           <BoardTile key={b.id} board={b} onOpen={() => navigate(`${APP_ROUTE}/b/${b.id}`)} currentUser={currentUser}
@@ -47,7 +46,7 @@ export default function FolderPage(): React.ReactElement {
           <button className="new add" data-testid="board-create-btn" onClick={() => setCreating(true)} disabled={!data.ready}>+ New board</button>
         )}
       </Grid>
-      {data.loaded && !data.boards.length && !creating && !data.warmingUp && (
+      {data.loaded && !data.boards.length && !creating && (
         <p className="muted" data-testid="folder-empty">No boards yet. Create one to start.</p>
       )}
     </Wrap>
