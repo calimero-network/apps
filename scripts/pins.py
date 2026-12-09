@@ -21,6 +21,10 @@ A key is `<file>:<name>`:
 every other byte stay as they were. Lockfiles are copied whole, never edited:
 see LOCKFILES. The parsing of core dependencies shares check-component-pins.py's
 notion of "core" (its CORE constant).
+
+Known uncovered: the mobile SDK pins (gradle, Package.swift, project.yml). Mobile
+apps publish to the stores, not the registry, so neither promotion nor
+apply-pins moves them.
 """
 
 from __future__ import annotations

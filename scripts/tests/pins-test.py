@@ -19,6 +19,8 @@ members = ["apps/*/logic"]
 calimero-sdk     = { git = "https://github.com/calimero-network/core.git", tag = "1.0.0-rc.43" }  # sdk
 calimero-storage = { git = "https://github.com/calimero-network/core.git", tag = "1.0.0-rc.43" }
 thiserror = "1.0.56"
+other-crate = { version = "1.0.0-rc.43" }  # unrelated, same version text
+# bump to 1.0.0-rc.43 by hand
 [workspace.metadata.mero-apps]
 min-runtime-version = "1.0.0-rc.43"
 merod-image = "ghcr.io/calimero-network/merod:1.0.0-rc.43"
@@ -29,6 +31,7 @@ kv-store = "1.0.0-rc.44"
 '''
 APP = '''[package]
 name = "kv-store"
+version = "1.0.0-rc.43"
 [dependencies]
 calimero-sdk = { git = "https://github.com/calimero-network/core", tag = "1.0.0-rc.43" }
 serde_json = "1"
@@ -122,6 +125,14 @@ with tempfile.TemporaryDirectory() as d:
             if k.startswith(rel + ":") and got[k] != v:
                 restored = restored.replace(v, got[k])
         assert restored == body, (rel, restored)
+    # the same version text in a NON-pin position must survive: a comment, an unrelated
+    # dependency and a [package] version (a whole-file replace would rewrite them)
+    root_after = (root / "Cargo.toml").read_text()
+    assert 'other-crate = { version = "1.0.0-rc.43" }  # unrelated, same version text' in root_after, root_after
+    assert "# bump to 1.0.0-rc.43 by hand" in root_after, root_after
+    app_after = (root / "apps/kv-store/logic/Cargo.toml").read_text()
+    assert '[package]\nname = "kv-store"\nversion = "1.0.0-rc.43"\n' in app_after, app_after
+    assert "description: tag 1.0.0-rc.43" in (root / ".github/actions/install-cargo-mero/action.yml").read_text()
     assert "# sdk" in (root / "Cargo.toml").read_text() and "# fleet-bump: hold" in (root / "pnpm-workspace.yaml").read_text()
     assert 'name = "keep"' not in ACTION and '"keep"' in (root / ".github/actions/install-cargo-mero/action.yml").read_text()
 

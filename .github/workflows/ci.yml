@@ -346,6 +346,8 @@ jobs:
         run: python3 scripts/check-org-app-module.py
       - name: Assert the org-app module check still catches what it claims to
         run: python3 scripts/tests/org-app-module-test.py
+      - name: Assert the pin module reads and rewrites every pin, and staging carries them all
+        run: python3 scripts/tests/pins-test.py
 
       # Staging's clusters run debug node images, whose memory the operator can
       # read. A served web page trusts them only on staging's own hostname
