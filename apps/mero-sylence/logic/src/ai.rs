@@ -33,15 +33,18 @@ pub fn cloud_model(model: &str) -> bool {
     CLOUD_MODELS.contains(&model)
 }
 
-/// The most transcript text one request carries, in bytes. Private Inference
-/// takes at most 64 KiB of messages; the instructions and JSON around the text
-/// need the rest.
-pub const MAX_AI_TEXT: usize = 48 * 1024;
+/// The most a request's messages take, as JSON: Private Inference's `MAX_PROMPT_BYTES`
+/// (mdma `products/private-inference/inference/src/lib.rs`). Every request is sized from it.
+pub const MAX_PROMPT_BYTES: usize = 64 * 1024;
+
+/// Lines a chunk of a long transcript repeats from the chunk before, so a thought is not cut in two.
+pub const CHUNK_OVERLAP: usize = 3;
 
 /// The most tokens a request may spend, thinking included, sized as reasoning models are (25k
 /// to 32k). Private Inference clamps a budget to its own cap, so a larger one waits on it.
 pub const SUMMARY_TOKENS: u32 = 32_768; // ~1,000 to answer, the rest to think over up to 48 KiB
 pub const PERSON_TOKENS: u32 = 16_384; // ~400 to answer, the rest to think over one person's lines
+pub const NOTES_TOKENS: u32 = 32_768; // ~2,000 to answer, the rest to think over a full chunk
 
 /// The most action items one summary may add.
 pub const MAX_AI_ACTIONS: usize = 10;
@@ -248,6 +251,95 @@ impl People {
     }
 }
 
+/// A request's messages: the instructions, then `text`.
+fn messages(instructions: &str, text: &str) -> Value {
+    json!([
+        { "role": "system", "content": instructions },
+        { "role": "user", "content": text },
+    ])
+}
+
+/// The bytes a request's messages take, as Private Inference counts them (JSON).
+fn prompt_bytes(instructions: &str, text: &str) -> usize {
+    serde_json::to_vec(&messages(instructions, text)).map_or(usize::MAX, |b| b.len())
+}
+
+/// Whether a request of `instructions` and `text` fits [`MAX_PROMPT_BYTES`].
+#[must_use]
+pub fn fits(instructions: &str, text: &str) -> bool {
+    prompt_bytes(instructions, text) <= MAX_PROMPT_BYTES
+}
+
+/// The bytes left for text in a request of `instructions` whose message without it is `around`.
+fn room(instructions: &str, around: &str) -> usize {
+    MAX_PROMPT_BYTES.saturating_sub(prompt_bytes(instructions, around))
+}
+
+/// The bytes `c` takes in a JSON string.
+fn escaped_len(c: char) -> usize {
+    match c {
+        '"' | '\\' | '\n' | '\r' | '\t' | '\u{8}' | '\u{c}' => 2,
+        c if u32::from(c) < 0x20 => 6,
+        c => c.len_utf8(),
+    }
+}
+
+/// The bytes `s` takes in a JSON string.
+fn json_len(s: &str) -> usize {
+    s.chars().map(escaped_len).sum()
+}
+
+/// `s` cut to at most `max` bytes as a JSON string carries it.
+fn cut_json(s: &str, max: usize) -> &str {
+    let mut used = 0;
+    for (at, c) in s.char_indices() {
+        used += escaped_len(c);
+        if used > max {
+            return &s[..at];
+        }
+    }
+    s
+}
+
+/// `lines` in time-ordered chunks of at most `room` bytes as a request carries them (joined
+/// with newlines), each after the first opening with the last [`CHUNK_OVERLAP`] lines of the one before.
+fn split(lines: &[String], room: usize) -> Vec<String> {
+    let cost = |l: &String| json_len(l) + 2;
+    let mut out = Vec::new();
+    let mut from = 0;
+    while from < lines.len() {
+        let (mut to, mut used) = (from, 0);
+        // A line over the room goes alone: Private Inference refuses it, and says why.
+        while to < lines.len() && (to == from || used + cost(&lines[to]) <= room) {
+            used += cost(&lines[to]);
+            to += 1;
+        }
+        out.push(lines[from..to].join("\n"));
+        if to == lines.len() {
+            break;
+        }
+        from = to.saturating_sub(CHUNK_OVERLAP).max(from + 1);
+    }
+    out
+}
+
+/// A request too long to send whole: `lines` in chunks a notes request on `about` carries,
+/// and the most bytes each chunk's notes may take for the request over all of them
+/// (`instructions`, the notes after `head`) to fit.
+#[must_use]
+pub fn chunks(
+    lines: &[String],
+    about: &str,
+    instructions: &str,
+    head: &str,
+) -> (Vec<String>, usize) {
+    let around = notes_text(u32::MAX, u32::MAX, usize::MAX, "");
+    let chunks = split(lines, room(&notes_instructions(about), &around));
+    let empty = vec![String::new(); chunks.len()];
+    let max = room(instructions, &notes_joined(head, &empty)) / chunks.len().max(1);
+    (chunks, max)
+}
+
 /// A chat-completions request, as Private Inference's `complete` takes it: the
 /// instructions, then `text`, and at most `max_tokens`. Private Inference takes no
 /// `response_format`, so the instructions ask for one JSON object and the parsers read it from prose.
@@ -255,10 +347,7 @@ impl People {
 pub fn request_body_with(model: &str, instructions: &str, text: &str, max_tokens: u32) -> Vec<u8> {
     json!({
         "model": model,
-        "messages": [
-            { "role": "system", "content": instructions },
-            { "role": "user", "content": text },
-        ],
+        "messages": messages(instructions, text),
         "max_tokens": max_tokens,
         "temperature": 0.2,
     })
@@ -275,7 +364,7 @@ You are an expert meeting analyst. You read the lines one participant said in a 
 
 The lines:
 - They come from automatic speech recognition: expect misheard words, missing punctuation and filler (um, uh, yeah, okay, you know). Read through the errors for the meaning; ignore filler and fragments that make no sense, and never quote them as content.
-- Long contributions are shortened to their most informative lines, so gaps are normal.
+- When they said too much for one request, you get notes taken on each part of their lines, in order, instead of the lines.
 - If the participant is \"the other participants, together\", the lines are several people mixed into one channel: describe them as a group.
 
 The fields:
@@ -297,7 +386,7 @@ You are an expert meeting note-taker. You read a meeting transcript and write th
 The transcript:
 - One line per turn, \"Speaker: text\". It comes from automatic speech recognition: expect misheard words, missing punctuation and filler (um, uh, yeah, okay, you know). Read through the errors for the meaning; ignore filler and fragments that make no sense, and never quote them as content.
 - Speaker labels: a name, or \"you\" (the person who recorded the meeting), \"others\" (several other participants mixed into one channel, not one person), or \"Voice N\" / \"Speaker N\" (an unnamed voice). Names said aloud in the conversation are participants too.
-- Long meetings are shortened to their most informative lines, so gaps are normal.
+- A meeting too long for one request comes as notes taken on each part of it, in order, instead of its lines: read them as the transcript.
 
 The summary (\"summary\"):
 - First line: a one-sentence TL;DR of the outcome.
@@ -315,6 +404,76 @@ The action items (\"actions\"):
 - \"assignee\": the person who committed or was asked, written exactly as their label or name appears in the transcript (\"you\" for the recorder). \"\" when it is unclear or a group (\"others\", \"everyone\", \"the team\"): never guess.
 - \"due\": the deadline only if one was said (\"Friday\", \"May 3\", \"end of next week\"), else \"\".
 - One item per task: merge duplicates and restatements, most important first. An empty list is fine.";
+
+/// The rules for notes on one chunk of a meeting too long for one request (`aiNotes`): the
+/// request over every chunk's notes writes the answer from them alone.
+pub const NOTES_RULES: &str = "\
+You take notes on one part of a long meeting for a colleague who reads the notes on every part, in order, and writes from them alone what the meeting decided and who does what next: they never see the transcript.
+
+The lines:
+- One line per turn, \"Speaker: text\", unless every line is one speaker's. They come from automatic speech recognition: expect misheard words, missing punctuation and filler (um, uh, yeah, okay, you know). Read through the errors for the meaning; ignore filler and fragments that make no sense.
+- A part repeats the last few lines of the part before, so a thought is not cut in two.
+
+The notes, one point a line, each starting with \"- \":
+- Decisions, and why.
+- Commitments and requests: who will do what, and by when, with the speaker's label or name exactly as written in the lines.
+- Open questions and disagreements.
+- Positions, proposals and concerns, with who raised them.
+
+Keep every number, date, price, name and product term exactly as said. Never invent anything that is not in the lines. Skip small talk. If the part has nothing of substance, write \"- Nothing of substance.\" Plain text in the language of the lines: no JSON, no headings.";
+
+/// What a notes request asks for: [`NOTES_RULES`], and whose lines they are when `about` names a participant.
+#[must_use]
+pub fn notes_instructions(about: &str) -> String {
+    if about.is_empty() {
+        NOTES_RULES.to_owned()
+    } else {
+        format!("{NOTES_RULES}\n\nEvery line was said by {about}: note what they proposed, decided, took on, asked and objected to, and how they sounded.")
+    }
+}
+
+/// What a notes request sends after the instructions: which part this is, how long the notes may be, and its lines.
+#[must_use]
+pub fn notes_text(part: u32, parts: u32, max: usize, lines: &str) -> String {
+    format!("Part {part} of {parts}. Keep the notes under {max} characters.\n\nLines:\n{lines}")
+}
+
+/// What the request over every chunk's notes sends after the instructions: `head`, then each chunk's notes in order.
+#[must_use]
+pub fn notes_joined(head: &str, notes: &[String]) -> String {
+    let parts = notes
+        .iter()
+        .enumerate()
+        .map(|(i, n)| format!("Part {} of {}:\n{n}", i + 1, notes.len()))
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    format!("{head}\n\n{parts}")
+}
+
+/// What a summary over notes opens with: who spoke in `transcript`.
+#[must_use]
+pub fn summary_head(transcript: &str) -> String {
+    format!(
+        "Speakers (as labelled): {}\n\nThe meeting was too long for one request: notes taken on each part of it, in order.",
+        speakers_in(transcript).join(", ")
+    )
+}
+
+/// What a person's insights over notes open with.
+#[must_use]
+pub fn person_head(name: &str) -> String {
+    format!("Notes on the lines said by {name}, taken on each part of the meeting, in order.")
+}
+
+/// A model's notes on one chunk: its answer without reasoning, at most `max` bytes as a request carries them.
+pub fn parse_notes(content: &str, max: usize) -> Result<String, String> {
+    let notes = without_thinking(content);
+    let notes = cut_json(notes.trim(), max).trim();
+    if notes.is_empty() {
+        return Err("the model wrote no notes".to_owned());
+    }
+    Ok(notes.to_owned())
+}
 
 /// What a person request asks for: [`PERSON_RULES`], who the participant is, and the answer's shape.
 #[must_use]
@@ -943,21 +1102,102 @@ mod tests {
         // Private Inference refuses a field it does not know.
         let keys: Vec<&String> = body.as_object().unwrap().keys().collect();
         assert_eq!(keys, ["max_tokens", "messages", "model", "temperature"]);
-        let at_limit = "x".repeat(MAX_AI_TEXT);
-        assert!(
-            request_body_with("m", &summary_instructions(), &at_limit, SUMMARY_TOKENS).len()
-                < 64 * 1024
+        // Sized as Private Inference counts a prompt: its messages, as JSON.
+        let counted = serde_json::to_vec(&body["messages"]).unwrap().len();
+        assert_eq!(counted, prompt_bytes("do", "text"));
+    }
+
+    #[test]
+    fn text_is_measured_as_json_carries_it() {
+        for s in [
+            "plain",
+            "quote \" and \\ slash",
+            "new\nline\ttab",
+            "bell \u{7}",
+            "héllo ✓",
+        ] {
+            assert_eq!(
+                json_len(s),
+                serde_json::to_string(s).unwrap().len() - 2,
+                "{s:?}"
+            );
+        }
+        assert_eq!(cut_json("ab\ncd", 3), "ab");
+        assert_eq!(cut_json("ab\ncd", 4), "ab\n");
+        assert_eq!(cut_json("é", 1), "");
+        let instructions = summary_instructions();
+        let room = room(&instructions, "");
+        assert!(fits(&instructions, &"x".repeat(room)));
+        assert!(!fits(&instructions, &"x".repeat(room + 1)));
+        assert!(!fits(&instructions, &"\"".repeat(room / 2 + 1)));
+    }
+
+    #[test]
+    fn a_long_transcript_is_split_in_order_with_an_overlap_and_nothing_left_out() {
+        let lines: Vec<String> = (0..1000)
+            .map(|i| format!("Tom: line {i:04} \"{}\"", "x".repeat(80)))
+            .collect();
+        let chunks = split(&lines, 10_000);
+        assert!(chunks.len() > 1);
+        for c in &chunks {
+            assert!(json_len(c) <= 10_000, "{}", json_len(c));
+        }
+        // Every line is in a chunk, in order; each chunk repeats the end of the one before.
+        let mut seen: Vec<&str> = Vec::new();
+        for (i, c) in chunks.iter().enumerate() {
+            let here: Vec<&str> = c.lines().collect();
+            if i > 0 {
+                assert_eq!(here[..CHUNK_OVERLAP], seen[seen.len() - CHUNK_OVERLAP..]);
+                seen.extend(&here[CHUNK_OVERLAP..]);
+            } else {
+                seen.extend(&here);
+            }
+        }
+        assert_eq!(seen, lines.iter().map(String::as_str).collect::<Vec<_>>());
+        // A line over the room goes alone, and the rest still move on.
+        let wide = vec!["x".repeat(50), "y".repeat(5), "z".repeat(5)];
+        assert_eq!(
+            split(&wide, 20),
+            [
+                "x".repeat(50),
+                format!("{}\n{}", "y".repeat(5), "z".repeat(5))
+            ]
         );
-        assert!(
-            request_body_with(
-                "m",
-                &person_instructions(&"n".repeat(100)),
-                &at_limit,
-                PERSON_TOKENS
-            )
-            .len()
-                < 64 * 1024
+    }
+
+    #[test]
+    fn the_request_over_every_chunks_notes_fits() {
+        let lines: Vec<String> = (0..3000)
+            .map(|i| format!("Tom: point {i} {}", "y".repeat(90)))
+            .collect();
+        let instructions = summary_instructions();
+        let head = summary_head(&lines.join("\n"));
+        let (chunks, max) = chunks(&lines, "", &instructions, &head);
+        assert!(chunks.len() >= 5, "{}", chunks.len());
+        let around = notes_text(chunks.len() as u32, chunks.len() as u32, max, "");
+        for c in &chunks {
+            assert!(fits(&notes_instructions(""), &format!("{around}{c}")));
+        }
+        // Notes at their most, quotes and newlines included, still fit one request.
+        let wordy = "- \"a\"\n".repeat(max);
+        let notes: Vec<String> = chunks
+            .iter()
+            .map(|_| parse_notes(&wordy, max).unwrap())
+            .collect();
+        assert!(fits(&instructions, &notes_joined(&head, &notes)));
+        assert!(notes_joined(&head, &notes).starts_with("Speakers (as labelled): Tom\n"));
+    }
+
+    #[test]
+    fn notes_are_the_answer_without_reasoning() {
+        assert_eq!(
+            parse_notes("<think>hmm</think>\n- Eve sends the deck.\n", 100).unwrap(),
+            "- Eve sends the deck."
         );
+        assert!(parse_notes("<think>only thinking</think>", 100).is_err());
+        assert_eq!(parse_notes("- abcdef", 4).unwrap(), "- ab");
+        assert!(notes_instructions("Eve").contains("Every line was said by Eve"));
+        assert!(!notes_instructions("Eve").contains("one participant"));
     }
 
     #[test]
@@ -1024,22 +1264,6 @@ mod tests {
         assert_eq!(
             summary_text("Eve: Hi.\nyou: Hello: there.\nEve: Bye."),
             "Speakers (as labelled): Eve, you\n\nTranscript:\nEve: Hi.\nyou: Hello: there.\nEve: Bye."
-        );
-        let at_limit = "x".repeat(MAX_AI_TEXT);
-        assert!(
-            request_body_with("m", &summary, &summary_text(&at_limit), SUMMARY_TOKENS).len()
-                < 64 * 1024,
-            "a full transcript still fits the node's request limit"
-        );
-        assert!(
-            request_body_with(
-                "m",
-                &person_instructions(&"n".repeat(100)),
-                &person_text(&"n".repeat(100), &at_limit),
-                PERSON_TOKENS
-            )
-            .len()
-                < 64 * 1024
         );
     }
 

@@ -1679,7 +1679,28 @@ fn an_answer_for_a_deleted_meeting_is_reported_not_saved() {
 }
 
 /// What Priya commits to a minute before a long meeting ends.
-const LATE_COMMITMENT: &str = "Priya will send the contract by March 3.";
+const LATE_COMMITMENT: &str = "Priya will send the contract by March 3, once legal has been through the redlines one more time and finance has signed off on the numbers.";
+
+/// `minutes` of a meeting in 3 s lines: Tom talks throughout, in lines a shortened transcript
+/// would rather keep than Priya's one short commitment, a minute before the end.
+fn long_meeting(t: &mut TestApp, id: &str, minutes: u32) {
+    let lines = minutes * 20;
+    let segments: Vec<Value> = (0..lines)
+        .map(|seq| {
+            let (name, text) = if seq == lines - 20 {
+                ("Priya", LATE_COMMITMENT.to_owned())
+            } else {
+                ("Tom", format!("We will review build {seq} and the budget for next week with the whole team today, please."))
+            };
+            let mut s = seg(seq, "others", &text);
+            s["name"] = json!(name);
+            s
+        })
+        .collect();
+    for batch in segments.chunks(100) {
+        append(t, "bob", id, batch.to_vec());
+    }
+}
 
 /// The user message of a chat request.
 fn user_text(request: &Value) -> &str {
@@ -1753,6 +1774,36 @@ fn every_line_of_a_meeting_is_read_past_one_page_of_storage() {
     settle(&mut t, &ai, notes_model);
     let actions = view(&mut t, "bob", "listActions", json!({ "meetingId": id }));
     assert_eq!(actions[0]["assignee"], "Priya", "{actions}");
+}
+
+#[test]
+fn a_meeting_too_long_for_one_request_is_read_in_parts_and_nothing_is_dropped() {
+    let mut t = app();
+    let ai = common::FakeInference::install(&mut t);
+    let id = start(&mut t, "bob", "Quarterly planning");
+    long_meeting(&mut t, &id, 120);
+    // One run per person and one for the meeting, whatever its length.
+    let queued = call(
+        &mut t,
+        "bob",
+        "analyzeWithAi",
+        json!({ "meetingId": id, "model": MODEL }),
+    );
+    assert_eq!(queued, json!(3));
+    settle(&mut t, &ai, notes_model);
+
+    assert!(common::ai_failures(&t, "bob").is_empty());
+    let actions = view(&mut t, "bob", "listActions", json!({ "meetingId": id }));
+    assert_eq!(actions.as_array().map(Vec::len), Some(1), "{actions}");
+    assert_eq!(actions[0]["text"], "Send the contract (by March 3)");
+    assert_eq!(actions[0]["assignee"], "Priya");
+    let meeting = view(&mut t, "bob", "getMeeting", json!({ "meetingId": id }));
+    assert_eq!(meeting["summary"], "Priya takes the contract.");
+    // Every request fit Private Inference's prompt limit.
+    for r in ai.requests() {
+        let prompt = serde_json::to_vec(&r["messages"]).unwrap().len();
+        assert!(prompt <= 64 * 1024, "{prompt} bytes");
+    }
 }
 
 /// "OggS" and a little more, as base64url: a piece's bytes.
