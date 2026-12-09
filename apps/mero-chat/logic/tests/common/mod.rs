@@ -5,7 +5,7 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 
 use calimero_app_build::build_component;
 use calimero_sdk::testing::{Org, TestApp};
@@ -29,10 +29,14 @@ pub fn component() -> &'static [u8] {
 
 /// This crate as `rev` built it, for tests that start on the state an earlier version wrote.
 pub fn component_at(rev: &str) -> Vec<u8> {
+    static EXTRACT: Mutex<()> = Mutex::new(());
+    let _held = EXTRACT.lock().unwrap_or_else(|e| e.into_inner());
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("legacy-{rev}"));
     if !dir.join("Cargo.toml").exists() {
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("legacy dir");
+        // Extract beside it and rename into place, so parallel test processes never share a half-written tree.
+        let tmp = dir.with_extension(format!("tmp-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).expect("legacy dir");
         let repo = Path::new(env!("CARGO_MANIFEST_DIR"));
         let archive = Command::new("git")
             .args(["archive", rev, "--", "."])
@@ -45,7 +49,7 @@ pub fn component_at(rev: &str) -> Vec<u8> {
         );
         let mut tar = Command::new("tar")
             .args(["-x", "-C"])
-            .arg(&dir)
+            .arg(&tmp)
             .stdin(Stdio::piped())
             .spawn()
             .expect("tar");
@@ -55,6 +59,10 @@ pub fn component_at(rev: &str) -> Vec<u8> {
             .write_all(&archive.stdout)
             .expect("pipe");
         assert!(tar.wait().expect("tar").success());
+        // Another process may have won the rename; its tree is the same.
+        if std::fs::rename(&tmp, &dir).is_err() {
+            let _ = std::fs::remove_dir_all(&tmp);
+        }
     }
     let target = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("legacy-guests");
     build_component(&dir, &target)

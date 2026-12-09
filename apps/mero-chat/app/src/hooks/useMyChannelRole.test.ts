@@ -19,7 +19,7 @@ beforeEach(() => h.listRoles.mockReset());
 afterEach(cleanup);
 
 describe("useMyChannelRole", () => {
-  it("reads User at once when the context changes, before the new role lands", async () => {
+  it("reads no role at once when the context changes, before the new role lands", async () => {
     h.listRoles.mockResolvedValueOnce({
       data: [{ identity: ME, role: "Admin" }],
     });
@@ -32,6 +32,6 @@ describe("useMyChannelRole", () => {
 
     h.listRoles.mockReturnValueOnce(new Promise(() => {}));
     rerender({ ctx: "ctx-2" });
-    expect(result.current).toBe("User");
+    expect(result.current).toBeNull();
   });
 });

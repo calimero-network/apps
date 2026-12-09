@@ -171,8 +171,8 @@ Who can withdraw: a member withdraws only the links they minted (`revokeShares` 
 The bar: a staff hide or removal bars the pair (file, sender of that message), even when the sender had already deleted it.
 A barred sender cannot send the file again, share it or set it as their avatar, and their links to it die.
 Other uploaders' own messages and links are unaffected.
-`downloadFile` is not restricted by a bar: a file is downloadable while any visible message carries it, as before share links existed.
-An admin lifts one pair's bar with `unbarFile(blobId, account)`; the pair's earlier links stay dead, and the sender needs a new message to be shareable again.
+A bar governs sending, avatars and links only: `downloadFile` still serves any member any upload, as before share links existed.
+An admin lifts one pair's bar with `unbarFile(blobId, account)`; the pair's earlier links stay dead, and the sender can mint again while one of their visible messages carries the file.
 A file another member uploaded too cannot be discarded.
 A token is bound to the conversation that minted it (its app id) and `getShared` reads at most 2 KiB of it.
 A guest of the instance (no `env::org_role`) cannot make links, since `getShared` would refuse them.
@@ -184,7 +184,7 @@ Limits to know:
 - The token travels in the URL, so it shows up in logs and browser history until it expires.
 - A stream that already started is not cut when its link is revoked.
 - Org membership is read when a link is opened (`env::org_role`), and leaving the org has no hook: a member who rejoins the org revives their unexpired links. The remedy is an admin's "Revoke all links".
-- Unbanning or re-adding a member revives their unexpired links, because liveness is read from org membership and the ban list when a link is opened.
+- Re-adding a member to the org revives their unexpired links, because org membership is read when a link is opened; an admin's revoke-all ends them.
 - Public successes are cached for up to 60 seconds, so a revoke, a ban or a hide reaches a cached reader about a minute late.
 - Expiry stops advancing while no node leads the app, since the clock only moves with the timer or a write.
 - The 15 minute tick is logged, so each chat instance adds 96 entries a day.

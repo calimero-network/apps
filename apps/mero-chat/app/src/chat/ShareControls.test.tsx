@@ -8,7 +8,7 @@ import type { Role } from "../api/clientApi";
 import { ChannelRoleContext } from "./ChannelRoleContext";
 import ShareControls from "./ShareControls";
 
-const role = { value: "User" as Role };
+const role = { value: "User" as Role | null };
 const renderControls = () =>
   render(
     <ChannelRoleContext.Provider value={role.value}>
@@ -32,6 +32,15 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("ShareControls", () => {
+  it("keeps revoke off until the caller's role is read", () => {
+    role.value = null;
+    renderControls();
+    const revoke = screen.getByRole("button", { name: "Withdraw my links" });
+    expect(revoke).toHaveProperty("disabled", true);
+    fireEvent.click(revoke);
+    expect(h.revokeFileShares).not.toHaveBeenCalled();
+  });
+
   it("copies a fresh link and says when public links do not work", async () => {
     h.shareFile.mockResolvedValue({
       url: "https://node.example/apps/a/public/getShared?args=x",

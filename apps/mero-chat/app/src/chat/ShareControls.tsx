@@ -42,7 +42,8 @@ export default function ShareControls({
   compact = false,
 }: ShareControlsProps) {
   const [outcome, setOutcome] = useState<Outcome>(null);
-  const admin = useContext(ChannelRoleContext) === "Admin";
+  const role = useContext(ChannelRoleContext);
+  const admin = role === "Admin";
   const revokeLabel = admin ? "Revoke all links" : "Withdraw my links";
 
   const run = async (work: () => Promise<string>) => {
@@ -86,6 +87,7 @@ export default function ShareControls({
         $danger
         aria-label={revokeLabel}
         title={revokeLabel}
+        disabled={role === null}
         onClick={revoke}
       >
         {revokeLabel}
