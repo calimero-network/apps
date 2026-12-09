@@ -820,6 +820,76 @@ fn a_share_link_of_a_deleted_upload_is_refused() {
     );
 }
 
+fn revoke(t: &mut TestApp, who: &str, blob: Option<&str>) -> Result<Value, Failure> {
+    t.as_(who).call("revokeShares", json!({ "blobId": blob }))
+}
+
+#[test]
+fn the_uploader_revokes_the_links_of_one_file_only() {
+    let mut t = app();
+    let (a, b) = (
+        upload(&mut t, "bob", b"%PDF"),
+        upload(&mut t, "bob", b"%PNG"),
+    );
+    let (link_a, link_b) = (
+        token_of(share(&mut t, "cy", &a, None).unwrap()),
+        token_of(share(&mut t, "cy", &b, None).unwrap()),
+    );
+    revoke(&mut t, "bob", Some(&a)).unwrap();
+    assert_eq!(
+        error(get_shared(&mut t, &link_a)),
+        (
+            "Forbidden".to_owned(),
+            "This link has been revoked".to_owned()
+        )
+    );
+    get_shared(&mut t, &link_b).unwrap();
+    // A link minted after the revoke works, and a second revoke ends it too.
+    let again = token_of(share(&mut t, "cy", &a, None).unwrap());
+    get_shared(&mut t, &again).unwrap();
+    revoke(&mut t, "bob", Some(&a)).unwrap();
+    assert_eq!(code(get_shared(&mut t, &again)), "Forbidden");
+}
+
+#[test]
+fn an_admin_revokes_every_link_or_one_file_of_anyone() {
+    let mut t = app();
+    let (a, b) = (
+        upload(&mut t, "bob", b"%PDF"),
+        upload(&mut t, "cy", b"%PNG"),
+    );
+    let (link_a, link_b) = (
+        token_of(share(&mut t, "bob", &a, None).unwrap()),
+        token_of(share(&mut t, "cy", &b, None).unwrap()),
+    );
+    revoke(&mut t, "owner", Some(&b)).unwrap();
+    get_shared(&mut t, &link_a).unwrap();
+    assert_eq!(code(get_shared(&mut t, &link_b)), "Forbidden");
+    revoke(&mut t, "owner", None).unwrap();
+    assert_eq!(code(get_shared(&mut t, &link_a)), "Forbidden");
+    // Links made after the sweep are good, and both bumps still count.
+    let fresh = token_of(share(&mut t, "bob", &b, None).unwrap());
+    get_shared(&mut t, &fresh).unwrap();
+}
+
+#[test]
+fn only_the_uploader_or_an_admin_revokes() {
+    let mut t = app();
+    let id = upload(&mut t, "bob", b"%PDF");
+    let token = token_of(share(&mut t, "bob", &id, None).unwrap());
+    assert_eq!(code(revoke(&mut t, "cy", Some(&id))), "Forbidden");
+    // Revoking everything is the admins'; the uploader of one file is not one.
+    assert_eq!(code(revoke(&mut t, "bob", None)), "Forbidden");
+    assert_eq!(
+        code(revoke(&mut t, "owner", Some(&"0f".repeat(32)))),
+        "NotFound"
+    );
+    assert_eq!(code(revoke(&mut t, "owner", Some("nope"))), "Invalid");
+    get_shared(&mut t, &token).unwrap();
+    set_role(&mut t, "owner", "bob", "Banned").unwrap();
+    assert_eq!(code(revoke(&mut t, "bob", Some(&id))), "Banned");
+}
+
 #[test]
 fn an_unsent_upload_is_discarded_by_its_uploader_only() {
     let mut t = app();

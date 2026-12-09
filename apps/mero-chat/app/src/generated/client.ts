@@ -194,6 +194,11 @@ export interface MessagePositionArgs {
   messageId: string;
 }
 
+/** The arguments of `revokeShares`. */
+export interface RevokeSharesArgs {
+  blobId?: string | null;
+}
+
 /** The arguments of `saveDraft`. */
 export interface SaveDraftArgs {
   channel: string;
@@ -476,6 +481,8 @@ export interface MeroChatApi {
   markMessagesAsRead(args: MarkMessagesAsReadArgs, options?: ViewOptions): Promise<string>;
   /** view `messagePosition`. */
   messagePosition(args: MessagePositionArgs, options?: ViewOptions): Promise<string | null>;
+  /** call `revokeShares`. */
+  revokeShares(args: RevokeSharesArgs, options?: CallOptions): Promise<null>;
   /** call `saveDraft`. */
   saveDraft(args: SaveDraftArgs, options?: CallOptions): Promise<null>;
   /** view `searchMessages`. */
@@ -541,6 +548,8 @@ export interface MeroChatRawApi {
   markMessagesAsRead(args: MarkMessagesAsReadArgs, options?: ViewOptions): Promise<ViewAnswer<string>>;
   /** view `messagePosition`. */
   messagePosition(args: MessagePositionArgs, options?: ViewOptions): Promise<ViewAnswer<string | null>>;
+  /** call `revokeShares`. */
+  revokeShares(args: RevokeSharesArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `saveDraft`. */
   saveDraft(args: SaveDraftArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** view `searchMessages`. */
@@ -598,6 +607,7 @@ export class MeroChatClient<T extends AppCallTransport = AppTransport> implement
       markAsRead: (args, options = {}) => this.#call<string>('markAsRead', args, options),
       markMessagesAsRead: (args, options = {}) => this.#view<string>('markMessagesAsRead', args, options),
       messagePosition: (args, options = {}) => this.#view<string | null>('messagePosition', args, options),
+      revokeShares: (args, options = {}) => this.#call<null>('revokeShares', args, options),
       saveDraft: (args, options = {}) => this.#call<null>('saveDraft', args, options),
       searchMessages: (args, options = {}) => this.#view<SearchPage>('searchMessages', args, options),
       searchMessagesScan: (args, options = {}) => this.#view<SearchPage>('searchMessagesScan', args, options),
@@ -761,6 +771,11 @@ export class MeroChatClient<T extends AppCallTransport = AppTransport> implement
   /** view `messagePosition`. */
   async messagePosition(args: MessagePositionArgs, options: ViewOptions = {}): Promise<string | null> {
     return (await this.#view<string | null>('messagePosition', args, options)).result;
+  }
+
+  /** call `revokeShares`. */
+  async revokeShares(args: RevokeSharesArgs, options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('revokeShares', args, options)).result;
   }
 
   /** call `saveDraft`. */

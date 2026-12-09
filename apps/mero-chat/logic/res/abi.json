@@ -351,6 +351,20 @@
       "public": false,
       "returns": "option<u64>"
     },
+    "revokeShares": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Withdraws the share links of file `blobId`, or of every file when it is\nnull. The file's uploader or an admin may do the first, only an admin\nthe second (`Forbidden`); links minted afterwards are unaffected.",
+      "kind": "call",
+      "params": [
+        [
+          "blobId",
+          "option<string>"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
     "saveDraft": {
       "allowSystem": false,
       "confirm": false,

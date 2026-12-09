@@ -903,6 +903,35 @@ impl MeroChat {
         })
     }
 
+    /// Withdraws the share links of file `blobId`, or of every file when it is
+    /// null. The file's uploader or an admin may do the first, only an admin
+    /// the second (`Forbidden`); links minted afterwards are unaffected.
+    pub fn revoke_shares(&mut self, blob_id: Option<String>) -> app::Result<()> {
+        let me = self.member()?;
+        let admin = self.role_of(&me)? == Role::Admin;
+        let Some(blob_id) = blob_id else {
+            if !admin {
+                return Err(forbidden("Only an admin can revoke every share link"));
+            }
+            let all = self.share_epoch.get()?.unwrap_or(0);
+            return Ok(self.share_epoch.set(&(all + 1))?);
+        };
+        if !is_blob_id(&blob_id) {
+            return Err(invalid(format!("Invalid blob ID: {blob_id}")));
+        }
+        let Some(upload) = self.uploads.get(&blob_id)? else {
+            return Err(not_found("No such file"));
+        };
+        if upload.by != me && !admin {
+            return Err(forbidden(
+                "Only the uploader or an admin can revoke this file's links",
+            ));
+        }
+        let bumps = self.blob_share_epochs.get(&blob_id)?.unwrap_or(0);
+        let _ = self.blob_share_epochs.insert(&blob_id, &(bumps + 1))?;
+        Ok(())
+    }
+
     /// The bytes behind a `shareLink` token, as a stream, for anyone who holds
     /// it. Public: the token is the credential, so it is checked here, not by
     /// the node. `Invalid` for a token that is forged, malformed or made for
