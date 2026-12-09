@@ -398,6 +398,9 @@ jobs:
       - name: Assert the derived attestation floor is the cluster's lowest release
         run: python3 scripts/tests/cluster-min-release-test.py
 
+      - name: Assert the pushed ref decides the release target
+        run: python3 scripts/tests/release-target-test.py
+
       # The vitest copy-lint suite only scans string literals and JSX text in a
       # handful of files, so an em dash in a comment, a test name or a Rust doc
       # comment slips past review every time. This scans

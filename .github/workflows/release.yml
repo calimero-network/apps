@@ -13,10 +13,15 @@
 # without it a push only reports what it would have released, and a release is
 # a dispatch.
 #
+# The pushed ref decides the target: main publishes to the staging registry,
+# production to apps.calimero.network; any other ref is refused.
+#
 # The served frontend is built for the cloud cluster named by the repository
-# variable CALIMERO_CLUSTER (default eu-shared-1, the cluster in the cloud's node
-# directory) and the mero-tee release floor CALIMERO_MIN_RELEASE (no default:
-# it is a trust decision, and publish-component.yml refuses to build without it).
+# variable CALIMERO_CLUSTER (production; default eu-shared-1, the cluster in the
+# cloud's node directory) or CALIMERO_STAGING_CLUSTER (staging), and the
+# mero-tee release floor CALIMERO_MIN_RELEASE / CALIMERO_STAGING_MIN_RELEASE (no
+# default: it is a trust decision, and publish-component.yml refuses to build
+# without it).
 #
 # The `shared` filter is the capability the per-repo setup could not express at
 # all: bumping the SDK changes EVERY contract's bytes, so a change to the
@@ -27,7 +32,7 @@ name: Release
 
 on:
   push:
-    branches: [main]
+    branches: [main, production]
     paths:
       # Add "crates/**" when that directory exists.
       - "apps/*/logic/**"
@@ -62,11 +67,25 @@ jobs:
     outputs:
       apps: ${{ steps.pick.outputs.apps }}
       components: ${{ steps.components.outputs.apps }}
+      target: ${{ steps.target.outputs.target }}
     steps:
+      # The ref decides the target (scripts/release-target.py): main publishes
+      # to the staging registry, production to apps.calimero.network, any other
+      # ref (a dispatch from a feature branch) is refused before anything runs.
       - uses: actions/checkout@v4
         with:
           # The component selection diffs against the push's `before`.
           fetch-depth: 0
+
+      - name: Decide the release target from the ref
+        id: target
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          target=$(python3 scripts/release-target.py "$REF")
+          echo "target=$target" >> "$GITHUB_OUTPUT"
+          echo "::notice::$REF releases to $target"
 
       - uses: dorny/paths-filter@v3
         id: filter
@@ -251,11 +270,11 @@ jobs:
     with:
       app: ${{ matrix.app }}
       version: ${{ inputs.version || '' }}
-      # The served frontend's target (publish-component.yml): the cloud
-      # cluster and the mero-tee release floor every node must attest to.
-      cluster: ${{ vars.CALIMERO_CLUSTER || 'eu-shared-1' }}
-      min-release: ${{ vars.CALIMERO_MIN_RELEASE || '' }}
-    # The two the publish needs, never `inherit` (see the job above).
+      # staging or production: publish-component.yml derives the registry, its
+      # key and the served frontend's cluster and release floor from it.
+      target: ${{ needs.select.outputs.target }}
+    # The three the publish needs, never `inherit` (see the job above).
     secrets:
       MERO_SIGN_KEY: ${{ secrets.MERO_SIGN_KEY }}
       CALIMERO_REGISTRY_API_KEY: ${{ secrets.CALIMERO_REGISTRY_API_KEY }}
+      STAGING_REGISTRY_API_KEY: ${{ secrets.STAGING_REGISTRY_API_KEY }}
