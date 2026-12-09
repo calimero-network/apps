@@ -26,8 +26,8 @@ use crate::ai::{field, object_in, text_of};
 use crate::{AnswerReview, Brief, CriterionScore, Quote, Score};
 
 /// The most transcript text one call's request carries, in bytes: the brief
-/// and the instructions take the rest of the node's 64 KiB request body.
-pub const MAX_LENS_TEXT: usize = 40 * 1024;
+/// and the instructions take the rest of Private Inference's prompt limit.
+pub const MAX_LENS_TEXT: usize = crate::ai::MAX_PROMPT_BYTES - 24 * 1024;
 
 /// The most tokens a request may spend, thinking included ([`crate::ai::SUMMARY_TOKENS`]).
 pub const REVIEW_TOKENS: u32 = 32_768; // ~3,000 for 12 answers with quotes, the rest to think
@@ -890,6 +890,6 @@ mod tests {
             &text,
             REVIEW_TOKENS,
         );
-        assert!(body.len() < 64 * 1024, "{}", body.len());
+        assert!(body.len() < crate::ai::MAX_PROMPT_BYTES, "{}", body.len());
     }
 }

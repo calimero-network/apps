@@ -35,7 +35,7 @@ pub fn cloud_model(model: &str) -> bool {
 
 /// The most a request's messages take, as JSON: Private Inference's `MAX_PROMPT_BYTES`
 /// (mdma `products/private-inference/inference/src/lib.rs`). Every request is sized from it.
-pub const MAX_PROMPT_BYTES: usize = 64 * 1024;
+pub const MAX_PROMPT_BYTES: usize = 192 * 1024;
 
 /// Lines a chunk of a long transcript repeats from the chunk before, so a thought is not cut in two.
 pub const CHUNK_OVERLAP: usize = 3;
@@ -1271,7 +1271,7 @@ mod tests {
 
     #[test]
     fn the_request_over_every_chunks_notes_fits() {
-        let lines: Vec<String> = (0..3000)
+        let lines: Vec<String> = (0..MAX_PROMPT_BYTES / 16)
             .map(|i| format!("Tom: point {i} {}", "y".repeat(90)))
             .collect();
         let instructions = summary_instructions();

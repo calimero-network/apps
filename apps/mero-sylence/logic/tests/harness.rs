@@ -1808,7 +1808,7 @@ fn a_meeting_too_long_for_one_request_is_read_in_parts_and_nothing_is_dropped() 
     // Every request fit Private Inference's prompt limit.
     for r in ai.requests() {
         let prompt = serde_json::to_vec(&r["messages"]).unwrap().len();
-        assert!(prompt <= 64 * 1024, "{prompt} bytes");
+        assert!(prompt <= 192 * 1024, "{prompt} bytes");
     }
 }
 
@@ -2010,7 +2010,7 @@ fn the_request_over_the_notes_waits_for_every_chunk_in_any_order() {
     let mut t = app();
     let ai = common::FakeInference::install(&mut t);
     let id = start(&mut t, "bob", "Quarterly planning");
-    long_meeting(&mut t, &id, 120);
+    long_meeting(&mut t, &id, 240);
     call(
         &mut t,
         "bob",
@@ -2263,9 +2263,10 @@ fn a_chunked_request_sends_its_other_chunks_only_once_the_first_lands() {
     let before = summary_parts(&ai).len();
     sent(ai.land_where(&mut t, meeting_notes, notes_model));
     sent(t.run_started_actions());
+    // One run's text fits two 192 KiB chunks: the second goes out once the first lands.
     assert!(
-        summary_parts(&ai).len() > before + 1,
-        "the other chunks went out"
+        summary_parts(&ai).len() > before,
+        "the other chunk went out"
     );
     settle(&mut t, &ai, notes_model);
     assert!(ai.requests().iter().any(summary_request));
@@ -2355,7 +2356,7 @@ fn a_meeting_read_in_chunks_costs_what_a_short_one_does() {
     let mut t = app();
     let ai = common::FakeInference::install(&mut t);
     let id = start(&mut t, "bob", "Quarterly planning");
-    long_meeting(&mut t, &id, 120);
+    long_meeting(&mut t, &id, 240);
     // Spend all but the 3 requests a meeting of two people takes (MAX_CLOUD_AI_REQUESTS).
     let (first, second) = (upload(&mut t), upload(&mut t));
     ai.refuse("NoAccess", json!({}));
