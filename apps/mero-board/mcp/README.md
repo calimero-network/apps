@@ -1,15 +1,20 @@
 # @calimero-network/mero-board-mcp
 
 A stdio MCP server that lets an agent (Claude Code, Hyperfeed) manage boards,
-lists and cards in mero-board by calling the local Calimero node's `/jsonrpc`
-and `/admin-api` endpoints directly (no mero-js dependency).
+lists and cards in mero-board. It talks to a Calimero 1.0 cluster through
+mero-js's `CalimeroClient` (every node attested before anything is sent to
+it), authenticated by an API key that acts for your account: the `merod local`
+nodes in development, a Calimero Cloud cluster by name in production.
+
+A **workspace** is an organization, a **folder** is an instance of mero-board
+in it (one app per folder, as in the web app).
 
 ## Tools
 
 Every board, list and card tool below also takes an optional `folder` param -
-the context alias to target within the namespace. Pass it explicitly on each
+the folder's name within the workspace. Pass it explicitly on each
 call when working across more than one folder. Without it, the server falls
-back to `BOARD_FOLDER`, then to the namespace's only folder, else it errors
+back to `BOARD_FOLDER`, then to the workspace's only folder, else it errors
 listing what's available.
 
 Positions (`move_card`, `move_list`) are `'top'`, `'bottom'` or
@@ -19,12 +24,12 @@ and checklist items are appended last.
 
 Folders:
 
-- `list_folders` - no params. Every folder (aliased context) in the namespace
-  with its `name` and `context_id`.
-- `add_folder` - `name`. Creates a context running the `board` service in
-  `BOARD_NAMESPACE` and aliases it by name; returns its context id. Requires
-  `BOARD_NAMESPACE` (errors under the `BOARD_CONTEXT` direct pin). Rejects a
-  name that already exists.
+- `list_folders` - no params. Every folder in the workspace with its `name`
+  and `app_id`.
+- `add_folder` - `name`. Creates an instance of mero-board (the package, or
+  `BOARD_BUNDLE` locally) in the workspace's organization, named `name`;
+  returns `{ appId, name }`. Requires `BOARD_WORKSPACE` (errors under the
+  `BOARD_APP` direct pin). Rejects a name that already exists.
 
 Boards:
 
@@ -46,7 +51,7 @@ Lists:
 Cards:
 
 - `create_card` - `board_id`, `list_id`, `title`; optional `description`,
-  `assignee`, `due_at` (unix ms), `labels`. Returns `{ id }`.
+  `assignee`, `due_at` (unix ms, a number), `labels`. Returns `{ id }`.
 - `list_cards` - optional exact filters `board_id`, `list_id`, `assignee`,
   `label`, plus `include_archived` (default `false`).
 - `get_card` - `card_id`. The card with its checklist and comments.
@@ -62,16 +67,33 @@ Cards:
 - `delete_card` - `card_id`. Creator only; prefer `set_card` with
   `archived: true` to hide a card.
 
+The tool arguments are the same as before the move to Calimero 1.0
+(snake_case, `due_at` a number of milliseconds). What the tools answer is what
+the contract answers: camelCase fields (`boardId`, `listId`, `createdBy`,
+`checklistDone`), and 64-bit integers (`dueAt`, `createdAt`, the checklist
+counts) as decimal strings.
+
 ## Config (env vars)
 
 | Var | Required | Default | Notes |
 | --- | --- | --- | --- |
-| `CALIMERO_NODE_URL` | no | `http://localhost:2428` | Base URL of the local node. |
-| `BOARD_NAMESPACE` | yes, unless `BOARD_CONTEXT` is set | - | The workspace namespace id, or a name resolved via `GET /admin-api/namespaces`. Folders are the namespace's aliased contexts (see `folder` above). |
-| `BOARD_FOLDER` | no | - | Default folder (context alias) within the namespace, used when a tool call omits `folder`. |
-| `BOARD_CONTEXT` | no | - | Direct pin to a single context id or alias. When set, it bypasses namespace/folder resolution entirely and every `folder` param is ignored. |
-| `CALIMERO_AUTH_TOKEN` | no | - | Bearer token sent to both `/admin-api` and `/jsonrpc`. |
-| `BOARD_SERVICE` | no | `board` | Service name passed to `createContext` by `add_folder`. |
+| `CALIMERO_API_KEY` | yes | - | An API key acting for your account. |
+| `BOARD_WORKSPACE` | yes, unless `BOARD_APP` is set | - | The workspace: its organization id or its name. |
+| `BOARD_FOLDER` | no | - | Default folder name, used when a tool call omits `folder`. |
+| `BOARD_APP` | no | - | Pins one folder by its app instance id; workspace/folder resolution is skipped and every `folder` param ignored. |
+| `CALIMERO_TARGET` | no | `local` | `local` (the `merod local` nodes), `cloud` (a cluster by name) or `node` (an attested node the operator runs, by URL). |
+| `CALIMERO_NODES` | for `node` | `http://127.0.0.1:2501,…2502,…2503` | The nodes, in failover order: local ones, or a `node` target's `https` URLs. |
+| `CALIMERO_CLUSTER` | for `cloud` | - | The cluster's name in the cloud's node directory. |
+| `CALIMERO_MIN_RELEASE` | for `cloud` and `node` | - | The lowest mero-tee release a node may run. |
+| `CALIMERO_ZONE`, `CALIMERO_DIRECTORY` | no | - | Try this zone first; another node directory. |
+| `BOARD_PACKAGE` | no | `com.calimero.mero-board` | The package folders are instances of. |
+| `BOARD_BUNDLE` | no | - | On `merod local`: the dev bundle hash `pnpm dev:local` uploaded (folders created from it are not package instances). |
+
+Before Calimero 1.0 the server took `CALIMERO_NODE_URL`, `CALIMERO_AUTH_TOKEN`,
+`BOARD_NAMESPACE`, `BOARD_CONTEXT` and `BOARD_SERVICE`. They are gone:
+`CALIMERO_NODES` / `CALIMERO_TARGET` replace the node URL, `CALIMERO_API_KEY`
+the token, `BOARD_WORKSPACE` the namespace, `BOARD_APP` the context pin, and a
+folder has no service to name.
 
 ## Run it
 
@@ -81,19 +103,6 @@ pnpm --filter @calimero-network/mero-board-mcp start
 
 ## Wire it into Claude Code
 
-The primary path is `npx`, no clone required (needs the package published to
-npm, which is not wired up yet - see "Publishing" below):
-
-```bash
-claude mcp add board --scope user \
-  --env CALIMERO_NODE_URL=http://localhost:2428 \
-  --env BOARD_NAMESPACE=my-team \
-  --env BOARD_FOLDER=marketing \
-  -- npx -y @calimero-network/mero-board-mcp
-```
-
-Or as JSON config:
-
 ```json
 {
   "mcpServers": {
@@ -101,8 +110,11 @@ Or as JSON config:
       "command": "npx",
       "args": ["-y", "@calimero-network/mero-board-mcp"],
       "env": {
-        "CALIMERO_NODE_URL": "http://localhost:2428",
-        "BOARD_NAMESPACE": "my-team",
+        "CALIMERO_TARGET": "cloud",
+        "CALIMERO_CLUSTER": "eu-shared-1",
+        "CALIMERO_MIN_RELEASE": "<release>",
+        "CALIMERO_API_KEY": "<an API key for your account>",
+        "BOARD_WORKSPACE": "my-team",
         "BOARD_FOLDER": "marketing"
       }
     }
@@ -110,56 +122,44 @@ Or as JSON config:
 }
 ```
 
-If you're contributing to this repo, run it from source instead:
+`npx` needs the package published, which is not wired up yet (see
+"Publishing"); until then run it from source, with `"command": "pnpm"` and
+`"args": ["--filter", "@calimero-network/mero-board-mcp", "start"]`.
 
-```json
-{
-  "mcpServers": {
-    "board": {
-      "command": "pnpm",
-      "args": ["--filter", "@calimero-network/mero-board-mcp", "start"],
-      "env": {
-        "CALIMERO_NODE_URL": "http://localhost:2428",
-        "BOARD_NAMESPACE": "my-team",
-        "BOARD_FOLDER": "marketing"
-      }
-    }
-  }
-}
-```
+Against `pnpm dev:local mero-board`, drop the three cluster lines (local is the
+default) and add `BOARD_BUNDLE` with the `VITE_CALIMERO_BUNDLE` value from
+`app/.env.development.local`.
 
 `BOARD_FOLDER` is only a default - pass `folder` on individual tool calls to
-target another folder in the same namespace without restarting the server.
-Omit it if the namespace has one folder; it's inferred automatically.
-
-Add `CALIMERO_AUTH_TOKEN` to `env` only if you need it - it is optional
-(see the table above).
+target another folder in the same workspace without restarting the server.
+Omit it if the workspace has one folder; it's inferred automatically.
 
 ## Tests
 
 ```bash
-pnpm --filter @calimero-network/mero-board-mcp test       # node:test, mocked fetch
+pnpm install     # once, at the repo root: this is a pnpm workspace member
+pnpm --filter @calimero-network/mero-board-mcp test       # node:test, a fake CalimeroClient
 pnpm --filter @calimero-network/mero-board-mcp typecheck
+pnpm --filter @calimero-network/mero-board-mcp build
 ```
 
-Outside the pnpm workspace: `cd mcp && pnpm install --ignore-workspace --no-lockfile`, then `pnpm test`.
+CI's frontend job runs these on any change under `mcp/`.
 
 ## Publishing
 
-Publishing to npm is not wired up yet: there is no release workflow for this
-package, so until there is, run it from source (above).
+`pnpm build` then `pnpm publish`, never `npm publish`: mero-js and TypeScript
+come from the workspace catalog (`catalog:component`, `catalog:`), which
+`pnpm publish` rewrites to the pinned versions and npm would ship as is. This
+repository has no workflow that publishes it yet.
 
 ## Live smoke test
 
-`scripts/smoke.mjs` drives the real stdio server against a running node over
-the MCP protocol (initialize -> tools/list -> tools/call): it checks the
-board tools are registered, then calls `list_folders` and `list_boards`. It is
-read-only. Point it at a node with a mero-board namespace:
+`scripts/smoke.mjs` drives the real stdio server against a cluster over the
+MCP protocol (initialize -> tools/list -> tools/call): it checks the board
+tools are registered, then calls `list_folders` and `list_boards`. It is
+read-only.
 
 ```bash
-CALIMERO_NODE_URL=http://localhost:2428 \
-BOARD_NAMESPACE=my-team \
-BOARD_FOLDER=marketing \
-CALIMERO_AUTH_TOKEN=<token if the node enforces auth> \
-node scripts/smoke.mjs
+pnpm merod-local up                       # another terminal; or a Cloud cluster
+CALIMERO_API_KEY=<key> BOARD_WORKSPACE=my-team BOARD_FOLDER=marketing node scripts/smoke.mjs
 ```

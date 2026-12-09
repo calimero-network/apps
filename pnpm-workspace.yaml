@@ -19,6 +19,9 @@ packages:
   - "packages/*"
   # Suites that span several apps (e2e/cross-app: Chat, Home and KV Store on one org).
   - "e2e/*"
+  # An app's stdio MCP server (mero-board's), published to npm on its own and
+  # typechecked, tested and built here like any member.
+  - "apps/*/mcp"
 
 catalog:
   # ── Calimero ───────────────────────────────────────────────────────────────

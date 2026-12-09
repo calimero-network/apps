@@ -1,12 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { AppError } from '@calimero-network/mero-js';
+import { Client as McpClient } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import type { Config } from './config.ts';
-import type { ResolvedTarget } from './rpc.ts';
+import type { Client, ResolvedTarget } from './node.ts';
 import {
   shapes,
+  camelArgs,
   createCard,
   listCards,
   moveCard,
@@ -17,59 +19,80 @@ import {
   createServer,
 } from './index.ts';
 
-const cfg: Config = { nodeUrl: 'http://localhost:2428', contextRaw: 'ctx', serviceName: 'board' };
-const target: ResolvedTarget = { contextId: 'ctx-1' };
+const cfg: Config = {
+  target: { kind: 'local', nodes: ['http://127.0.0.1:2501'] },
+  apiKey: 'key',
+  workspaceRaw: 'my-team',
+  source: { package: 'com.calimero.mero-board' },
+};
+const pinnedCfg: Config = { ...cfg, workspaceRaw: undefined, appRaw: 'app-1' };
+const target: ResolvedTarget = { appId: 'app-1' };
 
-function withFetch<T>(impl: typeof fetch, run: () => Promise<T>): Promise<T> {
-  const original = globalThis.fetch;
-  globalThis.fetch = impl;
-  return run().finally(() => {
-    globalThis.fetch = original;
-  });
-}
-
-interface SentCall {
+interface Sent {
+  kind: 'call' | 'view';
+  app: string;
   method: string;
   args: Record<string, unknown>;
-  contextId: string;
 }
+
+type Answer = unknown | ((args: Record<string, unknown>) => unknown);
+type App = { appId: string; name: string; org: string | null };
 
 /**
- * A mocked /jsonrpc endpoint: records every app method call and answers each
- * from `outputs` (keyed by method name; a function gets the call's args).
+ * A client that records every call and view it is sent and answers each from
+ * `results` (by method name; a function gets the args; an Error is thrown).
+ * Its app list is `apps`, which `apps.create` grows as the cluster would.
  */
-function jsonrpcMock(outputs: Record<string, unknown | ((args: Record<string, unknown>) => unknown)> = {}) {
-  const calls: SentCall[] = [];
-  const impl = (async (url: string | URL, init?: RequestInit) => {
-    assert.ok(String(url).endsWith('/jsonrpc'), `unexpected fetch: ${String(url)}`);
-    const { params } = JSON.parse(String(init?.body));
-    calls.push({
-      method: params.method,
-      args: params.argsJson,
-      contextId: params.contextId,
-    });
-    const out = outputs[params.method];
-    const output = typeof out === 'function' ? (out as (a: Record<string, unknown>) => unknown)(params.argsJson) : out ?? null;
-    return new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, result: { output } }), { status: 200 });
-  }) as typeof fetch;
-  return { impl, calls };
+function fakeClient(results: Record<string, Answer> = {}, apps: App[] = []) {
+  const sent: Sent[] = [];
+  const created: unknown[] = [];
+  const counts = { list: 0 };
+  const answer =
+    (kind: Sent['kind']) =>
+    async ({ app, method, args }: { app: string; method: string; args?: Record<string, unknown> }) => {
+      sent.push({ kind, app, method, args: args ?? {} });
+      const r = results[method];
+      if (r instanceof Error) throw r;
+      const result = typeof r === 'function' ? (r as (a: Record<string, unknown>) => unknown)(args ?? {}) : (r ?? null);
+      return { index: 1, result, events: [] };
+    };
+  const client = {
+    apps: {
+      call: answer('call'),
+      view: answer('view'),
+      list: async () => {
+        counts.list += 1;
+        return {
+          apps: apps.map((a) => ({ ...a, owner: 'acct', bundle: 'b', package: 'com.calimero.mero-board', version: '1' })),
+        };
+      },
+      create: async (args: { name: string; org: string }) => {
+        created.push(args);
+        const appId = `app-new-${created.length}`;
+        apps.push({ appId, name: args.name, org: args.org });
+        return { appId };
+      },
+    },
+    auth: { me: async () => ({ orgs: [{ orgId: 'org-1', name: 'my-team', role: 'owner' }] }) },
+  } as unknown as Client;
+  return { client, sent, created, counts };
 }
 
-// A board with two lists: todo [a(i), b(r)] and doing [d(i)].
+// A board with two lists: todo [a(i), b(r)] and doing [d(i)], as the contract answers it.
 const board = {
   board: { id: 'board-1' },
   lists: [
-    { id: 'todo', rank: 'i' },
-    { id: 'doing', rank: 'r' },
+    { id: 'todo', boardId: 'board-1', rank: 'i' },
+    { id: 'doing', boardId: 'board-1', rank: 'r' },
   ],
   cards: [
-    { id: 'a', list_id: 'todo', rank: 'i' },
-    { id: 'b', list_id: 'todo', rank: 'r' },
-    { id: 'd', list_id: 'doing', rank: 'i' },
+    { id: 'a', boardId: 'board-1', listId: 'todo', rank: 'i' },
+    { id: 'b', boardId: 'board-1', listId: 'todo', rank: 'r' },
+    { id: 'd', boardId: 'board-1', listId: 'doing', rank: 'i' },
   ],
 };
 
-// ---- Schemas ----
+// ---- Schemas (the tool arguments are unchanged) ----
 
 test('create_card schema requires board_id, list_id and title; labels default to []', () => {
   const schema = z.object(shapes.createCard);
@@ -99,43 +122,42 @@ test('set_card schema distinguishes null (clear) from omitted', () => {
   assert.equal('due_at' in omitted ? omitted.due_at : undefined, undefined);
 });
 
-// ---- Request shaping ----
-
-test('createCard sends create_card with rank null and nulls for omitted optionals', async () => {
-  const { impl, calls } = jsonrpcMock({ create_card: 'card-1' });
-  const id = await withFetch(impl, () =>
-    createCard(cfg, target, { board_id: 'board-1', list_id: 'todo', title: 'Write it', labels: [] }),
-  );
-  assert.equal(id, 'card-1');
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].method, 'create_card');
-  assert.equal(calls[0].contextId, 'ctx-1');
-  assert.deepEqual(calls[0].args, {
-    board_id: 'board-1',
-    list_id: 'todo',
-    title: 'Write it',
-    description: null,
-    assignee: null,
-    due_at: null,
-    labels: [],
-    rank: null,
+test('camelArgs renames snake_case keys and drops folder', () => {
+  assert.deepEqual(camelArgs({ board_id: 'b', include_archived: true, folder: 'f', name: 'n' }), {
+    boardId: 'b',
+    includeArchived: true,
+    name: 'n',
   });
 });
 
-test('createCard forwards provided optionals as given', async () => {
-  const { impl, calls } = jsonrpcMock({ create_card: 'card-1' });
-  await withFetch(impl, () =>
-    createCard(cfg, target, {
-      board_id: 'board-1',
-      list_id: 'todo',
-      title: 'Write it',
-      description: 'Draft',
-      assignee: 'acct',
-      due_at: 1767225600000,
-      labels: ['marketing'],
-    }),
-  );
-  assert.deepEqual(calls[0].args, {
+// ---- Request shaping: ABI names (camelCase), calls vs views ----
+
+test('createCard calls createCard with rank null and nulls for omitted optionals', async () => {
+  const { client, sent } = fakeClient({ createCard: 'card-1' });
+  const id = await createCard(client, target, { board_id: 'board-1', list_id: 'todo', title: 'Write it', labels: [] });
+  assert.equal(id, 'card-1');
+  assert.deepEqual(sent, [
+    {
+      kind: 'call',
+      app: 'app-1',
+      method: 'createCard',
+      args: {
+        boardId: 'board-1',
+        listId: 'todo',
+        title: 'Write it',
+        description: null,
+        assignee: null,
+        dueAt: null,
+        labels: [],
+        rank: null,
+      },
+    },
+  ]);
+});
+
+test('createCard forwards provided optionals, the due date as a decimal string', async () => {
+  const { client, sent } = fakeClient({ createCard: 'card-1' });
+  await createCard(client, target, {
     board_id: 'board-1',
     list_id: 'todo',
     title: 'Write it',
@@ -143,217 +165,170 @@ test('createCard forwards provided optionals as given', async () => {
     assignee: 'acct',
     due_at: 1767225600000,
     labels: ['marketing'],
+  });
+  assert.deepEqual(sent[0]!.args, {
+    boardId: 'board-1',
+    listId: 'todo',
+    title: 'Write it',
+    description: 'Draft',
+    assignee: 'acct',
+    dueAt: '1767225600000',
+    labels: ['marketing'],
     rank: null,
   });
 });
 
-test('listCards sends null for omitted filters and include_archived as given', async () => {
-  const { impl, calls } = jsonrpcMock({ list_cards: [] });
-  await withFetch(impl, () => listCards(cfg, target, { assignee: 'acct', include_archived: true }));
-  assert.equal(calls[0].method, 'list_cards');
-  assert.deepEqual(calls[0].args, {
-    board_id: null,
-    list_id: null,
-    assignee: 'acct',
-    label: null,
-    include_archived: true,
-  });
+test('listCards is a view and sends null for omitted filters and includeArchived as given', async () => {
+  const { client, sent } = fakeClient({ listCards: [] });
+  await listCards(client, target, { assignee: 'acct', include_archived: true });
+  assert.deepEqual(sent, [
+    {
+      kind: 'view',
+      app: 'app-1',
+      method: 'listCards',
+      args: { boardId: null, listId: null, assignee: 'acct', label: null, includeArchived: true },
+    },
+  ]);
 });
 
-test('moveCard reads get_card then get_board, then sends move_card with a rank between the neighbours', async () => {
-  const { impl, calls } = jsonrpcMock({
-    get_card: { card: { id: 'd', list_id: 'doing', rank: 'i', board_id: 'board-1' } },
-    get_board: board,
+test('moveCard views getCard then getBoard, then calls moveCard with a rank between the neighbours', async () => {
+  const { client, sent } = fakeClient({
+    getCard: { card: { id: 'd', boardId: 'board-1', listId: 'doing', rank: 'i' } },
+    getBoard: board,
   });
-  const result = await withFetch(impl, () => moveCard(cfg, target, { card_id: 'd', list_id: 'todo', position: 'after:a' }));
+  const result = await moveCard(client, target, { card_id: 'd', list_id: 'todo', position: 'after:a' });
   assert.deepEqual(
-    calls.map((c) => c.method),
-    ['get_card', 'get_board', 'move_card'],
+    sent.map((s) => [s.kind, s.method]),
+    [
+      ['view', 'getCard'],
+      ['view', 'getBoard'],
+      ['call', 'moveCard'],
+    ],
   );
-  assert.deepEqual(calls[0].args, { card_id: 'd' });
-  assert.deepEqual(calls[1].args, { board_id: 'board-1' });
-  const rank = calls[2].args.rank as string;
+  assert.deepEqual(sent[0]!.args, { cardId: 'd' });
+  assert.deepEqual(sent[1]!.args, { boardId: 'board-1' });
+  const rank = sent[2]!.args.rank as string;
   assert.ok(rank > 'i' && rank < 'r', `rank ${rank} not between a(i) and b(r)`);
-  assert.deepEqual(calls[2].args, { card_id: 'd', list_id: 'todo', rank });
+  assert.deepEqual(sent[2]!.args, { cardId: 'd', listId: 'todo', rank });
   assert.deepEqual(result, { card_id: 'd', list_id: 'todo', rank });
 });
 
 test('moveCard to top of a list ranks before its first card', async () => {
-  const { impl, calls } = jsonrpcMock({
-    get_card: { card: { id: 'd', list_id: 'doing', rank: 'i', board_id: 'board-1' } },
-    get_board: board,
+  const { client, sent } = fakeClient({
+    getCard: { card: { id: 'd', boardId: 'board-1', listId: 'doing', rank: 'i' } },
+    getBoard: board,
   });
-  await withFetch(impl, () => moveCard(cfg, target, { card_id: 'd', list_id: 'todo', position: 'top' }));
-  assert.ok((calls[2].args.rank as string) < 'i');
+  await moveCard(client, target, { card_id: 'd', list_id: 'todo', position: 'top' });
+  assert.ok((sent[2]!.args.rank as string) < 'i');
 });
 
-test('moveCard with after: naming a card in another list rejects without sending move_card', async () => {
-  const { impl, calls } = jsonrpcMock({
-    get_card: { card: { id: 'a', list_id: 'todo', rank: 'i', board_id: 'board-1' } },
-    get_board: board,
+test('moveCard with after: naming a card in another list rejects without calling moveCard', async () => {
+  const { client, sent } = fakeClient({
+    getCard: { card: { id: 'a', boardId: 'board-1', listId: 'todo', rank: 'i' } },
+    getBoard: board,
   });
-  await assert.rejects(
-    () => withFetch(impl, () => moveCard(cfg, target, { card_id: 'a', list_id: 'todo', position: 'after:d' })),
-    /not in list todo/,
-  );
-  assert.ok(!calls.some((c) => c.method === 'move_card'));
+  await assert.rejects(moveCard(client, target, { card_id: 'a', list_id: 'todo', position: 'after:d' }), /not in list todo/);
+  assert.ok(!sent.some((s) => s.method === 'moveCard'));
 });
 
-test('moveCard to a list on another board rejects without sending move_card', async () => {
-  const { impl, calls } = jsonrpcMock({
-    get_card: { card: { id: 'a', list_id: 'todo', rank: 'i', board_id: 'board-1' } },
-    get_board: board,
+test('moveCard to a list on another board rejects without calling moveCard', async () => {
+  const { client, sent } = fakeClient({
+    getCard: { card: { id: 'a', boardId: 'board-1', listId: 'todo', rank: 'i' } },
+    getBoard: board,
   });
   await assert.rejects(
-    () => withFetch(impl, () => moveCard(cfg, target, { card_id: 'a', list_id: 'elsewhere', position: 'top' })),
+    moveCard(client, target, { card_id: 'a', list_id: 'elsewhere', position: 'top' }),
     /not on the card's board/,
   );
-  assert.ok(!calls.some((c) => c.method === 'move_card'));
+  assert.ok(!sent.some((s) => s.method === 'moveCard'));
 });
 
-test('moveList finds the board of the list and sends move_list with a rank among its lists', async () => {
+test('moveList finds the board of the list and calls moveList with a rank among its lists', async () => {
   const other = { board: { id: 'board-0' }, lists: [{ id: 'x', rank: 'i' }], cards: [] };
-  const { impl, calls } = jsonrpcMock({
-    list_boards: [{ id: 'board-0' }, { id: 'board-1' }],
-    get_board: (args: Record<string, unknown>) => (args.board_id === 'board-1' ? board : other),
+  const { client, sent } = fakeClient({
+    listBoards: [{ id: 'board-0' }, { id: 'board-1' }],
+    getBoard: (args: Record<string, unknown>) => (args.boardId === 'board-1' ? board : other),
   });
-  const result = await withFetch(impl, () => moveList(cfg, target, { list_id: 'doing', position: 'top' }));
-  assert.deepEqual(calls[0], { method: 'list_boards', args: { include_archived: true }, contextId: 'ctx-1' });
-  const last = calls[calls.length - 1];
-  assert.equal(last.method, 'move_list');
+  const result = await moveList(client, target, { list_id: 'doing', position: 'top' });
+  assert.deepEqual(sent[0], { kind: 'view', app: 'app-1', method: 'listBoards', args: { includeArchived: true } });
+  const last = sent[sent.length - 1]!;
+  assert.equal(last.kind, 'call');
+  assert.equal(last.method, 'moveList');
   const rank = last.args.rank as string;
   assert.ok(rank < 'i', `rank ${rank} not before todo(i)`);
-  assert.deepEqual(last.args, { list_id: 'doing', rank });
+  assert.deepEqual(last.args, { listId: 'doing', rank });
   assert.deepEqual(result, { list_id: 'doing', rank });
 });
 
-test('moveList with after: naming a list on another board rejects without sending move_list', async () => {
-  const { impl, calls } = jsonrpcMock({ list_boards: [{ id: 'board-1' }], get_board: board });
+test('moveList with after: naming a list on another board rejects without calling moveList', async () => {
+  const { client, sent } = fakeClient({ listBoards: [{ id: 'board-1' }], getBoard: board });
   await assert.rejects(
-    () => withFetch(impl, () => moveList(cfg, target, { list_id: 'doing', position: 'after:x' })),
+    moveList(client, target, { list_id: 'doing', position: 'after:x' }),
     /not another list on the same board/,
   );
-  assert.ok(!calls.some((c) => c.method === 'move_list'));
+  assert.ok(!sent.some((s) => s.method === 'moveList'));
 });
 
-test('setCard with only archived sends exactly one set_card_archived call, then reads the card', async () => {
-  const { impl, calls } = jsonrpcMock({ get_card: { card: { id: 'c' } } });
-  await withFetch(impl, () => setCard(cfg, target, { card_id: 'c', archived: true }));
-  const writes = calls.filter((c) => c.method !== 'get_card');
-  assert.deepEqual(writes.map((c) => [c.method, c.args]), [['set_card_archived', { card_id: 'c', archived: true }]]);
-});
-
-test('setCard sends null to clear assignee and due_at, and skips omitted fields', async () => {
-  const { impl, calls } = jsonrpcMock({ get_card: { card: { id: 'c' } } });
-  await withFetch(impl, () => setCard(cfg, target, { card_id: 'c', title: 'New', assignee: null, due_at: null }));
+test('setCard with only archived calls exactly setCardArchived, then views the card', async () => {
+  const { client, sent } = fakeClient({ getCard: { card: { id: 'c' } } });
+  await setCard(client, target, { card_id: 'c', archived: true });
   assert.deepEqual(
-    calls.map((c) => [c.method, c.args]),
+    sent.map((s) => [s.kind, s.method, s.args]),
     [
-      ['set_card_title', { card_id: 'c', title: 'New' }],
-      ['set_card_assignee', { card_id: 'c', assignee: null }],
-      ['set_card_due', { card_id: 'c', due_at: null }],
-      ['get_card', { card_id: 'c' }],
+      ['call', 'setCardArchived', { cardId: 'c', archived: true }],
+      ['view', 'getCard', { cardId: 'c' }],
     ],
   );
 });
 
-test('listFolders maps namespace folders to name + context_id', () => {
-  assert.deepEqual(listFolders([{ contextId: 'ctx-1', name: 'marketing' }]), [
-    { name: 'marketing', context_id: 'ctx-1' },
-  ]);
+test('setCard sends null to clear assignee and dueAt, the due date as a string, and skips omitted fields', async () => {
+  const { client, sent } = fakeClient({ getCard: { card: { id: 'c' } } });
+  await setCard(client, target, { card_id: 'c', title: 'New', assignee: null, due_at: null });
+  await setCard(client, target, { card_id: 'c', description: '', due_at: 5 });
+  assert.deepEqual(
+    sent.map((s) => [s.method, s.args]),
+    [
+      ['setCardTitle', { cardId: 'c', title: 'New' }],
+      ['setCardAssignee', { cardId: 'c', assignee: null }],
+      ['setCardDue', { cardId: 'c', dueAt: null }],
+      ['getCard', { cardId: 'c' }],
+      ['setCardDescription', { cardId: 'c', description: '' }],
+      ['setCardDue', { cardId: 'c', dueAt: '5' }],
+      ['getCard', { cardId: 'c' }],
+    ],
+  );
+});
+
+test('listFolders maps workspace folders to name + app_id', () => {
+  assert.deepEqual(listFolders([{ appId: 'app-1', name: 'marketing' }]), [{ name: 'marketing', app_id: 'app-1' }]);
 });
 
 // ---- addFolder (add_folder tool) ----
 
-const nsCfg: Config = { nodeUrl: 'http://localhost:2428', namespaceRaw: 'my-team', serviceName: 'board' };
-
-/** A mock fetch covering add_folder's full call graph; `existingContexts` seeds the duplicate check. */
-function addFolderFetch(
-  existingContexts: Array<{ contextId: string; name?: string }> = [],
-  opts: { aliasFails?: boolean } = {},
-): { impl: typeof fetch; calls: string[]; createBody: () => unknown } {
-  const calls: string[] = [];
-  let createBody: unknown;
-  const impl = (async (url: string | URL, init?: RequestInit) => {
-    const u = String(url);
-    calls.push(`${init?.method ?? 'GET'} ${u}`);
-    if (u.endsWith('/admin-api/namespaces')) {
-      return new Response(
-        JSON.stringify({ data: [{ namespaceId: 'ns-1', name: 'my-team', targetApplicationId: 'app-1' }] }),
-        { status: 200 },
-      );
-    }
-    if (u.includes('/contexts') && u.includes('/admin-api/groups/')) {
-      return new Response(JSON.stringify({ data: existingContexts }), { status: 200 });
-    }
-    if (u.includes('/alias/list/context')) {
-      return new Response(JSON.stringify({ data: { aliases: [] } }), { status: 200 });
-    }
-    if (u.endsWith('/admin-api/contexts') && init?.method === 'POST') {
-      createBody = JSON.parse(String(init.body));
-      return new Response(JSON.stringify({ data: { contextId: 'ctx-new', memberPublicKey: 'member-key' } }), {
-        status: 200,
-      });
-    }
-    if (u.endsWith('/admin-api/alias/create/context')) {
-      return opts.aliasFails
-        ? new Response('boom', { status: 500 })
-        : new Response(JSON.stringify({ data: {} }), { status: 200 });
-    }
-    throw new Error(`unexpected fetch: ${u}`);
-  }) as typeof fetch;
-  return { impl, calls, createBody: () => createBody };
-}
-
-test('addFolder creates a board context in the namespace, aliases it, and makes no app call', async () => {
-  const { impl, calls, createBody } = addFolderFetch();
-  const result = await withFetch(impl, () => addFolder(nsCfg, { name: ' marketing ' }));
-  assert.deepEqual(result, { contextId: 'ctx-new', name: 'marketing' });
-  assert.deepEqual(createBody(), {
-    applicationId: 'app-1',
-    groupId: 'ns-1',
-    serviceName: 'board',
-    name: 'marketing',
-    initializationParams: [],
-  });
-  assert.ok(calls.some((c) => c.endsWith('/admin-api/alias/create/context')));
-  assert.ok(!calls.some((c) => c.endsWith('/jsonrpc')));
+test('addFolder creates an instance of the package in the workspace org, named after the folder, and calls nothing', async () => {
+  const { client, sent, created } = fakeClient({}, [{ appId: 'a-1', name: 'design', org: 'org-1' }]);
+  const out = await addFolder(client, cfg, { name: ' marketing ' });
+  assert.deepEqual(out, { appId: 'app-new-1', name: 'marketing' });
+  assert.deepEqual(created, [{ name: 'marketing', package: 'com.calimero.mero-board', org: 'org-1' }]);
+  assert.equal(sent.length, 0);
 });
 
-test('addFolder rejects a duplicate folder name without calling createContext', async () => {
-  const { impl, calls } = addFolderFetch([{ contextId: 'ctx-1', name: 'marketing' }]);
-  await assert.rejects(() => withFetch(impl, () => addFolder(nsCfg, { name: 'marketing' })), /"marketing" already exists/);
-  assert.ok(!calls.some((c) => c.endsWith('/admin-api/contexts') && c.startsWith('POST')));
+test('addFolder creates from the dev bundle when BOARD_BUNDLE is set', async () => {
+  const { client, created } = fakeClient();
+  await addFolder(client, { ...cfg, source: 'bundle-hash' }, { name: 'marketing' });
+  assert.deepEqual(created, [{ name: 'marketing', bundle: 'bundle-hash', org: 'org-1' }]);
 });
 
-test('addFolder rejects when BOARD_NAMESPACE is unset (context-pin mode)', async () => {
-  let fetchCalled = false;
-  await assert.rejects(
-    () =>
-      withFetch(
-        (async () => {
-          fetchCalled = true;
-          throw new Error('should not be called');
-        }) as typeof fetch,
-        () => addFolder(cfg, { name: 'marketing' }),
-      ),
-    /BOARD_NAMESPACE/,
-  );
-  assert.equal(fetchCalled, false);
+test('addFolder rejects a duplicate folder name without creating anything', async () => {
+  const { client, created } = fakeClient({}, [{ appId: 'a-1', name: 'marketing', org: 'org-1' }]);
+  await assert.rejects(addFolder(client, cfg, { name: 'marketing' }), /"marketing" already exists/);
+  assert.equal(created.length, 0);
 });
 
-test('addFolder succeeds even when alias creation fails (best-effort)', async () => {
-  const { impl } = addFolderFetch([], { aliasFails: true });
-  const originalError = console.error;
-  const logged: string[] = [];
-  console.error = (msg: string) => void logged.push(msg);
-  try {
-    const result = await withFetch(impl, () => addFolder(nsCfg, { name: 'marketing' }));
-    assert.deepEqual(result, { contextId: 'ctx-new', name: 'marketing' });
-    assert.match(logged.join('\n'), /alias creation for "marketing" failed/);
-  } finally {
-    console.error = originalError;
-  }
+test('addFolder rejects when BOARD_WORKSPACE is unset (BOARD_APP pin mode)', async () => {
+  const { client, created } = fakeClient();
+  await assert.rejects(addFolder(client, pinnedCfg, { name: 'marketing' }), /BOARD_WORKSPACE/);
+  assert.equal(created.length, 0);
 });
 
 // ---- Server ----
@@ -384,203 +359,187 @@ const EXPECTED_TOOLS = [
   'delete_card',
 ];
 
-async function connectedClient(serverCfg: Config = cfg) {
-  const server = createServer(serverCfg);
+async function connected(serverCfg: Config, client: Client) {
+  const server = createServer(serverCfg, async () => client);
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await server.connect(serverTransport);
-  const client = new Client({ name: 'test', version: '0' });
-  await client.connect(clientTransport);
-  return client;
+  const mcp = new McpClient({ name: 'test', version: '0' });
+  await mcp.connect(clientTransport);
+  return mcp;
 }
 
-test('add_folder refreshes list_folders in pinned (BOARD_CONTEXT + BOARD_NAMESPACE) mode', async () => {
-  const contexts: Array<{ contextId: string; name?: string }> = [{ contextId: 'ctx-old', name: 'old' }];
-  let listings = 0;
-  const base = addFolderFetch(contexts).impl;
-  const impl = (async (url: string | URL, init?: RequestInit) => {
-    const u = String(url);
-    if (u.includes('/admin-api/groups/') && u.includes('/contexts')) listings++;
-    if (u.endsWith('/admin-api/contexts') && init?.method === 'POST') contexts.push({ contextId: 'ctx-new', name: 'fresh' });
-    return base(url, init);
-  }) as typeof fetch;
-  const client = await connectedClient({ ...nsCfg, contextRaw: 'ctx-pin' });
-  await withFetch(impl, async () => {
-    await client.callTool({ name: 'list_folders', arguments: {} });
-    await client.callTool({ name: 'list_folders', arguments: {} });
-    assert.equal(listings, 1, 'second list_folders is served from cache');
-    await client.callTool({ name: 'add_folder', arguments: { name: 'fresh' } });
-    const before = listings;
-    const res = await client.callTool({ name: 'list_folders', arguments: {} });
-    assert.equal(listings, before + 1, 'list_folders re-fetches after add_folder');
-    assert.match(JSON.stringify(res), /fresh/);
+const textOf = (r: unknown) => (r as { content: Array<{ text: string }> }).content[0]!.text;
+
+test('createServer builds without connecting (no client until a tool runs)', () => {
+  let connectedCount = 0;
+  const server = createServer(cfg, async () => {
+    connectedCount += 1;
+    return fakeClient().client;
   });
+  assert.ok(server);
+  assert.equal(connectedCount, 0);
 });
 
-test('createServer builds without resolving context (no network call)', () => {
-  let fetchCalled = false;
-  const original = globalThis.fetch;
-  globalThis.fetch = (async () => {
-    fetchCalled = true;
-    throw new Error('should not be called at construction time');
-  }) as typeof fetch;
-  try {
-    assert.ok(createServer(cfg));
-    assert.equal(fetchCalled, false);
-  } finally {
-    globalThis.fetch = original;
-  }
-});
-
-test('the server registers exactly the board tools', async () => {
-  const client = await connectedClient();
-  const { tools } = await client.listTools();
+test('the server registers exactly the board tools, each board tool taking folder', async () => {
+  const mcp = await connected(cfg, fakeClient().client);
+  const { tools } = await mcp.listTools();
   assert.deepEqual(tools.map((t) => t.name).sort(), [...EXPECTED_TOOLS].sort());
   for (const t of tools) {
     if (t.name === 'list_folders' || t.name === 'add_folder') continue;
     assert.ok(t.inputSchema.properties && 'folder' in t.inputSchema.properties, `${t.name} takes no folder`);
   }
-  await client.close();
+  await mcp.close();
 });
 
-test('pass-through tools drop folder and send the contract args (create_board passes rank null)', async () => {
-  // Pinned context: the resolver looks up the alias first.
-  const sent: SentCall[] = [];
-  const impl = (async (url: string | URL, init?: RequestInit) => {
-    const u = String(url);
-    if (u.includes('/alias/lookup/context/')) {
-      return new Response(JSON.stringify({ data: { value: 'ctx-1' } }), { status: 200 });
-    }
-    const { params } = JSON.parse(String(init?.body));
-    sent.push({ method: params.method, args: params.argsJson, contextId: params.contextId });
-    return new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, result: { output: 'board-9' } }), { status: 200 });
-  }) as typeof fetch;
-
-  await withFetch(impl, async () => {
-    const client = await connectedClient();
-    const created = await client.callTool({ name: 'create_board', arguments: { name: 'Q4' } });
-    assert.deepEqual(JSON.parse((created.content as Array<{ text: string }>)[0].text), { id: 'board-9' });
-    await client.callTool({ name: 'archive_board', arguments: { board_id: 'board-9', archived: true } });
-    await client.callTool({ name: 'set_checklist_item_done', arguments: { item_id: 'item-1', done: true } });
-    await client.close();
-  });
+test('pass-through tools drop folder and send camelCase contract args to the pinned app', async () => {
+  const { client, sent } = fakeClient({ createBoard: 'board-9', listBoards: [], getBoard: board, getCard: { card: {} } });
+  const mcp = await connected(pinnedCfg, client);
+  const created = await mcp.callTool({ name: 'create_board', arguments: { name: 'Q4' } });
+  assert.deepEqual(JSON.parse(textOf(created)), { id: 'board-9' });
+  await mcp.callTool({ name: 'archive_board', arguments: { board_id: 'board-9', archived: true } });
+  await mcp.callTool({ name: 'set_checklist_item_done', arguments: { item_id: 'item-1', done: true } });
+  await mcp.callTool({ name: 'list_boards', arguments: { folder: 'ignored' } });
+  await mcp.callTool({ name: 'get_board', arguments: { board_id: 'board-9' } });
+  await mcp.callTool({ name: 'get_card', arguments: { card_id: 'c-1' } });
+  await mcp.callTool({ name: 'rename_list', arguments: { list_id: 'l-1', name: 'Done' } });
+  await mcp.callTool({ name: 'add_label', arguments: { card_id: 'c-1', label: 'ui' } });
+  await mcp.callTool({ name: 'remove_label', arguments: { card_id: 'c-1', label: 'ui' } });
+  await mcp.close();
 
   assert.deepEqual(
-    sent.map((c) => [c.method, c.args]),
+    sent.map((s) => [s.kind, s.method, s.args]),
     [
-      ['create_board', { name: 'Q4', rank: null }],
-      ['set_board_archived', { board_id: 'board-9', archived: true }],
-      ['set_checklist_item_done', { item_id: 'item-1', done: true }],
+      ['call', 'createBoard', { name: 'Q4', rank: null }],
+      ['call', 'setBoardArchived', { boardId: 'board-9', archived: true }],
+      ['call', 'setChecklistItemDone', { itemId: 'item-1', done: true }],
+      ['view', 'listBoards', { includeArchived: false }],
+      ['view', 'getBoard', { boardId: 'board-9' }],
+      ['view', 'getCard', { cardId: 'c-1' }],
+      ['call', 'renameList', { listId: 'l-1', name: 'Done' }],
+      ['call', 'addLabel', { cardId: 'c-1', label: 'ui' }],
+      ['call', 'removeLabel', { cardId: 'c-1', label: 'ui' }],
     ],
   );
-  assert.ok(sent.every((c) => c.contextId === 'ctx-1'));
+  assert.ok(sent.every((s) => s.app === 'app-1'));
 });
 
-/**
- * A namespace whose folder list grows: `contexts` is the live list the node
- * answers; POST /admin-api/contexts appends to it, as the real node would.
- */
-function growingNamespaceFetch(contexts: Array<{ contextId: string; name: string }>) {
-  const listings = { count: 0 };
-  const sent: SentCall[] = [];
-  const impl = (async (url: string | URL, init?: RequestInit) => {
-    const u = String(url);
-    if (u.endsWith('/admin-api/namespaces')) {
-      return new Response(
-        JSON.stringify({ data: [{ namespaceId: 'ns-1', name: 'my-team', targetApplicationId: 'app-1' }] }),
-        { status: 200 },
-      );
-    }
-    if (u.includes('/admin-api/groups/') && u.endsWith('/contexts')) {
-      listings.count += 1;
-      return new Response(JSON.stringify({ data: [...contexts] }), { status: 200 });
-    }
-    if (u.includes('/alias/list/context')) return new Response(JSON.stringify({ data: {} }), { status: 200 });
-    if (u.endsWith('/admin-api/contexts') && init?.method === 'POST') {
-      const body = JSON.parse(String(init.body));
-      contexts.push({ contextId: 'ctx-new', name: body.name });
-      return new Response(JSON.stringify({ data: { contextId: 'ctx-new', memberPublicKey: 'member-key' } }), { status: 200 });
-    }
-    if (u.endsWith('/admin-api/alias/create/context')) return new Response(JSON.stringify({ data: {} }), { status: 200 });
-    if (u.endsWith('/jsonrpc')) {
-      const { params } = JSON.parse(String(init?.body));
-      sent.push({ method: params.method, args: params.argsJson, contextId: params.contextId });
-      return new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, result: { output: [] } }), { status: 200 });
-    }
-    throw new Error(`unexpected fetch: ${u}`);
-  }) as typeof fetch;
-  return { impl, listings, sent };
-}
-
-const textOf = (r: unknown) => ((r as { content: Array<{ text: string }> }).content)[0].text;
+test('the id-returning tools wrap the contract id; the writes answer ok', async () => {
+  const { client, sent } = fakeClient({ createList: 'list-1', addChecklistItem: 'item-1', addComment: 'comment-1', createCard: 'card-1' });
+  const mcp = await connected(pinnedCfg, client);
+  assert.deepEqual(JSON.parse(textOf(await mcp.callTool({ name: 'create_list', arguments: { board_id: 'b', name: 'Todo' } }))), { id: 'list-1' });
+  assert.deepEqual(JSON.parse(textOf(await mcp.callTool({ name: 'add_checklist_item', arguments: { card_id: 'c', text: 'x' } }))), { id: 'item-1' });
+  assert.deepEqual(JSON.parse(textOf(await mcp.callTool({ name: 'add_comment', arguments: { card_id: 'c', body: 'hi' } }))), { id: 'comment-1' });
+  assert.deepEqual(
+    JSON.parse(textOf(await mcp.callTool({ name: 'create_card', arguments: { board_id: 'b', list_id: 'l', title: 'T', due_at: 7 } }))),
+    { id: 'card-1' },
+  );
+  assert.deepEqual(JSON.parse(textOf(await mcp.callTool({ name: 'delete_card', arguments: { card_id: 'c' } }))), { ok: true });
+  assert.deepEqual(JSON.parse(textOf(await mcp.callTool({ name: 'delete_board', arguments: { board_id: 'b' } }))), { ok: true });
+  await mcp.close();
+  assert.deepEqual(
+    sent.map((s) => [s.method, s.args]),
+    [
+      ['createList', { boardId: 'b', name: 'Todo', rank: null }],
+      ['addChecklistItem', { cardId: 'c', text: 'x', rank: null }],
+      ['addComment', { cardId: 'c', body: 'hi' }],
+      [
+        'createCard',
+        { boardId: 'b', listId: 'l', title: 'T', description: null, assignee: null, dueAt: '7', labels: [], rank: null },
+      ],
+      ['deleteCard', { cardId: 'c' }],
+      ['deleteBoard', { boardId: 'b' }],
+    ],
+  );
+});
 
 test('after add_folder, list_folders and folder=<new> see the new folder without a restart', async () => {
-  const { impl, sent } = growingNamespaceFetch([{ contextId: 'ctx-1', name: 'frontend' }]);
-  await withFetch(impl, async () => {
-    const client = await connectedClient(nsCfg);
-    // Warm both caches with the one-folder listing.
-    assert.deepEqual(JSON.parse(textOf(await client.callTool({ name: 'list_folders', arguments: {} }))), [
-      { name: 'frontend', context_id: 'ctx-1' },
-    ]);
-    await client.callTool({ name: 'list_boards', arguments: { folder: 'frontend' } });
+  const { client, sent } = fakeClient({ listBoards: [] }, [{ appId: 'app-1', name: 'frontend', org: 'org-1' }]);
+  const mcp = await connected(cfg, client);
+  // Warm both caches with the one-folder listing.
+  assert.deepEqual(JSON.parse(textOf(await mcp.callTool({ name: 'list_folders', arguments: {} }))), [
+    { name: 'frontend', app_id: 'app-1' },
+  ]);
+  await mcp.callTool({ name: 'list_boards', arguments: { folder: 'frontend' } });
 
-    const added = await client.callTool({ name: 'add_folder', arguments: { name: 'marketing' } });
-    assert.equal(added.isError, undefined, textOf(added));
+  const added = await mcp.callTool({ name: 'add_folder', arguments: { name: 'marketing' } });
+  assert.equal(added.isError, undefined, textOf(added));
+  assert.deepEqual(JSON.parse(textOf(added)), { appId: 'app-new-1', name: 'marketing' });
 
-    assert.deepEqual(JSON.parse(textOf(await client.callTool({ name: 'list_folders', arguments: {} }))), [
-      { name: 'frontend', context_id: 'ctx-1' },
-      { name: 'marketing', context_id: 'ctx-new' },
-    ]);
-    const boards = await client.callTool({ name: 'list_boards', arguments: { folder: 'marketing' } });
-    assert.equal(boards.isError, undefined, textOf(boards));
-    await client.close();
-  });
+  assert.deepEqual(JSON.parse(textOf(await mcp.callTool({ name: 'list_folders', arguments: {} }))), [
+    { name: 'frontend', app_id: 'app-1' },
+    { name: 'marketing', app_id: 'app-new-1' },
+  ]);
+  const boards = await mcp.callTool({ name: 'list_boards', arguments: { folder: 'marketing' } });
+  assert.equal(boards.isError, undefined, textOf(boards));
+  await mcp.close();
   assert.deepEqual(
-    sent.map((c) => c.contextId),
-    ['ctx-1', 'ctx-new'],
+    sent.map((s) => s.app),
+    ['app-1', 'app-new-1'],
   );
+});
+
+test('list_folders is cached, and add_folder refreshes it even with BOARD_APP pinning the tools', async () => {
+  const { client, counts } = fakeClient({}, [{ appId: 'app-old', name: 'old', org: 'org-1' }]);
+  const mcp = await connected({ ...cfg, appRaw: 'app-pin' }, client);
+  await mcp.callTool({ name: 'list_folders', arguments: {} });
+  await mcp.callTool({ name: 'list_folders', arguments: {} });
+  assert.equal(counts.list, 1, 'second list_folders is served from cache');
+  await mcp.callTool({ name: 'add_folder', arguments: { name: 'fresh' } });
+  const before = counts.list;
+  const res = await mcp.callTool({ name: 'list_folders', arguments: {} });
+  assert.equal(counts.list, before + 1, 'list_folders re-fetches after add_folder');
+  assert.match(textOf(res), /fresh/);
+  await mcp.close();
 });
 
 test('a folder added elsewhere (e.g. in the app) resolves after one re-list on the miss', async () => {
-  const contexts = [{ contextId: 'ctx-1', name: 'frontend' }];
-  const { impl, listings, sent } = growingNamespaceFetch(contexts);
-  await withFetch(impl, async () => {
-    const client = await connectedClient(nsCfg);
-    await client.callTool({ name: 'list_boards', arguments: { folder: 'frontend' } });
-    assert.equal(listings.count, 1);
-    contexts.push({ contextId: 'ctx-ui', name: 'design' });
-    const boards = await client.callTool({ name: 'list_boards', arguments: { folder: 'design' } });
-    assert.equal(boards.isError, undefined, textOf(boards));
-    assert.equal(listings.count, 2, 'exactly one fresh listing on the miss');
-    const missing = await client.callTool({ name: 'list_boards', arguments: { folder: 'nope' } });
-    assert.equal(missing.isError, true);
-    assert.match(textOf(missing), /Folder "nope" not found/);
-    assert.equal(listings.count, 3, 'a real miss re-lists once, then reports');
-    await client.close();
-  });
-  assert.deepEqual(sent.map((c) => c.contextId), ['ctx-1', 'ctx-ui']);
+  const apps: App[] = [{ appId: 'app-1', name: 'frontend', org: 'org-1' }];
+  const { client, counts, sent } = fakeClient({ listBoards: [] }, apps);
+  const mcp = await connected(cfg, client);
+  await mcp.callTool({ name: 'list_boards', arguments: { folder: 'frontend' } });
+  assert.equal(counts.list, 1);
+  apps.push({ appId: 'app-ui', name: 'design', org: 'org-1' });
+  const boards = await mcp.callTool({ name: 'list_boards', arguments: { folder: 'design' } });
+  assert.equal(boards.isError, undefined, textOf(boards));
+  assert.equal(counts.list, 2, 'exactly one fresh listing on the miss');
+  const missing = await mcp.callTool({ name: 'list_boards', arguments: { folder: 'nope' } });
+  assert.equal(missing.isError, true);
+  assert.match(textOf(missing), /Folder "nope" not found/);
+  assert.equal(counts.list, 3, 'a real miss re-lists once, then reports');
+  await mcp.close();
+  assert.deepEqual(sent.map((s) => s.app), ['app-1', 'app-ui']);
 });
 
-test('a guest error in the rc.81+ text shape reaches the agent as the contract message', async () => {
-  const impl = (async (url: string | URL) => {
-    const u = String(url);
-    if (u.includes('/alias/lookup/context/')) return new Response(JSON.stringify({ data: { value: 'ctx-1' } }), { status: 200 });
-    return new Response(
-      JSON.stringify({
-        jsonrpc: '2.0',
-        id: 1,
-        error: {
-          type: 'FunctionCallError',
-          data: 'the method call returned an error: {"data":"list still holds cards; move or archive them first","kind":"Invalid"}',
-        },
-      }),
-      { status: 200 },
-    );
-  }) as typeof fetch;
-  await withFetch(impl, async () => {
-    const client = await connectedClient();
-    const res = await client.callTool({ name: 'delete_list', arguments: { list_id: 'list-1' } });
-    assert.equal(res.isError, true);
-    assert.equal(textOf(res), 'Error: Invalid: list still holds cards; move or archive them first');
-    await client.close();
+test('a contract refusal reaches the agent as its code and message', async () => {
+  const { client } = fakeClient({
+    deleteList: new AppError('app error', {
+      code: 'Invalid',
+      fields: { message: 'list still holds cards; move or archive them first' },
+    }),
   });
+  const mcp = await connected(pinnedCfg, client);
+  const res = await mcp.callTool({ name: 'delete_list', arguments: { list_id: 'list-1' } });
+  assert.equal(res.isError, true);
+  assert.equal(textOf(res), 'Error: Invalid {"message":"list still holds cards; move or archive them first"}');
+  await mcp.close();
+});
+
+test('a failed connection is retried on the next tool call', async () => {
+  let attempts = 0;
+  const { client } = fakeClient({ listBoards: [] });
+  const server = createServer(pinnedCfg, async () => {
+    attempts += 1;
+    if (attempts === 1) throw new Error('no node answered');
+    return client;
+  });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  await server.connect(serverTransport);
+  const mcp = new McpClient({ name: 'test', version: '0' });
+  await mcp.connect(clientTransport);
+  const first = await mcp.callTool({ name: 'list_boards', arguments: {} });
+  assert.equal(first.isError, true);
+  assert.match(textOf(first), /no node answered/);
+  const second = await mcp.callTool({ name: 'list_boards', arguments: {} });
+  assert.equal(second.isError, undefined, textOf(second));
+  await mcp.close();
 });

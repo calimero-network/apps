@@ -24,6 +24,7 @@ apps/*/app/dist/
 apps/*/app/dist-types/
 apps/*/extension/dist/
 apps/*/extension/dist-types/
+apps/*/mcp/dist/
 apps/*/extension/*.zip
 *.tsbuildinfo
 

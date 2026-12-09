@@ -6,23 +6,25 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { loadConfig, type Config } from './config.ts';
 import {
   callMethod,
-  createContext,
-  createContextAlias,
+  connect,
   createFolderLister,
   createTargetResolver,
-  listNamespaceFolders,
-  resolveNamespaceApp,
-  type NamespaceFolder,
+  describe,
+  findWorkspace,
+  listWorkspaceFolders,
+  viewMethod,
+  type Client,
   type ResolvedTarget,
-} from './rpc.ts';
+  type WorkspaceFolder,
+} from './node.ts';
 import { resolveRank, positionSchemaDescription, type Position, type Ranked } from './position.ts';
 
-// A folder (context alias) to target within the namespace; defaults to
-// BOARD_FOLDER, else the namespace's only folder.
+// A folder (by name) to target within the workspace; defaults to
+// BOARD_FOLDER, else the workspace's only folder.
 const folderParam = z
   .string()
   .optional()
-  .describe("Folder (context alias) to target; defaults to BOARD_FOLDER or the namespace's only folder.");
+  .describe("Folder (by name) to target; defaults to BOARD_FOLDER or the workspace's only folder.");
 
 const POSITION_RE = /^(top|bottom|after:.+)$/;
 const POSITION_MSG = "position must be 'top', 'bottom' or 'after:<id>'";
@@ -99,69 +101,104 @@ export const shapes = {
 
 type Args<K extends keyof typeof shapes> = z.infer<z.ZodObject<(typeof shapes)[K]>>;
 
+/** The contract's answers this server reads (camelCase; 64-bit integers as decimal strings). */
+interface WireCard {
+  id: string;
+  boardId: string;
+  listId: string;
+  rank: string;
+}
 interface BoardDetail {
   board: { id: string };
   lists: Array<{ id: string; rank: string }>;
-  cards: Ranked[];
+  cards: WireCard[];
 }
 interface CardDetail {
-  card: Ranked & { board_id: string };
+  card: WireCard;
 }
 
-// ---- Tool request shaping - unit-tested against a mocked fetch ----
+/** A u64 on the wire is a decimal string; the tools take unix milliseconds as a number. */
+function u64(value: number | null | undefined): string | null {
+  return value === undefined || value === null ? null : String(value);
+}
 
-export function createCard(cfg: Config, target: ResolvedTarget, args: Args<'createCard'>) {
-  return callMethod<string>(cfg, target, 'create_card', {
-    board_id: args.board_id,
-    list_id: args.list_id,
+/** `board_id` -> `boardId`: the tools take snake_case, the contract camelCase. */
+export function camelArgs(args: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(args)) {
+    if (k === 'folder') continue;
+    out[k.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase())] = v;
+  }
+  return out;
+}
+
+/** The board's cards as position.ts ranks them. */
+function ranked(cards: WireCard[]): Ranked[] {
+  return cards.map((c) => ({ id: c.id, list_id: c.listId, rank: c.rank }));
+}
+
+// ---- The tools' work, against a client and a resolved folder ----
+
+export function createCard(client: Client, target: ResolvedTarget, args: Args<'createCard'>) {
+  return callMethod<string>(client, target, 'createCard', {
+    boardId: args.board_id,
+    listId: args.list_id,
     title: args.title,
     description: args.description ?? null,
     assignee: args.assignee ?? null,
-    due_at: args.due_at ?? null,
+    dueAt: u64(args.due_at),
     labels: args.labels,
     rank: null,
   });
 }
 
-export function listCards(cfg: Config, target: ResolvedTarget, args: Args<'listCards'>) {
-  return callMethod(cfg, target, 'list_cards', {
-    board_id: args.board_id ?? null,
-    list_id: args.list_id ?? null,
+export function listCards(client: Client, target: ResolvedTarget, args: Args<'listCards'>) {
+  return viewMethod(client, target, 'listCards', {
+    boardId: args.board_id ?? null,
+    listId: args.list_id ?? null,
     assignee: args.assignee ?? null,
     label: args.label ?? null,
-    include_archived: args.include_archived,
+    includeArchived: args.include_archived,
   });
 }
 
-function getBoardDetail(cfg: Config, target: ResolvedTarget, boardId: string): Promise<BoardDetail> {
-  return callMethod<BoardDetail>(cfg, target, 'get_board', { board_id: boardId });
+function getBoardDetail(client: Client, target: ResolvedTarget, boardId: string): Promise<BoardDetail> {
+  return viewMethod<BoardDetail>(client, target, 'getBoard', { boardId });
 }
 
 /** Moves a card to `list_id` at `position`, computing the rank from the board's current cards. */
-export async function moveCard(cfg: Config, target: ResolvedTarget, args: Pick<Args<'moveCard'>, 'card_id' | 'list_id' | 'position'>) {
-  const { card } = await callMethod<CardDetail>(cfg, target, 'get_card', { card_id: args.card_id });
-  const board = await getBoardDetail(cfg, target, card.board_id);
+export async function moveCard(
+  client: Client,
+  target: ResolvedTarget,
+  args: Pick<Args<'moveCard'>, 'card_id' | 'list_id' | 'position'>,
+) {
+  const { card } = await viewMethod<CardDetail>(client, target, 'getCard', { cardId: args.card_id });
+  const board = await getBoardDetail(client, target, card.boardId);
   if (!board.lists.some((l) => l.id === args.list_id)) {
-    throw new Error(`list ${args.list_id} is not on the card's board ${card.board_id}`);
+    throw new Error(`list ${args.list_id} is not on the card's board ${card.boardId}`);
   }
-  const rank = resolveRank(board.cards, args.list_id, args.position as Position, args.card_id);
-  await callMethod(cfg, target, 'move_card', { card_id: args.card_id, list_id: args.list_id, rank });
+  const rank = resolveRank(ranked(board.cards), args.list_id, args.position as Position, args.card_id);
+  await callMethod(client, target, 'moveCard', { cardId: args.card_id, listId: args.list_id, rank });
   return { card_id: args.card_id, list_id: args.list_id, rank };
 }
 
 /** The board a list belongs to: scans every board in the folder (fine at folder scale). */
-async function boardOfList(cfg: Config, target: ResolvedTarget, listId: string): Promise<BoardDetail> {
-  const boards = await callMethod<Array<{ id: string }>>(cfg, target, 'list_boards', { include_archived: true });
+async function boardOfList(client: Client, target: ResolvedTarget, listId: string): Promise<BoardDetail> {
+  const boards = await viewMethod<Array<{ id: string }>>(client, target, 'listBoards', { includeArchived: true });
   for (const b of boards) {
-    const detail = await getBoardDetail(cfg, target, b.id);
+    const detail = await getBoardDetail(client, target, b.id);
     if (detail.lists.some((l) => l.id === listId)) return detail;
   }
   throw new Error(`list ${listId} not found in this folder`);
 }
 
 /** Moves a list among its board's lists at `position`. */
-export async function moveList(cfg: Config, target: ResolvedTarget, args: Pick<Args<'moveList'>, 'list_id' | 'position'>) {
-  const { lists } = await boardOfList(cfg, target, args.list_id);
+export async function moveList(
+  client: Client,
+  target: ResolvedTarget,
+  args: Pick<Args<'moveList'>, 'list_id' | 'position'>,
+) {
+  const { lists } = await boardOfList(client, target, args.list_id);
   if (args.position.startsWith('after:')) {
     const afterId = args.position.slice('after:'.length);
     if (afterId === args.list_id || !lists.some((l) => l.id === afterId)) {
@@ -170,63 +207,46 @@ export async function moveList(cfg: Config, target: ResolvedTarget, args: Pick<A
   }
   const asRanked: Ranked[] = lists.map((l) => ({ id: l.id, list_id: 'board', rank: l.rank }));
   const rank = resolveRank(asRanked, 'board', args.position as Position, args.list_id);
-  await callMethod(cfg, target, 'move_list', { list_id: args.list_id, rank });
+  await callMethod(client, target, 'moveList', { listId: args.list_id, rank });
   return { list_id: args.list_id, rank };
 }
 
 /** Applies each provided field with its own setter; `null` clears assignee/due_at, omission leaves them. */
-export async function setCard(cfg: Config, target: ResolvedTarget, args: Omit<Args<'setCard'>, 'folder'>) {
-  const id = args.card_id;
-  if (args.title !== undefined) await callMethod(cfg, target, 'set_card_title', { card_id: id, title: args.title });
+export async function setCard(client: Client, target: ResolvedTarget, args: Omit<Args<'setCard'>, 'folder'>) {
+  const cardId = args.card_id;
+  if (args.title !== undefined) await callMethod(client, target, 'setCardTitle', { cardId, title: args.title });
   if (args.description !== undefined) {
-    await callMethod(cfg, target, 'set_card_description', { card_id: id, description: args.description });
+    await callMethod(client, target, 'setCardDescription', { cardId, description: args.description });
   }
   if (args.assignee !== undefined) {
-    await callMethod(cfg, target, 'set_card_assignee', { card_id: id, assignee: args.assignee });
+    await callMethod(client, target, 'setCardAssignee', { cardId, assignee: args.assignee });
   }
-  if (args.due_at !== undefined) await callMethod(cfg, target, 'set_card_due', { card_id: id, due_at: args.due_at });
+  if (args.due_at !== undefined) await callMethod(client, target, 'setCardDue', { cardId, dueAt: u64(args.due_at) });
   if (args.archived !== undefined) {
-    await callMethod(cfg, target, 'set_card_archived', { card_id: id, archived: args.archived });
+    await callMethod(client, target, 'setCardArchived', { cardId, archived: args.archived });
   }
-  return callMethod(cfg, target, 'get_card', { card_id: id });
+  return viewMethod(client, target, 'getCard', { cardId });
 }
 
-/** Lists the folders (aliased contexts) in the namespace. */
-export function listFolders(folders: NamespaceFolder[]): Array<{ name: string; context_id: string }> {
-  return folders.map((f) => ({ name: f.name, context_id: f.contextId }));
+/** The workspace's folders, each with its name and app instance id. */
+export function listFolders(folders: WorkspaceFolder[]): Array<{ name: string; app_id: string }> {
+  return folders.map((f) => ({ name: f.name, app_id: f.appId }));
 }
 
-/** Adds a folder: creates a `board` context in the namespace and aliases it by name. */
-export async function addFolder(cfg: Config, args: Args<'addFolder'>): Promise<{ contextId: string; name: string }> {
-  if (!cfg.namespaceRaw) {
-    throw new Error(
-      'add_folder requires BOARD_NAMESPACE (BOARD_CONTEXT pins a single context directly with no namespace to create a folder in).',
-    );
+/** Adds a folder: an instance of this app in the workspace's organization, named `name`. Mirrors the app's add-folder. */
+export async function addFolder(client: Client, cfg: Config, args: Args<'addFolder'>): Promise<{ appId: string; name: string }> {
+  if (!cfg.workspaceRaw) {
+    throw new Error('add_folder requires BOARD_WORKSPACE (BOARD_APP pins one folder, with no workspace to add to).');
   }
   const name = args.name.trim();
-  const { namespaceId, applicationId } = await resolveNamespaceApp(cfg);
-  const existing = await listNamespaceFolders(cfg, namespaceId);
+  const org = await findWorkspace(client, cfg);
+  const existing = await listWorkspaceFolders(client, cfg, org.orgId);
   if (existing.some((f) => f.name === name)) {
     throw new Error(`Folder "${name}" already exists.`);
   }
-
-  const { contextId } = await createContext(cfg, {
-    applicationId,
-    groupId: namespaceId,
-    serviceName: cfg.serviceName,
-    name,
-  });
-
-  try {
-    await createContextAlias(cfg, name, contextId);
-  } catch (err) {
-    // stderr only - stdout is reserved for the MCP protocol stream.
-    console.error(
-      `[board-mcp] alias creation for "${name}" failed (${err instanceof Error ? err.message : String(err)}); folder created without an alias.`,
-    );
-  }
-
-  return { contextId, name };
+  const source = typeof cfg.source === 'string' ? { bundle: cfg.source } : cfg.source;
+  const { appId } = await client.apps.create({ name, ...source, org: org.orgId });
+  return { appId, name };
 }
 
 // ---- MCP result helpers ----
@@ -237,25 +257,26 @@ function textResult(data: unknown) {
 }
 
 function errorResult(err: unknown) {
-  const message = err instanceof Error ? err.message : String(err);
-  return { content: [{ type: 'text' as const, text: `Error: ${message}` }], isError: true };
-}
-
-/** Drops the MCP-only `folder` param so the rest can be sent to the contract as-is. */
-function contractArgs<T extends { folder?: string }>(args: T): Omit<T, 'folder'> {
-  const { folder: _folder, ...rest } = args;
-  return rest;
+  return { content: [{ type: 'text' as const, text: `Error: ${describe(err)}` }], isError: true };
 }
 
 // ---- Server wiring ----
 
-export function createServer(cfg: Config = loadConfig()): McpServer {
+export function createServer(cfg: Config = loadConfig(), getClient?: () => Promise<Client>): McpServer {
   const server = new McpServer({ name: 'board-mcp', version: '0.1.0' });
 
-  // Resolved per folder and reused across every tool call in the process's lifetime.
+  // One client per process, connected (and its node attested) on first use.
+  let clientCached: Promise<Client> | null = null;
+  const client =
+    getClient ??
+    (() =>
+      (clientCached ??= connect(cfg).catch((err) => {
+        clientCached = null;
+        throw err;
+      })));
   // One folder cache, shared by the resolver and list_folders, so add_folder
   // can invalidate both at once.
-  const listFoldersCache = createFolderLister(cfg);
+  const listFoldersCache = createFolderLister(cfg, client);
   const target = createTargetResolver(cfg, listFoldersCache);
 
   /** Registers a tool whose handler result is returned as JSON text, errors as an MCP error result. */
@@ -277,17 +298,19 @@ export function createServer(cfg: Config = loadConfig()): McpServer {
     });
   }
 
-  /** A tool that forwards its args (minus `folder`) to one contract method. */
+  /** A tool that forwards its args (minus `folder`, camelCased) to one contract method. */
   function passThrough<K extends keyof typeof shapes>(
     name: string,
     description: string,
     key: K,
     method: string,
+    kind: 'call' | 'view',
     wrap?: (out: unknown, args: Args<K>) => unknown,
   ) {
     tool(name, description, key, async (args) => {
       const a = args as Args<K> & { folder?: string };
-      const out = await callMethod(cfg, await target(a.folder), method, contractArgs(a) as Record<string, unknown>);
+      const send = kind === 'view' ? viewMethod : callMethod;
+      const out = await send(await client(), await target(a.folder), method, camelArgs(a as Record<string, unknown>));
       return wrap ? wrap(out, args) : out;
     });
   }
@@ -296,88 +319,114 @@ export function createServer(cfg: Config = loadConfig()): McpServer {
   const asId = (out: unknown) => ({ id: out });
 
   // Folders
-  tool('list_folders', 'List the folders (aliased contexts) in BOARD_NAMESPACE, each with its name and context id.', 'listFolders', async () =>
-    listFolders(await listFoldersCache()),
+  tool(
+    'list_folders',
+    'List the folders in BOARD_WORKSPACE (instances of mero-board in its organization), each with its name and app id.',
+    'listFolders',
+    async () => listFolders(await listFoldersCache()),
   );
   tool(
     'add_folder',
-    'Create a folder: a new board context in BOARD_NAMESPACE, aliased by name. Returns its context id. Requires BOARD_NAMESPACE.',
+    'Create a folder: a new instance of mero-board in BOARD_WORKSPACE, named by `name`. Returns its app id. Requires BOARD_WORKSPACE.',
     'addFolder',
     async (args) => {
-      const created = await addFolder(cfg, args);
+      const created = await addFolder(await client(), cfg, args);
       // The new folder must show in list_folders and resolve as folder=<name> now.
       target.invalidate();
-      // Pinned mode's resolver does not touch the folder lister, so clear it too.
       listFoldersCache.invalidate();
       return created;
     },
   );
 
   // Boards
-  passThrough('list_boards', "List the folder's boards by rank; archived ones only with include_archived.", 'listBoards', 'list_boards');
+  passThrough('list_boards', "List the folder's boards by rank; archived ones only with include_archived.", 'listBoards', 'listBoards', 'view');
   tool('create_board', 'Create a board (appended last) and return its id. Add columns with create_list.', 'createBoard', async (args) =>
-    asId(await callMethod(cfg, await target(args.folder), 'create_board', { name: args.name, rank: null })),
+    asId(await callMethod(await client(), await target(args.folder), 'createBoard', { name: args.name, rank: null })),
   );
-  passThrough('rename_board', 'Rename a board.', 'renameBoard', 'rename_board', ok);
-  passThrough('archive_board', 'Archive (archived: true) or restore (false) a board.', 'archiveBoard', 'set_board_archived', ok);
+  passThrough('rename_board', 'Rename a board.', 'renameBoard', 'renameBoard', 'call', ok);
+  passThrough('archive_board', 'Archive (archived: true) or restore (false) a board.', 'archiveBoard', 'setBoardArchived', 'call', ok);
   passThrough(
     'delete_board',
-    "Delete a board with its lists, every card's shared data, and the caller's own comments; other members' cards and comments become unreachable. Creator only.",
+    'Delete a board with its lists and every card on it, with their checklists, labels and comments. Creator only.',
     'deleteBoard',
-    'delete_board',
+    'deleteBoard',
+    'call',
     ok,
   );
   passThrough(
     'get_board',
-    'Get a board with its lists and every card, both by rank. Archived cards are included with archived: true; skip them for the board view. Group cards by list_id for columns.',
+    'Get a board with its lists and every card, both by rank. Archived cards are included with archived: true; skip them for the board view. Group cards by listId for columns.',
     'getBoard',
-    'get_board',
+    'getBoard',
+    'view',
   );
 
   // Lists
   tool('create_list', 'Add a list (column) at the end of a board and return its id.', 'createList', async (args) =>
-    asId(await callMethod(cfg, await target(args.folder), 'create_list', { board_id: args.board_id, name: args.name, rank: null })),
+    asId(
+      await callMethod(await client(), await target(args.folder), 'createList', {
+        boardId: args.board_id,
+        name: args.name,
+        rank: null,
+      }),
+    ),
   );
-  passThrough('rename_list', 'Rename a list.', 'renameList', 'rename_list', ok);
+  passThrough('rename_list', 'Rename a list.', 'renameList', 'renameList', 'call', ok);
   tool('move_list', "Reorder a list on its board: 'top', 'bottom', or 'after:<list id>'.", 'moveList', async (args) =>
-    moveList(cfg, await target(args.folder), args),
+    moveList(await client(), await target(args.folder), args),
   );
-  passThrough('delete_list', 'Delete a list. Fails while it holds unarchived cards: move or archive them first.', 'deleteList', 'delete_list', ok);
+  passThrough('delete_list', 'Delete a list. Fails while it holds unarchived cards: move or archive them first.', 'deleteList', 'deleteList', 'call', ok);
 
   // Cards
   tool(
     'create_card',
     'Create a card at the bottom of a list (the list must be on board_id) and return its id. due_at is unix milliseconds.',
     'createCard',
-    async (args) => asId(await createCard(cfg, await target(args.folder), args)),
+    async (args) => asId(await createCard(await client(), await target(args.folder), args)),
   );
   tool(
     'list_cards',
     'Find cards by exact board_id, list_id, assignee and label (all optional); sorted by board then rank.',
     'listCards',
-    async (args) => listCards(cfg, await target(args.folder), args),
+    async (args) => listCards(await client(), await target(args.folder), args),
   );
-  passThrough('get_card', 'Get a card with its checklist and comments.', 'getCard', 'get_card');
+  passThrough('get_card', 'Get a card with its checklist and comments.', 'getCard', 'getCard', 'view');
   tool(
     'move_card',
     "Move a card to a list on the same board at 'top', 'bottom', or 'after:<card id>'. A card stays on its board; moving across boards is not supported.",
     'moveCard',
-    async (args) => moveCard(cfg, await target(args.folder), args),
+    async (args) => moveCard(await client(), await target(args.folder), args),
   );
   tool(
     'set_card',
     'Edit a card: set any of title, description, assignee, due_at, archived. Omitted fields are left unchanged; null clears assignee or due_at. Returns the updated card.',
     'setCard',
-    async (args) => setCard(cfg, await target(args.folder), contractArgs(args)),
+    async (args) => {
+      const { folder, ...rest } = args;
+      return setCard(await client(), await target(folder), rest);
+    },
   );
-  passThrough('add_label', 'Add a label to a card (adding twice keeps one).', 'addLabel', 'add_label', ok);
-  passThrough('remove_label', 'Remove a label from a card (removing a missing label succeeds).', 'removeLabel', 'remove_label', ok);
+  passThrough('add_label', 'Add a label to a card (adding twice keeps one).', 'addLabel', 'addLabel', 'call', ok);
+  passThrough('remove_label', 'Remove a label from a card (removing a missing label succeeds).', 'removeLabel', 'removeLabel', 'call', ok);
   tool('add_checklist_item', "Append a checklist item to a card and return the item's id.", 'addChecklistItem', async (args) =>
-    asId(await callMethod(cfg, await target(args.folder), 'add_checklist_item', { card_id: args.card_id, text: args.text, rank: null })),
+    asId(
+      await callMethod(await client(), await target(args.folder), 'addChecklistItem', {
+        cardId: args.card_id,
+        text: args.text,
+        rank: null,
+      }),
+    ),
   );
-  passThrough('set_checklist_item_done', 'Tick (done: true) or untick a checklist item.', 'setChecklistItemDone', 'set_checklist_item_done', ok);
-  passThrough('add_comment', "Comment on a card and return the comment's id.", 'addComment', 'add_comment', asId);
-  passThrough('delete_card', "Delete a card (creator only); takes the caller's comments with it. Prefer set_card archived: true to hide.", 'deleteCard', 'delete_card', ok);
+  passThrough('set_checklist_item_done', 'Tick (done: true) or untick a checklist item.', 'setChecklistItemDone', 'setChecklistItemDone', 'call', ok);
+  passThrough('add_comment', "Comment on a card and return the comment's id.", 'addComment', 'addComment', 'call', asId);
+  passThrough(
+    'delete_card',
+    'Delete a card (creator only) with its checklist, labels and comments. Prefer set_card archived: true to hide.',
+    'deleteCard',
+    'deleteCard',
+    'call',
+    ok,
+  );
 
   return server;
 }
