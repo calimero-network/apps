@@ -1263,12 +1263,20 @@ fn job_of<T: serde::de::DeserializeOwned>(request: &AiRequest) -> app::Result<T>
     serde_json::from_str(&request.job).map_err(|e| invalid(format!("the job does not read: {e}")))
 }
 
-/// What the model answered: its message's text.
+/// What the model answered: its message's text; an answer its budget cut off does not read.
 fn answer_text(c: pi::Completion) -> Result<String, String> {
     match c.status.as_str() {
-        "done" => match c.answer.map(|a| a.message) {
-            Some(pi::Message::Assistant {
-                content: Some(text),
+        "done" => match c.answer {
+            Some(a) if a.finish_reason == "length" => Err(format!(
+                "the model ran out of tokens: its answer was cut off at {} tokens",
+                a.usage.completion_tokens
+            )),
+            Some(pi::Answer {
+                message:
+                    pi::Message::Assistant {
+                        content: Some(text),
+                        ..
+                    },
                 ..
             }) if !text.trim().is_empty() => Ok(text),
             _ => Err("the model answered no text".to_owned()),

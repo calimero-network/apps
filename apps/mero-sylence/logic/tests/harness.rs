@@ -1636,6 +1636,31 @@ fn private_inference_refusals_reach_the_starter_and_save_nothing() {
 }
 
 #[test]
+fn an_answer_cut_off_by_its_budget_is_reported_as_cut_off() {
+    let mut t = app();
+    let ai = common::FakeInference::install(&mut t);
+    let id = start(&mut t, "bob", "Launch sync");
+    append(&mut t, "bob", &id, vec![seg(0, "you", "Hello")]);
+    call(
+        &mut t,
+        "bob",
+        "analyzeWithAi",
+        json!({ "meetingId": id, "model": MODEL }),
+    );
+    sent(t.run_started_actions());
+    ai.finish_with("length");
+    sent(ai.land(&mut t, |_| Ok("{\"summary\": \"The team agr".to_owned())));
+    let failures = common::ai_failures(&t, "bob");
+    assert_eq!(failures.len(), 2, "{failures:?}");
+    for f in &failures {
+        let reason = f["reason"].as_str().unwrap();
+        assert!(reason.contains("cut off at 20 tokens"), "{reason}");
+    }
+    let meeting = view(&mut t, "bob", "getMeeting", json!({ "meetingId": id }));
+    assert_eq!(meeting["summary"], "");
+}
+
+#[test]
 fn an_answer_for_a_deleted_meeting_is_reported_not_saved() {
     let mut t = app();
     let ai = common::FakeInference::install(&mut t);
