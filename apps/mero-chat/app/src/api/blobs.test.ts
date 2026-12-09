@@ -17,6 +17,7 @@ import {
   deleteBlob,
   downloadBlob,
   isUsableBlobId,
+  revokeAllShares,
   revokeFileShares,
   shareFile,
   shareUrl,
@@ -103,6 +104,15 @@ describe("share links", () => {
     await revokeFileShares(ID, "app-1");
     expect(h.apps.call).toHaveBeenCalledWith(
       expect.objectContaining({ app: "app-1", method: "revokeShares", args: { blobId: ID } }),
+      expect.anything(),
+    );
+  });
+
+  it("are all withdrawn by revokeShares with no file", async () => {
+    h.apps.call.mockResolvedValue({ result: null, index: 1, events: [] });
+    await revokeAllShares("app-1");
+    expect(h.apps.call).toHaveBeenCalledWith(
+      expect.objectContaining({ app: "app-1", method: "revokeShares", args: { blobId: null } }),
       expect.anything(),
     );
   });

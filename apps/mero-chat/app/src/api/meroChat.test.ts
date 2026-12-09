@@ -38,7 +38,7 @@ describe("the adapter's method table", () => {
     // revokeShares) go through api/blobs.ts or the share controls, not this table.
     const viaBlobs = ["uploadFile", "downloadFile", "discardUpload", "shareLink", "getShared", "revokeShares"];
     const abiNames = Object.keys(abi.methods)
-      .filter((m) => abi.methods[m].kind !== "init" && !viaBlobs.includes(m))
+      .filter((m) => !["init", "timer"].includes(abi.methods[m].kind) && !viaBlobs.includes(m))
       .sort();
     expect([...sent.keys()].sort()).toEqual(abiNames);
     for (const name of abiNames) {

@@ -115,6 +115,16 @@ export async function revokeFileShares(blobId: string, contextId: string): Promi
   }
 }
 
+/** Withdraws every share link of the conversation `contextId` (`revokeShares` with no file); admins only. */
+export async function revokeAllShares(contextId: string): Promise<void> {
+  const app = requireApp(contextId, "revokeAllShares");
+  try {
+    await files(app).revokeShares({ blobId: null });
+  } finally {
+    after();
+  }
+}
+
 /**
  * Forgets a file of the conversation on screen (or `contextId`) that you
  * uploaded and no message or profile names yet (`discardUpload`): an

@@ -17,7 +17,7 @@ import { withRoutes } from "@calimero-apps/connect/testing";
 const abi = JSON.parse(readFileSync(resolve(__dirname, "../../logic/res/abi.json"), "utf8")) as {
   methods: Record<string, { kind: string; params: Array<[string, string]> }>;
 };
-const methods = Object.entries(abi.methods).filter(([, m]) => m.kind !== "init");
+const methods = Object.entries(abi.methods).filter(([, m]) => m.kind !== "init" && m.kind !== "timer");
 
 // A signed-in mero-js client is what api/meroChat.ts hands the class: if mero-js's
 // `apps.call` / `apps.view` / `events` drift from the generated `AppTransport`,

@@ -21,6 +21,7 @@ import { ClientApiDataSource } from "../api/dataSource/clientApiDataSource";
 import { scrollbarStyles } from "../styles/scrollbar";
 import { log } from "../utils/logger";
 import { useMyChannelRole } from "../hooks/useMyChannelRole";
+import RevokeAllLinks from "./RevokeAllLinks";
 import { isSelfSender } from "../utils/selfIdentity";
 import {
   getMessengerDisplayName,
@@ -439,6 +440,9 @@ const ChatDisplaySplit = memo(function ChatDisplaySplit({
                 Jump to present
               </PermalinkBannerButton>
             </PermalinkBanner>
+          )}
+          {myChannelRole === "Admin" && !isThread && (
+            <RevokeAllLinks contextId={resolvedContextId} role={myChannelRole} />
           )}
           {openThread && isThread && (
             <ThreadHeader
