@@ -1,0 +1,163 @@
+#!/usr/bin/env python3
+"""Every core and SDK pin in the tree, read and rewritten as one set.
+
+`main` carries production's pins; `pins/staging/pins.toml` holds the candidate
+set, keyed exactly as `read` names them. Promotion is `write(root, values)`.
+
+A key is `<file>:<name>`:
+  Cargo.toml:workspace.dependencies.<dep>        core git tag, root workspace
+  Cargo.toml:mero-apps.<key>                     min-runtime-version, merod-image,
+                                                 component-core-tag,
+                                                 component-min-runtime-version
+  Cargo.toml:mero-apps.component-core-ahead.<app>
+  apps/<app>/logic/Cargo.toml:<table>.<dep>      core git tag, per dependency table
+  scripts/install-meroctl.sh:TAG
+  .github/actions/install-cargo-mero/action.yml:version.default
+  pnpm-workspace.yaml:catalog.<@calimero-network/pkg>
+  pnpm-workspace.yaml:catalogs.<name>.<@calimero-network/pkg>
+
+`write` rewrites only the value text of those lines, so comments, alignment and
+every other byte stay as they were. Lockfiles are copied whole, never edited:
+see LOCKFILES. The parsing of core dependencies shares check-component-pins.py's
+notion of "core" (its CORE constant).
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import re
+from pathlib import Path
+
+_spec = importlib.util.spec_from_file_location("check_component_pins", Path(__file__).with_name("check-component-pins.py"))
+_cp = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_cp)
+
+ROOT_KEYS = ("min-runtime-version", "merod-image", "component-core-tag", "component-min-runtime-version")
+ACTION = ".github/actions/install-cargo-mero/action.yml"
+MEROCTL = "scripts/install-meroctl.sh"
+WORKSPACE = "pnpm-workspace.yaml"
+APP_MANIFESTS = "apps/*/logic/Cargo.toml"
+# Copied whole into pins/staging/ (and swapped in with the pins), never edited.
+LOCKFILES = ["pnpm-lock.yaml", "Cargo.lock", "apps/*/logic/Cargo.lock"]
+
+HEADER = re.compile(r"^\s*\[+\s*(.+?)\s*\]+\s*(#.*)?$")
+CARGO_CORE = re.compile(r'^(\s*)([A-Za-z0-9_-]+)(\s*=\s*\{[^}]*?\btag\s*=\s*")([^"]*)(")')
+CARGO_STR = re.compile(r'^(\s*)([A-Za-z0-9_-]+)(\s*=\s*")([^"]*)(")')
+TAG_LINE = re.compile(r'^(TAG="\$\{MEROCTL_TAG:-)([^}]*)(\}")')
+CATALOG_ENTRY = re.compile(r'^(\s+"?@calimero-network/[^":\s]+"?:\s*)("?)([^\s"#]+)("?)')
+Span = tuple[str, int, int, int]  # key, line, start, end
+
+
+def _files(root: Path) -> list[str]:
+    out = ["Cargo.toml"]
+    out += sorted(str(p.relative_to(root)) for p in root.glob(APP_MANIFESTS))
+    return out
+
+
+def _scan_cargo(path: str, lines: list[str]) -> list[Span]:
+    out: list[Span] = []
+    table = ""
+    root = path == "Cargo.toml"
+    for i, line in enumerate(lines):
+        h = HEADER.match(line)
+        if h:
+            table = h.group(1)
+            continue
+        if root and table == "workspace.dependencies":
+            m = CARGO_CORE.match(line)
+            if m and _cp.CORE in line:
+                out.append((f"{path}:workspace.dependencies.{m.group(2)}", i, m.start(4), m.end(4)))
+        elif root and table == "workspace.metadata.mero-apps":
+            m = CARGO_STR.match(line)
+            if m and m.group(2) in ROOT_KEYS:
+                out.append((f"{path}:mero-apps.{m.group(2)}", i, m.start(4), m.end(4)))
+        elif root and table == "workspace.metadata.mero-apps.component-core-ahead":
+            m = CARGO_STR.match(line)
+            if m:
+                out.append((f"{path}:mero-apps.component-core-ahead.{m.group(2)}", i, m.start(4), m.end(4)))
+        elif not root and "dependencies" in table:
+            m = CARGO_CORE.match(line)
+            if m and _cp.CORE in line:
+                out.append((f"{path}:{table}.{m.group(2)}", i, m.start(4), m.end(4)))
+    return out
+
+
+def _scan_meroctl(lines: list[str]) -> list[Span]:
+    for i, line in enumerate(lines):
+        m = TAG_LINE.match(line)
+        if m:
+            return [(f"{MEROCTL}:TAG", i, m.start(2), m.end(2))]
+    return []
+
+
+def _scan_action(lines: list[str]) -> list[Span]:
+    in_version = False
+    for i, line in enumerate(lines):
+        if re.match(r"^  version:\s*$", line):
+            in_version = True
+        elif in_version and re.match(r"^  \S", line):
+            break
+        elif in_version:
+            m = re.match(r'^(\s+default:\s*")([^"]*)(")', line)
+            if m:
+                return [(f"{ACTION}:version.default", i, m.start(2), m.end(2))]
+    return []
+
+
+def _scan_workspace(lines: list[str]) -> list[Span]:
+    out: list[Span] = []
+    section = name = ""
+    for i, line in enumerate(lines):
+        top = re.match(r"^(\w+):\s*(#.*)?$", line)
+        if top:
+            section, name = top.group(1), ""
+            continue
+        if section == "catalogs":
+            sub = re.match(r"^  ([^\s#:][^:]*):\s*(#.*)?$", line)
+            if sub:
+                name = sub.group(1)
+                continue
+        m = CATALOG_ENTRY.match(line)
+        if m and section in ("catalog", "catalogs"):
+            pkg = re.search(r"@calimero-network/[^\":\s]+", line).group(0)
+            prefix = "catalog" if section == "catalog" else f"catalogs.{name}"
+            out.append((f"{WORKSPACE}:{prefix}.{pkg}", i, m.start(3), m.end(3)))
+    return out
+
+
+def _scan(root: Path) -> dict[str, list[tuple[Span, list[str]]]]:
+    """For each file with pins: its lines and its pin spans."""
+    found: dict[str, tuple[list[str], list[Span]]] = {}
+    for path in _files(root):
+        lines = (root / path).read_text().split("\n")
+        found[path] = (lines, _scan_cargo(path, lines))
+    for path, scan in ((MEROCTL, _scan_meroctl), (ACTION, _scan_action), (WORKSPACE, _scan_workspace)):
+        if (root / path).exists():
+            lines = (root / path).read_text().split("\n")
+            found[path] = (lines, scan(lines))
+    return found
+
+
+def read(root: Path) -> dict[str, str]:
+    root = Path(root)
+    out: dict[str, str] = {}
+    for _path, (lines, spans) in _scan(root).items():
+        for key, i, s, e in spans:
+            out[key] = lines[i][s:e]
+    return out
+
+
+def write(root: Path, values: dict[str, str]) -> None:
+    root = Path(root)
+    found = _scan(root)
+    known = {key for _lines, spans in found.values() for key, *_ in spans}
+    unknown = sorted(set(values) - known)
+    if unknown:
+        raise KeyError(f"unknown pin key(s): {', '.join(unknown)}")
+    for path, (lines, spans) in found.items():
+        edits = [(i, s, e, values[key]) for key, i, s, e in spans if key in values]
+        if not edits:
+            continue
+        for i, s, e, new in sorted(edits, key=lambda t: (t[0], -t[1])):
+            lines[i] = lines[i][:s] + new + lines[i][e:]
+        (root / path).write_text("\n".join(lines))
