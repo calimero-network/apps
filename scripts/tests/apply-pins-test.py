@@ -63,7 +63,7 @@ with tempfile.TemporaryDirectory() as t:
     assert after["Cargo.toml"] == before["Cargo.toml"].replace("rc.44", "rc.43")
     assert after["apps/a/logic/Cargo.toml"] == before["apps/a/logic/Cargo.toml"].replace("rc.44", "rc.43")
     assert after["pnpm-lock.yaml"] == "stg-pnpm\n" and after["apps/a/logic/Cargo.lock"] == "stg-a\n"
-    assert not (root.parent / ".repo.apply-pins").exists()
+    assert not (root / ".git/apply-pins").exists()
     # idempotent
     assert apply(root, "staging").returncode == 0 and snapshot(root) == after
     # a staged tree is not production
@@ -90,16 +90,53 @@ with tempfile.TemporaryDirectory() as t:
         r = apply(root, "staging")
         assert r.returncode == 0, r
         assert snapshot(root) == snapshot(full), n
-        assert not (root.parent / ".repo.apply-pins").exists()
+        assert not (root / ".git/apply-pins").exists()
 
     # killed while building (no journal): tree untouched, next run is clean
     root = make(tmp / "b")
-    scratch = root.parent / ".repo.apply-pins"
+    scratch = root / ".git/apply-pins"
     (scratch / "new").mkdir(parents=True)
     (scratch / "new/Cargo.toml").write_text("half")
     assert apply(root, "production").returncode == 0
     assert (root / "Cargo.toml").read_text() == BASE.format(v="rc.44")
     assert apply(root, "staging").returncode == 0
     assert "rc.43" in (root / "Cargo.toml").read_text()
+
+    # I1: an app on main with no staging keys, or a missing staging lockfile: refused, nothing changed
+    root = make(tmp / "i1a")
+    (root / "apps/b/logic").mkdir(parents=True)
+    (root / "apps/b/logic/Cargo.toml").write_text('[package]\nname = "b"\n[dependencies]\ncalimero-sdk = { git = "https://github.com/calimero-network/core", tag = "rc.44" }\n')
+    (root / "apps/b/logic/Cargo.lock").write_text("prod-b\n")
+    before = snapshot(root)
+    r = apply(root, "staging")
+    assert r.returncode == 1 and "apps/b/logic/Cargo.toml:dependencies.calimero-sdk" in r.stderr and "apps/b/logic/Cargo.lock" in r.stderr, r
+    assert snapshot(root) == before
+    assert apply(root, "--check", "staging").returncode == 1
+    root = make(tmp / "i1b")
+    (root / "pins/staging/apps/a/logic/Cargo.lock").unlink()
+    before = snapshot(root)
+    r = apply(root, "staging")
+    assert r.returncode == 1 and "apps/a/logic/Cargo.lock" in r.stderr, r
+    assert snapshot(root) == before
+
+    # I2: a journal left by commit A is stale after commit B changes a staging lockfile
+    root = make(tmp / "i2")
+    r = apply(root, "staging", env={"APPLY_PINS_FAIL_AFTER": "1"})
+    assert r.returncode == 1
+    sh("git", "checkout", "-q", "--", ".", cwd=root)  # back to commit A's tree, journal left behind
+    (root / "pins/staging/pnpm-lock.yaml").write_text("stg-pnpm-B\n")
+    for c in (["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "B"]):
+        assert sh("git", *c, cwd=root).returncode == 0
+    r = apply(root, "staging")
+    assert r.returncode == 0 and "stale" in r.stderr, r
+    assert (root / "pnpm-lock.yaml").read_text() == "stg-pnpm-B\n"
+    assert (root / "apps/a/logic/Cargo.lock").read_text() == "stg-a\n"
+    assert not (root / ".git/apply-pins").exists()
+
+    # Q2: a deleted lockfile fails production, and the message says how to restore
+    root = make(tmp / "q2")
+    (root / "apps/a/logic/Cargo.lock").unlink()
+    r = apply(root, "production")
+    assert r.returncode == 1 and "git checkout -- " in r.stderr and "apps/a/logic/Cargo.lock" in r.stderr, r
 
 print("ok")

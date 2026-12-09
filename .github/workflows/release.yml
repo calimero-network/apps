@@ -13,8 +13,9 @@
 # without it a push only reports what it would have released, and a release is
 # a dispatch.
 #
-# The pushed ref decides the target: main publishes to the staging registry,
-# production to apps.calimero.network; any other ref is refused.
+# The pushed ref decides the target (scripts/release-target.py): only main
+# releases, and until the per-target matrix lands it builds staging only; any
+# other ref is refused. There is no production branch.
 #
 # The served frontend is built for the cloud cluster named by the repository
 # variable CALIMERO_CLUSTER (production; default eu-shared-1, the cluster in the
@@ -60,9 +61,9 @@ jobs:
       components: ${{ steps.components.outputs.apps }}
       target: ${{ steps.target.outputs.target }}
     steps:
-      # The ref decides the target (scripts/release-target.py): main publishes
-      # to the staging registry, production to apps.calimero.network, any other
-      # ref (a dispatch from a feature branch) is refused before anything runs.
+      # The ref decides the target (scripts/release-target.py): main builds
+      # staging only until the per-target matrix lands; any other ref (a
+      # dispatch from a feature branch) is refused before anything runs.
       - uses: actions/checkout@v4
         with:
           # The component selection diffs against the push's `before`.

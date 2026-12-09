@@ -9,18 +9,24 @@
                                          the set's lockfiles agree with its pins and
                                          manifests, checked in a scratch copy
 
+`staging` first refuses (exit 1, nothing changed) unless pins/staging/ is
+complete: its pins.toml keys equal pins.read(root) keys, and every lockfile the
+tree has has a staging copy and vice versa. Every missing or extra item is named.
+
 Atomicity. The whole new state of every changed file is built in a scratch dir
-beside the root (`.<root>.apply-pins`), a journal naming the files is written
-last, then each file is moved into place with os.replace. A kill before the
-journal leaves the tree untouched (the half-built scratch is discarded on the
-next run). A kill after it leaves some files moved: the next run, of any
-command, sees the journal and ROLLS FORWARD, finishing the moves, so the tree
-is always fully production or fully staging, never a mix. Roll-forward rather
-than roll-back because the scratch already holds every new file, so it needs no
-backup copies of the old ones.
+inside the checkout's git dir (`<git-dir>/apply-pins/`, per checkout, never
+committed), a journal is written last, then each file is moved into place with
+os.replace. A kill before the journal leaves the tree untouched (the half-built
+scratch is discarded on the next run). A kill after it can leave a MIXED tree
+until `staging` is re-run, which finishes the moves (roll-forward: the scratch
+already holds every new file, so no backups are needed). `production` refuses a
+mixed tree (pending journal, or files differing from HEAD), so it fails closed.
+The journal records HEAD and a hash of pins/staging/; one that differs from now
+is stale and is deleted with a warning on stderr, then the apply starts fresh.
 
 `production` verifies via git (`git status --porcelain` over the pin files and
-lockfiles), since "unmodified" is relative to the commit.
+lockfile globs), since "unmodified" is relative to the commit; a deleted
+lockfile counts as modified.
 
 The root Cargo.lock belongs to a virtual manifest with no members, so --check
 skips it (cargo metadata --locked cannot run there); the file is still copied.
@@ -29,6 +35,7 @@ skips it (cargo metadata --locked cannot run there); the file is still copied.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import importlib.util
 import json
 import os
@@ -61,7 +68,37 @@ def _pin_files(root: Path) -> list[str]:
 
 
 def _scratch(root: Path) -> Path:
-    return root.parent / f".{root.name}.apply-pins"
+    r = subprocess.run(["git", "-C", str(root), "rev-parse", "--absolute-git-dir"], capture_output=True, text=True)
+    if r.returncode == 0:
+        return Path(r.stdout.strip()) / "apply-pins"
+    return root.parent / f".{root.name}.apply-pins"  # no git (--check's scratch copy)
+
+
+def _head(root: Path) -> str:
+    r = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True, text=True)
+    return r.stdout.strip() if r.returncode == 0 else "nogit"
+
+
+def _stage_hash(stage: Path) -> str:
+    h = hashlib.sha256()
+    for p in sorted(q for q in stage.rglob("*") if q.is_file()):
+        h.update(str(p.relative_to(stage)).encode() + b"\0" + p.read_bytes() + b"\0")
+    return h.hexdigest()
+
+
+def completeness(root: Path) -> list[str]:
+    """Everything the staging set lacks or has too much of, by name."""
+    stage = root / STAGING
+    if not (stage / "pins.toml").exists():
+        return [f"{STAGING}/pins.toml is missing"]
+    values = tomllib.loads((stage / "pins.toml").read_text())
+    have = set(pins.read(root))
+    out = [f"pins.toml lacks key: {k}" for k in sorted(have - set(values))]
+    out += [f"pins.toml has key the tree does not: {k}" for k in sorted(set(values) - have)]
+    tree, stg = set(_lockfiles(root)), set(_lockfiles(stage))
+    out += [f"no staging copy of lockfile: {k}" for k in sorted(tree - stg)]
+    out += [f"staging lockfile with no counterpart in the tree: {k}" for k in sorted(stg - tree)]
+    return out
 
 
 def _finish(root: Path) -> bool:
@@ -71,9 +108,14 @@ def _finish(root: Path) -> bool:
     if not journal.exists():
         shutil.rmtree(scratch, ignore_errors=True)  # killed while building: discard
         return False
+    meta = json.loads(journal.read_text())
+    if meta["head"] != _head(root) or meta["stage"] != _stage_hash(root / STAGING):
+        print("::warning::discarding a stale apply-pins journal (written for another commit or staging set)", file=sys.stderr)
+        shutil.rmtree(scratch)
+        return False
     limit = int(os.environ[FAIL_AFTER]) if FAIL_AFTER in os.environ else None
     done = 0
-    for rel in json.loads(journal.read_text()):
+    for rel in meta["files"]:
         src = scratch / "new" / rel
         if not src.exists():
             continue  # already moved by an earlier, interrupted run
@@ -88,6 +130,9 @@ def _finish(root: Path) -> bool:
 
 def apply_staging(root: Path) -> None:
     root = root.resolve()
+    missing = completeness(root)
+    if missing:
+        raise RuntimeError("the staging set is incomplete, nothing changed:\n  " + "\n  ".join(missing))
     if _finish(root):
         print("note: finished an interrupted apply-pins run")
     stage = root / STAGING
@@ -112,7 +157,7 @@ def apply_staging(root: Path) -> None:
             (new / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(stage / rel, new / rel)
     shutil.rmtree(work)
-    (scratch / "journal.tmp").write_text(json.dumps(changed))
+    (scratch / "journal.tmp").write_text(json.dumps({"head": _head(root), "stage": _stage_hash(stage), "files": changed}))
     os.replace(scratch / "journal.tmp", scratch / "journal.json")  # commit point
     _finish(root)
 
@@ -120,13 +165,14 @@ def apply_staging(root: Path) -> None:
 def verify_production(root: Path) -> str | None:
     root = root.resolve()
     if (_scratch(root) / "journal.json").exists():
-        return "an interrupted apply-pins run is pending; re-run `apply-pins.py staging` to finish it"
-    paths = _pin_files(root) + _lockfiles(root)
+        return f"an interrupted apply-pins run is pending: remove {_scratch(root)} (the tree is mixed: also restore it with `git checkout -- .`), or re-run `apply-pins.py staging` to finish it, which makes a staging tree"
+    paths = _pin_files(root) + [":(glob)" + p for p in pins.LOCKFILES + [pins.APP_MANIFESTS]]
     r = subprocess.run(["git", "-C", str(root), "status", "--porcelain", "--", *paths], capture_output=True, text=True)
     if r.returncode != 0:
         return f"git status failed: {r.stderr.strip()}"
     if r.stdout.strip():
-        return "tree differs from the committed production state:\n" + r.stdout.rstrip()
+        files = " ".join(line[3:] for line in r.stdout.splitlines())
+        return f"tree differs from the committed production state:\n{r.stdout.rstrip()}\nrestore production with: git checkout -- {files}"
     return None
 
 
@@ -143,7 +189,9 @@ def _try(cmd: list[str], cwd: Path, offline_flag: str) -> tuple[bool, str]:
 
 def check(which: str, root: Path) -> list[str]:
     root = root.resolve()
-    problems: list[str] = []
+    problems: list[str] = completeness(root) if which == "staging" else []
+    if problems:
+        return problems
     with tempfile.TemporaryDirectory(prefix="apply-pins-check-") as tmp:
         scratch = Path(tmp) / root.name
         shutil.copytree(root, scratch, ignore=shutil.ignore_patterns("node_modules", "target", ".git", ".*.apply-pins"))
