@@ -143,4 +143,7 @@ for manifest in sorted(REPO.glob(pins.APP_MANIFESTS)):
 app_pins = [k for k in real if k.startswith("apps/") and not k.endswith("min-runtime-version")]
 assert len(app_pins) == count, (len(app_pins), count)
 assert real["Cargo.toml:mero-apps.component-core-tag"] and real["scripts/install-meroctl.sh:TAG"]
+# the staging set carries exactly the tree's pin keys: apply-pins staging must leave none at production's value
+staging = tomllib.loads((REPO / "pins/staging/pins.toml").read_text())
+assert set(staging) == set(real), {"missing": sorted(set(real) - set(staging)), "extra": sorted(set(staging) - set(real))}
 print("pins: ok")
