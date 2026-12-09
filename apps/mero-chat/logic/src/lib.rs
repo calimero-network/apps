@@ -73,6 +73,10 @@ pub const MAX_NAME_LEN: usize = 100;
 pub const MAX_DESCRIPTION_LEN: usize = 1_000;
 pub const MAX_USERNAME_LEN: usize = 50;
 
+/// A share link's lifetime when the caller names none, and the longest it may have (seconds).
+pub const DEFAULT_SHARE_TTL_SECS: u64 = 24 * 60 * 60;
+pub const MAX_SHARE_TTL_SECS: u64 = 7 * 24 * 60 * 60;
+
 /// How far ahead of the log's clock a client timestamp may be, in seconds.
 pub const MAX_CLOCK_SKEW_SECS: u64 = 300;
 
@@ -82,6 +86,9 @@ pub const MAX_UNREAD_SCAN: u64 = 500;
 /// The most messages one read returns, and the page every multi-row read is
 /// taken in.
 pub const MAX_PAGE: u32 = 1_000;
+
+/// The `purpose` a share token is signed for.
+const SHARE_PURPOSE: &str = "share";
 
 /// Emoji containing it are refused (v1 used it to join key parts; kept so the
 /// same emoji are accepted as before).
@@ -202,6 +209,27 @@ pub struct Upload {
 }
 
 // ── arguments and results ────────────────────────────────────────────────────
+
+/// What `shareLink` answers.
+#[derive(Serialize, Clone, Debug, AbiType)]
+#[serde(rename_all = "camelCase")]
+pub struct ShareLink {
+    /// Opaque; the argument of `getShared`.
+    pub token: String,
+    /// Seconds; a decimal string on the wire.
+    #[serde(with = "calimero_sdk::json::u64_str")]
+    pub expires_at: u64,
+}
+
+/// What a share token's tag covers.
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SharePayload {
+    purpose: String,
+    blob_id: String,
+    expiry: u64, // seconds
+    epoch: u64,
+}
 
 /// What `uploadFile` answers.
 #[derive(Serialize, Clone, Debug, AbiType)]
@@ -370,6 +398,10 @@ pub struct MeroChat {
     drafts: UnorderedMap<(String, String), String>,
     /// File id → a file a member sent with `uploadFile` (attachments, avatars).
     uploads: UnorderedMap<String, Upload>,
+    /// Bumped to withdraw every share link of the conversation.
+    share_epoch: Cell<u64>,
+    /// File id → bumps that withdraw that file's links only.
+    blob_share_epochs: UnorderedMap<String, u64>,
 }
 
 #[app::logic]
@@ -840,6 +872,37 @@ impl MeroChat {
         }])
     }
 
+    /// A link anyone holding it can read file `blobId` through while the
+    /// deployer allows public file links. Lasts `ttlSecs` seconds (default one
+    /// day, at most seven). `NotFound` for a file this conversation does not
+    /// hold, `Banned` for a banned member.
+    pub fn share_link(&mut self, blob_id: String, ttl_secs: Option<u64>) -> app::Result<ShareLink> {
+        let _ = self.member()?;
+        if !is_blob_id(&blob_id) {
+            return Err(invalid(format!("Invalid blob ID: {blob_id}")));
+        }
+        if self.uploads.get(&blob_id)?.is_none() {
+            return Err(not_found("No such file"));
+        }
+        let ttl = ttl_secs.unwrap_or(DEFAULT_SHARE_TTL_SECS);
+        if ttl == 0 {
+            return Err(invalid("The link must last at least a second"));
+        }
+        let expiry = env::time_now() / 1000 + ttl.min(MAX_SHARE_TTL_SECS);
+        let payload = SharePayload {
+            purpose: SHARE_PURPOSE.to_owned(),
+            epoch: self.current_share_epoch(&blob_id)?,
+            blob_id,
+            expiry,
+        };
+        let bytes = serde_json::to_vec(&payload).map_err(|e| invalid(e.to_string()))?;
+        let tag = env::sign(&bytes)?;
+        Ok(ShareLink {
+            token: format!("{}.{}", hex(&bytes), hex(&tag)),
+            expires_at: expiry,
+        })
+    }
+
     /// A page of the channel, or of one thread (`parentMessage`), counted back
     /// from the END: offset 0 is the newest page. `limit` defaults to, and is
     /// capped at, 1,000. `searchTerm` keeps only messages whose text contains it
@@ -1176,6 +1239,16 @@ impl MeroChat {
             }
         }
         Ok(())
+    }
+
+    /// Moves on with every bump, of the whole conversation or of the file.
+    fn current_share_epoch(&self, blob_id: &str) -> app::Result<u64> {
+        let all = self.share_epoch.get()?.unwrap_or(0);
+        Ok(all
+            + self
+                .blob_share_epochs
+                .get(&blob_id.to_owned())?
+                .unwrap_or(0))
     }
 
     fn member(&self) -> app::Result<String> {

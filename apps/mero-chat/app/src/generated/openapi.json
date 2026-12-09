@@ -2823,6 +2823,94 @@
         ],
         "type": "object"
       },
+      "ShareLink": {
+        "properties": {
+          "expiresAt": {
+            "description": "A u64 as a decimal string (0..=18446744073709551615).",
+            "pattern": "^(0|[1-9][0-9]*)$",
+            "type": "string",
+            "x-calimero-type": "u64"
+          },
+          "token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "expiresAt"
+        ],
+        "type": "object",
+        "x-calimero-abi-type": "ShareLink"
+      },
+      "ShareLinkArgs": {
+        "description": "The arguments of `shareLink`, by name.",
+        "properties": {
+          "blobId": {
+            "type": "string"
+          },
+          "ttlSecs": {
+            "anyOf": [
+              {
+                "description": "A u64 as a decimal string (0..=18446744073709551615).",
+                "pattern": "^(0|[1-9][0-9]*)$",
+                "type": "string",
+                "x-calimero-type": "u64"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "blobId"
+        ],
+        "type": "object"
+      },
+      "ShareLinkRequest": {
+        "properties": {
+          "args": {
+            "$ref": "#/components/schemas/ShareLinkArgs"
+          },
+          "idempotencyKey": {
+            "description": "A retry with the same key is answered once, from the first run.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "args"
+        ],
+        "type": "object"
+      },
+      "ShareLinkResponse": {
+        "properties": {
+          "events": {
+            "description": "The events the call emitted that the caller is in the audience of.",
+            "items": {
+              "$ref": "#/components/schemas/CallEvent"
+            },
+            "type": "array"
+          },
+          "index": {
+            "description": "The log index the answer reflects.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/Receipt"
+          },
+          "result": {
+            "$ref": "#/components/schemas/ShareLink"
+          }
+        },
+        "required": [
+          "index",
+          "result",
+          "events",
+          "receipt"
+        ],
+        "type": "object"
+      },
       "Trap": {
         "properties": {
           "details": {
@@ -4823,6 +4911,73 @@
           "public": false
         },
         "x-calimero-publisher-description": "Sets the caller's profile. The username is kept from the first call on\n(only the avatar changes after that); it must not be blank and is at\nmost 50 bytes (`Invalid`). `avatar` is a blob id; `null` keeps the\ncurrent one. Emits `ProfileUpdated`."
+      }
+    },
+    "/apps/{app}/methods/shareLink": {
+      "post": {
+        "description": "A call: runs as `POST /apps/{app}/intents` with `method: \"shareLink\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
+        "operationId": "shareLink",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/app"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShareLinkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareLinkResponse"
+                }
+              }
+            },
+            "description": "The method ran."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "422": {
+            "$ref": "#/components/responses/AppError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "call `shareLink`",
+        "tags": [
+          "call"
+        ],
+        "x-calimero-method": {
+          "confirm": false,
+          "kind": "call",
+          "public": false
+        },
+        "x-calimero-publisher-description": "A link anyone holding it can read file `blobId` through while the\ndeployer allows public file links. Lasts `ttlSecs` seconds (default one\nday, at most seven). `NotFound` for a file this conversation does not\nhold, `Banned` for a banned member."
       }
     },
     "/apps/{app}/methods/updateInfo": {

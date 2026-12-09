@@ -14,6 +14,7 @@ use serde_json::{json, Value};
 const NOW: u64 = common::T0 / 1000;
 const MAX_MESSAGE_LEN: usize = 20_000;
 const MAX_SEARCH_BYTES: usize = 1 << 20;
+const DAY: u64 = 24 * 60 * 60; // seconds
 
 /// The owner (creator, so the only admin), members `bob`, `cy` and `dee`, and
 /// a guest, `gus`.
@@ -644,6 +645,47 @@ fn an_attachment_is_uploaded_as_a_byte_body_and_read_back_as_a_stream() {
         ),
         "Invalid"
     );
+}
+
+/// A share link `who` asks for `blob`, with `ttl` seconds (or none).
+fn share(t: &mut TestApp, who: &str, blob: &str, ttl: Option<u64>) -> Result<Value, Failure> {
+    t.as_(who).call(
+        "shareLink",
+        json!({ "blobId": blob, "ttlSecs": ttl.map(|t| t.to_string()) }),
+    )
+}
+
+#[test]
+fn a_share_link_lasts_a_day_by_default_and_a_week_at_most() {
+    let mut t = app();
+    let id = upload(&mut t, "bob", b"%PDF");
+    let day = share(&mut t, "cy", &id, None).unwrap();
+    assert_eq!(day["expiresAt"], json!((NOW + DAY).to_string()));
+    assert!(!day["token"].as_str().unwrap().is_empty());
+    let hour = share(&mut t, "cy", &id, Some(3600)).unwrap();
+    assert_eq!(hour["expiresAt"], json!((NOW + 3600).to_string()));
+    let capped = share(&mut t, "cy", &id, Some(365 * DAY)).unwrap();
+    assert_eq!(capped["expiresAt"], json!((NOW + 7 * DAY).to_string()));
+    assert_eq!(code(share(&mut t, "cy", &id, Some(0))), "Invalid");
+}
+
+#[test]
+fn only_a_member_who_can_see_the_upload_gets_a_share_link() {
+    let mut t = app();
+    let id = upload(&mut t, "bob", b"%PDF");
+    // Not in the conversation at all.
+    assert!(matches!(
+        share(&mut t, "mallory", &id, None),
+        Err(Failure::Refused { status: 404, .. })
+    ));
+    set_role(&mut t, "owner", "dee", "Banned").unwrap();
+    assert_eq!(code(share(&mut t, "dee", &id, None)), "Banned");
+    // A file this conversation holds nothing for, and a malformed id.
+    assert_eq!(
+        code(share(&mut t, "cy", &"0f".repeat(32), None)),
+        "NotFound"
+    );
+    assert_eq!(code(share(&mut t, "cy", "nope", None)), "Invalid");
 }
 
 #[test]

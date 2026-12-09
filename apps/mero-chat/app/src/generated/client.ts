@@ -88,6 +88,12 @@ export interface SearchPage {
   frontierTimestamp: string | null;
 }
 
+/** The app type `ShareLink`. */
+export interface ShareLink {
+  token: string;
+  expiresAt: string;
+}
+
 /** The app type `UploadResult`. */
 export interface UploadResult {
   blobId: string;
@@ -224,6 +230,12 @@ export interface SetMemberRoleArgs {
 export interface SetProfileArgs {
   username: string;
   avatar?: string | null;
+}
+
+/** The arguments of `shareLink`. */
+export interface ShareLinkArgs {
+  blobId: string;
+  ttlSecs?: string | null;
 }
 
 /** The arguments of `updateInfo`. */
@@ -469,6 +481,8 @@ export interface MeroChatApi {
   setMemberRole(args: SetMemberRoleArgs, options?: CallOptions): Promise<string>;
   /** call `setProfile`. */
   setProfile(args: SetProfileArgs, options?: CallOptions): Promise<string>;
+  /** call `shareLink`. */
+  shareLink(args: ShareLinkArgs, options?: CallOptions): Promise<ShareLink>;
   /** call `updateInfo`. */
   updateInfo(args: UpdateInfoArgs, options?: CallOptions): Promise<string>;
   /** call `updateReaction`. */
@@ -532,6 +546,8 @@ export interface MeroChatRawApi {
   setMemberRole(args: SetMemberRoleArgs, options?: CallOptions): Promise<CallAnswer<string>>;
   /** call `setProfile`. */
   setProfile(args: SetProfileArgs, options?: CallOptions): Promise<CallAnswer<string>>;
+  /** call `shareLink`. */
+  shareLink(args: ShareLinkArgs, options?: CallOptions): Promise<CallAnswer<ShareLink>>;
   /** call `updateInfo`. */
   updateInfo(args: UpdateInfoArgs, options?: CallOptions): Promise<CallAnswer<string>>;
   /** call `updateReaction`. */
@@ -581,6 +597,7 @@ export class MeroChatClient<T extends AppCallTransport = AppTransport> implement
       sendMessage: (args, options = {}) => this.#call<MessageView>('sendMessage', args, options),
       setMemberRole: (args, options = {}) => this.#call<string>('setMemberRole', args, options),
       setProfile: (args, options = {}) => this.#call<string>('setProfile', args, options),
+      shareLink: (args, options = {}) => this.#call<ShareLink>('shareLink', args, options),
       updateInfo: (args, options = {}) => this.#call<string>('updateInfo', args, options),
       updateReaction: (args, options = {}) => this.#call<string>('updateReaction', args, options),
     };
@@ -763,6 +780,11 @@ export class MeroChatClient<T extends AppCallTransport = AppTransport> implement
   /** call `setProfile`. */
   async setProfile(args: SetProfileArgs, options: CallOptions = {}): Promise<string> {
     return (await this.#call<string>('setProfile', args, options)).result;
+  }
+
+  /** call `shareLink`. */
+  async shareLink(args: ShareLinkArgs, options: CallOptions = {}): Promise<ShareLink> {
+    return (await this.#call<ShareLink>('shareLink', args, options)).result;
   }
 
   /** call `updateInfo`. */
