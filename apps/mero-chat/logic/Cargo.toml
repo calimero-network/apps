@@ -23,7 +23,7 @@ crate-type = ["cdylib"]
 # crate; scripts/check-component-pins.py asserts it. A standalone crate cannot
 # inherit `[workspace.dependencies]`.
 [dependencies]
-calimero-sdk = { git = "https://github.com/calimero-network/core", tag = "1.0.0-rc.43" }
+calimero-sdk = { git = "https://github.com/calimero-network/core", tag = "1.0.0-rc.44" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 hex = "0.4"
@@ -31,8 +31,8 @@ hex = "0.4"
 # The harness (`TestApp`, `run_scenario`) and the builder the tests build this
 # crate with, for `cargo test` on the host only.
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
-calimero-sdk       = { git = "https://github.com/calimero-network/core", tag = "1.0.0-rc.43", features = ["testing"] }
-calimero-app-build = { git = "https://github.com/calimero-network/core", tag = "1.0.0-rc.43" }
+calimero-sdk       = { git = "https://github.com/calimero-network/core", tag = "1.0.0-rc.44", features = ["testing"] }
+calimero-app-build = { git = "https://github.com/calimero-network/core", tag = "1.0.0-rc.44" }
 # Signs the tokens the share tests forge, under the harness's app key.
 sha2 = "0.10"
 # The reference `src/search/fold_table.rs` is checked against: search folds as
@@ -63,7 +63,7 @@ tags        = ["chat", "messaging", "social"]
 github      = "https://github.com/calimero-network/apps"
 # `component-min-runtime-version` in the root Cargo.toml: a node compares it
 # with its own release.
-min-runtime-version = "1.0.0-rc.43"
+min-runtime-version = "1.0.0-rc.44"
 
 # Attachments are read on chat's own page (the `downloadFile` view streams them), and
 # share links are read by anyone (`getShared`). Cloud refuses both unless the release
