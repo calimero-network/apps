@@ -15,7 +15,12 @@ import {
   MessageIcon,
 } from "../components/icons";
 import type { Sort } from "../lib/forum";
-import { useFeed, useForumClient, useSelfAccount } from "../lib/forum";
+import {
+  useFeed,
+  useForumClient,
+  useForumEvents,
+  useSelfAccount,
+} from "../lib/forum";
 import { useNickname } from "../lib/nickname";
 import {
   getActiveNamespaceId,
@@ -36,16 +41,20 @@ export default function FeedPage() {
   const navigate = useNavigate();
   const client = useForumClient();
   const selfAccount = useSelfAccount();
-  const nickname = useNickname(client);
+  const nickname = useNickname(client, selfAccount);
   const [sort, setSort] = useState<Sort>("new");
-  const { items, loadMore, hasMore, loading, error, reset, setItems } = useFeed(
-    client,
-    sort,
-  );
+  const { items, loadMore, hasMore, loading, error, reset, reload, setItems } =
+    useFeed(client, sort);
 
   const contextId = getContextId();
   const forumName = contextId ? getForumName(contextId) : "";
   const namespaceId = getActiveNamespaceId();
+
+  // A peer's post, edit, vote or delete: read the first page again, so the
+  // feed is live without a refresh button (v1 got this from node sync).
+  useForumEvents((kind) => {
+    if (kind !== "ProfileSet") void reload();
+  });
 
   const vote = async (postId: string, value: number) => {
     if (!client) return;
@@ -59,7 +68,7 @@ export default function FeedPage() {
       ),
     );
     try {
-      await client.vote({ post_id: postId, value });
+      await client.vote({ postId, value });
     } catch {
       reset();
     }
@@ -72,7 +81,7 @@ export default function FeedPage() {
     // the reset restores the row rather than leaving a hole.
     setItems((prev) => prev.filter((p) => p.id !== postId));
     try {
-      await client.deletePost({ post_id: postId });
+      await client.deletePost({ postId });
     } finally {
       reset();
     }
@@ -144,13 +153,13 @@ export default function FeedPage() {
           </SideCard>
           <SideCard title="About this forum">
             <p className="x-sideText">
-              <strong>{forumName || "This forum"}</strong> lives on the members'
-              own nodes — posts replicate peer to peer, with no server in
-              between.
+              <strong>{forumName || "This forum"}</strong> is reachable by
+              the members of its space and nobody else. Every post, reply and
+              vote is ordered by the cluster&apos;s log.
             </p>
             <TechDetails
               rows={[
-                { label: "Context ID", value: contextId },
+                { label: "Forum ID", value: contextId },
                 { label: "Space ID", value: namespaceId },
               ]}
             />
@@ -161,7 +170,7 @@ export default function FeedPage() {
       <Composer
         as={nickname.name}
         onSubmit={async (title, body) => {
-          if (!client) throw new Error("not connected to a node");
+          if (!client) throw new Error("not signed in");
           await client.createPost({ title, body });
           reset();
         }}

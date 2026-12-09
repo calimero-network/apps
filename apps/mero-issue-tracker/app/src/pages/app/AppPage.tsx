@@ -1,59 +1,90 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Outlet, useSearchParams } from 'react-router-dom';
-import styled from 'styled-components';
-import { useMero } from '@calimero-network/mero-react';
-import { useToast } from '@calimero-network/mero-ui';
-import { shouldRetain } from '@calimero-apps/invite';
-import { tokens as t } from '../../theme';
-import { useWorkspace } from '../../hooks/useWorkspace';
-import { useIssues } from '../../hooks/useItems';
-import { makeAliases } from '../../hooks/useAliases';
-import { describeError } from '../../utils/errors';
-import Shell from '../../components/Shell';
-import NewIssueModal from '../../components/NewIssueModal';
-import InviteModal from '../../components/InviteModal';
-import JoinModal from '../../components/JoinModal';
-import NamespaceCreateDialog from '../../components/NamespaceCreateDialog';
-import AddRepoDialog from '../../components/AddRepoDialog';
-import NsEmptyState from '../../components/NsEmptyState';
-import AliasGate from '../../components/AliasGate';
-import { usePendingInvitation } from '../../hooks/usePendingInvitation';
-import type { AppCtx, Filters } from './appContext';
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { Outlet, useSearchParams } from "react-router-dom";
+import styled from "styled-components";
+import { useToast } from "@calimero-network/mero-design";
+import { CreateWorkspaceDialog, InviteDialog } from "@calimero-network/mero-react";
+import { appOnlyInviteNote } from "@calimero-apps/connect";
+import { lastUsedName } from "@calimero-apps/names";
+import { reviewRelease, useNodeShieldApp } from "@calimero-apps/passkey";
+import { tokens as t } from "../../theme";
+import { useWorkspace } from "../../hooks/useWorkspace";
+import { useIssues } from "../../hooks/useItems";
+import { useSignedIn } from "../../sessionContext";
+import { APP_PACKAGE, PRODUCT_NAME } from "../../config";
+import { inviteLinkBase } from "../../workspaces";
+import { finishOrgConsent } from "../../orgConsent";
+import { makeAliases } from "../../hooks/useAliases";
+import { describeError } from "../../utils/errors";
+import Shell from "../../components/Shell";
+import NewIssueModal from "../../components/NewIssueModal";
+import AddRepoDialog from "../../components/AddRepoDialog";
+import NsEmptyState from "../../components/NsEmptyState";
+import AliasGate from "../../components/AliasGate";
+import { IconPlus, IconRepo } from "../../components/icons";
+import type { AppCtx, Filters } from "./appContext";
 
-const EMPTY_FILTERS: Filters = { status: '', priority: '', assignee: '', label: '' };
+const EMPTY_FILTERS: Filters = {
+  status: "",
+  priority: "",
+  assignee: "",
+  label: "",
+};
 
 /**
  * Tracker root: owns workspace resolution (namespace + repo), the issue data
  * hook scoped to the active repo, filter state, and every modal. Onboarding is
  * explicit: no active namespace -> full-pane empty state (with a picker if
  * namespaces exist); a namespace with no repo -> add-repo prompt; a member
- * with no name -> blocking alias gate.
+ * with no name in the workspace (one made before names were asked on creating
+ * or joining it) -> blocking alias gate, once per workspace.
  */
+const CREATE_LABELS = {
+  title: "New workspace",
+  subtitle: "Name your team workspace. You will add repositories to it next.",
+  nameLabel: "Workspace name",
+  namePlaceholder: "e.g. Platform team",
+  selfLabel: "Your name in this workspace",
+  selfPlaceholder: "e.g. ronit",
+};
+
+const INVITE_LABELS = { title: "Invite to workspace" };
+
 export default function AppPage(): React.ReactElement | null {
-  const { contextIdentity } = useMero();
+  const { client, after, source, sourcePending, passkey } = useSignedIn();
   const ws = useWorkspace();
+  useNodeShieldApp(ws.activeRepo, source);
   const toast = useToast();
   const [searchParams] = useSearchParams();
 
-  // Two different ids, and they are NOT interchangeable since core rc.21.
-  //
-  // `currentUser` is who authorship is attributed to: the contract reports
-  // created_by/author as the ACCOUNT on the entry's owner stamp (one person,
-  // any device) and every node enforces edit/delete against it, so every
-  // "is this mine" gate must compare against the account, never the executor key.
-  const currentUser = ws.selfIdentity ?? contextIdentity ?? '';
-  // `selfMember` is the namespace-member id, which is an ACCOUNT. Member
-  // metadata - the display names behind `aliases` - is stored and keyed by it,
-  // so every name lookup must use this one. It used to be safe to resolve a
-  // name from the executor key because the two coincided; rc.21 rekeyed group
-  // members from a signing PublicKey to an AccountId and they no longer do, so
-  // resolving the executor key just returns a truncated key forever.
-  const selfMember = ws.selfIdentity ?? '';
-  const myIssues = searchParams.get('assignee') === 'me';
+  // The signed-in ACCOUNT: what the contract records as `createdBy` and
+  // `author`, what member names are keyed by, and what every "is this mine"
+  // gate compares against.
+  const currentUser = ws.selfIdentity;
+  const selfMember = ws.selfIdentity;
+  const myIssues = searchParams.get("assignee") === "me";
 
   const aliases = useMemo(
-    () => makeAliases(ws.memberNames, ws.setMemberName, ws.refetchMembers, ws.membersLoading, ws.membersLoaded),
-    [ws.memberNames, ws.setMemberName, ws.refetchMembers, ws.membersLoading, ws.membersLoaded],
+    () =>
+      makeAliases(
+        ws.memberNames,
+        ws.setMemberName,
+        ws.refetchMembers,
+        ws.membersLoading,
+        ws.membersLoaded,
+      ),
+    [
+      ws.memberNames,
+      ws.setMemberName,
+      ws.refetchMembers,
+      ws.membersLoading,
+      ws.membersLoaded,
+    ],
   );
 
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
@@ -62,61 +93,62 @@ export default function AppPage(): React.ReactElement | null {
   }, []);
   const clearFilters = useCallback(() => setFilters(EMPTY_FILTERS), []);
 
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState("");
   const searchInputRef = useRef<HTMLInputElement>(null);
 
-  // An invitation captured from a link — however it arrived (cold-open URL, the
-  // launcher's warm `deep-link` event, the PWA launch queue). Capture happens
-  // before React mounts; it is REDEEMED here, because joining needs an
-  // authenticated session and the workspace hook.
-  //
-  // The capture is sticky until acked, so this sees it whenever AppPage mounts,
-  // including long after the link was opened. `resolve()` is the ack, called on
-  // a join (or finding we are already a member), a failure no retry can fix, or
-  // an explicit cancel — never on a transient failure, so that one stays
-  // retryable across a reload.
-  const pendingInvitation = usePendingInvitation();
-  const pendingInvite = pendingInvitation?.token ?? null;
-  const forgetPendingInvite = useCallback(() => {
-    pendingInvitation?.resolve();
-  }, [pendingInvitation]);
-
-  const effectiveAssignee = myIssues ? (selfMember ? aliases.resolve(selfMember) : '') : filters.assignee;
+  const effectiveAssignee = myIssues
+    ? selfMember
+      ? aliases.resolve(selfMember)
+      : ""
+    : filters.assignee;
   const hookFilters = useMemo(
-    () => ({ status: filters.status, assignee: effectiveAssignee, label: filters.label }),
+    () => ({
+      status: filters.status,
+      assignee: effectiveAssignee,
+      label: filters.label,
+    }),
     [filters.status, effectiveAssignee, filters.label],
   );
 
   const data = useIssues({
-    contextId: ws.contextId,
-    executorPublicKey: ws.executorPublicKey,
+    client,
+    appId: ws.activeRepo,
     filters: hookFilters,
+    after,
   });
 
   // One toast per distinct problem, not one per failed read.
   //
-  // `data.error` is a fresh Error object on every failure, so this effect used
-  // to fire on each one — a burst of sync events during a join produced a burst
-  // of identical toasts. `useIssues` now withholds the transient
-  // "context not initialized yet" case entirely (see utils/contextReadiness), so
-  // that burst no longer reaches here at all; this dedupe is the second line of
-  // defence, and it also stops a genuinely repeating failure from stacking up.
+  // `data.error` is a fresh Error object on every failure; this dedupe stops a
+  // repeating failure (a burst of events, each refetch failing) from stacking up.
   //
   // Keyed on the MESSAGE rather than the object: identical text is the same
   // problem as far as anyone reading it is concerned. Cleared when the error
   // does, so the same failure recurring after a recovery is reported again.
   const lastToastRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!data.error) { lastToastRef.current = null; return; }
+    if (!data.error) {
+      lastToastRef.current = null;
+      return;
+    }
     const description = describeError(data.error);
     if (description === lastToastRef.current) return;
     lastToastRef.current = description;
-    toast.show({ variant: 'error', description });
+    toast.show({ variant: "error", description });
   }, [data.error, toast]);
+
+  // Back from the node's consent page: say what came of the change.
+  const consentChecked = useRef(false);
+  useEffect(() => {
+    if (consentChecked.current) return;
+    consentChecked.current = true;
+    void finishOrgConsent(client).then((notice) => {
+      if (notice) toast.show({ variant: notice.variant, description: notice.description });
+    });
+  }, [client, toast]);
 
   const [showNew, setShowNew] = useState(false);
   const [showInvite, setShowInvite] = useState(false);
-  const [showJoin, setShowJoin] = useState(false);
   const [showCreateNs, setShowCreateNs] = useState(false);
   const [showAddRepo, setShowAddRepo] = useState(false);
 
@@ -127,22 +159,25 @@ export default function AppPage(): React.ReactElement | null {
   // modal. Ignore while typing or when any other modal/gate is open.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const anyModal = showNew || showInvite || showJoin || showCreateNs || showAddRepo;
-      if (e.key === 'Escape' && showNew) { setShowNew(false); return; }
+      const anyModal = showNew || showInvite || showCreateNs || showAddRepo;
+      if (e.key === "Escape" && showNew) {
+        setShowNew(false);
+        return;
+      }
       const tag = (e.target as HTMLElement)?.tagName;
-      const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
-      if ((e.key === 'c' || e.key === 'C') && !anyModal && !typing) {
+      const typing = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+      if ((e.key === "c" || e.key === "C") && !anyModal && !typing) {
         e.preventDefault();
         setShowNew(true);
       }
-      if (e.key === '/' && !anyModal && !typing) {
+      if (e.key === "/" && !anyModal && !typing) {
         e.preventDefault();
         searchInputRef.current?.focus();
       }
     };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [showNew, showInvite, showJoin, showCreateNs, showAddRepo]);
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [showNew, showInvite, showCreateNs, showAddRepo]);
 
   const createIssue = useCallback(
     async (
@@ -155,9 +190,17 @@ export default function AppPage(): React.ReactElement | null {
       labels: string[],
     ) => {
       try {
-        await data.createIssue(title, summary, impact, repro, resolutionCriteria, priority, labels);
+        await data.createIssue(
+          title,
+          summary,
+          impact,
+          repro,
+          resolutionCriteria,
+          priority,
+          labels,
+        );
       } catch (err) {
-        toast.show({ variant: 'error', description: describeError(err) });
+        toast.show({ variant: "error", description: describeError(err) });
         throw err;
       }
     },
@@ -166,28 +209,37 @@ export default function AppPage(): React.ReactElement | null {
 
   const totalIssues = Object.values(data.counts).reduce((a, b) => a + b, 0);
   const membersCount = Math.max(ws.members.length, 1);
-  const activeRepoName = ws.repos.find((r) => r.contextId === ws.activeRepo)?.name ?? null;
+  const activeRepoName =
+    ws.repos.find((r) => r.contextId === ws.activeRepo)?.name ?? null;
 
   const ctx: AppCtx = {
-    data, currentUser, members: ws.members, aliases, filters, myIssues, repoUrl: ws.repoUrl,
-    searchQuery, setSearchQuery, setFilter, clearFilters, openNewIssue, openInvite, ws,
+    data,
+    currentUser,
+    members: ws.members,
+    aliases,
+    filters,
+    myIssues,
+    repoUrl: ws.repoUrl,
+    searchQuery,
+    setSearchQuery,
+    setFilter,
+    clearFilters,
+    openNewIssue,
+    openInvite,
+    ws,
   };
 
   const sidebar = {
     totalIssues,
     membersCount,
-    teeMode: ws.teeMode,
     currentUser,
-    currentUserLabel: selfMember ? aliases.resolve(selfMember) : '',
+    currentUserLabel: selfMember ? aliases.resolve(selfMember) : "",
     currentUserHasAlias: selfMember ? aliases.hasAlias(selfMember) : false,
     namespaces: ws.namespaces,
     activeNs: ws.activeNs,
     onSelectNamespace: ws.selectNamespace,
     onNewNamespace: () => setShowCreateNs(true),
-    onJoinNamespace: () => setShowJoin(true),
     repos: ws.repos,
-    reposSyncing: ws.isSyncing,
-    onDismissReposSyncing: ws.dismissSyncing,
     activeRepo: ws.activeRepo,
     onSelectRepo: ws.selectRepo,
     onAddRepo: () => setShowAddRepo(true),
@@ -198,42 +250,55 @@ export default function AppPage(): React.ReactElement | null {
   // and the workspace both drive the same dialogs.
   const dialogs = (
     <>
-      {showCreateNs && (
-        <NamespaceCreateDialog onCreate={ws.createNamespace} onClose={() => setShowCreateNs(false)} />
-      )}
-      {(showJoin || pendingInvite) && (
-        <JoinModal
-          initialCode={pendingInvite ?? ''}
-          autoSubmit={!!pendingInvite}
-          onJoin={async (code) => {
-            const outcome = await ws.join(code);
-            // Joined, already in it, or a failure no retry can fix: the invitation
-            // is finished with. A transient failure keeps it for the next load.
-            if (!shouldRetain(outcome)) {
-              // The ack clears the captured link this dialog was open for; keep
-              // it open to say why a final failure failed.
-              if (outcome.status === 'failed') setShowJoin(true);
-              forgetPendingInvite();
-            }
-            if (outcome.status !== 'failed') setShowJoin(false);
-            return outcome;
+      <CreateWorkspaceDialog
+        client={client}
+        passkey={passkey()}
+        release={sourcePending ? null : (reviewRelease(source) ?? { package: APP_PACKAGE })}
+        defaultSelfName={lastUsedName()}
+        open={showCreateNs}
+        onClose={() => setShowCreateNs(false)}
+        onCreated={async (created) => {
+          setShowCreateNs(false);
+          const notice = await ws.workspaceCreated(created);
+          if (notice) toast.show({ variant: "warning", description: notice });
+        }}
+        labels={CREATE_LABELS}
+      />
+
+      {ws.activeNs && (
+        <InviteDialog
+          client={client}
+          passkey={passkey()}
+          org={ws.activeNs}
+          teams={ws.inviteTeams}
+          appName={PRODUCT_NAME}
+          inviterName={(selfMember && aliases.resolve(selfMember)) || undefined}
+          labels={{
+            ...INVITE_LABELS,
+            ...(ws.roles.appOnly && { note: appOnlyInviteNote(PRODUCT_NAME) }),
           }}
-          onClose={() => { forgetPendingInvite(); setShowJoin(false); }}
+          linkBase={inviteLinkBase(ws.activeNs)}
+          open={showInvite && ws.membersLoaded}
+          onClose={() => setShowInvite(false)}
         />
       )}
+
       {showAddRepo && (
-        <AddRepoDialog onAdd={ws.addRepo} onClose={() => setShowAddRepo(false)} />
+        <AddRepoDialog
+          onAdd={ws.addRepo}
+          releasePending={ws.sourcePending}
+          onClose={() => setShowAddRepo(false)}
+        />
       )}
     </>
   );
 
-  // Still resolving something that decides WHICH workspaces exist: hold off
-  // (mirrors App.tsx's isLoading guard) rather than flash the picker.
-  //  - `resolvingCallback`: an SSO callback context whose namespace is being
-  //    looked up, right before the desktop handoff lands;
-  //  - `resolvingApplicationId`: the node has not yet said which installed
-  //    application this app is, and the namespace list is scoped by it.
-  if (!ws.activeNs && (ws.resolvingCallback || ws.resolvingApplicationId)) return null;
+  // Moving to the frontend of the release the open repo runs.
+  if (ws.leaving) return null;
+
+  // The workspace list has not answered yet: hold off rather than flash the
+  // picker.
+  if (!ws.activeNs && ws.namespacesPending) return null;
 
   // No active namespace (none yet, or a stale/invalid prior choice): never
   // silently enter one, and never fall through to the Shell either - that
@@ -246,7 +311,11 @@ export default function AppPage(): React.ReactElement | null {
           namespaces={ws.namespaces}
           onSelect={ws.selectNamespace}
           onCreate={() => setShowCreateNs(true)}
-          onJoin={() => setShowJoin(true)}
+          failed={ws.namespacesFailed}
+          onRetry={ws.retryNamespaces}
+          loadOtherOrgs={ws.loadOtherOrgs}
+          onConnect={ws.connectOrg}
+          releasePending={ws.sourcePending}
         />
         {dialogs}
       </>
@@ -257,7 +326,7 @@ export default function AppPage(): React.ReactElement | null {
     <AliasGate
       namespaceId={ws.activeNs}
       identity={ws.selfIdentity}
-      hasName={!!ws.selfIdentity && ws.memberNames.has(ws.selfIdentity)}
+      orgName={ws.memberNames.get(ws.selfIdentity) ?? ""}
       membersLoaded={ws.membersLoaded}
       onSave={ws.setMemberName}
     />
@@ -280,16 +349,27 @@ export default function AppPage(): React.ReactElement | null {
       ) : (
         <RepoGate>
           <div className="panel">
+            <span className="mark">
+              <IconRepo />
+            </span>
             <h2>No repository yet</h2>
-            <p>Add a repository to this workspace to start tracking its issues.</p>
+            <p>
+              Add a repository to this workspace to start tracking its issues.
+            </p>
             {ws.roles.canAddRepo ? (
-              <button className="primary" data-testid="repo-add-cta" onClick={() => setShowAddRepo(true)}>Add a repository</button>
+              <button
+                className="primary"
+                data-testid="repo-add-cta"
+                onClick={() => setShowAddRepo(true)}
+              >
+                <IconPlus size={13} /> Add a repository
+              </button>
             ) : (
               // Honest dead end rather than a button that 403s: the person
               // cannot fix this themselves, so say who can.
               <p className="gated" data-testid="repo-add-denied">
-                Ask a workspace admin to add one, or to give you permission to add
-                repositories.
+                Ask a workspace admin to add one, or to give you permission to
+                add repositories.
               </p>
             )}
           </div>
@@ -298,29 +378,46 @@ export default function AppPage(): React.ReactElement | null {
 
       {aliasGate}
       {dialogs}
-      {showNew && <NewIssueModal onCreate={createIssue} onClose={() => setShowNew(false)} />}
-      {showInvite && <InviteModal onInvite={ws.invite} onClose={() => setShowInvite(false)} />}
+      {showNew && (
+        <NewIssueModal
+          repoName={activeRepoName}
+          onCreate={createIssue}
+          onClose={() => setShowNew(false)}
+        />
+      )}
     </Shell>
   );
 }
 
 // Fills the main column and carries the workspace-ready marker the e2e harness
-// waits on.
+// waits on. Each routed view lays out its own frosted panels and cards on the
+// page ground, under the floating header.
+//
+// ⚠️ No backdrop-filter, filter or transform here: any of them makes this pane
+// the containing block for the position: fixed overlays the routed views
+// render (delete confirm, set alias), shrinking them to the pane.
 const Ready = styled.div`
-  display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0;
+  display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; min-width: 0;
 `;
 const RepoGate = styled.div`
   flex: 1; display: flex; align-items: center; justify-content: center; padding: 24px;
   .panel {
-    max-width: 400px; text-align: center; padding: 32px 28px;
-    background: ${t.color.panel}; border: 1px solid ${t.color.border}; border-radius: 12px;
-    h2 { font-size: 18px; font-weight: 600; letter-spacing: -0.02em; margin: 0 0 8px; }
+    max-width: 420px; text-align: center; padding: 36px 32px;
+    background: ${t.color.glass}; border: 1px solid ${t.color.edge}; border-radius: ${t.radiusModal};
+    -webkit-backdrop-filter: ${t.blur}; backdrop-filter: ${t.blur}; box-shadow: ${t.shadow};
+    .mark {
+      display: inline-grid; place-items: center; width: 48px; height: 48px; margin-bottom: 16px;
+      border-radius: 16px; background: ${t.color.panel}; color: ${t.color.accentText}; box-shadow: ${t.shadowCard};
+    }
+    h2 { font-size: 21px; font-weight: 700; letter-spacing: -0.03em; margin: 0 0 8px; }
     p { font-size: 13.5px; color: ${t.color.text2}; margin: 0 0 22px; line-height: 1.55; }
     p.gated { margin: 0; font-style: italic; }
     .primary {
+      display: inline-flex; align-items: center; gap: 6px;
       background: ${t.color.accent}; color: ${t.color.onAccent}; border: 1px solid transparent;
-      border-radius: ${t.radius}; font-size: 13px; font-weight: 600; padding: 10px 16px; cursor: pointer;
-      &:hover { background: #b6ff5e; }
+      border-radius: ${t.radiusPill}; font-family: inherit; font-size: 13.5px; font-weight: 600; min-height: 40px; padding: 0 20px; cursor: pointer;
+      box-shadow: 0 10px 24px -12px rgba(14, 18, 34, 0.6);
+      &:hover { background: ${t.color.accentHover}; }
     }
   }
 `;

@@ -1,24 +1,28 @@
 import { useCallback, useEffect, useState } from "react";
+import { visibleInterval } from "../lib/visibleInterval";
 import { useNavigate, useParams } from "react-router-dom";
-import { useMero } from "@calimero-network/mero-react";
-import { useApplicationId } from "../hooks/useApplicationId";
+import { appInviteTeams, appOnlyInviteNote, askAnOwnerCopy, canCreateIn, describeError, isNotFound } from "@calimero-apps/connect";
+import { InviteDialog } from "@calimero-network/mero-react";
+import { confirmConsentHandoff } from "@calimero-apps/passkey";
+import "@calimero-apps/passkey/passkey.css";
+import { useConn } from "../hooks/useConn";
 import { useToast } from "../contexts/ToastContext";
 import { setActiveRoom, setRoomName } from "../lib/session";
 import {
+  PRODUCT_NAME,
   createRoom,
-  enterRoomContext,
+  inviteBase,
   listRooms,
-  mintNamespaceInvite,
-  mintRoomInvite,
-  namespaceTeeMode,
+  membersCreateReturned,
+  membersCreateRooms,
+  setMembersCreateRooms,
+  streamInfo,
   type RoomRow,
-  type TeeMode,
-} from "../lib/groups";
-import { ActionButton, StatusNote, Spinner, TeeBadge } from "../components/ui";
-import InviteModal from "../components/InviteModal";
+} from "../lib/streams";
+import { MeroStreamClient } from "../generated/client";
+import { toMembers } from "../lib/meroStream";
+import { ActionButton, StatusNote, Spinner } from "../components/ui";
 import SessionMenu from "../components/SessionMenu";
-import { hostingProblem } from "../lib/hosting";
-import { useMyId } from "../hooks/useMyId";
 import {
   labelMembers,
   summariseMembers,
@@ -26,7 +30,6 @@ import {
 } from "../lib/roomMembers";
 import type { Member } from "../types";
 import {
-  AlertTriangleIcon,
   BrandMark,
   ChevronRightIcon,
   HashIcon,
@@ -37,68 +40,47 @@ import {
   VideoIcon,
 } from "../components/icons";
 import styles from "./Manage.module.css";
-import { JoinSyncBanner, useJoinSync } from "@calimero-apps/join-sync";
+
+/** How often the rooms list is read again while the page is shown. */
+const ROOMS_POLL_MS = 30_000;
 
 /**
- * Rooms inside one stream (namespace). A room is a SUBGROUP plus the context bound
- * to it, and that context is the video call.
+ * The rooms of one stream.
  *
- * The two things this page exists to make possible, both proven by suite S3/S4:
- *
- *   - A namespace can hold MORE THAN ONE call. The old picker created a namespace
- *     and a single context together, so it could not.
- *   - A room is joinable by someone who only holds the namespace, because it is
- *     created OPEN. Restricted is the default, and a restricted room answers
- *     `join-via-inheritance` with 403 — invited members could see the stream and
- *     never reach the call.
- *
- * Two invite scopes are offered, and the difference is DESTINATION, not grant:
- * both codes join the stream (room access is inherited from it, so there is no
- * narrower grant to hand out — see `mintRoomInvite`), but a room code drops the
- * joiner straight into that call while a stream code leaves them on this list. The
- * hints say so rather than implying the room code is more restrictive.
+ * A stream is an organization and a room is an app instance in it (v1: a
+ * subgroup with its own context). Everyone in the organization reaches every
+ * room, so there is no per-room join step any more: "Join call" opens the
+ * room, and the call's own `join` records the name.
  */
 export default function RoomsPage() {
   const navigate = useNavigate();
-  const { namespaceId = "" } = useParams();
-  // `admin` is the session-aware admin (the node's own, or the account admin
-  // through the relay); `mero` stays only for `rpc`, which is the same
-  // transport shape on both and is what the contract roster is read with.
-  const { mero, admin } = useMero();
+  const { namespaceId: orgId = "" } = useParams();
+  const conn = useConn();
   const { showToast } = useToast();
-  // What the contract calls "you" on an ACCOUNT: the certified device key,
-  // which is not the identity `identities-owned` reports (the account). Null on
-  // a node, where it is the room's own identity instead — see lib/identity.
-  const accountMyId = useMyId(null);
-  // Resolved from the NODE by package, not from the session — see lib/appId.
-  const { appId, resolving: resolvingAppId, notInstalled } = useApplicationId();
 
   const [rooms, setRooms] = useState<RoomRow[]>([]);
-  /** Contract roster per room context, so rows can show WHO is in a call. */
-  const [rosters, setRosters] = useState<Record<string, RoomMemberLabel[]>>({});
+  /** Contract roster per room, so rows can show WHO is in a call. */
+  const [rosters, setRosters] = useState<Record<string, Member[]>>({});
+  const [names, setNames] = useState<Record<string, string>>({});
   const [listing, setListing] = useState(true);
-  /** The stream whose room list has come back at least once. */
-  const [listedForNs, setListedForNs] = useState<string | null>(null);
   const [nsName, setNsName] = useState("");
-  /**
-   * The stream's TEE node, if any, keyed by the namespace it was read for —
-   * shown beside its name, never as a member.
-   */
-  const [tee, setTee] = useState<{
-    id: string;
-    mode: TeeMode | null;
-  } | null>(null);
   const [name, setName] = useState("");
+  /**
+   * Whether this account may add a room (core's `CREATE_APP`): an owner or
+   * admin may, a plain member only when allowed. `null` while unknown, when
+   * the create row is shown and the node decides.
+   */
+  const [mayCreate, setMayCreate] = useState<boolean | null>(null);
+  /** The caller's role here, and the org's member defaults, for the owner's setting. */
+  const [myRole, setMyRole] = useState<string | null>(null);
+  const [memberDefaults, setMemberDefaults] = useState<number | null>(null);
 
   const [pending, setPending] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [invite, setInvite] = useState<{
-    key: string;
-    code: string;
-    scope: string;
-    hint: React.ReactNode;
-  } | null>(null);
+  // Kept after the dialog closes: it stays mounted to finish an invite approved on a full-page trip to the node.
+  const [invite, setInvite] = useState<{ room?: RoomRow; teams: string[]; appOnly: boolean } | null>(null);
+  const [inviteOpen, setInviteOpen] = useState(false);
 
   const run = useCallback(
     async (
@@ -111,7 +93,7 @@ export default function RoomsPage() {
       try {
         await fn(setStatus);
       } catch (e) {
-        setError(e instanceof Error ? e.message : String(e));
+        setError(describeError(e));
       } finally {
         setPending(null);
         setStatus(null);
@@ -120,218 +102,174 @@ export default function RoomsPage() {
     [],
   );
 
-  // A stream joined this session whose rooms have not replicated yet. Without
-  // this a brand-new member is told "No rooms in this stream" about a stream
-  // that may well have several.
-  const { isSyncing, dismiss: dismissSyncing } = useJoinSync({
-    namespaceId: namespaceId || null,
-    settled: listedForNs === namespaceId,
-  });
-
   const load = useCallback(
     async (showSpinner = true) => {
-      if (!admin || !namespaceId) return;
+      if (!conn || !orgId) return;
       if (showSpinner) setListing(true);
       try {
-        // The namespace's own name for the header, so the page says which stream
-        // you are in rather than a truncated id.
-        const info = await admin.getNamespace(namespaceId).catch(() => null);
-        setNsName(
-          (info?.name ?? "").trim() || `Stream ${namespaceId.slice(0, 6)}`,
-        );
-        // Never throws: an unreadable member list reads as "no TEE".
-        void namespaceTeeMode(admin, namespaceId).then((mode) =>
-          setTee({ id: namespaceId, mode }),
-        );
-        setRooms(await listRooms(admin, namespaceId));
-        // A real answer, empty or not — that is what ends the sync gate.
-        setListedForNs(namespaceId);
+        const [info, list, may] = await Promise.all([
+          streamInfo(conn.client, orgId, conn.source),
+          listRooms(conn.client, conn.source, orgId),
+          canCreateIn(conn.client, orgId),
+        ]);
+        setMayCreate(may);
+        setMyRole(conn.accountId ? (info.roles[conn.accountId] ?? null) : null);
+        setMemberDefaults(info.memberDefaults);
+        setNsName(info.name);
+        setNames(info.names);
+        setRooms(list);
       } catch (e) {
-        setError(e instanceof Error ? e.message : "Could not load rooms.");
+        // Not in the stream any more (taken out of it, or it was deleted): back
+        // to your streams, saying so, instead of its page failing every read.
+        if (isNotFound(e)) {
+          navigate("/streams", { replace: true, state: { lostStream: true } });
+          return;
+        }
+        setError(describeError(e));
       } finally {
+        conn.after();
         setListing(false);
       }
     },
-    [admin, namespaceId],
+    [conn, orgId, navigate],
   );
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  /**
-   * Read each joined room's contract roster, so a row can say WHO is in the
-   * call rather than only how many.
-   *
-   * Only rooms this node has joined: `execute` against a context we hold no
-   * identity in is refused, and firing those would put one guaranteed error per
-   * un-joined room into the console on every load.
-   *
-   * Failures are dropped silently and per room — a roster is an enrichment, and
-   * one unreachable context should not cost the other rooms their names or turn
-   * the page into an error state.
-   */
+  // Rooms someone else adds: the list again every 30 s while the page is
+  // shown (no organization-wide event says one was made), rooms only.
   useEffect(() => {
-    if (!mero) return;
-    const joined = rooms.filter((r) => r.joined && r.contextId);
-    if (joined.length === 0) return;
+    if (!conn || !orgId) return;
+    return visibleInterval(() => {
+      listRooms(conn.client, conn.source, orgId).then(
+        (list) => setRooms(list),
+        () => undefined,
+      );
+    }, ROOMS_POLL_MS);
+  }, [conn, orgId]);
+
+  // Back from the node's consent page with "Members can create rooms": say how it went.
+  const client = conn?.client ?? null;
+  useEffect(() => {
+    if (!client) return;
+    let live = true;
+    membersCreateReturned(client).then(
+      (back) => {
+        if (!live || !back) return;
+        if (!back.approved) showToast("Not approved. Nothing was changed.", "error");
+        else if (back.on !== null) {
+          showToast(back.on ? "Members can now create rooms." : "Only owners and admins can create rooms now.");
+          void load(false);
+        }
+      },
+      (e: unknown) => {
+        if (live) setError(describeError(e));
+      },
+    );
+    return () => {
+      live = false;
+    };
+    // Once per load: the return is read off the address bar.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [client]);
+
+  // Each room's roster, read from its contract: who has joined the call.
+  useEffect(() => {
+    if (!conn || rooms.length === 0) return;
     let cancelled = false;
     void Promise.all(
-      joined.map(async (room) => {
+      rooms.map(async (room) => {
         try {
-          const members = await mero.rpc.execute<Member[]>({
-            contextId: room.contextId!,
-            method: "get_members",
-            argsJson: {},
-          });
-          return [
-            room.contextId!,
-            // Self is the CONTRACT's id for this session: the device key on an
-            // account, the room's own identity on a node.
-            labelMembers(members ?? [], accountMyId ?? room.identity ?? ""),
-          ] as const;
+          const members = toMembers(await new MeroStreamClient(conn.client, room.appId).getMembers());
+          return [room.appId, members] as const;
         } catch {
           return null;
         }
       }),
     ).then((entries) => {
+      conn.after();
       if (cancelled) return;
-      const next: Record<string, RoomMemberLabel[]> = {};
+      const next: Record<string, Member[]> = {};
       for (const entry of entries) if (entry) next[entry[0]] = entry[1];
       setRosters(next);
     });
     return () => {
       cancelled = true;
     };
-  }, [mero, rooms, accountMyId]);
+  }, [conn, rooms]);
 
   const create = useCallback(() => {
     const roomName = name.trim();
-    if (!roomName || !admin) return;
-    if (!appId) {
-      setError(
-        "Missing application id — reopen Mero Stream from the desktop app.",
-      );
-      return;
-    }
+    if (!roomName || !conn) return;
     void run("create", async (onStatus) => {
-      // `identity` is re-read from `identities-owned` after the create, not
-      // taken from the create response: the account admin returns "" there.
-      const { contextId, identity } = await createRoom(
-        admin,
-        { applicationId: appId, namespaceId, name: roomName },
-        onStatus,
-      );
-      setRoomName(contextId, roomName);
+      onStatus("Creating the room…");
+      const appId = await createRoom(conn.client, conn.source, orgId, roomName, conn.passkey);
+      conn.after();
+      setRoomName(appId, roomName);
       setName("");
-      setActiveRoom(contextId, identity, namespaceId);
-      // Into the call: the creator is already a member, so there is nothing to wait
-      // for. 480p H.264 (/live), not the 64x48 in-WASM comparison route.
+      setActiveRoom(appId, orgId);
       navigate("/live");
     });
-  }, [name, admin, appId, namespaceId, run, navigate]);
+  }, [name, conn, orgId, run, navigate]);
 
-  /** Enter a room: join it if needed, wait for the identity, then open the call. */
+  /** "Members can create rooms": `CREATE_APP` in the org's default (owner or admin, a passkey approval). */
+  const toggleMembersCreate = useCallback(
+    (on: boolean) => {
+      if (!conn || memberDefaults === null) return;
+      void run("members-create", async (onStatus) => {
+        onStatus("Approve the change with your passkey…");
+        await setMembersCreateRooms(conn.client, orgId, memberDefaults, on, conn.passkey(), {
+          consent: {
+            confirm: (started) =>
+              confirmConsentHandoff({
+                code: started.code ?? "",
+                appName: PRODUCT_NAME,
+                action: on ? "Let members create rooms" : "Let only owners and admins create rooms",
+              }),
+          },
+        });
+        conn.after();
+        await load(false);
+        showToast(on ? "Members can now create rooms." : "Only owners and admins can create rooms now.");
+      });
+    },
+    [conn, memberDefaults, orgId, run, load, showToast],
+  );
+  const managesStream = myRole === "owner" || myRole === "admin";
+
+  /** Open a room's call. */
   const enter = useCallback(
     (room: RoomRow) => {
-      if (!admin) return;
-      if (!room.contextId) {
-        setError(
-          `“${room.name}” has no call context on this node yet. It may still be replicating — refresh in a moment.`,
-        );
-        return;
-      }
-      const contextId = room.contextId;
-      void run(`enter:${room.roomId}`, async (onStatus) => {
-        const identity = await enterRoomContext(
-          admin,
-          { roomId: room.roomId, contextId },
-          onStatus,
-        );
-        setRoomName(contextId, room.name);
-        setActiveRoom(contextId, identity, namespaceId);
-        navigate("/live");
-      });
+      setRoomName(room.appId, room.name);
+      setActiveRoom(room.appId, orgId);
+      navigate("/live");
     },
-    [admin, run, navigate, namespaceId],
+    [navigate, orgId],
   );
 
-  const inviteToRoom = useCallback(
-    (room: RoomRow) => {
-      if (!admin) return;
-      void run(`invite:${room.roomId}`, async (onStatus) => {
-        const code = await mintRoomInvite(
-          admin,
-          {
-            namespaceId,
-            roomId: room.roomId,
-            roomName: room.name,
-            namespaceName: nsName,
-            contextId: room.contextId,
-          },
-          onStatus,
-        );
-        setInvite({
-          key: `room:${room.roomId}`,
-          code,
-          scope: `Opens ${room.name}`,
-          hint: (
-            <>
-              One paste puts them straight into <strong>{room.name}</strong>.
-              Note what it grants: joining <strong>{nsName}</strong>, which is
-              what makes any room in it reachable — room access is inherited
-              from the stream, so this is <em>not</em> narrower than the stream
-              code. It just lands them in this call instead of the room list.
-            </>
-          ),
-        });
-        showToast(`Invite ready for “${room.name}”.`);
+  /** Opens the invite dialog for the whole stream, or for one room's link. */
+  const openInvite = useCallback(
+    (room?: RoomRow) => {
+      if (!conn) return;
+      void run(`invite:${room?.appId ?? "namespace"}`, async () => {
+        const { teams, appOnly } = await appInviteTeams(conn.client, orgId, conn.source);
+        conn.after();
+        setInvite({ room, teams, appOnly });
+        setInviteOpen(true);
       });
     },
-    [admin, namespaceId, nsName, run, showToast],
+    [conn, orgId, run],
   );
 
-  const inviteToNamespace = useCallback(() => {
-    if (!admin) return;
-    void run("invite:namespace", async (onStatus) => {
-      const code = await mintNamespaceInvite(
-        admin,
-        { namespaceId, namespaceName: nsName },
-        onStatus,
-      );
-      setInvite({
-        key: "namespace",
-        code,
-        scope: `Whole stream · ${nsName}`,
-        hint: (
-          <>
-            This code joins <strong>{nsName}</strong> and every room in it,
-            including rooms made later. It lands them on the room list — to drop
-            someone directly into one call, use <strong>Invite</strong> on that
-            room.
-          </>
-        ),
-      });
-      showToast(`Invite ready for “${nsName}”.`);
-    });
-  }, [admin, namespaceId, nsName, run, showToast]);
-
-  /** This room's labelled roster, or undefined when we do not have one. */
-  const roomRoster = (room: RoomRow): RoomMemberLabel[] | undefined =>
-    room.contextId ? rosters[room.contextId] : undefined;
-
-  // Why nobody can be invited to this stream, when that is so: an account's
-  // namespace the cloud does not host yet (`haError` at creation, or a refused
-  // mint since). Read per render — every action on this page re-renders it, and
-  // the create that learned this navigates here, so a new stream shows it on
-  // arrival. Null on a node, always.
-  const hostingNote = hostingProblem(namespaceId);
-  // The namespace's own member list says so; a room born Open admitted the same
-  // node, so its rows say so too when the namespace read came back empty.
-  const teeMode =
-    (tee?.id === namespaceId ? tee.mode : null) ??
-    rooms.find((r) => r.teeMode)?.teeMode ??
-    null;
+  const me = conn?.accountId ?? "";
+  const roomRoster = (room: RoomRow): RoomMemberLabel[] | undefined => {
+    const members = rosters[room.appId];
+    return members ? labelMembers(members, me, (id) => names[id]) : undefined;
+  };
+  const joined = (room: RoomRow) =>
+    !!rosters[room.appId]?.some((m) => m.memberId === me);
 
   return (
     <div className={styles.page}>
@@ -339,7 +277,7 @@ export default function RoomsPage() {
         <div className={styles.brand}>
           <BrandMark size={28} />
           <h1 className={`${styles.brandName} ${styles.hideNarrow}`}>
-            Mero Stream
+            Hyperfeed Stream
           </h1>
         </div>
         <nav className={styles.crumbs} aria-label="Breadcrumb">
@@ -378,8 +316,7 @@ export default function RoomsPage() {
         <div className={styles.heading}>
           <div className={styles.headingText}>
             <h2 className={styles.title}>
-              {nsName || <span className={styles.muteInline}>Loading…</span>}{" "}
-              <TeeBadge mode={teeMode} />
+              {nsName || <span className={styles.muteInline}>Loading…</span>}
             </h2>
             <p className={styles.subtitle}>
               Each <strong>room</strong> is one video call. Everyone invited to
@@ -388,45 +325,63 @@ export default function RoomsPage() {
             </p>
           </div>
           <ActionButton
-            onClick={inviteToNamespace}
+            onClick={() => openInvite()}
             pending={pending === "invite:namespace"}
-            pendingLabel="Minting…"
+            pendingLabel="Opening…"
             variant="secondary"
             testId="invite-namespace"
-            disabled={!!hostingNote}
-            title={hostingNote ?? "Invite someone to this whole stream"}
+            title="Invite someone to this whole stream"
           >
             <UserPlusIcon size={16} />
             Invite to stream
           </ActionButton>
         </div>
 
-        <div className={styles.toolbar}>
-          <span className={styles.toolbarIcon} aria-hidden="true">
-            <HashIcon size={18} />
-          </span>
-          <input
-            className={styles.input}
-            placeholder="Name a new room"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && create()}
-            maxLength={60}
-            disabled={pending === "create"}
-            data-testid="room-name-input"
-            aria-label="New room name"
-          />
-          <ActionButton
-            onClick={create}
-            pending={pending === "create"}
-            pendingLabel="Creating…"
-            disabled={!name.trim() || !admin}
-            testId="create-room"
-          >
-            <PlusIcon size={16} />
-            Create room
-          </ActionButton>
-        </div>
+        {mayCreate === false ? (
+          <StatusNote tone="info" testId="create-room-ask">
+            {askAnOwnerCopy("a room")}
+          </StatusNote>
+        ) : (
+          <div className={styles.toolbar}>
+            <span className={styles.toolbarIcon} aria-hidden="true">
+              <HashIcon size={18} />
+            </span>
+            <input
+              className={styles.input}
+              placeholder="Name a new room"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && create()}
+              maxLength={60}
+              disabled={pending === "create"}
+              data-testid="room-name-input"
+              aria-label="New room name"
+            />
+            <ActionButton
+              onClick={create}
+              pending={pending === "create"}
+              pendingLabel="Creating…"
+              disabled={!name.trim() || !conn}
+              testId="create-room"
+            >
+              <PlusIcon size={16} />
+              Create room
+            </ActionButton>
+          </div>
+        )}
+
+        {managesStream && memberDefaults !== null && (
+          <label className={styles.setting} title="Owners and admins can always create rooms">
+            <input
+              type="checkbox"
+              checked={membersCreateRooms(memberDefaults)}
+              disabled={pending === "members-create"}
+              onChange={(e) => toggleMembersCreate(e.target.checked)}
+              data-testid="members-create-rooms"
+            />
+            Members can create rooms
+          </label>
+        )}
 
         {status && (
           <StatusNote tone="pending" testId="rooms-status">
@@ -438,178 +393,131 @@ export default function RoomsPage() {
             {error}
           </StatusNote>
         )}
-        {/* An account's stream the cloud does not host yet. Said here, where
-            the Invite buttons it disables are, and on arrival from the create
-            that learned it — not at the first click, on a page that never
-            mentioned hosting. */}
-        {hostingNote && (
-          <StatusNote tone="error" testId="rooms-hosting">
-            {hostingNote}
-          </StatusNote>
-        )}
 
-        <InviteModal
-          open={!!invite}
-          code={invite?.code ?? ""}
-          scope={invite?.scope ?? ""}
-          hint={invite?.hint}
-          onClose={() => setInvite(null)}
-        />
+        {conn && orgId && (
+          <InviteDialog
+            client={conn.client}
+            passkey={conn.passkey()}
+            open={inviteOpen}
+            onClose={() => setInviteOpen(false)}
+            org={orgId}
+            teams={invite?.teams}
+            appName={PRODUCT_NAME}
+            labels={{
+              noun: "stream",
+              title: `Invite to ${invite?.room?.name ?? (nsName || "this stream")}`,
+              ...(invite?.appOnly && { note: appOnlyInviteNote(PRODUCT_NAME) }),
+            }}
+            linkBase={inviteBase({ stream: orgId, room: invite?.room?.appId, name: invite?.room?.name ?? nsName })}
+          />
+        )}
 
         <div className={styles.sectionHead}>
           <h3 className={styles.sectionTitle}>
             {rooms.length} room{rooms.length === 1 ? "" : "s"}
           </h3>
-          {(listing || resolvingAppId) && (
+          {listing && (
             <span className={styles.sectionNote}>
               <Spinner label="Loading rooms" /> loading…
             </span>
           )}
         </div>
 
-        {notInstalled && (
+        {!listing && rooms.length === 0 && (
           <div className={styles.empty}>
             <span className={styles.emptyIcon} aria-hidden="true">
-              <AlertTriangleIcon size={20} />
+              <HashIcon size={20} />
             </span>
-            <span className={styles.emptyTitle}>
-              Mero Stream is not installed on this node
-            </span>
+            <span className={styles.emptyTitle}>No rooms in this stream</span>
             <span className={styles.emptyHint}>
-              Install it from the marketplace, then reload.
+              {mayCreate === false
+                ? "An owner or admin of this stream can add one. Everyone already in the stream can join it without a new invitation."
+                : "Create one above to start a call. Everyone already in the stream can join it without a new invitation."}
             </span>
           </div>
         )}
 
-        {isSyncing && (
-          <JoinSyncBanner show what="rooms" onDismiss={dismissSyncing} />
-        )}
-
-        {!isSyncing &&
-          !listing &&
-          !resolvingAppId &&
-          !notInstalled &&
-          rooms.length === 0 && (
-            <div className={styles.empty}>
-              <span className={styles.emptyIcon} aria-hidden="true">
-                <HashIcon size={20} />
-              </span>
-              <span className={styles.emptyTitle}>No rooms in this stream</span>
-              <span className={styles.emptyHint}>
-                Create one above to start a call. Everyone already in the stream
-                can join it without a new invitation.
-              </span>
-            </div>
-          )}
-
         {rooms.length > 0 && (
           <div className={styles.grid}>
-            {rooms.map((room) => (
-              <article
-                key={room.roomId}
-                className={styles.card}
-                data-testid="room-row"
-                data-room={room.roomId}
-                data-joined={room.joined}
-              >
-                <div className={styles.cardTop}>
-                  <span
-                    className={`${styles.avatar} ${room.joined ? styles.avatarActive : ""}`}
-                    aria-hidden="true"
-                  >
-                    <HashIcon size={18} />
-                  </span>
-                  <span className={styles.cardText}>
-                    <span className={styles.cardName} title={room.name}>
-                      {room.name}
-                    </span>
-                    <span className={styles.cardMeta}>
-                      <span className={styles.pill}>
-                        <UsersIcon size={12} />
-                        {room.memberCount} member
-                        {room.memberCount === 1 ? "" : "s"}
-                      </span>
-                      {/* Three distinct states, and the third is not a failure:
-                          a room whose context has not replicated to this node
-                          yet cannot be entered, and saying so beats a button
-                          that does nothing. */}
-                      {!room.contextId ? (
-                        <span
-                          className={`${styles.pill} ${styles.pillWaiting}`}
-                        >
-                          <span className={styles.pillDot} />
-                          syncing
-                        </span>
-                      ) : room.joined ? (
-                        <span className={`${styles.pill} ${styles.pillJoined}`}>
-                          <span className={styles.pillDot} />
-                          joined
-                        </span>
-                      ) : (
-                        <span className={styles.pill}>not joined</span>
-                      )}
-                    </span>
-                  </span>
-                </div>
-                {/* WHO is in the call, by the name they chose — not the raw
-                    context id, which answers no question anyone has. Falls
-                    back to the id only while the roster is unknown (not
-                    joined, or still loading). */}
-                <span
-                  className={`${styles.cardId} ${!roomRoster(room)?.length && room.contextId ? styles.cardIdMono : ""}`}
-                  title={
-                    roomRoster(room)
-                      ? roomRoster(room)!
-                          .map((m) => (m.isSelf ? `${m.label} (you)` : m.label))
-                          .join(", ")
-                      : (room.contextId ?? "")
-                  }
-                  data-testid="room-roster"
+            {rooms.map((room) => {
+              const roster = roomRoster(room);
+              const isIn = joined(room);
+              return (
+                <article
+                  key={room.appId}
+                  className={styles.card}
+                  data-testid="room-row"
+                  data-room={room.appId}
+                  data-joined={isIn}
                 >
-                  {roomRoster(room)?.length
-                    ? summariseMembers(roomRoster(room)!)
-                    : (room.contextId ??
-                      "waiting for the context to replicate")}
-                </span>
-                <div className={styles.cardActions}>
-                  <button
-                    type="button"
-                    className={styles.openBtn}
-                    onClick={() => enter(room)}
-                    data-testid="enter-room"
-                    disabled={
-                      pending === `enter:${room.roomId}` || !room.contextId
-                    }
-                  >
-                    {pending === `enter:${room.roomId}` ? (
-                      <>
-                        <Spinner label="Joining" /> joining…
-                      </>
-                    ) : (
-                      <>
-                        <VideoIcon size={16} />
-                        {room.joined ? "Open call" : "Join call"}
-                      </>
-                    )}
-                  </button>
-                  <ActionButton
-                    onClick={() => inviteToRoom(room)}
-                    pending={pending === `invite:${room.roomId}`}
-                    pendingLabel="Minting…"
-                    variant="secondary"
-                    size="small"
-                    testId="invite-room"
-                    disabled={!!hostingNote}
+                  <div className={styles.cardTop}>
+                    <span
+                      className={`${styles.avatar} ${isIn ? styles.avatarActive : ""}`}
+                      aria-hidden="true"
+                    >
+                      <HashIcon size={18} />
+                    </span>
+                    <span className={styles.cardText}>
+                      <span className={styles.cardName} title={room.name}>
+                        {room.name}
+                      </span>
+                      <span className={styles.cardMeta}>
+                        <span className={styles.pill}>
+                          <UsersIcon size={12} />
+                          {roster?.length ?? 0} member
+                          {roster?.length === 1 ? "" : "s"}
+                        </span>
+                        {isIn ? (
+                          <span className={`${styles.pill} ${styles.pillJoined}`}>
+                            <span className={styles.pillDot} />
+                            joined
+                          </span>
+                        ) : (
+                          <span className={styles.pill}>not joined</span>
+                        )}
+                      </span>
+                    </span>
+                  </div>
+                  {/* WHO is in the call, by the name they chose. */}
+                  <span
+                    className={`${styles.cardId} ${!roster?.length ? styles.cardIdMono : ""}`}
                     title={
-                      hostingNote ?? "Invite someone straight into this room"
+                      roster
+                        ? roster
+                            .map((m) => (m.isSelf ? `${m.label} (you)` : m.label))
+                            .join(", ")
+                        : room.appId
                     }
+                    data-testid="room-roster"
                   >
-                    <UserPlusIcon size={16} />
-                    Invite
-                  </ActionButton>
-                </div>
-              </article>
-            ))}
+                    {roster?.length ? summariseMembers(roster) : room.appId}
+                  </span>
+                  <div className={styles.cardActions}>
+                    <button
+                      type="button"
+                      className={styles.openBtn}
+                      onClick={() => enter(room)}
+                      data-testid="enter-room"
+                    >
+                      <VideoIcon size={16} />
+                      {isIn ? "Open call" : "Join call"}
+                    </button>
+                    <ActionButton
+                      onClick={() => openInvite(room)}
+                      pending={pending === `invite:${room.appId}`}
+                      pendingLabel="Opening…"
+                      variant="secondary"
+                      size="small"
+                      testId="invite-room"
+                      title="Invite someone straight into this room"
+                    >
+                      <UserPlusIcon size={16} />
+                      Invite
+                    </ActionButton>
+                  </div>
+                </article>
+              );
+            })}
           </div>
         )}
       </main>

@@ -1,172 +1,222 @@
-import { useCallback, useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { useMero } from "@calimero-network/mero-react";
-import { redeemInvite } from "../lib/groups";
-import { decodeInvite, type AudienceInvitePayload } from "../lib/inviteCodec";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useNavigate, type NavigateFunction } from "react-router-dom";
+import { describeError, isSpentInvite } from "@calimero-apps/connect";
+import { AcceptInviteDialog } from "@calimero-network/mero-react";
+import { lastUsedName, orgMemberName } from "@calimero-apps/names";
+
+import { useDialogOpen } from "../hooks/useDialogOpen";
+import { getUsername, setActiveAudience } from "../lib/active";
 import {
-  onInvitation,
-  type CapturedInvitation,
-} from "@calimero-apps/invite";
-import { setActiveAudience, setAudienceName } from "../lib/session";
-import styles from "./InvitationPrompt.module.css";
-import { AlertIcon, LayersIcon, XIcon } from "./icons";
+  dropInvite,
+  pendingInvite,
+  PRODUCT_NAME,
+  setCompanyName,
+  type PendingInvite,
+} from "../lib/companies";
+import { useMaybeSignedIn, useSessionApi } from "../lib/sessionContext";
+import styles from "./InviteModal.module.css";
+import { UserPlusIcon } from "./icons";
 
 /**
- * "You have been invited to X" — for an invitation that arrived as a link.
+ * "Join this company?" for an invitation that arrived as a link
+ * (`?invite=<token>`, captured in `main.tsx`), once there is a session.
  *
- * ── Why this is mounted at the APP level, not on a page ──────────────────────
+ * Mounted at the app level, above the router, because a link can land on any
+ * route. It asks rather than joins: joining is a state change, and a forwarded
+ * link or a background tab that refreshes must not join silently. The asking is
+ * the shared `AcceptInviteDialog` (through the node's consent page, saying the
+ * node's own refusal); an audience link (`&audience=<id>`) then opens that
+ * audience, a company link the company's audience list.
  *
- * Because a link can land anywhere. The first version put this on the spaces
- * page, which is wrong in a way that had already bitten once: someone with a
- * stored context is redirected to `/live` on boot, so the spaces page never
- * mounts, so the invitation was never shown. That is the same shape as the bug
- * where audience links pointed at a route with no redemption code — a handler that
- * only exists on one route is a handler that misses.
+ * A sign-up from the invitation page already joined with the invite
+ * (`api.joinedInvite`): the token is dropped and what it names opened, with
+ * nothing asked and nothing redeemed again.
  *
- * ── Why it asks rather than joins ────────────────────────────────────────────
+ * Someone already in the company (the inviter opening their own link) is told
+ * so by the shared dialog, which redeems nothing; continuing opens what the
+ * link names like a join does.
  *
- * Joining is a state change: it puts you in someone's namespace and, for an audience
- * invitation, walks you into a live call. Doing that on page load makes a
- * forwarded link, or a background tab that refreshes, join silently. Decoding is
- * pure and local, so the scope can be shown first and the join needs a click.
- *
- * ── Why both buttons ack ─────────────────────────────────────────────────────
- *
- * The platform store keeps an intent until the app says it is handled. "Not now"
- * IS handled — without the ack the same prompt returns on every load, which reads
- * as the app nagging rather than as durability.
+ * Once joined, a company that has no name for you asks for one here, once:
+ * every audience in it then uses it without asking.
  */
 export default function InvitationPrompt() {
-  // The session-aware admin: on an account the raw client's join route is the
-  // relay's node route and answers 403. `redeemInvite` takes only the admin.
-  const { admin } = useMero();
+  const signedIn = useMaybeSignedIn();
+  const { api } = useSessionApi();
+  const joinedInvite = api.joinedInvite ?? null;
   const navigate = useNavigate();
-  const [pending, setPending] = useState<{
-    captured: CapturedInvitation;
-    payload: AudienceInvitePayload;
-  } | null>(null);
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const [invite, setInvite] = useState<PendingInvite | null>(null);
   const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // An invite the sign-up joined with: opened, never asked about.
+  const [joinedAtSignUp, setJoinedAtSignUp] = useState<PendingInvite | null>(null);
+  const client = signedIn?.client ?? null;
+  // Joined, and asking for your name in the company before opening it.
+  const [naming, setNaming] = useState<{ org: string } | null>(null);
+  const [selfName, setSelfName] = useState("");
 
-  useEffect(
-    () =>
-      onInvitation((captured) => {
-        const payload = decodeInvite(captured.token);
-        if (!payload) {
-          setError("That invitation could not be read. Ask for a new link.");
-          // Acked anyway: a payload that will not decode now will not decode
-          // later either, and leaving it unacked replays the error every load.
-          captured.resolve();
-          return;
-        }
-        setPending({ captured, payload });
-      }),
-    [],
+  useEffect(() => {
+    const next = client ? reread(invite) : null;
+    if (next && next.token === joinedInvite) {
+      dropInvite();
+      setInvite(null);
+      setJoinedAtSignUp(next);
+      return;
+    }
+    setInvite(next);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- once per session; `joinedInvite` is set before it signs in
+  }, [client]);
+
+  // Opened one render later: the landing page's own redirect into the app
+  // runs in the sign-in's render, and would land after this navigation.
+  useEffect(() => {
+    if (!joinedAtSignUp) return;
+    setJoinedAtSignUp(null);
+    open(navigate, joinedAtSignUp, joinedAtSignUp.org);
+  }, [joinedAtSignUp, navigate]);
+
+  useDialogOpen(dialogRef, !!invite && !!naming);
+
+  const dismiss = useCallback(() => {
+    dropInvite();
+    setInvite(null);
+    setError(null);
+  }, []);
+
+  // Into what the invitation named; a skipped name is asked by the company's
+  // first audience instead.
+  const finish = useCallback(
+    (org: string) => {
+      if (!invite) return;
+      setNaming(null);
+      setInvite(null);
+      setError(null);
+      open(navigate, invite, org);
+    },
+    [invite, navigate],
   );
 
-  const accept = useCallback(async () => {
-    if (!pending || !admin) return;
-    const { captured, payload } = pending;
+  const joined = useCallback(
+    async ({ org }: { org: string }) => {
+      if (!signedIn || !invite) return;
+      signedIn.after();
+      dropInvite();
+      const known = await signedIn.client.orgs
+        .get({ org })
+        .then((o) => orgMemberName(o?.memberMetadata as Record<string, unknown> | undefined, signedIn.accountId))
+        .catch(() => "");
+      if (!known) {
+        setSelfName(lastUsedName() || getUsername());
+        setNaming({ org });
+        return;
+      }
+      setInvite(null);
+      open(navigate, invite, org);
+    },
+    [signedIn, invite, navigate],
+  );
+
+  const saveName = useCallback(async () => {
+    if (!signedIn || !naming || !selfName.trim()) return;
     setBusy(true);
     setError(null);
     try {
-      const landed = await redeemInvite(admin, payload, setStatus);
-      // Acked only once the redeem actually returned. Acking first would drop the
-      // invitation on a transient network failure, leaving nothing to retry with.
-      captured.resolve();
-      setPending(null);
-      if (landed.kind === "audience") {
-        if (landed.audienceName) setAudienceName(landed.contextId, landed.audienceName);
-        setActiveAudience(landed.contextId, landed.identity, landed.namespaceId);
-        navigate("/a");
-      } else if (landed.kind === "namespace") {
-        navigate(`/companies/${landed.namespaceId}`);
-      } else {
-        navigate("/companies");
-      }
+      await setCompanyName(signedIn.client, naming.org, signedIn.accountId, selfName);
+      signedIn.after();
+      finish(naming.org);
     } catch (e) {
-      // NOT acked: a failure here is usually transient (no online member yet, a
-      // flaky node), and the store exists precisely so the invitation survives to
-      // be retried on the next load.
-      setError(e instanceof Error ? e.message : "Could not accept the invite.");
+      setError(describeError(e));
     } finally {
       setBusy(false);
-      setStatus(null);
     }
-  }, [pending, admin, navigate]);
+  }, [signedIn, naming, selfName, finish]);
 
-  const decline = useCallback(() => {
-    pending?.captured.resolve();
-    setPending(null);
-    setError(null);
-  }, [pending]);
-
-  if (!pending) {
-    // An undecodable invitation still deserves to be reported, even though there
-    // is nothing to accept.
-    return error ? (
-      <div className={styles.wrap}>
-        <div className={`${styles.prompt} ${styles.promptError}`}>
-          <span className={`${styles.tile} ${styles.tileError}`} aria-hidden>
-            <AlertIcon size={18} />
-          </span>
-          <span className={styles.text}>{error}</span>
-          <button
-            type="button"
-            className={styles.iconClose}
-            onClick={() => setError(null)}
-            aria-label="Dismiss"
-          >
-            <XIcon size={16} />
-          </button>
-        </div>
-      </div>
-    ) : null;
+  if (!invite || !signedIn) return null;
+  if (!naming) {
+    return (
+      <AcceptInviteDialog
+        open
+        client={signedIn.client}
+        passkey={signedIn.passkey()}
+        token={invite.token}
+        org={invite.org ?? undefined}
+        appName={PRODUCT_NAME}
+        labels={{
+          noun: "company",
+          body: invite.audience
+            ? "Joining takes you straight into the audience you were invited to."
+            : "Joining gives you access to the company and every audience in it.",
+        }}
+        onClose={dismiss}
+        onError={(e) => {
+          if (isSpentInvite(e)) dropInvite();
+        }}
+        onJoined={(j) => void joined(j)}
+      />
+    );
   }
-
-  const name =
-    pending.payload.audienceName ?? pending.payload.groupAlias ?? "a space";
-
   return (
-    <div className={styles.wrap}>
-      <div className={styles.prompt} data-testid="invite-prompt">
-        <span className={styles.tile} aria-hidden>
-          <LayersIcon size={18} />
-        </span>
-        <span className={styles.text}>
-          <span className={styles.eyebrow}>Invitation</span>
-          <strong>You have been invited to {name}</strong>
-          <span className={styles.sub}>
-            {status ??
-              error ??
-              (pending.payload.audienceName
-                ? "Joining takes you straight into that audience."
-                : "Joining gives you access to the space and every audience in it.")}
+    <dialog
+      ref={dialogRef}
+      className={styles.dialog}
+      onClose={() => !busy && finish(naming.org)}
+      aria-labelledby="invitation-name-title"
+      data-testid="invitation-dialog"
+    >
+      <div className={styles.body} data-testid="invitation-name">
+        <header className={styles.head}>
+          <span className={styles.tile} aria-hidden>
+            <UserPlusIcon size={18} />
           </span>
-        </span>
-        <div className={styles.actions}>
-          <button
-            type="button"
-            className={styles.ghost}
-            onClick={decline}
-            disabled={busy}
-            data-testid="invite-decline"
-          >
-            Not now
-          </button>
-          <button
-            type="button"
-            className={styles.accept}
-            onClick={() => void accept()}
-            disabled={busy || !admin}
-            data-testid="invite-accept"
-          >
-            {busy && <span className={styles.spinner} aria-hidden />}
-            {busy ? "Joining…" : "Join"}
-          </button>
-        </div>
+          <div className={styles.headText}>
+            <h2 className={styles.title} id="invitation-name-title">
+              Your name in this company
+            </h2>
+            <p className={styles.scope}>
+              Shown to everyone in the company, in every audience - asked once.
+            </p>
+          </div>
+        </header>
+        <input
+          aria-label="Your name in this company"
+          placeholder="Your name"
+          value={selfName}
+          maxLength={64}
+          autoFocus
+          onChange={(e) => setSelfName(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && void saveName()}
+          data-testid="invitation-name-input"
+        />
+        <button
+          type="button"
+          className={styles.primary}
+          onClick={() => void saveName()}
+          disabled={busy || !selfName.trim()}
+          data-testid="invitation-name-save"
+        >
+          {busy ? "Saving…" : "Continue"}
+        </button>
+        {error && (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        )}
       </div>
-    </div>
+    </dialog>
   );
+}
+
+/** What a joined invitation opens: the audience its link names, else the company. */
+function open(navigate: NavigateFunction, invite: PendingInvite, org: string | null): void {
+  if (org && invite.audience) {
+    setActiveAudience(invite.audience, org);
+    navigate("/a");
+  } else {
+    navigate(org ? `/companies/${org}` : "/companies");
+  }
+}
+
+/** The invitation to ask about once there is a session: the one already held, or the stored one. */
+function reread(prev: PendingInvite | null): PendingInvite | null {
+  return prev ?? pendingInvite();
 }

@@ -29,7 +29,7 @@
 // normal SPA rewrite, and a fresh `vite build` emits no such file. The live site
 // is simply a very old build: it serves `assets/main-*.js` where this repo emits
 // `assets/index-*.js`, and its `<title>` is `MeroSign` where this repo's is
-// `Mero Sign` — which `scripts/check-live-frontends.py` has been warning about.
+// `Hyperfeed Sign` — which `scripts/check-live-frontends.py` has been warning about.
 // So the loop dies the moment this repo's build is actually deployed.
 //
 // What is fixed HERE is the part that is this app's to own, because "the deploy
@@ -116,5 +116,10 @@ export const CATCH_ALL = '*';
  * cannot exist outside a workspace: rc.41 binds every context to a group, so
  * "your agreements" with no workspace chosen is a screen whose only button
  * cannot work. See `lib/agreements`.
+ *
+ * At `/` (not at `/workspaces`) the picker then resumes the workspace open
+ * last, when this node still lists it — see `pickResumeWorkspace` — or else
+ * settles on `/workspaces`. Either is a single `replace` into a screen that
+ * never navigates on its own, so it cannot cycle.
  */
 export const HOME_SCREEN_WHEN_SIGNED_IN: Screen = 'workspaces';

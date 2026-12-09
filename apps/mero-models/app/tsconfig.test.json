@@ -1,5 +1,5 @@
 {
-  "// note": "Unit tests. Node types on purpose: generated.test.ts and model.test.ts read the contract's ABI and source off disk.",
+  "// note": "Unit tests. Node types on purpose: meroModels.test.ts and model.test.ts read the contract's ABI and source off disk.",
   "extends": "../../../tsconfig.base.json",
   "compilerOptions": {
     "outDir": "./dist-types/test",
@@ -8,17 +8,24 @@
       "node",
       "vite/client"
     ],
-    "jsx": "react-jsx"
+    "jsx": "react-jsx",
+    "noUnusedLocals": false
   },
+  "// mero": "noUnusedLocals: core rc.41's generated client declares every byte helper (#publicRead too) though Models has no public stream view; ESLint's no-unused-vars still checks the app's own code.",
   "// include": "Tests plus everything they import. tsc -b will not let a test reference a file the project does not list.",
   "include": [
     "src/**/*.test.ts",
     "src/**/*.test.tsx",
     "src/test",
-    "src/generated",
+    "src/*.ts",
+    "src/StudioPage.tsx",
+    "src/ScenePicker.tsx",
+    "src/InviteCard.tsx",
+    "src/Invitation.tsx",
     "src/editor",
-    "src/useJoinFromInvitation.ts",
-    "src/JoinCard.tsx",
+    "src/generated/*.ts",
+    "src/studio",
+    "src/ui",
     "src/utils"
   ]
 }

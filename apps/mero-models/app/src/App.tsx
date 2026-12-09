@@ -1,148 +1,76 @@
-import { Suspense, lazy, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
-import { ConnectButton, useMero } from "@calimero-network/mero-react";
-import { JoinCard } from "./JoinCard";
-import { ScenePicker } from "./ScenePicker";
-import { useJoinFromInvitation } from "./useJoinFromInvitation";
+import type { InviteStore, KeyValueStorage } from "@calimero-apps/connect";
+import { usePendingInvite } from "@calimero-apps/passkey";
 import LandingPage from "./pages/landing/LandingPage";
-
-/**
- * The modeller is three.js and most of this bundle; the landing page a stranger
- * opens first should not wait for it.
- */
-const Studio = lazy(() => import("./studio/Studio").then((m) => ({ default: m.Studio })));
+import { invites as appInvites } from "./scenes";
+import { defaultDeps, useSession, type SessionDeps } from "./session";
+import { StudioPage, base } from "./StudioPage";
 
 /** Every path the shared landing page serves. See src/pages/landing. */
 const LANDING_PATHS = ["/", "/docs", "/preview"];
 
 /**
- * ⚠️ `useMero()` lives HERE, not in `LandingPage`: that component is generated
- * from a template shared by the whole fleet, and some apps render it with no
- * `MeroProvider` above them.
+ * The landing page, with this app's own passkey sign-in behind "Sign in"
+ * (`ownConnect` in scripts/landing/apps.config.mjs): it opens the studio,
+ * whose front door is the sign-in.
  */
-function AppLandingPage() {
-  const { isAuthenticated } = useMero();
+function AppLandingPage({ signedIn }: { signedIn: boolean }) {
   const navigate = useNavigate();
-  return <LandingPage isAuthenticated={isAuthenticated} onOpenApp={() => navigate("/studio")} />;
+  return (
+    <LandingPage
+      isAuthenticated={signedIn}
+      onOpenApp={() => navigate("/studio")}
+      onConnect={() => navigate("/studio")}
+    />
+  );
 }
 
 /**
- * The SSO callback returns to wherever login started — for someone who pressed
- * Connect on the landing page, that is `/`. This is what carries them on into
- * the app instead of back to the page they started on. Router state, not a
- * query parameter, marks a deliberate visit from inside the app: state never
- * survives the cold navigation the callback arrives as.
+ * A signed-in visitor of `/`, or one who opened an invitation link, goes on
+ * into the studio. Router state, not a query parameter, marks a deliberate
+ * visit from inside the app.
  */
-function RedirectIfAuthed({ children }: { children: ReactNode }) {
-  const { isAuthenticated, isLoading } = useMero();
+function RedirectIfSignedIn({
+  signedIn,
+  invited,
+  children,
+}: {
+  signedIn: boolean;
+  invited: boolean;
+  children: ReactNode;
+}) {
   const location = useLocation();
   const deliberate = (location.state as { fromApp?: boolean } | null)?.fromApp === true;
-  if (isLoading) return null;
-  if (isAuthenticated && !deliberate) return <Navigate to="/studio" replace />;
+  if ((signedIn || invited) && !deliberate) return <Navigate to="/studio" replace />;
   return <>{children}</>;
 }
 
-/** Connect, pick a scene, model. Three states — exactly the three things that can be missing. */
-function StudioPage() {
-  const { isAuthenticated, isLoading, applicationId, contextId } = useMero();
-  // Mounted unconditionally: an invitation captured before login is redeemed
-  // the moment a session exists.
-  const { state: joinState, redeemPasted, confirmJoin, declineJoin } = useJoinFromInvitation();
-  const navigate = useNavigate();
-
-  if (isLoading) {
-    return (
-      <div className="loading-state">
-        <span className="spinner" aria-hidden="true" />
-        <p className="empty">Connecting…</p>
-      </div>
-    );
-  }
-
-  if (!isAuthenticated) {
-    return (
-      <div className="page">
-        <TopBar onHome={() => navigate("/", { state: { fromApp: true } })} />
-        <section className="connect">
-          <div className="connect-card">
-            <img className="connect-mark" src="/favicon.svg" alt="" />
-            <h1>Connect a node</h1>
-            <p className="lede">
-              Mero Models runs on your own Calimero node. The login finds one on the usual local ports, or takes a URL.
-            </p>
-            <ConnectButton />
-            <ul className="connect-points">
-              <li>No server holds your models</li>
-              <li>Real-time co-editing</li>
-              <li>OBJ · STL · glTF in and out</li>
-            </ul>
-          </div>
-        </section>
-      </div>
-    );
-  }
-
-  const join = (
-    <JoinCard state={joinState} onSubmit={redeemPasted} onConfirm={confirmJoin} onDecline={declineJoin} />
+export function App({
+  deps = defaultDeps,
+  storage = globalThis.localStorage,
+  invites = appInvites,
+}: {
+  deps?: SessionDeps;
+  storage?: KeyValueStorage;
+  /** The pending-invite store; the module's own unless a test passes one. */
+  invites?: InviteStore;
+}) {
+  // Memoised: a new object every render would reconnect every render.
+  const sessionDeps = useMemo(
+    () => (storage === deps.storage || !storage ? deps : { ...deps, storage }),
+    [deps, storage],
   );
-
-  if (!contextId) {
-    return (
-      <div className="page">
-        <TopBar onHome={() => navigate("/", { state: { fromApp: true } })} />
-        <main className="wrap">
-          <ScenePicker applicationId={applicationId}>{join}</ScenePicker>
-        </main>
-      </div>
-    );
-  }
-
-  return (
-    <>
-      {/* A link can arrive while a scene is open; the prompt must be reachable then too. */}
-      {joinState.status !== "idle" && <div className="join-float">{join}</div>}
-      <Suspense
-        fallback={
-          <div className="loading-state">
-            <span className="spinner" aria-hidden="true" />
-            <p className="empty">Loading the studio…</p>
-          </div>
-        }
-      >
-        <Studio contextId={contextId} />
-      </Suspense>
-    </>
+  // Signed up with the invite: the account is in its studio already, which
+  // the studio page opens once the session is signed in.
+  const [landing, setLanding] = useState<{ org: string | null; alreadyMember?: boolean } | null>(null);
+  const api = useSession(sessionDeps, invites, (joined, pending) =>
+    setLanding({ org: joined.org ?? pending?.org ?? null }),
   );
-}
-
-function TopBar({ onHome }: { onHome: () => void }) {
-  const { isAuthenticated, nodeUrl, logout } = useMero();
+  const invited = usePendingInvite(invites) !== null;
+  const signedIn = api.session.status === "signed-in";
   return (
-    <header className="topbar">
-      <div className="topbar-inner">
-        <button type="button" className="brand" onClick={onHome}>
-          <img src="/favicon.svg" alt="" width={26} height={26} />
-          <span>Mero Models</span>
-        </button>
-        {isAuthenticated && (
-          <div className="session">
-            <span className="node-pill" title={nodeUrl ?? ""}>
-              <span className="presence online" aria-hidden="true" />
-              <span className="mono">{nodeUrl ?? ""}</span>
-            </span>
-            <button className="ghost small" onClick={logout}>
-              Log out
-            </button>
-          </div>
-        )}
-      </div>
-    </header>
-  );
-}
-
-export function App() {
-  return (
-    <BrowserRouter basename="/">
+    <BrowserRouter basename={base()}>
       <Routes>
         {LANDING_PATHS.map((path) => (
           <Route
@@ -152,16 +80,23 @@ export function App() {
             // `/preview` are reference pages a signed-in person may want.
             element={
               path === "/" ? (
-                <RedirectIfAuthed>
-                  <AppLandingPage />
-                </RedirectIfAuthed>
+                <RedirectIfSignedIn signedIn={signedIn} invited={invited}>
+                  <AppLandingPage signedIn={signedIn} />
+                </RedirectIfSignedIn>
               ) : (
-                <AppLandingPage />
+                <AppLandingPage signedIn={signedIn} />
               )
             }
           />
         ))}
-        <Route path="/studio" element={<StudioPage />} />
+        <Route path="/studio" element={<StudioPage
+              api={api}
+              deps={sessionDeps}
+              storage={storage}
+              invites={invites}
+              landing={landing}
+              setLanding={setLanding}
+            />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </BrowserRouter>

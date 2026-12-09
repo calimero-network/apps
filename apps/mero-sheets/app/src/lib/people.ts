@@ -8,7 +8,7 @@
 // module is the mapping from "what the contract has" to "what the UI renders",
 // kept pure so the fiddly parts are testable without a node.
 
-import type { Member } from '../api/spreadsheet/SpreadsheetClient';
+import type { Member } from '../api/spreadsheet/types';
 
 /**
  * Two-character avatar initials.
@@ -68,6 +68,20 @@ export function memberLabel(
     anonymous: name.length === 0,
     isSelf: !!selfId && member.id === selfId,
   };
+}
+
+/**
+ * Fill a blank workbook nickname with the name the member set for the whole
+ * workspace (namespace member metadata), so someone named in every other app
+ * is not a short id here. A nickname picked in this workbook still wins.
+ */
+export function withNamespaceNames<M extends Pick<Member, 'id' | 'nickname'>>(
+  members: readonly M[],
+  namespaceNameOf: (memberId: string) => string | undefined,
+): M[] {
+  return members.map((m) =>
+    (m.nickname ?? '').trim() ? m : { ...m, nickname: namespaceNameOf(m.id) ?? '' },
+  );
 }
 
 /**

@@ -3,7 +3,17 @@
   "framework": "vite",
   "outputDirectory": "dist",
   "ignoreCommand": "python3 ../../../scripts/vercel-ignore-build.py",
+  "git": {
+    "deploymentEnabled": {
+      "**": false,
+      "main": true
+    }
+  },
   "rewrites": [
+    {
+      "source": "/(.+)/assets/(.*)",
+      "destination": "/assets/$2"
+    },
     {
       "source": "/(.*)",
       "destination": "/index.html"

@@ -1,214 +1,157 @@
-import bs58 from "bs58";
-import { deflateSync, inflateSync } from "fflate";
-import { createLink } from "@calimero-network/mero-platform";
-import type { SignedGroupOpenInvitation } from "../api/groupApi";
-
 /**
- * Invitation utility functions for handling invitation payloads.
- * Uses base64url encoding for compact, URL-safe invitation links.
+ * Workspace invitations on Calimero 1.0: an org invite token.
+ *
+ * The inviter mints the token in the shared invite dialog; the link opens this
+ * frontend with `#invite=<token>`. The person opening it is usually not signed in yet, so
+ * `captureInvite` moves the token from the address bar into storage before
+ * anything renders, and `InvitationPrompt` offers it once a session exists.
+ *
+ * v1 put a signed namespace invitation, deflated and base58-encoded, in a
+ * `links.calimero.network` link; those links name a v1 namespace and are not
+ * read any more.
  */
 
-export const INVITATION_STORAGE_KEY = "curb-invitation-payload";
+/** Where a captured, not yet redeemed, invitation waits. */
+export const INVITATION_STORAGE_KEY = "mero-chat:pending-invite";
 
-/**
- * App slug used for deep links. The desktop launcher resolves links by
- * `Application.package`, so the slug IS the package id (not a friendly name).
- * This fork publishes as `com.calimero.chat` (its .mpk manifest `package`).
- */
+/** The registry package (v1's links-page slug). */
 export const APP_SLUG = "com.calimero.chat";
 
-export interface GroupInvitationPayload {
-  invitation: SignedGroupOpenInvitation;
-  groupAlias?: string;
+/** The workspace a captured invitation's link named (`&org=`). */
+export const INVITATION_ORG_STORAGE_KEY = "mero-chat:pending-invite-org";
+
+/** "Not now" on the invitation page, for the rest of this tab. */
+const DEFERRED_KEY = "mero-chat:invite-deferred";
+
+// ── Whether an invitation is still being offered ────────────────────────────
+//
+// ⚠️ The workspace picker (`NamespaceEntryPopup`, a full-screen overlay above
+// every modal) must wait while an invitation is pending or its prompt is open.
+// It used to render beside `InvitationPrompt` after sign-in and cover it, so a
+// person who opened an invite link and signed in saw "Create workspace" (or
+// their other workspaces) instead of the invitation's Join.
+
+const inviteListeners = new Set<() => void>();
+let promptOpen = false;
+
+function inviteChanged(): void {
+  for (const l of inviteListeners) l();
 }
 
-function isSignedGroupOpenInvitation(
-  value: unknown,
-): value is SignedGroupOpenInvitation {
-  if (!value || typeof value !== "object") {
-    return false;
-  }
-
-  const typedValue = value as {
-    invitation?: Record<string, unknown>;
-    inviterSignature?: unknown;
-    inviter_signature?: unknown;
-  };
-
-  return (
-    (typeof typedValue.inviterSignature === "string" ||
-      typeof typedValue.inviter_signature === "string") &&
-    !!typedValue.invitation &&
-    typeof typedValue.invitation === "object"
-  );
-}
-
-function isWrappedGroupInvitationPayload(
-  value: unknown,
-): value is GroupInvitationPayload {
-  if (!value || typeof value !== "object") {
-    return false;
-  }
-
-  const typedValue = value as {
-    invitation?: unknown;
-    groupAlias?: unknown;
-    groupName?: unknown;
-  };
-
-  return (
-    isSignedGroupOpenInvitation(typedValue.invitation) &&
-    (typedValue.groupAlias === undefined ||
-      typeof typedValue.groupAlias === "string") &&
-    (typedValue.groupName === undefined ||
-      typeof typedValue.groupName === "string")
-  );
-}
-
-function normalizeGroupInvitationPayload(
-  payload: SignedGroupOpenInvitation | GroupInvitationPayload,
-): GroupInvitationPayload {
-  if (isSignedGroupOpenInvitation(payload)) {
-    return { invitation: payload };
-  }
-
-  const p = payload as GroupInvitationPayload & { groupName?: string };
-  return {
-    invitation: payload.invitation,
-    // groupName (mero-js ≥2.1) takes precedence; groupAlias kept for older nodes
-    groupAlias:
-      typeof p.groupName === "string"
-        ? p.groupName
-        : typeof payload.groupAlias === "string"
-          ? payload.groupAlias
-          : undefined,
+/** For `useSyncExternalStore`: called when the pending invitation or its prompt changes. */
+export function subscribeInvite(listener: () => void): () => void {
+  inviteListeners.add(listener);
+  return () => {
+    inviteListeners.delete(listener);
   };
 }
 
-export function serializeGroupInvitationPayload(
-  invitation: SignedGroupOpenInvitation | GroupInvitationPayload,
-): string {
-  return JSON.stringify(normalizeGroupInvitationPayload(invitation));
-}
-
-export function parseGroupInvitationPayload(
-  payload: string,
-): GroupInvitationPayload | null {
-  try {
-    const parsed = JSON.parse(payload.trim());
-    const inner = parsed?.data ?? parsed;
-    if (isWrappedGroupInvitationPayload(inner)) {
-      return normalizeGroupInvitationPayload(inner);
-    }
-
-    return isSignedGroupOpenInvitation(inner)
-      ? normalizeGroupInvitationPayload(inner)
-      : null;
-  } catch {
-    return null;
-  }
-}
-
-const BASE58_ALPHABET = /^[123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz]+$/;
-
-/** Compress + base58 encode a JSON payload string. Shorter URLs than plain base58. */
-export function encodeInvitationPayload(payload: string): string {
-  const bytes = new TextEncoder().encode(payload);
-  const compressed = deflateSync(bytes, { level: 9 });
-  return bs58.encode(compressed);
+/** `InvitationPrompt` says whether it is on screen (Join, a refusal, "already a member"). */
+export function setInvitePromptOpen(open: boolean): void {
+  if (promptOpen === open) return;
+  promptOpen = open;
+  inviteChanged();
 }
 
 /**
- * Decode an invitation payload. Tries base58 first, then legacy base64url, then
- * percent-encoded JSON, so old invitations still work.
- * Returns the raw JSON string, or null on failure.
+ * Whether an invitation is still being offered: a token waits, or its prompt
+ * is showing (a refused token is dropped but its prompt stays until closed, to
+ * say so). The workspace picker waits until this is false.
  */
-export function decodeInvitationPayload(encoded: string): string | null {
-  if (!encoded || typeof encoded !== "string") return null;
-  const trimmed = encoded.trim();
-
-  // Try base58 (new: compressed; old: raw UTF-8)
-  if (BASE58_ALPHABET.test(trimmed)) {
-    try {
-      const bytes = bs58.decode(trimmed);
-      try {
-        return new TextDecoder().decode(inflateSync(bytes));
-      } catch {
-        // Not compressed — old invitation format
-        return new TextDecoder().decode(bytes);
-      }
-    } catch {
-      // fall through
-    }
-  }
-
-  // Legacy: base64url
-  if (/^[A-Za-z0-9_-]+$/.test(trimmed)) {
-    try {
-      const base64 = trimmed.replace(/-/g, "+").replace(/_/g, "/");
-      const pad = base64.length % 4;
-      const padded = pad ? base64 + "=".repeat(4 - pad) : base64;
-      return decodeURIComponent(escape(atob(padded)));
-    } catch {
-      // fall through
-    }
-  }
-
-  // Legacy: percent-encoded JSON
-  try {
-    return decodeURIComponent(trimmed);
-  } catch {
-    return null;
-  }
+export function invitationInFlight(): boolean {
+  return promptOpen || pendingInvite() !== null;
 }
 
-/**
- * Parse user input: full URL (https or calimero), or raw encoded string, or raw JSON.
- * Returns the invitation payload string (JSON) or null.
- */
+/** The token a pasted link (or a bare token) carries, or null. */
 export function parseInvitationInput(input: string): string | null {
   const trimmed = input.trim();
   if (!trimmed) return null;
   try {
-    if (trimmed.startsWith("http://") || trimmed.startsWith("https://") || trimmed.startsWith("calimero://")) {
-      const parsed = new URL(trimmed);
-      const invitation = parsed.searchParams.get("invitation");
-      return invitation ? decodeInvitationPayload(invitation) : null;
-    }
-    if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
-      return trimmed;
-    }
-    return decodeInvitationPayload(trimmed);
+    const url = new URL(trimmed);
+    return url.searchParams.get("invite")?.trim() || null;
+  } catch {
+    return /^[A-Za-z0-9_\-.]+$/.test(trimmed) ? trimmed : null;
+  }
+}
+
+/** Takes the invite (`#invite=` from the shared dialog's link, or an older `?invite=`) off the address bar into storage. Run before React mounts. */
+export function captureInvite(
+  storage: Pick<Storage, "setItem" | "removeItem"> = localStorage,
+  loc: Location = window.location,
+): void {
+  const url = new URL(loc.href);
+  const hash = new URLSearchParams(url.hash.slice(1));
+  const token = hash.get("invite") ?? url.searchParams.get("invite");
+  if (!token) return;
+  const org = url.searchParams.get("org");
+  try {
+    storage.setItem(INVITATION_STORAGE_KEY, token);
+    if (org) storage.setItem(INVITATION_ORG_STORAGE_KEY, org);
+    else storage.removeItem(INVITATION_ORG_STORAGE_KEY);
+  } catch {
+    return;
+  }
+  dropDeferral();
+  url.searchParams.delete("invite");
+  url.searchParams.delete("org");
+  hash.delete("invite");
+  url.hash = hash.toString();
+  window.history.replaceState(null, "", url.toString());
+}
+
+export function pendingInvite(storage: Pick<Storage, "getItem"> = localStorage): string | null {
+  try {
+    return storage.getItem(INVITATION_STORAGE_KEY) || null;
   } catch {
     return null;
   }
 }
 
-/**
- * Device-local deep link (`calimero://com.calimero.chat/join?invitation=…`).
- *
- * The platform SDK is HTTPS-only by design (the `calimero://` scheme is a
- * device transport, not a shareable link), so this thin helper stays local for
- * the "copy desktop link" affordance. The primary shareable link is HTTPS via
- * {@link generateInvitationUrl}. Slug is the app package for launcher parity.
- */
-export const CALIMERO_JOIN_DEEP_LINK = `calimero://${APP_SLUG}/join`;
+/** The workspace a pending invitation's link named, when it named one. */
+export function pendingInviteOrg(storage: Pick<Storage, "getItem"> = localStorage): string | null {
+  try {
+    return storage.getItem(INVITATION_ORG_STORAGE_KEY) || null;
+  } catch {
+    return null;
+  }
+}
 
-export function generateInvitationDeepLink(invitationPayload: string): string {
-  const encoded = encodeInvitationPayload(invitationPayload);
-  return `${CALIMERO_JOIN_DEEP_LINK}?invitation=${encoded}`;
+export function dropInvite(storage: Pick<Storage, "removeItem"> = localStorage): void {
+  try {
+    storage.removeItem(INVITATION_STORAGE_KEY);
+    storage.removeItem(INVITATION_ORG_STORAGE_KEY);
+  } catch {
+    /* nothing stored */
+  }
+  dropDeferral();
+  inviteChanged();
 }
 
 /**
- * Canonical shareable invitation link (HTTPS), built by the platform SDK:
- * `https://links.calimero.network/com.calimero.chat/join?invitation=…`.
- *
- * An HTTPS link works everywhere: it opens the web/PWA app directly, and on a
- * device with the desktop installed hands off to the launcher.
+ * "Not now" on the invitation page: the ordinary landing page for the rest of
+ * this tab, with the token KEPT, so signing in later still offers it.
  */
-export function generateInvitationUrl(invitationPayload: string): string {
-  return createLink(APP_SLUG, "join", {
-    invitation: encodeInvitationPayload(invitationPayload),
-  });
+export function deferInvite(storage: Pick<Storage, "setItem"> = sessionStorage): void {
+  try {
+    storage.setItem(DEFERRED_KEY, "1");
+  } catch {
+    /* the page still moves on for this render */
+  }
+}
+
+export function inviteDeferred(storage: Pick<Storage, "getItem"> = sessionStorage): boolean {
+  try {
+    return storage.getItem(DEFERRED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function dropDeferral(storage: Pick<Storage, "removeItem"> = sessionStorage): void {
+  try {
+    storage.removeItem(DEFERRED_KEY);
+  } catch {
+    /* nothing stored */
+  }
 }
 

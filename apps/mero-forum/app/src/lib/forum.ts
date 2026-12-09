@@ -1,86 +1,78 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useMero, useNodeIdentity } from "@calimero-network/mero-react";
 
+import { useMaybeSignedIn } from "../sessionContext";
+import { MeroForumClient } from "../generated/client";
+import { toCommentPage, toPostPage, type CommentView, type PostView } from "./forumApi";
 import { getContextId } from "./session";
-import { ForumClient } from "../generated/ForumClient";
-import type { CommentView, PostView } from "../generated/ForumClient";
 
-/**
- * The forum this node is a member of. One context == one forum.
- *
- * ⚠️ Delegates to `useForumWorkspace`, which scopes discovery to THIS
- * application. This function used to be `getContexts().contexts[0]` — the first
- * context on the node, whatever app it belonged to. On a node running more than
- * one Calimero app that is somebody else's context, and every forum call
- * against it came back `FunctionCallError`, because the method does not exist
- * on that contract. It also had no way to create one, so a fresh node was a
- * permanently empty feed.
- */
-export function useForumContext(): {
-  contextId: string | null;
-  loading: boolean;
-} {
-  // The SESSION, not "the first context on the node".
-  //
-  // This used to be `getContexts().contexts[0]` — whatever context happened to
-  // be first, whichever application it belonged to. On a node running more than
-  // one Calimero app that is somebody else's context, and every forum call
-  // against it came back `FunctionCallError`, because the method does not exist
-  // on that contract.
-  //
-  // Now the forum you are in is an explicit choice made on the spaces/forums
-  // pages and recorded in `lib/session`, so there is nothing to guess.
+/** The forum open in this browser: an app instance id (v1's context id). */
+export function useForumContext(): { contextId: string | null; loading: boolean } {
   const [contextId, setContextId] = useState<string | null>(getContextId);
-
   // `setActiveForum` writes synchronously and the pages navigate straight after,
-  // so a re-read on mount is enough; there is no cross-tab case to follow.
+  // so a re-read on mount is enough.
   useEffect(() => {
     setContextId(getContextId());
   }, []);
-
   return { contextId, loading: false };
 }
 
-/**
- * This node's ACCOUNT id — who the contract will record as the author.
- *
- * Not the context identity. Both are 64 hex characters since rc.27, so mixing
- * them type-checks and then silently marks every one of your own posts as
- * somebody else's: `Post.author` is the account, and "can I delete this" is an
- * account comparison.
- */
+/** The signed-in ACCOUNT: who the contract records as the author. */
 export function useSelfAccount(): string | null {
-  const { identity } = useNodeIdentity();
-  return identity?.accountId ?? null;
+  return useMaybeSignedIn()?.accountId ?? null;
 }
 
-export function useForumClient(): ForumClient | null {
-  const { mero } = useMero();
+/**
+ * The open forum's typed client: `MeroForumClient`, generated from
+ * logic/res/abi.json. Its answers are adapted to the screens' shapes where
+ * they are read (`toPostPage`, `toCommentPage`, `toPost` in forumApi.ts).
+ */
+export function useForumClient(): MeroForumClient | null {
+  const signedIn = useMaybeSignedIn();
   const { contextId } = useForumContext();
-  const [executor, setExecutor] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!mero || !contextId) {
-      setExecutor(null);
-      return;
-    }
-    let cancelled = false;
-    mero.admin
-      .getContextIdentitiesOwned(contextId)
-      .then(({ identities }) => {
-        if (!cancelled && identities.length > 0) setExecutor(identities[0]);
-      })
-      .catch(() => !cancelled && setExecutor(null));
-    return () => {
-      cancelled = true;
-    };
-  }, [mero, contextId]);
-
+  const client = signedIn?.client;
+  const after = signedIn?.after;
   return useMemo(
-    () =>
-      mero && contextId && executor ? new ForumClient(mero, contextId) : null,
-    [mero, contextId, executor],
+    () => (client && contextId ? new MeroForumClient(client, contextId, { after }) : null),
+    [client, contextId, after],
   );
+}
+
+/**
+ * Calls `onChange` (at most every 250 ms) for each event of the open forum, so
+ * a peer's post or reply shows without a refresh. Events carry ids only; the
+ * screens re-read what they show.
+ *
+ * The stream starts after the log index a view answers at, so it never
+ * replays the forum's history: the screens' first read already holds it.
+ */
+export function useForumEvents(onChange: (kind: string) => void): void {
+  const signedIn = useMaybeSignedIn();
+  const { contextId } = useForumContext();
+  const client = signedIn?.client;
+  const latest = useRef(onChange);
+  latest.current = onChange;
+  useEffect(() => {
+    if (!client || !contextId) return;
+    const abort = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    void (async () => {
+      try {
+        // Where the state a read sees ends: events after it are news.
+        const { index } = await client.apps.view({ app: contextId, method: "moderators", args: {} });
+        if (abort.signal.aborted) return;
+        for await (const event of client.events(contextId, index + 1, abort.signal)) {
+          clearTimeout(timer);
+          timer = setTimeout(() => latest.current(event.kind), 250);
+        }
+      } catch {
+        // Stream closed (sign-out, forum left, network): the next action re-reads.
+      }
+    })();
+    return () => {
+      clearTimeout(timer);
+      abort.abort();
+    };
+  }, [client, contextId]);
 }
 
 export type Sort = "new" | "top";
@@ -93,7 +85,7 @@ export type Sort = "new" | "top";
  * `hasMore` follows `next_cursor` rather than the page length — a page can be
  * short and still have more behind it once deleted rows are filtered out.
  */
-export function useFeed(client: ForumClient | null, sort: Sort) {
+export function useFeed(client: MeroForumClient | null, sort: Sort) {
   const [items, setItems] = useState<PostView[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [hasMore, setHasMore] = useState(true);
@@ -108,7 +100,7 @@ export function useFeed(client: ForumClient | null, sort: Sort) {
     inFlight.current = true;
     setLoading(true);
     try {
-      const page = await client.listPosts({ sort, cursor, limit: 20 });
+      const page = toPostPage(await client.listPosts({ sort, cursor, limit: 20 }));
       setItems((prev) => {
         const seen = new Set(prev.map((p) => p.id));
         return [...prev, ...page.items.filter((p) => !seen.has(p.id))];
@@ -131,6 +123,27 @@ export function useFeed(client: ForumClient | null, sort: Sort) {
     setError(null);
   }, []);
 
+  /**
+   * Read the first page again, replacing what is shown. For a feed whose first
+   * read came back empty, or failed, before the node had the forum's state:
+   * `reset` alone does not re-run that read when nothing it keys on changes.
+   */
+  const reload = useCallback(async () => {
+    if (!client || inFlight.current) return;
+    inFlight.current = true;
+    try {
+      const page = toPostPage(await client.listPosts({ sort, cursor: null, limit: 20 }));
+      setItems(page.items);
+      setCursor(page.next_cursor ?? null);
+      setHasMore(page.next_cursor != null);
+      setError(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      inFlight.current = false;
+    }
+  }, [client, sort]);
+
   // Changing the sort restarts the feed: a cursor from one ordering means
   // nothing in the other.
   useEffect(() => {
@@ -142,12 +155,12 @@ export function useFeed(client: ForumClient | null, sort: Sort) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [client, items.length, hasMore]);
 
-  return { items, loadMore, hasMore, loading, error, reset, setItems };
+  return { items, loadMore, hasMore, loading, error, reset, reload, setItems };
 }
 
 /** Comments on one post, same paging contract as the feed. */
 export function useComments(
-  client: ForumClient | null,
+  client: MeroForumClient | null,
   postId: string | undefined,
 ) {
   const [items, setItems] = useState<CommentView[]>([]);
@@ -161,11 +174,13 @@ export function useComments(
     inFlight.current = true;
     setLoading(true);
     try {
-      const page = await client.listComments({
-        post_id: postId,
-        cursor,
-        limit: 20,
-      });
+      const page = toCommentPage(
+        await client.listComments({
+          postId,
+          cursor,
+          limit: 20,
+        }),
+      );
       setItems((prev) => {
         const seen = new Set(prev.map((c) => c.id));
         return [...prev, ...page.items.filter((c) => !seen.has(c.id))];
@@ -194,10 +209,9 @@ export function useComments(
 }
 
 /**
- * The contract stamps posts and comments with `env::time_now()`, which is
- * NANOSECONDS since the epoch. Read as milliseconds that is a date 10^6 times
- * too far out: `new Date(t)` is "Invalid Date" and every age is "just now".
- * Anything past 10^14 cannot be a millisecond time, so it is scaled down.
+ * The contract stamps posts and comments in MILLISECONDS. v1 stamped
+ * nanoseconds; anything past 10^14 cannot be a millisecond time, so it is
+ * scaled down (harmless for the component contract's own stamps).
  */
 export function toMs(t: number): number {
   return t > 1e14 ? Math.floor(t / 1e6) : t;

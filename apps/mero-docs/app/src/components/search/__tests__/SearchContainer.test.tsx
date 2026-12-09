@@ -12,7 +12,8 @@ import { MemoryRouter, useLocation } from 'react-router-dom';
 import type { FolderIndexStatus } from '@/hooks/useWorkspaceIndex';
 import type { TextIndex } from '@/hooks/useTextIndex';
 import type { RecentDoc } from '@/hooks/useRecentDocs';
-import type { Block, DocsClient } from '@/generated/docs/DocsClient';
+import type { Block, MeroDocsClient } from '@/lib/docsApi';
+import { docsOver } from '@/test/docsClient';
 import { docTextFromBlocks, searchText } from '@/lib/search/docText';
 import {
   rowKey,
@@ -32,7 +33,7 @@ const index = {
   folders: [] as FolderInfo[],
   folderStatus: {} as Record<string, FolderIndexStatus>,
   contextOf: (_id: string): string | undefined => undefined,
-  clientOf: (_id: string): DocsClient | undefined => undefined,
+  clientOf: (_id: string): MeroDocsClient | undefined => undefined,
   refetchFolder: () => {},
 };
 let textIndex: TextIndex;
@@ -111,7 +112,7 @@ function Where() {
   return null;
 }
 
-function mount(recent: RecentDoc[] = [], start = '/app/w?node=2') {
+function mount(recent: RecentDoc[] = [], start = '/app/w') {
   const onOpenChange = vi.fn();
   const utils = render(
     <MemoryRouter initialEntries={[start]}>
@@ -416,7 +417,7 @@ describe('SearchContainer opening', () => {
   it('opens a doc and closes', async () => {
     const { onOpenChange } = mount();
     await type('roadmap 2026{Enter}');
-    expect(location).toBe('/app/w/f/f1/d/d1?node=2');
+    expect(location).toBe('/app/w/f/f1/d/d1');
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
@@ -429,7 +430,7 @@ describe('SearchContainer opening', () => {
     await type('zebra');
     await screen.findByRole('group', { name: 'In document text' });
     await userEvent.keyboard('{Enter}');
-    expect(location).toBe('/app/w/f/f2/d/d3?node=2#b=p1');
+    expect(location).toBe('/app/w/f/f2/d/d3#b=p1');
   });
 
   it('lists the docs that mention you for @me, with the sentence, opening at the mention', async () => {
@@ -467,7 +468,7 @@ describe('SearchContainer opening', () => {
     ]);
     expect(screen.queryByRole('group', { name: 'Documents' })).toBeNull();
     await userEvent.keyboard('{Enter}');
-    expect(location).toBe('/app/w/f/f2/d/d3?node=2#b=m-d3');
+    expect(location).toBe('/app/w/f/f2/d/d3#b=m-d3');
   });
 
   it('shows progress, never "no mentions", for @me while docs are still being read', async () => {
@@ -502,16 +503,16 @@ describe('SearchContainer opening', () => {
   it('opens a folder, and a tag as Home filtered to it', async () => {
     mount();
     await type('roads{Enter}');
-    expect(location).toBe('/app/w/f/f3?node=2');
+    expect(location).toBe('/app/w/f/f3');
     await userEvent.clear(screen.getByRole('textbox', { name: 'Search' }));
     await type('#roadmap{Enter}');
-    expect(location).toBe('/app/w?tag=roadmap&node=2');
+    expect(location).toBe('/app/w?tag=roadmap');
   });
 
   it('opens a recent doc', async () => {
     mount([{ folderId: 'f2', docId: 'd3', openedAt: NOW }]);
     await userEvent.keyboard('{Enter}');
-    expect(location).toBe('/app/w/f/f2/d/d3?node=2');
+    expect(location).toBe('/app/w/f/f2/d/d3');
   });
 
   it('opens the URL in a new tab on Cmd/Ctrl+Enter and stays open', async () => {
@@ -520,21 +521,24 @@ describe('SearchContainer opening', () => {
     await type('roadmap 2026');
     await userEvent.keyboard('{Meta>}{Enter}{/Meta}');
     expect(open).toHaveBeenCalledWith(
-      '/app/w/f/f1/d/d1?node=2',
+      '/app/w/f/f1/d/d1',
       '_blank',
       'noopener',
     );
-    expect(location).toBe('/app/w?node=2');
+    expect(location).toBe('/app/w');
     expect(onOpenChange).not.toHaveBeenCalled();
   });
 });
 
 describe('SearchContainer with the node index', () => {
-  /** A docs client whose `search_docs` answers `hits`, or fails with `error`. */
+  /** Each client's `searchDocs` mock, by client. */
+  const searches = new WeakMap<object, ReturnType<typeof vi.fn>>();
+
+  /** A docs client whose `searchDocs` answers `hits`, or fails with `error`. */
   function indexed(
     hits: { id: string; snippet: string; score?: number }[] | Error,
   ) {
-    const searchDocs = vi.fn(async () => {
+    const searchDocs = vi.fn(async (_args: unknown) => {
       if (hits instanceof Error) throw hits;
       return {
         hits: hits.map((h) => ({
@@ -544,10 +548,12 @@ describe('SearchContainer with the node index', () => {
           ...h,
         })),
         total: hits.length,
-        next_cursor: null,
+        nextCursor: null,
       };
     });
-    return { searchDocs } as unknown as DocsClient;
+    const client = docsOver({ searchDocs });
+    searches.set(client, searchDocs);
+    return client;
   }
 
   it("lists a folder's matches from its index, docs never read here included", async () => {
@@ -561,14 +567,14 @@ describe('SearchContainer with the node index', () => {
     ).findByRole('option');
     expect(found.textContent).toContain('API spec v2');
     expect(marks(found)).toEqual(['zebra']);
-    expect(vi.mocked(f2.searchDocs)).toHaveBeenLastCalledWith({
+    expect(searches.get(f2)).toHaveBeenLastCalledWith({
       query: 'zebra',
-      include_archived: false,
+      includeArchived: false,
       cursor: null,
       limit: 20,
     });
     await userEvent.keyboard('{Enter}');
-    expect(location).toBe('/app/w/f/f2/d/d3?node=2');
+    expect(location).toBe('/app/w/f/f2/d/d3');
   });
 
   it('opens an index match at its block when the doc is read here', async () => {
@@ -587,7 +593,7 @@ describe('SearchContainer with the node index', () => {
     // One row per doc: the index answered f2, so its text is not scanned too.
     expect(found).toHaveLength(1);
     await userEvent.keyboard('{Enter}');
-    expect(location).toBe('/app/w/f/f2/d/d3?node=2#b=p1');
+    expect(location).toBe('/app/w/f/f2/d/d3#b=p1');
   });
 
   it('scans the text read here for a folder whose node runs with search off', async () => {

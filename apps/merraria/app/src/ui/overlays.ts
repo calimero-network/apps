@@ -2,6 +2,8 @@
 // Options… / invite / leave — and Options… swaps the panel to the settings
 // screen (zoom = the 2D FOV, controls reference) with a Done button back.
 
+import { promptInstall } from "@calimero-apps/install";
+
 const css = `
 .mto-overlay { position: fixed; inset: 0; z-index: 15; display: flex; align-items: center;
   justify-content: center; background: rgba(5,8,12,0.62); color: #fff;
@@ -25,6 +27,14 @@ const css = `
 .mto-note { font-size: 11px; color: #8fa3ba; margin-top: 10px; }
 `;
 
+// The browser offers installing once (beforeinstallprompt, Chrome and Edge);
+// the package keeps the event, this tracks whether the menu shows the button.
+let canInstall = false;
+if (typeof window !== "undefined") {
+  window.addEventListener("beforeinstallprompt", () => (canInstall = true));
+  window.addEventListener("appinstalled", () => (canInstall = false));
+}
+
 let styleInjected = false;
 function injectStyle(): void {
   if (styleInjected) return;
@@ -41,8 +51,8 @@ const ZOOM_MAX = 1.6;
 
 export interface PauseCallbacks {
   onLeave: () => void;
-  /** mint a copyable invite for the current world */
-  onInvite?: () => Promise<string>;
+  /** open the invite dialog for the current world */
+  onInvite?: () => void;
   /** live-apply the zoom slider to the renderer */
   onZoomChange?: (zoom: number) => void;
 }
@@ -99,7 +109,8 @@ export class PauseMenu {
         <h3>Game menu</h3>
         <button class="mto-btn primary" data-testid="resume-btn">Back to game</button>
         <button class="mto-btn ghost" data-testid="options-btn">Options…</button>
-        ${this.callbacks.onInvite ? `<button class="mto-btn ghost" data-testid="invite-btn">Copy world invite</button>` : ""}
+        ${this.callbacks.onInvite ? `<button class="mto-btn ghost" data-testid="invite-btn">Invite friends</button>` : ""}
+        ${canInstall ? `<button class="mto-btn ghost" data-testid="install-app">Install app</button>` : ""}
         <button class="mto-btn danger" data-testid="leave-btn">Save &amp; leave world</button>
       </div>`;
     this.root.querySelector("[data-testid=resume-btn]")!.addEventListener("click", () => this.hide());
@@ -110,26 +121,12 @@ export class PauseMenu {
     this.root.querySelector("[data-testid=leave-btn]")!.addEventListener("click", () =>
       this.callbacks.onLeave(),
     );
-    const inviteBtn = this.root.querySelector<HTMLButtonElement>("[data-testid=invite-btn]");
-    if (inviteBtn && this.callbacks.onInvite) {
-      inviteBtn.addEventListener("click", async () => {
-        inviteBtn.disabled = true;
-        inviteBtn.textContent = "Creating invite…";
-        try {
-          const code = await this.callbacks.onInvite!();
-          await navigator.clipboard.writeText(code);
-          inviteBtn.textContent = "Invite copied!";
-        } catch {
-          inviteBtn.textContent = "Invite failed — try again";
-        } finally {
-          // brief confirmation, then back to normal — mint as many as you like
-          setTimeout(() => {
-            inviteBtn.textContent = "Copy world invite";
-            inviteBtn.disabled = false;
-          }, 2500);
-        }
-      });
-    }
+    this.root.querySelector("[data-testid=invite-btn]")?.addEventListener("click", () => this.callbacks.onInvite?.());
+    this.root.querySelector("[data-testid=install-app]")?.addEventListener("click", () => {
+      canInstall = false;
+      this.render();
+      void promptInstall();
+    });
   }
 
   private renderOptions(): void {

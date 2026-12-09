@@ -1,128 +1,72 @@
 # MeroSign
 
-**MeroSign** is a privacy-first e-signature platform built on **Calimero**.  
-It empowers users on independent nodes to securely collaborate and sign PDF contracts peer-to-peer,  
-all without centralized servers or intermediaries.
+**MeroSign** is a privacy-first e-signature app on **Calimero**: upload a PDF,
+collect signatures from the members of your organization, and keep every signed
+version.
 
----
+A component app on Calimero 1.0: the contract is on core's component SDK
+(`calimero-sdk`, `wasm32-wasip2`), the PDFs and signature images are the
+app's files, local development runs on `merod local`, and the frontend talks to
+the local nodes in development and to Calimero Cloud in production through
+mero-js's `CalimeroClient` (`@calimero-apps/connect`). See
+[`docs/COMPONENT-APPS.md`](../../docs/COMPONENT-APPS.md).
 
-## Live Application
+| | |
+|---|---|
+| `logic/` | the contract (a standalone crate: its own `[workspace]` and `Cargo.lock`) |
+| `logic/tests/` | `harness.rs` (every method on core's wasmtime engine, `TestApp`), `scenarios.rs` (every `scenarios/*.json`) |
+| `logic/scenarios/` | `signing.json` (v1's merobox workflow, extended to the whole signing flow), `library.json` (the private library), `access.json` (the org's gate, guests, roles, the wire); run by `cargo test` and on `merod local` |
+| `app/` | Vite + React frontend |
+| `mobile/` | native iOS and Android apps, **still v1** (see [Mobile](#mobile)) |
 
-🔗 [MeroSign App](https://mero-sign-eta.vercel.app)
+## The model
 
----
+| | Calimero 1.0 | v1 |
+|---|---|---|
+| a workspace | an organization | a namespace |
+| an agreement | an instance of this app in the workspace's org, set up shared (`setup(false, name)`) | a shared context in the namespace |
+| your signature library | your own instance of this app, no org, set up private (`setup(true, "default")`) | your private "default" context |
+| a PDF or a signature image | a file of the instance, sent as the byte body of `addFile`, its id in the contract | a blob announced to the context |
+| joining | an org invite link, joined by the sign-up that carries it or redeemed after a passkey sign-in, then `registerSelfAsParticipant` | a namespace invitation, joining the context, waiting for it to sync |
+| who you are | an account, signed in with a passkey | a node identity (an account and a device key), signed in through the node |
 
-## Project Overview & Current Status
+Every member of a workspace (owner, admins, members, guests) reaches every
+agreement in it. Anyone else is refused before the contract runs
+(`404 NOT_FOUND` for an outsider, `401 UNAUTHENTICATED` for an anonymous caller).
+Inside an agreement the contract's own roster decides:
 
-### Default Context (User’s Private Workspace)
-
-- Each user creates a **private default context** on their node.
-- This context stores:
-  - The user’s **signature library**
-  - A list of **agreements** (shared contexts) the user belongs to
-
-### Creating or Joining Agreements
-
-- **Create Agreement**: A user creates a new shared context, names it, and becomes the Admin. The name is written into the agreement's own contract state, so it replicates — it is not a label in one browser.
-- **Invite Collaborators**: two ways, both from the agreement screen.
-  - **Shareable link** — an open invitation, valid 24 hours, anybody holding the link may redeem it:
-    `https://links.calimero.network/com.calimero.mero-sign/join?invitation=<code>`.
-    It opens the desktop app on a device that has it and the web app otherwise. A `calimero://` deep link and the bare code are offered alongside it for the desktop and for pasting into another mero app.
-  - **Invite one person** — a targeted invitation minted for a named Calimero identity, with a permission assigned up front.
-- **Join Agreement**: open the link, or paste the link/code into *Join Agreement*. The joiner is **not** asked to name the agreement: the name comes from the agreement's replicated contract state, so every node shows what the creator typed.
-
-### Shared Context Workflow
-
-- Multiple users across nodes join a **shared context**.
-- Within the shared agreement:
-  - Users **upload PDFs**
-  - Members can **view or sign**, according to their permissions
-  - Access remains restricted to invited participants—**no third parties have access**
-
-### Roles
-
-Every participant holds one of three levels, stored in the agreement's own
-contract state and keyed by **account** (so the same person on a second machine
-keeps their role):
-
-| Level   | What it allows                                                                 |
-| ------- | ------------------------------------------------------------------------------ |
-| `Read`  | Open the agreement and read its documents.                                     |
-| `Sign`  | Upload documents and sign them. What redeeming an invitation gives you.        |
+| Level | What it allows |
+| --- | --- |
+| `Read` | Read the agreement and its documents. |
+| `Sign` | Upload documents and sign them. What joining gives a member of the org. |
 | `Admin` | Everything a signer can do, plus deleting documents and managing participants. |
 
-The agreement's creator is its first `Admin`. An admin can change anyone's
-level, up or down, from the participants panel, or remove them; the last admin
-cannot step down. Levels are grants in an `AccessControl` registry that only
-admins can write, so every node refuses a member who writes one for themselves,
-and a demotion converges like a promotion. Redeeming an invitation registers you
-as a signer in your own `UserStorage` slot; an admin's removal outranks it.
+The agreement's creator is its first `Admin`. An admin adds an account of the
+organization at any level, changes anyone's level, or removes them (a removed
+account cannot register itself again); the last admin cannot step down or be
+removed. A guest of the organization can read, and joins only when an admin adds
+them.
 
 ### Signing
 
-A signature is recorded for the **caller's account**. There is no signer
-parameter — `sign_document`, `set_consent` and `mark_participant_signed` all
-take only the document — and on every other node the signer is the signature
-entry's owner stamp, so nobody can write a signature in someone else's name.
+A signature is recorded for the **caller's account**: `signDocument`,
+`setConsent` and `markParticipantSigned` take only the document. To sign you
+hold `Sign` or `Admin` and have consented to that document yourself. A document
+names who must sign it at upload (every participant at `Sign` or above then) and
+becomes `FullySigned` once all of them have; that is terminal.
 
-To sign you must be a participant holding `Sign` or `Admin`, and you must have
-consented to that document yourself (consents live in your own `UserStorage`
-slot). The document names who must sign it when it is uploaded — every
-participant holding `Sign` or `Admin` then — and becomes `FullySigned` once all
-of them have. That is terminal: a completed document takes no more signatures,
-and nobody who joins later reopens it.
+**Nothing is overwritten.** A signature is a new PDF: the signer downloads the
+current version, flattens their mark into it in the browser, uploads it as a new
+blob, and records it from `baseHash` to `newHash`. The document's current version
+is the last signature's; every signed version stays on record. A `baseHash` that
+is no longer current (someone signed in between) is refused, and the signer
+reopens and signs again.
 
-**Nothing is overwritten.** The uploaded document is written once
-(`ModeratedOnce`: only an admin can remove it). Each signature is a write-once
-entry recording the version it signed (`base_hash`), the version it produced
-(`new_hash`) and that version's PDF blob. The document's current version is the
-end of that chain, and its status is derived from it on every read. A signer who
-built on a stale version is refused; if two signers race on the same version,
-every node keeps the same one on the document and the other signs again.
+### Signature library and the legal assistant
 
-### Signature Library
-
-Each user can maintain a **personal signature library** within their private default context. This feature allows users to:
-
-- **Create and Store Signatures**: Users can draw their digital signatures securely within their private workspace
-- **Reuse Signatures**: Once created, signatures can be applied to multiple documents without recreating them
-- **Privacy-First Storage**: All signatures remain stored locally on the user's node—never exposed to external parties
-- **Quick Access**: Stored signatures are readily available when signing documents, streamlining the signing process
-
-The signature library ensures both convenience and security, allowing users to maintain consistent digital signatures while preserving complete privacy and control over their signing credentials.
-
-### PDF Upload & Signing
-
-- When a PDF is uploaded to the context, it is stored securely within the Calimero node
-- After signing:
-  - The **signed PDF** is saved back into the context
-  - All documents remain encrypted and private within the user's Calimero context
-- Document verification and integrity features will be available with future Calimero-based implementations
-
-### AI Legal Chatbot
-
-An AI-powered legal chatbot feature is planned for future implementation using Calimero-based services. This feature will:
-
-- Generate embeddings for uploaded documents and store them securely on the Calimero node
-- Provide document analysis, question-answering, and summarization capabilities
-- Maintain complete privacy by processing data locally on Calimero nodes
-- Ensure all document content remains encrypted and never exposed to external parties
-
-_Note: This feature is currently under development and will be available in a future release._
-
-### Audit Trail
-
-An audit trail feature for tracking user actions is planned for future implementation using Calimero-based services. This will provide:
-
-- **Document Upload Tracking**: Record when documents are uploaded to a context
-- **User Consent Logging**: Track explicit consent given before document signing
-- **Signing Event Recording**: Log signing events with timestamps and user identities
-
-_Note: This feature is currently under development and will be available in a future release._
-
----
-
-## Workflow Flowchart
+Your signature library is your own private instance: draw a signature, keep it,
+reuse it. An uploaded PDF can carry embeddings of its text, computed in the
+browser; `searchDocumentByEmbedding` answers the assistant's questions from them.
 
 <p align="center">
   <img src="assets/MeroSign_Dark.png" alt="MeroSign Workflow" width="700"/>
@@ -131,126 +75,176 @@ _Note: This feature is currently under development and will be available in a fu
   <img src="assets/Legal_Chatbot_dark.png" alt="Legal Chatbot" width="700"/>
 </p>
 
----
 
-## Features Overview
+## Hyperfeed Sign's app team
 
-| Feature                    | Description                                                                        |
-| -------------------------- | ---------------------------------------------------------------------------------- |
-| Private Context            | Local workspace per user for signature library and agreement list.                 |
-| Agreement Creation         | Create a shared context; you become its administrator.                             |
-| Invitation System          | Shareable Calimero invite links, plus targeted payloads tied to an identity.       |
-| Join Agreement             | Open the link, or paste it; the agreement keeps the name its creator gave it.      |
-| Roles                      | Read / Sign / Admin, keyed by account; admins can promote and remove.              |
-| Signing                    | The signer is the caller's account; no client can name who signed.                 |
-| Collaborative PDF Workflow | Users upload, view, and sign PDFs based on assigned roles in context.              |
-| Document Storage           | All documents stored securely and encrypted within Calimero contexts.              |
-| Signature Library          | Personal signature library stored in user's private default context.               |
-| AI Legal Chatbot           | _Coming soon_ - Privacy-preserving chatbot for document analysis (Calimero-based). |
-| Audit Trail                | _Coming soon_ - Comprehensive audit logging (Calimero-based).                      |
-| End‑to‑End Privacy         | Documents are never exposed outside Calimero if not explicitly shared.             |
+An organization can hold several apps, each with its own **app team**
+(core#4890; see Calimero Home's README). Hyperfeed Sign reaches its organization only
+through `@calimero-apps/connect`'s org-app module
+(`scripts/check-org-app-module.py` fails CI otherwise):
 
----
+- A new organization made here gets Hyperfeed Sign's team at once, **open**
+  (`standalone`: everyone in the org has the app). New agreements use
+  a `{ kind: "team" }` grant on it, invites name it (`appInvite`), and the
+  people shown are its people (`appPeople`).
+- Once an admin keeps the org's apps apart in Calimero Home (`shared`), an
+  invite gives Hyperfeed Sign only (the dialog says so) and only its people are shown.
+  Sign has no organization-level Remove or Leave: an agreement's roster is
+  the contract's. The private signature library stays an instance outside any
+  organization.
+- Adding Hyperfeed Sign to an organization whose apps have teams makes its team
+  first: owners and admins only (anyone else is told so), open in an open org
+  and closed in one that keeps its apps apart.
+- An organization from before app teams stays **legacy** (organization
+  access, org-wide invites). Under `pnpm dev:local` the app runs from a raw
+  bundle, which has no package, so every organization is legacy there.
 
-## Tutorial: App Setup
-
-### Logic
-
-```bash title="Terminal"
-cd logic
-```
-
-```bash title="Terminal"
-chmod +x ./build.sh
-```
-
-```bash title="Terminal"
-./build.sh
-```
-
-### Canister
-
-For detailed canister setup and deployment, see `merosign_registry/BUILD.md`.
-
-Set up your environment variables as needed for your Calimero deployment.
-
----
-
-### App
-
-```bash title="Terminal"
-cd app
-```
-
-```bash title="Terminal"
-pnpm install
-```
-
-```bash title="Terminal"
-pnpm build
-```
-
-```bash title="Terminal"
-pnpm dev
-```
-
-Open the app in your browser and connect to your running node.
-
-The app will be deployed and accessible at: [http://localhost:5173/](http://localhost:5173/)
-
----
-
-### Initial Application Context Initialization
-
-To initialize your application context, run:
+## Run it
 
 ```bash
-cargo run -p meroctl -- --node nodeX context create --application-id <APP_ID> --params '{"is_private": true,"context_name": "default"}'
+rustup target add wasm32-wasip2
+# merod at component-core-tag (root Cargo.toml), once: see docs/COMPONENT-APPS.md
+pnpm dev:local mero-sign     # merod local + the contract + the app on http://localhost:5173/
+meroctl local dev apps/mero-sign  # the same with core's meroctl (1.0.0-rc.24 or later)
 ```
 
-Replace `<APP_ID>`, `nodeX`, and other parameters as needed for your deployment.
+Sign up with a passkey, create a workspace and an agreement in it. To try a
+second person, open the workspace's invite link in another browser profile.
 
----
+## Test it
 
-## Technical Implementation Details
+```bash
+cargo fmt --manifest-path apps/mero-sign/logic/Cargo.toml -- --check
+cargo clippy --manifest-path apps/mero-sign/logic/Cargo.toml --all-targets -- -D warnings
+cargo clippy --manifest-path apps/mero-sign/logic/Cargo.toml --target wasm32-wasip2 -- -D warnings
+cargo test --manifest-path apps/mero-sign/logic/Cargo.toml       # harness + scenarios
+scripts/component-build.sh apps/mero-sign/logic                        # res/abi.json
+pnpm merod-local e2e mero-sign                                   # the scenarios on merod local
+pnpm -F mero-sign lint && pnpm -F mero-sign typecheck && pnpm -F mero-sign test && pnpm -F mero-sign build
+```
 
-**Calimero-Based Contexts**
+## What changed in the port, and why
 
-- User-specific default context stores local signatures and membership.
-- Shared contexts are created or joined via invitation links (open invitations) or targeted invite payloads.
-- An agreement's name lives in its contract state (`context_name`), which is why it is the same on every node.
-- All interactions (invite, upload, sign) use Calimero RPC and encryption.
-- Documents are stored encrypted within Calimero contexts, ensuring complete privacy.
+The component runtime runs the app on its cluster's leader, which applies every
+write in one replicated log. So the state is plain maps, and the CRDT defences
+v1 needed (the `lww_take` tie-break, `Mergeable` rules, per-owner keys and the
+"lowest holder" pick, write-once entries, resolving two signatures built on the
+same version) have nothing left to decide.
 
-**Future Enhancements**
+### Storage
 
-- Document verification and integrity features will be implemented using Calimero-based services
-- AI Legal Chatbot will use Calimero-native AI services for document analysis
-- Audit trail functionality will be built on Calimero's logging and verification capabilities
+| v1 (`calimero-storage`) | component SDK |
+|---|---|
+| `Frozen<bool>`, `Frozen<UserId>`, `Frozen<String>` from `init(is_private, context_name)` | `info: Cell<Info>` (`isPrivate`, `contextName`, `owner`, `createdAt`), written once by `setup` |
+| `signatures: UnorderedMap<String, SignatureRecord>` | `signatures: UnorderedMap<u64, SignatureRecord>` |
+| `joined_contexts`, `identity_mappings`: `UnorderedMap<String, …>` | the same maps, keyed by the agreement's app id |
+| `roles: AccessControl` (admin tier, `signer`/`viewer`/`removed` roles) + `joined: UserStorage` | `participants: UnorderedMap<account, PermissionLevel>`, `admins: Set`, `removed: Set` |
+| `documents: ModeratedOnce<UnorderedMap<String, StoredDocument>>`, search content inside the document | `documents: UnorderedMap<id, StoredDocument>` (with its `original` and `current` version); embeddings and text in `documentContent`, chunks in `documentChunks: UnorderedMap<(id, position), DocumentChunk>` |
+| `document_signatures: WriteOnce<SortedMap<"{doc}/{signer}/{nonce}", SignedVersion>>`, the chain rebuilt on every read | `documentSignatures: UnorderedMap<(doc, position), SignedVersion>`, appended in order |
+| `consents: UserStorage<Consents>` | `consents: UnorderedMap<(doc, account), bool>` |
 
----
+The write rules v1 kept in storage types are checks in each method against
+`env::caller()`. v1's forged-write tests (a signature written under another's
+name, a self-granted admin, an edited signature) are the same calls made as
+another account, in `tests/harness.rs` and `scenarios/access.json`.
 
-## Security & Privacy Assurance
+### Blobs
 
-- All documents remain encrypted within Calimero contexts.
-- No files ever leave user nodes—complete end-to-end privacy.
-- Access to documents is strictly permissioned, ensuring privacy and control.
-- All data processing happens locally on Calimero nodes.
-- Future AI features will maintain the same privacy-first approach, processing data entirely within Calimero infrastructure.
+The contract stores a file's id (64 lowercase hex digits, its SHA-256) and never
+reads the bytes, as in v1. What moved is where the bytes go:
 
----
+- **Upload** is the contract's `addFile`, whose byte body (at most 16 MiB) is the
+  file: it answers the id, and keeps the file for the caller's next
+  `createSignature`, `uploadDocument` or `signDocument`, which take that id as
+  before. A signature image is a file of your library, a PDF and each signed
+  version a file of the agreement. At most 16 files sent and not used are kept
+  per account; one more forgets them.
+- **Download** is the `fileContent` view, which streams the bytes: the library's
+  owner only, in an agreement whoever reads its documents.
+- **Retention.** The contract holds a `BlobRef` to each file a record names
+  (`files`, counted per record), so the node keeps it; deleting the last
+  signature or document that names it lets the node collect it.
+- **No announce.** v1 called `blob_announce_to_context` on every upload (a
+  prefetch hint); a 1.0 cluster stores a file on a majority of its nodes, so
+  there is nothing to announce.
 
-## Owned keys are per owner (core 0.11.0-rc.57)
+### What a client sees
 
-Since core 0.11.0-rc.57 every owned collection (`Authored…`, `WriteOnce`, `Moderated`,
-`ModeratedOnce`) is one namespace per account: two accounts writing one key hold two
-independent entries, and a key-only `get`, `contains`, `owner_of`, `owned_by_me` or `remove`
-acts on the CALLER's own entry only. This app was migrated:
+| | v1 | now |
+|---|---|---|
+| creating an instance | `init(is_private, context_name)` | `init()` takes no arguments; the owner then calls `setup(isPrivate, contextName)`, once (`Conflict` after). Before it every method but `setup` and `isDefaultPrivateContext` answers `Invalid` |
+| method names | `upload_document`, `sign_document`, … | the same methods, camelCase: `uploadDocument`, `signDocument`, … |
+| argument names | `pdf_blob_id_str`, `user_id_str`, `context_id_str`, … | camelCase, otherwise the same: `pdfBlobIdStr`, `userIdStr`, `contextIdStr`, … |
+| accounts (`uploaded_by`, `signer`, `user_id`, `owner`, `whoami`, `listParticipants`, …) | 32-byte arrays (JSON arrays of numbers) | account id strings |
+| blob ids (`pdf_blob_id`, `blob_id`) | 32-byte arrays | 64 lowercase hex digits; an argument that is not 64 hex digits is `Invalid` (upper case is accepted and stored lower case) |
+| context ids (`getContextId`, `contextIdStr`, `ContextMetadata.context_id`) | 32 bytes, hex in arguments | the agreement's app id, any non-empty string |
+| sizes, timestamps, counts, signature ids | JSON numbers | decimal strings (`"1024"`), in arguments too (`fileSize`, `dataSize`, `signatureId`) |
+| timestamps | nanoseconds | milliseconds (the log entry's time) |
+| answers' field names | snake_case | camelCase (`uploadedBy`, `pdfBlobId`, `requiredSigners`, `permissionLevel`, …) |
+| `DocumentChunk.start_position` / `end_position` | `usize` | `startPosition` / `endPosition`, `u32`, still JSON numbers |
+| `getContextDetails().created_at` | the time of the read | when the agreement was set up |
+| `getContextDetails().participants`, `listParticipants`, `listDocuments`, `listSignatures`, `listJoinedContexts` | every entry | at most 1,000, in key order |
+| who reaches an agreement | every member of the context | everyone in the workspace's org (guests included); anonymous `401`, outsiders `404` |
+| `registerSelfAsParticipant` | anyone in the context | a member of the org (not a guest: `Forbidden`) |
+| `addParticipant` | any public key | an account of the org, guests included (`Invalid` otherwise) |
+| private-library methods | any member of the private context | its owner only (`Forbidden`) |
+| a signature by someone who was not a required signer and was later demoted below `Sign` | dropped off the document (a CRDT defence) | it stays: it was valid when made |
+| two signatures on the same version | both stored, one kept on the document by a fork rule, the other could re-sign | the second is refused (`Conflict`): it re-signs from the new version |
+| `deleteDocument` | removed the document | removes the document with its search content, chunks, signatures and consents; its files go when no other record names them |
+| `setConsent` | in the caller's `UserStorage` | the same rule (the caller's own consent), stored by document |
+| `markParticipantSigned` without having signed | `"You have not signed this document yet"` | the same, as `Invalid` |
+| search snippets | cut at a byte offset (could panic on a multi-byte character) | cut at a character |
+| errors | `FunctionCallError` with a message string | `422 APP_ERROR`: `NotFound { what, id }`, `Forbidden { message }`, `Invalid { message }`, `Conflict { message }`; the messages are v1's |
+| events | to every member of the context; fields snake_case, accounts as byte arrays | to everyone the instance reaches (`Audience::All`); camelCase fields, accounts as strings, `SignatureCreated.id`/`size` decimal strings. `ParticipantInvited` (never emitted in v1) is gone |
+| migrations | none | none (the component SDK has none yet) |
 
-- A document is read through the entry of the **lowest account** holding its id
-  (ids are random, so a second holder only exists if a patched node copied one), and
-  `uploaded_by` names that account.
-- A document's signatures are read per key with every holder's account (`entries_at`):
-  the signer is the entry's owner stamp, as before.
-- `delete_document` removes every holder's entry with `remove_by`; a key-only `remove`
-  would remove only the admin's own.
+### Frontend
+
+- `MeroProvider` and the calimero-client login, the node picker and URL, the
+  desktop hand-off, `useApplicationId`, the generated `MeroSignClient` and its
+  codegen, the bs58/fflate invitation codecs, mero-platform deep links and the
+  namespace/context plumbing are gone. The session is `@calimero-apps/connect`
+  (`src/session.ts`, `src/sessionContext.tsx`): passkey sign-in or sign-up, the
+  session stored per app and per target.
+- The contract is called through `MeroSignClient` (`src/generated/client.ts`),
+  which `meroctl app codegen` writes from `logic/res/abi.json` (committed;
+  `pnpm -F mero-sign codegen` after a contract change, and CI fails when it is
+  stale); `src/client.test.ts` checks it against the ABI. The ABI names its
+  records without their shapes, so the generated types are `unknown`:
+  `src/lib/meroSign.ts` is the **one adapter** that turns each answer back into
+  the shapes the screens were written against (snake_case, numbers,
+  nanosecond-free), so the pages keep their UI.
+- `src/lib/agreements.ts`: workspaces are orgs (creating one also lets members
+  create agreements and invite, a passkey step-up); agreements are instances in
+  the org, then `setup(false, name)`; the library is your own instance
+  `mero-sign:library`, no org, `setup(true, "default")`. Opening an agreement
+  registers you as a signer if you are not on its roster, and records it in
+  your library (`joinSharedContext`).
+- Invitations are org invites approved with the inviter's passkey; the link is
+  the app's own URL, `?invite=<token>`, plus `&agreement=<app id>` to land in one
+  agreement. "Invite one person" now adds an account already in the workspace to
+  the roster at a level.
+- Files go through the generated client's `addFile` (byte body) and
+  `fileContent` (stream) on the instance.
+- The "Syncing…" states, the TEE badge and the node host in the shell are gone;
+  errors show the contract's own message. Display names are org member
+  metadata.
+- The Playwright suites (journey, shell, landing spec, screenshots, live node
+  tests) are removed: the end-to-end run is `pnpm merod-local e2e mero-sign`, and
+  the screens are tested with a mocked client (`App.test.tsx`).
+
+## Mobile
+
+`mobile/ios` and `mobile/android` are **unchanged and still v1**: they are built
+on the v1 Swift and Kotlin SDKs (`MeroAppSession`: relay, contexts, namespace
+invitations) and a client generated from the v1 ABI, and the pinned SDKs have no
+1.0 client to port them to yet. They work only against a v1 deployment of the
+app until those SDKs speak the 1.0 API. `mobile/scripts/regenerate-client.sh`
+refuses the component ABI meanwhile.
+
+## Production
+
+The production frontend is the one bundled into the `.mpk` (`frontend-dir`), so
+the cluster serves it from the package's own origin, where passkeys work. Build it
+with `VITE_CALIMERO_CLUSTER` and `VITE_CALIMERO_MIN_RELEASE` set (see
+`app/.env.example`); without them the production build refuses to connect.

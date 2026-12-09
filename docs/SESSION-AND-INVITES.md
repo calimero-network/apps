@@ -1,255 +1,137 @@
-# Login, desktop hand-off, and invitations across the sixteen apps
+# Sign-in and invitations
 
-A point-in-time audit (2026-09-03) of the three flows every app is supposed to
-share, read out of the code rather than from the READMEs, plus what CI does and
-does not hold in place afterwards.
+How a person signs in to an app and joins someone else's organization from an
+invite link, and which tests cover each step. Every app here is a component app
+on Calimero 1.0, so both flows come from two workspace packages,
+`@calimero-apps/connect` and `@calimero-apps/passkey`, rather than one copy per
+app. [COMPONENT-APPS.md](COMPONENT-APPS.md) covers the rest of the stack.
 
-The short version: **login is consistent, the desktop hand-off is now consistent
-and gated, and invitations are not consistent in any sense** — five separate
-implementations of the same job, and four apps with no invitation flow at all.
-
----
-
-## 1. What "the same" means
-
-All three flows have a canonical shape supplied by `@calimero-network/mero-react`
-(`^6.0.4` via the workspace catalog):
-
-| flow | the shared thing |
-|---|---|
-| Login | `<ConnectButton>` renders the button and owns `<LoginModal>`, which scans `DEFAULT_LOCAL_NODE_PORTS` = `[2428, 2429, 2528, 2529]` with `discoverLocalNodes`, pre-selects the first node that answers, and otherwise offers a URL field validated against `admin-api/is-authed`. That *is* the "click a button, get a popup offering a live localhost or your own URL" flow. |
-| Desktop hand-off | `MeroProvider` parses the auth callback out of the URL fragment and adopts the tokens through `resolveTokenAdoption`, provided node trust is anchored. |
-| Invitations | `useCreateNamespaceInvitation` to mint, `useJoinNamespace` to redeem, and — for the nine apps on it — `@calimero-network/mero-platform`'s `DeepLinkController` + `PendingIntentStore` to capture a link across the login reload. |
-
-An app that uses those gets the same behaviour for free. An app that
-reimplements one gets its own behaviour, and nothing notices.
+> The audit that used to be here (2026-09-03) described the v1 flows:
+> mero-react's `ConnectButton` and `MeroProvider`, the desktop's URL-fragment
+> hand-off, and `links.calimero.network/<slug>/join` links. It also described
+> the two-node journey that tested them (`e2e/journey/` on
+> `packages/e2e-node`). No app uses any of that now, and the merobox and journey
+> jobs were removed in #882 and #891. The audit is in git history.
 
 ---
 
-## 2. Login
+## 1. Sign-in
 
-| app | provider | `ConnectButton` | `packageName` | `registryUrl` | notes |
-|---|---|---|---|---|---|
-| battleships | MeroProvider | ✅ | ✅ | ✅ | |
-| kv-store | MeroProvider | ✅ | ✅ | ❌ | see below |
-| mero-blocks | *none* | — | — | — | vanilla TS; reimplements the modal |
-| mero-calendar | MeroProvider | ✅ | ✅ | ✅ | |
-| mero-design | MeroProvider | ✅ | ✅ | ✅ | |
-| mero-docs | MeroProvider | ✅ | ✅ | ✅ | also mounts `LoginModal` directly |
-| mero-forum | MeroProvider | ✅ | ✅ | ✅ | |
-| mero-crm | MeroProvider | ✅ | ✅ | ✅ | same shell as mero-issue-tracker |
-| mero-issue-tracker | MeroProvider | ✅ | ✅ | ✅ | |
-| mero-pass | MeroProvider | ✅ | ✅ | ✅ | |
-| mero-pixart | MeroProvider | ✅ | ✅ | ✅ | |
-| mero-sheets | MeroProvider | ✅ | ✅ | ✅ | |
-| mero-standup | MeroProvider | ✅ | ✅ | ✅ | kv-store's shell |
-| mero-sign | **CalimeroProvider** | ❌ | ❌ | ❌ | legacy SDK — see §5 |
-| mero-stream | MeroProvider | ✅ | ✅ | ✅ | |
-| merraria | *none* | — | — | — | vanilla TS; reimplements the modal |
-| scaffolding-e2e | MeroProvider | ❌ | ✅ | ✅ | test harness; drives `discoverLocalNodes` itself |
+`@calimero-apps/connect` picks the target: the `merod local` nodes under
+`vite`, and a Calimero Cloud cluster under `vite build`, checked against the
+release floor (`VITE_CALIMERO_MIN_RELEASE`). `@calimero-apps/passkey`'s
+`usePasskeySession` runs passkey sign-in and sign-up against that target and
+keeps the session in a `SessionStore`. The app shows the package's screens
+(`SignInPanel`, `PasskeySignIn`). The account is the passkey, so there is no
+password, node URL or login popup.
 
-**Eleven of the thirteen React apps present the identical flow** —
-`ConnectButton` into `LoginModal`, nothing hand-rolled. The two that do not
-(mero-sign, scaffolding-e2e), plus the two non-React games, each have a reason:
-
-- **mero-blocks / merraria** reimplement the modal in plain DOM, but on the *same
-  primitives* — `DEFAULT_LOCAL_NODE_PORTS`, `localNodeUrl`, `probeNodeHealth`,
-  plus a manual `node-url-input`. Same shape, separate code. They are not React,
-  so `ConnectButton` is not available to them; the duplication is the cost of
-  that, not a divergence in behaviour.
-- **scaffolding-e2e** deliberately drives discovery itself — exercising the SDK
-  surface is the point of that app.
-
-### kv-store passes `packageName` without `registryUrl`
-
-Every other MeroProvider app passes both. `mero-js@13.3.0`'s
-`buildAuthLoginUrl` sends `package-name` whenever `packageName` is truthy and
-adds `registry-url` only if given, and `mero-react@6.0.4` has **no default
-registry** — it forwards whatever the app passed. So kv-store's login reaches
-the auth frontend with a package name and no registry to resolve it against.
-
-Worth noting because two app comments in this repo assert the opposite rule —
-battleships: *"mero-js only forwards `package-name`/`registry-url` to
-/auth/login when BOTH are truthy"*. That was true of an earlier mero-js; it is
-not true of 13.3.0. Whether the auth frontend defaults the registry when
-`registry-url` is absent is the open question, and it decides whether kv-store's
-hosted login works. **Untested here** — it needs a real hosted login against
-`https://mero-kv-store.vercel.app`, whose registry entry does declare the right
-`links.frontend`.
+A native app signs in through the served page (`packages/passkey/src/native.ts`):
+the system sign-in sheet opens the page at `#native-sign-in`, the person signs
+in there as on the web, and the page seals the session back to the app.
 
 ---
 
-## 3. Desktop hand-off (auth skip)
+## 2. Invitations
 
-`resolveTrustedNodeUrl` — byte-identical in the mero-react 4.6.1 and 6.0.4 the
-fleet pins — is **default-deny**:
+An org invite (`client.orgs.inviteCreate(..., { confirm })`) is a passkey
+step-up: the inviter's passkey approves it. It names the org and, optionally,
+the apps or team it grants.
 
-```js
-if (!candidate)              return { url: initiated ?? null, rejected: false };
-if (initiated)               return sameOrigin(candidate, initiated) ? … : { rejected: true };
-if (allowedNodeUrls?.length) return allowedNodeUrls.some(sameOrigin)  ? … : { rejected: true };
-return { url: null, rejected: true };          // ← neither anchor
-```
-
-`initiated` is the node *this* browser context started a login against, and a
-desktop hand-off never had one. So an app that anchors neither way drops the
-session on every cold desktop open, leaving one console line behind and the
-ordinary Connect screen on screen.
-
-Three apps were in that state: battleships and mero-docs with no anchor, and
-mero-sheets with an inverted guard that skipped the only case it existed for.
-Fixed, tested and gated in `scripts/check-desktop-sso.py`, which runs in the
-always-on `metadata` job — see that script's header for the full account. (That
-work is a separate change; if `scripts/check-desktop-sso.py` is not in the tree
-yet, it has not landed.)
-
-**Still unverified:** the three apps the gate lists as out of scope, because they
-never reach `resolveTrustedNodeUrl`. mero-blocks and merraria read `node_url`,
-`context_id` and the token out of the URL themselves (`src/net/session.ts`);
-mero-sign is on the legacy client. Their hand-off may work, may not — nobody has
-checked.
-
-### What the desktop actually sends
-
-From tauri-app's `openAppFrontend`, worth having written down because apps make
-assumptions about it:
+**The link** (`inviteLink` in `packages/connect/src/invite.ts`) opens the app
+at its origin's root, never at the inviter's `/{version}/`, which goes stale
+after an upgrade:
 
 ```
-#node_url=…&access_token=…&refresh_token=BROKERED_REFRESH_TOKEN
- &expires_at=…&app-id=…&context_id=…&executor_public_key=…&dev_mode=1
+https://<app origin>/?invite=<token>[&org=…][&team=…][&doc=…][&to=/route][&<app's own>]
 ```
 
-Two details that matter:
+A served host redirects `/` to the newest release and keeps the query. A dev
+server serves it as is.
 
-- **`refresh_token` is a sentinel, not a token.** The desktop keeps the real
-  one and stays the sole rotator, intercepting `/auth/refresh` from the injected
-  proxy script. Refresh tokens are single-use, so handing every app window the
-  same real one would revoke the family and log everyone out. Any app that
-  hand-seeds the refresh token from this fragment is broken by construction.
-- **The key is `app-id`, not `application_id`.** `mero-js`'s
-  `parseAuthCallback` reads `application_id`, so mero-react does **not** pick the
-  application id up out of a desktop fragment. mero-sheets and
-  mero-issue-tracker read both spellings and seed it themselves; the rest rely on
-  resolving it from the registry via `packageName`, which is the documented
-  MultiContext path. Not known to be a bug — but it is the kind of near-miss
-  worth knowing about, and it is nowhere in a comment today.
+**Capture** (`createInviteStore(app).capture()`) runs in `main.tsx` before
+anything renders. It moves the token, and whatever the link names, off the
+address bar into storage, so the token survives a sign-up. The session binds
+the invite to the cluster it connects to. The invite is dropped when it is used,
+refused or declined, when its person signs out, and when a different account
+signs in.
+
+**Ask, then join.** Joining makes you a member of someone else's organization,
+so no app joins without asking:
+
+- *Signed out:* the invitation page comes first (`InvitationSignIn`, or the
+  app's own `InvitationPage`). It shows the create-account-and-join path, or
+  "Join with your passkey" for an account this browser has used before. A
+  newcomer's sign-up carries the token and joins in the same step. "Not now"
+  shows the usual page and keeps the token.
+- *Signed in:* "Join …?" (`JoinInvitation`, or the app's `InvitationPrompt` /
+  `InvitationHost`). A link that names its org is checked against the
+  account's orgs first, so an existing member is told so instead of spending
+  one of the invite's uses.
+
+**Refusals** (`inviteRefusal`): the token is dropped only on the node's
+statement that the invite is unknown, spent, expired or its org gone, and
+`SPENT_INVITE_COPY` says so plainly. A lapsed session (401), a rate limit
+(429), a 5xx or a network failure keeps the token for another try
+(`describeRedeemFailure`).
 
 ---
 
-## 4. Invitations and joining
+## 3. How it is tested
 
-This is where the fleet is not one thing. Two independent axes diverge: **the
-node calls** and **the link format**.
+Three layers. No single test drives a link between two separate nodes the way
+the v1 journey did. Two people are two accounts on one cluster.
 
-| app | mint / redeem | deep-link plumbing | link codec family |
-|---|---|---|---|
-| battleships | `createNamespaceInvitation` + `joinNamespace` | — | *(none — no shareable link)* |
-| kv-store | `createNamespaceInvitation` + `joinNamespace` + `admit` | mero-platform | `encodeInvitationPayload` |
-| mero-blocks | raw `/admin-api/*` `fetch` | mero-platform | `encodeInvite` |
-| mero-calendar | app-local `generateInvite` | mero-platform | `encodeInvitation` |
-| mero-design | app-local `generateInvite`, `joinGroup` | mero-platform | `encodeInvitation` |
-| mero-docs | `createNamespaceInvitation`, `joinNamespace`, `joinGroup` | - | own `useNamespaceInvitation` |
-| mero-forum | **none** | — | **none** |
-| mero-crm | `createNamespaceInvitation` + `joinNamespace` | mero-platform | `encodeInvitationPayload` |
-| mero-issue-tracker | `createNamespaceInvitation` + `joinNamespace` | mero-platform | `encodeInvitationPayload` |
-| mero-pass | **none** | — | **none** |
-| mero-pixart | app-local `generateInvite` | mero-platform | `encodeInvitation` |
-| mero-sheets | `createNamespaceInvitation` + `joinNamespace` | — | `encodeInvitation` (2.3 KB stub) |
-| mero-sign | **none** (baked `CONTEXT_ID`) | — | `saveInvitationToStorage` |
-| mero-standup | `createNamespaceInvitation` + `joinNamespace` | mero-platform | `encodeInvitationPayload` |
-| mero-stream | `createNamespaceInvitation`, `joinNamespace`, `joinGroup`, `admit` | mero-platform | `encodeInvite` |
-| merraria | raw `/admin-api/*` `fetch` | mero-platform | `encodeInvite` |
-| scaffolding-e2e | `createNamespaceInvitation` + `joinNamespace` | — | *(none)* |
+### Shared packages (vitest, mocked client)
 
-### Five codec families for one job
-
-Same purpose, five different exported surfaces:
-
-| family | exports | apps |
+| suite | covers | runs in |
 |---|---|---|
-| `encodeInvitation` | `encodeInvitation` / `decodeInvitation` / `invitationLink` / `invitationFromRaw` / `urlWithoutInvitation` | mero-calendar, mero-design, mero-pixart |
-| `encodeInvite` | `encodeInvite` / `decodeInvite` / `inviteLink` / `inviteFromRaw` / `urlWithoutInvite` | mero-blocks, merraria, mero-stream |
-| `encodeInvitationPayload` | `encodeInvitationPayload` / `decodeInvitationPayload` / `generateInvitationUrl` / `generateInvitationDeepLink` | kv-store, mero-issue-tracker, mero-standup |
-| stub | `encodeInvitation` / `decodeInvitation` only | mero-sheets |
-| legacy | `saveInvitationToStorage` / `generateInvitationUrl` / `extractInvitationFromUrl` | mero-sign |
+| `packages/connect/src/invite.test.ts` | `inviteRefusal` / `isSpentInvite` (which errors drop the token and which keep it), `inviteLink` (at the root, never version-pinned), `createInviteStore` (capture, a route that leaves the app refused, kept per cluster, dropped on sign-out and on another account's sign-in), membership checks | components.yml `checks`; ci.yml `frontend` |
+| `packages/passkey/src/invite.test.tsx` | the real `usePasskeySession` and screens: a sign-up refused for its invite, the org joined at sign-up and from a redemption, the whole pending invite at a sign-up's join, the invite dropped on sign-out or another account | the same |
 
-They are copy-paste descendants that have drifted, and the byte counts show it —
-`invitation.ts` is 7552 B in mero-calendar, 7494 in mero-design and 7548 in
-mero-pixart; `invitationIntents.ts` is 5877 / 5873 / 5873 /
-5870 / 5816 / 5810 / 5743 B across seven apps. Nothing keeps them in step, and no test
-crosses an app boundary.
+### Each app's own tests (vitest, mocked client)
 
-The one thing that *is* uniform is the URL surface: `?invitation=<payload>` with
-`JOIN_ACTION = "join"`, in every app that has a link at all. mero-stream also
-accepts a legacy `?invite=`. So links are at least addressed the same way, even
-where the payload codec differs.
+Every app that can be shared tests its invite path against a mocked
+`CalimeroClient` (`withRoutes` from `@calimero-apps/connect/testing`), in
+`App.test.tsx` or a dedicated file (`App.invitation.test.tsx`,
+`SignIn.invitation.test.tsx`, `InviteModal.test.tsx`; the canvas games in
+`tests/worlds.test.ts`). The same cases recur, for example in battleships and
+mero-stream:
 
-### Four apps cannot invite or be invited
+- creating an invite asks for the passkey and shows a link on this frontend's
+  origin that names what it opens (a lobby, a room);
+- signed out with a pending invite, the invitation page shows instead of the
+  landing page;
+- signing in from it asks before joining, and Join opens what the link named;
+- an invited newcomer creates the account and joins in one click;
+- "Not now" joins nothing and forgets the invite;
+- a used or expired invite is said plainly and dropped;
+- an account already in the org is not redeemed again;
+- signing out drops the pending invite.
 
-- **mero-pass** — no invitation code, no `joinNamespace`, no namespace UI. Its
-  registry description is *"keep credentials in a vault on your own nodes and
-  **share them with namespace members**"*, and `VaultList.tsx` tells the user
-  *"Vaults are created when you join contexts. Ask someone to invite you to a
-  vault!"* while `VaultDashboard.tsx:232` renders
+These run in ci.yml's `frontend` job for every app a change reaches.
 
-  ```tsx
-  <Button variant="secondary">Invite Member</Button>
-  ```
+### Browser e2e on `merod local` (Playwright, real passkeys)
 
-  with **no `onClick`**. A dead button, and the app's headline capability is
-  unimplemented.
-- **mero-forum** — no invite, no join, no context picker. Whole `src/` is eleven
-  files.
-- **mero-sign** — bakes `CONTEXT_ID` at build time, so there is nothing to
-  invite anyone into.
-- **battleships / scaffolding-e2e** can mint and redeem but have no link codec,
-  so an invitation cannot leave the app as a shareable URL.
+Both suites run a real cluster (core's release binary at `component-core-tag`)
+and give each person their own browser context with Chromium's virtual
+authenticator, so every passkey ceremony and step-up is real.
 
----
+- **Calimero Home** (`apps/mero-home/app/e2e/home.spec.ts`, components.yml
+  `browser`): an admin joins from an invitation and lands in the org. Then:
+  invite to one app only, list the pending invites by app and revoke one. The
+  invited member signs up from the link and gets that app only.
+- **Cross-app** (`e2e/cross-app/cross-app.spec.ts`, components.yml
+  `cross-app`): Alice makes a workspace in Mero Chat and invites Bob from Home
+  to Chat and KV Store. Bob signs up from the link and reaches the org in both
+  apps. Then Alice takes him out of Chat only, and Chat's member list follows.
 
-## 5. The outliers in full
+Other apps have no browser suite for invitations. Step 14 of the migration
+guide in COMPONENT-APPS.md asks for an invitation between two browser profiles
+on `pnpm dev:local <app>` by hand.
 
-### mero-sign is a different application stack
+### Not covered
 
-| | mero-sign | every other app |
-|---|---|---|
-| SDK | `@calimero-network/calimero-client@^1.25.0-beta.1` | `mero-js` + `mero-react` (catalog) |
-| provider | `CalimeroProvider` | `MeroProvider` |
-| app id | `clientApplicationId` **baked**: `46M9ayEPkpgDBoDDUP8bHJEwqCN78PXcndTUTW9crGc9` | resolved per-node from `packageName` |
-| wasm | `APPLICATION_PATH` → an **S3 URL** for `mero_sign_test_v1.wasm` | the registry bundle |
-| context | `CONTEXT_ID` **baked** | discovered |
-| login UI | own "Calimero Connection Required" screen | `ConnectButton` |
-
-Three of those are known-broken patterns rather than merely inconsistent ones. An
-ApplicationId is assigned **per install**, so a baked one is wrong on every node
-but the machine it was copied from — mero-pass's own `index.tsx` carries the
-comment recording that lesson. A baked `CONTEXT_ID` has the same problem. And
-the baked id is base58, which core rc.27 stopped using. mero-sign is not "an app
-that logs in differently"; it is an app on a previous generation of the platform.
-
-### mero-docs is off the catalog
-
-`mero-js@^7.3.2`, `mero-react@^4.6.1`, `mero-ui@^0.3.6` — literal pins while the
-catalog is at `^13.2.5` / `^6.0.4` / `^1.5.1`. Six majors behind on mero-js. It
-is the only app in the workspace that does not take its Calimero versions from
-`pnpm-workspace.yaml`, which is also why the desktop-hand-off fix had to reason
-about 4.6.1 separately.
-
----
-
-## 6. What CI holds in place
-
-| invariant | enforced by |
-|---|---|
-| package id, slug, frontend origin, runtime floor | `scripts/check-app-metadata.sh` |
-| registry + launcher icon is real, square, ≥512², mask-safe | `scripts/check-app-icons.py` |
-| every MeroProvider app can adopt a desktop hand-off | `scripts/check-desktop-sso.py` |
-| **login uses the shared `ConnectButton` / `LoginModal`** | *nothing* |
-| **`registryUrl` is passed alongside `packageName`** | *nothing* |
-| **an app that can be shared has an invite + join path** | *nothing* |
-| **the invitation link format is interoperable across apps** | *nothing* |
-| **Calimero deps come from the catalog** | *nothing* |
-
-The bottom five are all checkable statically in the shape of the two scripts
-above. They are deliberately not added here: each one reds at least one app
-today, and which way to resolve that is a product call, not a lint rule.
+- **The served host's redirect** of `/?invite=…` to `/{version}/` with the
+  query kept. That is core's behaviour; both browser suites run on dev servers.
+- **A native app's sign-in sheet** end to end. `native.test.ts` and
+  `nativeApproval.test.tsx` cover the page's half with a mocked client.

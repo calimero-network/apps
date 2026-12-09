@@ -1,0 +1,59 @@
+import type { InviteStore, PendingInvite } from "@calimero-apps/connect";
+import {
+  type JoinedAtSignUp,
+  type OnboardingClassNames,
+  passkeyDeps,
+  usePasskeySession,
+  type ListingProps,
+  type SessionApi,
+  type SessionDeps,
+} from "@calimero-apps/passkey";
+import { PACKAGE } from "./meroModels";
+
+export { describeTarget, type Session, type SessionApi, type SessionDeps } from "@calimero-apps/passkey";
+
+/** The app's name in stored keys. */
+export const APP = "mero-models";
+
+export const defaultDeps: SessionDeps = passkeyDeps(import.meta.env);
+
+/** What this app's listing page (`<AppListing>`) shows on a copy no Calimero Cloud cluster serves. */
+export const LISTING: ListingProps = {
+  name: "Hyperfeed Models",
+  description: "Blender-style 3D modelling, shared.",
+  package: PACKAGE,
+  dir: "mero-models",
+  dev: import.meta.env.DEV,
+};
+
+/** The app's words and classes for the shared sign-in and invitation screens. */
+export const ONBOARDING: {
+  appName: string;
+  joining: string;
+  listing: ListingProps;
+  classNames: OnboardingClassNames;
+} = {
+  appName: "Hyperfeed Models",
+  joining: "the studio",
+  listing: LISTING,
+  classNames: { root: "card", text: "hint", control: "signin-control", error: "err", actions: "row", secondary: "ghost" },
+};
+
+/**
+ * The shared passkey session (`@calimero-apps/passkey`) for this app.
+ * `invites` is the app's pending-invite store: a sign-up from a page holding
+ * one joins its org in the same step, `onJoined` is told which org (and the
+ * whole pending invite), and the hook then drops it. The hook also binds the
+ * store to the cluster and drops the invite on sign-out.
+ */
+export function useSession(
+  deps: SessionDeps = defaultDeps,
+  invites?: InviteStore,
+  onJoined?: (joined: JoinedAtSignUp, pending: PendingInvite | null) => void,
+): SessionApi {
+  return usePasskeySession(APP, deps, {
+    package: PACKAGE,
+    ...(invites ? { invites } : {}),
+    ...(onJoined ? { onJoinedAtSignUp: onJoined } : {}),
+  });
+}

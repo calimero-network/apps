@@ -1,0 +1,9 @@
+# Written by `meroctl app uses update`; do not edit by hand.
+
+[[uses]]
+name = "inference"
+package = "com.calimero.private-inference"
+version = "0.1.9"
+range = ">=0.1.9, <0.2"
+mode = "create"
+abi = "sha256:8e3da1a464682ff5138829cd9677dba9170580079346410867d3884ca9e956fb"

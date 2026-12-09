@@ -10,6 +10,8 @@ import AdminIcon from "./AdminIcon";
 import GroupInviteIcon from "./GroupInviteIcon";
 import { WebSocketStatus } from "../WebSocketStatus";
 import ThemeToggle from "./ThemeToggle";
+import InstallButton from "./InstallButton";
+import { NodeShield } from "@calimero-apps/passkey";
 import ChatAppIcon from "/icons/icon-96x96.png";
 
 const NavigationBar = styled.div<{ $isSidebarOpen: boolean }>`
@@ -187,7 +189,7 @@ const SearchIcon = () => (
 export const CurbLogo = ({ isMobile }: { isMobile: boolean }) => {
   return (
     <LogoContainer $isMobile={isMobile} role="banner">
-      <AppMark src={ChatAppIcon} alt="Mero Chat Application Logo" />
+      <AppMark src={ChatAppIcon} alt="Hyperfeed Chat logo" />
       <AppName>Chat</AppName>
     </LogoContainer>
   );
@@ -302,7 +304,7 @@ export default function CurbNavbar({
             <MembersSlot $align={false}>
               <ChannelDetailsPopup
                 toggle={
-                  <div>
+                  <div data-testid="channel-details">
                     <UsersButtonGroup
                       channelUserList={channelUserList}
                       openMemberList={() => {}}
@@ -338,6 +340,8 @@ export default function CurbNavbar({
         </SearchButton>
         <GroupInviteIcon />
         <AdminIcon />
+        <InstallButton />
+        <NodeShield compactBelow={1240} />
         <ThemeToggle />
         <SettingsIcon />
       </FlexContainer>

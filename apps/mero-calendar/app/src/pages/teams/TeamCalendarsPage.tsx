@@ -1,307 +1,193 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
-import { useMero } from "@calimero-network/mero-react";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
+import { CalimeroError } from "@calimero-network/mero-js";
+import { ManageInHomeError, askAnOwnerCopy, canCreateIn } from "@calimero-apps/connect";
+import { messageOf } from "../../api/calendar";
+import { useSignedIn } from "../../api/sessionContext";
 import {
-  listContextsForApplication,
-  listGroupContexts,
-  listSubgroupIds,
-  setContextName,
-} from "../../api/admin";
-import {
-  contextId as readContextId,
-  contextName as readContextName,
-} from "../../api/appScope";
+  createCalendar as createCalendarIn,
+  isAdmin,
+  listCalendars,
+  readOrg,
+  type CalendarEntry,
+} from "../../api/teams";
 import TeamMembersPanel from "./TeamMembersPanel";
-import { useEnsureAppId } from "../../hooks/useEnsureAppId";
 import CalendarLogo from "../../components/common/logo/CalendarLogo";
+import { InstallAppIconButton } from "@calimero-apps/install";
 import ThemeToggle from "../../components/common/theme-toggle/ThemeToggle";
 import LogoutButton from "../../components/common/logout-button/LogoutButton";
 import { useToast } from "../../contexts/ToastContext";
-import { extractErrorMessage, humanizeError } from "../../utils/errorMessage";
 import {
   calendarLabel,
   clearStoredCalendarName,
-  getStoredCalendarName,
+  getStoredTeamName,
   setStoredCalendarName,
+  setStoredTeamName,
   teamLabel,
 } from "../../utils/teamName";
+import {
+  forgetCalendar,
+  pickRemembered,
+  readLastVisit,
+  rememberTeam,
+  resumeRequested,
+} from "../../utils/lastVisit";
 import { useClickOutside } from "../../hooks/useClickOutside";
+import { visibleInterval } from "../../utils/visibleInterval";
 import styles from "./teams.module.scss";
 
 /**
- * Choosing which calendar inside a team to open — and removing the ones that
+ * Choosing which calendar inside a team to open, and removing the ones that
  * have served their purpose.
  *
- * A team (namespace) can hold several calendars (contexts). The previous flow
- * opened whichever the node listed first and silently created one when there
- * were none, so a second calendar was reachable only by editing the URL and an
- * accidental one could never be removed. This page makes the set explicit.
+ * A team (an org) holds any number of calendars: instances of this app made
+ * in the org, each with its own name, which every member reads from the
+ * cluster. There is nothing to join or wait for: v1's join-and-sync step is
+ * gone, an instance is on the cluster as soon as it exists.
  */
 export default function TeamCalendarsPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { teamId = "" } = useParams();
   const { showToast } = useToast();
-  // `admin`, not `mero.admin`: the session-aware client (see TeamsPage). On an
-  // account, `createGroupInNamespace`/`createContext` are delegated creation
-  // through the relay; the raw client's node routes answer 403 there.
-  const { admin, isDelegated } = useMero();
+  const { client, accountId, source, passkey, after, targetKey } = useSignedIn();
 
-  const [calendars, setCalendars] = useState<string[]>([]);
-  /**
-   * contextId → the name core replicated to us.
-   *
-   * Kept separate from `calendars` so the list order is untouched, and read
-   * through `nameOf` below rather than directly, because a calendar created
-   * before names were replicated has no entry here at all.
-   */
-  const [names, setNames] = useState<Record<string, string>>({});
+  const [calendars, setCalendars] = useState<CalendarEntry[]>([]);
+  const [teamName, setTeamName] = useState(() => teamLabel(teamId, getStoredTeamName(teamId)));
+  const [myRole, setMyRole] = useState<string | undefined>(undefined);
   const [membersOpen, setMembersOpen] = useState(false);
   const [loading, setLoading] = useState(true);
+  /** The team whose calendar list has come back, empty or not. */
+  const [listedFor, setListedFor] = useState<string | null>(null);
   const [newName, setNewName] = useState("");
   const [creating, setCreating] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
+  /**
+   * Whether this account may add a calendar here (core's `CREATE_APP`): a
+   * plain member may not unless an owner or admin let them. `null` while it
+   * is unknown, when the create row is shown and the node decides.
+   */
+  const [mayCreate, setMayCreate] = useState<boolean | null>(null);
+  /** The node says this account is not in the team (a deep link opened by an outsider). */
+  const [outsider, setOutsider] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
   useClickOutside(menuRef, () => setMenuOpenId(null));
 
-  // Mero Calendar's own application id — every list below is scoped to it, so a
-  // sibling application's contexts can never show up as calendars here.
-  const ensureAppId = useEnsureAppId();
-
-  /** The session-aware admin, or a clear refusal before anything is sent. */
-  const requireAdmin = useCallback(() => {
-    if (!admin) throw new Error("Not connected.");
-    return admin;
-  }, [admin]);
-
-  /** The subgroups of this team, plus the team itself: contexts hang off both. */
-  const teamGroupIds = useCallback(async (): Promise<string[]> => {
-    const ids = new Set<string>([teamId]);
-    try {
-      for (const id of await listSubgroupIds(requireAdmin(), teamId)) ids.add(id);
-    } catch {
-      /* no subgroups yet — the team itself is still worth checking */
-    }
-    return [...ids];
-  }, [teamId, requireAdmin]);
-
-  /**
-   * The calendars in this team.
-   *
-   * Two independent lists are intersected on purpose, because each one settles
-   * exactly one of the two questions and neither settles both:
-   *   - walking the team's groups answers "is it in THIS team"
-   *   - `/contexts/for-application` answers "is it a CALENDAR"
-   * Taking either alone is how the two bugs this page replaces happened — a
-   * node-wide list shows other applications' contexts, and a per-group list
-   * shows whatever else someone created inside the same team.
-   */
   const load = useCallback(async () => {
-    const appId = await ensureAppId();
-    const client = requireAdmin();
-
-    // `null` means "do not filter": a namespace is bound to one application by
-    // core, so on an account — whose node-wide context listing is not a thing
-    // the relay answers — everything the team's groups hold IS a calendar.
-    let calendarIds: Set<string> | null = null;
-    if (!isDelegated) {
-      try {
-        const appContexts = await listContextsForApplication(client, appId);
-        calendarIds = new Set(appContexts.map(readContextId).filter(Boolean));
-      } catch {
-        calendarIds = new Set();
-      }
-    }
-
-    const groupIds = await teamGroupIds();
-    const inTeam = new Set<string>();
-    const found: Record<string, string> = {};
-    // Which group each calendar hangs off — a metadata write is addressed to
-    // the group that owns the context, not to the team root, so the backfill
-    // below has to remember where each one was seen.
-    const ownerGroup: Record<string, string> = {};
-    for (const gid of groupIds) {
-      try {
-        for (const ctx of await listGroupContexts(client, gid)) {
-          const id = readContextId(ctx);
-          if (!id) continue;
-          inTeam.add(id);
-          ownerGroup[id] = gid;
-          const name = readContextName(ctx);
-          if (name) found[id] = name;
+    try {
+      const [list, read, may] = await Promise.all([
+        listCalendars(client, source, teamId),
+        readOrg(client, teamId).then(
+          (org) => ({ org, refused: false }),
+          // The node refuses a team's details to an account not in it.
+          (e: unknown) => ({ org: null, refused: notInTeam(e) }),
+        ),
+        canCreateIn(client, teamId),
+      ]);
+      const { org } = read;
+      setCalendars(list);
+      setListedFor(teamId);
+      setMayCreate(may);
+      setOutsider(read.refused || (org !== null && !org.roles.has(accountId)));
+      if (org) {
+        if (org.name) {
+          setTeamName(org.name);
+          setStoredTeamName(teamId, org.name);
         }
-      } catch {
-        /* a group we can't read contributes nothing */
+        setMyRole(org.roles.get(accountId));
       }
+    } catch {
+      /* the last answer stays; the next poll, or coming back to the tab, tries again */
+    } finally {
+      setLoading(false);
+      after();
     }
-
-    const visible = [...inTeam].filter(
-      (id) => calendarIds === null || calendarIds.has(id),
-    );
-    setCalendars(visible);
-    setNames(found);
-    setLoading(false);
-
-    // ── Backfill ───────────────────────────────────────────────────────────
-    // Calendars created before names were replicated have one only in the
-    // creator's localStorage. Whoever still holds that cached name publishes it
-    // so every other member stops seeing a raw id. Silent and best-effort: a
-    // member without `CAN_MANAGE_METADATA` is refused, which is correct and not
-    // worth a toast — somebody who can will heal it on their next visit.
-    for (const id of visible) {
-      if (found[id]) continue;
-      const cached = getStoredCalendarName(id);
-      if (!cached) continue;
-      const gid = ownerGroup[id] ?? teamId;
-      try {
-        await setContextName(client, gid, id, cached.slice(0, 64));
-        setNames((prev) => ({ ...prev, [id]: cached }));
-      } catch {
-        /* not permitted, or the node is older — the label still falls back */
-      }
-    }
-  }, [ensureAppId, isDelegated, requireAdmin, teamGroupIds, teamId]);
-
-  /** Best label for a calendar: replicated name → cached name → id stub. */
-  const nameOf = useCallback(
-    (cid: string) => calendarLabel(cid, names[cid]),
-    [names],
-  );
+  }, [client, source, teamId, accountId, after]);
 
   useEffect(() => {
-    if (!admin) return;
-    let cancelled = false;
-    async function run() {
-      try {
-        await load();
-      } catch {
-        if (!cancelled) {
-          setCalendars([]);
-          setLoading(false);
-        }
-      }
+    void load();
+    return visibleInterval(() => void load(), 30_000);
+  }, [load]);
+
+  useEffect(() => {
+    if (teamId) rememberTeam(targetKey, teamId);
+  }, [teamId, targetKey]);
+
+  const nameOf = useCallback(
+    (cid: string) => calendarLabel(cid, calendars.find((c) => c.contextId === cid)?.name),
+    [calendars],
+  );
+
+  function openCalendar(contextId: string, opts?: { replace?: boolean }) {
+    const to = `/teams/${teamId}/calendar/${contextId}`;
+    if (opts?.replace) navigate(to, { replace: true });
+    else navigate(to);
+  }
+
+  // Resume the calendar open last in this team, when the teams list sent us
+  // here to resume and the cluster still lists it.
+  const resume = resumeRequested(location);
+  const resumed = useRef(false);
+  useEffect(() => {
+    if (!resume || !teamId || listedFor !== teamId || resumed.current) return;
+    resumed.current = true;
+    const remembered = readLastVisit(targetKey).calendars?.[teamId];
+    const target = pickRemembered(
+      calendars.map((c) => c.contextId),
+      remembered,
+    );
+    if (target) {
+      openCalendar(target, { replace: true });
+      return;
     }
-    run();
-    const timer = setInterval(run, 30_000);
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-    };
-  }, [admin, load]);
+    if (remembered) forgetCalendar(targetKey, teamId, remembered);
+    navigate(location.pathname + location.search, {
+      replace: true,
+      state: null,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resume, teamId, listedFor, calendars, targetKey, navigate, location.pathname, location.search]);
 
   async function createCalendar() {
-    const name = newName.trim() || teamLabel(teamId, "");
+    const name = newName.trim() || teamName;
     setCreating(true);
     try {
-      const appId = await ensureAppId();
-      if (!appId) {
-        showToast("Select or install the Mero Calendar application first.");
-        return;
-      }
-
-      const client = requireAdmin();
-      // `CreateGroupInNamespaceBody` accepts `groupName` and `visibility`,
-      // nothing else, and is `deny_unknown_fields` — so an extra key is a 400
-      // for the whole create. Open, so every team member can follow the
-      // calendar without being added to it one by one.
-      const sgData = (await client.createGroupInNamespace(teamId, {
-        groupName: name,
-        visibility: "open",
-      })) as { groupId?: string; group_id?: string; id?: string };
-      const subgroupId = sgData.groupId ?? sgData.group_id ?? sgData.id ?? "";
-      if (subgroupId) {
-        // Older nodes ignore `visibility` on create; say it again explicitly.
-        await client
-          .setSubgroupVisibility(subgroupId, { subgroupVisibility: "open" })
-          .catch(() => {});
-      }
-
-      // The calendar contract's init() takes no args → empty init params.
-      // `CreateContextRequest` is `deny_unknown_fields` and accepts only
-      // applicationId / serviceName / contextSeed / initializationParams /
-      // groupId / identitySecret / name.
-      const ctxData = (await client.createContext({
-        applicationId: appId,
-        groupId: subgroupId || teamId,
-        name,
-        initializationParams: [],
-      })) as { contextId?: string; id?: string };
-      const contextId = ctxData.contextId ?? ctxData.id ?? "";
-      if (!contextId) throw new Error("The node created no calendar.");
-
+      const contextId = await createCalendarIn(client, source, teamId, name, passkey);
       setStoredCalendarName(contextId, name);
-      // The create already carries `name`, but only for the group it was
-      // created in; setting it explicitly also covers the node that created the
-      // subgroup a moment ago and makes the failure visible in one place.
-      await setContextName(client, subgroupId || teamId, contextId, name.slice(0, 64))
-        .catch(() => {});
       setNewName("");
-      await client.joinContext(contextId).catch(() => {});
       navigate(`/teams/${teamId}/calendar/${contextId}`);
     } catch (err) {
-      showToast(
-        humanizeError(extractErrorMessage(err, "Could not create calendar.")),
-      );
+      // Adding Hyperfeed Calendar to this organization is an admin's step in
+      // Calimero Home (the header links there): say so as it is.
+      showToast(err instanceof ManageInHomeError ? err.message : `Could not create calendar: ${messageOf(err)}`);
     } finally {
       setCreating(false);
+      after();
     }
   }
 
-  async function openCalendar(contextId: string) {
-    setBusyId(contextId);
-    try {
-      await requireAdmin().joinContext(contextId).catch(() => {});
-      navigate(`/teams/${teamId}/calendar/${contextId}`);
-    } finally {
-      setBusyId(null);
-    }
-  }
+  /** Its creator or a team admin deletes a calendar, for everyone. */
+  const canDelete = (cid: string) =>
+    isAdmin(myRole) || calendars.find((c) => c.contextId === cid)?.owner === accountId;
 
-  /**
-   * Removing a calendar, in the two senses the node distinguishes.
-   *
-   * `delete` drops this node's copy and its local state; `leave` stops syncing
-   * but keeps our copy out of the group. Neither reaches the peers — they keep
-   * theirs — so the confirmation says so rather than implying a team-wide
-   * deletion the API cannot perform.
-   *
-   * Both are a NODE's own operations: an account has no local copy to drop and
-   * nothing local to opt out of, and the account admin refuses both by name
-   * (`NotForAccountError`). The menu that offers them is not rendered for an
-   * account at all.
-   */
-  async function removeCalendar(contextId: string, mode: "delete" | "leave") {
+  async function removeCalendar(contextId: string) {
     setConfirmId(null);
     setMenuOpenId(null);
     setBusyId(contextId);
     try {
-      if (mode === "delete") {
-        await requireAdmin().deleteContext(contextId);
-        clearStoredCalendarName(contextId);
-      } else {
-        await requireAdmin().leaveContext(contextId);
-      }
-      setCalendars((prev) => prev.filter((id) => id !== contextId));
-      showToast(
-        mode === "delete" ? "Calendar deleted." : "Left the calendar.",
-        "success",
-      );
-      await load().catch(() => {});
+      await client.apps.delete({ app: contextId });
+      clearStoredCalendarName(contextId);
+      setCalendars((prev) => prev.filter((c) => c.contextId !== contextId));
+      forgetCalendar(targetKey, teamId, contextId);
+      showToast("Calendar deleted.", "success");
     } catch (err) {
-      showToast(
-        humanizeError(
-          extractErrorMessage(
-            err,
-            mode === "delete"
-              ? "Could not delete the calendar."
-              : "Could not leave the calendar.",
-          ),
-        ),
-      );
+      showToast(`Could not delete the calendar: ${messageOf(err)}`);
     } finally {
       setBusyId(null);
+      after();
     }
   }
 
@@ -309,9 +195,10 @@ export default function TeamCalendarsPage() {
     <div className={styles.root}>
       <header className={styles.header}>
         <span className={styles.logo}>
-          <CalendarLogo size={24} color="var(--accent)" /> Mero Calendar
+          <CalendarLogo size={24} color="var(--accent)" /> Hyperfeed Calendar
         </span>
         <div className={styles.headerRight}>
+          <InstallAppIconButton className="mc-theme-toggle" />
           <ThemeToggle />
           <LogoutButton />
         </div>
@@ -327,7 +214,7 @@ export default function TeamCalendarsPage() {
         </button>
 
         <div className={styles.titleRow}>
-          <h1 className={styles.title}>{teamLabel(teamId, "")}</h1>
+          <h1 className={styles.title}>{teamName}</h1>
           <button
             className="mc-btn"
             onClick={() => setMembersOpen(true)}
@@ -336,119 +223,136 @@ export default function TeamCalendarsPage() {
             Members
           </button>
         </div>
-        <p className={styles.subtitle}>
-          Pick a calendar to open, or start another one in this team.
-        </p>
-
-        <div className={styles.createRow}>
-          <input
-            className={`mc-input ${styles.createInput}`}
-            placeholder="New calendar name…"
-            value={newName}
-            onChange={(e) => setNewName(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && createCalendar()}
-            data-testid="new-calendar-input"
-          />
-          <button
-            className="mc-btn mc-btn--primary"
-            onClick={createCalendar}
-            disabled={creating}
-            data-testid="create-calendar-btn"
-          >
-            {creating ? "Creating…" : "New calendar"}
-          </button>
-        </div>
-
-        {loading ? (
-          <p className={styles.empty}>Loading calendars…</p>
-        ) : calendars.length === 0 ? (
-          <p className={styles.empty} data-testid="empty-calendars">
-            No calendars in this team yet. Create the first one above.
+        {outsider ? (
+          <p className={styles.empty} role="status" data-testid="team-not-member">
+            You're not in this team, so its calendars are not yours to see. Ask someone in it for an invite
+            link.
           </p>
         ) : (
-          <div className={styles.grid}>
-            {calendars.map((cid) => (
-              <div className={styles.cardWrap} key={cid}>
+          <>
+            <p className={styles.subtitle}>
+              {mayCreate === false
+                ? "Pick a calendar to open."
+                : "Pick a calendar to open, or start another one in this team."}
+            </p>
+
+            {mayCreate === false ? (
+              <p className={styles.subtitle} data-testid="create-calendar-ask">
+                {askAnOwnerCopy("a calendar")}
+              </p>
+            ) : (
+              <div className={styles.createRow}>
+                <input
+                  className={`mc-input ${styles.createInput}`}
+                  placeholder="New calendar name…"
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && createCalendar()}
+                  data-testid="new-calendar-input"
+                />
                 <button
-                  className={styles.card}
-                  onClick={() => openCalendar(cid)}
-                  disabled={busyId === cid}
-                  data-testid={`calendar-card-${cid}`}
+                  className="mc-btn mc-btn--primary"
+                  onClick={createCalendar}
+                  disabled={creating}
+                  data-testid="create-calendar-btn"
                 >
-                  <span className={styles.cardIcon}>
-                    <CalendarLogo size={18} color="var(--accent)" />
-                  </span>
-                  <span className={styles.cardName}>{nameOf(cid)}</span>
-                  <span className={styles.cardSub}>{cid.slice(0, 12)}…</span>
+                  {creating ? "Creating…" : "New calendar"}
                 </button>
-
-                {/* Leave and Delete are a node's own operations (see
-                    removeCalendar); an account is not offered the menu. */}
-                {!isDelegated && (
-                  <button
-                    className={styles.menuBtn}
-                    onClick={() =>
-                      setMenuOpenId((prev) => (prev === cid ? null : cid))
-                    }
-                    aria-label="Calendar options"
-                    data-testid={`calendar-menu-${cid}`}
-                  >
-                    ⋯
-                  </button>
-                )}
-
-                {!isDelegated && menuOpenId === cid && (
-                  <div className={styles.dropdown} ref={menuRef}>
-                    <button
-                      className={styles.dropdownItem}
-                      onClick={() => removeCalendar(cid, "leave")}
-                      data-testid={`leave-calendar-${cid}`}
-                    >
-                      Leave calendar
-                    </button>
-                    <button
-                      className={`${styles.dropdownItem} ${styles.dropdownDanger}`}
-                      onClick={() => setConfirmId(cid)}
-                      data-testid={`delete-calendar-${cid}`}
-                    >
-                      Delete calendar
-                    </button>
-                  </div>
-                )}
-
-                {confirmId === cid && (
-                  <div className={styles.confirmBox} data-testid="confirm-delete">
-                    <p className={styles.confirmText}>
-                      Delete <strong>{nameOf(cid)}</strong> from this
-                      node? Its events are removed here. Peers who joined keep
-                      their own copy.
-                    </p>
-                    <div className={styles.confirmRow}>
-                      <button
-                        className="mc-btn mc-btn--ghost"
-                        onClick={() => setConfirmId(null)}
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        className="mc-btn mc-btn--danger"
-                        onClick={() => removeCalendar(cid, "delete")}
-                        data-testid="confirm-delete-btn"
-                      >
-                        Delete
-                      </button>
-                    </div>
-                  </div>
-                )}
               </div>
-            ))}
-          </div>
+            )}
+
+            {loading ? (
+              <p className={styles.empty}>Loading calendars…</p>
+            ) : calendars.length === 0 ? (
+              <p className={styles.empty} data-testid="empty-calendars">
+                {mayCreate === false
+                  ? "No calendars in this team yet."
+                  : "No calendars in this team yet. Create the first one above."}
+              </p>
+            ) : (
+              <div className={styles.grid}>
+                {calendars.map(({ contextId: cid }) => (
+                  <div className={styles.cardWrap} key={cid}>
+                    <button
+                      className={styles.card}
+                      onClick={() => openCalendar(cid)}
+                      disabled={busyId === cid}
+                      data-testid={`calendar-card-${cid}`}
+                    >
+                      <span className={styles.cardIcon}>
+                        <CalendarLogo size={18} color="var(--accent)" />
+                      </span>
+                      <span className={styles.cardName}>{nameOf(cid)}</span>
+                      <span className={styles.cardSub}>{cid.slice(0, 12)}…</span>
+                    </button>
+
+                    {/* Only rendered when there is something to offer. */}
+                    {canDelete(cid) && (
+                      <button
+                        className={styles.menuBtn}
+                        onClick={() =>
+                          setMenuOpenId((prev) => (prev === cid ? null : cid))
+                        }
+                        aria-label="Calendar options"
+                        data-testid={`calendar-menu-${cid}`}
+                      >
+                        ⋯
+                      </button>
+                    )}
+
+                    {menuOpenId === cid && canDelete(cid) && (
+                      <div className={styles.dropdown} ref={menuRef}>
+                        {canDelete(cid) && (
+                          <button
+                            className={`${styles.dropdownItem} ${styles.dropdownDanger}`}
+                            onClick={() => setConfirmId(cid)}
+                            data-testid={`delete-calendar-${cid}`}
+                          >
+                            Delete calendar
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {confirmId === cid && (
+                      <div className={styles.confirmBox} data-testid="confirm-delete">
+                        <p className={styles.confirmText}>
+                          Delete <strong>{nameOf(cid)}</strong> for everyone in
+                          this team? Its events are removed for all members.
+                        </p>
+                        <div className={styles.confirmRow}>
+                          <button
+                            className="mc-btn mc-btn--ghost"
+                            onClick={() => setConfirmId(null)}
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            className="mc-btn mc-btn--danger"
+                            onClick={() => removeCalendar(cid)}
+                            data-testid="confirm-delete-btn"
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </>
         )}
       </main>
 
       {membersOpen && (
-        <TeamMembersPanel teamId={teamId} onClose={() => setMembersOpen(false)} />
+        <TeamMembersPanel teamId={teamId} onClose={() => setMembersOpen(false)} onChanged={() => void load()} />
       )}
     </div>
   );
+}
+
+/** A refusal that says the account is not in the team: the node will not show it. */
+function notInTeam(e: unknown): boolean {
+  return e instanceof CalimeroError && (e.status === 403 || e.status === 404);
 }

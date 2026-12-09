@@ -2,37 +2,65 @@ import {
   type CSSProperties,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { useMero, useNodeIdentity } from '@calimero-network/mero-react';
+import { otherOrgs, type OtherOrg } from '@calimero-apps/connect';
+import { CreateWorkspaceDialog } from '@calimero-network/mero-react';
+import { lastUsedName } from '@calimero-apps/names';
+import {
+  ConnectExistingOrg,
+  reviewRelease,
+  useResolvedSource,
+} from '@calimero-apps/passkey';
 import { Lock } from '@calimero-network/mero-icons';
 
 import AppShell from '../../components/AppShell';
-import InviteModal from '../../components/InviteModal';
-import { ChevronIcon, PlusIcon, UsersIcon } from '../../components/icons';
-import { useApplicationId } from '../../hooks/useApplicationId';
-import { useRedeemInvitation } from '../../hooks/useRedeemInvitation';
-import { NOT_AN_INVITATION, parseInvitation } from '../../lib/redeemFlow';
+import PassInviteDialog, { type PassInvite } from '../../components/PassInviteDialog';
+import { ChevronIcon, PlusIcon } from '../../components/icons';
+import { useCalimero } from '../../calimero';
 import {
-  createPersonalVault,
-  createTeam,
+  CONNECTED_VAULT_NAME,
+  createVault,
+  finishPersonalVault,
+  finishTeam,
   listTeams,
   listVaults,
-  mintTeamInvite,
+  inviteTeams,
 } from '../../lib/vaults';
 import type { TeamRow } from '../../lib/vaults';
 import { hueOf, monogramOf } from '../../lib/itemView';
 import styles from '../../styles/shell.module.css';
 import { describeError } from '../../lib/errors';
+import { PACKAGE } from '../../lib/meroPass';
+import { pickTeam, readLastVisit } from '../../lib/lastVisit';
+
+const TEAM_LABELS = {
+  title: 'New team',
+  subtitle: 'Name your team. You become its Admin and can invite people.',
+  nameLabel: 'Team name',
+  namePlaceholder: 'e.g. Family',
+  selfLabel: 'Your name in this team',
+  selfPlaceholder: 'e.g. Ana',
+};
+
+const PRIVATE_LABELS = {
+  title: 'Private vault',
+  subtitle: 'A vault only you can open, synced across your own devices.',
+  nameLabel: 'Vault name',
+  namePlaceholder: 'e.g. Private',
+  selfLabel: 'Your name',
+  selfPlaceholder: 'e.g. Ana',
+};
 
 /**
  * Your teams. The app's front screen once you are signed in.
  *
  * ── The noun ────────────────────────────────────────────────────────────────
  *
- * A TEAM is a namespace: the people. A VAULT is a subgroup and its context: the
+ * A TEAM is an organization: the people. A VAULT is an app instance in it: the
  * secrets. You invite someone to a team; the vaults in it are then shared with
  * them. This replaces "space", which said nothing about what the thing is for —
  * and every password manager that has this concept calls it a team, a family or
@@ -45,19 +73,20 @@ import { describeError } from '../../lib/errors';
  * hover), and "start a team" beside "join a team" as two panels underneath.
  */
 export default function TeamsPage() {
-  // `admin`, never `mero.admin`: the session-aware client. On an account the
-  // raw client's admin is the relay's node route and answers 403 to every
-  // call on this screen — the list, the creates, the invitation, the join —
-  // which rendered as "Mero Pass is not installed on this node". See
-  // `lib/vaults` `AdminLike`.
-  const { admin } = useMero();
-  // ⚠️ `accountId`, never `publicKey` and never a context executor identity —
-  // all three are 64 hex since rc.27, so a swap type-checks, returns 200, and
-  // grants a principal that exists nowhere. See `useTeamCapabilities`.
-  const { identity } = useNodeIdentity();
+  const { client, accountId, source, passkey, after, where } = useCalimero();
+  const { source: release, pending: releasePending } = useResolvedSource(
+    client,
+    accountId,
+    source,
+  );
+  const conn = useMemo(
+    () => (client ? { client, source, passkey, after } : null),
+    [client, source, passkey, after],
+  );
+  const nodeUrl = where;
   const navigate = useNavigate();
   const location = useLocation();
-  const { appId, resolving, notInstalled } = useApplicationId();
+  // Instances come from the package (or the dev bundle): nothing to resolve.
 
   const [teams, setTeams] = useState<TeamRow[]>([]);
   // The personal vault's context, resolved at load so the card can go straight
@@ -66,42 +95,24 @@ export default function TeamsPage() {
   const [personalVaultId, setPersonalVaultId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [newName, setNewName] = useState('');
+  const [creating, setCreating] = useState<'team' | 'private' | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
-  const [invite, setInvite] = useState<{ code: string; scope: string } | null>(
-    null,
-  );
+  const [invite, setInvite] = useState<{ org: string; invite: PassInvite } | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
-  // ── Joining by paste ──────────────────────────────────────────────────────
-  //
-  // The link path (`components/InvitationPrompt`) only fires when the
-  // invitation is OPENED. An invitation forwarded in a chat message, read off
-  // a phone, or copied with the dialog's "Copy code" button never opens
-  // anything — and until this field there was nowhere to put it. The empty
-  // state said "open an invitation link someone sent you", which was the only
-  // honest instruction and not a usable one.
-  const [joinCode, setJoinCode] = useState('');
-  const redeemer = useRedeemInvitation();
-
   const load = useCallback(async () => {
-    if (!admin || !appId) {
-      setLoading(resolving);
-      return;
-    }
+    if (!conn) return;
     setLoading(true);
     try {
-      const rows = await listTeams(admin, appId);
+      const rows = await listTeams(conn);
       setTeams(rows);
       const mine = rows.find((t) => t.personal);
       if (mine) {
         // One extra request, only when a personal vault exists. A failure here
         // degrades the card to "open the namespace" rather than emptying the
         // screen — the vault still exists either way.
-        const vaults = await listVaults(admin, mine.namespaceId).catch(
-          () => [],
-        );
+        const vaults = await listVaults(conn, mine.namespaceId).catch(() => []);
         setPersonalVaultId(vaults[0]?.contextId ?? null);
       } else {
         setPersonalVaultId(null);
@@ -112,34 +123,47 @@ export default function TeamsPage() {
     } finally {
       setLoading(false);
     }
-  }, [admin, appId, resolving]);
+  }, [conn]);
 
+  // Keyed on the navigation too. Accepting an invitation navigates to where
+  // the person now belongs, and a team whose vaults have not replicated yet
+  // lands on `/teams` — this page. React Router does not remount for that, and
+  // neither the node nor the app id changed, so without the key the joined
+  // team would be missing from the list until a full reload.
   useEffect(() => {
     void load();
-  }, [load]);
+  }, [load, location.key]);
 
-  const join = useCallback(async () => {
-    const raw = joinCode.trim();
-    if (!raw) return;
-    const payload = parseInvitation(raw);
-    if (!payload) {
-      // Not an invitation at all, which is a different failure from one that
-      // was refused — and the only one the person can do something about.
-      redeemer.setError(NOT_AN_INVITATION);
-      return;
-    }
-    const { destination } = await redeemer.redeem(payload);
-    if (!destination) return;
-    setJoinCode('');
-    // ⚠️ A join that cannot be placed — the team is joined but its vaults
-    // have not replicated here yet — resolves to `/teams`, which is THIS
-    // page. React Router does not remount for a navigation to where you
-    // already are, so `load` (whose deps are the node and the app id, neither
-    // of which changed) never re-runs: the new team is missing from the list,
-    // the field has cleared, and a successful join reads as a no-op until a
-    // full reload.
-    if (destination === location.pathname) await load();
-  }, [joinCode, redeemer, load, location.pathname]);
+  // Arriving from the landing redirect (`state.resume`: a sign-in, a cold
+  // open, a reload of the desktop window), go on to the team open last if this
+  // node still lists it; the team screen carries the mark on to its vault.
+  // Otherwise the mark is DROPPED, by replacing this entry without it: left in
+  // place, Back from the team you then open would land on a resuming `/teams`
+  // and send you straight back into it. Reached any other way, this is the list.
+  const resume = (location.state as { resume?: boolean } | null)?.resume;
+  useEffect(() => {
+    if (!resume || loading) return;
+    if (!conn) return; // not listed yet
+    const target = error
+      ? null
+      : pickTeam(
+          teams.map((t) => t.namespaceId),
+          readLastVisit(nodeUrl).team,
+        );
+    navigate(target ? `/teams/${target}` : location.pathname, {
+      replace: true,
+      state: target ? { resume: true } : null,
+    });
+  }, [
+    resume,
+    loading,
+    conn,
+    error,
+    teams,
+    nodeUrl,
+    navigate,
+    location.pathname,
+  ]);
 
   // A dropdown that does not close on an outside click is a dropdown that
   // covers the next thing you try to press.
@@ -153,70 +177,99 @@ export default function TeamsPage() {
     return () => document.removeEventListener('mousedown', onOutside);
   }, []);
 
-  const create = useCallback(async () => {
-    const name = newName.trim();
-    if (!admin || !appId || !name) return;
-    setError(null);
-    try {
-      const { namespaceId, haError } = await createTeam(
-        admin,
-        { applicationId: appId, name, accountId: identity?.accountId ?? null },
-        setBusy,
-      );
-      setNewName('');
-      await load();
-      // The team exists either way. What `haError` says is that nobody can
-      // JOIN it yet (an account the cloud cannot place, typically one not yet
-      // linked to its cloud user) — so the team screen says that now, next to
-      // the invite controls, rather than the first invitation failing later.
-      navigate(
-        `/teams/${namespaceId}`,
-        haError ? { state: { hostingNotice: haError } } : undefined,
-      );
-    } catch (e) {
-      setError(describeError(e));
-    } finally {
-      setBusy(null);
-    }
-  }, [admin, appId, newName, load, navigate, identity?.accountId]);
-
-  const createPersonal = useCallback(async () => {
-    if (!admin || !appId) return;
-    setError(null);
-    try {
-      const { contextId } = await createPersonalVault(
-        admin,
-        { applicationId: appId },
-        setBusy,
-      );
-      await load();
-      navigate(`/vault/${contextId}`);
-    } catch (e) {
-      setError(describeError(e));
-    } finally {
-      setBusy(null);
-    }
-  }, [admin, appId, load, navigate]);
-
-  const inviteTo = useCallback(
-    async (team: TeamRow) => {
-      if (!admin) return;
-      setMenuOpenId(null);
+  const teamCreated = useCallback(
+    async ({ orgId, selfName }: { orgId: string; selfName: string }) => {
+      if (!conn) return;
+      setCreating(null);
       setError(null);
       try {
-        const code = await mintTeamInvite(
-          admin,
-          { namespaceId: team.namespaceId, teamName: team.name },
+        const { namespaceId, warning: haError } = await finishTeam(
+          conn,
+          orgId,
+          accountId ?? '',
+          selfName,
           setBusy,
         );
-        setInvite({ code, scope: `Whole team · ${team.name}` });
+        await load();
+        // The team exists either way. What `haError` says is that nobody can
+        // JOIN it yet (an account the cloud cannot place, typically one not yet
+        // linked to its cloud user) - so the team screen says that now, next to
+        // the invite controls, rather than the first invitation failing later.
+        navigate(
+          `/teams/${namespaceId}`,
+          haError ? { state: { hostingNotice: haError } } : undefined,
+        );
       } catch (e) {
         setError(describeError(e));
       } finally {
         setBusy(null);
       }
     },
-    [admin],
+    [conn, accountId, load, navigate],
+  );
+
+  // "Connect to an existing organization": a vault goes into an org the
+  // account has for another app only on this explicit choice.
+  const loadOtherOrgs = useCallback(async () => {
+    if (!conn) return [];
+    try {
+      return await otherOrgs(conn.client, conn.source);
+    } finally {
+      conn.after?.();
+    }
+  }, [conn]);
+  const connectOrg = useCallback(
+    async (org: OtherOrg) => {
+      if (!conn) return;
+      await createVault(conn, { namespaceId: org.orgId, name: CONNECTED_VAULT_NAME, restricted: false }, setBusy).finally(() =>
+        setBusy(null),
+      );
+      await load();
+      navigate(`/teams/${org.orgId}`);
+    },
+    [conn, load, navigate],
+  );
+
+  const personalCreated = useCallback(
+    async ({ orgId, name }: { orgId: string; name: string }) => {
+      if (!conn) return;
+      setCreating(null);
+      setError(null);
+      try {
+        const { contextId } = await finishPersonalVault(conn, orgId, name, setBusy);
+        await load();
+        navigate(`/vault/${contextId}`);
+      } catch (e) {
+        setError(describeError(e));
+      } finally {
+        setBusy(null);
+      }
+    },
+    [conn, load, navigate],
+  );
+
+  const inviteTo = useCallback(
+    async (team: TeamRow) => {
+      if (!conn) return;
+      setMenuOpenId(null);
+      setError(null);
+      try {
+        setInvite({
+          org: team.namespaceId,
+          invite: {
+            ...(await inviteTeams(conn, team.namespaceId)),
+            linkOrg: team.namespaceId,
+            title: `Invite to ${team.name}`,
+            subtitle: 'Whoever opens this link can join the team and read every vault in it. Choose what they can do.',
+          },
+        });
+      } catch (e) {
+        setError(describeError(e));
+      } finally {
+        conn.after?.();
+      }
+    },
+    [conn],
   );
 
   // Two different things share one listing on the wire. Split them here so no
@@ -291,8 +344,8 @@ export default function TeamsPage() {
             <button
               type="button"
               className={styles.btn}
-              onClick={() => void createPersonal()}
-              disabled={!admin || !appId || !!busy}
+              onClick={() => setCreating('private')}
+              disabled={!conn || !!busy}
               data-testid="personal-create"
             >
               Create private vault
@@ -311,12 +364,7 @@ export default function TeamsPage() {
           you invite.
         </p>
 
-        {notInstalled ? (
-          <p className={styles.empty} data-testid="not-installed">
-            Mero Pass is not installed on this node. Install it from the app
-            registry, then reload.
-          </p>
-        ) : loading ? (
+        {loading && teams.length === 0 ? (
           <p className={styles.empty}>Loading…</p>
         ) : sharedTeams.length === 0 ? (
           // ⚠️ Only when the load SUCCEEDED and came back empty. A failed list
@@ -325,7 +373,8 @@ export default function TeamsPage() {
           // answer.
           error ? null : (
             <p className={styles.empty} data-testid="teams-empty">
-              No teams yet. Start one or paste an invitation below.
+              No teams yet. Start one, or open an invitation link someone sent
+              you.
             </p>
           )
         ) : (
@@ -425,7 +474,7 @@ export default function TeamsPage() {
         {/* ── Start one, or join one ──────────────────────────────────────
             Side by side: creating a team and joining somebody else's are
             different intents, and a person doing one is not half-doing the
-            other. Same pairing as Mero Sign's workspaces screen.
+            other. Same pairing as Hyperfeed Sign's workspaces screen.
         */}
         <div className={styles.split}>
           <div className={styles.panel}>
@@ -442,93 +491,45 @@ export default function TeamsPage() {
               </span>
             </div>
             <div className={styles.createRow}>
-              <input
-                className={styles.input}
-                placeholder="New team name…"
-                value={newName}
-                onChange={(e) => setNewName(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && void create()}
-                aria-label="New team name"
-                data-testid="team-name"
-              />
               <button
                 type="button"
                 className={styles.btn}
-                onClick={() => void create()}
-                disabled={!admin || !appId || !newName.trim() || !!busy}
+                onClick={() => setCreating('team')}
+                disabled={!conn || !!busy}
                 data-testid="team-create"
               >
-                Create
+                New team
               </button>
             </div>
-          </div>
-
-          <div className={styles.panel} data-testid="join-section">
-            <div className={styles.panelHead}>
-              <span className={styles.panelIcon} aria-hidden="true">
-                <UsersIcon size={18} />
-              </span>
-              <span>
-                <span className={styles.panelTitle}>
-                  Got an invitation? Join a team.
-                </span>
-                <br />
-                <span className={styles.panelSub}>
-                  Joining a team gives you every vault in it.
-                </span>
-              </span>
-            </div>
-            <div className={styles.createRow}>
-              <input
-                className={styles.input}
-                placeholder="Paste the link or code you were sent…"
-                value={joinCode}
-                onChange={(e) => {
-                  setJoinCode(e.target.value);
-                  // Clear a previous complaint as soon as they start fixing
-                  // it; a stale error under a field they have just edited
-                  // reads as the new value being rejected too.
-                  if (redeemer.error) redeemer.setError(null);
-                }}
-                onKeyDown={(e) => e.key === 'Enter' && void join()}
-                aria-label="Invitation link or code"
-                data-testid="join-code"
-              />
-              <button
-                type="button"
-                className={styles.btn}
-                onClick={() => void join()}
-                disabled={!admin || !joinCode.trim() || redeemer.busy}
-                data-testid="join-submit"
-              >
-                {redeemer.busy ? 'Joining…' : 'Join'}
-              </button>
-            </div>
-            <p className={styles.sectionHint}>
-              Opening the link works too — you only need this if it arrived as
-              text.
-            </p>
-            {redeemer.status && (
-              <p className={styles.status} data-testid="join-status">
-                {redeemer.status}
-              </p>
-            )}
-            {redeemer.error && (
-              <p className={styles.error} data-testid="join-error">
-                {redeemer.error}
-              </p>
-            )}
+            <ConnectExistingOrg appName="Hyperfeed Pass" load={loadOtherOrgs} onConnect={connectOrg} />
           </div>
         </div>
       </main>
 
-      <InviteModal
-        open={!!invite}
-        code={invite?.code ?? ''}
-        scope={invite?.scope ?? ''}
-        hint="Anyone who opens this link can join the team and read every vault in it."
-        onClose={() => setInvite(null)}
-      />
+      {(invite?.org ?? teams[0]?.namespaceId) && (
+        <PassInviteDialog
+          org={(invite?.org ?? teams[0]?.namespaceId)!}
+          invite={invite?.invite ?? null}
+          onClose={() => setInvite(null)}
+        />
+      )}
+
+      {client && (
+        <CreateWorkspaceDialog
+          client={client}
+          passkey={passkey()}
+          release={
+            releasePending
+              ? null
+              : (reviewRelease(release) ?? { package: PACKAGE })
+          }
+          defaultSelfName={lastUsedName()}
+          open={creating !== null}
+          onClose={() => setCreating(null)}
+          onCreated={creating === 'private' ? personalCreated : teamCreated}
+          labels={creating === 'private' ? PRIVATE_LABELS : TEAM_LABELS}
+        />
+      )}
     </AppShell>
   );
 }

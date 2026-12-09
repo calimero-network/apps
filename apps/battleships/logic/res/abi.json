@@ -1,160 +1,398 @@
 {
-  "schema_version": "wasm-abi/1",
+  "abiVersion": 1,
+  "errors": {
+    "AlreadyCommitted": {},
+    "CommitmentMismatch": {},
+    "Finished": {},
+    "Forbidden": {
+      "message": "string"
+    },
+    "Invalid": {
+      "message": "string"
+    },
+    "MatchIdCollision": {},
+    "NotFound": {
+      "matchId": "string"
+    }
+  },
+  "events": {
+    "AuditFailed": {
+      "id": "string",
+      "player": "string",
+      "reason": "string"
+    },
+    "AuditPassed": {
+      "id": "string",
+      "player": "string"
+    },
+    "BoardCommitted": {
+      "commitment": "string",
+      "id": "string",
+      "player": "string"
+    },
+    "BoardRevealed": {
+      "id": "string",
+      "player": "string"
+    },
+    "MatchCreated": {
+      "id": "string"
+    },
+    "MatchEnded": {
+      "id": "string"
+    },
+    "MatchListUpdated": {},
+    "PlayerStatsUpdated": {},
+    "PlayersUpdated": {},
+    "RevealRequested": {
+      "id": "string"
+    },
+    "ShipsPlaced": {
+      "id": "string"
+    },
+    "ShotFired": {
+      "id": "string",
+      "result": "string",
+      "x": "u8",
+      "y": "u8"
+    },
+    "ShotProposed": {
+      "id": "string",
+      "x": "u8",
+      "y": "u8"
+    },
+    "Winner": {
+      "id": "string"
+    }
+  },
+  "methods": {
+    "acknowledgeShot": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The defender's answer to the pending shot, as their client read it off\nthe board on their device: a signed statement, written once, that the\nreveal is replayed against. `shotId` is the pending shot's turn index\n(see `getMatchState`). Returns `\"hit\"` or `\"miss\"`. Emits `ShotFired`,\nand `RevealRequested` when the answers end the match.",
+      "kind": "call",
+      "params": [
+        [
+          "matchId",
+          "string"
+        ],
+        [
+          "shotId",
+          "u32"
+        ],
+        [
+          "hit",
+          "bool"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "commitBoard": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "File the caller's board commitment: `SHA256(borsh(board) || salt)` as\n64 hex characters, computed on the device that keeps the board and the\nsalt. Whether the board behind it is a legal fleet is settled at the\nreveal, by every reader: a commitment to nonsense is a loss, not a\nrefusal. Once per player. Emits `BoardCommitted` and `ShipsPlaced`.",
+      "kind": "call",
+      "params": [
+        [
+          "matchId",
+          "string"
+        ],
+        [
+          "commitment",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "createMatch": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Challenge `player2` (an account that has opened the lobby, still in\nthe app's org, and not the caller). Returns the new match id,\n`{creator}-{ms}-{nonce}`. Emits `MatchCreated` and `MatchListUpdated`.",
+      "kind": "call",
+      "params": [
+        [
+          "player2",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "getActiveMatchId": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The caller's newest match that is not over yet (being played, or\nwaiting for a reveal), or `None`. v1 answered the one match its game\ncontext was for.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "option<string>"
+    },
+    "getCurrentTurn": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The player whose turn it is to shoot, or `None` once the match is over.",
+      "kind": "view",
+      "params": [
+        [
+          "matchId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "option<string>"
+    },
+    "getCurrentUser": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The caller's account: the id they play as.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "string"
+    },
+    "getHistory": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Every finished match, in the order the results were recorded (oldest\nfirst).",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<MatchRecord>"
+    },
+    "getIncomingShots": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The opponent's shots at the caller, as a grid: what the client lays\nover the board on the device to draw \"your waters\". Players only.",
+      "kind": "view",
+      "params": [
+        [
+          "matchId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "ShotsView"
+    },
+    "getMatchState": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Everything a client needs about a match in one read. Players only.",
+      "kind": "view",
+      "params": [
+        [
+          "matchId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "MatchStateView"
+    },
+    "getMatches": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Every match, oldest id first.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<MatchSummary>"
+    },
+    "getPlayerStats": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "A player's record, or `None` before their first result.",
+      "kind": "view",
+      "params": [
+        [
+          "player",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "option<PlayerStatsView>"
+    },
+    "getPlayers": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Every registered player, by account.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<PlayerEntry>"
+    },
+    "getShots": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The caller's shots at the opponent, as a grid. Players only.",
+      "kind": "view",
+      "params": [
+        [
+          "matchId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "ShotsView"
+    },
+    "getWinner": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The winner, once the match is over AND the winner's revealed board has\npassed the audit. `None` while playing, while waiting for a reveal, and\nfor a match both players cheated in.",
+      "kind": "view",
+      "params": [
+        [
+          "matchId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "option<string>"
+    },
+    "init": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The empty lobby. The node runs it once, when the instance is created.",
+      "kind": "init",
+      "params": [],
+      "public": false,
+      "returns": null
+    },
+    "proposeShot": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Fire at `(x, y)` on the opponent's board: the caller's turn, both\nboards committed, no shot waiting for an answer, a cell not shot\nbefore. Emits `ShotProposed`; the defender's CLIENT answers it.",
+      "kind": "call",
+      "params": [
+        [
+          "matchId",
+          "string"
+        ],
+        [
+          "x",
+          "u8"
+        ],
+        [
+          "y",
+          "u8"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "registerPlayer": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Put the caller on the lobby's roster, so others can challenge them,\nand return the id they play as: their account. Idempotent, and cheap\nenough to call on every lobby open. Anyone the app reaches may,\nguests included. Emits `PlayersUpdated` when the caller is new.",
+      "kind": "call",
+      "params": [],
+      "public": false,
+      "returns": "string"
+    },
+    "revealBoard": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Publish the caller's `(board, salt)` for every reader to audit, once\nthe match is over (a board opened mid-game is a board handed to the\nopponent). `boardBytes` is `borsh(Vec<u8>)` of the 100 pristine cells,\nexactly what was hashed into the commitment; `salt` is its 16 bytes.\nA pair that does not hash to the commitment is refused\n(`CommitmentMismatch`), so the player can retry with the right board.\nA pair that does is on record for good, and if the answers the player\ngave do not fit it, they fail the audit and the game goes to the\nopponent. When this decides the match, the result is recorded in the\nlobby (history, stats) in the same call. Emits `BoardRevealed`,\n`AuditPassed`/`AuditFailed`, then `Winner` and `MatchEnded` (or only\n`MatchEnded` for a void match), `MatchListUpdated` and\n`PlayerStatsUpdated`.",
+      "kind": "call",
+      "params": [
+        [
+          "matchId",
+          "string"
+        ],
+        [
+          "boardBytes",
+          "bytes"
+        ],
+        [
+          "salt",
+          "bytes"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    }
+  },
+  "state": {
+    "fields": {
+      "history": "vector",
+      "matches": "unorderedMap",
+      "players": "set",
+      "results": "unorderedMap",
+      "reveals": "unorderedMap",
+      "stats": "unorderedMap",
+      "turns": "unorderedMap"
+    },
+    "search": {
+      "history": [],
+      "matches": [],
+      "players": [],
+      "results": [],
+      "reveals": [],
+      "stats": [],
+      "turns": []
+    },
+    "version": 1
+  },
   "types": {
-    "Event_MatchCreated": {
-      "kind": "record",
-      "fields": [
-        {
-          "name": "id",
-          "type": {
-            "kind": "string"
-          }
-        }
-      ]
-    },
-    "Event_MatchIdCollision": {
-      "kind": "record",
-      "fields": [
-        {
-          "name": "attempted_id",
-          "type": {
-            "kind": "string"
-          }
-        }
-      ]
-    },
-    "LobbyState": {
-      "kind": "record",
-      "fields": [
-        {
-          "name": "created_ms",
-          "type": {
-            "kind": "record",
-            "fields": [],
-            "crdt_type": "shared_storage",
-            "inner_type": {
-              "kind": "u64"
-            }
-          }
-        },
-        {
-          "name": "matches",
-          "type": {
-            "kind": "map",
-            "key": {
-              "kind": "string"
-            },
-            "value": {
-              "$ref": "MatchEntry"
-            },
-            "crdt_type": "authored_map"
-          },
-          "doc": "match id -> the match, owned by the member who created it."
-        },
-        {
-          "name": "results",
-          "type": {
-            "kind": "map",
-            "key": {
-              "kind": "string"
-            },
-            "value": {
-              "$ref": "MatchRecord"
-            },
-            "crdt_type": "authored_map"
-          },
-          "doc": "`\"<match_id>/<nonce>\"` -> a result a game context reported."
-        },
-        {
-          "name": "players",
-          "type": {
-            "kind": "map",
-            "key": {
-              "kind": "string"
-            },
-            "value": {
-              "kind": "record",
-              "fields": [],
-              "crdt_type": "lww_register",
-              "inner_type": {
-                "kind": "string"
-              }
-            }
-          },
-          "doc": "account -> the player key that account plays as, written only by it.\n\n`LwwRegister` so a member who rejoins with a fresh context identity\nconverges on the newer key."
-        }
-      ]
-    },
-    "MatchEntry": {
-      "kind": "record",
-      "doc": "A match as its creator recorded it, keyed by match id and owned by them.",
-      "fields": [
-        {
-          "name": "player1",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "player2",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "player2_account",
-          "type": {
-            "kind": "string"
-          },
-          "doc": "The ACCOUNT player 2 registered their key under — what the game\ncontext checks player 2's rows against."
-        },
-        {
-          "name": "context_id",
-          "type": {
-            "kind": "string"
-          },
-          "nullable": true
-        },
-        {
-          "name": "created_ms",
-          "type": {
-            "kind": "u64"
-          }
-        }
-      ]
-    },
     "MatchRecord": {
-      "kind": "record",
-      "doc": "One reported result, keyed `\"<match_id>/<nonce>\"`.\n\nIndexed by winner and loser, so a player's stats are two index seeks rather\nthan a scan of every match, and by match, so the reader can gather every\nreport of one match.",
       "fields": [
-        {
-          "name": "match_id",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "winner",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "loser",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "finished_ms",
-          "type": {
-            "kind": "u64"
-          }
-        }
-      ]
+        [
+          "match_id",
+          "string"
+        ],
+        [
+          "winner",
+          "string"
+        ],
+        [
+          "loser",
+          "string"
+        ],
+        [
+          "finished_ms",
+          "u64"
+        ]
+      ],
+      "kind": "record"
+    },
+    "MatchStateView": {
+      "fields": [
+        [
+          "standing",
+          "string"
+        ],
+        [
+          "committed",
+          "list<string>"
+        ],
+        [
+          "pending_shot",
+          "option<PendingShotView>"
+        ],
+        [
+          "ended_by",
+          "option<string>"
+        ],
+        [
+          "loser",
+          "option<string>"
+        ],
+        [
+          "revealed",
+          "list<string>"
+        ],
+        [
+          "audit_failed",
+          "list<string>"
+        ],
+        [
+          "winner",
+          "option<string>"
+        ]
+      ],
+      "kind": "record"
     },
     "MatchStatus": {
-      "kind": "variant",
+      "kind": "enum",
       "variants": [
         {
           "name": "Pending"
@@ -168,269 +406,102 @@
       ]
     },
     "MatchSummary": {
-      "kind": "record",
-      "doc": "A match as a client sees it. `status` and `winner` are derived from the\nresults, never stored.",
       "fields": [
-        {
-          "name": "match_id",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "player1",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "player2",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "player2_account",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "status",
-          "type": {
-            "$ref": "MatchStatus"
-          }
-        },
-        {
-          "name": "context_id",
-          "type": {
-            "kind": "string"
-          },
-          "nullable": true
-        },
-        {
-          "name": "winner",
-          "type": {
-            "kind": "string"
-          },
-          "nullable": true
-        },
-        {
-          "name": "created_ms",
-          "type": {
-            "kind": "u64"
-          }
-        }
-      ]
+        [
+          "match_id",
+          "string"
+        ],
+        [
+          "player1",
+          "string"
+        ],
+        [
+          "player2",
+          "string"
+        ],
+        [
+          "player2_account",
+          "string"
+        ],
+        [
+          "status",
+          "MatchStatus"
+        ],
+        [
+          "winner",
+          "option<string>"
+        ],
+        [
+          "created_ms",
+          "u64"
+        ]
+      ],
+      "kind": "record"
+    },
+    "PendingShotView": {
+      "fields": [
+        [
+          "shot_id",
+          "u32"
+        ],
+        [
+          "x",
+          "u8"
+        ],
+        [
+          "y",
+          "u8"
+        ],
+        [
+          "target",
+          "string"
+        ]
+      ],
+      "kind": "record"
     },
     "PlayerEntry": {
-      "kind": "record",
-      "doc": "One member's account paired with the player key they play as.\n\n⚠️ THESE ARE TWO DIFFERENT ID SPACES AND NOTHING ELSE JOINS THEM. Group\nmembership — what `/admin-api/groups/{id}/members` returns and what the\nlobby lists as a row — is keyed by ACCOUNT. A player is a CONTEXT MEMBER,\nidentified by the device/context key that `create_match` takes and that\n`from_executor_id` reads. Both are 64 hex since rc.27, so mixing them up is\nsilent.\n\nThe node cannot supply the mapping: a node that JOINS a context only ever\nlists its OWN context identity and never learns the ones already there\n(measured across three local nodes — the creator saw all three keys, each\njoiner saw exactly one, and that does not change with time). So the pairing\nhas to be recorded by the one party who knows both halves — the caller,\nabout itself — and replicated as ordinary contract state.",
       "fields": [
-        {
-          "name": "account",
-          "type": {
-            "kind": "string"
-          },
-          "doc": "The member's ACCOUNT id, as group membership keys it."
-        },
-        {
-          "name": "player",
-          "type": {
-            "kind": "string"
-          },
-          "doc": "The key that member plays as — what `create_match` expects."
-        }
-      ]
+        [
+          "account",
+          "string"
+        ],
+        [
+          "player",
+          "string"
+        ]
+      ],
+      "kind": "record"
     },
     "PlayerStatsView": {
-      "kind": "record",
-      "doc": "Flat snapshot of a player's stats — what consumers see over the wire.",
       "fields": [
-        {
-          "name": "wins",
-          "type": {
-            "kind": "u64"
-          }
-        },
-        {
-          "name": "losses",
-          "type": {
-            "kind": "u64"
-          }
-        },
-        {
-          "name": "games_played",
-          "type": {
-            "kind": "u64"
-          }
-        }
-      ]
+        [
+          "wins",
+          "u64"
+        ],
+        [
+          "losses",
+          "u64"
+        ],
+        [
+          "games_played",
+          "u64"
+        ]
+      ],
+      "kind": "record"
+    },
+    "ShotsView": {
+      "fields": [
+        [
+          "size",
+          "u8"
+        ],
+        [
+          "shots",
+          "byte_list"
+        ]
+      ],
+      "kind": "record"
     }
   },
-  "methods": [
-    {
-      "name": "create_match",
-      "params": [
-        {
-          "name": "player2",
-          "type": {
-            "kind": "string"
-          }
-        }
-      ],
-      "returns": {
-        "kind": "string"
-      },
-      "intent": "mutating"
-    },
-    {
-      "name": "get_history",
-      "doc": "Every finished match, oldest first — one result per match.",
-      "params": [],
-      "returns": {
-        "kind": "list",
-        "items": {
-          "$ref": "MatchRecord"
-        }
-      },
-      "intent": "read_only"
-    },
-    {
-      "name": "get_matches",
-      "params": [],
-      "returns": {
-        "kind": "list",
-        "items": {
-          "$ref": "MatchSummary"
-        }
-      },
-      "intent": "read_only"
-    },
-    {
-      "name": "get_player_stats",
-      "doc": "A player's record, derived from the results: two index seeks, then one\ncheck per match that the result counts.",
-      "params": [
-        {
-          "name": "player",
-          "type": {
-            "kind": "string"
-          }
-        }
-      ],
-      "returns": {
-        "$ref": "PlayerStatsView"
-      },
-      "intent": "read_only"
-    },
-    {
-      "name": "get_players",
-      "doc": "Every account -> player key pairing recorded so far.",
-      "params": [],
-      "returns": {
-        "kind": "list",
-        "items": {
-          "$ref": "PlayerEntry"
-        }
-      },
-      "intent": "read_only"
-    },
-    {
-      "name": "init",
-      "params": [],
-      "returns": {
-        "kind": "unit"
-      }
-    },
-    {
-      "name": "on_match_finished",
-      "doc": "Recorded by the game context when a match ends.\n\n⚠️ `#[app::xcall]` is what makes this reachable from another context at\nall. Without it the ABI carries no `xcall_callable` for any method and\nthe node rejects the dispatch as \"not an xcall entry point\" — which is\nhow a finished match silently recorded no winner, no history and no\nstats. `from_same_app` narrows callers to contexts running this same\napplication id, enforced by the node — but ANY such context, including\none a member creates to report a match it is not, so the method also\nchecks the call came from THIS match's game context.",
-      "params": [
-        {
-          "name": "match_id",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "winner",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "loser",
-          "type": {
-            "kind": "string"
-          }
-        }
-      ],
-      "returns": {
-        "kind": "unit"
-      },
-      "intent": "mutating",
-      "xcall_callable": true,
-      "xcall_callers": "same_app"
-    },
-    {
-      "name": "register_player",
-      "doc": "Record the caller's own account -> player key pairing.\n\nCalled when a member opens the lobby. Idempotent: re-registering the\nsame pair is a no-op write, and it is cheap enough to call on every\nopen, which is what makes it self-healing for members who joined before\nthis method existed.\n\nThis is the ONLY way the other nodes ever learn the pairing — see\n`PlayerEntry`. The slot is the caller's own, so nobody else can write it.",
-      "params": [],
-      "returns": {
-        "kind": "string"
-      },
-      "intent": "mutating"
-    },
-    {
-      "name": "set_match_context_id",
-      "params": [
-        {
-          "name": "match_id",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "context_id",
-          "type": {
-            "kind": "string"
-          }
-        }
-      ],
-      "returns": {
-        "kind": "unit"
-      },
-      "intent": "mutating"
-    }
-  ],
-  "events": [
-    {
-      "name": "MatchCreated",
-      "payload": {
-        "$ref": "Event_MatchCreated"
-      },
-      "doc": "A new match was allocated in the Lobby."
-    },
-    {
-      "name": "MatchIdCollision",
-      "payload": {
-        "$ref": "Event_MatchIdCollision"
-      },
-      "doc": "A create_match call lost a race — the composed id already existed."
-    },
-    {
-      "name": "MatchListUpdated",
-      "doc": "The Lobby match list changed (created, linked, or finished)."
-    },
-    {
-      "name": "PlayerStatsUpdated",
-      "doc": "Lobby player stats were updated after a match finished."
-    },
-    {
-      "name": "PlayersUpdated",
-      "doc": "A member registered the player key they play as."
-    }
-  ],
-  "state_root": "LobbyState",
-  "state_version": 1
+  "world": "calimero:app@1.0.1"
 }

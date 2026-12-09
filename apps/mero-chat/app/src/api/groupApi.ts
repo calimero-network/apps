@@ -39,20 +39,6 @@ export interface CreateGroupResponse {
   haError?: string;
 }
 
-export interface GroupInvitationFromAdmin {
-  inviter_identity: string;
-  group_id: string;
-  expiration_height: number;
-  secret_salt: number[];
-  protocol: string;
-  network: string;
-  contract_id: string;
-}
-
-export interface SignedGroupOpenInvitation {
-  invitation: GroupInvitationFromAdmin;
-  inviter_signature: string;
-}
 
 export interface GroupInfo {
   groupId: string;
@@ -80,6 +66,10 @@ export interface GroupMember {
   identity: string;
   alias?: string;
   role: GroupMemberRole;
+  /** An owner or admin of the organization: an Admin in Chat whom Chat cannot make a member. */
+  orgAdmin?: boolean;
+  /** Their role in the workspace's organization (`owner`, `admin`, `member`, `guest`), in a workspace's list. */
+  orgRole?: string;
 }
 
 export interface GroupUpgradeStatus {
@@ -100,28 +90,6 @@ export interface GroupContextEntry {
   sharedContextType?: "Channel" | "Dm";
   memberIdentities?: string[];
   metadata?: Record<string, unknown>;
-}
-
-// Mirrors core's closed `CreateGroupInvitationApiRequest`; the old
-// `requester` / `expirationBlockHeight` keys would each be a 400.
-export interface CreateInvitationRequest {
-  expirationTimestamp?: number;
-  recursive?: boolean;
-}
-
-export interface CreateInvitationResponse {
-  invitation: SignedGroupOpenInvitation;
-  groupAlias?: string;
-}
-
-export interface JoinGroupRequest {
-  invitation: SignedGroupOpenInvitation;
-  groupAlias?: string;
-}
-
-export interface JoinGroupResponse {
-  groupId: string;
-  memberIdentity: string;
 }
 
 export interface JoinGroupContextRequest {
@@ -146,6 +114,13 @@ export interface LeaveGroupResponse {
 export interface LeaveNamespaceResponse {
   namespaceId: string;
   memberPublicKey: string;
+  /**
+   * What was left: `app`, Chat only (an org that keeps its apps apart,
+   * core#4890); `org`, the organization. Absent from an older data source.
+   */
+  left?: "app" | "org";
+  /** Leaving Chat left the person in no app of the org: offer to leave the org too. */
+  lastApp?: boolean;
 }
 
 export interface SyncGroupResponse {
@@ -180,10 +155,6 @@ export interface SetMemberMetadataRequest {
 
 export interface MemberCapabilities {
   capabilities: number;
-}
-
-export interface SetDefaultCapabilitiesRequest {
-  defaultCapabilities: number;
 }
 
 export interface SubgroupEntry {
@@ -242,18 +213,17 @@ export interface GroupApi {
   listGroups(): ApiResponse<GroupSummary[]>;
   deleteGroup(groupId: string): ApiResponse<boolean>;
 
-  createInvitation(
-    groupId: string,
-    request?: CreateInvitationRequest,
-  ): ApiResponse<CreateInvitationResponse>;
-  joinGroup(
-    request: JoinGroupRequest,
-  ): ApiResponse<JoinGroupResponse>;
   listMembers(groupId: string): ApiResponse<{ members: GroupMember[]; teeMembers: GroupMember[]; selfIdentity?: string }>;
   addGroupMember(groupId: string, identity: string): ApiResponse<void>;
   removeMember(
     groupId: string,
     memberIdentity: string,
+  ): ApiResponse<void>;
+  /** Move a member's workspace role. `identity` is the ACCOUNT the roster keys rows by. */
+  updateMemberRole(
+    groupId: string,
+    identity: string,
+    role: "Admin" | "Member",
   ): ApiResponse<void>;
   listGroupContexts(groupId: string): ApiResponse<GroupContextEntry[]>;
   joinGroupContext(
@@ -263,6 +233,10 @@ export interface GroupApi {
   leaveContext(contextId: string): ApiResponse<LeaveContextResponse>;
   leaveGroup(groupId: string): ApiResponse<LeaveGroupResponse>;
   leaveNamespace(namespaceId: string): ApiResponse<LeaveNamespaceResponse>;
+  /** Leaves the organization altogether, every app in it. */
+  leaveOrganization(namespaceId: string): ApiResponse<void>;
+  /** Node-only: an account session has no form of it. */
+  deleteNamespace(namespaceId: string): ApiResponse<boolean>;
   syncGroup(groupId: string): ApiResponse<SyncGroupResponse>;
 
   getContextVisibility(
@@ -297,10 +271,6 @@ export interface GroupApi {
     groupId: string,
     identity: string,
     request: SetMemberMetadataRequest,
-  ): ApiResponse<void>;
-  setDefaultCapabilities(
-    groupId: string,
-    request: SetDefaultCapabilitiesRequest,
   ): ApiResponse<void>;
   setSubgroupVisibility(
     groupId: string,

@@ -36,10 +36,24 @@ export function useGroupAdmin() {
 
   const api = new GroupApiDataSource();
 
-  const fetchAll = useCallback(async (groupId: string) => {
+  const fetchAll = useCallback(async (groupId: string, options: { membersOnly?: boolean } = {}) => {
     setLoading(true);
     setError(null);
     try {
+      // A non-admin opens the panel to see who is in the workspace, and the
+      // group, subgroup and upgrade reads are admin business that may refuse
+      // them. Asking for those would put a refusal banner over a list that
+      // loaded fine.
+      if (options.membersOnly) {
+        const membersResp = await api.listMembers(groupId);
+        if (membersResp.data) {
+          setMembers(membersResp.data.members);
+          setTeeMembers(membersResp.data.teeMembers);
+        }
+        if (membersResp.error) setError(membersResp.error.message);
+        return;
+      }
+
       const [groupResp, membersResp, subgroupsResp, upgradeResp] = await Promise.all([
         api.getGroup(groupId),
         api.listMembers(groupId),
@@ -108,6 +122,67 @@ export function useGroupAdmin() {
       } catch (err) {
         log.error("useGroupAdmin", "Failed to remove member", err);
         setError("Failed to remove member");
+        return false;
+      } finally {
+        setActionLoading(false);
+      }
+    },
+    [],
+  );
+
+  const updateMemberRole = useCallback(
+    async (
+      groupId: string,
+      identity: string,
+      role: "Admin" | "Member",
+    ): Promise<boolean> => {
+      setActionLoading(true);
+      setError(null);
+      try {
+        const resp = await api.updateMemberRole(groupId, identity, role);
+        if (resp.error) {
+          setError(resp.error.message);
+          return false;
+        }
+        // Read back rather than patch: a role the node did not apply must not
+        // show as applied.
+        const membersResp = await api.listMembers(groupId);
+        if (membersResp.data) {
+          setMembers(membersResp.data.members);
+          setTeeMembers(membersResp.data.teeMembers);
+        }
+        return true;
+      } catch (err) {
+        log.error("useGroupAdmin", "Failed to update member role", err);
+        setError("Failed to update member role");
+        return false;
+      } finally {
+        setActionLoading(false);
+      }
+    },
+    [],
+  );
+
+  /** An organization admin, or a member again (on Chat's frontend, approved on the node's consent page). */
+  const setOrgAdmin = useCallback(
+    async (groupId: string, identity: string, admin: boolean): Promise<boolean> => {
+      setActionLoading(true);
+      setError(null);
+      try {
+        const resp = await api.setOrgAdmin(groupId, identity, admin);
+        if (resp.error) {
+          setError(resp.error.message);
+          return false;
+        }
+        const membersResp = await api.listMembers(groupId);
+        if (membersResp.data) {
+          setMembers(membersResp.data.members);
+          setTeeMembers(membersResp.data.teeMembers);
+        }
+        return true;
+      } catch (err) {
+        log.error("useGroupAdmin", "Failed to change the organization role", err);
+        setError("Failed to change the organization role");
         return false;
       } finally {
         setActionLoading(false);
@@ -275,33 +350,6 @@ export function useGroupAdmin() {
     [],
   );
 
-  const setDefaultCapabilities = useCallback(
-    async (groupId: string, capabilities: number): Promise<boolean> => {
-      setActionLoading(true);
-      setError(null);
-      try {
-        const resp = await api.setDefaultCapabilities(groupId, {
-          defaultCapabilities: capabilities,
-        });
-        if (resp.error) {
-          setError(resp.error.message);
-          return false;
-        }
-        if (group) {
-          setGroup({ ...group, defaultCapabilities: capabilities });
-        }
-        return true;
-      } catch (err) {
-        log.error("useGroupAdmin", "Failed to set default capabilities", err);
-        setError("Failed to set default capabilities");
-        return false;
-      } finally {
-        setActionLoading(false);
-      }
-    },
-    [group],
-  );
-
   const setSubgroupVisibility = useCallback(
     async (groupId: string, mode: VisibilityMode): Promise<boolean> => {
       setActionLoading(true);
@@ -380,6 +428,8 @@ export function useGroupAdmin() {
     clearError: () => setError(null),
     fetchAll,
     removeMember,
+    updateMemberRole,
+    setOrgAdmin,
     setMemberCapabilities,
     setMemberMetadata,
     getMemberCapabilities,
@@ -387,7 +437,6 @@ export function useGroupAdmin() {
     setContextVisibility,
     getContextAllowlist,
     manageAllowlist,
-    setDefaultCapabilities,
     setSubgroupVisibility,
     triggerUpgrade,
     refreshUpgradeStatus,

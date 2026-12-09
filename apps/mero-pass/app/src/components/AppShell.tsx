@@ -6,11 +6,15 @@ import {
   useState,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { useMero } from '@calimero-network/mero-react';
+import { NavLink, matchPath, useLocation, useNavigate } from 'react-router-dom';
+import { ManageInHomeLink, NodeShield } from '@calimero-apps/passkey';
+import { InstallAppIconButton } from '@calimero-apps/install';
+import { useCalimero } from '../calimero';
 import { Lock, LockUnlock } from '@calimero-network/mero-icons';
 
 import { useSignOut } from '../auth/signOut';
+import { basename } from '../lib/basename';
+import { readLastVisit } from '../lib/lastVisit';
 import { useAutoLockMinutes, useDeviceUnlocked } from '../hooks/useDeviceLock';
 import { NARROW_QUERY, useMediaQuery } from '../hooks/useMediaQuery';
 import { ShellNavContext, useShellNav } from '../hooks/useShellNav';
@@ -90,7 +94,7 @@ export default function AppShell({
     <ShellNavContext.Provider value={nav}>
       <div className={frame.frame}>
         {!narrow && (
-          <aside className={frame.rail} aria-label="Mero Pass">
+          <aside className={frame.rail} aria-label="Hyperfeed Pass">
             <Rail slotRef={setSlot} />
           </aside>
         )}
@@ -125,9 +129,11 @@ export default function AppShell({
                 {crumb}
               </span>
             ) : (
-              narrow && <span className={frame.crumb}>Mero Pass</span>
+              narrow && <span className={frame.crumb}>Hyperfeed Pass</span>
             )}
             <div className={frame.topbarEnd}>
+              <NodeShield compactBelow={720} />
+              <InstallAppIconButton className={frame.iconBtn} />
               <ThemeToggle className={frame.iconBtn} />
             </div>
           </header>
@@ -169,18 +175,25 @@ export default function AppShell({
 function Rail({ slotRef }: { slotRef: (el: HTMLElement | null) => void }) {
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const { nodeUrl } = useMero();
+  const { where, status, client, target, accountId } = useCalimero();
   const unlocked = useDeviceUnlocked();
   const [minutes] = useAutoLockMinutes();
   const signOut = useSignOut();
+  // For "Manage people in Calimero Home": the session, and the team (org)
+  // open now: the team screen's, or on a vault the team it was opened from.
+  const session = useMemo(
+    () =>
+      status === 'signed-in' && client && target && accountId
+        ? ({ status: 'signed-in', client, target, accountId } as const)
+        : null,
+    [status, client, target, accountId],
+  );
+  const org =
+    matchPath('/teams/:teamId', pathname)?.params.teamId ??
+    (pathname.startsWith('/vault/') ? readLastVisit(where).team ?? null : null);
 
-  // The host only: a scheme and a path are noise here.
-  let host = '';
-  try {
-    host = nodeUrl ? new URL(nodeUrl).host : '';
-  } catch {
-    host = nodeUrl ?? '';
-  }
+  // Where this session is: merod local, or the Cloud cluster.
+  const host = where;
 
   const inVaults =
     pathname === '/teams' ||
@@ -196,14 +209,14 @@ function Rail({ slotRef }: { slotRef: (el: HTMLElement | null) => void }) {
         data-testid="brand"
       >
         <img
-          src="/favicon.svg"
+          src={`${basename()}favicon.svg`}
           alt=""
           width={32}
           height={32}
           className={frame.brandMark}
         />
         <span className={frame.brandText}>
-          <span className={frame.brandName}>Mero Pass</span>
+          <span className={frame.brandName}>Hyperfeed Pass</span>
           <span className={frame.brandBy}>by Calimero</span>
         </span>
       </button>
@@ -266,12 +279,12 @@ function Rail({ slotRef }: { slotRef: (el: HTMLElement | null) => void }) {
 
         <div className={frame.me}>
           <span className={frame.avatar} aria-hidden="true">
-            {(host[0] ?? 'n').toUpperCase()}
+            {(host[0] ?? 'c').toUpperCase()}
           </span>
           <span className={frame.meText}>
             <span className={frame.meName}>Signed in</span>
-            <span className={frame.meNode} title={nodeUrl ?? ''}>
-              {host || 'this node'}
+            <span className={frame.meNode} title={host}>
+              {host || 'Calimero'}
             </span>
           </span>
           <button
@@ -284,6 +297,7 @@ function Rail({ slotRef }: { slotRef: (el: HTMLElement | null) => void }) {
             <span>Log out</span>
           </button>
         </div>
+        <ManageInHomeLink session={session} org={org} className={frame.homeLink} />
       </div>
     </div>
   );

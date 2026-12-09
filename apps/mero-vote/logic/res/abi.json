@@ -1,764 +1,657 @@
 {
-  "schema_version": "wasm-abi/1",
-  "types": {
-    "Anchor": {
-      "kind": "record",
-      "doc": "A pointer from the context to a public record of the transcript digest.",
-      "fields": [
-        {
-          "name": "digest",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "network",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "reference",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "anchored_at",
-          "type": {
-            "kind": "u64"
-          }
-        }
-      ]
+  "abiVersion": 1,
+  "errors": {
+    "Crypto": {
+      "message": "string"
     },
-    "AuditReport": {
-      "kind": "record",
-      "doc": "Result of re-verifying a poll from its raw inputs.",
-      "fields": [
-        {
-          "name": "poll_id",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "phase",
-          "type": {
-            "$ref": "Phase"
-          }
-        },
-        {
-          "name": "verified",
-          "type": {
-            "kind": "bool"
-          },
-          "doc": "Every check held. A poll is only as good as its worst check."
-        },
-        {
-          "name": "checks",
-          "type": {
-            "kind": "list",
-            "items": {
-              "$ref": "Check"
-            }
-          }
-        },
-        {
-          "name": "counts",
-          "type": {
-            "kind": "list",
-            "items": {
-              "kind": "u64"
-            }
-          },
-          "nullable": true,
-          "doc": "Per-option counts, once `t` trustees have published and all checks hold."
-        },
-        {
-          "name": "counted_ballots",
-          "type": {
-            "kind": "u32"
-          }
-        },
-        {
-          "name": "decrypted_by",
-          "type": {
-            "kind": "list",
-            "items": {
-              "kind": "string"
-            }
-          },
-          "doc": "Trustees whose partials were combined, in index order."
-        },
-        {
-          "name": "transcript_digest",
-          "type": {
-            "kind": "string"
-          },
-          "nullable": true,
-          "doc": "Digest of the canonical transcript. What gets anchored."
-        },
-        {
-          "name": "anchor",
-          "type": {
-            "$ref": "Anchor"
-          },
-          "nullable": true
-        },
-        {
-          "name": "uncounted",
-          "type": {
-            "kind": "list",
-            "items": {
-              "kind": "string"
-            }
-          },
-          "doc": "Eligible voters whose current ballot is not in the sealed count:\ncast after the creator's node sealed, or left out by the creator.\nInformational — a voter can always add one after the seal, so it\ncannot fail the audit without letting any voter veto the result."
-        }
-      ]
+    "Forbidden": {
+      "message": "string"
     },
-    "BallotPointer": {
-      "kind": "record",
-      "doc": "What a voter's slot holds for a poll: which body is theirs.",
-      "fields": [
-        {
-          "name": "digest",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "frozen",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "cast_at",
-          "type": {
-            "kind": "u64"
-          }
-        }
-      ]
+    "Invalid": {
+      "message": "string"
     },
-    "Ceremony": {
-      "kind": "record",
-      "doc": "What a trustee's browser needs during the key ceremony.",
-      "fields": [
-        {
-          "name": "threshold",
-          "type": {
-            "kind": "u32"
-          }
-        },
-        {
-          "name": "trustees",
-          "type": {
-            "kind": "list",
-            "items": {
-              "$ref": "CeremonyTrustee"
-            }
-          }
-        },
-        {
-          "name": "complaints",
-          "type": {
-            "kind": "list",
-            "items": {
-              "$ref": "ComplaintView"
-            }
-          }
-        }
-      ]
-    },
-    "CeremonyTrustee": {
-      "kind": "record",
-      "fields": [
-        {
-          "name": "account",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "index",
-          "type": {
-            "kind": "u32"
-          }
-        },
-        {
-          "name": "transport",
-          "type": {
-            "kind": "string"
-          },
-          "nullable": true
-        },
-        {
-          "name": "dealing",
-          "type": {
-            "$ref": "WireDealing"
-          },
-          "nullable": true
-        }
-      ]
-    },
-    "Check": {
-      "kind": "record",
-      "fields": [
-        {
-          "name": "name",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "ok",
-          "type": {
-            "kind": "bool"
-          }
-        },
-        {
-          "name": "detail",
-          "type": {
-            "kind": "string"
-          }
-        }
-      ]
-    },
-    "Closure": {
-      "kind": "record",
-      "fields": [
-        {
-          "name": "counted",
-          "type": {
-            "kind": "list",
-            "items": {
-              "$ref": "CountedBallot"
-            }
-          }
-        },
-        {
-          "name": "closed_at",
-          "type": {
-            "kind": "u64"
-          }
-        }
-      ]
-    },
-    "Complaint": {
-      "kind": "record",
-      "doc": "\"Dealer X sent me a share that does not match its commitments\", with\nthe ECDH secret for that one share and a DLEQ proof it is genuine.",
-      "fields": [
-        {
-          "name": "poll_id",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "dealer",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "secret",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "proof",
-          "type": {
-            "$ref": "WireBranch"
-          }
-        }
-      ]
-    },
-    "ComplaintView": {
-      "kind": "record",
-      "fields": [
-        {
-          "name": "recipient",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "dealer",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "valid",
-          "type": {
-            "kind": "bool"
-          },
-          "doc": "Proves the dealer cheated. An invalid complaint disqualifies no one."
-        }
-      ]
-    },
-    "CountedBallot": {
-      "kind": "record",
-      "doc": "One ballot the seal commits to count.",
-      "fields": [
-        {
-          "name": "voter",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "digest",
-          "type": {
-            "kind": "string"
-          },
-          "doc": "The protocol digest — the voter's receipt."
-        },
-        {
-          "name": "frozen",
-          "type": {
-            "kind": "string"
-          },
-          "doc": "Where the body lives in `ballot_bodies`."
-        }
-      ]
-    },
-    "Election": {
-      "kind": "record",
-      "doc": "The key ceremony's outcome, frozen at open.",
-      "fields": [
-        {
-          "name": "key",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "threshold",
-          "type": {
-            "kind": "u32"
-          }
-        },
-        {
-          "name": "transport",
-          "type": {
-            "kind": "list",
-            "items": {
-              "kind": "string"
-            }
-          },
-          "doc": "Transport keys, in trustee order. Frozen because complaints are\nadjudicated against them."
-        },
-        {
-          "name": "qualified",
-          "type": {
-            "kind": "list",
-            "items": {
-              "$ref": "QualifiedDealing"
-            }
-          },
-          "doc": "Dealings that make up the key, in trustee order."
-        },
-        {
-          "name": "disqualified",
-          "type": {
-            "kind": "list",
-            "items": {
-              "kind": "string"
-            }
-          },
-          "doc": "Dealers left out because a complaint proved they cheated."
-        },
-        {
-          "name": "opened_at",
-          "type": {
-            "kind": "u64"
-          }
-        }
-      ]
-    },
-    "Event_Anchored": {
-      "kind": "record",
-      "fields": [
-        {
-          "name": "poll_id",
-          "type": {
-            "kind": "string"
-          }
-        }
-      ]
-    },
-    "Event_BallotCast": {
-      "kind": "record",
-      "fields": [
-        {
-          "name": "poll_id",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "voter",
-          "type": {
-            "kind": "string"
-          }
-        }
-      ]
-    },
-    "Event_ComplaintFiled": {
-      "kind": "record",
-      "fields": [
-        {
-          "name": "poll_id",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "recipient",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "dealer",
-          "type": {
-            "kind": "string"
-          }
-        }
-      ]
-    },
-    "Event_DealingPublished": {
-      "kind": "record",
-      "fields": [
-        {
-          "name": "poll_id",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "trustee",
-          "type": {
-            "kind": "string"
-          }
-        }
-      ]
-    },
-    "Event_MemberNamed": {
-      "kind": "record",
-      "fields": [
-        {
-          "name": "account",
-          "type": {
-            "kind": "string"
-          }
-        }
-      ]
-    },
-    "Event_PartialPublished": {
-      "kind": "record",
-      "fields": [
-        {
-          "name": "poll_id",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "trustee",
-          "type": {
-            "kind": "string"
-          }
-        }
-      ]
-    },
-    "Event_PollClosing": {
-      "kind": "record",
-      "fields": [
-        {
-          "name": "poll_id",
-          "type": {
-            "kind": "string"
-          }
-        }
-      ]
-    },
-    "Event_PollCreated": {
-      "kind": "record",
-      "fields": [
-        {
-          "name": "poll_id",
-          "type": {
-            "kind": "string"
-          }
-        }
-      ]
-    },
-    "Event_PollSealed": {
-      "kind": "record",
-      "fields": [
-        {
-          "name": "poll_id",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "counted",
-          "type": {
-            "kind": "u32"
-          }
-        }
-      ]
-    },
-    "Event_TransportKeyPublished": {
-      "kind": "record",
-      "fields": [
-        {
-          "name": "poll_id",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "trustee",
-          "type": {
-            "kind": "string"
-          }
-        }
-      ]
-    },
-    "Event_VotingOpened": {
-      "kind": "record",
-      "fields": [
-        {
-          "name": "poll_id",
-          "type": {
-            "kind": "string"
-          }
-        }
-      ]
-    },
-    "Identity": {
-      "kind": "record",
-      "fields": [
-        {
-          "name": "account",
-          "type": {
-            "kind": "string"
-          }
-        }
-      ]
-    },
-    "Member": {
-      "kind": "record",
-      "fields": [
-        {
-          "name": "account",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "name",
-          "type": {
-            "kind": "string"
-          }
-        }
-      ]
-    },
-    "MemberSlot": {
-      "kind": "record",
-      "doc": "What one account may still change. Lives in [`UserStorage`], so only that\naccount can write it — enforced at merge, not just by this contract.\n\nNothing the audit requires to stay put is here: a voter re-pointing their\nballot or a trustee re-publishing a partial after the seal changes no\nverdict. Ceremony material is write-once, in [`MeroVote`].",
-      "fields": [
-        {
-          "name": "name",
-          "type": {
-            "kind": "record",
-            "fields": [],
-            "crdt_type": "lww_register",
-            "inner_type": {
-              "kind": "string"
-            }
-          }
-        },
-        {
-          "name": "ballots",
-          "type": {
-            "kind": "map",
-            "key": {
-              "kind": "string"
-            },
-            "value": {
-              "kind": "record",
-              "fields": [],
-              "crdt_type": "lww_register",
-              "inner_type": {
-                "$ref": "BallotPointer"
-              }
-            },
-            "crdt_type": "unordered_map"
-          }
-        },
-        {
-          "name": "partials",
-          "type": {
-            "kind": "map",
-            "key": {
-              "kind": "string"
-            },
-            "value": {
-              "kind": "record",
-              "fields": [],
-              "crdt_type": "lww_register",
-              "inner_type": {
-                "$ref": "StoredPartials"
-              }
-            },
-            "crdt_type": "unordered_map"
-          }
-        }
-      ]
-    },
-    "MeroVote": {
-      "kind": "record",
-      "fields": [
-        {
-          "name": "definitions",
-          "type": {
-            "kind": "map",
-            "key": {
-              "kind": "string"
-            },
-            "value": {
-              "$ref": "PollDefinition"
-            }
-          },
-          "doc": "Immutable definitions; the key is the poll id."
-        },
-        {
-          "name": "polls",
-          "type": {
-            "kind": "map",
-            "key": {
-              "kind": "string"
-            },
-            "value": {
-              "kind": "record",
-              "fields": [],
-              "crdt_type": "lww_register",
-              "inner_type": {
-                "$ref": "PollControl"
-              }
-            },
-            "crdt_type": "authored_map"
-          },
-          "doc": "Closing notice and anchor, owned by the creator (checked at merge). Its\nowner stamp must name the definition's `creator`, or the poll is\nignored: the field alone is forgeable."
-        },
-        {
-          "name": "elections",
-          "type": {
-            "kind": "map",
-            "key": {
-              "kind": "string"
-            },
-            "value": {
-              "$ref": "Election"
-            },
-            "crdt_type": "authored_map"
-          },
-          "doc": "The frozen election, `\"{poll_id}/{nonce}\"`. Only the creator's entries\ncount; two of them is equivocation, and fails the audit."
-        },
-        {
-          "name": "closures",
-          "type": {
-            "kind": "map",
-            "key": {
-              "kind": "string"
-            },
-            "value": {
-              "$ref": "Closure"
-            },
-            "crdt_type": "authored_map"
-          },
-          "doc": "The seal, keyed and read like `elections`."
-        },
-        {
-          "name": "transport_keys",
-          "type": {
-            "kind": "map",
-            "key": {
-              "kind": "string"
-            },
-            "value": {
-              "$ref": "TransportKey"
-            },
-            "crdt_type": "authored_map"
-          },
-          "doc": "`\"{poll_id}/{trustee}/{content hash}\"`."
-        },
-        {
-          "name": "dealings",
-          "type": {
-            "kind": "map",
-            "key": {
-              "kind": "string"
-            },
-            "value": {
-              "$ref": "WireDealing"
-            },
-            "crdt_type": "authored_map"
-          },
-          "doc": "`\"{poll_id}/{dealer}/{content hash}\"`."
-        },
-        {
-          "name": "complaints",
-          "type": {
-            "kind": "map",
-            "key": {
-              "kind": "string"
-            },
-            "value": {
-              "$ref": "Complaint"
-            },
-            "crdt_type": "authored_map"
-          },
-          "doc": "`\"{poll_id}/{recipient}/{dealer}/{content hash}\"`."
-        },
-        {
-          "name": "ballot_bodies",
-          "type": {
-            "kind": "map",
-            "key": {
-              "kind": "string"
-            },
-            "value": {
-              "$ref": "StoredBallot"
-            },
-            "crdt_type": "authored_map"
-          },
-          "doc": "Ballot bodies by the SHA-256 of their bytes, owned by the voter who\ncast them. The owner stamp is what shows the voter, not the creator,\nmade a counted ballot."
-        },
-        {
-          "name": "slots",
-          "type": {
-            "kind": "map",
-            "key": {
-              "kind": "string"
-            },
-            "value": {
-              "$ref": "MemberSlot"
-            }
-          },
-          "doc": "One signed slot per account."
-        }
-      ]
+    "NotFound": {
+      "pollId": "string"
     },
     "Phase": {
-      "kind": "variant",
+      "message": "string"
+    }
+  },
+  "events": {
+    "Anchored": {
+      "pollId": "string"
+    },
+    "BallotCast": {
+      "pollId": "string",
+      "voter": "string"
+    },
+    "ComplaintFiled": {
+      "dealer": "string",
+      "pollId": "string",
+      "recipient": "string"
+    },
+    "DealingPublished": {
+      "pollId": "string",
+      "trustee": "string"
+    },
+    "MemberNamed": {
+      "account": "string"
+    },
+    "PartialPublished": {
+      "pollId": "string",
+      "trustee": "string"
+    },
+    "PollClosing": {
+      "pollId": "string"
+    },
+    "PollCreated": {
+      "pollId": "string"
+    },
+    "PollSealed": {
+      "counted": "u32",
+      "pollId": "string"
+    },
+    "TransportKeyPublished": {
+      "pollId": "string",
+      "trustee": "string"
+    },
+    "VotingOpened": {
+      "pollId": "string"
+    }
+  },
+  "methods": {
+    "anchorResult": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Record where the transcript digest was published; returns the digest.\nOnly the creator (`Forbidden`), only for a complete, verified result\n(`Phase`), with `network` 1..=64 and `reference` 1..=512 characters\n(`Invalid`). Emits `Anchored`.",
+      "kind": "call",
+      "params": [
+        [
+          "pollId",
+          "string"
+        ],
+        [
+          "network",
+          "string"
+        ],
+        [
+          "reference",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "castBallot": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Submit a ballot the browser encrypted; returns its digest, the voter's\nreceipt. Only while voting (`Phase`), only an eligible voter\n(`Forbidden`: on the roll, or any member when there is none), and only\na ballot proven for the caller (`Crypto`). Voting again replaces the\nballot. Emits `BallotCast`.",
+      "kind": "call",
+      "params": [
+        [
+          "pollId",
+          "string"
+        ],
+        [
+          "ballot",
+          "WireBallot"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "ceremony": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Transport keys, dealings and complaints as they stand.",
+      "kind": "view",
+      "params": [
+        [
+          "pollId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "Ceremony"
+    },
+    "closePoll": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Step one of closing: stop accepting ballots. Only the creator\n(`Forbidden`), only an open poll (`Phase`). Emits `PollClosing`.",
+      "kind": "call",
+      "params": [
+        [
+          "pollId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "createPoll": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Create a poll and return its id (the hex SHA-256 of its definition).\nMembers (not guests) may. A title is 1..=200 characters, the\ndescription at most 4000, options distinct and 1..=200 characters,\n2..=16 of them; `minChoices..=maxChoices` within them, and\n`2·options + maxChoices − minChoices + 1` at most 38 (what one call can\nverify). 1..=8 trustees\nand a voter roll of at most 1024, each an account in the app's org;\n`threshold` 1..=trustees. Anything else is `Invalid`. Emits\n`PollCreated`.",
+      "kind": "call",
+      "params": [
+        [
+          "title",
+          "string"
+        ],
+        [
+          "description",
+          "string"
+        ],
+        [
+          "options",
+          "list<string>"
+        ],
+        [
+          "minChoices",
+          "u32"
+        ],
+        [
+          "maxChoices",
+          "u32"
+        ],
+        [
+          "trustees",
+          "list<string>"
+        ],
+        [
+          "threshold",
+          "u32"
+        ],
+        [
+          "voters",
+          "list<string>"
+        ],
+        [
+          "closesAt",
+          "option<u64>"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "fileComplaint": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "A trustee proves `dealer` sent it a share that does not match the\ndealer's commitments. Refused unless the proof holds AND the share is\nreally bad — so a complaint can never frame an honest dealer. One per\n(recipient, dealer). Emits `ComplaintFiled`.",
+      "kind": "call",
+      "params": [
+        [
+          "pollId",
+          "string"
+        ],
+        [
+          "dealer",
+          "string"
+        ],
+        [
+          "secret",
+          "string"
+        ],
+        [
+          "proof",
+          "WireBranch"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "getPoll": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "One poll: definition, lifecycle, trustees' progress, turnout and the\ncaller's own receipt. `NotFound` for an unknown id.",
+      "kind": "view",
+      "params": [
+        [
+          "pollId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "PollView"
+    },
+    "getResult": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Re-verify everything and, once `t` trustees have published, the counts.",
+      "kind": "view",
+      "params": [
+        [
+          "pollId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "AuditReport"
+    },
+    "getTranscript": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Every input of the tally plus this node's audit of it.",
+      "kind": "view",
+      "params": [
+        [
+          "pollId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "Transcript"
+    },
+    "init": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The empty app. The node runs it once, when the instance is created.",
+      "kind": "init",
+      "params": [],
+      "public": false,
+      "returns": null
+    },
+    "listPolls": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Every poll, newest first.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<PollSummary>"
+    },
+    "openVoting": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Freeze the election key and open voting; returns the key. Only the\ncreator (`Forbidden`), only once (`Phase`). The qualified set is every\nverified dealing with no valid complaint against it, and it must hold\nat least `t` dealers — otherwise fewer than `t` colluders could know\nthe whole key. Emits `VotingOpened`.",
+      "kind": "call",
+      "params": [
+        [
+          "pollId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "publishDealing": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Round 2: a trustee deals shares of its polynomial to every trustee,\nonce every transport key is in. The contract checks the shape and the\nproof of knowledge; whether each encrypted share matches the\ncommitments only its recipient can tell, which is what complaints are\nfor. Written once. Emits `DealingPublished`.",
+      "kind": "call",
+      "params": [
+        [
+          "pollId",
+          "string"
+        ],
+        [
+          "dealing",
+          "WireDealing"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "publishPartial": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "A trustee publishes `Dⱼ = xⱼ·Aⱼ` for every option's aggregate, each\nwith a DLEQ proof against its verification key `hⱼ`, which anyone can\nderive from the qualified commitments. Only after the seal (`Phase`),\nonly a trustee (`Forbidden`), one proven partial per option\n(`Invalid` / `Crypto`). Publishing again replaces it. Emits\n`PartialPublished`.",
+      "kind": "call",
+      "params": [
+        [
+          "pollId",
+          "string"
+        ],
+        [
+          "partials",
+          "list<WirePartial>"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "publishTransportKey": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Round 1: a trustee publishes the key dealers will encrypt its shares\nto. Only a named trustee (`Forbidden`), only during the ceremony and\nonly once (`Phase`), and only with a proof of knowledge bound to the\ncaller (`Crypto`). Emits `TransportKeyPublished`.",
+      "kind": "call",
+      "params": [
+        [
+          "pollId",
+          "string"
+        ],
+        [
+          "key",
+          "string"
+        ],
+        [
+          "proof",
+          "WireBranch"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "roster": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Every named account, by name then account.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<Member>"
+    },
+    "sealPoll": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Step two: freeze the ballots to count — every eligible voter's\ncurrent ballot — and return how many. Only the creator (`Forbidden`),\nonly a closing poll (`Phase`). Emits `PollSealed`.\n\nThe proofs are not verified again here: `castBallot` verified each\nbefore storing it, nothing else stores one, and re-verifying every\nballot in one call would not fit a call's fuel (see the README).",
+      "kind": "call",
+      "params": [
+        [
+          "pollId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "u32"
+    },
+    "setName": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Put a display name on your account (1..=64 characters, trimmed;\n`Invalid` otherwise). Doubles as \"I'm here\": the roster is how a\ncreator finds the accounts to name as trustees or voters. Anyone the\napp reaches may, guests included. Emits `MemberNamed`.",
+      "kind": "call",
+      "params": [
+        [
+          "name",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "tallyInputs": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The per-option aggregates a trustee decrypts. Recomputed from the\nsealed ballots every call. `Phase` before the seal.",
+      "kind": "view",
+      "params": [
+        [
+          "pollId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "TallyInputs"
+    },
+    "whoami": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The caller's ACCOUNT — the id trustees and voter rolls are written in,\nand the id every proof binds.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "Identity"
+    }
+  },
+  "state": {
+    "fields": {
+      "aggregates": "unorderedMap",
+      "ballotBodies": "frozen",
+      "ballots": "unorderedMap",
+      "closures": "unorderedMap",
+      "complaints": "unorderedMap",
+      "dealings": "unorderedMap",
+      "definitions": "frozen",
+      "elections": "unorderedMap",
+      "names": "unorderedMap",
+      "partials": "unorderedMap",
+      "polls": "unorderedMap",
+      "sealed": "unorderedMap",
+      "transportKeys": "unorderedMap"
+    },
+    "search": {
+      "aggregates": [],
+      "ballotBodies": [],
+      "ballots": [],
+      "closures": [],
+      "complaints": [],
+      "dealings": [],
+      "definitions": [],
+      "elections": [],
+      "names": [],
+      "partials": [],
+      "polls": [],
+      "sealed": [],
+      "transportKeys": []
+    },
+    "version": 1
+  },
+  "types": {
+    "Anchor": {
+      "fields": [
+        [
+          "digest",
+          "string"
+        ],
+        [
+          "network",
+          "string"
+        ],
+        [
+          "reference",
+          "string"
+        ],
+        [
+          "anchored_at",
+          "u64"
+        ]
+      ],
+      "kind": "record"
+    },
+    "AuditReport": {
+      "fields": [
+        [
+          "poll_id",
+          "string"
+        ],
+        [
+          "phase",
+          "Phase"
+        ],
+        [
+          "verified",
+          "bool"
+        ],
+        [
+          "checks",
+          "list<Check>"
+        ],
+        [
+          "counts",
+          "option<list<u32>>"
+        ],
+        [
+          "counted_ballots",
+          "u32"
+        ],
+        [
+          "decrypted_by",
+          "list<string>"
+        ],
+        [
+          "transcript_digest",
+          "option<string>"
+        ],
+        [
+          "anchor",
+          "option<Anchor>"
+        ],
+        [
+          "uncounted",
+          "list<string>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "Ceremony": {
+      "fields": [
+        [
+          "threshold",
+          "u32"
+        ],
+        [
+          "trustees",
+          "list<CeremonyTrustee>"
+        ],
+        [
+          "complaints",
+          "list<ComplaintView>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "CeremonyTrustee": {
+      "fields": [
+        [
+          "account",
+          "string"
+        ],
+        [
+          "index",
+          "u32"
+        ],
+        [
+          "transport",
+          "option<string>"
+        ],
+        [
+          "dealing",
+          "option<WireDealing>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "Check": {
+      "fields": [
+        [
+          "name",
+          "string"
+        ],
+        [
+          "ok",
+          "bool"
+        ],
+        [
+          "detail",
+          "string"
+        ]
+      ],
+      "kind": "record"
+    },
+    "Closure": {
+      "fields": [
+        [
+          "counted",
+          "list<CountedBallot>"
+        ],
+        [
+          "aggregate",
+          "list<WireCiphertext>"
+        ],
+        [
+          "closed_at",
+          "u64"
+        ]
+      ],
+      "kind": "record"
+    },
+    "ComplaintView": {
+      "fields": [
+        [
+          "recipient",
+          "string"
+        ],
+        [
+          "dealer",
+          "string"
+        ],
+        [
+          "valid",
+          "bool"
+        ]
+      ],
+      "kind": "record"
+    },
+    "CountedBallot": {
+      "fields": [
+        [
+          "voter",
+          "string"
+        ],
+        [
+          "digest",
+          "string"
+        ],
+        [
+          "frozen",
+          "string"
+        ]
+      ],
+      "kind": "record"
+    },
+    "Election": {
+      "fields": [
+        [
+          "key",
+          "string"
+        ],
+        [
+          "threshold",
+          "u32"
+        ],
+        [
+          "transport",
+          "list<string>"
+        ],
+        [
+          "qualified",
+          "list<QualifiedDealing>"
+        ],
+        [
+          "disqualified",
+          "list<string>"
+        ],
+        [
+          "opened_at",
+          "u64"
+        ]
+      ],
+      "kind": "record"
+    },
+    "Identity": {
+      "fields": [
+        [
+          "account",
+          "string"
+        ]
+      ],
+      "kind": "record"
+    },
+    "Member": {
+      "fields": [
+        [
+          "account",
+          "string"
+        ],
+        [
+          "name",
+          "string"
+        ]
+      ],
+      "kind": "record"
+    },
+    "Phase": {
+      "kind": "enum",
       "variants": [
         {
           "name": "KeyCeremony"
@@ -774,1169 +667,388 @@
         }
       ]
     },
-    "PollControl": {
-      "kind": "record",
-      "doc": "The part of a poll its creator may still change: the closing notice\nand the anchor. Everything else about a poll's lifecycle is written\nonce (see `elections` and `closures` in [`MeroVote`]).",
-      "fields": [
-        {
-          "name": "closing_at",
-          "type": {
-            "kind": "u64"
-          },
-          "nullable": true,
-          "doc": "When the close was announced (phase Closing onward)."
-        },
-        {
-          "name": "anchor",
-          "type": {
-            "$ref": "Anchor"
-          },
-          "nullable": true
-        }
-      ]
-    },
     "PollDefinition": {
-      "kind": "record",
-      "doc": "The immutable part of a poll. Stored content-addressed; its SHA-256 IS\nthe poll id, so nothing voters relied on can be edited under them.",
       "fields": [
-        {
-          "name": "title",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "description",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "options",
-          "type": {
-            "kind": "list",
-            "items": {
-              "kind": "string"
-            }
-          }
-        },
-        {
-          "name": "min_choices",
-          "type": {
-            "kind": "u32"
-          }
-        },
-        {
-          "name": "max_choices",
-          "type": {
-            "kind": "u32"
-          }
-        },
-        {
-          "name": "trustees",
-          "type": {
-            "kind": "list",
-            "items": {
-              "kind": "string"
-            }
-          },
-          "doc": "Accounts that hold the decryption key between them, in index order\n(trustee `i` in this list has Shamir index `i + 1`)."
-        },
-        {
-          "name": "threshold",
-          "type": {
-            "kind": "u32"
-          },
-          "doc": "How many trustees it takes to decrypt. 1..=trustees.len()."
-        },
-        {
-          "name": "voters",
-          "type": {
-            "kind": "list",
-            "items": {
-              "kind": "string"
-            }
-          },
-          "doc": "Accounts allowed to vote. Empty means any member of the context."
-        },
-        {
-          "name": "creator",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "created_at",
-          "type": {
-            "kind": "u64"
-          },
-          "doc": "Milliseconds. Also makes two otherwise identical polls distinct."
-        },
-        {
-          "name": "closes_at",
-          "type": {
-            "kind": "u64"
-          },
-          "nullable": true,
-          "doc": "Informational deadline in milliseconds. Node clocks are not a\nconsensus source, so closing is an explicit act of the creator."
-        }
-      ]
+        [
+          "title",
+          "string"
+        ],
+        [
+          "description",
+          "string"
+        ],
+        [
+          "options",
+          "list<string>"
+        ],
+        [
+          "min_choices",
+          "u32"
+        ],
+        [
+          "max_choices",
+          "u32"
+        ],
+        [
+          "trustees",
+          "list<string>"
+        ],
+        [
+          "threshold",
+          "u32"
+        ],
+        [
+          "voters",
+          "list<string>"
+        ],
+        [
+          "creator",
+          "string"
+        ],
+        [
+          "created_at",
+          "u64"
+        ],
+        [
+          "closes_at",
+          "option<u64>"
+        ]
+      ],
+      "kind": "record"
     },
     "PollState": {
-      "kind": "record",
-      "doc": "A poll's lifecycle as read: the phase is derived from what has been\nwritten, so a sealed poll can never go back to voting.",
       "fields": [
-        {
-          "name": "phase",
-          "type": {
-            "$ref": "Phase"
-          }
-        },
-        {
-          "name": "election",
-          "type": {
-            "$ref": "Election"
-          },
-          "nullable": true
-        },
-        {
-          "name": "closing_at",
-          "type": {
-            "kind": "u64"
-          },
-          "nullable": true,
-          "doc": "When the close was announced (phase Closing onward)."
-        },
-        {
-          "name": "closure",
-          "type": {
-            "$ref": "Closure"
-          },
-          "nullable": true
-        },
-        {
-          "name": "anchor",
-          "type": {
-            "$ref": "Anchor"
-          },
-          "nullable": true
-        }
-      ]
+        [
+          "phase",
+          "Phase"
+        ],
+        [
+          "election",
+          "option<Election>"
+        ],
+        [
+          "closing_at",
+          "option<u64>"
+        ],
+        [
+          "closure",
+          "option<Closure>"
+        ],
+        [
+          "anchor",
+          "option<Anchor>"
+        ]
+      ],
+      "kind": "record"
     },
     "PollSummary": {
-      "kind": "record",
       "fields": [
-        {
-          "name": "poll_id",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "title",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "creator",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "phase",
-          "type": {
-            "$ref": "Phase"
-          }
-        },
-        {
-          "name": "created_at",
-          "type": {
-            "kind": "u64"
-          }
-        },
-        {
-          "name": "ballots",
-          "type": {
-            "kind": "u32"
-          }
-        }
-      ]
+        [
+          "poll_id",
+          "string"
+        ],
+        [
+          "title",
+          "string"
+        ],
+        [
+          "creator",
+          "string"
+        ],
+        [
+          "phase",
+          "Phase"
+        ],
+        [
+          "created_at",
+          "u64"
+        ],
+        [
+          "ballots",
+          "u32"
+        ]
+      ],
+      "kind": "record"
     },
     "PollView": {
-      "kind": "record",
       "fields": [
-        {
-          "name": "poll_id",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "definition",
-          "type": {
-            "$ref": "PollDefinition"
-          }
-        },
-        {
-          "name": "state",
-          "type": {
-            "$ref": "PollState"
-          }
-        },
-        {
-          "name": "trustees",
-          "type": {
-            "kind": "list",
-            "items": {
-              "$ref": "TrusteeStatus"
-            }
-          }
-        },
-        {
-          "name": "turnout",
-          "type": {
-            "kind": "list",
-            "items": {
-              "$ref": "Turnout"
-            }
-          }
-        },
-        {
-          "name": "my_digest",
-          "type": {
-            "kind": "string"
-          },
-          "nullable": true,
-          "doc": "The caller's own receipt, if they have voted."
-        },
-        {
-          "name": "can_vote",
-          "type": {
-            "kind": "bool"
-          }
-        }
-      ]
+        [
+          "poll_id",
+          "string"
+        ],
+        [
+          "definition",
+          "PollDefinition"
+        ],
+        [
+          "state",
+          "PollState"
+        ],
+        [
+          "trustees",
+          "list<TrusteeStatus>"
+        ],
+        [
+          "turnout",
+          "list<Turnout>"
+        ],
+        [
+          "my_digest",
+          "option<string>"
+        ],
+        [
+          "can_vote",
+          "bool"
+        ]
+      ],
+      "kind": "record"
     },
     "QualifiedDealing": {
-      "kind": "record",
       "fields": [
-        {
-          "name": "dealer",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "dealing",
-          "type": {
-            "$ref": "WireDealing"
-          }
-        }
-      ]
-    },
-    "StoredBallot": {
-      "kind": "record",
-      "doc": "A ballot body, content-addressed.",
-      "fields": [
-        {
-          "name": "poll_id",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "voter",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "ballot",
-          "type": {
-            "$ref": "WireBallot"
-          }
-        }
-      ]
-    },
-    "StoredPartials": {
-      "kind": "record",
-      "fields": [
-        {
-          "name": "options",
-          "type": {
-            "kind": "list",
-            "items": {
-              "$ref": "WirePartial"
-            }
-          }
-        }
-      ]
+        [
+          "dealer",
+          "string"
+        ],
+        [
+          "dealing",
+          "WireDealing"
+        ]
+      ],
+      "kind": "record"
     },
     "TallyInputs": {
-      "kind": "record",
-      "doc": "What a trustee's browser needs to compute its partial decryptions.",
       "fields": [
-        {
-          "name": "aggregate",
-          "type": {
-            "kind": "list",
-            "items": {
-              "$ref": "WireCiphertext"
-            }
-          }
-        },
-        {
-          "name": "counted",
-          "type": {
-            "kind": "u32"
-          }
-        }
-      ]
+        [
+          "aggregate",
+          "list<WireCiphertext>"
+        ],
+        [
+          "counted",
+          "u32"
+        ]
+      ],
+      "kind": "record"
     },
     "Transcript": {
-      "kind": "record",
-      "doc": "Every input of the tally, for verification somewhere other than this node.",
       "fields": [
-        {
-          "name": "protocol",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "poll_id",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "definition",
-          "type": {
-            "$ref": "PollDefinition"
-          }
-        },
-        {
-          "name": "state",
-          "type": {
-            "$ref": "PollState"
-          }
-        },
-        {
-          "name": "ballots",
-          "type": {
-            "kind": "list",
-            "items": {
-              "$ref": "TranscriptBallot"
-            }
-          }
-        },
-        {
-          "name": "partials",
-          "type": {
-            "kind": "list",
-            "items": {
-              "$ref": "TranscriptPartial"
-            }
-          }
-        },
-        {
-          "name": "report",
-          "type": {
-            "$ref": "AuditReport"
-          }
-        }
-      ]
+        [
+          "protocol",
+          "string"
+        ],
+        [
+          "poll_id",
+          "string"
+        ],
+        [
+          "definition",
+          "PollDefinition"
+        ],
+        [
+          "state",
+          "PollState"
+        ],
+        [
+          "ballots",
+          "list<TranscriptBallot>"
+        ],
+        [
+          "partials",
+          "list<TranscriptPartial>"
+        ],
+        [
+          "report",
+          "AuditReport"
+        ]
+      ],
+      "kind": "record"
     },
     "TranscriptBallot": {
-      "kind": "record",
       "fields": [
-        {
-          "name": "voter",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "digest",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "ballot",
-          "type": {
-            "$ref": "WireBallot"
-          }
-        },
-        {
-          "name": "endorsed",
-          "type": {
-            "kind": "bool"
-          },
-          "doc": "Whether the voter's own slot still points at this ballot.\nInformational: authorship is the body's owner stamp, checked by\nthe audit as \"ballot authorship\"."
-        }
-      ]
+        [
+          "voter",
+          "string"
+        ],
+        [
+          "digest",
+          "string"
+        ],
+        [
+          "ballot",
+          "WireBallot"
+        ],
+        [
+          "endorsed",
+          "bool"
+        ]
+      ],
+      "kind": "record"
     },
     "TranscriptPartial": {
-      "kind": "record",
       "fields": [
-        {
-          "name": "trustee",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "index",
-          "type": {
-            "kind": "u32"
-          }
-        },
-        {
-          "name": "options",
-          "type": {
-            "kind": "list",
-            "items": {
-              "$ref": "WirePartial"
-            }
-          }
-        }
-      ]
-    },
-    "TransportKey": {
-      "kind": "record",
-      "doc": "A trustee's transport key and its proof of knowledge.",
-      "fields": [
-        {
-          "name": "key",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "proof",
-          "type": {
-            "$ref": "WireBranch"
-          }
-        }
-      ]
+        [
+          "trustee",
+          "string"
+        ],
+        [
+          "index",
+          "u32"
+        ],
+        [
+          "options",
+          "list<WirePartial>"
+        ]
+      ],
+      "kind": "record"
     },
     "TrusteeStatus": {
-      "kind": "record",
       "fields": [
-        {
-          "name": "account",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "index",
-          "type": {
-            "kind": "u32"
-          },
-          "doc": "1-based Shamir index."
-        },
-        {
-          "name": "transport_published",
-          "type": {
-            "kind": "bool"
-          }
-        },
-        {
-          "name": "dealing_published",
-          "type": {
-            "kind": "bool"
-          }
-        },
-        {
-          "name": "complaints_against",
-          "type": {
-            "kind": "u32"
-          },
-          "doc": "Valid complaints filed against this trustee's dealing."
-        },
-        {
-          "name": "qualified",
-          "type": {
-            "kind": "bool"
-          },
-          "nullable": true,
-          "doc": "Whether this trustee's dealing is part of the key (after open)."
-        },
-        {
-          "name": "partial_published",
-          "type": {
-            "kind": "bool"
-          }
-        }
-      ]
+        [
+          "account",
+          "string"
+        ],
+        [
+          "index",
+          "u32"
+        ],
+        [
+          "transport_published",
+          "bool"
+        ],
+        [
+          "dealing_published",
+          "bool"
+        ],
+        [
+          "complaints_against",
+          "u32"
+        ],
+        [
+          "qualified",
+          "option<bool>"
+        ],
+        [
+          "partial_published",
+          "bool"
+        ]
+      ],
+      "kind": "record"
     },
     "Turnout": {
-      "kind": "record",
-      "doc": "Who has voted — never what.",
       "fields": [
-        {
-          "name": "voter",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "digest",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "cast_at",
-          "type": {
-            "kind": "u64"
-          }
-        }
-      ]
+        [
+          "voter",
+          "string"
+        ],
+        [
+          "digest",
+          "string"
+        ],
+        [
+          "cast_at",
+          "u64"
+        ]
+      ],
+      "kind": "record"
     },
     "WireBallot": {
-      "kind": "record",
-      "doc": "An encrypted ballot exactly as the browser built it.",
       "fields": [
-        {
-          "name": "choices",
-          "type": {
-            "kind": "list",
-            "items": {
-              "$ref": "WireChoice"
-            }
-          }
-        },
-        {
-          "name": "sum_proof",
-          "type": {
-            "kind": "list",
-            "items": {
-              "$ref": "WireBranch"
-            }
-          }
-        }
-      ]
+        [
+          "choices",
+          "list<WireChoice>"
+        ],
+        [
+          "sum_proof",
+          "list<WireBranch>"
+        ]
+      ],
+      "kind": "record"
     },
     "WireBranch": {
-      "kind": "record",
-      "doc": "One `(c, z)` pair of a proof, as 64-hex scalars.",
       "fields": [
-        {
-          "name": "c",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "z",
-          "type": {
-            "kind": "string"
-          }
-        }
-      ]
+        [
+          "c",
+          "string"
+        ],
+        [
+          "z",
+          "string"
+        ]
+      ],
+      "kind": "record"
     },
     "WireChoice": {
-      "kind": "record",
-      "doc": "One option's ciphertext and its 0-or-1 proof.",
       "fields": [
-        {
-          "name": "a",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "b",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "proof",
-          "type": {
-            "kind": "list",
-            "items": {
-              "$ref": "WireBranch"
-            }
-          }
-        }
-      ]
+        [
+          "a",
+          "string"
+        ],
+        [
+          "b",
+          "string"
+        ],
+        [
+          "proof",
+          "list<WireBranch>"
+        ]
+      ],
+      "kind": "record"
     },
     "WireCiphertext": {
-      "kind": "record",
       "fields": [
-        {
-          "name": "a",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "b",
-          "type": {
-            "kind": "string"
-          }
-        }
-      ]
+        [
+          "a",
+          "string"
+        ],
+        [
+          "b",
+          "string"
+        ]
+      ],
+      "kind": "record"
     },
     "WireDealing": {
-      "kind": "record",
-      "doc": "A trustee's contribution to the distributed key.",
       "fields": [
-        {
-          "name": "commitments",
-          "type": {
-            "kind": "list",
-            "items": {
-              "kind": "string"
-            }
-          },
-          "doc": "`t` Feldman commitments, constant term first."
-        },
-        {
-          "name": "proof",
-          "type": {
-            "$ref": "WireBranch"
-          },
-          "doc": "Proof of knowledge of the constant term."
-        },
-        {
-          "name": "shares",
-          "type": {
-            "kind": "list",
-            "items": {
-              "$ref": "WireEncShare"
-            }
-          },
-          "doc": "One per trustee, in the poll's trustee order."
-        }
-      ]
+        [
+          "commitments",
+          "list<string>"
+        ],
+        [
+          "proof",
+          "WireBranch"
+        ],
+        [
+          "shares",
+          "list<WireEncShare>"
+        ]
+      ],
+      "kind": "record"
     },
     "WireEncShare": {
-      "kind": "record",
-      "doc": "One share of a dealing, encrypted to its recipient's transport key.",
       "fields": [
-        {
-          "name": "r",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "v",
-          "type": {
-            "kind": "string"
-          }
-        }
-      ]
+        [
+          "r",
+          "string"
+        ],
+        [
+          "v",
+          "string"
+        ]
+      ],
+      "kind": "record"
     },
     "WirePartial": {
-      "kind": "record",
-      "doc": "A trustee's partial decryption of one option's aggregate.",
       "fields": [
-        {
-          "name": "d",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "proof",
-          "type": {
-            "$ref": "WireBranch"
-          }
-        }
-      ]
+        [
+          "d",
+          "string"
+        ],
+        [
+          "proof",
+          "WireBranch"
+        ]
+      ],
+      "kind": "record"
     }
   },
-  "methods": [
-    {
-      "name": "anchor_result",
-      "doc": "Record where the transcript digest was published. Only for a fully\nverified result, and only with the digest this node computes.",
-      "params": [
-        {
-          "name": "poll_id",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "network",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "reference",
-          "type": {
-            "kind": "string"
-          }
-        }
-      ],
-      "returns": {
-        "kind": "string"
-      },
-      "intent": "mutating"
-    },
-    {
-      "name": "cast_ballot",
-      "doc": "Submit a ballot the browser encrypted. Verified here before it is\nstored — and again by every reader, on every audit.",
-      "params": [
-        {
-          "name": "poll_id",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "ballot",
-          "type": {
-            "$ref": "WireBallot"
-          }
-        }
-      ],
-      "returns": {
-        "kind": "string"
-      },
-      "intent": "mutating"
-    },
-    {
-      "name": "ceremony",
-      "doc": "Transport keys, dealings and complaints as they stand.",
-      "params": [
-        {
-          "name": "poll_id",
-          "type": {
-            "kind": "string"
-          }
-        }
-      ],
-      "returns": {
-        "$ref": "Ceremony"
-      },
-      "intent": "read_only"
-    },
-    {
-      "name": "close_poll",
-      "doc": "Step one of closing: stop accepting ballots. Each node refuses new\nballots once it sees this; ballots cast before that keep syncing in,\nand the seal is what freezes the count.",
-      "params": [
-        {
-          "name": "poll_id",
-          "type": {
-            "kind": "string"
-          }
-        }
-      ],
-      "returns": {
-        "kind": "unit"
-      },
-      "intent": "mutating"
-    },
-    {
-      "name": "create_poll",
-      "params": [
-        {
-          "name": "title",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "description",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "options",
-          "type": {
-            "kind": "list",
-            "items": {
-              "kind": "string"
-            }
-          }
-        },
-        {
-          "name": "min_choices",
-          "type": {
-            "kind": "u32"
-          }
-        },
-        {
-          "name": "max_choices",
-          "type": {
-            "kind": "u32"
-          }
-        },
-        {
-          "name": "trustees",
-          "type": {
-            "kind": "list",
-            "items": {
-              "kind": "string"
-            }
-          }
-        },
-        {
-          "name": "threshold",
-          "type": {
-            "kind": "u32"
-          }
-        },
-        {
-          "name": "voters",
-          "type": {
-            "kind": "list",
-            "items": {
-              "kind": "string"
-            }
-          }
-        },
-        {
-          "name": "closes_at",
-          "type": {
-            "kind": "u64"
-          },
-          "nullable": true
-        }
-      ],
-      "returns": {
-        "kind": "string"
-      },
-      "intent": "mutating"
-    },
-    {
-      "name": "file_complaint",
-      "doc": "A trustee proves `dealer` sent it a share that does not match the\ndealer's commitments. Refused unless the proof holds AND the share is\nreally bad — so a complaint can never frame an honest dealer.",
-      "params": [
-        {
-          "name": "poll_id",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "dealer",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "secret",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "proof",
-          "type": {
-            "$ref": "WireBranch"
-          }
-        }
-      ],
-      "returns": {
-        "kind": "unit"
-      },
-      "intent": "mutating"
-    },
-    {
-      "name": "get_poll",
-      "params": [
-        {
-          "name": "poll_id",
-          "type": {
-            "kind": "string"
-          }
-        }
-      ],
-      "returns": {
-        "$ref": "PollView"
-      },
-      "intent": "read_only"
-    },
-    {
-      "name": "get_result",
-      "doc": "Re-verify everything and, once `t` trustees have published, the counts.",
-      "params": [
-        {
-          "name": "poll_id",
-          "type": {
-            "kind": "string"
-          }
-        }
-      ],
-      "returns": {
-        "$ref": "AuditReport"
-      },
-      "intent": "read_only"
-    },
-    {
-      "name": "get_transcript",
-      "doc": "Every input of the tally plus this node's audit of it.",
-      "params": [
-        {
-          "name": "poll_id",
-          "type": {
-            "kind": "string"
-          }
-        }
-      ],
-      "returns": {
-        "$ref": "Transcript"
-      },
-      "intent": "read_only"
-    },
-    {
-      "name": "init",
-      "params": [],
-      "returns": {
-        "kind": "unit"
-      }
-    },
-    {
-      "name": "list_polls",
-      "params": [],
-      "returns": {
-        "kind": "list",
-        "items": {
-          "$ref": "PollSummary"
-        }
-      },
-      "intent": "read_only"
-    },
-    {
-      "name": "open_voting",
-      "doc": "Freeze the election key and open voting. The qualified set is every\nverified dealing with no valid complaint against it, and it must hold\nat least `t` dealers — otherwise fewer than `t` colluders could know\nthe whole key.",
-      "params": [
-        {
-          "name": "poll_id",
-          "type": {
-            "kind": "string"
-          }
-        }
-      ],
-      "returns": {
-        "kind": "string"
-      },
-      "intent": "mutating"
-    },
-    {
-      "name": "publish_dealing",
-      "doc": "Round 2: a trustee deals shares of its polynomial to every trustee.\nThe contract checks the shape and the proof of knowledge; whether each\nencrypted share matches the commitments only its recipient can tell,\nwhich is what complaints are for. Write-once.",
-      "params": [
-        {
-          "name": "poll_id",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "dealing",
-          "type": {
-            "$ref": "WireDealing"
-          }
-        }
-      ],
-      "returns": {
-        "kind": "unit"
-      },
-      "intent": "mutating"
-    },
-    {
-      "name": "publish_partial",
-      "doc": "A trustee publishes `Dⱼ = xⱼ·Aⱼ` for every option's aggregate, each\nwith a DLEQ proof against its verification key `hⱼ`, which anyone can\nderive from the qualified commitments.",
-      "params": [
-        {
-          "name": "poll_id",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "partials",
-          "type": {
-            "kind": "list",
-            "items": {
-              "$ref": "WirePartial"
-            }
-          }
-        }
-      ],
-      "returns": {
-        "kind": "unit"
-      },
-      "intent": "mutating"
-    },
-    {
-      "name": "publish_transport_key",
-      "doc": "Round 1: a trustee publishes the key dealers will encrypt its shares\nto. Write-once — dealings are addressed to it.",
-      "params": [
-        {
-          "name": "poll_id",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "key",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "proof",
-          "type": {
-            "$ref": "WireBranch"
-          }
-        }
-      ],
-      "returns": {
-        "kind": "unit"
-      },
-      "intent": "mutating"
-    },
-    {
-      "name": "roster",
-      "params": [],
-      "returns": {
-        "kind": "list",
-        "items": {
-          "$ref": "Member"
-        }
-      },
-      "intent": "read_only"
-    },
-    {
-      "name": "seal_poll",
-      "doc": "Step two: freeze the ballots to count — every eligible voter's\ncurrent, re-verified ballot as this node sees it now.",
-      "params": [
-        {
-          "name": "poll_id",
-          "type": {
-            "kind": "string"
-          }
-        }
-      ],
-      "returns": {
-        "kind": "u32"
-      },
-      "intent": "mutating"
-    },
-    {
-      "name": "set_name",
-      "doc": "Put a display name in your slot. Doubles as \"I'm here\": the roster is\nhow a creator finds the accounts to name as trustees or voters.",
-      "params": [
-        {
-          "name": "name",
-          "type": {
-            "kind": "string"
-          }
-        }
-      ],
-      "returns": {
-        "kind": "unit"
-      },
-      "intent": "mutating"
-    },
-    {
-      "name": "tally_inputs",
-      "doc": "The per-option aggregates a trustee decrypts. Recomputed from the\nfrozen ballots every call; nothing stored is trusted.",
-      "params": [
-        {
-          "name": "poll_id",
-          "type": {
-            "kind": "string"
-          }
-        }
-      ],
-      "returns": {
-        "$ref": "TallyInputs"
-      },
-      "intent": "read_only"
-    },
-    {
-      "name": "whoami",
-      "doc": "The caller's ACCOUNT — the id trustees and voter rolls are written in.",
-      "params": [],
-      "returns": {
-        "$ref": "Identity"
-      },
-      "intent": "read_only"
-    }
-  ],
-  "events": [
-    {
-      "name": "Anchored",
-      "payload": {
-        "$ref": "Event_Anchored"
-      }
-    },
-    {
-      "name": "BallotCast",
-      "payload": {
-        "$ref": "Event_BallotCast"
-      }
-    },
-    {
-      "name": "ComplaintFiled",
-      "payload": {
-        "$ref": "Event_ComplaintFiled"
-      }
-    },
-    {
-      "name": "DealingPublished",
-      "payload": {
-        "$ref": "Event_DealingPublished"
-      }
-    },
-    {
-      "name": "MemberNamed",
-      "payload": {
-        "$ref": "Event_MemberNamed"
-      }
-    },
-    {
-      "name": "PartialPublished",
-      "payload": {
-        "$ref": "Event_PartialPublished"
-      }
-    },
-    {
-      "name": "PollClosing",
-      "payload": {
-        "$ref": "Event_PollClosing"
-      }
-    },
-    {
-      "name": "PollCreated",
-      "payload": {
-        "$ref": "Event_PollCreated"
-      }
-    },
-    {
-      "name": "PollSealed",
-      "payload": {
-        "$ref": "Event_PollSealed"
-      }
-    },
-    {
-      "name": "TransportKeyPublished",
-      "payload": {
-        "$ref": "Event_TransportKeyPublished"
-      }
-    },
-    {
-      "name": "VotingOpened",
-      "payload": {
-        "$ref": "Event_VotingOpened"
-      }
-    }
-  ],
-  "state_root": "MeroVote",
-  "state_version": 1
+  "world": "calimero:app@1.0.1"
 }

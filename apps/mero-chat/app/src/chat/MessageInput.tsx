@@ -21,13 +21,13 @@ import {
   dragCarriesFiles,
 } from "./attachmentKind";
 import { uploadChatAttachment } from "./uploadAttachment";
-import { getContextId } from "@calimero-network/mero-react";
+import { getContextId } from "../api/calimero";
 import type { ResponseData } from "../api/types";
 import { deleteBlob } from "../api/blobs";
 import { ClientApiDataSource } from "../api/dataSource/clientApiDataSource";
 import { extractUsernames } from "../utils/mentions";
 import { mentionCandidates } from "../utils/mentionCandidates";
-import { RichTextEditor } from "@calimero-network/mero-ui";
+import { RichTextEditor } from "@calimero-network/mero-design";
 
 import { formatTyping, useEphemeralPresence } from "../hooks/useEphemeralPresence";
 import { useToast } from "../contexts/ToastContext";
@@ -98,6 +98,8 @@ export const EditorWrapper = styled.div`
 
 const Container = styled.div`
   width: 100%;
+  /* The message list above gives way, not the composer. */
+  flex-shrink: 0;
   padding-left: 16px;
   padding-right: 16px;
   padding-top: 1px;
@@ -372,7 +374,13 @@ const ReadOnlyField = styled.div<{ $banned?: boolean }>`
  * height so the composer never shifts as the occupant changes.
  */
 export const StatusBar = styled.div`
+  /* Its own 18px whatever the column around it does. A flex item shrinks by
+     default, and the message list above asks for the full height, so the
+     strip was squeezed to ~13px and its text cut off at the panel's edge.
+     The margin keeps it clear of the panel's rounded bottom edge. */
+  flex-shrink: 0;
   height: 18px;
+  margin-bottom: 6px;
   padding: 0 25px;
   font-size: 12px;
   line-height: 18px;
@@ -470,7 +478,8 @@ export default function MessageInput({
     typing: typingNames,
     noteTyping,
     clearTyping,
-  } = useEphemeralPresence(contextId ?? null);
+  // One presence per conversation: the thread composer beside it does not add a second.
+  } = useEphemeralPresence(isThread ? null : (contextId ?? null));
   // Which kind of attachment is currently uploading, for the status bar. Two
   // independent UploadComponents report in, so each clears only its own kind —
   // a finishing file upload must not silently cancel an in-flight image one.
@@ -534,9 +543,9 @@ export default function MessageInput({
     }
 
     try {
-      // Via api/blobs so the id is canonicalised to hex first. The node parses
-      // the path segment as 32 bytes of hex, and a base58 id from an older row
-      // would be refused here exactly as it is on a read.
+      // Via api/blobs so the id is canonicalised to hex first: the contract
+      // names files by 64 hex characters, and a base58 id from an older row
+      // is skipped here exactly as it is refused on a read.
       await deleteBlob(blobId);
     } catch (error) {
       console.error("MessageInput", "Failed to delete blob", error);

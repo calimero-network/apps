@@ -1,19 +1,23 @@
-import { useEffect, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
-import { useMero } from "@calimero-network/mero-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { useApi } from "../api/useApi";
-import { listGroupContextRows, listSubgroupRows } from "../api/teamContexts";
+import { messageOf } from "../api/pixart";
+import { ManageInHomeLink, useHomeLink } from "@calimero-apps/passkey";
+import { InstallAppIconButton } from "@calimero-apps/install";
+import { useSessionApi, useSignedIn } from "../api/sessionContext";
+import { ManageInHomeError, askAnOwnerCopy, canCreateIn, isFrontendBound, refusedOnFrontend } from "@calimero-apps/connect";
+import { createProject as createInstance, isAdmin, listProjects } from "../api/teams";
+import { useTeam } from "../api/useTeam";
 import Logo from "../components/Logo";
+import TeamInviteDialog from "../components/TeamInviteDialog";
 import SettingsModal from "../components/SettingsModal";
 import { useToast } from "../contexts/ToastContext";
-import { extractErrorMessage, humanizeError } from "../utils/errorMessage";
-import { encodeInvitationObject, invitationLink } from "../utils/invitation";
-import { truncateMiddle } from "../utils/format";
-import { getStoredTeamName, teamLabel } from "../utils/teamName";
-import { splitTeeMembers } from "../utils/teeMembers";
+import { teamLabel } from "../utils/teamName";
+import { clearLastVisit, forgetProject, pickRemembered, readLastVisit, rememberTeam, resumeRequested } from "../utils/lastVisit";
 import { SHOWCASE_PROJECTS } from "../showcase";
 import type { Project, DocumentInfo } from "../types";
 import styles from "./ProjectsPage.module.css";
+import { visibleInterval } from "../utils/visibleInterval";
 
 type Tab = "projects" | "invitations";
 
@@ -26,30 +30,51 @@ const DIMENSION_PRESETS: { label: string; width: number; height: number }[] = [
 ];
 const DEFAULT_PRESET = 1; // 1280 × 720
 
-// A project enriched with the document metadata read from the contract. The
-// dimensions / member count are best-effort: a project created by a peer may not
-// have synced its document yet, in which case these stay undefined and the card
-// shows placeholders.
+// A project (an app instance in the team's org) enriched with the document
+// metadata read from the contract. Best-effort: a read that fails leaves these
+// undefined and the card shows placeholders.
 interface ProjectCard extends Project {
   width?: number;
   height?: number;
   memberCount?: number;
+  /** This account created the project, or is an owner or admin of the team. */
+  canDelete?: boolean;
 }
 
 export default function ProjectsPage() {
   const { teamId } = useParams<{ teamId: string }>();
+  const { api: sessionApi } = useSessionApi();
   const navigate = useNavigate();
+  const location = useLocation();
   const { showToast } = useToast();
-  const { logout } = useMero();
-  // The session-aware API (see api/useApi): contract reads over the session's
-  // transport, governance and contexts through `useMero().admin` — the account
-  // admin on a delegated session, where the raw node routes are a 403.
+  const { client, accountId, passkey, after, source, targetKey, signOut } = useSignedIn();
   const api = useApi();
-  const { admin, isDelegated } = api;
+  const team = useTeam(teamId);
+  const teamTitle = teamId ? teamLabel(teamId, team.name) : "Team";
+  const myTeamRole = team.roles.get(accountId);
+  // A session opened on this app's own page cannot delete a project (core
+  // refuses an app's delete there and the consent page has no kind for it):
+  // the menu then links to Calimero Home, where an owner or admin deletes it.
+  const [bound, setBound] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void isFrontendBound(client).then((b) => { if (live) setBound(b); }, () => undefined);
+    return () => { live = false; };
+  }, [client]);
+  const homeHref = useHomeLink(sessionApi.session, bound ? teamId : null);
 
   const [tab, setTab] = useState<Tab>("projects");
   const [projects, setProjects] = useState<ProjectCard[]>([]);
   const [loading, setLoading] = useState(true);
+  // The team whose project list last came back from the cluster, empty or not.
+  const [listedFor, setListedFor] = useState<string | null>(null);
+  /**
+   * Whether this account may add a project in the team (core's `CREATE_APP`):
+   * an owner or admin, or a member allowed to (the team's defaults, set by a
+   * best-effort step-up when it was made). `null` while unknown, when the
+   * create is offered and the node decides.
+   */
+  const [mayCreate, setMayCreate] = useState<boolean | null>(null);
   const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
   const [settingsProject, setSettingsProject] = useState<Project | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
@@ -66,73 +91,78 @@ export default function ProjectsPage() {
   const [starter, setStarter] = useState("");
 
   // Invitation state
-  const [invitation, setInvitation] = useState("");
-  const [inviteLoading, setInviteLoading] = useState(false);
-  const [inviteCopying, setInviteCopying] = useState(false);
-  const [inviteError, setInviteError] = useState("");
-  const inviteResetRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [inviting, setInviting] = useState(false);
 
-  function handleLogout() {
-    logout();
+  async function handleLogout() {
+    clearLastVisit(targetKey);
+    await signOut();
     navigate("/");
   }
 
-  useEffect(() => {
+  const loadProjects = useCallback(async () => {
     if (!teamId) return;
-    let cancelled = false;
-    async function loadProjects() {
-      try {
-        const subgroups = await listSubgroupRows(admin, teamId!);
-
-        const resolved: ProjectCard[] = [];
-        for (const sg of subgroups) {
-          const sgId = sg.groupId;
-          const sgName = sg.name ?? sgId.slice(0, 8);
-          try {
-            const ctxs = await listGroupContextRows(admin, sgId);
-            if (ctxs.length > 0) {
-              const ctx = ctxs[0];
-              const contextId = ctx.contextId;
-              // Best-effort: read the document so the card can show real
-              // dimensions / member count + name. Failures (not joined yet,
-              // unsynced) leave them undefined.
-              let doc: DocumentInfo | null = null;
-              try { doc = await api.call<DocumentInfo>(contextId, "get_document", {}); } catch { /* unsynced */ }
-              // Member count comes from the governance group, not the contract's
-              // `doc.memberCount` (which counts in-contract registrations and reads
-              // 0 for peers who joined the subgroup but never registered). The
-              // subgroup id is hex, so the members listing accepts it.
-              let memberCount: number | undefined = doc?.memberCount;
-              try {
-                const m = await admin.listGroupMembers(sgId);
-                // People only: a Born Open subgroup admits the TEE node too.
-                if (Array.isArray(m?.members)) memberCount = splitTeeMembers(m.members).members.length;
-              } catch { /* keep the doc fallback */ }
-              resolved.push({
-                contextId,
-                groupId: sgId,
-                name: doc?.name?.trim() || ctx.name || sgName,
-                description: doc?.description ?? "",
-                width: doc?.width,
-                height: doc?.height,
-                memberCount,
-              });
-            }
-          } catch {
-            // no context yet
-          }
-        }
-        if (!cancelled) setProjects(resolved);
-      } catch {
-        if (!cancelled) setProjects([]);
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
+    void canCreateIn(client, teamId).then(setMayCreate);
+    try {
+      const entries = await listProjects(client, source, teamId);
+      // Best-effort: read each document so the card can show its real
+      // dimensions, member count and name.
+      const resolved = await Promise.all(
+        entries.map(async (entry): Promise<ProjectCard> => {
+          let doc: DocumentInfo | null = null;
+          try { doc = await api.app(entry.contextId).getDocument(); } catch { /* unreadable */ }
+          return {
+            contextId: entry.contextId,
+            groupId: teamId,
+            name: doc?.name?.trim() || entry.name,
+            description: doc?.description ?? "",
+            width: doc?.width,
+            height: doc?.height,
+            memberCount: doc?.memberCount,
+            canDelete: entry.owner === accountId,
+          };
+        }),
+      );
+      setProjects(resolved);
+      setListedFor(teamId);
+    } catch {
+      /* the last answer stays; the next poll tries again */
+    } finally {
+      setLoading(false);
+      after();
     }
-    loadProjects();
-    const id = setInterval(loadProjects, 30_000);
-    return () => { cancelled = true; clearInterval(id); };
-  }, [teamId, api, admin]);
+  }, [teamId, client, source, api, accountId, after]);
+
+  useEffect(() => {
+    void loadProjects();
+    return visibleInterval(() => void loadProjects(), 30_000);
+  }, [loadProjects]);
+
+  // Remember this team for the next open (utils/lastVisit). Every read checks
+  // it against what the node lists, so a stale URL is never resumed into.
+  useEffect(() => {
+    if (teamId) rememberTeam(targetKey, teamId);
+  }, [teamId, targetKey]);
+
+  // Arriving with `state.resume` (the teams list's resume path) goes straight
+  // on to the project last open in this team, once the team has listed it and
+  // only if it still does; a project no longer listed is forgotten. Resolved
+  // either way, once: a later visit to this page is a plain one.
+  const resume = resumeRequested(location);
+  const resumed = useRef(false);
+  useEffect(() => {
+    if (!resume || !teamId || listedFor !== teamId || resumed.current) return;
+    resumed.current = true;
+    const remembered = readLastVisit(targetKey).projects?.[teamId];
+    const target = pickRemembered(projects.map((p) => p.contextId), remembered);
+    if (target) {
+      void openProject(target, { replace: true });
+      return;
+    }
+    if (remembered) forgetProject(targetKey, teamId, remembered);
+    navigate(location.pathname + location.search, { replace: true, state: null });
+    // `openProject` is a plain function, re-made each render; the ref keeps this to one run.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resume, teamId, listedFor, projects, targetKey, navigate, location.pathname, location.search]);
 
   // Close menu on outside click
   useEffect(() => {
@@ -143,11 +173,6 @@ export default function ProjectsPage() {
     }
     document.addEventListener("mousedown", onOutside);
     return () => document.removeEventListener("mousedown", onOutside);
-  }, []);
-
-  // Clear any pending invitation-reset timer on unmount.
-  useEffect(() => () => {
-    if (inviteResetRef.current) clearTimeout(inviteResetRef.current);
   }, []);
 
   function resolveDimensions(): { width: number; height: number } | null {
@@ -174,67 +199,32 @@ export default function ProjectsPage() {
     }
     setCreating(true);
     try {
-      // Resolve the app id up front. Never POST an empty one — the node rejects
-      // it ("applicationId: invalid length 0, expected a base58 encoded hash").
-      const appId = await api.ensureAppId();
-      if (!appId) {
-        showToast("Select or install the Mero PixArt application first.");
-        return;
-      }
-
-      // `CreateGroupInNamespaceBody` accepts `groupName` and `visibility`, nothing
-      // else, and is `deny_unknown_fields` — so an extra key is a 400 for the
-      // whole create. On an account the subgroup is created as a governance op
-      // signed by the account, through the same `admin`.
-      // Born Open, not flipped to it: created Restricted, core admits the TEE with
-      // an op sealed under the subgroup's own key, and the later Open flip cites
-      // it - a namespace member outside the subgroup can read the flip but never
-      // that ancestry, so their node stops applying the namespace's governance.
-      const sgData = await admin.createGroupInNamespace(teamId, {
-        groupName: newName.trim(),
-        visibility: "open",
-      });
-      const subgroupId = sgData?.groupId ?? "";
-
-      if (subgroupId) {
-        await admin.setSubgroupVisibility(subgroupId, { subgroupVisibility: "open" }).catch(() => {});
-      }
-
-      // Editor document init params: name, description, width, height. Encoded as
-      // the UTF-8 byte array of the JSON object — the node passes these straight
-      // into the WASM contract's init.
-      const initJson = JSON.stringify({
-        name: newName.trim(),
-        description: "",
-        width: dims.width,
-        height: dims.height,
-      });
-      const initBytes = Array.from(new TextEncoder().encode(initJson));
-
-      // `CreateContextRequest` is `deny_unknown_fields` and accepts only
-      // applicationId / serviceName / contextSeed / initializationParams /
-      // groupId / identitySecret / name. `protocol` went with the external
-      // chain config and `alias` with core#2338; either one is a 400.
-      const ctxData = await admin.createContext({
-        applicationId: appId,
-        groupId: subgroupId || teamId,
-        name: newName.trim(),
-        initializationParams: initBytes,
-      });
-      const id = ctxData?.contextId ?? "";
-      // Store the same group the context was created under (`subgroupId || teamId`).
-      // An empty groupId would make Settings fall back to the base58 contextId for
-      // `/groups/{id}/members`, which the admin API rejects.
+      // The document's `init` arguments travel with the create: name,
+      // description, width, height.
+      const id = await createInstance(
+        client,
+        source,
+        teamId,
+        {
+          name: newName.trim(),
+          description: "",
+          width: dims.width,
+          height: dims.height,
+        },
+        passkey,
+      );
       setProjects((prev) => [
         ...prev,
         {
           contextId: id,
-          groupId: subgroupId || teamId,
+          groupId: teamId,
           name: newName.trim(),
           description: "",
           width: dims.width,
           height: dims.height,
           memberCount: 1,
+          // The creator may delete what they created.
+          canDelete: true,
         },
       ]);
       setNewName("");
@@ -248,89 +238,53 @@ export default function ProjectsPage() {
         return;
       }
     } catch (err) {
-      // Surface node rejections (e.g. the namespace-admin gate on subgroup
-      // creation) instead of failing silently in the network console.
-      showToast(humanizeError(extractErrorMessage(err, "Could not create project.")));
+      showToast(`Could not create project: ${messageOf(err)}`);
     } finally {
       setCreating(false);
+      after();
     }
   }
 
-  // A node's own operation: deleting a context has no account form, so the
-  // control is hidden on a delegated session rather than offered and refused.
-  async function deleteProject(contextId: string) {
+  // A project is an app instance: its creator, or a team owner or admin,
+  // deletes it (with its layers and blobs). The card goes once the cluster has
+  // accepted the delete; a refusal is said, not swallowed.
+  async function deleteProject(project: ProjectCard) {
     setMenuOpenId(null);
     try {
-      await admin.deleteContext(contextId);
-    } catch {
-      // best-effort
+      await client.apps.delete({ app: project.contextId });
+    } catch (err) {
+      showToast(
+        refusedOnFrontend(err)
+          ? new ManageInHomeError("deleteApp", "Deleting a project").message
+          : `Could not delete project: ${messageOf(err)}`,
+      );
+      return;
+    } finally {
+      after();
     }
-    setProjects((prev) => prev.filter((p) => p.contextId !== contextId));
+    setProjects((prev) => prev.filter((p) => p.contextId !== project.contextId));
+    if (teamId) forgetProject(targetKey, teamId, project.contextId);
   }
 
-  // Open a project: ensure this node has joined the context (it may have been
-  // created on a peer after we joined the team), then navigate into the editor.
-  // joinContext is idempotent node-side, so a no-op for projects we created.
-  async function openProject(contextId: string) {
+  // Open a project. Nothing to join first: the instance is on the cluster.
+  function openProject(contextId: string, opts?: { replace?: boolean }) {
     if (!teamId) return;
     setOpening(contextId);
-    try {
-      await admin.joinContext(contextId).catch(() => { /* already joined / not required */ });
-      navigate(`/teams/${teamId}/projects/${contextId}`);
-    } finally {
-      setOpening(null);
-    }
+    const to = `/teams/${teamId}/projects/${contextId}`;
+    if (opts?.replace) navigate(to, { replace: true });
+    else navigate(to);
+    setOpening(null);
   }
-
-  async function generateInvite() {
-    if (!teamId) return;
-    setInviteError("");
-    setInviteLoading(true);
-    try {
-      // Signed by the account itself on a delegated session (see InviteModal).
-      const data = (await admin.createNamespaceInvitation(teamId)) as unknown as Record<string, unknown>;
-      if (data) {
-        // Embed the team's human name so the joiner doesn't see a raw ID before
-        // the namespace metadata syncs. `__teamName` is a sibling of the signed
-        // invitation, so the existing decode path (invObj.invitation) is unchanged.
-        const teamName = getStoredTeamName(teamId);
-        const payload = teamName ? { ...data, __teamName: teamName } : data;
-        setInvitation(encodeInvitationObject(payload));
-      }
-    } catch (err) {
-      const msg = extractErrorMessage(err, "Failed to generate invitation. Check node connection.");
-      setInviteError(msg);
-      showToast(msg);
-    } finally {
-      setInviteLoading(false);
-    }
-  }
-
-  async function copyInvite() {
-    if (!invitation || inviteCopying) return;
-    // Share the canonical link, not the bare token: it opens the desktop app
-    // where installed and the published web build otherwise. The join box on
-    // the Teams page still accepts either form, so links already shared work.
-    await navigator.clipboard.writeText(invitationLink(invitation));
-    showToast("Invitation link copied to clipboard.", "success");
-    // Brief loader, then reset to the "generate" state so each share is fresh.
-    setInviteCopying(true);
-    if (inviteResetRef.current) clearTimeout(inviteResetRef.current);
-    inviteResetRef.current = setTimeout(() => {
-      setInviteCopying(false);
-      setInvitation("");
-    }, 5000);
-  }
-
-  const teamTitle = teamId ? teamLabel(teamId, "") : "Team";
 
   return (
     <div className={styles.root}>
       <header className={styles.header}>
         <button className={styles.back} onClick={() => navigate("/teams")}>← Teams</button>
-        <span className={styles.logo}><Logo size={22} /> Mero PixArt</span>
+        <span className={styles.logo}><Logo size={22} /> Hyperfeed PixArt</span>
         <div className={styles.headerRight}>
-          <button className="mp-btn mp-btn--ghost" onClick={handleLogout}>Logout</button>
+          <ManageInHomeLink session={sessionApi.session} org={teamId} className={styles.homeLink} />
+          <InstallAppIconButton />
+          <button className="mp-btn mp-btn--ghost" onClick={() => void handleLogout()}>Logout</button>
         </div>
       </header>
 
@@ -339,8 +293,13 @@ export default function ProjectsPage() {
           <div>
             <h1 className={styles.title}>{teamTitle}</h1>
             <p className={styles.subtitle}>Image projects in this team.</p>
+            {mayCreate === false && (
+              <p className={styles.subtitle} data-testid="create-project-ask">
+                {askAnOwnerCopy("a project")}
+              </p>
+            )}
           </div>
-          {tab === "projects" && (
+          {tab === "projects" && mayCreate !== false && (
             <button
               className="mp-btn mp-btn--primary"
               onClick={() => { setShowCreate(true); setNewName(""); setPresetIdx(DEFAULT_PRESET); }}
@@ -370,12 +329,14 @@ export default function ProjectsPage() {
               <div className={styles.emptyState} data-testid="empty-projects">
                 <div className={`${styles.emptyThumb} mp-checkerboard`} />
                 <p className={styles.empty}>No projects yet.</p>
-                <button
-                  className="mp-btn mp-btn--primary"
-                  onClick={() => { setShowCreate(true); setNewName(""); setPresetIdx(DEFAULT_PRESET); }}
-                >
-                  Create your first project
-                </button>
+                {mayCreate !== false && (
+                  <button
+                    className="mp-btn mp-btn--primary"
+                    onClick={() => { setShowCreate(true); setNewName(""); setPresetIdx(DEFAULT_PRESET); }}
+                  >
+                    Create your first project
+                  </button>
+                )}
               </div>
             ) : (
               <div className={styles.grid}>
@@ -415,10 +376,22 @@ export default function ProjectsPage() {
                         <button className={styles.dropdownItem} onClick={() => { setMenuOpenId(null); setSettingsProject(p); }}>
                           Settings
                         </button>
-                        {!isDelegated && (
-                          <button className={`${styles.dropdownItem} ${styles.dropdownDanger}`} onClick={() => deleteProject(p.contextId)}>
+                        {(p.canDelete || isAdmin(myTeamRole)) && !bound && (
+                          <button className={`${styles.dropdownItem} ${styles.dropdownDanger}`} onClick={() => deleteProject(p)}>
                             Delete
                           </button>
+                        )}
+                        {bound && homeHref && (
+                          <a
+                            className={`${styles.dropdownItem} ${styles.dropdownDanger}`}
+                            href={homeHref}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            data-testid={`delete-in-home-${p.contextId}`}
+                            onClick={() => setMenuOpenId(null)}
+                          >
+                            Delete in Calimero Home ↗
+                          </a>
                         )}
                       </div>
                     )}
@@ -432,44 +405,21 @@ export default function ProjectsPage() {
         {tab === "invitations" && (
           <div className={styles.inviteSection}>
             <p className={styles.inviteDesc}>
-              Generate an invitation link and share it with teammates. Opening it launches
-              the desktop app where installed, and the web build otherwise — or they can
-              paste it on the Teams page to join.
+              Create an invitation link and share it with teammates. Opening it and
+              signing in with a passkey joins the team. Single use: one person can join with this link; create another for each person you invite.
             </p>
-            {invitation ? (
-              inviteCopying ? (
-                <div className={styles.tokenBox} data-testid="invite-copying">
-                  <span className={styles.inviteSpinner} aria-hidden="true" />
-                  <span className={styles.copiedMsg}>Copied! Resetting invitation…</span>
-                </div>
-              ) : (
-                <div className={styles.tokenBox}>
-                  <code
-                    className={styles.token}
-                    data-testid="invite-token"
-                    title={invitationLink(invitation)}
-                  >
-                    {truncateMiddle(invitationLink(invitation), 28, 10)}
-                  </code>
-                  <button className="mp-btn" onClick={copyInvite} data-testid="copy-invite">
-                    Copy
-                  </button>
-                </div>
-              )
-            ) : (
-              <button
-                className="mp-btn mp-btn--primary"
-                onClick={generateInvite}
-                disabled={inviteLoading}
-                data-testid="generate-invite"
-              >
-                {inviteLoading ? "Generating…" : "Generate invitation"}
-              </button>
-            )}
-            {inviteError && <p className={styles.inviteError}>{inviteError}</p>}
+            <button
+              className="mp-btn mp-btn--primary"
+              onClick={() => setInviting(true)}
+              data-testid="generate-invite"
+            >
+              Create invitation
+            </button>
           </div>
         )}
       </main>
+
+      {teamId && <TeamInviteDialog teamId={teamId} open={inviting} onClose={() => setInviting(false)} />}
 
       {showCreate && (
         <div className="mp-overlay" onClick={() => !creating && setShowCreate(false)}>
@@ -582,7 +532,7 @@ export default function ProjectsPage() {
         <SettingsModal
           type="project"
           id={settingsProject.contextId}
-          groupId={settingsProject.groupId}
+          namespaceId={teamId}
           name={settingsProject.name || settingsProject.contextId.slice(0, 8)}
           onClose={() => setSettingsProject(null)}
         />

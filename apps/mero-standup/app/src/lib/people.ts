@@ -1,17 +1,17 @@
-import type { MemberView, UpdateView } from "../generated/StandupClient";
+import type { MemberView, UpdateView } from "../standup";
 
-/** A 64-hex account id, shortened for a byline: `a1b2c3…7890`. */
+/** A long account id, shortened for a byline: `a1b2c3…7890`. */
 export function shortAccount(account: string): string {
   return account.length > 12 ? `${account.slice(0, 6)}…${account.slice(-4)}` : account;
 }
 
 /**
- * What to call someone. Their chosen name if they set one, else a short id —
- * never a blank byline, because posting before naming yourself is normal.
+ * What to call someone. Their chosen name on this team if they set one, else
+ * a short id — never a blank byline, because posting before naming yourself
+ * is normal.
  */
 export function displayName(account: string, name: string | null | undefined): string {
-  const trimmed = name?.trim();
-  return trimmed ? trimmed : shortAccount(account);
+  return name?.trim() || shortAccount(account);
 }
 
 /** Up to two letters for an avatar: "Ana Lee" -> "AL", unnamed -> from the id. */

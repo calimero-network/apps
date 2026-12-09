@@ -1,0 +1,361 @@
+//! The component this crate builds, and the org a scenario names in its `.org.json`.
+
+#![allow(dead_code)]
+
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+
+use calimero_app_build::build_component;
+use calimero_sdk::testing::{Org, TestApp};
+use serde_json::Value;
+
+/// The harness's clock at `init`.
+pub const T0: u64 = 1_700_000_000_000;
+
+/// This crate as a `calimero:app` component, built once per test process.
+pub fn component() -> &'static [u8] {
+    static BUILT: OnceLock<Vec<u8>> = OnceLock::new();
+    BUILT.get_or_init(|| {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+        // One nested target dir for every standalone app's guest build.
+        let target = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("component-guests");
+        build_component(dir, &target)
+            .unwrap_or_else(|e| panic!("build {}: {e}", dir.display()))
+            .component
+    })
+}
+
+/// The app in an org with these accounts besides the owner.
+pub fn app(org: Org) -> TestApp {
+    TestApp::new(component(), org, T0)
+}
+
+/// The scenario files under `scenarios/` (not the `.org.json` beside them), sorted.
+pub fn scenarios() -> Vec<PathBuf> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("scenarios");
+    let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
+        .unwrap_or_else(|e| panic!("{}: {e}", dir.display()))
+        .map(|e| e.expect("dir entry").path())
+        .filter(|p| {
+            p.extension().is_some_and(|x| x == "json")
+                && !p.to_string_lossy().ends_with(".org.json")
+        })
+        .collect();
+    files.sort();
+    files
+}
+
+/// The org of `<name>.json`: `<name>.org.json` beside it, else the owner alone.
+///
+/// `{ "admins": [..], "members": [..], "guests": [..], "teams": { "<team>": [..] } }`.
+pub fn org_of(scenario: &Path) -> Org {
+    let path = scenario.with_extension("org.json");
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        return Org::new();
+    };
+    let spec: Value =
+        serde_json::from_str(&text).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let names = |key: &str| -> Vec<String> {
+        spec.get(key)
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let teams: Vec<(String, Vec<String>)> = spec
+        .get("teams")
+        .and_then(Value::as_object)
+        .map(|t| {
+            t.iter()
+                .map(|(team, accounts)| {
+                    let accounts = accounts
+                        .as_array()
+                        .map(|a| {
+                            a.iter()
+                                .filter_map(Value::as_str)
+                                .map(str::to_owned)
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    (team.clone(), accounts)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Org::new()
+        .admins(names("admins"))
+        .members(names("members"))
+        .guests(names("guests"))
+        .teams(teams)
+}
+
+/// The app id the harness gives the workspace's Private Inference.
+pub const INFERENCE: &str = "inference-app";
+
+/// The fields Private Inference's `complete` takes (`ChatRequest`, which refuses others).
+const CHAT_FIELDS: [&str; 8] = [
+    "model",
+    "messages",
+    "max_tokens",
+    "temperature",
+    "tools",
+    "tool_choice",
+    "stream",
+    "callback",
+];
+
+/// The fields Private Inference's `transcribe` takes (`TranscribeRequest`).
+const TRANSCRIBE_FIELDS: [&str; 4] = ["audio", "mime", "language", "callback"];
+/// The content types `transcribe` takes.
+const TRANSCRIBE_TYPES: [&str; 5] = [
+    "audio/webm",
+    "audio/ogg",
+    "audio/wav",
+    "audio/mpeg",
+    "audio/mp4",
+];
+/// The model Private Inference names on a transcript.
+pub const SPEECH_MODEL: &str = "openai/whisper-large-v3";
+
+/// What the model answers a request with: its text, or why the request failed.
+/// A transcript is its JSON (`{ text, segments, duration }`).
+pub type Answer = Result<String, String>;
+
+#[derive(Default)]
+struct Endpoint {
+    /// The models the endpoint allows (`setModelsFromUnit`).
+    models: Vec<String>,
+    /// What `complete` refuses with next, as `{ code, fields }`.
+    refuse: Option<Value>,
+    next: u32,
+    /// Requests taken and not yet answered, oldest first.
+    queued: Vec<(String, Value)>,
+    /// Requests answered: done with text, or failed.
+    answers: std::collections::BTreeMap<String, (String, Answer)>,
+    /// Every request `complete` took, as Sylence wrote it.
+    requests: Vec<Value>,
+    /// Who set the models, and which.
+    model_sets: Vec<Vec<String>>,
+    forgotten: Vec<String>,
+}
+
+/// A stand-in for the workspace's Private Inference that keeps its contract:
+/// `complete` checks the request as `ChatRequest` does (no unknown field, a
+/// callback only from an app), refuses a model it does not allow with
+/// `ModelNotAllowed`, and answers a request id; `result` answers the
+/// requester's `Completion`; `setModelsFromUnit` and `forget` as documented.
+/// [`FakeInference::land`] answers what it holds and calls the callback, as
+/// Private Inference does when an answer lands.
+#[derive(Clone, Default)]
+pub struct FakeInference {
+    inner: std::sync::Arc<std::sync::Mutex<Endpoint>>,
+}
+
+impl FakeInference {
+    /// Links `t`'s `inference` to the stand-in and answers its calls there.
+    pub fn install(t: &mut TestApp) -> Self {
+        let me = Self::default();
+        t.link("inference", Some(INFERENCE));
+        let handler = me.clone();
+        t.mock_app(INFERENCE, move |c: &calimero_sdk::testing::OtherAppCall| {
+            handler.answer(&c.method, &c.args)
+        });
+        me
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Endpoint> {
+        self.inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// `complete` refuses with `code` and `fields` until [`FakeInference::accept`].
+    pub fn refuse(&self, code: &str, fields: Value) {
+        self.lock().refuse = Some(serde_json::json!({ "code": code, "fields": fields }));
+    }
+
+    pub fn accept(&self) {
+        self.lock().refuse = None;
+    }
+
+    pub fn requests(&self) -> Vec<Value> {
+        self.lock().requests.clone()
+    }
+
+    pub fn model_sets(&self) -> Vec<Vec<String>> {
+        self.lock().model_sets.clone()
+    }
+
+    pub fn forgotten(&self) -> Vec<String> {
+        self.lock().forgotten.clone()
+    }
+
+    pub fn queued(&self) -> usize {
+        self.lock().queued.len()
+    }
+
+    fn answer(&self, method: &str, args: &Value) -> Result<Value, Value> {
+        use serde_json::json;
+        let mut e = self.lock();
+        let id = || args["requestId"].as_str().unwrap_or_default().to_owned();
+        match method {
+            "complete" => {
+                if let Some(refusal) = e.refuse.clone() {
+                    return Err(refusal);
+                }
+                let request = args["request"].clone();
+                let object = request.as_object().ok_or_else(|| bad("not an object"))?;
+                if let Some(k) = object.keys().find(|k| !CHAT_FIELDS.contains(&k.as_str())) {
+                    return Err(bad(&format!("unknown field `{k}`")));
+                }
+                if request["stream"] == json!(true) {
+                    return Err(bad("stream is not supported"));
+                }
+                let model = request["model"].as_str().unwrap_or_default().to_owned();
+                if !e.models.contains(&model) {
+                    return Err(json!({ "code": "ModelNotAllowed", "fields": { "model": model } }));
+                }
+                e.next += 1;
+                let id = format!("req-{}", e.next);
+                e.requests.push(request.clone());
+                e.queued.push((id.clone(), request));
+                Ok(json!(id))
+            }
+            "transcribe" => {
+                if let Some(refusal) = e.refuse.clone() {
+                    return Err(refusal);
+                }
+                let request = args["request"].clone();
+                let object = request.as_object().ok_or_else(|| bad("not an object"))?;
+                if let Some(k) = object
+                    .keys()
+                    .find(|k| !TRANSCRIBE_FIELDS.contains(&k.as_str()))
+                {
+                    return Err(bad(&format!("unknown field `{k}`")));
+                }
+                let audio = request["audio"].as_str().unwrap_or_default();
+                let base64url = audio
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+                if audio.is_empty() || !base64url || audio.len() > 327_680 {
+                    return Err(bad("audio must be 1 to 240 KiB of base64url"));
+                }
+                if !TRANSCRIBE_TYPES.contains(&request["mime"].as_str().unwrap_or_default()) {
+                    return Err(bad("mime is not one transcribe takes"));
+                }
+                e.next += 1;
+                let id = format!("req-{}", e.next);
+                e.requests.push(request.clone());
+                let mut queued = request;
+                queued["model"] = json!(SPEECH_MODEL);
+                e.queued.push((id.clone(), queued));
+                Ok(json!(id))
+            }
+            "result" => {
+                let id = id();
+                if let Some((model, answer)) = e.answers.get(&id) {
+                    if model == SPEECH_MODEL {
+                        let (status, transcript, error) = match answer {
+                            Ok(text) => (
+                                "done",
+                                serde_json::from_str::<Value>(text)
+                                    .map_err(|err| bad(&err.to_string()))?,
+                                Value::Null,
+                            ),
+                            Err(why) => ("failed", Value::Null, json!(why)),
+                        };
+                        return Ok(json!({ "requestId": id, "model": model, "status": status,
+                                          "answer": null, "transcript": transcript, "error": error,
+                                          "createdAt": "0", "action": null }));
+                    }
+                    let (status, answer, error) = match answer {
+                        Ok(text) => (
+                            "done",
+                            json!({ "message": { "role": "assistant", "content": text },
+                                    "finish_reason": "stop",
+                                    "usage": { "prompt_tokens": 10, "completion_tokens": 20, "total_tokens": 30 } }),
+                            Value::Null,
+                        ),
+                        Err(why) => ("failed", Value::Null, json!(why)),
+                    };
+                    return Ok(json!({ "requestId": id, "model": model, "status": status,
+                                      "answer": answer, "error": error, "createdAt": "0", "action": null }));
+                }
+                if let Some((_, r)) = e.queued.iter().find(|(q, _)| *q == id) {
+                    return Ok(
+                        json!({ "requestId": id, "model": r["model"], "status": "pending",
+                                      "answer": null, "error": null, "createdAt": "0", "action": null }),
+                    );
+                }
+                Err(json!({ "code": "NoSuchRequest", "fields": { "requestId": id } }))
+            }
+            "forget" => {
+                let id = id();
+                e.answers.remove(&id);
+                e.forgotten.push(id);
+                Ok(Value::Null)
+            }
+            "setModelsFromUnit" => {
+                let models: Vec<String> = serde_json::from_value(args["models"].clone())
+                    .map_err(|err| bad(&err.to_string()))?;
+                e.model_sets.push(models.clone());
+                e.models = models;
+                Ok(Value::Null)
+            }
+            other => Err(json!({ "code": "UnknownMethod", "fields": { "method": other } })),
+        }
+    }
+
+    /// Answers every queued request with `model(request)` and tells Sylence,
+    /// as Private Inference does when an answer lands: the callback, then the
+    /// actions it starts. Their results.
+    pub fn land(
+        &self,
+        t: &mut TestApp,
+        model: impl Fn(&Value) -> Answer,
+    ) -> Vec<Result<Value, calimero_sdk::testing::Failure>> {
+        let landed: Vec<(String, String)> = {
+            let mut e = self.lock();
+            let queued = std::mem::take(&mut e.queued);
+            queued
+                .into_iter()
+                .map(|(id, request)| {
+                    let callback = request["callback"].as_str().unwrap_or_default().to_owned();
+                    let name = request["model"].as_str().unwrap_or_default().to_owned();
+                    e.answers.insert(id.clone(), (name, model(&request)));
+                    (id, callback)
+                })
+                .collect()
+        };
+        for (id, callback) in landed {
+            assert_eq!(callback, "aiAnswered", "Sylence names its callback");
+            t.deliver(INFERENCE, &callback, serde_json::json!({ "requestId": id }))
+                .unwrap_or_else(|e| panic!("callback {id}: {e:?}"));
+        }
+        t.run_started_actions()
+    }
+}
+
+fn bad(reason: &str) -> Value {
+    serde_json::json!({ "code": "BadMessage", "fields": { "reason": reason } })
+}
+
+/// The instructions of a chat request (its system message).
+pub fn instructions(request: &Value) -> &str {
+    request["messages"][0]["content"]
+        .as_str()
+        .unwrap_or_default()
+}
+
+/// The `AiFailed` events `account` was told.
+pub fn ai_failures(t: &TestApp, account: &str) -> Vec<Value> {
+    t.events_for(account)
+        .into_iter()
+        .filter(|(name, _)| name == "AiFailed")
+        .map(|(_, data)| data)
+        .collect()
+}

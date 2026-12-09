@@ -1,31 +1,28 @@
 /**
- * useIssues — data binding for the shared issue board (mero-react v4).
+ * useIssues: the active repository's board.
  *
- * The canonical Calimero pattern:
- *  - `useWorkspace()` resolves the shared context + executor identity.
- *  - the generated `IssueTrackerClient` wraps `mero.rpc.execute`.
- *  - `useSubscription([contextId])` re-fetches on every sync event, so issues,
- *    counts, and comments from other peers appear live with no polling.
- *
- * The board reads `issues` (server-filtered via list_issues) + `counts`
- * (get_status_counts), and every mutation refetches so the UI never lags.
+ * Reads go through `MeroIssueTrackerClient` (generated from logic/res/abi.json) (`listIssues` filtered on the
+ * node, `getStatusCounts` from the contract's maintained counts). Changes,
+ * teammates' and your own, arrive on the app's event stream (`client.events`),
+ * coalesced into one refetch; a write settles once the refetch its own event
+ * starts has landed, so it costs one read, not two. With no event within
+ * {@link ECHO_WAIT_MS} (the stream closed), the write refetches itself. v1 waited for a joined
+ * context's state to sync before its first read ("warming up"); an app on
+ * Calimero 1.0 is read from its log, so the first read answers.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useMero, useSubscription } from '@calimero-network/mero-react';
-import { useStreamReconnect } from './useStreamReconnect';
-import {
-  IssueTrackerClient,
-  IssueView,
-  CommentView,
-  IssueDetail,
-} from '../generated/IssueTrackerClient';
-import {
-  SYNC_COALESCE_MS,
-  WARMUP_RETRY_MS,
-  classifyReadError,
-} from '../utils/contextReadiness';
+import type { CalimeroClient } from '@calimero-network/mero-js';
+
+import { MeroIssueTrackerClient } from '../generated/client';
+import { toIssueDetail, toIssues, toStatusCounts, type CommentView, type IssueDetail, type IssueView } from '../tracker';
 
 export type { IssueView, CommentView, IssueDetail };
+
+/** How long a burst of events is gathered into one refetch. */
+export const EVENT_COALESCE_MS = 200;
+
+/** How long a write waits for its own event before it refetches without one. */
+export const ECHO_WAIT_MS = 1500;
 
 export interface IssueFilters {
   status: string;
@@ -34,9 +31,11 @@ export interface IssueFilters {
 }
 
 export interface UseIssuesArgs {
-  contextId: string | null;
-  executorPublicKey: string | null;
+  client: CalimeroClient;
+  /** The repository: an app instance id, or null when none is open. */
+  appId: string | null;
   filters: IssueFilters;
+  after?: () => void;
 }
 
 export interface UseIssuesReturn {
@@ -44,13 +43,6 @@ export interface UseIssuesReturn {
   counts: Record<string, number>;
   loading: boolean;
   error: Error | null;
-  /**
-   * The context exists but its state has not synced yet — a join in progress.
-   * NOT an error: callers should show "syncing", never a failure. It clears on
-   * the first successful read, or is promoted into `error` if it never does
-   * (see WARMUP_GRACE_MS).
-   */
-  warmingUp: boolean;
   ready: boolean;
   refresh: () => Promise<void>;
   createIssue: (
@@ -78,269 +70,148 @@ export interface UseIssuesReturn {
   deleteComment: (commentId: string) => Promise<void>;
 }
 
-export function useIssues({
-  contextId,
-  executorPublicKey,
-  filters,
-}: UseIssuesArgs): UseIssuesReturn {
-  const { mero } = useMero();
+/**
+ * Calls `onChange` (coalesced) for each event of `app` until the returned
+ * stop. The stream starts after `head()`, the log index the app is at: what is
+ * already committed is what the first read covers, not replayed.
+ */
+export function watchEvents(
+  client: Pick<CalimeroClient, 'events'>,
+  app: string,
+  onChange: () => void,
+  head: () => Promise<number>,
+): () => void {
+  const abort = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  void (async () => {
+    try {
+      const from = (await head()) + 1;
+      if (abort.signal.aborted) return;
+      for await (const _event of client.events(app, from, abort.signal)) {
+        clearTimeout(timer);
+        timer = setTimeout(onChange, EVENT_COALESCE_MS);
+      }
+    } catch {
+      // Stream closed (sign-out, repo left, network): the next write refetches.
+    }
+  })();
+  return () => {
+    clearTimeout(timer);
+    abort.abort();
+  };
+}
+
+export function useIssues({ client, appId, filters, after }: UseIssuesArgs): UseIssuesReturn {
   const [issues, setIssues] = useState<IssueView[]>([]);
   const [counts, setCounts] = useState<Record<string, number>>({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<Error | null>(null);
-  const [warmingUp, setWarmingUp] = useState(false);
 
-  // One read at a time. A join delivers a burst of sync events and the reads
-  // they trigger otherwise overlap, each racing the others to set state.
-  // `pendingRef` remembers that something changed while a read was in flight, so
-  // the burst costs one extra read rather than one per event.
-  const inFlightRef = useRef(false);
+  const runningRef = useRef<Promise<void> | null>(null);
   const pendingRef = useRef(false);
-  // When the context was FIRST seen un-initialised, so a warm-up that never
-  // finishes can be promoted to a real error instead of hiding forever.
-  const warmingSinceRef = useRef<number | null>(null);
+  /** Writes waiting for the refetch their own event starts ({@link write}). */
+  const echoRef = useRef(new Set<() => void>());
 
-  // Memoized typed client — null until the context + identity resolve.
-  const client = useMemo(
-    () =>
-      mero && contextId && executorPublicKey
-        ? new IssueTrackerClient(mero, contextId)
-        : null,
-    [mero, contextId, executorPublicKey],
+  const board: MeroIssueTrackerClient | null = useMemo(
+    () => (appId ? new MeroIssueTrackerClient(client, appId, { after }) : null),
+    [client, appId, after],
   );
 
   const { status, assignee, label } = filters;
 
-  const refresh = useCallback(async () => {
-    if (!client) return;
-    if (inFlightRef.current) {
-      // Coalesce: whatever prompted this will be covered by the re-run below.
-      pendingRef.current = true;
-      return;
-    }
-    inFlightRef.current = true;
+  const readOnce = useCallback(async () => {
+    if (!board) return;
     setLoading(true);
     try {
       const [list, statusCounts] = await Promise.all([
-        client.listIssues({
-          status: status || null,
-          assignee: assignee || null,
-          label: label || null,
-        }),
-        client.getStatusCounts(),
+        board
+          .listIssues({ status: status || null, assignee: assignee || null, label: label || null })
+          .then(toIssues),
+        board.getStatusCounts().then(toStatusCounts),
       ]);
       setIssues(list);
-      setCounts(
-        Object.fromEntries(statusCounts.map((c) => [c.status, c.count])),
-      );
+      setCounts(Object.fromEntries(statusCounts.map((c) => [c.status, c.count])));
       setError(null);
-      setWarmingUp(false);
-      warmingSinceRef.current = null;
     } catch (err) {
-      // The suppression rule itself lives in `utils/contextReadiness` as a pure
-      // function: a transient "still syncing" failure is withheld while a join
-      // is plausibly in progress, and promoted to a real error if it never
-      // clears. Everything else is reported at once, unchanged.
-      const outcome = classifyReadError(err, warmingSinceRef.current);
-      warmingSinceRef.current = outcome.warmingSince;
-      setWarmingUp(outcome.warmingUp);
-      setError(outcome.error);
+      setError(err instanceof Error ? err : new Error(String(err)));
     } finally {
-      inFlightRef.current = false;
       setLoading(false);
-      if (pendingRef.current) {
-        pendingRef.current = false;
-        void refreshRef.current();
-      }
     }
-  }, [client, status, assignee, label]);
+  }, [board, status, assignee, label]);
 
-  // Latest `refresh`, for the timers and the coalescing re-run above — both need
-  // to call it without being re-created (and re-scheduled) on every render.
-  const refreshRef = useRef(refresh);
-  refreshRef.current = refresh;
+  const readRef = useRef(readOnce);
+  readRef.current = readOnce;
+
+  /** One read at a time; asked during one, one more after it. Settles once the reads asked for have landed. */
+  const refresh = useCallback((): Promise<void> => {
+    if (runningRef.current) {
+      pendingRef.current = true;
+      return runningRef.current;
+    }
+    const run = (async () => {
+      try {
+        do {
+          pendingRef.current = false;
+          await readRef.current();
+        } while (pendingRef.current);
+      } finally {
+        runningRef.current = null;
+      }
+    })();
+    runningRef.current = run;
+    return run;
+  }, []);
+
+  useEffect(() => {
+    setIssues([]);
+    setCounts({});
+  }, [board]);
 
   useEffect(() => {
     void refresh();
-  }, [refresh]);
+  }, [readOnce, refresh]);
 
-  // Keep trying while the context is warming up. Sync events alone are not
-  // enough: the last one can arrive BEFORE the state is readable, and then
-  // nothing would ever ask again and the board would sit empty.
   useEffect(() => {
-    if (!warmingUp || !client) return;
-    const timer = setInterval(() => void refreshRef.current(), WARMUP_RETRY_MS);
-    return () => clearInterval(timer);
-  }, [warmingUp, client]);
+    if (!appId) return;
+    const head = async () => (await new MeroIssueTrackerClient(client, appId).raw.getStatusCounts()).index;
+    return watchEvents(
+      client,
+      appId,
+      () => {
+        const waiting = [...echoRef.current];
+        echoRef.current.clear();
+        void refresh().finally(() => waiting.forEach((done) => done()));
+      },
+      head,
+    );
+  }, [client, appId, refresh]);
 
-  // Live updates: re-fetch on any sync event for this context (local or remote).
-  //
-  // DEBOUNCED. A join replicates in a burst, and reading once per event meant
-  // ~20 reads against a context that was not ready — the cause of the toast
-  // storm rather than its symptom. One settled read answers the whole burst.
-  const coalesceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(
-    () => () => { if (coalesceRef.current) clearTimeout(coalesceRef.current); },
-    [],
-  );
-  useSubscription(contextId ? [contextId] : [], () => {
-    if (coalesceRef.current) clearTimeout(coalesceRef.current);
-    coalesceRef.current = setTimeout(() => {
-      coalesceRef.current = null;
-      void refreshRef.current();
-    }, SYNC_COALESCE_MS);
-  });
-  // …and after the stream reconnects: nothing replays what changed while it was down.
-  useStreamReconnect(() => { void refreshRef.current(); });
-
-  const createIssue = useCallback(
-    async (
-      title: string,
-      summary: string,
-      impact: string,
-      repro: string,
-      resolutionCriteria: string,
-      priority: string,
-      labels: string[],
-    ) => {
-      if (!client) return;
-      await client.createIssue({
-        title,
-        summary,
-        impact,
-        repro,
-        resolution_criteria: resolutionCriteria,
-        priority,
-        labels,
+  const write = useCallback(
+    async (op: (t: MeroIssueTrackerClient) => Promise<unknown>) => {
+      if (!board) return;
+      await op(board);
+      // The write's own event refetches; without one in time, refetch here.
+      await new Promise<void>((resolve) => {
+        const done = () => {
+          clearTimeout(timer);
+          resolve();
+        };
+        const timer = setTimeout(() => {
+          echoRef.current.delete(done);
+          void refresh().finally(resolve);
+        }, ECHO_WAIT_MS);
+        echoRef.current.add(done);
       });
-      await refresh();
     },
-    [client, refresh],
-  );
-
-  const setStatus = useCallback(
-    async (issueId: string, next: string) => {
-      if (!client) return;
-      await client.setStatus({ issue_id: issueId, status: next });
-      await refresh();
-    },
-    [client, refresh],
-  );
-
-  const setSummary = useCallback(
-    async (issueId: string, next: string) => {
-      if (!client) return;
-      await client.setSummary({ issue_id: issueId, summary: next });
-      await refresh();
-    },
-    [client, refresh],
-  );
-
-  const setImpact = useCallback(
-    async (issueId: string, next: string) => {
-      if (!client) return;
-      await client.setImpact({ issue_id: issueId, impact: next });
-      await refresh();
-    },
-    [client, refresh],
-  );
-
-  const setRepro = useCallback(
-    async (issueId: string, next: string) => {
-      if (!client) return;
-      await client.setRepro({ issue_id: issueId, repro: next });
-      await refresh();
-    },
-    [client, refresh],
-  );
-
-  const setResolutionCriteria = useCallback(
-    async (issueId: string, next: string) => {
-      if (!client) return;
-      await client.setResolutionCriteria({ issue_id: issueId, resolution_criteria: next });
-      await refresh();
-    },
-    [client, refresh],
-  );
-
-  const setPriority = useCallback(
-    async (issueId: string, next: string) => {
-      if (!client) return;
-      await client.setPriority({ issue_id: issueId, priority: next });
-      await refresh();
-    },
-    [client, refresh],
-  );
-
-  const setAssignee = useCallback(
-    async (issueId: string, next: string | null) => {
-      if (!client) return;
-      await client.setAssignee({ issue_id: issueId, assignee: next });
-      await refresh();
-    },
-    [client, refresh],
-  );
-
-  const addLabel = useCallback(
-    async (issueId: string, lbl: string) => {
-      if (!client) return;
-      await client.addLabel({ issue_id: issueId, label: lbl });
-      await refresh();
-    },
-    [client, refresh],
-  );
-
-  const removeLabel = useCallback(
-    async (issueId: string, lbl: string) => {
-      if (!client) return;
-      await client.removeLabel({ issue_id: issueId, label: lbl });
-      await refresh();
-    },
-    [client, refresh],
+    [board, refresh],
   );
 
   const getIssue = useCallback(
     async (issueId: string) => {
-      if (!client) throw new Error('Workspace not ready');
-      return client.getIssue({ issue_id: issueId });
+      if (!board) throw new Error('No repository is open');
+      return toIssueDetail(await board.getIssue({ issueId }));
     },
-    [client],
-  );
-
-  const deleteIssue = useCallback(
-    async (issueId: string) => {
-      if (!client) return;
-      await client.deleteIssue({ issue_id: issueId });
-      await refresh();
-    },
-    [client, refresh],
-  );
-
-  const addComment = useCallback(
-    async (issueId: string, body: string) => {
-      if (!client) return;
-      await client.addComment({ issue_id: issueId, body });
-      await refresh();
-    },
-    [client, refresh],
-  );
-
-  const editComment = useCallback(
-    async (commentId: string, newBody: string) => {
-      if (!client) return;
-      await client.editComment({ comment_id: commentId, new_body: newBody });
-      await refresh();
-    },
-    [client, refresh],
-  );
-
-  const deleteComment = useCallback(
-    async (commentId: string) => {
-      if (!client) return;
-      await client.deleteComment({ comment_id: commentId });
-      await refresh();
-    },
-    [client, refresh],
+    [board],
   );
 
   return {
@@ -348,23 +219,24 @@ export function useIssues({
     counts,
     loading,
     error,
-    warmingUp,
-    ready: client !== null,
+    ready: board !== null,
     refresh,
-    createIssue,
-    setStatus,
-    setSummary,
-    setImpact,
-    setRepro,
-    setResolutionCriteria,
-    setPriority,
-    setAssignee,
-    addLabel,
-    removeLabel,
+    createIssue: (title, summary, impact, repro, resolutionCriteria, priority, labels) =>
+      write((t) => t.createIssue({ title, summary, impact, repro, resolutionCriteria, priority, labels })),
+    setStatus: (id, next) => write((t) => t.setStatus({ issueId: id, status: next })),
+    setSummary: (id, next) => write((t) => t.setSummary({ issueId: id, summary: next })),
+    setImpact: (id, next) => write((t) => t.setImpact({ issueId: id, impact: next })),
+    setRepro: (id, next) => write((t) => t.setRepro({ issueId: id, repro: next })),
+    setResolutionCriteria: (id, next) =>
+      write((t) => t.setResolutionCriteria({ issueId: id, resolutionCriteria: next })),
+    setPriority: (id, next) => write((t) => t.setPriority({ issueId: id, priority: next })),
+    setAssignee: (id, next) => write((t) => t.setAssignee({ issueId: id, assignee: next })),
+    addLabel: (id, l) => write((t) => t.addLabel({ issueId: id, label: l })),
+    removeLabel: (id, l) => write((t) => t.removeLabel({ issueId: id, label: l })),
     getIssue,
-    deleteIssue,
-    addComment,
-    editComment,
-    deleteComment,
+    deleteIssue: (id) => write((t) => t.deleteIssue({ issueId: id })),
+    addComment: (id, body) => write((t) => t.addComment({ issueId: id, body })),
+    editComment: (id, body) => write((t) => t.editComment({ commentId: id, newBody: body })),
+    deleteComment: (id) => write((t) => t.deleteComment({ commentId: id })),
   };
 }

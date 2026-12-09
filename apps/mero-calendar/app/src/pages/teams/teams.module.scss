@@ -183,49 +183,6 @@
 .dropdownDanger { color: var(--danger); }
 .dropdownDanger:hover { background: var(--danger-soft); }
 
-.inviteBox {
-  position: absolute;
-  top: 50px;
-  right: 8px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  max-width: calc(100vw - 32px);
-  padding: 8px;
-  background: var(--glass-surface-solid);
-  border: 1px solid var(--glass-edge);
-  border-radius: 16px;
-  box-shadow: var(--glass-shadow-float);
-  z-index: 110;
-}
-.inviteCode {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-size: 11.5px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  color: var(--text-dim);
-  background: var(--bg-3);
-  padding: 8px 10px;
-  border-radius: 10px;
-  white-space: nowrap;
-}
-
-// Joining is the other way in, so it is its own frosted panel.
-.joinSection {
-  max-width: 600px;
-  padding: 22px;
-  border-radius: var(--radius-lg);
-  background: var(--glass-surface);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
-  border: 1px solid var(--glass-edge);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), var(--glass-shadow);
-}
-.joinLabel { font-size: 15px; font-weight: 700; color: var(--text); margin: 0 0 14px; }
-.joinRow { display: flex; gap: 8px; }
-.joinError { font-size: 12.5px; color: var(--danger); margin: 10px 0 0; }
-
 @media (max-width: 640px) {
   .header { margin: 10px 10px 0; padding: 0 8px 0 10px; height: 58px; }
   .logo { font-size: 16px; }
@@ -235,7 +192,6 @@
   // In a column, `flex: 1` makes the field's basis 0 and squeezes its height.
   .createInput { flex: none; }
   .createRow button { width: 100%; }
-  .joinRow { flex-direction: column; }
   .grid { grid-template-columns: 1fr 1fr; gap: 12px; }
   .card { min-height: 132px; padding: 16px; }
 }
@@ -368,6 +324,7 @@
 
 .memberRow {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 11px;
   padding: 10px 12px;
@@ -430,6 +387,13 @@
   font-family: inherit;
   font-size: 12.5px;
   cursor: pointer;
+}
+/* The read-only role, for anyone who cannot change it. */
+span.memberRole {
+  display: inline-flex;
+  align-items: center;
+  cursor: default;
+  color: var(--text-2, var(--text));
 }
 .memberRole:disabled {
   opacity: 0.5;

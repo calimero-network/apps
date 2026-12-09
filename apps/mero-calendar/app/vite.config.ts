@@ -1,14 +1,11 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
-import { nodePolyfills } from "vite-plugin-node-polyfills";
+import { installableApp } from "@calimero-apps/install/vite";
 
-// Mero Calendar — served at the web root (no GitHub-Pages `/plantr/` base).
-// node polyfills are kept because the calimero/mero stack reaches for a few
-// node globals (Buffer, process) during bundling.
+// Relative, so the same build runs at / and under the path the cluster serves
+// the bundle's frontend from. `pnpm dev:local mero-calendar` runs this on
+// http://localhost:5173, the origin `merod local` trusts passkeys from.
 export default defineConfig({
-  server: {
-    port: 5174,
-    strictPort: false,
-  },
-  plugins: [nodePolyfills(), react()],
+  base: "./",
+  plugins: [installableApp({ cacheId: "mero-calendar" }), react()],
 });

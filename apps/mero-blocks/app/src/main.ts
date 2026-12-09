@@ -15,57 +15,42 @@ import { generateWorld, spawnPoint } from "./engine/terrain";
 import { WorldStore, WORLD_CX, WORLD_CY, WORLD_CZ, chunkKey } from "./engine/world";
 import { arrowLook, pointerLockAvailable } from "./input/look";
 import { WheelSteps } from "./input/wheel";
-import { inviteLink } from "./net/inviteLink";
-import { primeInvitationCapture as primeInviteCapture } from "@calimero-apps/invite";
-import { completeAccountEnrolment, isReturningFromWallet } from "./net/account";
-import { createWorldInvite, ownedContextIdentity } from "./net/admin";
-import { GameClient, type WorldMeta } from "./net/client";
-import {
-  adoptAccountSession,
-  captureSessionFromHash,
-  clearWorld,
-  getSession,
-  hasConnection,
-  sessionKind,
-} from "./net/session";
+import { playerId, type WorldMeta } from "./net/blocks";
+import { GameClient } from "./net/client";
+import { worldPresence } from "./net/presence";
+import { followInstanceRelease } from "@calimero-apps/connect";
+import { connect, defaultDeps, deviceLabel, type SignedIn } from "./net/session";
 import { RemotePlayer, SyncEngine, Transform } from "./net/sync";
+import { knownName } from "./net/playerName";
+import { basename, forgetWorld, invites, migrateStoredInvite } from "./net/worlds";
 import { GameRenderer } from "./renderer";
 import { loadWorld, saveWorld } from "./state/persistence";
 import { Hud } from "./ui/hud";
-import { CloudReturn, Landing, LaunchChoice } from "./ui/landing";
+import { Landing } from "./ui/landing";
+import { startUnlessConsentReturn } from "./ui/createWorld";
 import { showLandingOnce } from "./pages/landing/mount";
+import { mountInviteWorld } from "./ui/inviteDialogs";
 import { PauseMenu, WorldMap } from "./ui/overlays";
+import { registerServiceWorker } from "@calimero-apps/install";
+
+// Installable as an app (Chrome, Edge); not in dev and not on a node.
+registerServiceWorker();
 
 // ── Inbound invite links ──────────────────────────────────────────────────────
 //
-// Primed before anything else runs: the launcher opens this app by appending
-// `?invitation=…` to its own frontend URL, and the landing flow rewrites the URL
-// as it goes. Capture is durable, so an invite that arrives before a node is
-// connected survives the web-login redirect and is replayed once the world
-// picker can act on it. Until now this app built shareable links but never read
-// one back, so opening one dropped the recipient on the landing page with the
-// code stuck in the address bar.
-primeInviteCapture("mero-blocks");
+// Taken off the address bar before anything renders: a person opening a link
+// is usually not signed in yet, and the token must survive the passkey
+// sign-up. Once signed in, the launcher asks before redeeming it (ui/landing.ts).
+// An invite an older build stored under its own keys moves over.
+invites.capture(window.location, { basename: basename() });
+migrateStoredInvite(invites);
 
 const REACH = 6;
 const EDIT_REPEAT_MS = 250;
 const SAVE_MS = 5000;
+/** How often a join that failed (the cluster briefly unavailable) is tried again (see `SyncEngine.connect`). */
+const CONNECT_RETRY_MS = 2000;
 const RELIGHT_FULL_THRESHOLD = 8;
-const WORLD_READY_MS = 60_000;
-const MEMBERSHIP_CHECK_MS = 8_000;
-
-async function fetchWorldMetaWhenReady(client: GameClient): Promise<WorldMeta> {
-  const deadline = Date.now() + WORLD_READY_MS;
-  for (;;) {
-    try {
-      return await client.fetchWorldMeta();
-    } catch (err) {
-      const text = err instanceof Error ? err.message : String(err);
-      if (!/"type"\s*:\s*"(Uninitialized|GroupKeyPending)"/i.test(text) || Date.now() >= deadline) throw err;
-      await new Promise((r) => setTimeout(r, 1_000));
-    }
-  }
-}
 
 interface RemoteAvatar {
   cur: { x: number; y: number; z: number; yaw: number };
@@ -75,87 +60,60 @@ interface RemoteAvatar {
 }
 
 async function boot(): Promise<void> {
-  const captured = captureSessionFromHash();
-
-  // Back from the wallet (the Cloud tab's enrolment redirect): finish the
-  // enrolment, find the account's relay, and switch this tab onto the account
-  // session. Its hash (`credential`/`account`/`device`, or `error`) is not a
-  // node-login hash, so `captured` above is "none" on this path. A refusal is
-  // not fatal — it is said on the dialog's Cloud tab, which reopens for it.
-  let cloud: CloudReturn | undefined;
-  if (isReturningFromWallet()) {
-    try {
-      const outcome = await completeAccountEnrolment();
-      if (outcome) {
-        adoptAccountSession();
-        cloud = { note: outcome.note, open: false };
-      }
-    } catch (err) {
-      cloud = { note: err instanceof Error ? err.message : String(err), open: true };
-    }
-  }
-
   const app = document.getElementById("app")!;
   const canvas = document.createElement("canvas");
   canvas.dataset.testid = "game-canvas";
   app.appendChild(canvas);
   const hud = new Hud(app);
 
-  const defaults = { name: localStorage.getItem("mb-name") ?? "Player", seed: 1337 };
+  // The name a world asks for is its org's (net/playerName.ts); this one only
+  // prefills the create-world dialog and the new-account name.
+  const defaults = { name: knownName(), seed: 1337 };
 
-  // A stored world is a CLAIM, not a fact. `contextId` survives in
-  // localStorage across a node reset, a reinstall, or a login on another
-  // device — and in every one of those cases this node holds no identity for
-  // it. Entering anyway is what produced
-  //   Could not reach the shared world (rpc world_meta: No owned identity
-  //   found for this context)
-  // as a dead end on open. Ask the node first; if it owns nothing there, drop
-  // the world (keeping the login) and fall through to the picker, which is
-  // already the right screen for "you are not in a world yet".
-  await dropWorldIfNotOurs();
+  // Local `merod local` nodes under `vite`, a Calimero Cloud cluster in a
+  // production build; a stored session is restored here.
+  const phase = await connect(defaultDeps);
 
-  // Desktop SSO auto-enter: a full hash (tokens + context) means the desktop
-  // already authenticated us — zero clicks, straight into the shared world.
-  let choice: LaunchChoice;
-  if (captured === "full" && hasConnection()) {
-    choice = { name: defaults.name };
-  } else {
-    // The marketing landing page sits in front of the launcher. It skips
-    // itself for an ?invitation= link and after the first view in a session,
-    // and it is deliberately NOT on the desktop-SSO branch above, which is
-    // zero-click by design.
-    // The unified landing page first. If it actually showed, the launcher drops
-    // its own logo/title/pitch and opens on the world picker — join a world or
-    // create one — rather than making the visitor read a second landing page.
-    const sawLanding = await showLandingOnce();
-    choice = await new Landing(app).show(defaults, { chromeless: sawLanding, cloud });
-  }
-  localStorage.setItem("mb-name", choice.name);
+  // The marketing landing page sits in front of the launcher. It skips itself
+  // for an invite link and after the first view in a session. If it actually
+  // showed, the launcher drops its own logo/title/pitch and opens on the play
+  // card rather than making the visitor read a second landing page.
+  const sawLanding = await showLandingOnce();
+  const choice = await new Landing(app).show(phase, defaults, { chromeless: sawLanding });
 
   // ---- world + net bootstrap -----------------------------------------
-  // The landing only resolves once a node + world are connected; there is no
+  // The landing only resolves once signed in with a world chosen; there is no
   // offline mode, so an unreachable world is a hard stop, not a fallback.
-  const session = getSession();
-  if (!hasConnection() || !session.contextId) {
-    showFatal(app, "Lost the node connection — go back and connect again.");
-    return;
-  }
-  const worldId = session.contextId;
-
-  const client = new GameClient();
+  const session: SignedIn = choice.session;
+  const worldId = choice.world.appId;
+  // A world is an app instance, served the frontend of the release it runs:
+  // another release's page moves there (`/app/{world}/`) before playing.
+  if (await followInstanceRelease({ client: session.client, app: worldId })) return;
+  const device = deviceLabel();
+  const client = new GameClient(session.client, worldId, device, {
+    after: () => session.sessions.sync(session.client),
+    onSignedOut: () => {
+      session.sessions.clear();
+      hud.toast("Signed out — reload to sign in again");
+    },
+  });
   let seed: number;
   let createdAt = Math.floor(Date.now() / 1000);
+  let readIndex = 0;
+  let myId: string | null = null;
   try {
-    const meta = await fetchWorldMetaWhenReady(client);
+    const read = await client.api.worldMeta();
+    const meta: WorldMeta = read.meta;
     seed = meta.seed;
     createdAt = meta.createdAt || createdAt;
+    readIndex = read.index;
+    // "Me" as the contract sees it: the caller's account plus this device.
+    myId = playerId(await client.api.myAccount(), device);
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
-    // Forget the world before offering the way out. "Back to title" reloads,
-    // and a reload with this contextId still stored walks straight back into
-    // the same failure — the loop that made this unrecoverable without
-    // clearing site data by hand.
-    clearWorld();
+    // Forget the world before offering the way out, or "Back to title"
+    // would walk straight back into the same failure.
+    forgetWorld(session.target, session.accountId);
     showFatal(app, `Could not reach the shared world (${reason}).`);
     return;
   }
@@ -202,7 +160,6 @@ async function boot(): Promise<void> {
 
   // ---- networking ------------------------------------------------------
   let sync: SyncEngine | null = null;
-  let myId: string | null = null;
   const remotes = new Map<string, RemoteAvatar>();
 
   const onPlayers = (players: RemotePlayer[]) => {
@@ -229,8 +186,9 @@ async function boot(): Promise<void> {
     hud.setPlayers(choice.name, players.map((p) => ({ name: p.name })));
   };
 
-  myId = await client.resolveIdentity();
-  sync = new SyncEngine(client.exec, world, () => myId, {
+  // Positions over the world's presence channel: walking is not a contract call.
+  const api = { ...client.api, presence: worldPresence(session.client, worldId) };
+  sync = new SyncEngine(api, world, () => myId, {
     onPlayers,
     onToast: (msg) => hud.toast(msg),
     onRemoteEdits: () => {
@@ -238,30 +196,38 @@ async function boot(): Promise<void> {
     },
   });
   client.subscribe(
+    readIndex + 1,
     (ev) => sync?.handleEvent(ev),
     // Back from a dropped stream: pull the world and roster again, push
     // anything still pending — the same reconcile as joining.
     () => { void sync?.reconcile().catch(() => {}); },
   );
-  try {
-    await sync.join(choice.name);
-    await sync.reconcile();
-    hud.toast("Connected to shared world");
-  } catch {
-    hud.toast("Sync failed — edits will retry in the background");
-  }
-  // e.g. the cloud declined to host a world an account just created (HA):
-  // playable, but worth knowing before inviting anyone
+  // Joined and read, retrying while the cluster does not answer. Not awaited:
+  // the game runs meanwhile, and its edits queue until the join goes through.
+  void sync.connect(choice.name, CONNECT_RETRY_MS).then((connected) => {
+    if (connected) hud.toast("Connected to shared world");
+  });
   if (choice.notice) hud.toast(choice.notice);
 
   // ---- overlays (Esc/O = game menu, M = map — trackpad-friendly) --------
+  const inviteDialog = choice.world.org
+    ? mountInviteWorld(
+        session.client,
+        defaultDeps.passkey(),
+        choice.world.org,
+        worldId,
+        () => session.sessions.sync(session.client),
+        choice.name,
+      )
+    : null;
   const options = new PauseMenu(app, {
     onLeave: () => {
       save();
       void sync?.leave();
       window.location.reload(); // back to the landing/launcher
     },
-    onInvite: async () => inviteLink(await createWorldInvite()),
+    // An org invite for the world, through the shared dialog.
+    ...(inviteDialog ? { onInvite: () => inviteDialog.open() } : {}),
     onFovChange: (fov) => renderer.setFov(fov),
   });
   renderer.setFov(options.getFov()); // restore the player's FOV choice
@@ -506,6 +472,7 @@ async function boot(): Promise<void> {
   window.addEventListener("beforeunload", () => {
     save();
     void sync?.leave();
+    client.close();
   });
 
   // ---- frame/tick loop ---------------------------------------------------
@@ -641,33 +608,6 @@ async function boot(): Promise<void> {
 }
 
 /** Online-only dead end: the world is unreachable — say why, offer the title screen. */
-/**
- * Drop the stored world unless the node owns an identity for its context.
- *
- * A node that cannot answer (offline, mid-restart) is NOT evidence the world
- * is stale, so that case keeps the session: the connection check downstream
- * reports it, and a player on a flaky network does not silently lose their
- * world.
- */
-async function dropWorldIfNotOurs(): Promise<void> {
-  const { contextId, nodeUrl } = getSession();
-  if (!contextId) return;
-  if (sessionKind() === "node" && !nodeUrl) return;
-  let owned: string;
-  try {
-    // Bounded: an account's first read waits for its relay's node key, which
-    // mero-js keeps retrying while the relay is unreachable. That is right for
-    // a session, wrong for a boot check — the landing page must still appear.
-    owned = await Promise.race([
-      ownedContextIdentity(contextId),
-      new Promise<never>((_, reject) => setTimeout(() => reject(new Error("timeout")), MEMBERSHIP_CHECK_MS)),
-    ]);
-  } catch {
-    return; // node/relay unreachable — not the same thing as not a member
-  }
-  if (!owned) clearWorld();
-}
-
 function showFatal(app: HTMLElement, message: string): void {
   const el = document.createElement("div");
   el.dataset.testid = "fatal-error";
@@ -690,4 +630,6 @@ function showFatal(app: HTMLElement, message: string): void {
   app.appendChild(el);
 }
 
-void boot();
+startUnlessConsentReturn(() => {
+  void boot();
+});

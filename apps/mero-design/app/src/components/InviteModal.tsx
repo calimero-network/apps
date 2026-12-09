@@ -1,116 +1,41 @@
-import { useEffect, useRef, useState } from "react";
-import { createNamespaceInvitation } from "../api/rpc";
-import { useToast } from "../contexts/ToastContext";
-import { extractErrorMessage } from "../utils/errorMessage";
-import { encodeInvitationObject, invitationLink } from "../utils/invitation";
-import { truncateMiddle } from "../utils/format";
-import { getStoredTeamName } from "../utils/teamName";
-import styles from "./InviteModal.module.css";
+import { appOnlyInviteNote } from "@calimero-apps/connect";
+import { InviteDialog } from "@calimero-network/mero-react";
+import { getApi } from "../api/client";
+import { PRODUCT_NAME } from "../api/rpc";
+import { inviteLinkBase } from "../utils/inviteLink";
+
+const SUBTITLE = "Choose what the people you invite can do in this team.";
 
 interface Props {
   teamId: string;
+  /** The team's name, for the title. */
+  teamName: string;
+  /** The app team the invite names; empty for an org-wide invite (`teamInviteTeams`). */
+  teams?: string[];
+  /** The invite gives Hyperfeed Design only (an org that keeps its apps apart). */
+  appOnly?: boolean;
+  open: boolean;
   onClose: () => void;
 }
 
-export default function InviteModal({ teamId, onClose }: Props) {
-  const { showToast } = useToast();
-  const [invitation, setInvitation] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [copying, setCopying] = useState(false);
-  const [error, setError] = useState("");
-  const resetRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => () => {
-    if (resetRef.current) clearTimeout(resetRef.current);
-  }, []);
-
-  async function generate() {
-    setError("");
-    setLoading(true);
-    try {
-      const data = await createNamespaceInvitation(teamId);
-      if (data) {
-        // Embed the team name so the joiner doesn't render a raw ID (see teamName.ts).
-        const teamName = getStoredTeamName(teamId);
-        const payload = teamName ? { ...data, __teamName: teamName } : data;
-        setInvitation(encodeInvitationObject(payload));
-      }
-    } catch (err) {
-      const msg = extractErrorMessage(err, "Failed to generate invitation. Check node connection.");
-      setError(msg);
-      showToast(msg);
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function copy() {
-    if (!invitation || copying) return;
-    // Share the link, not the bare token: it opens the desktop app where
-    // installed and the published web build otherwise, and the join box still
-    // accepts either form.
-    await navigator.clipboard.writeText(invitationLink(invitation));
-    showToast("Invitation link copied to clipboard.", "success");
-    // Brief loader, then reset to the "generate" state so each share is fresh.
-    setCopying(true);
-    if (resetRef.current) clearTimeout(resetRef.current);
-    resetRef.current = setTimeout(() => {
-      setCopying(false);
-      setInvitation("");
-    }, 5000);
-  }
-
+/**
+ * Invite people to the team through the shared dialog: the node's consent page
+ * approves the invite, and the link names the team so someone already in it is
+ * not offered Join. Mounted once by the shell, which toggles `open`.
+ */
+export default function InviteModal({ teamId, teamName, teams, appOnly, open, onClose }: Props) {
+  const { client, passkey } = getApi();
   return (
-    <div className={styles.overlay} onClick={onClose} data-testid="invite-modal-overlay">
-      <div
-        className={styles.modal}
-        onClick={(e) => e.stopPropagation()}
-        data-testid="invite-modal"
-      >
-        <div className={styles.header}>
-          <h2 className={styles.title}>Invite to team</h2>
-          <button className={styles.close} onClick={onClose}>✕</button>
-        </div>
-
-        <p className={styles.desc}>
-          Generate an invitation link and share it with your teammate. Opening it
-          launches the desktop app where installed, and the web build otherwise —
-          or they can paste it into their node to join this team.
-        </p>
-
-        {invitation ? (
-          copying ? (
-            <div className={styles.tokenBox} data-testid="invite-copying">
-              <span className={styles.spinner} aria-hidden="true" />
-              <span className={styles.copiedMsg}>Copied! Resetting invitation…</span>
-            </div>
-          ) : (
-            <div className={styles.tokenBox}>
-              <code
-                className={styles.token}
-                data-testid="invite-token"
-                title={invitationLink(invitation)}
-              >
-                {truncateMiddle(invitationLink(invitation), 28, 10)}
-              </code>
-              <button className={styles.copyBtn} onClick={copy} data-testid="copy-invite">
-                Copy
-              </button>
-            </div>
-          )
-        ) : (
-          <button
-            className={styles.generateBtn}
-            onClick={generate}
-            disabled={loading}
-            data-testid="generate-invite"
-          >
-            {loading ? "Generating…" : "Generate invitation"}
-          </button>
-        )}
-
-        {error && <p className={styles.error}>{error}</p>}
-      </div>
-    </div>
+    <InviteDialog
+      client={client}
+      passkey={passkey()}
+      open={open}
+      onClose={onClose}
+      org={teamId}
+      teams={teams}
+      appName={PRODUCT_NAME}
+      labels={{ noun: "team", title: `Invite to ${teamName}`, subtitle: SUBTITLE, note: appOnly ? appOnlyInviteNote(PRODUCT_NAME) : undefined }}
+      linkBase={inviteLinkBase(teamId)}
+    />
   );
 }

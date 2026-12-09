@@ -1,38 +1,40 @@
 /**
  * useSpreadsheet — live data hook for the mero-sheets spreadsheet app.
  *
- * Wire pass: replaces the shell stubs with real SpreadsheetClient calls and
- * wires useSubscription for live CRDT sync across peers.
+ * Reads and writes the open workbook (an app instance) through the typed
+ * generated client (`api/spreadsheet/workbook`), and follows its events (`useAppEvents`) so everyone's
+ * changes show live.
  *
  * Pattern:
- *  - useMemo creates the typed client when mero + contextId + executorPublicKey resolve.
+ *  - useMemo creates the typed client once signed in with a workbook open.
  *  - refresh() fetches the whole workbook (get_all_cells) into a warm snapshot, then
  *    derives the active sheet's computed cells locally via the WASM recalc engine.
- *  - useSubscription re-reads what each context event changed (local + remote peers;
- *    see spreadsheet/events.ts), which reconciles the warm snapshot and retires
- *    confirmed overlay entries. Presence frames never trigger a read.
+ *  - useAppEvents re-reads what each app event changed (this user's and everyone
+ *    else's; see spreadsheet/events.ts), which reconciles the warm snapshot and
+ *    retires confirmed overlay entries.
  *  - Cell writes (setCell/clearCell/setCellFormat/applyCellOps) paint optimistically
  *    through the pending overlay and rely on the subscription refresh to reconcile —
- *    they do NOT call refresh() directly. Sheet-level ops (initProject/createSheet/
- *    renameSheet/deleteSheet) still call refresh() directly after the write.
+ *    they do NOT call refresh() directly. initProject/createSheet still call refresh()
+ *    after the write (the caller opens the new sheet); renameSheet/deleteSheet rely on
+ *    their events too, and refresh only while the stream is down.
  *  - The node stores cells by row and column id, and formulas with references by
  *    id (see logic/crates/recalc/src/layout.rs). This hook is the boundary: callers
  *    see positions and formulas as typed, and it places cells and converts
  *    formulas through the engine, which holds every sheet's layout.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useMero, useSubscription } from '@calimero-network/mero-react';
-import { useStreamReconnect } from './useStreamReconnect';
-import { SpreadsheetClient } from '../api/spreadsheet/SpreadsheetClient';
+import { accessLost, useAppEvents } from './useAppEvents';
+import { useMaybeSignedIn } from '../sessionContext';
+import { read, u64, workbook } from '../api/spreadsheet/workbook';
 import type {
   Sheet, FunctionDef, Member, Project, NamedRange, SheetLayout, ActivityEntry, Comment,
   NotedCell, NoteChange, Protection, SheetView, CellStyle, Rule, RuleInput, Chart, Attachment, Publication,
-} from '../api/spreadsheet/SpreadsheetClient';
-import type { AxisOp as AxisOpWire, CellOp as CellOpWire } from '../api/spreadsheet/SpreadsheetClient';
+} from '../api/spreadsheet/types';
+import type { AxisOp as AxisOpWire, CellOp as CellOpWire } from '../api/spreadsheet/types';
 import { chunkOps, MAX_OPS_PER_APPLY, type CellOp } from '../spreadsheet/ops';
 import { alertsIn, isNoop, mentionsIn, mergePlans, planFor, type Alert, type Mention, type RefreshPlan } from '../spreadsheet/events';
 import type { NoteOp, Span } from '../spreadsheet/notes';
-import { syncInfoFrom, type SyncInfo } from '../spreadsheet/sync';
+import type { SyncInfo } from '../spreadsheet/sync';
 import { newAxisId, positionOf, positionsBetween, type AxisEntry } from '../spreadsheet/axis';
 import { applicable, invert, pushBounded, type CellState, type UndoEntry } from '../spreadsheet/undo';
 import { rangeRef, type Rect } from '../spreadsheet/refs';
@@ -71,14 +73,28 @@ type IdOp =
 /** How long events are gathered before one round of reads. */
 const EVENT_COALESCE_MS = 60;
 
+/** The largest file a cell takes (the contract's `MAX_ATTACHMENT_BYTES`). */
+export const MAX_ATTACHMENT_BYTES = 50 * 1024 * 1024;
+/** The most one call body carries: an attachment is sent in parts this size. */
+export const ATTACHMENT_PART_BYTES = 16 * 1024 * 1024;
+
+/** The parts `file` is sent in (`attachmentPart`), in order. */
+export function attachmentParts(file: Blob): Blob[] {
+  if (file.size > MAX_ATTACHMENT_BYTES) throw new Error('A file can be up to 50 MB.');
+  if (file.size === 0) throw new Error('This file is empty.');
+  const parts: Blob[] = [];
+  for (let at = 0; at < file.size; at += ATTACHMENT_PART_BYTES) parts.push(file.slice(at, at + ATTACHMENT_PART_BYTES));
+  return parts;
+}
+
 // Re-export domain types so components import from one place
 export type { Sheet, FunctionDef, Member, Project, NamedRange, ActivityEntry, Comment, NotedCell, Protection, Rule, RuleInput, Chart, Attachment, Publication };
 
 // ── Hook interfaces ──────────────────────────────────────────────────────────
 
 export interface UseSpreadsheetArgs {
+  /** The open workbook: an app instance id. */
   contextId: string | null;
-  executorPublicKey: string | null;
   /** The sheet currently displayed — refresh() fetches only this sheet's cells. */
   activeSheetId: string | null;
 }
@@ -99,12 +115,8 @@ export interface UseSpreadsheetReturn {
    */
   project: Project | null;
   /**
-   * The id THIS node writes under, straight from the contract (`whoami`).
-   *
-   * Asked rather than inferred: a member id is a DEVICE key and
-   * `executorPublicKey` is a CONTEXT identity. Both are 64 hex, so comparing
-   * them type-checks and is false forever — which showed the local user as a
-   * stranger in their own spreadsheet.
+   * The id this account is known by in the workbook, straight from the
+   * contract (`whoami`): its account id.
    */
   selfId: string | null;
   /** True once `members` has been fetched at least once for this context. */
@@ -115,7 +127,7 @@ export interface UseSpreadsheetReturn {
   /** True while ≥1 state-changing mutation is in flight (serialization queue non-empty). */
   mutating: boolean;
   error: Error | null;
-  /** True when contextId + executorPublicKey are resolved and client is ready. */
+  /** True when signed in with a workbook open, and the client is ready. */
   ready: boolean;
   // Project init (called once by the workspace creator after bootstrap)
   initProject: (name: string) => Promise<void>;
@@ -152,7 +164,7 @@ export interface UseSpreadsheetReturn {
   loadNote: (sheetId: string, rowId: string, colId: string) => Promise<Span[]>;
   /** One note edit: text and formatting, as a delta. */
   editNote: (sheetId: string, rowId: string, colId: string, ops: NoteOp[]) => Promise<void>;
-  /** This node's private sheets: seen by nobody else, and able to read the shared ones. */
+  /** This account's private sheets: listed to nobody else, and able to read the shared ones. */
   privateSheets: Sheet[];
   createPrivateSheet: (name: string) => Promise<string | null>;
   renamePrivateSheet: (sheetId: string, name: string) => Promise<void>;
@@ -178,20 +190,23 @@ export interface UseSpreadsheetReturn {
   unpublish: (id: string) => Promise<void>;
   /** Remove a linked sheet here (later pushes of it are ignored). */
   unlink: (sheetId: string) => Promise<void>;
-  /** The node's latest sync status for this workbook (null until it reports). */
+  /** Always null on Calimero 1.0: one log orders every write, so there is no peer sync to report. */
   sync: SyncInfo | null;
-  /** Whether the node's event stream is up. */
+  /** Whether the workbook's event stream is up. */
   connected: boolean;
+  /** The node no longer lets this account reach the workbook: close it. */
+  lost: boolean;
   /** Alerts that name this user, newest last, until dismissed. */
   alerts: Alert[];
   dismissAlert: (index: number) => void;
   /** Files attached to cells. */
   attachments: Attachment[];
-  /** Upload a file as a blob for this workbook and attach it to a cell. */
+  /** Upload a file as a blob of this workbook (app instance) and attach it to a cell. */
   attachFile: (sheetId: string, row: number, col: number, file: File) => Promise<void>;
   removeAttachment: (id: string) => Promise<void>;
-  /** An attachment's bytes, fetched from the network if this node lacks them. */
-  fetchAttachment: (blobId: string) => Promise<ArrayBuffer>;
+  /** An attachment's bytes, from the workbook's blobs. */
+  /** The bytes of attachment `id`. */
+  fetchAttachment: (id: string) => Promise<ArrayBuffer>;
   /** Charts, shared. */
   charts: Chart[];
   addChart: (sheetId: string, rect: Rect, kind: 'bar' | 'line', title: string) => Promise<void>;
@@ -241,10 +256,11 @@ export interface UseSpreadsheetReturn {
 
 export function useSpreadsheet({
   contextId,
-  executorPublicKey,
   activeSheetId,
 }: UseSpreadsheetArgs): UseSpreadsheetReturn {
-  const { mero } = useMero();
+  const signedIn = useMaybeSignedIn();
+  const calimero = signedIn?.client ?? null;
+  const after = signedIn?.after;
   const [sheets, setSheets] = useState<Sheet[]>([]);
   const [cells, setCells] = useState<Cell[]>([]);
   const [functions, setFunctions] = useState<FunctionDef[]>([]);
@@ -277,18 +293,8 @@ export function useSpreadsheet({
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [publications, setPublications] = useState<Publication[]>([]);
   const [alerts, setAlerts] = useState<Alert[]>([]);
-  const [sync, setSync] = useState<SyncInfo | null>(null);
-  const [connected, setConnected] = useState(true);
-  // The stream drops and returns with the node: track it for the status bar.
-  useEffect(() => {
-    const sse = mero?.events;
-    if (!sse) return;
-    const up = () => setConnected(true);
-    const down = () => setConnected(false);
-    sse.on('connect', up);
-    sse.on('error', down);
-    return () => { sse.off('connect', up); sse.off('error', down); };
-  }, [mero]);
+  // No peer-sync phases on 1.0: one log orders every write.
+  const sync: SyncInfo | null = null;
   // Why the node last refused a write, until dismissed.
   const [writeError, setWriteError] = useState<unknown>(null);
   // Bumps whenever rows or columns move, for anything that maps ids to positions.
@@ -306,14 +312,13 @@ export function useSpreadsheet({
     void initEngine().then(() => setEngineTick((t) => t + 1));
   }, []);
 
-  // Memoized typed client — null until mero + context + identity all resolve.
-  const client = useMemo(
-    () =>
-      mero && contextId && executorPublicKey
-        ? new SpreadsheetClient(mero, contextId)
-        : null,
-    [mero, contextId, executorPublicKey],
+  // Memoized typed client — null until signed in with a workbook open.
+  // The workbook: its generated client (`MeroSheetsClient`) and the link relay.
+  const links = useMemo(
+    () => (calimero && contextId ? workbook(calimero, contextId, after) : null),
+    [calimero, contextId, after],
   );
+  const client = links?.sheets ?? null;
 
   // Serialize state-changing rpc.execute calls. The node commits each mutation
   // as a full-state snapshot, so two mutations issued concurrently (e.g. a
@@ -321,6 +326,11 @@ export function useSpreadsheet({
   // other's write. Chaining every mutation through one promise guarantees they
   // apply strictly one at a time. Reads (refresh) stay off the queue.
   const mutationQueue = useRef<Promise<unknown>>(Promise.resolve());
+  // A write the node refuses because this account no longer reaches the
+  // workbook (taken out of the app): the open event stream does not end on
+  // its own then, it only stops delivering, so the refusal is what tells.
+  const [writeLost, setWriteLost] = useState(false);
+  useEffect(() => setWriteLost(false), [contextId]);
   const enqueue = useCallback(<T,>(op: () => Promise<T>): Promise<T> => {
     setPendingMutations((n) => n + 1);
     const next = mutationQueue.current.then(op, op);
@@ -330,7 +340,10 @@ export function useSpreadsheet({
     );
     next.then(
       () => setPendingMutations((n) => n - 1),
-      () => setPendingMutations((n) => n - 1),
+      (err: unknown) => {
+        setPendingMutations((n) => n - 1);
+        if (accessLost(err)) setWriteLost(true);
+      },
     );
     return next;
   }, []);
@@ -427,7 +440,7 @@ export function useSpreadsheet({
   };
 
   const refresh = useCallback(async () => {
-    if (!client) return;
+    if (!client || !links) return;
     setLoading(true);
     setError(null);
     try {
@@ -436,24 +449,24 @@ export function useSpreadsheet({
         fetchedMembers, fetchedProject, me, layouts, named, fetchedComments, noted, prots,
         mine, privateCells, views, fetchedStyles, fetchedRules, fetchedCharts, files, pubs,
       ] = await Promise.all([
-        client.listSheets(),
-        client.getAllCells(),
-        client.getMembers(),
-        client.getProject(),
-        client.whoami(),
-        client.getLayouts(),
-        client.getNamedRanges(),
-        client.getComments(),
-        client.getNotedCells(),
-        client.getProtections(),
-        client.getPrivateSheets(),
-        client.getPrivateCells(),
-        client.getSheetViews(),
-        client.getStyles(),
-        client.getRules(),
-        client.getCharts(),
-        client.getAttachments(),
-        client.getPublications(),
+        read<Sheet[]>(client.listSheets()),
+        read<Cell[]>(client.getAllCells()),
+        read<Member[]>(client.getMembers()),
+        read<Project>(client.getProject()),
+        read<string>(client.whoami()),
+        read<SheetLayout[]>(client.getLayouts()),
+        read<NamedRange[]>(client.getNamedRanges()),
+        read<Comment[]>(client.getComments()),
+        read<NotedCell[]>(client.getNotedCells()),
+        read<Protection[]>(client.getProtections()),
+        read<Sheet[]>(client.getPrivateSheets()),
+        read<Cell[]>(client.getPrivateCells()),
+        read<SheetView[]>(client.getSheetViews()),
+        read<CellStyle[]>(client.getStyles()),
+        read<Rule[]>(client.getRules()),
+        read<Chart[]>(client.getCharts()),
+        read<Attachment[]>(client.getAttachments()),
+        links.getPublications(),
       ]);
       setPublications(pubs);
       setCharts(fetchedCharts);
@@ -481,7 +494,7 @@ export function useSpreadsheet({
       setLoaded(true);
       setMembersLoaded(true);
     }
-  }, [client, deriveAndSet, applyStructureTo]);
+  }, [client, deriveAndSet, applyStructureTo, links]);
 
   // Reset the loaded flag whenever the client changes (new context) so callers
   // wait for that context's first fetch before acting on empty state.
@@ -517,7 +530,7 @@ export function useSpreadsheet({
   // (the pre-engine paint, and the dev agreement check) stay current when a
   // sheet it references changes.
   const applyPlan = useCallback(async (plan: Extract<RefreshPlan, { full: false }>) => {
-    if (!client) return;
+    if (!client || !links) return;
     const sheetIds = new Set(plan.sheets);
     const active = activeSheetIdRef.current;
     // A private sheet is not on the node's shared list: re-reading it there
@@ -525,20 +538,20 @@ export function useSpreadsheet({
     if (sheetIds.size > 0 && active && !privateIdsRef.current.has(active)) sheetIds.add(active);
     const ids = [...sheetIds];
     const [bySheet, fetchedSheets, fetchedMembers, layouts, named, fetchedComments, noted, prots, views, fetchedStyles, fetchedRules, fetchedCharts, files, pubs] = await Promise.all([
-      Promise.all(ids.map((id) => client.getCells({ sheet_id: id }))),
-      plan.sheetList ? client.listSheets() : null,
-      plan.members ? client.getMembers() : null,
-      plan.layouts ? client.getLayouts() : null,
-      plan.names ? client.getNamedRanges() : null,
-      plan.comments ? client.getComments() : null,
-      plan.notes ? client.getNotedCells() : null,
-      plan.protections ? client.getProtections() : null,
-      plan.views ? client.getSheetViews() : null,
-      plan.styles ? client.getStyles() : null,
-      plan.rules ? client.getRules() : null,
-      plan.charts ? client.getCharts() : null,
-      plan.attachments ? client.getAttachments() : null,
-      plan.publications ? client.getPublications() : null,
+      Promise.all(ids.map((id) => read<Cell[]>(client.getCells({ sheetId: id })))),
+      plan.sheetList ? read<Sheet[]>(client.listSheets()) : null,
+      plan.members ? read<Member[]>(client.getMembers()) : null,
+      plan.layouts ? read<SheetLayout[]>(client.getLayouts()) : null,
+      plan.names ? read<NamedRange[]>(client.getNamedRanges()) : null,
+      plan.comments ? read<Comment[]>(client.getComments()) : null,
+      plan.notes ? read<NotedCell[]>(client.getNotedCells()) : null,
+      plan.protections ? read<Protection[]>(client.getProtections()) : null,
+      plan.views ? read<SheetView[]>(client.getSheetViews()) : null,
+      plan.styles ? read<CellStyle[]>(client.getStyles()) : null,
+      plan.rules ? read<Rule[]>(client.getRules()) : null,
+      plan.charts ? read<Chart[]>(client.getCharts()) : null,
+      plan.attachments ? read<Attachment[]>(client.getAttachments()) : null,
+      plan.publications ? links.getPublications() : null,
     ]);
     if (pubs) setPublications(pubs);
     if (files) setAttachments(files);
@@ -560,7 +573,7 @@ export function useSpreadsheet({
     if (fetchedSheets) setSheets(fetchedSheets.sort((a, b) => a.position - b.position));
     if (fetchedMembers) setMembers(fetchedMembers);
     deriveAndSet();
-  }, [client, deriveAndSet, applyStructureTo]);
+  }, [client, deriveAndSet, applyStructureTo, links]);
 
   // Events are coalesced for a moment and read in one round; one round runs
   // at a time, and whatever arrives meanwhile is merged into the next.
@@ -598,19 +611,17 @@ export function useSpreadsheet({
 
   const selfIdRef = useRef(selfId);
   selfIdRef.current = selfId;
-  useSubscription(contextId ? [contextId] : [], (event) => {
+  // Every app event re-reads what it changed; after the stream comes back, a
+  // full read covers whatever happened while it was down.
+  const { connected, lost: streamLost } = useAppEvents(calimero, contextId, (event) => {
     schedule(planFor(event));
     const me = selfIdRef.current;
     const forMe = mentionsIn(event).filter((m) => me && m.author !== me && m.mentions.includes(me));
     if (forMe.length) setMentions((prev) => [...prev, ...forMe.filter((m) => !prev.some((p) => p.commentId === m.commentId))]);
-    const status = syncInfoFrom(event);
-    if (status) setSync(status);
     const told = alertsIn(event).filter((a) => me && a.recipients.includes(me));
     if (told.length) setAlerts((prev) => [...prev, ...told]);
-  });
-  useEffect(() => { setMentions([]); setComments([]); setNotedCells([]); setProtections([]); setWriteError(null); setPrivateSheets([]); setSheetViews([]); setStyles([]); setRules([]); setCharts([]); setAttachments([]); setPublications([]); setAlerts([]); setSync(null); }, [client]);
-  // …and after the stream reconnects: nothing replays what changed while it was down.
-  useStreamReconnect(() => schedule({ full: true }));
+  }, () => schedule({ full: true }));
+  useEffect(() => { setMentions([]); setComments([]); setNotedCells([]); setProtections([]); setWriteError(null); setPrivateSheets([]); setSheetViews([]); setStyles([]); setRules([]); setCharts([]); setAttachments([]); setPublications([]); setAlerts([]); }, [client]);
 
   // ── Mutations ─────────────────────────────────────────────────────────────
 
@@ -623,8 +634,8 @@ export function useSpreadsheet({
     // it replicates to invited collaborators (the "default blank sheet within
     // 5s" contract).
     await enqueue(async () => {
-      await client.initProject({ name });
-      await client.createSheet({ name: 'Sheet 1' });
+      await read<string>(client.initProject({ name }));
+      await read<string>(client.createSheet({ name: 'Sheet 1' }));
     });
     await refresh();
   }, [client, refresh, enqueue]);
@@ -637,21 +648,30 @@ export function useSpreadsheet({
 
   const createSheet = useCallback(async (name: string): Promise<string | null> => {
     if (!client) return null;
-    const id = await enqueue(() => client.createSheet({ name }));
+    const id = await enqueue(() => read<string>(client.createSheet({ name })));
     await refresh();
     return id;
   }, [client, refresh, enqueue]);
 
+  // A rename or a delete comes back on the event stream, which re-reads the
+  // sheet list (and a deleted sheet's cells) only: no whole-workbook read
+  // here unless the stream is down.
+  const connectedRef = useRef(connected);
+  connectedRef.current = connected;
   const renameSheet = useCallback(async (sheetId: string, newName: string) => {
     if (!client) return;
-    await enqueue(() => client.renameSheet({ sheet_id: sheetId, new_name: newName }));
-    await refresh();
+    await enqueue(() => client.renameSheet({ sheetId, newName }));
+    if (!connectedRef.current) await refresh();
   }, [client, refresh, enqueue]);
 
+  // A large sheet goes over several calls: each removes a bounded slice and
+  // answers `false` until the sheet itself is gone.
   const deleteSheet = useCallback(async (sheetId: string) => {
     if (!client) return;
-    await enqueue(() => client.deleteSheet({ sheet_id: sheetId }));
-    await refresh();
+    while (!(await enqueue(() => client.deleteSheet({ sheetId })))) {
+      // the next slice
+    }
+    if (!connectedRef.current) await refresh();
   }, [client, refresh, enqueue]);
 
   // ── Undo ──────────────────────────────────────────────────────────────
@@ -685,7 +705,7 @@ export function useSpreadsheet({
   /** Re-read this node's private sheets and their cells into the store. */
   const reloadPrivate = useCallback(async () => {
     if (!client) return;
-    const [mine, cells] = await Promise.all([client.getPrivateSheets(), client.getPrivateCells()]);
+    const [mine, cells] = await Promise.all([read<Sheet[]>(client.getPrivateSheets()), read<Cell[]>(client.getPrivateCells())]);
     const ids = new Set(mine.map((x) => x.id));
     const next = new Map(snapshotRef.current);
     for (const [key, c] of next) if (privateIdsRef.current.has(c.sheet_id) || ids.has(c.sheet_id)) next.delete(key);
@@ -738,8 +758,8 @@ export function useSpreadsheet({
       try {
         await enqueue(async () => {
           for (const chunk of chunkOps(wire)) {
-            if (isPrivate) await client.applyPrivateCellOps({ sheet_id: sheetId, ops: chunk });
-            else await client.applyCellOps({ sheet_id: sheetId, ops: chunk });
+            if (isPrivate) await client.applyPrivateCellOps({ sheetId, ops: chunk });
+            else await client.applyCellOps({ sheetId, ops: chunk });
           }
         });
         // No event announces a private write: read the private cells back.
@@ -828,7 +848,7 @@ export function useSpreadsheet({
       try {
         await enqueue(async () => {
           for (let i = 0; i < ops.length; i += MAX_OPS_PER_APPLY) {
-            await client.applyAxisOps({ sheet_id: sheetId, ops: ops.slice(i, i + MAX_OPS_PER_APPLY) });
+            await client.applyAxisOps({ sheetId, ops: ops.slice(i, i + MAX_OPS_PER_APPLY) });
           }
         });
       } catch (err) {
@@ -963,7 +983,7 @@ export function useSpreadsheet({
 
   const exportAll = useCallback(async (): Promise<Sheet[]> => {
     if (!client) return sheets;
-    return client.exportAll();
+    return read<Sheet[]>(client.exportAll());
   }, [client, sheets]);
 
   const getSheetCells = useCallback((sheetId: string) => sheetCells(sheetId), [sheetCells]);
@@ -972,8 +992,8 @@ export function useSpreadsheet({
     async (sheetId: string, row: number, col: number, text: string, parent = '') => {
       const at = idsAt(sheetId, row, col);
       if (!client || !at) return;
-      await enqueue(() => client.addComment({ sheet_id: sheetId, ...at, text, parent }));
-      setComments(await client.getComments());
+      await enqueue(() => read<string>(client.addComment({ sheetId, rowId: at.row_id, colId: at.col_id, text, parent })));
+      setComments(await read<Comment[]>(client.getComments()));
     },
     [client, enqueue],
   );
@@ -981,7 +1001,7 @@ export function useSpreadsheet({
     async (write: () => Promise<unknown>) => {
       if (!client) return;
       await enqueue(write);
-      setComments(await client.getComments());
+      setComments(await read<Comment[]>(client.getComments()));
     },
     [client, enqueue],
   );
@@ -1005,7 +1025,7 @@ export function useSpreadsheet({
   const loadNote = useCallback(
     async (sheetId: string, rowId: string, colId: string): Promise<Span[]> => {
       if (!client) return [];
-      const spans = await client.getNote({ sheet_id: sheetId, row_id: rowId, col_id: colId });
+      const spans = await read<Span[]>(client.getNote({ sheetId, rowId, colId }));
       // An unformatted run comes without `attributes` (the contract skips an
       // empty map), whatever the generated type says.
       return spans.map((s) => ({ text: s.text, attributes: s.attributes ?? {} }));
@@ -1018,8 +1038,8 @@ export function useSpreadsheet({
       // The editor's ops leave `attributes` out where the generated type sends
       // `null`; serde reads a missing Option as None, so they go as they are.
       const wire = ops as unknown as NoteChange[];
-      await enqueue(() => client.editNote({ sheet_id: sheetId, row_id: rowId, col_id: colId, ops: wire }));
-      setNotedCells(await client.getNotedCells());
+      await enqueue(() => client.editNote({ sheetId, rowId, colId, ops: wire }));
+      setNotedCells(await read<NotedCell[]>(client.getNotedCells()));
     },
     [client, enqueue],
   );
@@ -1028,8 +1048,8 @@ export function useSpreadsheet({
   const setRole = useCallback(
     async (memberId: string, role: string) => {
       if (!client) return;
-      await enqueue(() => client.setRole({ member_id: memberId, role }));
-      setMembers(await client.getMembers());
+      await enqueue(() => client.setRole({ memberId, role }));
+      setMembers(await read<Member[]>(client.getMembers()));
     },
     [client, enqueue],
   );
@@ -1037,7 +1057,7 @@ export function useSpreadsheet({
     async (write: () => Promise<unknown>) => {
       if (!client) return;
       await enqueue(write);
-      setProtections(await client.getProtections());
+      setProtections(await read<Protection[]>(client.getProtections()));
     },
     [client, enqueue],
   );
@@ -1047,11 +1067,11 @@ export function useSpreadsheet({
       const br = rect ? idsAt(sheetId, rect.bottom, rect.right) : null;
       if (rect && (!tl || !br)) return;
       await protectionAction(() => client!.protectRange({
-        sheet_id: sheetId,
-        top_row_id: tl?.row_id ?? '',
-        left_col_id: tl?.col_id ?? '',
-        bottom_row_id: br?.row_id ?? '',
-        right_col_id: br?.col_id ?? '',
+        sheetId,
+        topRowId: tl?.row_id ?? '',
+        leftColId: tl?.col_id ?? '',
+        bottomRowId: br?.row_id ?? '',
+        rightColId: br?.col_id ?? '',
         description,
         editors,
       }));
@@ -1134,7 +1154,7 @@ export function useSpreadsheet({
       try {
         await enqueue(async () => {
           for (let i = 0; i < ops.length; i += MAX_OPS_PER_APPLY) {
-            await client.applyStyleOps({ sheet_id: sheetId, ops: ops.slice(i, i + MAX_OPS_PER_APPLY) });
+            await client.applyStyleOps({ sheetId, ops: ops.slice(i, i + MAX_OPS_PER_APPLY) });
           }
         });
       } catch (err) {
@@ -1173,15 +1193,15 @@ export function useSpreadsheet({
       const tl = idsAt(sheetId, rect.top, rect.left);
       const br = idsAt(sheetId, rect.bottom, rect.right);
       if (!client || !tl || !br) return;
-      await enqueue(() => client.addRule({
+      await enqueue(() => read<string>(client.addRule({
         rule: {
           sheet_id: sheetId,
           top_row_id: tl.row_id, left_col_id: tl.col_id,
           bottom_row_id: br.row_id, right_col_id: br.col_id,
           ...spec,
         },
-      }));
-      setRules(await client.getRules());
+      })));
+      setRules(await read<Rule[]>(client.getRules()));
     },
     [client, enqueue],
   );
@@ -1189,7 +1209,7 @@ export function useSpreadsheet({
     async (id: string) => {
       if (!client) return;
       await enqueue(() => client.removeRule({ id }));
-      setRules(await client.getRules());
+      setRules(await read<Rule[]>(client.getRules()));
     },
     [client, enqueue],
   );
@@ -1198,26 +1218,26 @@ export function useSpreadsheet({
     async (sheetId: string, rect: Rect, targetContext: string, name: string) => {
       const tl = idsAt(sheetId, rect.top, rect.left);
       const br = idsAt(sheetId, rect.bottom, rect.right);
-      if (!client || !tl || !br) return;
-      await enqueue(() => client.publishRange({
-        sheet_id: sheetId, top_row_id: tl.row_id, left_col_id: tl.col_id,
-        bottom_row_id: br.row_id, right_col_id: br.col_id, target_context: targetContext, name,
+      if (!links || !tl || !br) return;
+      await enqueue(() => links.publishRange({
+        sheetId, topRowId: tl.row_id, leftColId: tl.col_id,
+        bottomRowId: br.row_id, rightColId: br.col_id, targetContext, name,
       }));
-      setPublications(await client.getPublications());
+      setPublications(await links.getPublications());
     },
-    [client, enqueue],
+    [links, enqueue],
   );
   const pushPublication = useCallback(
-    async (id: string) => { if (client) await enqueue(() => client.pushPublication({ id })); },
-    [client, enqueue],
+    async (id: string) => { if (links) await enqueue(() => links.relay(id)); },
+    [links, enqueue],
   );
   const unpublish = useCallback(
     async (id: string) => {
-      if (!client) return;
-      await enqueue(() => client.unpublish({ id }));
-      setPublications(await client.getPublications());
+      if (!links) return;
+      await enqueue(() => links.unpublish(id));
+      setPublications(await links.getPublications());
     },
-    [client, enqueue],
+    [links, enqueue],
   );
   const unlink = useCallback(
     async (sheetId: string) => {
@@ -1232,30 +1252,43 @@ export function useSpreadsheet({
   const attachFile = useCallback(
     async (sheetId: string, row: number, col: number, file: File) => {
       const at = idsAt(sheetId, row, col);
-      if (!client || !mero || !contextId || !at) return;
-      // Announced to this context, so members' nodes can find the bytes.
-      const blob = await mero.admin.uploadBlob({ data: file, contextId });
-      await enqueue(() => client.addAttachment({
-        sheet_id: sheetId, ...at, blob_id: blob.blobId, name: file.name, size: file.size, mime: file.type,
-      }));
-      setAttachments(await client.getAttachments());
+      if (!client || !calimero || !contextId || !at) return;
+      // Files of this workbook's app instance, sent in parts of at most one
+      // call body each: every member of the workspace reads them.
+      const cell = { sheetId, rowId: at.row_id, colId: at.col_id };
+      const parts = attachmentParts(file);
+      try {
+        for (const [index, part] of parts.entries()) {
+          await calimero.callWithBody(contextId, 'attachmentPart', { ...cell, index }, part);
+        }
+      } finally {
+        after?.();
+      }
+      await enqueue(() => client.addAttachment({ ...cell, name: file.name, mime: file.type, parts: parts.length }));
+      setAttachments(await read<Attachment[]>(client.getAttachments()));
     },
-    [client, mero, contextId, enqueue],
+    [client, calimero, contextId, enqueue, after],
   );
   const removeAttachment = useCallback(
     async (id: string) => {
       if (!client) return;
       await enqueue(() => client.removeAttachment({ id }));
-      setAttachments(await client.getAttachments());
+      setAttachments(await read<Attachment[]>(client.getAttachments()));
     },
     [client, enqueue],
   );
   const fetchAttachment = useCallback(
-    async (blobId: string) => {
-      if (!mero || !contextId) throw new Error('Not connected');
-      return mero.admin.getBlob(blobId, { contextId });
+    async (id: string) => {
+      if (!calimero || !contextId) throw new Error('Not connected');
+      try {
+        const chunks: Uint8Array[] = [];
+        for await (const chunk of calimero.viewStream(contextId, 'attachment', { id })) chunks.push(chunk);
+        return await new Blob(chunks).arrayBuffer();
+      } finally {
+        after?.();
+      }
     },
-    [mero, contextId],
+    [calimero, contextId, after],
   );
 
   const addChart = useCallback(
@@ -1263,13 +1296,13 @@ export function useSpreadsheet({
       const tl = idsAt(sheetId, rect.top, rect.left);
       const br = idsAt(sheetId, rect.bottom, rect.right);
       if (!client || !tl || !br) return;
-      await enqueue(() => client.addChart({
+      await enqueue(() => read<string>(client.addChart({
         chart: {
           sheet_id: sheetId, top_row_id: tl.row_id, left_col_id: tl.col_id,
           bottom_row_id: br.row_id, right_col_id: br.col_id, kind, title,
         },
-      }));
-      setCharts(await client.getCharts());
+      })));
+      setCharts(await read<Chart[]>(client.getCharts()));
     },
     [client, enqueue],
   );
@@ -1277,7 +1310,7 @@ export function useSpreadsheet({
     async (id: string) => {
       if (!client) return;
       await enqueue(() => client.removeChart({ id }));
-      setCharts(await client.getCharts());
+      setCharts(await read<Chart[]>(client.getCharts()));
     },
     [client, enqueue],
   );
@@ -1331,7 +1364,7 @@ export function useSpreadsheet({
         (v) => ({ ...v, sizes: [...v.sizes.filter((s) => !(s.axis === key && ids.includes(s.id))), ...sizes] }),
         async () => {
           for (let i = 0; i < sizes.length; i += MAX_OPS_PER_APPLY) {
-            await client!.setSizes({ sheet_id: sheetId, sizes: sizes.slice(i, i + MAX_OPS_PER_APPLY) });
+            await client!.setSizes({ sheetId, sizes: sizes.slice(i, i + MAX_OPS_PER_APPLY) });
           }
         },
       );
@@ -1341,24 +1374,24 @@ export function useSpreadsheet({
   const setFrozen = useCallback(
     (sheetId: string, rows: number, cols: number) =>
       changeView(sheetId, (v) => ({ ...v, frozen_rows: rows, frozen_cols: cols }),
-        () => client!.setFrozen({ sheet_id: sheetId, rows, cols })),
+        () => client!.setFrozen({ sheetId, rows, cols })),
     [client, changeView],
   );
 
   const createPrivateSheet = useCallback(async (name: string): Promise<string | null> => {
     if (!client) return null;
-    const id = await enqueue(() => client.createPrivateSheet({ name }));
+    const id = await enqueue(() => read<string>(client.createPrivateSheet({ name })));
     await reloadPrivate();
     return id;
   }, [client, enqueue, reloadPrivate]);
   const renamePrivateSheet = useCallback(async (sheetId: string, name: string) => {
     if (!client) return;
-    await enqueue(() => client.renamePrivateSheet({ sheet_id: sheetId, name }));
+    await enqueue(() => client.renamePrivateSheet({ sheetId, name }));
     await reloadPrivate();
   }, [client, enqueue, reloadPrivate]);
   const deletePrivateSheet = useCallback(async (sheetId: string) => {
     if (!client) return;
-    await enqueue(() => client.deletePrivateSheet({ sheet_id: sheetId }));
+    await enqueue(() => client.deletePrivateSheet({ sheetId }));
     await reloadPrivate();
   }, [client, enqueue, reloadPrivate]);
 
@@ -1366,7 +1399,7 @@ export function useSpreadsheet({
     if (!client) return [];
     // Nanoseconds; a float's precision loss here is well under a second.
     const since = (Date.now() - days * 86_400_000) * 1_000_000;
-    return client.getActivity({ since, limit: 300 });
+    return read<ActivityEntry[]>(client.getActivity({ since: u64(since), limit: 300 }));
   }, [client]);
 
   const refOf = useCallback((sheetId: string, rowId: string, colId: string) => {
@@ -1442,6 +1475,7 @@ export function useSpreadsheet({
     dismissAlert,
     sync,
     connected,
+    lost: streamLost || writeLost,
     attachments,
     attachFile,
     removeAttachment,

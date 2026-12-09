@@ -9,8 +9,13 @@
 // of a password manager is a file that outlives every access control this app
 // has, so it is not offered.
 
-import { fromB64, randomBytes, toB64 } from './crypto';
-import type { Secret, SecretDraft } from './vaultSession';
+import {
+  type Secret,
+  type SecretDraft,
+  fromB64,
+  randomBytes,
+  toB64,
+} from '@calimero-network/mero-pass';
 
 // ── CSV ──────────────────────────────────────────────────────────────────────
 
@@ -210,10 +215,10 @@ export async function decryptExport(
   try {
     file = JSON.parse(text) as ExportFile;
   } catch {
-    throw new Error('This is not a Mero Pass export.');
+    throw new Error('This is not a Hyperfeed Pass export.');
   }
   if (file.format !== 'mero-pass-export' || file.v !== 1) {
-    throw new Error('This is not a Mero Pass export.');
+    throw new Error('This is not a Hyperfeed Pass export.');
   }
   try {
     const key = await exportKey(

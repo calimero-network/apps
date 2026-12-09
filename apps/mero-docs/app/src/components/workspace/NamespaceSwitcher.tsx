@@ -1,8 +1,10 @@
-// Top-bar workspace switcher: the app's namespaces plus the create / join actions.
+// Top-bar workspace switcher: the app's namespaces plus the create action.
+// There is no join action: an invitation is joined by opening its link
+// (InvitationPrompt), never by pasting it.
 // namespaceId doubles as the root groupId under the current admin API.
 
 import React, { useRef, useState } from 'react';
-import { ChevronsUpDown, Link, Plus } from 'lucide-react';
+import { ChevronsUpDown, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -17,8 +19,21 @@ import {
 import { useDriveWorkspace } from '@/hooks/useDriveWorkspace';
 import { namespaceLabel } from '@/lib/namespaceLabel';
 import { peopleCount } from '@/lib/roles';
-import { NamespaceCreateDialog } from './NamespaceCreateDialog';
-import { NamespaceJoinDialog } from './NamespaceJoinDialog';
+import { CreateWorkspaceDialog } from '@calimero-network/mero-react';
+import { lastUsedName } from '@calimero-apps/names';
+import { reviewRelease } from '@calimero-apps/passkey';
+import { toast } from 'sonner';
+import { useLive } from '@/calimero/react';
+import { useSession } from '@/calimero/session';
+import { PACKAGE_NAME } from '@/constants/config';
+
+const CREATE_LABELS = {
+  title: 'New workspace',
+  nameLabel: 'Workspace name',
+  namePlaceholder: 'Workspace name',
+  selfLabel: 'Your name in this workspace',
+  selfPlaceholder: 'Your name in this workspace',
+};
 
 export function NamespaceSwitcher() {
   const {
@@ -28,8 +43,10 @@ export function NamespaceSwitcher() {
     namespaceMembers,
     loading,
     error,
-    refetch,
+    workspaceCreated,
   } = useDriveWorkspace();
+  const { passkey, source, resolvingSource } = useSession();
+  const client = useLive()?.client ?? null;
   const [showCreate, setShowCreate] = useState(false);
   // A menu hands focus back to its trigger as it closes, which lands AFTER a
   // dialog it opened has mounted, so the first keys typed into the dialog
@@ -37,7 +54,6 @@ export function NamespaceSwitcher() {
   // Clicking"). The dialog returns focus to the trigger itself on close, so
   // skip the menu's own hand-back when an item opens one.
   const openingDialog = useRef(false);
-  const [showJoin, setShowJoin] = useState(false);
 
   if (loading && namespaces.length === 0) {
     return (
@@ -59,9 +75,7 @@ export function NamespaceSwitcher() {
   }
 
   const current = namespaces.find((n) => n.namespaceId === selectedNamespaceId);
-  const currentLabel = current
-    ? namespaceLabel(current.name)
-    : null;
+  const currentLabel = current ? namespaceLabel(current.name) : null;
 
   return (
     <>
@@ -71,7 +85,7 @@ export function NamespaceSwitcher() {
             variant="ghost"
             size="sm"
             data-testid="workspace-switcher"
-            className="min-w-0 gap-1.5 px-2 data-[state=open]:bg-accent"
+            className="min-w-0 gap-1.5 px-2 max-sm:px-1 data-[state=open]:bg-accent"
           >
             {currentLabel ? (
               <span className="max-w-[24ch] truncate">{currentLabel}</span>
@@ -97,7 +111,7 @@ export function NamespaceSwitcher() {
               <DropdownMenuLabel className="px-2 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                 Workspaces
               </DropdownMenuLabel>
-              {/* Only the list scrolls, so the create / join actions stay reachable. */}
+              {/* Only the list scrolls, so the create action stays reachable. */}
               <DropdownMenuRadioGroup
                 value={selectedNamespaceId ?? ''}
                 onValueChange={selectNamespace}
@@ -109,7 +123,7 @@ export function NamespaceSwitcher() {
                   // workspace's are known, so only its count drops them.
                   const count =
                     n.namespaceId === selectedNamespaceId
-                      ? peopleCount(n.memberCount, namespaceMembers.teeMembers.length)
+                      ? peopleCount(n.memberCount ?? 0, namespaceMembers.teeMembers.length)
                       : n.memberCount;
                   return (
                     <DropdownMenuRadioItem
@@ -141,33 +155,27 @@ export function NamespaceSwitcher() {
             <Plus className="h-4 w-4 text-muted-foreground" />
             New workspace
           </DropdownMenuItem>
-          <DropdownMenuItem
-            className="gap-2.5"
-            onSelect={() => {
-              openingDialog.current = true;
-              setShowJoin(true);
-            }}
-          >
-            <Link className="h-4 w-4 text-muted-foreground" />
-            Join with invite link
-          </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      {showCreate && (
-        <NamespaceCreateDialog
+      {client && (
+        <CreateWorkspaceDialog
+          client={client}
+          passkey={passkey()}
+          release={resolvingSource ? null : (reviewRelease(source) ?? { package: PACKAGE_NAME })}
+          defaultSelfName={lastUsedName()}
+          open={showCreate}
           onClose={() => setShowCreate(false)}
-          onCreated={async () => {
-            await refetch();
+          onCreated={async (created) => {
+            setShowCreate(false);
+            try {
+              await workspaceCreated(created);
+            } catch (e) {
+              toast.error(e instanceof Error ? e.message : String(e));
+            }
           }}
+          labels={CREATE_LABELS}
         />
-      )}
-      {showJoin && (
-        <NamespaceJoinDialog
-          onClose={() => setShowJoin(false)}
-          onJoined={async () => {
-            await refetch();
-          }}
-        />
+
       )}
     </>
   );

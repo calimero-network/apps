@@ -16,7 +16,8 @@
 // copied the password. And a link cannot be revoked once sent — rotate the
 // password if it went to the wrong place.
 
-import { fromB64, randomBytes, toB64 } from './crypto';
+import { fromB64, randomBytes, toB64 } from '@calimero-network/mero-pass';
+import { basename } from './basename';
 
 export interface SharedSecret {
   name: string;
@@ -103,7 +104,7 @@ export function shareUrl(
   fragment: string,
   origin = window.location.origin,
 ): string {
-  return `${origin}/share#${fragment}`;
+  return `${origin}${basename().slice(0, -1)}/share#${fragment}`;
 }
 
 export function needsPassphrase(fragment: string): boolean {
@@ -119,7 +120,7 @@ export async function openShareFragment(
 ): Promise<SharedSecret> {
   const q = new URLSearchParams(fragment.replace(/^#/, ''));
   if (q.get('v') !== '1')
-    throw new ShareError('This is not a Mero Pass share link.');
+    throw new ShareError('This is not a Hyperfeed Pass share link.');
   const iv = q.get('iv');
   const data = q.get('d');
   if (!iv || !data) throw new ShareError('This link is incomplete.');

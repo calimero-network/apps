@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
-import { clearContextId, useMero } from "@calimero-network/mero-react";
 import * as cmd from "../editor/commands";
 import { rememberName, storedName, useJoin, usePresence, useSceneSync } from "../editor/hooks";
 import { IMPORT_ACCEPT, download, exportScene, importFile, type ExportFormat } from "../editor/io";
@@ -11,6 +10,7 @@ import { messageOf } from "../editor/sync";
 import { Viewport, type Peer } from "../editor/viewport";
 import { TextureCache } from "../editor/textures";
 import { StudioContext } from "./StudioContext";
+import { useScene } from "../scene";
 import {
   IconCursor,
   IconGrid,
@@ -36,6 +36,7 @@ import { SharePanel } from "./SharePanel";
 import { OperatorPanel, SelectModeSwitch } from "./MeshPanels";
 import { UvEditor } from "./UvEditor";
 import { GameExportDialog } from "./GameExport";
+import { InstallAppIconButton } from "@calimero-apps/install";
 
 /**
  * The modeller: menu bar across the top, tools down the left, the 3D view in
@@ -50,7 +51,9 @@ export function Studio({ contextId }: { contextId: string }) {
     return () => textures?.dispose();
   }, [textures]);
   const services = useMemo(() => ({ sync, textures }), [sync, textures]);
-  const [name, setName] = useState(storedName);
+  const [storedOwn, setName] = useState(storedName);
+  // Someone who never named themselves joins as "Guest" (store.GUEST).
+  const name = storedOwn;
   useJoin(contextId, name);
   const { peers, publishCamera } = usePresence(contextId, name);
   const viewport = useRef<Viewport | null>(null);
@@ -59,10 +62,11 @@ export function Studio({ contextId }: { contextId: string }) {
   const [arrayOpen, setArrayOpen] = useState(false);
   const [gameExportOpen, setGameExportOpen] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
-  const { logout } = useMero();
+  const { logout, leave } = useScene();
 
   const state = useEditor();
   const active = activeObject(state);
+
   const canEdit = state.role !== "viewer";
 
   const onEnvironment = useCallback(
@@ -119,11 +123,6 @@ export function Studio({ contextId }: { contextId: string }) {
     if (blob) download(blob, `${(useEditor.getState().sceneName || "render").replace(/[^\w.-]+/g, "_")}.png`);
   }
 
-  function leave() {
-    clearContextId();
-    window.location.reload();
-  }
-
   // ── menus ──
   const addItems: MenuEntry[] = [
     { heading: "Mesh" },
@@ -167,7 +166,7 @@ export function Studio({ contextId }: { contextId: string }) {
             { label: "glTF binary (.glb)", onSelect: () => void onExport("glb") },
             { label: "Wavefront (.obj)", onSelect: () => void onExport("obj") },
             { label: "STL (.stl)", onSelect: () => void onExport("stl") },
-            { label: "Mero Models scene (.json)", onSelect: () => void onExport("json") },
+            { label: "Hyperfeed Models scene (.json)", onSelect: () => void onExport("json") },
           ],
         },
         { label: "Game export…", onSelect: () => setGameExportOpen(true) },
@@ -417,6 +416,7 @@ export function Studio({ contextId }: { contextId: string }) {
               </button>
             ))}
           </div>
+          <InstallAppIconButton />
           <button type="button" className="share-btn" onClick={() => setShare(!share)} data-testid="share">
             <IconUsers /> Share
           </button>
@@ -648,7 +648,7 @@ function ViewportHost({
     const v = new Viewport(host.current, {
       onCamera: (cam, target) => {
         if (pending !== null) return;
-        // Presence is throttled again in mero-react; this keeps the vectors
+        // Presence is throttled again in usePresence; this keeps the vectors
         // from being copied on every frame of an orbit.
         pending = window.setTimeout(() => {
           pending = null;

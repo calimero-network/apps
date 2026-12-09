@@ -1,53 +1,42 @@
-import React, { useEffect, useState } from 'react';
-import { Input } from '@calimero-network/mero-ui';
+import { useEffect, useState } from 'react';
 
 interface LobbyRecord {
+  /** The lobby's app instance id. */
   namespaceId: string;
   lobbyContextId: string | null;
-  applicationId: string;
   alias?: string | null;
 }
 
 interface LobbySelectProps {
   lobbies: LobbyRecord[];
   lobbiesLoading: boolean;
+  /** The lobby list failed: not "no lobbies", and creating one may duplicate. */
+  lobbiesFailed?: boolean;
+  onRetryLobbies?: () => void;
   selectedNamespaceId: string | null;
   lobbyContextId: string | null;
   namespaceId: string | null;
-  joinLoading: boolean;
-  createLobbyLoading: boolean;
-  newLobbyName: string;
-  joinInvitationInput: string;
-  onNewLobbyNameChange: (v: string) => void;
-  onJoinInputChange: (v: string) => void;
   onSelectLobby: (nsId: string) => void;
   onCreateLobby: () => void;
-  onJoinLobby: () => void;
   onEnter: () => void;
 }
 
-// Stop "Securing channel…" from sticking forever if upstream context
-// resolution silently fails (no contexts under the namespace, peer
-// unreachable, etc.). After this window we drop the pending state so
+// Stop "Securing channel…" from sticking forever if opening the lobby
+// silently fails (the cluster unreachable, etc.). After this window we drop the pending state so
 // the user can try again instead of needing a page refresh.
 const PENDING_ENTER_TIMEOUT_MS = 20_000;
 
-type AddTab = 'create' | 'join';
 type ViewMode = 'list' | 'cards';
 
 const LOBBY_INFO_TOOLTIP =
-  'Each lobby is a Calimero namespace — a private group bound to one application. ' +
+  'Each lobby is a Battleships app instance in an organization of its own. ' +
   'Members in the same lobby can challenge each other to matches.';
 
 export default function LobbySelect({
-  lobbies, lobbiesLoading, selectedNamespaceId,
+  lobbies, lobbiesLoading, lobbiesFailed = false, onRetryLobbies, selectedNamespaceId,
   lobbyContextId, namespaceId,
-  joinLoading, createLobbyLoading,
-  newLobbyName, joinInvitationInput,
-  onNewLobbyNameChange, onJoinInputChange,
-  onSelectLobby, onCreateLobby, onJoinLobby, onEnter,
+  onSelectLobby, onCreateLobby, onEnter,
 }: LobbySelectProps) {
-  const [addTab, setAddTab] = useState<AddTab>('create');
   const [viewMode, setViewMode] = useState<ViewMode>('list');
 
   // One-click Enter coordination: when a row's Enter button fires, we
@@ -79,7 +68,7 @@ export default function LobbySelect({
     const timer = setTimeout(() => {
       setPendingEnterNs((current) => {
         if (current !== pendingEnterNs) return current;
-        setPendingError("Couldn't open that lobby — its context didn't come online in time. Try again or pick another.");
+        setPendingError("Couldn't open that lobby in time. Try again or pick another.");
         return null;
       });
     }, PENDING_ENTER_TIMEOUT_MS);
@@ -98,7 +87,7 @@ export default function LobbySelect({
   return (
     <>
       {/* ============================================================
-          Add a Lobby — tabbed deployment panel
+          Add a Lobby — deployment panel
           ============================================================ */}
       <div className="naval-card fade-in">
         <div className="naval-card-header">
@@ -117,94 +106,21 @@ export default function LobbySelect({
           <div className="naval-card-subtitle">Deployment terminal · standby</div>
         </div>
         <div className="naval-card-body">
-          <div className="tab-rail" role="tablist" aria-label="Lobby creation method">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={addTab === 'create'}
-              className={`tab-btn ${addTab === 'create' ? 'tab-btn-active' : ''}`}
-              onClick={() => setAddTab('create')}
-            >
-              <span className="tab-glyph" aria-hidden>＋</span>
-              Create new
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={addTab === 'join'}
-              className={`tab-btn ${addTab === 'join' ? 'tab-btn-active' : ''}`}
-              onClick={() => setAddTab('join')}
-            >
-              <span className="tab-glyph" aria-hidden>↧</span>
-              Join via invitation
-            </button>
+          <div className="tab-content">
+            <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn-deploy"
+                disabled={lobbiesFailed && lobbies.length === 0}
+                onClick={onCreateLobby}
+              >
+                Create a lobby
+              </button>
+              <span className="console-hint">
+                The name is the lobby's, for everyone you invite.
+              </span>
+            </div>
           </div>
-
-          {addTab === 'create' ? (
-            <div className="tab-content" key="create" role="tabpanel">
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (!newLobbyName.trim()) return;
-                  onCreateLobby();
-                }}
-                style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}
-              >
-                <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', flexWrap: 'wrap' }}>
-                  <div style={{ flex: 1, minWidth: '160px' }}>
-                    <Input
-                      type="text"
-                      placeholder="Lobby name"
-                      value={newLobbyName}
-                      onChange={(e) => onNewLobbyNameChange(e.target.value)}
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    className="btn-deploy"
-                    disabled={createLobbyLoading || !newLobbyName.trim()}
-                  >
-                    {createLobbyLoading ? 'Creating…' : 'Create'}
-                  </button>
-                </div>
-                <span className="console-hint">
-                  Names are local labels — the lobby ID is what travels with invitations.
-                </span>
-              </form>
-            </div>
-          ) : (
-            <div className="tab-content" key="join" role="tabpanel">
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (!joinInvitationInput.trim()) return;
-                  onJoinLobby();
-                }}
-                style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}
-              >
-                <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', flexWrap: 'wrap' }}>
-                  <div style={{ flex: 1, minWidth: '160px' }}>
-                    <Input
-                      type="text"
-                      placeholder="Paste invitation link"
-                      value={joinInvitationInput}
-                      onChange={(e) => onJoinInputChange(e.target.value)}
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    className="btn-deploy"
-                    disabled={joinLoading || !joinInvitationInput.trim()}
-                  >
-                    {joinLoading ? 'Joining…' : 'Join'}
-                  </button>
-                </div>
-                <span className="console-hint">
-                  Ask a lobby owner for an invitation link and paste the whole thing.
-                </span>
-              </form>
-            </div>
-          )}
         </div>
       </div>
 
@@ -284,6 +200,17 @@ export default function LobbySelect({
               <div className="lobby-empty-radar"><span className="lobby-empty-radar-dot" /></div>
               <span className="mono-sm">Scanning for lobbies…</span>
             </div>
+          ) : lobbiesFailed && lobbies.length === 0 ? (
+            <div className="lobby-empty" data-testid="lobbies-failed">
+              <div className="lobby-empty-headline">Your lobbies could not be loaded</div>
+              <div className="lobby-empty-sub">
+                Try again before creating one, so you do not end up with a second
+                copy of a lobby you already have.
+              </div>
+              <button type="button" className="btn-deploy" onClick={onRetryLobbies}>
+                Try again
+              </button>
+            </div>
           ) : lobbies.length === 0 ? (
             <div className="lobby-empty">
               <div className="lobby-empty-radar" aria-hidden>
@@ -291,8 +218,8 @@ export default function LobbySelect({
               </div>
               <div className="lobby-empty-headline">No fleets in port</div>
               <div className="lobby-empty-sub">
-                Create a lobby above to set up a private game group, or paste an
-                invitation link to join one a friend already runs.
+                Create a lobby above to set up a private game group, or open an
+                invitation link someone sent you to join theirs.
               </div>
               <div className="lobby-empty-arrow">↑ Add a lobby above</div>
             </div>

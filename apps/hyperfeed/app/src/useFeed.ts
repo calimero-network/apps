@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   ActionSetView,
+  AutorunView,
   Attachment,
   CheckpointView,
   FeedItem,
@@ -13,12 +14,15 @@ import type {
   PushDeviceView,
   PushKeyView,
   SettingsView,
+  SituationView,
   WatchView,
-} from "./generated/HyperfeedClient";
+} from "./hyperfeedTypes";
 import type { NameLink } from "./links";
 import { fillReplyCall } from "./lens/lens";
 import type { ActionMode, AgentMode, Decision, FeedBackend, Filter, NotificationMode } from "./backend";
 import type { BlobStore } from "./attachments";
+import { isNotFound } from "@calimero-apps/connect";
+import { visibleInterval } from "./visibleInterval";
 
 export interface Feed {
   page: FeedPage | null;
@@ -27,6 +31,12 @@ export interface Feed {
   lenses: LensView[];
   /** What your agent can do in each app version, newest first; [] on a feed made before actions. */
   actionSets: ActionSetView[];
+  /** Each task your agent told as one card, newest first; [] on a feed made before situations. */
+  situations: SituationView[];
+  /** Proposals that go ahead at a set time unless you stop them, soonest first. */
+  autoruns: AutorunView[];
+  /** Stop a proposal's default; absent on a feed made before them. */
+  stopAutorun?: (id: string) => Promise<void>;
   /**
    * The feed was made by a Hyperfeed from before lenses: it works, but holds
    * no lenses or typed rows until it is created again with the latest one.
@@ -89,6 +99,8 @@ export interface Feed {
   loadLinks?: (chain: string) => Promise<LinkView[]>;
   /** A link's name from the thing itself ("#launch", "DM with Ronit"), `""` when it cannot say; absent off a node. */
   nameLink?: NameLink;
+  /** A person's name from their namespace member metadata, `""` when nobody named them; absent off a node. */
+  namePerson?: (identity: string) => Promise<string>;
   /** Link a thing to a task by hand; absent when the feed predates links. */
   addLink?: (chain: string, subject: string, label: string) => Promise<void>;
   /** Take a link off a task. */
@@ -140,9 +152,13 @@ export const TOAST_MS = 5_000;
 
 /**
  * Re-read when nothing arrived, for a change made while the event stream was
- * reconnecting: a missed event is never replayed.
+ * reconnecting: a missed event is never replayed. Only while the tab is shown,
+ * and only when no read ran for that long.
  */
-const POLL_MS = 15_000;
+export const POLL_MS = 15_000;
+
+/** Reads in a row that must find the feed gone before it is closed. */
+export const GONE_CONFIRMATIONS = 2;
 
 /**
  * One feed, kept current.
@@ -152,11 +168,13 @@ const POLL_MS = 15_000;
  * how the caller says "something changed" — an event on the feed's context, or
  * the demo's own change listener.
  */
-export function useFeed(backend: FeedBackend | null, nudge: number): Feed {
+export function useFeed(backend: FeedBackend | null, nudge: number, onGone?: () => void): Feed {
   const [page, setPage] = useState<FeedPage | null>(null);
   const [settings, setSettings] = useState<SettingsView | null>(null);
   const [lenses, setLenses] = useState<LensView[]>([]);
   const [actionSets, setActionSets] = useState<ActionSetView[]>([]);
+  const [situations, setSituations] = useState<SituationView[]>([]);
+  const [autoruns, setAutoruns] = useState<AutorunView[]>([]);
   const [outdated, setOutdated] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -171,6 +189,14 @@ export function useFeed(backend: FeedBackend | null, nudge: number): Feed {
   // The error the last read set, so a good read clears only its own: an
   // action's refusal stays up after the re-read that follows it.
   const readError = useRef<string | null>(null);
+  // When the last read finished, so the safety-net poll stays quiet while events keep the feed current.
+  const lastRead = useRef(0);
+  // Reads in a row that found the feed gone (deleted, or your access to it taken away).
+  const goneReads = useRef(0);
+  const gone = useRef(onGone);
+  useEffect(() => {
+    gone.current = onGone;
+  }, [onGone]);
 
   const refresh = useCallback(async () => {
     if (!backend) return;
@@ -188,21 +214,40 @@ export function useFeed(backend: FeedBackend | null, nudge: number): Feed {
           throw e;
         });
         const actionsOrNone = backend.actionSets ? backend.actionSets() : Promise.resolve([]);
-        const [p, s, l, a] = await Promise.all([backend.feed(filter, appKey), backend.settings(), lensesOrOld, actionsOrNone]);
+        const situationsOrNone = backend.situations ? backend.situations() : Promise.resolve([]);
+        const autorunsOrNone = backend.autoruns ? backend.autoruns() : Promise.resolve([]);
+        const [p, s, l, a, sit, auto] = await Promise.all([
+          backend.feed(filter, appKey),
+          backend.settings(),
+          lensesOrOld,
+          actionsOrNone,
+          situationsOrNone,
+          autorunsOrNone,
+        ]);
         setPage(p);
         setSettings(s);
         setLenses(l ?? []);
         setActionSets(a);
+        setSituations(sit);
+        setAutoruns(auto);
         setOutdated(l === null);
         const stale = readError.current;
         readError.current = null;
         setError((now) => (now === stale ? null : now));
+        goneReads.current = 0;
       } while (again.current);
     } catch (e) {
+      // The feed is gone: close it once, instead of failing every read from now on.
+      if (isNotFound(e) && ++goneReads.current >= GONE_CONFIRMATIONS && gone.current) {
+        gone.current();
+        return;
+      }
+      if (!isNotFound(e)) goneReads.current = 0;
       readError.current = messageOf(e);
       setError(readError.current);
     } finally {
       reading.current = false;
+      lastRead.current = Date.now();
     }
   }, [backend, filter, appKey]);
 
@@ -210,10 +255,13 @@ export function useFeed(backend: FeedBackend | null, nudge: number): Feed {
     void refresh();
   }, [refresh, nudge]);
 
-  useEffect(() => {
-    const timer = window.setInterval(() => void refresh(), POLL_MS);
-    return () => window.clearInterval(timer);
-  }, [refresh]);
+  useEffect(
+    () =>
+      visibleInterval(() => {
+        if (Date.now() - lastRead.current >= POLL_MS) void refresh();
+      }, POLL_MS),
+    [refresh],
+  );
 
   const run = useCallback(
     async (fn: (b: FeedBackend) => Promise<unknown>) => {
@@ -244,6 +292,10 @@ export function useFeed(backend: FeedBackend | null, nudge: number): Feed {
   const setActionMode = useCallback(
     (app: string, action: string, mode: ActionMode) =>
       run((b) => (b.setActionMode ? b.setActionMode(app, action, mode) : Promise.resolve())),
+    [run],
+  );
+  const stopAutorun = useCallback(
+    (id: string) => run((b) => (b.stopAutorun ? b.stopAutorun(id).then(() => undefined) : Promise.resolve())),
     [run],
   );
   const setAssignment = useCallback(
@@ -296,6 +348,8 @@ export function useFeed(backend: FeedBackend | null, nudge: number): Feed {
     settings,
     lenses,
     actionSets,
+    situations,
+    autoruns,
     outdated,
     error,
     busy,
@@ -334,6 +388,7 @@ export function useFeed(backend: FeedBackend | null, nudge: number): Feed {
       [run],
     ),
     setActionMode: backend?.setActionMode ? setActionMode : undefined,
+    stopAutorun: backend?.stopAutorun ? stopAutorun : undefined,
     say: useCallback(
       async (chain, text, attachments, mode) => {
         let posted: FeedItem | null = null;

@@ -1,549 +1,698 @@
 {
-  "schema_version": "wasm-abi/1",
-  "types": {
-    "CalendarEvent": {
-      "kind": "record",
-      "doc": "A calendar event as returned to the frontend. `private` distinguishes\nnode-local entries from shared ones so the UI can render them uniformly.",
-      "fields": [
-        {
-          "name": "id",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "title",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "description",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "owner",
-          "type": {
-            "kind": "bytes",
-            "size": 32
-          }
-        },
-        {
-          "name": "start",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "end",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "event_type",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "color",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "peers",
-          "type": {
-            "kind": "list",
-            "items": {
-              "kind": "bytes",
-              "size": 32
-            }
-          }
-        },
-        {
-          "name": "private",
-          "type": {
-            "kind": "bool"
-          }
-        }
-      ]
+  "abiVersion": 1,
+  "errors": {
+    "AlreadyBooked": {},
+    "Forbidden": {},
+    "Invalid": {
+      "message": "string"
     },
-    "CalendarEventState": {
-      "kind": "record",
-      "doc": "One shared event. Its real owner is the entry's owner stamp; `owner` here is\nonly the key of the `owner` index, and a row whose field disagrees with the\nstamp — what a patched node would write — is dropped on read.",
-      "fields": [
-        {
-          "name": "title",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "description",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "owner",
-          "type": {
-            "kind": "bytes",
-            "size": 32
-          }
-        },
-        {
-          "name": "start",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "end",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "event_type",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "color",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "peers",
-          "type": {
-            "kind": "list",
-            "items": {
-              "kind": "bytes",
-              "size": 32
-            }
-          },
-          "doc": "One `peers` index row per invitee."
-        },
-        {
-          "name": "created_at",
-          "type": {
-            "kind": "u64"
-          }
-        },
-        {
-          "name": "updated_at",
-          "type": {
-            "kind": "u64"
-          }
-        }
-      ]
+    "LinkCancelled": {},
+    "LinkExists": {},
+    "LinkExpired": {},
+    "NotBooked": {},
+    "NotFound": {
+      "id": "string"
     },
-    "CalendarState": {
-      "kind": "record",
-      "fields": [
-        {
-          "name": "events",
-          "type": {
-            "kind": "map",
-            "key": {
-              "kind": "string"
-            },
-            "value": {
-              "$ref": "CalendarEventState"
-            },
-            "crdt_type": "authored_map"
-          },
-          "doc": "Key is the event id; the value is the shared event, owned by the\naccount that created it. Only that account edits or deletes it."
-        },
-        {
-          "name": "members",
-          "type": {
-            "kind": "map",
-            "key": {
-              "kind": "string"
-            },
-            "value": {
-              "$ref": "Member"
-            }
-          },
-          "doc": "Each member's display name, in their own slot."
-        }
-      ]
+    "SlotUnavailable": {}
+  },
+  "events": {
+    "CalendarEventCreated": {
+      "id": "string"
     },
-    "CreateCalendarEvent": {
-      "kind": "record",
-      "fields": [
-        {
-          "name": "title",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "description",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "start",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "end",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "event_type",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "color",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "peers",
-          "type": {
-            "kind": "list",
-            "items": {
-              "kind": "bytes",
-              "size": 32
-            }
-          }
-        }
-      ]
+    "CalendarEventDeleted": {
+      "id": "string"
     },
-    "Member": {
-      "kind": "record",
-      "doc": "A context member with a human-readable display name, in the member's own\n`UserStorage` slot (keyed by ACCOUNT), so the UI can resolve `owner`/`peers`\nto names. `id` is filled from the slot's key on read, never trusted from\nthe stored value.",
-      "fields": [
-        {
-          "name": "id",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "username",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "joinedAt",
-          "type": {
-            "kind": "u64"
-          }
-        },
-        {
-          "name": "usernameUpdatedAt",
-          "type": {
-            "kind": "u64"
-          },
-          "doc": "Dedicated LWW clock for username edits. Merging on `joined_at` (which\nnever changes after first join) would freeze a username at its first\nvalue across nodes; this is the real last-writer-wins timestamp."
-        }
-      ]
+    "CalendarEventEdited": {
+      "id": "string"
     },
-    "UpdateCalendarEvent": {
-      "kind": "record",
-      "fields": [
-        {
-          "name": "title",
-          "type": {
-            "kind": "string"
-          },
-          "nullable": true
-        },
-        {
-          "name": "description",
-          "type": {
-            "kind": "string"
-          },
-          "nullable": true
-        },
-        {
-          "name": "start",
-          "type": {
-            "kind": "string"
-          },
-          "nullable": true
-        },
-        {
-          "name": "end",
-          "type": {
-            "kind": "string"
-          },
-          "nullable": true
-        },
-        {
-          "name": "event_type",
-          "type": {
-            "kind": "string"
-          },
-          "nullable": true
-        },
-        {
-          "name": "color",
-          "type": {
-            "kind": "string"
-          },
-          "nullable": true
-        },
-        {
-          "name": "peers",
-          "type": {
-            "kind": "list",
-            "items": {
-              "kind": "bytes",
-              "size": 32
-            }
-          },
-          "nullable": true
-        }
-      ]
+    "MemberJoined": {
+      "account": "string"
+    },
+    "MemberUsernameUpdated": {
+      "account": "string"
     }
   },
-  "methods": [
-    {
-      "name": "create_event",
-      "doc": "Create an event, routing it to private or shared storage BY WHETHER\nANYONE ELSE IS IN IT.\n\nAn event with no peers is one person's own entry. Writing it to\n`#[app::state]` would replicate it to every node in the context and put\nit in the DAG permanently — for data that, by definition, nobody else is\nparty to. So it goes to `#[app::private]` instead: node-local, never\ngossiped, no DAG growth.\n\nPeers are what make an event shared. The moment there is someone to share\nit WITH, replication is the point, and it goes to the DAG.\n\n⚠️ This is enforced HERE and not in the client, deliberately. The\nfrontend already had a `private` flag it could route on, but a client\nchoosing whether data enters the permanent replicated log is a client\ndeciding someone else's privacy. The contract is the only place that\ncannot be bypassed.\n\n`create_private_event` remains for \"private even though peers were\nnamed\" — an explicit override rather than the default path.",
+  "methods": {
+    "bookSlot": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Book the slot starting at `startMs`. A link books once: after this it\ncan only reschedule or cancel. The meeting goes into the owner's\ncalendar as a private event.",
+      "kind": "call",
       "params": [
-        {
-          "name": "event_data",
-          "type": {
-            "$ref": "CreateCalendarEvent"
-          }
-        },
-        {
-          "name": "timestamp",
-          "type": {
-            "kind": "u64"
-          }
-        }
+        [
+          "token",
+          "string"
+        ],
+        [
+          "startMs",
+          "u64"
+        ],
+        [
+          "guest",
+          "GuestDetails"
+        ]
       ],
-      "returns": {
-        "kind": "string"
-      },
-      "intent": "mutating"
+      "public": false,
+      "returns": "BookingView"
     },
-    {
-      "name": "create_private_event",
-      "doc": "Private events live in `#[app::private]` storage, so they are never\nreplicated to peers. `peers` on the request is ignored — a private event\nis, by definition, not shared.\n\nTakes `&mut self` so the runtime commits and flushes the private write;\na `&self` method's private writes would be silently discarded.",
+    "cancelBooking": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Cancel the link's meeting. The link is spent afterwards.",
+      "kind": "call",
       "params": [
-        {
-          "name": "event_data",
-          "type": {
-            "$ref": "CreateCalendarEvent"
-          }
-        },
-        {
-          "name": "timestamp",
-          "type": {
-            "kind": "u64"
-          }
-        }
+        [
+          "token",
+          "string"
+        ]
       ],
-      "returns": {
-        "kind": "string"
-      },
-      "intent": "mutating"
+      "public": false,
+      "returns": null
     },
-    {
-      "name": "delete_event",
+    "createBookingLink": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "A booking link for the API key whose SHA-256 is `link.tokenHash`. The\nowner's client created the key first; the key itself never reaches the\ncontract from the owner.",
+      "kind": "call",
       "params": [
-        {
-          "name": "event_id",
-          "type": {
-            "kind": "string"
-          }
-        }
+        [
+          "link",
+          "CreateBookingLink"
+        ]
       ],
-      "returns": {
-        "kind": "string"
-      },
-      "intent": "mutating"
+      "public": false,
+      "returns": "BookingLinkView"
     },
-    {
-      "name": "delete_private_event",
+    "createEvent": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Create an event, routed BY WHETHER ANYONE ELSE IS IN IT: with no peers\nit is the caller's private event (`createPrivateEvent`), with peers a\nshared one. The contract decides, not the client. Answers the id.",
+      "kind": "call",
       "params": [
-        {
-          "name": "event_id",
-          "type": {
-            "kind": "string"
-          }
-        }
+        [
+          "eventData",
+          "CreateCalendarEvent"
+        ]
       ],
-      "returns": {
-        "kind": "string"
-      },
-      "intent": "mutating"
+      "public": false,
+      "returns": "string"
     },
-    {
-      "name": "get_events",
-      "doc": "The shared events the caller owns or is invited to — two seeks, on the\n`owner` and `peers` indexes.\n\nThis is a view filter, not access control: every member's node holds\nevery shared event. See the module docs.",
+    "createPrivateEvent": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "A private event of the caller's; `peers` on the request is ignored.\nNo event is emitted: nobody else is in it. Answers the id.",
+      "kind": "call",
+      "params": [
+        [
+          "eventData",
+          "CreateCalendarEvent"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "deleteBookingLink": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Delete one of the caller's links. A meeting it booked stays in the\ncalendar. The client revokes the link's API key too. Answers the id.",
+      "kind": "call",
+      "params": [
+        [
+          "linkId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "deleteEvent": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Delete a shared event; only its owner may. Answers the id.",
+      "kind": "call",
+      "params": [
+        [
+          "eventId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "deletePrivateEvent": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Delete one of the caller's private events. Answers the id.",
+      "kind": "call",
+      "params": [
+        [
+          "eventId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "getAvailableSlots": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The start times, in Unix milliseconds (decimal strings), the link behind\n`token` offers in `[fromMs, toMs)`.\n\nThe window is clamped, never refused: it starts no earlier than now and\nspans at most `MAX_SLOT_RANGE_DAYS`. A view's clock is the time of the\napp's last write, so \"now\" here can lag; pass your own now as `fromMs`.\n`bookSlot` checks the slot again at the time of booking.",
+      "kind": "view",
+      "params": [
+        [
+          "token",
+          "string"
+        ],
+        [
+          "fromMs",
+          "u64"
+        ],
+        [
+          "toMs",
+          "u64"
+        ]
+      ],
+      "public": false,
+      "returns": "list<string>"
+    },
+    "getBookingPage": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "What the link behind `token` offers, and its booking if it has one.",
+      "kind": "view",
+      "params": [
+        [
+          "token",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "BookingPage"
+    },
+    "getEvents": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The shared events the caller owns or is invited to, in id order (at\nmost 1,000 of each). Nobody else's: this is the access rule now, not\nonly a filter.",
+      "kind": "view",
       "params": [],
-      "returns": {
-        "kind": "list",
-        "items": {
-          "$ref": "CalendarEvent"
-        }
-      },
-      "intent": "read_only"
+      "public": false,
+      "returns": "list<CalendarEvent>"
     },
-    {
-      "name": "get_members",
+    "getMembers": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Every member who set a name, in account order (at most 1,000).",
+      "kind": "view",
       "params": [],
-      "returns": {
-        "kind": "list",
-        "items": {
-          "$ref": "Member"
-        }
-      },
-      "intent": "read_only"
+      "public": false,
+      "returns": "list<Member>"
     },
-    {
-      "name": "get_private_events",
+    "getPrivateEvents": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The caller's private events, in id order (at most 1,000).",
+      "kind": "view",
       "params": [],
-      "returns": {
-        "kind": "list",
-        "items": {
-          "$ref": "CalendarEvent"
-        }
-      },
-      "intent": "read_only"
+      "public": false,
+      "returns": "list<CalendarEvent>"
     },
-    {
-      "name": "init",
+    "init": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The empty calendar. The node runs it once, when the app is created.",
+      "kind": "init",
       "params": [],
-      "returns": {
-        "kind": "unit"
-      }
+      "public": false,
+      "returns": null
     },
-    {
-      "name": "set_username",
-      "doc": "Register or refresh the caller's display name. Idempotent: first call\njoins, later calls rename. The id is the real signer, so a member can\nonly ever name themselves.",
-      "params": [
-        {
-          "name": "username",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "timestamp",
-          "type": {
-            "kind": "u64"
-          }
-        }
-      ],
-      "returns": {
-        "kind": "unit"
-      },
-      "intent": "mutating"
+    "listBookingLinks": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The caller's booking links, newest first (at most 1,000).",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<BookingLinkView>"
     },
-    {
-      "name": "update_event",
-      "doc": "Update a shared event.\n\n⚠️ Emptying `peers` does NOT move the event back to private storage.\nOnce shared, the event is in the DAG on every node in the context, and the\nDAG is append-only — nothing here can retract it. Moving the local copy\ninto private storage would leave that replicated history in place while\nmaking the UI report the event as private, which is worse than saying\nplainly that sharing is one-way.\n\nRemoving peers changes the audience, not who holds it: `get_events`\nlists an event only to its owner and peers, so it drops out of a\nremoved peer's calendar — but that is a view filter, and every member's\nnode still holds the event.\n\nOnly the owner may update it; every node refuses anyone else's edit.",
+    "rescheduleBooking": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Move the link's meeting to the slot starting at `startMs`.",
+      "kind": "call",
       "params": [
-        {
-          "name": "event_id",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "event_data",
-          "type": {
-            "$ref": "UpdateCalendarEvent"
-          }
-        },
-        {
-          "name": "timestamp",
-          "type": {
-            "kind": "u64"
-          }
-        }
+        [
+          "token",
+          "string"
+        ],
+        [
+          "startMs",
+          "u64"
+        ]
       ],
-      "returns": {
-        "kind": "string"
-      },
-      "intent": "mutating"
+      "public": false,
+      "returns": "BookingView"
     },
-    {
-      "name": "update_private_event",
-      "doc": "Update a private event — and PROMOTE it to shared storage if this update\nis what adds the first peer.\n\nThis is the other half of `create_event`'s routing. Without it, an event\ncreated alone and later shared with someone would stay node-local, so the\npeer would never receive it and the share would silently do nothing.\n\nPromotion is one-way, and that is not an omission. Removing every peer\nfrom a shared event does NOT move it back: by then the event is already in\nthe DAG on every node in the context, and the DAG is append-only. Moving\nthe local copy into private storage would leave the replicated history\nuntouched while making the UI claim the event had become private — which\nis a worse outcome than being honest that sharing cannot be undone. See\n`update_event`.",
+    "setUsername": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Register or refresh the caller's display name. Idempotent: the first\ncall joins (`MemberJoined`), later calls rename (`MemberUsernameUpdated`).\nA member can only ever name themselves.",
+      "kind": "call",
       "params": [
-        {
-          "name": "event_id",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "event_data",
-          "type": {
-            "$ref": "UpdateCalendarEvent"
-          }
-        },
-        {
-          "name": "timestamp",
-          "type": {
-            "kind": "u64"
-          }
-        }
+        [
+          "username",
+          "string"
+        ]
       ],
-      "returns": {
-        "kind": "string"
-      },
-      "intent": "mutating"
+      "public": false,
+      "returns": null
+    },
+    "updateEvent": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Update a shared event; only its owner may (`Forbidden` for anyone else,\n`NotFound` when there is none). Emptying `peers` does NOT make it\nprivate again: sharing is one-way, as in v1. Removed peers no longer\nsee it. Answers the id.",
+      "kind": "call",
+      "params": [
+        [
+          "eventId",
+          "string"
+        ],
+        [
+          "eventData",
+          "UpdateCalendarEvent"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "updatePrivateEvent": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Update one of the caller's private events, and PROMOTE it to a shared\nevent (same id) when the update names its first peers. Answers the id.",
+      "kind": "call",
+      "params": [
+        [
+          "eventId",
+          "string"
+        ],
+        [
+          "eventData",
+          "UpdateCalendarEvent"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
     }
-  ],
-  "events": [
-    {
-      "name": "CalendarEventCreated",
-      "payload": {
-        "kind": "string"
-      }
+  },
+  "state": {
+    "fields": {
+      "bookingLinks": "unorderedMap",
+      "eventPeers": "unorderedMap",
+      "events": "table",
+      "invitations": "set",
+      "members": "unorderedMap",
+      "privateEvents": "unorderedMap"
     },
-    {
-      "name": "CalendarEventDeleted",
-      "payload": {
-        "kind": "string"
-      }
+    "search": {
+      "bookingLinks": [],
+      "eventPeers": [],
+      "events": [],
+      "invitations": [],
+      "members": [],
+      "privateEvents": []
     },
-    {
-      "name": "CalendarEventEdited",
-      "payload": {
-        "kind": "string"
-      }
+    "version": 1
+  },
+  "types": {
+    "BookingLinkView": {
+      "fields": [
+        [
+          "linkId",
+          "string"
+        ],
+        [
+          "grantId",
+          "string"
+        ],
+        [
+          "title",
+          "string"
+        ],
+        [
+          "description",
+          "string"
+        ],
+        [
+          "durationMinutes",
+          "u32"
+        ],
+        [
+          "weeklyHours",
+          "list<WeeklyWindow>"
+        ],
+        [
+          "utcOffsetMinutes",
+          "i32"
+        ],
+        [
+          "horizonDays",
+          "u32"
+        ],
+        [
+          "minNoticeMinutes",
+          "u32"
+        ],
+        [
+          "createdAtMs",
+          "u64"
+        ],
+        [
+          "expiresAtMs",
+          "option<u64>"
+        ],
+        [
+          "status",
+          "string"
+        ],
+        [
+          "booking",
+          "option<BookingView>"
+        ]
+      ],
+      "kind": "record"
     },
-    {
-      "name": "MemberJoined",
-      "payload": {
-        "kind": "string"
-      }
+    "BookingPage": {
+      "fields": [
+        [
+          "title",
+          "string"
+        ],
+        [
+          "description",
+          "string"
+        ],
+        [
+          "ownerName",
+          "option<string>"
+        ],
+        [
+          "durationMinutes",
+          "u32"
+        ],
+        [
+          "status",
+          "string"
+        ],
+        [
+          "expiresAtMs",
+          "option<u64>"
+        ],
+        [
+          "booking",
+          "option<BookingView>"
+        ]
+      ],
+      "kind": "record"
     },
-    {
-      "name": "MemberUsernameUpdated",
-      "payload": {
-        "kind": "string"
-      }
+    "BookingView": {
+      "fields": [
+        [
+          "startMs",
+          "u64"
+        ],
+        [
+          "endMs",
+          "u64"
+        ],
+        [
+          "guestName",
+          "string"
+        ],
+        [
+          "guestEmail",
+          "string"
+        ],
+        [
+          "guestNote",
+          "string"
+        ],
+        [
+          "bookedAtMs",
+          "u64"
+        ],
+        [
+          "rescheduledCount",
+          "u32"
+        ]
+      ],
+      "kind": "record"
+    },
+    "CalendarEvent": {
+      "fields": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "title",
+          "string"
+        ],
+        [
+          "description",
+          "string"
+        ],
+        [
+          "owner",
+          "string"
+        ],
+        [
+          "start",
+          "string"
+        ],
+        [
+          "end",
+          "string"
+        ],
+        [
+          "event_type",
+          "string"
+        ],
+        [
+          "color",
+          "string"
+        ],
+        [
+          "peers",
+          "list<string>"
+        ],
+        [
+          "private",
+          "bool"
+        ]
+      ],
+      "kind": "record"
+    },
+    "CreateBookingLink": {
+      "fields": [
+        [
+          "tokenHash",
+          "string"
+        ],
+        [
+          "grantId",
+          "string"
+        ],
+        [
+          "title",
+          "string"
+        ],
+        [
+          "description",
+          "string",
+          {
+            "optional": true
+          }
+        ],
+        [
+          "durationMinutes",
+          "u32"
+        ],
+        [
+          "weeklyHours",
+          "list<WeeklyWindow>"
+        ],
+        [
+          "utcOffsetMinutes",
+          "i32"
+        ],
+        [
+          "horizonDays",
+          "u32"
+        ],
+        [
+          "minNoticeMinutes",
+          "u32",
+          {
+            "optional": true
+          }
+        ],
+        [
+          "expiresAtMs",
+          "option<u64>",
+          {
+            "optional": true
+          }
+        ]
+      ],
+      "kind": "record"
+    },
+    "CreateCalendarEvent": {
+      "fields": [
+        [
+          "title",
+          "string"
+        ],
+        [
+          "description",
+          "string"
+        ],
+        [
+          "start",
+          "string"
+        ],
+        [
+          "end",
+          "string"
+        ],
+        [
+          "event_type",
+          "string"
+        ],
+        [
+          "color",
+          "string"
+        ],
+        [
+          "peers",
+          "list<string>",
+          {
+            "optional": true
+          }
+        ]
+      ],
+      "kind": "record"
+    },
+    "GuestDetails": {
+      "fields": [
+        [
+          "name",
+          "string"
+        ],
+        [
+          "email",
+          "string"
+        ],
+        [
+          "note",
+          "string",
+          {
+            "optional": true
+          }
+        ]
+      ],
+      "kind": "record"
+    },
+    "Member": {
+      "fields": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "username",
+          "string"
+        ],
+        [
+          "joinedAt",
+          "u64"
+        ],
+        [
+          "usernameUpdatedAt",
+          "u64"
+        ]
+      ],
+      "kind": "record"
+    },
+    "UpdateCalendarEvent": {
+      "fields": [
+        [
+          "title",
+          "option<string>",
+          {
+            "optional": true
+          }
+        ],
+        [
+          "description",
+          "option<string>",
+          {
+            "optional": true
+          }
+        ],
+        [
+          "start",
+          "option<string>",
+          {
+            "optional": true
+          }
+        ],
+        [
+          "end",
+          "option<string>",
+          {
+            "optional": true
+          }
+        ],
+        [
+          "event_type",
+          "option<string>",
+          {
+            "optional": true
+          }
+        ],
+        [
+          "color",
+          "option<string>",
+          {
+            "optional": true
+          }
+        ],
+        [
+          "peers",
+          "option<list<string>>",
+          {
+            "optional": true
+          }
+        ]
+      ],
+      "kind": "record"
+    },
+    "WeeklyWindow": {
+      "fields": [
+        [
+          "weekday",
+          "u8"
+        ],
+        [
+          "startMinute",
+          "u16"
+        ],
+        [
+          "endMinute",
+          "u16"
+        ]
+      ],
+      "kind": "record"
     }
-  ],
-  "state_root": "CalendarState",
-  "state_version": 1
+  },
+  "world": "calimero:app@1.0.1"
 }

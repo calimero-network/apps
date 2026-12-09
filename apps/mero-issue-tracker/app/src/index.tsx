@@ -1,19 +1,36 @@
+// The fleet's shared light-glass look. First, so this app's own stylesheet
+// (index.css maps its tokens onto these) overrides it, never the reverse.
+import '@calimero-apps/glass/glass.css';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
-import '@calimero-network/mero-ui/styles.css';
+import '@calimero-network/mero-design/styles.css';
 import './index.css';
 import App from './App';
+import { ConsentPopupReturn } from '@calimero-network/mero-react';
 import { THEME } from './config';
-import { bootstrapSsoAndInvitation } from './auth/ssoBootstrap';
-import { applyTheme, getStoredTheme } from './theme';
+import { nodeBasename } from '@calimero-apps/node-served';
+import { invites, migrateLegacyInvite } from './workspaces';
+import { applyTheme, readStoredTheme } from './theme';
+import { registerServiceWorker } from "@calimero-apps/install";
+import { installConsentDefaults } from './orgConsent';
 
-// Apply the saved light/dark theme before first paint (avoids a flash).
-applyTheme(getStoredTheme());
+// Installable as an app (Chrome, Edge); not in dev and not on a node.
+registerServiceWorker();
 
-// Desktop auth-skip + web invitation capture. MUST run before React mounts so
-// MeroProvider reads an already-authenticated desktop session on first render
-// (skipping the manual connect/accept steps when opened from the desktop app).
-bootstrapSsoAndInvitation();
+// Organization-wide changes on a session bound to this frontend go to the
+// node's consent page, after the app's own "Approve on your node" dialog.
+installConsentDefaults();
+
+// index.html already put the saved theme on <html> before the first paint;
+// this re-applies it in case that inline script could not run.
+applyTheme(readStoredTheme());
+
+// Before React mounts: a person opening an invitation link is usually not
+// signed in yet, and the token has to survive the passkey sign-up.
+// An invite an earlier build stored under its own keys moves over first, so a
+// fresh link wins.
+migrateLegacyInvite();
+invites.capture(window.location, { basename: nodeBasename(new URL(window.location.href), '/') });
 
 // Inject theme tokens as CSS vars so components can read them via
 // `var(--color-primary)` / `var(--color-accent)` regardless of selector scope.
@@ -29,6 +46,8 @@ const root = ReactDOM.createRoot(
 );
 root.render(
   <React.StrictMode>
-    <App />
+    <ConsentPopupReturn>
+      <App />
+    </ConsentPopupReturn>
   </React.StrictMode>,
 );

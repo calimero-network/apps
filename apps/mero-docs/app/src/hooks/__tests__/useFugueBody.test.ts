@@ -4,8 +4,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { Mock } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useCreateBlockNote } from '@blocknote/react';
-import { HTTPError, RpcError } from '@calimero-network/mero-js';
-import type { DocsClient } from '@/generated/docs/DocsClient';
+import type { CalimeroError } from '@calimero-network/mero-js';
+import { nodeError } from '@/lib/__tests__/contractErrorFixture';
+import { docsOver } from '@/test/docsClient';
 import { useFugueBody, type BodyEditor } from '../useFugueBody';
 import { schema } from '@/components/editor/blocknote/schema';
 
@@ -13,11 +14,13 @@ let deliver: ((event: unknown) => void) | null = null;
 // The shared stream's `connect` listeners, so a test can reopen it.
 const connectHandlers = new Set<() => void>();
 const events = {
-  on: (_: 'connect', h: () => void) => connectHandlers.add(h),
-  off: (_: 'connect', h: () => void) => connectHandlers.delete(h),
+  onConnect: (h: () => void) => {
+    connectHandlers.add(h);
+    return () => connectHandlers.delete(h);
+  },
 };
 
-vi.mock('@calimero-network/mero-react', () => ({
+vi.mock('@/calimero/react', () => ({
   useSubscription: (_ids: string[], handler: (event: unknown) => void) => {
     deliver = handler;
   },
@@ -148,7 +151,7 @@ const applied = (
   token,
   spans: spans(text),
   anchor,
-  anchor_pos,
+  anchorPos: anchor_pos,
   ids: [],
 });
 const refused = (
@@ -160,7 +163,7 @@ const refused = (
   token: null,
   spans: spans(text),
   anchor,
-  anchor_pos,
+  anchorPos: anchor_pos,
   ids: [],
 });
 
@@ -195,7 +198,7 @@ function deferred<T>() {
 async function mount(client: FakeClient, editor: FakeEditor) {
   const view = renderHook(() =>
     useFugueBody({
-      client: client as unknown as DocsClient,
+      client: docsOver(client),
       docId: DOC,
       contextId: CTX,
       editor,
@@ -208,7 +211,8 @@ async function mount(client: FakeClient, editor: FakeEditor) {
 }
 
 beforeEach(() => {
-  vi.useFakeTimers();
+  // The safety-net re-read ticks on the wall clock: start the clock well before its first tick.
+  vi.useFakeTimers({ now: 1_000 });
   deliver = null;
   connectHandlers.clear();
 });
@@ -247,21 +251,47 @@ describe('useFugueBody', () => {
     expect(client.applyDeltaOn).toHaveBeenCalledTimes(1);
   });
 
+  it('writes steady typing about once a second, not once per keystroke', async () => {
+    const client = fakeClient([row('blk-1', '')]);
+    let text = '';
+    client.applyDeltaOn.mockImplementation(async () => applied(text));
+    const editor = new FakeEditor();
+    await mount(client, editor);
+
+    // Twenty keystrokes, 100ms apart: two seconds of typing.
+    for (let i = 0; i < 20; i++) {
+      text += 'a';
+      editor.type('blk-1', text);
+      await settle(100);
+    }
+    await settle();
+    expect(client.applyDeltaOn.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(client.applyDeltaOn.mock.calls.length).toBeLessThanOrEqual(3);
+  });
+
+  it('does not re-read a block for the event of its own write', async () => {
+    const client = fakeClient([row('blk-1', 'The fox.')]);
+    client.applyDeltaOn.mockResolvedValue(applied('The fox. ab'));
+    const editor = new FakeEditor();
+    await mount(client, editor);
+    editor.type('blk-1', 'The fox. ab');
+    await settle();
+    const reads = client.getBlock.mock.calls.length + client.getDocument.mock.calls.length;
+
+    await act(async () => deliver?.({ ...peerEvent(DOC), own: true }));
+    await settle();
+    expect(client.getBlock.mock.calls.length + client.getDocument.mock.calls.length).toBe(reads);
+  });
+
   // The node answers the same edit the same way every time: a 413 (the edit is
   // over its body limit) or a 403 is not about the moment. Resending it at once
   // looped for as long as the editor stayed open.
-  it.each([413, 403])(
+  it.each([413])(
     'sends an edit the node refuses with %i once, not in a loop',
     async (status) => {
       const client = fakeClient([row('blk-1', 'The fox.')]);
       client.applyDeltaOn.mockRejectedValue(
-        new HTTPError(
-          status,
-          'Refused',
-          'http://node/jsonrpc',
-          new Headers(),
-          '{"error":"no"}',
-        ),
+        nodeError(status),
       );
       const editor = new FakeEditor();
       const { result } = await mount(client, editor);
@@ -272,7 +302,7 @@ describe('useFugueBody', () => {
 
       expect(client.applyDeltaOn).toHaveBeenCalledTimes(1);
       expect(result.current.status).toBe('error');
-      expect((result.current.error as HTTPError | null)?.status).toBe(status);
+      expect((result.current.error as CalimeroError | null)?.status).toBe(status);
       // The edit is still in the editor, and the next one tries again.
       expect(editor.textOf('blk-1')).toBe('The fox. huge paste');
       editor.type('blk-1', 'The fox. small');
@@ -310,7 +340,8 @@ describe('useFugueBody', () => {
   it('drops an edit the node refuses as read-only and shows the node text', async () => {
     const client = fakeClient([row('blk-1', 'before')]);
     client.applyDeltaOn.mockRejectedValue(
-      new RpcError(-1, 'ReadOnlyWriteRefused', { context_id: CTX }, 'ReadOnlyWriteRefused'),
+      // A read-only team row: the node refuses every write with 403.
+      nodeError(403),
     );
     const editor = new FakeEditor();
     const { result } = await mount(client, editor);
@@ -318,9 +349,108 @@ describe('useFugueBody', () => {
     editor.type('blk-1', 'before phantom');
     await settle();
     expect(editor.textOf('blk-1')).toBe('before');
-    expect((result.current.error as RpcError | null)?.type).toBe('ReadOnlyWriteRefused');
+    expect((result.current.error as CalimeroError | null)?.status).toBe(403);
     await settle(20_000);
     expect(client.applyDeltaOn).toHaveBeenCalledTimes(1);
+  });
+
+  // A node restart hands the hook a new client, and can drop the docs context
+  // (docId null) while it re-resolves. The hook used to reset on either: the
+  // pending edit was forgotten and the editor reloaded with the node's text, so
+  // the last keystrokes typed before the restart vanished from every node and
+  // from the window (mero-docs' rich e2e, "apart": ' Left si').
+  it.each([
+    ['a new client for the same document', [{ docId: DOC }]],
+    ['the document dropping out and back', [{ docId: null }, { docId: DOC }]],
+  ] as const)(
+    'keeps typing the node never got and sends it once the node is back: %s',
+    async (_case, steps) => {
+      const down = fakeClient([row('blk-1', 'The fox.')]);
+      // The first keystroke lands; the next is in flight when the node goes down.
+      down.applyDeltaOn
+        .mockResolvedValueOnce(applied('The fox. a'))
+        .mockRejectedValue(
+          nodeError(0),
+        );
+      const editor = new FakeEditor();
+      const view = renderHook(
+        ({ client, docId }: { client: FakeClient; docId: string | null }) =>
+          useFugueBody({
+            client: docsOver(client),
+            docId,
+            contextId: CTX,
+            editor,
+          }),
+        { initialProps: { client: down, docId: DOC as string | null } },
+      );
+      await settle();
+      editor.document = JSON.parse(view.result.current.content ?? '[]');
+      editor.onChange = () => view.result.current.onContentChange('');
+      // EditorShell applies every new `content`; a reload would overwrite the typing.
+      let shown = view.result.current.content;
+      const applyLikeTheShell = () => {
+        const next = view.result.current.content;
+        if (next !== undefined && next !== shown) {
+          editor.document = JSON.parse(next);
+          shown = next;
+        }
+      };
+
+      editor.type('blk-1', 'The fox. a');
+      await settle();
+      editor.type('blk-1', 'The fox. ab');
+      await settle();
+      expect(down.applyDeltaOn).toHaveBeenCalledTimes(2);
+      expect(view.result.current.status).toBe('offline');
+
+      // The node as it comes back: it holds what landed, and then what is resent.
+      let held = 'The fox. a';
+      const up = fakeClient([]);
+      up.getDocument.mockImplementation(async () => [row('blk-1', held)]);
+      up.applyDeltaOn.mockImplementation(async () => {
+        held = 'The fox. ab';
+        return applied(held);
+      });
+      for (const step of steps) {
+        view.rerender({ client: step.docId ? up : down, docId: step.docId });
+        await settle();
+        applyLikeTheShell();
+      }
+      await settle(1_000);
+      applyLikeTheShell();
+
+      expect(editor.textOf('blk-1')).toBe('The fox. ab');
+      expect(up.applyDeltaOn).toHaveBeenCalledWith({
+        doc: DOC,
+        block: 'blk-1',
+        base: 'The fox. a',
+        ops: [{ retain: 10 }, { insert: 'b', attributes: {} }],
+        anchor: null,
+      });
+      expect(view.result.current.status).toBe('saved');
+    },
+  );
+
+  it('loads the other document when the editor is pointed at a different one', async () => {
+    const client = fakeClient([row('blk-1', 'first')]);
+    const editor = new FakeEditor();
+    const view = renderHook(
+      ({ docId }: { docId: string }) =>
+        useFugueBody({
+          client: docsOver(client),
+          docId,
+          contextId: CTX,
+          editor,
+        }),
+      { initialProps: { docId: DOC } },
+    );
+    await settle();
+    editor.document = JSON.parse(view.result.current.content ?? '[]');
+    client.getDocument.mockResolvedValue([row('blk-9', 'second')]);
+    view.rerender({ docId: 'doc-2' });
+    await settle();
+    expect(client.getDocument).toHaveBeenLastCalledWith({ doc: 'doc-2' });
+    expect(JSON.parse(view.result.current.content ?? '[]')[0].content[0].text).toBe('second');
   });
 
   it('rebases a refused write onto the peer text and resends it', async () => {
@@ -639,7 +769,7 @@ describe('useFugueBody', () => {
     editor.mount(document.body.appendChild(document.createElement('div')));
     renderHook(() =>
       useFugueBody({
-        client: client as unknown as DocsClient,
+        client: docsOver(client),
         docId: DOC,
         contextId: CTX,
         editor: editor as unknown as BodyEditor,
@@ -806,7 +936,7 @@ describe('useFugueBody', () => {
     editor.mount(document.body.appendChild(document.createElement('div')));
     const view = renderHook(() =>
       useFugueBody({
-        client: client as unknown as DocsClient,
+        client: docsOver(client),
         docId: DOC,
         contextId: CTX,
         editor: editor as unknown as BodyEditor,

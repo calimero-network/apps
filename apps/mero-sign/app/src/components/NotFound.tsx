@@ -27,14 +27,14 @@ export default function NotFound() {
           </h1>
           <p className={styles.subtitle}>
             The address you opened is not one this app has. Nothing is wrong
-            with your node.
+            with your account.
           </p>
           <div className={styles.joinRow}>
             <Link className={styles.btn} to="/agreements">
               Your agreements
             </Link>
             <Link className={styles.btnGhost} to="/landing">
-              What is Mero Sign?
+              What is Hyperfeed Sign?
             </Link>
           </div>
         </section>

@@ -4,6 +4,13 @@ import { IdentityAvatar } from "../IdentityAvatar";
 import type { GroupMember, MemberCapabilities } from "../../api/groupApi";
 import ConfirmPopup from "../popups/ConfirmPopup";
 import {
+  canChangeRole,
+  canRemoveMember,
+  countAdmins,
+  type MemberRole,
+} from "@calimero-apps/members";
+import {
+  TOGGLED_CAPABILITIES,
   buildGroupCapabilitiesMask,
   readGroupCapabilitiesMask,
   type GroupCapabilityToggles,
@@ -15,10 +22,14 @@ const List = styled.div`
   gap: 2px;
 `;
 
+// Wraps rather than squeezes: with a role select and three buttons the
+// actions are wider than a narrow dialog, and the name must stay readable.
 const MemberRow = styled.div`
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
+  gap: 0.375rem 0.75rem;
   padding: 0.5rem 0.625rem;
   border-radius: 10px;
   transition: background 0.12s ease;
@@ -31,7 +42,8 @@ const MemberInfo = styled.div`
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  min-width: 0;
+  flex: 1 1 140px;
+  min-width: 140px;
 `;
 
 const Identity = styled.span`
@@ -66,9 +78,11 @@ const RoleBadge = styled.span<{ $admin: boolean }>`
 
 const Actions = styled.div`
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: 0.375rem;
-  flex-shrink: 0;
+  margin-left: auto;
 `;
 
 const SmallButton = styled.button`
@@ -98,6 +112,26 @@ const RemoveButton = styled(SmallButton)`
     color: var(--glass-bad-ink);
     border-color: rgba(239, 68, 68, 0.4);
   }
+`;
+
+const RoleSelect = styled.select`
+  background: color-mix(in srgb, var(--glass-ink) 6%, transparent);
+  border: 1px solid color-mix(in srgb, var(--glass-ink) 10%, transparent);
+  color: var(--glass-ink);
+  font-size: 0.7rem;
+  padding: 0.2rem 0.375rem;
+  border-radius: 5px;
+  cursor: pointer;
+  &:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+`;
+
+const ReadOnlyNote = styled.div`
+  font-size: 0.72rem;
+  color: color-mix(in srgb, var(--glass-ink) 45%, transparent);
+  padding: 0 0.625rem 0.5rem;
 `;
 
 const EmptyState = styled.div`
@@ -183,8 +217,30 @@ function getMemberDisplayName(member: GroupMember): string {
 interface MembersTabProps {
   groupId: string;
   members: GroupMember[];
+  /**
+   * The signed-in member is an admin. Without it the list is read-only: the
+   * node would refuse every change, and seeing who is in the workspace is
+   * useful without the right to change it.
+   */
+  canManage?: boolean;
+  /** The signed-in member's ACCOUNT, to keep controls off their own row. */
+  selfIdentity?: string;
   actionLoading: boolean;
   onRemoveMember: (groupId: string, identity: string) => Promise<boolean>;
+  onUpdateRole?: (
+    groupId: string,
+    identity: string,
+    role: MemberRole,
+  ) => Promise<boolean>;
+  /**
+   * Makes someone an admin of the workspace's organization, or takes it back.
+   * Organization-wide: on Chat's frontend, approved on the node's consent page.
+   */
+  onSetOrgAdmin?: (
+    groupId: string,
+    identity: string,
+    admin: boolean,
+  ) => Promise<boolean>;
   onSetCapabilities: (
     groupId: string,
     identity: string,
@@ -200,13 +256,19 @@ interface MembersTabProps {
 export default function MembersTab({
   groupId,
   members,
+  canManage = true,
+  selfIdentity = "",
   actionLoading,
   onRemoveMember,
+  onUpdateRole,
+  onSetOrgAdmin,
   onSetCapabilities,
   onGetCapabilities,
   onRefresh,
 }: MembersTabProps) {
   const [capEditIdentity, setCapEditIdentity] = useState<string | null>(null);
+  // The row's capabilities as read: the bits no toggle shows are saved back as they were.
+  const [capBase, setCapBase] = useState(0);
   const [capToggles, setCapToggles] = useState<GroupCapabilityToggles>({
     canCreateContext: false,
     canInviteMembers: false,
@@ -220,6 +282,7 @@ export default function MembersTab({
 
   const openCapabilities = async (identity: string) => {
     const caps = await onGetCapabilities(groupId, identity);
+    setCapBase(caps?.capabilities ?? 0);
     setCapToggles(readGroupCapabilitiesMask(caps?.capabilities));
     setCapEditIdentity(identity);
   };
@@ -229,7 +292,7 @@ export default function MembersTab({
     const ok = await onSetCapabilities(
       groupId,
       capEditIdentity,
-      buildGroupCapabilitiesMask(capToggles),
+      (capBase & ~TOGGLED_CAPABILITIES) | buildGroupCapabilitiesMask(capToggles),
     );
     if (ok) setCapEditIdentity(null);
   };
@@ -247,9 +310,49 @@ export default function MembersTab({
     return <EmptyState>No members found</EmptyState>;
   }
 
+  const adminCount = countAdmins(members);
+  const isSelf = (identity: string) =>
+    !!selfIdentity && identity.toLowerCase() === selfIdentity.toLowerCase();
+
   return (
     <List>
-      {members.map((member) => (
+      {!canManage && (
+        <ReadOnlyNote>Only a workspace admin can change roles or remove people.</ReadOnlyNote>
+      )}
+      {members.map((member) => {
+        const self = isSelf(member.identity);
+        const role: MemberRole = member.role === "Admin" ? "Admin" : "Member";
+        const otherRole: MemberRole = role === "Admin" ? "Member" : "Admin";
+        // Your own role is changed by another admin: stepping down from here
+        // is how the last admin locks a workspace, and the guard below only
+        // counts the admins this list can see.
+        const roleChange = self
+          ? { allowed: false, reason: "Another admin has to change your role." }
+          : canChangeRole({
+              canManage,
+              isSelf: self,
+              currentRole: member.role,
+              nextRole: otherRole,
+              adminCount,
+            });
+        const removal = canRemoveMember({
+          canManage,
+          isSelf: self,
+          role: member.role,
+          adminCount,
+        });
+        // Admin here is a lead of Chat's team. An organization owner or admin
+        // is one everywhere, which is the organization's to change, not Chat's.
+        const choosable =
+          canManage &&
+          !!onUpdateRole &&
+          !member.orgAdmin &&
+          (member.role === "Admin" || member.role === "Member");
+        // The organization's own role, apart from Chat's: an owner stays one,
+        // and your own is changed by someone else.
+        const orgAdminToggle =
+          canManage && !!onSetOrgAdmin && !self && (member.orgRole === "admin" || member.orgRole === "member");
+        return (
         <React.Fragment key={member.identity}>
           <MemberRow>
             <MemberInfo>
@@ -259,12 +362,41 @@ export default function MembersTab({
                   {getMemberDisplayName(member)}
                 </Identity>
               </IdentityStack>
-              <RoleBadge $admin={member.role === "Admin"}>
-                {member.role}
-              </RoleBadge>
+              {!choosable && (
+                <RoleBadge
+                  $admin={member.role === "Admin"}
+                  title={member.orgAdmin ? "Organization admin" : undefined}
+                >
+                  {member.role}
+                </RoleBadge>
+              )}
             </MemberInfo>
             <Actions>
-              {member.role !== "Admin" && (
+              {choosable && (
+                <RoleSelect
+                  aria-label={`Role for ${getMemberDisplayName(member)}`}
+                  value={role}
+                  disabled={actionLoading || !roleChange.allowed}
+                  title={roleChange.allowed ? undefined : roleChange.reason}
+                  onChange={(e) => {
+                    const next = e.target.value as MemberRole;
+                    if (next !== role) void onUpdateRole?.(groupId, member.identity, next);
+                  }}
+                >
+                  <option value="Admin">Admin</option>
+                  <option value="Member">Member</option>
+                </RoleSelect>
+              )}
+              {orgAdminToggle && (
+                <SmallButton
+                  onClick={() => void onSetOrgAdmin?.(groupId, member.identity, member.orgRole !== "admin")}
+                  disabled={actionLoading}
+                  title="Organization-wide: every app in this organization. Your node asks you to approve it."
+                >
+                  {member.orgRole === "admin" ? "Remove organization admin" : "Make organization admin"}
+                </SmallButton>
+              )}
+              {canManage && member.role !== "Admin" && (
                 <SmallButton
                   onClick={() => openCapabilities(member.identity)}
                   disabled={actionLoading}
@@ -272,7 +404,7 @@ export default function MembersTab({
                   Capabilities
                 </SmallButton>
               )}
-              {member.role !== "Admin" && (
+              {removal.allowed && (
                 <ConfirmPopup
                   title="Remove Member"
                   message={`Remove ${getMemberDisplayName(member)} from the group? This will revoke access to all group contexts (cascade removal).`}
@@ -297,7 +429,7 @@ export default function MembersTab({
             </Actions>
           </MemberRow>
 
-          {member.role !== "Admin" && capEditIdentity === member.identity && (
+          {canManage && member.role !== "Admin" && capEditIdentity === member.identity && (
             <CapabilitiesOverlay>
               <CapLabel>
                 Member permissions for {getMemberDisplayName(member)}
@@ -307,17 +439,14 @@ export default function MembersTab({
                   <CapabilityInfo>
                     <CapabilityTitle>Create channels</CapabilityTitle>
                     <CapabilityDescription>
-                      Allow this member to create new channels (root-level
-                      subgroups) in the workspace.
+                      Allow this member to create channels and direct
+                      messages in the workspace.
                     </CapabilityDescription>
                   </CapabilityInfo>
-                  {/* A channel = root-level subgroup + a context inside it.
-                      Creating a subgroup requires CAN_CREATE_SUBGROUP;
-                      registering the context requires CAN_CREATE_CONTEXT
-                      (the creator becomes the subgroup's admin, but
-                      flipping both keeps the cap mask coherent if the
-                      member ever has to create a context they don't own).
-                      We toggle both together so the label matches reality. */}
+                  {/* A channel or DM is a team below Chat's app team:
+                      CREATE_CHILD_TEAM on this person's row there. Without
+                      Chat's team (an older workspace) it is CREATE_APP
+                      org-wide; the data source keeps what each needs. */}
                   <CapabilityToggle
                     type="checkbox"
                     checked={capToggles.canCreateSubgroup}
@@ -346,7 +475,8 @@ export default function MembersTab({
             </CapabilitiesOverlay>
           )}
         </React.Fragment>
-      ))}
+        );
+      })}
     </List>
   );
 }

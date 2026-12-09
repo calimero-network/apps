@@ -1,6 +1,7 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import AdminPanel from "./AdminPanel";
+import { withRoutes } from "@calimero-apps/connect/testing";
 
 const {
   mockGetGroupId,
@@ -59,7 +60,7 @@ describe("AdminPanel", () => {
     mockUseGroupAdmin.mockReset();
 
     mockGetGroupId.mockReturnValue("group-1");
-    mockUseGroupAdmin.mockReturnValue({
+    mockUseGroupAdmin.mockReturnValue(withRoutes({
       group: null,
       members: [],
       upgradeStatus: null,
@@ -75,17 +76,19 @@ describe("AdminPanel", () => {
       setContextVisibility: vi.fn(),
       getContextAllowlist: vi.fn(),
       manageAllowlist: vi.fn(),
-      setDefaultCapabilities: vi.fn(),
       setSubgroupVisibility: vi.fn(),
       triggerUpgrade: vi.fn(),
       refreshUpgradeStatus: vi.fn(),
-    });
+    }));
   });
 
-  it("does not render admin content for non-admin members", () => {
+  it("shows non-admins the member list only, without admin controls", () => {
+    const fetchAll = vi.fn();
+    mockUseGroupAdmin.mockReturnValue({ ...mockUseGroupAdmin(), fetchAll });
     mockUseCurrentGroupPermissions.mockReturnValue({
       loading: false,
       isAdmin: false,
+      error: null,
     });
 
     render(
@@ -97,6 +100,33 @@ describe("AdminPanel", () => {
     );
 
     expect(screen.queryByText("Workspace Admin")).not.toBeInTheDocument();
+    expect(screen.getByText("Workspace members")).toBeInTheDocument();
+    expect(screen.getByText("Members Tab")).toBeInTheDocument();
+    expect(screen.queryByText("Details")).not.toBeInTheDocument();
+    // Admin-only reads would put a refusal banner over a list that loaded.
+    expect(fetchAll).toHaveBeenCalledWith("group-1", { membersOnly: true });
+  });
+
+  it("says the role lookup failed and offers a retry", () => {
+    const retry = vi.fn();
+    mockUseCurrentGroupPermissions.mockReturnValue({
+      loading: false,
+      isAdmin: false,
+      error: "HTTP 502",
+      retry,
+    });
+
+    render(
+      <AdminPanel
+        isOpen={true}
+        setIsOpen={vi.fn()}
+        toggle={<button>toggle</button>}
+      />,
+    );
+
+    expect(screen.getByRole("alert")).toHaveTextContent(/couldn't check your role.*HTTP 502/i);
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(retry).toHaveBeenCalled();
   });
 
   it("renders admin content for admins", () => {
@@ -124,7 +154,7 @@ describe("AdminPanel", () => {
       isAdmin: true,
     });
 
-    mockUseGroupAdmin.mockImplementation(() => ({
+    mockUseGroupAdmin.mockImplementation(() => (withRoutes({
       group: null,
       members: [],
       upgradeStatus: null,
@@ -140,11 +170,10 @@ describe("AdminPanel", () => {
       setContextVisibility: vi.fn(),
       getContextAllowlist: vi.fn(),
       manageAllowlist: vi.fn(),
-      setDefaultCapabilities: vi.fn(),
       setSubgroupVisibility: vi.fn(),
       triggerUpgrade: vi.fn(),
       refreshUpgradeStatus: vi.fn(),
-    }));
+    })));
 
     const view = render(
       <AdminPanel

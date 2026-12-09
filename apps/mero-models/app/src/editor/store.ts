@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import type { MeshShape } from "./geometry";
-import type { LockView, MeshRef, TextureRef } from "../generated/MeroModelsClient";
+import type { LockView, MeshRef, TextureRef } from "../meroModels";
 import {
   cloneObject,
   defaultEnvironment,
@@ -83,6 +83,11 @@ export interface EditorState {
   locks: Map<string, LockView>;
   /** Display names by member id, for check-outs and history. */
   memberNames: Map<string, string>;
+  /**
+   * Another name the app knows for an account (none since the port: v1 read
+   * namespace-wide names): the fallback for anyone unnamed in this scene.
+   */
+  spaceNameOf: (id: string) => string | undefined;
   environment: Environment;
   sceneName: string;
   /** Selected object ids, in the order they were picked; the last is active. */
@@ -207,6 +212,7 @@ export const useEditor = create<EditorState>((set, get) => ({
   textures: new Map(),
   locks: new Map(),
   memberNames: new Map(),
+  spaceNameOf: () => undefined,
   environment: defaultEnvironment(),
   sceneName: "",
   selection: [],
@@ -443,8 +449,28 @@ export function activeObject(state: Pick<EditorState, "objects" | "selection">):
   return id ? state.objects.get(id) : undefined;
 }
 
-/** A member's display name, or a short form of their id. */
-export function nameOf(state: Pick<EditorState, "memberNames" | "me">, id: string): string {
+/** What `useJoin` joins a member as when they have not named themselves. */
+export const GUEST = "Guest";
+
+/**
+ * The name a member chose for this scene. `useJoin` joins an unnamed member as
+ * "Guest", so that placeholder is no name: any other name is a better one.
+ */
+export function chosenName(name: string | null | undefined): string {
+  const trimmed = (name ?? "").trim();
+  return trimmed === GUEST ? "" : trimmed;
+}
+
+/** A member's scene name, else another name the app knows, else a short form of their id. */
+/** A short, still-distinct form of an account id. */
+export function shortAccount(id: string | null | undefined, head = 6, tail = 4): string {
+  const s = id?.trim() ?? "";
+  if (!s) return "unknown";
+  return s.length <= head + tail + 1 ? s : `${s.slice(0, head)}…${s.slice(-tail)}`;
+}
+
+export function nameOf(state: Pick<EditorState, "memberNames" | "me" | "spaceNameOf">, id: string): string {
   if (id && id === state.me) return "you";
-  return state.memberNames.get(id) || (id ? `${id.slice(0, 6)}…` : "someone");
+  if (!id) return "someone";
+  return chosenName(state.memberNames.get(id)) || state.spaceNameOf(id) || shortAccount(id);
 }

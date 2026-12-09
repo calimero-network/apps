@@ -1,31 +1,34 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { useMero } from "@calimero-network/mero-react";
-import { useApplicationId } from "../hooks/useApplicationId";
+import { InviteDialog } from "@calimero-network/mero-react";
+import {
+  appInviteTeams,
+  appOnlyInviteNote,
+  askAnOwnerCopy,
+  canCreateIn,
+  ConsentNotStarted,
+  describeError,
+} from "@calimero-apps/connect";
+
+import { PRODUCT_NAME } from "../config";
 import { useToast } from "../contexts/ToastContext";
+import { useSignedIn } from "../sessionContext";
 import { setActiveForum, setForumName } from "../lib/session";
 import {
   createForum,
   deleteForum,
-  enterForumContext,
+  inviteLinkBase,
+  isSpaceAdmin,
   listForums,
-  mintNamespaceInvite,
-  mintForumInvite,
-  namespaceTeeMode,
+  readMembers,
+  removeFromSpace,
+  roleIn,
   type ForumRow,
-  type TeeMode,
-} from "../lib/groups";
-import InviteModal from "../components/InviteModal";
-import { TeeBadge } from "../components/ui";
+} from "../lib/spaces";
+import SpacePeople, { type SpacePerson } from "../components/SpacePeople";
+import SessionMenu from "../components/SessionMenu";
 import { useDialogOpen } from "../hooks/useDialogOpen";
-import {
-  AccountChip,
-  Avatar,
-  NavItem,
-  Shell,
-  SideCard,
-  TechDetails,
-} from "../components/chrome";
+import { Avatar, NavItem, Shell, SideCard, TechDetails } from "../components/chrome";
 import {
   AlertIcon,
   CopyIcon,
@@ -47,245 +50,149 @@ function focusCreate() {
     el.focus();
   }
 }
-import { JoinSyncBanner, useJoinSync } from "@calimero-apps/join-sync";
 
 /**
- * Forums inside one space (namespace). A forum is a SUBGROUP plus the context bound
- * to it, and that context is the board.
- *
- * The two things this page exists to make possible, both proven by suite S3/S4:
- *
- *   - A namespace can hold MORE THAN ONE forum. The old picker created a namespace
- *     and a single context together, so it could not.
- *   - A forum is joinable by someone who only holds the namespace, because it is
- *     created OPEN. Restricted is the default, and a restricted forum answers
- *     `join-via-inheritance` with 403 — invited members could see the space and
- *     never reach the forum.
+ * Forums inside one space (an organization). A forum is an instance of this
+ * app created in the org, so every member of the space reaches it, including
+ * forums made after they joined. v1 needed a subgroup plus a context per forum,
+ * an "open" subgroup so members could join it, and a join step (and a wait for
+ * the context to replicate) before a forum could be read; none of that exists
+ * any more: opening a forum is choosing it.
  *
  * Two invite scopes are offered, and the difference is DESTINATION, not grant:
- * both codes join the space (forum access is inherited from it, so there is no
- * narrower grant to hand out — see `mintForumInvite`), but a forum code drops the
- * joiner straight into that forum while a space code leaves them on this list. The
- * hints say so rather than implying the forum code is more restrictive.
+ * both links join the space, but a forum link drops the joiner straight into
+ * that forum while a space link leaves them on this list.
  */
 export default function ForumsPage() {
-  const navigate = useNavigate();
   const { namespaceId = "" } = useParams();
-  const { mero, logout, nodeUrl } = useMero();
-  const nodeLabel = (() => {
-    if (!nodeUrl) return "";
-    try {
-      const u = new URL(nodeUrl);
-      return u.port ? `${u.hostname}:${u.port}` : u.hostname;
-    } catch {
-      return nodeUrl;
-    }
-  })();
+  const navigate = useNavigate();
   const { showToast } = useToast();
-  // Resolved from the NODE by package, not from the session — see lib/appId.
-  const { appId } = useApplicationId();
+  const { client, accountId, source, passkey, after } = useSignedIn();
 
   const [forums, setForums] = useState<ForumRow[]>([]);
+  const [spaceAdmin, setSpaceAdmin] = useState(false);
+  /**
+   * Whether this account may add a forum in the space (core's `CREATE_APP`):
+   * an owner or admin, or a member allowed to (the space's defaults, set by a
+   * best-effort step-up when it was made). `null` while unknown, when the
+   * create is offered and the node decides.
+   */
+  const [mayCreate, setMayCreate] = useState<boolean | null>(null);
+  const [memberCount, setMemberCount] = useState<number | null>(null);
+  /** Who has Hyperfeed Forum in the space, and whether Remove is this app's only (apps kept apart). */
+  const [people, setPeople] = useState<{ rows: SpacePerson[]; appOnly: boolean }>({ rows: [], appOnly: false });
   /** The space whose forum list has come back at least once. */
   const [listedForNs, setListedForNs] = useState<string | null>(null);
-  /** Contract roster per forum context, kept for the member counts on each row. */
   const [listing, setListing] = useState(true);
   const [nsName, setNsName] = useState("");
-  /**
-   * The space's TEE node, if any, keyed by the namespace it was read for —
-   * shown beside its name, never as a member.
-   */
-  const [tee, setTee] = useState<{
-    id: string;
-    mode: TeeMode | null;
-  } | null>(null);
   const [name, setName] = useState("");
 
   const [pending, setPending] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [invite, setInvite] = useState<{
-    key: string;
-    code: string;
-    scope: string;
-    hint: React.ReactNode;
-  } | null>(null);
-  // The forum pending deletion. Its posts and comments go with it, for
-  // everyone — a sentence `window.confirm` has no room for.
+  const [invite, setInvite] = useState<{ forum?: ForumRow; teams: string[]; appOnly: boolean } | null>(null);
   const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const [pendingDelete, setPendingDelete] = useState<ForumRow | null>(null);
   const deleteDialogRef = useRef<HTMLDialogElement | null>(null);
 
   const run = useCallback(
-    async (
-      key: string,
-      fn: (onStatus: (m: string) => void) => Promise<void>,
-    ) => {
+    async (key: string, fn: (onStatus: (m: string) => void) => Promise<void>) => {
       setPending(key);
       setError(null);
       setStatus(null);
       try {
         await fn(setStatus);
       } catch (e) {
-        setError(e instanceof Error ? e.message : String(e));
+        // They chose not to go to the approval page: nothing changed, nothing to say.
+        if (!(e instanceof ConsentNotStarted)) setError(describeError(e));
       } finally {
         setPending(null);
         setStatus(null);
+        after();
       }
     },
-    [],
+    [after],
   );
+
+  // Whether the last forum read failed, so the next good one clears its error
+  // and only its error — not one an action on this page has since reported.
+  const listFailed = useRef(false);
 
   const load = useCallback(
     async (showSpinner = true) => {
-      if (!mero || !namespaceId) return;
+      if (!namespaceId) return;
       if (showSpinner) setListing(true);
       try {
-        // The namespace's own name for the header, so the page says which space
-        // you are in rather than a truncated id.
-        const info = await mero.admin
-          .getNamespace(namespaceId)
-          .catch(() => null);
-        setNsName(
-          (info?.name ?? "").trim() || `Space ${namespaceId.slice(0, 6)}`,
+        // The space's own name for the header, and who is in it.
+        const members = await readMembers(client, namespaceId, source).catch(() => null);
+        setNsName((members?.name ?? "").trim() || `Space ${namespaceId.slice(0, 6)}`);
+        setMemberCount(members ? members.people.length : null);
+        setPeople(
+          members
+            ? {
+                rows: members.people.map((account) => ({
+                  account,
+                  role: members.roles.get(account) ?? "member",
+                  name: members.names.get(account) ?? "",
+                })),
+                appOnly: members.appOnly,
+              }
+            : { rows: [], appOnly: false },
         );
-        // Never throws: an unreadable member list reads as "no TEE".
-        void namespaceTeeMode(mero.admin, namespaceId).then((mode) =>
-          setTee({ id: namespaceId, mode }),
-        );
-        setForums(await listForums(mero.admin, namespaceId));
-        // A real answer, empty or not — that is what ends the sync gate.
+        void roleIn(client, namespaceId)
+          .then((role) => setSpaceAdmin(isSpaceAdmin(role ?? undefined)))
+          .catch(() => setSpaceAdmin(false));
+        void canCreateIn(client, namespaceId).then(setMayCreate);
+        setForums(await listForums(client, source, namespaceId));
         setListedForNs(namespaceId);
+        if (listFailed.current) setError(null);
+        listFailed.current = false;
       } catch (e) {
-        setError(e instanceof Error ? e.message : "Could not load forums.");
+        listFailed.current = true;
+        setError(describeError(e));
       } finally {
         setListing(false);
+        after();
       }
     },
-    [mero, namespaceId],
+    [client, source, namespaceId, after],
   );
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  // A space joined this session whose forums have not replicated yet. Without
-  // this the branch below tells a brand-new member "No forums yet. Create one
-  // above." about a space that may be full of them.
-  const { isSyncing, dismiss: dismissSyncing } = useJoinSync({
-    namespaceId: namespaceId || null,
-    settled: listedForNs === namespaceId,
-  });
+  const open = useCallback(
+    (forum: ForumRow) => {
+      setForumName(forum.forumId, forum.name);
+      setActiveForum(forum.forumId, namespaceId);
+      navigate("/f");
+    },
+    [navigate, namespaceId],
+  );
 
   const create = useCallback(() => {
     const forumName = name.trim();
-    if (!forumName || !mero) return;
-    if (!appId) {
-      setError(
-        "Missing application id — reopen Mero Forum from the desktop app.",
-      );
-      return;
-    }
+    if (!forumName) return;
     void run("create", async (onStatus) => {
-      const { contextId, memberPublicKey } = await createForum(
-        mero.admin,
-        { applicationId: appId, namespaceId, name: forumName },
-        onStatus,
-      );
-      setForumName(contextId, forumName);
+      onStatus("Creating the forum…");
+      const forumId = await createForum(client, source, namespaceId, forumName, passkey);
       setName("");
-      setActiveForum(contextId, memberPublicKey, namespaceId);
-      // Into the forum: the creator is already a member, so there is nothing to wait
-      // for. 480p H.264 (/live), not the 64x48 in-WASM comparison route.
-      navigate("/f");
+      // Into the forum: there is nothing to join or wait for.
+      open({ forumId, contextId: forumId, name: forumName, owner: accountId });
     });
-  }, [name, mero, appId, namespaceId, run, navigate]);
+  }, [name, client, source, passkey, namespaceId, accountId, run, open]);
 
-  /** Enter a forum: join it if needed, wait for the identity, then open the forum. */
-  const enter = useCallback(
-    (forum: ForumRow) => {
-      if (!mero) return;
-      if (!forum.contextId) {
-        setError(
-          `“${forum.name}” has no forum context on this node yet. It may still be replicating — refresh in a moment.`,
-        );
-        return;
-      }
-      const contextId = forum.contextId;
-      void run(`enter:${forum.forumId}`, async (onStatus) => {
-        const identity = await enterForumContext(
-          mero.admin,
-          { forumId: forum.forumId, contextId },
-          onStatus,
-        );
-        setForumName(contextId, forum.name);
-        setActiveForum(contextId, identity, namespaceId);
-        navigate("/f");
+  const openInvite = useCallback(
+    (forum?: ForumRow) => {
+      void run(`invite:${forum ? forum.forumId : "namespace"}`, async () => {
+        const { teams, appOnly } = await appInviteTeams(client, namespaceId, source);
+        setInvite({ forum, teams, appOnly });
       });
     },
-    [mero, run, navigate, namespaceId],
+    [client, source, namespaceId, run],
   );
-
-  const inviteToForum = useCallback(
-    (forum: ForumRow) => {
-      if (!mero) return;
-      void run(`invite:${forum.forumId}`, async (onStatus) => {
-        const code = await mintForumInvite(
-          mero.admin,
-          {
-            namespaceId,
-            forumId: forum.forumId,
-            forumName: forum.name,
-            namespaceName: nsName,
-            contextId: forum.contextId,
-          },
-          onStatus,
-        );
-        setInvite({
-          key: `forum:${forum.forumId}`,
-          code,
-          scope: `Opens ${forum.name}`,
-          hint: (
-            <>
-              One paste puts them straight into <strong>{forum.name}</strong>.
-              Note what it grants: joining <strong>{nsName}</strong>, which is
-              what makes any forum in it reachable — forum access is inherited
-              from the space, so this is <em>not</em> narrower than the space
-              code. It just lands them in this forum instead of the forum list.
-            </>
-          ),
-        });
-        showToast(`Invite ready for “${forum.name}”.`);
-      });
-    },
-    [mero, namespaceId, nsName, run, showToast],
-  );
-
-  const inviteToNamespace = useCallback(() => {
-    if (!mero) return;
-    void run("invite:namespace", async (onStatus) => {
-      const code = await mintNamespaceInvite(
-        mero.admin,
-        { namespaceId, namespaceName: nsName },
-        onStatus,
-      );
-      setInvite({
-        key: "namespace",
-        code,
-        scope: `Whole space · ${nsName}`,
-        hint: (
-          <>
-            This code joins <strong>{nsName}</strong> and every forum in it,
-            including forums made later. It lands them on the forum list — to
-            drop someone directly into one forum, use <strong>Invite</strong> on
-            that forum.
-          </>
-        ),
-      });
-      showToast(`Invite ready for “${nsName}”.`);
-    });
-  }, [mero, namespaceId, nsName, run, showToast]);
 
   useDialogOpen(deleteDialogRef, !!pendingDelete);
 
@@ -300,30 +207,36 @@ export default function ForumsPage() {
 
   const removeForum = useCallback(
     (forum: ForumRow) => {
-      if (!mero) return;
       setPendingDelete(null);
       void run(`delete:${forum.forumId}`, async (onStatus) => {
-        await deleteForum(
-          mero.admin,
-          { forumId: forum.forumId, contextId: forum.contextId },
-          onStatus,
-        );
+        onStatus("Deleting the forum…");
+        await deleteForum(client, forum.forumId);
         onStatus("Refreshing forums…");
         await load(false);
         showToast(`Deleted \u201c${forum.name}\u201d.`);
       });
     },
-    [mero, run, load, showToast],
+    [client, run, load, showToast],
+  );
+
+  const removePerson = useCallback(
+    (person: SpacePerson) => {
+      void run(`remove:${person.account}`, async (onStatus) => {
+        onStatus("Approve the removal with your passkey…");
+        const left = await removeFromSpace(client, namespaceId, source, person.account, passkey);
+        await load(false);
+        const who = person.name || person.account.slice(0, 12);
+        showToast(
+          left === "app"
+            ? `Removed ${who} from ${PRODUCT_NAME}. They stay in the organization and its other apps.`
+            : `Removed ${who} from the space.`,
+        );
+      });
+    },
+    [client, namespaceId, source, passkey, run, load, showToast],
   );
 
   const spaceName = nsName || "Space";
-  // The namespace's own member list says so; a forum born Open admitted the same
-  // node, so its rows say so too when the namespace read came back empty.
-  const teeMode =
-    (tee?.id === namespaceId ? tee.mode : null) ??
-    forums.find((f) => f.teeMode)?.teeMode ??
-    null;
-  const joinedCount = forums.filter((f) => f.joined).length;
 
   return (
     <>
@@ -338,33 +251,29 @@ export default function ForumsPage() {
             <NavItem icon={<HashIcon size={24} />} label="Forums" active />
             <NavItem
               icon={<UserPlusIcon size={24} />}
-              label={pending === "invite-ns" ? "Inviting…" : "Invite people"}
-              onClick={inviteToNamespace}
-              disabled={pending === "invite-ns"}
+              label={pending === "invite:namespace" ? "Inviting…" : "Invite people"}
+              onClick={() => openInvite()}
+              disabled={pending === "invite:namespace"}
               testId="invite-space"
             />
           </>
         }
         cta={
-          <button
-            type="button"
-            className="ui-btn ui-btn-primary x-ctaBtn"
-            onClick={focusCreate}
-            aria-label="New forum"
-          >
-            <span className="x-ctaIcon">
-              <PlusIcon size={22} />
-            </span>
-            <span className="x-ctaLabel">New forum</span>
-          </button>
+          mayCreate === false ? undefined : (
+            <button
+              type="button"
+              className="ui-btn ui-btn-primary x-ctaBtn"
+              onClick={focusCreate}
+              aria-label="New forum"
+            >
+              <span className="x-ctaIcon">
+                <PlusIcon size={22} />
+              </span>
+              <span className="x-ctaLabel">New forum</span>
+            </button>
+          )
         }
-        account={
-          <AccountChip
-            host={nodeLabel || null}
-            hostTitle={nodeUrl ?? undefined}
-            onLogout={logout}
-          />
-        }
+        account={<SessionMenu />}
         header={
           <div className="x-headRow">
             <div className="x-headText">
@@ -372,7 +281,6 @@ export default function ForumsPage() {
               <span className="x-headSub">
                 <LayersIcon size={13} />
                 {spaceName}
-                <TeeBadge mode={teeMode} />
               </span>
             </div>
           </div>
@@ -396,12 +304,27 @@ export default function ForumsPage() {
                   <strong>{forums.length}</strong>
                   {forums.length === 1 ? "forum" : "forums"}
                 </span>
-                <span>
-                  <strong>{joinedCount}</strong>joined
-                </span>
+                {memberCount !== null && (
+                  <span>
+                    <strong>{memberCount}</strong>
+                    {memberCount === 1 ? "member" : "members"}
+                  </span>
+                )}
               </div>
               <TechDetails rows={[{ label: "Space ID", value: namespaceId }]} />
             </SideCard>
+            {people.rows.length > 0 && (
+              <SideCard title="People">
+                <SpacePeople
+                  people={people.rows}
+                  me={accountId}
+                  canRemove={spaceAdmin}
+                  appOnly={people.appOnly}
+                  busy={pending?.startsWith("remove:") ? pending.slice("remove:".length) : null}
+                  onRemove={removePerson}
+                />
+              </SideCard>
+            )}
             <SideCard title="Invite people">
               <p className="x-sideText">
                 One link joins <strong>{spaceName}</strong> and every forum in
@@ -413,7 +336,7 @@ export default function ForumsPage() {
                   type="button"
                   className="ui-btn ui-btn-dark ui-btn-block"
                   style={{ height: 40 }}
-                  onClick={inviteToNamespace}
+                  onClick={() => openInvite()}
                   disabled={pending === "invite:namespace"}
                 >
                   <UserPlusIcon size={16} />
@@ -426,35 +349,41 @@ export default function ForumsPage() {
           </>
         }
       >
-        <div className={styles.createRow}>
-          <Avatar
-            label="+"
-            seed="forum-x"
-            square
-            icon={<PlusIcon size={20} />}
-          />
-          <input
-            id="forum-name"
-            className={styles.createInput}
-            placeholder="Name a new forum…"
-            aria-label="New forum name"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            data-testid="forum-name-input"
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && name.trim()) create();
-            }}
-          />
-          <button
-            className="ui-btn ui-btn-primary"
-            onClick={create}
-            disabled={pending === "create" || !name.trim() || !appId}
-            data-testid="create-forum"
-          >
-            {pending === "create" && <span className="ui-spinner" />}
-            {pending === "create" ? "Creating…" : "Create"}
-          </button>
-        </div>
+        {mayCreate === false ? (
+          <p className={styles.note} role="status" data-testid="create-forum-ask">
+            {askAnOwnerCopy("a forum")}
+          </p>
+        ) : (
+          <div className={styles.createRow}>
+            <Avatar
+              label="+"
+              seed="forum-x"
+              square
+              icon={<PlusIcon size={20} />}
+            />
+            <input
+              id="forum-name"
+              className={styles.createInput}
+              placeholder="Name a new forum…"
+              aria-label="New forum name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              data-testid="forum-name-input"
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && name.trim()) create();
+              }}
+            />
+            <button
+              className="ui-btn ui-btn-primary"
+              onClick={create}
+              disabled={pending === "create" || !name.trim()}
+              data-testid="create-forum"
+            >
+              {pending === "create" && <span className="ui-spinner" />}
+              {pending === "create" ? "Creating…" : "Create"}
+            </button>
+          </div>
+        )}
 
         {status && (
           <p className={styles.note} role="status">
@@ -469,15 +398,29 @@ export default function ForumsPage() {
           </p>
         )}
 
-        {isSyncing ? (
-          <div style={{ padding: 16 }}>
-            <JoinSyncBanner show what="forums" onDismiss={dismissSyncing} />
-          </div>
-        ) : listing ? (
+        {listing ? (
           <div aria-label="Loading…">
             <div className={styles.skeletonRow} />
             <div className={styles.skeletonRow} />
             <div className={styles.skeletonRow} />
+          </div>
+        ) : forums.length === 0 && listedForNs !== namespaceId ? (
+          // The list has never answered for this space: a failed read is not
+          // "no forums", and offering a create here would duplicate one.
+          <div className={styles.empty} data-testid="forums-list-failed">
+            <span className={styles.emptyTitle}>
+              This space's forums could not be loaded
+            </span>
+            Try again before creating one.
+            <button
+              type="button"
+              className="ui-btn ui-btn-primary"
+              style={{ marginTop: 14 }}
+              onClick={() => void load()}
+              data-testid="forums-retry"
+            >
+              Try again
+            </button>
           </div>
         ) : forums.length === 0 ? (
           <div className={styles.empty} data-testid="forums-empty">
@@ -489,16 +432,22 @@ export default function ForumsPage() {
               icon={<HashIcon size={26} />}
             />
             <span className={styles.emptyTitle}>No forums yet</span>
-            Create one above to start the first board in this space.
-            <button
-              type="button"
-              className="ui-btn ui-btn-primary"
-              style={{ marginTop: 14 }}
-              onClick={focusCreate}
-            >
-              <PlusIcon size={16} />
-              New forum
-            </button>
+            {mayCreate === false ? (
+              "An owner or admin of this space can add the first one."
+            ) : (
+              <>
+                Create one above to start the first board in this space.
+                <button
+                  type="button"
+                  className="ui-btn ui-btn-primary"
+                  style={{ marginTop: 14 }}
+                  onClick={focusCreate}
+                >
+                  <PlusIcon size={16} />
+                  New forum
+                </button>
+              </>
+            )}
           </div>
         ) : (
           <div className={styles.list}>
@@ -511,8 +460,7 @@ export default function ForumsPage() {
                 <button
                   className={styles.rowMain}
                   data-testid="forum-row"
-                  disabled={!forum.contextId}
-                  onClick={() => enter(forum)}
+                  onClick={() => open(forum)}
                 >
                   <Avatar
                     label={forum.name}
@@ -524,40 +472,20 @@ export default function ForumsPage() {
                   <span className={styles.rowText}>
                     <span className={styles.rowName}>
                       {forum.name}
-                      {forum.contextId && forum.joined && (
-                        <span className="ui-badge ui-badge-accent">Joined</span>
+                      {forum.owner === accountId && (
+                        <span className="ui-badge ui-badge-accent">Yours</span>
                       )}
                     </span>
                     <span className={styles.rowMeta}>
-                      {forum.contextId ? (
-                        <span className={styles.metaItem}>
-                          <UsersIcon size={14} />
-                          {`${forum.memberCount} member${forum.memberCount === 1 ? "" : "s"}${forum.joined ? "" : " · not joined"}`}
-                        </span>
-                      ) : (
-                        <span className={styles.metaItem}>
-                          Syncing to this node — refresh in a moment
-                        </span>
-                      )}
+                      <span className={styles.metaItem}>
+                        <UsersIcon size={14} />
+                        {memberCount === null
+                          ? "Everyone in the space"
+                          : `${memberCount} member${memberCount === 1 ? "" : "s"}`}
+                      </span>
                     </span>
                   </span>
-                  {!forum.contextId ? (
-                    <span className={`${styles.pill} ${styles.pillMuted}`}>
-                      <span className="ui-spinner" />
-                      syncing…
-                    </span>
-                  ) : pending === `enter:${forum.forumId}` ? (
-                    <span className={`${styles.pill} ${styles.pillMuted}`}>
-                      <span className="ui-spinner" />
-                      Opening
-                    </span>
-                  ) : forum.joined ? (
-                    <span className={styles.pill}>Open</span>
-                  ) : (
-                    <span className={`${styles.pill} ${styles.pillOutline}`}>
-                      Join
-                    </span>
-                  )}
+                  <span className={styles.pill}>Open</span>
                 </button>
                 <div className={styles.menuCell}>
                   <button
@@ -585,41 +513,41 @@ export default function ForumsPage() {
                       data-testid="invite-forum"
                       onClick={() => {
                         setMenuOpenId(null);
-                        inviteToForum(forum);
+                        openInvite(forum);
                       }}
                     >
                       <UserPlusIcon size={17} />
                       Invite
                     </button>
-                    {forum.contextId && (
-                      <button
-                        className="ui-menuItem"
-                        role="menuitem"
-                        onClick={() => {
-                          setMenuOpenId(null);
-                          void navigator.clipboard
-                            ?.writeText(forum.contextId ?? "")
-                            .then(() => showToast("Context ID copied."))
-                            .catch(() => undefined);
-                        }}
-                      >
-                        <CopyIcon size={17} />
-                        Copy context ID
-                      </button>
-                    )}
                     <button
                       className="ui-menuItem"
                       role="menuitem"
-                      data-danger="true"
-                      data-testid="delete-forum"
                       onClick={() => {
                         setMenuOpenId(null);
-                        setPendingDelete(forum);
+                        void navigator.clipboard
+                          ?.writeText(forum.forumId)
+                          .then(() => showToast("Forum ID copied."))
+                          .catch(() => undefined);
                       }}
                     >
-                      <TrashIcon size={17} />
-                      Delete
+                      <CopyIcon size={17} />
+                      Copy forum ID
                     </button>
+                    {(spaceAdmin || forum.owner === accountId) && (
+                      <button
+                        className="ui-menuItem"
+                        role="menuitem"
+                        data-danger="true"
+                        data-testid="delete-forum"
+                        onClick={() => {
+                          setMenuOpenId(null);
+                          setPendingDelete(forum);
+                        }}
+                      >
+                        <TrashIcon size={17} />
+                        Delete
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
@@ -636,8 +564,8 @@ export default function ForumsPage() {
         <h2 className={styles.confirmTitle}>Delete this forum?</h2>
         <p className={styles.confirmText}>
           <strong>{pendingDelete?.name}</strong> and every post and comment in
-          it will be deleted. This happens for everyone in the space, not just
-          on this node, and it cannot be undone.
+          it will be deleted. This happens for everyone in the space, and it
+          cannot be undone.
         </p>
         <div className={styles.confirmRow}>
           <button
@@ -654,12 +582,30 @@ export default function ForumsPage() {
         </div>
       </dialog>
 
-      <InviteModal
+      <InviteDialog
+        client={client}
+        passkey={passkey()}
         open={!!invite}
-        code={invite?.code ?? ""}
-        scope={invite?.scope ?? ""}
-        hint={invite?.hint}
         onClose={() => setInvite(null)}
+        org={namespaceId}
+        teams={invite?.teams}
+        appName={PRODUCT_NAME}
+        labels={
+          invite?.forum
+            ? {
+                noun: "space",
+                note: invite.appOnly ? appOnlyInviteNote(PRODUCT_NAME) : undefined,
+                title: `Invite to ${invite.forum.name}`,
+                subtitle: `The link opens ${invite.forum.name}. It still joins ${nsName}, so it is not narrower than the space link.`,
+              }
+            : {
+                noun: "space",
+                note: invite?.appOnly ? appOnlyInviteNote(PRODUCT_NAME) : undefined,
+                title: `Invite to ${nsName}`,
+                subtitle: "The link joins the space and every forum in it, including forums made later.",
+              }
+        }
+        linkBase={inviteLinkBase(namespaceId, invite?.forum?.forumId)}
       />
     </>
   );

@@ -6,42 +6,46 @@ import {
   useState,
   type CSSProperties,
 } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useHref, useLocation, useNavigate } from 'react-router-dom';
+import { appInviteTeams, appOnlyInviteNote, otherOrgs, type OtherOrg } from '@calimero-apps/connect';
+import { CreateWorkspaceDialog, InviteDialog } from '@calimero-network/mero-react';
+import { lastUsedName, setOrgName } from '@calimero-apps/names';
+import { ConnectExistingOrg, reviewRelease, useResolvedSource } from '@calimero-apps/passkey';
 import {
   ArrowRight,
   Copy,
   Layers,
-  Link2,
   MoreHorizontal,
   Plus,
-  Server,
   UserPlus,
 } from 'lucide-react';
 
 import { AppShell } from '../../components/shell/AppShell';
 import {
-  NOT_INSTALLED_MESSAGE,
-  useApplicationId,
-} from '../../hooks/useApplicationId';
-import { setActiveWorkspace } from '../../lib/activeWorkspace';
+  getActiveWorkspace,
+  pickResumeWorkspace,
+  setActiveWorkspace,
+} from '../../lib/activeWorkspace';
 import {
-  createWorkspace,
+  CONNECTED_AGREEMENT_NAME,
+  PRODUCT_NAME,
+  createAgreement,
+  finishWorkspace,
   listWorkspaces,
   type WorkspaceRow,
 } from '../../lib/agreements';
-import { encodeInvite } from '../../lib/inviteCodec';
-import { invitationUrl } from '../../lib/inviteLink';
+import { PACKAGE_NAME } from '../../constants/config';
+import { inviteBase } from '../../lib/invites';
 import { hueOf, initials } from '../../lib/monogram';
-import { adminApi, apiClient } from '../../lib/node';
+import { errorMessage } from '../../lib/node';
 import { useCalimero } from '../../lib/useCalimero';
-import { joinWorkspaceFromInvitation } from '../../api/invitationJoin';
 import styles from './AgreementsPage.module.css';
 
 // ── The workspace picker ─────────────────────────────────────────────────────
 //
 // ── Why this screen exists ──────────────────────────────────────────────────
 //
-// Not as a feature. Mero Sign was built on "one agreement is one context, and
+// Not as a feature. Hyperfeed Sign was built on "one agreement is one context, and
 // there are no namespaces", and at 0.11.0-rc.41 that model stopped being
 // legal: `CreateContextRequest.group_id` has no `Option` and no
 // `#[serde(default)]`, so a context must name a group. The app had nothing to
@@ -63,65 +67,105 @@ import styles from './AgreementsPage.module.css';
 // link cover a working relationship instead of one PDF, and it is why the
 // invite control lives on this screen rather than on an agreement's.
 
+const CREATE_LABELS = {
+  title: 'New workspace',
+  subtitle: 'Name it after the people or the deal. You can invite them as soon as it exists.',
+  nameLabel: 'Workspace name',
+  namePlaceholder: 'e.g. Acme legal',
+  selfLabel: 'Your name in this workspace',
+  selfPlaceholder: 'e.g. Alice',
+};
+
 interface Banner {
   kind: 'notice' | 'error';
   text: string;
 }
 
-export default function WorkspacesPage() {
+/**
+ * `resume` is set only for a signed-in visit to `/` — a cold open, a reload of
+ * the desktop window, the return from sign-in. Those go on to the workspace
+ * open last, if this node still lists it. `/workspaces` (the rail, the brand,
+ * every "Workspaces" back link) never sets it, which is what lets you come
+ * back to this list on purpose without being sent straight out again.
+ */
+export default function WorkspacesPage({
+  resume = false,
+}: {
+  resume?: boolean;
+}) {
   const navigate = useNavigate();
+  // Changes on every navigation, including one to the URL already showing —
+  // which is what an accepted invitation that resolved to no single workspace
+  // does. See the load effect.
+  const { key: navigationKey } = useLocation();
+  const home = useHref('/').replace(/\/$/, '');
   const { app } = useCalimero();
-  const {
-    applicationId,
-    loading: idLoading,
-    notInstalled,
-  } = useApplicationId();
+  const { source: release, pending: releasePending } = useResolvedSource(
+    app?.client ?? null,
+    app?.accountId ?? null,
+    app?.source ?? { package: PACKAGE_NAME },
+  );
 
   const [rows, setRows] = useState<WorkspaceRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [banner, setBanner] = useState<Banner | null>(null);
 
-  const [newName, setNewName] = useState('');
+  const [showCreate, setShowCreate] = useState(false);
   const [creating, setCreating] = useState(false);
   const [status, setStatus] = useState('');
 
-  const [joinCode, setJoinCode] = useState('');
-  const [joining, setJoining] = useState(false);
-
-  const [inviteFor, setInviteFor] = useState<WorkspaceRow | null>(null);
-  const [inviteLink, setInviteLink] = useState('');
-  const [minting, setMinting] = useState(false);
+  // Kept after the dialog closes: it stays mounted to finish an invite approved on a full-page trip to the node.
+  const [inviteFor, setInviteFor] = useState<{ row: WorkspaceRow; teams: string[]; appOnly: boolean } | null>(null);
+  const [inviteOpen, setInviteOpen] = useState(false);
 
   const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
   const load = useCallback(async () => {
-    if (!applicationId) {
+    if (!app) {
       setRows([]);
       setLoading(false);
       return;
     }
     setLoading(true);
     try {
-      setRows(await listWorkspaces(adminApi(), applicationId));
+      setRows(await listWorkspaces(app.client, app.source));
       setBanner(null);
     } catch (error) {
       setRows([]);
-      setBanner({
-        kind: 'error',
-        text:
-          error instanceof Error
-            ? error.message
-            : 'Could not load your workspaces.',
-      });
+      setBanner({ kind: 'error', text: errorMessage(error) });
     } finally {
+      app.after();
       setLoading(false);
     }
-  }, [applicationId]);
+  }, [app]);
 
+  // Keyed on the navigation too: the invitation prompt lives above the routes
+  // and lands the joiner by navigating, so a join that lands here has to
+  // reload the list someone may already be looking at.
   useEffect(() => {
-    if (app && !idLoading) void load();
-  }, [app, idLoading, load]);
+    if (app) void load();
+  }, [app, load, navigationKey]);
+
+  // Decided ONCE, on the first listing that came back, and either way `/` is
+  // REPLACED: by the remembered workspace, or by `/workspaces` when there is
+  // none to go on to. Staying at `/` would leave a resuming entry in history —
+  // pick a workspace here, press Back, and `/` would send you straight into
+  // the workspace you just left. `/workspaces` never resumes, so Back is safe.
+  const resumeDecided = useRef(false);
+  useEffect(() => {
+    if (!resume || resumeDecided.current || loading) return;
+    resumeDecided.current = true;
+    // The invitation prompt may have navigated on already; the router state lags the address bar.
+    if (window.location.pathname.replace(/\/$/, '') !== home) return;
+    const target = pickResumeWorkspace(
+      rows.map((r) => r.namespaceId),
+      getActiveWorkspace(),
+    );
+    navigate(target ? `/workspaces/${target}` : '/workspaces', {
+      replace: true,
+    });
+  }, [resume, loading, rows, navigate, home]);
 
   useEffect(() => {
     function onOutside(e: MouseEvent) {
@@ -145,136 +189,94 @@ export default function WorkspacesPage() {
     [navigate],
   );
 
-  const create = useCallback(async () => {
-    const name = newName.trim();
-    if (!name || !applicationId) return;
-    setCreating(true);
-    setBanner(null);
-    try {
-      // The creator's own account, so `createWorkspace` can give them the
-      // admin mask explicitly. Without it the node reports the DEFAULT
-      // capabilities for the creator — which were just set to the signer mask
-      // — and the person who made the workspace cannot put an agreement in it.
-      const identity = await apiClient.node().createNewIdentity();
-      const created = await createWorkspace(
-        adminApi(),
-        { applicationId, name, accountId: identity.data?.accountId ?? null },
-        setStatus,
-      );
-      setNewName('');
-      setStatus('');
-      setActiveWorkspace(created.namespaceId);
-      if (created.haError) {
-        // Founded, but the cloud is not hosting it — for an account that is
-        // "this account is not linked to a cloud user yet". Said NOW, where
-        // the person can act on it, rather than at invite time as a bare
-        // "not hosted". Staying on this screen is what keeps the sentence
-        // on the screen; the new workspace is in the list below it. The
-        // banner is set AFTER the reload, which clears it on success.
-        await load();
-        setBanner({
-          kind: 'notice',
-          text:
-            `"${name}" was created, but invitations to it will not work ` +
-            `yet: ${created.haError}. Link this account to your cloud ` +
-            'user in the wallet before inviting anyone.',
-        });
-        return;
+  const created = useCallback(
+    async ({ orgId, name, selfName }: { orgId: string; name: string; selfName: string }) => {
+      if (!app) return;
+      setShowCreate(false);
+      setCreating(true);
+      setBanner(null);
+      try {
+        // An org whose members may create agreements and invite: setting that
+        // is a passkey step-up, so the person is asked once more.
+        const made = await finishWorkspace(app.client, orgId, app.passkey, app.source);
+        // Best effort: the name gate asks for it on entering if this fails.
+        await setOrgName(app.client, orgId, app.accountId, selfName).catch(() => {});
+        setActiveWorkspace(made.namespaceId);
+        if (made.warning) {
+          // Created, but the member defaults were not set (the passkey prompt
+          // was declined): said now, where the person can act on it.
+          await load();
+          setBanner({
+            kind: 'notice',
+            text: `"${name}" was created, but ${made.warning}.`,
+          });
+          return;
+        }
+        navigate(`/workspaces/${made.namespaceId}`);
+      } catch (error) {
+        setBanner({ kind: 'error', text: errorMessage(error) });
+      } finally {
+        app.after();
+        setCreating(false);
       }
-      navigate(`/workspaces/${created.namespaceId}`);
-    } catch (error) {
-      setStatus('');
-      setBanner({
-        kind: 'error',
-        text:
-          error instanceof Error
-            ? error.message
-            : 'Could not create that workspace.',
-      });
-    } finally {
-      setCreating(false);
-    }
-  }, [applicationId, load, navigate, newName]);
+    },
+    [app, load, navigate],
+  );
 
-  const invite = useCallback(async (row: WorkspaceRow) => {
-    setInviteFor(row);
-    setInviteLink('');
-    setMinting(true);
+  // "Connect to an existing organization": agreements go into an org the
+  // account has for another app only on this explicit choice.
+  const loadOtherOrgs = useCallback(async () => {
+    if (!app) return [];
     try {
-      const res = await apiClient
-        .node()
-        .contextInviteByOpenInvitation(row.namespaceId);
-      if (res.error || !res.data) {
-        throw new Error(res.error?.message ?? 'The node minted no invitation.');
-      }
-      // `encodeInvite` unwraps the admin-api envelope itself; the workspace
-      // name rides alongside so the recipient's prompt can say what they are
-      // being invited to before they commit. It is outside the signature and
-      // is treated as a display hint on the other side.
-      const code = encodeInvite({
-        invitation: res.data as never,
-        workspaceName: row.name,
-      });
-      setInviteLink(invitationUrl(code));
-    } catch (error) {
-      setInviteFor(null);
-      setBanner({
-        kind: 'error',
-        text:
-          error instanceof Error
-            ? error.message
-            : 'Could not mint an invitation.',
-      });
+      return await otherOrgs(app.client, app.source);
     } finally {
-      setMinting(false);
+      app.after();
     }
-  }, []);
+  }, [app]);
+  const connectOrg = useCallback(
+    async (org: OtherOrg) => {
+      if (!app) return;
+      try {
+        await createAgreement(
+          app.client,
+          {
+            source: app.source,
+            org: org.orgId,
+            name: CONNECTED_AGREEMENT_NAME,
+            accountId: app.accountId,
+            passkey: app.passkey,
+          },
+          setStatus,
+          app.after,
+        );
+      } finally {
+        setStatus('');
+        app.after();
+      }
+      setActiveWorkspace(org.orgId);
+      navigate(`/workspaces/${org.orgId}`);
+    },
+    [app, navigate],
+  );
 
-  const join = useCallback(async () => {
-    const raw = joinCode.trim();
-    if (!raw) return;
-    setJoining(true);
-    setBanner(null);
-    try {
-      const result = await joinWorkspaceFromInvitation(raw, app);
-      setJoinCode('');
-      if (result.contextId) {
-        navigate(`/agreements/${result.contextId}`);
-      } else if (result.namespaceId) {
-        // Joined the workspace, but it holds no single agreement to open —
-        // none yet, or several. Both are ordinary, so land on the workspace.
-        setActiveWorkspace(result.namespaceId);
-        navigate(`/workspaces/${result.namespaceId}`);
-      } else {
-        await load();
+  const invite = useCallback(
+    async (row: WorkspaceRow) => {
+      if (!app) return;
+      try {
+        const { teams, appOnly } = await appInviteTeams(app.client, row.namespaceId, app.source);
+        setInviteFor({ row, teams, appOnly });
+        setInviteOpen(true);
+      } catch (error) {
+        setBanner({ kind: 'error', text: errorMessage(error) });
+      } finally {
+        app.after();
       }
-    } catch (error) {
-      setBanner({
-        kind: 'error',
-        text:
-          error instanceof Error
-            ? error.message
-            : 'Could not join with that invitation.',
-      });
-    } finally {
-      setJoining(false);
-    }
-  }, [app, joinCode, load, navigate]);
+    },
+    [app],
+  );
 
   const body = useMemo(() => {
-    if (notInstalled) {
-      return (
-        <div className={styles.emptyState}>
-          <span className={styles.emptyIcon}>
-            <Server size={24} />
-          </span>
-          <p className={styles.empty} data-testid="not-installed">
-            {NOT_INSTALLED_MESSAGE}
-          </p>
-        </div>
-      );
-    }
-    if (loading || idLoading) {
+    if (loading) {
       return (
         <div className={styles.skeletonGrid} aria-label="Loading…">
           <span className={styles.skeleton} />
@@ -292,7 +294,8 @@ export default function WorkspacesPage() {
           </span>
           <p className={styles.emptyTitle}>No workspaces yet</p>
           <p className={styles.empty} data-testid="workspaces-empty">
-            No workspaces yet. Create one above, or paste an invitation below.
+            No workspaces yet. Create one above, or open an invitation link
+            someone sent you.
           </p>
         </div>
       );
@@ -386,16 +389,7 @@ export default function WorkspacesPage() {
         ))}
       </div>
     );
-  }, [
-    banner,
-    idLoading,
-    invite,
-    loading,
-    menuOpenId,
-    notInstalled,
-    open,
-    rows,
-  ]);
+  }, [banner, invite, loading, menuOpenId, open, rows]);
 
   return (
     <AppShell>
@@ -433,27 +427,50 @@ export default function WorkspacesPage() {
             </div>
           </div>
           <div className={styles.createRow}>
-            <input
-              className={styles.input}
-              placeholder="New workspace name…"
-              aria-label="New workspace name"
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && void create()}
-              data-testid="new-workspace-name"
-            />
             <button
               className={styles.btn}
-              onClick={() => void create()}
-              disabled={creating || !newName.trim() || !applicationId}
+              onClick={() => setShowCreate(true)}
+              disabled={creating || !app}
               data-testid="create-workspace"
             >
               {creating ? <span className={styles.spinner} /> : null}
-              {creating ? 'Creating…' : 'Create'}
+              {creating ? 'Creating…' : 'New workspace'}
             </button>
           </div>
-          {creating && status && <p className={styles.hint}>{status}</p>}
+          {status && <p className={styles.hint}>{status}</p>}
+          <ConnectExistingOrg appName="Hyperfeed Sign" load={loadOtherOrgs} onConnect={connectOrg} />
         </section>
+
+        {app && (
+          <CreateWorkspaceDialog
+            client={app.client}
+            passkey={app.passkey()}
+            release={releasePending ? null : (reviewRelease(release) ?? { package: PACKAGE_NAME })}
+            defaultSelfName={lastUsedName()}
+            open={showCreate}
+            onClose={() => setShowCreate(false)}
+            onCreated={created}
+            labels={CREATE_LABELS}
+          />
+        )}
+
+        {app && (
+          <InviteDialog
+            client={app.client}
+            passkey={app.passkey()}
+            open={inviteOpen}
+            onClose={() => setInviteOpen(false)}
+            org={inviteFor?.row.namespaceId ?? getActiveWorkspace() ?? ''}
+            teams={inviteFor?.teams}
+            appName={PRODUCT_NAME}
+            labels={{
+              noun: 'workspace',
+              ...(inviteFor && { title: `Invite to ${inviteFor.row.name}` }),
+              ...(inviteFor?.appOnly && { note: appOnlyInviteNote(PRODUCT_NAME) }),
+            }}
+            linkBase={inviteFor ? inviteBase(inviteFor.row.namespaceId) : undefined}
+          />
+        )}
 
         <section className={styles.section}>
           <div className={styles.sectionHead}>
@@ -465,43 +482,6 @@ export default function WorkspacesPage() {
           {body}
         </section>
 
-        <section className={styles.panel}>
-          <div className={styles.panelHead}>
-            <span className={styles.panelIcon}>
-              <Link2 size={20} />
-            </span>
-            <div>
-              <h2 className={styles.panelTitle}>
-                Got an invitation? Join a workspace.
-              </h2>
-              <p className={styles.panelText}>
-                Opening the link works too — you only need this if it arrived
-                as text.
-              </p>
-            </div>
-          </div>
-          <div className={styles.joinRow}>
-            <input
-              className={styles.input}
-              placeholder="Paste the link or code you were sent…"
-              aria-label="Invitation link or code"
-              value={joinCode}
-              onChange={(e) => setJoinCode(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && void join()}
-              data-testid="join-code"
-            />
-            <button
-              className={styles.btn}
-              onClick={() => void join()}
-              disabled={joining || !joinCode.trim()}
-              data-testid="join-workspace"
-            >
-              {joining ? <span className={styles.spinner} /> : null}
-              {joining ? 'Joining…' : 'Join'}
-            </button>
-          </div>
-        </section>
-
         {/* ⚠️ NO SIGNATURE LIBRARY HERE. It used to sit on this screen, which
             is the app's ROOT — the list of workspaces you belong to. Your
             signatures are not a peer of your workspaces; they are a tool you
@@ -509,63 +489,12 @@ export default function WorkspacesPage() {
             screen (and in the rail), where a document is about to be signed.
 
             The DATA is unchanged and deliberately so: a signature is stored
-            in this node's own private context and is the same drawing in
+            in your own private library and is the same drawing in
             every workspace. Scoping the store per workspace would mean
             re-drawing your signature for each team, which is not what a
             signature is. Only the way in moved. */}
       </main>
 
-      {inviteFor && (
-        <div
-          className={styles.modalBackdrop}
-          onClick={() => setInviteFor(null)}
-        >
-          <div
-            className={styles.modal}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="invite-title"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h2 className={styles.modalTitle} id="invite-title">
-              Invite to {inviteFor.name}
-            </h2>
-            <p className={styles.modalDesc}>
-              Anyone with this link can join the workspace and its agreements.
-              The node expires it after 24 hours.
-            </p>
-            {minting ? (
-              <p className={styles.empty}>
-                <span className={styles.spinner} /> Minting…
-              </p>
-            ) : (
-              <textarea
-                className={styles.textarea}
-                readOnly
-                value={inviteLink}
-                data-testid="invite-link"
-                onFocus={(e) => e.currentTarget.select()}
-              />
-            )}
-            <div className={styles.modalRow}>
-              <button
-                className={styles.btnGhost}
-                onClick={() => setInviteFor(null)}
-              >
-                Done
-              </button>
-              <button
-                className={styles.btn}
-                disabled={!inviteLink}
-                onClick={() => void navigator.clipboard.writeText(inviteLink)}
-              >
-                <Copy size={16} />
-                Copy link
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </AppShell>
   );
 }

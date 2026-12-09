@@ -1,282 +1,728 @@
 {
-  "schema_version": "wasm-abi/1",
-  "types": {
-    "Consents": {
-      "kind": "record",
-      "doc": "One account's consents, in that account's own [`UserStorage`] slot: only\nthey can give (or forge) their consent, and nobody can occupy the entry.",
-      "fields": [
-        {
-          "name": "documents",
-          "type": {
-            "kind": "map",
-            "key": {
-              "kind": "string"
-            },
-            "value": {
-              "kind": "record",
-              "fields": [],
-              "crdt_type": "lww_register",
-              "inner_type": {
-                "kind": "bool"
-              }
-            },
-            "crdt_type": "unordered_map"
-          }
-        }
-      ]
+  "abiVersion": 1,
+  "errors": {
+    "Conflict": {
+      "message": "string"
     },
+    "Forbidden": {
+      "message": "string"
+    },
+    "Invalid": {
+      "message": "string"
+    },
+    "NotFound": {
+      "id": "string",
+      "what": "string"
+    }
+  },
+  "events": {
+    "ContextJoined": {
+      "contextId": "string",
+      "contextName": "string"
+    },
+    "ContextLeft": {
+      "contextId": "string"
+    },
+    "DocumentDeleted": {
+      "id": "string"
+    },
+    "DocumentSigned": {
+      "documentId": "string",
+      "signer": "string"
+    },
+    "DocumentUploaded": {
+      "id": "string",
+      "name": "string",
+      "uploadedBy": "string"
+    },
+    "ParticipantJoined": {
+      "userId": "string"
+    },
+    "ParticipantLeft": {
+      "userId": "string"
+    },
+    "ParticipantPermissionChanged": {
+      "permission": "PermissionLevel",
+      "userId": "string"
+    },
+    "SignatureCreated": {
+      "id": "u64",
+      "name": "string",
+      "size": "u64"
+    },
+    "SignatureDeleted": {
+      "id": "u64"
+    }
+  },
+  "methods": {
+    "addFile": {
+      "acceptsBody": true,
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Keeps this call's byte body (at most 16 MiB: a PDF or a signature\nimage) for the caller's next `createSignature`, `uploadDocument` or\n`signDocument`, and answers its id (64 lowercase hex digits). Whoever\nmay write here: the owner of a private library, a participant at\n`Sign` or above in an agreement (`Forbidden`).",
+      "kind": "call",
+      "params": [],
+      "public": false,
+      "returns": "string"
+    },
+    "addParticipant": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Adds an account of the organization (guests included) at `permission`.\nAdmins only (`Forbidden`); `Conflict` for a participant (use\n`setParticipantPermission`), `Invalid` for an account outside the\norganization. Clears an earlier removal. Emits `ParticipantJoined`.",
+      "kind": "call",
+      "params": [
+        [
+          "userIdStr",
+          "string"
+        ],
+        [
+          "permission",
+          "PermissionLevel"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "createSignature": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Saves a signature image the caller sent with `addFile` as file\n`blobIdStr` and returns its id (below 2^53). Private library, owner\nonly.\nEmits `SignatureCreated`.",
+      "kind": "call",
+      "params": [
+        [
+          "name",
+          "string"
+        ],
+        [
+          "blobIdStr",
+          "string"
+        ],
+        [
+          "dataSize",
+          "u64"
+        ]
+      ],
+      "public": false,
+      "returns": "u64"
+    },
+    "deleteDocument": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Deletes a document with its search content, signatures and consents.\nAdmins only (`Forbidden`); `NotFound` for an unknown id. Its files go\nwhen no other record names them. Emits `DocumentDeleted`.",
+      "kind": "call",
+      "params": [
+        [
+          "documentId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "deleteSignature": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Deletes a saved signature. Private library, owner only; `NotFound` for\nan unknown id. Emits `SignatureDeleted`.",
+      "kind": "call",
+      "params": [
+        [
+          "signatureId",
+          "u64"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "fileContent": {
+      "allowSystem": false,
+      "answersStream": true,
+      "confirm": false,
+      "doc": "The bytes of file `blobId`: a saved signature image (private library,\nowner only) or a version of a document (an agreement: whoever reads its\ndocuments). `NotFound` for a file the app does not hold.",
+      "kind": "view",
+      "params": [
+        [
+          "blobId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "getContextDetails": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The agreement's name, owner, participants (at most 1,000) and document\ncount. `contextIdStr` is echoed back as `contextId`.",
+      "kind": "view",
+      "params": [
+        [
+          "contextIdStr",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "ContextDetails"
+    },
+    "getContextId": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "This instance's app id (v1's context id).",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "string"
+    },
+    "getDocumentSignatures": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The signatures on a document, in the order they were applied; empty\nfor an unknown document.",
+      "kind": "view",
+      "params": [
+        [
+          "documentId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "list<DocumentSignature>"
+    },
+    "getIdentityMapping": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The identity mapping recorded for a joined agreement. Private library,\nowner only; `NotFound` if none.",
+      "kind": "view",
+      "params": [
+        [
+          "contextIdStr",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "IdentityMapping"
+    },
+    "getSharedIdentity": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The shared identity recorded for a joined agreement. Private library,\nowner only; `NotFound` if none.",
+      "kind": "view",
+      "params": [
+        [
+          "contextIdStr",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "getUserPermission": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "A participant's level; `NotFound` for someone who is not one.",
+      "kind": "view",
+      "params": [
+        [
+          "userIdStr",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "PermissionLevel"
+    },
+    "hasConsented": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Whether `userIdStr` consented to sign a document.",
+      "kind": "view",
+      "params": [
+        [
+          "userIdStr",
+          "string"
+        ],
+        [
+          "documentId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "bool"
+    },
+    "init": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The empty instance. The node runs it once, when the app is created;\nthe owner then calls `setup`.",
+      "kind": "init",
+      "params": [],
+      "public": false,
+      "returns": null
+    },
+    "isDefaultPrivateContext": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Whether this is the account's default private library (set up private\nand named `\"default\"`). `false` before `setup`.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "bool"
+    },
+    "joinSharedContext": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Records that the owner joined the agreement `contextIdStr` (its app id)\nas `sharedIdentityStr` (their account). Private library, owner only;\n`Conflict` if already recorded. Emits `ContextJoined`.",
+      "kind": "call",
+      "params": [
+        [
+          "contextIdStr",
+          "string"
+        ],
+        [
+          "sharedIdentityStr",
+          "string"
+        ],
+        [
+          "contextName",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "leaveSharedContext": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Forgets a joined agreement. Private library, owner only; `NotFound` if\nit was not recorded. Emits `ContextLeft`.",
+      "kind": "call",
+      "params": [
+        [
+          "contextIdStr",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "listDocuments": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Every document (at most 1,000, in id order) with its current version\nand status, without its search content.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<DocumentInfo>"
+    },
+    "listJoinedContexts": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The joined agreements, at most 1,000, in app-id order. Private library,\nowner only.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<ContextMetadata>"
+    },
+    "listParticipants": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Every participant's account, at most 1,000, in account order.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<string>"
+    },
+    "listSignatures": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The saved signatures, at most 1,000, in id order. Private library,\nowner only.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<SignatureRecord>"
+    },
+    "markParticipantSigned": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Confirms the CALLER's signature is on a document: `Forbidden` without\nconsent, `Invalid` if they have not signed it. Writes nothing.",
+      "kind": "call",
+      "params": [
+        [
+          "documentId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "registerSelfAsParticipant": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Joins the agreement as `Sign` (v1: after redeeming an open invitation).\nMembers of the organization only (a guest gets `Forbidden`), not after\nan admin removed you (`Forbidden`), and once (`Conflict`). Emits\n`ParticipantJoined`.",
+      "kind": "call",
+      "params": [],
+      "public": false,
+      "returns": null
+    },
+    "removeParticipant": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Removes a participant, and keeps them from registering again. Admins\nonly (`Forbidden`); `NotFound` for someone who is not one; `Conflict`\nfor the last admin. Emits `ParticipantLeft`.",
+      "kind": "call",
+      "params": [
+        [
+          "userIdStr",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "resolvePrivateIdentity": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The private identity behind a shared one, if recorded. Private library,\nowner only.",
+      "kind": "view",
+      "params": [
+        [
+          "sharedIdentityStr",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "option<string>"
+    },
+    "searchDocumentByEmbedding": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The most relevant passages of a document for a query embedding, as\ntext: by chunk when the document has chunks, else by its whole-document\nembedding. `NotFound` for an unknown document; `Invalid` for a document\nwith nothing to search or an embedding of another dimension.",
+      "kind": "view",
+      "params": [
+        [
+          "queryEmbedding",
+          "list<f32>"
+        ],
+        [
+          "documentId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "setConsent": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Records the CALLER's consent to sign a document. Nobody can consent for\nyou, so there is no account parameter.",
+      "kind": "call",
+      "params": [
+        [
+          "documentId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "setParticipantPermission": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Changes an existing participant's level, up or down. Admins only\n(`Forbidden`); `NotFound` for someone who is not one; `Conflict` for the\nlast admin stepping down. Setting the level they hold is a no-op.\nEmits `ParticipantPermissionChanged`.",
+      "kind": "call",
+      "params": [
+        [
+          "userIdStr",
+          "string"
+        ],
+        [
+          "permission",
+          "PermissionLevel"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "setup": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Makes this instance a private library (`isPrivate`) or a shared\nagreement named `contextName` (v1's `init(is_private, context_name)`).\nThe app's owner only (`Forbidden`), once (`Conflict`). A shared\nagreement's owner is its first admin.",
+      "kind": "call",
+      "params": [
+        [
+          "isPrivate",
+          "bool"
+        ],
+        [
+          "contextName",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "signDocument": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Records the CALLER's signature: the PDF at the document's current\nversion (`baseHash`) with their mark on it, sent with `addFile` as file\n`pdfBlobIdStr`, is the document's new version `newHash`. `Sign` or\nabove (`Forbidden`), after consenting (`Forbidden`); `Conflict` for a\nfully signed document, a second signature, or a `baseHash` that is no\nlonger current (someone signed in between: reopen and sign again).\nEmits `DocumentSigned`.",
+      "kind": "call",
+      "params": [
+        [
+          "documentId",
+          "string"
+        ],
+        [
+          "baseHash",
+          "string"
+        ],
+        [
+          "pdfBlobIdStr",
+          "string"
+        ],
+        [
+          "fileSize",
+          "u64"
+        ],
+        [
+          "newHash",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "uploadDocument": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Adds a document the caller sent with `addFile` as file `pdfBlobIdStr` and returns\nits id. `Sign` or above (`Forbidden`). Its required signers are every\nparticipant at `Sign` or above now (at most 1,000). Emits\n`DocumentUploaded`.",
+      "kind": "call",
+      "params": [
+        [
+          "name",
+          "string"
+        ],
+        [
+          "hash",
+          "string"
+        ],
+        [
+          "pdfBlobIdStr",
+          "string"
+        ],
+        [
+          "fileSize",
+          "u64"
+        ],
+        [
+          "embeddings",
+          "option<list<f32>>"
+        ],
+        [
+          "extractedText",
+          "option<string>"
+        ],
+        [
+          "chunks",
+          "option<list<DocumentChunk>>"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "whoami": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The caller's account, as this contract sees it.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "string"
+    }
+  },
+  "state": {
+    "fields": {
+      "admins": "set",
+      "consents": "unorderedMap",
+      "documentChunks": "unorderedMap",
+      "documentContent": "unorderedMap",
+      "documentSignatures": "unorderedMap",
+      "documents": "unorderedMap",
+      "files": "unorderedMap",
+      "identityMappings": "unorderedMap",
+      "info": "cell",
+      "joinedContexts": "unorderedMap",
+      "participants": "unorderedMap",
+      "pendingFiles": "unorderedMap",
+      "removed": "set",
+      "signatures": "unorderedMap"
+    },
+    "search": {
+      "admins": [],
+      "consents": [],
+      "documentChunks": [],
+      "documentContent": [],
+      "documentSignatures": [],
+      "documents": [],
+      "files": [],
+      "identityMappings": [],
+      "info": [],
+      "joinedContexts": [],
+      "participants": [],
+      "pendingFiles": [],
+      "removed": [],
+      "signatures": []
+    },
+    "version": 1
+  },
+  "types": {
     "ContextDetails": {
-      "kind": "record",
-      "doc": "Detailed information about a shared context",
       "fields": [
-        {
-          "name": "context_id",
-          "type": {
-            "kind": "bytes",
-            "size": 32
-          }
-        },
-        {
-          "name": "context_name",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "owner",
-          "type": {
-            "kind": "bytes",
-            "size": 32
-          }
-        },
-        {
-          "name": "is_private",
-          "type": {
-            "kind": "bool"
-          }
-        },
-        {
-          "name": "participant_count",
-          "type": {
-            "kind": "u64"
-          }
-        },
-        {
-          "name": "participants",
-          "type": {
-            "kind": "list",
-            "items": {
-              "$ref": "ParticipantInfo"
-            }
-          }
-        },
-        {
-          "name": "document_count",
-          "type": {
-            "kind": "u64"
-          }
-        },
-        {
-          "name": "created_at",
-          "type": {
-            "kind": "u64"
-          }
-        }
-      ]
+        [
+          "contextId",
+          "string"
+        ],
+        [
+          "contextName",
+          "string"
+        ],
+        [
+          "owner",
+          "string"
+        ],
+        [
+          "isPrivate",
+          "bool"
+        ],
+        [
+          "participantCount",
+          "u64"
+        ],
+        [
+          "participants",
+          "list<ParticipantInfo>"
+        ],
+        [
+          "documentCount",
+          "u64"
+        ],
+        [
+          "createdAt",
+          "u64"
+        ]
+      ],
+      "kind": "record"
     },
     "ContextMetadata": {
-      "kind": "record",
-      "doc": "Metadata for tracking joined shared contexts",
       "fields": [
-        {
-          "name": "context_id",
-          "type": {
-            "kind": "bytes",
-            "size": 32
-          }
-        },
-        {
-          "name": "context_name",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "role",
-          "type": {
-            "$ref": "ParticipantRole"
-          }
-        },
-        {
-          "name": "joined_at",
-          "type": {
-            "kind": "u64"
-          }
-        },
-        {
-          "name": "private_identity",
-          "type": {
-            "kind": "bytes",
-            "size": 32
-          }
-        },
-        {
-          "name": "shared_identity",
-          "type": {
-            "kind": "bytes",
-            "size": 32
-          }
-        }
-      ]
+        [
+          "contextId",
+          "string"
+        ],
+        [
+          "contextName",
+          "string"
+        ],
+        [
+          "role",
+          "ParticipantRole"
+        ],
+        [
+          "joinedAt",
+          "u64"
+        ],
+        [
+          "privateIdentity",
+          "string"
+        ],
+        [
+          "sharedIdentity",
+          "string"
+        ]
+      ],
+      "kind": "record"
     },
     "DocumentChunk": {
-      "kind": "record",
-      "doc": "Document chunk with its embedding",
       "fields": [
-        {
-          "name": "text",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "embedding",
-          "type": {
-            "kind": "list",
-            "items": {
-              "kind": "f32"
-            }
-          }
-        },
-        {
-          "name": "start_position",
-          "type": {
-            "kind": "u32"
-          }
-        },
-        {
-          "name": "end_position",
-          "type": {
-            "kind": "u32"
-          }
-        }
-      ]
+        [
+          "text",
+          "string"
+        ],
+        [
+          "embedding",
+          "list<f32>"
+        ],
+        [
+          "startPosition",
+          "u32"
+        ],
+        [
+          "endPosition",
+          "u32"
+        ]
+      ],
+      "kind": "record"
     },
     "DocumentInfo": {
-      "kind": "record",
-      "doc": "Document information as read: the uploaded document, its current version\n(the last signature's, or the upload's) and its status, derived every read\nfrom the write-once entries.\n\n`embeddings`, `extracted_text` and `chunks` are always `None` in\n`list_documents`, which returns every document; they stay in storage for\n`search_document_by_embedding`.",
       "fields": [
-        {
-          "name": "id",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "name",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "hash",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "uploaded_by",
-          "type": {
-            "kind": "bytes",
-            "size": 32
-          }
-        },
-        {
-          "name": "uploaded_at",
-          "type": {
-            "kind": "u64"
-          }
-        },
-        {
-          "name": "status",
-          "type": {
-            "$ref": "DocumentStatus"
-          }
-        },
-        {
-          "name": "pdf_blob_id",
-          "type": {
-            "kind": "bytes",
-            "size": 32
-          }
-        },
-        {
-          "name": "size",
-          "type": {
-            "kind": "u64"
-          }
-        },
-        {
-          "name": "required_signers",
-          "type": {
-            "kind": "list",
-            "items": {
-              "kind": "bytes",
-              "size": 32
-            }
-          }
-        },
-        {
-          "name": "embeddings",
-          "type": {
-            "kind": "list",
-            "items": {
-              "kind": "f32"
-            }
-          },
-          "nullable": true
-        },
-        {
-          "name": "extracted_text",
-          "type": {
-            "kind": "string"
-          },
-          "nullable": true
-        },
-        {
-          "name": "chunks",
-          "type": {
-            "kind": "list",
-            "items": {
-              "$ref": "DocumentChunk"
-            }
-          },
-          "nullable": true
-        }
-      ]
+        [
+          "id",
+          "string"
+        ],
+        [
+          "name",
+          "string"
+        ],
+        [
+          "hash",
+          "string"
+        ],
+        [
+          "uploadedBy",
+          "string"
+        ],
+        [
+          "uploadedAt",
+          "u64"
+        ],
+        [
+          "status",
+          "DocumentStatus"
+        ],
+        [
+          "pdfBlobId",
+          "string"
+        ],
+        [
+          "size",
+          "u64"
+        ],
+        [
+          "requiredSigners",
+          "list<string>"
+        ],
+        [
+          "embeddings",
+          "option<list<f32>>"
+        ],
+        [
+          "extractedText",
+          "option<string>"
+        ],
+        [
+          "chunks",
+          "option<list<DocumentChunk>>"
+        ]
+      ],
+      "kind": "record"
     },
     "DocumentSignature": {
-      "kind": "record",
-      "doc": "A signature on a document, as read. `signer` is the entry's owner stamp.",
       "fields": [
-        {
-          "name": "signer",
-          "type": {
-            "kind": "bytes",
-            "size": 32
-          }
-        },
-        {
-          "name": "signed_at",
-          "type": {
-            "kind": "u64"
-          }
-        }
-      ]
+        [
+          "signer",
+          "string"
+        ],
+        [
+          "signedAt",
+          "u64"
+        ]
+      ],
+      "kind": "record"
     },
     "DocumentStatus": {
-      "kind": "variant",
-      "doc": "Document status, derived from the document's signatures.\n\n`FullySigned` IS TERMINAL. Completion is a fact about the past: the\nsigners a document waits for are fixed when it is uploaded, its signatures\nare written once, and a completed document refuses further signatures. A\nparticipant added later was not party to it; if they need to be, that is a\nnew document.",
+      "kind": "enum",
       "variants": [
         {
           "name": "Pending"
@@ -290,386 +736,41 @@
       ]
     },
     "IdentityMapping": {
-      "kind": "record",
-      "doc": "Identity mapping for tracking user identities across contexts",
       "fields": [
-        {
-          "name": "private_identity",
-          "type": {
-            "kind": "bytes",
-            "size": 32
-          }
-        },
-        {
-          "name": "shared_identity",
-          "type": {
-            "kind": "bytes",
-            "size": 32
-          }
-        },
-        {
-          "name": "context_id",
-          "type": {
-            "kind": "bytes",
-            "size": 32
-          }
-        },
-        {
-          "name": "created_at",
-          "type": {
-            "kind": "u64"
-          }
-        }
-      ]
-    },
-    "MeroSignEvent_ContextJoined": {
-      "kind": "record",
-      "fields": [
-        {
-          "name": "context_id",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "context_name",
-          "type": {
-            "kind": "string"
-          }
-        }
-      ]
-    },
-    "MeroSignEvent_ContextLeft": {
-      "kind": "record",
-      "fields": [
-        {
-          "name": "context_id",
-          "type": {
-            "kind": "string"
-          }
-        }
-      ]
-    },
-    "MeroSignEvent_DocumentDeleted": {
-      "kind": "record",
-      "fields": [
-        {
-          "name": "id",
-          "type": {
-            "kind": "string"
-          }
-        }
-      ]
-    },
-    "MeroSignEvent_DocumentSigned": {
-      "kind": "record",
-      "fields": [
-        {
-          "name": "document_id",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "signer",
-          "type": {
-            "kind": "bytes",
-            "size": 32
-          }
-        }
-      ]
-    },
-    "MeroSignEvent_DocumentUploaded": {
-      "kind": "record",
-      "fields": [
-        {
-          "name": "id",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "name",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "uploaded_by",
-          "type": {
-            "kind": "bytes",
-            "size": 32
-          }
-        }
-      ]
-    },
-    "MeroSignEvent_ParticipantInvited": {
-      "kind": "record",
-      "fields": [
-        {
-          "name": "user_id",
-          "type": {
-            "kind": "bytes",
-            "size": 32
-          }
-        },
-        {
-          "name": "role",
-          "type": {
-            "$ref": "ParticipantRole"
-          }
-        }
-      ]
-    },
-    "MeroSignEvent_ParticipantJoined": {
-      "kind": "record",
-      "fields": [
-        {
-          "name": "user_id",
-          "type": {
-            "kind": "bytes",
-            "size": 32
-          }
-        }
-      ]
-    },
-    "MeroSignEvent_ParticipantLeft": {
-      "kind": "record",
-      "fields": [
-        {
-          "name": "user_id",
-          "type": {
-            "kind": "bytes",
-            "size": 32
-          }
-        }
-      ]
-    },
-    "MeroSignEvent_ParticipantPermissionChanged": {
-      "kind": "record",
-      "fields": [
-        {
-          "name": "user_id",
-          "type": {
-            "kind": "bytes",
-            "size": 32
-          }
-        },
-        {
-          "name": "permission",
-          "type": {
-            "$ref": "PermissionLevel"
-          }
-        }
-      ]
-    },
-    "MeroSignEvent_SignatureCreated": {
-      "kind": "record",
-      "fields": [
-        {
-          "name": "id",
-          "type": {
-            "kind": "u64"
-          }
-        },
-        {
-          "name": "name",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "size",
-          "type": {
-            "kind": "u64"
-          }
-        }
-      ]
-    },
-    "MeroSignEvent_SignatureDeleted": {
-      "kind": "record",
-      "fields": [
-        {
-          "name": "id",
-          "type": {
-            "kind": "u64"
-          }
-        }
-      ]
-    },
-    "MeroSignState": {
-      "kind": "record",
-      "doc": "Every field that decides who may do what is guarded by a storage type,\nbecause a member running a modified node skips every check in the methods\nbelow and writes plain fields directly:\n\n| field | who may write it, on every node |\n|---|---|\n| `is_private`, `owner`, `context_name` | nobody after `init` (`Frozen`) |\n| `roles` | admins (`AccessControl`'s writer set) |\n| `joined` | each account its own slot (`UserStorage`) |\n| `documents` | anyone adds; nobody edits; admins remove (`ModeratedOnce`) |\n| `document_signatures` | each signer their own; nobody edits or removes (`WriteOnce`) |\n| `consents` | each account its own slot (`UserStorage`) |\n\nThe private-context fields (`signatures`, `joined_contexts`,\n`identity_mappings`) are plain: a private context holds its owner's\naccount alone.",
-      "fields": [
-        {
-          "name": "is_private",
-          "type": {
-            "kind": "record",
-            "fields": [],
-            "crdt_type": "shared_storage",
-            "inner_type": {
-              "kind": "bool"
-            }
-          }
-        },
-        {
-          "name": "owner",
-          "type": {
-            "kind": "record",
-            "fields": [],
-            "crdt_type": "shared_storage",
-            "inner_type": {
-              "kind": "bytes",
-              "size": 32
-            }
-          }
-        },
-        {
-          "name": "context_name",
-          "type": {
-            "kind": "record",
-            "fields": [],
-            "crdt_type": "shared_storage",
-            "inner_type": {
-              "kind": "string"
-            }
-          }
-        },
-        {
-          "name": "signatures",
-          "type": {
-            "kind": "map",
-            "key": {
-              "kind": "string"
-            },
-            "value": {
-              "$ref": "SignatureRecord"
-            },
-            "crdt_type": "unordered_map"
-          }
-        },
-        {
-          "name": "joined_contexts",
-          "type": {
-            "kind": "map",
-            "key": {
-              "kind": "string"
-            },
-            "value": {
-              "$ref": "ContextMetadata"
-            },
-            "crdt_type": "unordered_map"
-          }
-        },
-        {
-          "name": "identity_mappings",
-          "type": {
-            "kind": "map",
-            "key": {
-              "kind": "string"
-            },
-            "value": {
-              "$ref": "IdentityMapping"
-            },
-            "crdt_type": "unordered_map"
-          }
-        },
-        {
-          "name": "roles",
-          "type": {
-            "kind": "map",
-            "key": {
-              "kind": "string"
-            },
-            "value": {
-              "kind": "bool"
-            },
-            "crdt_type": "shared_storage"
-          },
-          "doc": "Admin, signer and viewer grants, and removals."
-        },
-        {
-          "name": "joined",
-          "type": {
-            "kind": "map",
-            "key": {
-              "kind": "string"
-            },
-            "value": {
-              "kind": "record",
-              "fields": [],
-              "crdt_type": "lww_register",
-              "inner_type": {
-                "kind": "u64"
-              }
-            }
-          },
-          "doc": "Accounts that registered themselves through an open invitation: `Sign`\nunless an admin set another level or removed them."
-        },
-        {
-          "name": "documents",
-          "type": {
-            "kind": "map",
-            "key": {
-              "kind": "string"
-            },
-            "value": {
-              "$ref": "StoredDocument"
-            },
-            "crdt_type": "authored_map"
-          },
-          "doc": "Moderated by the admins, kept equal to `roles.admins()`."
-        },
-        {
-          "name": "document_signatures",
-          "type": {
-            "kind": "map",
-            "key": {
-              "kind": "string"
-            },
-            "value": {
-              "$ref": "SignedVersion"
-            },
-            "crdt_type": "authored_map"
-          },
-          "doc": "`\"{document_id}/{signer hex}/{nonce}\"`: a document's signatures are one\nprefix, and the nonce leaves no key for anyone to occupy first."
-        },
-        {
-          "name": "consents",
-          "type": {
-            "kind": "map",
-            "key": {
-              "kind": "string"
-            },
-            "value": {
-              "$ref": "Consents"
-            }
-          }
-        }
-      ]
+        [
+          "privateIdentity",
+          "string"
+        ],
+        [
+          "sharedIdentity",
+          "string"
+        ],
+        [
+          "contextId",
+          "string"
+        ],
+        [
+          "createdAt",
+          "u64"
+        ]
+      ],
+      "kind": "record"
     },
     "ParticipantInfo": {
-      "kind": "record",
-      "doc": "Participant information with permission level",
       "fields": [
-        {
-          "name": "user_id",
-          "type": {
-            "kind": "bytes",
-            "size": 32
-          }
-        },
-        {
-          "name": "permission_level",
-          "type": {
-            "$ref": "PermissionLevel"
-          }
-        }
-      ]
+        [
+          "userId",
+          "string"
+        ],
+        [
+          "permissionLevel",
+          "PermissionLevel"
+        ]
+      ],
+      "kind": "record"
     },
     "ParticipantRole": {
-      "kind": "variant",
-      "doc": "Participant roles in shared contexts",
+      "kind": "enum",
       "variants": [
         {
           "name": "Owner"
@@ -686,8 +787,7 @@
       ]
     },
     "PermissionLevel": {
-      "kind": "variant",
-      "doc": "Permission levels for participants",
+      "kind": "enum",
       "variants": [
         {
           "name": "Read"
@@ -701,776 +801,30 @@
       ]
     },
     "SignatureRecord": {
-      "kind": "record",
-      "doc": "Signature record - uses LWW based on created_at timestamp",
       "fields": [
-        {
-          "name": "id",
-          "type": {
-            "kind": "u64"
-          }
-        },
-        {
-          "name": "name",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "blob_id",
-          "type": {
-            "kind": "bytes",
-            "size": 32
-          }
-        },
-        {
-          "name": "size",
-          "type": {
-            "kind": "u64"
-          }
-        },
-        {
-          "name": "created_at",
-          "type": {
-            "kind": "u64"
-          }
-        }
-      ]
-    },
-    "SignedVersion": {
-      "kind": "record",
-      "doc": "One signature: the signer (the entry's owner stamp) took the version at\n`base_hash`, put their mark on it, and produced the version at `new_hash`,\nstored as `pdf_blob_id`. Written once, so a signature can be neither\nwithdrawn nor edited, and the version it signed stays on record.",
-      "fields": [
-        {
-          "name": "base_hash",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "new_hash",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "pdf_blob_id",
-          "type": {
-            "kind": "bytes",
-            "size": 32
-          }
-        },
-        {
-          "name": "size",
-          "type": {
-            "kind": "u64"
-          }
-        },
-        {
-          "name": "signed_at",
-          "type": {
-            "kind": "u64"
-          }
-        }
-      ]
-    },
-    "StoredDocument": {
-      "kind": "record",
-      "doc": "A document as uploaded. Written once: nobody, the uploader included, can\nchange it afterwards, and only an admin (a moderator of `documents`) can\nremove it. The uploader is the entry's owner stamp.\n\nWhat signing changes is recorded beside it, one write-once\n[`SignedVersion`] per signature, never by rewriting this.",
-      "fields": [
-        {
-          "name": "name",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "hash",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "pdf_blob_id",
-          "type": {
-            "kind": "bytes",
-            "size": 32
-          }
-        },
-        {
-          "name": "size",
-          "type": {
-            "kind": "u64"
-          }
-        },
-        {
-          "name": "uploaded_at",
-          "type": {
-            "kind": "u64"
-          }
-        },
-        {
-          "name": "required_signers",
-          "type": {
-            "kind": "list",
-            "items": {
-              "kind": "bytes",
-              "size": 32
-            }
-          },
-          "doc": "Who must sign it: every participant holding `Sign` or `Admin` when it\nwas uploaded. Fixed with the document, so completion is a fact about\nthe past — nobody who joins later reopens it."
-        },
-        {
-          "name": "embeddings",
-          "type": {
-            "kind": "list",
-            "items": {
-              "kind": "f32"
-            }
-          },
-          "nullable": true
-        },
-        {
-          "name": "extracted_text",
-          "type": {
-            "kind": "string"
-          },
-          "nullable": true
-        },
-        {
-          "name": "chunks",
-          "type": {
-            "kind": "list",
-            "items": {
-              "$ref": "DocumentChunk"
-            }
-          },
-          "nullable": true
-        }
-      ]
+        [
+          "id",
+          "u64"
+        ],
+        [
+          "name",
+          "string"
+        ],
+        [
+          "blobId",
+          "string"
+        ],
+        [
+          "size",
+          "u64"
+        ],
+        [
+          "createdAt",
+          "u64"
+        ]
+      ],
+      "kind": "record"
     }
   },
-  "methods": [
-    {
-      "name": "add_participant",
-      "doc": "Add participant to shared context (admin only)",
-      "params": [
-        {
-          "name": "user_id_str",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "permission",
-          "type": {
-            "$ref": "PermissionLevel"
-          }
-        }
-      ],
-      "returns": {
-        "kind": "unit"
-      },
-      "intent": "mutating"
-    },
-    {
-      "name": "create_signature",
-      "doc": "Create a new signature and store its blob ID",
-      "params": [
-        {
-          "name": "name",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "blob_id_str",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "data_size",
-          "type": {
-            "kind": "u64"
-          }
-        }
-      ],
-      "returns": {
-        "kind": "u64"
-      },
-      "intent": "mutating"
-    },
-    {
-      "name": "delete_document",
-      "doc": "Delete a document by ID. Admins only: they are the documents'\nmoderators, and every node refuses anyone else's removal.\n\nEvery account's document at the id, each by name (`remove_by`): keys\nare per owner, and a key-only `remove` removes only the caller's own.",
-      "params": [
-        {
-          "name": "document_id",
-          "type": {
-            "kind": "string"
-          }
-        }
-      ],
-      "returns": {
-        "kind": "unit"
-      },
-      "intent": "mutating"
-    },
-    {
-      "name": "delete_signature",
-      "doc": "Delete a signature by ID",
-      "params": [
-        {
-          "name": "signature_id",
-          "type": {
-            "kind": "u64"
-          }
-        }
-      ],
-      "returns": {
-        "kind": "unit"
-      },
-      "intent": "mutating"
-    },
-    {
-      "name": "get_context_details",
-      "doc": "Get detailed information about the shared context",
-      "params": [
-        {
-          "name": "context_id_str",
-          "type": {
-            "kind": "string"
-          }
-        }
-      ],
-      "returns": {
-        "$ref": "ContextDetails"
-      },
-      "intent": "read_only"
-    },
-    {
-      "name": "get_context_id",
-      "doc": "Get current context ID",
-      "params": [],
-      "returns": {
-        "kind": "bytes",
-        "size": 32
-      },
-      "intent": "read_only"
-    },
-    {
-      "name": "get_document_signatures",
-      "doc": "The signatures on a document, in the order they were applied.",
-      "params": [
-        {
-          "name": "document_id",
-          "type": {
-            "kind": "string"
-          }
-        }
-      ],
-      "returns": {
-        "kind": "list",
-        "items": {
-          "$ref": "DocumentSignature"
-        }
-      },
-      "intent": "read_only"
-    },
-    {
-      "name": "get_identity_mapping",
-      "doc": "Get identity mapping for a specific context",
-      "params": [
-        {
-          "name": "context_id_str",
-          "type": {
-            "kind": "string"
-          }
-        }
-      ],
-      "returns": {
-        "$ref": "IdentityMapping"
-      },
-      "intent": "read_only"
-    },
-    {
-      "name": "get_shared_identity",
-      "doc": "Get shared identity for a specific context",
-      "params": [
-        {
-          "name": "context_id_str",
-          "type": {
-            "kind": "string"
-          }
-        }
-      ],
-      "returns": {
-        "kind": "bytes",
-        "size": 32
-      },
-      "intent": "read_only"
-    },
-    {
-      "name": "get_user_permission",
-      "doc": "Get user permission level",
-      "params": [
-        {
-          "name": "user_id_str",
-          "type": {
-            "kind": "string"
-          }
-        }
-      ],
-      "returns": {
-        "$ref": "PermissionLevel"
-      },
-      "intent": "read_only"
-    },
-    {
-      "name": "has_consented",
-      "doc": "Check if user has given consent for a document (public API)",
-      "params": [
-        {
-          "name": "user_id_str",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "document_id",
-          "type": {
-            "kind": "string"
-          }
-        }
-      ],
-      "returns": {
-        "kind": "bool"
-      },
-      "intent": "read_only"
-    },
-    {
-      "name": "init",
-      "params": [
-        {
-          "name": "is_private",
-          "type": {
-            "kind": "bool"
-          }
-        },
-        {
-          "name": "context_name",
-          "type": {
-            "kind": "string"
-          }
-        }
-      ],
-      "returns": {
-        "kind": "unit"
-      }
-    },
-    {
-      "name": "is_default_private_context",
-      "params": [],
-      "returns": {
-        "kind": "bool"
-      },
-      "intent": "read_only"
-    },
-    {
-      "name": "join_shared_context",
-      "doc": "Join a shared context with identity mapping",
-      "params": [
-        {
-          "name": "context_id_str",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "shared_identity_str",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "context_name",
-          "type": {
-            "kind": "string"
-          }
-        }
-      ],
-      "returns": {
-        "kind": "unit"
-      },
-      "intent": "mutating"
-    },
-    {
-      "name": "leave_shared_context",
-      "doc": "Leave a shared context",
-      "params": [
-        {
-          "name": "context_id_str",
-          "type": {
-            "kind": "string"
-          }
-        }
-      ],
-      "returns": {
-        "kind": "unit"
-      },
-      "intent": "mutating"
-    },
-    {
-      "name": "list_documents",
-      "doc": "List all documents, without their search content (see [`DocumentInfo`]).",
-      "params": [],
-      "returns": {
-        "kind": "list",
-        "items": {
-          "$ref": "DocumentInfo"
-        }
-      },
-      "intent": "read_only"
-    },
-    {
-      "name": "list_joined_contexts",
-      "doc": "List all joined contexts",
-      "params": [],
-      "returns": {
-        "kind": "list",
-        "items": {
-          "$ref": "ContextMetadata"
-        }
-      },
-      "intent": "read_only"
-    },
-    {
-      "name": "list_participants",
-      "doc": "List all participants",
-      "params": [],
-      "returns": {
-        "kind": "list",
-        "items": {
-          "kind": "bytes",
-          "size": 32
-        }
-      },
-      "intent": "read_only"
-    },
-    {
-      "name": "list_signatures",
-      "doc": "Get all signatures",
-      "params": [],
-      "returns": {
-        "kind": "list",
-        "items": {
-          "$ref": "SignatureRecord"
-        }
-      },
-      "intent": "read_only"
-    },
-    {
-      "name": "mark_participant_signed",
-      "doc": "Confirm the CALLER's signature is on a document.\n\nThe status is derived from the signatures on every read, so there is\nnothing left to recompute; this stays so a client can ask, after\nsigning, whether its signature is the one on the document.",
-      "params": [
-        {
-          "name": "document_id",
-          "type": {
-            "kind": "string"
-          }
-        }
-      ],
-      "returns": {
-        "kind": "unit"
-      },
-      "intent": "mutating"
-    },
-    {
-      "name": "register_self_as_participant",
-      "doc": "Register self as participant (for users who joined via open invitation)",
-      "params": [],
-      "returns": {
-        "kind": "unit"
-      },
-      "intent": "mutating"
-    },
-    {
-      "name": "remove_participant",
-      "doc": "Remove participant from shared context. The removal outranks the\nparticipant's own registration, and is refused for the last admin.",
-      "params": [
-        {
-          "name": "user_id_str",
-          "type": {
-            "kind": "string"
-          }
-        }
-      ],
-      "returns": {
-        "kind": "unit"
-      },
-      "intent": "mutating"
-    },
-    {
-      "name": "resolve_private_identity",
-      "doc": "Resolve private identity from shared identity",
-      "params": [
-        {
-          "name": "shared_identity_str",
-          "type": {
-            "kind": "string"
-          }
-        }
-      ],
-      "returns": {
-        "kind": "bytes",
-        "size": 32
-      },
-      "intent": "read_only"
-    },
-    {
-      "name": "search_document_by_embedding",
-      "params": [
-        {
-          "name": "query_embedding",
-          "type": {
-            "kind": "list",
-            "items": {
-              "kind": "f32"
-            }
-          }
-        },
-        {
-          "name": "document_id",
-          "type": {
-            "kind": "string"
-          }
-        }
-      ],
-      "returns": {
-        "kind": "string"
-      },
-      "intent": "read_only"
-    },
-    {
-      "name": "set_consent",
-      "doc": "Record the CALLER's consent to sign a document, in their own slot.\n\nConsent is a personal act. Nobody can give it for you, so there is no\nparameter to give — and the slot is yours alone on every node.",
-      "params": [
-        {
-          "name": "document_id",
-          "type": {
-            "kind": "string"
-          }
-        }
-      ],
-      "returns": {
-        "kind": "unit"
-      },
-      "intent": "mutating"
-    },
-    {
-      "name": "set_participant_permission",
-      "doc": "Change an EXISTING participant's permission level, up or down.\n\n`add_participant` cannot do this: it refuses a user who is already a\nparticipant. Levels live in `AccessControl`, whose grants merge\nlast-writer-wins, so a demotion converges like a promotion. The last\nadmin cannot step down.",
-      "params": [
-        {
-          "name": "user_id_str",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "permission",
-          "type": {
-            "$ref": "PermissionLevel"
-          }
-        }
-      ],
-      "returns": {
-        "kind": "unit"
-      },
-      "intent": "mutating"
-    },
-    {
-      "name": "sign_document",
-      "doc": "Record the CALLER's signature on a document.\n\nThe signer is the caller's ACCOUNT — a document is signed by a PERSON,\nand one signer on two machines must not read as two signatories — and on\nevery other node it is the signature entry's owner stamp. There is no\nsigner parameter.\n\nA signature is not a field value, it is a whole new PDF: the signer\ndownloads the current version, flattens their mark into it in the\nbrowser, uploads the result as a NEW blob, and records it here as a\nwrite-once [`SignedVersion`] from `base_hash` to `new_hash`. Nothing is\noverwritten: the uploaded document and every signature stay on record,\nand the document's current version is the last one in the chain.\n\n`base_hash` is the hash the signer actually had in front of them. If it\nis not the current version, somebody else signed in the meantime and\nthis PDF lacks their mark — refused, so the signer re-fetches and\nre-signs.\n\n⚠️ `pdf_blob_id_str` must name a blob THIS node holds. The announce below\nfails the whole call otherwise, with\n`blob operations not supported (NodeClient not available)` — a message\nabout the host, not about the blob, which reads like a misconfigured node.",
-      "params": [
-        {
-          "name": "document_id",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "base_hash",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "pdf_blob_id_str",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "file_size",
-          "type": {
-            "kind": "u64"
-          }
-        },
-        {
-          "name": "new_hash",
-          "type": {
-            "kind": "string"
-          }
-        }
-      ],
-      "returns": {
-        "kind": "unit"
-      },
-      "intent": "mutating"
-    },
-    {
-      "name": "upload_document",
-      "doc": "Upload a document",
-      "params": [
-        {
-          "name": "name",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "hash",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "pdf_blob_id_str",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "file_size",
-          "type": {
-            "kind": "u64"
-          }
-        },
-        {
-          "name": "embeddings",
-          "type": {
-            "kind": "list",
-            "items": {
-              "kind": "f32"
-            }
-          },
-          "nullable": true
-        },
-        {
-          "name": "extracted_text",
-          "type": {
-            "kind": "string"
-          },
-          "nullable": true
-        },
-        {
-          "name": "chunks",
-          "type": {
-            "kind": "list",
-            "items": {
-              "$ref": "DocumentChunk"
-            }
-          },
-          "nullable": true
-        }
-      ],
-      "returns": {
-        "kind": "string"
-      },
-      "intent": "mutating"
-    },
-    {
-      "name": "whoami",
-      "doc": "The caller's ACCOUNT id, as this contract sees it.\n\nExists because the frontend cannot work it out. A device key and an\naccount id have both been 32 raw bytes — 64 hex characters — since core\n0.11.0-rc.27, so the two are indistinguishable by inspection, and this\napp holds a DEVICE key in `localStorage` (`agreementContextUserID`, the\ncontext member public key from the join response) while participants\nare keyed by ACCOUNT. Comparing the two type-checks and silently matches\nnothing, which is how a UI ends up unable to tell an admin that they\nare one.\n\nOne call removes the guess: the contract is the only thing that knows.",
-      "params": [],
-      "returns": {
-        "kind": "bytes",
-        "size": 32
-      },
-      "intent": "read_only"
-    }
-  ],
-  "events": [
-    {
-      "name": "ContextJoined",
-      "payload": {
-        "$ref": "MeroSignEvent_ContextJoined"
-      }
-    },
-    {
-      "name": "ContextLeft",
-      "payload": {
-        "$ref": "MeroSignEvent_ContextLeft"
-      }
-    },
-    {
-      "name": "DocumentDeleted",
-      "payload": {
-        "$ref": "MeroSignEvent_DocumentDeleted"
-      }
-    },
-    {
-      "name": "DocumentSigned",
-      "payload": {
-        "$ref": "MeroSignEvent_DocumentSigned"
-      }
-    },
-    {
-      "name": "DocumentUploaded",
-      "payload": {
-        "$ref": "MeroSignEvent_DocumentUploaded"
-      }
-    },
-    {
-      "name": "ParticipantInvited",
-      "payload": {
-        "$ref": "MeroSignEvent_ParticipantInvited"
-      }
-    },
-    {
-      "name": "ParticipantJoined",
-      "payload": {
-        "$ref": "MeroSignEvent_ParticipantJoined"
-      }
-    },
-    {
-      "name": "ParticipantLeft",
-      "payload": {
-        "$ref": "MeroSignEvent_ParticipantLeft"
-      }
-    },
-    {
-      "name": "ParticipantPermissionChanged",
-      "payload": {
-        "$ref": "MeroSignEvent_ParticipantPermissionChanged"
-      },
-      "doc": "An admin changed an existing participant's permission level."
-    },
-    {
-      "name": "SignatureCreated",
-      "payload": {
-        "$ref": "MeroSignEvent_SignatureCreated"
-      }
-    },
-    {
-      "name": "SignatureDeleted",
-      "payload": {
-        "$ref": "MeroSignEvent_SignatureDeleted"
-      }
-    }
-  ],
-  "state_root": "MeroSignState",
-  "state_version": 1
+  "world": "calimero:app@1.0.1"
 }

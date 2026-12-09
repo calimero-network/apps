@@ -77,7 +77,7 @@ vi.mock('@/hooks/useDocs', () => ({
 vi.mock('@/hooks/useMemberDisplayName', () => ({
   useMemberDisplayName: () => ({ name: null }),
 }));
-vi.mock('@calimero-network/mero-react', async (importOriginal) => ({
+vi.mock('@/calimero/react', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useMero: () => ({ mero: null, nodeUrl: 'http://node', logout: vi.fn() }),
 }));
@@ -105,7 +105,7 @@ vi.mock('../DisplayNameGate', () => ({
   DisplayNameGate: () => <div data-testid="name-gate" />,
 }));
 vi.mock('../NamespaceSettingsPanel', () => ({
-  NamespaceSettingsPanel: () => null,
+  NamespaceSettingsPanel: () => <div data-testid="settings" />,
 }));
 vi.mock('@/components/docs/DocumentEditor', () => ({
   DocumentEditor: () => <div data-testid="editor" />,
@@ -174,6 +174,14 @@ describe('WorkspaceLayout: routed target the caller cannot open', () => {
     expect(screen.queryByTestId('home')).toBeNull();
   });
 
+  // Settings reads the workspace's groups, which a node not in it 404s.
+  it('shows the not-in-workspace card, not settings, for a workspace this node is not in', () => {
+    workspace.namespaces = [{ namespaceId: 'other' }];
+    renderAt('/app/ns/settings');
+    expect(screen.getByText('You are not in this workspace')).toBeTruthy();
+    expect(screen.queryByTestId('settings')).toBeNull();
+  });
+
   it('does not treat an empty, not yet listed namespace list as not-in-workspace', () => {
     workspace.namespaces = [];
     workspace.namespacesListed = false;
@@ -186,16 +194,6 @@ describe('WorkspaceLayout: routed target the caller cannot open', () => {
     workspace.namespacesListed = true;
     renderAt('/app/ns');
     expect(screen.getByText('You are not in this workspace')).toBeTruthy();
-  });
-
-  it('shows syncing, not not-in-workspace, for a just-joined workspace', () => {
-    workspace.namespaces = [{ namespaceId: 'other' }];
-    workspace.isJustJoined = true;
-    renderAt('/app/ns');
-    expect(screen.queryByText('You are not in this workspace')).toBeNull();
-    expect(
-      screen.getByText('Syncing workspace from peers…'),
-    ).toBeTruthy();
   });
 
   it('names the folder for a link into a restricted folder', () => {
@@ -320,13 +318,6 @@ describe('WorkspaceLayout: routed target the caller cannot open', () => {
     expect(docsRefetch).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps the post-join copy for a workspace still syncing after a join', () => {
-    workspace.isJustJoined = true;
-    workspace.resolvedFolderIds = new Set();
-    renderAt('/app/ns/f/f1/d/doc-1');
-    expect(screen.getByText('Syncing workspace from peers…')).toBeTruthy();
-  });
-
   it('shows a plain error with Try again when the workspace list fails', () => {
     workspace.namespacesListed = false;
     workspace.namespacesError = new Error('HTTP 500 Internal Server Error');
@@ -353,7 +344,7 @@ describe('WorkspaceLayout: routed target the caller cannot open', () => {
     expect(screen.getByTestId('name-gate')).toBeTruthy();
   });
 
-  it('shows a docs failure ahead of the post-join syncing copy', () => {
+  it('shows a docs failure ahead of the loading state', () => {
     workspace.isJustJoined = true;
     docs.listed = false;
     docs.error = new Error('docs down');

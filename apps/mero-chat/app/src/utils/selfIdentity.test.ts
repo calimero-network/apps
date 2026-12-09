@@ -14,7 +14,8 @@ const {
   mockGetStoredExecutorIdentity: vi.fn(),
 }));
 
-vi.mock("@calimero-network/mero-react", () => ({
+vi.mock("../api/calimero", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   getContextIdentity: mockGetContextIdentity,
 }));
 

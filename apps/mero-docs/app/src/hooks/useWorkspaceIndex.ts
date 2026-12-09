@@ -2,15 +2,16 @@
 // and search never depend on which folders are expanded in the tree.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useJoinContext, useMero } from '@calimero-network/mero-react';
-import { DocsClient, type DocDto } from '@/generated/docs/DocsClient';
+import { useJoinContext, useMero, type SubscriptionEventData } from '@/calimero/react';
+import { MeroDocsClient, type DocDto } from '@/lib/docsApi';
 import {
   nsToMs,
   type FolderInfo,
   type IndexRow,
 } from '@/lib/workspaceIndex/types';
 import { useContextEvents } from './useContextEvents';
-import { listDocsJoining, subscribeDocsRefetch } from './useDocs';
+import { BODY_EDIT_REFETCH_MS, listDocsJoining, subscribeDocsRefetch } from './useDocs';
+import { isBodyEdit } from '@/lib/rich/events';
 import { useDriveWorkspace } from './useDriveWorkspace';
 
 const EVENT_REFETCH_MS = 1_000; // a writer's autosave dings every edit, so read once a burst settles
@@ -23,17 +24,17 @@ export type WorkspaceIndex = {
   foldersKnown: boolean; // every folder's access has resolved once for this workspace
   folderStatus: Record<string, FolderIndexStatus>;
   contextOf(folderId: string): string | undefined;
-  clientOf(folderId: string): DocsClient | undefined;
+  clientOf(folderId: string): MeroDocsClient | undefined;
   refetchFolder(folderId: string): void;
 };
 
-type Binding = { contextId: string; client: DocsClient };
+type Binding = { contextId: string; client: MeroDocsClient };
 type Entry = {
-  client: DocsClient;
+  client: MeroDocsClient;
   status: FolderIndexStatus;
   rows: IndexRow[];
 };
-type Read = { client: DocsClient; again: boolean };
+type Read = { client: MeroDocsClient; again: boolean };
 
 export function toIndexRow(folderId: string, doc: DocDto): IndexRow {
   return {
@@ -97,7 +98,7 @@ export function useWorkspaceIndex(): WorkspaceIndex {
   const clientCache = useRef({
     mero,
     selfIdentity,
-    byContext: new Map<string, DocsClient>(),
+    byContext: new Map<string, MeroDocsClient>(),
   });
   const bindings = useMemo(() => {
     const out = new Map<string, Binding>();
@@ -112,7 +113,7 @@ export function useWorkspaceIndex(): WorkspaceIndex {
       if (!contextId) continue;
       let client = byContext.get(contextId);
       if (!client) {
-        client = new DocsClient(mero, contextId);
+        client = new MeroDocsClient(mero.client, contextId);
         byContext.set(contextId, client);
       }
       out.set(f.id, { contextId, client });
@@ -127,7 +128,7 @@ export function useWorkspaceIndex(): WorkspaceIndex {
   const joinedRef = useRef(new Set<string>());
 
   const settle = useCallback(
-    (folderId: string, client: DocsClient, next: Omit<Entry, 'client'>) =>
+    (folderId: string, client: MeroDocsClient, next: Omit<Entry, 'client'>) =>
       setEntries((prev) => {
         const old = prev[folderId];
         const same =
@@ -203,7 +204,7 @@ export function useWorkspaceIndex(): WorkspaceIndex {
     [settle],
   );
 
-  const startedRef = useRef(new Map<string, DocsClient>());
+  const startedRef = useRef(new Map<string, MeroDocsClient>());
   useEffect(() => {
     const started = startedRef.current;
     for (const id of [...started.keys()]) {
@@ -222,16 +223,23 @@ export function useWorkspaceIndex(): WorkspaceIndex {
     return () => timers.forEach(clearTimeout);
   }, []);
   const onEvent = useCallback(
-    (contextId?: string) => {
+    (contextId?: string, event?: SubscriptionEventData) => {
+      // Someone typing changes only a row's edit time: one read per
+      // BODY_EDIT_REFETCH_MS while it goes on, not one per pause.
+      const bodyEdit = !!event && isBodyEdit(event.data);
       for (const [folderId, binding] of bindingsRef.current) {
         if (contextId && binding.contextId !== contextId) continue;
+        if (bodyEdit && timersRef.current.has(folderId)) continue;
         clearTimeout(timersRef.current.get(folderId));
         timersRef.current.set(
           folderId,
-          setTimeout(() => {
-            timersRef.current.delete(folderId);
-            read(folderId);
-          }, EVENT_REFETCH_MS),
+          setTimeout(
+            () => {
+              timersRef.current.delete(folderId);
+              read(folderId);
+            },
+            bodyEdit ? BODY_EDIT_REFETCH_MS : EVENT_REFETCH_MS,
+          ),
         );
       }
     },

@@ -1,0 +1,114 @@
+# XcodeGen spec for the native iOS Hyperfeed Kombat app.
+#
+#   brew install xcodegen
+#   xcodegen generate          # writes MeroKombat.xcodeproj (not committed)
+#   open MeroKombat.xcodeproj
+#
+# The non-UI layer (typed contract client, view models, the game bridge, the fight pad's input
+# mapping, presence) is the local SwiftPM package in KombatCore/, tested on macOS with `swift
+# test --package-path KombatCore` (no simulator). The game itself is the web app's engine, built
+# by ../scripts/build-web.sh into Resources/Game and shipped in the app bundle. The Swift SDK
+# (MeroKit, from calimero-network/core) is pinned to a core release (Calimero 1.0). Keep it equal
+# to the version in KombatCore/Package.swift.
+name: MeroKombat
+
+# Staging: a Debug build that reaches Calimero Cloud's staging and trusts its
+# debug node images (MeroKit's CloudEnvironment.staging), through the
+# MERO_STAGING compilation condition, which only this configuration sets.
+# Release, the build people install from the App Store, is always production.
+configs:
+  Debug: debug
+  Staging: debug
+  Release: release
+
+options:
+  bundleIdPrefix: network.calimero
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+
+packages:
+  MeroKit:
+    url: https://github.com/calimero-network/core
+    exactVersion: 1.0.0-rc.41
+  KombatCore:
+    path: KombatCore
+
+targets:
+  MeroKombat:
+    type: application
+    platform: iOS
+    sources:
+      - Sources/App
+      - path: Resources/Assets.xcassets
+      - path: Resources/Fonts
+        buildPhase: resources
+      # The game-only web page, copied as a folder so index.html and game.js keep their layout.
+      - path: Resources/Game
+        type: folder
+        buildPhase: resources
+    info:
+      path: Sources/Generated-Info.plist
+      properties:
+        CFBundleDisplayName: Hyperfeed Kombat
+        # Power Grotesk, the web app's display face (app/public/fonts/powerGrotesk).
+        UIAppFonts: [PowerGrotesk-Regular.otf, PowerGrotesk-Bold.otf]
+        UILaunchScreen: {}
+        UIUserInterfaceStyle: Light
+        UIStatusBarHidden: true
+        UIRequiresFullScreen: true
+        # A fighting game held sideways: landscape only, everywhere.
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        CFBundleURLTypes:
+          # The node's consent page returns here (`mero-kombat://consent?request_id=…&result=…`).
+          - CFBundleURLName: network.calimero.kombat.consent
+            CFBundleURLSchemes: [mero-kombat]
+          # Invitation deep links: `calimero://com.calimero.mero-kombat/join?invitation=…`.
+          - CFBundleURLName: network.calimero.kombat.invite
+            CFBundleURLSchemes: [calimero]
+        # The Calimero 1.0 cluster. MeroNodeURL: a node from Calimero Cloud's
+        # console (empty = sign-in asks for one); MeroNodes: the cluster's other
+        # nodes, comma-separated, for failover; MeroAllowMock: YES only for a
+        # `merod local` cluster (mock attestation). See ../README.md.
+        MeroNodeURL: ""
+        MeroNodes: ""
+        MeroAllowMock: "NO"
+        MeroPackageVersion: ""
+        # Where the node's consent page returns to.
+        MeroKombatCallbackScheme: mero-kombat
+        MeroKombatCallbackHost: ""
+        MeroKombatCallbackPath: /consent
+    settings:
+      configs:
+        Staging:
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) MERO_STAGING"
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: network.calimero.kombat
+        PRODUCT_NAME: MeroKombat
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_VERSION: "5.9"
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: ""
+    dependencies:
+      - package: KombatCore
+        product: KombatCore
+      - package: MeroKit
+        product: MeroKit
+      - package: MeroKit
+        product: MeroKitUI
+
+schemes:
+  # Runs the Staging configuration: Calimero Cloud's staging (see `configs`).
+  MeroKombat Staging:
+    build:
+      targets:
+        MeroKombat: all
+    run:
+      config: Staging
+
+  MeroKombat:
+    build:
+      targets:
+        MeroKombat: all

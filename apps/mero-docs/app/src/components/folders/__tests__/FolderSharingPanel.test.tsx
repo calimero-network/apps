@@ -3,6 +3,7 @@ import { beforeEach, describe, it, expect, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { FolderSharingPanel } from '../FolderSharingPanel';
 import { CAPABILITIES } from '@/constants/config';
+import { withRoutes } from '@calimero-apps/connect/testing';
 
 const NAMED = 'a'.repeat(64);
 const UNNAMED = 'b'.repeat(64);
@@ -40,7 +41,7 @@ vi.mock('@/hooks/useMemberDisplayName', () => ({
     loaded: metadata.answered.has(id),
   }),
 }));
-vi.mock('@calimero-network/mero-react', () => ({
+vi.mock('@/calimero/react', () => ({
   useMero: () => ({
     mero: {},
     // The session-aware admin (`useMero().admin`) is what the code writes through.
@@ -53,13 +54,13 @@ vi.mock('@calimero-network/mero-react', () => ({
       getMemberCapabilities,
     },
   }),
-  useGroupCapabilities: () => ({
+  useGroupCapabilities: () => (withRoutes({
     capabilities: 0,
     loading: false,
     error: null,
     refetch: vi.fn(),
     setCapabilities: vi.fn(),
-  }),
+  })),
 }));
 vi.mock('@/hooks/useFolderPermissions', () => ({
   useFolderPermissions: () => ({
@@ -88,8 +89,9 @@ vi.mock('@/hooks/useFolderRole', () => ({
     refetch: vi.fn(),
   }),
 }));
-vi.mock('@/hooks/useNamespaceInvitation', () => ({
-  useCreateFolderInvite: () => ({ create: vi.fn() }),
+vi.mock('@/components/workspace/InviteDialog', () => ({
+  InviteDialog: (p: { groupId: string; open: boolean; labels: { title?: string } }) =>
+    p.open ? <div role="dialog" aria-label={`${p.labels.title}: ${p.groupId}`} /> : null,
 }));
 vi.mock('@/hooks/useContextEvents', () => ({ useContextEvents: vi.fn() }));
 vi.mock('@/components/ui/confirm-dialog', () => ({
@@ -147,6 +149,15 @@ describe('FolderSharingPanel read-only rows', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Pick member' }));
     expect(screen.getByText('Carol')).toBeTruthy();
     expect(screen.queryByText(new RegExp(PICKED.slice(0, 16)))).toBeNull();
+  });
+});
+
+describe('FolderSharingPanel invite link', () => {
+  it('opens the shared invite dialog for this folder', () => {
+    render(<FolderSharingPanel folderId="f1" />);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /invite to this folder only/i }));
+    expect(screen.getByRole('dialog', { name: 'Invite to folder: f1' })).toBeTruthy();
   });
 });
 

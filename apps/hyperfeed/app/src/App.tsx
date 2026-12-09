@@ -1,18 +1,22 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { BrowserRouter, Link, Navigate, Route, Routes, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { useMero } from "@calimero-network/mero-react";
 import { FeedView } from "./FeedView";
 import { SettingsView, settingsSection } from "./SettingsView";
 import { ChatView } from "./ChatView";
 import { TeamView } from "./TeamView";
+import { BriefView } from "./BriefView";
 import { FeedPicker, FeedSwitcher } from "./FeedPicker";
+import { NodeShield } from "@calimero-apps/passkey";
+import { InstallAppIconButton } from "@calimero-apps/install";
+import { NewFeedDialog } from "./NewFeedDialog";
 import { DemoBackend } from "./demo";
 import { useFeed, type Feed } from "./useFeed";
 import { useNodeFeed } from "./useNodeFeed";
 import { demoPreview, nodePreview, type Preview } from "./preview";
-import { useNewFeed, useOpenFeed } from "./newFeed";
-import { appLink, linkNamer } from "./links";
-import type { FeedItem } from "./generated/HyperfeedClient";
+import { closeFeed, useNewFeed, useOpenFeed } from "./newFeed";
+import { describeTarget, useSessionApi } from "./session";
+import { appHome, appLink, linkNamer } from "./links";
+import type { FeedItem } from "./hyperfeedTypes";
 import { AGENT_LIVE_MS, useTheme } from "./theme";
 import { useAttention } from "./useAttention";
 import { NeedsYou, opensAt, waitingCount } from "./NeedsYou";
@@ -20,19 +24,23 @@ import type { NewFeed } from "./FeedView";
 import LandingPage from "./pages/landing/LandingPage";
 import DocsPage from "./pages/landing/DocsPage";
 import { BrandLockup } from "./brand";
+import { AppLauncher } from "./AppLauncher";
+import { nodeBasename } from "./served";
 
 /**
  * Two ways in, one set of screens.
  *
- * `/`, `/chat` and `/settings` run against your node: connect, open your
- * feed, and the collector starts watching your other contexts. `/demo`,
+ * `/`, `/chat` and `/settings` run against your cluster (the local nodes in
+ * dev, Calimero Cloud in production): sign in with a passkey, open your feed,
+ * and the collector starts watching your other apps. The feed
+ * opens on Brief; Lanes and Team are a click away. `/demo`,
  * `/demo/chat` and `/demo/settings` run the same screens against `DemoBackend`, the contract's rules kept in
  * memory, so the app can be tried with no node at all. Settings has a section
  * per path segment (`/settings/agents`), and `/controls` lands on its first.
  */
 export function App() {
   return (
-    <BrowserRouter>
+    <BrowserRouter basename={nodeBasename()}>
       <Routes>
         <Route path="/" element={<NodeApp page="feed" />} />
         {/* Hyperfeed's own docs, signed in or not. /preview was the shared
@@ -49,6 +57,7 @@ export function App() {
         <Route path="/demo/controls" element={<Navigate to="/demo/settings/controls" replace />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+      <NewFeedDialog />
     </BrowserRouter>
   );
 }
@@ -56,72 +65,78 @@ export function App() {
 type Page = "feed" | "chat" | "settings";
 
 function NodeApp({ page }: { page: Page }) {
-  const { isAuthenticated, isLoading, applicationId, contextId: sessionFeed, nodeUrl, logout } = useMero();
-  const contextId = useOpenFeed(sessionFeed);
+  const { session: current, signOut } = useSessionApi();
+  const feedId = useOpenFeed(current);
 
-  if (isLoading) {
+  if (current.status === "connecting") {
     return (
       <Shell base="" page={page} feed={null}>
         <div className="empty">Connecting…</div>
       </Shell>
     );
   }
-  // Signed out, the front door is the shared landing page; its Connect to
-  // node opens the login popup over it. The demo is linked from /docs.
-  if (!isAuthenticated) return <LandingPage />;
-  if (!contextId) {
+  if (current.status === "unconfigured") {
     return (
-      <Shell base="" page={page} feed={null} session={{ nodeUrl, logout }}>
-        <FeedPicker applicationId={applicationId} />
+      <Shell base="" page={page} feed={null}>
+        <pre className="err">{current.message}</pre>
+      </Shell>
+    );
+  }
+  // Signed out, the front door is the landing page; its "Open your feed"
+  // opens the passkey sign-in over it. The demo is linked from /docs.
+  if (current.status !== "signed-in") return <LandingPage />;
+  const session = { nodeUrl: describeTarget(current.target), logout: () => void signOut() };
+  if (!feedId) {
+    return (
+      <Shell base="" page={page} feed={null} session={session}>
+        <FeedPicker />
       </Shell>
     );
   }
   // Keyed by feed: switching starts the new feed's screens fresh.
-  return <NodeFeedApp key={contextId} page={page} contextId={contextId} applicationId={applicationId} session={{ nodeUrl, logout }} />;
+  return <NodeFeedApp key={feedId} page={page} contextId={feedId} session={session} />;
 }
 
 function NodeFeedApp({
   page,
   contextId,
-  applicationId,
   session,
 }: {
   page: Page;
+  /** The feed: its app instance id. */
   contextId: string;
-  applicationId: string | null;
   session: { nodeUrl: string | null; logout: () => void };
 }) {
   const node = useNodeFeed(contextId);
-  const newFeed = useNewFeed(applicationId);
-  const base = useFeed(node.backend, node.nudge);
-  // Each chat a task touched, named from the chat ("#launch", "DM with Ronit"), read in its own context.
+  const newFeed = useNewFeed();
+  // A feed deleted, or taken away from you, closes: back to picking one.
+  const base = useFeed(node.backend, node.nudge, closeFeed);
+  const { setLenses } = node;
+  useEffect(() => setLenses(base.lenses), [setLenses, base.lenses]);
+  // Each chat a task touched, named from the chat ("#launch", "DM with Ronit"), read in its own app.
   const nameLink = useMemo(() => linkNamer(node.hostFor), [node.hostFor]);
-  const feed = useMemo(() => ({ ...base, nameLink }), [base, nameLink]);
+  // A person by name, read as a lens reads one: from organization member metadata.
+  const { hostFor } = node;
+  const namePerson = useCallback(
+    (identity: string) => hostFor(contextId)?.name(identity) ?? Promise.resolve(""),
+    [hostFor, contextId],
+  );
+  const feed = useMemo(() => ({ ...base, nameLink, namePerson }), [base, nameLink, namePerson]);
   const [query, setQuery] = useState("");
-  const { mero, admin } = useMero();
-  // A row's app, signed in to this node, at the row's context.
-  const openLink = useCallback(
-    async (item: FeedItem) => {
-      const tokens = (mero as { getTokenData?: () => { access_token: string; refresh_token: string } | null } | null)?.getTokenData?.();
-      const source = node.watching.find((s) => s.contextId === item.source_context);
-      const groupId =
-        item.app === "design" && admin
-          ? ((await (admin as unknown as { getContextGroup(id: string): Promise<string | null> })
-              .getContextGroup(item.source_context)
-              .catch(() => null)) ?? undefined)
-          : undefined;
-      return appLink(item, {
-        session: tokens && session.nodeUrl ? { nodeUrl: session.nodeUrl, accessToken: tokens.access_token, refreshToken: tokens.refresh_token } : null,
-        applicationId: source?.applicationId,
-        groupId,
-      });
-    },
-    [mero, admin, node.watching, session.nodeUrl],
+  // A row's app, at the row's app instance.
+  const openLink = useCallback(async (item: FeedItem) => appLink(item, {}), []);
+  const navigate = useNavigate();
+  const launcher = (
+    <AppLauncher
+      installed={node.installed}
+      href={appHome}
+      onInstall={node.install ? () => navigate("/settings/controls") : undefined}
+    />
   );
   const watching =
     node.watchError != null
       ? `Not watching other apps: ${node.watchError}`
-      : `Watching ${node.watching.length} other context${node.watching.length === 1 ? "" : "s"}`;
+      : `Watching ${node.watching.length} other app${node.watching.length === 1 ? "" : "s"}`;
   return (
     <Shell
       base=""
@@ -131,7 +146,8 @@ function NodeFeedApp({
       status={watching}
       query={query}
       onQuery={setQuery}
-      switcher={<FeedSwitcher applicationId={applicationId} current={contextId} />}
+      launcher={launcher}
+      switcher={<FeedSwitcher current={contextId} />}
     >
       <Screen
         base=""
@@ -164,6 +180,7 @@ function DemoApp({ page }: { page: Page }) {
       page={page}
       feed={feed}
       status="Demo · nothing leaves this tab"
+      launcher={<AppLauncher installed={null} href={appHome} />}
       extra={
         <button type="button" className="ghost small" onClick={() => void backend.simulateAgent()}>
           Simulate agent
@@ -259,6 +276,7 @@ function Screen({
       <div className="view-switch" role="group" aria-label="How the feed is laid out">
         {(
           [
+            ["brief", "Brief"],
             ["lanes", "Lanes"],
             ["team", "Team"],
           ] as const
@@ -268,7 +286,9 @@ function Screen({
           </button>
         ))}
       </div>
-      {view === "team" ? (
+      {view === "brief" ? (
+        <BriefView feed={feed} query={query} onChat={openChat} feedKey={contextId ?? ""} focus={focus} onFocused={focused} />
+      ) : view === "team" ? (
         <TeamView feed={feed} query={query} onChat={openChat} focus={focus} onFocused={focused} />
       ) : (
         <FeedView feed={feed} query={query} newFeed={newFeed} onChat={openChat} openLink={openLink} focus={focus} onFocused={focused} />
@@ -277,16 +297,23 @@ function Screen({
   );
 }
 
-type FeedLayout = "lanes" | "team";
+type FeedLayout = "brief" | "lanes" | "team";
 const VIEW_KEY = "hyperfeed:view";
+const LAYOUTS: readonly FeedLayout[] = ["brief", "lanes", "team"];
+const layoutOf = (v: string | null): FeedLayout | null => (LAYOUTS.includes(v as FeedLayout) ? (v as FeedLayout) : null);
 
-/** Lanes or Team, remembered in this browser. Lanes until you pick Team. */
+/**
+ * Brief, Lanes or Team, remembered in this browser. `?view=lanes` picks one
+ * from a link. Brief until you pick another.
+ */
 function useFeedView(): [FeedLayout, (v: FeedLayout) => void] {
   const [view, setView] = useState<FeedLayout>(() => {
+    const linked = layoutOf(new URLSearchParams(window.location.search).get("view"));
+    if (linked) return linked;
     try {
-      return localStorage.getItem(VIEW_KEY) === "team" ? "team" : "lanes";
+      return layoutOf(localStorage.getItem(VIEW_KEY)) ?? "brief";
     } catch {
-      return "lanes";
+      return "brief";
     }
   });
   const pick = useCallback((v: FeedLayout) => {
@@ -307,6 +334,7 @@ function Shell({
   session,
   status,
   extra,
+  launcher,
   query,
   onQuery,
   switcher,
@@ -318,6 +346,8 @@ function Shell({
   session?: { nodeUrl: string | null; logout: () => void };
   status?: string;
   extra?: ReactNode;
+  /** The apps grid, beside the bell. */
+  launcher?: ReactNode;
   query?: string;
   onQuery?: (q: string) => void;
   /** The feed switcher, beside the brand, when a feed on your node is open. */
@@ -369,6 +399,7 @@ function Shell({
           </div>
         )}
         <div className="topbar-end">
+          <NodeShield compactBelow={1500} />
           {feed?.settings && (
             <span
               className={`pill ${paused ? "pill-wait" : agent ? "pill-good" : "pill-bad"}`}
@@ -383,6 +414,7 @@ function Shell({
             </button>
           )}
           {extra}
+          {feed && launcher}
           {feed && (
             <div className="needs-wrap">
               <button
@@ -417,6 +449,7 @@ function Shell({
               )}
             </div>
           )}
+          <InstallAppIconButton className="icon-button" size={16} />
           <button type="button" className="icon-button" aria-label={theme === "dark" ? "Use light theme" : "Use dark theme"} onClick={toggleTheme}>
             {theme === "dark" ? (
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">

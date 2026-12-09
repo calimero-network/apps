@@ -2,8 +2,10 @@
 // the letter on its tile, and whether a search matches it. Pure, so the list
 // and its tests agree without rendering anything.
 
+import { shortAccount } from './names';
+
 import { KINDS, type Kind } from './secretKinds';
-import type { Secret } from './vaultSession';
+import type { Secret } from '@calimero-network/mero-pass';
 
 /** The list's categories: every kind, in the order the sidebar shows them. */
 export const CATEGORIES: { id: Kind; label: string }[] = [
@@ -13,6 +15,8 @@ export const CATEGORIES: { id: Kind; label: string }[] = [
   { id: 'identity', label: 'Identities' },
   { id: 'totp', label: 'Authenticators' },
   { id: 'ssh_key', label: 'SSH keys' },
+  { id: 'api_key', label: 'API keys' },
+  { id: 'oauth2', label: 'OAuth connections' },
 ];
 
 export function kindLabel(kind: string): string {
@@ -64,6 +68,10 @@ export function subtitleOf(s: Secret): string {
       );
     case 'ssh_key':
       return 'SSH key';
+    case 'api_key':
+      return f.service || hostOf(f.base_url) || 'API key';
+    case 'oauth2':
+      return [f.provider, f.account].filter(Boolean).join(' · ') || 'OAuth';
     default:
       return kindLabel(s.kind);
   }
@@ -121,6 +129,15 @@ export function asDate(stamp: number): Date {
   return new Date(stamp > 1e12 ? Math.floor(stamp / 1e6) : stamp);
 }
 
-export function who(account: string, me?: string): string {
-  return account && account === me ? 'you' : `${account.slice(0, 10)}…`;
+/**
+ * Who stamped a change: "you", else the name they set for the team (looked up
+ * with `nameOf`, from `useMemberNames`), else a short account id.
+ */
+export function who(
+  account: string,
+  me?: string,
+  nameOf?: (account: string) => string | undefined,
+): string {
+  if (account && account === me) return 'you';
+  return nameOf?.(account) || shortAccount(account);
 }

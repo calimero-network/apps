@@ -1,37 +1,49 @@
 import react from "@vitejs/plugin-react-swc";
 import { defineConfig } from "vitest/config";
 import { VitePWA } from "vite-plugin-pwa";
+import { servedAssetsFallback } from "@calimero-apps/node-served/vite";
 
 // https://vite.dev/config/
 export default defineConfig({
+  base: "./",
+  resolve: { dedupe: ["react", "react-dom"] },
   test: {
     environment: "jsdom",
     globals: true,
-    setupFiles: "./src/test/setup.ts",
+    // First, so it runs before anything imports Testing Library: CI's longer
+    // findBy*/waitFor wait (packages/test-setup).
+    setupFiles: ["@calimero-apps/test-setup", "./src/test/setup.ts"],
     exclude: ["**/node_modules/**", "**/e2e/**"],
-    server: {
-      deps: {
-        // The platform SDK ships extensionless directory imports (e.g.
-        // `export … from "./bridge"`) that Vite resolves but Node's raw ESM
-        // loader rejects. Inline it so vitest transforms it through Vite.
-        inline: [/@calimero-network\/mero-platform/],
-      },
-    },
+  },
+  server: {
+    // 5173 exactly: the origin `merod local` trusts passkey ceremonies from
+    // (`pnpm dev:local mero-chat` passes it too). `strictPort` so a busy port
+    // fails instead of silently moving to an origin no passkey works on.
+    port: 5173,
+    strictPort: true,
   },
   plugins: [
+    servedAssetsFallback(),
     react(),
     VitePWA({
       registerType: "autoUpdate",
-      includeAssets: ["curb-pwa.svg", "logo.svg", "section-name.svg"],
+      injectRegister: false,
+      includeAssets: ["favicon.svg", "logo.svg", "apple-touch-icon.png", "og-image.png"],
       manifest: {
-        name: "Calimero Chat",
-        short_name: "Calimero",
+        // Root-relative on purpose. A node serves each release under
+        // /{version}/ and redirects / to the latest, so "./" would tie an
+        // installed app to the release it was installed from: a new app per
+        // release, broken once that release is gone. On a root-hosted web
+        // deploy "/" and "./" are the same.
+        id: "/",
+        name: "Hyperfeed Chat",
+        short_name: "Hyperfeed Chat",
         description:
-          "Calimero Chat is a P2P chat application built on top of the Calimero Network.",
+          "Private team chat: channels, threads and direct messages only your team can read.",
         theme_color: "#f6f7fb",
         background_color: "#f6f7fb",
         display: "standalone",
-        orientation: "portrait-primary",
+        categories: ["social", "communication", "productivity"],
         scope: "/",
         start_url: "/",
         icons: [
@@ -83,13 +95,38 @@ export default defineConfig({
             type: "image/png",
             purpose: "any",
           },
+          {
+            src: "icons/maskable-512x512.png",
+            sizes: "512x512",
+            type: "image/png",
+            purpose: "maskable",
+          },
         ],
       },
       workbox: {
-        globPatterns: ["**/*.{js,css,html,ico,png,svg,woff2}"],
+        // No HTML in the precache, and no precached navigation fallback. A
+        // precached index.html is served before the network is asked, so the
+        // first open after a deploy ran the previous build: an invite link
+        // opened in the desktop landed on a screen that release had removed.
+        // The page now comes from the network whenever there is one (Vercel
+        // serves it `no-cache`), and pulls this build's hashed assets.
+        globPatterns: ["**/*.{js,css,ico,png,svg,woff2}"],
+        navigateFallback: null,
         skipWaiting: true,
         clientsClaim: true,
         runtimeCaching: [
+          {
+            // Offline only: the last page the network served. Every route is
+            // the same SPA shell, so they share one entry, whatever the path
+            // or query (`?invitation=…` included).
+            urlPattern: ({ request }) => request.mode === "navigate",
+            handler: "NetworkFirst",
+            options: {
+              cacheName: "app-shell",
+              networkTimeoutSeconds: 5,
+              plugins: [{ cacheKeyWillBeUsed: async () => "/index.html" }],
+            },
+          },
           {
             urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
             handler: "CacheFirst",

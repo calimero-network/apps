@@ -8,7 +8,7 @@ import { flushSync } from 'react-dom';
 import {
   useSubscription,
   type SubscriptionEventData,
-} from '@calimero-network/mero-react';
+} from '@/calimero/react';
 import { diffText, diffTextByIds, insertTextAt, type Change, type IdRun } from '@/lib/rich/delta';
 import { parseRichEvents } from '@/lib/rich/events';
 import { scalarToUtf16, utf16ToScalar } from '@/lib/rich/offsets';
@@ -16,19 +16,20 @@ import { applyChanges, moveInserts, transform, transformPosition } from '@/lib/r
 import { isTransportFailure } from '@/lib/rich/transport';
 import { UndoHistory } from '@/lib/rich/undo';
 import type { CaretSlice } from './useDocPresence';
-import type { Change as WireChange, DocsClient } from '@/generated/docs/DocsClient';
+import { type Change as WireChange, type MeroDocsClient, toTitleApplied, wireOps, toTitleState } from '@/lib/docsApi';
 import type { SaveStatus } from '@/components/editor/types';
 import { isContextEvent } from './useContextEvents';
 import { useRetry } from './useRetry';
 import { useStreamReconnect } from './useStreamReconnect';
+import { visibleInterval } from '@/utils/visibleInterval';
 
 const CARET_DEBOUNCE_MS = 200; // one anchor mint per pause, not per keystroke
 const REFRESH_DEBOUNCE_MS = 50; // coalesces a typing peer's event burst
-const RECONCILE_MS = 4000; // an event lost while the node restarted still lands
+export const RECONCILE_MS = 30_000; // an event lost while the node restarted still lands
 const UNDO_GROUP_MS = 500; // writes closer than this undo as one step, as in the body
 
 export interface UseFugueTitleOptions {
-  client: DocsClient | null;
+  client: MeroDocsClient | null;
   docId: string | null;
   contextId: string | null;
   /** Where to publish this caret; the document view owns the one slot. */
@@ -37,7 +38,7 @@ export interface UseFugueTitleOptions {
 
 export interface UseFugueTitleResult {
   title: string;
-  inputRef: React.MutableRefObject<HTMLInputElement | null>;
+  inputRef: React.RefObject<HTMLInputElement | null>;
   onChange: (event: React.ChangeEvent<HTMLInputElement>) => void;
   onSelect: () => void;
   /** Undo and redo shortcuts, taken from the browser's own input history. */
@@ -168,7 +169,9 @@ export function useFugueTitle({
       // `null`; serde reads a missing Option as None, so they go as they are.
       // The anchor claims the write is an insert at it, which the node checks.
       const anchor = typed ? (anchorRef.current?.token ?? null) : null;
-      const result = await client.titleApplyDeltaOn({ doc: docId, base, ops: ops as unknown as WireChange[], anchor });
+      const result = toTitleApplied(
+        await client.titleApplyDeltaOn({ doc: docId, base, ops: wireOps(ops as unknown as WireChange[]), anchor }),
+      );
       if (result.applied && result.token) {
         if (openGroupRef.current) openGroupRef.current.push(result.token);
         else historyRef.current.record((openGroupRef.current = [result.token]));
@@ -203,7 +206,7 @@ export function useFugueTitle({
   const refresh = useCallback(async () => {
     if (!client || !docId) return;
     try {
-      const { text: remote, ids } = await client.getTitleState({ doc: docId });
+      const { text: remote, ids } = toTitleState(await client.getTitleState({ doc: docId }));
       if (!loadedRef.current) {
         loadedRef.current = true;
         serverRef.current = remote;
@@ -316,7 +319,8 @@ export function useFugueTitle({
 
   const handleEvent = useCallback(
     (event: SubscriptionEventData) => {
-      if (!isContextEvent(event) || !docId) return;
+      // This tab's own write: its answer already rebased the title.
+      if (!isContextEvent(event) || !docId || event.own) return;
       const mine = parseRichEvents(event.data).some(
         (parsed) => parsed.kind === 'TitleChanged' && parsed.doc === docId,
       );
@@ -341,14 +345,14 @@ export function useFugueTitle({
 
   // A node restart drops the event stream, so a peer's title edit arrives on
   // no event; an idle re-read is what closes that window.
+  // Skipped while the tab is hidden: the stream's reconnect re-reads anyway.
   useEffect(() => {
     if (!client || !docId) return;
-    const timer = setInterval(() => {
+    return visibleInterval(() => {
       if (dirtyRef.current || inFlightRef.current) return;
       staleRef.current = true;
       void drain();
     }, RECONCILE_MS);
-    return () => clearInterval(timer);
   }, [client, docId, drain]);
 
   const step = useCallback(

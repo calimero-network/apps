@@ -1,6 +1,6 @@
 /* ── tokens ──────────────────────────────────────────────────────────────
    The fleet's light glass (@calimero-apps/glass, imported first in main.tsx):
-   these are Mero Vote's own token names, holding glass values, so every rule
+   these are Hyperfeed Vote's own token names, holding glass values, so every rule
    below moves with them. Light is the default; `<html data-theme="dark">`
    switches glass.css's tokens to smoked glass, and these follow.
 
@@ -554,18 +554,6 @@ td.mono { font-family: var(--mono); }
 .ns-strip { display: flex; align-items: center; gap: 8px; }
 .join-head { margin-top: 40px; }
 
-/* ── the invite link ──────────────────────────────────────────────────────
-   One ellipsised line; `min-width: 0` is load-bearing in the flex row, and
-   truncation is visual only — textContent is still the whole link. */
-.link-field {
-  display: flex; align-items: center; gap: 8px; margin-top: 14px; padding: 5px 5px 5px 14px;
-  border: 1px solid var(--border-strong); border-radius: 999px; background: var(--surface);
-}
-.invite-link {
-  display: block; flex: 1; color: var(--text-dim); font-size: 12.5px;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0;
-}
-
 /* ── context bar (legacy name kept) ────────────────────────────────────── */
 .card.context-bar { padding: 12px 18px; }
 
@@ -749,10 +737,6 @@ td.mono { font-family: var(--mono); }
 .received li.bad { color: var(--danger); }
 
 /* ── the join prompt ───────────────────────────────────────────────────── */
-.invite-prompt { margin-top: 18px; border: 1px solid color-mix(in srgb, var(--accent-ink) 35%, transparent); background: var(--accent-soft); border-radius: 18px; padding: 18px; }
-.invite-prompt .lead { display: flex; gap: 12px; align-items: center; margin-bottom: 14px; }
-.invite-prompt .lead strong { font-size: 15px; }
-.invite-prompt .kv { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; }
 
 /* ── phone ─────────────────────────────────────────────────────────────── */
 @media (max-width: 760px) {
@@ -805,3 +789,7 @@ td.mono { font-family: var(--mono); }
   .polls-panel { padding: 18px; gap: 16px; }
   .polls-panel .page-head { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* The shared passkey control inside a card (@calimero-apps/passkey). */
+.signin-control { max-width: 360px; margin: 14px 0; }
+.invitation-actions { display: flex; gap: 8px; flex-wrap: wrap; }

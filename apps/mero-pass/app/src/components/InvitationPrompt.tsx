@@ -1,150 +1,111 @@
-import { useCallback, useEffect, useState } from 'react';
-import { useMero } from '@calimero-network/mero-react';
-import { decodeInvite, type PassInvitePayload } from '../lib/inviteCodec';
-import { onInvitation, type CapturedInvitation } from '@calimero-apps/invite';
-import { useRedeemInvitation } from '../hooks/useRedeemInvitation';
-import { CloseIcon } from './icons';
-import styles from './InvitationPrompt.module.css';
+import { type ReactNode, useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+
+import { useCalimero } from '../calimero';
+import { isSpentInvite } from '@calimero-apps/connect';
+import { AcceptInviteDialog } from '@calimero-network/mero-react';
+import { usePendingInvite } from '@calimero-apps/passkey';
+
+import { invites, signInTitle, takeJoinedAtSignUp } from '../lib/inviteLink';
+import { destinationFor } from '../lib/redeemFlow';
+import { joinedTeam } from '../lib/vaults';
+import gate from '../styles/gate.module.css';
+import SignInPanel from './SignInPanel';
 
 /**
- * "You have been invited to X" — for an invitation that arrived as a link.
+ * The invitation screens, wrapped around the routes: a link can land on any
+ * path, and the token was captured off the address bar before React mounted
+ * (`captureInvite`), so it survives a sign-up. While it is pending the visitor
+ * sees a page about the invitation instead of the route:
  *
- * ── Why this is mounted at the APP level, not on a page ──────────────────────
+ *  - signed out: "You're invited", with the same passkey sign-in and sign-up
+ *    as the landing page's dialog. "Not now" shows the app as usual and keeps
+ *    the token, so signing in later still asks.
+ *  - signed in: "Join this team?" straight away. It asks rather than joins
+ *    (joining puts you in someone else's team).
  *
- * Because a link can land anywhere. Mero Pass has a marketing landing page on
- * `/`, a redirect on `/login`, a home page and a vault page, and the desktop
- * launcher can append `?invitation=…` to whichever of them it was given. A
- * prompt that lives on one route is a prompt that misses.
- *
- * ── Why it asks rather than joins ────────────────────────────────────────────
- *
- * Joining is a state change: it puts you in someone else's team and gives them
- * a peer that syncs their secrets. Doing that on page load makes a forwarded
- * link, or a background tab that refreshes, join silently. Decoding is pure and
- * local, so the scope can be shown first and the join needs a click.
- *
- * ── Why both buttons ack ─────────────────────────────────────────────────────
- *
- * The platform store keeps an intent until the app says it is handled. "Not
- * now" IS handled — without the ack the same prompt returns on every load,
- * which reads as the app nagging rather than as durability.
+ * The asking is the shared `AcceptInviteDialog`: it tells a member of the
+ * link's team so without redeeming (a redeem spends a use), and says the
+ * node's own refusal for a spent invitation (used, expired, revoked).
  */
-export default function InvitationPrompt() {
-  // Only to know whether there is a session to redeem against; the redeem
-  // itself goes through `useRedeemInvitation`, on the session-aware admin.
-  const { admin } = useMero();
-  const [pending, setPending] = useState<{
-    captured: CapturedInvitation;
-    payload: PassInvitePayload;
-  } | null>(null);
-  // Shared with the paste field on the teams screen. It also owns WHERE a
-  // redeemed invitation lands, which is what this component used to get wrong:
-  // it navigated to `/team/<id>`, singular, a path with no route. See
-  // `lib/redeemFlow`.
-  const { busy, status, error, setError, redeem } = useRedeemInvitation();
+export default function InvitationPrompt({
+  children,
+}: {
+  children: ReactNode;
+}) {
+  const {
+    client,
+    isAuthenticated,
+    isLoading,
+    busy: signingIn,
+    passkey,
+    after,
+  } = useCalimero();
+  const navigate = useNavigate();
+  const pending = usePendingInvite(invites);
+  const token = pending?.token ?? null;
+  const [deferred, setDeferred] = useState(false);
 
-  useEffect(
-    () =>
-      onInvitation((captured) => {
-        const payload = decodeInvite(captured.token);
-        if (!payload) {
-          setError('That invitation could not be read. Ask for a new link.');
-          // Acked anyway: a payload that will not decode now will not decode
-          // later either, and leaving it unacked replays the error every load.
-          captured.resolve();
-          return;
-        }
-        setPending({ captured, payload });
-      }),
-    // `setError` is a `useState` setter and therefore stable, but it now
-    // arrives through a custom hook, where the linter cannot see that. Listed
-    // rather than silenced: re-subscribing on a value that never changes costs
-    // nothing, and a disable comment here would also hide a real dependency
-    // added later.
-    [setError],
+  // Signed up from a page holding the invite: already joined; open the team.
+  useEffect(() => {
+    if (!isAuthenticated || !client) return;
+    const joined = takeJoinedAtSignUp();
+    if (joined) navigate(joined.org ? `/teams/${joined.org}` : '/teams');
+  }, [isAuthenticated, client, navigate]);
+
+  const joined = useCallback(
+    async ({ org }: { org: string }) => {
+      if (!client) return;
+      await joinedTeam({ client, after }, org);
+      invites.drop();
+      navigate(destinationFor({ kind: 'team', namespaceId: org }));
+    },
+    [client, after, navigate],
   );
 
-  const accept = useCallback(async () => {
-    if (!pending) return;
-    const { captured, payload } = pending;
-    // ⚠️ Acked only once the invitation is SETTLED: joined, or refused for
-    // good. Acking first would drop it on a transient failure (no online
-    // member yet, a flaky node), and the platform store exists precisely so it
-    // survives to be retried on the next load — the Join button stays up for
-    // that retry. A final refusal is acked, and its reason stays on screen.
-    // `redeem` reports rather than throws for exactly this decision.
-    const { retain } = await redeem(payload);
-    if (!retain) {
-      captured.resolve();
-      setPending(null);
-    }
-  }, [pending, redeem]);
+  const dismiss = useCallback(() => invites.drop(), []);
 
-  const decline = useCallback(() => {
-    pending?.captured.resolve();
-    setPending(null);
-    setError(null);
-  }, [pending, setError]);
+  if (!token) return <>{children}</>;
+  if (isLoading) return null;
 
-  if (!pending) {
-    // An undecodable invitation still deserves to be reported, even though
-    // there is nothing to accept.
-    return error ? (
-      <div className={styles.wrap}>
-        <div className={`${styles.prompt} ${styles.promptError}`}>
-          <span className={styles.text}>{error}</span>
+  if (!isAuthenticated) {
+    if (deferred) return <>{children}</>;
+    return (
+      <main className={gate.gate} data-testid="invitation-page">
+        <div className={gate.card}>
+          <h2 className={gate.title}>{signInTitle()}</h2>
+          <div className={gate.panel}>
+            <SignInPanel />
+          </div>
           <button
             type="button"
-            className={styles.ghost}
-            onClick={() => setError(null)}
-            aria-label="Dismiss"
+            className={gate.link}
+            onClick={() => setDeferred(true)}
+            disabled={signingIn}
+            data-testid="invitation-later"
           >
-            <CloseIcon size={18} />
+            Not now
           </button>
         </div>
-      </div>
-    ) : null;
+      </main>
+    );
   }
 
-  const name =
-    pending.payload.vaultName ?? pending.payload.groupAlias ?? 'a team';
-
+  if (!client) return null;
   return (
-    <div className={styles.wrap}>
-      <div className={styles.prompt} data-testid="invite-prompt">
-        <span className={styles.text}>
-          <strong>You have been invited to {name}</strong>
-          <span className={styles.sub}>
-            {status ??
-              error ??
-              // Deliberately explicit about the real grant. A vault invitation
-              // is a SPACE invitation underneath, because vault access is
-              // inherited, and the person being asked to accept is entitled to
-              // know that before they click.
-              (pending.payload.vaultName
-                ? 'Joining gives you this vault and the rest of the team it belongs to.'
-                : 'Joining gives you access to the team and every vault in it.')}
-          </span>
-        </span>
-        <button
-          type="button"
-          className={styles.accept}
-          onClick={() => void accept()}
-          disabled={busy || !admin}
-          data-testid="invite-accept"
-        >
-          {busy ? 'Joining…' : 'Join'}
-        </button>
-        <button
-          type="button"
-          className={styles.ghost}
-          onClick={decline}
-          disabled={busy}
-          data-testid="invite-decline"
-        >
-          Not now
-        </button>
-      </div>
-    </div>
+    <AcceptInviteDialog
+      open
+      client={client}
+      passkey={passkey()}
+      token={token}
+      org={pending?.org ?? undefined}
+      appName="Hyperfeed Pass"
+      labels={{ noun: 'team' }}
+      onClose={dismiss}
+      onError={(e) => {
+        if (isSpentInvite(e)) invites.drop();
+      }}
+      onJoined={(j) => void joined(j)}
+    />
   );
 }

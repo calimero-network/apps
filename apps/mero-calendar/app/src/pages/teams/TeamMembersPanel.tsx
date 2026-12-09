@@ -1,145 +1,136 @@
-/**
- * Who is in the team, and what they may do in it.
- *
- * ⚠️ Why this page exists: a team member could not create a calendar. Creating
- * a context inside a namespace needs `CAN_CREATE_CONTEXT`, which only the
- * team's creator held, and the app had no screen anywhere that could grant it —
- * so "invite a colleague and let them start a calendar" was simply impossible,
- * and the node's refusal surfaced as a generic error with nothing to do about
- * it.
- *
- * The two roles are defined in `api/roles`. Admin also carries
- * `CAN_MANAGE_METADATA`, because a member who can create a calendar but cannot
- * publish its name would make calendars that show up as raw ids on everyone
- * else's node.
- */
 import { useCallback, useEffect, useState } from "react";
-import { useMero } from "@calimero-network/mero-react";
+import { RemoveMemberButton, canChangeRole, canRemoveMember } from "@calimero-apps/members";
+import "@calimero-apps/members/members.css";
 
-import {
-  fallbackCapabilities,
-  getMemberCapabilities,
-  listGroupMembers,
-  setMemberCapabilities,
-  type GroupMemberRow,
-} from "../../api/admin";
-import { accountId } from "../../api/identity";
-import {
-  ADMIN_CAPABILITIES,
-  capabilitiesFor,
-  roleLabel,
-  roleOf,
-  type Role,
-} from "../../api/roles";
+import { messageOf } from "../../api/calendar";
+import { StayedInApp } from "../../api/consent";
+import { useSignedIn } from "../../api/sessionContext";
+import { PRODUCT_NAME, isAdmin, readOrg, removeTeamMember, setTeamRole } from "../../api/teams";
 import { useToast } from "../../contexts/ToastContext";
-import { extractErrorMessage, humanizeError } from "../../utils/errorMessage";
 import { CloseIcon, ShieldIcon, UserIcon } from "../../components/common/icons/Icons";
 import styles from "./teams.module.scss";
 
 interface Props {
   teamId: string;
   onClose: () => void;
+  /** After a change, so the page re-reads what the change may have altered. */
+  onChanged?: () => void;
 }
 
-interface Row extends GroupMemberRow {
-  capabilities: number;
-  role: Role;
+interface Row {
+  account: string;
+  name: string;
+  /** The org role: `owner` | `admin` | `member` | `guest`. */
+  role: string;
 }
 
-export default function TeamMembersPanel({ teamId, onClose }: Props) {
+/** The two roles this panel moves people between. */
+type Role = "admin" | "member";
+
+const ROLE_LABEL: Record<string, string> = {
+  owner: "Owner",
+  admin: "Admin",
+  member: "Member",
+  guest: "Guest",
+};
+
+const labelOf = (role: string) => ROLE_LABEL[role] ?? role;
+const short = (account: string) => (account.length > 16 ? `${account.slice(0, 16)}…` : account);
+
+/**
+ * The people in a team (an org): their names and roles, and for the team's
+ * owner and admins, promoting, demoting and removing them. Every change is a
+ * passkey step-up.
+ *
+ * v1 kept an Admin/Member core role plus a capability mask per member; the
+ * org has roles (owner, admin, member, guest) and the members' default
+ * capabilities, set when the team was made (`api/teams`'s `MEMBER_DEFAULTS`:
+ * create calendars, invite).
+ */
+export default function TeamMembersPanel({ teamId, onClose, onChanged }: Props) {
   const { showToast } = useToast();
-  // `admin`, not `mero.admin`: the session-aware client, which on an account
-  // governs through the relay as the account (see TeamsPage).
-  const { admin } = useMero();
+  const { client, accountId: me, passkey, source, after } = useSignedIn();
   const [rows, setRows] = useState<Row[]>([]);
-  const [teeMembers, setTeeMembers] = useState<GroupMemberRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
-  const me = accountId();
 
   const load = useCallback(async () => {
-    if (!admin) return;
     setLoading(true);
     try {
-      const { members, teeMembers } = await listGroupMembers(admin, teamId);
-      setTeeMembers(teeMembers);
-      // Capabilities are a per-member read, so they are fetched together rather
-      // than one after another — a ten-person team would otherwise spend ten
-      // round-trips before the list appears.
-      const withCaps = await Promise.all(
-        members.map(async (m) => {
-          let capabilities = 0;
-          try {
-            capabilities = await getMemberCapabilities(admin, teamId, m.identity);
-          } catch {
-            // Unreadable capabilities read as what the member's ROW already
-            // says (the group admin is an admin; everyone else holds the
-            // group's defaults) — never as more than that.
-            capabilities = await fallbackCapabilities(
-              admin,
-              teamId,
-              m,
-              ADMIN_CAPABILITIES,
-            );
-          }
-          return { ...m, capabilities, role: roleOf(capabilities) };
-        }),
+      const org = await readOrg(client, teamId, source);
+      setRows(
+        // Who has Hyperfeed Calendar in the team (its app team, else the org), with their org role.
+        org.people
+          .map((account) => ({ account, role: org.roles.get(account) ?? "member", name: org.names.get(account) ?? "" }))
+          .sort((a, b) => (a.account === me ? -1 : b.account === me ? 1 : a.account.localeCompare(b.account))),
       );
-      setRows(withCaps);
     } catch (err) {
-      showToast(
-        humanizeError(extractErrorMessage(err, "Could not load the members.")),
-      );
+      showToast(`Could not load the members: ${messageOf(err)}`);
       setRows([]);
-      setTeeMembers([]);
     } finally {
       setLoading(false);
+      after();
     }
-  }, [admin, teamId, showToast]);
+  }, [client, teamId, me, source, showToast, after]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
+  const display = (row: Row) => row.name || short(row.account);
+  const myRole = rows.find((r) => r.account === me)?.role;
+  const canManage = isAdmin(myRole);
+  // The owner is an admin that cannot be demoted here; counted as one.
+  const adminCount = rows.filter((r) => isAdmin(r.role)).length;
+
   async function changeRole(row: Row, next: Role) {
     if (row.role === next) return;
-    setBusy(row.identity);
-    // Re-read rather than trusting the row: capabilities are governance state
-    // another admin may have changed since this list was drawn, and
-    // `capabilitiesFor` preserves every bit it does not speak for — which only
-    // works if it is handed the CURRENT mask.
+    const verdict = canChangeRole({
+      canManage,
+      isSelf: row.account === me,
+      currentRole: row.role === "admin" ? "Admin" : "Member",
+      nextRole: next === "admin" ? "Admin" : "Member",
+      adminCount,
+    });
+    if (!verdict.allowed) {
+      showToast(verdict.reason ?? "That change is not allowed.");
+      return;
+    }
+    setBusy(row.account);
     try {
-      if (!admin) throw new Error("Not connected.");
-      let current = row.capabilities;
-      try {
-        current = await getMemberCapabilities(admin, teamId, row.identity);
-      } catch {
-        /* fall back to what the list already had */
-      }
-      await setMemberCapabilities(
-        admin,
-        teamId,
-        row.identity,
-        capabilitiesFor(next, current),
-      );
+      await setTeamRole(client, teamId, row.account, next, passkey, display(row));
       showToast(
         next === "admin"
-          ? `${short(row)} can now create calendars and manage members.`
-          : `${short(row)} is a member again.`,
+          ? `${display(row)} can now manage members and delete calendars.`
+          : `${display(row)} is a member again.`,
         "success",
       );
+      onChanged?.();
       await load();
     } catch (err) {
-      // ⚠️ The node's own reason AND the hint, not one or the other.
-      // `extractErrorMessage` prefers the error's message over the fallback, so
-      // passing the guidance as the fallback meant it was only ever shown when
-      // the node said NOTHING — and the refusal a user actually hits arrives as
-      // a bare "forbidden", which does not tell them a team admin has to do it.
-      const reason = humanizeError(
-        extractErrorMessage(err, "Could not change that role."),
-      );
-      showToast(`${reason} Only a team admin can change roles.`);
+      if (!(err instanceof StayedInApp)) showToast(`Could not change that role: ${messageOf(err)}`);
     } finally {
+      after();
+      setBusy(null);
+    }
+  }
+
+  async function removeMember(row: Row) {
+    setBusy(row.account);
+    try {
+      const left = await removeTeamMember(client, teamId, source, row.account, passkey, display(row));
+      showToast(
+        left === "app"
+          ? `${display(row)} was removed from ${PRODUCT_NAME}. They stay in the organization and its other apps.`
+          : `${display(row)} was removed from the team.`,
+        "success",
+      );
+      onChanged?.();
+      await load();
+    } catch (err) {
+      if (!(err instanceof StayedInApp)) showToast(`Could not remove that member: ${messageOf(err)}`);
+    } finally {
+      after();
       setBusy(null);
     }
   }
@@ -154,21 +145,6 @@ export default function TeamMembersPanel({ teamId, onClose }: Props) {
       >
         <header className={styles.membersHead}>
           <h2 className={styles.membersTitle}>Members</h2>
-          {teeMembers.length > 0 && (
-            <span
-              className={styles.teeBadge}
-              title="A hardware-attested node keeps this workspace in sync and available when members are offline."
-              data-testid="tee-enabled"
-            >
-              <ShieldIcon />
-              TEE enabled
-              <span className={styles.teeMode}>
-                {teeMembers.some((m) => m.role === "RelayTee")
-                  ? "Relay"
-                  : "Replica"}
-              </span>
-            </span>
-          )}
           <button
             className={styles.membersClose}
             onClick={onClose}
@@ -180,11 +156,11 @@ export default function TeamMembersPanel({ teamId, onClose }: Props) {
         </header>
 
         <p className={styles.membersHint}>
-          Admins can create calendars in this team, name them for everyone, and
-          invite or promote other people.
+          Everyone in the team can create calendars and invite people. Admins also
+          manage members and delete calendars.
         </p>
 
-        {loading ? (
+        {loading && rows.length === 0 ? (
           <p className={styles.empty}>Loading members…</p>
         ) : rows.length === 0 ? (
           <p className={styles.empty} data-testid="members-empty">
@@ -193,37 +169,54 @@ export default function TeamMembersPanel({ teamId, onClose }: Props) {
         ) : (
           <ul className={styles.memberList}>
             {rows.map((row) => {
-              const isMe = Boolean(me) && me === row.identity;
+              const isMe = row.account === me;
+              const movable = row.role === "admin" || row.role === "member";
               return (
-                <li
-                  className={styles.memberRow}
-                  key={row.identity}
-                  data-testid={`member-${row.identity}`}
-                >
-                  <span className={styles.memberIcon}>
-                    {row.role === "admin" ? <ShieldIcon /> : <UserIcon />}
-                  </span>
+                <li className={styles.memberRow} key={row.account} data-testid={`member-${row.account}`}>
+                  <span className={styles.memberIcon}>{isAdmin(row.role) ? <ShieldIcon /> : <UserIcon />}</span>
                   <span className={styles.memberInfo}>
                     <span className={styles.memberName}>
-                      {row.name?.trim() || `${row.identity.slice(0, 10)}…`}
+                      {display(row)}
                       {isMe && <span className={styles.memberYou}>you</span>}
                     </span>
-                    <code className={styles.memberId}>
-                      {row.identity.slice(0, 16)}…
-                    </code>
+                    <code className={styles.memberId}>{short(row.account)}</code>
                   </span>
 
-                  <select
-                    className={styles.memberRole}
-                    value={row.role}
-                    disabled={busy === row.identity}
-                    onChange={(e) => changeRole(row, e.target.value as Role)}
-                    aria-label={`Role for ${row.name ?? row.identity}`}
-                    data-testid={`role-${row.identity}`}
-                  >
-                    <option value="member">{roleLabel("member")}</option>
-                    <option value="admin">{roleLabel("admin")}</option>
-                  </select>
+                  {canManage && !isMe && movable ? (
+                    <select
+                      className={styles.memberRole}
+                      value={row.role}
+                      disabled={busy === row.account}
+                      onChange={(e) => void changeRole(row, e.target.value as Role)}
+                      aria-label={`Role for ${display(row)}`}
+                      data-testid={`role-${row.account}`}
+                    >
+                      <option value="member">Member</option>
+                      <option value="admin">Admin</option>
+                    </select>
+                  ) : (
+                    <span
+                      className={styles.memberRole}
+                      data-testid={`role-badge-${row.account}`}
+                      title={isMe ? "Another admin has to change your role." : "Only a team admin can change roles."}
+                    >
+                      {labelOf(row.role)}
+                    </span>
+                  )}
+                  {row.role !== "owner" &&
+                    canRemoveMember({
+                      canManage,
+                      isSelf: isMe,
+                      role: row.role,
+                      adminCount,
+                    }).allowed && (
+                      <RemoveMemberButton
+                        label={display(row)}
+                        disabled={busy === row.account}
+                        prompt={`Remove ${display(row)} from the team?`}
+                        onConfirm={() => void removeMember(row)}
+                      />
+                    )}
                 </li>
               );
             })}
@@ -232,8 +225,4 @@ export default function TeamMembersPanel({ teamId, onClose }: Props) {
       </div>
     </div>
   );
-}
-
-function short(row: GroupMemberRow): string {
-  return row.name?.trim() || `${row.identity.slice(0, 10)}…`;
 }

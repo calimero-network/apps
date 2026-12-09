@@ -7,17 +7,17 @@ import {
   useRef,
   useState,
 } from "react";
-import { useMero, useNodeIdentity } from "@calimero-network/mero-react";
 
-import { getContextId } from "./session";
-import { UpdatesClient } from "../generated/UpdatesClient";
+import { describeError } from "@calimero-apps/connect";
+
+import { getActiveNamespaceId, getContextId } from "./active";
+import { readCompany, setCompanyName } from "./companies";
+import { useMaybeSignedIn } from "./sessionContext";
+import { MeroUpdatesClient } from "../generated/client";
 
 /**
- * The audience this node is in. One context == one audience.
- *
- * An explicit choice made on the companies/audiences pages and recorded in
- * `lib/session` — never "the first context on the node", which on a node
- * running several Calimero apps is somebody else's contract.
+ * The audience this browser has open: one app instance == one audience. An
+ * explicit choice made on the companies/audiences pages (`lib/active`).
  */
 export function useAudienceContextId(): string | null {
   const [contextId, setContextId] = useState<string | null>(getContextId);
@@ -25,47 +25,20 @@ export function useAudienceContextId(): string | null {
   return contextId;
 }
 
-/**
- * This node's ACCOUNT id — what the contract records as author, reader and
- * helper. Not the context identity: both are 64 hex characters, so mixing them
- * type-checks and then marks every one of your own posts as somebody else's.
- */
+/** The signed-in ACCOUNT: what the contract records as author, reader and helper. */
 export function useSelfAccount(): string | null {
-  const { identity } = useNodeIdentity();
-  return identity?.accountId ?? null;
+  return useMaybeSignedIn()?.accountId ?? null;
 }
 
-export function useUpdatesClient(): UpdatesClient | null {
-  // `mero` carries the rpc transport the generated client writes through —
-  // identical on a node and on a relay. `admin` is the session-aware admin: on
-  // an account the raw client's `identities-owned` route is the relay's node
-  // route and answers `[]`, which left this hook with no executor and the app
-  // on a spinner forever.
-  const { mero, admin } = useMero();
+/** The open audience through the signed-in client, or null while there is neither. */
+export function useUpdatesClient(): MeroUpdatesClient | null {
+  const signedIn = useMaybeSignedIn();
   const contextId = useAudienceContextId();
-  const [executor, setExecutor] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!admin || !contextId) {
-      setExecutor(null);
-      return;
-    }
-    let cancelled = false;
-    admin
-      .getContextIdentitiesOwned(contextId)
-      .then(({ identities }) => {
-        if (!cancelled && identities.length > 0) setExecutor(identities[0]);
-      })
-      .catch(() => !cancelled && setExecutor(null));
-    return () => {
-      cancelled = true;
-    };
-  }, [admin, contextId]);
-
+  const client = signedIn?.client ?? null;
+  const after = signedIn?.after;
   return useMemo(
-    () =>
-      mero && contextId && executor ? new UpdatesClient(mero, contextId) : null,
-    [mero, contextId, executor],
+    () => (client && contextId ? new MeroUpdatesClient(client, contextId, { after }) : null),
+    [client, contextId, after],
   );
 }
 
@@ -77,9 +50,71 @@ export function useUpdatesClient(): UpdatesClient | null {
 // audience changes a few times a day, and "re-read what is on screen" is
 // simpler and harder to get wrong than patching lists from event payloads.
 
+/** How long to wait before reopening a dropped event stream. */
+const RECONNECT_MS = 2_000;
+
+/** Whether `error` is the node refusing this account the instance (403) or not knowing it (404). */
+export function accessLost(error: unknown): boolean {
+  const status = (error as { status?: unknown } | null)?.status;
+  return status === 403 || status === 404;
+}
+
+/**
+ * Calls `onEvent` for every event of the audience `appId` (from now on), and
+ * once more after every reconnect of the stream: events missed while it was
+ * down are not replayed, so the screen re-reads instead. Replaces mero-react's
+ * `useSubscription` + `useStreamReconnect`.
+ *
+ * The stream starts after the log index a view answers at, so opening an
+ * audience never replays its history. When the node answers that this
+ * account may no longer reach the audience (403, 404), it stops instead of
+ * retrying and calls `onLost`.
+ */
+export function useAudienceEvents(appId: string | null, onEvent: () => void, onLost?: () => void): void {
+  const signedIn = useMaybeSignedIn();
+  const client = signedIn?.client ?? null;
+  const after = signedIn?.after;
+  const handler = useRef(onEvent);
+  handler.current = onEvent;
+  const lost = useRef(onLost);
+  lost.current = onLost;
+  useEffect(() => {
+    if (!client || !appId) return;
+    const abort = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const open = async (reconnect: boolean) => {
+      if (reconnect) handler.current();
+      try {
+        // Where the state a read sees ends: events after it are news.
+        const { index } = await client.apps.view({ app: appId, method: "getSettings", args: {} });
+        if (abort.signal.aborted) return;
+        for await (const _event of client.events(appId, index + 1, abort.signal)) {
+          handler.current();
+        }
+      } catch (e) {
+        if (!abort.signal.aborted && accessLost(e)) {
+          lost.current?.();
+          return;
+        }
+        // Dropped: try again below, unless we are unmounting.
+      } finally {
+        after?.();
+      }
+      if (!abort.signal.aborted) timer = setTimeout(() => void open(true), RECONNECT_MS);
+    };
+    void open(false);
+    return () => {
+      abort.abort();
+      if (timer) clearTimeout(timer);
+    };
+  }, [client, appId, after]);
+}
+
 export const RevisionContext = createContext<{
   revision: number;
   bump: () => void;
+  /** This account no longer reaches the audience: close it. */
+  lost?: () => void;
 }>({ revision: 0, bump: () => undefined });
 
 export function useRevision() {
@@ -93,7 +128,7 @@ export function useRevision() {
  * peer reacts); `loading` is only true until the first answer.
  */
 export function useLive<T>(
-  fn: (client: UpdatesClient) => Promise<T>,
+  fn: (client: MeroUpdatesClient) => Promise<T>,
   deps: unknown[],
 ): {
   data: T | null;
@@ -103,7 +138,9 @@ export function useLive<T>(
   setData: (next: T | null) => void;
 } {
   const client = useUpdatesClient();
-  const { revision } = useRevision();
+  const { revision, lost } = useRevision();
+  const lostRef = useRef(lost);
+  lostRef.current = lost;
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -122,7 +159,14 @@ export function useLive<T>(
         setError(null);
       })
       .catch((e: unknown) => {
-        if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+        if (cancelled) return;
+        // Taken out of the app with the audience open: its event stream stays
+        // up but stops delivering, so a refused read is what tells.
+        if (accessLost(e) && lostRef.current) {
+          lostRef.current();
+          return;
+        }
+        setError(describeError(e));
       })
       .finally(() => !cancelled && setLoading(false));
     return () => {
@@ -178,9 +222,110 @@ export function shortAccount(account: string): string {
     : account;
 }
 
-/** A person's label: their chosen name, else a short id. */
-export function personLabel(name: string, account: string): string {
-  return name.trim() || shortAccount(account);
+/**
+ * A person's label: their profile name here, else the name they set for the
+ * whole company (`spaceName`), else a short id.
+ */
+export function personLabel(name: string, account: string, spaceName?: string): string {
+  return name.trim() || (spaceName ?? "").trim() || shortAccount(account);
+}
+
+// The names members set for the whole company (org member metadata), read
+// once per company and shared by every component that labels a person.
+const companyNames = new Map<string, Map<string, string>>();
+const listeners = new Set<() => void>();
+const loading = new Set<string>();
+
+function useCompanyNames(): (account: string | null | undefined) => string | undefined {
+  const signedIn = useMaybeSignedIn();
+  const org = getActiveNamespaceId();
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const listener = () => setTick((n) => n + 1);
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  }, []);
+  const client = signedIn?.client ?? null;
+  useEffect(() => {
+    if (!client || !org || companyNames.has(org) || loading.has(org)) return;
+    loading.add(org);
+    readCompany(client, org)
+      .then((info) => companyNames.set(org, info.names))
+      .catch(() => companyNames.set(org, new Map()))
+      .finally(() => {
+        loading.delete(org);
+        listeners.forEach((l) => l());
+      });
+  }, [client, org]);
+  return useCallback(
+    (account: string | null | undefined) => (account && org ? companyNames.get(org)?.get(account) : undefined),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [org, companyNames.get(org ?? "")],
+  );
+}
+
+/**
+ * {@link personLabel} with the company-wide name filled in: a profile name is
+ * per audience, the org member name is per person and shared by every audience
+ * in the company.
+ */
+export function usePersonLabel(): (name: string, account: string) => string {
+  const nameOf = useCompanyNames();
+  return useCallback(
+    (name: string, account: string) => personLabel(name, account, nameOf(account)),
+    [nameOf],
+  );
+}
+
+/** Record `account`'s company-wide name in the shared cache, and re-render readers. */
+function rememberCompanyName(org: string, account: string, name: string): void {
+  const names = new Map(companyNames.get(org) ?? []);
+  names.set(account, name);
+  companyNames.set(org, names);
+  listeners.forEach((l) => l());
+}
+
+/**
+ * Publish a name company-wide (org member metadata), so every audience shows
+ * it. The company is where your name lives: it is asked when you create or
+ * join one, and every audience in it copies it into its own profile. Resolves
+ * false when the node refused; never throws.
+ */
+export function usePublishSpaceName(): (account: string, name: string) => Promise<boolean> {
+  const signedIn = useMaybeSignedIn();
+  const client = signedIn?.client ?? null;
+  return useCallback(
+    async (account: string, name: string) => {
+      const org = getActiveNamespaceId();
+      const trimmed = name.trim();
+      if (!client || !org || !account || !trimmed) return false;
+      try {
+        await setCompanyName(client, org, account, trimmed);
+        rememberCompanyName(org, account, trimmed);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [client],
+  );
+}
+
+/** The name `account` set for the whole company, or "" when none is known. */
+export function useSpaceName(account: string | null | undefined): string {
+  return useCompanyNames()(account) ?? "";
+}
+
+/**
+ * Your own company-wide name, and whether the company's names have loaded
+ * (until they have, "no name" is not known to mean no name).
+ */
+export function useSelfSpaceName(account: string | null | undefined): { ready: boolean; name: string } {
+  const nameOf = useCompanyNames();
+  const org = getActiveNamespaceId();
+  return { ready: !!org && companyNames.has(org), name: nameOf(account) ?? "" };
 }
 
 // ── Metrics ──────────────────────────────────────────────────────────────────

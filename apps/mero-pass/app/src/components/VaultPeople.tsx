@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useMero } from '@calimero-network/mero-react';
 
-import type { MeroPassClient } from '../generated/MeroPassClient';
+import { useCalimero } from '../calimero';
+import type { MeroPassClient } from '../generated/client';
+import { shortAccount, useMemberNames } from '../lib/names';
+import { toDevice, toMember } from '../lib/vaultApi';
 import { deviceKeeper } from '../lib/deviceKey';
 import type {
   DeviceRecord,
   MemberRecord,
   VaultSession,
-} from '../lib/vaultSession';
+} from '@calimero-network/mero-pass';
 import { vaultAudience } from '../lib/vaults';
 import shell from '../styles/shell.module.css';
 import { describeError } from '../lib/errors';
@@ -23,8 +25,8 @@ const ROLE_HELP: Record<string, string> = {
 /**
  * Who can open THIS vault, what they may do, and which devices hold its key.
  *
- * Roles here are the vault's own (Admin / Editor / Viewer), enforced by every
- * peer at merge — distinct from the team roles on the team page, which govern
+ * Roles here are the vault's own (Admin / Editor / Viewer), enforced by the contract's
+ * own checks — distinct from the team roles on the team page, which govern
  * creating vaults and inviting people.
  */
 export default function VaultPeople({
@@ -38,10 +40,19 @@ export default function VaultPeople({
   team: { namespaceId: string; vaultId: string } | null;
   onChanged: () => void;
 }) {
-  // The session-aware admin, for the audience reads below; the raw client's
-  // admin would answer 403 on an account and every rotation would run with no
-  // audience. See `lib/vaults` `AdminLike`.
-  const { admin } = useMero();
+  // The audience reads below: the org's members, or the vault team's.
+  const { client: calimero, source } = useCalimero();
+  const audience = useCallback(
+    async () =>
+      calimero && team
+        ? vaultAudience({ client: calimero, source }, team)
+        : null,
+    [calimero, source, team],
+  );
+  // People by the name they set in the team, not by account id.
+  const { nameOf } = useMemberNames(calimero, team?.namespaceId ?? null);
+  const displayName = (account: string) =>
+    nameOf(account) ?? shortAccount(account);
   const [members, setMembers] = useState<MemberRecord[]>([]);
   const [devices, setDevices] = useState<DeviceRecord[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -58,10 +69,8 @@ export default function VaultPeople({
         client.listMembers(),
         client.listDevices(),
       ]);
-      setMembers(
-        m.map((x) => ({ ...x, role: x.role as MemberRecord['role'] })),
-      );
-      setDevices(d);
+      setMembers(m.map(toMember));
+      setDevices(d.map(toDevice));
       setError(null);
     } catch (e) {
       setError(describeError(e));
@@ -88,7 +97,7 @@ export default function VaultPeople({
 
   const rotate = () =>
     act('Rotating the vault key and re-encrypting…', async () => {
-      const allowed = admin && team ? await vaultAudience(admin, team) : null;
+      const allowed = await audience();
       const n = await session.rotate(allowed, (done, total) =>
         setStatus(`Re-encrypting ${done} of ${total}…`),
       );
@@ -101,7 +110,7 @@ export default function VaultPeople({
       // `remove_member` already stripped their roles and revoked their devices,
       // so the rotation below skips them even when the team listing is
       // unavailable; the audience narrows it further when it is.
-      const allowed = admin && team ? await vaultAudience(admin, team) : null;
+      const allowed = await audience();
       allowed?.delete(account);
       await session.rotate(allowed);
     });
@@ -123,7 +132,7 @@ export default function VaultPeople({
         <div key={m.account} className={shell.row} data-testid="vault-member">
           <div className={shell.rowMain}>
             <div className={shell.rowName}>
-              <span className={shell.mono}>{m.account.slice(0, 16)}…</span>
+              <span title={m.account}>{displayName(m.account)}</span>
               {m.account === me ? ' (you)' : ''}{' '}
               <span
                 className={`${shell.badge} ${m.role === 'admin' ? shell.badgeAccent : ''}`}
@@ -145,10 +154,7 @@ export default function VaultPeople({
                 }
                 onChange={(e) =>
                   void act('Changing role…', () =>
-                    client.setRole({
-                      account: m.account,
-                      role: e.target.value,
-                    }),
+                    client.setRole({ account: m.account, role: e.target.value }),
                   )
                 }
                 aria-label="Role"
@@ -186,15 +192,23 @@ export default function VaultPeople({
           >
             <div className={shell.rowMain}>
               <div className={shell.rowName}>
-                {d.label || 'Browser'}
+                {d.label || (d.kind === 'agent' ? 'Agent' : 'Browser')}
                 {mine ? ' (this browser)' : ''}{' '}
+                {d.kind === 'agent' && (
+                  <span className={shell.badge}>agent</span>
+                )}{' '}
                 {d.revoked && <span className={shell.badge}>revoked</span>}
               </div>
               <div className={shell.rowSub}>
                 <span className={shell.mono}>
                   {d.fingerprint.slice(0, 16)}…
                 </span>{' '}
-                · {d.account === me ? 'yours' : `${d.account.slice(0, 10)}…`}
+                ·{' '}
+                {d.account === me ? (
+                  'yours'
+                ) : (
+                  <span title={d.account}>{displayName(d.account)}</span>
+                )}
               </div>
             </div>
             {!d.revoked && (isAdmin || d.account === me) && (
@@ -206,10 +220,7 @@ export default function VaultPeople({
                     void act('Revoking…', async () => {
                       await client.revokeDevice({ fingerprint: d.fingerprint });
                       if (isAdmin) {
-                        const allowed =
-                          admin && team
-                            ? await vaultAudience(admin, team)
-                            : null;
+                        const allowed = await audience();
                         await session.rotate(allowed);
                       }
                     })

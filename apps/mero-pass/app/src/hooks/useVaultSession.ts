@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useMero, useSubscription } from '@calimero-network/mero-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+import { useCalimero } from '../calimero';
 
 import { deviceKeeper, deviceLabel } from '../lib/deviceKey';
 import { rememberedRecoveryKey } from '../lib/recoveryKey';
@@ -10,10 +11,17 @@ import {
   type Secret,
   type SessionState,
   VaultSession,
-} from '../lib/vaultSession';
+} from '@calimero-network/mero-pass';
 import { vaultAudience } from '../lib/vaults';
 import { useDeviceUnlocked } from './useDeviceLock';
+import { visibleInterval } from '../lib/visibleInterval';
 import { describeError, isTransient } from '../lib/errors';
+
+/** How often a device waiting for the vault key looks again. */
+export const WAITING_POLL_MS = 5_000;
+
+/** How long asks for a read wait for others to join them. */
+export const RELOAD_COALESCE_MS = 250;
 
 export interface VaultSessionView {
   session: VaultSession | null;
@@ -27,7 +35,7 @@ export interface VaultSessionView {
   /** This device waits for approval, not just for a key holder to come by. */
   awaitingApproval: boolean;
   /** Devices holding the current key; see `VaultSession.holders`. */
-  holders: { browsers: number; recovery: number } | null;
+  holders: { browsers: number; recovery: number; agents: number } | null;
   reload: () => Promise<void>;
   /** Try opening again after a failure that did not clear on its own. */
   retry: () => void;
@@ -53,10 +61,9 @@ export function useVaultSession(
   contextId: string | null,
   team: { namespaceId: string; vaultId: string } | null,
 ): VaultSessionView {
-  // The session-aware admin: the audience read lists group members, which the
-  // raw client's admin refuses on an account (403), and a null audience here
-  // means no key is ever handed out. See `lib/vaults` `AdminLike`.
-  const { admin } = useMero();
+  // The audience read lists the org's (or the vault team's) members; a null
+  // audience means no key is ever handed out.
+  const { client: calimero, source } = useCalimero();
   const client = useVaultClient(contextId);
   const unlocked = useDeviceUnlocked();
   const [session, setSession] = useState<VaultSession | null>(null);
@@ -69,13 +76,24 @@ export function useVaultSession(
   const [awaitingApproval, setAwaitingApproval] = useState(false);
   const [holders, setHolders] = useState<VaultSessionView['holders']>(null);
   const busy = useRef(false);
+  // Asked for while a read was running: one more read once it is done, so a
+  // change that arrives mid-read is not lost and a burst becomes one read.
+  const again = useRef(false);
 
-  const reload = useCallback(async () => {
-    if (!session || busy.current) return;
+  const read = useCallback(async () => {
+    if (!session) return;
+    if (busy.current) {
+      again.current = true;
+      return;
+    }
     busy.current = true;
+    again.current = false;
     try {
       const s = await session.refreshKeys();
-      const allowed = admin && team ? await vaultAudience(admin, team) : null;
+      const allowed =
+        calimero && team
+          ? await vaultAudience({ client: calimero, source }, team)
+          : null;
       if (s === 'ready') {
         const recovery = rememberedRecoveryKey();
         if (recovery) await session.adoptRecoveryKey(recovery).catch(() => {});
@@ -97,8 +115,37 @@ export function useVaultSession(
       setError(describeError(e));
     } finally {
       busy.current = false;
+      if (again.current) void readRef.current();
     }
-  }, [session, admin, team]);
+  }, [session, calimero, source, team]);
+  const readRef = useRef(read);
+  readRef.current = read;
+
+  // A write here and the event it emits come within moments of each other,
+  // and a key rotation emits one event per secret it re-seals: each asks for a
+  // read, and the asks that land together are one read.
+  const pending = useRef<{
+    timer: ReturnType<typeof setTimeout>;
+    done: Promise<void>;
+  } | null>(null);
+  const reload = useCallback((): Promise<void> => {
+    if (pending.current) return pending.current.done;
+    let settle: () => void = () => {};
+    const done = new Promise<void>((resolve) => (settle = resolve));
+    const timer = setTimeout(() => {
+      pending.current = null;
+      void readRef.current().finally(settle);
+    }, RELOAD_COALESCE_MS);
+    pending.current = { timer, done };
+    return done;
+  }, []);
+  useEffect(
+    () => () => {
+      if (pending.current) clearTimeout(pending.current.timer);
+      pending.current = null;
+    },
+    [],
+  );
 
   // Open (or drop) the session as the lock and the client change.
   useEffect(() => {
@@ -155,22 +202,46 @@ export function useVaultSession(
   }, [unlocked, client, contextId, attempts]);
 
   useEffect(() => {
-    void reload();
-  }, [reload]);
+    void read();
+  }, [read]);
 
-  // Live: any contract event in this vault means something changed.
-  // Memoised: a fresh array each render would resubscribe every render.
-  const subscribed = useMemo(() => (contextId ? [contextId] : []), [contextId]);
-  useSubscription(subscribed, () => {
-    void reload();
-  });
+  // Live: any contract event in this vault means something changed. Events
+  // carry ids only, so each one is a cue to re-read through the session; the
+  // cues that arrive together are one read (`reload`).
+  const reloadRef = useRef(reload);
+  reloadRef.current = reload;
+  useEffect(() => {
+    if (!calimero || !contextId || !session) return;
+    const abort = new AbortController();
+    void (async () => {
+      try {
+        // Where the vault's log is now: the stream starts after it rather than
+        // replaying every event since the vault began.
+        const { index } = await calimero.apps.view(
+          { app: contextId, method: 'vaultInfo', args: {} },
+          { signal: abort.signal },
+        );
+        for await (const _event of calimero.events(
+          contextId,
+          typeof index === 'number' ? index + 1 : undefined,
+          abort.signal,
+        )) {
+          void reloadRef.current();
+        }
+      } catch {
+        // The stream ended (aborted, or the node went away): the polls and the
+        // next reload still bring changes in.
+      }
+    })();
+    return () => abort.abort();
+  }, [calimero, contextId, session]);
 
-  // While waiting for the key, look again every few seconds.
+  // While waiting for the key, look again every few seconds: only while the
+  // tab is visible, and at once when it is shown again.
   useEffect(() => {
     if (state !== 'waiting' && state !== 'uninitialised') return;
-    const t = setInterval(() => void reload(), 5_000);
-    return () => clearInterval(t);
-  }, [state, reload]);
+    return visibleInterval(() => void read(), WAITING_POLL_MS);
+  }, [state, read]);
 
   return {
     session,

@@ -14,9 +14,9 @@ import {
   PenSquareIcon,
   RepeatIcon,
 } from "../components/icons";
-import type { CategoryView, PostCard } from "../generated/UpdatesClient";
+import { fromWire, type CategoryView, type DraftView, type PersonView, type PostCard, type PostPage } from "../lib/updatesClient";
 import { TEMPLATES } from "../lib/templates";
-import { dueLabel, formatDate, personLabel, timeAgo, useLive, useUpdatesClient } from "../lib/updates";
+import { dueLabel, formatDate, usePersonLabel, timeAgo, useLive, useUpdatesClient } from "../lib/updates";
 
 /**
  * The home screen. Same page for both sides, weighted differently:
@@ -29,12 +29,11 @@ export default function UpdatesPage() {
   const [category, setCategory] = useState<string | null>(null);
   const isTeam = !!me?.is_team;
   const feed = useLive(
-    (c) => c.listPosts({ kind: "update", category_id: category, cursor: null, limit: 100 }),
+    (c) => c.listPosts({ kind: "update", categoryId: category, cursor: null, limit: 100 }).then(fromWire<PostPage>),
     [category],
   );
   const items = feed.data?.items ?? [];
   const navigate = useNavigate();
-
   return (
     <>
       <div className="pageHead">
@@ -94,7 +93,7 @@ export default function UpdatesPage() {
       {!feed.loading && items.length === 0 && (
         <Empty icon={<FileTextIcon size={20} />} title={category ? "Nothing in this category yet." : "No updates yet."}>
           {isTeam
-            ? "Pick a template above — your investors see it the moment their node syncs."
+            ? "Pick a template above — your investors see it the moment you publish."
             : "When the team publishes, it shows up here. You can ask them something under Q&A in the meantime."}
         </Empty>
       )}
@@ -103,6 +102,7 @@ export default function UpdatesPage() {
 }
 
 function UpdateRow({ post, categories }: { post: PostCard; categories: CategoryView[] }) {
+  const personLabel = usePersonLabel();
   const cat = categories.find((c) => c.id === post.category_id);
   const reactions = post.reactions.filter((r) => r.count > 0);
   const hasStats =
@@ -169,8 +169,8 @@ function TeamPanel({ hasUpdates }: { hasUpdates: boolean }) {
   const navigate = useNavigate();
   const client = useUpdatesClient();
   const { overview, categories } = useAudience();
-  const drafts = useLive((c) => c.listDrafts(), []);
-  const people = useLive((c) => c.listPeople(), []);
+  const drafts = useLive((c) => c.listDrafts().then(fromWire<DraftView[]>), []);
+  const people = useLive((c) => c.listPeople().then(fromWire<PersonView[]>), []);
   const investors = (people.data ?? []).filter((p) => !p.is_team).length;
 
   const steps = [
@@ -224,7 +224,7 @@ function TeamPanel({ hasUpdates }: { hasUpdates: boolean }) {
       {(drafts.data?.length ?? 0) > 0 && (
         <div className="drafts">
           <h2 className="sectionTitle">
-            Drafts <span className="muted small">· only on this node until you publish</span>
+            Drafts <span className="muted small">· only you see them until you publish</span>
           </h2>
           <div className="draftsCard">
           {drafts.data!.map((d) => (
@@ -236,7 +236,7 @@ function TeamPanel({ hasUpdates }: { hasUpdates: boolean }) {
               <button
                 className="linkBtn danger"
                 onClick={async () => {
-                  await client?.deleteDraft({ draft_id: d.id });
+                  await client?.deleteDraft({ draftId: d.id });
                   drafts.reload();
                 }}
               >

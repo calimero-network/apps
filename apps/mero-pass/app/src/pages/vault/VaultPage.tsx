@@ -6,21 +6,23 @@ import {
   useRef,
   useState,
 } from 'react';
-import { Link, useParams } from 'react-router-dom';
-import { useMero } from '@calimero-network/mero-react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useInstanceRelease } from '@calimero-apps/passkey';
+import { useCalimero } from '../../calimero';
+import { useMemberNames } from '../../lib/names';
 
 import AppShell, { InRail } from '../../components/AppShell';
 import DeviceApprovals from '../../components/DeviceApprovals';
 import HealthPanel from '../../components/HealthPanel';
 import ImportExport from '../../components/ImportExport';
-import InviteModal from '../../components/InviteModal';
+import PassInviteDialog, { type PassInvite } from '../../components/PassInviteDialog';
 import LockGate from '../../components/LockGate';
+import ConnectService from '../../components/ConnectService';
 import SecretForm from '../../components/SecretForm';
 import ShareModal from '../../components/ShareModal';
 import VaultPeople from '../../components/VaultPeople';
 import { KeyIcon, PlusIcon } from '../../components/icons';
-import type { AuditView } from '../../generated/MeroPassClient';
-import { useApplicationId } from '../../hooks/useApplicationId';
+import { type AuditView, toAudit } from '../../lib/vaultApi';
 import { useShellNav } from '../../hooks/useShellNav';
 import { useVaultSession } from '../../hooks/useVaultSession';
 import { CLIPBOARD_CLEAR_MS, copySecret } from '../../lib/clipboard';
@@ -42,8 +44,13 @@ import {
   type Revision,
   type Secret,
   confirmationCode,
-} from '../../lib/vaultSession';
-import { findVaultByContext, mintVaultInvite } from '../../lib/vaults';
+} from '@calimero-network/mero-pass';
+import { rememberVault } from '../../lib/lastVisit';
+import {
+  findVaultByContext,
+  listTeams,
+  inviteTeams,
+} from '../../lib/vaults';
 import shell from '../../styles/shell.module.css';
 import ItemDetail from './ItemDetail';
 import ItemList, { KindIcon, SearchBox } from './ItemList';
@@ -57,8 +64,10 @@ interface Found {
   vaultName: string;
   teamName: string;
   personal: boolean;
-  /** Invite-only: an account cannot mint its invitation (see `inviteMember`). */
+  /** Invite-only: only the vault's own team reaches it. */
   restricted: boolean;
+  /** The invite-only vault's team, which its invitation names. */
+  team: string | null;
 }
 
 const ROLE_TEXT: Record<string, string> = {
@@ -92,6 +101,11 @@ const ROLE_TEXT: Record<string, string> = {
 export default function VaultPage() {
   const { vaultId } = useParams<{ vaultId: string }>();
   const vaultName = useVaultName(vaultId ?? null);
+  // A vault is an app instance, served the frontend of the release it runs.
+  // The route names it, so the other release opens the same vault.
+  const { client, isAuthenticated } = useCalimero();
+  const leaving = useInstanceRelease(isAuthenticated ? client : null, vaultId);
+  if (leaving) return null;
   return (
     <AppShell back={{ label: 'Vaults', to: '/teams' }} crumb={vaultName}>
       <LockGate>
@@ -104,12 +118,9 @@ export default function VaultPage() {
 function VaultBody() {
   const { vaultId } = useParams<{ vaultId: string }>();
   const contextId = vaultId ?? null;
-  // `admin`, never `mero.admin`: the session-aware client (see `lib/vaults`
-  // `AdminLike`). `isDelegated` hides the invitation to an invite-only vault:
-  // that needs a subgroup invitation, which only a node can mint today.
-  const { admin, isDelegated } = useMero();
+  const { client: calimero, source, after, where } = useCalimero();
+  const nodeUrl = where;
   const { closeNav } = useShellNav();
-  const { appId } = useApplicationId();
   const client = useVaultClient(contextId);
   const vaultName = useVaultName(contextId);
 
@@ -131,6 +142,8 @@ function VaultBody() {
     reload,
     retry,
   } = useVaultSession(contextId, team);
+  // Names people set for the team, for every "by" and "account" line below.
+  const { nameOf } = useMemberNames(calimero, found?.namespaceId ?? null);
 
   const [view, setView] = useState<View>({ type: 'all' });
   const [query, setQuery] = useState('');
@@ -140,25 +153,62 @@ function VaultBody() {
   const [toast, setToast] = useState<string | null>(null);
   const [editing, setEditing] = useState<Secret | null>(null);
   const [adding, setAdding] = useState<Kind | null>(null);
+  // Connecting a service (X) for this vault's agent.
+  const [connecting, setConnecting] = useState(false);
   const [sharing, setSharing] = useState<Secret | null>(null);
   const [minting, setMinting] = useState(false);
-  const [invite, setInvite] = useState<{
-    code: string;
-    scope: string;
-    hint: string;
-  } | null>(null);
+  const [invite, setInvite] = useState<PassInvite | null>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
+  const navigate = useNavigate();
 
   useEffect(() => {
-    if (!admin || !appId || !contextId) return;
+    if (!calimero || !contextId) return;
     let cancelled = false;
-    findVaultByContext(admin, appId, contextId)
-      .then((f) => !cancelled && setFound(f))
+    const conn = { client: calimero, source };
+    Promise.all([findVaultByContext(conn, contextId), listTeams(conn)])
+      .then(([v, teams]) => {
+        if (cancelled) return;
+        // Not a vault this account reaches (removed from it, or a stale
+        // link): back to the teams rather than retrying it.
+        if (!v) {
+          navigate('/teams', { replace: true });
+          return;
+        }
+        setFound({
+          namespaceId: v.namespaceId,
+          vaultId: v.vaultId,
+          vaultName: v.name,
+          teamName:
+            teams.find((t) => t.namespaceId === v.namespaceId)?.name ?? '',
+          personal: v.personal,
+          restricted: v.restricted,
+          team: v.team,
+        });
+        // Where you were last (`lib/lastVisit`): only a vault this node found
+        // in one of its teams, so a stale link is never resumed into.
+        rememberVault(nodeUrl, v.namespaceId, contextId);
+      })
       .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [admin, appId, contextId]);
+  }, [calimero, source, contextId, nodeUrl, navigate]);
+
+  // A read of the open vault failed: if access to it was lost (removed from
+  // the team or the vault), close it and go back to the teams instead of
+  // failing on every event and poll.
+  useEffect(() => {
+    if (!sessionError || !calimero || !contextId) return;
+    let cancelled = false;
+    findVaultByContext({ client: calimero, source }, contextId)
+      .then((v) => {
+        if (!cancelled && !v) navigate('/teams', { replace: true });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionError, calimero, source, contextId, navigate]);
 
   const tool = view.type === 'tool' ? view.tool : null;
 
@@ -166,7 +216,7 @@ function VaultBody() {
     if (tool !== 'activity' || !client) return;
     void client
       .getAuditLogs()
-      .then(setEvents)
+      .then((logs) => setEvents(logs.map(toAudit)))
       .catch(() => setEvents([]));
   }, [tool, client, secrets]);
 
@@ -267,33 +317,27 @@ function VaultBody() {
     });
 
   const inviteMember = async () => {
-    if (!admin || !found) return;
+    if (!calimero || !found) return;
     setError(null);
     setMinting(true);
     try {
-      const restricted =
-        String(
-          (await admin.getSubgroupVisibility(found.vaultId)) ?? '',
-        ).toLowerCase() === 'restricted';
-      const code = await mintVaultInvite(admin, {
-        namespaceId: found.namespaceId,
-        vaultId: found.vaultId,
-        vaultName: found.vaultName,
-        teamName: found.teamName,
-        contextId,
-        restricted,
-      });
+      const restricted = found.restricted;
       setInvite({
-        code,
-        scope: `Opens ${found.vaultName}`,
-        hint: restricted
-          ? `This vault is invite-only: the link admits them to “${found.vaultName}” and makes them a member of ${found.teamName}, but no other invite-only vault there. It expires in 24 hours.`
-          : `This link lands them in “${found.vaultName}”, but the access it grants is the whole of ${found.teamName} — every open vault in the team, including ones added later. It expires in 24 hours.`,
+        ...(await inviteTeams({ client: calimero, source }, found.namespaceId, found.team)),
+        // See TeamPage: only an open vault's link names its org.
+        linkOrg: found.team ? undefined : found.namespaceId,
+        title: `Invite to ${found.vaultName}`,
+        subtitle: `${
+          restricted
+            ? `This vault is invite-only: the link admits them to “${found.vaultName}” and makes them a member of ${found.teamName}, but no other invite-only vault there.`
+            : `This link lands them in “${found.vaultName}”, but the access it grants is the whole of ${found.teamName} — every open vault in the team, including ones added later.`
+        } Choose what they can do.`,
       });
     } catch (e) {
       setError(describeError(e));
     } finally {
       setMinting(false);
+      after();
     }
   };
 
@@ -354,7 +398,7 @@ function VaultBody() {
           </p>
         </div>
         <div className={styles.barActions}>
-          {found && !personal && !(isDelegated && found.restricted) && (
+          {found && !personal && (
             <button
               type="button"
               className={shell.btnGhost}
@@ -365,6 +409,16 @@ function VaultBody() {
               {minting ? 'Minting…' : 'Invite'}
             </button>
           )}
+          <button
+            type="button"
+            className={shell.btnGhost}
+            onClick={() => setConnecting(true)}
+            disabled={!canWrite}
+            title="Keys mero-bot uses to reach X for you"
+            data-testid="connect-agent-service"
+          >
+            Connect X
+          </button>
           <button
             type="button"
             className={shell.btn}
@@ -409,8 +463,8 @@ function VaultBody() {
           data-testid="no-identity"
         >
           <span className={styles.stripText}>
-            This node does not hold an identity in this vault yet. Open it from
-            its <Link to="/teams">team</Link> to join.
+            You do not reach this vault. Ask someone in its{' '}
+            <Link to="/teams">team</Link> for an invitation.
           </span>
         </div>
       )}
@@ -484,6 +538,7 @@ function VaultBody() {
               session={session}
               requests={approvals}
               me={session.info?.my_account}
+              nameOf={nameOf}
               onChanged={() => void reload()}
             />
           </div>
@@ -514,12 +569,8 @@ function VaultBody() {
                   items={trashed}
                   canWrite={canWrite}
                   canPurge={role === 'admin'}
-                  onRestore={(s) =>
-                    void run(() => client!.restoreSecret({ id: s.id }))
-                  }
-                  onPurge={(s) =>
-                    void run(() => client!.purgeSecret({ id: s.id }))
-                  }
+                  onRestore={(s) => void run(() => client!.restoreSecret({ id: s.id }))}
+                  onPurge={(s) => void run(() => client!.purgeSecret({ id: s.id }))}
                 />
               )}
               {tool === 'people' && client && (
@@ -531,7 +582,12 @@ function VaultBody() {
                 />
               )}
               {tool === 'activity' && (
-                <ActivityList events={events} secrets={secrets} me={me} />
+                <ActivityList
+                  events={events}
+                  secrets={secrets}
+                  me={me}
+                  nameOf={nameOf}
+                />
               )}
               {tool === 'transfer' && (
                 <ImportExport
@@ -588,6 +644,7 @@ function VaultBody() {
                   <ItemDetail
                     secret={current}
                     me={me}
+                    nameOf={nameOf}
                     canWrite={canWrite}
                     onBack={() => setSelected(null)}
                     onCopy={(v, what) => void copy(v, what)}
@@ -639,15 +696,25 @@ function VaultBody() {
         />
       )}
 
+      {session && connecting && (
+        <ConnectService
+          session={session}
+          secrets={secrets}
+          open
+          onClose={() => setConnecting(false)}
+          onSuccess={(id) => {
+            setConnecting(false);
+            if (id) setSelected(id);
+            void reload();
+          }}
+        />
+      )}
+
       <ShareModal secret={sharing} onClose={() => setSharing(null)} />
 
-      <InviteModal
-        open={!!invite}
-        code={invite?.code ?? ''}
-        scope={invite?.scope ?? ''}
-        hint={invite?.hint}
-        onClose={() => setInvite(null)}
-      />
+      {found && (
+        <PassInviteDialog org={found.namespaceId} invite={invite} onClose={() => setInvite(null)} />
+      )}
 
       {toast && (
         <div className={styles.toast} role="status" data-testid="toast">
@@ -720,10 +787,12 @@ function ActivityList({
   events,
   secrets,
   me,
+  nameOf,
 }: {
   events: AuditView[];
   secrets: Secret[];
   me?: string;
+  nameOf?: (account: string) => string | undefined;
 }) {
   if (events.length === 0)
     return (
@@ -748,8 +817,8 @@ function ActivityList({
                 e.target.slice(0, 24)}
             </div>
             <div className={vault.eventMeta}>
-              {asDate(e.timestamp).toLocaleString()} · {who(e.account, me)} ·
-              device {e.device.slice(0, 8)}
+              {asDate(e.timestamp).toLocaleString()} ·{' '}
+              {who(e.account, me, nameOf)} · device {e.device.slice(0, 8)}
             </div>
           </div>
         </div>

@@ -180,6 +180,15 @@
   color: var(--sign-ink);
   transition: background 140ms ease-out, color 140ms ease-out, box-shadow 140ms ease-out;
 }
+/* "Manage people in Calimero Home →" (`ManageInHomeLink`), above Log out. */
+.homeLink {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--sign-accent, var(--sign-ink));
+  text-decoration: none;
+}
+.homeLink:hover { text-decoration: underline; }
+
 .logout:hover {
   background: var(--sign-bad-bg);
   color: var(--sign-bad-ink);
@@ -254,32 +263,6 @@
 }
 .crumb svg {
   color: var(--sign-accent);
-}
-
-/* Which node this session is on: a diagnostic, so quiet. */
-.nodeChip {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  max-width: 260px;
-  height: 32px;
-  padding: 0 12px;
-  border-radius: 999px;
-  background: var(--sign-sunken);
-  font-family: var(--sign-mono);
-  font-size: 12px;
-  color: var(--sign-ink-2);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.nodeDot {
-  width: 7px;
-  height: 7px;
-  flex-shrink: 0;
-  border-radius: 50%;
-  background: var(--sign-good-ink);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--sign-good-ink) 22%, transparent);
 }
 
 .topRight {
@@ -383,8 +366,7 @@
   .topBrand {
     display: inline-flex;
   }
-  .crumb,
-  .nodeChip {
+  .crumb {
     display: none;
   }
   .column {

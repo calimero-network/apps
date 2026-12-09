@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import type { DecisionView, MemberView } from "./generated/StandupClient";
+import { decodeDecisionPage, decodeMembers, decodeTags, decodeText, type DecisionView, type MemberView } from "./standup";
 import { describeDay, relativeTime } from "./lib/days";
-import { displayName } from "./lib/people";
+import { PersonName } from "./names";
 import { parseTags } from "./lib/tags";
 import { Avatar, isSubmitShortcut, RichText, SUBMIT_HINT } from "./ui";
 import { useRead, type Team } from "./useTeam";
@@ -44,18 +44,20 @@ export function DecisionLog({
     client,
     version,
     (c) =>
-      c.listDecisions({
-        search: search.trim() || null,
-        tag,
-        from_day: null,
-        standing_only: standingOnly,
-        cursor: null,
-        limit: PAGE * pages,
-      }),
+      c
+        .listDecisions({
+          search: search.trim() || null,
+          tag,
+          fromDay: null,
+          standingOnly,
+          cursor: null,
+          limit: PAGE * pages,
+        })
+        .then(decodeDecisionPage),
     [search, tag, standingOnly, pages],
   );
-  const tags = useRead(client, version, (c) => c.tags(), []);
-  const members = useRead(client, version, (c) => c.members(), []);
+  const tags = useRead(client, version, (c) => c.tags().then(decodeTags), []);
+  const members = useRead(client, version, (c) => c.members().then(decodeMembers), []);
   const items = log.data?.items ?? [];
   const filtered = Boolean(search.trim() || tag || standingOnly);
 
@@ -212,7 +214,7 @@ function Timeline({ items }: { items: DecisionView[] }) {
                       month: "short",
                       day: "numeric",
                     })}{" "}
-                    · {displayName(d.author, d.author_name)}
+                    · <PersonName account={d.author} name={d.author_name} />
                   </span>
                   {d.superseded_by && <span className="badge muted">Superseded</span>}
                   <p className="dim small">{d.decision}</p>
@@ -271,7 +273,7 @@ function DecisionItem({
               {d.with.map((p) => (
                 <span key={p.account} className="with-person">
                   <Avatar account={p.account} name={p.name} size={18} />
-                  {displayName(p.account, p.name)}
+                  <PersonName account={p.account} name={p.name} />
                 </span>
               ))}
             </span>
@@ -280,7 +282,7 @@ function DecisionItem({
       )}
       <div className="meta">
         <span className="dim">
-          {displayName(d.author, d.author_name)} · {relativeTime(d.created_at)}
+          <PersonName account={d.author} name={d.author_name} /> · {relativeTime(d.created_at)}
           {d.from_day && ` · from the ${describeDay(d.from_day).toLowerCase()} standup`}
         </span>
         {d.supersedes && (
@@ -350,8 +352,8 @@ function DecisionForm({
           supersedes: superseding?.id ?? null,
           tags,
           with: [...withSet],
-          from_day: origin,
-        }),
+          fromDay: origin,
+        }).then(decodeText),
       );
       setTitle("");
       setDecision("");
@@ -485,7 +487,7 @@ function DecisionForm({
                   }}
                 >
                   <Avatar account={m.account} name={m.name} size={18} />
-                  {displayName(m.account, m.name)}
+                  <PersonName account={m.account} name={m.name} />
                 </button>
               );
             })}

@@ -1,10 +1,10 @@
 // Picked, pasted or dropped files become image blocks: each is checked, stored
-// as a blob announced to the folder's docs context, then placed. A refused
+// as a file of the folder's docs instance (`addImage`), then placed. A refused
 // file is a toast and leaves the document alone.
 
 import { useCallback } from 'react';
-import { useMero } from '@calimero-network/mero-react';
-import { classifyError } from '@calimero-network/mero-js';
+import { useMero } from '@/calimero/react';
+import { classifyError } from '@/calimero/errors';
 import { toast } from 'sonner';
 import type { DriveEditor } from '@/components/editor/blocknote/schema';
 import { MAX_IMAGE_BYTES, blobRef, checkImageFile, parseBlobRef } from '@/lib/images';

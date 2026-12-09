@@ -1,8 +1,9 @@
 import React, { useState, useCallback, useEffect, useRef } from "react";
 import { styled, keyframes } from "styled-components";
 import { useNavigate } from "react-router-dom";
+import { ManageInHomeLink } from "@calimero-apps/passkey";
 import BaseModal from "../common/popups/BaseModal";
-import { useMero, getContextIdentity as getExecutorPublicKey, getContextId } from "@calimero-network/mero-react";
+import { useCalimero as useMero, getContextIdentity as getExecutorPublicKey, getContextId } from "../../api/calimero";
 import {
   clearStoredSession,
   clearNamespaceReady,
@@ -15,10 +16,12 @@ import { clearMessengerDisplayName, getMessengerDisplayName } from "../../utils/
 import { useCurrentGroupPermissions } from "../../hooks/useCurrentGroupPermissions";
 import { useWorkspaceName } from "../../hooks/useWorkspaceName";
 import { GroupApiDataSource, uploadBlobDirect } from "../../api/dataSource/groupApiDataSource";
-import { ClientApiDataSource } from "../../api/dataSource/clientApiDataSource";
-import { downloadBlob, getMeroJs } from "../../api/meroJsClient";
+import { useResolvedName } from "../../repositories/names/useNames";
+import { downloadBlob, isDelegatedSession } from "../../api/meroJsClient";
 import { useToast } from "../../contexts/ToastContext";
-import { invalidateAvatarCache } from "../../hooks/useAvatarUrl";
+import { avatarOf, invalidateAvatarCache } from "../../hooks/useAvatarUrl";
+import { setMemberAvatar } from "../../api/platform";
+import { GENERAL_CHANNEL } from "../../utils/createChannel";
 import { useTheme, type Theme } from "../../theme/theme";
 // ─── Animations ────────────────────────────────────────────────────────────────
 
@@ -401,6 +404,17 @@ const LogoutSection = styled.div`
   justify-content: flex-end;
 `;
 
+// "Manage people in Calimero Home →" (`ManageInHomeLink`), left of the session actions.
+const HomeLink = styled(ManageInHomeLink)`
+  margin-right: auto;
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--glass-accent-solid, var(--glass-ink));
+  text-decoration: none;
+
+  &:hover { text-decoration: underline; }
+`;
+
 const SessionActions = styled.div`
   display: flex;
   align-items: center;
@@ -458,7 +472,7 @@ export default function SettingsPopup({
   setIsOpen,
   toggle,
 }: SettingsPopupProps) {
-  const { logout } = useMero();
+  const { logout, session } = useMero();
   const navigate = useNavigate();
   const { addToast } = useToast();
   const { theme, setTheme } = useTheme();
@@ -467,9 +481,19 @@ export default function SettingsPopup({
   // alias directly here is what let the two disagree: Settings showed the name
   // while the switcher showed a truncated id.
   const alias = useWorkspaceName(groupId);
-  const { isAdmin, isModerator } = useCurrentGroupPermissions(groupId);
+  const { isAdmin, isModerator, loading: roleLoading, error: roleError, memberIdentity } =
+    useCurrentGroupPermissions(groupId);
+  // `isAdmin` is false before the role is read and when the read fails, so it
+  // alone cannot tell "not an admin" from "not known yet": offering Leave on it
+  // put Leave in front of admins. Neither control shows until the role is known.
+  const roleKnown = !roleLoading && !roleError && !!memberIdentity;
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  // Left Chat in an org that keeps its apps apart, and it was the person's
+  // last app there: they are asked whether to leave the organization too.
+  const [offerLeaveOrg, setOfferLeaveOrg] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [copied, setCopied] = useState(false);
   const [copiedWorkspace, setCopiedWorkspace] = useState(false);
   const [avatarObjectUrl, setAvatarObjectUrl] = useState<string | null>(null);
@@ -477,26 +501,36 @@ export default function SettingsPopup({
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const avatarObjectUrlRef = useRef<string | null>(null);
 
-  const username = getMessengerDisplayName() || "";
   const identity = getExecutorPublicKey() || "";
+  // Your name in the workspace (its member metadata); this browser's copy of
+  // it until that loads.
+  const username = useResolvedName(identity) || getMessengerDisplayName() || "";
   const identityShort = identity.length > 16
     ? `${identity.slice(0, 8)}…${identity.slice(-6)}`
     : identity;
-  const avatarInitial = username ? username[0] : identity[0] || "?";
+  // Without a chosen name, the first character of the key ("3") read as a
+  // badge. Show the person glyph instead.
+  const avatarInitial = username ? (
+    username[0]
+  ) : (
+    <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"
+        fill="currentColor"
+      />
+    </svg>
+  );
 
-  // Load current avatar from the active context on open.
+  // Your picture, from the workspace's member metadata (as your name).
   useEffect(() => {
-    if (!isOpen || !identity) return;
-    const contextId = getContextId();
-    if (!contextId) return;
+    if (!isOpen || !identity || !groupId) return;
 
     let cancelled = false;
     (async () => {
       try {
-        const res = await new ClientApiDataSource().getProfiles(contextId, identity);
-        const myProfile = res.data?.find((p) => p.identity === identity);
-        if (!myProfile?.avatar || cancelled) return;
-        const blob = await downloadBlob(myProfile.avatar, contextId);
+        const avatar = await avatarOf(groupId, identity);
+        if (!avatar || cancelled) return;
+        const blob = await downloadBlob(avatar.blob, avatar.app);
         if (cancelled) return;
         const url = URL.createObjectURL(blob);
         avatarObjectUrlRef.current = url;
@@ -514,7 +548,7 @@ export default function SettingsPopup({
         avatarObjectUrlRef.current = null;
       }
     };
-  }, [isOpen, identity]);
+  }, [isOpen, identity, groupId]);
 
   // Revoke object URL on unmount.
   useEffect(() => {
@@ -556,26 +590,37 @@ export default function SettingsPopup({
 
       setUploading(true);
       try {
-        // The avatar is announced to the active context, same as any other
-        // blob: without one the bytes never leave this node and every other
-        // member keeps seeing the old avatar (or none) with nothing to
-        // indicate why. See api/blobs.ts.
-        const uploadContextId = getContextId();
-        if (!uploadContextId) {
+        // The bytes go to a conversation every member reaches (#general where
+        // there is one, else the one open), and the workspace's member metadata
+        // names them, beside your name.
+        const conversations = await new GroupApiDataSource().listSubgroups(groupId);
+        const general = conversations.data?.find((c) => c.alias === GENERAL_CHANNEL)?.groupId;
+        const holder = general || getContextId();
+        if (!holder || !identity) {
           addToast({
             title: "Avatar",
-            message: "Open a workspace first — an avatar is published to the conversation you are in.",
+            message: "Open a workspace first.",
             type: "channel",
             duration: 4000,
           });
           return;
         }
-        const uploadRes = await uploadBlobDirect(file, uploadContextId);
+        const uploadRes = await uploadBlobDirect(file, holder);
         if (!uploadRes.data?.blobId) {
-          addToast({ title: "Avatar", message: "Upload failed", type: "channel", duration: 3000 });
+          addToast({ title: "Avatar", message: uploadRes.error?.message || "Upload failed", type: "channel", duration: 3000 });
           return;
         }
-        const blobId = uploadRes.data.blobId;
+        try {
+          await setMemberAvatar(groupId, identity, { blob: uploadRes.data.blobId, app: holder });
+        } catch (e) {
+          addToast({
+            title: "Avatar",
+            message: e instanceof Error ? e.message : "Could not save your picture",
+            type: "channel",
+            duration: 4000,
+          });
+          return;
+        }
 
         // Show the new image immediately.
         const newUrl = URL.createObjectURL(file);
@@ -583,47 +628,13 @@ export default function SettingsPopup({
         avatarObjectUrlRef.current = newUrl;
         setAvatarObjectUrl(newUrl);
 
-        // Always update the currently-active context first (fallback when
-        // listGroupContexts is stale or returns empty — e.g. after make stop).
-        const currentContextId = getContextId();
-        const currentIdentity = getExecutorPublicKey();
-        const clientDs = new ClientApiDataSource();
-        if (currentContextId && currentIdentity) {
-          try {
-            await clientDs.updateProfile(currentContextId, currentIdentity, username, blobId);
-          } catch {
-            // best-effort
-          }
-        }
-
-        // Best-effort: propagate to every other context in the group.
-        const contextsRes = await new GroupApiDataSource().listGroupContexts(groupId);
-        for (const ctx of contextsRes.data ?? []) {
-          if (ctx.contextId === currentContextId) continue; // already done above
-          try {
-            const owned = await getMeroJs().admin.getContextIdentitiesOwned(ctx.contextId);
-            const executorKey = owned.identities?.[0];
-            if (!executorKey) continue;
-            const profilesRes = await clientDs.getProfiles(ctx.contextId, executorKey);
-            const myProfile = profilesRes.data?.find((p) => p.identity === executorKey);
-            await clientDs.updateProfile(
-              ctx.contextId,
-              executorKey,
-              myProfile?.username || username,
-              blobId,
-            );
-          } catch {
-            // best-effort per context
-          }
-        }
-
         invalidateAvatarCache();
         addToast({ title: "Avatar updated", message: "Your profile picture has been saved.", type: "channel", duration: 3000 });
       } finally {
         setUploading(false);
       }
     },
-    [addToast, groupId, username],
+    [addToast, groupId, identity],
   );
 
   // ── Session handlers ────────────────────────────────────────────────────────
@@ -631,7 +642,8 @@ export default function SettingsPopup({
   const handleChangeWorkspace = () => {
     clearWorkspaceSelection();
     clearNamespaceReady();
-    clearMessengerDisplayName();
+    // The name stays: it is the person's, not the workspace's, and the next
+    // workspace reuses it (or its own alias) without asking again.
     setIsOpen(false);
     navigate("/login");
   };
@@ -662,15 +674,71 @@ export default function SettingsPopup({
       });
       return;
     }
+    const leftChatOnly = result.data?.left === "app";
     addToast({
       title: "Left workspace",
-      message: "You have left the workspace.",
+      message: leftChatOnly
+        ? "You have left Hyperfeed Chat here. You stay in the organization and its other apps."
+        : "You have left the workspace.",
+      type: "channel",
+      duration: 3000,
+    });
+    setConfirmLeave(false);
+    if (leftChatOnly && result.data?.lastApp) {
+      setOfferLeaveOrg(true);
+      return;
+    }
+    leaveDone();
+  };
+
+  const leaveDone = () => {
+    clearWorkspaceSelection();
+    clearNamespaceReady();
+    setOfferLeaveOrg(false);
+    setIsOpen(false);
+    navigate("/login");
+  };
+
+  const handleLeaveOrganization = async () => {
+    if (!groupId || leaving) return;
+    setLeaving(true);
+    const result = await new GroupApiDataSource().leaveOrganization(groupId);
+    setLeaving(false);
+    if (result.error) {
+      addToast({
+        title: "Leave organization",
+        message: result.error.message || "Failed to leave the organization",
+        type: "channel",
+        duration: 5000,
+      });
+      return;
+    }
+    leaveDone();
+  };
+
+  const handleDeleteWorkspace = async () => {
+    if (!groupId || deleting) return;
+    setDeleting(true);
+    const result = await new GroupApiDataSource().deleteNamespace(groupId);
+    setDeleting(false);
+    if (result.error) {
+      addToast({
+        title: "Delete workspace",
+        message: result.error.message || "Failed to delete workspace",
+        type: "channel",
+        duration: 5000,
+      });
+      return;
+    }
+    addToast({
+      title: "Workspace deleted",
+      message: "The workspace has been deleted.",
       type: "channel",
       duration: 3000,
     });
     clearWorkspaceSelection();
     clearNamespaceReady();
-    setConfirmLeave(false);
+    setConfirmDelete(false);
     setIsOpen(false);
     navigate("/login");
   };
@@ -801,14 +869,53 @@ export default function SettingsPopup({
         </ThemeSwitch>
       </AppearanceCard>
 
-      {/* Leave workspace (danger). Hidden for admins — server-side leave
-          would either fail (last-admin protection) or hand the workspace
-          off to an unintended successor. Admins who want out should
-          transfer ownership / promote a successor first, or delete the
-          namespace via the admin panel. */}
-      {!isAdmin && (
+      {/* An admin deletes the workspace; everyone else leaves it. Leave is
+          never offered to an admin — server-side it would either fail
+          (last-admin protection) or hand the workspace off to an unintended
+          successor. Deleting a namespace is a node's own, local teardown (core
+          replicates no op for it, and an account has no form of it), so an
+          account admin is offered neither. */}
+      {roleKnown && isAdmin && !isDelegatedSession() && (
         <DangerZone>
-          {confirmLeave ? (
+          {confirmDelete ? (
+            <>
+              <DangerLabel>Delete this workspace and its channels from this node? Other members keep their copies.</DangerLabel>
+              <ConfirmActions>
+                <CancelLeaveButton onClick={() => setConfirmDelete(false)} disabled={deleting}>
+                  Cancel
+                </CancelLeaveButton>
+                <LeaveWorkspaceButton onClick={handleDeleteWorkspace} disabled={deleting}>
+                  {deleting ? "Deleting…" : "Confirm delete"}
+                </LeaveWorkspaceButton>
+              </ConfirmActions>
+            </>
+          ) : (
+            <>
+              <DangerLabel>Delete workspace</DangerLabel>
+              <LeaveWorkspaceButton onClick={() => setConfirmDelete(true)}>
+                Delete workspace
+              </LeaveWorkspaceButton>
+            </>
+          )}
+        </DangerZone>
+      )}
+      {roleKnown && !isAdmin && (
+        <DangerZone>
+          {offerLeaveOrg ? (
+            <>
+              <DangerLabel data-testid="offer-leave-org">
+                Hyperfeed Chat was your last app in this organization. Leave the organization too?
+              </DangerLabel>
+              <ConfirmActions>
+                <CancelLeaveButton onClick={leaveDone} disabled={leaving}>
+                  Stay in organization
+                </CancelLeaveButton>
+                <LeaveWorkspaceButton onClick={handleLeaveOrganization} disabled={leaving}>
+                  {leaving ? "Leaving…" : "Leave organization"}
+                </LeaveWorkspaceButton>
+              </ConfirmActions>
+            </>
+          ) : confirmLeave ? (
             <>
               <DangerLabel>Leave this workspace? You'll need a new invitation to return.</DangerLabel>
               <ConfirmActions>
@@ -832,6 +939,7 @@ export default function SettingsPopup({
       )}
 
       <LogoutSection>
+        <HomeLink session={session} org={groupId} />
         <SessionActions>
           <ChangeWorkspaceButton onClick={handleChangeWorkspace}>
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">

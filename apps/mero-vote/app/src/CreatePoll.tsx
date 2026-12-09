@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { Member } from "./generated/MeroVoteClient";
+import { decode, u64Arg, type Member } from "./meroVote";
 import { errText, short, useMeroVote } from "./useMeroVote";
 import { BarChartIcon, CheckIcon, PlusIcon, XIcon } from "./icons";
 import { Callout, IconTile } from "./ui";
@@ -14,12 +14,15 @@ type Mode = "single" | "multi";
 export function CreatePoll({
   contextId,
   me,
+  selfName,
   roster,
   onCancel,
   onCreated,
 }: {
   contextId: string;
   me: string;
+  /** Your namespace name, for when you are not on the roster yet. */
+  selfName?: string;
   roster: Member[];
   onCancel: () => void;
   onCreated: (pollId: string) => void;
@@ -39,7 +42,7 @@ export function CreatePoll({
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
-  const people = roster.some((m) => m.account === me) ? roster : [{ account: me, name: "You" }, ...roster];
+  const people = roster.some((m) => m.account === me) ? roster : [{ account: me, name: selfName || "You" }, ...roster];
   const filled = options.map((o) => o.trim()).filter(Boolean);
   const maxC = Math.min(Math.max(1, maxChoices), Math.max(filled.length, 1));
   const nT = trustees.size;
@@ -63,17 +66,19 @@ export function CreatePoll({
     setBusy(true);
     setErr(null);
     try {
-      const id = await client.createPoll({
-        title: title.trim(),
-        description: description.trim(),
-        options: filled,
-        min_choices: mode === "single" ? 1 : 0,
-        max_choices: mode === "single" ? 1 : maxC,
-        trustees: [...trustees],
-        threshold,
-        voters: everyone ? [] : [...voters],
-        closes_at: closesAt ? new Date(closesAt).getTime() : null,
-      });
+      const id = decode<string>(
+        await client.createPoll({
+          title: title.trim(),
+          description: description.trim(),
+          options: filled,
+          minChoices: mode === "single" ? 1 : 0,
+          maxChoices: mode === "single" ? 1 : maxC,
+          trustees: [...trustees],
+          threshold,
+          voters: everyone ? [] : [...voters],
+          closesAt: u64Arg(closesAt ? new Date(closesAt).getTime() : null),
+        }),
+      );
       onCreated(id);
     } catch (e) {
       setErr(errText(e));
@@ -217,7 +222,7 @@ export function CreatePoll({
           <legend>Who can vote</legend>
           <div className="choice-group">
             <label className={`inline choice ${everyone ? "on" : ""}`}>
-              <input type="radio" checked={everyone} onChange={() => setEveryone(true)} /> every member of this context
+              <input type="radio" checked={everyone} onChange={() => setEveryone(true)} /> every member of this group
             </label>
             <label className={`inline choice ${!everyone ? "on" : ""}`}>
               <input type="radio" checked={!everyone} onChange={() => setEveryone(false)} /> only these members:

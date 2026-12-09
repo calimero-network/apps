@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { UpdateView } from "./generated/StandupClient";
+import { decodeDayAnswer, decodeDays, decodeDecisionPage, decodeMembers, decodeUpdates, type UpdateView } from "./standup";
 import { carryForward, type Draft } from "./lib/carry";
 import {
   describeDay,
@@ -10,7 +10,8 @@ import {
   weekStart,
   weekdayShort,
 } from "./lib/days";
-import { displayName, notYetPosted } from "./lib/people";
+import { notYetPosted } from "./lib/people";
+import { PersonName } from "./names";
 import type { DecisionDraft } from "./DecisionLog";
 import { Avatar, Icon, isSubmitShortcut, RichText, SUBMIT_HINT } from "./ui";
 import { useRead, type Team } from "./useTeam";
@@ -32,21 +33,23 @@ export function StandupBoard({
   const [day, setDay] = useState(() => today());
   const isToday = day === today();
 
-  const board = useRead(client, version, (c) => c.getDay({ day }), [day]);
-  const members = useRead(client, version, (c) => c.members(), []);
-  const blockers = useRead(client, version, (c) => c.currentBlockers(), []);
+  const board = useRead(client, version, (c) => c.getDay({ day }).then(decodeDayAnswer), [day]);
+  const members = useRead(client, version, (c) => c.members().then(decodeMembers), []);
+  const blockers = useRead(client, version, (c) => c.currentBlockers().then(decodeUpdates), []);
   const decided = useRead(
     client,
     version,
     (c) =>
-      c.listDecisions({
-        search: null,
-        tag: null,
-        from_day: day,
-        standing_only: false,
-        cursor: null,
-        limit: 10,
-      }),
+      c
+        .listDecisions({
+          search: null,
+          tag: null,
+          fromDay: day,
+          standingOnly: false,
+          cursor: null,
+          limit: 10,
+        })
+        .then(decodeDecisionPage),
     [day],
   );
 
@@ -125,7 +128,7 @@ export function StandupBoard({
                 {waiting.map((m) => (
                   <li key={m.account}>
                     <Avatar account={m.account} name={m.name} size={22} />
-                    {displayName(m.account, m.name)}
+                    <PersonName account={m.account} name={m.name} />
                   </li>
                 ))}
               </ul>
@@ -141,7 +144,7 @@ export function StandupBoard({
               <li key={u.author}>
                 <div className="byline">
                   <Avatar account={u.author} name={u.author_name} size={22} />
-                  <strong>{u.author === me ? "You" : displayName(u.author, u.author_name)}</strong>
+                  <strong>{u.author === me ? "You" : <PersonName account={u.author} name={u.author_name} />}</strong>
                   <button className="link" onClick={() => setDay(u.day)}>
                     {describeDay(u.day)}
                   </button>
@@ -176,7 +179,7 @@ function WeekStrip({
   setDay: (d: string) => void;
 }) {
   const start = weekStart(day);
-  const week = useRead(team.client, team.version, (c) => c.getWeek({ start }), [start]);
+  const week = useRead(team.client, team.version, (c) => c.getWeek({ start }).then(decodeDays), [start]);
   const t = today();
   return (
     <div className="week-strip card">
@@ -249,7 +252,7 @@ function UpdateCard({
       <div className="byline">
         <Avatar account={update.author} name={update.author_name} />
         <div className="who">
-          <strong>{displayName(update.author, update.author_name)}</strong>
+          <strong><PersonName account={update.author} name={update.author_name} /></strong>
           <span className="dim" title={new Date(update.edited_at / 1e6).toLocaleString()}>
             {relativeTime(update.edited_at)}
             {update.edited_at !== update.created_at && " · edited"}
@@ -332,7 +335,7 @@ function HelpLine({
             <li key={h.account}>
               <Avatar account={h.account} name={h.name} size={20} />
               <span>
-                <strong>{h.account === me ? "You" : displayName(h.account, h.name)}</strong>{" "}
+                <strong>{h.account === me ? "You" : <PersonName account={h.account} name={h.name} />}</strong>{" "}
                 {h.note ? <span className="dim">— {h.note}</span> : <span className="dim">can help</span>}
               </span>
             </li>
@@ -415,7 +418,7 @@ function MyUpdate({
   const previous = useRead(
     team.client,
     0,
-    (c) => (lastDay && !mine ? c.getDay({ day: lastDay }) : Promise.resolve(null)),
+    (c) => (lastDay && !mine ? c.getDay({ day: lastDay }).then(decodeDayAnswer) : Promise.resolve(null)),
     [lastDay, mine === null],
   );
   const last = previous.data?.updates.find((u) => u.author === me) ?? null;

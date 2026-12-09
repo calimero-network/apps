@@ -7,7 +7,6 @@ import ChatTab from "./ChatTab";
 const {
   mockNavigate,
   mockListGroups,
-  mockJoinGroup,
   mockResolveCurrentMemberIdentity,
   mockSetMemberAlias,
   mockSetGroupMemberIdentity,
@@ -19,12 +18,10 @@ const {
   mockSetStoredGroupAlias,
   mockSetMessengerDisplayName,
   mockClearStoredSession,
-  mockParseInvitationInput,
   mockParseGroupInvitationPayload,
 } = vi.hoisted(() => ({
   mockNavigate: vi.fn(),
   mockListGroups: vi.fn(),
-  mockJoinGroup: vi.fn(),
   mockResolveCurrentMemberIdentity: vi.fn(),
   mockSetMemberAlias: vi.fn(),
   mockSetGroupMemberIdentity: vi.fn(),
@@ -36,14 +33,14 @@ const {
   mockSetStoredGroupAlias: vi.fn(),
   mockSetMessengerDisplayName: vi.fn(),
   mockClearStoredSession: vi.fn(),
-  mockParseInvitationInput: vi.fn(),
   mockParseGroupInvitationPayload: vi.fn(),
 }));
 
 vi.mock("react-router-dom", async () => {
-  const actual = await vi.importActual<typeof import("react-router-dom")>(
-    "react-router-dom",
-  );
+  const actual =
+    await vi.importActual<typeof import("react-router-dom")>(
+      "react-router-dom",
+    );
 
   return {
     ...actual,
@@ -51,14 +48,13 @@ vi.mock("react-router-dom", async () => {
   };
 });
 
-vi.mock("@calimero-network/mero-react", () => ({
-  getNodeUrl: () => "test-app-endpoint",
+vi.mock("../../hooks/useSessionKey", () => ({
+  useSessionKey: () => "account:me",
 }));
 
 vi.mock("../../api/dataSource/groupApiDataSource", () => ({
   GroupApiDataSource: class MockGroupApiDataSource {
     listGroups = mockListGroups;
-    joinGroup = mockJoinGroup;
     resolveCurrentMemberIdentity = mockResolveCurrentMemberIdentity;
     setMemberMetadata = mockSetMemberAlias;
   },
@@ -83,7 +79,6 @@ vi.mock("../../utils/session", () => ({
 }));
 
 vi.mock("../../utils/invitation", () => ({
-  parseInvitationInput: mockParseInvitationInput,
   parseGroupInvitationPayload: mockParseGroupInvitationPayload,
 }));
 
@@ -101,11 +96,7 @@ function makeGroup(groupId: string, alias?: string) {
 function renderChatTab(props?: Partial<ComponentProps<typeof ChatTab>>) {
   return render(
     <MemoryRouter>
-      <ChatTab
-        isAuthenticated={true}
-        isConfigSet={true}
-        {...props}
-      />
+      <ChatTab isAuthenticated={true} isConfigSet={true} {...props} />
     </MemoryRouter>,
   );
 }
@@ -114,7 +105,6 @@ describe("ChatTab", () => {
   beforeEach(() => {
     mockNavigate.mockReset();
     mockListGroups.mockReset();
-    mockJoinGroup.mockReset();
     mockResolveCurrentMemberIdentity.mockReset();
     mockSetMemberAlias.mockReset();
     mockSetGroupMemberIdentity.mockReset();
@@ -126,7 +116,6 @@ describe("ChatTab", () => {
     mockSetStoredGroupAlias.mockReset();
     mockSetMessengerDisplayName.mockReset();
     mockClearStoredSession.mockReset();
-    mockParseInvitationInput.mockReset();
     mockParseGroupInvitationPayload.mockReset();
 
     mockGetGroupId.mockReturnValue("");
@@ -199,7 +188,10 @@ describe("ChatTab", () => {
     renderChatTab();
 
     await waitFor(() => {
-      expect(mockResolveCurrentMemberIdentity).toHaveBeenCalledWith("group-1", "");
+      expect(mockResolveCurrentMemberIdentity).toHaveBeenCalledWith(
+        "group-1",
+        "",
+      );
     });
 
     expect(screen.getByPlaceholderText(/enter your name/i)).toHaveValue(
@@ -224,9 +216,14 @@ describe("ChatTab", () => {
     renderChatTab();
 
     await waitFor(() => {
-      expect(mockResolveCurrentMemberIdentity).toHaveBeenCalledWith("group-1", "");
+      expect(mockResolveCurrentMemberIdentity).toHaveBeenCalledWith(
+        "group-1",
+        "",
+      );
     });
 
-    expect(screen.getByPlaceholderText(/enter your name/i)).toHaveValue("Ronit");
+    expect(screen.getByPlaceholderText(/enter your name/i)).toHaveValue(
+      "Ronit",
+    );
   });
 });

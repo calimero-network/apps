@@ -1,0 +1,105 @@
+# XcodeGen spec for the native iOS Hyperfeed PixArt app.
+#
+#   brew install xcodegen
+#   xcodegen generate          # writes MeroPixart.xcodeproj (not committed)
+#   open MeroPixart.xcodeproj
+#
+# Everything that is not a view (the generated contract client, the native
+# compositor, the invitation codec, the view models) is the local SwiftPM
+# package PixartCore/, which `swift test --package-path PixartCore` builds and
+# tests on macOS.
+#
+# The Swift SDK (MeroKit, from calimero-network/core) is pinned to a core release (Calimero 1.0).
+# To bump it, change `exactVersion` to the new release. Keep both pins (here and
+# PixartCore/Package.swift) equal.
+name: MeroPixart
+
+# Staging: a Debug build that reaches Calimero Cloud's staging and trusts its
+# debug node images (MeroKit's CloudEnvironment.staging), through the
+# MERO_STAGING compilation condition, which only this configuration sets.
+# Release, the build people install from the App Store, is always production.
+configs:
+  Debug: debug
+  Staging: debug
+  Release: release
+
+options:
+  bundleIdPrefix: network.calimero
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+
+packages:
+  MeroKit:
+    url: https://github.com/calimero-network/core
+    exactVersion: 1.0.0-rc.41
+  PixartCore:
+    path: PixartCore
+
+targets:
+  MeroPixart:
+    type: application
+    platform: iOS
+    sources:
+      - Sources/App
+      - path: Resources/Assets.xcassets
+    info:
+      path: Sources/Generated-Info.plist
+      properties:
+        CFBundleDisplayName: Hyperfeed PixArt
+        UILaunchScreen:
+          UIColorName: LaunchBackground
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        CFBundleURLTypes:
+          # The node's consent page returns here (`mero-pixart://consent?request_id=…&result=…`).
+          - CFBundleURLName: network.calimero.pixart.consent
+            CFBundleURLSchemes: [mero-pixart]
+          # Deep links: `calimero://com.calimero.mero-pixart/project?team=…&project=…`
+          # and invitations, `calimero://com.calimero.mero-pixart/join?invitation=…`.
+          - CFBundleURLName: network.calimero.pixart.links
+            CFBundleURLSchemes: [calimero]
+        # The Calimero 1.0 cluster. MeroNodeURL: a node from Calimero Cloud's
+        # console (empty = sign-in asks for one); MeroNodes: the cluster's other
+        # nodes, comma-separated, for failover; MeroAllowMock: YES only for a
+        # `merod local` cluster (mock attestation). See ../README.md.
+        MeroNodeURL: ""
+        MeroNodes: ""
+        MeroAllowMock: "NO"
+        MeroPackageVersion: ""
+        # Where the node's consent page returns to.
+        MeroPixartCallbackScheme: mero-pixart
+        MeroPixartCallbackHost: ""
+        MeroPixartCallbackPath: /consent
+    settings:
+      configs:
+        Staging:
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) MERO_STAGING"
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: network.calimero.pixart
+        PRODUCT_NAME: MeroPixart
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_VERSION: "5.9"
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    dependencies:
+      - package: PixartCore
+        product: PixartCore
+      - package: MeroKit
+        product: MeroKit
+      - package: MeroKit
+        product: MeroKitUI
+
+schemes:
+  # Runs the Staging configuration: Calimero Cloud's staging (see `configs`).
+  MeroPixart Staging:
+    build:
+      targets:
+        MeroPixart: all
+    run:
+      config: Staging
+
+  MeroPixart:
+    build:
+      targets:
+        MeroPixart: all

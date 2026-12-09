@@ -1,0 +1,108 @@
+# XcodeGen spec for the native iOS Hyperfeed Updates app.
+#
+#   brew install xcodegen
+#   xcodegen generate          # writes MeroUpdates.xcodeproj (not committed)
+#   open MeroUpdates.xcodeproj
+#
+# Everything that is not a view (the generated contract client, the helpers and the view models)
+# is the local Swift package in UpdatesCore/, tested with `swift test` on macOS. The Swift SDK
+# (MeroKit, from calimero-network/core) is pinned to a core release (Calimero 1.0); bump
+# `exactVersion` for a new release. Keep it equal to the version in UpdatesCore/Package.swift.
+name: MeroUpdates
+
+# Staging: a Debug build that reaches Calimero Cloud's staging and trusts its
+# debug node images (MeroKit's CloudEnvironment.staging), through the
+# MERO_STAGING compilation condition, which only this configuration sets.
+# Release, the build people install from the App Store, is always production.
+configs:
+  Debug: debug
+  Staging: debug
+  Release: release
+
+options:
+  bundleIdPrefix: network.calimero
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+
+packages:
+  MeroKit:
+    url: https://github.com/calimero-network/core
+    exactVersion: 1.0.0-rc.41
+  UpdatesCore:
+    path: UpdatesCore
+
+targets:
+  MeroUpdates:
+    type: application
+    platform: iOS
+    sources:
+      - Sources/App
+      - path: Resources/Fonts
+        buildPhase: resources
+    info:
+      path: Sources/Generated-Info.plist
+      properties:
+        CFBundleDisplayName: Hyperfeed Updates
+        # Power Grotesk, the web app's display face (app/public/fonts/powerGrotesk).
+        UIAppFonts: [PowerGrotesk-Regular.otf, PowerGrotesk-Bold.otf]
+        UILaunchScreen: {}
+        UIUserInterfaceStyle: Light
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UISupportedInterfaceOrientations~ipad:
+          [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        CFBundleURLTypes:
+          # The node's consent page returns here (`mero-updates://consent?request_id=…&result=…`).
+          - CFBundleURLName: network.calimero.updates.consent
+            CFBundleURLSchemes: [mero-updates]
+          # Invitation deep links: `calimero://com.calimero.mero-updates/join?invitation=…`.
+          - CFBundleURLName: network.calimero.updates.invite
+            CFBundleURLSchemes: [calimero]
+        # Which cluster sign-in uses (Calimero 1.0). MeroNodeURL: a node of your
+        # Calimero Cloud cluster (from the cloud.calimero.network console); empty =
+        # the sign-in screen asks. MeroDevNodeURL: what the "Development node"
+        # field starts with (`merod local`, mock attestation allowed). See README.
+        UpdatesCallbackScheme: mero-updates
+        UpdatesCallbackHost: ""
+        UpdatesCallbackPath: /consent
+        MeroNodeURL: ""
+        MeroDevNodeURL: "http://localhost:2501"
+        NSLocalNetworkUsageDescription: "Connect to a Calimero development node on your local network."
+        # http only to a node on the local network (localhost, *.local, an IP literal).
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+    # A passkey on a real cluster belongs to its relying party (the node's --rp-id).
+    # To sign in with the device's passkey there, add an entitlements file with
+    # `com.apple.developer.associated-domains: [webcredentials:<rp-id>]`. A
+    # development node uses a software passkey and needs neither.
+    settings:
+      configs:
+        Staging:
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) MERO_STAGING"
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: network.calimero.updates
+        PRODUCT_NAME: MeroUpdates
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_VERSION: "5.9"
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+    dependencies:
+      - package: UpdatesCore
+      - package: MeroKit
+        product: MeroKit
+      - package: MeroKit
+        product: MeroKitUI
+
+schemes:
+  # Runs the Staging configuration: Calimero Cloud's staging (see `configs`).
+  MeroUpdates Staging:
+    build:
+      targets:
+        MeroUpdates: all
+    run:
+      config: Staging
+
+  MeroUpdates:
+    build:
+      targets:
+        MeroUpdates: all

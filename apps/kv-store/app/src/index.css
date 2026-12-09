@@ -36,7 +36,7 @@ h2 { font-size: 1rem; margin: 0 0 12px; letter-spacing: -0.01em; }
 
 .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 
-input {
+input:not([type=radio], [type=checkbox]) {
   background: var(--surface-2);
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -80,6 +80,7 @@ th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--bor
 th { color: var(--text-dim); font-weight: 600; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.06em; }
 td.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .empty { color: var(--text-dim); font-size: 0.88rem; }
+footer code { min-width: 0; overflow-wrap: anywhere; }
 
 /* ── the invite link ──────────────────────────────────────────────────────
    An invitation payload is a few hundred base58 characters. Rendered as a
@@ -131,3 +132,24 @@ button.ghost.danger-text:hover:not(:disabled) {
   color: var(--text);
   word-break: break-all;
 }
+
+/* mero-react's InvitationDialog in this app's own dark tokens, so the invitation prompt looks
+   like part of this app rather than mero-react's default theme.
+   `body > .mero-invite-overlay` outranks mero-react's own rule, which is
+   injected at runtime after this file. */
+body > .mero-invite-overlay {
+  --mero-overlay: rgba(5, 8, 10, 0.6);
+  --mero-bg-secondary: var(--surface);
+  --mero-bg-tertiary: var(--surface-2);
+  --mero-text: var(--text);
+  --mero-text-secondary: var(--text-dim);
+  --mero-accent: var(--accent);
+  --mero-accent-hover: var(--accent);
+  --mero-on-primary: var(--bg);
+  --mero-border: var(--border);
+  --mero-error: var(--danger);
+  font-family: inherit;
+}
+
+/* The shared passkey control inside a card. */
+.signin-control { max-width: 360px; margin: 14px 0; }

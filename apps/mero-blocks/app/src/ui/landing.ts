@@ -1,66 +1,104 @@
 // Landing page — Minecraft-title-screen style: a real generated world spins
 // blurred in the background (ui/panorama.ts); in front there is only the
-// logo, the title, and the play card. Three auth states for the card:
-//  1. anonymous          → "Connect a node" opens the connect popup: the
-//                          well-known local endpoints render immediately and
-//                          are pinged live (mero-react probeNodeHealth), plus
-//                          a manual URL field. No node, no game — there is no
-//                          offline mode.
-//  2. authenticated      → pick an existing world or create one (admin API)
-//  3. ready (has context)→ one-click "Enter shared world"
-// Desktop SSO (full hash) never sees this page — main.ts auto-enters.
+// logo, the title, and the play card. The card follows the session:
+//  1. listing      → a copy no cluster serves (a static host): the shared
+//                    listing card, "Open Hyperfeed Blocks" where Calimero Cloud
+//                    serves it. unconfigured → a build that cannot connect
+//                    otherwise says why.
+//  2. signed out   → sign in with a passkey, or create an account. Local
+//                    `merod local` nodes under `vite`, a Calimero Cloud cluster
+//                    in a production build (net/session.ts).
+//  3. signed in    → the worlds this account reaches (app instances): enter
+//                    one, create one, invite friends into the last one played.
+// An invite link is asked about once signed in, in the shared accept dialog
+// (Join or Not now). Join redeems it and enters the world it joins; nothing is
+// redeemed before that.
+//
+// The player's name is the world org's (net/playerName.ts): asked in the
+// create-world dialog, or once right after an invite joins a world, and
+// never again when entering a world that has it.
+
+import type { AppInfo, SignUpPolicy } from "@calimero-network/mero-js";
+import {
+  describeError,
+  describeInviteRefusal,
+  inviteRefusal,
+  readSignUpPolicy,
+  signUpAccess,
+  signUpNotice,
+  type InviteStore,
+  type PendingInvite,
+} from "@calimero-apps/connect";
+import { renderListing } from "@calimero-apps/passkey/listing";
+import {
+  describeSignUpNotFinished,
+  SIGN_UP_CONFIRMING,
+  SIGN_UP_READY,
+  type SignUpFlow,
+} from "@calimero-apps/passkey/signUpFlow";
+import {
+  describeCeremonyFailure,
+  invitedFirst,
+  noAccountCopy,
+  noAccountHereAfter,
+  passkeyUnknownAfter,
+  SIGN_IN_HINT,
+  type CeremonyFailure,
+} from "@calimero-apps/passkey/ceremony";
+import { watchUpgrades } from "@calimero-apps/passkey/upgrade";
+import "@calimero-apps/passkey/passkey.css";
+import { decideSelfName, rememberLastUsedName } from "@calimero-apps/names";
 
 import {
-  DEFAULT_LOCAL_NODE_PORTS,
-  localNodeUrl,
-  probeNodeHealth,
-} from "@calimero-network/mero-react";
-import {
-  acceptWorldInvite,
-  createWorld,
-  createWorldInvite,
-  forgetWorldName,
-  joinWorld,
-  listWorlds,
-  rememberWorldName,
-  resolveApplicationId,
-  worldNameOf,
-  WorldInviteError,
-} from "../net/admin";
-import { onInvitation as onInvite, shouldRetain } from "@calimero-apps/invite";
-import { beginAccountEnrolment } from "../net/account";
-import { beginWebLogin } from "../net/auth";
-import { inviteLink } from "../net/inviteLink";
-import {
-  clearSession,
-  getSession,
-  hasConnection,
-  isAuthenticated,
-  sessionKind,
-  updateSession,
+  defaultDeps,
+  describeTarget,
+  knownAccount,
+  newSignUp,
+  signIn,
+  signOut,
+  signUp,
+  type Phase,
+  type SessionDeps,
+  type SignedIn,
+  type SignedOut,
 } from "../net/session";
+import {
+  createWorld,
+  forgetWorld,
+  invitedWorld,
+  inviter,
+  invites as gameInvites,
+  lastWorld,
+  listWorlds,
+  rememberWorld,
+  worldIn,
+  worldSource,
+} from "../net/worlds";
+import { PACKAGE } from "../net/blocks";
+import { knownName, readOrgName, saveOrgName } from "../net/playerName";
 import { showLandingAgain } from "../pages/landing/mount";
 import { deleteWorld } from "../state/persistence";
+import { mountCreateWorld, type CreateWorldDialog } from "./createWorld";
+import { mountAcceptInvite, mountInviteWorld, type MountedDialog } from "./inviteDialogs";
+import { mountInstallButton } from "./installButton";
 import { Panorama } from "./panorama";
 
-export interface LaunchChoice {
+/** The world the player entered, and who they are. */
+export interface EnteredWorld {
+  appId: string;
   name: string;
-  /** something the player should hear once the world is up (e.g. hosting was refused) */
+  /** The world's organization (whom an invite admits); `null` for a world without one. */
+  org: string | null;
+}
+
+export interface LaunchChoice {
+  /** Player name shown to others. */
+  name: string;
+  session: SignedIn;
+  world: EnteredWorld;
+  /** something the player should hear once the world is up */
   notice?: string;
 }
-
-/**
- * What the wallet had to say when it sent this tab back: shown on the
- * connect dialog's Cloud tab (a refusal, or "signed in but nowhere to play
- * from yet"), or above the world list once the account is in.
- */
-export interface CloudReturn {
-  note: string | null;
-  /** open the connect dialog on the Cloud tab (enrolment did not produce a session) */
-  open: boolean;
-}
-
-export type ConnectTab = "node" | "cloud";
 
 const css = `
 #mb-landing { position: fixed; inset: 0; overflow-y: auto; z-index: 20;
@@ -82,6 +120,13 @@ const css = `
   border-radius: 10px; padding: 18px 20px 20px; backdrop-filter: blur(3px);
   box-shadow: 0 12px 44px rgba(0,0,0,0.55); }
 .mbl-card h3 { margin: 0 0 10px; font-size: 15px; text-align: center; }
+.mbl-card { position: relative; }
+.mbl-install { position: absolute; top: 10px; right: 10px; }
+.mbl-install-btn { width: 32px; height: 32px; padding: 0; border: none; border-radius: 999px;
+  background: none; color: #9fb0c3; cursor: pointer; display: inline-flex;
+  align-items: center; justify-content: center; }
+.mbl-install-btn:hover { color: #fff; background: rgba(255,255,255,0.08); }
+.mbl-install-btn:focus-visible { outline: 2px solid #58c56b; outline-offset: 2px; }
 /* The way back out to the marketing page.
    ⚠️ Its own row BELOW the card, centred, and a bordered button rather than
    a link. The first version was an 11px grey link tucked inside the card next
@@ -112,8 +157,12 @@ const css = `
 .mbl-btn.green { background: #3f9950; }
 .mbl-btn.primary { background: #4f8cff; }
 .mbl-btn.ghost { background: #6e6e6e; }
+/* The shared listing card (@calimero-apps/passkey), in this launcher's colours. */
+.mbl-listing { --passkey-ink: #fff; --passkey-muted: #cfe3d6; --passkey-primary-bg: #3f9950;
+  --passkey-primary-ink: #fff; --passkey-secondary-ink: #cfe3d6; --passkey-radius: 5px; }
 .mbl-link { display: block; margin: 10px auto 0; background: none; border: none; color: #9fb0c3;
   font-size: 11px; cursor: pointer; text-decoration: underline; }
+.mbl-link[hidden] { display: none; }
 .mbl-divider { display: flex; align-items: center; gap: 10px; color: #8fa3ba; font-size: 10px;
   margin-top: 16px; text-transform: uppercase; letter-spacing: 1px; }
 .mbl-divider::before, .mbl-divider::after { content: ""; flex: 1; height: 1px; background: rgba(255,255,255,0.16); }
@@ -148,8 +197,6 @@ const css = `
 .mbl-card-menu button { background: none; border: none; color: #dfe7ee; padding: 9px 12px;
   text-align: left; font-size: 12px; cursor: pointer; }
 .mbl-card-menu button:hover { background: rgba(255,255,255,0.08); }
-.mbl-row2 { display: flex; gap: 8px; }
-.mbl-row2 .mbl-btn { flex: 1; }
 .mbl-world button { padding: 6px 14px; border-radius: 4px; border: 2px solid rgba(0,0,0,0.75);
   background: #4f8cff; color: #fff; font-weight: 700; cursor: pointer; }
 .mbl-nodes { margin-top: 8px; display: flex; flex-direction: column; gap: 8px; }
@@ -203,16 +250,30 @@ export const LOGO_SVG = `
   <polygon points="58,19 32,34 32,64 58,49" fill="#6e4527"/>
 </svg>`;
 
-
 export class Landing {
   private root: HTMLElement;
-  /** Unsubscribe for the invite-link listener, so re-rendering does not stack them. */
-  private unsubscribeInvite: (() => void) | null = null;
-  /** Codes already tried this session — stops a failed link reopening the modal. */
-  private attemptedInvites = new Set<string>();
   private panorama: Panorama;
+  private phase!: Phase;
+  /**
+   * A sign-up from this card carried the invite and joined: the organization
+   * it joined (`null` when it cannot be told) and the world its link named.
+   */
+  private joined: { org: string | null; world: string | null } | null = null;
+  /** The create-world dialog, mounted while the world picker shows. */
+  private createDialog: CreateWorldDialog | null = null;
+  /** The invite dialogs mounted with the world picker. */
+  private inviteDialogs: MountedDialog[] = [];
+  /** The install icon mounted with the world picker. */
+  private unmountInstall: (() => void) | null = null;
+  /** Takes the "new version" prompt away (sign-out, entering a world). */
+  private stopUpgrades: (() => void) | null = null;
 
-  constructor(parent: HTMLElement) {
+  constructor(
+    parent: HTMLElement,
+    private readonly deps: SessionDeps = defaultDeps,
+    /** The pending-invite store; the game's own unless a test passes one. */
+    private readonly invites: InviteStore = gameInvites,
+  ) {
     const style = document.createElement("style");
     style.textContent = css;
     document.head.appendChild(style);
@@ -225,30 +286,34 @@ export class Landing {
 
   /**
    * `chromeless` skips this screen's own logo/title/pitch and goes straight to
-   * the world picker. Passed when the unified landing page has just shown all
-   * of that — repeating it would be two landing pages in a row.
+   * the play card. Passed when the unified landing page has just shown all of
+   * that — repeating it would be two landing pages in a row.
    */
-  show(
-    defaults: { name: string; seed: number },
-    opts: { chromeless?: boolean; cloud?: CloudReturn } = {},
-  ): Promise<LaunchChoice> {
+  show(phase: Phase, defaults: { name: string; seed: number }, opts: { chromeless?: boolean } = {}): Promise<LaunchChoice> {
+    this.phase = phase;
+    this.sessionChanged();
     return new Promise((resolve) => {
       if (opts.chromeless) this.root.classList.add("is-chromeless");
-      this.cloudReturn = opts.cloud ?? null;
       this.render(defaults, (choice) => {
+        this.offerUpgrades(null);
+        this.unmountDialogs();
         this.panorama.destroy();
         this.root.remove();
         resolve(choice);
       });
-      // Back from the wallet without a session (refused, or state mismatch):
-      // reopen the dialog on the Cloud tab so the note is actually seen —
-      // otherwise the player returns to a closed dialog and nothing.
-      if (opts.cloud?.open && !isAuthenticated()) this.openConnectModal("cloud", opts.cloud.note);
     });
   }
 
-  /** the wallet's answer for this page load, consumed by the first card render */
-  private cloudReturn: CloudReturn | null = null;
+  /**
+   * The pending invite follows the session, as `usePasskeySession({ invites })`
+   * keeps it in the React apps: kept under this cluster's key, held for the
+   * account that signs in (and dropped when another one does).
+   */
+  private sessionChanged(): void {
+    const phase = this.phase;
+    if (phase.status === "signed-out" || phase.status === "signed-in") this.invites.bind(phase.target);
+    if (phase.status === "signed-in") this.invites.signedIn(phase.accountId);
+  }
 
   private render(defaults: { name: string; seed: number }, done: (c: LaunchChoice) => void): void {
     const shade = document.createElement("div");
@@ -260,7 +325,7 @@ export class Landing {
     wrap.innerHTML = `
       <div class="mbl-logo">${LOGO_SVG}</div>
       <h1 class="mbl-title">Mero <em>Blocks</em></h1>
-      <p class="mbl-tag">P2P worlds on Calimero — no game server</p>
+      <p class="mbl-tag">Multiplayer worlds on Calimero — no game server</p>
       <div class="mbl-card" data-testid="play-card"><div id="mbl-play"></div></div>
       <div class="mbl-backrow">
         <button type="button" class="mbl-back" data-testid="back-to-landing">
@@ -277,9 +342,8 @@ export class Landing {
     this.root.appendChild(wrap);
 
     // Renders the marketing page ON TOP of this launcher (z-index 50 over 20)
-    // rather than tearing the launcher down, so the panorama keeps running, the
-    // world list keeps whatever it had loaded, and dismissing the page again
-    // simply uncovers the card the visitor left. Nothing to restore.
+    // rather than tearing the launcher down, so the panorama keeps running and
+    // dismissing the page again simply uncovers the card the visitor left.
     wrap.querySelector("[data-testid=back-to-landing]")!.addEventListener("click", () => {
       void showLandingAgain();
     });
@@ -291,152 +355,394 @@ export class Landing {
     return this.root.querySelector("#mbl-play")!;
   }
 
-  private renderPlayCard(defaults: { name: string; seed: number }, done: (c: LaunchChoice) => void): void {
-    // connected and merely-authenticated share ONE screen (the Minecraft
-    // world list) — quitting a world always brings you back to the full list
-    if (hasConnection() || isAuthenticated()) this.renderWorldPicker(defaults, done);
-    else this.renderAnonymous(defaults, done);
+  private unmountDialogs(): void {
+    this.createDialog?.unmount();
+    this.createDialog = null;
+    this.inviteDialogs.forEach((d) => d.unmount());
+    this.inviteDialogs = [];
+    this.unmountInstall?.();
+    this.unmountInstall = null;
   }
 
-  private commonInputs(defaults: { name: string }): string {
-    return `
-      <label>player name</label>
-      <input id="mbl-name" data-testid="name-input" value="${escapeHtml(defaults.name)}" maxlength="16" />
+  private renderPlayCard(defaults: { name: string; seed: number }, done: (c: LaunchChoice) => void): void {
+    this.unmountDialogs();
+    const phase = this.phase;
+    if (phase.status === "listing") this.renderListing();
+    else if (phase.status === "unconfigured") this.renderUnconfigured(phase.message);
+    else if (phase.status === "signed-out") this.renderSignIn(phase, defaults, done);
+    else this.renderWorldPicker(phase, defaults, done);
+  }
+
+  // state 1: a copy no cluster serves (its listing page): open it where Calimero Cloud serves it
+  private renderListing(): void {
+    renderListing(this.playCardEl(), {
+      name: "Hyperfeed Blocks",
+      description: "Minecraft-style multiplayer voxel sandbox, with no game server.",
+      package: PACKAGE,
+      dir: "mero-blocks",
+      dev: import.meta.env.DEV,
+    }, "mbl-listing");
+  }
+
+  // state 1b: a build that cannot connect for another reason
+  private renderUnconfigured(message: string): void {
+    this.playCardEl().innerHTML = `
+      <h3>Not connected</h3>
+      <div class="mbl-error" data-testid="unconfigured">${escapeHtml(message)}</div>
+      ${import.meta.env.DEV ? `<div class="mbl-note">For local play run <code>pnpm dev:local mero-blocks</code>.</div>` : ""}
     `;
   }
 
-  private readChoice(): LaunchChoice {
-    const name = (this.root.querySelector<HTMLInputElement>("#mbl-name")?.value || "Player").trim();
-    return { name };
-  }
-
-  private readSeed(fallback: number): number {
-    const raw = this.root.querySelector<HTMLInputElement>("#mbl-seed")?.value;
-    return Math.abs(Math.floor(Number(raw))) || fallback;
-  }
-
-  // states 2+3: logged into a node — the Minecraft world list. The current
-  // world (if any) renders first, synchronously, with one-click Enter; the
-  // rest of the node's worlds load as cards below it. Create / invite-join
-  // live in popups so the card itself stays clean.
-  private renderWorldPicker(defaults: { name: string; seed: number }, done: (c: LaunchChoice) => void): void {
+  // state 2: signed out. A passkey signs in; a new account is a new passkey.
+  // The sign-in every app shares (@calimero-apps/passkey's ceremony): only
+  // this cluster's passkeys, "no account here" turns the card to creating
+  // one in place, an invited player with no account here sees Create first,
+  // and a sign-up carries the invite, joining the world in that step.
+  private renderSignIn(phase: SignedOut, defaults: { name: string; seed: number }, done: (c: LaunchChoice) => void): void {
     const el = this.playCardEl();
-    const connected = hasConnection();
-    const account = sessionKind() === "account";
-    // An account has no node to disconnect from; it signs out (and forgets its
-    // device certificate — see clearSession). Same button, honest label.
-    const leave = account ? "Sign out of account" : "Disconnect from node";
-    const note = this.cloudReturn?.note ?? "";
-    this.cloudReturn = null;
+    // An invite the node refuses at sign-up is dropped: the card stops offering it.
+    let invited = this.invites.token() !== null;
     el.innerHTML = `
-      <h3>Choose a world</h3>
-      ${this.commonInputs(defaults)}
-      <div class="mbl-account-note" data-testid="account-note">${escapeHtml(note)}</div>
-      <div class="mbl-worlds" data-testid="world-list"></div>
-      <div class="mbl-error" data-testid="join-error"></div>
-      <div class="mbl-row2">
-        <button class="mbl-btn green" data-testid="create-world-open-btn">Create world</button>
-        <button class="mbl-btn primary" data-testid="join-invite-open-btn">Join with invite</button>
+      ${invited ? `<div class="mbl-account-note" data-testid="invite-note">You've been invited to join a world in Hyperfeed Blocks. Sign in or create an account to accept.</div>` : ""}
+      <div class="mbl-note" data-testid="signin-switched" role="status" hidden></div>
+      <div data-testid="sign-in-actions">
+        <div data-testid="sign-in-group">
+          <button class="mbl-btn green" data-testid="sign-in-btn">Sign in with a passkey</button>
+          <div class="mbl-note" data-testid="sign-in-hint">${escapeHtml(SIGN_IN_HINT)}</div>
+        </div>
+        <div data-testid="sign-up-group">
+          <label>new account name</label>
+          <input id="mbl-account" data-testid="account-name-input" maxlength="32" placeholder="${escapeHtml(defaults.name || "Steve")}" />
+          <button class="mbl-btn ghost" data-testid="sign-up-btn">Create account</button>
+        </div>
       </div>
-      ${connected ? `<button class="mbl-btn ghost" data-testid="invite-btn">Invite friends</button>` : ""}
-      <button class="mbl-link" data-testid="disconnect-btn">${leave}</button>
+      <div data-testid="signup-approve-step" hidden>
+        <button class="mbl-btn green" data-testid="signup-approve">Approve with your new passkey</button>
+        <div class="mbl-note" data-testid="signup-approve-note" aria-live="polite"></div>
+        <button class="mbl-link" data-testid="signup-cancel">Cancel</button>
+      </div>
+      <div class="mbl-note" data-testid="sign-up-unavailable" hidden></div>
+      <div class="mbl-error" data-testid="sign-in-error"></div>
+      <div class="mbl-note" data-testid="target">${escapeHtml(describeTarget(phase.target))}</div>
+    `;
+    const errEl = el.querySelector<HTMLElement>("[data-testid=sign-in-error]")!;
+    const actions = el.querySelector<HTMLElement>("[data-testid=sign-in-actions]")!;
+    const signInGroup = el.querySelector<HTMLElement>("[data-testid=sign-in-group]")!;
+    const signUpGroup = el.querySelector<HTMLElement>("[data-testid=sign-up-group]")!;
+    const signInBtn = el.querySelector<HTMLButtonElement>("[data-testid=sign-in-btn]")!;
+    const signUpBtn = el.querySelector<HTMLButtonElement>("[data-testid=sign-up-btn]")!;
+    const switchedEl = el.querySelector<HTMLElement>("[data-testid=signin-switched]")!;
+    const buttons = [signInBtn, signUpBtn];
+    const approveStep = el.querySelector<HTMLElement>("[data-testid=signup-approve-step]")!;
+    const approveBtn = el.querySelector<HTMLButtonElement>("[data-testid=signup-approve]")!;
+    const cancelBtn = el.querySelector<HTMLButtonElement>("[data-testid=signup-cancel]")!;
+    const approveNote = el.querySelector<HTMLElement>("[data-testid=signup-approve-note]")!;
+    const unavailableEl = el.querySelector<HTMLElement>("[data-testid=sign-up-unavailable]")!;
+    // Who may create an account here (read once, never blocking): a closed or
+    // invite-only cluster gets no "Create account", and says why.
+    let policy: SignUpPolicy | null | undefined;
+    let failure: CeremonyFailure | null = null;
+    const access = () => signUpAccess(policy, this.invites.token() !== null);
+    // Which action leads: an invited player this browser knows no account for
+    // (or whose sign-in just found none) creates one; a sign-in the cluster
+    // has no account for turns any player to creating one, in place.
+    const layout = () => {
+      const notice = signUpNotice(access());
+      const canSignUp = notice === null;
+      const noAccount = noAccountHereAfter(failure);
+      const unknown = passkeyUnknownAfter(failure);
+      const createFirst =
+        canSignUp && (invited ? invitedFirst(knownAccount(phase, this.deps), noAccount) === "create" : unknown);
+      if (createFirst) actions.prepend(signUpGroup);
+      else actions.prepend(signInGroup);
+      signUpBtn.className = `mbl-btn ${createFirst ? "green" : "ghost"}`;
+      signInBtn.className = `mbl-btn ${createFirst ? "ghost" : "green"}`;
+      signUpBtn.textContent = invited ? "Create your account and join" : unknown ? "Create an account here" : "Create account";
+      signInBtn.textContent =
+        invited && createFirst ? "Already have an account here? Join with your passkey" : "Sign in with a passkey";
+      const switched = invited && canSignUp && noAccount;
+      switchedEl.hidden = !switched;
+      switchedEl.textContent = switched ? noAccountCopy("a world", unknown) : "";
+      if (notice) signUpBtn.disabled = true;
+      unavailableEl.hidden = notice === null;
+      unavailableEl.textContent = notice ?? "";
+    };
+    layout();
+    void readSignUpPolicy(phase.client).then((p) => {
+      policy = p;
+      layout();
+    });
+    // The sign-up in flight. Its second prompt (core's 412 CONFIRM_REQUIRED)
+    // is asked right after the first; only when that fails or is refused
+    // (Safari's user-gesture rule, a blocked prompt, a closed prompt) does it
+    // wait for "Approve with your new passkey". A failure is shown and
+    // Approve stays (signUpFlow).
+    let flow: SignUpFlow | null = null;
+    const showFlow = () => {
+      const approving = flow !== null && (flow.stage === "approve" || flow.stage === "confirm");
+      buttons.forEach((b) => (b.hidden = approving));
+      approveStep.hidden = !approving;
+      if (!flow || !approving) return;
+      approveBtn.disabled = flow.stage !== "approve";
+      approveBtn.textContent = flow.stage === "confirm" ? "Waiting for your passkey…" : "Approve with your new passkey";
+      cancelBtn.hidden = flow.stage !== "approve";
+      approveNote.textContent = flow.stage === "approve" ? SIGN_UP_READY : SIGN_UP_CONFIRMING;
+      errEl.textContent = flow.confirmFailure ? describeSignUpNotFinished(flow.confirmFailure.error) : "";
+      if (flow.stage === "approve") approveBtn.focus();
+    };
+    approveBtn.addEventListener("click", () => flow?.approve());
+    cancelBtn.addEventListener("click", () => flow?.cancel());
+    const ceremony = async (
+      during: CeremonyFailure["during"],
+      run: () => Promise<SignedIn>,
+      signingUp: SignUpFlow | null = null,
+    ) => {
+      errEl.textContent = "";
+      failure = null;
+      buttons.forEach((b) => (b.disabled = true));
+      flow = signingUp;
+      try {
+        this.phase = await run();
+        this.sessionChanged();
+        this.renderPlayCard(defaults, done);
+      } catch (e) {
+        // A sign-up refused because of its invite (unknown, used up,
+        // expired, its org gone): the token is dropped and never sent again,
+        // and the card says why, offering the account without it where the
+        // cluster takes one.
+        const refused = during === "sign-up" && invited ? inviteRefusal(e) : null;
+        if (refused) {
+          invited = false;
+          this.invites.drop();
+          el.querySelector("[data-testid=invite-note]")?.remove();
+          failure = null;
+          buttons.forEach((b) => (b.disabled = false));
+          layout();
+          const canSignUp = signUpNotice(access()) === null;
+          errEl.textContent = `${describeInviteRefusal(refused)}${canSignUp ? " You can still create your account without it." : ""}`;
+          return;
+        }
+        // A dismissed prompt (or a cancel at Approve) is quiet. An invited
+        // player whose sign-in found no account is told so by the switch.
+        failure = { error: e, during };
+        const switched = invited && noAccountHereAfter(failure);
+        errEl.textContent = switched ? "" : (describeCeremonyFailure(failure, access()) ?? "");
+        buttons.forEach((b) => (b.disabled = false));
+        layout();
+        if (noAccountHereAfter(failure) && !signUpBtn.disabled) signUpBtn.focus();
+      } finally {
+        if (flow === signingUp) flow = null;
+        showFlow();
+      }
+    };
+    signInBtn.addEventListener("click", () => {
+      void ceremony("sign-in", () => signIn(phase, this.deps));
+    });
+    signUpBtn.addEventListener("click", () => {
+      const account = el.querySelector<HTMLInputElement>("#mbl-account")?.value.trim() || defaults.name || "Player";
+      const signingUp: SignUpFlow = newSignUp(phase, showFlow, this.deps);
+      void ceremony(
+        "sign-up",
+        async () => {
+          const pending = this.invites.pending();
+          const { joined, ...signedIn } = await signUp(
+            phase,
+            account,
+            this.deps,
+            { invite: invited ? (pending?.token ?? null) : null, policy },
+            signingUp.passkey,
+          );
+          // Joined at sign-up: nothing is left to ask or redeem.
+          if (joined) {
+            this.invites.drop();
+            this.joined = { org: joined.org ?? pending?.org ?? null, world: invitedWorld(pending) };
+          }
+          return signedIn;
+        },
+        signingUp,
+      );
+    });
+  }
+
+  // state 3: signed in — the Minecraft world list. The world last played
+  // renders first, with one-click Enter; the rest load as cards below it.
+  /**
+   * "A new version is available" (@calimero-apps/passkey/upgrade) while the
+   * world list shows: once per sign-in, to someone who may upgrade a world
+   * (its owner, or MANAGE_APPLICATION in its organization) only.
+   */
+  private offerUpgrades(phase: SignedIn | null): void {
+    if (!phase) {
+      this.stopUpgrades?.();
+      this.stopUpgrades = null;
+      return;
+    }
+    this.stopUpgrades ??= watchUpgrades({
+      client: phase.client,
+      package: PACKAGE,
+      appName: "Hyperfeed Blocks",
+      accountId: phase.accountId,
+      ...(this.deps.storage ? { storage: this.deps.storage } : {}),
+    });
+  }
+
+  private renderWorldPicker(phase: SignedIn, defaults: { name: string; seed: number }, done: (c: LaunchChoice) => void): void {
+    this.offerUpgrades(phase);
+    const el = this.playCardEl();
+    const source = worldSource(this.deps.env);
+    el.innerHTML = `
+      <span class="mbl-install"></span>
+      <h3>Choose a world</h3>
+      <div class="mbl-account-note" data-testid="account-note"></div>
+      <div class="mbl-worlds" data-testid="world-list"><div class="mbl-note">Loading worlds…</div></div>
+      <div class="mbl-error" data-testid="join-error"></div>
+      <button class="mbl-btn green" data-testid="create-world-open-btn">Create world</button>
+      <button class="mbl-btn ghost" data-testid="invite-btn" hidden>Invite friends</button>
+      <button class="mbl-link" data-testid="sign-out-btn">Sign out</button>
+      <div class="mbl-note" data-testid="target">${escapeHtml(describeTarget(phase.target))}</div>
     `;
     const listEl = el.querySelector<HTMLElement>("[data-testid=world-list]")!;
     const errEl = el.querySelector<HTMLElement>("[data-testid=join-error]")!;
+    const noteEl = el.querySelector<HTMLElement>("[data-testid=account-note]")!;
+    const inviteBtn = el.querySelector<HTMLButtonElement>("[data-testid=invite-btn]")!;
+    this.unmountInstall = mountInstallButton(el.querySelector<HTMLElement>(".mbl-install")!);
 
-    el.querySelector("[data-testid=disconnect-btn]")!.addEventListener("click", () => {
-      clearSession();
-      this.renderPlayCard(defaults, done);
+    // `joined`: an invite just let the player in, so a world's org without
+    // their name asks for it rather than adopting an older one. `name`: the
+    // one the create dialog just took.
+    let entering = false;
+    const enter = async (w: AppInfo | EnteredWorld, opts: { joined?: boolean; name?: string } = {}) => {
+      if (entering) return;
+      entering = true;
+      const name = opts.name ?? (await this.playerName(phase, w.org ?? null, !!opts.joined, defaults.name));
+      rememberWorld(phase.target, phase.accountId, w.appId);
+      done({ name, session: phase, world: { appId: w.appId, name: w.name, org: w.org ?? null } });
+    };
+
+    el.querySelector("[data-testid=sign-out-btn]")!.addEventListener("click", () => {
+      this.offerUpgrades(null);
+      // The next person on this browser is not asked to join.
+      this.invites.signedOut();
+      void signOut(phase).then((next) => {
+        this.phase = next;
+        this.renderPlayCard(defaults, done);
+      });
     });
-    el.querySelector("[data-testid=create-world-open-btn]")!.addEventListener("click", () =>
-      this.openCreateWorldModal(defaults, done),
-    );
-    el.querySelector("[data-testid=join-invite-open-btn]")!.addEventListener("click", () =>
-      this.openInviteModal(done),
-    );
-
-    // An invite LINK opened the app. This is the first state where joining is
-    // possible (a node is connected), and the captured intent is replayed to us
-    // however long ago it arrived — including from before the web-login
-    // redirect. `attemptedInvites` keeps a failed one from reopening the modal
-    // on every re-render of this card.
-    this.unsubscribeInvite?.();
-    this.unsubscribeInvite = onInvite(({ token, resolve }) => {
-      if (this.attemptedInvites.has(token)) return;
-      this.attemptedInvites.add(token);
-      this.openInviteModal(done, { code: token, resolve });
-    });
-
-    const inviteBtn = el.querySelector<HTMLButtonElement>("[data-testid=invite-btn]");
-    inviteBtn?.addEventListener("click", async () => {
+    // A refused create says so here, with the node's own words.
+    const created = async ({ orgId, name, selfName }: { orgId: string; name: string; selfName: string }, seed: number) => {
       errEl.textContent = "";
-      inviteBtn.disabled = true;
-      inviteBtn.textContent = "Creating invite…";
       try {
-        // Share the link, not the bare code: it opens the desktop app where
-        // installed and the published web build otherwise, and the paste box
-        // still accepts either form.
-        const code = await createWorldInvite();
-        await navigator.clipboard.writeText(inviteLink(code));
-        inviteBtn.textContent = "Invite copied!";
+        const made = await createWorld(phase.client, dialog.source(), name, seed, orgId);
+        phase.sessions.sync(phase.client);
+        // The world's org holds the player's name from here on. Best effort:
+        // a refused write leaves it unset, and the next entry adopts the name
+        // remembered here instead of asking.
+        rememberLastUsedName(selfName);
+        await saveOrgName(phase.client, made.org, phase.accountId, selfName).catch(() => {});
+        void enter({ appId: made.appId, name: made.name, org: made.org }, { name: selfName });
       } catch (e) {
-        errEl.textContent = `Could not create invite: ${errText(e)}`;
-      } finally {
-        // brief confirmation, then back to normal so more invites can be minted
-        setTimeout(() => {
-          inviteBtn.textContent = "Invite friends";
-          inviteBtn.disabled = false;
-        }, 2500);
+        errEl.textContent = `Could not create world: ${describeError(e)}`;
       }
-    });
-
-    // the current world's card renders synchronously — entering it must never
-    // wait on the world-list fetch
-    const current = getSession().contextId;
-    if (current) {
-      listEl.appendChild(
-        this.worldCard(
-          { contextId: current, name: worldNameOf(current, getSession().worldName ?? undefined) },
-          true,
-          -1,
-          done,
-          errEl,
-        ),
-      );
-    }
-    const loading = document.createElement("div");
-    loading.className = "mbl-note";
-    loading.textContent = "Loading worlds…";
-    listEl.appendChild(loading);
+    };
+    const dialog = mountCreateWorld(phase.client, this.deps.passkey(), source, defaults.seed, (c, seed) => void created(c, seed));
+    this.createDialog = dialog;
+    el.querySelector("[data-testid=create-world-open-btn]")!.addEventListener("click", () => dialog.open());
 
     void (async () => {
+      // A sign-up that carried the invite joined in that step: enter the
+      // world of the organization it joined, or list it.
+      const joined = this.joined;
+      this.joined = null;
+      if (joined) {
+        const world = worldIn(await listWorlds(phase.client, source).catch(() => []), joined.org, joined.world);
+        phase.sessions.sync(phase.client);
+        if (world) return enter(world, { joined: true });
+        noteEl.textContent = "Invitation accepted - pick the world below.";
+      }
+      // An invitation: asked, never redeemed on its own (the dialog skips a member).
+      const pending = this.invites.pending();
+      if (pending) {
+        const answer = await this.askToJoin(phase, pending);
+        if (answer.world) return enter(answer.world, { joined: true });
+        noteEl.textContent = answer.note;
+        listEl.innerHTML = `<div class="mbl-note">Loading worlds…</div>`;
+      }
+      let worlds: AppInfo[];
       try {
-        const applicationId = await resolveApplicationId();
-        const worlds = await listWorlds(applicationId);
-        loading.remove();
-        const others = worlds.filter((w) => w.contextId !== current);
-        if (!current && others.length === 0) {
-          listEl.innerHTML = account
-            ? `<div class="mbl-note">No worlds for this account yet — create one, or join a friend's with an invite.</div>`
-            : `<div class="mbl-note">No worlds on this node yet — create the first one!</div>`;
-          return;
-        }
-        others.forEach((w, i) => listEl.appendChild(this.worldCard(w, false, i, done, errEl)));
+        worlds = await listWorlds(phase.client, source);
+        phase.sessions.sync(phase.client);
       } catch (e) {
-        loading.textContent = `Could not list worlds (${errText(e)}).`;
+        listEl.innerHTML = `<div class="mbl-note">Could not list worlds (${escapeHtml(describeError(e))}).</div>`;
+        return;
+      }
+      listEl.innerHTML = "";
+      if (worlds.length === 0) {
+        listEl.innerHTML = `<div class="mbl-note">No worlds yet — create one, or open an invite link a friend sent you.</div>`;
+        return;
+      }
+      const last = lastWorld(phase.target, phase.accountId);
+      const current = worlds.find((w) => w.appId === last);
+      const ordered = current ? [current, ...worlds.filter((w) => w !== current)] : worlds;
+      ordered.forEach((w, i) =>
+        listEl.appendChild(this.worldCard(phase, w, w === current, current ? i - 1 : i, enter, errEl)),
+      );
+      // Invites are for the world last played (an org of its own).
+      if (current?.org) {
+        const invite = mountInviteWorld(
+          phase.client,
+          this.deps.passkey(),
+          current.org,
+          current.appId,
+          () => phase.sessions.sync(phase.client),
+          knownName() || undefined,
+        );
+        this.inviteDialogs.push(invite);
+        inviteBtn.hidden = false;
+        inviteBtn.addEventListener("click", () => invite.open());
       }
     })();
   }
 
-  /** one Minecraft-style world card: blurred terrain thumb, name, Join/Enter, ⋯ menu */
+  /**
+   * The shared accept dialog, until the player answers. Joined, it answers the
+   * world to enter (or a note when the org holds none yet); Not now drops the
+   * token and joins nothing. The dialog shows the node's own refusal.
+   */
+  private askToJoin(phase: SignedIn, pending: PendingInvite): Promise<{ world: AppInfo | null; note: string }> {
+    return new Promise((resolve) => {
+      const dialog = mountAcceptInvite(phase.client, this.deps.passkey(), {
+        token: pending.token,
+        org: pending.org ?? undefined,
+        from: inviter(pending),
+        onError: () => this.invites.drop(),
+        onJoined: ({ org, alreadyMember }) => {
+          this.invites.drop();
+          void (async () => {
+            const worlds = await listWorlds(phase.client, worldSource(this.deps.env)).catch(() => []);
+            phase.sessions.sync(phase.client);
+            const world = worldIn(worlds, org, invitedWorld(pending));
+            dialog.unmount();
+            resolve({ world, note: world ? "" : alreadyMember ? "You're already in this world" : "Invitation accepted - pick the world below." });
+          })();
+        },
+        onClose: () => {
+          this.invites.drop();
+          dialog.unmount();
+          resolve({ world: null, note: "" });
+        },
+      });
+    });
+  }
+
+  /** one Minecraft-style world card: blurred terrain thumb, name, Enter, ⋯ menu */
   private worldCard(
-    w: { contextId: string; name?: string },
+    phase: SignedIn,
+    w: AppInfo,
     isCurrent: boolean,
     index: number,
-    done: (c: LaunchChoice) => void,
+    enter: (w: AppInfo) => Promise<void>,
     errEl: HTMLElement,
   ): HTMLElement {
-    const name = worldNameOf(w.contextId, w.name);
     const card = document.createElement("div");
     card.className = "mbl-world-card";
     card.dataset.testid = isCurrent ? "world-card-current" : `world-card-${index}`;
@@ -447,47 +753,27 @@ export class Landing {
       <div class="mbl-card-scrim"></div>
       <div class="mbl-card-body">
         <div class="mbl-card-info">
-          <div class="mbl-card-title">${escapeHtml(name || "Unnamed world")}</div>
-          <code>${escapeHtml(w.contextId)}</code>
+          <div class="mbl-card-title">${escapeHtml(w.name || "Unnamed world")}</div>
+          <code>${escapeHtml(w.appId)}</code>
           ${isCurrent ? `<div class="mbl-card-tag">last played</div>` : ""}
         </div>
         <div class="mbl-card-actions">
           <button class="mbl-join${isCurrent ? " enter" : ""}" data-testid="${joinTestId}">
-            ${isCurrent ? "Enter" : "Join"}</button>
+            ${isCurrent ? "Enter" : "Play"}</button>
           <button class="mbl-kebab" data-testid="${menuTestId}" aria-label="World options">⋯</button>
         </div>
       </div>
       <div class="mbl-card-menu" hidden>
         <button data-action="copy-id">Copy world ID</button>
+        ${w.org ? `<button data-action="rename">Change your name</button>` : ""}
         <button data-action="forget">Forget local data</button>
       </div>
     `;
-    drawWorldThumb(card.querySelector("canvas")!, w.contextId);
+    drawWorldThumb(card.querySelector("canvas")!, w.appId);
 
-    const joinBtn = card.querySelector<HTMLButtonElement>(`[data-testid="${joinTestId}"]`)!;
-    joinBtn.addEventListener("click", async () => {
-      if (isCurrent) return done(this.readChoice()); // already a member
+    card.querySelector<HTMLButtonElement>(`[data-testid="${joinTestId}"]`)!.addEventListener("click", () => {
       errEl.textContent = "";
-      joinBtn.disabled = true;
-      joinBtn.textContent = "Joining…";
-      try {
-        const identity = await joinWorld(w.contextId);
-        rememberWorldName(w.contextId, name);
-        // switching worlds: the old world's namespace/group/name must not
-        // leak into this one (invites would target the wrong world)
-        updateSession({
-          contextId: w.contextId,
-          namespaceId: null,
-          groupId: null,
-          worldName: name || null,
-          executorPublicKey: identity,
-        });
-        done(this.readChoice());
-      } catch (e) {
-        joinBtn.disabled = false;
-        joinBtn.textContent = "Join";
-        errEl.textContent = `Could not join: ${errText(e)}`;
-      }
+      void enter(w);
     });
 
     const menu = card.querySelector<HTMLElement>(".mbl-card-menu")!;
@@ -501,322 +787,89 @@ export class Landing {
     });
     menu.querySelector("[data-action=copy-id]")!.addEventListener("click", async () => {
       try {
-        await navigator.clipboard.writeText(w.contextId);
+        await navigator.clipboard.writeText(w.appId);
       } catch {
         /* clipboard unavailable — nothing sensible to do */
       }
       menu.hidden = true;
     });
+    // The name this player shows in this world (its org), changed in place.
+    menu.querySelector("[data-action=rename]")?.addEventListener("click", async () => {
+      menu.hidden = true;
+      const org = w.org!;
+      const { name: current } = await readOrgName(phase.client, org, phase.accountId);
+      const name = await this.askName(current || knownName(), "Change your name", "Save", true);
+      if (name === null) return;
+      try {
+        await saveOrgName(phase.client, org, phase.accountId, name);
+      } catch (e) {
+        errEl.textContent = `Could not change your name: ${describeError(e)}`;
+      }
+    });
     menu.querySelector("[data-action=forget]")!.addEventListener("click", () => {
-      deleteWorld(w.contextId); // local block edits + player position only
-      forgetWorldName(w.contextId);
+      deleteWorld(w.appId); // local block edits + player position only
+      if (isCurrent) forgetWorld(phase.target, phase.accountId);
       menu.hidden = true;
     });
     return card;
   }
 
-  /** popup: create a world. Buttons lock while the node works — no double-create. */
-  private openCreateWorldModal(defaults: { name: string; seed: number }, done: (c: LaunchChoice) => void): void {
-    const shade = document.createElement("div");
-    shade.className = "mbl-modal-shade";
-    shade.dataset.testid = "create-modal";
-    shade.innerHTML = `
-      <div class="mbl-modal">
-        <div class="mbl-modal-head">
-          <h3>Create world</h3>
-          <button class="mbl-modal-close" data-testid="create-close" aria-label="Close">✕</button>
-        </div>
-        <label>world name</label>
-        <input id="mbl-world-name" data-testid="world-name-input" value="overworld" maxlength="24" />
-        <label>seed</label>
-        <input id="mbl-seed" data-testid="seed-input" value="${defaults.seed}" />
-        <button class="mbl-btn green" data-testid="create-world-btn">Create world</button>
-        <div class="mbl-error" data-testid="create-error"></div>
-      </div>
-    `;
-    this.root.appendChild(shade);
-    let busy = false;
-    const closeBtn = shade.querySelector<HTMLButtonElement>("[data-testid=create-close]")!;
-    const createBtn = shade.querySelector<HTMLButtonElement>("[data-testid=create-world-btn]")!;
-    const errEl = shade.querySelector<HTMLElement>("[data-testid=create-error]")!;
-    shade.addEventListener("click", (e) => {
-      if (e.target === shade && !busy) shade.remove();
-    });
-    closeBtn.addEventListener("click", () => {
-      if (!busy) shade.remove();
-    });
-    createBtn.addEventListener("click", async () => {
-      if (busy) return;
-      errEl.textContent = "";
-      const worldName =
-        shade.querySelector<HTMLInputElement>("#mbl-world-name")?.value.trim() || "overworld";
-      busy = true;
-      createBtn.disabled = true;
-      closeBtn.disabled = true;
-      createBtn.textContent = "Creating…";
-      try {
-        const applicationId = await resolveApplicationId();
-        if (!applicationId) throw new Error("mero-blocks is not installed on this node");
-        const choice = this.readChoice();
-        const created = await createWorld(applicationId, worldName, this.readSeed(defaults.seed));
-        rememberWorldName(created.contextId, worldName);
-        updateSession({
-          contextId: created.contextId,
-          namespaceId: created.namespaceId,
-          groupId: created.groupId,
-          worldName,
-          // An account's `memberPublicKey` is the account, not the id the
-          // contract keys by; the transport resolves "me" for it (resolveMyId).
-          executorPublicKey:
-            sessionKind() === "account"
-              ? null
-              : created.memberPublicKey || getSession().executorPublicKey,
-        });
-        shade.remove();
-        // The world is created and playable either way; a hosting refusal
-        // (account path) only means invitees may find no node to admit them
-        // until it is sorted, so it is said once the world is up, not thrown.
-        done(
-          created.haError
-            ? { ...choice, notice: `World created, but not hosted by the cloud: ${created.haError}` }
-            : choice,
-        );
-      } catch (e) {
-        errEl.textContent = `Could not create world: ${errText(e)}`;
-        busy = false;
-        createBtn.disabled = false;
-        closeBtn.disabled = false;
-        createBtn.textContent = "Create world";
-      }
-    });
-  }
-
-  /** popup: join with a pasted invite. Locks (incl. close) while joining. */
   /**
-   * `prefill` is set when an invite LINK opened the app rather than the user
-   * pasting a code. The modal opens with the code in place and submits itself,
-   * so following a link joins the world instead of asking the recipient to
-   * re-enter what the link already carried. The intent is acked only on success.
+   * The name to enter a world as. A world's org that has one is used as is;
+   * one without adopts the name this browser knew (worlds from before names
+   * lived on the org), or, just joined, asks once and saves it there.
    */
-  private openInviteModal(
-    done: (c: LaunchChoice) => void,
-    prefill?: { code: string; resolve: () => void },
-  ): void {
-    const shade = document.createElement("div");
-    shade.className = "mbl-modal-shade";
-    shade.dataset.testid = "invite-modal";
-    shade.innerHTML = `
-      <div class="mbl-modal">
-        <div class="mbl-modal-head">
-          <h3>Join with invite</h3>
-          <button class="mbl-modal-close" data-testid="invite-close" aria-label="Close">✕</button>
+  private async playerName(phase: SignedIn, org: string | null, joined: boolean, fallback: string): Promise<string> {
+    const known = knownName();
+    if (!org) return known || fallback || "Player";
+    const { ready, name } = await readOrgName(phase.client, org, phase.accountId);
+    const decision = decideSelfName({ orgReady: ready, orgName: name, fallbacks: joined ? [] : [known] });
+    if (decision.kind === "use") return decision.name;
+    // The org could not be read: play under the name known here, ask nobody twice.
+    if (decision.kind === "wait" && known) return known;
+    const chosen =
+      decision.kind === "adopt"
+        ? decision.name
+        : ((await this.askName((decision.kind === "ask" && decision.suggestion) || known, "Your name in this world", "Play")) ?? "Player");
+    await saveOrgName(phase.client, org, phase.accountId, chosen).catch(() => rememberLastUsedName(chosen));
+    return chosen;
+  }
+
+  /** popup: the player's name in a world. `null` when closed without one (only a `cancellable` one closes). */
+  private askName(suggestion: string, title: string, action: string, cancellable = false): Promise<string | null> {
+    return new Promise((resolve) => {
+      const shade = document.createElement("div");
+      shade.className = "mbl-modal-shade";
+      shade.dataset.testid = "name-modal";
+      shade.innerHTML = `
+        <div class="mbl-modal">
+          <div class="mbl-modal-head">
+            <h3>${escapeHtml(title)}</h3>
+            ${cancellable ? `<button class="mbl-modal-close" data-testid="name-close" aria-label="Close">✕</button>` : ""}
+          </div>
+          <label>the name other players see in this world</label>
+          <input id="mbl-self-name" data-testid="self-name-input" value="${escapeHtml(suggestion)}" maxlength="16" />
+          <button class="mbl-btn green" data-testid="name-save-btn">${escapeHtml(action)}</button>
+          <div class="mbl-error" data-testid="name-error"></div>
         </div>
-        <label>invite code</label>
-        <input id="mbl-invite" data-testid="invite-input" placeholder="paste an invite code" />
-        <button class="mbl-btn primary" data-testid="join-invite-btn">Join world</button>
-        <div class="mbl-error" data-testid="picker-error"></div>
-      </div>
-    `;
-    this.root.appendChild(shade);
-    let busy = false;
-    // Set only for a link-opened invite; called once the join actually succeeds,
-    // or once the node has refused the invitation for good (expired, invalid,
-    // not allowed), so only a transient failure leaves the intent in the store
-    // to retry next load.
-    let prefillAck: (() => void) | null = null;
-    const closeBtn = shade.querySelector<HTMLButtonElement>("[data-testid=invite-close]")!;
-    const joinBtn = shade.querySelector<HTMLButtonElement>("[data-testid=join-invite-btn]")!;
-    const errEl = shade.querySelector<HTMLElement>("[data-testid=picker-error]")!;
-    shade.addEventListener("click", (e) => {
-      if (e.target === shade && !busy) shade.remove();
-    });
-    closeBtn.addEventListener("click", () => {
-      if (!busy) shade.remove();
-    });
-    joinBtn.addEventListener("click", async () => {
-      if (busy) return;
-      errEl.textContent = "";
-      const code = shade.querySelector<HTMLInputElement>("#mbl-invite")?.value ?? "";
-      if (!code.trim()) {
-        errEl.textContent = "Paste the invite code a friend sent you.";
-        return;
-      }
-      busy = true;
-      joinBtn.disabled = true;
-      closeBtn.disabled = true;
-      joinBtn.textContent = "Joining…";
-      try {
-        await acceptWorldInvite(code);
-        prefillAck?.();
+      `;
+      this.root.appendChild(shade);
+      const input = shade.querySelector<HTMLInputElement>("#mbl-self-name")!;
+      const finish = (name: string | null) => {
         shade.remove();
-        done(this.readChoice());
-      } catch (e) {
-        if (e instanceof WorldInviteError && !shouldRetain(e.outcome)) prefillAck?.();
-        errEl.textContent = `Could not join with invite: ${errText(e)}`;
-        busy = false;
-        joinBtn.disabled = false;
-        closeBtn.disabled = false;
-        joinBtn.textContent = "Join world";
-      }
-    });
-
-    if (prefill) {
-      const input = shade.querySelector<HTMLInputElement>("#mbl-invite");
-      if (input) input.value = prefill.code;
-      prefillAck = prefill.resolve;
-      joinBtn.click();
-    }
-  }
-
-  // state 1: anonymous — the game is online-only, so the only path forward is
-  // connecting a node. Nothing is probed on page load (no surprise browser
-  // local-network prompt): the "Connect a node" button opens a popup that
-  // pings the well-known local endpoints on demand.
-  private renderAnonymous(defaults: { name: string; seed: number }, _done: (c: LaunchChoice) => void): void {
-    const el = this.playCardEl();
-    el.innerHTML = `
-      ${this.commonInputs(defaults)}
-      <button class="mbl-btn green" data-testid="connect-open-btn">Connect a node</button>
-      <div class="mbl-note">Mero Blocks runs on your Calimero node — connect one to play,
-        or sign in with your Calimero account (the Cloud tab).
-        No node yet? <a href="https://docs.calimero.network/getting-started/" target="_blank"
-        rel="noopener noreferrer" style="color:#8fa3ba">Run one</a>.</div>
-    `;
-    // the anonymous card can never start the game (_done unused): the only
-    // exits are the redirects (node auth page, or the wallet), which re-enter
-    // as picker/ready
-    el.querySelector("[data-testid=connect-open-btn]")!.addEventListener("click", () =>
-      this.openConnectModal(),
-    );
-  }
-
-  /**
-   * The connect dialog: a **Node** tab and a **Cloud** tab, the same two ways
-   * in that mero-react's `LoginModal` offers (apps#349 put the Cloud tab on
-   * every landing page's dialog; this app owns its own dialog, so here it is).
-   *
-   * Node: the well-known local endpoints are pinged on open and only the LIVE
-   * ones are listed (a dead port is noise, not a choice) — so there is nothing
-   * to refresh. Rescan re-probes; the manual URL field is always there as the
-   * fallback.
-   *
-   * Cloud: enrol this browser as a device of the player's Calimero account at
-   * the wallet (a redirect; the wallet sends the tab back here with the
-   * certificate). `note` is what the last enrolment had to say.
-   */
-  private openConnectModal(tab: ConnectTab = "node", note: string | null = null): void {
-    const shade = document.createElement("div");
-    shade.className = "mbl-modal-shade";
-    shade.dataset.testid = "connect-modal";
-    shade.innerHTML = `
-      <div class="mbl-modal">
-        <div class="mbl-modal-head">
-          <h3>Connect</h3>
-          <button class="mbl-modal-close" data-testid="connect-close" aria-label="Close">✕</button>
-        </div>
-        <div class="mbl-tabs" role="tablist">
-          <button class="mbl-tab" role="tab" data-tab="node" data-testid="connect-tab-node">Node</button>
-          <button class="mbl-tab" role="tab" data-tab="cloud" data-testid="connect-tab-cloud">Cloud</button>
-        </div>
-        <div class="mbl-tabpanel" data-panel="node" data-testid="connect-panel-node">
-          <div class="mbl-nodes" data-testid="discovered-nodes"></div>
-          <div class="mbl-note" data-testid="scan-note"></div>
-          <button class="mbl-btn ghost" data-testid="rescan-btn">Rescan</button>
-          <div class="mbl-divider">or your node url</div>
-          <input id="mbl-node" data-testid="node-url-input" placeholder="http://localhost:2428" />
-          <button class="mbl-btn primary" data-testid="web-login-btn">Connect</button>
-          <div class="mbl-error" data-testid="login-error"></div>
-        </div>
-        <div class="mbl-tabpanel" data-panel="cloud" data-testid="connect-panel-cloud" hidden>
-          <div class="mbl-account-note" data-testid="connect-account-note">${escapeHtml(note ?? "")}</div>
-          <p class="mbl-info">You will approve a device key on the wallet's own page, then come
-            back here. The relay never sees your account root — only the certificate it signed.</p>
-          <p class="mbl-info">That one certificate is all of it: finding the relay that serves
-            your account, playing through it, and live events. Nothing to paste in.</p>
-          <button class="mbl-btn primary" data-testid="enrol-button">Enrol with your account</button>
-          <div class="mbl-error" data-testid="enrol-error"></div>
-        </div>
-      </div>
-    `;
-    this.root.appendChild(shade);
-
-    let abort = new AbortController();
-    const close = () => {
-      abort.abort();
-      shade.remove();
-    };
-    shade.addEventListener("click", (e) => {
-      if (e.target === shade) close();
-    });
-    shade.querySelector("[data-testid=connect-close]")!.addEventListener("click", close);
-
-    const tabs = [...shade.querySelectorAll<HTMLButtonElement>(".mbl-tab")];
-    const panels = [...shade.querySelectorAll<HTMLElement>(".mbl-tabpanel")];
-    const select = (which: ConnectTab) => {
-      for (const t of tabs) t.setAttribute("aria-selected", String(t.dataset.tab === which));
-      for (const p of panels) p.hidden = p.dataset.panel !== which;
-    };
-    for (const t of tabs) t.addEventListener("click", () => select(t.dataset.tab as ConnectTab));
-    select(tab);
-
-    const enrolBtn = shade.querySelector<HTMLButtonElement>("[data-testid=enrol-button]")!;
-    const enrolErr = shade.querySelector<HTMLElement>("[data-testid=enrol-error]")!;
-    enrolBtn.addEventListener("click", async () => {
-      enrolErr.textContent = "";
-      enrolBtn.disabled = true;
-      enrolBtn.textContent = "Opening the wallet…";
-      try {
-        await beginAccountEnrolment(); // navigates away; the wallet brings us back
-      } catch (e) {
-        enrolErr.textContent = errText(e);
-        enrolBtn.disabled = false;
-        enrolBtn.textContent = "Enrol with your account";
-      }
-    });
-
-    const nodesEl = shade.querySelector<HTMLElement>("[data-testid=discovered-nodes]")!;
-    const noteEl = shade.querySelector<HTMLElement>("[data-testid=scan-note]")!;
-
-    const scan = () => {
-      abort.abort();
-      abort = new AbortController();
-      const signal = abort.signal;
-      noteEl.textContent = "";
-      nodesEl.innerHTML = `<div class="mbl-scan" data-testid="scan-progress">Scanning for local nodes…</div>`;
-      let found = 0;
-      const probes = DEFAULT_LOCAL_NODE_PORTS.map((port, i) => {
-        const url = localNodeUrl(port);
-        return probeNodeHealth(url, { signal }).then((alive) => {
-          if (signal.aborted || !alive) return false;
-          if (found++ === 0) nodesEl.innerHTML = ""; // first hit clears the scanning note
-          const row = document.createElement("div");
-          row.className = "mbl-node-row";
-          row.innerHTML = `<span class="mbl-dot"></span><code>${escapeHtml(url)}</code>
-            <button data-testid="discovered-node-${i}">Connect</button>`;
-          row.querySelector("button")!.addEventListener("click", () => beginWebLogin(url));
-          nodesEl.appendChild(row);
-          return true;
-        });
+        resolve(name);
+      };
+      const save = () => {
+        const name = input.value.trim();
+        if (name) finish(name);
+        else shade.querySelector<HTMLElement>("[data-testid=name-error]")!.textContent = "Enter a name.";
+      };
+      shade.querySelector("[data-testid=name-save-btn]")!.addEventListener("click", save);
+      input.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") save();
       });
-      void Promise.all(probes).then((alive) => {
-        if (signal.aborted) return;
-        if (!alive.some(Boolean)) {
-          nodesEl.innerHTML = "";
-          noteEl.textContent = "No local nodes found — rescan, or enter your node's URL below.";
-        }
-      });
-    };
-    shade.querySelector("[data-testid=rescan-btn]")!.addEventListener("click", scan);
-    scan();
-
-    shade.querySelector("[data-testid=web-login-btn]")!.addEventListener("click", () => {
-      const url = shade.querySelector<HTMLInputElement>("#mbl-node")?.value.trim() ?? "";
-      const errEl = shade.querySelector<HTMLElement>("[data-testid=login-error]")!;
-      if (!/^https?:\/\/.+/.test(url)) {
-        errEl.textContent = "Enter your node's URL (e.g. http://localhost:2428).";
-        return;
-      }
-      beginWebLogin(url); // navigates away; the callback hash brings us back
+      shade.querySelector("[data-testid=name-close]")?.addEventListener("click", () => finish(null));
+      input.focus();
     });
   }
 }
@@ -825,11 +878,6 @@ function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }
 
-/**
- * Static blocky terrain thumbnail for a world card, deterministic from the
- * context id (the world's real seed isn't known before joining) — blurred by
- * CSS into the Minecraft world-list look.
- */
 function drawWorldThumb(canvas: HTMLCanvasElement, seedStr: string): void {
   const W = 96;
   const H = 54;
@@ -869,9 +917,4 @@ function drawWorldThumb(canvas: HTMLCanvasElement, seedStr: string): void {
       ctx.fillRect(x - 3, top - 15, 12, 9);
     }
   }
-}
-
-/** human-readable error text — the message, not "Error: message" */
-function errText(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
 }

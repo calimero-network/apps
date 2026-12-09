@@ -3,8 +3,15 @@ import { useState } from "react";
 import { useAudience } from "../components/AudienceShell";
 import { Avatar, CategoryChip } from "../components/bits";
 import { CheckCircleIcon, ChevronDownIcon, CircleIcon, EditIcon } from "../components/icons";
-import type { EngagementRow, PersonView } from "../generated/UpdatesClient";
-import { formatDate, personLabel, timeAgo, useLive, useUpdatesClient } from "../lib/updates";
+import { fromWire, type EngagementRow, type PersonView } from "../lib/updatesClient";
+import {
+  formatDate,
+  usePersonLabel,
+  usePublishSpaceName,
+  timeAgo,
+  useLive,
+  useUpdatesClient,
+} from "../lib/updates";
 
 /**
  * Who is here, and — for the team — who is engaged.
@@ -17,8 +24,8 @@ import { formatDate, personLabel, timeAgo, useLive, useUpdatesClient } from "../
 export default function PeoplePage() {
   const { me, reload: reloadShell } = useAudience();
   const isTeam = !!me?.is_team;
-  const people = useLive((c) => c.listPeople(), []);
-  const engagement = useLive((c) => (isTeam ? c.getEngagement() : Promise.resolve([] as EngagementRow[])), [isTeam]);
+  const people = useLive((c) => c.listPeople().then(fromWire<PersonView[]>), []);
+  const engagement = useLive((c) => (isTeam ? c.getEngagement().then(fromWire<EngagementRow[]>) : Promise.resolve([] as EngagementRow[])), [isTeam]);
 
   const team = (people.data ?? []).filter((p) => p.is_team);
   const investors = (people.data ?? []).filter((p) => !p.is_team);
@@ -93,6 +100,7 @@ function PersonRow({
   showEngagement?: boolean;
   onChanged: () => void;
 }) {
+  const personLabel = usePersonLabel();
   const client = useUpdatesClient();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -154,6 +162,7 @@ function plural(n: number, one: string, many = `${one}s`): string {
 }
 
 function EngagementCard({ row }: { row: EngagementRow }) {
+  const personLabel = usePersonLabel();
   const total = row.readers.length + row.not_read.length;
   return (
     <details className="engagement">
@@ -200,6 +209,8 @@ function EngagementCard({ row }: { row: EngagementRow }) {
 }
 
 function MyProfile({ onSaved }: { onSaved: () => void }) {
+  const personLabel = usePersonLabel();
+  const publishSpaceName = usePublishSpaceName();
   const client = useUpdatesClient();
   const { me, categories } = useAudience();
   const [editing, setEditing] = useState(false);
@@ -216,6 +227,7 @@ function MyProfile({ onSaved }: { onSaved: () => void }) {
             className="primary small"
             onClick={async () => {
               await client?.setProfile({ name, firm });
+              void publishSpaceName(me.account, name);
               setEditing(false);
               onSaved();
             }}
@@ -262,7 +274,7 @@ function MyProfile({ onSaved }: { onSaved: () => void }) {
                 onClick={async () => {
                   const muted = categories.filter((x) => x.muted).map((x) => x.id);
                   const next = c.muted ? muted.filter((id) => id !== c.id) : [...muted, c.id];
-                  await client?.setMutedCategories({ category_ids: next });
+                  await client?.setMutedCategories({ categoryIds: next });
                   onSaved();
                 }}
               />

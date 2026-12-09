@@ -1,134 +1,268 @@
-import { ConnectButton, clearContextId, useMero } from "@calimero-network/mero-react";
-import { ContextPicker } from "./ContextPicker";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { AppInfo } from "@calimero-network/mero-js";
+import {
+  appSource,
+  askAnOwnerCopy,
+  canCreateIn,
+  type InviteStore,
+  type KeyValueStorage,
+} from "@calimero-apps/connect";
+import { AcceptInviteDialog } from "@calimero-network/mero-react";
+import { AppListing, InvitationSignIn, NodeShield, SignInPanel, useNodeShieldApp, usePendingInvite, useInstanceRelease, useAskedInvite } from "@calimero-apps/passkey";
+import "@calimero-apps/passkey/passkey.css";
+import { InstallAppIconButton } from "@calimero-apps/install";
+
+import { KvStoreClient } from "./generated/client";
 import { InviteCard } from "./InviteCard";
-import { JoinCard } from "./JoinCard";
 import { KvPanel } from "./KvPanel";
-import { useJoinFromInvitation } from "./useJoinFromInvitation";
+import { StorePicker } from "./StorePicker";
+import { LISTING, ONBOARDING, PACKAGE, defaultDeps, useSession, type SessionDeps } from "./session";
+import { instanceIn, invites as appInvites, listStores, selectionKey } from "./stores";
 
-export function App() {
-  const { isAuthenticated, isLoading, applicationId, contextId, nodeUrl, logout } = useMero();
-  // Mounted at the root, unconditionally: an invitation captured before login
-  // has to be redeemed as soon as the session exists, which means this cannot
-  // live inside a branch that only renders once a context is chosen.
-  const {
-    state: joinState,
-    redeemPasted,
-    confirmJoin,
-    declineJoin,
-  } = useJoinFromInvitation();
+type Opened = Pick<AppInfo, "appId" | "name" | "org">;
 
-  // Drop the stored context and re-render at the picker. A reload rather than
-  // local state, for the same reason `ContextPicker.select` reloads: the
-  // provider reads the stored context on mount, so reloading is what makes the
-  // provider and the UI agree instead of duplicating that logic here.
-  function switchContext() {
-    clearContextId();
-    window.location.reload();
+function readSelection(storage: KeyValueStorage, key: string): Opened | null {
+  try {
+    const raw = storage.getItem(key);
+    const parsed: unknown = raw ? JSON.parse(raw) : null;
+    if (parsed && typeof parsed === "object" && typeof (parsed as Opened).appId === "string") {
+      return parsed as Opened;
+    }
+  } catch {
+    /* nothing usable stored */
   }
+  return null;
+}
+
+/** Calls `onChange` (at most every 200 ms) for each event of the store, until the returned stop. */
+function subscribeTo(kv: KvStoreClient) {
+  return (onChange: () => void) => {
+    const abort = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    void (async () => {
+      try {
+        for await (const _event of kv.events(0, abort.signal)) {
+          clearTimeout(timer);
+          timer = setTimeout(onChange, 200);
+        }
+      } catch {
+        // Stream closed (sign-out, app left, network): the Refresh button still works.
+      }
+    })();
+    return () => {
+      clearTimeout(timer);
+      abort.abort();
+    };
+  };
+}
+
+export function App({
+  deps = defaultDeps,
+  storage = globalThis.localStorage,
+  invites = appInvites,
+}: {
+  deps?: SessionDeps;
+  storage?: KeyValueStorage;
+  /** The pending-invite store; the module's own unless a test passes one. */
+  invites?: InviteStore;
+}) {
+  // Memoised: a new object every render would reconnect every render.
+  const sessionDeps = useMemo(
+    () => (storage === deps.storage || !storage ? deps : { ...deps, storage }),
+    [deps, storage],
+  );
+  // Signed up with the invite: the account is in the store's org already,
+  // which opens once the session is signed in.
+  const api = useSession(sessionDeps, invites, (joined, pending) =>
+    setLanding({ org: joined.org ?? pending?.org ?? null }),
+  );
+  const { session, store } = api;
+  const source = useMemo(() => appSource(deps.env, PACKAGE), [deps.env]);
+  const [opened, setOpened] = useState<Opened | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [pickerKey, setPickerKey] = useState(0);
+
+  const client = session.status === "signed-in" ? session.client : null;
+  // A store is an app instance, served the frontend of the release it runs.
+  useInstanceRelease(client, opened?.appId);
+  useNodeShieldApp(opened?.appId, source);
+  const key = session.status === "signed-in" ? selectionKey(session.target, session.accountId) : null;
+  const after = useCallback(() => {
+    if (client) store?.sync(client);
+  }, [client, store]);
+
+  // The store opened last time, on this target, by this account.
+  useEffect(() => {
+    setOpened(key ? readSelection(storage, key) : null);
+  }, [key, storage]);
+
+  const open = useCallback(
+    (app: Opened | null) => {
+      setOpened(app);
+      if (!key) return;
+      try {
+        if (app) storage.setItem(key, JSON.stringify({ appId: app.appId, name: app.name, org: app.org }));
+        else storage.removeItem(key);
+      } catch {
+        /* remembered for this page only */
+      }
+    },
+    [key, storage],
+  );
+
+  // An invitation link opened before signing in: a page of its own while it
+  // is pending (`InvitationSignIn`). Signed in, `AcceptInviteDialog` asks and
+  // joins only on "Join"; the store drops it once joined, declined, and on sign-out.
+  const pending = usePendingInvite(invites);
+  const invite = pending?.token ?? null;
+  const [inviteLater, setInviteLater] = useState(false);
+  // The asked invite outlives the dropped token, so a refusal stays on screen in the dialog.
+  const { invite: asked, close: closeAsked } = useAskedInvite(invites, session.status === "signed-in");
+
+  // The org an invite joined (or the account was already in): its store opens
+  // once there is a client to list it with. `org: null` when nothing said which.
+  const [landing, setLanding] = useState<{ org: string | null; alreadyMember?: boolean } | null>(null);
+  useEffect(() => {
+    if (!client || !landing) return;
+    setLanding(null);
+    const { org, alreadyMember } = landing;
+    void (async () => {
+      setPickerKey((k) => k + 1);
+      const remembered = key ? readSelection(storage, key)?.appId : null;
+      const found = org ? instanceIn(await listStores(client, source).catch(() => []), org, remembered) : null;
+      after();
+      if (found) {
+        open(found);
+        setNotice(null);
+        return;
+      }
+      open(null);
+      // In the org, but with no store there to open: say who may add one.
+      const may = org ? await canCreateIn(client, org) : null;
+      setNotice(may === false ? askAnOwnerCopy("a store") : alreadyMember ? "You're already in this store" : "Invitation accepted: the shared store is in your list.");
+    })();
+  }, [client, landing, source, key, storage, after, open]);
+
+  // The store's contract, through the client `meroctl app codegen` generated
+  // from logic/res/abi.json; `after` keeps the stored session current.
+  const kv = useMemo(
+    () => (client && opened ? new KvStoreClient(client, opened.appId, { after }) : null),
+    [client, opened, after],
+  );
+  const subscribe = useMemo(() => (kv ? subscribeTo(kv) : undefined), [kv]);
 
   return (
     <div className="wrap">
       <header>
         <h1>KV Store</h1>
         <p className="sub">
-          The reference Calimero app. An <code>UnorderedMap&lt;String,
-          LwwRegister&lt;String&gt;&gt;</code> in a WASM contract, driven from a
-          client generated out of that contract&apos;s own ABI.
+          The reference Calimero app: a string key-value store in a WebAssembly component, every
+          write ordered by the cluster&apos;s log, called through mero-js.
         </p>
       </header>
 
-      {isLoading ? (
+      {session.status === "connecting" && (
         <div className="card">
           <p className="empty">Connecting…</p>
         </div>
-      ) : !isAuthenticated ? (
+      )}
+
+      {session.status === "listing" && (
         <div className="card">
-          <h2>Connect a node</h2>
-          <p className="empty" style={{ marginBottom: 14 }}>
-            The login modal discovers nodes on the usual local ports and accepts
-            a URL directly.
-          </p>
-          <ConnectButton />
+          <AppListing {...LISTING} />
         </div>
-      ) : !contextId ? (
+      )}
+
+      {session.status === "unconfigured" && (
+        <div className="card">
+          <h2>Cannot connect</h2>
+          <pre className="err">{session.message}</pre>
+        </div>
+      )}
+
+      {session.status === "signed-out" &&
+        (invite && !inviteLater ? (
+          <InvitationSignIn {...ONBOARDING} api={api} onLater={() => setInviteLater(true)} />
+        ) : (
+          <section className="card" data-testid="signin-page">
+            <SignInPanel {...ONBOARDING} api={api} invited={false} />
+          </section>
+        ))}
+
+      {session.status === "signed-in" && asked && (
+        <AcceptInviteDialog
+          client={session.client}
+          passkey={deps.passkey()}
+          open
+          onClose={() => {
+            invites.drop();
+            closeAsked();
+          }}
+          token={asked.token}
+          org={asked.org ?? undefined}
+          appName="KV Store"
+          labels={{ noun: "store" }}
+          onError={() => invites.drop()}
+          onJoined={({ org, alreadyMember }) => {
+            invites.drop();
+            closeAsked();
+            setLanding({ org, alreadyMember });
+          }}
+        />
+      )}
+
+      {notice && (
+        <div className="card">
+          <p className="empty">{notice}</p>
+        </div>
+      )}
+
+      {session.status === "signed-in" && !opened && (
+        <StorePicker
+          key={pickerKey}
+          client={session.client}
+          accountId={session.accountId}
+          source={source}
+          passkey={deps.passkey}
+          onOpen={open}
+          after={after}
+        />
+      )}
+
+      {session.status === "signed-in" && opened && kv && (
         <>
-          <ContextPicker applicationId={applicationId} />
-          <JoinCard
-            state={joinState}
-            onSubmit={redeemPasted}
-            onConfirm={confirmJoin}
-            onDecline={declineJoin}
-          />
-        </>
-      ) : (
-        <>
-          {/*
-            A link can arrive while a context is already open, and the prompt has
-            to be reachable then too — otherwise an invitation received mid-session
-            waits silently until the user happens to log out.
-          */}
-          {joinState.status !== "idle" && (
-            <JoinCard
-              state={joinState}
-              onSubmit={redeemPasted}
-              onConfirm={confirmJoin}
-              onDecline={declineJoin}
-            />
-          )}
           <div className="card context-bar">
             <div className="row" style={{ justifyContent: "space-between" }}>
               <span className="empty">
-                Context <code className="mono">{contextId}</code>
+                Store <strong>{opened.name}</strong> <code className="mono">{opened.appId}</code>
               </span>
-              {/*
-                The only way back. Selecting a context used to be a ONE-WAY door:
-                `setContextId` is written to storage and the app then renders the
-                panel forever, so the picker was unreachable without clearing
-                site data or logging out. A node routinely holds several
-                contexts, and comparing two of them is the normal way to watch
-                a CRDT converge.
-              */}
-              <button className="ghost" onClick={switchContext}>
-                Change context
+              <button className="ghost" onClick={() => open(null)}>
+                Change store
               </button>
             </div>
           </div>
-          <KvPanel contextId={contextId} />
-          <InviteCard contextId={contextId} />
+          <KvPanel key={opened.appId} kv={kv} subscribe={subscribe} />
+          <InviteCard
+            key={`invite-${opened.appId}`}
+            client={session.client}
+            org={opened.org}
+            passkey={deps.passkey}
+          />
         </>
       )}
 
-      {isAuthenticated && (
-        <div className="card">
-          <h2>Session</h2>
-          <table>
-            <tbody>
-              <tr>
-                <th>node</th>
-                <td className="mono">{nodeUrl ?? "—"}</td>
-              </tr>
-              <tr>
-                <th>application</th>
-                <td className="mono">{applicationId ?? "—"}</td>
-              </tr>
-              <tr>
-                <th>context</th>
-                <td className="mono">{contextId ?? "not selected"}</td>
-              </tr>
-            </tbody>
-          </table>
-          {/*
-            No inactivity logout anywhere in this app. A session ends when the
-            user ends it — being idle overnight is normal use, and it costs
-            nothing in exposure since the refresh token already lives in the
-            same localStorage as the access token.
-          */}
-          <div className="row" style={{ marginTop: 14 }}>
-            <button className="ghost" onClick={logout}>
-              Log out
+      {session.status === "signed-in" && (
+        <footer className="row" style={{ justifyContent: "space-between", marginTop: 24 }}>
+          <span className="empty row">
+            <NodeShield /> account <code className="mono">{session.accountId}</code>
+          </span>
+          <span className="row">
+            <InstallAppIconButton />
+            <button className="ghost" onClick={() => void api.signOut()}>
+              Sign out
             </button>
-          </div>
-        </div>
+          </span>
+        </footer>
       )}
     </div>
   );

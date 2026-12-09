@@ -4,13 +4,13 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { Mock } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useCreateBlockNote } from '@blocknote/react';
-import type { DocsClient } from '@/generated/docs/DocsClient';
+import { docsOver } from '@/test/docsClient';
 import { useFugueBody, type BodyEditor } from '../useFugueBody';
 import { schema } from '@/components/editor/blocknote/schema';
 
 let deliver: ((event: unknown) => void) | null = null;
 const events = { on: () => {}, off: () => {} };
-vi.mock('@calimero-network/mero-react', () => ({
+vi.mock('@/calimero/react', () => ({
   useSubscription: (_ids: string[], handler: (event: unknown) => void) => {
     deliver = handler;
   },
@@ -147,7 +147,8 @@ const settle = async (ms: number) => {
 };
 
 beforeEach(() => {
-  vi.useFakeTimers();
+  // The safety-net re-read ticks on the wall clock: start the clock well before its first tick.
+  vi.useFakeTimers({ now: 1_000 });
   deliver = null;
 });
 afterEach(() => {
@@ -187,7 +188,7 @@ async function replay(seed: number, orphansLast: boolean) {
   editor.mount(host);
   const view = renderHook(() =>
     useFugueBody({
-      client: client as unknown as DocsClient,
+      client: docsOver(client),
       docId: DOC,
       contextId: CTX,
       editor: editor as unknown as BodyEditor,

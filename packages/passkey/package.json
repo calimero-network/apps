@@ -1,0 +1,50 @@
+{
+  "name": "@calimero-apps/passkey",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Signing in to a component app: the passkey session hook (connect, restore, sign in or up, sign out) and the one sign-in control every app shows.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./ceremony": "./src/ceremony.ts",
+    "./listing": "./src/listing.ts",
+    "./native": "./src/native.ts",
+    "./nodeShield": "./src/NodeShield.tsx",
+    "./signUpFlow": "./src/signUpFlow.ts",
+    "./testing": "./src/testing.ts",
+    "./upgrade": "./src/upgrade.ts",
+    "./passkey.css": "./src/passkey.css"
+  },
+  "types": "./src/index.ts",
+  "sideEffects": [
+    "*.css"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run"
+  },
+  "peerDependencies": {
+    "@calimero-network/mero-js": ">=31.0.0",
+    "react": ">=18",
+    "react-dom": ">=18"
+  },
+  "dependencies": {
+    "@calimero-apps/connect": "workspace:*",
+    "@calimero-network/mero-react": "catalog:component"
+  },
+  "devDependencies": {
+    "@calimero-network/mero-js": "catalog:component",
+    "@testing-library/react": "catalog:",
+    "@types/react": "^19.2.18",
+    "@types/react-dom": "catalog:",
+    "eslint": "catalog:",
+    "eslint-plugin-react-hooks": "catalog:",
+    "jsdom": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "typescript": "catalog:",
+    "typescript-eslint": "catalog:",
+    "vitest": "catalog:"
+  }
+}

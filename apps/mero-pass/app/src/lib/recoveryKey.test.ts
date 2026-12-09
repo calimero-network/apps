@@ -6,7 +6,7 @@ import {
   toB64,
   unwrapVaultKey,
   wrapVaultKey,
-} from './crypto';
+} from '@calimero-network/mero-pass';
 import {
   RecoveryCodeError,
   createRecoveryKey,

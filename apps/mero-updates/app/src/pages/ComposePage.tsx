@@ -16,7 +16,7 @@ import {
   SparkleIcon,
   XIcon,
 } from "../components/icons";
-import type { MetricSeries } from "../generated/UpdatesClient";
+import { fromWire, toWireInput, u64, type ContributionView, type DraftView, type MetricSeries, type PostPage, type PostView } from "../lib/updatesClient";
 import {
   TEMPLATES,
   fromPost,
@@ -34,9 +34,11 @@ import {
   deltaLabel,
   timeAgo,
   useLive,
+  usePersonLabel,
   useRevision,
   useUpdatesClient,
 } from "../lib/updates";
+import { nodeBasename } from "@calimero-apps/node-served";
 
 /** Idle time before an edit is saved as a draft. */
 const AUTOSAVE_MS = 1500;
@@ -65,11 +67,12 @@ export default function ComposePage() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const client = useUpdatesClient();
+  const personLabel = usePersonLabel();
   const { me, categories, reload: reloadShell } = useAudience();
   const { bump } = useRevision();
-  const metrics = useLive((c) => c.listMetrics(), []);
+  const metrics = useLive((c) => c.listMetrics().then(fromWire<MetricSeries[]>), []);
   const lastUpdateAt = useAudience().overview?.last_update_at ?? 0;
-  const contributions = useLive((c) => c.listContributions({ since: lastUpdateAt }), [lastUpdateAt]);
+  const contributions = useLive((c) => c.listContributions({ since: u64(lastUpdateAt) }).then(fromWire<ContributionView[]>), [lastUpdateAt]);
 
   const editId = params.get("edit");
   const [state, setState] = useState<ComposerState | null>(null);
@@ -89,18 +92,18 @@ export default function ComposePage() {
     (async () => {
       try {
         if (editId) {
-          setState(fromPost(await client.getPost({ post_id: editId })));
+          setState(fromPost(fromWire<PostView>(await client.getPost({ postId: editId }))));
         } else if (params.get("draft")) {
-          const d = (await client.listDrafts()).find((x) => x.id === params.get("draft"));
+          const d = fromWire<DraftView[]>(await client.listDrafts()).find((x) => x.id === params.get("draft"));
           const parsed = d && parseDraft(d.payload);
           setState(parsed ?? fromTemplate(TEMPLATES[0], series));
           if (d) setSavedAt(d.updated_at);
         } else if (params.get("from") === "latest") {
-          const page = await client.listPosts({ kind: "update", category_id: null, cursor: null, limit: 1 });
+          const page = fromWire<PostPage>(await client.listPosts({ kind: "update", categoryId: null, cursor: null, limit: 1 }));
           const latest = page.items[0];
           setState(
             latest
-              ? fromPrevious(await client.getPost({ post_id: latest.id }))
+              ? fromPrevious(fromWire<PostView>(await client.getPost({ postId: latest.id })))
               : fromTemplate(TEMPLATES[0], series),
           );
         } else {
@@ -118,15 +121,17 @@ export default function ComposePage() {
     if (!client || !state || editId || !dirty.current) return;
     const t = setTimeout(async () => {
       try {
-        const id = await client.saveDraft({
-          draft_id: draftId,
-          title: state.title,
-          payload: JSON.stringify(state),
-        });
+        const id = fromWire<string>(
+          await client.saveDraft({
+            draftId,
+            title: state.title,
+            payload: JSON.stringify(state),
+          }),
+        );
         if (!draftId) {
           setDraftId(id);
           // Keep the URL resumable without adding a history entry.
-          window.history.replaceState(null, "", `/a/compose?draft=${id}`);
+          window.history.replaceState(null, "", `${nodeBasename(new URL(window.location.href), "/")}a/compose?draft=${id}`);
         }
         setSavedAt(Date.now());
       } catch {
@@ -150,11 +155,11 @@ export default function ComposePage() {
     try {
       let id: string;
       if (editId) {
-        await client.editUpdate({ post_id: editId, input: toInput(state) });
+        await client.editUpdate({ postId: editId, input: toWireInput(toInput(state)) });
         id = editId;
       } else {
-        id = await client.publishUpdate({ input: toInput(state) });
-        if (draftId) await client.deleteDraft({ draft_id: draftId }).catch(() => undefined);
+        id = fromWire<string>(await client.publishUpdate({ input: toWireInput(toInput(state)) }));
+        if (draftId) await client.deleteDraft({ draftId }).catch(() => undefined);
       }
       dirty.current = false;
       bump();
@@ -177,7 +182,7 @@ export default function ComposePage() {
   if (error && !state) return <div className="error">{error}</div>;
   if (!state) return <div className="skeleton tall" />;
 
-  const thanks = thanksSection(contributions.data ?? []);
+  const thanks = thanksSection(contributions.data ?? [], personLabel);
   const hasThanks = state.sections.some((s) => s.kind === "thanks");
 
   return (
@@ -191,7 +196,7 @@ export default function ComposePage() {
         <div className="grow" />
         {!editId && (
           <span className="muted small" data-testid="draft-status">
-            {savedAt ? `Draft saved on this node · ${timeAgo(savedAt)}` : "Drafts stay on this node until you publish"}
+            {savedAt ? `Draft saved · only you can see it · ${timeAgo(savedAt)}` : "Drafts are yours alone until you publish"}
           </span>
         )}
         <div className="tabs" role="tablist">

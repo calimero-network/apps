@@ -11,30 +11,30 @@ import {
   useParams,
   useSearchParams,
 } from 'react-router-dom';
-import { useMero } from '@calimero-network/mero-react';
+import { isFrontendBound } from '@calimero-apps/connect';
+import { useCalimero } from '../../calimero';
 
 import AppShell from '../../components/AppShell';
-import InviteModal from '../../components/InviteModal';
+import PassInviteDialog, { type PassInvite } from '../../components/PassInviteDialog';
 import MembersPanel from '../../components/MembersPanel';
 import { PlusIcon } from '../../components/icons';
-import { useApplicationId } from '../../hooks/useApplicationId';
 import { useTeamCapabilities } from '../../hooks/useTeamCapabilities';
 import { hueOf, monogramOf } from '../../lib/itemView';
-import { canCreateVault, canInvite } from '../../lib/roles';
+import { pickVault, readLastVisit, rememberTeam } from '../../lib/lastVisit';
 import {
-  DEFAULT_INVITE_SECS,
-  INVITE_VALIDITY,
+  canCreateInviteOnlyVault,
+  canCreateVault,
+  canInvite,
+} from '../../lib/roles';
+import {
   createVault,
   displayName,
-  enterVaultContext,
   listTeams,
+  inviteTeams,
   listVaults,
-  mintTeamInvite,
-  mintVaultInvite,
 } from '../../lib/vaults';
 import type { VaultRow } from '../../lib/vaults';
 import styles from '../../styles/shell.module.css';
-import { JoinSyncBanner, useJoinSync } from '@calimero-apps/join-sync';
 import { describeError } from '../../lib/errors';
 
 type Tab = 'vaults' | 'people';
@@ -52,21 +52,24 @@ type Tab = 'vaults' | 'people';
  */
 export default function TeamPage() {
   const { teamId } = useParams<{ teamId: string }>();
-  // `admin`, never `mero.admin`: the session-aware client (see `lib/vaults`
-  // `AdminLike`). `isDelegated` hides the two things an ACCOUNT cannot do yet:
-  // a subgroup invitation has no account form in mero-react, so an invite-only
-  // vault can neither be invited to nor, for an account, usefully created.
-  const { admin, isDelegated } = useMero();
+  const { client, source, passkey, after, where } = useCalimero();
+  const conn = useMemo(
+    () => (client ? { client, source, passkey, after } : null),
+    [client, source, passkey, after],
+  );
+  const nodeUrl = where;
   const navigate = useNavigate();
   const location = useLocation();
-  // Handed over by the teams screen right after `createTeam`: why the cloud
-  // would not host this team, in words a person can act on. Only an account
-  // founding through a relay ever has one.
+  // Set by the teams screen when it resumed into this team. See the effect
+  // after the list loads.
+  const resume =
+    (location.state as { resume?: boolean } | null)?.resume === true;
+  // Handed over by the teams screen right after `createTeam`: what the team
+  // cannot do yet (its member defaults were not confirmed with a passkey).
   const hostingNotice =
     (location.state as { hostingNotice?: string } | null)?.hostingNotice ??
     null;
   const [params, setParams] = useSearchParams();
-  const { appId, notInstalled } = useApplicationId();
   const {
     accountId,
     capabilities,
@@ -86,54 +89,93 @@ export default function TeamPage() {
   const [error, setError] = useState<string | null>(null);
   const [newName, setNewName] = useState('');
   const [restricted, setRestricted] = useState(false);
-  const [validFor, setValidFor] = useState<number>(DEFAULT_INVITE_SECS);
-  const validLabel =
-    INVITE_VALIDITY.find((v) => v.secs === validFor)?.label ?? '24 hours';
   const [busy, setBusy] = useState<string | null>(null);
-  const [invite, setInvite] = useState<{
-    code: string;
-    scope: string;
-    hint: string;
-  } | null>(null);
+  const [invite, setInvite] = useState<PassInvite | null>(null);
 
   const mayCreateVault = canCreateVault(capabilities);
   const mayInvite = canInvite(capabilities);
+  const mayCreateInviteOnly = canCreateInviteOnlyVault(capabilities);
+  // An invite-only vault is made on a team of its own, and a session bound to
+  // Hyperfeed Pass's frontend may not create one (the node refuses it, and the
+  // consent page has no such request), so it is offered on an unbound
+  // session only.
+  const [bound, setBound] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!client) return;
+    let live = true;
+    void isFrontendBound(client).then((b) => live && setBound(b));
+    return () => {
+      live = false;
+    };
+  }, [client]);
+  const offerInviteOnly = mayCreateInviteOnly && bound === false;
   const heading = useMemo(
     () => (teamId ? displayName([teamName], teamId, 'Team') : 'Team'),
     [teamName, teamId],
   );
 
-  // A team joined this session whose vaults have not replicated yet. Without
-  // this a brand-new member is told "No vaults in this team yet" about a team
-  // whose vaults are still on their way — and invited to create a duplicate.
-  const { isSyncing, dismiss: dismissSyncing } = useJoinSync({
-    namespaceId: teamId ?? null,
-    settled: !!teamId && listedForTeam === teamId,
-  });
-
-  const load = useCallback(async () => {
-    if (!admin || !teamId) return;
-    setLoading(true);
-    try {
-      setVaults(await listVaults(admin, teamId));
-      // A real answer, empty or not — that is what ends the sync gate.
-      setListedForTeam(teamId);
-      setError(null);
-    } catch (e) {
-      setError(describeError(e));
-    } finally {
-      setLoading(false);
-    }
-  }, [admin, teamId]);
+  // `quiet` re-reads without the "Loading…" swap, for the polls below.
+  const load = useCallback(
+    async (quiet = false) => {
+      if (!conn || !teamId) return;
+      if (!quiet) setLoading(true);
+      try {
+        setVaults(await listVaults(conn, teamId));
+        setListedForTeam(teamId);
+        setError(null);
+      } catch (e) {
+        setError(describeError(e));
+      } finally {
+        if (!quiet) setLoading(false);
+      }
+    },
+    [conn, teamId],
+  );
 
   useEffect(() => {
     void load();
   }, [load]);
 
+  const listed = !!teamId && listedForTeam === teamId;
+
+  // Where you were last (`lib/lastVisit`), written only once the node has
+  // listed this team's vaults, so a typo'd or stale URL is never resumed into.
+  // Resumed here, go on to the vault open last if the team still lists it;
+  // otherwise drop the mark (replacing this entry, so Back cannot land on a
+  // resuming one) and this team is the place to come back to.
   useEffect(() => {
-    if (!admin || !appId || !teamId) return;
+    if (!listed || !teamId) return;
+    if (resume) {
+      const last = readLastVisit(nodeUrl);
+      const target =
+        last.team === teamId
+          ? pickVault(
+              vaults.flatMap((v) => (v.contextId ? [v.contextId] : [])),
+              last.vault,
+            )
+          : null;
+      if (target) {
+        navigate(`/vault/${target}`, { replace: true });
+        return;
+      }
+      navigate(`${location.pathname}${location.search}`, { replace: true });
+    }
+    rememberTeam(nodeUrl, teamId);
+  }, [
+    listed,
+    teamId,
+    resume,
+    vaults,
+    nodeUrl,
+    navigate,
+    location.pathname,
+    location.search,
+  ]);
+
+  useEffect(() => {
+    if (!conn || !teamId) return;
     let cancelled = false;
-    listTeams(admin, appId)
+    listTeams(conn)
       .then((rows) => {
         if (!cancelled) {
           setTeamName(rows.find((r) => r.namespaceId === teamId)?.name ?? '');
@@ -145,16 +187,16 @@ export default function TeamPage() {
     return () => {
       cancelled = true;
     };
-  }, [admin, appId, teamId]);
+  }, [conn, teamId]);
 
   const create = useCallback(async () => {
     const name = newName.trim();
-    if (!admin || !appId || !teamId || !name) return;
+    if (!conn || !teamId || !name) return;
     setError(null);
     try {
       await createVault(
-        admin,
-        { applicationId: appId, namespaceId: teamId, name, restricted },
+        conn,
+        { namespaceId: teamId, name, restricted: restricted && offerInviteOnly },
         setBusy,
       );
       setNewName('');
@@ -165,95 +207,61 @@ export default function TeamPage() {
     } finally {
       setBusy(null);
     }
-  }, [admin, appId, teamId, newName, restricted, load]);
+  }, [conn, teamId, newName, restricted, offerInviteOnly, load]);
 
+  // An instance is reachable as soon as the org lets you in: nothing to join.
   const open = useCallback(
-    async (vault: VaultRow) => {
-      if (!admin || !vault.contextId) return;
-      setError(null);
-      try {
-        await enterVaultContext(
-          admin,
-          {
-            vaultId: vault.vaultId,
-            contextId: vault.contextId,
-            // Invite-only: this node is either already a direct member (it was
-            // invited to the vault) or will be refused — inheritance cannot
-            // admit anyone to it.
-            direct: vault.restricted,
-            // The team this vault belongs to. Inheritance eligibility is
-            // decided against the PARENT, so this is the group whose state
-            // the retry has to wait for — see `joinVaultWithRetry`.
-            namespaceId: teamId,
-          },
-          setBusy,
-        );
-        navigate(`/vault/${vault.contextId}`);
-      } catch (e) {
-        setError(describeError(e));
-      } finally {
-        setBusy(null);
-      }
+    (vault: VaultRow) => {
+      if (vault.contextId) navigate(`/vault/${vault.contextId}`);
     },
-    [admin, navigate, teamId],
+    [navigate],
   );
 
   const inviteToTeam = useCallback(async () => {
-    if (!admin || !teamId) return;
+    if (!conn || !teamId) return;
     setError(null);
     try {
-      const code = await mintTeamInvite(
-        admin,
-        { namespaceId: teamId, teamName: heading, validForSecs: validFor },
-        setBusy,
-      );
       setInvite({
-        code,
-        scope: `Whole team · ${heading}`,
-        hint: `Anyone who opens this link within ${validLabel} can join the team and open every vault that is not invite-only. Their devices get each vault's key once a member who holds it opens the vault.`,
+        ...(await inviteTeams(conn, teamId)),
+        linkOrg: teamId,
+        title: `Invite to ${heading}`,
+        subtitle:
+          "Whoever opens this link can join the team and open every vault that is not invite-only. Their devices get each vault's key once a member who holds it opens the vault. Choose what they can do.",
       });
     } catch (e) {
       setError(describeError(e));
     } finally {
-      setBusy(null);
+      conn.after?.();
     }
-  }, [admin, teamId, heading, validFor, validLabel]);
+  }, [conn, teamId, heading]);
 
   const inviteToVault = useCallback(
     async (vault: VaultRow) => {
-      if (!admin || !teamId) return;
+      if (!conn || !teamId) return;
       setError(null);
       try {
-        const code = await mintVaultInvite(
-          admin,
-          {
-            namespaceId: teamId,
-            vaultId: vault.vaultId,
-            vaultName: vault.name,
-            teamName: heading,
-            contextId: vault.contextId,
-            validForSecs: validFor,
-            restricted: vault.restricted,
-          },
-          setBusy,
-        );
         setInvite({
-          code,
-          scope: `Opens ${vault.name}`,
+          ...(await inviteTeams(conn, teamId, vault.team)),
+          // An invite-only vault's link also admits to that vault's own team,
+          // which a team member still needs: name the org only for open ones.
+          linkOrg: vault.team ? undefined : teamId,
+          title: `Invite to ${vault.name}`,
           // Said plainly: an OPEN vault's access is inherited from the team,
           // so a link to it grants every open vault there. Only an invite-only
           // vault can be granted on its own.
-          hint: vault.restricted
-            ? `“${vault.name}” is invite-only: this link admits them to it and to ${heading}, but to no other invite-only vault. Valid for ${validLabel}.`
-            : `This link lands them in “${vault.name}”, but the access it grants is the whole of ${heading} — every open vault in the team, including ones added later. Valid for ${validLabel}.`,
+          subtitle: `${
+            vault.restricted
+              ? `“${vault.name}” is invite-only: this link admits them to it and to ${heading}, but to no other invite-only vault.`
+              : `This link lands them in “${vault.name}”, but the access it grants is the whole of ${heading} — every open vault in the team, including ones added later.`
+          } Choose what they can do.`,
         });
       } catch (e) {
         setError(describeError(e));
       } finally {
-        setBusy(null);
+        conn.after?.();
       }
     },
-    [admin, teamId, heading, validFor, validLabel],
+    [conn, teamId, heading],
   );
 
   return (
@@ -281,20 +289,6 @@ export default function TeamPage() {
           </div>
           {mayInvite && (
             <div className={styles.titleRowActions}>
-              <select
-                className={styles.input}
-                value={validFor}
-                onChange={(e) => setValidFor(Number(e.target.value))}
-                aria-label="Invitations expire after"
-                title="Invitations expire after"
-                data-testid="invite-validity"
-              >
-                {INVITE_VALIDITY.map((v) => (
-                  <option key={v.secs} value={v.secs}>
-                    Expires in {v.label}
-                  </option>
-                ))}
-              </select>
               <button
                 type="button"
                 className={styles.btn}
@@ -339,7 +333,7 @@ export default function TeamPage() {
         {busy && <p className={styles.status}>{busy}</p>}
         {hostingNotice && (
           <p className={styles.status} data-testid="hosting-notice">
-            This team exists, but nobody can join it yet: {hostingNotice}.
+            This team exists, but {hostingNotice}.
           </p>
         )}
 
@@ -348,17 +342,11 @@ export default function TeamPage() {
             {!mayCreateVault && !capsLoading && (
               <p className={styles.status} data-testid="member-notice">
                 You are a Member of this team, so you can open every vault below
-                but not create new ones. An Admin can change that under People.
+                but not create new ones. An Admin can change that.
               </p>
             )}
 
-            {notInstalled ? (
-              <p className={styles.empty}>
-                Mero Pass is not installed on this node.
-              </p>
-            ) : isSyncing ? (
-              <JoinSyncBanner show what="vaults" onDismiss={dismissSyncing} />
-            ) : loading ? (
+            {loading ? (
               <p className={styles.empty}>Loading…</p>
             ) : vaults.length === 0 ? (
               <p className={styles.empty} data-testid="vaults-empty">
@@ -374,7 +362,7 @@ export default function TeamPage() {
                     <button
                       type="button"
                       className={`${styles.card} ${vault.joined ? styles.cardJoined : ''}`}
-                      onClick={() => void open(vault)}
+                      onClick={() => open(vault)}
                       disabled={!vault.contextId || !!busy}
                       data-testid="vault-card"
                     >
@@ -422,7 +410,7 @@ export default function TeamPage() {
                         account rather than failing at the mint. */}
                     {mayInvite &&
                       vault.contextId &&
-                      !(isDelegated && vault.restricted) && (
+                      (!vault.restricted || mayCreateInviteOnly) && (
                         <button
                           type="button"
                           className={styles.menuBtn}
@@ -472,7 +460,7 @@ export default function TeamPage() {
                       node's operation (`createGroupInvitation` has no account
                       form yet). An account would create a vault nobody else
                       could ever be let into. */}
-                  {!isDelegated && (
+                  {offerInviteOnly && (
                     <label className={styles.check}>
                       <input
                         type="checkbox"
@@ -487,7 +475,7 @@ export default function TeamPage() {
                     type="button"
                     className={styles.btn}
                     onClick={() => void create()}
-                    disabled={!admin || !appId || !newName.trim() || !!busy}
+                    disabled={!conn || !newName.trim() || !!busy}
                     data-testid="vault-create"
                   >
                     Create
@@ -509,13 +497,9 @@ export default function TeamPage() {
         )}
       </main>
 
-      <InviteModal
-        open={!!invite}
-        code={invite?.code ?? ''}
-        scope={invite?.scope ?? ''}
-        hint={invite?.hint}
-        onClose={() => setInvite(null)}
-      />
+      {teamId && (
+        <PassInviteDialog org={teamId} invite={invite} onClose={() => setInvite(null)} />
+      )}
     </AppShell>
   );
 }

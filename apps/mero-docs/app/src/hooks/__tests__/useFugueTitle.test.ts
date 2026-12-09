@@ -4,7 +4,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { Mock } from 'vitest';
 import { renderHook, render, act, fireEvent, screen } from '@testing-library/react';
 import { createElement, type ChangeEvent } from 'react';
-import type { DocsClient } from '@/generated/docs/DocsClient';
+import { docsOver } from '@/test/docsClient';
 import { useFugueTitle } from '../useFugueTitle';
 
 const publish = vi.fn();
@@ -13,11 +13,13 @@ let deliver: ((event: unknown) => void) | null = null;
 // The shared stream's `connect` listeners, so a test can reopen it.
 const connectHandlers = new Set<() => void>();
 const events = {
-  on: (_: 'connect', h: () => void) => connectHandlers.add(h),
-  off: (_: 'connect', h: () => void) => connectHandlers.delete(h),
+  onConnect: (h: () => void) => {
+    connectHandlers.add(h);
+    return () => connectHandlers.delete(h);
+  },
 };
 
-vi.mock('@calimero-network/mero-react', () => ({
+vi.mock('@/calimero/react', () => ({
   useSubscription: (_ids: string[], handler: (event: unknown) => void) => {
     deliver = handler;
   },
@@ -34,7 +36,7 @@ const applied = (text: string, token = 'tok-1', anchor: string | null = null, an
   token,
   text,
   anchor,
-  anchor_pos,
+  anchorPos: anchor_pos,
   ids: [],
 });
 const refused = (text: string, anchor: string | null = null, anchor_pos: number | null = null) => ({
@@ -42,7 +44,7 @@ const refused = (text: string, anchor: string | null = null, anchor_pos: number 
   token: null,
   text,
   anchor,
-  anchor_pos,
+  anchorPos: anchor_pos,
   ids: [],
 });
 
@@ -99,7 +101,7 @@ const settle = async (ms = 400) => {
 function mount(client: FakeClient, withPresence = false) {
   return renderHook(() =>
     useFugueTitle({
-      client: client as unknown as DocsClient,
+      client: docsOver(client),
       docId: DOC,
       contextId: CTX,
       publish: withPresence ? publish : undefined,
@@ -108,7 +110,8 @@ function mount(client: FakeClient, withPresence = false) {
 }
 
 beforeEach(() => {
-  vi.useFakeTimers();
+  // The safety-net re-read ticks on the wall clock: start the clock well before its first tick.
+  vi.useFakeTimers({ now: 1_000 });
   publish.mockClear();
   deliver = null;
 });
@@ -382,7 +385,7 @@ describe('useFugueTitle', () => {
     client.getTitle.mockResolvedValue('Rich');
     client.titleApplyDeltaOn.mockResolvedValue(applied('TRich!'));
     const Field = () => {
-      const bound = useFugueTitle({ client: client as unknown as DocsClient, docId: DOC, contextId: CTX });
+      const bound = useFugueTitle({ client: docsOver(client), docId: DOC, contextId: CTX });
       return createElement('input', { ref: bound.inputRef, value: bound.title, onChange: bound.onChange });
     };
     render(createElement(Field));

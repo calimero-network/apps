@@ -1,106 +1,127 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Navigate, useLocation, useNavigate } from "react-router-dom";
+import { appInviteTeams, appOnlyInviteNote, otherOrgs, type OtherOrg } from "@calimero-apps/connect";
+import { CreateWorkspaceDialog, InviteDialog } from "@calimero-network/mero-react";
+import { ConnectExistingOrg, reviewRelease, useResolvedSource } from "@calimero-apps/passkey";
+import { lastUsedName } from "@calimero-apps/names";
+import { messageOf, PACKAGE } from "../../api/calendar";
+import { StayedInApp } from "../../api/consent";
+import { useSignedIn } from "../../api/sessionContext";
 import {
-  describeInviteFailure,
-  InviteStatusBanner,
-  redeemInvitation,
-  useInviteRedemption,
-} from "@calimero-apps/invite";
-import { markNamespaceJustJoined } from "@calimero-apps/join-sync";
-import { useMero } from "@calimero-network/mero-react";
-import type { SignedGroupOpenInvitation } from "@calimero-network/mero-js";
-import { listNamespaces } from "../../api/admin";
-import { useEnsureAppId } from "../../hooks/useEnsureAppId";
+  CONNECTED_CALENDAR_NAME,
+  createCalendar,
+  deleteTeam as deleteOrgTeam,
+  finishTeam,
+  inviteLinkBase,
+  leaveTeam as leaveOrgTeam,
+  leaveTeamOrg,
+  PRODUCT_NAME,
+  listTeams,
+  ownsTeam,
+  setMyTeamName,
+  type Team,
+} from "../../api/teams";
 import CalendarLogo from "../../components/common/logo/CalendarLogo";
+import { InstallAppIconButton } from "@calimero-apps/install";
 import ThemeToggle from "../../components/common/theme-toggle/ThemeToggle";
 import LogoutButton from "../../components/common/logout-button/LogoutButton";
 import { useToast } from "../../contexts/ToastContext";
-import { extractErrorMessage } from "../../utils/errorMessage";
+import { setStoredTeamName, teamLabel } from "../../utils/teamName";
 import {
-  decodeInvitationObject,
-  encodeInvitationObject,
-  invitationLink,
-  invitationTokenFrom,
-} from "../../utils/invitation";
-import {
-  getStoredTeamName,
-  setStoredTeamName,
-  teamLabel,
-} from "../../utils/teamName";
-import type { Team } from "../../types/workspace";
+  forgetTeam,
+  pickRemembered,
+  readLastVisit,
+  shouldResume,
+} from "../../utils/lastVisit";
+import { visibleInterval } from "../../utils/visibleInterval";
 import styles from "./teams.module.scss";
 
-type NamespaceRaw = {
-  namespaceId?: string;
-  groupId?: string;
-  id?: string;
-  alias?: string;
-  name?: string;
+const CREATE_LABELS = {
+  title: "New team",
+  subtitle: "Name your team. Its members share its calendars.",
+  nameLabel: "Team name",
+  namePlaceholder: "e.g. Design",
+  selfLabel: "Your name in this team",
+  selfPlaceholder: "e.g. Ada",
 };
 
+const INVITE_LABELS = {
+  noun: "team",
+  title: "Invite to this team",
+  subtitle: "Choose what the people you invite can do in this team.",
+};
+
+/**
+ * The teams this account is in: Calimero organizations (v1: namespaces of
+ * this app). Orgs are the platform's teams, so one made in another Calimero
+ * 1.0 app is listed too and can hold calendars.
+ */
 export default function TeamsPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { showToast } = useToast();
-  // `admin`, NOT `mero.admin`. `mero` is the raw client, and on a delegated
-  // (account) session its transport is the relay: `mero.admin.createNamespace`
-  // is `POST {relay}/admin-api/namespaces` under the account's bearer token,
-  // which carries no `namespace:manage` — a 403. `admin` is the session-aware
-  // one: the node's own client on a node login, and on an account the account
-  // admin, which founds through the relay, signs invitations as the account
-  // and redeems them through the admitter's route.
-  const { admin, isDelegated } = useMero();
+  const { client, accountId, source, passkey, after, targetKey } = useSignedIn();
   const [teams, setTeams] = useState<Team[]>([]);
   const [loading, setLoading] = useState(true);
-  const [creating, setCreating] = useState(false);
-  const [newName, setNewName] = useState("");
+  // The cluster has answered the list (empty or not). A failed read has not, and
+  // must not forget a team it simply could not see.
+  const [listed, setListed] = useState(false);
+  const [showCreate, setShowCreate] = useState(false);
+  const { source: release, pending: releasePending } = useResolvedSource(client, accountId, source);
   const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
-  const [joinCode, setJoinCode] = useState("");
-  const [joining, setJoining] = useState(false);
-  const [joinError, setJoinError] = useState("");
-  const [inviteFor, setInviteFor] = useState<{ id: string; code: string } | null>(
-    null,
-  );
+  const [inviteFor, setInviteFor] = useState<{ org: string; teams: string[]; appOnly: boolean } | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  // Mounted once a team exists, so a full-page approval finishes here on return.
+  const inviteOrg = inviteFor?.org ?? teams[0]?.groupId;
 
-  // Mero Calendar's own application id (see hooks/useEnsureAppId).
-  const ensureAppId = useEnsureAppId();
-
-  /** The session-aware admin, or a clear refusal before anything is sent. */
-  const requireAdmin = useCallback(() => {
-    if (!admin) throw new Error("Not connected.");
-    return admin;
-  }, [admin]);
+  const loadTeams = useCallback(async () => {
+    try {
+      setTeams(await listTeams(client, source));
+      setListed(true);
+    } catch {
+      /* the last answer stays; the next poll, or coming back to the tab, tries again */
+    } finally {
+      setLoading(false);
+      after();
+    }
+  }, [client, source, after]);
 
   useEffect(() => {
-    if (!admin) return;
-    let cancelled = false;
-    async function loadTeams() {
-      const appId = await ensureAppId();
-      listNamespaces(requireAdmin(), appId)
-        .then((items) => {
-          if (cancelled) return;
-          const arr = Array.isArray(items) ? items : [];
-          setTeams(
-            arr.map((n) => ({
-              groupId: n.namespaceId ?? n.groupId ?? n.id ?? "",
-              name: n.alias ?? n.name ?? "",
-            })),
-          );
-        })
-        .catch(() => {
-          if (!cancelled) setTeams([]);
-        })
-        .finally(() => {
-          if (!cancelled) setLoading(false);
-        });
-    }
-    loadTeams();
-    const id = setInterval(loadTeams, 30_000);
-    return () => {
-      cancelled = true;
-      clearInterval(id);
-    };
-  }, [admin, ensureAppId, requireAdmin]);
+    void loadTeams();
+    return visibleInterval(() => void loadTeams(), 30_000);
+  }, [loadTeams]);
+
+  // Resume the team open last (utils/lastVisit) when this is the default
+  // landing, not a visit you chose, and the cluster still lists it. Anything
+  // else settles here: a remembered team no longer listed is forgotten, and
+  // the entry is replaced so Back or a reload to it is a plain visit to the list.
+  const resume = shouldResume(location);
+  const remembered = readLastVisit(targetKey).team;
+  const resumeTo =
+    resume && listed
+      ? pickRemembered(
+          teams.map((t) => t.groupId),
+          remembered,
+        )
+      : null;
+  useEffect(() => {
+    if (!resume || loading || resumeTo) return;
+    if (listed && remembered) forgetTeam(targetKey, remembered);
+    navigate(location.pathname + location.search, {
+      replace: true,
+      state: null,
+    });
+  }, [
+    resume,
+    loading,
+    listed,
+    resumeTo,
+    remembered,
+    targetKey,
+    navigate,
+    location.pathname,
+    location.search,
+  ]);
 
   // Close dropdown on outside click
   useEffect(() => {
@@ -113,221 +134,115 @@ export default function TeamsPage() {
     return () => document.removeEventListener("mousedown", onOutside);
   }, []);
 
-  async function createTeam() {
-    const name = newName.trim();
-    if (!name) return;
-    setCreating(true);
+  // "Connect to an existing organization": this app goes into an org the
+  // account has for another app only on this explicit choice.
+  const loadOtherOrgs = useCallback(async () => {
     try {
-      // Body is EXACTLY `applicationId` + `name`: `CreateNamespaceApiRequest`
-      // is `deny_unknown_fields`, so an extra key is a 400 for the whole
-      // create. On an account the same call founds through the relay with the
-      // provider's package, and comes back with `haEnabled`/`haError` on top.
-      const data = (await requireAdmin().createNamespace({
-        applicationId: await ensureAppId(),
-        name,
-      })) as {
-        namespaceId?: string;
-        groupId?: string;
-        id?: string;
-        haEnabled?: boolean;
-        haError?: string;
-      };
-      const id = data.namespaceId ?? data.groupId ?? data.id ?? "";
-      if (id) setStoredTeamName(id, name);
-      setTeams((prev) => [...prev, { groupId: id, name }]);
-      setNewName("");
-      // The team exists either way; only hosting was refused. Said now, where
-      // it can be acted on, rather than at the first invite, where it would
-      // read as a broken link.
-      if (data.haError) {
-        showToast(
-          `Team created, but invitations will not work yet: ${data.haError}.`,
-        );
-      }
-    } catch (err) {
-      showToast(extractErrorMessage(err, "Could not create team."));
+      return await otherOrgs(client, source);
     } finally {
-      setCreating(false);
+      after();
+    }
+  }, [client, source, after]);
+  const connectOrg = useCallback(
+    async (org: OtherOrg) => {
+      try {
+        await createCalendar(client, source, org.orgId, CONNECTED_CALENDAR_NAME, passkey);
+      } finally {
+        after();
+      }
+      setStoredTeamName(org.orgId, org.name);
+      navigate(`/teams/${org.orgId}`);
+    },
+    [client, source, passkey, after, navigate],
+  );
+
+  async function teamCreated({ orgId, name, selfName }: { orgId: string; name: string; selfName: string }) {
+    setShowCreate(false);
+    try {
+      const { groupId, warning } = await finishTeam(client, orgId, passkey, source);
+      setStoredTeamName(groupId, name);
+      // Best effort: the team exists either way, and a calendar in it asks
+      // once when the name is missing.
+      await setMyTeamName(client, groupId, accountId, selfName).catch(() => {});
+      setTeams((prev) => [...prev, { groupId, name, role: "owner" }]);
+      if (warning) showToast(warning);
+    } catch (err) {
+      showToast(`Could not set up the team: ${messageOf(err)}`);
+    } finally {
+      after();
     }
   }
 
-  /** Node-only: the account admin refuses it, so the control is hidden there. */
+  /** The team's owner deletes it (a passkey step-up, on the node's consent page from the app's own address), with its calendars. */
   async function deleteTeam(teamId: string) {
     setMenuOpenId(null);
     try {
-      await requireAdmin().deleteNamespace(teamId);
-    } catch {
-      /* best-effort */
+      await deleteOrgTeam(client, teamId, passkey);
+    } catch (err) {
+      if (!(err instanceof StayedInApp)) showToast(`Could not delete team: ${messageOf(err)}`);
+      return;
+    } finally {
+      after();
     }
     setTeams((prev) => prev.filter((t) => t.groupId !== teamId));
+    forgetTeam(targetKey, teamId);
   }
-
-  /** Read a raw invitation token into the parts the join needs. */
-  const parseInvitation = useCallback((raw: string) => {
-    const invObj = decodeInvitationObject<Record<string, unknown>>(raw);
-    const outer = (invObj.invitation as Record<string, unknown>) ?? invObj;
-    const inner = (outer?.invitation as Record<string, unknown>) ?? outer;
-    const rawGroupId =
-      inner?.group_id ?? inner?.groupId ?? outer?.group_id ?? outer?.groupId;
-    const namespaceId = Array.isArray(rawGroupId)
-      ? (rawGroupId as number[])
-          .map((b) => b.toString(16).padStart(2, "0"))
-          .join("")
-      : String(rawGroupId ?? "");
-    if (!namespaceId) return null;
-
-    const teamName =
-      typeof invObj.__teamName === "string" ? invObj.__teamName.trim() : "";
-    if (teamName) setStoredTeamName(namespaceId, teamName);
-
-    return { namespaceId, invitation: outer, teamName: teamName || undefined };
-  }, []);
-
-  /** The two calls @calimero-apps/invite needs from this app. */
-  const redeemer = useMemo(
-    () => ({
-      // Through `admin`: on an account, `joinNamespace` redeems the invitation
-      // via the admitter's unauthenticated route and moves the session onto
-      // that relay. `join` has to THROW on refusal — the redeemer reads the
-      // outcome off the error — so no catch here.
-      join: async (namespaceId: string, invitation: unknown) => {
-        await requireAdmin().joinNamespace(namespaceId, {
-          invitation: invitation as SignedGroupOpenInvitation,
-        });
-      },
-      memberships: async () => {
-        const items = await listNamespaces(requireAdmin(), await ensureAppId());
-        return (Array.isArray(items) ? items : []).map(
-          (n: NamespaceRaw) => n.namespaceId ?? n.groupId ?? n.id ?? "",
-        );
-      },
-    }),
-    [ensureAppId, requireAdmin],
-  );
-
-  const refreshTeams = useCallback(async () => {
-    const items = await listNamespaces(requireAdmin(), await ensureAppId()).catch(
-      () => null,
-    );
-    if (!Array.isArray(items)) return;
-    setTeams(
-      items.map((n: NamespaceRaw) => ({
-        groupId: n.namespaceId ?? n.groupId ?? n.id ?? "",
-        name: (n.alias ?? n.name ?? "").trim(),
-      })),
-    );
-  }, [ensureAppId, requireAdmin]);
-
-  // ── An invitation link opened this app ──────────────────────────────────────
-  //
-  // Capture, redemption and the attempt cap all live in @calimero-apps/invite;
-  // this page supplies the codec and the two calls, and renders the result.
-  const invite = useInviteRedemption({
-    parse: parseInvitation,
-    redeemer,
-    onJoined: (namespaceId) => {
-      setJoinCode("");
-      void refreshTeams();
-      navigate(`/teams/${namespaceId}`);
-    },
-  });
-
-  // Keep the manual field in step, so a link that could not be joined
-  // automatically is one click away rather than lost.
-  useEffect(() => {
-    if (invite.token) setJoinCode(invite.token);
-  }, [invite.token]);
-
-  /** The manual "paste a code and press Join" path. */
-  async function joinTeam(codeOverride?: string): Promise<boolean> {
-    const raw = invitationTokenFrom(codeOverride ?? joinCode);
-    if (!raw) return false;
-    setJoining(true);
-    setJoinError("");
-    try {
-      const parsed = parseInvitation(raw);
-      if (!parsed) throw new Error("no namespace id in invitation");
-
-      const outcome = await redeemInvitation(parsed, redeemer);
-      if (outcome.status === "failed") {
-        throw new Error(
-          describeInviteFailure(outcome.reason, "team") ?? outcome.message,
-        );
-      }
-
-      markNamespaceJustJoined(outcome.namespaceId);
-      await refreshTeams();
-      setJoinCode("");
-      showToast(
-        outcome.status === "already-member"
-          ? "You are already in this team."
-          : "Joined team. Syncing calendar…",
-        "success",
-      );
-      return true;
-    } catch (err) {
-      const msg = extractErrorMessage(
-        err,
-        "Could not join. Check the invitation code.",
-      );
-      setJoinError(msg);
-      showToast(msg);
-      return false;
-    } finally {
-      setJoining(false);
-    }
-  }
-
 
   /**
-   * Open a team by showing its calendars, not by guessing one.
-   *
-   * This used to walk the team's subgroups, take `contexts[0]`, and create a
-   * context when it found none — so a team with two calendars could only ever
-   * open the first, and a mistakenly created one had nowhere to be deleted
-   * from. Navigation is now unconditional and the picker owns both.
+   * Anyone else leaves it (a passkey step-up). In an org that keeps its apps
+   * apart that is Hyperfeed Calendar only; when it was the last app there, the
+   * organization itself is offered too.
    */
+  async function leaveTeam(teamId: string) {
+    setMenuOpenId(null);
+    try {
+      const left = await leaveOrgTeam(client, teamId, source, passkey, accountId);
+      if (
+        left.left === "app" &&
+        left.lastApp &&
+        window.confirm(`${PRODUCT_NAME} was your last app in this organization. Leave the organization too?`)
+      ) {
+        await leaveTeamOrg(client, teamId, passkey, accountId);
+      }
+    } catch (err) {
+      if (!(err instanceof StayedInApp)) showToast(`Could not leave team: ${messageOf(err)}`);
+      return;
+    } finally {
+      after();
+    }
+    setTeams((prev) => prev.filter((t) => t.groupId !== teamId));
+    forgetTeam(targetKey, teamId);
+  }
+
+  /** Open a team by showing its calendars. */
   function openTeam(teamId: string) {
     setMenuOpenId(null);
     navigate(`/teams/${teamId}`);
   }
 
-  async function generateInvite(teamId: string) {
+  async function inviteTo(org: string) {
     setMenuOpenId(null);
     try {
-      // `{ invitation, groupName? }` — the same envelope the node route
-      // returned, so the code a node mints and the one an account mints decode
-      // identically in `parseInvitation`. On an account the invitation is
-      // signed by the account itself.
-      const data = (await requireAdmin().createNamespaceInvitation(
-        teamId,
-      )) as unknown as Record<string, unknown>;
-      const teamName = getStoredTeamName(teamId);
-      const payload = teamName ? { ...data, __teamName: teamName } : data;
-      const code = encodeInvitationObject(payload);
-      setInviteFor({ id: teamId, code });
+      setInviteFor({ org, ...(await appInviteTeams(client, org, source)) });
     } catch (err) {
-      showToast(
-        extractErrorMessage(err, "Failed to generate invitation."),
-      );
+      showToast(`Failed to generate invitation: ${messageOf(err)}`);
     }
   }
 
-  async function copyInvite() {
-    if (!inviteFor) return;
-    // Share the canonical link, not the bare token: it opens the desktop app
-    // where installed and the web build otherwise.
-    await navigator.clipboard.writeText(invitationLink(inviteFor.code));
-    showToast("Invitation link copied to clipboard.", "success");
+  if (resumeTo) {
+    return (
+      <Navigate to={`/teams/${resumeTo}`} replace state={{ resume: true }} />
+    );
   }
 
   return (
     <div className={styles.root}>
       <header className={styles.header}>
         <span className={styles.logo}>
-          <CalendarLogo size={24} color="var(--accent)" /> Mero Calendar
+          <CalendarLogo size={24} color="var(--accent)" /> Hyperfeed Calendar
         </span>
         <div className={styles.headerRight}>
+          <InstallAppIconButton className="mc-theme-toggle" />
           <ThemeToggle />
           <LogoutButton />
         </div>
@@ -336,41 +251,48 @@ export default function TeamsPage() {
       <main className={styles.main}>
         <h1 className={styles.title}>Your Teams</h1>
 
-        {/* Following an invite link used to land here with nothing on screen
-            for as long as the join took. */}
-        <InviteStatusBanner
-          state={invite.state}
-          noun="team"
-          onRetry={invite.retry}
-          onDismiss={invite.dismiss}
-          style={{ marginBottom: "1rem" }}
-        />
         <p className={styles.subtitle}>Teams are shared calendars.</p>
 
         <div className={styles.createRow}>
-          <input
-            className={`mc-input ${styles.createInput}`}
-            placeholder="New team name…"
-            value={newName}
-            onChange={(e) => setNewName(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && createTeam()}
-            data-testid="new-team-input"
-          />
           <button
             className="mc-btn mc-btn--primary"
-            onClick={createTeam}
-            disabled={creating || !newName.trim()}
+            onClick={() => setShowCreate(true)}
             data-testid="create-team-btn"
           >
-            {creating ? "Creating…" : "Create team"}
+            New team
           </button>
         </div>
+        <CreateWorkspaceDialog
+          client={client}
+          passkey={passkey()}
+          release={releasePending ? null : (reviewRelease(release) ?? { package: PACKAGE })}
+          defaultSelfName={lastUsedName()}
+          open={showCreate}
+          onClose={() => setShowCreate(false)}
+          onCreated={teamCreated}
+          labels={CREATE_LABELS}
+        />
+        {inviteOrg && (
+          <InviteDialog
+            client={client}
+            passkey={passkey()}
+            open={inviteFor !== null}
+            onClose={() => setInviteFor(null)}
+            org={inviteOrg}
+            teams={inviteFor?.teams}
+            appName={PRODUCT_NAME}
+            labels={inviteFor?.appOnly ? { ...INVITE_LABELS, note: appOnlyInviteNote(PRODUCT_NAME) } : INVITE_LABELS}
+            linkBase={inviteFor ? inviteLinkBase(inviteFor.org, { href: new URL(appRoot(), window.location.origin).href }) : undefined}
+          />
+        )}
+        <ConnectExistingOrg appName="Hyperfeed Calendar" load={loadOtherOrgs} onConnect={connectOrg} />
 
         {loading ? (
           <p className={styles.empty}>Loading…</p>
         ) : teams.length === 0 ? (
           <p className={styles.empty} data-testid="empty-teams">
-            No teams yet. Create one above.
+            No teams yet. Create one above, or open an invitation link someone
+            sent you.
           </p>
         ) : (
           <div className={styles.grid}>
@@ -414,14 +336,12 @@ export default function TeamsPage() {
                     </button>
                     <button
                       className={styles.dropdownItem}
-                      onClick={() => generateInvite(t.groupId)}
+                      onClick={() => void inviteTo(t.groupId)}
                     >
                       Invite
                     </button>
-                    {/* Deleting a namespace is a node's own operation; the
-                        account admin refuses it by name, so an account is
-                        not offered it. */}
-                    {!isDelegated && (
+                    {/* The owner deletes, anyone else leaves. */}
+                    {ownsTeam(t.role) && (
                       <button
                         className={`${styles.dropdownItem} ${styles.dropdownDanger}`}
                         onClick={() => deleteTeam(t.groupId)}
@@ -430,26 +350,15 @@ export default function TeamsPage() {
                         Delete
                       </button>
                     )}
-                  </div>
-                )}
-                {inviteFor?.id === t.groupId && (
-                  <div className={styles.inviteBox}>
-                    <code className={styles.inviteCode} title={inviteFor.code}>
-                      {inviteFor.code.slice(0, 18)}…{inviteFor.code.slice(-8)}
-                    </code>
-                    <button
-                      className="mc-btn"
-                      onClick={copyInvite}
-                      data-testid="copy-invite"
-                    >
-                      Copy
-                    </button>
-                    <button
-                      className="mc-btn mc-btn--ghost"
-                      onClick={() => setInviteFor(null)}
-                    >
-                      ✕
-                    </button>
+                    {!ownsTeam(t.role) && (
+                      <button
+                        className={`${styles.dropdownItem} ${styles.dropdownDanger}`}
+                        onClick={() => leaveTeam(t.groupId)}
+                        data-testid={`leave-team-${t.groupId}`}
+                      >
+                        Leave
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
@@ -457,29 +366,14 @@ export default function TeamsPage() {
           </div>
         )}
 
-        <div className={styles.joinSection}>
-          <p className={styles.joinLabel}>Got an invitation? Join a team.</p>
-          <div className={styles.joinRow}>
-            <input
-              className={`mc-input ${styles.createInput}`}
-              placeholder="Paste invitation code…"
-              value={joinCode}
-              onChange={(e) => setJoinCode(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter") void joinTeam(); }}
-              data-testid="join-code-input"
-            />
-            <button
-              className="mc-btn"
-              onClick={() => void joinTeam()}
-              disabled={joining || !joinCode.trim()}
-              data-testid="join-team-btn"
-            >
-              {joining ? "Joining…" : "Join"}
-            </button>
-          </div>
-          {joinError && <p className={styles.joinError}>{joinError}</p>}
-        </div>
       </main>
     </div>
   );
+}
+
+/** Where this frontend's routes start: the page's path up to `/teams`. */
+function appRoot(): string {
+  const { pathname } = window.location;
+  const at = pathname.indexOf("/teams");
+  return at >= 0 ? pathname.slice(0, at) || "/" : "/";
 }

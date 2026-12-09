@@ -1,3 +1,5 @@
+import { placeholderName, useTeamRecordName } from "../api/names";
+
 // Human names for teams (namespaces) aren't always available from the server on
 // the node that *joined* a team — the namespace metadata may not have synced yet,
 // so the team would otherwise render as a raw ID. We cache the name locally:
@@ -33,4 +35,19 @@ export function teamLabel(groupId: string, serverName?: string): string {
   const cached = getStoredTeamName(groupId);
   if (cached) return cached;
   return `Team ${groupId.slice(0, 6)}`;
+}
+
+/**
+ * A team's name for rendering: the organization's own record first, so a deep
+ * link or a new device shows the name rather than `Team fb884a`, then the
+ * listing, then this browser's cache.
+ */
+export function useTeamName(groupId: string | undefined, listedName?: string): string {
+  const recorded = useTeamRecordName(groupId);
+  return (
+    recorded.trim() ||
+    listedName?.trim() ||
+    (groupId ? getStoredTeamName(groupId) : "") ||
+    (groupId ? placeholderName("Team", groupId) : "Team")
+  );
 }

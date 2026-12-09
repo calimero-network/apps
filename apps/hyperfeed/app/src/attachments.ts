@@ -1,4 +1,4 @@
-import type { Attachment } from "./generated/HyperfeedClient";
+import type { Attachment } from "./hyperfeedTypes";
 
 /**
  * Images on a message to your agent: the contract's limits, checked here first
@@ -10,7 +10,7 @@ export const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"
 export const MAX_ATTACHMENTS = 4;
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 
-/** Where an image's bytes live: a blob on your node, announced to the feed's context. */
+/** Where an image's bytes live: a file of the feed's app (`image` sends it, `imageBytes` reads it). */
 export interface BlobStore {
   upload(data: Blob): Promise<{ blobId: string; size: number }>;
   read(blobId: string): Promise<Blob>;

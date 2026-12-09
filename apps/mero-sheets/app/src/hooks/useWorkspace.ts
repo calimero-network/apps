@@ -1,52 +1,45 @@
 /**
- * useWorkspace — the Calimero workspace and the spreadsheets inside it.
+ * useWorkspace — the workspace (an organization) and the spreadsheets inside it
+ * (instances of this app in that organization).
  *
- * Model:
- *  - The app installs as a Calimero application. One NAMESPACE per node holds
- *    this app's spreadsheets; each SPREADSHEET is one context bound to the
- *    namespace root. There are no subgroups, so one membership covers
- *    everything — which is what an invitation grants and what the UI says.
- *  - `contextId` is the open spreadsheet (null = show the picker).
- *  - When launched from the desktop app (SSO), `useMero()` carries a `contextId`
- *    and `contextIdentity` from the auth callback — open that directly.
- *
- * ── What changed here, and why ──────────────────────────────────────────────
- *
- * 1. The application id is resolved FROM THE NODE by package, not taken from
- *    the session or a baked env var. See `lib/appId` — both of the old sources
- *    describe how you arrived, not which app you are.
- * 2. Spreadsheet names come from the node, not from a `localStorage` map keyed
- *    by context id. That map was per-browser: the creator saw "Q3 Budget" and
- *    every person they invited saw "Workspace 1", because the name had never
- *    been sent anywhere.
- * 3. Opening a spreadsheet JOINS its context when this node holds no identity
- *    in it. Waiting for auto-follow — which only carries identities into
- *    contexts created after you joined — is why an invited collaborator could
- *    sit on "Opening workspace…" indefinitely with nothing logged.
- * 4. Invitations are minted and redeemed through `lib/workspaces` + the shared
- *    link/codec modules, so the paste path and the link path cannot drift.
+ * Model on Calimero 1.0 (see `lib/workspaces` for the v1 mapping):
+ *  - The workspace is one org this account is in: the one an invitation just
+ *    joined, else the one open before a reload, else the first org holding a
+ *    spreadsheet, else the first org. None until the first spreadsheet is
+ *    created, which creates it.
+ *  - `contextId` is the open spreadsheet's app instance id (null = the picker).
+ *    Every member of the org reaches every instance in it, so opening one is
+ *    immediate: there is no identity to resolve and nothing to sync first.
+ *  - A reload reopens the spreadsheet you had open, once the cluster confirms
+ *    you still reach it (see `lib/lastWorkspace`).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { otherOrgs, targetKey, type OtherOrg } from '@calimero-apps/connect';
+import { useInstanceRelease } from '@calimero-apps/passkey';
+import { describeError } from '../utils/errors';
+import { APP_DISPLAY_NAME } from '../config';
+import { useSignedIn } from '../sessionContext';
 import {
-  useMero,
-  useNamespacesForApplication,
-  useGroupContexts,
-} from '@calimero-network/mero-react';
-import { APP_DISPLAY_NAME, PRIMARY_SERVICE } from '../config';
-import { useApplicationId } from './useApplicationId';
-import { decodeInvite } from '../lib/inviteCodec';
-import {
-  acceptInvite,
   createSpreadsheet,
-  enterSpreadsheet,
-  ensureNamespace,
-  listSpreadsheets,
-  mintInvite,
+  finishWorkspace,
+  publishWorkspaceName,
+  listInstances,
+  listOrgs,
   namespaceLabel,
   spreadsheetFallbackLabel,
-  type SpreadsheetRow,
+  spreadsheetsIn,
+  type AcceptedInvite,
+  type WorkspaceOrg,
 } from '../lib/workspaces';
-import { markNamespaceJustJoined, useJoinSync } from '@calimero-apps/join-sync';
+import {
+  forgetLastSpreadsheet,
+  forgetLastWorkspace,
+  pickNamespace,
+  pickResume,
+  readLastWorkspace,
+  rememberWorkspace,
+} from '../lib/lastWorkspace';
+import type { AppInfo } from '@calimero-network/mero-js';
 
 export interface Workspace {
   contextId: string;
@@ -57,331 +50,252 @@ export interface Workspace {
 
 export interface UseWorkspaceReturn {
   /** Every spreadsheet in the workspace — the list to pick from. */
-  /** A namespace joined this session whose spreadsheets have not arrived yet. */
-  isSyncing: boolean;
-  dismissSyncing: () => void;
   workspaces: Workspace[];
-  /** The namespace holding them, or null before one exists on this node. */
+  /** The workspace's org id, or null before one exists for this account. */
   namespaceId: string | null;
   /** Its human name. Never a bare id — see `namespaceLabel`. */
   namespaceName: string;
-  /** The open spreadsheet's context id — null when showing the picker. */
+  /** The caller's role in the workspace org (`owner`, `admin`, `member`, `guest`). */
+  orgRole: string | null;
+  /** The open spreadsheet's app instance id — null when showing the picker. */
   contextId: string | null;
-  /** Executor public key for the open context (the signer for RPC calls). */
-  executorPublicKey: string | null;
+  /** True while the cluster is read to decide whether to reopen the last spreadsheet. */
+  resuming: boolean;
   /** The open spreadsheet's name, as the picker knows it. */
   activeName: string;
-  /** True once the open context is resolved and we hold its executor identity. */
+  /** True once a spreadsheet is open. */
   ready: boolean;
   loading: boolean;
-  /**
-   * True once a press of "create" would do what it says: this app's id and its
-   * namespace (or the lack of one) are known, and no create is running. Unlike
-   * `loading` it does not flicker while the node is read, so a press is never
-   * dropped on a button that was on a frame ago.
-   */
+  /** True once a press of "create" would do what it says. */
   canCreate: boolean;
   /** What a multi-step operation is currently doing, for the UI to echo. */
   status: string | null;
   error: Error | null;
-  /** True when the node has answered and this app is not installed on it. */
-  notInstalled: boolean;
+  /** The workspace list failed: create stays off until a retry answers. */
+  namespacesFailed: boolean;
+  retryNamespaces: () => void;
   openWorkspace: (contextId: string) => void;
-  createWorkspace: (name: string) => Promise<void>;
+  /** No workspace holds a spreadsheet yet: the first one needs a workspace the node approves (the shared dialog). */
+  needsWorkspace: boolean;
+  /** Creates a spreadsheet in the workspace, or in `made`, a workspace the dialog just created. */
+  createWorkspace: (name: string, made?: { orgId: string; selfName: string }) => Promise<void>;
   /** The name a freshly-created spreadsheet should be initialised with. */
   pendingInitName: string | null;
   clearPendingInit: () => void;
   leaveWorkspace: () => void;
-  /** Mint a shareable invite code for this workspace. */
-  invite: (opts?: { contextId?: string | null; projectName?: string }) => Promise<string>;
-  inviteLoading: boolean;
-  /** Redeem an invitation link or code. */
-  join: (codeOrLink: string) => Promise<void>;
-  joinLoading: boolean;
-  /** Re-read namespaces and contexts from the node. */
+  /** Land a join the invitation prompt completed: re-read and open what the link named. */
+  landJoined: (landed: AcceptedInvite) => Promise<void>;
+  /** Re-read orgs and instances from the cluster. */
   refresh: () => Promise<void>;
+  /** The account's other orgs, where a spreadsheet may be added ("Connect to an existing organization"). */
+  loadOtherOrgs: () => Promise<OtherOrg[]>;
+  /** Create a spreadsheet (`name`, else "Untitled spreadsheet") in `org` and open it. Throws on failure. */
+  connectWorkspace: (org: OtherOrg, name?: string) => Promise<void>;
 }
 
+/** The name of a spreadsheet created by connecting an org without one typed. */
+export const CONNECTED_SPREADSHEET_NAME = 'Untitled spreadsheet';
+
 export function useWorkspace(): UseWorkspaceReturn {
-  const {
-    mero,
-    contextId: callbackContextId,
-    contextIdentity: callbackContextIdentity,
-  } = useMero();
-  const { appId: applicationId, resolving: appIdResolving, notInstalled } =
-    useApplicationId();
+  const { client, accountId, target, source, passkey, after } = useSignedIn();
+  // Remembered per cluster and per account.
+  const memoryKey = `${targetKey(target)}:${accountId}`;
+  const remembered = useMemo(() => readLastWorkspace(memoryKey), [memoryKey]);
 
-  const {
-    namespaces,
-    loading: nsLoading,
-    refetch: refetchNamespaces,
-  } = useNamespacesForApplication(applicationId || null);
-
-  // The app's namespace (first one bound to this application). null on first run.
-  const namespace = namespaces[0] ?? null;
-  const namespaceId = namespace?.namespaceId ?? null;
-  const namespaceName = namespace
-    ? namespaceLabel(namespace, APP_DISPLAY_NAME)
-    : APP_DISPLAY_NAME;
-
-  const {
-    contexts: nsContexts,
-    loading: ctxLoading,
-    refetch: refetchContexts,
-  } = useGroupContexts(namespaceId);
-
-  const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
-  /** The namespace whose spreadsheet list has been read at least once. */
-  const [listedForNs, setListedForNs] = useState<string | null>(null);
-  const [contextId, setContextId] = useState<string | null>(callbackContextId);
-  const [executorPublicKey, setExecutorPublicKey] = useState<string | null>(
-    callbackContextIdentity,
-  );
+  const [orgs, setOrgs] = useState<WorkspaceOrg[]>([]);
+  const [instances, setInstances] = useState<AppInfo[]>([]);
+  const [listed, setListed] = useState(false);
+  const [listing, setListing] = useState(false);
+  const [listError, setListError] = useState<Error | null>(null);
+  const [joinedNsId, setJoinedNsId] = useState<string | null>(null);
+  const [contextId, setContextId] = useState<string | null>(null);
+  // A spreadsheet is an app instance, served the frontend of the release it runs.
+  useInstanceRelease(client, contextId);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<Error | null>(null);
   const [pendingInitName, setPendingInitName] = useState<string | null>(null);
-  const [inviteLoading, setInviteLoading] = useState(false);
-  const [joinLoading, setJoinLoading] = useState(false);
-
-  // Desktop SSO: the auth callback pins a specific context — open it directly.
-  useEffect(() => {
-    if (callbackContextId) {
-      setContextId(callbackContextId);
-      if (callbackContextIdentity) setExecutorPublicKey(callbackContextIdentity);
-    }
-  }, [callbackContextId, callbackContextIdentity]);
-
-  // Resolve the spreadsheet names from the node whenever the context list moves.
-  //
-  // A separate effect rather than a `useMemo` because it is asynchronous: the
-  // names live in replicated metadata records, one read per context. Keyed on
-  // the context ids so it does not re-run on every unrelated render.
-  const contextKey = nsContexts.map((c) => c.contextId).join(',');
-  useEffect(() => {
-    if (!mero || !namespaceId) {
-      setWorkspaces([]);
-      return;
-    }
-    let cancelled = false;
-    void listSpreadsheets(mero.admin, namespaceId, nsContexts).then(
-      (rows: SpreadsheetRow[]) => {
-        if (cancelled) return;
-        setWorkspaces(rows);
-        // Settled means "a real read came back", including an empty one — a
-        // workspace with no spreadsheets yet is an answer, not a pending state.
-        setListedForNs(namespaceId);
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mero, namespaceId, contextKey]);
-
-  // Get an executor identity in the open context — joining it when this node
-  // holds none, which is ALWAYS the case for a spreadsheet you were invited to.
-  useEffect(() => {
-    if (!mero || !contextId || executorPublicKey) return;
-    let cancelled = false;
-    void (async () => {
-      try {
-        const identity = await enterSpreadsheet(mero.admin, contextId, (s) => {
-          if (!cancelled) setStatus(s);
-        });
-        if (!cancelled) {
-          setExecutorPublicKey(identity);
-          setStatus(null);
-        }
-      } catch (err) {
-        if (!cancelled) {
-          setError(err instanceof Error ? err : new Error(String(err)));
-          setStatus(null);
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [mero, contextId, executorPublicKey]);
+  const [resumeSettled, setResumeSettled] = useState(() => !readLastWorkspace(memoryKey).contextId);
 
   const refresh = useCallback(async () => {
-    await Promise.all([refetchNamespaces(), refetchContexts()]);
-  }, [refetchNamespaces, refetchContexts]);
+    setListing(true);
+    try {
+      const [o, apps] = await Promise.all([listOrgs(client), listInstances(client, source)]);
+      setOrgs(o);
+      setInstances(apps);
+      setListError(null);
+      setListed(true);
+    } catch (e) {
+      setListError(e instanceof Error ? e : new Error(describeError(e)));
+    } finally {
+      setListing(false);
+      after();
+    }
+  }, [client, source, after]);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  // The workspace: the one just joined, else the one open last, else the first
+  // org holding a spreadsheet. Never an org that holds none (one made for
+  // another app): with no workspace, creating a spreadsheet creates one, and
+  // another org is used only when chosen under "Connect to an existing
+  // organization" (or an invite just joined it).
+  const withSheets = orgs.filter((o) => instances.some((a) => a.org === o.orgId)).map((o) => o.orgId);
+  const joinedListed = joinedNsId && orgs.some((o) => o.orgId === joinedNsId) && !withSheets.includes(joinedNsId);
+  const pickedNsId = pickNamespace(
+    joinedListed ? [...withSheets, joinedNsId] : withSheets,
+    joinedNsId,
+    remembered.namespaceId,
+  );
+  const org = orgs.find((o) => o.orgId === pickedNsId) ?? null;
+  const namespaceId = org?.orgId ?? null;
+  const namespaceName = org ? namespaceLabel({ namespaceId: org.orgId, name: org.name }, APP_DISPLAY_NAME) : APP_DISPLAY_NAME;
+  const workspaces = useMemo(() => (namespaceId ? spreadsheetsIn(instances, namespaceId) : []), [instances, namespaceId]);
 
   const openWorkspace = useCallback((id: string) => {
     setError(null);
-    setExecutorPublicKey(null); // force identity re-resolution for the new context
     setContextId(id);
   }, []);
 
   const leaveWorkspace = useCallback(() => {
+    forgetLastSpreadsheet(memoryKey);
+    setResumeSettled(true);
     setContextId(null);
-    setExecutorPublicKey(null);
     setPendingInitName(null);
     setStatus(null);
     setError(null);
-  }, []);
+  }, [memoryKey]);
 
   const clearPendingInit = useCallback(() => setPendingInitName(null), []);
 
-  // Whether this app's namespaces have been read for the current app id.
-  //
-  // `loading` alone cannot say: mero-react's resource hooks report themselves
-  // in flight only from the render AFTER their inputs change, so between the
-  // app id resolving and the namespace read starting there is a render with
-  // nothing loading and no namespace. Gating "create" on `loading` turned the
-  // button on in that render and off again in the next (and once more between
-  // the namespace and the context reads), and a press in one of those frames
-  // hit a disabled button and was lost. A press in the very first one was
-  // worse: with no namespace known yet, create would have made a second one.
-  // So: settled means a read for this id was seen in flight and then ended.
-  const nsReadStartedFor = useRef<string | null>(null);
-  const [nsSettledFor, setNsSettledFor] = useState<string | null>(null);
-  useEffect(() => {
-    if (!applicationId) return;
-    if (nsLoading) nsReadStartedFor.current = applicationId;
-    else if (nsReadStartedFor.current === applicationId) setNsSettledFor(applicationId);
-  }, [applicationId, nsLoading]);
-  const namespaceKnown = !!applicationId && nsSettledFor === applicationId;
-
   const creatingRef = useRef(false);
   const createWorkspace = useCallback(
-    async (name: string) => {
-      if (!mero || !applicationId || !namespaceKnown || creatingRef.current) return;
+    async (name: string, made?: { orgId: string; selfName: string }) => {
+      if (!listed || listError || creatingRef.current || (!made && !namespaceId)) return;
       creatingRef.current = true;
       setBusy(true);
       setError(null);
       try {
-        const nsId = await ensureNamespace(
-          mero.admin,
-          {
-            applicationId,
-            existingNamespaceId: namespaceId,
-            // The namespace is what an invitation names, so it gets a readable
-            // name too — `createNamespace` has always taken one and this app
-            // never passed it, which is why every invite described itself with
-            // a 64-hex group id.
-            name: APP_DISPLAY_NAME,
-          },
-          setStatus,
-        );
-        const ctx = await createSpreadsheet(
-          mero.admin,
-          {
-            applicationId,
-            namespaceId: nsId,
-            name,
-            serviceName: PRIMARY_SERVICE.name,
-          },
-          setStatus,
-        );
-        setExecutorPublicKey(ctx.memberPublicKey);
-        setContextId(ctx.contextId);
+        const { orgId, warning } = made
+          ? await finishWorkspace(client, made.orgId, passkey, source, setStatus)
+          : { orgId: namespaceId as string, warning: null };
+        // Best effort: the name gate asks for it on entering if this fails.
+        if (made) await publishWorkspaceName(client, orgId, accountId, made.selfName).catch(() => {});
+        const appId = await createSpreadsheet(client, source, orgId, name, passkey, setStatus);
+        if (warning) setError(new Error(warning));
+        setJoinedNsId(orgId);
+        setContextId(appId);
         setPendingInitName(name); // AppPage runs init_project once ready
         await refresh();
       } catch (err) {
-        setError(err instanceof Error ? err : new Error(String(err)));
+        setError(err instanceof Error ? err : new Error(describeError(err)));
       } finally {
         creatingRef.current = false;
         setBusy(false);
         setStatus(null);
+        after();
       }
     },
-    [mero, applicationId, namespaceKnown, namespaceId, refresh],
+    [client, source, passkey, after, accountId, listed, listError, namespaceId, refresh],
+  );
+
+  const loadOtherOrgs = useCallback(async () => {
+    try {
+      return await otherOrgs(client, source);
+    } finally {
+      after();
+    }
+  }, [client, source, after]);
+
+  const connectWorkspace = useCallback(
+    async (target: OtherOrg, name?: string) => {
+      if (creatingRef.current) return;
+      creatingRef.current = true;
+      setBusy(true);
+      setError(null);
+      const title = name?.trim() || CONNECTED_SPREADSHEET_NAME;
+      try {
+        const appId = await createSpreadsheet(client, source, target.orgId, title, passkey, setStatus);
+        setJoinedNsId(target.orgId);
+        setContextId(appId);
+        setPendingInitName(title);
+        await refresh();
+      } finally {
+        creatingRef.current = false;
+        setBusy(false);
+        setStatus(null);
+        after();
+      }
+    },
+    [client, source, passkey, after, refresh],
   );
 
   const activeName = useMemo(() => {
     if (!contextId) return APP_DISPLAY_NAME;
     const row = workspaces.find((w) => w.contextId === contextId);
-    return row?.name ?? spreadsheetFallbackLabel(contextId);
-  }, [contextId, workspaces]);
+    if (row) return row.name;
+    const inst = instances.find((a) => a.appId === contextId);
+    return inst?.name?.trim() || spreadsheetFallbackLabel(contextId);
+  }, [contextId, workspaces, instances]);
 
-  const invite = useCallback(
-    async (opts?: { contextId?: string | null; projectName?: string }) => {
-      if (!mero) throw new Error('Not connected to a node.');
-      if (!namespaceId) {
-        throw new Error('No workspace yet — create a spreadsheet first.');
-      }
-      setInviteLoading(true);
-      try {
-        return await mintInvite(
-          mero.admin,
-          {
-            namespaceId,
-            namespaceName,
-            contextId: opts?.contextId ?? null,
-            projectName: opts?.projectName,
-          },
-          setStatus,
-        );
-      } finally {
-        setInviteLoading(false);
-        setStatus(null);
-      }
+  const landJoined = useCallback(
+    async (landed: AcceptedInvite) => {
+      if (landed.namespaceId) setJoinedNsId(landed.namespaceId);
+      await refresh();
+      if (landed.contextId) openWorkspace(landed.contextId);
     },
-    [mero, namespaceId, namespaceName],
+    [refresh, openWorkspace],
   );
 
-  const join = useCallback(
-    async (codeOrLink: string) => {
-      if (!mero) throw new Error('Not connected to a node.');
-      const payload = decodeInvite(codeOrLink);
-      if (!payload) {
-        throw new Error(
-          'That invitation could not be read. Paste the whole link you were sent.',
-        );
-      }
-      setJoinLoading(true);
-      setError(null);
-      try {
-        const landed = await acceptInvite(mero.admin, payload, setStatus);
-        // The join has returned; the workspace's own state has not arrived yet.
-        // Without this the joiner lands on an empty spreadsheet list that looks
-        // exactly like a workspace with nothing in it.
-        if (landed.namespaceId) markNamespaceJustJoined(landed.namespaceId);
-        await refresh();
-        // The code can name a spreadsheet to open. It is an unsigned hint, so
-        // the node still decides whether to admit us — `openWorkspace` goes
-        // through `enterSpreadsheet`, which asks.
-        if (landed.contextId) openWorkspace(landed.contextId);
-      } finally {
-        setJoinLoading(false);
-        setStatus(null);
-      }
-    },
-    [mero, refresh, openWorkspace],
-  );
+  // Reopen the spreadsheet open before the reload, once the cluster has
+  // answered and only if this account still reaches it.
+  useEffect(() => {
+    if (resumeSettled) return;
+    if (contextId) {
+      setResumeSettled(true);
+      return;
+    }
+    if (!listed) return;
+    setResumeSettled(true);
+    const target = pickResume(namespaceId, workspaces.map((w) => w.contextId), remembered);
+    if (target) openWorkspace(target);
+    else if (namespaceId === remembered.namespaceId) forgetLastSpreadsheet(memoryKey);
+    else forgetLastWorkspace(memoryKey);
+  }, [resumeSettled, contextId, listed, namespaceId, workspaces, remembered, openWorkspace, memoryKey]);
 
-  const { isSyncing, dismiss: dismissSyncing } = useJoinSync({
-    namespaceId,
-    settled: listedForNs === namespaceId,
-  });
+  // Remember what is open, paired with its workspace once that lists it.
+  useEffect(() => {
+    if (!contextId || !namespaceId) return;
+    if (!workspaces.some((w) => w.contextId === contextId)) return;
+    rememberWorkspace(memoryKey, namespaceId, contextId);
+  }, [memoryKey, namespaceId, contextId, workspaces]);
 
   return {
-    isSyncing,
-    dismissSyncing,
     workspaces,
     namespaceId,
     namespaceName,
+    orgRole: org?.role ?? null,
     contextId,
-    executorPublicKey,
+    resuming: !resumeSettled && !contextId,
     activeName,
-    ready: contextId !== null && executorPublicKey !== null,
-    loading: appIdResolving || nsLoading || ctxLoading || busy,
-    canCreate: namespaceKnown && !busy,
+    ready: contextId !== null,
+    loading: (listing && !listed) || busy,
+    needsWorkspace: namespaceId === null,
+    canCreate: listed && !listError && !busy,
     status,
     error,
-    notInstalled,
+    namespacesFailed: !!listError && !listing,
+    retryNamespaces: () => void refresh(),
     openWorkspace,
     createWorkspace,
     pendingInitName,
     clearPendingInit,
     leaveWorkspace,
-    invite,
-    inviteLoading,
-    join,
-    joinLoading,
+    landJoined,
     refresh,
+    loadOtherOrgs,
+    connectWorkspace,
   };
 }

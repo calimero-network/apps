@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { MemberView, UpdateView } from "../generated/StandupClient";
+import type { MemberView, UpdateView } from "../standup";
 import { avatarHue, displayName, initials, notYetPosted, shortAccount } from "./people";
 
 const A = "a".repeat(64);

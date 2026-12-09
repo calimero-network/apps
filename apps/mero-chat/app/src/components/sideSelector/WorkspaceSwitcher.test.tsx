@@ -7,14 +7,26 @@ const {
   mockGetGroupId,
   mockSetGroupId,
   mockClearStoredSession,
+  mockSetNamespaceReady,
   mockGetGroupMetadata,
   mockSetGroupMetadata,
   mockListMembers,
+  mockResolveIdentity,
+  mockGetName,
+  mockSetName,
+  mockEnterForName,
+  mockOpenCreate,
 } = vi.hoisted(() => ({
+  mockOpenCreate: vi.fn(),
+  mockResolveIdentity: vi.fn(),
+  mockGetName: vi.fn(),
+  mockSetName: vi.fn(),
+  mockEnterForName: vi.fn(),
   mockListGroups: vi.fn(),
   mockGetGroupId: vi.fn(),
   mockSetGroupId: vi.fn(),
   mockClearStoredSession: vi.fn(),
+  mockSetNamespaceReady: vi.fn(),
   mockGetGroupMetadata: vi.fn(),
   mockSetGroupMetadata: vi.fn(),
   mockListMembers: vi.fn(),
@@ -31,8 +43,21 @@ vi.mock("../../api/dataSource/groupApiDataSource", () => ({
     setGroupMetadata = mockSetGroupMetadata;
     // Read for the TEE indicator; no TEE unless a test says otherwise.
     listMembers = mockListMembers;
+    // Read when switching to a workspace this browser has no name for.
+    resolveCurrentMemberIdentity = mockResolveIdentity;
   },
 }));
+
+vi.mock("../../utils/messengerName", () => ({
+  getMessengerDisplayName: mockGetName,
+  setMessengerDisplayName: mockSetName,
+}));
+
+vi.mock("../../utils/enterWorkspace", () => ({
+  enterJoinedWorkspaceForName: mockEnterForName,
+}));
+
+vi.mock("../../api/calimero", () => ({ getAccountId: () => "acct-me" }));
 
 vi.mock("../../constants/config", () => ({
   getGroupId: mockGetGroupId,
@@ -42,7 +67,12 @@ vi.mock("../../constants/config", () => ({
 
 vi.mock("../../utils/session", () => ({
   clearStoredSession: mockClearStoredSession,
+  setNamespaceReady: mockSetNamespaceReady,
 }));
+
+// The real popup creates a namespace on a node; here it only has to be shown
+// and to report a creation.
+vi.mock("../../utils/createWorkspaceStore", () => ({ openCreateWorkspace: mockOpenCreate }));
 
 describe("WorkspaceSwitcher", () => {
   beforeEach(() => {
@@ -58,6 +88,12 @@ describe("WorkspaceSwitcher", () => {
     mockGetGroupId.mockReset();
     mockSetGroupId.mockReset();
     mockClearStoredSession.mockReset();
+    mockSetNamespaceReady.mockReset();
+    // Named in every workspace unless a test says otherwise.
+    mockGetName.mockReset().mockReturnValue("Ann");
+    mockSetName.mockReset();
+    mockEnterForName.mockReset();
+    mockResolveIdentity.mockReset().mockResolvedValue({ data: { memberIdentity: "acct-me", members: [] }, error: null });
 
     mockGetGroupId.mockReturnValue("group-current");
     mockListGroups.mockResolvedValue({
@@ -82,8 +118,11 @@ describe("WorkspaceSwitcher", () => {
 
     // Without this the previous workspace's chat is restored on mount and SSE
     // resubscribes to a context the new workspace does not have.
-    expect(mockSetGroupId).toHaveBeenCalledWith("group-other");
+    await waitFor(() => expect(mockSetGroupId).toHaveBeenCalledWith("group-other"));
     expect(mockClearStoredSession).toHaveBeenCalled();
+    // The remembered workspace is scoped to its id: without moving it to the
+    // new one, the reload would land on the picker instead of the switch.
+    expect(mockSetNamespaceReady).toHaveBeenCalledWith("group-other");
   });
 
   it("does not clear the session when re-selecting the current workspace", async () => {
@@ -101,6 +140,43 @@ describe("WorkspaceSwitcher", () => {
 
     expect(mockSetGroupId).not.toHaveBeenCalled();
     expect(mockClearStoredSession).not.toHaveBeenCalled();
+    expect(mockSetNamespaceReady).not.toHaveBeenCalled();
+  });
+
+  describe("a workspace with no name for you", () => {
+    it("takes the name the workspace's member record has, without asking", async () => {
+      mockGetName.mockReturnValue("");
+      mockResolveIdentity.mockResolvedValue({
+        data: { memberIdentity: "acct-me", members: [{ identity: "acct-me", alias: "Ann B" }] },
+        error: null,
+      });
+      render(<WorkspaceSwitcher isCollapsed={false} />);
+      fireEvent.click(await screen.findByText("Current"));
+      fireEvent.click(await screen.findByText("Other"));
+      await waitFor(() => expect(mockSetNamespaceReady).toHaveBeenCalledWith("group-other"));
+      expect(mockSetName).toHaveBeenCalledWith("Ann B", "group-other");
+      expect(mockEnterForName).not.toHaveBeenCalled();
+    });
+
+    it("is entered through the name step, never nameless", async () => {
+      mockGetName.mockReturnValue("");
+      render(<WorkspaceSwitcher isCollapsed={false} />);
+      fireEvent.click(await screen.findByText("Current"));
+      fireEvent.click(await screen.findByText("Other"));
+      await waitFor(() => expect(mockEnterForName).toHaveBeenCalledWith("group-other"));
+      expect(mockSetNamespaceReady).not.toHaveBeenCalled();
+      expect(mockClearStoredSession).toHaveBeenCalled();
+    });
+  });
+
+  describe("New workspace", () => {
+    it("opens the shared create dialog from the switcher, and moves nothing itself", async () => {
+      render(<WorkspaceSwitcher isCollapsed={false} />);
+      fireEvent.click(await screen.findByText("Current"));
+      fireEvent.click(screen.getByTestId("workspace-switcher-create"));
+      expect(mockOpenCreate).toHaveBeenCalledTimes(1);
+      expect(mockClearStoredSession).not.toHaveBeenCalled();
+    });
   });
 
   describe("TEE indicator", () => {

@@ -1,175 +1,84 @@
 import { useMemo } from "react";
-import {
-  classifyError,
-  type AdminApiClient,
-  type Namespace,
-  type NodeIdentity,
-} from "@calimero-network/mero-js";
-import { setApplicationId, useMero } from "@calimero-network/mero-react";
-import { decodeContractError, decodeOutput } from "./output";
-import { resolveApplicationId } from "./appId";
+import type { CalimeroClient } from "@calimero-network/mero-js";
+
 import { getCachedBlob, setCachedBlob } from "../utils/blobCache";
+import { pixartClient, type MeroPixartClient } from "./pixart";
+import { useSignedIn } from "./sessionContext";
 
 // ── The app's one way to talk to Calimero ───────────────────────────────────
 //
-// Everything used to go through a hand-rolled axios layer that read the node
-// JWT out of localStorage and POSTed to `{nodeUrl}/jsonrpc` and
-// `{nodeUrl}/admin-api/…`. On a delegated (account) session there is no node
-// JWT and no node of ours: writes go through the relay under warrants, reads
-// are caller-scoped, and the admin mutations have account forms that the raw
-// routes do not. Measured on prod: every call 403'd, and the 401 interceptor
-// then wiped the session and bounced to `/` — a login loop.
-//
-// So the pages ask `useApi()` and never a URL:
-//   * contract calls   → `mero.rpc.execute` — the node's JSON-RPC on a node
-//                        login, the relay's intents on an account; same code.
-//   * admin            → `useMero().admin`, the SESSION-AWARE client (apps#348):
-//                        the node's own on a node, the account admin on an
-//                        account (founds through the relay, signs invitations
-//                        itself, governs as the account). `mero.admin` — the
-//                        raw client's — is the relay's node route under the
-//                        account's token: the 403s above. Never that one.
-//   * blobs            → `admin.uploadBlob` / `admin.getBlob`, ALWAYS with the
-//                        context id: the relay refuses an account-scoped blob
-//                        request without one (256 KB layer bitmaps round-trip
-//                        fine for an account; proven on prod).
-//   * identity         → `admin.getNodeIdentity().accountId` — the account,
-//                        which is what the contract keys members by and what
-//                        the account admin answers with on a relay.
-//   * application id   → the provider's registry-resolved id on an account;
-//                        asked of the node, matched by package, on a node.
+// The screens ask `useApi()` and never the client directly, so they kept the
+// shape v1 gave them:
+//   * contract calls → `app(contextId)`: the document's `MeroPixartClient`
+//                      (src/generated, from the ABI), refusals in v1's words.
+//   * blobs          → the document's own files: the contract's `uploadBlob`
+//                      (the bytes as the call's body, `client.callWithBody`)
+//                      and its `blob` stream view (`client.viewStream`). v1
+//                      announced each blob to the context; a file the contract
+//                      keeps is the app's already.
+//   * identity       → the signed-in account, which is what the contract keys
+//                      members, roles, authorship and cursors by.
 
 export interface Api {
-  /** True on a delegated (account) session — node-only controls hide on it. */
-  isDelegated: boolean;
-  /** The session-aware admin client (`useMero().admin`), never the raw client's. */
-  admin: AdminApiClient;
-  /** Execute a contract method in a context and return its decoded output. */
-  call<T>(contextId: string, method: string, args?: Record<string, unknown>): Promise<T>;
-  /** MeroPixArt's application id for this session, or "" when unknown. */
-  ensureAppId(): Promise<string>;
-  /** Namespaces (teams) of this app, falling back to the unscoped list on old nodes. */
-  listNamespaces(appId: string): Promise<Namespace[]>;
-  /** Who this session is: `accountId` is what member listings name members by. */
-  getNodeIdentity(): Promise<NodeIdentity>;
-  /** Upload a blob announced to `contextId`'s peers. */
+  client: CalimeroClient;
+  /** The signed-in account. */
+  accountId: string;
+  /** The contract of the document `contextId`, through its generated client. */
+  app(contextId: string): MeroPixartClient;
+  /**
+   * Upload a blob to the document `contextId` (editors only). `blobId` is the
+   * 64-hex id the contract stores (and the base58 form v1 stored is not accepted).
+   */
   uploadBlob(data: ArrayBuffer | Uint8Array, contextId: string): Promise<{ blobId: string }>;
-  /** Read a blob, cached in IndexedDB, probing `contextId`'s peers when we lack it. */
+  /** Read one of the document's blobs, cached in IndexedDB (blobs never change). */
   getBlob(blobId: string, contextId: string): Promise<ArrayBuffer>;
 }
 
-const NOT_CONNECTED = "Not connected to Calimero yet.";
-
-/** An admin whose every call rejects, for the instant before the provider connects. */
-function notConnectedAdmin(): AdminApiClient {
-  return new Proxy({} as AdminApiClient, {
-    get: () => () => Promise.reject(new Error(NOT_CONNECTED)),
-  });
-}
-
-// The node's answer only changes when this app is installed or removed there,
-// so it is asked once per node URL per page load rather than per mount — the
-// desktop can deep-link straight into the editor, and both list pages need it.
-const appIdCache = new Map<string, string>();
-
-/** Test seam: forget the memoised application ids. */
-export function clearApplicationIdCache(): void {
-  appIdCache.clear();
-}
-
-/** The message of whatever the transport threw, with contract aborts decoded. */
-function callErrorMessage(err: unknown): string {
-  const e = err as { message?: unknown; data?: unknown } | null;
-  const data = typeof e?.data === "string" ? e.data : "";
-  const message = typeof e?.message === "string" ? e.message : String(err);
-  // The node's `{ type, data }` error puts the contract's words in `data`;
-  // mero-js keeps both. Prefer the one that carries the byte array.
-  return decodeContractError(/\[\s*\d+/.test(data) ? data : message || data);
+/** The chunks of a stream, joined in an ArrayBuffer of its own. */
+async function readAll(stream: AsyncIterable<Uint8Array>): Promise<ArrayBuffer> {
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for await (const chunk of stream) {
+    chunks.push(chunk);
+    size += chunk.byteLength;
+  }
+  const out = new Uint8Array(size);
+  let at = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, at);
+    at += chunk.byteLength;
+  }
+  return out.buffer;
 }
 
 export function useApi(): Api {
-  const { mero, admin, isDelegated, applicationId, nodeUrl } = useMero();
+  const { client, accountId, after } = useSignedIn();
 
   return useMemo<Api>(() => {
-    const a = admin ?? notConnectedAdmin();
-    const rpc = mero?.rpc ?? null;
-    const key = nodeUrl ?? "";
+    const app = (contextId: string) => pixartClient(client, contextId, after);
 
-    async function call<T>(
-      contextId: string,
-      method: string,
-      args: Record<string, unknown> = {},
-    ): Promise<T> {
-      if (!rpc) throw new Error(NOT_CONNECTED);
-      let out: unknown;
+    async function uploadBlob(data: ArrayBuffer | Uint8Array, contextId: string): Promise<{ blobId: string }> {
+      const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
       try {
-        out = await rpc.execute<unknown>({ contextId, method, argsJson: args });
-      } catch (err) {
-        throw new Error(callErrorMessage(err));
+        const { result } = await client.callWithBody(contextId, "uploadBlob", {}, bytes);
+        return { blobId: typeof result === "string" ? result : "" };
+      } finally {
+        after();
       }
-      return decodeOutput<T>(out);
-    }
-
-    async function ensureAppId(): Promise<string> {
-      if (isDelegated) {
-        // Resolved by the provider from the registry for THIS package — not
-        // inherited from whichever app last logged in on this origin.
-        return applicationId ?? "";
-      }
-      const cached = appIdCache.get(key);
-      if (cached) return cached;
-      let id = "";
-      if (admin) {
-        try { id = await resolveApplicationId(admin); } catch { /* fall back below */ }
-      }
-      if (!id) id = applicationId ?? "";
-      if (id) {
-        appIdCache.set(key, id);
-        setApplicationId(id);
-      }
-      return id;
-    }
-
-    async function listNamespaces(appId: string): Promise<Namespace[]> {
-      if (appId) {
-        try {
-          const scoped = await a.listNamespacesForApplication(appId);
-          return Array.isArray(scoped) ? scoped : [];
-        } catch (err) {
-          // Older merod versions lack the scoped route.
-          const { status } = classifyError(err);
-          if (status !== 404 && status !== 405) throw err;
-        }
-      }
-      const all = await a.listNamespaces();
-      return Array.isArray(all) ? all : [];
-    }
-
-    async function uploadBlob(
-      data: ArrayBuffer | Uint8Array,
-      contextId: string,
-    ): Promise<{ blobId: string }> {
-      const res = await a.uploadBlob({ data, contextId });
-      return { blobId: res?.blobId ?? "" };
     }
 
     async function getBlob(blobId: string, contextId: string): Promise<ArrayBuffer> {
       const cached = await getCachedBlob(blobId);
       if (cached) return cached;
-      const buf = await a.getBlob(blobId, { contextId });
-      setCachedBlob(blobId, buf); // fire-and-forget, non-blocking
-      return buf;
+      try {
+        const buf = await readAll(client.viewStream(contextId, "blob", { id: blobId }));
+        void setCachedBlob(blobId, buf);
+        return buf;
+      } finally {
+        after();
+      }
     }
 
-    return {
-      isDelegated,
-      admin: a,
-      call,
-      ensureAppId,
-      listNamespaces,
-      getNodeIdentity: () => a.getNodeIdentity(),
-      uploadBlob,
-      getBlob,
-    };
-  }, [mero, admin, isDelegated, applicationId, nodeUrl]);
+    return { client, accountId, app, uploadBlob, getBlob };
+  }, [client, accountId, after]);
 }

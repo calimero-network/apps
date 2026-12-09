@@ -10,9 +10,15 @@
 
 packages:
   - "apps/*/app"
+  - "apps/*/extension"
+  # The conformance app's 0.x rig page (mero-react), kept beside its 1.0
+  # successor in apps/conformance/app until the 1.0 job replaces it.
+  - "apps/conformance/v0/app"
   # The first shared frontend package landed with the post-join sync gate
   # (@calimero-apps/join-sync), so this is live now rather than housekeeping.
   - "packages/*"
+  # Suites that span several apps (e2e/cross-app: Chat, Home and KV Store on one org).
+  - "e2e/*"
 
 catalog:
   # ── Calimero ───────────────────────────────────────────────────────────────
@@ -42,8 +48,7 @@ catalog:
   # SIGNED_NAMESPACE_OP_SCHEMA_VERSION 20. 21.x signs at 11 and 22.x signs at 20
   # without the salt or the root proof, so rc.70 refuses their ops. The 22.0.0
   # break (#202) dropped the chosen `groupId` from CreateGroupRequest; no app
-  # sent one. 22.4.0 (#214) added RelayClient.describeCreation/createContext,
-  # which lets delegated-execution drop its own ^22.1.0 pin for `catalog:`.
+  # sent one. 22.4.0 (#214) added RelayClient.describeCreation/createContext.
   # 23.4.2 (mero-js#239) is the first release that signs namespace ops at schema
   # 21, which core 0.11.0-rc.75 requires: on 23.4.0/23.4.1 every account join,
   # create and governance op against an rc.75 relay is refused.
@@ -79,7 +84,31 @@ catalog:
   # declares mero-js ^24.5.0, so the root `pnpm.overrides` entry in package.json
   # (`"@calimero-network/mero-js": "catalog:"`) is what puts it on this line
   # too; without it mero-react bundles its own 24.5.0 and its joins sign at 24.
-  "@calimero-network/mero-js": ^25.2.0
+  # 25.3.1 (mero-js#262) signs a request proof over the path and query under
+  # `calimero.auth.request.v2`, the only form merod 0.11.0-rc.89 (core#4549)
+  # admits; 25.3.0 signs v1 and its proofs get 401s from rc.89. Exact, not
+  # ^: 25.3.2 (mero-js#271) refuses a login callback this page did not begin,
+  # which drops the tokens Calimero Desktop opens an app with until
+  # mero-react#103 passes `allowUnsolicited` there, and it removes the
+  # enrolment `state`/`expectState` options mero-blocks and merraria pass.
+  # 26.1.0 (mero-js#287): a refused join names why, so a link already used and
+  # a removal by an admin each get their own message (mero-react#113). The
+  # mero-react#116 provider passes `allowUnsolicited` inside Calimero Desktop,
+  # and mero-blocks and merraria let mero-js keep the enrolment state. The
+  # 26.0.0 break (#286) dropped calls to routes core does not serve; no app on
+  # the catalog used them.
+  # 26.2.1 (mero-js#290) signs namespace ops at schema 26, the only version
+  # merod 0.11.0-rc.90 (core#4605) admits, so it moves with the rc.90 pin and
+  # `merod-image`: rc.89 refuses 26 and rc.90 refuses 25. 26.2.2 (mero-js#284)
+  # binds a cloud link grant to the browser that began the link and makes the
+  # handoff async.
+  # The line stops at 26.x: mero-js 27 and up is the 1.0 client only (no
+  # `MeroJs`; see the `component` catalog below), so a fleet bump to the
+  # component line's major must leave this pin alone. Its only users are the
+  # conformance 0.x rig (`apps/conformance/v0/app`, conformance.yml's nightly
+  # `rig` job) and the rig's mero-react 10's own mero-js (the root
+  # `pnpm.overrides`); it goes when the rig is retired.
+  "@calimero-network/mero-js": 26.11.0 # fleet-bump: hold
   # mero-react 9.6.0 (#80): the connect dialog has Node and Cloud tabs, so
   # every app on ConnectButton signs in with an account as well as a node, and
   # useMero().admin is the account admin on an account. From 9.3 `mero` is
@@ -124,16 +153,30 @@ catalog:
   # itself signed in and sent every request without a token. 9.13.2 writes and
   # reads it through the MeroJs for the node. An app or test that seeds
   # `mero-tokens` itself has to stamp `node_origin` the same way.
-  "@calimero-network/mero-react": ^9.13.2
-  # 1.5.2 (design-system#26): the RichTextEditor carries one ProseMirror. 1.5.1
-  # inlined Tiptap's core but loaded @tiptap/extensions from the app, so every
-  # editor mount threw "Adding different instances of a keyed plugin (plugin$)"
-  # (mero-chat's journey, on main too).
-  "@calimero-network/mero-ui": ^1.5.2
+  # 9.14.0 (#106) carries what the apps' own @calimero-apps/invite and
+  # @calimero-apps/join-sync were (link capture, redemption, the post-join
+  # sync gate) plus InvitationDialog, the one invitation prompt every app shows.
+  # 9.14.1 (#107): useJoinSync hears a join of the namespace a page already
+  # shows; on 9.14.0 the dialog sat on "Syncing…" for that invitation.
+  # 9.15.0 (#111): LoginModal carries `mero-login-*` classes and
+  # `--mero-login-shadow`, which glass.css uses for the connect dialog's float
+  # shadow, font and blur.
+  # 9.16.0 (#109): InvitationGate, the "You're invited" screen a link opened
+  # while logged out lands on instead of the app's landing page.
+  # 9.16.1 (#110): a stray click outside the dialog no longer closes it while
+  # a join is still syncing.
+  # 10.1.2 moves with mero-js 26. 10.0.0 removed `useNamespaceIdentity`, which
+  # no app used; 10.1.0 (#113) says when a link was already used or the person
+  # was removed; 10.1.2 (#116) signs in an app Calimero Desktop opens, which
+  # mero-js 26 otherwise refuses as a login this page did not begin.
+  "@calimero-network/mero-react": ^10.3.0 # fleet-bump: hold
+  # The design system, published from core (sdks/components/mero-design) at
+  # core's version; it was @calimero-network/mero-ui up to 1.5.2.
+  "@calimero-network/mero-design": ^1.0.0-rc.43
   # The landing template's feature-card and theme-toggle icons. Catalogued
   # because twelve apps now import it; before this, the three that already used
   # it each pinned their own version.
-  "@calimero-network/mero-icons": ^0.0.5
+  "@calimero-network/mero-icons": ^1.0.0-rc.43
   "@calimero-network/mero-platform": ^0.1.0
   "@calimero-network/mero-platform-react": ^0.1.0
   # abi-codegen 2.4.0 (mero-devtools-js#66): a generated client takes any
@@ -180,6 +223,66 @@ catalog:
   "@types/react-dom": ^19.0.0
   "@types/node": ^22.10.0
   "@types/uuid": ^10.0.0
+
+# ── component apps (the 1.0 runtime) ─────────────────────────────────────────
+# A named catalog, `"catalog:component"`, because the default one above is the
+# v1 line: mero-js 27 and up is the Calimero 1.0 client only (`CalimeroClient`:
+# attested nodes, sealed requests, passkeys, apps on their own log) and has no
+# `MeroJs`, contexts or JSON-RPC, so a v1 app on it would not build. Each app's
+# port moves its frontend from the default catalog to this one. The root
+# `pnpm.overrides` entry is scoped to mero-react 10's own mero-js for the same
+# reason: unscoped, it pinned every mero-js in the tree to the v1 line, and
+# mero-react 11 (below) is on the component line.
+#
+# 28.0.0 (mero-js#320) answers passkey step-ups (412 CONFIRM_REQUIRED) on
+# credentials, memberships and invites, which core 1.0.0-rc.7 requires. It
+# moves with `component-core-tag` in the root Cargo.toml.
+# 29.7.4 (mero-js#338) asks confirm prompts for `userVerification: 'required'`
+# and throws `ConfirmPromptBlocked` for a prompt the browser or a password
+# manager blocked; 29.7.5 (mero-js#339) always uses the browser's own WebAuthn.
+# 29.8.0 wraps core's app teams (core#4890, #4891): listAppTeams, scopeApps,
+# listInvites, revokeInvite, setTeamDefaultCapabilities, and `mode` on getOrg.
+# A node without those routes answers them 404; @calimero-apps/connect's
+# app-team helpers fall back to the org routes there.
+# 29.17.0 (mero-js#358) generates a method per route of core's OpenAPI
+# document (`client.apps.call(...)`, `client.orgs.inviteCreate(..., { confirm })`)
+# and deprecates the hand-written wrappers; every component package lints
+# `@typescript-eslint/no-deprecated`, so a wrapper call fails CI.
+# 31.0.0 (mero-js#362) renames CloudEvent, CloudPolicy and CloudRetryOptions
+# to NodeEvent, NodePolicy and RetryOptions, after the generated methods
+# replaced the wrappers (30.0.0, mero-js#359; nothing here calls them).
+# 32.0.0 (mero-js#365) types `DELETE /ops/nodes/{id}`'s `status` as the Raft
+# status object the node always sent, not a string (nothing here calls it),
+# and adds `childTeams` to `orgs.appTeamsScope`'s apps.
+# 33.0.0 (mero-js#372, core 92ac297a1) takes `apps.attestation`'s `nonce` flat
+# beside `app` (no `query`, no `app`/`appHash`/`purpose`), answers
+# `apps.transfer` with `null` (conformance only awaits it), `orgs.publisher`
+# with `{ generation }`, `ops.restore`'s `status` as an object, and drops the
+# `Written` schema; nothing else here calls those.
+# 34.0.0 (mero-js#375) adds the organization consent kinds to the `kind` enum of
+# `GET /consent/{request}/result`; 35.0.0 (mero-js#386, core 3da5b6edb) removes
+# `auth.accountOutboundApproval` and `auth.accountReleaseApproval` (an account's
+# own apps are approved through `orgs.outboundApproval` and `orgs.releaseApproval`
+# on its personal org). Nothing here uses either; core 1.0.0-rc.23 carries both syncs.
+# 35.3.0 adds the `{ service }` option to packageCapabilities and transient node checks.
+# mero-react 11.3.0 ships the node shield (`/node-shield`, with `open` and `compact`) that @calimero-apps/passkey renders;
+# it depends on mero-js ^35.3.0, so the components resolve one mero-js.
+# mero-react 11.4.0 adds CreateWorkspaceDialog, the one create-workspace dialog the pilot apps render.
+# 11.5.0 adds `labels.noun` and the `fields` slot, so a game words the dialog and asks for its own inputs.
+# 11.6.0 adds InviteDialog and AcceptInviteDialog (mero-js ^35.6.0), the shared invite and join dialogs.
+# 11.7.0 gives them app wording (noun, inviter, note) and the already-a-member skip.
+# 11.8.0 tells onJoined whether the join was the already-member Continue.
+# 36.0.0 (mero-js#399) opens sessions at /sealed/handshake and posts to /sealed:
+# core 1.0.0-rc.31 (core#5102) no longer serves /sealed/v2, so 35.x answers
+# `Sealed request refused: HTTP 404` there. mero-react 11.9.0 still asks for
+# ^35.6.0; the root `pnpm.overrides` moves its copy to this catalog's.
+# 1.0.0-rc.32 (core#5199): mero-js and mero-react are released from core with
+# its version, so they move with `component-core-tag`. mero-react 1.0.0-rc.32
+# depends on mero-js 1.0.0-rc.32 exactly.
+catalogs:
+  component:
+    "@calimero-network/mero-js": 1.0.0-rc.43
+    "@calimero-network/mero-react": 1.0.0-rc.43
 
 # esbuild's postinstall needs approving explicitly under pnpm 10+; pnpm 11
 # renamed the key to `allowBuilds`, so this may need updating with the toolchain.

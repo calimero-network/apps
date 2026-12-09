@@ -1,8 +1,10 @@
-import React from 'react';
+import { nodeBasename } from '@calimero-apps/node-served';
+import { NodeShield } from '@calimero-apps/passkey';
+import { InstallAppIconButton } from '@calimero-apps/install';
 import {
   Navbar as MeroNavbar,
   NavbarMenu,
-} from '@calimero-network/mero-ui';
+} from '@calimero-network/mero-design';
 
 interface NavBarProps {
   namespaceName?: string | null;
@@ -22,7 +24,7 @@ export default function NavBar({
     <MeroNavbar
       variant="elevated"
       size="md"
-      /* mero-ui hardcodes a dark bar INLINE (`backgroundColor: "#1A1A1A"`),
+      /* mero-design hardcodes a dark bar INLINE (`backgroundColor: "#1A1A1A"`),
          and exposes no CSS variable for it — but it spreads `style` AFTER its
          own base styles, so this wins without `!important`. The values are
          the fleet's floating glass header (`glass-header` in the glass
@@ -48,7 +50,7 @@ export default function NavBar({
           one fixed point in the bar moved you off the app when clicked. The
           mark is identity; the footer carries the way to the landing page. */}
       <div className="nav-brand">
-        <img src="/favicon.svg" alt="" width={26} height={26} className="nav-brand-mark" />
+        <img src={`${nodeBasename(new URL(window.location.href), '/')}favicon.svg`} alt="" width={26} height={26} className="nav-brand-mark" />
         <span className="nav-brand-text">Battleships</span>
       </div>
       {/* The context id and the node key used to sit here as truncated hex with
@@ -62,12 +64,14 @@ export default function NavBar({
         {extra}
       </NavbarMenu>
       <NavbarMenu align="right">
-        {/* ⚠️ NOT wrapped in mero-ui's `NavbarItem`. That component paints a
+        {/* ⚠️ NOT wrapped in mero-design's `NavbarItem`. That component paints a
             dark slate hover by ASSIGNING `e.currentTarget.style.backgroundColor`
             in an `onMouseEnter` handler — a runtime inline style, which no
             stylesheet can override short of `!important`, and which is a colour
             from the library's dark theme. The button is its own control; it
             needs no wrapper. */}
+        <NodeShield />
+        <InstallAppIconButton />
         <button type="button" className="nav-logout" onClick={onLogout}>
           Logout
         </button>

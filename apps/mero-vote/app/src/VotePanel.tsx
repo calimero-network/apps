@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
-import type { Member, PollSummary } from "./generated/MeroVoteClient";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { decode, type Identity, type Member, type PollSummary } from "./meroVote";
 import { CreatePoll } from "./CreatePoll";
 import { PollDetail } from "./PollDetail";
 import { errText, short, useLiveRefresh, useMeroVote } from "./useMeroVote";
@@ -24,16 +24,23 @@ export function PhaseBadge({ phase }: { phase: PollSummary["phase"] }) {
 }
 
 /**
- * Everything inside one context: who you are, who else is here, the polls.
+ * Everything inside one voting group: who you are, who else is here, the polls.
  *
  * The roster is how the app learns account ids. A creator names trustees and
- * voters by ACCOUNT, and the only place an account id appears is the member's
- * own signed slot — which `set_name` creates.
+ * voters by ACCOUNT, and the roster lists every account that set a name here
+ * (`setName`).
  *
  * It owns the two columns: the polls in the main one, and who you are, who
  * else is here and `side` (the invite card) beside them.
  */
-export function VotePanel({ contextId, side }: { contextId: string; side?: ReactNode }) {
+export function VotePanel({
+  contextId,
+  side,
+}: {
+  /** The voting group: the app instance's id. */
+  contextId: string;
+  side?: ReactNode;
+}) {
   const client = useMeroVote(contextId);
   const [me, setMe] = useState<string | null>(null);
   const [roster, setRoster] = useState<Member[]>([]);
@@ -43,12 +50,19 @@ export function VotePanel({ contextId, side }: { contextId: string; side?: React
   const [name, setName] = useState("");
   const [err, setErr] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
+  const meRef = useRef<string | null>(null);
 
   const refresh = useCallback(async () => {
     if (!client) return;
     try {
-      const [who, r, p] = await Promise.all([client.whoami(), client.roster(), client.listPolls()]);
-      setMe(who.account);
+      // Who you are does not change: read once, not on every refresh.
+      const [who, r, p] = await Promise.all([
+        meRef.current ?? client.whoami().then((v) => decode<Identity>(v).account),
+        client.roster().then((v) => decode<Member[]>(v)),
+        client.listPolls().then((v) => decode<PollSummary[]>(v)),
+      ]);
+      meRef.current = who;
+      setMe(who);
       setRoster(r);
       setPolls(p);
       setErr(null);
@@ -63,7 +77,8 @@ export function VotePanel({ contextId, side }: { contextId: string; side?: React
 
   const names = new Map(roster.map((m) => [m.account, m.name]));
   const myName = me ? names.get(me) : undefined;
-  const label = (account: string) => names.get(account) ?? short(account);
+  // The roster name, else the short id.
+  const label = (account: string) => names.get(account) || short(account);
 
   async function saveName() {
     if (!client || !name.trim()) return;
@@ -120,7 +135,7 @@ export function VotePanel({ contextId, side }: { contextId: string; side?: React
                 <span className="eyebrow">Voting group</span>
                 <h2>Polls</h2>
                 <p>
-                  {polls.length} poll{polls.length === 1 ? "" : "s"} in this context. Ballots are encrypted in each
+                  {polls.length} poll{polls.length === 1 ? "" : "s"} in this group. Ballots are encrypted in each
                   voter&apos;s browser; every member can audit the count.
                 </p>
               </div>
@@ -165,7 +180,7 @@ export function VotePanel({ contextId, side }: { contextId: string; side?: React
                 </span>
                 <strong>No polls yet</strong>
                 <p>
-                  No polls in this context yet. Start one with <strong className="text">New poll</strong> — ballots are
+                  No polls in this group yet. Start one with <strong className="text">New poll</strong> — ballots are
                   encrypted in each voter&apos;s browser.
                 </p>
               </div>
@@ -274,9 +289,9 @@ export function VotePanel({ contextId, side }: { contextId: string; side?: React
             <ul className="member-list">
               {roster.map((m) => (
                 <li key={m.account} className="member" title={m.account} data-testid="member">
-                  <span className={`avatar ${m.account === me ? "me" : ""}`}>{initial(m.name)}</span>
+                  <span className={`avatar ${m.account === me ? "me" : ""}`}>{initial(label(m.account))}</span>
                   <span className="member-name">
-                    {m.name}
+                    {label(m.account)}
                     {m.account === me && <span className="you"> (you)</span>}
                   </span>
                   <code className="mono member-id">{short(m.account)}</code>

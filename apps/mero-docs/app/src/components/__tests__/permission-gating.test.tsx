@@ -18,6 +18,7 @@ import { FolderVisibilityToggle } from '@/components/folders/FolderVisibilityTog
 import { NewFolderButton } from '@/components/folders/NewFolderButton';
 import { WorkspaceSettingsPanel } from '@/components/admin/WorkspaceSettingsPanel';
 import { MemberDefaultsPanel } from '@/components/admin/MemberDefaultsPanel';
+import { withRoutes } from '@calimero-apps/connect/testing';
 
 vi.mock('@/hooks/useFolderPermissions', () => ({
   useFolderPermissions: vi.fn(),
@@ -99,9 +100,7 @@ vi.mock('@/hooks/useDriveWorkspace', () => ({
     rootGroupId: 'ns',
     selectNamespace: vi.fn(),
     clearNamespace: vi.fn(),
-    createWorkspace: vi.fn().mockResolvedValue('ns-new'),
-    createWorkspaceLoading: false,
-    createWorkspaceError: null,
+    workspaceCreated: vi.fn().mockResolvedValue(undefined),
     registryContextId: 'ctx',
     // A healthy workspace has exactly one registry context. The duplicate
     // banner is exercised in its own test.
@@ -129,16 +128,17 @@ vi.mock('@/hooks/useDriveWorkspace', () => ({
     refetch: vi.fn(),
   }),
 }));
-vi.mock('@calimero-network/mero-react', () => ({
+vi.mock('@/components/workspace/InviteDialog', () => ({ InviteDialog: () => null }));
+vi.mock('@/calimero/react', () => ({
   useSubscription: vi.fn(),
   useSubgroups: () => ({ subgroups: [], loading: false, error: null, refetch: vi.fn() }),
-  useGroupCapabilities: () => ({
+  useGroupCapabilities: () => (withRoutes({
     capabilities: 1,
     loading: false,
     error: null,
     refetch: vi.fn(),
     setCapabilities: vi.fn(),
-  }),
+  })),
   // MemberPicker (adopted by WorkspaceSettingsPanel + FolderSharingPanel)
   // calls useGroupMembers for its candidate list. Empty list keeps the
   // dropdown closed so existing assertions are unaffected.
@@ -155,8 +155,6 @@ vi.mock('@calimero-network/mero-react', () => ({
   useMero: () => ({
     mero: {
       admin: {
-        createNamespaceInvitation: vi.fn(),
-        createGroupInvitation: vi.fn(),
         joinNamespace: vi.fn(),
         joinGroup: vi.fn(),
         listGroupMembers: vi.fn().mockResolvedValue({ members: [] }),

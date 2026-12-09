@@ -1,12 +1,29 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import type { ActionDef, ActionSetView } from "../generated/HyperfeedClient";
+import type { ActionDef, ActionSetView } from "../hyperfeedTypes";
 import type { Abi } from "../lens/validate";
 import { groupSets, modeOf, uncovered, validateActions } from "./actions";
 
 const APPS = path.resolve(__dirname, "../../../..");
-const abiOf = (app: string) => JSON.parse(readFileSync(path.join(APPS, app, "logic/res/abi.json"), "utf8")) as Abi;
+/**
+ * Apps that moved to Calimero 1.0 (a component contract with its own ABI
+ * format and camelCase methods). Hyperfeed runs on v1 nodes, where these are
+ * still the published v1 bundles, so their actions are checked against each
+ * contract's ABI, frozen in fixtures/abi when the app was ported.
+ */
+const FROZEN_V1: Record<string, string> = {
+  "mero-pass": path.join(__dirname, "../fixtures/abi/mero-pass-v1.json"),
+  "mero-issue-tracker": path.join(__dirname, "../fixtures/abi/mero-issue-tracker-v1.json"),
+  "mero-crm": path.join(__dirname, "../fixtures/abi/mero-crm-v1.json"),
+  "mero-sign": path.join(__dirname, "../fixtures/v1-abi/mero-sign.json"),
+  "mero-sheets": path.join(__dirname, "../fixtures/abi/mero-sheets-v1.json"),
+  "mero-calendar": path.join(__dirname, "../fixtures/abi/mero-calendar-v1.json"),
+  "mero-chat": path.join(__dirname, "../fixtures/abi/mero-chat-v1.json"),
+  "mero-docs": path.join(__dirname, "../fixtures/abi/mero-docs-v1.json"),
+};
+const abiOf = (app: string) =>
+  JSON.parse(readFileSync(FROZEN_V1[app] ?? path.join(APPS, app, "logic/res/abi.json"), "utf8")) as Abi;
 const fixture = (name: string) => JSON.parse(readFileSync(path.join(__dirname, "fixtures", `${name}.json`), "utf8")) as ActionDef[];
 
 describe("the shipped actions", () => {

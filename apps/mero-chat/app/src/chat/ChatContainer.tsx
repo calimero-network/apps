@@ -16,12 +16,13 @@ import { MessageStatus } from "../types/Common";
 import JoinChannel from "./JoinChannel";
 import ChatDisplaySplit from "./ChatDisplaySplit";
 import { ClientApiDataSource } from "../api/dataSource/clientApiDataSource";
-import { getContextIdentity as getExecutorPublicKey } from "@calimero-network/mero-react";
+import { getContextIdentity as getExecutorPublicKey } from "../api/calimero";
 import type { ResponseData } from "../api/types";
 import type { ChannelInfo, UserId } from "../api/clientApi";
 import { extractAndAddMentions } from "../utils/mentions";
 import ChatSearchOverlay from "./ChatSearchOverlay";
 import type { SearchResult } from "../hooks/messageSearch";
+import { DEFAULT_AVATAR } from "../utils/servedByNode";
 import { isSelfSender } from "../utils/selfIdentity";
 import { getSelfAccountHex, sameAccount } from "../utils/accountIdentity";
 
@@ -283,8 +284,7 @@ function ChatContainer({
 
   const getIconFromCache = useCallback(
     (_accountId: string): Promise<string | null> => {
-      const fallbackImage = "https://i.imgur.com/e8buxpa.png";
-      return Promise.resolve(fallbackImage);
+      return Promise.resolve(DEFAULT_AVATAR);
     },
     []
   );

@@ -1,7 +1,7 @@
 import { type ReactNode } from 'react';
 import { Navigate, Route, Routes, useParams } from 'react-router-dom';
-import { useMero } from '@calimero-network/mero-react';
 
+import { useCalimero } from './calimero';
 import InvitationPrompt from './components/InvitationPrompt';
 import { useAutoLock, useAutoLockMinutes } from './hooks/useDeviceLock';
 import LandingPage from './pages/landing/LandingPage';
@@ -20,23 +20,29 @@ import VaultPage from './pages/vault/VaultPage';
  */
 const LANDING_PATHS = ['/', '/landing', '/docs', '/preview'];
 
+/** The mark the way into the app carries: resume where you were. */
+const RESUME = { resume: true } as const;
+
 /**
  * An authenticated visitor has no business on the marketing page.
  *
- * ⚠️ THIS IS THE STEP THAT CARRIES YOU INTO THE APP. The SSO callback returns
- * to wherever login started — `connectToNode` uses `window.location.href` as
- * the callback URL — which for a visitor who pressed Connect on the landing
- * page is `/`. Without this the tokens land, `isAuthenticated` flips true, and
- * the router renders the landing page again.
+ * ⚠️ THIS IS THE STEP THAT CARRIES YOU INTO THE APP: a passkey sign-in on the
+ * landing page flips `isAuthenticated`, and without this the router would
+ * render the landing page again.
  *
  * `replace`, always: a redirect that pushes leaves the guarded path in history,
  * so Back returns to it and is immediately redirected forward again — a trap
  * the user cannot escape with the browser's own controls.
+ *
+ * `state.resume`: this is the way in from a sign-in or a cold open, so the
+ * teams screen goes on to the team (and vault) open last, when this node still
+ * lists it — see `lib/lastVisit`. Every other way to `/teams` carries no mark
+ * and shows the list, which is what keeps the list reachable.
  */
 function RedirectIfAuthed({ children }: { children: ReactNode }) {
-  const { isAuthenticated, isLoading } = useMero();
+  const { isAuthenticated, isLoading } = useCalimero();
   if (isLoading) return null; // the auth probe is still in flight
-  if (isAuthenticated) return <Navigate to="/teams" replace />;
+  if (isAuthenticated) return <Navigate to="/teams" replace state={RESUME} />;
   return <>{children}</>;
 }
 
@@ -50,11 +56,11 @@ function RedirectIfAuthed({ children }: { children: ReactNode }) {
  * Back button returned to it and rendered the whole frame — rail, top bar,
  * "Signed in", Log out — around no data, for nobody.
  *
- * "Signed in" is mero-react's own `isAuthenticated`, the same answer the
+ * "Signed in" is the Calimero session's `isAuthenticated`, the same answer the
  * landing redirect and the catch-all use; there is no second flag to drift.
  *
- * ⚠️ `isLoading` FIRST. On a cold load mero-react starts signed out and
- * loading, then validates the stored token with the node. Redirecting before
+ * ⚠️ `isLoading` FIRST. On a cold load the session starts connecting, then
+ * restores the stored session. Redirecting before
  * that settles would throw a signed-in visitor opening `/vault/<id>` (or
  * reloading it) onto the landing page — and from there, signed in, to
  * `/teams`, losing the deep link. So: nothing until it is known.
@@ -63,7 +69,7 @@ function RedirectIfAuthed({ children }: { children: ReactNode }) {
  * the guarded path in history and Back walks straight into it again.
  */
 function RequireAuth({ children }: { children: ReactNode }) {
-  const { isAuthenticated, isLoading } = useMero();
+  const { isAuthenticated, isLoading } = useCalimero();
   if (isLoading) return null; // restoring a stored session; don't bounce it
   if (!isAuthenticated) return <Navigate to="/" replace />;
   return <>{children}</>;
@@ -102,12 +108,18 @@ function RequireAuth({ children }: { children: ReactNode }) {
  * OPPOSITE answers to the same question, so there is no cycle to enter.
  */
 function CatchAll() {
-  const { isAuthenticated, isLoading } = useMero();
+  const { isAuthenticated, isLoading } = useCalimero();
   // Navigating before the probe resolves would send a signed-in visitor to the
   // marketing page and then bounce them forward — two redirects where one will
   // do, and a flash of the wrong page.
   if (isLoading) return null;
-  return <Navigate to={isAuthenticated ? '/teams' : '/'} replace />;
+  return (
+    <Navigate
+      to={isAuthenticated ? '/teams' : '/'}
+      replace
+      state={isAuthenticated ? RESUME : undefined}
+    />
+  );
 }
 
 /** `/space/:id` was this app's name for a team until it had a better one. */
@@ -122,82 +134,84 @@ export default function App() {
   return (
     <>
       {/* ⚠️ APP LEVEL, not inside a route. An invitation link can land on any
-          path, and a prompt mounted on one page misses on every other one. It
-          renders nothing until an invitation is actually captured. */}
-      <InvitationPrompt />
-      <Routes>
-        {/* The landing page is four URLs so they can be shared and opened cold.
-            Only `/` and `/landing` bounce a signed-in visitor into the app —
-            `/docs` and `/preview` are reference pages, and somebody signed in
-            is exactly who wants to read them. */}
-        {LANDING_PATHS.map((path) => (
-          <Route
-            key={path}
-            path={path}
-            element={
-              path === '/' || path === '/landing' ? (
-                <RedirectIfAuthed>
+          path, and a prompt mounted on one page misses on every other one.
+          While an invitation is pending it stands in for the routes as a page
+          (signed out: sign in or create an account; signed in: join). */}
+      <InvitationPrompt>
+        <Routes>
+          {/* The landing page is four URLs so they can be shared and opened cold.
+              Only `/` and `/landing` bounce a signed-in visitor into the app —
+              `/docs` and `/preview` are reference pages, and somebody signed in
+              is exactly who wants to read them. */}
+          {LANDING_PATHS.map((path) => (
+            <Route
+              key={path}
+              path={path}
+              element={
+                path === '/' || path === '/landing' ? (
+                  <RedirectIfAuthed>
+                    <LandingPage />
+                  </RedirectIfAuthed>
+                ) : (
                   <LandingPage />
-                </RedirectIfAuthed>
-              ) : (
-                <LandingPage />
-              )
+                )
+              }
+            />
+          ))}
+
+          {/* The /login PAGE is gone — its whole content was a button the visitor
+              had already pressed to get there. The path stays as a redirect so a
+              bookmark lands on the front door instead of a blank route. */}
+          <Route path="/login" element={<Navigate to="/" replace />} />
+
+          {/* The app proper: signed in only, see `RequireAuth`. */}
+          {/* A TEAM is a namespace: the people, and the vaults they share. */}
+          <Route
+            path="/teams"
+            element={
+              <RequireAuth>
+                <TeamsPage />
+              </RequireAuth>
             }
           />
-        ))}
+          <Route
+            path="/teams/:teamId"
+            element={
+              <RequireAuth>
+                <TeamPage />
+              </RequireAuth>
+            }
+          />
+          {/* A VAULT is a context, so the param is a context id. */}
+          <Route
+            path="/vault/:vaultId"
+            element={
+              <RequireAuth>
+                <VaultPage />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/security"
+            element={
+              <RequireAuth>
+                <SecurityPage />
+              </RequireAuth>
+            }
+          />
+          {/* PUBLIC: a share link carries its secret in the fragment, so the
+              recipient needs no node and no login to open it. */}
+          <Route path="/share" element={<SharePage />} />
 
-        {/* The /login PAGE is gone — its whole content was a button the visitor
-            had already pressed to get there. The path stays as a redirect so a
-            bookmark lands on the front door instead of a blank route. */}
-        <Route path="/login" element={<Navigate to="/" replace />} />
+          {/* Paths this app used before the nouns settled. Kept as terminal
+              redirects so a bookmark or an open tab still lands somewhere real. */}
+          <Route path="/home" element={<Navigate to="/teams" replace />} />
+          <Route path="/space/:teamId" element={<LegacyTeamRedirect />} />
+          <Route path="/space" element={<Navigate to="/teams" replace />} />
 
-        {/* The app proper: signed in only, see `RequireAuth`. */}
-        {/* A TEAM is a namespace: the people, and the vaults they share. */}
-        <Route
-          path="/teams"
-          element={
-            <RequireAuth>
-              <TeamsPage />
-            </RequireAuth>
-          }
-        />
-        <Route
-          path="/teams/:teamId"
-          element={
-            <RequireAuth>
-              <TeamPage />
-            </RequireAuth>
-          }
-        />
-        {/* A VAULT is a context, so the param is a context id. */}
-        <Route
-          path="/vault/:vaultId"
-          element={
-            <RequireAuth>
-              <VaultPage />
-            </RequireAuth>
-          }
-        />
-        <Route
-          path="/security"
-          element={
-            <RequireAuth>
-              <SecurityPage />
-            </RequireAuth>
-          }
-        />
-        {/* PUBLIC: a share link carries its secret in the fragment, so the
-            recipient needs no node and no login to open it. */}
-        <Route path="/share" element={<SharePage />} />
-
-        {/* Paths this app used before the nouns settled. Kept as terminal
-            redirects so a bookmark or an open tab still lands somewhere real. */}
-        <Route path="/home" element={<Navigate to="/teams" replace />} />
-        <Route path="/space/:teamId" element={<LegacyTeamRedirect />} />
-        <Route path="/space" element={<Navigate to="/teams" replace />} />
-
-        <Route path="*" element={<CatchAll />} />
-      </Routes>
+          <Route path="*" element={<CatchAll />} />
+        </Routes>
+      </InvitationPrompt>
     </>
   );
 }

@@ -1,186 +1,155 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import styled, { keyframes } from 'styled-components';
-import { useMero } from '@calimero-network/mero-react';
-import { C } from '../theme';
-import { primaryPill, secondaryPill } from './glass';
-import { decodeInvite, type SheetsInvitePayload } from '../lib/inviteCodec';
-import { onInvitation, type CapturedInvitation } from "@calimero-apps/invite";
-import { acceptInvite, keepsInvitation } from '../lib/workspaces';
-
 /**
- * "You have been invited to X" — for an invitation that arrived as a link.
+ * "Join this workspace?" for an invitation that arrived as a link (`?invite=`,
+ * taken into storage before the first render: see `captureInvite`).
  *
- * ── Why this is mounted at the APP level, not on a page ──────────────────────
+ * Mounted at the APP level because a link can land on any route, and it asks
+ * rather than joins: joining puts you in someone's organization, and a
+ * forwarded link or a refreshing background tab should not do that silently.
+ * The asking is the shared `AcceptInviteDialog`, which goes through the node's
+ * consent page and says the node's own refusal.
  *
- * Because a link can land anywhere. mero-sheets bounces an authenticated visitor
- * from `/` straight to `/mero-sheets`, and an unauthenticated one through the
- * whole login redirect, so an effect that read `location.href` on one route
- * would miss the invitation in both of the two cases that actually happen. The
- * platform store buffers the intent until something asks for it, and this is
- * mounted where it always will.
+ * Signed out, `InvitationPage` stands in for the app and offers the sign-in;
+ * the token survives a sign-in, and this asks the moment a session exists. A
+ * sign-up from that page already joined with it (`api.joinedInvite`): this
+ * only opens what the link named, with nothing redeemed again.
+ * The dialog is given the link's org: someone already in the workspace (the
+ * inviter opening their own link) is told so and nothing is redeemed, which
+ * would spend the single use. A spent invite is dropped from storage but its
+ * refusal stays on screen until "Not now". Joining reports what to open: the
+ * spreadsheet the link names, or the workspace's list.
  *
- * ── Why it asks rather than joins ────────────────────────────────────────────
- *
- * Joining is a state change: it puts you in someone else's workspace. Doing that
- * on page load makes a forwarded link, or a background tab that refreshes, join
- * silently. Decoding is pure and local, so the scope can be shown first and the
- * join needs a click.
- *
- * ── Why both buttons ack ─────────────────────────────────────────────────────
- *
- * The platform store keeps an intent until the app says it is handled. "Not now"
- * IS handled — without the ack the same prompt returns on every load, which
- * reads as the app nagging rather than as durability.
+ * Joining is also where the workspace asks your name, once: when it has none
+ * for you yet, the name question (`NicknameModal`) comes up before the
+ * spreadsheet opens, and every spreadsheet in the workspace uses it after.
  */
-export default function InvitationPrompt({
-  onJoined,
-}: {
-  /**
-   * Called once a join lands, with whatever the code asked us to open. The
-   * workspace state lives in `useWorkspace` on the app page, so the prompt
-   * reports rather than navigates.
-   */
-  onJoined: (landed: { namespaceId: string | null; contextId: string | null }) => void;
-}) {
-  const { mero } = useMero();
-  const [pending, setPending] = useState<{
-    captured: CapturedInvitation;
-    payload: SheetsInvitePayload;
-  } | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+import { useCallback, useEffect, useState } from 'react';
+import { APP_DISPLAY_NAME } from '../config';
+import { lastUsedName } from '@calimero-apps/names';
+import { describeError } from '../utils/errors';
+import { isSpentInvite } from '@calimero-apps/connect';
+import { AcceptInviteDialog } from '@calimero-network/mero-react';
+import { useMaybeSignedIn, useSessionApi } from '../sessionContext';
+import {
+  dropInvite,
+  pendingInvite,
+  publishWorkspaceName,
+  readMembers,
+  type AcceptedInvite,
+  type PendingInvite,
+} from '../lib/workspaces';
+import NicknameModal from './NicknameModal';
+import { rememberedName, skipWorkspaceName } from '../lib/displayName';
 
-  useEffect(
-    () =>
-      onInvitation((captured) => {
-        const payload = decodeInvite(captured.token);
-        if (!payload) {
-          setError('That invitation could not be read. Ask for a new link.');
-          // Acked anyway: a payload that will not decode now will not decode
-          // later either, and leaving it unacked replays the error every load.
-          captured.resolve();
-          return;
-        }
-        setPending({ captured, payload });
-      }),
-    [],
+export default function InvitationPrompt({ onJoined }: { onJoined: (landed: AcceptedInvite) => void }) {
+  const signedIn = useMaybeSignedIn();
+  const { api } = useSessionApi();
+  const joinedInvite = api.joinedInvite ?? null;
+  const [invite, setInvite] = useState<PendingInvite | null>(() => pendingInvite());
+  const [busy, setBusy] = useState(false);
+  const [joinedAtSignUp, setJoinedAtSignUp] = useState<PendingInvite | null>(null);
+  /** Joined a workspace that has no name for you: where to go once it has one. */
+  const [naming, setNaming] = useState<AcceptedInvite | null>(null);
+  const [namingError, setNamingError] = useState<string | null>(null);
+  const client = signedIn?.client ?? null;
+
+  // Signing in on the invitation page leaves the token where it was: re-read it.
+  // Signing up there joined with it already: open what it named, ask nothing.
+  useEffect(() => {
+    if (!client) return;
+    if (invite && invite.token === joinedInvite) {
+      setInvite(null);
+      setJoinedAtSignUp(invite);
+      return;
+    }
+    setInvite((prev) => reread(prev));
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- once per session; `joinedInvite` is set before it signs in
+  }, [client]);
+
+  // Opened one render later: the landing page's own redirect into the app
+  // runs in the sign-in's render, and would replace this navigation's state.
+  useEffect(() => {
+    if (!joinedAtSignUp) return;
+    setJoinedAtSignUp(null);
+    onJoined({ namespaceId: joinedAtSignUp.org, contextId: joinedAtSignUp.sheet });
+  }, [joinedAtSignUp, onJoined]);
+
+  const dismiss = useCallback(() => {
+    dropInvite();
+    setInvite(null);
+  }, []);
+
+  const joined = useCallback(
+    async ({ org }: { org: string }) => {
+      if (!signedIn || !invite) return;
+      dropInvite();
+      setInvite(null);
+      const landed = { namespaceId: org, contextId: invite.sheet };
+      // A read that fails leaves the question to the first spreadsheet opened.
+      const members = await readMembers(signedIn.client, org).catch(() => null);
+      signedIn.after();
+      if (members && !members.names.get(signedIn.accountId)) {
+        setNaming(landed);
+        return;
+      }
+      onJoined(landed);
+    },
+    [signedIn, invite, onJoined],
   );
 
-  const accept = useCallback(async () => {
-    if (!pending || !mero) return;
-    const { captured, payload } = pending;
-    setBusy(true);
-    setError(null);
-    try {
-      const landed = await acceptInvite(mero.admin, payload, setStatus);
-      // Acked only once the join actually returned. Acking first would drop the
-      // invitation on a transient network failure, leaving nothing to retry with.
-      captured.resolve();
-      setPending(null);
-      onJoined({ namespaceId: landed.namespaceId, contextId: landed.contextId });
-    } catch (e) {
-      // NOT acked when a later try could work (no online member yet, a flaky
-      // node): the store exists precisely so the invitation survives to be
-      // retried on the next load, and the Join button stays up for it. A join
-      // the node refused for good IS acked, or the dead link replays every
-      // load; its reason stays on screen.
-      setError(e instanceof Error ? e.message : 'Could not accept the invitation.');
-      if (!keepsInvitation(e)) {
-        captured.resolve();
-        setPending(null);
-      }
-    } finally {
-      setBusy(false);
-      setStatus(null);
-    }
-  }, [pending, mero, onJoined]);
-
-  const decline = useCallback(() => {
-    pending?.captured.resolve();
-    setPending(null);
-    setError(null);
-  }, [pending]);
-
-  if (!pending) {
-    // An undecodable invitation still deserves to be reported, even though there
-    // is nothing to accept.
-    return error ? (
-      <Wrap>
-        <Prompt $bad>
-          <Text>{error}</Text>
-          <Ghost onClick={() => setError(null)} aria-label="Dismiss">
-            ✕
-          </Ghost>
-        </Prompt>
-      </Wrap>
-    ) : null;
+  if (signedIn && naming?.namespaceId) {
+    const org = naming.namespaceId;
+    const go = () => {
+      setNaming(null);
+      setNamingError(null);
+      onJoined(naming);
+    };
+    return (
+      <NicknameModal
+        initialName={lastUsedName() || rememberedName()}
+        saving={busy}
+        error={namingError}
+        onSubmit={(name) => {
+          setBusy(true);
+          setNamingError(null);
+          publishWorkspaceName(signedIn.client, org, signedIn.accountId, name)
+            .then(go, (e: unknown) => setNamingError(describeError(e)))
+            .finally(() => {
+              setBusy(false);
+              signedIn.after();
+            });
+        }}
+        onSkip={() => {
+          skipWorkspaceName(org);
+          go();
+        }}
+      />
+    );
   }
 
-  const name = pending.payload.groupAlias ?? 'a mero-sheets workspace';
+  if (!signedIn || !invite) return null;
 
   return (
-    <Wrap>
-      <Prompt data-testid="invite-prompt">
-        <Text>
-          <strong>You have been invited to {name}</strong>
-          <Sub>
-            {status ??
-              error ??
-              (pending.payload.projectName
-                ? `Joining opens “${pending.payload.projectName}” and every other spreadsheet in it.`
-                : 'Joining gives you every spreadsheet in this workspace.')}
-          </Sub>
-        </Text>
-        <Accept
-          onClick={() => void accept()}
-          disabled={busy || !mero}
-          data-testid="invite-accept"
-        >
-          {busy ? 'Joining…' : 'Join'}
-        </Accept>
-        <Ghost onClick={decline} disabled={busy} data-testid="invite-decline">
-          Not now
-        </Ghost>
-      </Prompt>
-    </Wrap>
+    <AcceptInviteDialog
+      open
+      client={signedIn.client}
+      passkey={signedIn.passkey()}
+      token={invite.token}
+      org={invite.org ?? undefined}
+      appName={APP_DISPLAY_NAME}
+      onClose={dismiss}
+      onError={(e) => {
+        if (isSpentInvite(e)) dropInvite();
+      }}
+      onJoined={(j) => void joined(j)}
+    />
   );
 }
 
-const slideIn = keyframes`from{opacity:0;transform:translateY(-12px);}to{opacity:1;transform:none;}`;
-
-const Wrap = styled.div`
-  position: fixed; top: 0; left: 0; right: 0; z-index: 200;
-  display: flex; justify-content: center; padding: 12px 16px;
-  pointer-events: none;
-`;
-
-const Prompt = styled.div<{ $bad?: boolean }>`
-  pointer-events: auto;
-  display: flex; align-items: center; gap: 14px;
-  max-width: 720px; width: 100%;
-  padding: 12px 12px 12px 18px;
-  font-family: var(--glass-font);
-  background: var(--glass-surface-solid); border-radius: 20px;
-  border: 1px solid ${(p) => (p.$bad ? C.danger : 'var(--glass-edge)')};
-  box-shadow: var(--glass-shadow-float);
-  animation: ${slideIn} 0.2s cubic-bezier(0.22,1,0.36,1) both;
-`;
-
-const Text = styled.span`
-  flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px;
-  font-size: 13.5px; color: ${C.ink};
-  strong { font-weight: 700; }
-`;
-
-const Sub = styled.span`font-size: 12.5px; color: ${C.muted};`;
-
-const Accept = styled.button`
-  ${primaryPill}
-  flex-shrink: 0;
-`;
-
-const Ghost = styled.button`
-  ${secondaryPill}
-  flex-shrink: 0;
-`;
+/**
+ * The invitation to ask about once there is a session: the one already held,
+ * or the stored one. Never a fresh copy of the one held: a spent invite is
+ * dropped from storage while its refusal is still on screen.
+ */
+function reread(prev: PendingInvite | null): PendingInvite | null {
+  return prev ?? pendingInvite();
+}

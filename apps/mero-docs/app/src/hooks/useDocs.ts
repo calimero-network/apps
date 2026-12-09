@@ -1,6 +1,6 @@
 // Docs facade for a single folder - resolves the folder's docs
 // context from core (the one context in its subgroup), instantiates
-// a DocsClient against it, and exposes list / get / create / edit / delete + SSE-driven
+// a MeroDocsClient against it, and exposes list / get / create / edit / delete + SSE-driven
 // refresh. Consumers pass a folderId and get a reactive list of
 // docs plus a typed set of mutations.
 //
@@ -17,12 +17,16 @@
 //   const forExistence = useDocs(folderId, { includeArchived: true });
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useJoinContext, useMero } from '@calimero-network/mero-react';
-import type { DocDto, DocsClient } from '../generated/docs/DocsClient';
+import { useJoinContext, useMero, type SubscriptionEventData } from '@/calimero/react';
+import { type DocDto, type MeroDocsClient, toDocs, toDoc } from '@/lib/docsApi';
 import { useDriveWorkspace } from '../hooks/useDriveWorkspace';
 import { useDocsClient } from './useDocsClient';
 import { useDocEvents } from './useDocEvents';
 import { folderDocsContext } from '../lib/coreFolders';
+import { isBodyEdit } from '@/lib/rich/events';
+
+/** How long a list waits on a body edit: it changes only the doc's edit time. */
+export const BODY_EDIT_REFETCH_MS = 10_000;
 
 export interface UseDocsState {
   /** The docs context id bound to this folder (null until resolved). */
@@ -52,7 +56,7 @@ export interface UseDocsState {
   archive: (id: string) => Promise<void>;
   unarchive: (id: string) => Promise<void>;
   /** The client bound to this folder's docs context, for the CRDT hooks. */
-  client: DocsClient | null;
+  client: MeroDocsClient | null;
 }
 
 // Module-level fan-out so every useDocs instance for the same
@@ -131,14 +135,14 @@ function isMissingOwnedIdentityError(err: unknown): boolean {
 /** A folder's docs, joining its docs context when this node has no identity there
  *  yet; `joined` holds contexts already tried, so a second miss is an error. */
 export async function listDocsJoining(
-  client: DocsClient,
+  client: MeroDocsClient,
   contextId: string | null,
   includeArchived: boolean,
   join: (contextId: string) => Promise<unknown>,
   joined: Set<string>,
 ): Promise<DocDto[]> {
   try {
-    return await client.listDocs({ include_archived: includeArchived });
+    return toDocs(await client.listDocs({ includeArchived }));
   } catch (e) {
     // A node can be a folder-SUBGROUP member without an owned identity in the
     // docs CONTEXT: core's join-via-inheritance is subgroup-scoped.
@@ -150,8 +154,26 @@ export async function listDocsJoining(
       contextId,
     );
     await healContext(contextId, join);
-    return client.listDocs({ include_archived: includeArchived });
+    return toDocs(await client.listDocs({ includeArchived }));
   }
+}
+
+/** One client's list read in flight, and the read queued behind it. */
+interface ListReads {
+  client: MeroDocsClient;
+  running: Promise<void>;
+  queued: Promise<void> | null;
+}
+
+/** `read`, releasing `reads` once it lands with no read queued behind it. */
+function settleRead(
+  ref: { current: ListReads | null },
+  reads: ListReads,
+  read: Promise<void>,
+): Promise<void> {
+  return read.finally(() => {
+    if (!reads.queued && ref.current === reads) ref.current = null;
+  });
 }
 
 export interface UseDocsOptions {
@@ -231,17 +253,16 @@ export function useDocs(
   // folder confirmed unbound. Anything else is a read still to come.
   const [listedFor, setListedFor] = useState<{
     folderId: string;
-    client: DocsClient | null;
+    client: MeroDocsClient | null;
   } | null>(null);
-  // The client's read in flight. A refetch asked for meanwhile joins it and
-  // queues one more read, so its answer always postdates the ask.
-  const readRef = useRef<{
-    client: DocsClient;
-    again: boolean;
-    done: Promise<void>;
-  } | null>(null);
+  // The client's read in flight, and the one read queued behind it. A refetch
+  // asked for meanwhile waits for the queued read, which begins after the ask,
+  // so its answer always postdates the ask. It never waits for a later one: on
+  // a busy node a new ask lands during almost every read, and a create that
+  // waited for the asks to stop would never open its document.
+  const readRef = useRef<ListReads | null>(null);
   // The current client, so a read that lands after a folder switch is dropped.
-  const clientRef = useRef<DocsClient | null>(null);
+  const clientRef = useRef<MeroDocsClient | null>(null);
   clientRef.current = docsClient;
   // Last rendered list signature - lets refetch skip a no-op setList when
   // an SSE-driven refetch returns visually-identical data (diff-guard).
@@ -259,11 +280,6 @@ export function useDocs(
         setListedFor({ folderId, client: null });
       }
       return;
-    }
-    const pending = readRef.current;
-    if (pending?.client === docsClient) {
-      pending.again = true;
-      return pending.done;
     }
     const stale = () => clientRef.current !== docsClient;
     const readList = async () => {
@@ -306,17 +322,24 @@ export function useDocs(
         setListLoading(false);
       }
     };
-    const read = { client: docsClient, again: false, done: Promise.resolve() };
-    read.done = (async () => {
-      do {
-        read.again = false;
-        await readList();
-      } while (read.again && !stale());
-    })().finally(() => {
-      if (readRef.current === read) readRef.current = null;
-    });
-    readRef.current = read;
-    return read.done;
+    const pending = readRef.current;
+    if (pending?.client === docsClient) {
+      pending.queued ??= pending.running.then(() => {
+        pending.queued = null;
+        if (stale()) return;
+        pending.running = settleRead(readRef, pending, readList());
+        return pending.running;
+      });
+      return pending.queued;
+    }
+    const reads: ListReads = {
+      client: docsClient,
+      running: Promise.resolve(),
+      queued: null,
+    };
+    reads.running = settleRead(readRef, reads, readList());
+    readRef.current = reads;
+    return reads.running;
   }, [
     docsClient,
     folderId,
@@ -338,27 +361,40 @@ export function useDocs(
   }, [refetch]);
 
   // Refresh on SSE events from the docs context - covers remote
-  // creates/edits/deletes without polling. DEBOUNCED: the context emits
-  // an event on every edit_doc, including the writer's OWN ~900ms
-  // autosaves, so a 1:1 refetch makes the sidebar list re-fetch and
-  // re-sort (by updated_at) on every keystroke-burst - visible as
-  // constant flicker. A trailing debounce collapses a burst into one
-  // quiet refetch after activity settles. Explicit mutations (create /
-  // delete / rename) bypass this and refetch immediately via
-  // notifyDocsRefetch, so user-initiated changes still feel instant.
+  // creates/edits/deletes and a title typed in the editor, without
+  // polling. COALESCED: the context emits an event on every edit, so a
+  // 1:1 refetch would re-read the list on every keystroke. The first
+  // event arms one refetch a second later and every event until then
+  // rides on it. It is not a debounce that restarts on each event: the
+  // stream need not go quiet (a peer typing, the node's sync-status
+  // reports), and a debounce waited out a rename for as long as events
+  // kept landing under a second apart. Explicit mutations (create /
+  // delete / tag / archive) also refetch at once via notifyDocsRefetch.
   //
   // Wrapped in useCallback so useDocEvents' downstream useSubscription
   // doesn't tear down and re-establish the SSE connection on every
   // consumer re-render (each saveStatus update in DocumentEditor would
   // otherwise churn the subscription).
+  // A body edit (someone typing) changes only a row's edit time, so it waits
+  // longer: one list read per BODY_EDIT_REFETCH_MS while typing goes on.
   const sseRefetchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const onDocsEvent = useCallback(() => {
-    if (sseRefetchTimerRef.current) clearTimeout(sseRefetchTimerRef.current);
+  const sseRefetchDueRef = useRef(0);
+  const refetchRef = useRef(refetch);
+  refetchRef.current = refetch;
+  const onDocsEvent = useCallback((_contextId?: string, event?: SubscriptionEventData) => {
+    const wait = event && isBodyEdit(event.data) ? BODY_EDIT_REFETCH_MS : 1000;
+    const due = Date.now() + wait;
+    if (sseRefetchTimerRef.current) {
+      if (sseRefetchDueRef.current <= due) return;
+      clearTimeout(sseRefetchTimerRef.current);
+    }
+    sseRefetchDueRef.current = due;
     sseRefetchTimerRef.current = setTimeout(() => {
       sseRefetchTimerRef.current = null;
-      void refetch();
-    }, 1000);
-  }, [refetch]);
+      void refetchRef.current();
+    }, wait);
+  }, []);
+  // eslint-disable-next-line deprecation/deprecation -- this app's own alias, which its tests mock; not a mero-js call
   useDocEvents(contextId, onDocsEvent);
   // Clear any pending debounced refetch on unmount / context change so a
   // late timer can't fire a refetch against a torn-down client.
@@ -394,7 +430,7 @@ export function useDocs(
   );
 
   const mutate = useCallback(
-    async (write: (client: DocsClient) => Promise<void>): Promise<void> => {
+    async (write: (client: MeroDocsClient) => Promise<unknown>): Promise<void> => {
       if (!docsClient) throw new Error('docs context not ready');
       await write(docsClient);
       notifyDocsRefetch(contextId);
@@ -411,7 +447,7 @@ export function useDocs(
   const get = useCallback(
     async (id: string): Promise<DocDto> => {
       if (!docsClient) throw new Error('docs context not ready');
-      return docsClient.getDoc({ id });
+      return toDoc(await docsClient.getDoc({ id }));
     },
     [docsClient],
   );

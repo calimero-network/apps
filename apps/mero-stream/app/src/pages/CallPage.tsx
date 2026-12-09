@@ -6,22 +6,26 @@ import {
   useRef,
   useState,
 } from "react";
+import { useConn } from "../hooks/useConn";
 import { useMeroStream } from "../hooks/useMeroStream";
+import { publishMyName, streamInfo } from "../lib/streams";
 import { useLiveStream } from "../hooks/useLiveStream";
 import { fmt } from "../lib/format";
 import DataDialog from "../components/DataDialog";
 import { MetricValue } from "../components/MetricValue";
 import PeopleDialog from "../components/PeopleDialog";
 import { buildRoster, initials, shortId } from "../lib/people";
-import { JOIN_DEADLINE_MS, retryUntilValue } from "../lib/joinRetry";
 import SessionMenu from "../components/SessionMenu";
 import { useNavigate } from "react-router-dom";
+import { decideSelfName } from "@calimero-apps/names";
 import {
+  clearActiveRoom,
   getActiveNamespaceId,
   getRoomName,
-  getUsername,
-  setUsername,
+  storedName,
 } from "../lib/session";
+import { alreadyJoined } from "../lib/meroStream";
+import { visibleInterval } from "../lib/visibleInterval";
 import {
   DEGRADED_DELIVERY_PERCENT,
   DEGRADED_FROM_BROADCASTERS,
@@ -45,8 +49,8 @@ import styles from "./CallPage.module.css";
 /**
  * The call.
  *
- * 640×480 H.264, encoded in the browser, carried on ephemeral presence — never
- * persisted, never in the DAG, no WASM run per frame. Up to
+ * 640×480 H.264, encoded in the browser, carried on the node's presence
+ * channel — never persisted, never in the app's log, no contract run per frame. Up to
  * {@link MAX_BROADCASTERS} people broadcast at once and everyone else spectates
  * (decoding every broadcaster, publishing nothing). The cap is derived from
  * gossipsub's fan-out, not chosen: see lib/slots.ts.
@@ -83,10 +87,41 @@ export default function CallPage() {
   const [namespaceId] = useState(() => getActiveNamespaceId());
   const stream = useMeroStream();
   const s = useLiveStream(true);
+  // Names people set for the whole stream (org member metadata; v1: namespace
+  // member metadata through @calimero-apps/names), for anyone the contract has
+  // no nickname for.
+  const conn = useConn();
+  const [streamNames, setStreamNames] = useState<Record<string, string>>({});
+  // Until the stream's names have loaded, "no name" is not known to mean no
+  // name. A room stored before its stream was recorded has none to load.
+  const [streamReady, setStreamReady] = useState(!namespaceId);
+  useEffect(() => {
+    if (!conn || !namespaceId) return;
+    let cancelled = false;
+    void streamInfo(conn.client, namespaceId, conn.source)
+      .then((info) => {
+        if (!cancelled) setStreamNames(info.names);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setStreamReady(true);
+        conn.after();
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [conn, namespaceId]);
+  const nameOf = useCallback(
+    (id: string): string | undefined => streamNames[id],
+    [streamNames],
+  );
 
-  // The STORED nickname — "" when never set, which is a state worth knowing:
-  // it is what makes the identity control worth pointing at on first run.
-  const [nickname, setNickname] = useState(getUsername());
+  // Your name in the stream — "" until it is known, and while it is not set,
+  // which is a state worth knowing: it is what makes the identity control
+  // worth pointing at on first run.
+  const [nickname, setNickname] = useState("");
+  // What the name field offers when the stream has no name for you.
+  const [suggestion, setSuggestion] = useState("");
   const [joined, setJoined] = useState(false);
   const [showData, setShowData] = useState(false);
   const [showPeople, setShowPeople] = useState(false);
@@ -121,34 +156,62 @@ export default function CallPage() {
     };
   }, []);
 
-  // Retried, not one-shot: entering a room this node has only just learned
-  // about races the context's first sync, and until it lands `join` is refused
-  // (core's Uninitialized, which useExecute resolves as null). One attempt left
-  // the page on "joining…" for good. See lib/joinRetry.ts.
+  // One attempt per name: on the component runtime a room exists as soon as
+  // it is created, so v1's retry-until-synced loop has nothing to wait for. A
+  // later rename supersedes an earlier join still in flight.
+  // Read first: opening a room you are already in under that name sends no write.
   const join = useCallback(async (name: string) => {
     const trimmed = name.trim();
     if (!trimmed) return;
-    setUsername(trimmed);
     const generation = ++joinGeneration.current;
-    const m = await retryUntilValue(() => streamRef.current.join(trimmed), {
-      deadlineMs: JOIN_DEADLINE_MS,
-      isCancelled: () =>
-        !alive.current || joinGeneration.current !== generation,
-    });
+    const current = streamRef.current;
+    const roster = await current.getMembers();
+    if (!alive.current || joinGeneration.current !== generation) return;
+    if (alreadyJoined(roster, current.myId, trimmed)) {
+      setJoined(true);
+      return;
+    }
+    const m = await current.join(trimmed);
+    if (!alive.current || joinGeneration.current !== generation) return;
     if (m) setJoined(true);
   }, []);
 
+  // Your name lives on the stream (asked when you created or joined it), and
+  // the room's `join` is fed it without asking. A name this browser used before
+  // the stream held one is published to the stream instead. Only a stream with
+  // no name for you anywhere asks — once, below, for every room in it.
+  const account = conn?.accountId ?? stream.executorId ?? null;
+  const decision = useMemo(
+    () =>
+      decideSelfName({
+        orgReady: streamReady,
+        orgName: account ? streamNames[account] : "",
+        fallbacks: [storedName()],
+      }),
+    [streamReady, streamNames, account],
+  );
   useEffect(() => {
-    if (joinAttempted.current) return;
+    if (joinAttempted.current || decision.kind === "wait") return;
     joinAttempted.current = true;
-    void join(getUsername() || "guest");
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    if (decision.kind === "ask") {
+      setSuggestion(decision.suggestion);
+      void join("guest");
+      return;
+    }
+    setNickname(decision.name);
+    void join(decision.name);
+    if (decision.kind === "adopt" && conn && namespaceId) {
+      void publishMyName(conn.client, namespaceId, conn.accountId, decision.name)
+        .catch(() => {})
+        .finally(conn.after);
+    }
+  }, [decision, join, conn, namespaceId]);
 
-  // Open the identity dialog ONCE for someone who has never picked a name. Not a
-  // blocking gate — the call still joins and still works as "guest" — because
-  // demanding a form before showing anything is a worse first run than a tile
-  // labelled with a placeholder.
+  // Open the identity dialog ONCE, for a stream that has no name for you. Not
+  // a blocking gate — the call still joins and still works as "guest" —
+  // because demanding a form before showing anything is a worse first run
+  // than a tile labelled with a placeholder. The name saved is the stream's,
+  // so no other room in it asks.
   const nudged = useRef(false);
   useEffect(() => {
     if (nudged.current || !joined || nickname !== "") return;
@@ -160,8 +223,17 @@ export default function CallPage() {
     (next: string) => {
       setNickname(next);
       void join(next);
+      // The stream-wide name (org member metadata), so every room joins you
+      // with it. Best-effort: the room nickname still takes, and a refusal
+      // here must not undo it.
+      const trimmed = next.trim();
+      if (conn && namespaceId && trimmed) {
+        void publishMyName(conn.client, namespaceId, conn.accountId, trimmed)
+          .catch(() => {})
+          .finally(conn.after);
+      }
     },
-    [join],
+    [join, conn, namespaceId],
   );
 
   // Refresh names when the participant set changes, plus a slow tick for someone
@@ -186,12 +258,20 @@ export default function CallPage() {
           /* transient RPC error — the next tick retries */
         });
     void refresh();
-    const id = setInterval(refresh, 10_000);
+    const stop = visibleInterval(() => void refresh(), 10_000);
     return () => {
       cancelled = true;
-      clearInterval(id);
+      stop();
     };
   }, [joined, peerCount, stream]);
+
+  // The room was deleted, or your access to it taken away: close the call and
+  // go back to the rooms instead of failing every read.
+  useEffect(() => {
+    if (!stream.gone) return;
+    clearActiveRoom();
+    navigate(namespaceId ? `/streams/${namespaceId}` : "/streams", { replace: true });
+  }, [stream.gone, namespaceId, navigate]);
 
   // One stable ref callback per peer, cached by member id, so React does not
   // detach/reattach the canvas on every render. See the comment at the call site.
@@ -246,9 +326,8 @@ export default function CallPage() {
   // The roster, with "is this person broadcasting" folded in from the media
   // stream rather than from the contract — the contract knows who JOINED, and
   // only the presence traffic knows who is publishing right now.
-  // `myId`, not `executorId`: the roster is keyed by what the CONTRACT calls
-  // the caller, which on an account is the certified device key rather than
-  // the account the writes go out as. See lib/identity.
+  // Keyed by account: what the contract records as a member and what
+  // presence names as the author.
   const me = stream.myId ?? "me";
   const people = useMemo(
     () =>
@@ -260,8 +339,9 @@ export default function CallPage() {
         me,
         selfName: effectiveName,
         selfLive: s.running,
+        nameOf,
       }),
-    [members, me, effectiveName, liveIds, s.running],
+    [members, me, effectiveName, liveIds, s.running, nameOf],
   );
 
   const roomName = stream.contextId ? getRoomName(stream.contextId) : "";
@@ -516,7 +596,9 @@ export default function CallPage() {
               >
                 <VideoIcon size={14} className={styles.tileIcon} />
                 <span className={styles.tileName}>
-                  {names[peer.from] ?? shortId(peer.from)}
+                  {names[peer.from]?.trim() ||
+                    nameOf(peer.from) ||
+                    shortId(peer.from)}
                 </span>
               </figcaption>
             </figure>
@@ -654,6 +736,7 @@ export default function CallPage() {
         onClose={() => setShowPeople(false)}
         people={people}
         name={nickname}
+        suggestion={suggestion}
         onRename={rename}
         maxBroadcasters={MAX_BROADCASTERS}
       />

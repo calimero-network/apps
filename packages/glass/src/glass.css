@@ -192,3 +192,134 @@
   background-clip: text;
   color: transparent;
 }
+
+/* ── The connect dialog and button ──────────────────────────────────────────
+   mero-react's LoginModal ("Connect to Calimero", the landing page's popup and
+   ConnectButton's dialog) and ConnectButton read `--mero-*` variables, which
+   default to its dark green. Set here, every app on glass gets the dialog
+   Mero Pass designed for its landing page: a solid floating surface, ink for
+   the primary action and the selected choice, glass lines. The values point at
+   glass tokens, so the app's dark switch carries over by itself (the fleet
+   marks dark on <html>, where these resolve).
+
+   `html:root` because mero-react injects its own `:root` defaults at runtime,
+   after this file, and a plain `:root` here would lose to them. It is one
+   element-name stronger and no more, so an app that maps `--mero-*` onto its
+   own tokens — in a stylesheet imported after this one, at `html:root` or
+   above — still wins, and a `theme` prop on the component wins over both.
+   The invitation dialog below sets its own values on its overlay. */
+html:root {
+  --mero-bg: var(--glass-surface-solid);
+  --mero-bg-secondary: var(--glass-ground);
+  --mero-bg-tertiary: var(--glass-sunken);
+  --mero-text: var(--glass-ink);
+  --mero-text-secondary: var(--glass-muted);
+  --mero-accent: var(--glass-ink);
+  --mero-accent-hover: var(--glass-ink-2);
+  --mero-on-primary: var(--glass-on-ink);
+  --mero-border: var(--glass-line-strong);
+  --mero-error: var(--glass-bad-ink);
+  --mero-overlay: rgba(14, 18, 34, 0.32);
+  --mero-radius: 18px;
+}
+
+/* ConnectButton sets its own Inter; on glass it speaks Figtree like the rest
+   of the page. Two classes outrank mero-react's one, injected after this. */
+html:root .mero-connect-button {
+  font-family: var(--glass-font);
+}
+
+/* What the variables above cannot reach: the dialog's shadow and font,
+   through the `mero-login-*` classes and `--mero-login-shadow` mero-react
+   carries from 9.15.0. */
+body > .mero-login-overlay {
+  --mero-login-shadow: var(--glass-shadow-float);
+  font-family: var(--glass-font);
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+}
+
+/* ── The invitation dialog ──────────────────────────────────────────────────
+   mero-react's InvitationDialog ships in its own dark-green look, styled
+   through `--mero-*` variables. Here it takes the glass look instead: a solid
+   floating surface (it floats over content), ink for the primary action, pill
+   buttons, Figtree, and the app's own tint on the spinner and progress bar,
+   so the prompt reads as part of whichever app it opens in. The values point
+   at glass tokens, so the app's dark switch carries over by itself.
+
+   `body > .mero-invite-overlay` and the compound selectors outrank
+   mero-react's single-class rules whichever stylesheet loads last: mero-react
+   injects its styles at runtime, after this file. */
+body > .mero-invite-overlay {
+  --mero-overlay: rgba(10, 13, 25, 0.36);
+  --mero-bg-secondary: var(--glass-surface-solid);
+  --mero-bg-tertiary: var(--glass-sunken);
+  --mero-text: var(--glass-ink);
+  --mero-text-secondary: var(--glass-muted);
+  --mero-accent: var(--glass-ink);
+  --mero-accent-hover: var(--glass-ink-2);
+  --mero-on-primary: var(--glass-on-ink);
+  --mero-border: var(--glass-line-strong);
+  --mero-error: var(--glass-bad-ink);
+  --mero-radius: var(--glass-radius-sm);
+  font-family: var(--glass-font);
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+}
+
+body > .mero-invite-overlay .mero-invite-dialog {
+  border: 1px solid var(--glass-edge);
+  border-radius: 18px;
+  box-shadow: var(--glass-shadow-float);
+}
+
+body > .mero-invite-overlay .mero-invite-button {
+  min-height: 40px;
+  padding: 0 18px;
+  border-radius: 999px;
+  font: 600 14.5px/1 var(--glass-font);
+}
+
+body > .mero-invite-overlay .mero-invite-secondary {
+  border: 0;
+  background: var(--glass-surface-solid);
+  box-shadow: inset 0 0 0 1px var(--glass-line-strong);
+}
+
+body > .mero-invite-overlay .mero-invite-primary {
+  border: 0;
+  box-shadow: 0 10px 24px -12px rgba(14, 18, 34, 0.6);
+}
+
+body > .mero-invite-overlay .mero-invite-button:focus-visible {
+  outline-color: var(--glass-tint);
+}
+
+body > .mero-invite-overlay .mero-invite-icon {
+  background: color-mix(in srgb, var(--glass-tint) 14%, transparent);
+  color: var(--glass-tint);
+}
+
+body > .mero-invite-overlay .mero-invite-icon-error {
+  background: var(--glass-bad-bg);
+  color: var(--glass-bad-ink);
+}
+
+body > .mero-invite-overlay .mero-invite-spinner {
+  border-color: color-mix(in srgb, var(--glass-tint) 18%, transparent);
+  border-top-color: var(--glass-tint);
+  background: none;
+}
+
+body > .mero-invite-overlay .mero-invite-progress {
+  background: var(--glass-sunken);
+}
+
+body > .mero-invite-overlay .mero-invite-progress-bar {
+  background: var(--glass-tint);
+}
+
+body > .mero-invite-overlay .mero-invite-app {
+  color: var(--glass-muted);
+  letter-spacing: 0.08em;
+}

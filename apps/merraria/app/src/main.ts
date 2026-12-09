@@ -5,50 +5,78 @@ import { digTick, DigState, Inventory, place, withinReach } from "./engine/minin
 import { PlayerState, stepPlayer, TICK, tileIntersectsPlayer } from "./engine/physics";
 import { dayFactor } from "./engine/sim";
 import { generateWorld, spawnPoint } from "./engine/terrain";
-import { AIR, HOTBAR, STARTING_INVENTORY } from "./engine/tiles";
+import { AIR, HOTBAR, STARTING_INVENTORY, tileDef } from "./engine/tiles";
 import { TileStore } from "./engine/world";
-import { createWorldInvite, ownedContextIdentity } from "./net/admin";
-import { inviteLink } from "./net/inviteLink";
-import { primeInvitationCapture as primeInviteCapture } from "@calimero-apps/invite";
+import { AppError } from "@calimero-network/mero-js";
+import { NotServedError, appSource, describeError, followInstanceRelease } from "@calimero-apps/connect";
+import { renderListing } from "@calimero-apps/passkey/listing";
+import "@calimero-apps/passkey/passkey.css";
 import { GameClient, type WorldMeta } from "./net/client";
-import {
-  captureSessionFromHash,
-  clearWorld,
-  ensureFreshToken,
-  getSession,
-  hasConnection,
-  sessionKind,
-} from "./net/session";
-import { completeEnrolment } from "./net/account";
+import { PACKAGE } from "./net/merraria";
+import { connect, type Connection } from "./net/session";
+import { CURRENT_WORLD, basename, invites, migrateStoredInvite, writeCurrentWorld } from "./net/worlds";
+import { worldPresence } from "./net/presence";
 import { RemotePlayer, SyncEngine, Transform } from "./net/sync";
 import { GameRenderer, RemoteDraw } from "./renderer";
 import { loadWorld, playerInBounds, saveWorld } from "./state/persistence";
 import { WheelSteps } from "./input/wheel";
 import { Hud } from "./ui/hud";
-import { Landing, LaunchChoice } from "./ui/landing";
+import { Landing } from "./ui/landing";
+import { startUnlessConsentReturn } from "./ui/createWorld";
+import { knownName } from "./net/playerName";
 import { showLandingOnce } from "./pages/landing/mount";
+import { mountInviteWorld } from "./ui/inviteDialogs";
 import { PauseMenu } from "./ui/overlays";
+import {
+  applyNativeChrome,
+  frontTile,
+  installBridge,
+  isNativeHost,
+  NativeGameClient,
+  type NativeConfig,
+} from "./native/host";
+import { registerServiceWorker } from "@calimero-apps/install";
+
+// Installable as an app (Chrome, Edge); not in dev and not on a node.
+registerServiceWorker();
 
 // ── Inbound invite links ──────────────────────────────────────────────────────
 //
-// Primed before anything else runs: the launcher opens this app by appending
-// `?invitation=…` to its own frontend URL, and the landing flow rewrites the URL
-// as it goes. Capture is durable, so an invite arriving before a node is
-// connected survives the web-login redirect and is replayed once the world
-// picker can act on it.
-primeInviteCapture("merraria");
+// Taken off the address bar before anything else runs: a person opening an
+// invitation link (`?invite=<token>`, an org invite) is usually not signed in
+// yet, and the token has to survive the passkey sign-up. Once signed in, the
+// launcher asks before redeeming it. An invite an older build stored under its
+// own keys moves over. (Not in the mobile apps' game-only mode: the app takes
+// invitations itself.)
+if (!isNativeHost()) {
+  invites.capture(window.location, { basename: basename() });
+  migrateStoredInvite(invites);
+}
 
 const SAVE_MS = 5000;
+/** How often a world the node has not synced yet is asked again (see `SyncEngine.connect`). */
+const CONNECT_RETRY_MS = 2000;
 const WORLD_READY_MS = 60_000;
 
-async function fetchWorldMetaWhenReady(client: GameClient): Promise<WorldMeta> {
+/**
+ * Whether the world is not readable YET: founded right after the instance was
+ * created, a world answers `NoWorld` until its `createWorld` lands. Through the
+ * mobile bridge an error arrives as text, so the text is checked too (and for
+ * v1's `Uninitialized`, which an app built before #702 still reports).
+ */
+function notReadyYet(err: unknown): boolean {
+  if (err instanceof AppError) return err.appCode === "NoWorld";
+  const text = err instanceof Error ? err.message : String(err);
+  return /\bNoWorld\b|"type"\s*:\s*"(Uninitialized|GroupKeyPending)"/i.test(text);
+}
+
+async function fetchWorldMetaWhenReady(client: Pick<GameClient, "fetchWorldMeta">): Promise<WorldMeta> {
   const deadline = Date.now() + WORLD_READY_MS;
   for (;;) {
     try {
       return await client.fetchWorldMeta();
     } catch (err) {
-      const text = err instanceof Error ? err.message : String(err);
-      if (!/"type"\s*:\s*"(Uninitialized|GroupKeyPending)"/i.test(text) || Date.now() >= deadline) throw err;
+      if (!notReadyYet(err) || Date.now() >= deadline) throw err;
       await new Promise((r) => setTimeout(r, 1_000));
     }
   }
@@ -63,15 +91,11 @@ interface RemoteAvatar {
 }
 
 async function boot(): Promise<void> {
-  const captured = captureSessionFromHash();
-  // Back from the wallet? The fragment then carries a device certificate
-  // rather than node tokens: verify it, save it, learn the account's relay,
-  // and the session is an ACCOUNT one from here on. Read once, before
-  // anything renders, so the tab lands signed in instead of on the prompt.
-  const enrolment = await completeEnrolment();
-  // desktop SSO can hand over an expired token — refresh before going online
-  // (a node matter; an account has no token to refresh)
-  await ensureFreshToken();
+  // The iOS/Android apps' game-only mode (see native/host.ts): the app signed
+  // in and picked the world, so the session, landing and world picker below
+  // are skipped and contract calls go through the app. Null on the web.
+  const bridge = installBridge();
+  const native = bridge ? await bridge.request<NativeConfig>("config") : null;
 
   const app = document.getElementById("app")!;
   const canvas = document.createElement("canvas");
@@ -79,48 +103,58 @@ async function boot(): Promise<void> {
   app.appendChild(canvas);
   const hud = new Hud(app);
 
-  const defaults = { name: localStorage.getItem("mt-name") ?? "Player", seed: 1337 };
+  // The name a world asks for is its org's (net/playerName.ts); this one only
+  // prefills the create-world dialog and the new-account name.
+  const defaults = { name: knownName() || "Player", seed: 1337 };
 
-  // A stored world is a CLAIM, not a fact. `contextId` survives in
-  // localStorage across a node reset, a reinstall, or a login on another
-  // device — and in every one of those cases this node holds no identity for
-  // it. Entering anyway is what produced
-  //   Could not reach the shared world (rpc world_meta: No owned identity
-  //   found for this context)
-  // as a dead end on open. Ask the node first; if it owns nothing there, drop
-  // the world (keeping the login) and fall through to the picker, which is
-  // already the right screen for "you are not in a world yet".
-  await dropWorldIfNotOurs();
+  // The cluster: merod local under `vite`, the Calimero Cloud cluster the
+  // build names in production. A production build without one is a hard stop
+  // with the reason, not a silent fallback.
+  let conn: Connection | null = null;
+  if (!native) {
+    try {
+      conn = await connect();
+    } catch (err) {
+      if (err instanceof NotServedError) {
+        // A copy no cluster serves (the listing page): the pitch, then where to open the game.
+        await showLandingOnce();
+        showListing(app);
+      } else {
+        showFatal(app, `Cannot connect to Calimero: ${describeError(err)}`);
+      }
+      return;
+    }
+  }
 
-  // Desktop SSO auto-enter: a full hash (tokens + context) means the desktop
-  // already authenticated us — zero clicks, straight into the shared world.
-  let choice: LaunchChoice;
-  if (captured === "full" && hasConnection()) {
-    choice = { name: defaults.name };
+  let choice: { name: string };
+  let worldId: string;
+  let worldOrg: string | null = null;
+  if (native) {
+    choice = { name: native.name || defaults.name };
+    worldId = native.contextId;
   } else {
     // The marketing landing page sits in front of the launcher. It skips
-    // itself for an ?invitation= link and after the first view in a session,
-    // and it is deliberately NOT on the desktop-SSO branch above, which is
-    // zero-click by design.
-    // The unified landing page first. If it actually showed, the launcher drops
-    // its own logo/title/pitch and opens on the world picker — join a world or
-    // create one — rather than making the visitor read a second landing page.
+    // itself for an invitation link and after the first view in a session.
+    // If it actually showed, the launcher drops its own logo/title/pitch and
+    // opens on the world picker rather than a second landing page.
     const sawLanding = await showLandingOnce();
-    choice = await new Landing(app).show(defaults, { chromeless: sawLanding, enrolment });
+    const launched = await new Landing(app, conn!, appSource(import.meta.env, PACKAGE)).show(defaults, {
+      chromeless: sawLanding,
+    });
+    choice = launched;
+    worldId = launched.world.appId;
+    worldOrg = launched.world.org;
   }
-  localStorage.setItem("mt-name", choice.name);
+
+  // A world is an app instance, served the frontend of the release it runs:
+  // another release's page moves there (`/app/{world}/`) before playing.
+  if (conn && (await followInstanceRelease({ client: conn.client, app: worldId }))) return;
 
   // ---- world + net bootstrap -----------------------------------------
-  // The landing only resolves once a node + world are connected; there is no
-  // offline mode, so an unreachable world is a hard stop, not a fallback.
-  const session = getSession();
-  if (!hasConnection() || !session.contextId) {
-    showFatal(app, "Lost the node connection — go back and connect again.");
-    return;
-  }
-  const worldId = session.contextId;
-
-  const client = new GameClient();
+  // There is no offline mode, so an unreachable world is a hard stop.
+  const client = native
+    ? new NativeGameClient(bridge!, worldId)
+    : new GameClient(conn!.client, worldId, conn!.accountId ?? "", conn!.sync);
   let seed: number;
   let createdAt = Math.floor(Date.now() / 1000);
   try {
@@ -133,8 +167,9 @@ async function boot(): Promise<void> {
     // and a reload with this contextId still stored walks straight back into
     // the same failure — the loop that made this unrecoverable without
     // clearing site data by hand.
-    clearWorld();
+    if (conn) writeCurrentWorld(localStorage, conn.scopedKey(CURRENT_WORLD), null);
     showFatal(app, `Could not reach the shared world (${reason}).`);
+    bridge?.send({ type: "fatal", message: `Could not reach the shared world (${reason}).` });
     return;
   }
 
@@ -172,6 +207,7 @@ async function boot(): Promise<void> {
   let sel = spawn.sel ?? 0;
 
   hud.showGameHud();
+  if (native) applyNativeChrome();
   hud.setHotbarSel(sel);
   hud.updateInventory(inv);
   hud.setPlayers(choice.name, []);
@@ -204,23 +240,34 @@ async function boot(): Promise<void> {
   };
 
   myId = await client.resolveIdentity();
-  sync = new SyncEngine(client.exec, world, () => myId, {
-    onPlayers,
-    onToast: (msg) => hud.toast(msg),
-  });
+  // In the apps the identity is learnt from `join`, which may land after this.
+  const nativeClient = client instanceof NativeGameClient ? client : null;
+  sync = new SyncEngine(
+    client.world,
+    world,
+    () => myId ?? nativeClient?.identity ?? null,
+    {
+      onPlayers,
+      onToast: (msg) => hud.toast(msg),
+    },
+    // Positions over the world's presence channel: walking is not a contract call.
+    conn ? worldPresence(conn.client, worldId) : null,
+  );
   void client.subscribe(
     (ev) => sync?.handleEvent(ev),
     // Back from a dropped stream: pull the world and roster again, push
     // anything still pending — the same reconcile as joining.
     () => { void sync?.reconcile().catch(() => {}); },
   );
-  try {
-    await sync.join(choice.name);
-    await sync.reconcile();
+  // Joined and read, retrying while the world cannot answer yet (a world whose
+  // `createWorld` has not landed answers `NoWorld`; a dropped connection fails
+  // the same way). Not awaited: the game runs meanwhile, and its edits queue
+  // until the join goes through.
+  void sync.connect(choice.name, CONNECT_RETRY_MS).then((connected) => {
+    if (!connected) return;
     hud.toast("Connected to shared world");
-  } catch {
-    hud.toast("Sync failed — edits will retry in the background");
-  }
+    bridge?.send({ type: "status", state: "connected" });
+  });
 
   // ---- input -----------------------------------------------------------
   const keys = new Set<string>();
@@ -231,16 +278,21 @@ async function boot(): Promise<void> {
   let mouseY = 0;
 
   // ---- pause menu (Esc/O — Minecraft-style game menu with options) -------
+  const inviteDialog =
+    conn && worldOrg
+      ? mountInviteWorld(conn.client, conn.approver(), worldOrg, worldId, conn.sync, choice.name)
+      : null;
   const menu = new PauseMenu(app, {
     onLeave: () => {
       save();
       void sync?.leave();
       window.location.reload(); // back to the landing/launcher
     },
-    onInvite: async () => inviteLink(await createWorldInvite()),
+    // An invitation into the world's org, through the shared dialog.
+    onInvite: inviteDialog ? () => inviteDialog.open() : undefined,
     onZoomChange: (zoom) => renderer.setZoom(zoom),
   });
-  renderer.setZoom(menu.getZoom()); // restore the player's zoom choice
+  renderer.setZoom(native?.zoom ?? menu.getZoom()); // restore the player's zoom choice
 
   const toggleMenu = (): void => {
     keys.clear(); // an open menu swallows gameplay input
@@ -293,6 +345,60 @@ async function boot(): Promise<void> {
   });
   window.addEventListener("contextmenu", (e) => e.preventDefault());
 
+  // The apps' on-screen controls (native/host.ts). A tapped tile is the target
+  // until the player walks out of reach of it; until then the buttons act on
+  // the tile in front of the player.
+  let touchMove = 0;
+  let touchJump = false;
+  let tapped: { x: number; y: number } | null = null;
+  if (bridge) {
+    bridge.handlers = {
+      ...bridge.handlers,
+      input: (i) => {
+        touchMove = i.move;
+        touchJump = i.jump;
+        if (i.jumpPressed) jumpPressed = true;
+        digHeld = i.mine;
+        placeHeld = i.place && !i.mine;
+      },
+      target: (x, y) => {
+        tapped = renderer.screenToTile(x, y);
+      },
+      select: (slot) => {
+        if (slot < 0 || slot >= HOTBAR.length) return;
+        sel = slot;
+        hud.setHotbarSel(sel);
+      },
+      zoom: (value) => renderer.setZoom(Math.min(1.6, Math.max(0.6, value))),
+      pause: () => {
+        touchMove = 0;
+        touchJump = false;
+        jumpPressed = false;
+        digHeld = false;
+        placeHeld = false;
+        save();
+      },
+      leave: async () => {
+        save();
+        await sync?.leave();
+      },
+    };
+  }
+  let hudSent = "";
+  const sendHud = (): void => {
+    if (!bridge) return;
+    const slots = HOTBAR.map((id) => ({
+      id,
+      name: tileDef(id).name,
+      color: `#${tileDef(id).color.toString(16).padStart(6, "0")}`,
+      count: inv.count(id),
+    }));
+    const key = `${sel}|${slots.map((s) => s.count).join(",")}`;
+    if (key === hudSent) return;
+    hudSent = key;
+    bridge.send({ type: "hud", sel, slots });
+  };
+
   const editTile = (x: number, y: number, t: number): boolean => {
     if (!world.setTile(x, y, t)) return false;
     sync?.queueEdit(x, y, t);
@@ -333,9 +439,12 @@ async function boot(): Promise<void> {
     fps = fps * 0.95 + (1000 / Math.max(1, dtMs)) * 0.05;
 
     // physics
-    const move = (keys.has("KeyD") || keys.has("ArrowRight") ? 1 : 0) -
-      (keys.has("KeyA") || keys.has("ArrowLeft") ? 1 : 0);
-    const jump = keys.has("Space") || keys.has("KeyW") || keys.has("ArrowUp");
+    const move = Math.sign(
+      (keys.has("KeyD") || keys.has("ArrowRight") ? 1 : 0) -
+        (keys.has("KeyA") || keys.has("ArrowLeft") ? 1 : 0) +
+        touchMove,
+    );
+    const jump = keys.has("Space") || keys.has("KeyW") || keys.has("ArrowUp") || touchJump;
     while (physicsAcc >= TICK) {
       stepPlayer(world, player, { move, jump, jumpPressed }, TICK);
       jumpPressed = false;
@@ -343,8 +452,11 @@ async function boot(): Promise<void> {
     }
 
     // dig / place at the mouse tile
-    const cursorTile = renderer.screenToTile(mouseX, mouseY);
     const centerY = player.y - 0.95;
+    if (tapped && !withinReach(player.x, centerY, tapped.x, tapped.y)) tapped = null;
+    const cursorTile = bridge
+      ? tapped ?? frontTile(player, (x, y) => world.getTile(x, y))
+      : renderer.screenToTile(mouseX, mouseY);
     const inReach = withinReach(player.x, centerY, cursorTile.x, cursorTile.y);
     let cursor: { x: number; y: number; progress: number } | null = null;
     if (inReach) {
@@ -437,6 +549,8 @@ async function boot(): Promise<void> {
         `online${sync && sync.pending.size > 0 ? ` (${sync.pending.size} pending)` : ""}`,
     );
 
+    sendHud();
+
     if (saveAcc >= SAVE_MS) {
       saveAcc = 0;
       save();
@@ -457,27 +571,32 @@ async function boot(): Promise<void> {
   };
 }
 
+/** Online-only dead end: the world is unreachable — say why, offer the title screen. */
 /**
- * Drop the stored world unless the node owns an identity for its context.
- *
- * A node that cannot answer (offline, mid-restart) is NOT evidence the world
- * is stale, so that case keeps the session: the connection check downstream
- * reports it, and a player on a flaky network does not silently lose their
- * world.
+ * The listing page (`renderListing` from `@calimero-apps/passkey`): "Open
+ * Merraria" at the copy Calimero Cloud serves, and deploying it there.
  */
-async function dropWorldIfNotOurs(): Promise<void> {
-  const { contextId } = getSession();
-  if (!contextId || !sessionKind()) return;
-  let owned: string;
-  try {
-    owned = await ownedContextIdentity(contextId);
-  } catch {
-    return; // node unreachable — not the same thing as not a member
-  }
-  if (!owned) clearWorld();
+function showListing(app: HTMLElement): void {
+  const el = document.createElement("div");
+  el.dataset.testid = "listing";
+  el.style.cssText =
+    "position:fixed;inset:0;z-index:40;display:flex;align-items:center;justify-content:center;" +
+    "background:#0b0e14;font-family:system-ui,-apple-system,sans-serif;padding:24px;" +
+    "--passkey-ink:#ffffff;--passkey-muted:#cfd9e4;--passkey-primary-bg:#4f8cff;" +
+    "--passkey-primary-ink:#ffffff;--passkey-secondary-ink:#cfd9e4;--passkey-radius:9px;";
+  const card = document.createElement("div");
+  card.style.cssText = "width:100%;max-width:420px;";
+  renderListing(card, {
+    name: "Merraria",
+    description: "Terraria-style multiplayer mining sandbox, with no game server.",
+    package: PACKAGE,
+    dir: "merraria",
+    dev: import.meta.env.DEV,
+  });
+  el.append(card);
+  app.appendChild(el);
 }
 
-/** Online-only dead end: the world is unreachable — say why, offer the title screen. */
 function showFatal(app: HTMLElement, message: string): void {
   const el = document.createElement("div");
   el.dataset.testid = "fatal-error";
@@ -500,4 +619,6 @@ function showFatal(app: HTMLElement, message: string): void {
   app.appendChild(el);
 }
 
-void boot();
+startUnlessConsentReturn(() => {
+  void boot();
+});

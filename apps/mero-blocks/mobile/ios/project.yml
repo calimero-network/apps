@@ -1,0 +1,113 @@
+# XcodeGen spec for the native iOS Hyperfeed Blocks app.
+#
+#   brew install xcodegen
+#   xcodegen generate          # writes MeroBlocks.xcodeproj (not committed)
+#   open MeroBlocks.xcodeproj
+#
+# The non-UI layer (generated contract client, the game bridge, view models) is the local SwiftPM
+# package in BlocksCore/, tested on macOS with `swift test --package-path BlocksCore` (no
+# simulator). The game page is ../game/assets/game, built by ../scripts/build-game.sh and copied
+# into the app as the `game` folder. The Swift SDK (MeroKit, from calimero-network/core) is
+# pinned to a core release. Keep it equal to the version in BlocksCore/Package.swift.
+name: MeroBlocks
+
+# Staging: a Debug build that reaches Calimero Cloud's staging and trusts its
+# debug node images (MeroKit's CloudEnvironment.staging), through the
+# MERO_STAGING compilation condition, which only this configuration sets.
+# Release, the build people install from the App Store, is always production.
+configs:
+  Debug: debug
+  Staging: debug
+  Release: release
+
+options:
+  bundleIdPrefix: network.calimero
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+
+packages:
+  MeroKit:
+    url: https://github.com/calimero-network/core
+    exactVersion: 1.0.0-rc.41
+  BlocksCore:
+    path: BlocksCore
+
+targets:
+  MeroBlocks:
+    type: application
+    platform: iOS
+    sources:
+      - Sources/App
+      - path: Resources/Assets.xcassets
+      # The game page, as a folder reference: the bundle gets game/index.html and game/game.js.
+      - path: ../game/assets/game
+        type: folder
+        buildPhase: resources
+    info:
+      path: Sources/Generated-Info.plist
+      properties:
+        CFBundleDisplayName: Hyperfeed Blocks
+        UILaunchScreen: {}
+        UIRequiresFullScreen: true
+        # The shell is portrait; the game switches to landscape while it is on screen
+        # (AppDelegate.lock). All three are listed so that switch is allowed.
+        UISupportedInterfaceOrientations:
+          [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad:
+          [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown,
+           UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        CFBundleURLTypes:
+          # The node's consent page returns here (`mero-blocks://consent?request_id=…&result=…`).
+          - CFBundleURLName: network.calimero.blocks.consent
+            CFBundleURLSchemes: [mero-blocks]
+          # Invitation deep links: `calimero://com.calimero.mero-blocks/join?invitation=…`.
+          - CFBundleURLName: network.calimero.blocks.invite
+            CFBundleURLSchemes: [calimero]
+        # The Calimero 1.0 cluster. MeroCluster: a Calimero Cloud cluster by
+        # name (its nodes come from the node directory); or MeroNodeURL: one
+        # node (empty both = sign-in asks); MeroNodes: the cluster's other
+        # nodes, comma-separated, for failover; MeroAllowMock: YES only for a
+        # `merod local` development node (mock attestation). See ../README.md.
+        MeroCluster: ""
+        MeroNodeURL: ""
+        MeroNodes: ""
+        MeroAllowMock: "NO"
+        MeroPackageVersion: ""
+        # Where the node's consent page returns to.
+        MeroBlocksCallbackScheme: mero-blocks
+        MeroBlocksCallbackHost: ""
+        MeroBlocksCallbackPath: /consent
+    settings:
+      configs:
+        Staging:
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) MERO_STAGING"
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: network.calimero.blocks
+        PRODUCT_NAME: MeroBlocks
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_VERSION: "5.9"
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: ""
+    dependencies:
+      - package: BlocksCore
+        product: BlocksCore
+      - package: MeroKit
+        product: MeroKit
+      - package: MeroKit
+        product: MeroKitUI
+
+schemes:
+  # Runs the Staging configuration: Calimero Cloud's staging (see `configs`).
+  MeroBlocks Staging:
+    build:
+      targets:
+        MeroBlocks: all
+    run:
+      config: Staging
+
+  MeroBlocks:
+    build:
+      targets:
+        MeroBlocks: all

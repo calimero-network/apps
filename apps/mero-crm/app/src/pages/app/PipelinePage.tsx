@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import styled from 'styled-components';
 import { useNavigate } from 'react-router-dom';
-import { useToast } from '@calimero-network/mero-ui';
+import { useToast } from '@calimero-network/mero-design';
 import { tokens as t } from '../../theme';
 import { APP_ROUTE } from '../../config';
 import AvatarGlyph from '../../components/AvatarGlyph';
@@ -22,7 +22,7 @@ const DRAG_TYPE = 'application/x-mero-deal';
  * column to move it, or onto Won / Lost at the bottom to close it.
  */
 export default function PipelinePage(): React.ReactElement {
-  const { data, ownerFilter, searchQuery, openNewDeal } = useAppCtx();
+  const { data, ownerFilter, searchQuery, openNewDeal, aliases } = useAppCtx();
   const navigate = useNavigate();
   const toast = useToast();
   const [dragId, setDragId] = useState<string | null>(null);
@@ -34,9 +34,9 @@ export default function PipelinePage(): React.ReactElement {
   const open = useMemo(
     () => data.deals
       .filter((d) => d.status === 'open')
-      .filter((d) => !ownerFilter || d.owner === ownerFilter)
-      .filter((d) => dealMatches(d, searchQuery)),
-    [data.deals, ownerFilter, searchQuery],
+      .filter((d) => !ownerFilter || aliases.ownerName(d.owner) === ownerFilter)
+      .filter((d) => dealMatches(d, searchQuery, aliases.ownerName)),
+    [data.deals, ownerFilter, searchQuery, aliases],
   );
 
   const run = async (fn: () => Promise<unknown>) => {
@@ -52,13 +52,13 @@ export default function PipelinePage(): React.ReactElement {
     if (!deal) return;
     if (target === '__won') {
       void run(async () => {
-        await data.act((c) => c.markWon({ deal_id: id }));
+        await data.act((c) => c.markWon({ dealId: id }));
         toast.show({ variant: 'success', description: `Won “${deal.title}” — ${formatMoney(deal.value, currency)}` });
       });
     } else if (target === '__lost') {
       setLosing(deal);
     } else if (target !== deal.stage_id) {
-      void run(() => data.act((c) => c.moveDeal({ deal_id: id, stage_id: target })));
+      void run(() => data.act((c) => c.moveDeal({ dealId: id, stageId: target })));
     }
   };
 
@@ -74,7 +74,7 @@ export default function PipelinePage(): React.ReactElement {
   });
 
   if (!data.loaded) {
-    return <Empty>{data.warmingUp ? 'Syncing this pipeline from your teammates…' : 'Loading pipeline…'}</Empty>;
+    return <Empty>{'Loading pipeline…'}</Empty>;
   }
 
   const totalValue = open.reduce((a, d) => a + d.value, 0);
@@ -148,7 +148,7 @@ export default function PipelinePage(): React.ReactElement {
                       <div className="bottom">
                         <span className="value"><Money value={deal.value} currency={currency} /></span>
                         <span className="owner">
-                          <AvatarGlyph seed={deal.owner} size="sm" title={deal.owner ?? 'Unassigned'} />
+                          <AvatarGlyph seed={aliases.ownerName(deal.owner)} size="sm" title={aliases.ownerName(deal.owner) || 'Unassigned'} />
                         </span>
                       </div>
                       <div className="next">
@@ -186,7 +186,7 @@ export default function PipelinePage(): React.ReactElement {
       {losing && (
         <LostReasonModal
           dealTitle={losing.title}
-          onConfirm={(reason) => data.act((c) => c.markLost({ deal_id: losing.id, reason }))}
+          onConfirm={async (reason) => { await data.act((c) => c.markLost({ dealId: losing.id, reason })); }}
           onClose={() => setLosing(null)}
         />
       )}

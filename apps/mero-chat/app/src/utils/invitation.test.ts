@@ -1,91 +1,48 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import {
-  parseGroupInvitationPayload,
-  serializeGroupInvitationPayload,
-} from "./invitation";
-
-const signedInvitation = {
-  invitation: {
-    inviter_identity: "admin",
-    group_id: "group-1",
-    expiration_height: 42,
-    secret_salt: [1, 2, 3],
-    protocol: "near",
-    network: "testnet",
-    contract_id: "contract.testnet",
-  },
-  inviter_signature: "signature",
-};
-
-describe("invitation utilities", () => {
-  it("serializes and parses wrapped group invitations with aliases", () => {
-    const payload = serializeGroupInvitationPayload({
-      invitation: signedInvitation,
-      groupAlias: "Product Team",
-    });
-
-    expect(parseGroupInvitationPayload(payload)).toEqual({
-      invitation: signedInvitation,
-      groupAlias: "Product Team",
-    });
-  });
-
-  it("parses legacy raw invitation payloads without a group alias", () => {
-    expect(
-      parseGroupInvitationPayload(JSON.stringify(signedInvitation)),
-    ).toEqual({
-      invitation: signedInvitation,
-    });
-  });
-});
-
-import {
-  generateInvitationUrl,
-  generateInvitationDeepLink,
-  decodeInvitationPayload,
+  INVITATION_STORAGE_KEY,
+  captureInvite,
+  dropInvite,
   parseInvitationInput,
-  APP_SLUG,
+  pendingInvite,
+  pendingInviteOrg,
 } from "./invitation";
 
-describe("shareable invitation links (platform SDK)", () => {
-  const payload = JSON.stringify(signedInvitation);
+beforeEach(() => localStorage.clear());
 
-  it("uses the com.calimero.chat package as the deep-link slug", () => {
-    // The desktop resolves links by Application.package; this must match the
-    // .mpk manifest `package` and the deeplinks resolver FRONTENDS key.
-    expect(APP_SLUG).toBe("com.calimero.chat");
-    expect(new URL(generateInvitationUrl(payload)).pathname).toBe("/com.calimero.chat/join");
+describe("invitation links", () => {
+  it("read a token from a pasted link or a bare token", () => {
+    expect(parseInvitationInput("https://chat.example/?invite=tok-1")).toBe("tok-1");
+    expect(parseInvitationInput("  tok-2 ")).toBe("tok-2");
+    expect(parseInvitationInput("https://chat.example/")).toBeNull();
+    expect(parseInvitationInput("")).toBeNull();
   });
 
-  it("generateInvitationUrl builds a canonical HTTPS links.calimero.network URL via createLink", () => {
-    const url = generateInvitationUrl(payload);
-    const parsed = new URL(url);
-
-    expect(parsed.protocol).toBe("https:");
-    expect(parsed.host).toBe("links.calimero.network");
-    expect(parsed.pathname).toBe(`/${APP_SLUG}/join`);
-
-    // The invitation param round-trips back to the original payload.
-    const enc = parsed.searchParams.get("invitation");
-    expect(enc).toBeTruthy();
-    expect(decodeInvitationPayload(enc as string)).toBe(payload);
+  it("are captured off the address bar before sign-in, and dropped once used", () => {
+    window.history.replaceState(null, "", "/?invite=tok-3&x=1");
+    captureInvite();
+    expect(localStorage.getItem(INVITATION_STORAGE_KEY)).toBe("tok-3");
+    expect(window.location.search).toBe("?x=1");
+    expect(pendingInvite()).toBe("tok-3");
+    dropInvite();
+    expect(pendingInvite()).toBeNull();
   });
 
-  it("generateInvitationDeepLink builds a calimero:// device link with the package slug", () => {
-    const link = generateInvitationDeepLink(payload);
-    expect(link.startsWith(`calimero://${APP_SLUG}/join?invitation=`)).toBe(true);
-
-    const enc = link.split("invitation=")[1];
-    expect(decodeInvitationPayload(enc)).toBe(payload);
+  it("name their workspace, which is captured with the token and dropped with it", () => {
+    window.history.replaceState(null, "", "/?invite=tok-4&org=org-1");
+    captureInvite();
+    expect(pendingInviteOrg()).toBe("org-1");
+    expect(window.location.search).toBe("");
+    dropInvite();
+    expect(pendingInviteOrg()).toBeNull();
   });
 
-  it("parseInvitationInput reads the invitation back out of a generated HTTPS link", () => {
-    const url = generateInvitationUrl(payload);
-    expect(parseInvitationInput(url)).toBe(payload);
-  });
-
-  it("parseInvitationInput reads the invitation back out of a generated calimero:// link", () => {
-    const link = generateInvitationDeepLink(payload);
-    expect(parseInvitationInput(link)).toBe(payload);
+  it("are captured from the shared dialog's link, which carries the token in the fragment", () => {
+    window.history.replaceState(null, "", "/?org=org-5&x=1#invite=tok-5");
+    captureInvite();
+    expect(pendingInvite()).toBe("tok-5");
+    expect(pendingInviteOrg()).toBe("org-5");
+    expect(window.location.search).toBe("?x=1");
+    expect(window.location.hash).toBe("");
   });
 });

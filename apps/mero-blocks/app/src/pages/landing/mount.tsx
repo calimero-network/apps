@@ -1,18 +1,22 @@
 /**
  * Mount the shared landing page in front of the game launcher.
  *
- * HAND-OWNED. Mero Blocks boots from `main.ts` with no React in the entry path, and its
+ * HAND-OWNED. Hyperfeed Blocks boots from `main.ts` with no React in the entry path, and its
  * `Landing` (`src/ui/landing.ts`) is an imperative launcher resolving a
  * `LaunchChoice` the game awaits. Rather than rewrite any of that, this renders
  * the marketing page into a throwaway root and resolves when the CTA is
  * clicked; `main.ts` then hands off to the launcher exactly as before.
  *
  * Deliberately skipped when:
- *   - the URL carries `?invitation=` — a join link must never be interrupted;
+ *   - an invite link opened the app — a join link must never be interrupted;
  *   - it has already been shown this session — returning to play should not
  *     pay for the pitch twice.
  */
 import { createRoot } from 'react-dom/client';
+
+import { nodeBasename } from '@calimero-apps/node-served';
+
+import { invites } from '../../net/worlds';
 
 import LandingPage from './LandingPage';
 
@@ -26,14 +30,14 @@ const SEEN = 'cal-lp-seen';
  * pressing Connect leaves the launcher parked on `/docs`, so a reload (or the
  * desktop app reopening the window) lands on a route the game does not serve.
  *
- * The search and hash are carried over untouched: `?invitation=` is how a join
- * link arrives, and the hash is where desktop SSO puts its tokens. Dropping
- * either would break a flow that has nothing to do with which page was read.
+ * The search and hash are carried over untouched: dropping either would break
+ * a flow that has nothing to do with which page was read.
  */
 function resetPath(): void {
-  if (window.location.pathname === '/') return;
+  const home = nodeBasename(new URL(window.location.href), '/');
+  if (window.location.pathname === home) return;
   try {
-    window.history.replaceState(null, '', `/${window.location.search}${window.location.hash}`);
+    window.history.replaceState(null, '', `${home}${window.location.search}${window.location.hash}`);
   } catch {
     /* a sandboxed iframe cannot replaceState; the page still works */
   }
@@ -73,7 +77,9 @@ function mount(): Promise<void> {
  */
 export function showLandingOnce(): Promise<boolean> {
   const url = new URL(window.location.href);
-  if (url.searchParams.has('invitation')) return Promise.resolve(false);
+  // main.ts moves `?invite=` into storage the moment the page loads, so ask
+  // the store as well.
+  if (url.searchParams.has('invite') || invites.token()) return Promise.resolve(false);
   try {
     if (sessionStorage.getItem(SEEN) === '1') return Promise.resolve(false);
   } catch {

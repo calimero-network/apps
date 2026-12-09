@@ -1,5 +1,6 @@
-import { useState, useEffect, useCallback } from 'react';
-import { Routes, Route, BrowserRouter, useNavigate } from 'react-router-dom';
+import { useState } from 'react';
+import { Routes, Route, BrowserRouter } from 'react-router-dom';
+import { nodeBasename as servedBasename } from '@calimero-apps/node-served';
 import { ThemeProvider } from './contexts/ThemeContext';
 import AgreementsPage from './pages/app/AgreementsPage';
 import WorkspacesPage from './pages/app/WorkspacesPage';
@@ -8,11 +9,18 @@ import SignaturesPage from './pages/app/SignaturesPage';
 import ConnectGate from './components/ConnectGate';
 import NotFound from './components/NotFound';
 import LandingPage from './pages/landing/LandingPage';
-import ConnectPopup from './pages/landing/ConnectPopup';
 import InvitationHandlerPopup from './components/InvitationHandlerPopup';
+import InvitationPage from './components/InvitationPage';
+import { pendingInvite } from './lib/invites';
 import { useCalimero } from './lib/useCalimero';
+import { SignInModal } from './lib/loginGate';
 import { ROUTES, type Screen } from './routes';
-import { onInvitation, type CapturedInvitation } from "@calimero-apps/invite";
+import type { SessionDeps } from './session';
+import { SessionProvider, useSessionApi } from './sessionContext';
+
+/** Relative, so the same build runs at / and under the node's served path. */
+const BASE = servedBasename(new URL(window.location.href), '/');
+const nodeBasename = (): string => BASE;
 
 /**
  * The single screen renderer.
@@ -62,17 +70,22 @@ function Screenful({
     case 'landing':
     default:
       // Signed in, `/` is the app rather than the pitch — a render decision, not
-      // a redirect, so the URL never changes under anybody. `/landing` keeps
-      // showing the landing page either way, which is what makes it a front
-      // door you can link to rather than a fallback you fall into.
-      return authed && window.location.pathname === '/' ? (
+      // a redirect (the picker it renders settles the URL once it has listed;
+      // see below). `/landing` keeps showing the landing page either way,
+      // which is what makes it a front door you can link to rather than a
+      // fallback you fall into.
+      return authed && window.location.pathname.replace(/\/$/, '') === nodeBasename().replace(/\/$/, '') ? (
         // Signed in at `/`, the app's home is the workspace picker: an
         // agreement cannot exist outside a workspace since rc.41 bound every
         // context to a group, so the agreements list is not a place to start.
-        <WorkspacesPage />
+        // `resume`: once it has listed, the picker replaces `/` with the
+        // workspace open last (when the node still lists it) or with
+        // `/workspaces`. That is the page acting on what it listed, not this
+        // renderer navigating; `/workspaces` itself shows the list as-is.
+        <WorkspacesPage resume />
       ) : (
         // ⚠️ `onConnect` is load-bearing. The landing template leaves this hook
-        // for apps whose sign-in is not the shared popup, and Mero Sign is one
+        // for apps whose sign-in is not the shared popup, and Hyperfeed Sign is one
         // — it is on `@calimero-network/calimero-client` rather than mero-react,
         // so `landing:generate` writes it no `loginPopup`. It used to open the
         // sidebar; the sidebar is gone, so it opens a modal instead. Without
@@ -84,58 +97,23 @@ function Screenful({
 }
 
 function AppContent() {
-  const { isAuthenticated } = useCalimero();
-  const [invitation, setInvitation] = useState<CapturedInvitation | null>(null);
-  const [connectOpen, setConnectOpen] = useState(false);
-  const navigate = useNavigate();
+  const { isAuthenticated, login } = useCalimero();
+  const { api } = useSessionApi();
+  const [notNow, setNotNow] = useState(false);
 
-  // Invitations are captured at APP level, not per page: a link can land on any
-  // route. Subscribed unconditionally, outside any auth branch — capture starts
-  // in main.tsx before React mounts, so an invitation survives the login
-  // redirect. See `lib/invitationIntents.ts`.
-  useEffect(() => onInvitation(setInvitation), []);
+  // Restoring a stored session: render nothing rather than flash the
+  // connect screen at someone already signed in.
+  if (api.session.status === 'connecting') return null;
 
-  const handleInvitationSuccess = useCallback(
-    (agreement: {
-      contextId: string | null;
-      namespaceId: string | null;
-      name: string;
-    }) => {
-      invitation?.resolve();
-      setInvitation(null);
-      // ⚠️ An invitation grants membership of a WORKSPACE. It resolves to a
-      // single agreement only when the workspace holds exactly one, or when
-      // the link named one that is in it. With none or several — both ordinary
-      // — the workspace is where the person belongs, and
-      // `/agreements/undefined` is where they used to end up.
-      if (agreement.contextId) {
-        navigate(`/agreements/${agreement.contextId}`, { replace: true });
-      } else if (agreement.namespaceId) {
-        navigate(`/workspaces/${agreement.namespaceId}`, { replace: true });
-      } else {
-        navigate('/workspaces', { replace: true });
-      }
-    },
-    [invitation, navigate],
-  );
-
-  const handleInvitationError = useCallback(
-    (retain: boolean) => {
-      // Acked on decline too, or the store replays it on every reload and the
-      // prompt becomes impossible to dismiss — unless the join failed for a
-      // reason a later load can get past (nobody online to let them in). That
-      // one is kept, and the capture's attempt cap bounds the replays.
-      if (!retain) invitation?.resolve();
-      setInvitation(null);
-    },
-    [invitation],
-  );
-
-  // A final refusal (expired, invalid, refused) is finished with the moment
-  // it happens, whether or not the prompt is dismissed.
-  const handleInvitationFinalFailure = useCallback(() => {
-    invitation?.resolve();
-  }, [invitation]);
+  // A signed-out visitor who opened an invitation link sees the invitation as
+  // a page, in place of whatever the link's route shows: no landing hero
+  // behind it and no extra click to find the sign-in. Nothing navigates, so
+  // the address (under the `/<version>/` basename) is still the deep link once
+  // they are signed in. "Not now" falls through to the routes and keeps the
+  // token.
+  if (api.session.status === 'signed-out' && !notNow && pendingInvite()) {
+    return <InvitationPage onNotNow={() => setNotNow(true)} />;
+  }
 
   return (
     <>
@@ -147,36 +125,32 @@ function AppContent() {
             element={
               <Screenful
                 screen={r.screen}
-                authed={!!isAuthenticated}
+                authed={isAuthenticated}
                 publicScreen={r.publicScreen}
-                onConnect={() => setConnectOpen(true)}
+                onConnect={login}
               />
             }
           />
         ))}
       </Routes>
-      <ConnectPopup
-        isOpen={connectOpen && !isAuthenticated}
-        onClose={() => setConnectOpen(false)}
-      />
-      {invitation && isAuthenticated && (
-        <InvitationHandlerPopup
-          invitation={invitation.token}
-          onSuccess={handleInvitationSuccess}
-          onFinalFailure={handleInvitationFinalFailure}
-          onError={handleInvitationError}
-        />
-      )}
+      <SignInModal />
+      {/* Invitations are captured at APP level, not per page: a link can land
+          on any route. Capture runs in main.tsx before React mounts, so the
+          token survives the passkey sign-up, and the prompt waits for a
+          session before it asks. */}
+      <InvitationHandlerPopup />
     </>
   );
 }
 
-export default function App() {
+export default function App({ deps }: { deps?: SessionDeps } = {}) {
   return (
-    <ThemeProvider>
-      <BrowserRouter basename="/">
-        <AppContent />
-      </BrowserRouter>
-    </ThemeProvider>
+    <SessionProvider deps={deps}>
+      <ThemeProvider>
+        <BrowserRouter basename={nodeBasename()}>
+          <AppContent />
+        </BrowserRouter>
+      </ThemeProvider>
+    </SessionProvider>
   );
 }

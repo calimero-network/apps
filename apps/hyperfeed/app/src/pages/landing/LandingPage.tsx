@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { InstallAppButton } from "@calimero-apps/install";
 import "./landing.css";
-import { DOWNLOAD, LandingShell, useConnect } from "./chrome";
+import { LandingShell, useConnect } from "./chrome";
 import { appLook } from "../../apps";
 import { BrandMark } from "../../brand";
 
@@ -121,6 +122,7 @@ function Hero({ connect }: { connect: () => void }) {
           <Link className="hl-btn hl-btn-ghost" to="/demo">
             Try the demo, no node needed
           </Link>
+          <InstallAppButton className="hl-btn hl-btn-ghost">Install Hyperfeed</InstallAppButton>
         </div>
       </div>
 
@@ -740,11 +742,8 @@ function Questions() {
         <details className="hl-glass">
           <summary>Do I need to be technical?</summary>
           <p>
-            No. Install the{" "}
-            <a href={DOWNLOAD} target="_blank" rel="noreferrer">
-              Calimero desktop app
-            </a>
-            , open Hyperfeed and create your feed. The demo needs nothing at all.
+            No. Press Open your feed, sign in with a passkey (or create an account) and create your feed. The
+            demo needs nothing at all.
           </p>
         </details>
         <details className="hl-glass">

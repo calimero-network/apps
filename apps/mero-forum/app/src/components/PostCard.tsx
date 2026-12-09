@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { nodeBasename } from "@calimero-apps/node-served";
 
-import type { PostView } from "../generated/ForumClient";
+import type { PostView } from "../lib/forumApi";
 import { fullDate, timeAgo } from "../lib/forum";
-import { authorLabel, shortAccount } from "../lib/nickname";
+import { authorLabel, shortAccount, useAuthorName } from "../lib/nickname";
 import { Avatar, Menu } from "./chrome";
 import {
   ArrowDownIcon,
@@ -72,7 +73,7 @@ export function Byline({
   authorName: string;
   selfAccount: string | null;
 }) {
-  const a = authorLabel(account, authorName, selfAccount);
+  const a = authorLabel(account, useAuthorName(account, authorName), selfAccount);
   return (
     <span className="author" data-anonymous={a.anonymous} title={account}>
       {a.label}
@@ -111,7 +112,7 @@ export function AuthorAvatar({
   authorName: string;
   size?: number;
 }) {
-  const a = authorLabel(account, authorName, null);
+  const a = authorLabel(account, useAuthorName(account, authorName), null);
   return (
     <Avatar
       label={a.label}
@@ -142,7 +143,7 @@ export function ShareButton({ postId }: { postId: string }) {
       title={copied ? "Link copied" : "Copy link to post"}
       aria-label={copied ? "Link copied" : "Copy link to post"}
       onClick={() => {
-        const url = `${window.location.origin}/p/${postId}`;
+        const url = `${window.location.origin}${nodeBasename(new URL(window.location.href), "/")}p/${postId}`;
         void navigator.clipboard
           ?.writeText(url)
           .then(() => {

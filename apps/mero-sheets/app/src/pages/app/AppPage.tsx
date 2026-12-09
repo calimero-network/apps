@@ -16,24 +16,31 @@
  * Panels (functions, comments, …) float in from the right as overlays.
  *
  * Three states:
- *  1. Workspace picker (!ws.contextId) — open / create / join a workspace
- *  2. Opening (ws.contextId set, !ws.ready) — identity resolving
+ *  1. Workspace picker (!ws.contextId) — open / create a workspace
+ *  2. Opening (ws.contextId set, !ws.ready) — momentary: an instance opens at once
  *  3. Workspace open — full spreadsheet UI (with ← back to the picker)
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import styled, { keyframes } from 'styled-components';
-import { useNavigate } from 'react-router-dom';
-import { useGroupMembers, useMero } from '@calimero-network/mero-react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { appInviteTeams, appOnlyInviteNote, targetKey, type OtherOrg } from '@calimero-apps/connect';
+import { CreateWorkspaceDialog, InviteDialog } from '@calimero-network/mero-react';
+import { lastUsedName } from '@calimero-apps/names';
+import { ConnectExistingOrg, ManageInHomeLink, NodeShield, reviewRelease, useResolvedSource } from '@calimero-apps/passkey';
+import { InstallAppIconButton } from '@calimero-apps/install';
+import { useSessionApi, useSignedIn } from '../../sessionContext';
+import { useOrgMembers } from '../../hooks/useOrgMembers';
 import { C } from '../../theme';
 import ThemeToggle from '../../components/ThemeToggle';
+import InviteQr from '../../components/InviteQr';
 import { field, primaryPill, secondaryPill } from '../../components/glass';
-import { APP_DISPLAY_NAME } from '../../config';
+import { APP_DISPLAY_NAME, APP_PACKAGE } from '../../config';
 import { useWorkspace } from '../../hooks/useWorkspace';
+import { inviteBase, leaveWorkspace, leaveWorkspaceOrg, removeFromWorkspace } from '../../lib/workspaces';
 import { useSpreadsheet } from '../../hooks/useSpreadsheet';
 import { describeError } from '../../utils/errors';
 import { cellRef } from '../../components/FormulaBar';
 import { isFormula, insertReference, type AutoRef } from '../../spreadsheet/formulaEdit';
-import { JoinSyncBanner } from '@calimero-apps/join-sync';
 import { columnLabel, normalizeRect, rangeRef, sheetPrefix, rectCells, type CellCoord, type Rect } from '../../spreadsheet/refs';
 import { planFill } from '../../spreadsheet/fill';
 import { toTSV, fromTSV } from '../../spreadsheet/clipboard';
@@ -43,16 +50,13 @@ import FormulaBar from '../../components/FormulaBar';
 import SpreadsheetGrid from '../../components/SpreadsheetGrid';
 import SheetTabs from '../../components/SheetTabs';
 import FunctionHelpPanel from '../../components/FunctionHelpPanel';
-import InviteModal from '../../components/InviteModal';
-import JoinModal from '../../components/JoinModal';
 import NicknameModal from '../../components/NicknameModal';
 import ContextMenu from '../../components/ContextMenu';
 import NamesModal from '../../components/NamesModal';
 import ActivityPanel from '../../components/ActivityPanel';
 import CommentsPanel from '../../components/CommentsPanel';
 import NotePanel from '../../components/NotePanel';
-import PeoplePanel, { type ReplicaPolicy } from '../../components/PeoplePanel';
-import { NO_REPLICA_POLICY, replicaPolicyFrom, storeReplicaPolicy } from '../../spreadsheet/replicas';
+import PeoplePanel from '../../components/PeoplePanel';
 import ProtectModal from '../../components/ProtectModal';
 import FormatBar from '../../components/FormatBar';
 import RulesModal, { conditionLabel } from '../../components/RulesModal';
@@ -77,27 +81,97 @@ import { idsToNames, namesToIds } from '../../spreadsheet/sheetref';
 import StatusBar from '../../components/StatusBar';
 import { avatarLabel, distinctCollaborators, peerCount } from '../../spreadsheet/presence';
 import { useSheetPresence } from '../../hooks/useSheetPresence';
-import { labelMembers, labelsById } from '../../lib/people';
-import { rememberName, rememberedName } from '../../lib/displayName';
+import { labelMembers, labelsById, withNamespaceNames } from '../../lib/people';
+import { normaliseName, selfNameStep, skipWorkspaceName } from '../../lib/displayName';
+import { forgetLastWorkspace } from '../../lib/lastWorkspace';
+import { consentOutcomeCopy, returnFromConsent, setWorkspaceRole, type OrgRoleName } from '../../lib/orgConsent';
 
+
+const CREATE_LABELS = {
+  title: 'Create your workspace',
+  subtitle: 'Your spreadsheets live in a workspace. You can invite people to it.',
+  nameLabel: 'Workspace name',
+  namePlaceholder: 'e.g. Finance team',
+  selfLabel: 'Your name in this workspace',
+  selfPlaceholder: 'e.g. Alice',
+};
+
+const INVITE_LABELS = {
+  title: 'Invite to this workspace',
+  subtitle: 'One link joins one person to the workspace and every spreadsheet in it. Choose what they can do.',
+};
 
 export default function AppPage() {
-  const { logout, mero } = useMero();
+  const { client, signOut: endSession, passkey, after, target, accountId, source } = useSignedIn();
   const ws = useWorkspace();
+  const { api: sessionApi } = useSessionApi();
   const [activeSheetId, setActiveSheetId] = useState<string | null>(null);
   const ss = useSpreadsheet({
     contextId: ws.contextId,
-    executorPublicKey: ws.executorPublicKey,
     activeSheetId,
   });
   const navigate = useNavigate();
 
-  // Log out: mero-react drops this browser's node session (tokens and all),
-  // and the front door is where a signed-out visitor belongs.
+  // An invitation the app-level prompt just joined arrives as navigation state
+  // (see `AppInvitations` in App.tsx): this page is usually already showing,
+  // so the state — not a remount — is what makes it re-read the node and open
+  // what was joined. Cleared once handled, so a reload does not replay it.
+  const location = useLocation();
+  const joined = (location.state as {
+    joined?: Parameters<typeof ws.landJoined>[0];
+  } | null)?.joined;
+  const { landJoined } = ws;
+  useEffect(() => {
+    if (!joined) return;
+    void landJoined(joined);
+    navigate(location.pathname, { replace: true, state: null });
+  }, [joined, landJoined, navigate, location.pathname]);
+
+  // Back from the node's consent page (a role, a removal, leaving): say what
+  // it decided, and out of a workspace left, back to the picker.
+  const [consentNote, setConsentNote] = useState<string | null>(null);
+  const consentChecked = useRef(false);
+  const { leaveWorkspace: closeWorkspace, refresh: refreshWorkspaces } = ws;
+  useEffect(() => {
+    if (consentChecked.current) return;
+    consentChecked.current = true;
+    void (async () => {
+      try {
+        const back = await returnFromConsent(client);
+        if (!back) return;
+        setConsentNote(consentOutcomeCopy(back));
+        if (back.approved && back.kind === 'leaveOrg') {
+          closeWorkspace();
+          await refreshWorkspaces();
+        }
+      } catch {
+        setConsentNote('This approval did not come from a request made here. Nothing was changed.');
+      }
+    })();
+  }, [client, closeWorkspace, refreshWorkspaces]);
+  // Access to the open workbook lost (taken out of the app, the spreadsheet
+  // deleted): close it and go back to the picker rather than retrying.
+  useEffect(() => {
+    if (!ss.lost) return;
+    setConsentNote('You no longer have access to that spreadsheet.');
+    closeWorkspace();
+    void refreshWorkspaces();
+  }, [ss.lost, closeWorkspace, refreshWorkspaces]);
+  const consentToast = consentNote && (
+    <MentionToast role="status" data-testid="toast-consent">
+      <span>{consentNote}</span>
+      <button type="button" aria-label="Dismiss" onClick={() => setConsentNote(null)}>×</button>
+    </MentionToast>
+  );
+
+  // Log out: the session ends on the cluster and in this browser, and the
+  // front door is where a signed-out visitor belongs. The spreadsheet
+  // remembered for a reload goes too: the next sign-in starts at the picker.
   const signOut = useCallback(() => {
-    logout();
+    forgetLastWorkspace(`${targetKey(target)}:${accountId}`);
+    void endSession();
     navigate('/', { replace: true });
-  }, [logout, navigate]);
+  }, [endSession, navigate, target, accountId]);
 
   // id↔name resolvers for translating formulas at the frontend boundary: the
   // engine/store deal in canonical sheet ids; the formula bar shows names.
@@ -119,67 +193,95 @@ export default function AppPage() {
 
   // ── Workspace modals ────────────────────────────────────────────
   const [showInvite, setShowInvite] = useState(false);
-  const [showJoin, setShowJoin] = useState(false);
-  // The minted code lives here rather than inside InviteModal, because minting
-  // is a network call against the namespace and the modal is a presentation of
-  // its result — keeping them together made the dialog either mint on every open
-  // or show a stale invitation from a previous one.
-  const [inviteCode, setInviteCode] = useState('');
+  const [inviteTeams, setInviteTeams] = useState<{ teams: string[]; appOnly: boolean }>({ teams: [], appOnly: false });
   const [inviteError, setInviteError] = useState<string | null>(null);
 
+  // The team is read when the dialog opens: an org that keeps its apps apart
+  // gives this app only, and one with no team for it is refused, not widened.
   const openInvite = useCallback(async () => {
-    setShowInvite(true);
-    setInviteCode('');
+    if (!ws.namespaceId) return;
     setInviteError(null);
     try {
-      setInviteCode(
-        await ws.invite({ contextId: ws.contextId, projectName: ws.activeName }),
-      );
+      setInviteTeams(await appInviteTeams(client, ws.namespaceId, source));
+      setShowInvite(true);
     } catch (err) {
       setInviteError(describeError(err));
+    } finally {
+      after();
     }
-  }, [ws]);
+  }, [client, ws.namespaceId, source, after]);
 
-  // ── Nickname ────────────────────────────────────────────────────
-  // Asked once per spreadsheet, the first time this device opens one it has not
-  // named itself in. The name goes to the CONTRACT (`join`), because a name in
-  // localStorage is visible only to the person who already knows it. What the
-  // browser remembers is the SUGGESTION, so the second spreadsheet does not ask
-  // again from scratch.
+  // ── Your name ───────────────────────────────────────────────────
+  // One per workspace: the org's member metadata. A spreadsheet copies it into
+  // its own roster (`join`, which carets and the people panel read) without
+  // asking. The question is asked once per workspace - right after joining it,
+  // or, for a workspace that has none for you, the first time one of its
+  // spreadsheets opens - never per spreadsheet. A name this spreadsheet's
+  // roster or this browser already had is published to the workspace instead.
   const [savingNickname, setSavingNickname] = useState(false);
   const [nicknameError, setNicknameError] = useState<string | null>(null);
-  const [nicknameSkipped, setNicknameSkipped] = useState(false);
-  // Per spreadsheet, not per session: skipping in one should not leave you
-  // silently unnamed in the next one you open.
-  useEffect(() => {
-    setNicknameSkipped(false);
-    setNicknameError(null);
-  }, [ws.contextId]);
-  const needsNickname =
-    !nicknameSkipped &&
-    ss.ready &&
-    ss.membersLoaded &&
-    ss.selfId !== null &&
-    !ss.members.some((m) => m.id === ss.selfId && m.nickname.trim());
+  // Re-renders once the question is skipped for the workspace (kept in lib).
+  const [, setSkippedTick] = useState(0);
+  const rosterReady = ss.ready && ss.membersLoaded && ss.selfId !== null;
+  const rosterName = rosterReady
+    ? normaliseName(ss.members.find((m) => m.id === ss.selfId)?.nickname ?? '')
+    : '';
 
+  // The name each person set for the whole workspace (org member metadata),
+  // shared by every app in it. It names people who have not picked a nickname
+  // in this workbook, or have not opened it at all.
+  const org = useOrgMembers(ws.namespaceId);
+  const { nameOf: namespaceNameOf, displayName: namespaceDisplayName } = org;
+  const setMyName = org.setMyName;
+  const selfName = selfNameStep({
+    org: ws.namespaceId,
+    orgReady: org.loaded && rosterReady,
+    orgName: org.myName,
+    rosterName,
+  });
+
+  // `use` / `adopt`: no prompt. Once per spreadsheet and name; a failed write
+  // is left for the next open rather than retried in a loop.
+  const joinAs = ss.joinAs;
+  const syncedFor = useRef<string | null>(null);
+  const silentName = selfName.kind === 'use' || selfName.kind === 'adopt' ? selfName.name : null;
+  const adoptName = selfName.kind === 'adopt';
+  useEffect(() => {
+    if (!silentName || !ws.contextId) return;
+    const key = `${ws.contextId}:${silentName}`;
+    if (syncedFor.current === key) return;
+    syncedFor.current = key;
+    if (adoptName) void setMyName(silentName).catch((err) => console.warn('[name] workspace name not published', err));
+    if (rosterName !== silentName) {
+      void joinAs(silentName).catch((err) => console.warn('[name] spreadsheet roster not updated', err));
+    }
+  }, [silentName, adoptName, rosterName, ws.contextId, setMyName, joinAs]);
+
+  // `ask`: the answer goes to the workspace; the effect above then copies it
+  // into this spreadsheet's roster.
   const submitNickname = useCallback(
     async (name: string) => {
       setSavingNickname(true);
       setNicknameError(null);
       try {
-        await ss.joinAs(name);
-        rememberName(name);
+        await setMyName(name);
       } catch (err) {
         setNicknameError(describeError(err));
       } finally {
         setSavingNickname(false);
       }
     },
-    [ss],
+    [setMyName],
   );
+  const skipNickname = useCallback(() => {
+    if (ws.namespaceId) skipWorkspaceName(ws.namespaceId);
+    setSkippedTick((n) => n + 1);
+  }, [ws.namespaceId]);
 
   // ── New-workspace bootstrap ─────────────────────────────────────
   const [projectName, setProjectName] = useState('Untitled Spreadsheet');
+  const [showCreate, setShowCreate] = useState(false);
+  const { source: release, pending: releasePending } = useResolvedSource(client, accountId, source);
 
   // A freshly-created workspace must be initialised with its project name once
   // its context is ready (the client is available by then). `ws.pendingInitName`
@@ -214,7 +316,6 @@ export default function AppPage() {
   const [showActivity, setShowActivity] = useState(false);
   const [showComments, setShowComments] = useState(false);
   const [showPeople, setShowPeople] = useState(false);
-  const [replicaPolicy, setReplicaPolicy] = useState<ReplicaPolicy | null>(null);
   const [showProtect, setShowProtect] = useState(false);
   const [protectSaving, setProtectSaving] = useState(false);
   const [protectError, setProtectError] = useState<string | null>(null);
@@ -288,8 +389,18 @@ export default function AppPage() {
       !selfCreatedRef.current.has(ws.contextId) &&
       ensuredDefaultSheetRef.current !== ws.contextId
     ) {
-      ensuredDefaultSheetRef.current = ws.contextId;
-      void ss.createSheet('Sheet 1');
+      const contextId = ws.contextId;
+      ensuredDefaultSheetRef.current = contextId;
+      // A joiner can land here before the shared state has replicated: the
+      // node answers `Uninitialized`, and the inviter's sheets are on their
+      // way. Nothing to create yet — free the guard so a later change retries —
+      // and never let it escape as an unhandled rejection.
+      ss.createSheet('Sheet 1').catch((err: unknown) => {
+        if (ensuredDefaultSheetRef.current === contextId) ensuredDefaultSheetRef.current = null;
+        if (!/uninitiali[sz]ed/i.test(String((err as { message?: string })?.message ?? err))) {
+          console.warn('[mero-sheets] could not create the default sheet', err);
+        }
+      });
     }
   }, [ss.ready, ss.loaded, ss.sheets.length, ss.cells.length, ss, ws.contextId]);
 
@@ -486,30 +597,20 @@ export default function AppPage() {
 
   // ── Who may do what: workbook role, protected ranges, and core's group
   //    roster for the workspace (who is in it at all, and who administers it).
-  const { members: groupMembers, refetch: refetchGroup } = useGroupMembers(ws.namespaceId);
-  // The group roster is read once by the hook; re-read it when someone joins
+  const { people: groupMembers, refetch: refetchGroup } = org;
+  // The org roster is read once by the hook; re-read it when someone joins
   // the workbook and whenever the People panel opens.
   useEffect(() => {
     if (showPeople) void refetchGroup();
   }, [showPeople, ss.members.length, refetchGroup]);
-  // The always-on replica admission policy, read when the panel opens.
-  useEffect(() => {
-    if (!showPeople || !mero || !ws.namespaceId) return;
-    let live = true;
-    mero.admin.getTeeAdmissionPolicy(ws.namespaceId)
-      .then((p) => { if (live) setReplicaPolicy(replicaPolicyFrom(p)); })
-      .catch(() => { if (live) setReplicaPolicy(NO_REPLICA_POLICY); });
-    return () => { live = false; };
-  }, [showPeople, mero, ws.namespaceId]);
   const selfMember = ss.members.find((m) => m.id === ss.selfId);
   const myRole = selfMember?.role ?? 'editor';
   const isOwner = myRole === 'owner';
-  const isGroupAdmin = !!selfMember?.account &&
-    groupMembers.some((g) => g.identity === selfMember.account && g.role === 'Admin');
+  const isGroupAdmin = ws.orgRole === 'owner' || ws.orgRole === 'admin';
   const placed = activeSheetId && !isPrivateActive
     ? placeProtections(ss.protections, activeSheetId, (r, c) => ss.refOf(activeSheetId, r, c), ss.selfId, myRole)
     : [];
-  // A private sheet is this node's alone: no role or protection applies.
+  // A private sheet is this account's alone: no role or protection applies.
   const selectedLock = activeLinkedFrom && selectedCell
     ? `Linked from ${activeLinkedFrom}: read-only`
     : selectedCell && !isPrivateActive ? lockedReason(placed, myRole, selectedCell.row, selectedCell.col) : null;
@@ -1245,11 +1346,13 @@ export default function AppPage() {
   // ════════════════════════════════════════════════════════════════
 
   // The account controls every screen carries in its top bar: the light/dark
-  // switch and Log out.
+  // switch, "Manage people in Calimero Home" (where it applies) and Log out.
   const accountControls = (
     <>
+      <HomeLink session={sessionApi.session} org={ws.namespaceId} />
+      <InstallAppIconButton />
       <ThemeToggle />
-      <LogoutBtn type="button" onClick={signOut} aria-label="Log out" title="Log out of your node" data-testid="action-logout">
+      <LogoutBtn type="button" onClick={signOut} aria-label="Log out" title="Log out" data-testid="action-logout">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none"
           stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
@@ -1261,16 +1364,18 @@ export default function AppPage() {
   );
 
   // 1. Workspace picker — shown whenever no workspace is open. Lists every
-  //    workspace on this node and lets you open, create, or join one.
+  //    spreadsheet in the workspace and lets you open or create one.
   if (!ws.contextId) {
-    const listLoading = ws.loading && ws.workspaces.length === 0;
+    // While a reload decides whether to reopen the last spreadsheet, the list
+    // stays hidden: showing it for a moment and then leaving reads as a glitch.
+    const listLoading = (ws.loading && ws.workspaces.length === 0) || ws.resuming;
     return (
       <PickerShell>
         <TopBar>
           <AppMark aria-hidden="true"><SheetGlyph size={18} /></AppMark>
           <TitleBlock>
             <TitleName>{APP_DISPLAY_NAME}</TitleName>
-            <TitleMeta>Spreadsheets on your node</TitleMeta>
+            <TitleMeta>Spreadsheets on Calimero</TitleMeta>
           </TitleBlock>
           <TopSpacer />
           {accountControls}
@@ -1281,8 +1386,9 @@ export default function AppPage() {
             <Eyebrow>Workspace</Eyebrow>
             <h1>{ws.namespaceName}</h1>
             <p>
-              Open a spreadsheet, create a new one, or join a workspace you&rsquo;ve
-              been invited to. All data lives on your node — no central server.
+              Open a spreadsheet or create a new one. To join someone else&rsquo;s,
+              open the invitation link they sent you. Only the people in this
+              workspace can read it.
             </p>
           </PickerHero>
 
@@ -1293,7 +1399,7 @@ export default function AppPage() {
                 {ws.workspaces.length > 0 && <CountPill>{ws.workspaces.length}</CountPill>}
               </CardHead>
 
-              {ws.workspaces.length > 0 && (
+              {ws.workspaces.length > 0 && !ws.resuming && (
                 <WorkspaceList aria-label={`Spreadsheets in ${ws.namespaceName}`}>
                   {ws.workspaces.map((w) => (
                     <WorkspaceRow
@@ -1319,31 +1425,21 @@ export default function AppPage() {
                 </WorkspaceList>
               )}
 
-              {/* Joined, but this workspace's spreadsheets have not replicated yet.
-                  Without this the list above is empty and reads as "there is
-                  nothing here" rather than "it is on its way". */}
-              {ws.isSyncing && (
-                <div style={{ margin: '4px 0 12px' }}>
-                  <JoinSyncBanner
-                    show
-                    what="spreadsheets"
-                    onDismiss={ws.dismissSyncing}
-                  />
-                </div>
+              {listLoading && !ws.namespacesFailed && <StatusLine>Loading spreadsheets…</StatusLine>}
+              {ws.namespacesFailed && ws.workspaces.length === 0 && (
+                <ErrLine data-testid="workspaces-failed">
+                  Your spreadsheets could not be loaded. Try again before creating one.{' '}
+                  <SecondaryBtn type="button" onClick={ws.retryNamespaces} data-testid="action-retry-workspaces">
+                    Try again
+                  </SecondaryBtn>
+                </ErrLine>
               )}
-              {listLoading && !ws.isSyncing && <StatusLine>Loading spreadsheets…</StatusLine>}
-              {!listLoading && !ws.isSyncing && ws.workspaces.length === 0 && (
+              {!listLoading && !ws.namespacesFailed && ws.workspaces.length === 0 && (
                 <EmptyList>
                   <RowIcon aria-hidden="true"><SheetGlyph size={20} /></RowIcon>
                   <strong>No spreadsheets yet</strong>
-                  <span>Create the first one, or join one you&rsquo;ve been invited to.</span>
+                  <span>Create the first one, or open an invitation link someone sent you.</span>
                 </EmptyList>
-              )}
-              {ws.notInstalled && (
-                <ErrLine>
-                  This app is not installed on your node, so it has nowhere to keep a
-                  spreadsheet. Install it from the registry and reload.
-                </ErrLine>
               )}
             </Card>
 
@@ -1364,27 +1460,39 @@ export default function AppPage() {
                 <PrimaryBtn
                   data-testid="action-init_project"
                   disabled={!projectName.trim() || !ws.canCreate}
-                  onClick={() => void ws.createWorkspace(projectName.trim())}
+                  onClick={() => (ws.needsWorkspace ? setShowCreate(true) : void ws.createWorkspace(projectName.trim()))}
                 >
                   Create spreadsheet
                 </PrimaryBtn>
-                <SecondaryBtn onClick={() => setShowJoin(true)}>
-                  Join with invitation
-                </SecondaryBtn>
               </ButtonRow>
 
               {ws.status && <StatusLine>{ws.status}</StatusLine>}
               {ws.error && <ErrLine>{describeError(ws.error)}</ErrLine>}
+
+              {/* Secondary and explicit: an org the account has for another
+                  app is never the default, only offered here. */}
+              <ConnectExistingOrg
+                appName={APP_DISPLAY_NAME}
+                load={ws.loadOtherOrgs}
+                onConnect={(o: OtherOrg) => ws.connectWorkspace(o, projectName.trim())}
+              />
             </Card>
+            <CreateWorkspaceDialog
+              client={client}
+              passkey={passkey()}
+              release={releasePending ? null : (reviewRelease(release) ?? { package: APP_PACKAGE })}
+              defaultSelfName={lastUsedName()}
+              open={showCreate}
+              onClose={() => setShowCreate(false)}
+              onCreated={({ orgId, selfName }) => {
+                setShowCreate(false);
+                void ws.createWorkspace(projectName.trim(), { orgId, selfName });
+              }}
+              labels={CREATE_LABELS}
+            />
           </PickerGrid>
         </PickerMain>
-
-        {showJoin && (
-          <JoinModal
-            onJoin={async (code) => { await ws.join(code); setShowJoin(false); }}
-            onClose={() => setShowJoin(false)}
-          />
-        )}
+        {consentToast}
       </PickerShell>
     );
   }
@@ -1397,7 +1505,7 @@ export default function AppPage() {
           <AppMark aria-hidden="true"><SheetGlyph size={18} /></AppMark>
           <TitleBlock>
             <TitleName>{APP_DISPLAY_NAME}</TitleName>
-            <TitleMeta>Spreadsheets on your node</TitleMeta>
+            <TitleMeta>Spreadsheets on Calimero</TitleMeta>
           </TitleBlock>
           <TopSpacer />
           {accountControls}
@@ -1425,16 +1533,13 @@ export default function AppPage() {
   // name (from the replicated context metadata) covers the window before
   // `init_project` lands, and only then a placeholder.
   const activeWorkspaceName = ss.project?.name?.trim() || ws.activeName;
-  const roster = labelsById(labelMembers(ss.members, ss.selfId));
-  // `ss.selfId` — the id the CONTRACT writes under — and NOT
-  // `ws.executorPublicKey`, which is a context identity. Both are 64 hex, so the
-  // old comparison type-checked, never matched, and rendered the local user as a
-  // stranger in their own spreadsheet.
+  const roster = labelsById(labelMembers(withNamespaceNames(ss.members, namespaceNameOf), ss.selfId));
+  // `ss.selfId` — the account the CONTRACT knows this user by (`whoami`).
   const collaborators = distinctCollaborators(presence.cursors, ss.selfId, C.green, roster);
   const peers = peerCount(presence.cursors, ss.selfId);
   const cursorLabel = (author: string) => avatarLabel(roster.get(author)?.label ?? author);
   const personName = (memberId: string) =>
-    memberId === ss.selfId ? 'You' : roster.get(memberId)?.label ?? `${memberId.slice(0, 8)}…`;
+    memberId === ss.selfId ? 'You' : roster.get(memberId)?.label ?? namespaceDisplayName(memberId);
   const editedBy = (c: { last_editor: string; last_edited_at: number }) =>
     c.last_editor ? `Edited by ${personName(c.last_editor)}, ${ago(nsToMs(c.last_edited_at))}` : null;
   const connected = ss.ready && ss.loaded;
@@ -1499,7 +1604,7 @@ export default function AppPage() {
         <TitleBlock>
           <TitleName>{activeWorkspaceName}</TitleName>
           <TitleMeta>
-            <span>your node</span>
+            <NodeShield />
             <LivePill $on={connected} title={connected ? 'Live' : 'Offline'}>
               <span aria-hidden="true" />{connected ? 'live' : 'offline'}
             </LivePill>
@@ -1520,7 +1625,7 @@ export default function AppPage() {
                 c.isSelf
                   ? `You · ${c.name}`
                   : c.anonymous
-                    ? `Has not chosen a name yet (${c.author.slice(0, 12)}…)`
+                    ? namespaceNameOf(c.author) ?? `Has not chosen a name yet (${c.author.slice(0, 12)}…)`
                     : c.name
               }
               data-testid="collaborator-avatar"
@@ -1549,14 +1654,6 @@ export default function AppPage() {
       {/* ── Tool dock: file, history and the side panels ─────────────── */}
       <ToolDock role="toolbar" aria-label="Spreadsheet tools">
         <ToolGroup>
-          <ToolBtn onClick={() => setShowJoin(true)} aria-label="Join workspace">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none"
-              stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
-              <polyline points="10 17 15 12 10 7" /><line x1="15" y1="12" x2="3" y2="12" />
-            </svg>
-            <span>Join</span>
-          </ToolBtn>
           <ToolBtn
             data-testid="action-export_all"
             onClick={handleDownload}
@@ -1792,32 +1889,35 @@ export default function AppPage() {
           onClose={() => setShowHelp(false)}
         />
       )}
-      {showInvite && (
-        <InviteModal
-          code={inviteCode}
-          // Says what the invitation actually grants. The grant is the
-          // NAMESPACE — one membership covers every spreadsheet in it — so the
-          // UI says that rather than implying a narrower scope than it gives.
-          scope={`${ws.namespaceName} · all ${ws.workspaces.length} spreadsheet${ws.workspaces.length === 1 ? '' : 's'}, opening “${activeWorkspaceName}”`}
-          loading={ws.inviteLoading && !inviteCode}
-          error={inviteError}
-          onClose={() => setShowInvite(false)}
-        />
+      {inviteError && (
+        <ErrorToast role="alert" data-testid="toast-invite-error">
+          <span>{inviteError}</span>
+          <button type="button" aria-label="Dismiss" onClick={() => setInviteError(null)}>×</button>
+        </ErrorToast>
       )}
-      {showJoin && (
-        <JoinModal
-          onJoin={async (code) => { await ws.join(code); setShowJoin(false); }}
-          onClose={() => setShowJoin(false)}
-        />
+      {ws.namespaceId && (
+      <InviteDialog
+        client={client}
+        passkey={passkey()}
+        open={showInvite}
+        onClose={() => setShowInvite(false)}
+        org={ws.namespaceId}
+        teams={inviteTeams.teams}
+        appName={APP_DISPLAY_NAME}
+        uses={1}
+        shareExtra={(link) => <InviteQr link={link} />}
+        linkBase={inviteBase(ws.namespaceId, ws.contextId)}
+        labels={inviteTeams.appOnly ? { ...INVITE_LABELS, note: appOnlyInviteNote(APP_DISPLAY_NAME) } : INVITE_LABELS}
+      />
       )}
-      {needsNickname && (
+      {selfName.kind === 'ask' && (
         <NicknameModal
-          projectName={activeWorkspaceName}
-          initialName={rememberedName()}
+          workspaceName={ws.namespaceName}
+          initialName={selfName.suggestion}
           saving={savingNickname}
           error={nicknameError}
           onSubmit={(name) => void submitNickname(name)}
-          onSkip={() => setNicknameSkipped(true)}
+          onSkip={skipNickname}
         />
       )}
       {ctxMenu && (
@@ -2043,22 +2143,47 @@ export default function AppPage() {
           isGroupAdmin={isGroupAdmin}
           onSetRole={ss.setRole}
           onSetGroupRole={async (account, role) => {
-            if (!mero || !ws.namespaceId) return;
-            await mero.admin.updateMemberRole(ws.namespaceId, account, { role });
+            if (!ws.namespaceId) return;
+            // A passkey step-up; from the app's own frontend, on the node's consent page.
+            try {
+              await setWorkspaceRole(client, ws.namespaceId, account, role as OrgRoleName, passkey);
+            } finally {
+              after();
+            }
             await refetchGroup();
           }}
           onRemove={async (account) => {
-            if (!mero || !ws.namespaceId) return;
-            await mero.admin.removeGroupMembers(ws.namespaceId, { members: [account] });
+            if (!ws.namespaceId) return;
+            try {
+              // In an org that keeps its apps apart: out of Hyperfeed Sheets only.
+              await removeFromWorkspace(client, ws.namespaceId, source, account, passkey);
+            } finally {
+              after();
+            }
             await refetchGroup();
           }}
-          policy={replicaPolicy}
-          onSetPolicy={async (p) => {
-            if (!mero || !ws.namespaceId) return null;
-            const { stored, warning } = await storeReplicaPolicy(mero.admin, ws.namespaceId, p);
-            setReplicaPolicy(stored);
-            return warning;
-          }}
+          appOnly={org.appOnly}
+          onLeave={ws.orgRole && ws.orgRole !== 'owner' ? async () => {
+            const nsId = ws.namespaceId;
+            if (!nsId) return;
+            try {
+              // In an org that keeps its apps apart: Hyperfeed Sheets only, and the
+              // organization is offered when it was their last app there.
+              const left = await leaveWorkspace(client, nsId, source, passkey);
+              if (
+                left.left === 'app' &&
+                left.lastApp &&
+                window.confirm(`${APP_DISPLAY_NAME} was your last app in this organization. Leave the organization too?`)
+              ) {
+                await leaveWorkspaceOrg(client, nsId, passkey);
+              }
+            } finally {
+              after();
+            }
+            setShowPeople(false);
+            ws.leaveWorkspace();
+            await ws.refresh();
+          } : undefined}
           onClose={() => setShowPeople(false)}
         />
       )}
@@ -2101,6 +2226,7 @@ export default function AppPage() {
           onClose={() => setShowNames(false)}
         />
       )}
+      {consentToast}
     </AppShell>
   );
 }
@@ -2298,6 +2424,15 @@ const PrimaryAction = styled.button`
   padding: 0 16px;
   svg { flex-shrink: 0; }
   @media (max-width: 640px) { width: 38px; padding: 0; span { display: none; } }
+`;
+
+// "Manage people in Calimero Home →" (`ManageInHomeLink`), beside the account controls.
+const HomeLink = styled(ManageInHomeLink)`
+  font-size: 13px;
+  color: var(--glass-accent-solid, var(--glass-ink-2));
+  text-decoration: none;
+  white-space: nowrap;
+  &:hover { text-decoration: underline; }
 `;
 
 const LogoutBtn = styled.button`

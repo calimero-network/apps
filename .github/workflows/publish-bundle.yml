@@ -23,6 +23,18 @@
 #                             as a new install rather than an upgrade.
 #   CALIMERO_REGISTRY_API_KEY registry API token, read by cargo-mero as
 #                             CALIMERO_API_KEY.
+#
+# Repository variables:
+#   CALIMERO_MIN_RELEASE      VITE_CALIMERO_MIN_RELEASE for the frontend packed
+#                             into the bundle: the lowest mero-tee release a
+#                             node may run. Optional: unset, it is the lowest
+#                             release CALIMERO_CLUSTER's (default eu-shared-1)
+#                             nodes run at publish time
+#                             (scripts/cluster-min-release.py), and the publish
+#                             fails when neither yields one.
+#   CALIMERO_CLUSTER          VITE_CALIMERO_CLUSTER for that frontend, and the
+#                             cluster the floor is derived from. Optional: a
+#                             served frontend connects to its cluster's nodes.
 
 name: Publish bundle
 
@@ -114,7 +126,7 @@ jobs:
           # resets the lineage to the floor and signs BELOW what is already out
           # there. Only a well-formed answer may decide.
           if ! response=$(curl -fsS --retry 3 --retry-delay 2 --max-time 30 \
-              "https://apps.calimero.network/api/v2/bundles?package=$PACKAGE"); then
+              "https://apps.calimero.network/api/bundles?package=$PACKAGE"); then
             echo "::error::could not reach the registry to resolve the next version"
             exit 1
           fi
@@ -155,7 +167,7 @@ jobs:
           # an unreadable registry must not be guessed past.
           for _ in $(seq 1 20); do
             code=$(curl -s -o /dev/null -w '%{http_code}' --retry 3 --retry-delay 2 --max-time 30 \
-              "https://apps.calimero.network/api/v2/bundles/$PACKAGE/$version" || echo "000")
+              "https://apps.calimero.network/api/bundles/$PACKAGE/$version" || echo "000")
             case "$code" in
               404) break ;;
               200)
@@ -184,7 +196,7 @@ jobs:
           # with the registry (or a concurrent release landed) — stop, rather
           # than fail deep in the publish step after signing.
           code=$(curl -s -o /dev/null -w '%{http_code}' --retry 3 --retry-delay 2 --max-time 30 \
-            "https://apps.calimero.network/api/v2/bundles/$PACKAGE/$VERSION" || echo "000")
+            "https://apps.calimero.network/api/bundles/$PACKAGE/$VERSION" || echo "000")
           case "$code" in
             404) echo "publish=true" >> "$GITHUB_OUTPUT" ;;
             200) echo "::error::$PACKAGE $VERSION is already published — version resolution disagrees with the registry"; exit 1 ;;
@@ -243,7 +255,7 @@ jobs:
           local_signer=$(cargo mero key derive-signer-id --key "$RUNNER_TEMP/mero-sign-key.json")
 
           if ! response=$(curl -fsS --retry 3 --retry-delay 2 --max-time 30 \
-              "https://apps.calimero.network/api/v2/bundles?package=$PACKAGE"); then
+              "https://apps.calimero.network/api/bundles?package=$PACKAGE"); then
             echo "::error::could not reach the registry to verify the signer — refusing to publish blind"
             exit 1
           fi
@@ -295,6 +307,20 @@ jobs:
           echo "rev=$rev" >> "$GITHUB_OUTPUT"
           echo "::notice::signing a bundle built against core $rev"
 
+      # The packed frontend is the app's production frontend: the cluster serves
+      # it at https://{label}.{apps_domain}/ and connects it to its own nodes,
+      # so it needs no cluster name, but it does need the attestation floor:
+      # CALIMERO_MIN_RELEASE when set, else the lowest mero-tee release the
+      # cluster (CALIMERO_CLUSTER, default eu-shared-1) runs now. CALIMERO_CLUSTER
+      # also pins the frontend to that cluster by name when set.
+      - uses: ./.github/actions/build-frontend
+        with:
+          app: ${{ inputs.app }}
+          min-release: ${{ vars.CALIMERO_MIN_RELEASE }}
+          cluster: ${{ vars.CALIMERO_CLUSTER }}
+          require-min-release: "true"
+          floor-cluster: ${{ vars.CALIMERO_CLUSTER || 'eu-shared-1' }}
+
       # `--app-version`, not `--bump`: the check job already resolved the number
       # against the registry, and cargo-mero's own --bump floors an empty
       # registry at 0.1.0 rather than the 0.0.1 this fleet restarts from. (They
@@ -332,7 +358,7 @@ jobs:
           CALIMERO_API_KEY: ${{ secrets.CALIMERO_REGISTRY_API_KEY }}
           CALIMERO_REGISTRY_URL: https://apps.calimero.network
           PACKAGE: ${{ needs.check.outputs.package }}
-        run: cargo mero publish "dist/$PACKAGE.mpk"
+        run: bash scripts/publish-bundle.sh "dist/$PACKAGE.mpk"
 
       - name: Summary
         env:
@@ -350,7 +376,7 @@ jobs:
             # The app's own page, not the registry root: the point of a release
             # summary is to be one click from what was released.
             echo "- **App:** https://apps.calimero.network/apps/$PACKAGE"
-            echo "- **Bundle:** https://apps.calimero.network/api/v2/bundles/$PACKAGE/$VERSION"
+            echo "- **Bundle:** https://apps.calimero.network/api/bundles/$PACKAGE/$VERSION"
           } >> "$GITHUB_STEP_SUMMARY"
 
           echo "::notice title=Published::$PACKAGE $VERSION — https://apps.calimero.network/apps/$PACKAGE"

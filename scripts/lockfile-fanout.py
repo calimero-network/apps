@@ -35,12 +35,24 @@ What can: an existing entry's version moving or being deleted, and any change
 outside the catalog (`packages:` globs, `onlyBuiltDependencies`, …), which is
 workspace configuration by definition.
 
+Cargo.toml is the workspace manifest, and it was a flat trigger for the same
+reason: any edit covered every app. But porting an app to the component SDK
+(docs/COMPONENT-APPS.md) edits it in exactly one place, appending the app's
+crate to `[workspace].exclude`. Taking a crate OUT of the workspace cannot
+change another member's bytes (whatever it does to resolution shows up in
+Cargo.lock, which is judged on its own). So `manifest` compares the two
+manifests with `[workspace].exclude` set aside, and for the v1 pipeline also
+the `component-*` keys of `[workspace.metadata.mero-apps]`, which only the
+component apps build against. Anything else that differs covers every app, and
+so does a manifest that does not parse.
+
 USAGE
 
   lockfile-fanout.py cargo   --base-file A --head-file B
   lockfile-fanout.py pnpm    --base-file A --head-file B
   lockfile-fanout.py catalog --base-file A --head-file B
-  lockfile-fanout.py {cargo,pnpm,catalog} --base REV --head REV [--path FILE]
+  lockfile-fanout.py manifest [--for components] --base-file A --head-file B
+  lockfile-fanout.py {cargo,pnpm,catalog,manifest} --base REV --head REV [--path FILE]
 
 Prints either the single word `all`, or zero or more paths whose apps this
 change reaches (for pnpm: the importer directories), one per line. Empty output
@@ -53,8 +65,10 @@ be able to run its own CI logic on macOS's bash 3.2 (no associative arrays).
 from __future__ import annotations
 
 import argparse
+import copy
 import subprocess
 import sys
+import tomllib
 
 ALL = "all"
 
@@ -122,9 +136,10 @@ def cargo_fanout(base: str, head: str) -> list[str]:
 # ── pnpm-lock.yaml ──────────────────────────────────────────────────────────
 
 # Sections small enough, and global enough, that any difference at all is a
-# workspace-wide change: the lockfile format itself, install settings, and
-# forced overrides.
-PNPM_GLOBAL_SECTIONS = ("lockfileVersion", "settings", "overrides")
+# workspace-wide change: the lockfile format itself, install settings, forced
+# overrides, the install hooks file and dependency patches.
+PNPM_GLOBAL_SECTIONS = ("lockfileVersion", "settings", "overrides",
+                        "pnpmfileChecksum", "patchedDependencies")
 # Shared maps where an ADDITION is harmless but a REMOVAL or REWRITE is not.
 #
 # `catalogs:` belongs here and not above: pnpm records only the catalog entries
@@ -171,6 +186,61 @@ def pnpm_importers(section_lines: list[str]) -> dict[str, list[str]]:
     return importers
 
 
+def pnpm_entries(section_lines: list[str]) -> dict[str, list[str]]:
+    """{entry key: its block} out of `packages:` or `snapshots:`."""
+    entries: dict[str, list[str]] = {}
+    current = None
+    for line in section_lines:
+        if not line.strip():
+            continue
+        stripped = line.lstrip()
+        indent = len(line) - len(stripped)
+        if indent == 0:
+            continue  # the section key itself
+        if indent == 2:
+            current = stripped.rstrip(":").strip().strip("'\"")
+            # `name@1.0.0: {}` keeps its (empty) body on the key line.
+            entries[current] = [stripped] if not stripped.endswith(":") else []
+        elif current is not None:
+            entries[current].append(line)
+    return entries
+
+
+def _pnpm_name_version(key: str) -> tuple[str, str]:
+    """`name@version(peers)` → (name, `version(peers)`); scoped names keep their `@`."""
+    plain = key.split("(", 1)[0]
+    name = plain.rsplit("@", 1)[0]
+    return name, key[len(name) + 1:]
+
+
+def _pnpm_references(sections: dict[str, list[str]]) -> set[tuple[str, str]]:
+    """Every (name, version) an importer or a snapshot's dependency list names.
+
+    Importers spell a dependency as a `name:` block holding `version: v`;
+    snapshots as `name: v` under `dependencies:` / `optionalDependencies:`.
+    """
+    refs: set[tuple[str, str]] = set()
+    for key in ("importers", "snapshots"):
+        last_name = None
+        for line in sections.get(key, []):
+            stripped = line.strip()
+            if not stripped or ":" not in stripped:
+                continue
+            if stripped.endswith(":"):
+                last_name = stripped[:-1].strip().strip("'\"")
+                continue
+            field, value = stripped.split(":", 1)
+            field = field.strip().strip("'\"")
+            value = value.strip().strip("'\"")
+            if not value or field == "specifier":
+                continue
+            if key == "importers" and field == "version" and last_name:
+                refs.add((last_name, value))
+            elif key == "snapshots":
+                refs.add((field, value))
+    return refs
+
+
 def pnpm_fanout(base: str, head: str) -> list[str]:
     before = pnpm_sections(base)
     after = pnpm_sections(head)
@@ -179,11 +249,28 @@ def pnpm_fanout(base: str, head: str) -> list[str]:
         if before.get(key) != after.get(key):
             return [ALL]
 
-    for key in PNPM_SHARED_MAPS:
-        # A removed or rewritten line here is a version other importers could
-        # have been resolving. Additions alone are a new app's new packages.
-        if set(before.get(key, [])) - set(after.get(key, [])):
-            return [ALL]
+    # `catalogs:` keeps one block per catalog, so it is compared by line: a
+    # removed or rewritten line is a pin that moved (see PNPM_SHARED_MAPS).
+    if set(before.get("catalogs", [])) - set(after.get("catalogs", [])):
+        return [ALL]
+
+    # `packages:` and `snapshots:` are compared by ENTRY. One rewritten in
+    # place (same `name@version(peers)` key, other content) is a version other
+    # importers resolve through. One that is added is a new app's package. One
+    # that is removed is fine only if nothing left in the lockfile still names
+    # that exact version: porting an app drops the last user of its old v1
+    # dependencies, and that must not cover every app, while the Sass case
+    # (a peer key renamed under importers that still point at it) still must.
+    head_refs = _pnpm_references(after)
+    for key in ("packages", "snapshots"):
+        b_entries = pnpm_entries(before.get(key, []))
+        a_entries = pnpm_entries(after.get(key, []))
+        for k, v in b_entries.items():
+            if k in a_entries:
+                if a_entries[k] != v:
+                    return [ALL]
+            elif _pnpm_name_version(k) in head_refs:
+                return [ALL]
 
     before_imp = pnpm_importers(before.get("importers", []))
     after_imp = pnpm_importers(after.get("importers", []))
@@ -191,11 +278,14 @@ def pnpm_fanout(base: str, head: str) -> list[str]:
     touched: list[str] = []
     for path, block in after_imp.items():
         if before_imp.get(path) != block:
-            # An importer outside apps/ — the workspace root — carries the
-            # dev tooling every app's checks run through, and maps to no app
-            # in the matrix. Escalate rather than let it be dropped silently,
-            # which is exactly what the caller's path→app mapping would do.
-            if not path.startswith("apps/"):
+            # The workspace root importer carries the dev tooling every app's
+            # checks run through, and maps to no app in the matrix. Escalate
+            # rather than let it be dropped silently, which is exactly what the
+            # caller's path→app mapping would do. A `packages/<p>` importer is
+            # not that: the caller maps it to <p>'s dependents (ci-scope.py),
+            # the same as a change to <p>'s own files. Escalating it rebuilt
+            # every app when one package's devDependencies moved (#610).
+            if not path.startswith(("apps/", "packages/")):
                 return [ALL]
             touched.append(path)
     # An importer that disappeared belongs to an app that is gone; its own app
@@ -284,6 +374,30 @@ def catalog_fanout(base: str, head: str) -> list[str]:
     return []
 
 
+# ── Cargo.toml ──────────────────────────────────────────────────────────────
+
+
+def _manifest_without_exclusions(text: str, audience: str) -> dict:
+    """The manifest with what cannot reach `audience`'s apps set aside."""
+    doc = copy.deepcopy(tomllib.loads(text))
+    ws = doc.get("workspace", {})
+    ws.pop("exclude", None)
+    if audience == "v1":
+        meta = ws.get("metadata", {}).get("mero-apps", {})
+        for key in [k for k in meta if k.startswith("component-")]:
+            del meta[key]
+    return doc
+
+
+def manifest_fanout(base: str, head: str, audience: str = "v1") -> list[str]:
+    try:
+        before = _manifest_without_exclusions(base, audience)
+        after = _manifest_without_exclusions(head, audience)
+    except tomllib.TOMLDecodeError:
+        return [ALL]
+    return [] if before == after else [ALL]
+
+
 # ── entry point ─────────────────────────────────────────────────────────────
 
 
@@ -291,12 +405,20 @@ DEFAULT_PATHS = {
     "cargo": "Cargo.lock",
     "pnpm": "pnpm-lock.yaml",
     "catalog": "pnpm-workspace.yaml",
+    "manifest": "Cargo.toml",
 }
 
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("kind", choices=["cargo", "pnpm", "catalog"])
+    parser.add_argument("kind", choices=["cargo", "pnpm", "catalog", "manifest"])
+    parser.add_argument(
+        "--for",
+        dest="audience",
+        choices=["v1", "components"],
+        default="v1",
+        help="manifest only: whose apps (ci.yml: v1, components.yml: components)",
+    )
     parser.add_argument("--base")
     parser.add_argument("--head", default="HEAD")
     parser.add_argument("--path")
@@ -329,11 +451,14 @@ def main(argv: list[str]) -> int:
             return 0
         base, head = base_text, head_text
 
-    fanout = {
-        "cargo": cargo_fanout,
-        "pnpm": pnpm_fanout,
-        "catalog": catalog_fanout,
-    }[args.kind](base, head)
+    if args.kind == "manifest":
+        fanout = manifest_fanout(base, head, args.audience)
+    else:
+        fanout = {
+            "cargo": cargo_fanout,
+            "pnpm": pnpm_fanout,
+            "catalog": catalog_fanout,
+        }[args.kind](base, head)
     for line in fanout:
         print(line)
     return 0

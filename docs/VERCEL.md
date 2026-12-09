@@ -2,7 +2,8 @@
 
 One Vercel project per app, all seventeen configured identically. Everything a
 project needs is committed — there is **nothing to set in the dashboard beyond
-the Root Directory**, and in particular **no environment variables**.
+the Root Directory**, and in particular **no environment variables** (mero-forms'
+optional captcha is the one exception, below).
 
 ## The convention
 
@@ -21,11 +22,26 @@ dashboard has to know is the Root Directory. `scripts/check-vercel-output.sh`
 (run by CI) asserts each declared `outputDirectory` is the directory the build
 actually writes, and that the SPA rewrite is present.
 
-## Only the apps a push touches are built
+## Only `main` deploys, and only the apps it touches
 
 Every project is linked to this one repository, so Vercel's Git integration
 starts a build of **every** app on **every** push, to `main` and to each PR
-branch. Each `vercel.json` therefore sets
+branch. Two settings in each `vercel.json` cut that down.
+
+**No previews.** Git deployments are off for every branch but `main`:
+
+```json
+"git": { "deploymentEnabled": { "**": false, "main": true } }
+```
+
+A branch matching several rules deploys if any of them is `true`, so `main`
+deploys and nothing else does. Vercel does not even start a deployment for a PR
+push, so there is no clone and no ignore step to pay for. A PR is checked by
+CI (`ci.yml` builds and tests every app it reaches), not by a preview. To look
+at a branch on Vercel, deploy it by hand from `apps/<app>/app` with
+`vercel deploy -b VERCEL_FORCE_BUILD=1`, which the ignore step always builds.
+
+**Only the apps a push reaches.** Each `vercel.json` also sets
 
 ```json
 "ignoreCommand": "python3 ../../../scripts/vercel-ignore-build.py"
@@ -34,16 +50,28 @@ branch. Each `vercel.json` therefore sets
 which diffs the push against the project's last successful deploy
 (`VERCEL_GIT_PREVIOUS_SHA`) and skips the build unless the app's `app/`
 directory, a workspace package it imports, its resolution in `pnpm-lock.yaml`
-or the catalog, the root `package.json` or `tsconfig.base.json` changed. It uses
-the same rules as CI's frontend scope (`scripts/ci-scope.py`,
-`scripts/lockfile-fanout.py`). A skipped deploy shows as *Canceled* in the
+or the catalog, the root `package.json` (anything but scripts that no install runs),
+`tsconfig.base.json`, `.npmrc`, `.pnpmfile.*` or `patches/` changed. It uses the same rules as CI's frontend scope
+(`scripts/ci-scope.py`, `scripts/lockfile-fanout.py`), except that
+`packages/test-setup`, the vitest setup only tests load,
+reaches no app.
+Editing the ignore and scope scripts themselves rebuilds nothing: after fixing a
+wrongly skipped app, redeploy it from the dashboard. A skipped deploy shows as *Canceled* in the
 dashboard, and the previous deploy keeps serving. Anything the script cannot
-prove (no previous deploy, an unfetchable commit, an error) builds.
+prove (no previous deploy, an unfetchable commit, an error) builds. It also
+skips any ref other than `main`, in case a branch reaches it anyway.
 
-Replayed over `main` from 24 Sep to 11 Oct 2026 (190 commits), this cuts
-4,560 project builds to 807. `check-vercel-output.sh` fails an app whose
-`vercel.json` lacks the `ignoreCommand`. The dashboard's own *Ignored Build Step*
-setting must stay at its default (*Automatic*) so `vercel.json` wins.
+Moving any catalog pin still rebuilds every app: mero-js, mero-react and vite
+change every bundle, and a test-only pin (vitest, playwright) rewrites the
+shared lockfile maps the same way, which the script cannot tell apart safely.
+So does any dependency bump that drops a version from the lockfile's shared
+`packages:`/`snapshots:` maps, even one only a single app used. That is the bulk
+of what is left of the bill, one build per app per bump merged, so batching
+dependency bumps into fewer merges is the next lever.
+
+`check-vercel-output.sh` fails an app whose `vercel.json` lacks either setting.
+The dashboard's own *Ignored Build Step* setting must stay at its default
+(*Automatic*) so `vercel.json` wins.
 
 Two dashboard settings are not expressible in the repo and must be checked by hand:
 
@@ -77,6 +105,21 @@ if (opts.packageName) {
 so every app commits both a package default and the literal registry URL. See
 PR #35.
 
+⚠️ **mero-forms has three optional server variables.** Its `api/captcha.ts`
+is a Vercel function: the captcha check for public links (see
+`apps/mero-forms/README.md`, "Public links"). Without the variables the app
+works and links work; only "Require a captcha" is unavailable.
+
+| variable | what it is |
+|---|---|
+| `TURNSTILE_SITE_KEY` | the Cloudflare Turnstile widget's site key (public) |
+| `TURNSTILE_SECRET_KEY` | the widget's secret key, for Cloudflare's `siteverify` |
+| `CAPTCHA_SIGNING_SEED` | 32 random bytes in hex (`openssl rand -hex 32`): the ed25519 key the function signs passes with. Changing it means re-ticking "Require a captcha" on each form |
+
+Mark the last two **Sensitive**. They are read by the function only, never
+built into the page. `vercel.json` keeps `/api/` out of the SPA rewrite for
+this reason.
+
 ⚠️ **mero-sign is the exception.** It does not use mero-react at all, and its
 `VITE_APPLICATION_ID` / `VITE_APPLICATION_PATH` / `VITE_CONTEXT_ID` default to
 stale ids pointing at a `.wasm` on S3. No environment variable will make it
@@ -107,6 +150,7 @@ keep them that way, and republish the bundle if a domain changes.
 | `mero-kombat` | `mero-kombat` | `apps/mero-kombat/app` | `dist` | https://mero-kombat.vercel.app ⚠️ not created yet |
 | `mero-models` | `mero-models` | `apps/mero-models/app` | `dist` | https://mero-models.vercel.app ⚠️ not created yet |
 | `mero-docs` | `mero-docs` | `apps/mero-docs/app` | `dist` | https://mero-docs.vercel.app |
+| `mero-forms` | `mero-forms` (to create) | `apps/mero-forms/app` | `dist` | https://mero-forms.vercel.app |
 | `mero-forum` | `mero-forum` | `apps/mero-forum/app` | `dist` | https://mero-forum.vercel.app |
 | `mero-crm` | `mero-crm` (to create) | `apps/mero-crm/app` | `dist` | https://mero-crm.vercel.app |
 | `mero-issue-tracker` | `mero-issue-tracker-app` | `apps/mero-issue-tracker/app` | `dist` | https://mero-issue-tracker-app.vercel.app |

@@ -1,5 +1,5 @@
 /*
- * Mero Models — the fleet's light glass (@calimero-apps/glass) around a 3D
+ * Hyperfeed Models — the fleet's light glass (@calimero-apps/glass) around a 3D
  * viewport. The viewport is the content: its scene background, grid, gizmos,
  * peer labels and the box-select marquee keep their own colours in every
  * theme. Everything around it — menus, tool rail, outliner, properties, status
@@ -44,23 +44,6 @@
   --y: #6cc04a;
   --z: #4f8dff;
   color-scheme: dark;
-}
-
-/* mero-react's connect button and its menu, on glass instead of Calimero lime.
-   `:root:root` because mero-react injects its own `:root` defaults at runtime,
-   after this stylesheet in a production build. */
-:root:root {
-  --mero-bg: var(--glass-surface-solid);
-  --mero-bg-secondary: var(--glass-surface-solid);
-  --mero-bg-tertiary: var(--glass-sunken);
-  --mero-text: var(--glass-ink);
-  --mero-text-secondary: var(--glass-muted);
-  --mero-accent: var(--glass-ink);
-  --mero-accent-hover: var(--glass-ink-2);
-  --mero-on-primary: var(--glass-on-ink);
-  --mero-border: var(--glass-line);
-  --mero-shadow: rgba(20, 26, 60, 0.18);
-  --mero-overlay: rgba(14, 18, 34, 0.32);
 }
 
 * {
@@ -243,32 +226,6 @@ select:focus {
   min-width: 0;
 }
 
-.node-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 10px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  max-width: 320px;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  color: var(--muted);
-}
-
-.presence {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--faint);
-  flex: none;
-}
-
-.presence.online {
-  background: var(--ok);
-}
-
 .wrap {
   max-width: 1180px;
   width: 100%;
@@ -385,14 +342,6 @@ select:focus {
   flex-wrap: wrap;
 }
 
-.new-scene input {
-  min-width: 240px;
-  flex: 1;
-  max-width: 340px;
-  padding: 10px 12px;
-  font-size: 14px;
-}
-
 .lobby-grid {
   display: grid;
   grid-template-columns: 1.4fr 1fr;
@@ -430,6 +379,14 @@ select:focus {
 }
 
 .scene-list,
+.add-scene-name {
+  width: 100%;
+  box-sizing: border-box;
+  margin: 6px 0 10px;
+  padding: 8px 10px;
+  font-size: 13px;
+}
+
 .ns-list {
   list-style: none;
   margin: 0;
@@ -493,62 +450,6 @@ select:focus {
 
 .ns-id {
   min-width: 0;
-}
-
-.join-card .input-row input {
-  flex: 1;
-  min-width: 0;
-}
-
-.kv {
-  border-collapse: collapse;
-  margin: 8px 0;
-  width: 100%;
-}
-
-.kv th {
-  text-align: left;
-  color: var(--muted);
-  font-weight: 500;
-  padding: 2px 10px 2px 0;
-  vertical-align: top;
-}
-
-.kv td {
-  word-break: break-all;
-}
-
-.confirm-title {
-  font-weight: 600;
-}
-
-.link-row {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  margin: 8px 0;
-}
-
-.invite-link {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  background: var(--field);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  padding: 6px 8px;
-}
-
-.join-float {
-  position: fixed;
-  z-index: 50;
-  right: 16px;
-  bottom: 40px;
-  width: min(420px, calc(100vw - 32px));
-  box-shadow: var(--glass-shadow-float);
-  border-radius: var(--glass-radius-lg);
 }
 
 @media (max-width: 820px) {
@@ -2196,3 +2097,7 @@ select:focus {
   font-weight: 700;
   background: var(--glass-sunken);
 }
+
+/* The shared passkey control inside a card (@calimero-apps/passkey). */
+.signin-control { max-width: 360px; margin: 14px 0; }
+.invitation-actions { display: flex; gap: 8px; flex-wrap: wrap; }

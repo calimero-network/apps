@@ -1,43 +1,33 @@
 import "@calimero-apps/glass/glass.css";
 import React from "react";
 import ReactDOM from "react-dom/client";
-import { BrowserRouter } from "react-router-dom";
-import { AppMode, MeroProvider } from "@calimero-network/mero-react";
 
+import { ConsentPopupReturn } from "@calimero-network/mero-react";
 import App from "./App";
-import { captureSessionFromHash } from "./lib/session";
+import { nodeBasename } from "@calimero-apps/node-served";
+import { invites, migrateLegacyInvite } from "./lib/spaces";
+import { setupConsent } from "./lib/orgConsent";
 import "./index.css";
+import { registerServiceWorker } from "@calimero-apps/install";
 
-captureSessionFromHash();
+// Installable as an app (Chrome, Edge); not in dev and not on a node.
+registerServiceWorker();
 
-// MeroProvider owns SSO: it parses the auth callback out of the URL hash on
-// first render, stores the tokens and strips the hash. So the hash is left
-// INTACT here — hand-rolling the seeding is what disables
-// `resolveTokenAdoption`, and several apps in the fleet quietly downgraded
-// themselves that way.
-//
-// mero-react >= 4.1 also drops a callback whose node_url is not explicitly
-// trusted, with only a console error. Every user runs their own node, so the
-// only workable anchor is the node_url in THIS open's hash.
-const hashNodeUrl = new URLSearchParams(window.location.hash.slice(1)).get("node_url");
+// Before React mounts: a person opening an invitation link is usually not
+// signed in yet, and the token has to survive the passkey sign-up.
+// An invite an earlier build stored under its own key moves over first, so a
+// fresh link wins.
+migrateLegacyInvite();
+invites.capture(window.location, { basename: nodeBasename(new URL(window.location.href), "/") });
+
+// Organization-wide changes from this frontend go through the node's consent
+// page, after the shared handoff dialog.
+setupConsent();
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
-    <MeroProvider
-      mode={AppMode.MultiContext}
-      // ⚠️ `?.trim() ||`, never `??`. Vercel inlines a defined-but-EMPTY env
-      // var as `""`, which `??` happily keeps — and an empty packageName makes
-      // `buildAuthLoginUrl` drop the `package-name` param entirely. Without it
-      // auth-frontend cannot look the app up in the registry to authorize the
-      // callback origin, so a hosted login dies on "Login callback destination
-      // is not allowed". That is exactly what shipped on mero-design.
-      packageName={import.meta.env.VITE_APPLICATION_PACKAGE?.trim() || "com.calimero.mero-forum"}
-      registryUrl="https://apps.calimero.network"
-      allowedNodeUrls={hashNodeUrl ? [hashNodeUrl] : undefined}
-    >
-      <BrowserRouter>
-        <App />
-      </BrowserRouter>
-    </MeroProvider>
+    <ConsentPopupReturn>
+      <App />
+    </ConsentPopupReturn>
   </React.StrictMode>,
 );

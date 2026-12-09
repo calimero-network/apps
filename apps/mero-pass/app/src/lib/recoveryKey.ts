@@ -19,12 +19,13 @@
 
 import {
   type DeviceKeyPair,
+  type DeviceRecord,
+  VaultSession,
   fingerprintOf,
   fromB64,
   toB64,
   toHex,
-} from './crypto';
-import { type DeviceRecord, VaultSession } from './vaultSession';
+} from '@calimero-network/mero-pass';
 import { type StatusFn, forEachJoinedVault, forEachOpenVault } from './vaults';
 
 const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
@@ -163,18 +164,26 @@ export async function recoveryPairFrom(
 
 // ── The public half, remembered so vaults opened later get it too ───────────
 
+/**
+ * This tab's copy, for a browser whose storage refuses writes (a private
+ * window). The lock screen asks for a recovery key until one is remembered,
+ * and must not ask again in the same tab after it was made.
+ */
+let rememberedHere: RecoveryPublic | null = null;
+
 export function rememberedRecoveryKey(): RecoveryPublic | null {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return null;
+    if (!raw) return rememberedHere;
     const v = JSON.parse(raw) as { fingerprint: string; publicKey: string };
     return { fingerprint: v.fingerprint, publicRaw: fromB64(v.publicKey) };
   } catch {
-    return null;
+    return rememberedHere;
   }
 }
 
 export function rememberRecoveryKey(key: RecoveryPublic): void {
+  rememberedHere = key;
   try {
     localStorage.setItem(
       STORAGE_KEY,
@@ -199,7 +208,6 @@ type Mero = Parameters<typeof forEachJoinedVault>[0];
  */
 export async function setUpRecoveryKey(
   mero: Mero,
-  applicationId: string,
   browser: { device: DeviceKeyPair; fingerprint: string },
   label: string,
   onStatus?: StatusFn,
@@ -207,7 +215,6 @@ export async function setUpRecoveryKey(
   const key = await createRecoveryKey();
   const vaults = await forEachOpenVault(
     mero,
-    applicationId,
     browser,
     label,
     async (session) =>
@@ -225,7 +232,6 @@ export async function setUpRecoveryKey(
  */
 export async function restoreFromRecoveryKey(
   mero: Mero,
-  applicationId: string,
   code: string,
   browser: { device: DeviceKeyPair; fingerprint: string },
   label: string,
@@ -235,7 +241,6 @@ export async function restoreFromRecoveryKey(
   let found: RecoveryPublic | null = null;
   const restored = await forEachJoinedVault(
     mero,
-    applicationId,
     async (api) => {
       const pair = await recoveryPairFrom(
         code,
@@ -260,7 +265,7 @@ export async function restoreFromRecoveryKey(
   );
   if (!found)
     throw new RecoveryCodeError(
-      'That code does not match a recovery key in any vault on this node.',
+      'That code does not match a recovery key in any vault you reach.',
     );
   if (restored === 0)
     throw new RecoveryCodeError(

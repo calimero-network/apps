@@ -1,15 +1,23 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { appSource, targetKey } from '@calimero-apps/connect';
+import { AcceptInviteDialog, CreateWorkspaceDialog, InviteDialog } from '@calimero-network/mero-react';
+import { lastUsedName } from '@calimero-apps/names';
+import { AppListing, reviewRelease, useAskedInvite, useResolvedSource } from '@calimero-apps/passkey';
 import {
-} from '@calimero-network/mero-ui';
-import {
-  useMero,
-} from '@calimero-network/mero-react';
-import { createLobbyClient, createGameClient, LobbyClient, GameClient } from '../../features/kv/api';
-import type { ContextRole } from '../../features/kv/api';
-import { CalimeroBytes } from '../../generated/game/GameClient';
-import type { MatchStateView } from '../../generated/game/GameClient';
-import type { MatchSummary, MatchRecord, PlayerStatsView } from '../../generated/lobby/LobbyClient';
+  PACKAGE,
+  isMatchFinishedError,
+  isShipsNotPlacedError,
+  messageOf,
+  base64url,
+  toMatchRecord,
+  toMatchSummary,
+  toPlayerStats,
+  type MatchRecord,
+  type MatchStateView,
+  type MatchSummary,
+  type PlayerStatsView,
+} from '../../battleships';
 import {
   cellsFromShips,
   computeCommitment,
@@ -22,96 +30,90 @@ import { loadBoard, saltBytes, saltHex, saveBoard } from '../../lib/boardStore';
 import type { AllGameEvents } from '../../types/events';
 import { useGameSubscriptions } from '../../hooks/useGameSubscriptions';
 import { useBattleshipsLobby } from '../../hooks/useBattleshipsLobby';
-import { resolveEffectiveMatchId, SHIP_TARGETS, validateFleetPayload } from './config';
+import { invitedLobby, inviter, listLobbies, lobbyLinkBase } from '../../lobbies';
+import { LISTING, describeTarget, useInviteState, useSessionApi } from '../../session';
+import { SHIP_TARGETS, validateFleetPayload } from './config';
 
 import NavBar from '../../components/NavBar';
 import LobbySelect from '../../components/LobbySelect';
 import AppFooter from '../../components/AppFooter';
+import ConnectCard from '../../components/ConnectCard';
 import { useToast } from '../../contexts/ToastContext';
-import CopyButton from '../../components/CopyButton';
-import { generateInvitationUrl, parseInvitationInput } from '../../utils/invitation';
-import { friendlyContractMessage, isMatchFinishedError, isPlayerKeyShaped, isShipsNotPlacedError } from '../../utils/contractError';
-import { EMBEDDED_NAME_KEY, getStoredLobbyName, setStoredLobbyName } from '../../utils/lobbyName';
-import { INVITER_KEY } from '../../utils/knownPlayers';
-import { lobbyJoinFailureMessage } from '../../utils/redeemLobby';
+import { forgetLastLobby, pickResumeLobby, readLastLobby, rememberLobby } from '../../utils/lastLobby';
+import { visibleInterval } from '../../utils/visibleInterval';
 import LobbyView from '../../components/LobbyView';
+import { playerName } from '../../utils/playerName';
 import GameBoard from '../../components/GameBoard';
 import ShotGrid from '../../components/ShotGrid';
 import PlacementGrid from '../../components/PlacementGrid';
 import ShipSelector from '../../components/ShipSelector';
 
-// Pure error-shape predicates — hoisted out of the component so they have a
-// stable identity and don't fight react-hooks/exhaustive-deps.
-const errorMessage = (error: unknown): string =>
-  error instanceof Error ? error.message : typeof error === 'string' ? error : '';
-
-const isUninitializedError = (error: unknown): boolean =>
-  errorMessage(error).includes('Uninitialized');
-
-// merod returns one of two strings when a node touches a context whose state
-// hasn't been bootstrapped locally yet. Both recover via admin.joinContext.
-const isContextNotAvailableError = (error: unknown): boolean => {
-  const m = errorMessage(error).toLowerCase();
-  return m.includes('not available on this node') || m.includes('context not found');
+const INVITE_LABELS = {
+  noun: 'lobby',
+  title: 'Invite to this lobby',
+  subtitle: 'Choose what the players you invite can do in this lobby.',
+  next: 'Create invite link',
 };
 
-// Fired when joinContext races ahead of the subgroup-membership delta on the
-// joiner's node. Transient — caller retries with backoff.
-const isNotMemberError = (error: unknown): boolean => {
-  const m = errorMessage(error).toLowerCase();
-  return m.includes('not a member of group') || m.includes('not a member');
+const CREATE_LABELS = {
+  noun: 'lobby',
+  title: 'New lobby',
+  subtitle: 'Name your lobby, and choose how the players in it will see you.',
+  nameLabel: 'Lobby name',
+  namePlaceholder: 'e.g. Friday fleet',
+  selfLabel: 'Your name',
+  selfPlaceholder: 'e.g. Ada',
+  next: 'Continue',
 };
 
 export default function MatchPage() {
   const navigate = useNavigate();
   const location = useLocation();
-  const {
-    isAuthenticated,
-    isLoading: authLoading,
-    logout,
-    mero,
-    admin,
-    nodeUrl,
-    contextIdentity,
-  } = useMero();
-  // `admin`, NOT `mero.admin`, for membership. `mero` is the raw client, and on
-  // a delegated (account) session its transport is the relay: `mero.admin
-  // .joinContext` is the relay's node route under the account's bearer token,
-  // which does not carry it (403). `admin` is the session-aware one (apps#348):
-  // the node's own client on a node login, and on an account the account
-  // admin, whose `joinContext` joins the context's group as the account and
-  // whose `getContextIdentitiesOwned` answers with the account itself.
-
-  const defaultNodeUrl =
-    import.meta.env.VITE_NODE_URL?.trim() || 'http://node1.127.0.0.1.nip.io';
+  const sessionApi = useSessionApi();
+  const { session, store } = sessionApi;
   const { show } = useToast();
 
-  const lobby = useBattleshipsLobby();
+  const client = session.status === 'signed-in' ? session.client : null;
+  const accountId = session.status === 'signed-in' ? session.accountId : null;
+  // Where "the lobby you had open last" is remembered: per target and account,
+  // as v1 kept it per node.
+  const scope = session.status === 'signed-in' ? `${targetKey(session.target)}:${session.accountId}` : null;
+  const base = useMemo(() => appSource(sessionApi.env, PACKAGE), [sessionApi.env]);
+  const { source, pending: sourcePending } = useResolvedSource(client, accountId, base);
+  const after = useCallback(() => {
+    if (client) store?.sync(client);
+  }, [client, store]);
+
+  const lobby = useBattleshipsLobby({
+    client,
+    accountId,
+    source,
+    after,
+    selectionKey: scope ? `battleships:selected-lobby:${scope}` : null,
+  });
+  // One app instance is the lobby and every match in it.
+  const lobbyApi = lobby.api;
+  const { nameOf } = lobby;
+  const saveName = useCallback(
+    (name: string) => {
+      if (!name) return;
+      lobby
+        .saveName(name)
+        .then(() => show({ title: 'Name saved', variant: 'success' }))
+        .catch(() => show({ title: 'Could not save your name', variant: 'error' }));
+    },
+    [lobby, show],
+  );
 
   // View state
   const [view, setView] = useState<'lobby-select' | 'lobby' | 'game'>('lobby-select');
   const manualLobbySelect = useRef(false);
 
-  // Lobby creation form
-  const [newLobbyName, setNewLobbyName] = useState('');
-  const [invitationJson, setInvitationJson] = useState<string | null>(null);
-  const [joinInvitationInput, setJoinInvitationInput] = useState('');
-
-  // Lobby API and context
-  const [lobbyApi, setLobbyApi] = useState<LobbyClient | null>(null);
-  const [currentContext, setCurrentContext] = useState<{
-    applicationId: string;
-    contextId: string;
-    nodeUrl: string;
-  } | null>(null);
-
-  // Match API client
-  const [matchApi, setMatchApi] = useState<GameClient | null>(null);
-  const [matchContextId, setMatchContextId] = useState<string | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [inviteOpen, setInviteOpen] = useState(false);
 
   // Match management
   const [matchId, setMatchId] = useState<string>('');
-  const [runtimeMatchId, setRuntimeMatchId] = useState<string | null>(null);
   const [player2, setPlayer2] = useState<string>('');
   const [myMatches, setMyMatches] = useState<MatchSummary[]>([]);
   const [creatingMatch, setCreatingMatch] = useState(false);
@@ -124,8 +126,8 @@ export default function MatchPage() {
   const [shotsBoard, setShotsBoard] = useState<number[]>([]);
   const [placed, setPlaced] = useState<boolean>(false);
   /**
-   * The match as the contract derives it from the rows — standing, who has
-   * committed, the pending shot, who has revealed — in one read per refresh.
+   * The match as the contract derives it — standing, who has committed, the
+   * pending shot, who has revealed — in one read per refresh.
    */
   const [matchState, setMatchState] = useState<MatchStateView | null>(null);
   /**
@@ -134,15 +136,10 @@ export default function MatchPage() {
    * answered from here and the board cannot be revealed from here.
    */
   const [boardMissing, setBoardMissing] = useState<boolean>(false);
-  /**
-   * The opponent has not deployed yet: `get_match_state` lists who has
-   * committed. Also set when a shot is refused for that reason, in case the
-   * read and the refusal disagree for a moment.
-   */
+  /** The opponent has not deployed yet (`getMatchState` lists who has committed). */
   const [opponentNotReady, setOpponentNotReady] = useState<boolean>(false);
   const [currentTurn, setCurrentTurn] = useState<string | null>(null);
   const [isMyTurn, setIsMyTurn] = useState<boolean>(false);
-  const [currentUser, setCurrentUser] = useState<string | null>(null);
   const [pendingShot, setPendingShot] = useState<{ x: number; y: number } | null>(null);
 
   // Ship placement
@@ -160,33 +157,19 @@ export default function MatchPage() {
   const [selectedShotY, setSelectedShotY] = useState<number | null>(null);
 
   const loadingRef = useRef<boolean>(false);
-  const effectiveMatchId = resolveEffectiveMatchId(matchId, runtimeMatchId);
-  const [matchApiReady, setMatchApiReady] = useState(false);
+  const effectiveMatchId = matchId;
+  // The match runs in the lobby's own instance: ready as soon as the lobby is.
+  const matchApi = view === 'game' ? (lobbyApi?.contract ?? null) : null;
+  const matchApiReady = matchApi !== null;
 
-  // Match-join progress, surfaced in the UI as a loader card while the
-  // joiner side waits for subgroup membership / context state to converge.
-  // Mirrors merobox's `wait_for_sync` semantics in the UX: each phase only
-  // advances when the local node has actually observed the precondition.
-  type MatchJoinPhase = 'idle' | 'connecting' | 'joining' | 'syncing' | 'failed';
-  const [matchJoinPhase, setMatchJoinPhase] = useState<MatchJoinPhase>('idle');
-  const [matchJoinError, setMatchJoinError] = useState<string | null>(null);
-
-  // Finish-state derived from the lobby match list. Needed because the on-chain
-  // `MatchEnded` / `Winner` event can be dropped when its state-delta arrives
-  // via periodic sync instead of gossipsub broadcast (see calimero core #2139),
-  // so we fall back to reading the lobby's authoritative `status` / `winner`.
-  /**
-   * The key the match names this player by, and the key the board on this
-   * device is filed under. The same value on a node and on an account: it is
-   * what `init` was given as `player1` / `player2`, and what the contract
-   * reports in `committed`, `pending_shot.target` and `winner`.
-   */
-  const boardOwner = lobby.executorPublicKey ?? contextIdentity ?? currentUser;
+  /** The id this player plays as, and the key the board on this device is filed under. */
+  const currentUser = accountId;
+  const boardOwner = accountId;
 
   const currentMatch = myMatches.find((m) => m.match_id === effectiveMatchId);
-  // The game context's own standing is read directly too: it ends on the
-  // answers before the lobby hears of it, and the reveal that decides it is
-  // ours to make while the lobby still says Active.
+  // The match's own standing is read directly too: it ends on the answers
+  // before a winner is recorded, and the reveal that decides it is ours to
+  // make while the lobby still says Active.
   const standing = matchState?.standing ?? 'playing';
   const matchFinished = currentMatch?.status === 'Finished' || standing !== 'playing';
   const matchWinner = currentMatch?.winner ?? matchState?.winner ?? null;
@@ -196,81 +179,114 @@ export default function MatchPage() {
   const auditFailed = matchState?.audit_failed ?? [];
 
   // ---------------------------------------------------------------------------
-  // Utilities
+  // Navigation
   // ---------------------------------------------------------------------------
 
-  const sleep = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms); });
-
-  const ensureMatchContextReady = useCallback(
-    async (client: GameClient, attempts = 10, delayMs = 400): Promise<void> => {
-      for (let attempt = 0; attempt < attempts; attempt += 1) {
-        try {
-          await client.getActiveMatchId();
-          return;
-        } catch (error) {
-          if (!isUninitializedError(error)) throw error;
-          if (attempt === attempts - 1) throw error;
-          await sleep(delayMs);
-        }
-      }
-    },
-    [],
-  );
-
-  // ---------------------------------------------------------------------------
-  // Navigation & auth
-  // ---------------------------------------------------------------------------
-
-  useEffect(() => {
-    // Wait for the auth SDK to finish initializing before redirecting —
-    // otherwise a transient `isAuthenticated = false` during the loading
-    // phase navigates to '/', the Authenticate page bounces back to
-    // '/lobby' (without the ?id param), and the query-string is lost.
-    if (!authLoading && !isAuthenticated) {
-      navigate('/', { state: { returnTo: location.pathname + location.search } });
-    }
-  }, [authLoading, isAuthenticated, navigate, location.pathname, location.search]);
-
-  // URL-driven lobby entry: if `/lobby?id=<ns_id>` is in the address bar,
-  // select that namespace and advance to 'lobby' view once it's ready.
-  // A bare `/lobby` (no ?id) always stays on 'lobby-select'.
+  // URL-driven lobby entry: `/lobby?id=<lobby>` selects that lobby and enters
+  // it once its contract is ready. A bare `/lobby` stays on 'lobby-select',
+  // unless the resume effect below hands it the lobby you had open last.
   useEffect(() => {
     if (view !== 'lobby-select') return;
     if (manualLobbySelect.current) return;
     const params = new URLSearchParams(location.search);
-    const urlNsId = params.get('id');
-    if (!urlNsId) return; // bare /lobby → stay on select screen
-    // If the URL says ?id=X but we haven't selected it yet, select it.
-    if (lobby.selectedLobby?.namespaceId !== urlNsId) {
-      lobby.selectLobby(urlNsId);
+    const urlLobbyId = params.get('id');
+    if (!urlLobbyId) return;
+    if (lobby.selectedLobby?.namespaceId !== urlLobbyId) {
+      if (lobby.lobbies.some((l) => l.namespaceId === urlLobbyId)) lobby.selectLobby(urlLobbyId);
       return;
     }
-    if (lobby.selectedLobby && lobby.lobbyJoined && lobby.lobbyContextId) {
+    if (lobby.selectedLobby && lobby.lobbyContextId) {
       setView('lobby');
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- lobby is an object ref that changes every render; we only need the specific fields listed
-  }, [view, location.search, lobby.selectedLobby, lobby.lobbyJoined, lobby.lobbyContextId]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- lobby is an object that changes every render; only the fields listed matter
+  }, [view, location.search, lobby.selectedLobby, lobby.lobbies, lobby.lobbyContextId]);
 
+  // An invitation is asked about, never redeemed on its own. The asked invite
+  // outlives the dropped token, so a refusal stays on screen in the dialog.
+  const { invites, landing, setLanding } = useInviteState();
+  const { invite, close: closeInvite } = useAskedInvite(invites, !!client);
+
+  useEffect(() => {
+    if (!client || !landing) return;
+    setLanding(null);
+    const { org, lobby: named, alreadyMember } = landing;
+    void (async () => {
+      const listed = await listLobbies(client, source).catch(() => []);
+      const found = (named ? listed.find((l) => l.appId === named) : undefined)
+        ?? (org ? listed.find((l) => l.org === org) : undefined);
+      await lobby.refetchLobbies();
+      after();
+      show({ title: alreadyMember ? "You're already in this lobby" : 'Invitation accepted', variant: 'success' });
+      if (found) {
+        manualLobbySelect.current = false;
+        setView('lobby-select');
+        navigate(`/lobby?id=${encodeURIComponent(found.appId)}`, { replace: true });
+      }
+    })();
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- lobby is an object that changes every render
+  }, [client, landing, setLanding, source, after, show, navigate]);
+
+  // A bare `/lobby` — a reload, or signing in — resumes the lobby you had
+  // open last, if it is still listed (see `utils/lastLobby`). Decided once
+  // per visit: a `?id=` already in the URL or "All lobbies" win. A lobby no
+  // longer listed is forgotten and the picker shows.
+  const resumeDecided = useRef(false);
+  useEffect(() => {
+    if (resumeDecided.current || !scope) return;
+    if (
+      location.pathname !== '/lobby'
+      || view !== 'lobby-select'
+      || manualLobbySelect.current
+      || invite
+      || new URLSearchParams(location.search).get('id')
+    ) {
+      resumeDecided.current = true;
+      return;
+    }
+    const remembered = readLastLobby(scope);
+    if (!remembered) {
+      resumeDecided.current = true;
+      return;
+    }
+    if (!lobby.lobbiesAnswered) return;
+    resumeDecided.current = true;
+    const target = pickResumeLobby(lobby.lobbies.map((l) => l.namespaceId), remembered);
+    if (target) {
+      navigate(`/lobby?id=${encodeURIComponent(target)}`, { replace: true, state: { resume: true } });
+    } else {
+      forgetLastLobby(scope);
+    }
+  }, [view, location.pathname, location.search, lobby.lobbies, lobby.lobbiesAnswered, scope, navigate, invite]);
+
+  // Remember the lobby once you are in it — never on the picker, where a
+  // selection is only a preselection.
+  useEffect(() => {
+    if (view === 'lobby' && lobby.namespaceId && scope) rememberLobby(scope, lobby.namespaceId);
+  }, [view, lobby.namespaceId, scope]);
+
+  // `/match?match_id=…&id=…` opens a match (v1's links also carried a
+  // `context_id`, which is ignored: the match is in the lobby's instance).
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     const urlMatchId = params.get('match_id');
-    const urlContextId = params.get('context_id');
-    if (urlMatchId && urlContextId && location.pathname === '/match') {
-      setMatchId(urlMatchId);
-      setRuntimeMatchId(null);
-      setMatchContextId(urlContextId);
-      setView('game');
+    const urlLobbyId = params.get('id');
+    if (!urlMatchId || location.pathname !== '/match') return;
+    if (urlLobbyId && lobby.selectedLobby?.namespaceId !== urlLobbyId) {
+      if (lobby.lobbies.some((l) => l.namespaceId === urlLobbyId)) lobby.selectLobby(urlLobbyId);
+      return;
     }
-  }, [location.pathname, location.search]);
+    setMatchId(urlMatchId);
+    setView('game');
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- lobby is an object that changes every render
+  }, [location.pathname, location.search, lobby.selectedLobby, lobby.lobbies]);
 
   // ---------------------------------------------------------------------------
   // Board & turn loading
   // ---------------------------------------------------------------------------
 
-  // The last shot this device answered, and whether a reveal is in flight:
-  // a refresh can run several times while one write is still on its way, and
-  // a second answer to the same shot (or a second reveal) is at best a
-  // refused call and at worst, with a different value, an equivocation.
+  // The last shot this device answered, and whether a reveal is in flight: a
+  // refresh can run several times while one write is still on its way, and a
+  // second answer to the same shot (or a second reveal) is a refused call.
   const answeredShotRef = useRef<number | null>(null);
   const revealingRef = useRef<boolean>(false);
 
@@ -289,16 +305,16 @@ export default function MatchPage() {
       answeredShotRef.current = shot.shot_id;
       try {
         await matchApi.acknowledgeShot({
-          match_id: effectiveMatchId,
-          shot_id: shot.shot_id,
+          matchId: effectiveMatchId,
+          shotId: shot.shot_id,
           hit: resolveShot(cells, shot.x, shot.y, size),
         });
         return true;
       } catch (e) {
-        // Let a later refresh try again — unless the row is in, in which
+        // Let a later refresh try again — unless the answer is in, in which
         // case the next read shows no pending shot and nothing retries.
         answeredShotRef.current = null;
-        console.warn('[match] acknowledge_shot failed', e);
+        console.warn('[match] acknowledgeShot failed', e);
         return false;
       }
     },
@@ -307,8 +323,8 @@ export default function MatchPage() {
 
   /**
    * Open this device's board once the answers have ended the match and the
-   * contract has not seen ours yet. Every reader audits it; the win is not a
-   * win until the winner's board has passed.
+   * contract has not seen ours yet. The win is not a win until the winner's
+   * board has passed the audit.
    */
   const revealIfDue = useCallback(
     async (state: MatchStateView, cells: number[], salt: Uint8Array): Promise<boolean> => {
@@ -318,13 +334,13 @@ export default function MatchPage() {
       revealingRef.current = true;
       try {
         await matchApi.revealBoard({
-          match_id: effectiveMatchId,
-          board_bytes: new CalimeroBytes(encodeBoardBytes(cells)),
-          salt: new CalimeroBytes(salt),
+          matchId: effectiveMatchId,
+          boardBytes: base64url(encodeBoardBytes(cells)),
+          salt: base64url(salt),
         });
         return true;
       } catch (e) {
-        console.warn('[match] reveal_board failed', e);
+        console.warn('[match] revealBoard failed', e);
         return false;
       } finally {
         revealingRef.current = false;
@@ -336,12 +352,12 @@ export default function MatchPage() {
   const loadBoards = useCallback(async () => {
     if (!matchApi || !effectiveMatchId) return;
     try {
-      const state = await matchApi.getMatchState({ match_id: effectiveMatchId });
-      const shots = await matchApi.getShots({ match_id: effectiveMatchId });
-      const incoming = await matchApi.getIncomingShots({ match_id: effectiveMatchId });
+      const state = (await matchApi.getMatchState({ matchId: effectiveMatchId })) as MatchStateView;
+      const shots = await matchApi.getShots({ matchId: effectiveMatchId });
+      const incoming = await matchApi.getIncomingShots({ matchId: effectiveMatchId });
       setSize(shots.size);
       setMatchState(state);
-      setShotsBoard(shots.shots.toArray());
+      setShotsBoard(shots.shots);
 
       const committed = boardOwner ? state.committed.includes(boardOwner) : false;
       setPlaced(committed);
@@ -353,33 +369,32 @@ export default function MatchPage() {
         setOwnBoard([]);
         return;
       }
-      setOwnBoard(overlayOwnBoard(stored.cells, incoming.shots.toArray()));
+      setOwnBoard(overlayOwnBoard(stored.cells, incoming.shots));
 
       // Our move, if it is ours: answer the shot, then open the board if that
-      // answer (or an earlier one) ended the match. Each writes a row that
+      // answer (or an earlier one) ended the match. Each writes something that
       // changes what the reads above said, so read again after each.
       let latest = state;
       if (await answerPendingShot(latest, stored.cells)) {
-        latest = await matchApi.getMatchState({ match_id: effectiveMatchId });
+        latest = (await matchApi.getMatchState({ matchId: effectiveMatchId })) as MatchStateView;
       }
       if (await revealIfDue(latest, stored.cells, saltBytes(stored))) {
-        latest = await matchApi.getMatchState({ match_id: effectiveMatchId });
+        latest = (await matchApi.getMatchState({ matchId: effectiveMatchId })) as MatchStateView;
       }
       if (latest !== state) {
-        const nextIncoming = await matchApi.getIncomingShots({ match_id: effectiveMatchId });
+        const nextIncoming = await matchApi.getIncomingShots({ matchId: effectiveMatchId });
         setMatchState(latest);
-        setOwnBoard(overlayOwnBoard(stored.cells, nextIncoming.shots.toArray()));
+        setOwnBoard(overlayOwnBoard(stored.cells, nextIncoming.shots));
       }
     } catch {
-      // board not yet available
+      // not readable yet; the next event or poll retries
     }
   }, [matchApi, effectiveMatchId, boardOwner, answerPendingShot, revealIfDue]);
 
   const loadTurnInfo = useCallback(async () => {
     if (!matchApi || !effectiveMatchId) return;
     try {
-      const turn = await matchApi.getCurrentTurn();
-      setCurrentTurn(turn);
+      setCurrentTurn(await matchApi.getCurrentTurn({ matchId: effectiveMatchId }));
     } catch {
       // turn info not yet available
     }
@@ -388,100 +403,77 @@ export default function MatchPage() {
   useEffect(() => {
     if (currentUser && currentTurn) {
       setIsMyTurn(currentUser === currentTurn);
+    } else {
+      setIsMyTurn(false);
     }
   }, [currentTurn, currentUser]);
 
   /**
-   * Keep the member list fresh while the lobby is on screen.
-   *
-   * ⚠️ POLLED, not evented. A member joining a namespace produces no execution
-   * event on this context — the join happens in the group layer, not the app's
-   * WASM — so there is nothing for `useGameSubscriptions` to deliver and the
-   * roster simply sat there until a manual reload. Ten seconds is slow enough
-   * to be invisible on the node and fast enough that someone accepting an
-   * invitation appears while you are still looking at the screen.
-   *
-   * Scoped to the two views that show members, so nothing polls during a match.
+   * Keep the member list fresh while the lobby is on screen. Someone joining
+   * the organization is no event of this app's, so the roster is polled
+   * (not while the tab is hidden).
    */
   useEffect(() => {
     if (view !== 'lobby-select' && view !== 'lobby') return undefined;
     if (!lobby.namespaceId) return undefined;
-    const id = setInterval(() => {
+    return visibleInterval(() => {
       void lobby.refetchMembers();
       void lobby.refetchPlayerKeys();
-      // ⚠️ The map has to be on the SAME poll as the roster. It is what turns a
-      // member row into a challengeable player, and it changes when someone
-      // ELSE opens the lobby — an event this node has no subscription for.
-      // Left off, a new player stays "hasn't opened the lobby yet" until reload.
-      void lobby.refetchPlayerMap();
     }, 10_000);
-    return () => clearInterval(id);
-  }, [view, lobby.namespaceId, lobby.refetchMembers, lobby]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the two refetchers are what matter
+  }, [view, lobby.namespaceId, lobby.refetchMembers, lobby.refetchPlayerKeys]);
 
   /**
    * Any state change from the other side clears the "opponent not deployed"
-   * latch.
-   *
-   * ⚠️ WITHOUT THIS THE LATCH IS A DEAD END. It disables Fire, and the only
-   * other thing that cleared it was a successful shot — which you cannot make
-   * while it is set. So the moment the opponent actually deploys, the UI would
-   * stay stuck refusing to fire, with no way out but a reload. An event from
-   * the match is exactly the signal that the standing refusal may be stale.
+   * latch, which otherwise disables Fire with no way out but a reload.
    */
   const handleBoardUpdate = useCallback(() => {
     setOpponentNotReady(false);
-    loadBoards();
-    loadTurnInfo();
+    void loadBoards();
+    void loadTurnInfo();
   }, [loadBoards, loadTurnInfo]);
   const handleTurnUpdate = useCallback(() => {
     setOpponentNotReady(false);
-    loadTurnInfo();
+    void loadTurnInfo();
   }, [loadTurnInfo]);
 
   const refreshMatchList = useCallback(async () => {
     if (!lobbyApi) return;
     try {
-      const summaries = await lobbyApi.getMatches();
-      setMyMatches(summaries);
+      setMyMatches((await lobbyApi.contract.getMatches()).map(toMatchSummary));
     } catch { /* non-critical */ }
   }, [lobbyApi]);
 
   const refreshHistory = useCallback(async () => {
     if (!lobbyApi) return;
     try {
-      const records = await lobbyApi.getHistory();
-      setHistory(records);
+      setHistory((await lobbyApi.contract.getHistory()).map(toMatchRecord));
     } catch { /* non-critical */ }
   }, [lobbyApi]);
 
   const refreshPlayerStats = useCallback(async () => {
     if (!lobbyApi || !currentUser) return;
     try {
-      const stats = await lobbyApi.getPlayerStats({ player: currentUser });
-      setPlayerStats(stats);
+      const stats = await lobbyApi.contract.getPlayerStats({ player: currentUser });
+      setPlayerStats(stats ? toPlayerStats(stats) : null);
     } catch { /* non-critical — no record yet for this player */ }
   }, [lobbyApi, currentUser]);
 
-  // Initial fetch + refresh whenever the lobby client or current user changes.
-  useEffect(() => { refreshHistory(); }, [refreshHistory]);
-  useEffect(() => { refreshPlayerStats(); }, [refreshPlayerStats]);
-
-  // Safety-net poll for match status. The `MatchEnded` / `Winner` events are
-  // emitted from the game context and delivered over SSE, but when the winning
-  // delta arrives on the losing node via sync catch-up instead of a gossipsub
-  // broadcast the event handler never fires (calimero core #2139). Polling the
-  // lobby's authoritative match list every 5s while a game is active lets the
-  // UI transition to the finish state within the poll interval even when the
-  // event is dropped.
-  //
-  // The boards are re-read on the same poll: a shot to answer or a reveal to
-  // make is this client's job now, and a dropped `ShotProposed` or
-  // `RevealRequested` would otherwise leave the opponent waiting on a device
-  // that never looked.
+  // Initial fetch + refresh whenever the lobby changes.
   useEffect(() => {
-    if (view !== 'game' || !lobbyApi) return;
-    const interval = setInterval(() => { refreshMatchList(); loadBoards(); }, 5000);
-    return () => clearInterval(interval);
+    setMyMatches([]);
+    void refreshMatchList();
+  }, [refreshMatchList]);
+  useEffect(() => { void refreshHistory(); }, [refreshHistory]);
+  useEffect(() => { void refreshPlayerStats(); }, [refreshPlayerStats]);
+
+  // A safety-net poll while a match is open: events are the fast path, but a
+  // shot to answer or a reveal to make is this client's job, and a stream that
+  // was reconnecting would otherwise leave the opponent waiting. Skipped while
+  // the tab is hidden; it runs once on return.
+  useEffect(() => {
+    if (view !== 'game' || !lobbyApi) return undefined;
+    return visibleInterval(() => { void refreshMatchList(); void loadBoards(); }, 5000);
   }, [view, lobbyApi, refreshMatchList, loadBoards]);
 
   const handleGameEvent = useCallback(
@@ -493,311 +485,75 @@ export default function MatchPage() {
         setPendingShot(null);
       }
       if (event.type === 'MatchListUpdated' || event.type === 'MatchCreated' || event.type === 'MatchEnded' || event.type === 'Winner') {
-        refreshMatchList();
-        refreshHistory();
+        void refreshMatchList();
+        void refreshHistory();
       }
       if (event.type === 'PlayerStatsUpdated') {
-        refreshPlayerStats();
+        void refreshPlayerStats();
+      }
+      if (event.type === 'PlayersUpdated') {
+        void lobby.refetchPlayerKeys();
       }
     },
-    [isMyTurn, refreshMatchList, refreshHistory, refreshPlayerStats],
+    [isMyTurn, refreshMatchList, refreshHistory, refreshPlayerStats, lobby],
   );
 
   // ---------------------------------------------------------------------------
-  // Subscriptions
+  // Subscriptions: the lobby instance's one event stream
   // ---------------------------------------------------------------------------
 
-  const subscriptionContextId = view === 'game' && matchContextId
-    ? matchContextId
-    : (currentContext?.contextId || '');
-
-  const lobbySubscriptionContextId =
-    view === 'game' ? (currentContext?.contextId ?? undefined) : undefined;
-
+  // Opened once the lobby's roster has been read, so the stream starts just
+  // past that answer's log index instead of replaying the lobby's history.
+  const fromIndex = useCallback(() => lobbyApi?.index() ?? 0, [lobbyApi]);
   const { isSubscribed: isEventSubscribed } = useGameSubscriptions({
-    contextId: subscriptionContextId,
-    lobbyContextId: lobbySubscriptionContextId,
-    matchId: effectiveMatchId,
+    client,
+    appId: view === 'lobby-select' || !lobby.lobbyJoined ? null : lobby.namespaceId,
+    fromIndex,
+    matchId: view === 'game' ? effectiveMatchId : undefined,
     onBoardUpdate: handleBoardUpdate,
     onTurnUpdate: handleTurnUpdate,
     onGameEvent: handleGameEvent,
   });
 
   // ---------------------------------------------------------------------------
-  // Lobby API init
-  // ---------------------------------------------------------------------------
-
-  useEffect(() => {
-    if (!mero || !admin || !lobby.lobbyContextId) {
-      return;
-    }
-
-    const lobbyContextId = lobby.lobbyContextId;
-    let cancelled = false;
-
-    (async () => {
-      try {
-        // Resolve executor identity
-        let executorKey = lobby.executorPublicKey;
-        if (!executorKey) {
-          try {
-            const { identities } = await admin.getContextIdentitiesOwned(lobbyContextId);
-            if (identities.length > 0) executorKey = identities[0];
-          } catch {
-            // context identity lookup failed
-          }
-        }
-
-        /**
-         * Join the lobby context if this node is not in it yet.
-         *
-         * ⚠️ NOBODY WAS DOING THIS. `joinContext` was called for MATCH contexts
-         * only. Joining a namespace does not put you in a context that already
-         * exists — auto-follow covers contexts created AFTER you are a member,
-         * and the lobby context is created when the lobby is, before anyone is
-         * invited. So an invited player had a namespace membership, no lobby
-         * identity, and therefore no player key: the lobby listed one player on
-         * every node, each seeing only itself, and a match could not be started
-         * without someone pasting a key from another machine.
-         */
-        if (!executorKey) {
-          try {
-            await admin.joinContext(lobbyContextId);
-            const { identities } = await admin.getContextIdentitiesOwned(lobbyContextId);
-            if (identities.length > 0) executorKey = identities[0];
-          } catch (e) {
-            console.warn('[lobby] joinContext failed', e);
-          }
-        }
-
-        if (!executorKey) executorKey = contextIdentity;
-        if (!executorKey || cancelled) return;
-
-        const { client, context } = await createLobbyClient(mero, {
-          contextId: lobbyContextId,
-          contextIdentity: executorKey,
-          role: 'lobby' as ContextRole,
-        });
-        if (cancelled) return;
-        setLobbyApi(client);
-        setCurrentContext({
-          applicationId: context.applicationId,
-          contextId: context.contextId,
-          nodeUrl: nodeUrl || defaultNodeUrl,
-        });
-        try { const summaries = await client.getMatches(); if (!cancelled) setMyMatches(summaries); } catch { /* noop */ }
-        if (!cancelled) setCurrentUser(executorKey);
-      } catch (e) {
-        console.error('Lobby API init failed:', e);
-      }
-    })();
-
-    return () => { cancelled = true; };
-  }, [admin, contextIdentity, defaultNodeUrl, lobby.lobbyContextId, lobby.executorPublicKey, mero, nodeUrl]);
-
-  // ---------------------------------------------------------------------------
-  // Match API init
-  // ---------------------------------------------------------------------------
-
-  useEffect(() => {
-    const executorKey = lobby.executorPublicKey ?? contextIdentity;
-    // Reset all join state on any precondition miss — including a missing
-    // executor identity. Without resetting, a previous run that set
-    // matchJoinPhase = 'connecting' could leave the loader card visible
-    // forever if a dep change drops executorKey before the join completes.
-    if (!mero || !admin || !matchContextId || view !== 'game' || !executorKey) {
-      setMatchApi(null);
-      setMatchApiReady(false);
-      setMatchJoinPhase('idle');
-      setMatchJoinError(null);
-      return;
-    }
-
-    let cancelled = false;
-    setMatchApiReady(false);
-    setMatchJoinError(null);
-    setMatchJoinPhase('connecting');
-
-    // Build the match GameClient, retrying through the two transient races
-    // the joiner-side hits when match deltas arrive in any order:
-    //
-    //   1. The match context-state hasn't been bootstrapped on this node yet
-    //      → createGameClient throws "context not available" → we explicitly
-    //        admin.joinContext() and retry.
-    //   2. The subgroup-membership delta hasn't been processed yet, so
-    //      joinContext throws "not a member of group" → retry with backoff
-    //        until the membership op converges.
-    //
-    // Each phase advances the visible loader so the user sees the same
-    // sync progression merobox enforces with `wait_for_sync` between steps.
-    const buildClient = () =>
-      createGameClient(mero, {
-        contextId: matchContextId,
-        contextIdentity: executorKey,
-        role: 'match' as ContextRole,
-      });
-
-    // Up to ~30s of joinContext retries (10 attempts: 200ms, 400ms, ... up
-    // to 3s, then 3s thereafter). Three full broadcast/heartbeat cycles is
-    // typically enough for the membership op to land even on a noisy mesh.
-    const joinContextWithBackoff = async (): Promise<void> => {
-      const attempts = 10;
-      for (let i = 0; i < attempts; i += 1) {
-        if (cancelled) return;
-        try {
-          await admin.joinContext(matchContextId);
-          return;
-        } catch (joinErr) {
-          if (!isNotMemberError(joinErr) || i === attempts - 1) throw joinErr;
-          const delay = Math.min(3000, 200 * 2 ** i);
-          await sleep(delay);
-        }
-      }
-    };
-
-    (async () => {
-      try {
-        let client: GameClient;
-        try {
-          ({ client } = await buildClient());
-        } catch (firstErr) {
-          if (!isContextNotAvailableError(firstErr)) throw firstErr;
-          if (cancelled) return;
-          setMatchJoinPhase('joining');
-          await joinContextWithBackoff();
-          if (cancelled) return;
-          ({ client } = await buildClient());
-        }
-
-        if (cancelled) return;
-        setMatchJoinPhase('syncing');
-        await ensureMatchContextReady(client);
-        if (cancelled) return;
-        setMatchApi(client);
-        setMatchApiReady(true);
-        setMatchJoinPhase('idle');
-      } catch (e) {
-        if (cancelled) return;
-        console.error('Match join failed:', e);
-        setMatchApi(null);
-        setMatchApiReady(false);
-        setMatchJoinError(errorMessage(e) || 'Failed to join match');
-        setMatchJoinPhase('failed');
-        show({ title: 'Failed to join match', variant: 'error' });
-      }
-    })();
-
-    return () => { cancelled = true; };
-  }, [admin, contextIdentity, lobby.executorPublicKey, matchContextId, mero, show, view, ensureMatchContextReady]);
-
-  // Fetch runtime match ID
-  useEffect(() => {
-    if (!matchApi || view !== 'game') { setRuntimeMatchId(null); return; }
-    let cancelled = false;
-    (async () => {
-      try {
-        const activeId = await matchApi.getActiveMatchId();
-        if (!cancelled) { setRuntimeMatchId(typeof activeId === 'string' && activeId.trim().length > 0 ? activeId : null); }
-      } catch { if (!cancelled) setRuntimeMatchId(null); }
-    })();
-    return () => { cancelled = true; };
-  }, [matchApi, view]);
-
-  // ---------------------------------------------------------------------------
   // Actions
   // ---------------------------------------------------------------------------
 
+  const openGame = useCallback((id: string) => {
+    setMatchId(id);
+    setView('game');
+    const lobbyId = lobby.namespaceId ? `&id=${encodeURIComponent(lobby.namespaceId)}` : '';
+    navigate(`/match?match_id=${encodeURIComponent(id)}${lobbyId}`, { replace: true });
+  }, [navigate, lobby.namespaceId]);
+
   const createMatch = useCallback(async () => {
-    if (!lobbyApi || !mero || !currentContext || !lobby.namespaceId) {
-      console.warn('[createMatch] blocked:', { lobbyApi: !!lobbyApi, mero: !!mero, currentContext: !!currentContext, namespaceId: lobby.namespaceId });
+    if (!lobbyApi) {
       show({ title: 'Lobby not ready yet — please wait a moment', variant: 'warning' });
       return;
     }
-    // Caught here rather than at the node: a typo or a half-pasted key comes
-    // back otherwise as `player2 is not a valid hex key: Invalid character…`,
-    // which names a parameter the player has never heard of.
-    if (!isPlayerKeyShaped(player2)) {
-      show({
-        title: 'That is not a valid player key — it should be 64 hex characters',
-        variant: 'error',
-      });
-      return;
-    }
-    if (player2.trim().toLowerCase() === (currentUser ?? '').toLowerCase()) {
+    const opponent = player2.trim();
+    if (opponent === (currentUser ?? '')) {
       show({ title: 'You cannot challenge yourself', variant: 'error' });
       return;
     }
     setCreatingMatch(true);
     try {
-      const id = await lobbyApi.createMatch({ player2: player2.trim() });
-      show({ title: `Match allocated: ${id}`, variant: 'success' });
-
-      // ⚠️ The game context is attached to the NAMESPACE ROOT group, the same
-      // group the lobby context lives in — NOT to a per-match subgroup.
-      //
-      // A per-match subgroup is the more natural isolation, and it is what this
-      // did before. It also made `on_match_finished` impossible: core allows an
-      // `env::xcall` only between two contexts in the SAME owning group
-      // (`xcall_same_owning_group` compares `get_group_for_context` for source
-      // and target, and both must be Some and equal). With the game in
-      // `match-<id>` and the lobby in the namespace root the node denied every
-      // dispatch — `xcall denied: owning group boundary` in its log — so a
-      // finished match recorded no winner, no history and no stats, silently.
-      //
-      // The subgroup was defence-in-depth rather than the actual control: the
-      // game contract already refuses a non-participant ("not a player",
-      // Forbidden) and each player's board lives in `UserStorage`, which is
-      // per-identity. So this trades a second lock on the same door for a match
-      // result that is recorded by the contract instead of not at all.
-      // The game checks every row player 2 writes against the ACCOUNT the lobby
-      // recorded for their key — so it is read back from the match, not
-      // guessed here.
-      const created = (await lobbyApi.getMatches()).find((m) => m.match_id === id);
-      if (!created) throw new Error('unknown match_id');
-      const executorKey = lobby.executorPublicKey ?? contextIdentity;
-      const initParams = JSON.stringify({
-        player1: executorKey,
-        player2,
-        player2_account: created.player2_account,
-        lobby_context_id: currentContext.contextId,
-        match_id: id,
-      });
-      const initBytes = Array.from(new TextEncoder().encode(initParams));
-
-      const { contextId: newContextId } = await mero.admin.createContext({
-        applicationId: currentContext.applicationId,
-        initializationParams: initBytes,
-        groupId: lobby.namespaceId,
-        serviceName: 'game',
-      });
-
-      await lobbyApi.setMatchContextId({ match_id: id, context_id: newContextId });
-      try { const summaries = await lobbyApi.getMatches(); setMyMatches(summaries); } catch { /* noop */ }
-
-      setMatchId(id);
-      setRuntimeMatchId(null);
-      setMatchContextId(newContextId);
-      setView('game');
-      navigate(`/match?match_id=${encodeURIComponent(id)}&context_id=${encodeURIComponent(newContextId)}`, { replace: true });
+      // The match is created and playable in the same call: there is no game
+      // context to create, link or join any more.
+      const id = await lobbyApi.contract.createMatch({ player2: opponent });
+      void refreshMatchList();
+      openGame(id);
       show({ title: 'Match created', variant: 'success' });
     } catch (e) {
       console.error('createMatch', e);
-      show({ title: friendlyContractMessage(e, 'Failed to create match'), variant: 'error' });
+      show({ title: messageOf(e, 'Failed to create match'), variant: 'error' });
     } finally {
       setCreatingMatch(false);
     }
-  }, [lobbyApi, mero, currentContext, player2, lobby.executorPublicKey, lobby.namespaceId, contextIdentity, show, navigate]);
-
-  const openGame = useCallback((id: string, contextId: string) => {
-    setMatchId(id);
-    setRuntimeMatchId(null);
-    setMatchContextId(contextId);
-    setView('game');
-    navigate(`/match?match_id=${encodeURIComponent(id)}&context_id=${encodeURIComponent(contextId)}`, { replace: true });
-  }, [navigate]);
+  }, [lobbyApi, player2, currentUser, show, refreshMatchList, openGame]);
 
   useEffect(() => {
-    if (view === 'game') { loadBoards(); loadTurnInfo(); }
+    if (view === 'game') { void loadBoards(); void loadTurnInfo(); }
   }, [view, loadBoards, loadTurnInfo]);
 
   // ---------------------------------------------------------------------------
@@ -869,7 +625,7 @@ export default function MatchPage() {
   );
 
   const placeShips = useCallback(async () => {
-    if (!matchApi || !matchApiReady) { show({ title: 'Match context is still syncing', variant: 'warning' }); return; }
+    if (!matchApi || !matchApiReady) { show({ title: 'Lobby not ready yet — please wait a moment', variant: 'warning' }); return; }
     if (!effectiveMatchId) { show({ title: 'Set match id first', variant: 'error' }); return; }
     if (loadingRef.current) return;
     loadingRef.current = true;
@@ -887,12 +643,12 @@ export default function MatchPage() {
       if (groups.length === 0) { show({ title: 'Place ships on the grid', variant: 'error' }); loadingRef.current = false; return; }
       const fleetError = validateFleetPayload(groups);
       if (fleetError) { show({ title: fleetError, variant: 'error' }); loadingRef.current = false; return; }
-      if (!boardOwner) { show({ title: 'No player identity yet — try again in a moment', variant: 'warning' }); loadingRef.current = false; return; }
+      if (!boardOwner) { show({ title: 'Not signed in', variant: 'warning' }); loadingRef.current = false; return; }
 
       // The board never leaves this device. What the contract gets is the
       // commitment; the cells and the salt are saved here FIRST, so a request
-      // that fails after the node recorded it cannot leave a commitment with
-      // nothing to answer shots from or reveal at the end.
+      // that fails after the cluster recorded it cannot leave a commitment
+      // with nothing to answer shots from or reveal at the end.
       const cells = cellsFromShips(groups, size);
       const salt = randomSalt();
       const commitment = await computeCommitment(cells, salt);
@@ -901,18 +657,17 @@ export default function MatchPage() {
         loadingRef.current = false;
         return;
       }
-      await ensureMatchContextReady(matchApi);
-      await matchApi.commitBoard({ match_id: effectiveMatchId, commitment });
+      await matchApi.commitBoard({ matchId: effectiveMatchId, commitment });
       show({ title: 'Fleet deployed', variant: 'success' });
       await loadBoards();
       await loadTurnInfo();
     } catch (e) {
       console.error('placeShips', e);
-      show({ title: friendlyContractMessage(e, 'Failed to place ships'), variant: 'error' });
+      show({ title: messageOf(e, 'Failed to place ships'), variant: 'error' });
     } finally {
       loadingRef.current = false;
     }
-  }, [matchApi, matchApiReady, effectiveMatchId, boardOwner, grid, size, show, loadBoards, loadTurnInfo, ensureMatchContextReady]);
+  }, [matchApi, matchApiReady, effectiveMatchId, boardOwner, grid, size, show, loadBoards, loadTurnInfo]);
 
   // ---------------------------------------------------------------------------
   // Shooting logic
@@ -926,15 +681,14 @@ export default function MatchPage() {
 
   const proposeShot = useCallback(async (shotX?: number, shotY?: number) => {
     if (matchFinished) return;
-    if (!matchApi || !matchApiReady) { show({ title: 'Match context is still syncing', variant: 'warning' }); return; }
+    if (!matchApi || !matchApiReady) { show({ title: 'Lobby not ready yet — please wait a moment', variant: 'warning' }); return; }
     if (!effectiveMatchId) { show({ title: 'Set match id first', variant: 'error' }); return; }
     if (loadingRef.current) return;
     loadingRef.current = true;
     try {
       const finalX = shotX !== undefined ? shotX : 0;
       const finalY = shotY !== undefined ? shotY : 0;
-      await ensureMatchContextReady(matchApi);
-      await matchApi.proposeShot({ match_id: effectiveMatchId, x: finalX, y: finalY });
+      await matchApi.proposeShot({ matchId: effectiveMatchId, x: finalX, y: finalY });
       setOpponentNotReady(false);
       show({ title: `Shot fired at (${finalX}, ${finalY})`, variant: 'success' });
       await loadBoards();
@@ -944,89 +698,49 @@ export default function MatchPage() {
       setPendingShot(null);
     } catch (e) {
       console.error('proposeShot', e);
-      // Match-over errors arrive as a JSON payload from the game WASM, e.g.
-      // `{"kind":"Finished"}`. Translate into a refresh instead of an error
-      // toast so the UI transitions cleanly even if the winner event was lost
-      // to core #2139.
-      //
-      // ⚠️ This branch was DEAD. The node returns the error body as the UTF-8
-      // BYTES of that JSON — `[123, 34, ...]` — so a substring test for
-      // "Finished" never matched, and the player got a wall of numbers instead
-      // of either outcome. `isMatchFinishedError` decodes first.
+      // A match that is over refreshes instead of showing an error, so the UI
+      // moves to the finish state even if the event that said so was missed.
       if (isMatchFinishedError(e)) {
-        refreshMatchList();
+        void refreshMatchList();
         show({ title: 'Match already finished', variant: 'info' });
       } else if (isShipsNotPlacedError(e)) {
         setOpponentNotReady(true);
         show({ title: 'Your opponent has not deployed their fleet yet', variant: 'warning' });
       } else {
-        show({ title: friendlyContractMessage(e, 'Failed to fire shot'), variant: 'error' });
+        show({ title: messageOf(e, 'Failed to fire shot'), variant: 'error' });
       }
     } finally {
       loadingRef.current = false;
     }
-  }, [matchApi, matchApiReady, effectiveMatchId, matchFinished, refreshMatchList, show, loadBoards, loadTurnInfo, ensureMatchContextReady]);
+  }, [matchApi, matchApiReady, effectiveMatchId, matchFinished, refreshMatchList, show, loadBoards, loadTurnInfo]);
 
   // ---------------------------------------------------------------------------
   // Lobby actions
   // ---------------------------------------------------------------------------
 
-  const doLogout = useCallback(() => { logout(); navigate('/'); }, [logout, navigate]);
+  // The next sign-in starts at the picker, not inside this session's lobby.
+  const doLogout = useCallback(() => {
+    if (scope) forgetLastLobby(scope);
+    void sessionApi.signOut();
+    navigate('/');
+  }, [sessionApi, navigate, scope]);
 
-  const handleCreateLobby = useCallback(async () => {
-    const name = newLobbyName.trim();
-    const id = await lobby.createLobby(name || undefined);
-    // Cache it here too: the creator typed the name, and the server may stop
-    // returning it. This is also what `invitePlayer` embeds for the joiner.
-    if (id && name) setStoredLobbyName(id, name);
-    if (id) { setNewLobbyName(''); show({ title: 'Namespace created', variant: 'success' }); }
-    else if (lobby.createLobbyError) { show({ title: lobby.createLobbyError.message, variant: 'error' }); }
-  }, [lobby, newLobbyName, show]);
-
-  const handleCreateInvitation = useCallback(async () => {
-    const result = await lobby.invitePlayer();
-    // Embed the lobby's human name BESIDE the signed invitation, so the joiner
-    // has something to render before the namespace metadata syncs. A sibling
-    // key — inside the invitation it would invalidate the signature.
-    const lobbyName = lobby.namespaceId ? getStoredLobbyName(lobby.namespaceId) : '';
-    // Both ride BESIDE the signed invitation, never inside it.
-    // ⚠️ `__inviterKey` is the only way the joiner learns an opponent: a node
-    // that JOINS a context lists only its own identity, and never learns the
-    // creator's — measured, and it does not resolve with time. Without this the
-    // invited player opens the lobby, sees nobody to challenge, and concludes
-    // that starting a game is admin-only.
-    const payload = result && typeof result === 'object'
-      ? {
-          ...(result as Record<string, unknown>),
-          ...(lobbyName ? { [EMBEDDED_NAME_KEY]: lobbyName } : {}),
-          ...(lobby.executorPublicKey ? { [INVITER_KEY]: lobby.executorPublicKey } : {}),
-        }
-      : result;
-    // Share a LINK, not the raw JSON. The payload is passed through opaquely —
-    // the invitation is signed over its own body, so re-modelling it would
-    // drop unknown fields and invalidate the signature with them.
-    if (result) { setInvitationJson(generateInvitationUrl(JSON.stringify(payload))); show({ title: 'Invitation link created', variant: 'success' }); }
-  }, [lobby, show]);
-
-  const handleJoinLobby = useCallback(async () => {
-    if (!joinInvitationInput.trim()) { show({ title: 'Paste an invitation link', variant: 'error' }); return; }
-    // A link, a bare code, or the raw JSON older invitations were issued as.
-    const payloadJson = parseInvitationInput(joinInvitationInput);
-    if (!payloadJson) { show({ title: 'That does not look like an invitation link', variant: 'error' }); return; }
-    try {
-      const outcome = await lobby.joinLobby(payloadJson);
-      if (!outcome) return;
-      // A failed join keeps the pasted code in the field, to retry or correct.
-      if (outcome.status === 'failed') { show({ title: lobbyJoinFailureMessage(outcome), variant: 'error' }); return; }
-      // `already-member` is a join that landed despite a failed request (or a
-      // code pasted twice): the same success.
-      show({ title: 'Joined namespace', variant: 'success' }); setJoinInvitationInput('');
-    } catch (e) { show({ title: friendlyContractMessage(e, 'Failed to join'), variant: 'error' }); }
-  }, [joinInvitationInput, lobby, show]);
+  const handleLobbyCreated = useCallback(
+    async (created: { orgId: string; name: string; selfName: string }) => {
+      setCreateOpen(false);
+      try {
+        await lobby.lobbyCreated(created);
+      } catch (e) {
+        show({ title: messageOf(e, 'Failed to create lobby'), variant: 'error' });
+        return;
+      }
+      show({ title: 'Lobby created', variant: 'success' });
+    },
+    [lobby, show],
+  );
 
   const handleEnterLobby = useCallback(() => {
-    if (!lobby.lobbyContextId) { show({ title: 'No namespace context available', variant: 'error' }); return; }
-    if (!lobby.namespaceId) { show({ title: 'No namespace selected', variant: 'error' }); return; }
+    if (!lobby.namespaceId) { show({ title: 'No lobby selected', variant: 'error' }); return; }
     manualLobbySelect.current = false;
     setView('lobby');
     navigate(`/lobby?id=${encodeURIComponent(lobby.namespaceId)}`, { replace: true });
@@ -1034,9 +748,6 @@ export default function MatchPage() {
 
   const resetToLobby = useCallback(() => {
     setMatchId('');
-    setRuntimeMatchId(null);
-    setMatchContextId(null);
-    setMatchApi(null);
     setPlaced(false);
     setMatchState(null);
     setBoardMissing(false);
@@ -1052,43 +763,128 @@ export default function MatchPage() {
     setGrid(Array.from({ length: 10 }, () => Array(10).fill(false)));
     setShipCounts([0, 0, 0, 0]);
     setView('lobby');
-    navigate('/lobby', { replace: true });
-  }, [navigate]);
+    const lobbyId = lobby.namespaceId ? `?id=${encodeURIComponent(lobby.namespaceId)}` : '';
+    navigate(`/lobby${lobbyId}`, { replace: true });
+  }, [navigate, lobby.namespaceId]);
 
   // ===========================================================================
   // RENDER
   // ===========================================================================
 
   const navProps = {
-    namespaceName: lobby.selectedLobby?.alias,
-    namespaceId: lobby.namespaceId,
-    contextId: currentContext?.contextId || null,
+    namespaceName: view === 'lobby-select' ? null : lobby.selectedLobby?.alias,
+    namespaceId: view === 'lobby-select' ? null : lobby.namespaceId,
     currentUser,
     onLogout: doLogout,
   };
+
+  // Mounted in every signed-in view: it also finishes a lobby approved on a full-page trip to the node.
+  const createDialog = client && (
+    <CreateWorkspaceDialog
+      client={client}
+      passkey={sessionApi.passkey()}
+      release={sourcePending ? null : (reviewRelease(source) ?? { package: PACKAGE })}
+      defaultSelfName={lastUsedName()}
+      open={createOpen}
+      onClose={() => setCreateOpen(false)}
+      onCreated={handleLobbyCreated}
+      labels={CREATE_LABELS}
+    />
+  );
+
+  const org = lobby.selectedLobby?.org;
+  const inviterName = accountId ? nameOf(accountId) : undefined;
+  const inviteDialog = client && org && lobby.namespaceId && (
+    <InviteDialog
+      client={client}
+      passkey={sessionApi.passkey()}
+      open={inviteOpen}
+      onClose={() => setInviteOpen(false)}
+      org={org}
+      appName="Battleships"
+      labels={INVITE_LABELS}
+      inviterName={inviterName}
+      linkBase={lobbyLinkBase(lobby.namespaceId, org, inviterName)}
+    />
+  );
+  const from = inviter(invite);
+  const acceptDialog = client && invite && (
+    <AcceptInviteDialog
+      client={client}
+      passkey={sessionApi.passkey()}
+      open
+      onClose={() => {
+        invites.drop();
+        closeInvite();
+      }}
+      token={invite.token}
+      org={invite.org ?? undefined}
+      appName="Battleships"
+      labels={{
+        noun: 'lobby',
+        title: from ? `Join ${from}'s game` : 'Join the game',
+        body: `You were invited to ${from ? `${from}'s game` : 'a game'} in Battleships. Join it with your account.`,
+        join: 'Join',
+      }}
+      onError={() => invites.drop()}
+      onJoined={({ org, alreadyMember }) => {
+        invites.drop();
+        closeInvite();
+        setLanding({ org, lobby: invitedLobby(invite), alreadyMember });
+      }}
+    />
+  );
+
+  const dialogs = (
+    <>
+      {createDialog}
+      {inviteDialog}
+      {acceptDialog}
+    </>
+  );
+
+  // --- Not signed in: where the build connects, and a passkey ---
+  if (session.status !== 'signed-in') {
+    return (
+      <div className="app-bg">
+        <div className="page-shell">
+          <div className="page-content">
+            {session.status === 'connecting' && <span className="mono-sm">Connecting…</span>}
+            {session.status === 'listing' && <AppListing {...LISTING} />}
+            {session.status === 'unconfigured' && (
+              <div className="lobby-banner-error" role="alert">
+                <span className="lobby-banner-error-glyph" aria-hidden>!</span>
+                <span>{session.message}</span>
+              </div>
+            )}
+            {session.status === 'signed-out' && (
+              <ConnectCard api={sessionApi} where={describeTarget(session.target)} />
+            )}
+            <AppFooter />
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   // --- Lobby Select ---
   if (view === 'lobby-select') {
     return (
       <div className="app-bg">
         <NavBar {...navProps} />
+        {dialogs}
         <div className="page-shell">
           <div className="page-content">
             <LobbySelect
               lobbies={lobby.lobbies}
               lobbiesLoading={lobby.lobbiesLoading}
+              lobbiesFailed={!!lobby.lobbiesError}
+              onRetryLobbies={() => void lobby.refetchLobbies()}
               selectedNamespaceId={lobby.selectedLobby?.namespaceId || null}
               lobbyContextId={lobby.lobbyContextId}
               namespaceId={lobby.namespaceId}
-              joinLoading={lobby.joinLoading}
-              createLobbyLoading={lobby.createLobbyLoading}
-              newLobbyName={newLobbyName}
-              joinInvitationInput={joinInvitationInput}
-              onNewLobbyNameChange={setNewLobbyName}
-              onJoinInputChange={setJoinInvitationInput}
               onSelectLobby={lobby.selectLobby}
-              onCreateLobby={handleCreateLobby}
-              onJoinLobby={handleJoinLobby}
+              onCreateLobby={() => setCreateOpen(true)}
               onEnter={handleEnterLobby}
             />
             {/* Inside `.page-content`, NOT beside it: `.page-shell` is a flex
@@ -1106,6 +902,7 @@ export default function MatchPage() {
     return (
       <div className="app-bg">
         <NavBar {...navProps} />
+        {dialogs}
         <div className="page-shell">
           <div className="page-content">
             {/* Back belongs with the content it backs out of, not in the bar:
@@ -1114,7 +911,13 @@ export default function MatchPage() {
             <button
               type="button"
               className="page-back"
-              onClick={() => { manualLobbySelect.current = true; setView('lobby-select'); navigate('/lobby', { replace: true }); }}
+              onClick={() => {
+                // Back to the picker on purpose: a reload keeps you there.
+                if (scope) forgetLastLobby(scope);
+                manualLobbySelect.current = true;
+                setView('lobby-select');
+                navigate('/lobby', { replace: true });
+              }}
             >
               <span aria-hidden>&larr;</span> All lobbies
             </button>
@@ -1129,10 +932,7 @@ export default function MatchPage() {
               teeMembers={lobby.teeMembers}
               selfIdentity={lobby.selfIdentity}
               executorPublicKey={lobby.executorPublicKey}
-              inviteLoading={lobby.inviteLoading}
-              invitationJson={invitationJson}
-              onCreateInvitation={handleCreateInvitation}
-              onDismissInvitation={() => setInvitationJson(null)}
+              onInvitePlayer={() => setInviteOpen(true)}
               player2={player2}
               creatingMatch={creatingMatch}
               onPlayer2Change={setPlayer2}
@@ -1142,6 +942,8 @@ export default function MatchPage() {
               playerStats={playerStats}
               history={history}
               currentUser={currentUser}
+              nameOf={nameOf}
+              onSaveName={saveName}
             />
           </div>
         </div>
@@ -1153,6 +955,7 @@ export default function MatchPage() {
   return (
     <div className="app-bg">
       <NavBar {...navProps} />
+      {dialogs}
       <div className="page-shell">
         <div className="page-content page-content-wide">
           <button type="button" className="page-back" onClick={resetToLobby}>
@@ -1178,49 +981,12 @@ export default function MatchPage() {
                     Your board for this match is not on this device — shots cannot be answered from here.
                   </span>
                 )}
-                {matchContextId && (
-                  <div className="info-pair">
-                    <span className="info-label">CTX</span>
-                    <span className="info-value">
-                      {matchContextId.slice(0, 6)}...{matchContextId.slice(-6)}
-                    </span>
-                    <CopyButton text={matchContextId} label="Copy" copiedLabel="Copied" className="btn-icon" />
-                  </div>
-                )}
                 <span className={`badge ${isEventSubscribed ? 'badge-live' : 'badge-offline'}`}>
                   {isEventSubscribed ? 'Live' : 'Offline'}
                 </span>
               </div>
             </div>
           </div>
-
-          {/* Match-join progress: surfaced while the joiner side waits for
-               subgroup membership and match-context state to converge.
-               Mirrors merobox's wait_for_sync pacing in the UI so the user
-               sees deterministic progress instead of a permanently disabled
-               Deploy Fleet button. */}
-          {!matchApiReady && matchJoinPhase !== 'idle' && (
-            <div className="naval-card fade-in fade-in-delay-1">
-              <div className="naval-card-header">
-                <div className="naval-card-title">
-                  {matchJoinPhase === 'failed' ? 'Could not join match' : 'Joining match…'}
-                </div>
-              </div>
-              <div className="naval-card-body" style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                <span className="mono-sm">
-                  {matchJoinPhase === 'connecting' && 'Connecting to match context on this node…'}
-                  {matchJoinPhase === 'joining' && 'Waiting for match group membership to propagate…'}
-                  {matchJoinPhase === 'syncing' && 'Synchronizing match state with peers…'}
-                  {matchJoinPhase === 'failed' && (matchJoinError ?? 'Unknown error.')}
-                </span>
-                {matchJoinPhase === 'failed' && (
-                  <span className="mono-sm" style={{ opacity: 0.8 }}>
-                    The other player may not have shared this match yet. Try again in a moment.
-                  </span>
-                )}
-              </div>
-            </div>
-          )}
 
           {/* Ship placement */}
           {!placed && matchApiReady && (
@@ -1331,7 +1097,12 @@ export default function MatchPage() {
                       )}
                       {matchWinner && (
                         <div className="mono-sm" style={{ opacity: 0.75, wordBreak: 'break-all' }}>
-                          Winner: {matchWinner}
+                          Winner: {playerName(matchWinner, {
+                            playerByAccount: lobby.playerByAccount,
+                            selfIdentity: lobby.selfIdentity,
+                            executorPublicKey: lobby.executorPublicKey,
+                            nameOf,
+                          })}
                         </div>
                       )}
                       <button

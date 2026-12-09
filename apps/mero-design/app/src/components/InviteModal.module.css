@@ -28,9 +28,11 @@
 }
 
 .title {
-  font-size: 16px;
-  font-weight: 600;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
 }
+.title + .desc { margin-top: 12px; }
 
 .close {
   background: none;
@@ -49,69 +51,57 @@
   margin-bottom: 18px;
 }
 
-.tokenBox {
+.actions {
   display: flex;
-  align-items: center;
+  justify-content: flex-end;
   gap: 8px;
-  background: var(--glass-sunken);
-  border: 1px solid var(--glass-line-strong);
-  border-radius: var(--glass-radius-sm);
-  padding: 10px 12px;
+  margin-top: 16px;
 }
 
-.token {
-  flex: 1;
-  font-size: 11px;
-  font-family: monospace;
-  word-break: break-all;
-  color: var(--glass-ink);
-}
-
-.copyBtn {
-  flex-shrink: 0;
-  padding: 5px 12px;
-  border: 1px solid var(--glass-line-strong);
+.primaryBtn,
+.secondaryBtn {
+  height: 38px;
+  padding: 0 18px;
   border-radius: 999px;
-  color: var(--glass-ink);
-  background: var(--glass-surface-solid);
-  font-size: 12px;
-  font-weight: 500;
+  font-size: 13.5px;
+  font-weight: 700;
+  font-family: inherit;
   cursor: pointer;
+  white-space: nowrap;
 }
-.copyBtn:hover { background: var(--glass-sunken); }
-
-.generateBtn {
-  width: 100%;
-  padding: 10px;
+.primaryBtn {
+  border: none;
   background: var(--glass-ink);
   color: var(--glass-on-ink);
-  border: none;
-  border-radius: 999px;
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
+  box-shadow: 0 10px 24px -12px rgba(14, 18, 34, 0.7);
 }
-.generateBtn:hover:not(:disabled) { background: var(--glass-ink-2); }
-.generateBtn:disabled { opacity: 0.5; }
+.primaryBtn:hover:not(:disabled) { background: var(--glass-ink-2); }
+.secondaryBtn {
+  border: none;
+  background: var(--glass-surface-solid);
+  color: var(--glass-ink-2);
+  box-shadow: inset 0 0 0 1px var(--glass-line-strong);
+}
+.secondaryBtn:hover:not(:disabled) { background: var(--glass-sunken); color: var(--glass-ink); }
+.primaryBtn:disabled,
+.secondaryBtn:disabled { opacity: 0.45; cursor: default; box-shadow: none; }
 
 .error {
   font-size: 12px;
-  color: #c0392b;
+  color: var(--glass-bad-ink);
   margin-top: 10px;
 }
 
-.copiedMsg { font-size: 13px; color: #15803d; font-weight: 500; }
-
-.spinner {
-  flex-shrink: 0;
-  width: 16px;
-  height: 16px;
-  border: 2px solid var(--glass-line-strong);
-  border-top-color: #15803d;
-  border-radius: 50%;
-  animation: inviteModalSpin 0.8s linear infinite;
-}
-
-@keyframes inviteModalSpin {
-  to { transform: rotate(360deg); }
+/* The invitation page: the same card as the popup, alone on the page. */
+.page {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+  box-sizing: border-box;
+  background: var(--glass-ground);
+  color: var(--glass-ink);
+  font-family: var(--glass-font);
 }

@@ -16,7 +16,8 @@
 
 import React, { useCallback, useRef, useState } from 'react';
 import { Pencil, Check, X, Trash2 } from 'lucide-react';
-import { useGroupCapabilities } from '@calimero-network/mero-react';
+import { stayedInDocs } from '@/calimero/consent';
+import { useGroupCapabilities } from '@/calimero/react';
 import { Button } from '@/components/ui/button';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { MemberLabel } from '@/components/common/MemberLabel';
@@ -93,7 +94,7 @@ export function NamespaceMemberRow({
   const [removing, setRemoving] = useState(false);
   // Caps change without a context event; the registry's sync run is the tick.
   //
-  // Depend on `caps.refetch` (stable useCallback inside mero-react)
+  // Depend on `caps.refetch` (stable useCallback)
   // rather than the whole `caps` object - the object is a fresh
   // literal each render and would otherwise churn the SSE handler.
   const capsRefetch = caps.refetch;
@@ -210,6 +211,7 @@ export function NamespaceMemberRow({
       await capsRefetch();
       onAfterRoleChange?.();
     } catch (e: unknown) {
+      if (stayedInDocs(e)) return;
       const err = e instanceof Error ? e : new Error(String(e));
       setUpdateError(err.message);
     } finally {
@@ -252,8 +254,13 @@ export function NamespaceMemberRow({
   // (server enforces the same authz; this is just the UI gate).
   const showRenameAffordance = canRename && !isSelf;
   // The node refuses to remove the owner or the last admin, so neither is offered.
+  // Nor is an Admin offered to leave from their own row: an Admin deletes the
+  // workspace instead (see WorkspaceExitPanel), and Leave is for everyone else.
   const removable =
-    canManage && !isOwner && !(currentRole === 'Admin' && adminCount <= 1);
+    canManage &&
+    !isOwner &&
+    !(currentRole === 'Admin' && adminCount <= 1) &&
+    !(isSelf && currentRole === 'Admin');
 
   return (
     <li className="px-4 py-2 text-sm">

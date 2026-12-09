@@ -1,31 +1,43 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { useMero } from "@calimero-network/mero-react";
-import { useApplicationId } from "../hooks/useApplicationId";
-import { useToast } from "../contexts/ToastContext";
-import { setActiveAudience, setAudienceName } from "../lib/session";
-import { decodeInvite } from "../lib/inviteCodec";
+import { useLocation, useNavigate } from "react-router-dom";
 import {
-  createSpaceNamespace,
-  deleteSpace,
-  listSpaceNamespaces,
-  mintNamespaceInvite,
-  redeemInvite,
+  appInviteTeams,
+  appOnlyInviteNote,
+  ConsentNotStarted,
+  describeError,
+  otherOrgs,
+  type OtherOrg,
+} from "@calimero-apps/connect";
+import { CreateWorkspaceDialog, InviteDialog } from "@calimero-network/mero-react";
+import { lastUsedName } from "@calimero-apps/names";
+import { ConnectExistingOrg, reviewRelease, useResolvedSource } from "@calimero-apps/passkey";
+import { useToast } from "../contexts/ToastContext";
+import {
+  CONNECTED_AUDIENCE_NAME,
+  createAudience,
+  deleteCompany,
+  finishCompany,
+  setCompanyName,
+  inviteBase,
+  listCompanies,
+  leaveCompany,
+  leaveCompanyOrg,
+  PRODUCT_NAME,
   type NamespaceRow,
-} from "../lib/groups";
-import InviteModal from "../components/InviteModal";
-import { invitationFromRaw } from "../lib/inviteLink";
+} from "../lib/companies";
+import { getUsername } from "../lib/active";
+import { APP_PACKAGE } from "../lib/config";
+import { describeTarget } from "../lib/session";
+import { useSignedIn } from "../lib/sessionContext";
 import { useDialogOpen } from "../hooks/useDialogOpen";
-import { hostingProblem } from "../lib/hosting";
 import AppHeader from "../components/AppHeader";
 import LogoutButton from "../components/LogoutButton";
 import {
   AlertIcon,
   ChevronRightIcon,
   CopyIcon,
-  InfoIcon,
   LayersIcon,
-  LinkIcon,
+  LogOutIcon,
   MoreIcon,
   PlusIcon,
   TrashIcon,
@@ -33,131 +45,82 @@ import {
 } from "../components/icons";
 import styles from "./CompaniesPage.module.css";
 
+const CREATE_LABELS = {
+  title: "New company",
+  subtitle: "A private space for investor relations. Invite someone once and they can read every audience inside it.",
+  nameLabel: "Company name",
+  namePlaceholder: "e.g. Acme Inc.",
+  selfLabel: "Your name in this company",
+  selfPlaceholder: "e.g. Ana Lee",
+};
+
 /**
- * Spaces = NAMESPACES. One level up from where this page used to sit.
- *
- * It used to list contexts and name each one a "space", which collapsed two
- * distinct things into one and left no audience for audiences: creating a space made a
- * namespace plus a context and nothing could ever add a second audience to it. The
- * model that actually matches Calimero, and what the two-node suite proves:
- *
- *   Namespace ("space")  ← you invite people HERE
- *     └── Subgroup ("audience") + Context   ← one board   → /companies/:id
- *
- * So: this page creates namespaces, invites to namespaces, and accepts any invite
- * code. Audiences live on AudiencesPage.
- *
- * Invite codes are the SAME format mero-chat and mero-blocks use — one base58
- * token of deflated JSON (lib/inviteCodec) — so a code minted by any of them
- * decodes here, and a code from here pastes into a chat window without being
- * mangled.
+ * Companies = ORGANIZATIONS. Each holds audiences (instances of this app),
+ * listed on AudiencesPage. People are invited to a company, once, and can then
+ * read every audience in it. Joining is not done here: an invitation reaches the
+ * app as an opened link, and the app-level `InvitationPrompt` redeems it.
  */
 export default function CompaniesPage() {
   const navigate = useNavigate();
-  // `admin`, never `mero.admin`: the session-aware admin. On a node login it is
-  // the node's own client; on an account (delegated) session it is the account
-  // admin, which carries creates and joins through the relay. The raw client's
-  // admin is the relay's NODE route there, and an account's token gets 403 from
-  // every write on it — which is how this page used to sit on "Creating…".
-  const { admin, isDelegated, nodeUrl } = useMero();
+  const location = useLocation();
+  const { client, accountId, target, source, passkey, after } = useSignedIn();
   const { showToast } = useToast();
-  // Resolved from the NODE by package (or the registry, for an account) — see
-  // lib/appId and hooks/useApplicationId.
-  const { appId, resolving: resolvingAppId, notInstalled } = useApplicationId();
-  // Which spaces nobody can be invited to, and why — see lib/hosting. Learned
-  // from the create call (`haError`) or from a refused mint, and re-read after
-  // either so the Invite buttons update without a reload.
-  const [hostingVersion, setHostingVersion] = useState(0);
-  const hostingNote = useCallback(
-    (namespaceId: string) => hostingProblem(namespaceId),
-    // The version is the dependency on purpose: the store is outside React.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [hostingVersion],
-  );
-  const nodeLabel = (() => {
-    if (!nodeUrl) return "";
-    try {
-      const u = new URL(nodeUrl);
-      return u.port ? `${u.hostname}:${u.port}` : u.hostname;
-    } catch {
-      return nodeUrl;
-    }
-  })();
+  const where = describeTarget(target);
 
   const [namespaces, setNamespaces] = useState<NamespaceRow[]>([]);
   const [listing, setListing] = useState(true);
-  const [name, setName] = useState("");
-  const [joinCode, setJoinCode] = useState("");
+  const [showCreate, setShowCreate] = useState(false);
+  const { source: release, pending: releasePending } = useResolvedSource(client, accountId, source);
 
-  // One key names the action in flight ("create", "join", `invite:<id>`), instead
-  // of a single `busy` boolean. With a boolean, clicking Invite disabled Create,
-  // Join and every row, and all of them read "Working…" — indistinguishable from
-  // the page having locked up.
+  // One key names the action in flight ("create", `invite:<id>`), so clicking
+  // Invite on one row does not read as the whole page locking up.
   const [pending, setPending] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [invite, setInvite] = useState<{ id: string; code: string } | null>(
-    null,
-  );
-  // The space pending deletion. A confirm step rather than `confirm()`, because
-  // this takes every audience in the space with it and the sentence has to say so.
-  // Which card's menu is open. mero-design keys this by id and closes on an
-  // outside click via a ref on the OPEN card only — same shape here.
+  const [invite, setInvite] = useState<{ ns: NamespaceRow; teams: string[]; appOnly: boolean } | null>(null);
   const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const [pendingDelete, setPendingDelete] = useState<NamespaceRow | null>(null);
   const deleteDialogRef = useRef<HTMLDialogElement | null>(null);
 
-  /**
-   * Run one action under its own key, with step status wired to `onStatus`.
-   * Clears the previous outcome first: leaving a stale "Joined ✓" above a fresh
-   * spinner reads as if the new action had already finished.
-   */
-  const run = useCallback(
-    async (
-      key: string,
-      fn: (onStatus: (m: string) => void) => Promise<void>,
-    ) => {
-      setPending(key);
-      setError(null);
+  const run = useCallback(async (key: string, fn: (onStatus: (m: string) => void) => Promise<void>) => {
+    setPending(key);
+    setError(null);
+    setStatus(null);
+    try {
+      await fn(setStatus);
+    } catch (e) {
+      // They chose not to go to the approval page: nothing changed, nothing to say.
+      if (!(e instanceof ConsentNotStarted)) setError(describeError(e));
+    } finally {
+      after();
+      setPending(null);
       setStatus(null);
-      try {
-        await fn(setStatus);
-      } catch (e) {
-        setError(e instanceof Error ? e.message : String(e));
-      } finally {
-        setPending(null);
-        setStatus(null);
-      }
-    },
-    [],
-  );
+    }
+  }, [after]);
 
   const load = useCallback(
     async (showSpinner = true) => {
-      if (!admin || !appId) {
-        setListing(false);
-        return;
-      }
       if (showSpinner) setListing(true);
       try {
-        setNamespaces(await listSpaceNamespaces(admin, appId));
+        setNamespaces(await listCompanies(client, source));
       } catch (e) {
-        setError(e instanceof Error ? e.message : "Could not load companies.");
+        setError(describeError(e));
       } finally {
+        after();
         setListing(false);
       }
     },
-    [admin, appId],
+    [client, source, after],
   );
 
+  // Keyed on the navigation too: a joined company lands on this page, which
+  // React Router does not remount.
   useEffect(() => {
     void load();
-  }, [load]);
+  }, [load, location.key]);
 
-  // Close an open card menu on an outside click. The ref is attached to the
-  // OPEN card only (see the grid below), so this compares against one node
-  // rather than tracking every card.
+  // Close an open card menu on an outside click.
   useEffect(() => {
     if (!menuOpenId) return;
     const onDown = (e: MouseEvent) => {
@@ -167,123 +130,90 @@ export default function CompaniesPage() {
     return () => document.removeEventListener("mousedown", onDown);
   }, [menuOpenId]);
 
-  const create = useCallback(() => {
-    const spaceName = name.trim();
-    if (!spaceName || !admin) return;
-    if (!appId) {
-      setError(
-        "Missing application id — reopen Mero Updates from the desktop app.",
-      );
-      return;
-    }
-    void run("create", async (onStatus) => {
-      const created = await createSpaceNamespace(
-        admin,
-        { applicationId: appId, name: spaceName },
-        onStatus,
-      );
-      setName("");
-      onStatus("Refreshing your companies…");
-      await load(false);
-      setHostingVersion((v) => v + 1);
-      if (!created.haEnabled) {
-        // The space exists and the founder can use it; what will NOT work is
-        // inviting, and the person is told now — on this screen, right after
-        // creating — rather than by a failed Invite on the next page.
-        showToast(created.haError ?? "This company is not hosted yet — nobody can be invited to it.", "error");
-      }
-      // Straight into the new namespace: it has no audiences yet, and making one is
-      // the only useful next step.
-      navigate(`/companies/${created.namespaceId}`);
-    });
-  }, [name, admin, appId, run, load, navigate, showToast]);
-
-  const mintInvite = useCallback(
-    (ns: NamespaceRow) => {
-      if (!admin) return;
-      void run(`invite:${ns.namespaceId}`, async (onStatus) => {
-        try {
-          const code = await mintNamespaceInvite(
-            admin,
-            { namespaceId: ns.namespaceId, namespaceName: ns.name },
-            onStatus,
-          );
-          setInvite({ id: ns.namespaceId, code });
-          showToast(`Invite ready for “${ns.name}”.`);
-        } finally {
-          // A refused mint records the space as unhosted (lib/groups); a
-          // successful one clears nothing, but re-reading is cheap and keeps
-          // the buttons honest either way.
-          setHostingVersion((v) => v + 1);
-        }
+  const created = useCallback(
+    ({ orgId, selfName }: { orgId: string; name: string; selfName: string }) => {
+      setShowCreate(false);
+      void run("create", async (onStatus) => {
+        onStatus("Setting up the company - approve with your passkey…");
+        const made = await finishCompany(client, orgId, passkey, source);
+        // Best effort: the company exists either way, and its first audience
+        // asks for the name once if this did not land.
+        await setCompanyName(client, made.namespaceId, accountId, selfName).catch(() => {});
+        if (made.warning) showToast(made.warning, "error");
+        // Straight into it: it has no audiences yet, and making one is the next step.
+        navigate(`/companies/${made.namespaceId}`);
       });
     },
-    [admin, run, showToast],
+    [client, accountId, passkey, source, run, navigate, showToast],
+  );
+
+  // "Connect to an existing organization": an audience goes into an org the
+  // account has for another app only on this explicit choice.
+  const loadOtherOrgs = useCallback(async () => {
+    try {
+      return await otherOrgs(client, source);
+    } finally {
+      after();
+    }
+  }, [client, source, after]);
+  const connectOrg = useCallback(
+    async (org: OtherOrg) => {
+      try {
+        await createAudience(client, source, org.orgId, CONNECTED_AUDIENCE_NAME, passkey);
+      } finally {
+        after();
+      }
+      navigate(`/companies/${org.orgId}`);
+    },
+    [client, source, passkey, after, navigate],
+  );
+
+  // The team is read as the dialog opens: an org that keeps its apps apart
+  // gives this app only, and one with no team for it is refused, not widened.
+  const inviteTo = useCallback(
+    (ns: NamespaceRow) => {
+      void run(`invite:${ns.namespaceId}`, async () => {
+        setInvite({ ns, ...(await appInviteTeams(client, ns.namespaceId, source)) });
+      });
+    },
+    [client, source, run],
   );
 
   const removeSpace = useCallback(
     (ns: NamespaceRow) => {
-      if (!admin) return;
       setPendingDelete(null);
       void run(`delete:${ns.namespaceId}`, async (onStatus) => {
-        await deleteSpace(
-          admin,
-          { namespaceId: ns.namespaceId },
-          onStatus,
-        );
+        onStatus("Approve the deletion with your passkey…");
+        await deleteCompany(client, ns.namespaceId, passkey, ns.name);
         onStatus("Refreshing your companies…");
         await load(false);
         showToast(`Deleted \u201c${ns.name}\u201d.`);
       });
     },
-    [admin, run, load, showToast],
+    [client, passkey, run, load, showToast],
   );
 
-  /**
-   * Accept any code: a namespace invite, or an audience invite (which carries the
-   * namespace invitation too, so someone with no prior membership gets both joins
-   * from one paste). An audience code that names its context takes you into the audience.
-   */
-  const acceptCode = useCallback(
-    (raw: string) => {
-      if (!admin) return;
-      // Accept a LINK pasted into the code field, not just a code. People paste
-      // whatever they were sent, and the two are indistinguishable to them —
-      // rejecting a link here would be the app refusing its own invitation.
-      // Accepts a platform link, a `calimero://` deep link, this app's older
-      // `?invite=` link, or the bare code — people paste whatever they were sent.
-      const candidate = invitationFromRaw(raw) ?? raw;
-      const payload = decodeInvite(candidate);
-      if (!payload) {
-        setError(
-          "That invite is not valid. If you pasted a code, paste the whole thing — it is one long line with no spaces.",
-        );
-        return;
-      }
-      void run("join", async (onStatus) => {
-        // Shared with the app-level link prompt, so the two cannot drift. An audience
-        // invitation needs BOTH joins — the namespace grant and the audience's
-        // context — and this sequence is where that lives.
-        const landed = await redeemInvite(admin, payload, onStatus);
-        setJoinCode("");
+  const exitSpace = useCallback(
+    (ns: NamespaceRow) => {
+      void run(`leave:${ns.namespaceId}`, async (onStatus) => {
+        onStatus("Approve leaving with your passkey…");
+        const left = await leaveCompany(client, ns.namespaceId, source, passkey, accountId);
+        // An org that keeps its apps apart: Hyperfeed Updates only. When it was the
+        // last app there, the organization itself is offered too.
+        if (
+          left.left === "app" &&
+          left.lastApp &&
+          window.confirm(`${PRODUCT_NAME} was your last app in this organization. Leave the organization too?`)
+        ) {
+          onStatus("Approve leaving the organization with your passkey…");
+          await leaveCompanyOrg(client, ns.namespaceId, passkey, accountId);
+        }
         onStatus("Refreshing your companies…");
         await load(false);
-
-        if (landed.kind === "audience") {
-          if (landed.audienceName)
-            setAudienceName(landed.contextId, landed.audienceName);
-          setActiveAudience(landed.contextId, landed.identity, landed.namespaceId);
-          navigate("/a");
-          return;
-        }
-        if (landed.kind === "namespace") {
-          navigate(`/companies/${landed.namespaceId}`);
-          return;
-        }
-        showToast("Joined. Your companies are listed below.");
+        showToast(`Left \u201c${ns.name}\u201d.`);
       });
     },
-    [admin, run, load, navigate, showToast],
+    [client, accountId, source, passkey, run, load, showToast],
   );
 
   useDialogOpen(deleteDialogRef, !!pendingDelete);
@@ -295,18 +225,18 @@ export default function CompaniesPage() {
       .catch(() => showToast("Could not reach the clipboard.", "error"));
   };
 
+  const inviteOrg = invite?.ns ?? namespaces[0];
+
   return (
     <div className={styles.root}>
       <AppHeader
         crumbs={[{ label: "Companies", icon: <LayersIcon size={14} /> }]}
         right={
           <>
-            {nodeLabel && (
-              <span className={styles.nodeTag} title={nodeUrl ?? undefined}>
-                <span className={styles.nodeDot} aria-hidden />
-                {nodeLabel}
-              </span>
-            )}
+            <span className={styles.nodeTag} title={where}>
+              <span className={styles.nodeDot} aria-hidden />
+              {where}
+            </span>
             <LogoutButton />
           </>
         }
@@ -317,38 +247,25 @@ export default function CompaniesPage() {
           <div>
             <h1 className={styles.title}>Your companies</h1>
             <p className={styles.sub}>
-              A company is a private space for investor relations. Invite someone once and they can read every
-              audience inside it.
+              A company is a private space for investor relations. Invite
+              someone once and they can read every audience inside it.
             </p>
           </div>
         </div>
 
         <section className={styles.createCard}>
-          <label className={styles.label} htmlFor="new-company">
-            New company
-          </label>
           <div className={styles.createRow}>
-            <input
-              id="new-company"
-              className={styles.input}
-              placeholder="Your company’s name — e.g. Acme Inc."
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              data-testid="space-name-input"
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && name.trim()) create();
-              }}
-            />
             <button
               className={styles.btn}
-              onClick={create}
-              disabled={pending === "create" || !name.trim() || !appId}
+              onClick={() => setShowCreate(true)}
+              disabled={pending === "create"}
               data-testid="create-space"
             >
               {pending !== "create" && <PlusIcon size={16} />}
-              {pending === "create" ? "Creating…" : "Create"}
+              {pending === "create" ? "Creating…" : "New company"}
             </button>
           </div>
+          <ConnectExistingOrg appName="Hyperfeed Updates" load={loadOtherOrgs} onConnect={connectOrg} />
         </section>
 
         {status && (
@@ -364,34 +281,29 @@ export default function CompaniesPage() {
           </p>
         )}
 
-        {notInstalled && (
-          <p className={styles.notice}>
-            <InfoIcon size={16} />
-            Mero Updates is not installed on this node. Install it from the
-            marketplace, then reload — companies are listed per application.
-          </p>
-        )}
-
         <div className={styles.sectionHead}>
           <h2 className={styles.sectionTitle}>Companies</h2>
-          {!listing && namespaces.length > 0 && <span className={styles.count}>{namespaces.length}</span>}
+          {!listing && namespaces.length > 0 && (
+            <span className={styles.count}>{namespaces.length}</span>
+          )}
         </div>
 
-        {listing || resolvingAppId ? (
+        {listing ? (
           <div className={styles.grid} aria-busy="true">
             <div className={styles.skeleton} />
             <div className={styles.skeleton} />
             <div className={styles.skeleton} />
           </div>
         ) : namespaces.length === 0 ? (
-          !notInstalled && (
+          (
             <div className={styles.emptyCard} data-testid="spaces-empty">
               <span className={styles.emptyTile} aria-hidden>
                 <LayersIcon size={20} />
               </span>
               <strong>No companies yet</strong>
               <span>
-                Founders: create yours above. Investors: paste the invitation a founder sent you below.
+                Founders: create yours above. Investors: open the invitation
+                link a founder sent you.
               </span>
             </div>
           )
@@ -414,8 +326,9 @@ export default function CompaniesPage() {
                   <span className={styles.cardText}>
                     <span className={styles.cardName}>{ns.name}</span>
                     <span className={styles.cardSub}>
-                      {ns.audienceCount} audience{ns.audienceCount === 1 ? "" : "s"} ·{" "}
-                      {ns.memberCount} member{ns.memberCount === 1 ? "" : "s"}
+                      {ns.audienceCount} audience
+                      {ns.audienceCount === 1 ? "" : "s"} · {ns.memberCount}{" "}
+                      member{ns.memberCount === 1 ? "" : "s"}
                     </span>
                   </span>
                   <ChevronRightIcon size={16} className={styles.cardChevron} />
@@ -441,21 +354,16 @@ export default function CompaniesPage() {
                     role="menu"
                     onKeyDown={(e) => e.key === "Escape" && setMenuOpenId(null)}
                   >
-                    {/* Gated on hosting: a space the cloud refused to host
-                        cannot be invited to, and the button says why instead
-                        of failing on the click. */}
                     <button
                       className={styles.dropdownItem}
                       onClick={() => {
                         setMenuOpenId(null);
-                        mintInvite(ns);
+                        inviteTo(ns);
                       }}
-                      disabled={!!hostingNote(ns.namespaceId)}
-                      title={hostingNote(ns.namespaceId) ?? undefined}
                       data-testid="invite-btn"
                     >
                       <UserPlusIcon size={15} />
-                      {hostingNote(ns.namespaceId) ? "Invite (not hosted yet)" : "Invite"}
+                      Invite
                     </button>
                     <button
                       className={styles.dropdownItem}
@@ -467,10 +375,8 @@ export default function CompaniesPage() {
                       <CopyIcon size={15} />
                       Copy company ID
                     </button>
-                    {/* Deleting a namespace is a node's own operation — the
-                        account admin refuses it by name (NotForAccountError).
-                        Hidden rather than shown-and-failing. */}
-                    {!isDelegated && (
+                    {/* The owner deletes; anyone else leaves. */}
+                    {ns.role === "owner" && (
                       <>
                         <div className={styles.dropdownSep} />
                         <button
@@ -486,6 +392,22 @@ export default function CompaniesPage() {
                         </button>
                       </>
                     )}
+                    {ns.role !== "owner" && (
+                      <>
+                        <div className={styles.dropdownSep} />
+                        <button
+                          className={`${styles.dropdownItem} ${styles.dropdownDanger}`}
+                          onClick={() => {
+                            setMenuOpenId(null);
+                            exitSpace(ns);
+                          }}
+                          data-testid="leave-space"
+                        >
+                          <LogOutIcon size={15} />
+                          Leave
+                        </button>
+                      </>
+                    )}
                     <div className={styles.dropdownMeta} title={ns.namespaceId}>
                       ID <code>{ns.namespaceId}</code>
                     </div>
@@ -495,40 +417,9 @@ export default function CompaniesPage() {
             ))}
           </div>
         )}
-
-        <section className={styles.joinSection}>
-          <span className={styles.joinTile} aria-hidden>
-            <LinkIcon size={18} />
-          </span>
-          <div className={styles.joinBody}>
-            <h2 className={styles.joinTitle}>Join with an invitation</h2>
-            <p className={styles.joinLabel}>Invited by a founder? Paste the link to join their updates.</p>
-            <div className={styles.joinRow}>
-              <input
-                className={styles.input}
-                aria-label="Invitation link or code"
-                placeholder="Paste an invitation link or code…"
-                value={joinCode}
-                onChange={(e) => setJoinCode(e.target.value)}
-                data-testid="join-input"
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && joinCode.trim()) acceptCode(joinCode);
-                }}
-              />
-              <button
-                className={`${styles.btn} ${styles.btnSecondary}`}
-                onClick={() => acceptCode(joinCode)}
-                disabled={pending === "join" || !joinCode.trim()}
-                data-testid="join-btn"
-              >
-                {pending === "join" ? "Joining…" : "Join"}
-              </button>
-            </div>
-          </div>
-        </section>
       </main>
 
-      {/* A confirm step rather than `window.confirm`: deleting a space deletes
+      {/* A confirm step rather than `window.confirm`: deleting a company deletes
           every audience in it, for everyone, and a native dialog has no room to
           say so. */}
       <dialog
@@ -548,9 +439,8 @@ export default function CompaniesPage() {
             {pendingDelete?.audienceCount ?? 0} audience
             {pendingDelete?.audienceCount === 1 ? "" : "s"}
           </strong>{" "}
-          inside it will be deleted, with every update, reply and ask in them. This
-          happens for everyone in the company, not just on this node, and it
-          cannot be undone.
+          inside it will be deleted, with every update, reply and ask in them.
+          This happens for everyone in the company, and it cannot be undone.
         </p>
         <div className={styles.confirmRow}>
           <button
@@ -570,11 +460,35 @@ export default function CompaniesPage() {
         </div>
       </dialog>
 
-      <InviteModal
-        open={!!invite}
-        code={invite?.code ?? ""}
-        scope={`Whole company · ${namespaces.find((n) => n.namespaceId === invite?.id)?.name ?? ""}`}
-        onClose={() => setInvite(null)}
+      {/* Mounted for the page's life: a full-page approval returns here and the dialog finishes it. */}
+      {inviteOrg && (
+        <InviteDialog
+          client={client}
+          passkey={passkey()}
+          open={!!invite}
+          onClose={() => setInvite(null)}
+          org={inviteOrg.namespaceId}
+          teams={invite?.teams}
+          appName={PRODUCT_NAME}
+          linkBase={inviteBase(inviteOrg.namespaceId)}
+          labels={{
+            noun: "company",
+            ...(invite?.appOnly && { note: appOnlyInviteNote(PRODUCT_NAME) }),
+            title: `Invite people to ${inviteOrg.name}`,
+            subtitle: "Joining gives access to the company and every audience in it. Choose what they can do.",
+          }}
+        />
+      )}
+
+      <CreateWorkspaceDialog
+        client={client}
+        passkey={passkey()}
+        release={releasePending ? null : (reviewRelease(release) ?? { package: APP_PACKAGE })}
+        defaultSelfName={lastUsedName() || getUsername()}
+        open={showCreate}
+        onClose={() => setShowCreate(false)}
+        onCreated={created}
+        labels={CREATE_LABELS}
       />
     </div>
   );

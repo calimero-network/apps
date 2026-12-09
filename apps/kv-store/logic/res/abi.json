@@ -1,262 +1,180 @@
 {
-  "schema_version": "wasm-abi/1",
-  "types": {
-    "Event_Inserted": {
-      "kind": "record",
-      "fields": [
-        {
-          "name": "key",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "value",
-          "type": {
-            "kind": "string"
-          }
-        }
-      ]
-    },
-    "Event_Removed": {
-      "kind": "record",
-      "fields": [
-        {
-          "name": "key",
-          "type": {
-            "kind": "string"
-          }
-        }
-      ]
-    },
-    "Event_Updated": {
-      "kind": "record",
-      "fields": [
-        {
-          "name": "key",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "value",
-          "type": {
-            "kind": "string"
-          }
-        }
-      ]
-    },
-    "KvStore": {
-      "kind": "record",
-      "fields": [
-        {
-          "name": "items",
-          "type": {
-            "kind": "map",
-            "key": {
-              "kind": "string"
-            },
-            "value": {
-              "kind": "record",
-              "fields": [],
-              "crdt_type": "lww_register",
-              "inner_type": {
-                "kind": "string"
-              }
-            },
-            "crdt_type": "unordered_map"
-          }
-        }
-      ]
+  "abiVersion": 1,
+  "errors": {
+    "NotFound": {
+      "key": "string"
     }
   },
-  "methods": [
-    {
-      "name": "clear",
-      "params": [],
-      "returns": {
-        "kind": "unit"
-      },
-      "intent": "mutating"
+  "events": {
+    "Cleared": {},
+    "Inserted": {
+      "key": "string",
+      "value": "string"
     },
-    {
-      "name": "entries",
-      "params": [],
-      "returns": {
-        "kind": "map",
-        "key": {
-          "kind": "string"
-        },
-        "value": {
-          "kind": "string"
-        }
-      },
-      "intent": "read_only"
+    "Removed": {
+      "key": "string"
     },
-    {
-      "name": "get",
-      "params": [
-        {
-          "name": "key",
-          "type": {
-            "kind": "string"
-          }
-        }
-      ],
-      "returns": {
-        "kind": "string"
-      },
-      "intent": "read_only"
-    },
-    {
-      "name": "get_or_insert",
-      "doc": "Gets a value, inserting it if it doesn't exist.\n\nThis demonstrates the `entry` API combined with `or_insert`.\nWe pattern match to check existence for the event, then use the convenience method.",
-      "params": [
-        {
-          "name": "key",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "value",
-          "type": {
-            "kind": "string"
-          }
-        }
-      ],
-      "returns": {
-        "kind": "string"
-      },
-      "intent": "mutating"
-    },
-    {
-      "name": "get_result",
-      "params": [
-        {
-          "name": "key",
-          "type": {
-            "kind": "string"
-          }
-        }
-      ],
-      "returns": {
-        "kind": "string"
-      },
-      "intent": "read_only"
-    },
-    {
-      "name": "get_unchecked",
-      "params": [
-        {
-          "name": "key",
-          "type": {
-            "kind": "string"
-          }
-        }
-      ],
-      "returns": {
-        "kind": "string"
-      },
-      "intent": "read_only"
-    },
-    {
-      "name": "init",
-      "params": [],
-      "returns": {
-        "kind": "unit"
-      }
-    },
-    {
-      "name": "len",
-      "params": [],
-      "returns": {
-        "kind": "u32"
-      },
-      "intent": "read_only"
-    },
-    {
-      "name": "remove",
-      "params": [
-        {
-          "name": "key",
-          "type": {
-            "kind": "string"
-          }
-        }
-      ],
-      "returns": {
-        "kind": "string"
-      },
-      "intent": "mutating"
-    },
-    {
-      "name": "set",
-      "params": [
-        {
-          "name": "key",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "value",
-          "type": {
-            "kind": "string"
-          }
-        }
-      ],
-      "returns": {
-        "kind": "unit"
-      },
-      "intent": "mutating"
-    },
-    {
-      "name": "update_if_exists",
-      "doc": "Updates a value only if the key already exists, using in-place mutation.\n\nThis demonstrates the `get_mut` API which allows modifying the value\nwithout a read-modify-write cycle. The change is automatically persisted\nwith a new timestamp when the guard is dropped.",
-      "params": [
-        {
-          "name": "key",
-          "type": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "value",
-          "type": {
-            "kind": "string"
-          }
-        }
-      ],
-      "returns": {
-        "kind": "bool"
-      },
-      "intent": "mutating"
+    "Updated": {
+      "key": "string",
+      "value": "string"
     }
-  ],
-  "events": [
-    {
-      "name": "Cleared"
+  },
+  "methods": {
+    "clear": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Removes every key, as any member may (no passkey confirmation, as in v1).\nEmits `Cleared` only when the store was not already empty.",
+      "kind": "call",
+      "params": [],
+      "public": false,
+      "returns": null
     },
-    {
-      "name": "Inserted",
-      "payload": {
-        "$ref": "Event_Inserted"
-      }
+    "entries": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Every key with its value, as a JSON object in key order; `{}` for an empty\nstore. At most the first 1,000 keys: one page of the map.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "BTreeMap<String,String>"
     },
-    {
-      "name": "Removed",
-      "payload": {
-        "$ref": "Event_Removed"
-      }
+    "get": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The value under `key`, or `null` when it is absent.",
+      "kind": "view",
+      "params": [
+        [
+          "key",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "option<string>"
     },
-    {
-      "name": "Updated",
-      "payload": {
-        "$ref": "Event_Updated"
-      }
+    "getOrInsert": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The value under `key`, first storing `value` there if the key is absent.\nAn existing value is returned unchanged, NOT the argument (the entry API's\npoint). Emits `Inserted` only when it stores.",
+      "kind": "call",
+      "params": [
+        [
+          "key",
+          "string"
+        ],
+        [
+          "value",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "getResult": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The value under `key`; `NotFound { key }` when it is absent.",
+      "kind": "view",
+      "params": [
+        [
+          "key",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "getUnchecked": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The value under `key`; an absent key aborts the run with a panic, which the\nnode reports as a trap (`422 TRAP`) and which commits nothing. Kept as the\ncounter-example: use `get` or `getResult`.",
+      "kind": "view",
+      "params": [
+        [
+          "key",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "init": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The empty store. The node runs it once, when the app is created.",
+      "kind": "init",
+      "params": [],
+      "public": false,
+      "returns": null
+    },
+    "len": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "How many keys the store holds (a stored count, not a scan). A `u64`, so a\ndecimal string on the wire: `\"0\"` for an empty store.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "u64"
+    },
+    "remove": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Removes `key` and returns the value it held, or `null` when it was absent.\nEmits `Removed` only when a value was removed: an event for an absent key\nwould announce a change that never happened.",
+      "kind": "call",
+      "params": [
+        [
+          "key",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "option<string>"
+    },
+    "set": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Stores `value` under `key`, replacing any value already there. Emits\n`Inserted` for a new key and `Updated` for an existing one.",
+      "kind": "call",
+      "params": [
+        [
+          "key",
+          "string"
+        ],
+        [
+          "value",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "updateIfExists": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Replaces the value under `key` only if the key exists, and says whether it\ndid. An absent key is left absent: `false`, nothing written, no event.\nEmits `Updated` when the value is replaced.",
+      "kind": "call",
+      "params": [
+        [
+          "key",
+          "string"
+        ],
+        [
+          "value",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "bool"
     }
-  ],
-  "state_root": "KvStore",
-  "state_version": 1
+  },
+  "state": {
+    "fields": {
+      "items": "unorderedMap"
+    },
+    "search": {
+      "items": []
+    },
+    "version": 1
+  },
+  "world": "calimero:app@1.0.1"
 }

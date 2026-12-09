@@ -1,38 +1,45 @@
-import { useMero } from "@calimero-network/mero-react";
-import { useNavigate } from "react-router-dom";
+import { matchPath, useLocation, useNavigate } from "react-router-dom";
+import { targetKey } from "@calimero-apps/connect";
+import { ManageInHomeLink } from "@calimero-apps/passkey";
 
+import { useSessionApi } from "../../../api/sessionContext";
 import { LogOutIcon } from "../icons/Icons";
+import { clearLastVisit } from "../../../utils/lastVisit";
 
 /**
- * The one Log out control, at the end of every signed-in top bar.
+ * Ends the session: signs out on the cluster, forgets the stored session, and
+ * returns to the landing page. It also forgets the team and calendar open last
+ * (utils/lastVisit), so the next person at this browser does not land in them.
  *
- * mero-react's `logout()` drops the session's tokens; the route guards would
- * bounce the now-anonymous visitor anyway, but navigating to the landing page
- * here makes that the visible result of the click rather than a side effect.
- *
- * The label collapses to the icon on a phone (see `.mc-logout` in
- * styles/theme.css); the accessible name stays "Log out" either way.
+ * Before it, on a team's screens, "Manage people in Calimero Home"
+ * (`ManageInHomeLink`) for that team's organization, where it applies.
  */
 export default function LogoutButton() {
-  const { logout } = useMero();
+  const { api } = useSessionApi();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const team = matchPath("/teams/:teamId/*", pathname)?.params.teamId ?? null;
 
-  const handleLogout = () => {
-    logout();
+  const handleLogout = async () => {
+    if (api.session.status === "signed-in") clearLastVisit(targetKey(api.session.target));
+    await api.signOut();
     navigate("/", { replace: true });
   };
 
   return (
-    <button
-      type="button"
-      className="mc-logout"
-      onClick={handleLogout}
-      title="Log out"
-      aria-label="Log out"
-      data-testid="logout-btn"
-    >
-      <LogOutIcon size={17} />
-      <span className="mc-logout__label">Log out</span>
-    </button>
+    <>
+      <ManageInHomeLink session={api.session} org={team} className="mc-home-link" />
+      <button
+        type="button"
+        className="mc-logout"
+        onClick={() => void handleLogout()}
+        title="Log out"
+        aria-label="Log out"
+        data-testid="logout-btn"
+      >
+        <LogOutIcon size={17} />
+        <span className="mc-logout__label">Log out</span>
+      </button>
+    </>
   );
 }

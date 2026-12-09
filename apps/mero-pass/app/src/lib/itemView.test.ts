@@ -7,8 +7,9 @@ import {
   monogramOf,
   openableUrl,
   subtitleOf,
+  who,
 } from './itemView';
-import type { Secret } from './vaultSession';
+import type { Secret } from '@calimero-network/mero-pass';
 
 function secret(
   kind: string,
@@ -39,6 +40,23 @@ describe('itemView', () => {
     expect(hostOf('')).toBe('');
     expect(openableUrl('github.com')).toBe('https://github.com');
     expect(openableUrl('javascript:alert(1)')).toBeNull();
+  });
+
+  it('subtitles an agent credential by its service, never its token', () => {
+    expect(
+      subtitleOf(
+        secret('oauth2', {
+          provider: 'Gmail',
+          account: 'ops@example.com',
+          refresh_token: '1//secret',
+        }),
+      ),
+    ).toBe('Gmail · ops@example.com');
+    expect(
+      subtitleOf(
+        secret('api_key', { base_url: 'https://api.x.com/2', api_key: 'k' }),
+      ),
+    ).toBe('api.x.com');
   });
 
   it('subtitles a login with its username, else its site', () => {
@@ -73,5 +91,13 @@ describe('itemView', () => {
       expect(hueOf(n)).toBeGreaterThanOrEqual(0);
       expect(hueOf(n)).toBeLessThan(360);
     }
+  });
+
+  it('says who changed an item by name, else a short id, never a raw slice', () => {
+    const acct =
+      '5926f2d2a4940fa2a62edd2cd7d833897c2c1596c697ea674dd0f49b89d11334';
+    expect(who(acct, acct)).toBe('you');
+    expect(who(acct, undefined, () => 'Sandi')).toBe('Sandi');
+    expect(who(acct, undefined, () => undefined)).toBe('5926f2…1334');
   });
 });

@@ -1,17 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { v4 as uuid } from "uuid";
-import { rpcCall, getBlob, getContextIdentitiesOwned, getNodeIdentity, joinContext, uploadBlob } from "../api/rpc";
+import { getBlob, getNodeIdentity, uploadBlob, design, i64, readElements, wireElement } from "../api/rpc";
 import { useSse } from "../hooks/useSse";
+import { usePresenceCursors } from "../hooks/usePresenceCursors";
 import { getElementsByIds } from "../api/elementBatch";
 import { collectBoardChanges } from "../utils/boardEvents";
 import { useGroupActions } from "../hooks/useGroupActions";
-import { useMero } from "@calimero-network/mero-react";
+import { useMemberNames, useMyName } from "../api/names";
+import { decideBoardName, legacyUsername } from "../utils/boardName";
 import { countRender } from "../utils/renderCount";
 import { useShallow } from "zustand/react/shallow";
 import { useCanvasStore } from "../store/canvasStore";
-import { useUsernameStore } from "../store/usernameStore";
-import type { CanvasComment, CursorState, Element, Member } from "../types";
+import type { CanvasComment, Element, Member } from "../types";
 import Toolbar from "../components/Toolbar";
 import FabricCanvas, { type FabricCanvasHandle } from "../components/FabricCanvas";
 import PropertiesPanel from "../components/PropertiesPanel";
@@ -23,19 +24,15 @@ import { listScreens, screenForSelection } from "../utils/screens";
 import { loadStarter, type StarterId } from "../starter/starters";
 import { exportProject, importProject, validateSnapshot, type ProjectSnapshot } from "../utils/projectFile";
 import { savedMessage } from "../utils/saveFile";
-import { extractErrorMessage } from "../utils/errorMessage";
+import { accessLost, extractErrorMessage } from "../utils/errorMessage";
 import { useToast } from "../contexts/ToastContext";
 import styles from "./CanvasPage.module.css";
-
-function normalizeCursor(c: CursorState): CursorState {
-  return { ...c, updatedAt: c.updatedAt ?? c.updated_at ?? 0 };
-}
 
 export default function CanvasPage() {
   countRender("CanvasPage");
   const { teamId, projectId } = useParams<{ teamId: string; projectId: string }>();
-  const navigate = useNavigate();
-  const { logout } = useMero();
+  // The name each person set once for the whole team, shared by every app on it.
+  const teamNames = useMemberNames(teamId);
   // Selector, not the bare store. `useCanvasStore()` subscribes to every field,
   // so selecting a shape — which touches nothing this page renders — used to
   // re-render CanvasPage and, through it, the canvas, the toolbar and the whole
@@ -61,21 +58,37 @@ export default function CanvasPage() {
       })),
     );
   const { showToast } = useToast();
-  const { getUsername, setUsername } = useUsernameStore();
+  const navigate = useNavigate();
+
+  // The board is gone or no longer this account's (removed from the team, the
+  // board deleted): close it and go back to the team's boards, once.
+  const closedRef = useRef(false);
+  const closeLostBoard = useCallback(() => {
+    if (closedRef.current) return;
+    closedRef.current = true;
+    showToast("This board is no longer available to you.", "info");
+    navigate(teamId ? `/teams/${teamId}/projects` : "/teams", { replace: true });
+  }, [navigate, showToast, teamId]);
 
   const canvasRef = useRef<FabricCanvasHandle>(null);
 
   // Collaboration state
   const [comments, setComments] = useState<CanvasComment[]>([]);
-  const [cursors, setCursors] = useState<CursorState[]>([]);
+  // Live pointers: the node's presence channel, never the board's state.
+  const { cursors, move: moveCursor, leave: leaveCursor } = usePresenceCursors(projectId ?? null);
   const [members, setMembers] = useState<Member[]>([]);
   const [showUsernameModal, setShowUsernameModal] = useState(false);
+  const [nameSuggestion, setNameSuggestion] = useState("");
+  // This account's username on THIS board's contract: "" for none, null until
+  // `get_members` has answered (or when it could not).
+  const [boardName, setBoardName] = useState<string | null>(null);
   const [addingComment, setAddingComment] = useState(false);
+  // What this session's pointer is keyed by on the board: the account (v1:
+  // the device's context key).
   const [myIdentity, setMyIdentity] = useState("");
-  // Who this node's user IS: the account. The board keys members, comment
+  // Who the signed-in user IS: the account. The board keys members, comment
   // authors and element creators by account, so every "is this me / mine"
-  // check compares against this. `myIdentity` is the device key, which is only
-  // what a cursor is keyed by.
+  // check compares against this.
   const [myAccount, setMyAccount] = useState("");
   // Effective canvas permission for this identity (admin/editor → true, viewer → false).
   // The contract enforces this at merge; this flag is for read-only UX.
@@ -86,55 +99,22 @@ export default function CanvasPage() {
   const [viewport, setViewport] = useState({ zoom: 1, panX: 0, panY: 0 });
   // ⌘G / ⇧⌘G. Same implementation the layers panel's buttons use.
   const { groupSelection, ungroupSelection } = useGroupActions(projectId ?? "", !canEdit);
-  const cursorThrottleRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // "loading" = first attempt; "syncing" = context not yet available on this node, retrying
+  // "loading" = first attempt; "syncing" = the board could not be read yet, retrying
   const [syncStatus, setSyncStatus] = useState<"loading" | "syncing" | "ready">("loading");
   const [syncError, setSyncError] = useState<string | null>(null);
   const [syncTrigger, setSyncTrigger] = useState(0);
   const syncRetryRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const syncRetryCountRef = useRef(0);
-  const joinAttemptedRef = useRef(false);
 
-  // Fetch the identity this session holds in the context (the key WASM knows as
-  // member_id) — on an account session the account admin answers with the
-  // account. Persists the last known identity in localStorage so refresh keeps
-  // it when the API is temporarily unavailable. Re-run after we join a context
-  // (the key only exists once we're a member).
-  // `shouldApply` guards setMyIdentity so a slow response from a previous project
-  // can't clobber the identity after the user has switched canvases. Callers pass
-  // their own !cancelled check; the localStorage write is per-project (keyed by id)
-  // so it's safe to run regardless of which canvas is now active.
+  // The pointer is keyed by account now: one per person, whatever the device.
   const refreshIdentity = useCallback((shouldApply: () => boolean = () => true) => {
     if (!projectId) return;
-    const storageKey = `md-identity-${projectId}`;
-    getContextIdentitiesOwned(projectId)
-      .then((arr) => {
-        if (arr.length > 0) {
-          localStorage.setItem(storageKey, arr[0]);
-          if (shouldApply()) setMyIdentity(arr[0]);
-          return;
-        }
-        throw new Error("no owned identity yet");
+    getNodeIdentity()
+      .then((me) => {
+        if (me.accountId && shouldApply()) setMyIdentity(me.accountId);
       })
-      .catch(() => {
-        // identities-owned 404s (or is empty) when this session hasn't joined the
-        // context yet (e.g. a project created on a peer). Fall back to the cached
-        // key for THIS project — the member id is per-context, so never keep the
-        // previous canvas's identity. Last resort: who the session IS (the
-        // account), which is what the member id resolves to once we join; never
-        // an invented id, which the contract would key nothing by.
-        const stored = localStorage.getItem(storageKey);
-        if (stored) {
-          if (shouldApply()) setMyIdentity(stored);
-          return;
-        }
-        getNodeIdentity()
-          .then((me) => {
-            if (me.accountId && shouldApply()) setMyIdentity(me.accountId);
-          })
-          .catch(() => {});
-      });
+      .catch(() => {});
   }, [projectId]);
 
   useEffect(() => {
@@ -150,9 +130,6 @@ export default function CanvasPage() {
       .catch(() => {});
     return () => { cancelled = true; };
   }, []);
-
-  function handleBack() { navigate(`/teams/${teamId}/projects`); }
-  function handleLogout() { logout(); navigate("/"); }
 
   /**
    * Escape, and the group shortcuts.
@@ -228,7 +205,6 @@ export default function CanvasPage() {
     // previous project's usernames until the new get_members resolves.
     setElements([]);
     setComments([]);
-    setCursors([]);
     setMembers([]);
     setMyIdentity("");
     // Drop the previous board's permission so it can't briefly authorize edits
@@ -237,57 +213,33 @@ export default function CanvasPage() {
     setCanEdit(false);
     setIsAdmin(false);
     syncRetryCountRef.current = 0;
-    joinAttemptedRef.current = false;
-    // Guard all async work against project navigation: a slow joinContext / identity
-    // refresh from a previous project must not mutate state, join the wrong context,
-    // or schedule a retry for a canvas the user has already left.
+    // Guard all async work against project navigation: a slow read from a
+    // previous project must not mutate state or schedule a retry for a canvas
+    // the user has already left.
     let cancelled = false;
 
     function tryLoad() {
       if (cancelled) return;
-      rpcCall<Element[]>(projectId!, "get_elements", {})
+      readElements(design(projectId!))
         .then((els) => {
           if (cancelled) return;
           setElements(Array.isArray(els) ? els : []);
           setSyncStatus("ready");
           setSyncError(null);
-          rpcCall<CanvasComment[]>(projectId!, "get_comments", {})
+          (design(projectId!).getComments() as Promise<CanvasComment[]>)
             .then((cs) => { if (!cancelled) setComments(Array.isArray(cs) ? cs : []); })
             .catch(() => {});
-          rpcCall<CursorState[]>(projectId!, "get_cursors", {})
-            .then((cs) => { if (!cancelled) setCursors(Array.isArray(cs) ? cs.map(normalizeCursor) : []); })
-            .catch(() => {});
         })
-        .catch(async (err) => {
+        .catch((err) => {
           if (cancelled) return;
-          const msg: string = err?.message ?? String(err);
-          // First failure → this node likely hasn't joined the context yet (it was
-          // created on a peer; we're only entitled via the team). The node reports
-          // this as "No owned identity found for this context" or "Context not found".
-          // Join once (idempotent — returns our existing key if already a member),
-          // then sync proceeds normally. Done unconditionally on the first failure
-          // rather than string-matching the error, which varies by node version.
-          if (!joinAttemptedRef.current) {
-            joinAttemptedRef.current = true;
-            console.warn(`[MeroDesign] get_elements failed ("${msg}") — joining context…`);
-            setSyncStatus("syncing");
-            try {
-              await joinContext(projectId!);
-              if (cancelled) return;
-              refreshIdentity(() => !cancelled); // now a member — fetch our real context key
-            } catch (joinErr) {
-              if (cancelled) return;
-              // Pull the node's own words (where entitlement rejections live)
-              // rather than the generic HTTP message.
-              const jmsg = extractErrorMessage(joinErr, "join failed");
-              console.error("[MeroDesign] auto-join failed:", jmsg);
-              // Surface it — otherwise the canvas shows an endless "syncing" hint and
-              // the user never learns the join was rejected (e.g. not entitled).
-              setSyncError(`Couldn't join this project: ${jmsg}`);
-            }
-            if (!cancelled) syncRetryRef.current = setTimeout(tryLoad, 1500);
+          if (accessLost(err)) {
+            closeLostBoard();
             return;
           }
+          const msg: string = err?.message ?? String(err);
+          // Every member of the team reaches its boards at once: there is no
+          // context to join and nothing to sync first (v1 joined here). A
+          // failure is the cluster or the board itself; retry, and say why.
           syncRetryCountRef.current += 1;
           console.error(`[MeroDesign] get_elements failed (attempt ${syncRetryCountRef.current}):`, msg);
           // After ~30s of retries surface the actual error so the user knows what's wrong
@@ -316,9 +268,7 @@ export default function CanvasPage() {
         fetchingBlobsRef.current.add(el.id);
         const kind = el.data.kind;
         const elId = el.id;
-        // Pass projectId (the context id) so the node can P2P-fetch blobs that
-        // were uploaded on a peer node — without it the receiver only checks
-        // local storage and 404s. See getBlob.
+        // A blob of this board's app instance. See getBlob.
         getBlob(blobId, projectId!)
           .then((buf) => {
             const mime = kind === "svg" ? "image/svg+xml" : "image/png";
@@ -334,50 +284,81 @@ export default function CanvasPage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [elements]);
 
-  // Check WASM members — WASM is the source of truth for username existence.
-  // Show modal if this identity has no username registered in the contract.
-  // usernameStore is only used to pre-fill the modal input.
+  // This board's roster, and whether this account is on it under a name.
   useEffect(() => {
+    setBoardName(null);
     if (!projectId || !myIdentity || !myAccount) return;
     // Guard against a slow get_members from the previous project repopulating the
     // roster (and mislabeling cursors) after the user switched canvases.
     let cancelled = false;
-    rpcCall<Member[]>(projectId, "get_members", {})
+    design(projectId).getMembers()
       .then((ms) => {
         if (cancelled) return;
         const list = Array.isArray(ms) ? ms : [];
         setMembers(list);
         const member = list.find((m) => m.id === myAccount);
-        const hasUsername = member?.username && member.username.trim().length > 0;
-        if (!hasUsername) {
-          setShowUsernameModal(true);
-        }
+        setBoardName(member?.username?.trim() ?? "");
       })
       .catch(() => {
-        if (cancelled) return;
-        // Can't verify — show modal to be safe
-        setShowUsernameModal(true);
+        // Unknown, not "unnamed": the decision below falls back to the team.
+        if (!cancelled) setBoardName("");
       });
     return () => { cancelled = true; };
   }, [projectId, myIdentity, myAccount]);
 
-  async function handleUsernameSubmit(username: string) {
+  // ── Your name: one per TEAM, never per board ──────────────────────────────
+  //
+  // A name used to be asked for on every board, because each board's contract
+  // keeps its own roster and a new board's roster has never heard of you. The
+  // name belongs to the person in the team (namespace member metadata), so it
+  // is asked for once there and every board is joined under it silently. The
+  // board roster still gets the name (`join`), because the contract's own
+  // views read it; it is just never the thing that decides whether to ask.
+  const myName = useMyName(teamId, myAccount);
+
+  async function joinBoardAs(username: string) {
     if (!projectId || !myIdentity) return;
-    // Register in WASM — this is the authoritative store. The member id is
-    // derived server-side from the real signer (env::executor_id); we no longer
-    // pass a spoofable member_id.
-    await rpcCall(projectId, "join", {
+    // The member id is the caller's account, set by the contract.
+    await design(projectId).join({
       username,
       avatar: null,
-      timestamp: Date.now(),
+      timestamp: i64(Date.now()),
     }).catch(() => {});
-    // Cache locally for convenience (pre-fill on future sessions)
-    setUsername(myIdentity, username);
-    setShowUsernameModal(false);
-    rpcCall<Member[]>(projectId, "get_members", {})
-      .then((ms) => setMembers(Array.isArray(ms) ? ms : []))
-      .catch(() => {});
+    // The roster change comes back on the event stream (`changes.members`).
+    setBoardName(username);
   }
+
+  // Only for a team made before names were asked on create/join: asked once,
+  // for the team, then never again on any of its boards.
+  async function handleUsernameSubmit(username: string) {
+    setShowUsernameModal(false);
+    // Best-effort: the board is joined either way, and a refused team write
+    // is asked again next time rather than lost.
+    await myName.setName(username).catch(() => {});
+    await joinBoardAs(username);
+  }
+
+  // Decide once both answers are in: the team's (is there a name for you at
+  // all?) and this board's (is it already on the roster?). Asking before the
+  // team's names have loaded is what made people re-enter their name.
+  useEffect(() => {
+    const action = decideBoardName({
+      teamReady: myName.ready,
+      teamName: myName.name,
+      boardName,
+      legacyName: legacyUsername(myIdentity),
+    });
+    if (action.kind === "ask") {
+      setNameSuggestion(action.suggestion || legacyUsername(myIdentity));
+      setShowUsernameModal(true);
+      return;
+    }
+    if (action.kind !== "use") return;
+    setShowUsernameModal(false);
+    if (action.adopt) void myName.setName(action.name).catch(() => {});
+    if (action.join) void joinBoardAs(action.name);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [myName.ready, myName.name, boardName]);
 
   // Resolve this identity's role. Viewers get a read-only canvas; only the
   // admin/owner may run board-replace ops (import). Re-checked when the roster
@@ -387,7 +368,7 @@ export default function CanvasPage() {
   useEffect(() => {
     if (!projectId || !myIdentity) return;
     let cancelled = false;
-    rpcCall<string>(projectId, "my_role", {})
+    (design(projectId).myRole() as Promise<string>)
       .then((role) => {
         if (cancelled) return;
         setCanEdit(role !== "viewer");
@@ -397,41 +378,8 @@ export default function CanvasPage() {
     return () => { cancelled = true; };
   }, [projectId, myIdentity, members]);
 
-  // Poll cursors every 5 s so other members appear even without SSE
-  useEffect(() => {
-    if (!projectId) return;
-    // Guard against an in-flight poll response from the previous project landing
-    // after a switch and repopulating cursors (mislabeled via stale members) on the
-    // new canvas.
-    let cancelled = false;
-    const id = setInterval(() => {
-      rpcCall<CursorState[]>(projectId, "get_cursors", {})
-        .then((cs) => { if (!cancelled) setCursors(Array.isArray(cs) ? cs.map(normalizeCursor) : []); })
-        .catch(() => {});
-    }, 5000);
-    return () => { cancelled = true; clearInterval(id); };
-  }, [projectId]);
-
-  // Cursor broadcast (throttled to 2-3s)
-  const broadcastCursor = useCallback((x: number, y: number) => {
-    if (!projectId || !myIdentity) return;
-    if (cursorThrottleRef.current) return;
-    cursorThrottleRef.current = setTimeout(() => {
-      cursorThrottleRef.current = null;
-      const now = Date.now();
-      setCursors((prev) => {
-        const idx = prev.findIndex((c) => c.identity === myIdentity);
-        const updated = { identity: myIdentity, x, y, updatedAt: now };
-        if (idx >= 0) { const n = [...prev]; n[idx] = updated; return n; }
-        return [...prev, updated];
-      });
-      // identity is derived server-side from the signer; not client-supplied.
-      rpcCall(projectId, "update_cursor", { x, y, updated_at: now }).catch(() => {});
-    }, 2500);
-  }, [projectId, myIdentity]);
-
   function handleCanvasMouseMove(e: React.MouseEvent<HTMLDivElement>) {
-    broadcastCursor(Math.round(e.clientX), Math.round(e.clientY));
+    if (myIdentity) moveCursor(Math.round(e.clientX), Math.round(e.clientY));
   }
 
   // SSE handler — the node sends StateMutation payloads:
@@ -447,7 +395,7 @@ export default function CanvasPage() {
       if (changes.remove.length > 0) removeRemoteElements(changes.remove);
       if (changes.layers) {
         // A reorder renumbers everything; the full list covers any fetch too.
-        rpcCall<Element[]>(projectId, "get_elements", {})
+        readElements(design(projectId))
           .then((els) => setElements(Array.isArray(els) ? els : []))
           .catch(() => {});
       } else if (changes.fetch.length > 0) {
@@ -456,7 +404,7 @@ export default function CanvasPage() {
           .catch(() => {});
       }
       if (changes.comments) {
-        rpcCall<CanvasComment[]>(projectId, "get_comments", {})
+        (design(projectId).getComments() as Promise<CanvasComment[]>)
           .then((cs) => setComments(Array.isArray(cs) ? cs : []))
           .catch(() => {});
       }
@@ -464,22 +412,17 @@ export default function CanvasPage() {
         const gone = new Set(changes.removedComments);
         setComments((prev) => prev.filter((c) => !gone.has(c.id)));
       }
-      if (changes.cursors) {
-        rpcCall<CursorState[]>(projectId, "get_cursors", {})
-          .then((cs) => setCursors(Array.isArray(cs) ? cs.map(normalizeCursor) : []))
-          .catch(() => {});
-      }
       if (changes.role) {
         // A grant/revoke/transfer may flip our own role — re-resolve it
         // immediately instead of waiting for a reload.
-        rpcCall<string>(projectId, "my_role", {})
+        (design(projectId).myRole() as Promise<string>)
           .then((role) => { setCanEdit(role !== "viewer"); setIsAdmin(role === "admin"); })
           // Fail closed, matching the role effect — never keep stale edit
           // access after a revoke/transfer if the refetch errors.
           .catch(() => { setCanEdit(false); setIsAdmin(false); });
       }
       if (changes.members) {
-        rpcCall<Member[]>(projectId, "get_members", {})
+        design(projectId).getMembers()
           .then((ms) => setMembers(Array.isArray(ms) ? ms : []))
           .catch(() => {});
       }
@@ -494,21 +437,18 @@ export default function CanvasPage() {
   // effect, which covers a grant or revoke made while we were away.
   const resyncBoard = useCallback(() => {
     if (!projectId) return;
-    rpcCall<Element[]>(projectId, "get_elements", {})
+    readElements(design(projectId))
       .then((els) => setElements(Array.isArray(els) ? els : []))
       .catch(() => {});
-    rpcCall<CanvasComment[]>(projectId, "get_comments", {})
+    (design(projectId).getComments() as Promise<CanvasComment[]>)
       .then((cs) => setComments(Array.isArray(cs) ? cs : []))
       .catch(() => {});
-    rpcCall<CursorState[]>(projectId, "get_cursors", {})
-      .then((cs) => setCursors(Array.isArray(cs) ? cs.map(normalizeCursor) : []))
-      .catch(() => {});
-    rpcCall<Member[]>(projectId, "get_members", {})
+    design(projectId).getMembers()
       .then((ms) => setMembers(Array.isArray(ms) ? ms : []))
       .catch(() => {});
   }, [projectId, setElements]);
 
-  useSse(projectId ?? null, handleSseEvent, resyncBoard);
+  useSse(projectId ?? null, handleSseEvent, resyncBoard, closeLostBoard);
 
   async function handleSaveProject() {
     if (!projectId) return;
@@ -528,10 +468,10 @@ export default function CanvasPage() {
     try {
       await importProject(projectId, snapshot);
     } finally {
-      rpcCall<Element[]>(projectId, "get_elements", {})
+      readElements(design(projectId))
         .then((els) => setElements(Array.isArray(els) ? els : []))
         .catch(() => {});
-      rpcCall<CanvasComment[]>(projectId, "get_comments", {})
+      (design(projectId).getComments() as Promise<CanvasComment[]>)
         .then((cs) => setComments(Array.isArray(cs) ? cs : []))
         .catch(() => {});
     }
@@ -585,7 +525,7 @@ export default function CanvasPage() {
     const scale = naturalWidth > maxW ? maxW / naturalWidth : 1;
     const id = uuid();
 
-    // Upload blob to node so it propagates across the context
+    // Upload the image as a blob of this board, so every member can read it.
     let blobId = "";
     try {
       const buf = await file.arrayBuffer();
@@ -593,6 +533,7 @@ export default function CanvasPage() {
       blobId = result?.blobId ?? "";
     } catch (err) {
       console.error("[MeroDesign] blob upload failed — image will only be visible this session:", err);
+      showToast(extractErrorMessage(err, "The image could not be uploaded; it is visible only in this session."));
     }
 
     const el: Element = {
@@ -616,36 +557,36 @@ export default function CanvasPage() {
     // user may well have picked another tool. Yanking it back when the upload
     // finally lands is worse than leaving the toolbar as they set it.
     if (useCanvasStore.getState().activeTool === "image") selectWithPointer(id);
-    await rpcCall(projectId, "add_element", { element: el }).catch(() => {});
+    await design(projectId).addElement({ element: wireElement(el) }).catch(() => {});
   }
 
+  // Not readable yet. The first read is usually quick, so "loading" shows an
+  // empty sheet rather than flashing a message; "syncing" (a read failed and is
+  // being retried) says so over the shell, with the rest of the app — the
+  // rail, the switcher — still in reach.
   if (syncStatus !== "ready") {
     return (
       <div className={styles.root}>
-        <div className={styles.syncScreen}>
-          <div className={styles.syncSpinner} />
-          <p className={styles.syncTitle}>
-            {syncStatus === "loading" ? "Loading project…" : "Syncing with network…"}
-          </p>
-          {syncStatus === "syncing" && !syncError && (
-            <p className={styles.syncHint}>
-              This project was created on another node. Waiting for context sync to complete.
-            </p>
-          )}
-          {syncError && (
-            <p className={styles.syncError}>
-              {syncError}
-            </p>
-          )}
-          {syncStatus === "syncing" && (
-            <button
-              className={styles.syncRetry}
-              onClick={() => setSyncTrigger((n) => n + 1)}
-            >
-              Retry now
-            </button>
-          )}
-          <button className={styles.syncBack} onClick={handleBack}>← Back to projects</button>
+        <div className={styles.workspace}>
+          <div className={styles.canvasWrap} data-testid="board-pending" aria-busy="true">
+            <div className={styles.syncWrap}>
+              {(syncStatus === "syncing" || !!syncError) && (
+                <div role="status">
+                  {syncError ? (
+                    <span className={styles.syncError} role="alert">{syncError}</span>
+                  ) : (
+                    <>
+                      Opening this board&hellip;{" "}
+                      <span className={styles.syncHint}>The first read did not answer; trying again.</span>
+                    </>
+                  )}{" "}
+                  <button className={styles.syncRetry} onClick={() => setSyncTrigger((n) => n + 1)}>
+                    Retry now
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
         </div>
       </div>
     );
@@ -675,13 +616,11 @@ export default function CanvasPage() {
       {showUsernameModal && (
         <UsernameModal
           onSubmit={handleUsernameSubmit}
-          initialValue={getUsername(myIdentity)}
+          initialValue={nameSuggestion}
         />
       )}
       <Toolbar
         contextId={projectId ?? ""}
-        onBack={handleBack}
-        onLogout={handleLogout}
         onExportPng={() => canvasRef.current?.exportPng()}
         onExportSvg={() => canvasRef.current?.exportSvg()}
         onPreview={() => setPreviewMode(true)}
@@ -695,11 +634,12 @@ export default function CanvasPage() {
         readOnly={!canEdit}
         canImport={isAdmin}
         memberList={members}
+        teamName={teamNames.nameOf}
         onOpenStarter={handleOpenStarter}
         boardHasContent={elements.length > 0}
       />
       <div className={styles.workspace}>
-        <div className={styles.canvasWrap} onMouseMove={handleCanvasMouseMove}>
+        <div className={styles.canvasWrap} onMouseMove={handleCanvasMouseMove} onMouseLeave={leaveCursor}>
           <FabricCanvas
             ref={canvasRef}
             contextId={projectId ?? ""}
@@ -707,9 +647,16 @@ export default function CanvasPage() {
             readOnly={!canEdit}
             onViewportChange={(z, px, py) => setViewport({ zoom: z, panX: px, panY: py })}
           />
-          <CursorsOverlay cursors={cursors} myIdentity={myIdentity} members={members} viewport={viewport} />
+          <CursorsOverlay
+            cursors={cursors}
+            myIdentity={myIdentity}
+            members={members}
+            teamName={teamNames.nameOf}
+            viewport={viewport}
+          />
           <CommentsOverlay
             members={members}
+            teamName={teamNames.nameOf}
             contextId={projectId ?? ""}
             comments={comments}
             myIdentity={myAccount}

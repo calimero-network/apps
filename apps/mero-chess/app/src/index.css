@@ -1,5 +1,5 @@
 /* ─────────────────────────────────────────────────────────────────────────────
-   Mero Chess — the app behind the landing page.
+   Hyperfeed Chess — the app behind the landing page.
 
    The fleet's light glass (@calimero-apps/glass, imported first in main.tsx):
    a cool off-white ground under soft violet-tinted colour fields, frosted
@@ -126,20 +126,6 @@ body {
 .brand:hover:not(:disabled) { background: none; color: var(--text); }
 .brand img { border-radius: 8px; display: block; }
 .session { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.node-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  max-width: 280px;
-  padding: 5px 12px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--surface);
-  color: var(--text-dim);
-  font-size: 0.78rem;
-}
-.node-pill .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .wrap { max-width: 1240px; margin: 0 auto; padding: 28px 20px 80px; }
 
@@ -426,18 +412,6 @@ body {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-
-.input-row { margin-top: 2px; }
-.confirm {
-  margin-top: 16px;
-  padding: 14px;
-  border-radius: var(--radius-sm);
-  border: 1px solid color-mix(in srgb, var(--glass-accent-solid) 30%, transparent);
-  background: var(--accent-soft);
-}
-.confirm-title { margin: 0 0 8px; font-size: 0.9rem; }
-.kv th { width: 96px; font-size: 0.78rem; }
-.confirm .row { margin-top: 12px; }
 
 /* ── the table: board column beside the side column ─────────────────────── */
 .game-layout {
@@ -743,25 +717,6 @@ body {
 
 /* ── invite ─────────────────────────────────────────────────────────────── */
 .invite-card .row { margin-top: 2px; }
-.link-row { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
-/* `min-width: 0` is the load-bearing part: this sits in a flex row, and a flex
-   ITEM defaults to `min-width: auto`, which refuses to shrink below its content
-   — so `text-overflow: ellipsis` would never trigger. Truncation is purely
-   visual: textContent is still the whole link. */
-.invite-link {
-  display: block;
-  flex: 1;
-  padding: 8px 11px;
-  background: var(--glass-sunken);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  color: var(--text-dim);
-  font-size: 0.78rem;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
-}
 
 /* ── record ─────────────────────────────────────────────────────────────── */
 .record th { font-weight: 600; color: var(--text); }
@@ -779,10 +734,12 @@ body {
   .wrap { padding: 16px 12px 64px; }
   .topbar { margin: 8px 8px 0; top: 8px; }
   .topbar-inner { padding: 0 12px; }
-  .node-pill { display: none; }
   .card { padding: 15px; }
   .player-bar { min-height: 52px; }
   .avatar { width: 36px; height: 36px; }
   .promotion-choice { width: 64px; }
   .promotion-choice .piece { width: 46px; height: 46px; }
 }
+
+/* The shared passkey control (@calimero-apps/passkey), centred in the card. */
+.connect-passkey { max-width: 340px; margin: 6px auto 0; }

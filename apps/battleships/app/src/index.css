@@ -2,8 +2,6 @@
    Battleships — Naval Command Terminal Design System
    ============================================================ */
 
-@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Outfit:wght@300;400;500;600;700;800&display=swap');
-
 :root {
   /* ============================================================
      The fleet's light glass (@calimero-apps/glass, imported first in
@@ -84,7 +82,7 @@
      `--font-mono` survives for IDs and board coordinates, where a fixed
      advance is the point; it is no longer the voice of the whole app. */
   --font-display: var(--glass-font);
-  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, SFMono-Regular, Menlo, monospace;
 
   /* Timing */
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
@@ -657,7 +655,7 @@ html, body {
 }
 
 /* ============================================================
-   Buttons (extending mero-ui)
+   Buttons (extending mero-design)
    ============================================================ */
 
 .btn-fire {
@@ -842,25 +840,6 @@ html, body {
   background: rgba(17, 32, 26, 0.08);
   color: var(--text-muted);
   border: 1px solid var(--border-subtle);
-}
-
-/* ============================================================
-   Invitation code block
-   ============================================================ */
-
-.invite-code {
-  background: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
-  border-radius: 8px;
-  padding: 1rem;
-  font-family: var(--font-mono);
-  font-size: 0.72rem;
-  color: var(--text-secondary);
-  overflow-x: auto;
-  max-height: 200px;
-  line-height: 1.6;
-  white-space: pre-wrap;
-  word-break: break-all;
 }
 
 /* ============================================================
@@ -1102,13 +1081,6 @@ html, body {
   height: 1px;
   background: var(--sonar-green);
   box-shadow: none;
-}
-
-.tab-glyph {
-  font-size: 0.85em;
-  display: inline-flex;
-  align-items: center;
-  line-height: 1;
 }
 
 /* Segmented view toggle (List / Cards) */
@@ -1675,7 +1647,7 @@ html, body {
 }
 
 /* ============================================================
-   Modal override for mero-ui
+   Modal override for mero-design
    ============================================================ */
 
 .modal-content {
@@ -1741,18 +1713,6 @@ html, body {
 }
 
 /* ============================================================
-   Invitation link
-   ============================================================ */
-
-/* A URL is one long unbroken token, so without an explicit break it either
-   overflows the card or forces a horizontal scrollbar across the page. */
-.invite-link {
-  white-space: pre-wrap;
-  word-break: break-all;
-  overflow-wrap: anywhere;
-}
-
-/* ============================================================
    In-app resource footer
    ============================================================ */
 
@@ -1813,7 +1773,7 @@ html, body {
 }
 
 /* ============================================================
-   mero-ui overrides — the component library ships dark
+   mero-design overrides — the component library ships dark
    ============================================================
    `Navbar`, `Input` and friends carry their own palette, tuned for a dark
    product surface. On this light page that lands as a black bar with an
@@ -1825,7 +1785,7 @@ html, body {
    third-party widget mounted elsewhere is not restyled by accident. */
 
 /* The Navbar itself is recoloured through its `style` prop in NavBar.tsx —
-   mero-ui spreads `style` after its own base styles, so no override is needed
+   mero-design spreads `style` after its own base styles, so no override is needed
    here. Its CHILDREN still inherit the library's light-on-dark ink. */
 .app-bg nav a,
 .app-bg nav span,
@@ -2079,7 +2039,7 @@ html, body {
     flex-wrap: wrap;
   }
 
-  /* mero-ui's Input renders its own wrapper; without this the field keeps its
+  /* mero-design's Input renders its own wrapper; without this the field keeps its
      intrinsic width and the row cannot actually wrap. */
   .naval-card-body form > *:not(button),
   .naval-card-body form > div > *:not(button) {

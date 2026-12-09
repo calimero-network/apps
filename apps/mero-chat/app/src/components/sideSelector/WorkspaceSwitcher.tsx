@@ -3,13 +3,15 @@ import styled from "styled-components";
 import { GroupApiDataSource } from "../../api/dataSource/groupApiDataSource";
 import { useWorkspaceName } from "../../hooks/useWorkspaceName";
 import { useNamespaceTee } from "../../hooks/useNamespaceTee";
-import {
-  resolveWorkspaceName,
-  shouldBackfillWorkspaceName,
-} from "../../utils/workspaceName";
+import { resolveWorkspaceName } from "../../utils/workspaceName";
 import type { GroupSummary } from "../../api/groupApi";
 import { getGroupId, setGroupId, getStoredGroupAlias } from "../../constants/config";
-import { clearStoredSession } from "../../utils/session";
+import { clearStoredSession, setNamespaceReady } from "../../utils/session";
+import { openCreateWorkspace } from "../../utils/createWorkspaceStore";
+import { nodeBasename } from "../../utils/servedByNode";
+import { getMessengerDisplayName, setMessengerDisplayName } from "../../utils/messengerName";
+import { enterJoinedWorkspaceForName } from "../../utils/enterWorkspace";
+import { getAccountId } from "../../api/calimero";
 
 interface WorkspaceSwitcherProps {
   isCollapsed: boolean;
@@ -155,6 +157,12 @@ const EmptyDot = styled.div`
   flex-shrink: 0;
 `;
 
+const CreateItem = styled(DropdownItem)`
+  border-top: 1px solid color-mix(in srgb, var(--glass-ink) 7%, transparent);
+  color: var(--glass-ink-2);
+  font-weight: 600;
+`;
+
 const DropdownLabel = styled.div`
   padding: 0.4rem 0.75rem 0.25rem;
   font-size: 10px;
@@ -190,14 +198,6 @@ export default function WorkspaceSwitcher({ isCollapsed }: WorkspaceSwitcherProp
             groupId: w.groupId,
           };
 
-          // Promote a name this browser knows and the workspace does not, so a
-          // workspace named before metadata was used becomes visible to
-          // everyone. Best-effort — a member without CAN_MANAGE_METADATA is
-          // refused, and the local alias keeps showing for them.
-          if (shouldBackfillWorkspaceName(sources)) {
-            void api.setGroupMetadata(w.groupId, localAlias).catch(() => {});
-          }
-
           return { ...w, alias: resolveWorkspaceName(sources) };
         }),
       );
@@ -223,8 +223,25 @@ export default function WorkspaceSwitcher({ isCollapsed }: WorkspaceSwitcherProp
   const displayName = current?.alias || (currentGroupId ? currentName : "Workspace");
   const teeEnabled = useNamespaceTee(currentGroupId);
 
-  const handleSelect = useCallback((groupId: string) => {
+  const handleSelect = useCallback(async (groupId: string) => {
     if (groupId === currentGroupId) { setIsOpen(false); return; }
+    setIsOpen(false);
+    // Your name is per workspace: one with none for you (made and left before
+    // naming it) is entered through the picker's name step, never nameless.
+    // The org's member record is read first, so a name set elsewhere (another
+    // browser, another app) is used without asking.
+    if (!getMessengerDisplayName(groupId)) {
+      const res = await new GroupApiDataSource().resolveCurrentMemberIdentity(groupId).catch(() => null);
+      const me = res?.data?.memberIdentity || getAccountId();
+      const known = res?.data?.members?.find((m) => m.identity === me)?.alias?.trim();
+      if (known) {
+        setMessengerDisplayName(known, groupId);
+      } else {
+        clearStoredSession();
+        enterJoinedWorkspaceForName(groupId);
+        return;
+      }
+    }
     setGroupId(groupId);
     // The stored session chat belongs to the workspace we're leaving. Home
     // restores it verbatim on mount — subscribing SSE to its contextId and
@@ -234,7 +251,10 @@ export default function WorkspaceSwitcher({ isCollapsed }: WorkspaceSwitcherProp
     // doesn't have. NamespaceEntryPopup.enterChat clears it for this reason;
     // this path did not.
     clearStoredSession();
-    window.location.href = "/";
+    // The remembered workspace is scoped to its id; move it along, or the
+    // reload below lands on the picker instead of the workspace picked here.
+    setNamespaceReady(groupId);
+    window.location.href = nodeBasename();
   }, [currentGroupId]);
 
   useEffect(() => {
@@ -302,7 +322,7 @@ export default function WorkspaceSwitcher({ isCollapsed }: WorkspaceSwitcherProp
               <DropdownItem
                 key={w.groupId}
                 $active={active}
-                onClick={() => handleSelect(w.groupId)}
+                onClick={() => void handleSelect(w.groupId)}
                 title={name}
               >
                 {active ? <ActiveDot /> : <EmptyDot />}
@@ -310,6 +330,16 @@ export default function WorkspaceSwitcher({ isCollapsed }: WorkspaceSwitcherProp
               </DropdownItem>
             );
           })}
+          <CreateItem
+            $active={false}
+            onClick={() => {
+              setIsOpen(false);
+              openCreateWorkspace();
+            }}
+            data-testid="workspace-switcher-create"
+          >
+            <EmptyDot />+ New workspace
+          </CreateItem>
         </Dropdown>
       )}
     </DropdownWrapper>

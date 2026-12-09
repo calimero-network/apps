@@ -7,6 +7,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { NamespaceMemberRow } from '../NamespaceMemberRow';
 import { UNNAMED_MEMBER_LABEL } from '@/components/common/MemberLabel';
+import { withRoutes } from '@calimero-apps/connect/testing';
 
 const renameToMock = vi.fn();
 const useAdminRenameMemberMock = vi.fn();
@@ -35,7 +36,7 @@ vi.mock('@/hooks/useDriveWorkspace', () => ({
 }));
 const updateMemberRoleMock = vi.fn().mockResolvedValue(undefined);
 const setMemberCapabilitiesMock = vi.fn().mockResolvedValue(undefined);
-vi.mock('@calimero-network/mero-react', () => ({
+vi.mock('@/calimero/react', () => ({
   useSubscription: vi.fn(),
   useMero: () => ({
     mero: {},
@@ -46,13 +47,13 @@ vi.mock('@calimero-network/mero-react', () => ({
     loading: false,
     error: null,
   }),
-  useGroupCapabilities: () => ({
+  useGroupCapabilities: () => (withRoutes({
     capabilities: 1,
     loading: false,
     error: null,
     refetch: vi.fn(),
     setCapabilities: vi.fn(),
-  }),
+  })),
 }));
 vi.mock('@/components/ui/confirm-dialog', async () => {
   const actual = await vi.importActual<
@@ -279,5 +280,30 @@ describe('NamespaceMemberRow admin-rename affordance', () => {
     );
     expect(screen.queryByLabelText('Remove Owner')).toBeNull();
     expect(screen.getByTestId('remove-slot')).toBeTruthy();
+  });
+
+  // An Admin deletes the workspace (WorkspaceExitPanel); Leave is for everyone
+  // else, so an Admin's own row offers no self-removal.
+  it("offers an Admin no Leave on their own row, but a non-admin manager still can", () => {
+    useAdminRenameMemberMock.mockReturnValue({ canRename: false, renameTo: renameToMock });
+    const row = (role: string) => (
+      <NamespaceMemberRow
+        groupId="ns"
+        identity="self-id"
+        actorRole={role === 'Admin' ? 'Admin' : 'Member'}
+        actorCaps={null}
+        adminCount={2}
+        label="Me"
+        role={role}
+        isSelf={true}
+        canManage={true}
+        onRemove={vi.fn().mockResolvedValue(undefined)}
+      />
+    );
+    const { unmount } = render(row('Admin'));
+    expect(screen.queryByLabelText('Remove Me')).toBeNull();
+    unmount();
+    render(row('Member'));
+    expect(screen.getByLabelText('Remove Me')).toBeTruthy();
   });
 });

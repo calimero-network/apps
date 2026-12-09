@@ -10,9 +10,9 @@ import type { EditorView } from 'prosemirror-view';
 import {
   useSubscription,
   type SubscriptionEventData,
-} from '@calimero-network/mero-react';
-import { classifyError } from '@calimero-network/mero-js';
-import type { Change as WireChange, DocsClient } from '@/generated/docs/DocsClient';
+} from '@/calimero/react';
+import { classifyError } from '@/calimero/errors';
+import { type Change as WireChange, type MeroDocsClient, toApplied, wireOps, toBlocks, toBlock } from '@/lib/docsApi';
 import {
   diffBlocks,
   isPlaceholder,
@@ -50,10 +50,12 @@ import type { SaveStatus } from '@/components/editor/types';
 import { isContextEvent } from './useContextEvents';
 import { useRetry } from './useRetry';
 import { useStreamReconnect } from './useStreamReconnect';
+import { visibleInterval } from '@/utils/visibleInterval';
 
-const FLUSH_DEBOUNCE_MS = 50; // a few keystrokes per write; correctness does not depend on it
+export const FLUSH_DEBOUNCE_MS = 300; // a typing burst per write; correctness does not depend on it
+export const FLUSH_MAX_WAIT_MS = 1000; // steady typing still reaches peers this often
 const REFRESH_DEBOUNCE_MS = 50; // coalesces a typing peer's event burst
-const RECONCILE_MS = 4000; // an event lost while the node restarted still lands
+export const RECONCILE_MS = 30_000; // an event lost while the node restarted still lands
 const FRESH_PARAGRAPH_ATTRS = fromBlockNote([
   {
     id: '',
@@ -84,7 +86,7 @@ export interface BodyEditor {
 }
 
 export interface UseFugueBodyOptions {
-  client: DocsClient | null;
+  client: MeroDocsClient | null;
   docId: string | null;
   contextId: string | null;
   editor: BodyEditor | null;
@@ -223,9 +225,13 @@ export function useFugueBody({
   const inFlightRef = useRef(false);
   const loadedRef = useRef(false);
   const syncedRef = useRef(false);
+  // The document the editor holds, so a reconnect to it is not a fresh open.
+  const openDocRef = useRef<string | null>(null);
   const editorRef = useRef<BodyEditor | null>(editor);
   editorRef.current = editor;
   const flushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // When the oldest edit still waiting for the flush was made.
+  const unsentSinceRef = useRef<number | null>(null);
   // Set when the node refused an edit: resending at once only loops. Cleared by
   // the user's next edit, or by the backoff retry when the answer may change.
   const heldRef = useRef(false);
@@ -497,7 +503,7 @@ export function useFugueBody({
     async (touched: Set<string>) => {
       if (!client || !docId) return;
       try {
-        const remote = backendBlocks(await client.getDocument({ doc: docId })).map(withoutDefaults);
+        const remote = backendBlocks(toBlocks(await client.getDocument({ doc: docId }))).map(withoutDefaults);
         reconcile(remote, touched);
         setStatus((prev) => (prev === 'error' ? prev : 'saved'));
       } catch (cause) {
@@ -513,7 +519,7 @@ export function useFugueBody({
   /** Replaces the editor's unsent edits with the node's document. */
   const discardUnsent = useCallback(async () => {
     if (!client || !docId) return;
-    const remote = backendBlocks(await client.getDocument({ doc: docId }));
+    const remote = backendBlocks(toBlocks(await client.getDocument({ doc: docId })));
     dirtyRef.current = false;
     resyncRef.current = false;
     replaceChanged(remote);
@@ -529,7 +535,7 @@ export function useFugueBody({
         for (const block of blocks) {
           const was = serverBlock(block);
           if (!was) return void (await refresh());
-          const read = await client.getBlock({ doc: docId, block });
+          const read = toBlock(await client.getBlock({ doc: docId, block }));
           if (!read) return void (await refresh());
           const remote = { inline: backendSpans(read.spans), ids: read.ids };
           rebaseBlock(block, was, remote);
@@ -545,7 +551,7 @@ export function useFugueBody({
 
   /** Runs one diff's calls in order, stopping at the first refused write. */
   const runCalls = useCallback(
-    async (target: DocsClient, doc: string, calls: BlockCall[], progress: { done: number }): Promise<Outcome> => {
+    async (target: MeroDocsClient, doc: string, calls: BlockCall[], progress: { done: number }): Promise<Outcome> => {
       const minted = new Map<string, string>();
       const touched = new Set<string>();
       const real = (ref: string | null) => (ref === null ? null : (minted.get(ref) ?? ref));
@@ -599,14 +605,16 @@ export function useFugueBody({
             const ops = typed ?? call.ops;
             // The editor's ops leave `attributes` out where the generated type sends
             // `null`; serde reads a missing Option as None, so they go as they are.
-            const result = await target.applyDeltaOn({
-              doc,
-              block,
-              base: call.base,
-              ops: ops as unknown as WireChange[],
-              // The anchor claims the write is an insert at it, which the node checks.
-              anchor: typed ? (anchor?.token ?? null) : null,
-            });
+            const result = toApplied(
+              await target.applyDeltaOn({
+                doc,
+                block,
+                base: call.base,
+                ops: wireOps(ops as unknown as WireChange[]),
+                // The anchor claims the write is an insert at it, which the node checks.
+                anchor: typed ? (anchor?.token ?? null) : null,
+              }),
+            );
             if (was && !touched.has(block)) {
               const base = result.applied ? { inline: applyChanges(was.inline, ops) } : was;
               const remote = { inline: backendSpans(result.spans), ids: result.ids };
@@ -712,6 +720,19 @@ export function useFugueBody({
   drainRef.current = drain;
 
   useEffect(() => {
+    // A restarted node can drop the docs context for a moment and comes back
+    // with a new client. The editor still holds this document and any typing
+    // the node never got, so a reset here would forget that typing and reload
+    // over it. Keep both; re-read (folding in what peers wrote meanwhile) and
+    // resend.
+    if (!client || !docId) return;
+    if (openDocRef.current === docId && loadedRef.current) {
+      heldRef.current = false;
+      staleRef.current = true;
+      void drainRef.current?.();
+      return;
+    }
+    openDocRef.current = docId;
     idMapRef.current = new Map();
     anchorsRef.current = new Map();
     serverRef.current = [];
@@ -725,20 +746,19 @@ export function useFugueBody({
     resetRetry();
     setContent(undefined);
     setLoading(true);
-    if (!client || !docId) return;
     void refresh();
   }, [client, docId, refresh, resetRetry]);
 
   // A node restart drops the event stream, so an edit made while it was away
   // arrives on no event; an idle re-read is what closes that window.
+  // Skipped while the tab is hidden: the stream's reconnect re-reads anyway.
   useEffect(() => {
     if (!client || !docId) return;
-    const timer = setInterval(() => {
+    return visibleInterval(() => {
       if (dirtyRef.current || inFlightRef.current) return;
       staleRef.current = true;
       void drainRef.current?.();
     }, RECONCILE_MS);
-    return () => clearInterval(timer);
   }, [client, docId]);
 
   useEffect(
@@ -749,31 +769,49 @@ export function useFugueBody({
     [],
   );
 
-  // Closing the editor inside the debounce window still sends the last edit.
-  useEffect(
-    () => () => {
+  // Closing the editor inside the debounce window still sends the last edit,
+  // and so does leaving the tab.
+  useEffect(() => {
+    const onHidden = () => {
+      if (document.visibilityState !== 'hidden' || !flushTimerRef.current) return;
+      clearTimeout(flushTimerRef.current);
+      flushTimerRef.current = null;
+      unsentSinceRef.current = null;
+      void drain();
+    };
+    document.addEventListener('visibilitychange', onHidden);
+    return () => {
+      document.removeEventListener('visibilitychange', onHidden);
       if (flushTimerRef.current) void drain();
-    },
-    [drain],
-  );
+    };
+  }, [drain]);
 
   const onContentChange = useCallback(
     (_serialized: string) => {
       dirtyRef.current = true;
       heldRef.current = false;
       setStatus('unsaved');
+      // One write per typing burst, and at least one a second while it lasts.
+      const now = Date.now();
+      const since = unsentSinceRef.current ?? now;
+      unsentSinceRef.current = since;
       if (flushTimerRef.current) clearTimeout(flushTimerRef.current);
-      flushTimerRef.current = setTimeout(() => {
-        flushTimerRef.current = null;
-        void drain();
-      }, FLUSH_DEBOUNCE_MS);
+      flushTimerRef.current = setTimeout(
+        () => {
+          flushTimerRef.current = null;
+          unsentSinceRef.current = null;
+          void drain();
+        },
+        Math.max(0, Math.min(FLUSH_DEBOUNCE_MS, since + FLUSH_MAX_WAIT_MS - now)),
+      );
     },
     [drain],
   );
 
   const handleEvent = useCallback(
     (event: SubscriptionEventData) => {
-      if (!isContextEvent(event) || !docId) return;
+      // This tab's own write: its answer already rebased the editor.
+      if (!isContextEvent(event) || !docId || event.own) return;
       let touched = false;
       for (const parsed of parseRichEvents(event.data)) {
         if (parsed.kind === 'TitleChanged' || parsed.doc !== docId) continue;

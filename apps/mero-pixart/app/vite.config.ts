@@ -1,24 +1,20 @@
 import react from "@vitejs/plugin-react-swc";
 import { defineConfig } from "vitest/config";
+import { servedAssetsFallback } from "@calimero-apps/node-served/vite";
+import { installableApp } from "@calimero-apps/install/vite";
 
+// Relative, so the same build runs at / and under the path the cluster serves
+// the bundle's frontend from. `pnpm dev:local mero-pixart` runs this on
+// http://localhost:5173, the origin `merod local` trusts passkeys from.
 export default defineConfig({
-  server: {
-    port: 5176,
-    strictPort: false,
-  },
+  base: "./",
   test: {
     environment: "jsdom",
     globals: true,
-    setupFiles: "./src/test/setup.ts",
+    // First, so it runs before anything imports Testing Library: CI's longer
+    // findBy*/waitFor wait (packages/test-setup).
+    setupFiles: ["@calimero-apps/test-setup", "./src/test/setup.ts"],
     exclude: ["**/node_modules/**", "**/e2e/**"],
-    server: {
-      deps: {
-        // The platform SDK ships extensionless directory imports (e.g.
-        // `export … from "./bridge"`) that Vite resolves but Node's raw ESM
-        // loader rejects. Inline it so vitest transforms it through Vite.
-        inline: [/@calimero-network\/mero-platform/],
-      },
-    },
   },
-  plugins: [react()],
+  plugins: [installableApp({ cacheId: "mero-pixart" }), react(), servedAssetsFallback()],
 });

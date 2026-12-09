@@ -1,6 +1,7 @@
 import React, { FC } from 'react';
 import styles from './error-modal.module.scss';
-import { useAuth } from '../../../hooks/useAuth';
+import { useSessionApi } from '../../../api/sessionContext';
+import { nodeBasename } from '@calimero-apps/node-served';
 
 interface IErrorModalProps {
   message: string;
@@ -13,13 +14,13 @@ const ErrorModal: FC<IErrorModalProps> = ({
   closeError,
   errorType,
 }) => {
-  const { logout } = useAuth();
+  const { api } = useSessionApi();
 
   const handleCloseError = () => {
     if (errorType === 'websocket') {
       closeError();
-      logout();
-      window.location.href = '/';
+      void api.signOut();
+      window.location.href = nodeBasename(new URL(window.location.href), '/');
     } else {
       closeError();
       window.location.reload();

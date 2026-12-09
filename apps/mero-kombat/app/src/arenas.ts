@@ -1,0 +1,158 @@
+import type { AppInfo } from "@calimero-network/mero-js";
+import {
+  appTarget,
+  createInviteStore,
+  INVITE_PARAMS,
+  listAppInfos,
+  targetKey,
+  type AppSource,
+  type ClientRoutes,
+  type InviteStore,
+  type KeyValueStorage,
+  type PendingInvite,
+  type Target,
+} from "@calimero-apps/connect";
+import { nodeBasename } from "@calimero-apps/node-served";
+
+import { APP } from "./session";
+
+/** The link parameter naming the arena an invite opens. */
+const ARENA_PARAM = "arena";
+
+/**
+ * An arena is an app instance: v1's context. Arenas live in an organization
+ * (v1's namespace, the "dojo"), whose members reach every arena in it, so one
+ * invitation lets an opponent into all of them.
+ */
+
+/** The arenas the account reaches: of the dev bundle, or of the package. */
+export async function listArenas(client: ClientRoutes<{ apps: "list" }>, source: AppSource): Promise<AppInfo[]> {
+  const filter = typeof source === "string" ? { bundle: source } : { package: source.package };
+  const apps = await listAppInfos(client, filter);
+  return [...apps].sort((a, b) => a.name.localeCompare(b.name) || a.appId.localeCompare(b.appId));
+}
+
+/**
+ * A new arena named `name` in `org`: one the node just created for it, or a
+ * dojo the account has. `now` is the creator's clock, the arena's `createdAt`.
+ */
+export async function createArena(
+  client: ClientRoutes<{ apps: "create" }>,
+  source: AppSource,
+  name: string,
+  org: string,
+  now: number = Date.now(),
+): Promise<{ appId: string; org: string }> {
+  const appId = (
+    await client.apps.create({
+      name,
+      ...appTarget(source),
+      org,
+      initArgs: { title: name, now: String(Math.floor(now)) },
+    })
+  ).appId;
+  return { appId, org };
+}
+
+/**
+ * Where this frontend's routes live: `/`, or under the node's `/{version}/`.
+ * A version-pinned invite link's route is read relative to it.
+ */
+export const basename = (): string => nodeBasename(new URL(window.location.href), "/");
+
+/**
+ * This app's pending invite (`createInviteStore` in `@calimero-apps/connect`),
+ * with the arena its link names (`&arena=`, kept as `extra.arena`): captured
+ * in `main.tsx` before React mounts, then bound to the cluster, held for the
+ * account that signs in with it and dropped on sign-out by the passkey
+ * session (`usePasskeySession({ invites })`).
+ */
+export const invites: InviteStore = createInviteStore(APP, { keep: [ARENA_PARAM] });
+
+/** The arena a pending invite's link names, opened once it is redeemed. */
+export function invitedArena(invite: PendingInvite | null): string | null {
+  return invite?.extra[ARENA_PARAM] ?? null;
+}
+
+/**
+ * The page an invite link opens: this frontend, naming `arena` to open after
+ * joining and `org`: the token does not say which org it is for until it is
+ * redeemed, so the link carries it for the dialog to tell a member. The
+ * shared dialog adds the token.
+ *
+ * Pinned to the router's basename (the served `/{version}/`) until every
+ * cluster keeps the query on its root redirect (core's served-redirect fix).
+ */
+export function arenaInviteBase(arena: string, org: string): string {
+  const url = new URL(basename(), window.location.origin);
+  url.searchParams.set(INVITE_PARAMS.org, org);
+  url.searchParams.set(ARENA_PARAM, arena);
+  return url.toString();
+}
+
+/** The key this app kept its pending invite under before the shared store: `{ token, arena, org }`. */
+const LEGACY_INVITE = `${APP}:pending-invite`;
+
+/**
+ * Moves an invite stored by an older build of this app into `store`, unless
+ * the store holds one already (a link opened just now wins), and forgets the
+ * old key.
+ */
+export function migrateStoredInvite(
+  store: InviteStore,
+  storage: KeyValueStorage | undefined = globalThis.localStorage,
+): void {
+  if (!storage) return;
+  let raw: string | null;
+  try {
+    raw = storage.getItem(LEGACY_INVITE);
+  } catch {
+    return;
+  }
+  if (raw && !store.pending()) {
+    try {
+      const old = JSON.parse(raw) as { token?: unknown; arena?: unknown; org?: unknown };
+      if (typeof old.token === "string" && old.token) {
+        store.put({
+          token: old.token,
+          org: typeof old.org === "string" && old.org ? old.org : null,
+          team: null,
+          doc: null,
+          route: null,
+          extra: typeof old.arena === "string" && old.arena ? { [ARENA_PARAM]: old.arena } : {},
+        });
+      }
+    } catch {
+      /* not an invite */
+    }
+  }
+  try {
+    storage.removeItem(LEGACY_INVITE);
+  } catch {
+    /* nothing stored */
+  }
+}
+
+/**
+ * The arena to open in `org` (the one an invite joined, or the account was
+ * already in): the arena the link named when the account reaches it, else
+ * `prefer` (the one opened last) when it is in `org`, else the first by name.
+ * `null` when the account reaches none there yet.
+ */
+export function arenaIn(
+  arenas: AppInfo[],
+  org: string | null,
+  named?: string | null,
+  prefer?: string | null,
+): AppInfo | null {
+  const asked = named ? arenas.find((a) => a.appId === named) : undefined;
+  if (asked) return asked;
+  if (!org) return null;
+  const inOrg = arenas.filter((a) => a.org === org);
+  return inOrg.find((a) => a.appId === prefer) ?? inOrg[0] ?? null;
+}
+
+/** The arena last opened on this target by this account, remembered across loads. */
+export function selectionKey(target: Target, accountId: string): string {
+  return `${APP}:arena:${targetKey(target)}:${accountId}`;
+}

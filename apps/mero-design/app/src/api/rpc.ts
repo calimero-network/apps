@@ -1,414 +1,609 @@
-import { RpcError, type SignedGroupOpenInvitation } from "@calimero-network/mero-js";
-import { getApi } from "./client";
+import { passkeyConfirm, AppError, ORG_CAPABILITIES, TrapError, type AppInfo } from "@calimero-network/mero-js";
+import {
+  appInviteTeams,
+  appPeople,
+  appTeamIdIn,
+  appTarget,
+  finishAppOrg,
+  isAppOnly,
+  leaveApp,
+  leaveOrg,
+  listAppInfos,
+  myOrgs,
+  orgInstanceOptions,
+  orgsWithApp,
+  otherOrgs,
+  removeFromApp,
+  removeFromAppTeam,
+  sourcePackage,
+  type AppOrgView,
+  type AppSource,
+  type ClientRoutes,
+  type LeftApp,
+  type OtherOrg,
+} from "@calimero-apps/connect";
+import { setOrgName } from "@calimero-apps/names";
+import { getApi, peekApi } from "./client";
+import { askOrgConsent } from "./consent";
+import { MeroDesignClient, type AppTransport, type Element as WireElement } from "../generated/client";
 import { getCachedBlob, setCachedBlob } from "../utils/blobCache";
-import { fromWire, metaOf, packLabel, toWire } from "../utils/elementMeta";
+import { fromWire, metaOf, packLabel, toWire as elementToWire } from "../utils/elementMeta";
 import { useCanvasStore } from "../store/canvasStore";
 import type { Element } from "../types";
 
+/**
+ * v1 → Calimero 1.0, for this app:
+ *
+ * | v1 | here |
+ * |---|---|
+ * | a team: a namespace of the app | an **organization** (`createOrg`) |
+ * | a board: a subgroup of the team + the context bound to it | an **app instance** in the org (`createApp(name, source, { org })`) |
+ * | the board's name: the context's (and subgroup's) metadata | the instance's `name`, then the contract's own (`updateBoard`) |
+ * | team roles: namespace Admin / Member | org `owner` / `admin` (Admin) and `member` / `guest` (Member) |
+ * | a team invitation: a signed payload in a link | an **org invite** token in `?invite=` (a passkey step-up) |
+ * | your name in the team: namespace member metadata | org **member metadata** `{ name }` |
+ * | joining a board's context, waiting for it to sync | nothing: every member of the org reaches its instances |
+ * | blobs announced to the context | files of the app instance: the contract's `uploadBlob` (a byte-body call) and `blob` (a stream view) |
+ *
+ * The org gets this app's own **app team** (core#4890), through
+ * `@calimero-apps/connect`'s org-app module: a new team's is open (everyone in
+ * the org has the app), boards use team access on it, invites name it, and
+ * the member list is its people. Once an admin keeps the org's apps apart in
+ * Calimero Home (`shared`), an invite gives Hyperfeed Design only, and Remove and
+ * Leave take someone out of Hyperfeed Design, not out of the org (leaving the last
+ * app offers the org too). An org without one (made before app teams, a node
+ * without them, a raw dev bundle) is legacy, as before.
+ */
+
+/** The app's name where an owner or admin is told who may add it, and in invite notes. */
+export const PRODUCT_NAME = "Hyperfeed Design";
+
 // ── Contract calls ───────────────────────────────────────────────────────────
 //
-// Every call goes through the session's `rpc` transport (see `client.tsx`):
-// JSON-RPC `execute` against a node on a node login, a warrant through the
-// relay on an account session. The call sites do not know which — the same
-// `rpcCall(contextId, method, args)` serves both.
-
-/**
- * Fold the client-side element extras into `label` on the way out.
- *
- * Only the two methods that write a label carry them — see
- * `utils/elementMeta.ts`. A label rename looks the element up in the store so a
- * rename never strips its dash style or sticky-ness; a caller that is changing
- * the extras themselves passes the updated element as `__element`, because the
- * store write it just made may not be the one this reads.
- */
-export function packArgs(method: string, args: Record<string, unknown>): Record<string, unknown> {
-  if (method === "add_element" && args.element && typeof args.element === "object") {
-    return { ...args, element: toWire(args.element as Element) };
-  }
-  if (method === "add_elements" && Array.isArray(args.elements)) {
-    return { ...args, elements: (args.elements as Element[]).map(toWire) };
-  }
-  if (method === "update_element_label") {
-    const { __element, ...rest } = args as { __element?: Element } & Record<string, unknown>;
-    const source = __element
-      ?? useCanvasStore.getState().elements.find((e) => e.id === rest.id);
-    const label = (rest.label as string | null | undefined) ?? null;
-    return { ...rest, label: source ? packLabel(label, metaOf(source)) : label };
-  }
-  if (method === "update_element_labels" && Array.isArray(args.labels)) {
-    // Same packing as the single rename, one lookup table for the whole batch.
-    const byId = new Map(useCanvasStore.getState().elements.map((e) => [e.id, e] as const));
-    const labels = (args.labels as { id: string; label?: string | null }[]).map(({ id, label }) => {
-      const source = byId.get(id);
-      const plain = label ?? null;
-      return { id, label: source ? packLabel(plain, metaOf(source)) : plain };
-    });
-    return { ...args, labels };
-  }
-  return args;
-}
-
-/** Unpack every element a read returns — the inverse of `packArgs`. */
-export function unpackResult<T>(method: string, value: T): T {
-  if ((method === "get_elements" || method === "get_elements_by_ids") && Array.isArray(value)) {
-    return value.map((el) => fromWire(el as Element)) as T;
-  }
-  if (method === "get_element" && value && typeof value === "object") {
-    return fromWire(value as unknown as Element) as T;
-  }
-  return value;
-}
-
-/**
- * What a contract method returned, whatever shape the transport handed back.
- *
- * A node's `execute` answers `{ output, logs }` and mero-js returns `output`
- * verbatim: older nodes encode it as a `u8[]` of JSON text, newer ones as the
- * parsed value (string, object, array of objects). The relay answers the
- * parsed `returns`. Handle all of them.
- */
-export function decodeOutput<T>(out: unknown): T {
-  if (out === null || out === undefined) return null as T;
-  if (typeof out === "string") {
-    try { return JSON.parse(out) as T; } catch { return out as T; }
-  }
-  if (Array.isArray(out)) {
-    if (out.length === 0) return null as T;
-    if (typeof out[0] !== "number") return out as T; // already JSON values
-    // Legacy byte-array format
-    const text = new TextDecoder().decode(new Uint8Array(out as number[]));
-    return JSON.parse(text) as T;
-  }
-  if (typeof out === "object") return out as T;
-  // A bare number or boolean is already the value.
-  return out as T;
-}
-
-/**
- * A readable message for a failed contract call: the WASM's own reason when
- * the RPC error carries one, else the RPC-level message.
- */
-function rpcFailure(err: unknown): Error {
-  if (err instanceof RpcError) {
-    const data = err.data;
-    if (typeof data === "string" && data) return new Error(data);
-    if (data && typeof data === "object") {
-      const inner = (data as { data?: unknown; message?: unknown });
-      if (typeof inner.data === "string" && inner.data) return new Error(inner.data);
-      if (typeof inner.message === "string" && inner.message) return new Error(inner.message);
-    }
-    return new Error(err.message || JSON.stringify(data ?? err));
-  }
-  return err instanceof Error ? err : new Error(String(err));
-}
-
-export async function rpcCall<T>(
-  contextId: string,
-  method: string,
-  args: Record<string, unknown>,
-): Promise<T> {
-  const { rpc } = getApi();
-  let out: unknown;
-  try {
-    out = await rpc.execute<unknown>({ contextId, method, argsJson: packArgs(method, args) });
-  } catch (err) {
-    throw rpcFailure(err);
-  }
-  return unpackResult(method, decodeOutput<T>(out));
-}
-
-// ── Admin API ────────────────────────────────────────────────────────────────
+// The board's contract is called through `MeroDesignClient`
+// (`src/generated/client.ts`, which `meroctl app codegen` writes from
+// `logic/res/abi.json`): `design(board).updateElement({ id, strokeWidth,
+// updatedAt: i64(now) })`. Its arguments are the ABI's (camelCase, 64-bit
+// integers as decimal strings, `i64` below). Its answers are v1's shapes
+// unchanged: the element, member, comment and cursor types are plain serde
+// structs, whose 64-bit fields stay JSON numbers, which the contract marks
+// `#[abi(plain)]` so the generated types describe them. Members and cursors
+// read straight into `types/`; an element (whose `data` the app keeps as one
+// loose object) and a comment (whose `replies` the ABI leaves optional, as old
+// rows may lack them) are cast where they are read.
 //
-// Thin, typed wrappers over the session's admin client. They exist so pages
-// and tests have one seam (`../api/rpc`) rather than reaching for the client
-// everywhere, and so the shapes the pages read are normalised in one place.
+// What the wire still needs around the class lives here: the element extras
+// folded into `label` (`wireElement`, `wireLabel`, `wireLabels`, and
+// `readElements` / `readElementsByIds` unfolding them), the whole board read
+// page by page (`readElements`), and a refusal in the contract's own words
+// (`callFailure`).
 
-/** What `admin.getNodeIdentity()` answers with. */
-export interface NodeIdentity {
-  /** The person: 64 hex characters. What member listings name members by. */
-  accountId: string;
-  /** This installation, when the node reports one. */
-  deviceId?: string | null;
-  publicKey?: string;
+/**
+ * A 64-bit integer argument as the contract takes it: a decimal string. A
+ * value that is not a whole number is an error here rather than a `BadArgs`
+ * from the node.
+ */
+export function i64(value: number | bigint | string): string {
+  if (typeof value === "bigint") return value.toString();
+  if (typeof value === "number" && Number.isFinite(value)) return Math.trunc(value).toString();
+  if (typeof value === "string" && /^-?\d+$/.test(value)) return value;
+  throw new Error(`must be an integer, got ${JSON.stringify(value)}`);
+}
+
+/** {@link i64}, keeping "not given" (`null`). */
+export function optI64(value: number | bigint | string | null | undefined): string | null {
+  return value === null || value === undefined ? null : i64(value);
 }
 
 /**
- * Ask the session who it is.
- *
- * core 0.11.0-rc.23 (#3522) deleted `GET /namespaces/:id/identity` and dropped
- * `selfIdentity` from the group member listing — "who am I" was always a
- * node-level question, and one identity is shared across namespaces. Compare
- * `accountId` against a member's `identity`, which rc.23 also made an account.
- * On an account session the account admin answers with the account itself.
+ * An element as the contract stores it: the client-side extras folded into
+ * `label`. The app's `Element` is looser than the contract's (its `data` is
+ * one object with every kind's fields optional), so this is where it becomes
+ * the generated type.
  */
-export async function getNodeIdentity(): Promise<NodeIdentity> {
-  const me = await getApi().admin.getNodeIdentity();
-  return { accountId: me.accountId ?? "", deviceId: me.deviceId, publicKey: me.publicKey };
-}
-
-export interface NamespaceEntry {
-  namespaceId: string;
-  name?: string;
-}
-
-function httpStatus(err: unknown): number | undefined {
-  const s = (err as { status?: unknown } | null)?.status;
-  return typeof s === "number" ? s : undefined;
+export function wireElement(element: Element): WireElement {
+  return elementToWire(element) as WireElement;
 }
 
 /**
- * This app's namespaces. Scoped to the application so only Mero Design's
- * teams come back (instead of every namespace the session can see). Falls
- * back to the unscoped listing on older nodes that lack the scoped route
- * (404/405).
+ * A label as `updateElementLabel` takes it: with the element's extras folded
+ * in, so a rename never strips its dash style or sticky-ness. The element is
+ * looked up in the store; a caller that is changing the extras themselves
+ * passes the updated element, because the store write it just made may not be
+ * the one this reads.
  */
-export async function listNamespaces(applicationId?: string): Promise<NamespaceEntry[]> {
-  const { admin } = getApi();
-  let raw: unknown;
-  if (applicationId) {
-    try {
-      raw = await admin.listNamespacesForApplication(applicationId);
-    } catch (err) {
-      const status = httpStatus(err);
-      if (status !== 404 && status !== 405) throw err;
-      raw = await admin.listNamespaces();
-    }
-  } else {
-    raw = await admin.listNamespaces();
-  }
-  const list = Array.isArray(raw)
-    ? raw
-    : ((raw as { namespaces?: unknown[]; data?: unknown[] } | null)?.namespaces
-        ?? (raw as { data?: unknown[] } | null)?.data
-        ?? []);
-  return (list as Record<string, unknown>[])
-    .map((n) => ({
-      namespaceId: String(n.namespaceId ?? n.groupId ?? n.id ?? ""),
-      name: (typeof n.name === "string" ? n.name : typeof n.alias === "string" ? n.alias : "") || undefined,
-    }))
-    .filter((n) => n.namespaceId);
+export function wireLabel(id: string, label: string | null | undefined, element?: Element): string | null {
+  const source = element ?? useCanvasStore.getState().elements.find((e) => e.id === id);
+  const plain = label ?? null;
+  return source ? packLabel(plain, metaOf(source)) : plain;
 }
 
-export interface CreatedNamespace {
-  namespaceId: string;
-  /**
-   * An account founds through the relay and asks the cloud to host the new
-   * team (HA). When the cloud declined — typically the account is not linked
-   * to a cloud user yet — `haError` says why, and invitations minted for the
-   * team will not be claimable until that is fixed. A node never sets these.
-   */
-  haEnabled?: boolean;
-  haError?: string;
-}
-
-/**
- * Found a team. The body is EXACTLY `applicationId` + `name`:
- * `CreateNamespaceApiRequest` is `deny_unknown_fields`, so an extra key is a
- * 400 for the whole create.
- */
-export async function createNamespace(applicationId: string, name: string): Promise<CreatedNamespace> {
-  const data = await getApi().admin.createNamespace({ applicationId, name });
-  const extra = data as { haEnabled?: boolean; haError?: string };
-  return {
-    namespaceId: data.namespaceId ?? "",
-    ...(extra.haEnabled !== undefined ? { haEnabled: extra.haEnabled } : {}),
-    ...(extra.haError ? { haError: extra.haError } : {}),
-  };
-}
-
-/** Node-only: an account cannot delete a namespace. Callers hide the control. */
-export async function deleteNamespace(namespaceId: string): Promise<void> {
-  await getApi().admin.deleteNamespace(namespaceId);
-}
-
-/**
- * Mint an invitation to a team. Returned as the raw response object so the
- * token the inviter shares is exactly what the node (or the account) signed;
- * the joiner's parser reads `invitation` out of it.
- */
-export async function createNamespaceInvitation(namespaceId: string): Promise<Record<string, unknown>> {
-  const data = await getApi().admin.createNamespaceInvitation(namespaceId);
-  return (data ?? {}) as unknown as Record<string, unknown>;
-}
-
-/** Redeem an invitation. `invitation` is the signed struct, not the whole token. */
-export async function joinNamespace(namespaceId: string, invitation: unknown): Promise<void> {
-  await getApi().admin.joinNamespace(namespaceId, {
-    invitation: invitation as SignedGroupOpenInvitation,
+/** Labels as `updateElementLabels` takes them: {@link wireLabel} for each, one store lookup. */
+export function wireLabels(labels: readonly { id: string; label?: string | null }[]): { id: string; label: string | null }[] {
+  const byId = new Map(useCanvasStore.getState().elements.map((e) => [e.id, e] as const));
+  return labels.map(({ id, label }) => {
+    const source = byId.get(id);
+    const plain = label ?? null;
+    return { id, label: source ? packLabel(plain, metaOf(source)) : plain };
   });
 }
 
-export interface SubgroupInfo {
-  groupId: string;
-  name?: string;
+/**
+ * A readable error for a failed request: the contract's own message
+ * (`422 APP_ERROR { code, fields: { message } }`) when it gave one.
+ */
+export function callFailure(err: unknown): Error {
+  if (err instanceof AppError) {
+    const message = err.fields?.message;
+    if (typeof message === "string" && message) return new Error(message);
+    return new Error(err.appCode || err.message);
+  }
+  if (err instanceof TrapError) return new Error(`The board refused the change (${err.kind || "trap"}).`);
+  return err instanceof Error ? err : new Error(String(err));
 }
 
-/** The subgroups of a team — one per project. */
-export async function listSubgroups(groupId: string): Promise<SubgroupInfo[]> {
-  const raw: unknown = await getApi().admin.listSubgroups(groupId);
-  const list = Array.isArray(raw)
-    ? raw
-    : ((raw as { subgroups?: unknown[]; data?: unknown[] } | null)?.subgroups
-        ?? (raw as { data?: unknown[] } | null)?.data
-        ?? []);
-  return (list as Record<string, unknown>[])
-    .map((s) => ({
-      groupId: String(s.groupId ?? s.group_id ?? s.id ?? ""),
-      name: (typeof s.name === "string" ? s.name : typeof s.alias === "string" ? s.alias : "") || undefined,
-    }))
-    .filter((s) => s.groupId);
-}
-
-export interface GroupContextInfo {
-  contextId: string;
-  name?: string;
-}
-
-/** The contexts in a group — a project's board lives in its subgroup. */
-export async function listGroupContexts(groupId: string): Promise<GroupContextInfo[]> {
-  const raw: unknown = await getApi().admin.listGroupContexts(groupId);
-  const list = Array.isArray(raw)
-    ? raw
-    : ((raw as { contexts?: unknown[]; items?: unknown[]; data?: unknown[] } | null)?.contexts
-        ?? (raw as { items?: unknown[] } | null)?.items
-        ?? (raw as { data?: unknown[] } | null)?.data
-        ?? []);
-  return (list as Record<string, unknown>[])
-    .map((c) => ({
-      contextId: String(c.contextId ?? c.context_id ?? c.id ?? ""),
-      name: (typeof c.name === "string" ? c.name : typeof c.alias === "string" ? c.alias : "") || undefined,
-    }))
-    .filter((c) => c.contextId);
+/** Rethrows a failed request as {@link callFailure}. */
+function rethrow(err: unknown): never {
+  throw callFailure(err);
 }
 
 /**
- * A project's subgroup. `CreateGroupInNamespaceBody` accepts `groupName` and
- * `visibility`, nothing else, and is `deny_unknown_fields`.
+ * The session's client, read when a request is made (most of this app's calls
+ * are fired from plain functions: fabric handlers, the batch helpers, the
+ * project importer), with every failure as {@link callFailure}.
  */
-export async function createSubgroup(namespaceId: string, groupName: string): Promise<string> {
-  // Born Open, not flipped to it: created Restricted, core admits the TEE with
-  // an op sealed under the subgroup's own key, and the later Open flip cites
-  // it - a namespace member outside the subgroup can read the flip but never
-  // that ancestry, so their node stops applying the namespace's governance.
-  const data = await getApi().admin.createGroupInNamespace(namespaceId, { groupName, visibility: "open" });
-  const raw = data as unknown as { groupId?: string; group_id?: string; id?: string };
-  return raw.groupId ?? raw.group_id ?? raw.id ?? "";
+const transport: AppTransport = {
+  apps: {
+    call: async (args, options) => getApi().client.apps.call(args, options).catch(rethrow),
+    view: async (args, options) => getApi().client.apps.view(args, options).catch(rethrow),
+  },
+  events: (app, from, signal) => getApi().client.events(app, from, signal),
+};
+
+/** The contract of the board `app` (an app instance id), through the signed-in client. */
+export function design(app: string): MeroDesignClient {
+  return new MeroDesignClient(transport, app, { after: () => peekApi()?.after() });
 }
 
-export async function setSubgroupVisibility(groupId: string, subgroupVisibility: "open" | "restricted"): Promise<void> {
-  await getApi().admin.setSubgroupVisibility(groupId, { subgroupVisibility });
+/** Pages `getElementsPage` reads at a time when the whole board is wanted. */
+const ELEMENT_PAGE = 1000;
+
+/**
+ * Every element on the board in paint order, unpacked. The contract answers
+ * `getElements` with at most a page (1,000), so the board is read page by page
+ * through `getElementsPage`, as v1's single read returned it whole.
+ */
+export async function readElements(board: MeroDesignClient): Promise<Element[]> {
+  const out: Element[] = [];
+  let cursor: string | null = null;
+  for (;;) {
+    const page = (await board.getElementsPage({ cursor, limit: ELEMENT_PAGE })) as {
+      items?: Element[];
+      nextCursor?: string | null;
+    };
+    out.push(...(page.items ?? []).map(fromWire));
+    if (!page.nextCursor) return out;
+    cursor = page.nextCursor;
+  }
+}
+
+/** The current copy of each id that still exists, unpacked; `null` when the contract answered none. */
+export async function readElementsByIds(board: MeroDesignClient, ids: string[]): Promise<Element[] | null> {
+  const got = (await board.getElementsByIds({ ids })) as Element[] | null;
+  return Array.isArray(got) ? got.map(fromWire) : got;
+}
+
+// ── Who am I ─────────────────────────────────────────────────────────────────
+
+export interface NodeIdentity {
+  /** The signed-in account. What members, authors and owners are named by. */
+  accountId: string;
+}
+
+/** The signed-in account (v1 asked the node; the session already knows). */
+export async function getNodeIdentity(): Promise<NodeIdentity> {
+  return { accountId: getApi().accountId };
+}
+
+// ── Teams: organizations ─────────────────────────────────────────────────────
+
+export interface TeamEntry {
+  /** The org id. */
+  namespaceId: string;
+  name?: string;
+  /** `owner` | `admin` | `member` | `guest`. */
+  role: string;
 }
 
 /**
- * A project's board. `CreateContextRequest` is `deny_unknown_fields` and
- * accepts only applicationId / serviceName / contextSeed / initializationParams
- * / groupId / identitySecret / name.
+ * The teams: the orgs this account is in that hold a board or were made for
+ * Hyperfeed Design. An org made for another app (a Hyperfeed Blocks world) is not one,
+ * and is never entered on its own: it is offered under "Connect to an
+ * existing organization" ({@link listOtherTeams}).
  */
-export async function createContext(input: {
-  applicationId: string;
-  groupId: string;
+export async function listTeams(): Promise<TeamEntry[]> {
+  const { client, source, after } = getApi();
+  try {
+    const orgs = await orgsWithApp(client, source, { marked: true });
+    return orgs.map((o) => ({ namespaceId: o.orgId, name: o.name || undefined, role: o.role }));
+  } finally {
+    after();
+  }
+}
+
+/** The account's other orgs, where boards may be added, with what each holds. */
+export async function listOtherTeams(): Promise<OtherOrg[]> {
+  const { client, source, after } = getApi();
+  try {
+    return await otherOrgs(client, source);
+  } finally {
+    after();
+  }
+}
+
+/** The board created in an org the account connects to Hyperfeed Design. */
+export const CONNECTED_BOARD_NAME = "Untitled board";
+
+/** The caller's role in `org` (any org it is in), or null when not in it. */
+export async function myTeamRole(org: string): Promise<string | null> {
+  const { client, after } = getApi();
+  try {
+    return (await myOrgs(client)).find((o) => o.orgId === org)?.role ?? null;
+  } finally {
+    after();
+  }
+}
+
+/** An org owner or admin: may delete the team and manage its members. */
+export const isTeamAdminRole = (role: string | null | undefined): boolean => role === "owner" || role === "admin";
+
+/**
+ * What a member may do unless an admin sets otherwise, as v1 set it on a new
+ * namespace: create boards and invite people (and join open teams, the node's
+ * own default).
+ */
+export const MEMBER_DEFAULTS =
+  ORG_CAPABILITIES.CREATE_APP | ORG_CAPABILITIES.INVITE_MEMBERS | ORG_CAPABILITIES.JOIN_OPEN_TEAMS;
+
+export interface CreatedTeam {
+  namespaceId: string;
+  /** The team exists, but members may not create boards or invite (the step-up was refused). */
+  warning?: string;
+}
+
+/**
+ * What follows a team the node approved: its mark, member defaults (a passkey
+ * step-up, skipped on a session bound to the app; refused, only its owner and
+ * admins can then create boards and invite) and this app's own team, open.
+ */
+export async function finishTeam(org: string): Promise<CreatedTeam> {
+  const { client, source, passkey, after } = getApi();
+  try {
+    const made = await finishAppOrg(client, org, source, passkey, { capabilities: MEMBER_DEFAULTS });
+    if (!made.capabilitiesError) return { namespaceId: made.orgId };
+    return {
+      namespaceId: made.orgId,
+      warning: "The team was created, but people you invite will not be able to create boards or invite others.",
+    };
+  } finally {
+    after();
+  }
+}
+
+/**
+ * Deletes the org and every board in it, for everyone. Its owner only; a
+ * passkey step-up, on the node's consent page from the app's frontend.
+ */
+export async function deleteTeam(org: string): Promise<void> {
+  if (await askOrgConsent({ kind: "deleteOrg", org })) return;
+  const { client, passkey, after } = getApi();
+  try {
+    await client.orgs.delete({ org }, { confirm: passkeyConfirm(passkey()) });
+  } finally {
+    after();
+  }
+}
+
+/** How `org` keeps Hyperfeed Design's people: apart (`shared`), on its app team, or org-wide (legacy). */
+async function teamKind(org: string): Promise<"apart" | "appTeam" | "org"> {
+  const team = await readTeam(org).catch(() => null);
+  if (!team) return "org";
+  if (team.appOnly) return "apart";
+  return team.appTeam ? "appTeam" : "org";
+}
+
+/**
+ * Leave a team (a passkey step-up). In an org that keeps its apps apart that
+ * is Hyperfeed Design only, with `lastApp` set when it was your last app there
+ * (offer {@link leaveTeamOrg}). Where Hyperfeed Design has its app team, off that
+ * team, and `lastApp` offers the organization too. A legacy org: the
+ * organization, on the node's consent page from the app's frontend.
+ */
+export async function leaveTeam(org: string): Promise<LeftApp> {
+  const kind = await teamKind(org);
+  const { client, source, passkey, accountId, after } = getApi();
+  try {
+    if (kind === "appTeam") {
+      await removeFromAppTeam(client, org, source, accountId, passkey);
+      return { left: "app", lastApp: true };
+    }
+    if (kind === "org" && (await askOrgConsent({ kind: "leaveOrg", org }))) return { left: "org", lastApp: false };
+    return await leaveApp(client, org, source, passkey, { self: accountId });
+  } finally {
+    after();
+  }
+}
+
+/** Leave the organization altogether, every app in it. A passkey step-up, on the node's consent page from the app's frontend. */
+export async function leaveTeamOrg(org: string): Promise<void> {
+  if (await askOrgConsent({ kind: "leaveOrg", org })) return;
+  const { client, passkey, accountId, after } = getApi();
+  try {
+    await leaveOrg(client, org, passkey, accountId);
+  } finally {
+    after();
+  }
+}
+
+/**
+ * The app team an invitation into `org` names (`appInviteTeams`), for the
+ * shared invite dialog: it gives Hyperfeed Design only in an org that keeps its apps
+ * apart. Org-wide (no team) in a legacy org.
+ */
+export async function teamInviteTeams(org: string): Promise<{ teams: string[]; appOnly: boolean }> {
+  const { client, source, after } = getApi();
+  try {
+    return await appInviteTeams(client, org, source);
+  } finally {
+    after();
+  }
+}
+
+// ── Members of a team ────────────────────────────────────────────────────────
+
+/** The parts of `GET /orgs/{org}` the screens read. */
+export interface TeamRecord {
   name: string;
-  initializationParams: number[];
-}): Promise<string> {
-  const data = await getApi().admin.createContext(input);
-  const raw = data as unknown as { contextId?: string; id?: string };
-  return raw.contextId ?? raw.id ?? "";
+  /** account -> `owner` | `admin` | `member` | `guest`. */
+  roles: Map<string, string>;
+  /** account -> the name they set for the team, where one is set. */
+  names: Map<string, string>;
+  /** Who has Hyperfeed Design in the team, in org order: its app team, else the org (no guest once it has app teams). */
+  people: string[];
+  /** The org keeps its apps apart and Hyperfeed Design has its team: invites, Remove and Leave are its only. */
+  appOnly: boolean;
+  /** Hyperfeed Design's app team in the org, when it has one. */
+  appTeam: string | null;
 }
 
-/** Node-only: an account cannot delete a context. Callers hide the control. */
-export async function deleteContext(contextId: string): Promise<void> {
-  await getApi().admin.deleteContext(contextId);
+export async function readTeam(org: string): Promise<TeamRecord> {
+  const { client, source, after } = getApi();
+  try {
+    const o = (await client.orgs.get({ org })) as Record<string, unknown>;
+    const pkg = sourcePackage(source);
+    const members = (o.members ?? {}) as Record<string, string>;
+    const meta = (o.memberMetadata ?? {}) as Record<string, unknown>;
+    const names = new Map<string, string>();
+    for (const [account, value] of Object.entries(meta)) {
+      const name = (value as { name?: unknown } | null)?.name;
+      if (typeof name === "string" && name.trim()) names.set(account, name.trim());
+    }
+    return {
+      name: typeof o.name === "string" ? o.name : "",
+      roles: new Map(Object.entries(members)),
+      names,
+      people: appPeople(o as AppOrgView, pkg),
+      appOnly: isAppOnly(o as AppOrgView, pkg),
+      appTeam: appTeamIdIn(o as AppOrgView, pkg),
+    };
+  } finally {
+    after();
+  }
 }
 
 /**
- * Join a context this session is entitled to but hasn't joined yet (e.g. a
- * project created on a peer after we joined the team). Idempotent.
+ * Publishes the name `account` goes by across the team (org member metadata),
+ * keeping the rest of its member record, and remembers it to offer when the
+ * next team asks.
  */
-export async function joinContext(contextId: string): Promise<{ memberPublicKey?: string }> {
-  const data = await getApi().admin.joinContext(contextId);
-  return { memberPublicKey: data?.memberPublicKey };
-}
-
-/** The identities this session holds in a context — its member key(s). */
-export async function getContextIdentitiesOwned(contextId: string): Promise<string[]> {
-  const res: unknown = await getApi().admin.getContextIdentitiesOwned(contextId);
-  if (Array.isArray(res)) return res.filter((x): x is string => typeof x === "string");
-  const obj = res as { identities?: unknown[]; items?: unknown[] } | null;
-  const list = obj?.identities ?? obj?.items ?? [];
-  return (Array.isArray(list) ? list : []).filter((x): x is string => typeof x === "string");
+export async function setTeamName(org: string, account: string, name: string): Promise<void> {
+  const { client, after } = getApi();
+  try {
+    await setOrgName(client, org, account, name);
+  } finally {
+    after();
+  }
 }
 
 export interface GroupMemberInfo {
   identity: string;
+  /** `Admin` (the org's owner or an admin) or `Member` (a member or a guest). */
   role: string;
+  /** The org's owner: never demoted or removed from here. */
+  owner?: boolean;
   name?: string;
 }
 
-/**
- * A TEE fleet node admitted by hardware attestation (core's
- * `GroupMemberRole::ReadOnlyTee` / `RelayTee`). It is infrastructure, not a
- * person: never listed as a member, shown as "TEE enabled" instead.
- */
-export const isTeeRole = (role: string | undefined): boolean =>
-  role === "ReadOnlyTee" || role === "RelayTee";
-
-export async function listGroupMembers(
-  groupId: string,
-): Promise<{ members: GroupMemberInfo[]; teeMembers: GroupMemberInfo[] }> {
-  const raw: unknown = await getApi().admin.listGroupMembers(groupId);
-  const list = Array.isArray(raw)
-    ? raw
-    : ((raw as { members?: unknown[]; data?: unknown[] } | null)?.members
-        ?? (raw as { data?: unknown[] } | null)?.data
-        ?? []);
-  const all = (list as Record<string, unknown>[])
-    .map((m) => ({
-      identity: String(m.identity ?? m.memberId ?? m.id ?? ""),
-      role: typeof m.role === "string" ? m.role : "Member",
-      name: (typeof m.name === "string" ? m.name.trim() : "") || undefined,
-    }))
-    .filter((m) => m.identity);
-  // TEE nodes are member rows on the node (the namespace and every Born Open
-  // subgroup admit them), but kept out of `members` so no list, count or role
-  // control ever shows one as a person.
-  return {
-    members: all.filter((m) => !isTeeRole(m.role)),
-    teeMembers: all.filter((m) => isTeeRole(m.role)),
-  };
+/** The team's members (who has Hyperfeed Design in it), by account, with the screen's two roles. */
+export async function listGroupMembers(org: string): Promise<{ members: GroupMemberInfo[]; appOnly: boolean }> {
+  const team = await readTeam(org);
+  const members = team.people.map((identity) => [identity, team.roles.get(identity) ?? "member"] as const).map(([identity, role]) => ({
+    identity,
+    role: isTeamAdminRole(role) ? "Admin" : "Member",
+    ...(role === "owner" ? { owner: true } : {}),
+    ...(team.names.get(identity) ? { name: team.names.get(identity) } : {}),
+  }));
+  return { members, appOnly: team.appOnly };
 }
 
-export async function updateMemberRole(groupId: string, identity: string, role: string): Promise<void> {
-  await getApi().admin.updateMemberRole(groupId, identity, { role });
+/**
+ * Promote to admin or demote to member: an organization role. A passkey
+ * step-up, on the node's consent page from the app's frontend.
+ */
+export async function updateMemberRole(org: string, account: string, role: "Admin" | "Member"): Promise<void> {
+  const orgRole = role === "Admin" ? "admin" : "member";
+  if (await askOrgConsent({ kind: "setMemberRole", org, account, role: orgRole })) return;
+  const { client, passkey, after } = getApi();
+  try {
+    await client.orgs.setMember({ org, account, role: orgRole }, { confirm: passkeyConfirm(passkey()) });
+  } finally {
+    after();
+  }
+}
+
+/**
+ * Take someone out of the team (a passkey step-up): out of Hyperfeed Design only
+ * wherever it has its app team (in an org that keeps its apps apart, through
+ * `removeFromApp`), never out of the org. A legacy org: out of the
+ * organization, on the node's consent page from the app's frontend.
+ */
+export async function removeTeamMember(org: string, account: string): Promise<"app" | "org"> {
+  const kind = await teamKind(org);
+  const { client, source, passkey, after } = getApi();
+  try {
+    if (kind === "appTeam") {
+      await removeFromAppTeam(client, org, source, account, passkey);
+      return "app";
+    }
+    if (kind === "org" && (await askOrgConsent({ kind: "removeMember", org, account }))) return "org";
+    return await removeFromApp(client, org, source, account, passkey);
+  } finally {
+    after();
+  }
+}
+
+// ── Boards: app instances ────────────────────────────────────────────────────
+
+export interface BoardEntry {
+  /** The app instance id. Called `contextId` across the screens, as in v1. */
+  contextId: string;
+  /** The team (org) it belongs to. */
+  groupId: string;
+  name: string;
+  /** Who created the instance: it (or a team admin) may delete it. */
+  owner: string;
+}
+
+/** The instances of this app (the dev bundle, or the package) the account reaches. */
+export async function listInstances(client: ClientRoutes<{ apps: "list" }>, source: AppSource): Promise<AppInfo[]> {
+  const filter = typeof source === "string" ? { bundle: source } : { package: source.package };
+  return listAppInfos(client, filter);
+}
+
+/** A team's boards, by name. */
+export async function listBoards(org: string): Promise<BoardEntry[]> {
+  const { client, source, after } = getApi();
+  try {
+    return (await listInstances(client, source))
+      .filter((a) => a.org === org)
+      .map((a) => ({ contextId: a.appId, groupId: org, name: a.name, owner: a.owner }))
+      .sort((a, b) => a.name.localeCompare(b.name) || a.contextId.localeCompare(b.contextId));
+  } finally {
+    after();
+  }
+}
+
+/** Which team a board is in, among the boards this account reaches; null when none. */
+export async function teamOfBoard(app: string): Promise<string | null> {
+  const { client, source, after } = getApi();
+  try {
+    return (await listInstances(client, source)).find((a) => a.appId === app)?.org ?? null;
+  } finally {
+    after();
+  }
+}
+
+/**
+ * A new board in the team: an app instance in the org, named on the contract
+ * too (v1's `init` took the name; the component's takes nothing). Answers its id.
+ */
+export async function createBoard(org: string, name: string): Promise<string> {
+  const { client, source, passkey, after } = getApi();
+  let app: string;
+  try {
+    // On this app's team (made first, by an owner or admin, in an org whose
+    // other apps have teams), or organization access in a legacy org.
+    app = (
+      await client.apps.create({
+        name,
+        ...appTarget(source),
+        ...(await orgInstanceOptions(client, org, source, passkey, PRODUCT_NAME)),
+      })
+    ).appId;
+  } finally {
+    after();
+  }
+  // Best-effort: the instance's own name is what the list shows until then.
+  await design(app).updateBoard({ name, description: "" }).catch(() => {});
+  return app;
+}
+
+/** Deletes the board for everyone (its creator, or a team admin). */
+export async function deleteBoard(app: string): Promise<void> {
+  const { client, after } = getApi();
+  try {
+    await client.apps.delete({ app });
+  } finally {
+    after();
+  }
+}
+
+/** Renames the board for everyone: the contract's name, which every reader prefers. Its owner only. */
+export async function renameBoard(app: string, name: string): Promise<void> {
+  await design(app).updateBoard({ name, description: null });
+}
+
+/** The board's current name on the contract, or "" until its owner set one. */
+export async function boardName(app: string): Promise<string> {
+  const board = await (design(app).getBoard() as Promise<{ name?: string }>);
+  return board?.name?.trim() ?? "";
 }
 
 // ── Blobs ────────────────────────────────────────────────────────────────────
 //
-// `contextId` is REQUIRED on both calls. On a node it makes the upload announce
-// the blob to the context's peers at once, and the read do P2P discovery for
-// a blob a peer holds and we do not (without it the node only checks local
-// storage and 404s — exactly the receiver-side error for peer-uploaded
-// images). On a relay the account's blob requests are refused outright
-// without one.
+// An image or SVG is a file of the board's app instance: sent as the byte body
+// of the contract's `uploadBlob` (editors only), read back by any member who
+// reaches the board through its `blob` stream view. The element stores the
+// file's hex id.
 
-export async function uploadBlob(data: ArrayBuffer | Uint8Array, contextId: string): Promise<{ blobId: string }> {
-  if (!contextId) throw new Error("uploadBlob needs the board's context id");
-  const res = await getApi().admin.uploadBlob({ data, contextId });
-  return { blobId: res?.blobId ?? "" };
+export async function uploadBlob(data: ArrayBuffer | Uint8Array, app: string): Promise<{ blobId: string }> {
+  if (!app) throw new Error("uploadBlob needs the board's id");
+  const { client, after } = getApi();
+  try {
+    const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
+    const { result } = await client.callWithBody(app, "uploadBlob", {}, bytes).catch(rethrow);
+    return { blobId: typeof result === "string" ? result : "" };
+  } finally {
+    after();
+  }
 }
 
-export async function getBlob(blobId: string, contextId: string): Promise<ArrayBuffer> {
+export async function getBlob(blobId: string, app: string): Promise<ArrayBuffer> {
   const cached = await getCachedBlob(blobId);
   if (cached) return cached;
-  if (!contextId) throw new Error("getBlob needs the board's context id");
-
-  // Core's blob discovery sweep runs to a 30 s deadline before the transfer
-  // starts (probe-based discovery, rc.39 / core#3831); mero-js's read budget
-  // is sized for that, so no extra client-side timeout here.
-  const t0 = performance.now();
-  const buf = await getApi().admin.getBlob(blobId, { contextId });
-  const ms = Math.round(performance.now() - t0);
-  const kb = Math.round(buf.byteLength / 1024);
-  if (ms > 500) console.warn(`[MeroDesign] slow blob fetch: ${blobId.slice(0, 8)}… ${kb} KB in ${ms}ms`);
-  setCachedBlob(blobId, buf); // fire-and-forget, non-blocking
-  return buf;
+  if (!app) throw new Error("getBlob needs the board's id");
+  const { client, after } = getApi();
+  try {
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    try {
+      for await (const chunk of client.viewStream(app, "blob", { id: blobId })) {
+        chunks.push(chunk);
+        size += chunk.byteLength;
+      }
+    } catch (err) {
+      rethrow(err);
+    }
+    const out = new Uint8Array(size);
+    let at = 0;
+    for (const chunk of chunks) {
+      out.set(chunk, at);
+      at += chunk.byteLength;
+    }
+    const buf = out.buffer;
+    setCachedBlob(blobId, buf); // fire-and-forget, non-blocking
+    return buf;
+  } finally {
+    after();
+  }
 }

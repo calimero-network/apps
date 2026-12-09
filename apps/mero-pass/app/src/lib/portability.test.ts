@@ -13,7 +13,7 @@ import {
   needsPassphrase,
   openShareFragment,
 } from './shareLink';
-import type { Secret } from './vaultSession';
+import type { Secret } from '@calimero-network/mero-pass';
 
 function secret(
   id: string,

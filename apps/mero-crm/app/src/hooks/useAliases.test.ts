@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildAliasMap, resolveFromMap } from './useAliases';
+import { buildAliasMap, makeAliases, ownerLabel, resolveFromMap } from './useAliases';
 
 describe('buildAliasMap', () => {
   it('maps identity value -> alias name', () => {
@@ -43,5 +43,40 @@ describe('resolveFromMap (the actual resolve() logic)', () => {
     // Simulates what refresh() does: re-fetch, rebuild the map, swap it in.
     map = buildAliasMap([{ name: 'alice', value: 'pk-1' }]);
     expect(resolveFromMap(map, 'pk-1')).toBe('alice');
+  });
+});
+
+// One spelling on Calimero 1.0: the org's member list and the contract's
+// `createdBy`/`author` (`env::caller()`) name the same account id.
+describe('account ids', () => {
+  it('names an author from the member name keyed by the same account id', () => {
+    const aliases = makeAliases(buildAliasMap([{ name: 'Sandi', value: 'acct-1' }]), async () => {}, async () => {}, false, true);
+    expect(aliases.hasAlias('acct-1')).toBe(true);
+    expect(aliases.resolve('acct-1')).toBe('Sandi');
+    expect(aliases.hasAlias('acct-2')).toBe(false);
+  });
+});
+
+describe('ownerLabel (deal and activity owners)', () => {
+  const ACCT = '5926f2d2a4940fa2a62edd2cd7d833897c2c1596c697ea674dd0f49b89d11334';
+  const OTHER = '1111111111111111111111111111111111111111111111111111111111111111';
+  const map = buildAliasMap([{ name: 'Sandi', value: ACCT }]);
+  const resolve = (k: string) => resolveFromMap(map, k);
+
+  it('names a stored account at display time', () => {
+    expect(ownerLabel(ACCT, resolve, [ACCT])).toBe('Sandi');
+  });
+
+  it('falls back to a short id for a member with no name', () => {
+    expect(ownerLabel(OTHER, resolve, [OTHER])).toBe('1111…1111');
+  });
+
+  it('resolves a truncated key back to its member', () => {
+    expect(ownerLabel('5926…1334', resolve, [OTHER, ACCT])).toBe('Sandi');
+  });
+
+  it('shows a free-text owner as-is, and nothing for no owner', () => {
+    expect(ownerLabel('Ana', resolve, [ACCT])).toBe('Ana');
+    expect(ownerLabel(null, resolve, [ACCT])).toBe('');
   });
 });

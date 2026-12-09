@@ -1,11 +1,14 @@
 import { Routes, Route, Navigate } from "react-router-dom";
-import { useMero } from "@calimero-network/mero-react";
+import { NATIVE_APPROVE_CALLBACK, finishNative, useCalimero as useMero } from "./api/calimero";
+import { pendingNativeApproval, pendingNativeSignIn } from "@calimero-apps/passkey/native";
+import { NativeApproval } from "@calimero-apps/passkey";
 import { useEffect, useState, lazy, Suspense } from "react";
 import { LoadingSpinner } from "./components/LoadingSpinner";
 import { isNamespaceReady } from "./utils/session";
-import { hasLiveSession } from "./utils/authTokens";
 import { ToastProvider, useToast } from "./contexts/ToastContext";
 import { ToastManager } from "./components/common/ToastManager";
+import InvitationPrompt from "./components/popups/InvitationPrompt";
+import ChatWorkspaceCreator from "./components/popups/ChatWorkspaceCreator";
 
 const Login = lazy(() => import("./pages/Login"));
 // `/docs` and `/preview` are the shared landing template's other two pages.
@@ -39,57 +42,74 @@ function App() {
   // the background overnight — is normal use, not a reason to destroy someone's
   // session. Staying signed in costs nothing extra in exposure either, since the
   // refresh token sits in the same localStorage the access token already does.
-  // Token lifetime is handled underneath us: core's access tokens last an hour,
-  // and mero-js silently refreshes them on the first 401.
+  // Token lifetime is handled underneath us: mero-js swaps the single-use
+  // refresh token on a 401, and the stored session is kept current after it.
 
-  // canEnterApp requires both a valid auth session AND explicit namespace selection
-  // in this browser session (sessionStorage flag). This prevents the app from
-  // jumping straight to Home after a fresh login using stale localStorage values.
-  //
-  // `isAuthenticated` is reactive from mero-react but lags `false` for a beat
-  // right after a fresh connect (its `/auth/validate` can cold-start 503). The
-  // client-side navigate that workspace entry does would then bounce back to the
-  // picker (fixed only by a manual reload). Treat a stored, non-expired token as
-  // a valid session so entry doesn't flap — namespace selection is still required.
-  const canEnterApp = (isAuthenticated || hasLiveSession()) && isNamespaceReady();
+  // canEnterApp requires both a valid auth session AND a workspace the user
+  // entered (`isNamespaceReady`: the id last entered, still the current group).
+  // It survives reloads so a returning user lands back in their workspace, but
+  // logout and a fresh Connect clear it, so a fresh login still picks one
+  // rather than jumping straight to Home on stale localStorage values.
+  const canEnterApp = isAuthenticated && isNamespaceReady();
 
-  if (isLoading && !providerTimedOut) {
-    return <LoadingSpinner />;
-  }
+  const loading = isLoading && !providerTimedOut;
+
+  // Opened by the native app to sign in: once signed in, hand the session back.
+  const native = isAuthenticated && pendingNativeSignIn() !== null;
+  useEffect(() => {
+    if (native) void finishNative();
+  }, [native]);
+  if (native) return <LoadingSpinner />;
+  // Opened by the native app to approve a change (an invite, …) with the passkey.
+  if (pendingNativeApproval()) return <NativeApproval appName="Hyperfeed Chat" callback={NATIVE_APPROVE_CALLBACK} />;
 
   return (
     <ToastProvider>
-      <Suspense fallback={<LoadingSpinner />}>
-        <Routes>
-          <Route
-            path="/login"
-            element={
-              canEnterApp ? (
-                <Navigate to="/" replace />
-              ) : (
-                <Login
-                  isAuthenticated={isAuthenticated}
-                  isConfigSet={isAuthenticated}
-                />
-              )
-            }
-          />
-          <Route
-            path="/"
-            element={
-              canEnterApp ? (
-                <Home isConfigSet={isAuthenticated} />
-              ) : (
-                <Navigate to="/login" replace />
-              )
-            }
-          />
-          <Route path="/docs" element={<Landing />} />
-          <Route path="/preview" element={<Landing />} />
-          <Route path="*" element={<Navigate to="/login" replace />} />
-        </Routes>
-        <ToastDisplay />
-      </Suspense>
+      {/* Above the routes, and mounted through loading too, so an opened
+          invitation link is offered on whatever page the user is on — the
+          workspace picker after login, or inside a workspace — and the prompt
+          is never torn down mid-join. It waits until the session can join. */}
+      <InvitationPrompt
+        enabled={!loading && isAuthenticated}
+      />
+      {/* The dialog, and the return of a workspace approved on a full-page
+          trip to the node; before the routes so it reads the return URL first. */}
+      <ChatWorkspaceCreator />
+      {loading ? (
+        <LoadingSpinner />
+      ) : (
+        <Suspense fallback={<LoadingSpinner />}>
+          <Routes>
+            <Route
+              path="/login"
+              element={
+                canEnterApp ? (
+                  <Navigate to="/" replace />
+                ) : (
+                  <Login
+                    isAuthenticated={isAuthenticated}
+                    isConfigSet={isAuthenticated}
+                  />
+                )
+              }
+            />
+            <Route
+              path="/"
+              element={
+                canEnterApp ? (
+                  <Home isConfigSet={isAuthenticated} />
+                ) : (
+                  <Navigate to="/login" replace />
+                )
+              }
+            />
+            <Route path="/docs" element={<Landing />} />
+            <Route path="/preview" element={<Landing />} />
+            <Route path="*" element={<Navigate to="/login" replace />} />
+          </Routes>
+          <ToastDisplay />
+        </Suspense>
+      )}
     </ToastProvider>
   );
 }

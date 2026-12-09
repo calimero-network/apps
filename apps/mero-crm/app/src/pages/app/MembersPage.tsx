@@ -1,12 +1,20 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import styled from 'styled-components';
+import {
+  LAST_ADMIN_REASON,
+  RemoveMemberButton,
+  canRemoveMember,
+  countAdmins,
+} from '@calimero-apps/members';
+import '@calimero-apps/members/members.css';
+import { ConsentNotStarted } from '@calimero-apps/connect';
+import { PRODUCT_NAME } from '../../config';
 import { tokens as t } from '../../theme';
 import { truncateKey } from '../../utils/display';
 import { describeError } from '../../utils/errors';
 import AvatarGlyph from '../../components/AvatarGlyph';
 import SetAliasModal from '../../components/SetAliasModal';
 import MemberRoleControl from '../../components/MemberRoleControl';
-import TeeBadge from '../../components/TeeBadge';
 import { effectiveFor } from '../../hooks/useMemberRoles';
 import {
   CAP,
@@ -55,6 +63,7 @@ export default function MembersPage(): React.ReactElement {
   const [error, setError] = useState<string | null>(null);
   const [busyAccount, setBusyAccount] = useState<string | null>(null);
   const [repairing, setRepairing] = useState(false);
+  const [leavingWs, setLeavingWs] = useState(false);
 
   // Accounts only. `selfAccount` is included explicitly because the roster can
   // lag a fresh join by a refetch, and a person missing from their own member
@@ -93,6 +102,11 @@ export default function MembersPage(): React.ReactElement {
     }
   }, [aliases, selfAccount]);
 
+  // Declining the node's approval page changes nothing, and is not an error.
+  const report = useCallback((err: unknown) => {
+    if (!(err instanceof ConsentNotStarted)) setError(describeError(err));
+  }, []);
+
   const run = useCallback(async (account: string, op: () => Promise<void>) => {
     setBusyAccount(account);
     setError(null);
@@ -102,17 +116,41 @@ export default function MembersPage(): React.ReactElement {
       // Surfaced, never swallowed: the common failure is the node REFUSING a
       // promotion from someone without MANAGE_MEMBERS, and a silent failure
       // there is indistinguishable from success in the promoter's browser.
-      setError(describeError(err));
+      report(err);
     } finally {
       setBusyAccount(null);
     }
-  }, []);
+  }, [report]);
+
+  // The last-admin guard counts the roster's own answer. Removing or demoting
+  // the only admin leaves nobody who could appoint one again, so neither is
+  // offered — not even to a Member who holds MANAGE_MEMBERS.
+  const adminCount = countAdmins(Array.from(roles.roles.values(), (role) => ({ role })));
 
   const selfCanInvite = canInvite({
     role: roles.roles.get(selfAccount),
     override: roles.overrides.get(selfAccount),
     groupDefault: roles.defaultCapabilities,
   });
+
+  // The owner keeps the workspace (core refuses the owner's own removal);
+  // anyone else may leave it. In an org that keeps its apps apart that is
+  // Hyperfeed CRM only, and the organization is offered once it was their last app.
+  const canLeave = !!selfAccount && !!ws.activeNs && roles.orgRoles.get(selfAccount) !== 'owner';
+  const leave = () => {
+    const prompt = roles.appOnly
+      ? `Leave ${PRODUCT_NAME} in this workspace? You stay in the organization and its other apps.`
+      : 'Leave this workspace? You will need a new invitation to come back.';
+    if (!window.confirm(prompt)) return;
+    setLeavingWs(true);
+    setError(null);
+    void ws
+      .leaveWorkspace(() =>
+        window.confirm(`${PRODUCT_NAME} was your last app in this organization. Leave the organization too?`),
+      )
+      .catch(report)
+      .finally(() => setLeavingWs(false));
+  };
 
   // Only offered once the default has actually been READ (null means we could
   // not read it, and offering to repair an unknown is how you overwrite a
@@ -124,8 +162,6 @@ export default function MembersPage(): React.ReactElement {
     <Wrap>
       <Head>
         <h2>Members</h2>
-        {/* The TEE node is not listed below; this is where it shows. */}
-        <TeeBadge mode={ws.teeMode} />
         <div className="actions">
           <button
             className="secondary"
@@ -143,6 +179,16 @@ export default function MembersPage(): React.ReactElement {
           >
             Invite
           </button>
+          {canLeave && (
+            <button
+              className="secondary"
+              data-testid="leave-workspace-btn"
+              disabled={leavingWs}
+              onClick={leave}
+            >
+              {leavingWs ? 'Leaving…' : 'Leave workspace'}
+            </button>
+          )}
         </div>
       </Head>
 
@@ -166,7 +212,7 @@ export default function MembersPage(): React.ReactElement {
                 setError(null);
                 void roles
                   .repairDefaultCapabilities()
-                  .catch((err) => setError(describeError(err)))
+                  .catch(report)
                   .finally(() => setRepairing(false));
               }}
             >
@@ -213,6 +259,13 @@ export default function MembersPage(): React.ReactElement {
                   isSelf={you}
                   canManage={roles.canManageMembers}
                   busy={busyAccount === account}
+                  lockReason={
+                    roles.orgRoles.get(account) === 'owner'
+                      ? 'The workspace owner keeps that role.'
+                      : isAdminRole(role) && adminCount <= 1
+                        ? LAST_ADMIN_REASON
+                        : undefined
+                  }
                   onChange={(next) => run(account, () => roles.setRole(account, next))}
                 />
               </span>
@@ -242,6 +295,23 @@ export default function MembersPage(): React.ReactElement {
                       onToggle={(next) => run(account, () => roles.setCapabilities(account, next))}
                     />
                   </span>
+                )}
+                {canRemoveMember({
+                  canManage: roles.canManageMembers,
+                  isSelf: you,
+                  role,
+                  adminCount,
+                }).allowed && roles.orgRoles.get(account) !== 'owner' && (
+                  <RemoveMemberButton
+                    label={label}
+                    disabled={busyAccount === account}
+                    prompt={
+                      roles.appOnly
+                        ? `Remove ${label} from ${PRODUCT_NAME}? They stay in the organization and its other apps.`
+                        : `Remove ${label} from this workspace?`
+                    }
+                    onConfirm={() => run(account, () => roles.removeMember(account))}
+                  />
                 )}
               </span>
             </Row>

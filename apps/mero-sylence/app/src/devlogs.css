@@ -1,0 +1,98 @@
+/* "Get developer logs" on a call. */
+.dialog.devlogs-dialog {
+  width: min(720px, calc(100vw - 32px));
+}
+.devlogs-dialog .confirm-head h2 {
+  margin: 0;
+  font-size: 18px;
+}
+.devlogs-sub {
+  margin: 18px 0 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.devlogs-checks {
+  list-style: none;
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  font-size: 13.5px;
+}
+.devlogs-checks li {
+  display: grid;
+  grid-template-columns: 22px 1fr;
+  align-items: start;
+  gap: 8px;
+}
+.devlogs-mark {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 99px;
+  font-size: 12px;
+  font-weight: 700;
+}
+.devlogs-checks .ok .devlogs-mark {
+  background: color-mix(in srgb, var(--chart-pos, #14a86b) 16%, var(--surface));
+  color: var(--chart-pos, #14a86b);
+}
+.devlogs-checks .warn .devlogs-mark {
+  background: color-mix(in srgb, #f2a20c 18%, var(--surface));
+  color: #b37400;
+}
+.devlogs-checks .fail .devlogs-mark {
+  background: color-mix(in srgb, var(--coral) 16%, var(--surface));
+  color: var(--coral);
+}
+.devlogs-log {
+  list-style: none;
+  max-height: 280px;
+  overflow: auto;
+  margin: 0;
+  padding: 6px 0;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  background: var(--sunken);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+}
+.devlogs-log li {
+  display: grid;
+  grid-template-columns: 70px 54px minmax(90px, 1.2fr) 64px minmax(0, 2fr);
+  gap: 8px;
+  padding: 3px 10px;
+}
+.devlogs-log li.failed {
+  background: color-mix(in srgb, var(--coral) 10%, transparent);
+  color: var(--text);
+}
+.devlogs-time,
+.devlogs-kind,
+.devlogs-ms {
+  color: var(--text-dim);
+}
+.devlogs-name,
+.devlogs-out {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.devlogs-log li.failed .devlogs-out {
+  color: var(--coral);
+  white-space: normal;
+}
+@media (max-width: 560px) {
+  .devlogs-log li {
+    grid-template-columns: 62px 1fr 56px;
+  }
+  .devlogs-kind,
+  .devlogs-out {
+    display: none;
+  }
+  .devlogs-log li.failed .devlogs-out {
+    display: block;
+    grid-column: 1 / -1;
+  }
+}

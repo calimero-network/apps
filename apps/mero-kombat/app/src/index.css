@@ -1,5 +1,5 @@
 /* ─────────────────────────────────────────────────────────────────────────────
-   Mero Kombat — the app behind the landing page.
+   Hyperfeed Kombat — the app behind the landing page.
 
    Two worlds on one page, on purpose. The chrome is the Calimero light family:
    near-black ink, lime #a5ff11 as a FILL, hairline cards. The arena itself is
@@ -107,20 +107,6 @@ body {
 :where(.shell) .brand:hover:not(:disabled) { background: none; color: var(--text); }
 .brand img { border-radius: 8px; display: block; }
 .session { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.node-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  max-width: 280px;
-  padding: 5px 12px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--surface);
-  color: var(--text-dim);
-  font-size: 0.78rem;
-}
-.node-pill .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .wrap { max-width: 1320px; margin: 0 auto; padding: 24px 20px 80px; }
 
@@ -427,33 +413,6 @@ body {
   white-space: nowrap;
 }
 
-/* ── join / invite ──────────────────────────────────────────────────────── */
-.input-row { margin-top: 2px; }
-.confirm {
-  margin-top: 16px;
-  padding: 14px;
-  border-radius: var(--radius-sm);
-  border: 1px solid #d6f5a8;
-  background: var(--accent-soft);
-}
-.confirm-title { margin: 0 0 8px; font-size: 0.9rem; }
-.kv th { width: 96px; font-size: 0.78rem; }
-.confirm .row { margin-top: 12px; }
-.link-row { display: flex; gap: 8px; align-items: center; margin: 4px 0 12px; }
-.invite-link {
-  flex: 1;
-  min-width: 0;
-  padding: 7px 10px;
-  border-radius: var(--radius-sm);
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  font-size: 0.76rem;
-  color: var(--text-dim);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 /* ── arena page ─────────────────────────────────────────────────────────── */
 .arena-head {
   display: flex;
@@ -724,3 +683,25 @@ body {
   font-size: 0.68rem;
   font-weight: 700;
 }
+
+/* mero-react's InvitationDialog in this app's own tokens, so the invitation prompt looks
+   like part of this app rather than mero-react's default theme.
+   `body > .mero-invite-overlay` outranks mero-react's own rule, which is
+   injected at runtime after this file. */
+body > .mero-invite-overlay {
+  --mero-overlay: rgba(13, 12, 16, 0.45);
+  --mero-bg-secondary: var(--surface);
+  --mero-bg-tertiary: var(--surface-2);
+  --mero-text: var(--text);
+  --mero-text-secondary: var(--text-dim);
+  --mero-accent: var(--accent);
+  --mero-accent-hover: var(--accent-hover);
+  --mero-on-primary: var(--accent-text);
+  --mero-border: var(--border-strong);
+  --mero-error: var(--danger);
+  --mero-radius: var(--radius-sm);
+  font-family: inherit;
+}
+
+/* The shared passkey control (@calimero-apps/passkey), centred in the card. */
+.connect-passkey { max-width: 340px; margin: 6px auto 0; }

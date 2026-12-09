@@ -1,281 +1,173 @@
-// Session bootstrap for BOTH auth paths:
-//  - Desktop SSO: tauri-app opens the game with a full hash
-//      #node_url=…&access_token=…&refresh_token=…&app-id=…&context_id=…
-//      &executor_public_key=…&expires_at=…&dev_mode=1
-//    → capture everything and auto-enter the world (zero clicks).
-//  - Web login: we redirected to {node}/auth/login and came back with
-//      #access_token=…&refresh_token=…&application_id=…&context_id=…
-//      &context_identity=…[&node_url=…]
-//    (mero-js parseAuthCallback format; node_url may be absent — we stashed
-//    it before redirecting, see auth.ts takePendingNodeUrl).
-// The app id captured here is only a PREFERENCE: admin.ts re-checks it against
-// the apps the node reports before anything is built on it (there is no env
-// var in that order, and must not be — see resolveApplicationId).
+// Where the game connects and who is signed in: the local `merod local` nodes
+// under `vite` (dev), a Calimero Cloud cluster by name in a production build,
+// through `@calimero-apps/connect`. Sign-in is a passkey; the session is kept
+// per app and per target, so a dev session never reaches a cloud cluster.
+//
+// Plain functions over a `Phase` value (the game is not a React app): the
+// launcher renders whichever phase it holds and moves to the next.
 
+import { browserPasskey, type CalimeroClient, type PasskeyProvider, type SignUpPolicy } from "@calimero-network/mero-js";
 import {
-  clearDelegatedCredential,
-  clearDelegatedSession,
-  readDelegatedSession,
-} from "@calimero-network/mero-js";
-import { takePendingNodeUrl } from "./auth";
-import { TOKENS_KEY, jwtExpiryMs, readStoredTokens, shouldSeedTokens } from "./authTokens";
+  SessionStore,
+  createClient,
+  describeError,
+  connectTarget,
+  NotServedError,
+  type ConnectEnv,
+  type KeyValueStorage,
+  type Target,
+} from "@calimero-apps/connect";
+import {
+  knownAccountHere,
+  signInHere,
+  signUpFlowHere,
+  signUpHere,
+  type JoinedAtSignUp,
+} from "@calimero-apps/passkey/ceremony";
+import { bindNodeShield } from "@calimero-apps/passkey/nodeShield";
+import type { SignUpFlow } from "@calimero-apps/passkey/signUpFlow";
+import { PACKAGE } from "./blocks";
 
-const STORE_KEY = "mb-session";
+/** The app's name in stored keys. */
+export const APP = "mero-blocks";
 
-/**
- * How this player is connected. `node`: logged into their own merod (the
- * paths above). `account`: enrolled a device with their Calimero account and
- * plays through a relay — the credential itself lives where mero-js keeps it
- * (`readDelegatedSession`, per tab), this record only remembers which kind we
- * are and which world we were in. See net/transport.ts for the switch.
- */
-export type SessionKind = "node" | "account";
+export type Phase =
+  | { status: "unconfigured"; message: string }
+  /** A copy of the game no cluster serves (its listing page): where to open it instead. */
+  | { status: "listing"; message: string }
+  | { status: "signed-out"; client: CalimeroClient; target: Target; sessions: SessionStore }
+  | { status: "signed-in"; client: CalimeroClient; target: Target; sessions: SessionStore; accountId: string };
 
-export interface Session {
-  /** absent on records written before accounts existed — those are `node` */
-  kind?: SessionKind;
-  nodeUrl: string | null;
-  contextId: string | null;
-  applicationId: string | null;
-  executorPublicKey: string | null;
-  devMode: boolean;
-  /** governance coordinates of the current world (set on create/invite-join;
-   *  resolved lazily otherwise) — needed to mint invites */
-  namespaceId?: string | null;
-  groupId?: string | null;
-  /** human name of the current world — travels inside invites as the
-   *  namespace alias (the curb groupAlias/groupName pattern) */
-  worldName?: string | null;
+export type SignedIn = Extract<Phase, { status: "signed-in" }>;
+export type SignedOut = Extract<Phase, { status: "signed-out" }>;
+
+/** What a session is built from: the real ones in the app, fakes in tests. */
+export interface SessionDeps {
+  env: ConnectEnv;
+  makeClient: (target: Target) => Promise<CalimeroClient>;
+  passkey: () => PasskeyProvider;
+  storage?: KeyValueStorage;
+  /** The cluster's node list when this page is served by it (production). */
+  servedNodes?: () => Promise<string[] | null>;
 }
 
-export type CaptureResult =
-  | "none" // no usable hash; session possibly restored from storage
-  | "partial" // credentials captured but no context yet (web callback)
-  | "full"; // credentials + context — straight into the game
-
-let session: Session = {
-  nodeUrl: null,
-  contextId: null,
-  applicationId: null,
-  executorPublicKey: null,
-  devMode: false,
+export const defaultDeps: SessionDeps = {
+  env: import.meta.env,
+  makeClient: (target) => createClient(target),
+  passkey: browserPasskey,
 };
 
-function persist(): void {
+/**
+ * Resolve the target, build the client and restore a stored session. A
+ * production build no cluster serves and that names none (a static copy:
+ * its listing page) is `listing`; one that cannot connect otherwise is
+ * `unconfigured`.
+ */
+export async function connect(deps: SessionDeps = defaultDeps): Promise<Phase> {
+  let target: Target;
   try {
-    localStorage.setItem(STORE_KEY, JSON.stringify(session));
-  } catch {
-    /* storage full/unavailable — session just won't survive refresh */
+    target = await connectTarget(deps.env, { servedNodes: deps.servedNodes, app: APP, package: PACKAGE });
+  } catch (e) {
+    return { status: e instanceof NotServedError ? "listing" : "unconfigured", message: describeError(e) };
   }
-}
-
-function restore(): void {
   try {
-    const raw = localStorage.getItem(STORE_KEY);
-    if (raw) session = { ...session, ...JSON.parse(raw) };
-  } catch {
-    /* corrupt stored session — start clean */
+    const client = await deps.makeClient(target);
+    // The page keeps the shield for its life, signed in or out, so nothing unbinds it.
+    bindNodeShield(client, describeTarget(target), target.kind === "local");
+    const sessions = new SessionStore(APP, target, deps.storage);
+    if (sessions.restore(client) && client.session) {
+      return { status: "signed-in", client, target, sessions, accountId: client.session.accountId };
+    }
+    return { status: "signed-out", client, target, sessions };
+  } catch (e) {
+    return { status: "unconfigured", message: describeError(e) };
   }
 }
 
-/** Parse the SSO / auth-callback hash. Always restores stored state first. */
-export function captureSessionFromHash(): CaptureResult {
-  restore();
-  const hash = window.location.hash;
-  if (!hash || hash.length < 2) return "none";
-  const p = new URLSearchParams(hash.slice(1));
-  const accessToken = p.get("access_token");
-  if (!accessToken) return "none";
-
-  // node url: hash > the one stashed before the web-login redirect > stored.
-  // Capture the node we were last pointed at BEFORE overwriting it — a different
-  // node means the stored token bundle belongs to a foreign token family.
-  const previousNodeUrl = session.nodeUrl;
-  const nodeUrl = p.get("node_url") ?? takePendingNodeUrl() ?? session.nodeUrl;
-  if (!nodeUrl) return "none";
-  // A node login replaces whatever account session this tab held: one kind
-  // of session at a time, and the hash is the newer intent.
-  if (session.kind === "account") {
-    clearDelegatedSession();
-    clearDelegatedCredential();
-    session = { ...session, contextId: null, executorPublicKey: null, namespaceId: null, groupId: null, worldName: null };
-  }
-  session.kind = "node";
-  session.nodeUrl = nodeUrl;
-
-  session.contextId = p.get("context_id") || session.contextId;
-  // tolerate both spellings (tauri sends app-id, auth callback application_id)
-  const appId = (p.get("application_id") ?? p.get("app-id") ?? "").trim();
-  if (appId) session.applicationId = appId;
-  // desktop names it executor_public_key, the auth callback context_identity
-  session.executorPublicKey =
-    p.get("executor_public_key") ?? p.get("context_identity") ?? session.executorPublicKey;
-  session.devMode = p.get("dev_mode") === "1";
-  persist();
-
-  // Seed mero-js's token store from the hash — but NEVER blindly clobber it.
-  // Refresh tokens are single-use (calimero-network/core#3083): the desktop
-  // re-opens us with the bundle it minted at ITS login, which may be OLDER than
-  // one already rotated in this browser. Overwriting a live bundle with a stale
-  // one gets the whole token family revoked (401 `token_reuse`). The stored
-  // bundle wins unless there's nothing stored, the node changed, or the hash
-  // carries a genuinely newer token — see shouldSeedTokens (authTokens.ts).
-  const refreshToken = p.get("refresh_token") ?? "";
-  const expiresAtParam = p.get("expires_at");
-  const hashExpiresAtMs =
-    jwtExpiryMs(accessToken) ??
-    (expiresAtParam ? parseInt(expiresAtParam, 10) : Date.now() + 3600_000);
-  const nodeChanged = !!previousNodeUrl && previousNodeUrl !== nodeUrl;
-
-  if (shouldSeedTokens({ hashExpiresAtMs, stored: readStoredTokens(), nodeChanged })) {
-    localStorage.setItem(
-      TOKENS_KEY,
-      JSON.stringify({
-        access_token: accessToken,
-        refresh_token: refreshToken,
-        expires_at: hashExpiresAtMs,
-      }),
-    );
-  }
-
-  // we own the page (no MeroProvider) — strip either way so a later reload can't
-  // re-process the original (possibly stale) hash tokens
-  window.history.replaceState({}, "", window.location.pathname + window.location.search);
-  return session.contextId ? "full" : "partial";
+/** This browser has signed in to an account on this target before (@calimero-apps/passkey). */
+export function knownAccount(phase: SignedOut, deps: SessionDeps = defaultDeps): boolean {
+  return knownAccountHere(phase.target, deps.storage);
 }
 
-export function getSession(): Session {
-  return session;
-}
-
-/** merge fields chosen after login (world picker, resolved app id) */
-export function updateSession(patch: Partial<Session>): void {
-  session = { ...session, ...patch };
-  persist();
-}
-
-export function getAccessToken(): string | null {
-  try {
-    const raw = localStorage.getItem(TOKENS_KEY);
-    if (!raw) return null;
-    return JSON.parse(raw).access_token ?? null;
-  } catch {
-    return null;
-  }
-}
-
-/** `account` when this tab plays as a Calimero account, else `node`. */
-export function sessionKind(): SessionKind {
-  return session.kind ?? "node";
+/** Sign in with an existing passkey, offering only the ones that have worked on this cluster. */
+export async function signIn(phase: SignedOut, deps: SessionDeps = defaultDeps): Promise<SignedIn> {
+  const { accountId } = await signInHere(phase.client, phase.target, deps.passkey(), deps.storage);
+  phase.sessions.sync(phase.client);
+  return { ...phase, status: "signed-in", accountId };
 }
 
 /**
- * Bumped every time an account session is adopted, so a transport built for
- * the previous account (same `kind`) is not reused for the next one.
+ * One sign-up's passkey (pass its `passkey` to `signUp`): its second prompt
+ * right away, waiting for `flow.approve()` only when that ask failed or was
+ * refused, and the new passkey remembered as this cluster's.
  */
-let epoch = 0;
-export function sessionEpoch(): number {
-  return epoch;
+export function newSignUp(phase: SignedOut, onChange: () => void, deps: SessionDeps = defaultDeps): SignUpFlow {
+  return signUpFlowHere(deps.passkey(), phase.target, deps.storage, onChange);
 }
 
 /**
- * Switch this tab onto an account session. The credential is already saved
- * where mero-js keeps it (`saveDelegatedSession`); this records the kind,
- * drops the node login and the previous world, and keeps the player name.
+ * Create an account (a new passkey) named `name`. The page's `invite` goes
+ * with it wherever the cluster's `policy` lets an organization invite admit;
+ * `joined` then says the account is in the invite's world already, with
+ * nothing left to redeem. `passkey`: a `newSignUp`'s (the launcher passes it).
  */
-export function adoptAccountSession(): void {
-  epoch += 1;
-  session = {
-    kind: "account",
-    nodeUrl: null,
-    contextId: null,
-    applicationId: null,
-    executorPublicKey: null,
-    devMode: false,
-  };
+export async function signUp(
+  phase: SignedOut,
+  name: string,
+  deps: SessionDeps = defaultDeps,
+  { invite = null, policy }: { invite?: string | null; policy?: SignUpPolicy | null } = {},
+  passkey: PasskeyProvider = deps.passkey(),
+): Promise<SignedIn & { joined: JoinedAtSignUp | null }> {
+  const { accountId, joined } = await signUpHere(phase.client, phase.target, passkey, {
+    name,
+    invite,
+    policy,
+    join: true,
+    storage: deps.storage,
+  });
+  phase.sessions.sync(phase.client);
+  return { ...phase, status: "signed-in", accountId, joined };
+}
+
+/** End the session here (and on the node when it still answers). */
+export async function signOut(phase: SignedIn): Promise<SignedOut> {
   try {
-    localStorage.removeItem(TOKENS_KEY);
+    await phase.client.signOut();
   } catch {
-    /* nothing to clear */
+    // Already expired or unreachable: forgetting it here is what matters.
   }
-  persist();
+  phase.sessions.clear();
+  return { status: "signed-out", client: phase.client, target: phase.target, sessions: phase.sessions };
 }
 
-/** logged in (may still need to pick a world) */
-export function isAuthenticated(): boolean {
-  if (sessionKind() === "account") return readDelegatedSession() !== null;
-  return Boolean(session.nodeUrl && getAccessToken());
+/** "merod local (3 nodes)" / "Calimero Cloud eu-shared-1". */
+export function describeTarget(target: Target): string {
+  return target.kind === "local"
+    ? `merod local (${target.nodes.length} node${target.nodes.length === 1 ? "" : "s"})`
+    : `Calimero Cloud ${target.cluster}`;
 }
 
-/** ready to play online right now */
-export function hasConnection(): boolean {
-  if (sessionKind() === "account") {
-    // an account with no relay yet is signed in but has nowhere to play from —
-    // redeeming an invite is what gives it one
-    return Boolean(session.contextId && readDelegatedSession()?.relayUrl);
-  }
-  return Boolean(session.nodeUrl && session.contextId && getAccessToken());
-}
-
-export function clearSession(): void {
-  const wasAccount = session.kind === "account";
-  epoch += 1;
-  session = {
-    nodeUrl: null,
-    contextId: null,
-    applicationId: null,
-    executorPublicKey: null,
-    devMode: false,
-  };
-  try {
-    localStorage.removeItem(STORE_KEY);
-    localStorage.removeItem(TOKENS_KEY);
-  } catch {
-    /* nothing to clear */
-  }
-  if (wasAccount) {
-    // Signing out of an account forgets its device certificate too: leaving
-    // it in storage would let the next visitor bootstrap as this account from
-    // any invitation they hold (the mero-react logout rule).
-    clearDelegatedSession();
-    clearDelegatedCredential();
-  }
-}
+const DEVICE = `${APP}:device`;
 
 /**
- * Forget which world we were in, WITHOUT logging out.
- *
- * A stored `contextId` outlives the node that issued it — a node reset, a
- * reinstall, or opening the same account on a second device all leave a
- * context this node holds no identity for. Booting straight into it is how the
- * game ends up showing
- *
- *   Could not reach the shared world (rpc world_meta: No owned identity found
- *   for this context)
- *
- * with no way out but clearing site data. Dropping these four fields returns
- * the player to the world picker with their login intact.
+ * This browser's device label: a random id kept in storage, sent with every
+ * write so one account playing on two devices is two avatars (v1 got this from
+ * the node's device key; the component runtime knows accounts only).
  */
-export function clearWorld(): void {
-  session = {
-    ...session,
-    contextId: null,
-    executorPublicKey: null,
-    namespaceId: null,
-    groupId: null,
-    worldName: null,
-  };
-  persist();
-}
-
-/** for tests */
-export function resetSession(): void {
-  epoch += 1;
-  session = {
-    nodeUrl: null,
-    contextId: null,
-    applicationId: null,
-    executorPublicKey: null,
-    devMode: false,
-  };
+export function deviceLabel(storage: KeyValueStorage | undefined = globalThis.localStorage): string {
+  try {
+    const stored = storage?.getItem(DEVICE);
+    if (stored && /^[A-Za-z0-9_-]{1,64}$/.test(stored)) return stored;
+  } catch {
+    /* blocked storage: a fresh label for this page */
+  }
+  const bytes = new Uint8Array(8);
+  globalThis.crypto.getRandomValues(bytes);
+  const label = Array.from(bytes, (b) => b.toString(36).padStart(2, "0")).join("").slice(0, 12);
+  try {
+    storage?.setItem(DEVICE, label);
+  } catch {
+    /* not persisted: this page keeps it */
+  }
+  return label;
 }

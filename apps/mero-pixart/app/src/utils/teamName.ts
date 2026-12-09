@@ -1,10 +1,5 @@
-// Human names for teams (namespaces) aren't always available from the server on
-// the node that *joined* a team — the namespace metadata may not have synced yet,
-// so the team would otherwise render as a raw ID. We cache the name locally:
-//   - when a team is created (the creator knows the name)
-//   - when a team is joined (the inviter embeds the name in the invitation)
-// and fall back to it when the server returns no alias/name. Mirrors curb's
-// getStoredGroupAlias() fallback chain.
+// A team's (org's) name comes from the cluster. This browser also caches the
+// name of a team it created, so the card has a name before the first read.
 
 const KEY = (groupId: string) => `mp-team-name-${groupId}`;
 

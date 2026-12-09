@@ -1,6 +1,6 @@
 /* ── The app frame: a floating glass rail, a glass top bar, the page ─────────
  *
- * The same frame Mero CRM, Calendar and Issue Tracker use: the rail floats
+ * The same frame Hyperfeed CRM, Calendar and Issue Tracker use: the rail floats
  * 12px inside the window as one frosted panel; the column beside it carries a
  * slim frosted top bar over the page. On a phone the rail becomes a drawer.
  *
@@ -257,6 +257,16 @@
   font-weight: 650;
   white-space: nowrap;
 }
+/* "Manage people in Calimero Home →" (`ManageInHomeLink`), under who you are. */
+.homeLink {
+  padding: 0 6px;
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--accent-text);
+  text-decoration: none;
+}
+.homeLink:hover { text-decoration: underline; }
+
 .logout:hover {
   color: var(--danger);
   box-shadow: inset 0 0 0 1px var(--danger-edge);

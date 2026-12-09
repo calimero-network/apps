@@ -1,11 +1,13 @@
 {
-  "// note": "Unit tests. Node types on purpose: generated.test.ts reads logic/res/abi.json off disk to assert the client covers the contract.",
+  "// note": "Unit tests. Node types on purpose: client.test.ts reads logic/res/abi.json off disk to assert the generated client covers the contract.",
+  "// mero": "noUnusedLocals: core rc.41's generated client declares every byte helper (#publicRead too) though Hyperfeed has no public stream view; ESLint's no-unused-vars still checks Hyperfeed's own code.",
   "extends": "../../../tsconfig.base.json",
   "compilerOptions": {
     "outDir": "./dist-types/test",
     "tsBuildInfoFile": "./dist-types/test.tsbuildinfo",
     "types": ["node", "vite/client"],
-    "jsx": "react-jsx"
+    "jsx": "react-jsx",
+    "noUnusedLocals": false
   },
   "include": ["src", "src/lens/fixtures/*.json", "src/actions/fixtures/*.json", "src/fixtures/github/*.json"],
   "// exclude": "The generated landing page, and the two entry files that import it (App.tsx routes to it, main.tsx mounts App): see tsconfig.app.json. Both are still type-checked there.",

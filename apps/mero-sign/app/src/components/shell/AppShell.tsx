@@ -1,7 +1,10 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { useMero } from '@calimero-network/mero-react';
+import { InstallAppIconButton } from '@calimero-apps/install';
+import { ManageInHomeLink, NodeShield } from '@calimero-apps/passkey';
+import { describeTarget } from '../../session';
+import { useSessionApi } from '../../sessionContext';
 import {
   ArrowLeft,
   FileSignature,
@@ -13,6 +16,7 @@ import {
 } from 'lucide-react';
 
 import { useSignOut } from '../../auth/signOut';
+import { useActiveWorkspace } from '../../lib/activeWorkspace';
 import ThemeToggle from './ThemeToggle';
 import styles from './AppShell.module.css';
 
@@ -35,22 +39,13 @@ interface Back {
   to: string;
 }
 
-/**
- * The node this session is talking to, shortened to its host.
- *
- * `useMero().nodeUrl` is where the URL lives — the SDK owns it since the move
- * to mero-js; the old `getAppEndpointKey()` readout returned null and showed
- * nothing.
- */
+/** Where this session is connected: "merod local (3 nodes)" or "Calimero Cloud <cluster>". */
 function useNodeHost(): string {
-  const { nodeUrl } = useMero();
-  if (!nodeUrl) return '';
-  try {
-    return new URL(nodeUrl).host;
-  } catch {
-    // A stored value that is not a URL: show nothing rather than a raw string.
-    return '';
-  }
+  const { api } = useSessionApi();
+  const session = api.session;
+  return session.status === 'signed-in' || session.status === 'signed-out'
+    ? describeTarget(session.target)
+    : '';
 }
 
 const NAV = [
@@ -95,7 +90,7 @@ export function BrandMark({ size = 32 }: { size?: number }) {
 function NavList({ onNavigate }: { onNavigate?: () => void }) {
   const { pathname } = useLocation();
   return (
-    <nav className={styles.nav} aria-label="Mero Sign">
+    <nav className={styles.nav} aria-label="Hyperfeed Sign">
       {NAV.map(({ id, label, to, icon: Icon, active }) => {
         const on = active(pathname);
         return (
@@ -120,19 +115,22 @@ function NavList({ onNavigate }: { onNavigate?: () => void }) {
 function Identity() {
   const host = useNodeHost();
   const signOut = useSignOut();
+  const { api } = useSessionApi();
+  const workspace = useActiveWorkspace();
   return (
     <div className={styles.identity}>
       <div className={styles.identityRow}>
         <span className={styles.avatar} aria-hidden="true">
-          {(host || 'node').slice(0, 1).toUpperCase()}
+          {(host || 'calimero').slice(0, 1).toUpperCase()}
         </span>
         <span className={styles.identityText}>
           <span className={styles.identityLabel}>Signed in to</span>
           <span className={styles.identityHost} title={host || undefined}>
-            {host || 'your node'}
+            {host || 'Calimero'}
           </span>
         </span>
       </div>
+      <ManageInHomeLink session={api.session} org={workspace} className={styles.homeLink} />
       <button
         type="button"
         className={styles.logout}
@@ -148,10 +146,10 @@ function Identity() {
 
 function Brand() {
   return (
-    <Link to="/workspaces" className={styles.brand} aria-label="Mero Sign home">
+    <Link to="/workspaces" className={styles.brand} aria-label="Hyperfeed Sign home">
       <BrandMark />
       <span className={styles.brandText}>
-        <span className={styles.brandName}>Mero Sign</span>
+        <span className={styles.brandName}>Hyperfeed Sign</span>
         <span className={styles.brandSub}>Signatures, peer to peer</span>
       </span>
     </Link>
@@ -213,7 +211,6 @@ export function AppShell({
 }) {
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const host = useNodeHost();
   const [drawerOpen, setDrawerOpen] = useState(false);
   // Where you are, for the top bar of a screen with no way back.
   const section = bare ? undefined : NAV.find((n) => n.active(pathname));
@@ -254,7 +251,7 @@ export function AppShell({
           >
             <Link to={bare ? '/landing' : '/workspaces'} className={styles.brandInline}>
               <BrandMark size={28} />
-              <span className={styles.brandName}>Mero Sign</span>
+              <span className={styles.brandName}>Hyperfeed Sign</span>
             </Link>
           </span>
           {back && (
@@ -275,13 +272,9 @@ export function AppShell({
             </span>
           )}
           <div className={styles.topRight}>
-            {!bare && host && (
-              <span className={styles.nodeChip} title={`Connected to ${host}`}>
-                <span className={styles.nodeDot} aria-hidden="true" />
-                {host}
-              </span>
-            )}
+            {!bare && <NodeShield />}
             {actions}
+            {!bare && <InstallAppIconButton className={styles.iconBtn} />}
             <ThemeToggle />
           </div>
         </header>

@@ -1,6 +1,6 @@
 /**
- * AttachmentsPanel — files attached to the selected cell. Each file is a
- * blob announced to this workbook, so collaborators' nodes can fetch it;
+ * AttachmentsPanel — files attached to the selected cell. Each file is held
+ * by this workbook's app instance, which every member can read;
  * the cell keeps its name, size and who attached it.
  */
 import React, { useEffect, useRef, useState } from 'react';
@@ -23,7 +23,7 @@ export default function AttachmentsPanel({
   nameOf: (memberId: string) => string;
   onUpload: (file: File) => Promise<void>;
   onRemove: (id: string) => Promise<void>;
-  onFetch: (blobId: string) => Promise<ArrayBuffer>;
+  onFetch: (id: string) => Promise<ArrayBuffer>;
   onClose: () => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
@@ -47,7 +47,7 @@ export default function AttachmentsPanel({
   const urlOf = async (f: Attachment) => {
     const known = previews[f.id];
     if (known) return known;
-    const url = URL.createObjectURL(new Blob([await onFetch(f.blob_id)], { type: f.mime || 'application/octet-stream' }));
+    const url = URL.createObjectURL(new Blob([await onFetch(f.id)], { type: f.mime || 'application/octet-stream' }));
     setPreviews((p) => ({ ...p, [f.id]: url }));
     return url;
   };

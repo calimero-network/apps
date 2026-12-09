@@ -4,6 +4,7 @@
 // and what its buttons do.
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { InstallAppIconButton } from "@calimero-apps/install";
 import {
   CheckIcon,
   ChevronDownIcon,
@@ -21,7 +22,7 @@ export function Brand() {
       <span className="ui-brandMark" aria-hidden="true">
         <MessageIcon size={16} />
       </span>
-      <span className="ui-brandName">Mero Forum</span>
+      <span className="ui-brandName">Hyperfeed Forum</span>
     </span>
   );
 }
@@ -182,6 +183,7 @@ export function AccountChip({
   onLogout,
   logoutTestId,
   hostTestId,
+  children,
 }: {
   name?: string;
   host: string | null;
@@ -189,8 +191,10 @@ export function AccountChip({
   onLogout: () => void;
   logoutTestId?: string;
   hostTestId?: string;
+  /** More of the account menu under the host (the Calimero Home link). */
+  children?: ReactNode;
 }) {
-  const display = name?.trim() || "Your node";
+  const display = name?.trim() || "You";
   return (
     <div className="x-accountChip">
       <Avatar label={display} seed={display} size={36} />
@@ -206,7 +210,9 @@ export function AccountChip({
             {host}
           </span>
         )}
+        {children}
       </span>
+      <InstallAppIconButton className="ui-iconBtn" />
       <button
         type="button"
         className="ui-iconBtn x-logout"

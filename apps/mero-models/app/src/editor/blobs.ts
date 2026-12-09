@@ -1,32 +1,71 @@
+import { MAX_BLOB_BYTES, MAX_PART_BYTES } from "./model";
+
 /**
- * Blobs: where meshes and textures actually live.
+ * Files: where meshes and textures actually live.
  *
- * Uploads carry the context id, so the node announces the blob to the
- * context's members at once; reads carry it too, so a blob only a peer holds
- * is discovered and fetched instead of 404ing locally. Blobs are
- * content-addressed, so a downloaded one never changes: it is cached by id in
- * IndexedDB (and in memory for the session) and never fetched twice.
+ * Each is the scene's own: its bytes go up as the byte body of the contract's
+ * `putPart` (at most {@link MAX_PART_BYTES}, 16 MiB, a call), which answers the
+ * part's id, the SHA-256 of its bytes (64 lowercase hex digits). A larger file
+ * goes up in parts, in order, and is named by their ids joined by `+`;
+ * `readBlob` streams it back whole. Either way an id names exactly one content,
+ * so a downloaded file never changes: it is cached by id in IndexedDB (and in
+ * memory for the session) and never fetched twice. The contract stores each
+ * part as a typed reference, which is what keeps it for as long as a mesh, a
+ * texture or a history row names it.
+ *
+ * One file is at most {@link MAX_BLOB_BYTES} (47.25 MiB). A larger one is
+ * refused here, before the upload, with the reason; see the README ("Large
+ * models").
  */
 
 export interface BlobTransport {
-  upload(data: Uint8Array, contextId: string): Promise<{ blobId: string; size: number }>;
-  download(blobId: string, contextId: string): Promise<ArrayBuffer>;
+  upload(data: Uint8Array, appId: string): Promise<{ blobId: string; size: number }>;
+  download(blobId: string, appId: string): Promise<ArrayBuffer>;
 }
 
-/** The node's admin API, as mero-js exposes it on `useMero().admin`. */
-export interface AdminBlobApi {
-  uploadBlob(req: { data: Uint8Array | ArrayBuffer | Blob; contextId?: string }): Promise<{ blobId: string; size: number }>;
-  getBlob(blobId: string, options?: { contextId?: string }): Promise<ArrayBuffer>;
+/** Why a file is not uploaded: larger than a mesh or texture may be. */
+export function tooLarge(bytes: number): string | null {
+  if (bytes <= MAX_BLOB_BYTES) return null;
+  const mib = (n: number) => (n / (1024 * 1024)).toFixed(2);
+  return `This is ${mib(bytes)} MiB once encoded; one mesh or texture is at most ${mib(MAX_BLOB_BYTES)} MiB. Decimate it, split it into several objects, or use a smaller image.`;
 }
 
-export function adminTransport(admin: AdminBlobApi): BlobTransport {
+/** What the transport uses of the generated client: the body and stream methods. */
+export interface FileMethods {
+  putPart(data: Uint8Array): Promise<string>;
+  readBlob(args: { blobId: string }): AsyncIterable<Uint8Array>;
+}
+
+/** The scene's files through its generated client (bound to the scene already). */
+export function clientTransport(files: FileMethods): BlobTransport {
   return {
-    async upload(data, contextId) {
-      const res = await admin.uploadBlob({ data, contextId });
-      if (!res?.blobId) throw new Error("the node accepted the upload but returned no blob id");
-      return { blobId: res.blobId, size: res.size ?? data.byteLength };
+    async upload(data) {
+      const refusal = tooLarge(data.byteLength);
+      if (refusal) throw new Error(refusal);
+      const ids: string[] = [];
+      // In order, one call per part: the file id is the parts' ids in this order.
+      for (let at = 0; at < data.byteLength || at === 0; at += MAX_PART_BYTES) {
+        const id = await files.putPart(data.subarray(at, at + MAX_PART_BYTES));
+        if (!id) throw new Error("the node accepted the part but returned no id");
+        ids.push(id.toLowerCase());
+      }
+      return { blobId: ids.join("+"), size: data.byteLength };
     },
-    download: (blobId, contextId) => admin.getBlob(blobId, { contextId }),
+    async download(blobId) {
+      const chunks: Uint8Array[] = [];
+      let length = 0;
+      for await (const chunk of files.readBlob({ blobId })) {
+        chunks.push(chunk);
+        length += chunk.byteLength;
+      }
+      const out = new Uint8Array(length);
+      let at = 0;
+      for (const chunk of chunks) {
+        out.set(chunk, at);
+        at += chunk.byteLength;
+      }
+      return out.buffer;
+    },
   };
 }
 
@@ -87,12 +126,12 @@ export class BlobStore {
 
   constructor(
     private transport: BlobTransport,
-    private contextId: string,
+    private appId: string,
     private persistent = true,
   ) {}
 
   async put(data: Uint8Array): Promise<{ blobId: string; size: number }> {
-    const res = await this.transport.upload(data, this.contextId);
+    const res = await this.transport.upload(data, this.appId);
     // The bytes are already here; no reason to download them again.
     const copy = data.slice().buffer as ArrayBuffer;
     this.remember(res.blobId, copy);
@@ -110,7 +149,7 @@ export class BlobStore {
     if (pending) return pending;
     const p = (async () => {
       const cached = this.persistent ? await idbGet(blobId) : null;
-      const data = cached ?? (await this.transport.download(blobId, this.contextId));
+      const data = cached ?? (await this.transport.download(blobId, this.appId));
       if (!cached && this.persistent) void idbPut(blobId, data);
       this.remember(blobId, data);
       return data;

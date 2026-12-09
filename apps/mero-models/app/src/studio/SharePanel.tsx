@@ -1,19 +1,22 @@
 import { useCallback, useEffect, useState } from "react";
-import type { MemberView } from "../generated/MeroModelsClient";
+import type { MemberView } from "../meroModels";
 import { useModelsClient } from "../editor/hooks";
 import { memberColor, shortId } from "../editor/model";
-import { useEditor } from "../editor/store";
+import { chosenName, useEditor } from "../editor/store";
 import { messageOf } from "../editor/sync";
 import type { Peer } from "../editor/viewport";
 import { InviteCard } from "../InviteCard";
+import { useScene } from "../scene";
 import { IconClose } from "../ui/icons";
+import { visibleInterval } from "../utils/visibleInterval";
 
 /**
  * Who is in this scene, and who may change it.
  *
- * Everyone in the context can open the scene and look; the admin (whoever
- * created it) decides who may edit. The contract enforces that on every node,
- * so the toggle here is the real permission, not a UI hint.
+ * Everyone in the scene's organization can open the scene and look; an admin
+ * (whoever created it, or an admin of the organization) decides who may edit.
+ * The contract enforces that, so the toggle here is the real permission, not a
+ * UI hint.
  */
 export function SharePanel({
   contextId,
@@ -31,8 +34,11 @@ export function SharePanel({
   onClose: () => void;
 }) {
   const client = useModelsClient(contextId);
+  const scene = useScene();
   const me = useEditor((s) => s.me);
   const role = useEditor((s) => s.role);
+  /** The scene name, else the short id. */
+  const label = (m: MemberView) => chosenName(m.name) || shortId(m.id);
   const [members, setMembers] = useState<MemberView[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -46,10 +52,10 @@ export function SharePanel({
     }
   }, [client]);
 
+  // The list is polled while the panel is open, not while the tab is hidden.
   useEffect(() => {
     void load();
-    const t = window.setInterval(() => void load(), 5_000);
-    return () => window.clearInterval(t);
+    return visibleInterval(() => void load(), 5_000);
   }, [load]);
 
   async function setEditor(member: MemberView, editor: boolean) {
@@ -121,11 +127,11 @@ export function SharePanel({
             {members.map((m) => (
               <li key={m.id}>
                 <span className="avatar" style={{ background: memberColor(m.id) }}>
-                  {initial(m.name)}
+                  {initial(label(m))}
                 </span>
                 <span className="member-text">
                   <span className="member-name">
-                    {m.name}
+                    {label(m)}
                     {m.id === me && <span className="you"> (you)</span>}
                     {online.has(m.name) && m.id !== me && <span className="online-dot" title="Online" />}
                   </span>
@@ -155,11 +161,11 @@ export function SharePanel({
         {error && <pre className="err">{error}</pre>}
         <p className="hint">
           Anyone you invite can open the scene and watch it change. {role === "admin" ? "Tick Can edit" : "The admin ticks Can edit"} to let them
-          change it — every node enforces that, not just this screen.
+          change it — the contract enforces that, not just this screen.
         </p>
       </section>
 
-      <InviteCard contextId={contextId} />
+      <InviteCard client={scene.client} org={scene.org ?? null} passkey={scene.passkey} after={scene.after} />
     </div>
   );
 }

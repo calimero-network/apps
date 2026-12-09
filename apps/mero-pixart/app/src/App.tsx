@@ -1,80 +1,86 @@
-import { type ReactNode } from "react";
-import { Routes, Route, Navigate } from "react-router-dom";
-import { useMero } from "@calimero-network/mero-react";
+import { useState, type ReactNode } from "react";
+import { Routes, Route, Navigate, useNavigate, useParams } from "react-router-dom";
+import { useInstanceRelease } from "@calimero-apps/passkey";
+import { useSessionApi } from "./api/sessionContext";
 import LandingPage from "./pages/landing/LandingPage";
 import TeamsPage from "./pages/TeamsPage";
 import ProjectsPage from "./pages/ProjectsPage";
 import EditorPage from "./pages/EditorPage";
+import InvitationHost from "./components/InvitationHost";
+import ConsentReturn from "./components/ConsentReturn";
+import SignInModal from "./components/SignInModal";
 import { ToastProvider } from "./contexts/ToastContext";
 
 /** Every path the shared landing page serves. See src/pages/landing. */
-const LANDING_PATHS = ['/', '/docs', '/preview'];
+const LANDING_PATHS = ["/", "/docs", "/preview"];
 
-
+/** Signed-in routes. Signed out, the front door (which offers the passkey sign-in). */
 function RequireAuth({ children }: { children: ReactNode }) {
-  const { isAuthenticated, isLoading } = useMero();
-  if (isLoading) return null; // wait for the auth probe; avoids a flash to /login
-  if (!isAuthenticated) return <Navigate to="/" replace />;
+  const { api } = useSessionApi();
+  if (api.session.status === "connecting") return null;
+  if (api.session.status !== "signed-in") return <Navigate to="/" replace />;
   return <>{children}</>;
 }
 
+/**
+ * A project is an app instance, served the frontend of the release it runs.
+ * The route names it, so the other release opens the same project; nothing of
+ * it renders while the page is leaving.
+ */
+function ProjectRoute() {
+  const { projectId } = useParams();
+  const { api } = useSessionApi();
+  const leaving = useInstanceRelease(api.session.status === "signed-in" ? api.session.client : null, projectId);
+  if (leaving) return null;
+  return <EditorPage />;
+}
 
 /**
- * An authenticated visitor has no business on the marketing page.
- *
- * ⚠️ THIS IS THE STEP THAT CARRIES YOU INTO THE APP. The SSO callback returns
- * to wherever login started — `connectToNode` uses `window.location.href` as
- * the callback URL — which for a visitor who pressed Connect on the landing
- * page is `/`. Without this guard the tokens land, `isAuthenticated` flips
- * true, and the router renders the landing page again: you log in successfully
- * and end up exactly where you started.
- *
- * The app used to get this from a `RedirectIfAuthed` wrapped around its
- * `/login` route. Deleting that page took the redirect with it; the landing
- * routes need the same guard, because they are now where login begins and ends.
+ * The front door. A signed-in visitor goes on to their teams (resuming the
+ * team and project open last, utils/lastVisit). Signed out, the landing page's
+ * call to action opens the passkey sign-in. (An invitation link lands on the
+ * invitation page first: `InvitationHost`.)
  */
-function RedirectIfAuthed({ children }: { children: ReactNode }) {
-  const { isAuthenticated, isLoading } = useMero();
-  if (isLoading) return null; // the auth probe is still in flight
-  if (isAuthenticated) return <Navigate to="/teams" replace />;
-  return <>{children}</>;
+function FrontDoor({ bounce }: { bounce: boolean }) {
+  const { api } = useSessionApi();
+  const navigate = useNavigate();
+  const [signingIn, setSigningIn] = useState(false);
+  const signedIn = api.session.status === "signed-in";
+  if (api.session.status === "connecting") return null;
+  if (bounce && signedIn) return <Navigate to="/teams" replace state={{ resume: true }} />;
+  return (
+    <>
+      <LandingPage
+        onConnect={() => setSigningIn(true)}
+        isAuthenticated={signedIn}
+        onOpenApp={() => navigate("/teams")}
+      />
+      {signingIn && !signedIn && <SignInModal onClose={() => setSigningIn(false)} />}
+    </>
+  );
 }
 
 export default function App() {
   return (
     <ToastProvider>
-      <Routes>
-        {/* The landing page is three pages: `/`, `/docs` and `/preview`. They are
-            real URLs so they can be shared and opened cold, which needs a route
-            here — otherwise this app's catch-all swallows the deep link before
-            the page ever renders. */}
-        {LANDING_PATHS.map((landingPath) => (
-          <Route
-            key={landingPath}
-            path={landingPath}
-            // ⚠️ Only `/` bounces a signed-in visitor into the app. `/docs` and
-            // `/preview` are reference pages, and somebody already signed in is
-            // exactly the person most likely to want to read them.
-            element={
-              landingPath === '/' ? (
-                <RedirectIfAuthed>
-                  <LandingPage />
-                </RedirectIfAuthed>
-              ) : (
-                <LandingPage />
-              )
-            }
-          />
-        ))}
-        {/* The /login PAGE is gone — every app had one, every one looked
-            different, and its whole content was a button the visitor had
-            already pressed to get there. The path stays as a redirect so a
-            bookmark lands on the front door instead of a blank route. */}
-        <Route path="/login" element={<Navigate to="/" replace />} />
-        <Route path="/teams" element={<RequireAuth><TeamsPage /></RequireAuth>} />
-        <Route path="/teams/:teamId/projects" element={<RequireAuth><ProjectsPage /></RequireAuth>} />
-        <Route path="/teams/:teamId/projects/:projectId" element={<RequireAuth><EditorPage /></RequireAuth>} />
-      </Routes>
+      {/* Before the routes: the consent page's return is read before they move on. */}
+      <ConsentReturn />
+      {/* Around the routes: an invitation link can open this app on any page,
+          and while one is pending its screens stand in for the route. */}
+      <InvitationHost>
+        <Routes>
+          {LANDING_PATHS.map((landingPath) => (
+            // Only `/` bounces a signed-in visitor into the app: `/docs` and
+            // `/preview` are reference pages.
+            <Route key={landingPath} path={landingPath} element={<FrontDoor bounce={landingPath === "/"} />} />
+          ))}
+          <Route path="/login" element={<Navigate to="/" replace />} />
+          <Route path="/teams" element={<RequireAuth><TeamsPage /></RequireAuth>} />
+          <Route path="/teams/:teamId/projects" element={<RequireAuth><ProjectsPage /></RequireAuth>} />
+          <Route path="/teams/:teamId/projects/:projectId" element={<RequireAuth><ProjectRoute /></RequireAuth>} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </InvitationHost>
     </ToastProvider>
   );
 }

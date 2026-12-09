@@ -2,12 +2,19 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { v4 as uuid } from "uuid";
 import { useApi } from "../api/useApi";
-import { listGroupContextRows, listSubgroupRows } from "../api/teamContexts";
+import { i64, optI64 } from "../api/pixart";
+import type { UpdateLayerArgs } from "../generated/client";
 import { resetMethodSupport, rpcWithFallback } from "../api/compat";
 import { mapLimit } from "../utils/concurrency";
 import { useSse } from "../hooks/useSse";
+import { useCursorPresence } from "../hooks/useCursorPresence";
+import { ALL_READS, lostAccess, readsFor, type Read } from "../utils/eventReads";
 import { useToast } from "../contexts/ToastContext";
 import { useShallow } from "zustand/react/shallow";
+import { useSignedIn } from "../api/sessionContext";
+import { useMyName, useTeam } from "../api/useTeam";
+import { decideProjectName, legacyUsername } from "../utils/projectName";
+import { rememberProject } from "../utils/lastVisit";
 import { useEditorStore } from "../store/editorStore";
 import {
   getLayerCanvas, peekLayerCanvas, getMaskCanvas, peekMaskCanvas,
@@ -23,7 +30,7 @@ import { invertSelection, selectionPathLocal } from "../utils/geometry";
 import { bakeTransform, unionBounds } from "../utils/transform";
 import { commonParentId, nextGroupName, topmostSelected } from "../utils/layerTree";
 import {
-  NEUTRAL_ADJUSTMENTS, type Adjustments, type CursorState, type DocumentInfo,
+  NEUTRAL_ADJUSTMENTS, type Adjustments, type DocumentInfo,
   type FilterKind, type Layer, type LayerKind, type Member, type Role, type TextProps,
 } from "../types";
 import { buildShowcase } from "../showcase/build";
@@ -41,7 +48,7 @@ import TopBar from "../components/TopBar";
 import Ruler from "../components/Rulers";
 import StatusBar from "../components/StatusBar";
 import CursorsOverlay from "../components/CursorsOverlay";
-import InviteModal from "../components/InviteModal";
+import TeamInviteDialog from "../components/TeamInviteDialog";
 import SettingsModal from "../components/SettingsModal";
 import ShowcasePicker from "../components/ShowcasePicker";
 import UsernameModal from "../components/UsernameModal";
@@ -62,16 +69,23 @@ export default function EditorPage() {
   const ctxId = projectId ?? "";
   const navigate = useNavigate();
   const { showToast } = useToast();
-  // The session-aware API (see api/useApi). Contract calls go over the
-  // session's transport (node JSON-RPC, or the relay's intents for an
-  // account); blobs and membership through `useMero().admin`, which is the
-  // account admin on a delegated session. Stable for the life of the session,
-  // so these aliases are safe in the callbacks below.
+  // The API (see api/useApi): contract calls, and the document's blobs.
+  // Stable for the life of the session, so these aliases are safe in the
+  // callbacks below.
   const api = useApi();
-  const { admin } = api;
-  const rpcCall = api.call;
+  const { targetKey } = useSignedIn();
+  // The document this page edits, through the generated client.
+  const pix = useMemo(() => api.app(ctxId), [api, ctxId]);
   const adminUploadBlob = api.uploadBlob;
   const adminGetBlob = api.getBlob;
+  // The name each person set once for the whole team, shared by every app on it.
+  const team = useTeam(teamId);
+  const teamNameOf = team.nameOf;
+
+  // Remember this project for the next open (utils/lastVisit).
+  useEffect(() => {
+    if (teamId && ctxId) rememberProject(targetKey, teamId, ctxId);
+  }, [targetKey, teamId, ctxId]);
 
   const {
     doc, layers, selectedLayerId, editingMaskOf, showRulers, panels,
@@ -102,15 +116,19 @@ export default function EditorPage() {
   })));
 
   const myId = useRef<string>("");
+  // Your name in the team: one per team, shared by every project in it.
+  const myName = useMyName(teamId, team);
   const loadedBlobs = useRef<Set<string>>(new Set());
-  const lastCursor = useRef(0);
   const refetchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const adjTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [members, setMembers] = useState<Member[]>([]);
-  const [cursors, setCursors] = useState<CursorState[]>([]);
-  const [subgroupId, setSubgroupId] = useState("");
+  // Everyone else's cursors, over presence: never a contract write.
+  const { cursors, moveCursor } = useCursorPresence(api.client, ctxId || null, api.accountId);
   const [needName, setNeedName] = useState(false);
+  const [nameSuggestion, setNameSuggestion] = useState("");
+  // Whether this account is on this project's roster: null until known.
+  const [onProject, setOnProject] = useState<boolean | null>(null);
   const [showInvite, setShowInvite] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showShowcase, setShowShowcase] = useState(false);
@@ -122,26 +140,9 @@ export default function EditorPage() {
 
   // ── Identity ────────────────────────────────────────────────────────────
   //
-  // "Me" is the ACCOUNT — what the contract keys members by, what the node
-  // writes as, and what a delegated session executes as on the relay. Asked
-  // node-level (`getNodeIdentity`): one account serves every context, so
-  // neither the context's owned identities (a device key, not a member id)
-  // nor `joinContext().memberPublicKey` (empty through the account admin) is
-  // the answer, and a made-up uuid is never a member of anything.
-  //
-  // Joining first is idempotent and covers the desktop deep-linking straight
-  // into a project created on a peer after we joined the team.
-  const resolveIdentity = useCallback(async (): Promise<string> => {
-    await admin.joinContext(ctxId).catch(() => { /* already joined / not required */ });
-    try {
-      const me = await api.getNodeIdentity();
-      return me?.accountId ?? "";
-    } catch {
-      // Unknown identity leaves "am I a member" false, so the username prompt
-      // shows and `join` records us — rather than inventing a member id.
-      return "";
-    }
-  }, [ctxId, api, admin]);
+  // "Me" is the signed-in ACCOUNT: what the contract keys members, roles,
+  // authorship and cursors by.
+  const resolveIdentity = useCallback(async (): Promise<string> => api.accountId, [api]);
 
   // ── Loaders ───────────────────────────────────────────────────────────────
   //
@@ -212,20 +213,29 @@ export default function EditorPage() {
     scheduleRender();
   }, [ctxId, scheduleRender, adminGetBlob]);
 
-  const refetch = useCallback(async () => {
+  // Reads again what the document's events changed (`utils/eventReads`). A
+  // project this account can no longer read is closed, back to the projects.
+  const closed = useRef(false);
+  const refetch = useCallback(async (reads: Iterable<Read>) => {
+    const want = new Set(reads);
     try {
-      const [d, ls, ms, cs] = await Promise.all([
-        rpcCall<DocumentInfo>(ctxId, "get_document", {}),
-        rpcCall<Layer[]>(ctxId, "get_layers", {}),
-        rpcCall<Member[]>(ctxId, "get_members", {}),
-        rpcCall<CursorState[]>(ctxId, "get_cursors", {}),
+      const [d, ls, ms, role] = await Promise.all([
+        want.has("document") ? pix.getDocument() : null,
+        want.has("layers") ? (pix.getLayers() as Promise<Layer[]>) : null,
+        want.has("members") ? pix.getMembers() : null,
+        want.has("role") ? (pix.myRole() as Promise<Role>) : null,
       ]);
       if (d) setDoc(d);
       if (Array.isArray(ls)) { setLayers(ls); loadBlobs(ls); }
       if (Array.isArray(ms)) setMembers(ms);
-      if (Array.isArray(cs)) setCursors(cs);
-    } catch { /* transient */ }
-  }, [ctxId, setDoc, setLayers, loadBlobs, rpcCall]);
+      if (role) setRole(role);
+    } catch (e) {
+      if (!lostAccess(e) || closed.current) return; // transient: the next event reads again
+      closed.current = true;
+      showToast("You no longer have access to this project.", "info");
+      navigate(`/teams/${teamId}/projects`, { replace: true });
+    }
+  }, [setDoc, setLayers, setRole, loadBlobs, pix, showToast, navigate, teamId]);
 
   // ── Init ────────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -248,33 +258,13 @@ export default function EditorPage() {
     loadedBlobs.current = new Set();
     setReady(false);
     setMembers([]);
-    setCursors([]);
+    closed.current = false;
 
     let cancelled = false;
     (async () => {
       myId.current = await resolveIdentity();
-      // Resolve the subgroup (group) id this context lives under, for
-      // SettingsModal's governance member/role queries. `/contexts/{id}` does
-      // NOT expose the owning group, so walk the namespace's subgroups and
-      // match by context id. The base58 context id can't be used directly —
-      // `/groups/{id}/members` rejects it ("expected hex-encoded 32 bytes"),
-      // which is why members showed 0. Fall back to the namespace (teamId, hex)
-      // so Settings can still list members if the walk turns up nothing.
       try {
-        let resolved = "";
-        if (teamId) {
-          const subs = await listSubgroupRows(admin, teamId).catch(() => []);
-          for (const sg of subs) {
-            const gid = sg.groupId;
-            const list = await listGroupContextRows(admin, gid).catch(() => []);
-            if (list.some((c) => c.contextId === ctxId)) { resolved = gid; break; }
-          }
-        }
-        if (!cancelled) setSubgroupId(resolved || teamId || "");
-      } catch { /* optional — Settings falls back to namespace scope */ }
-
-      try {
-        const d = await rpcCall<DocumentInfo>(ctxId, "get_document", {});
+        const d = await pix.getDocument();
         if (cancelled) return;
         if (d) {
           setDoc(d);
@@ -283,40 +273,23 @@ export default function EditorPage() {
           setPan(48, 48);
         }
       } catch {
-        if (!cancelled) setFatal("Could not load the project. The node may still be syncing — try reopening.");
+        if (!cancelled) { setFatal("Could not load the project. Check that it still exists and you are in its team."); }
         return;
       }
 
-      const ls = await rpcCall<Layer[]>(ctxId, "get_layers", {}).catch(() => [] as Layer[]);
+      const ls = await (pix.getLayers() as Promise<Layer[]>).catch(() => [] as Layer[]);
       if (!cancelled && Array.isArray(ls)) { setLayers(ls); loadBlobs(ls); if (ls[0]) selectLayer(ls[ls.length - 1].id); }
 
-      const role = await rpcCall<Role>(ctxId, "my_role", {}).catch(() => "viewer" as Role);
+      const role = await (pix.myRole() as Promise<Role>).catch(() => "viewer" as Role);
       if (!cancelled) setRole(role);
 
-      const ms = await rpcCall<Member[]>(ctxId, "get_members", {}).catch(() => [] as Member[]);
+      const ms = await pix.getMembers().catch((): Member[] => []);
       if (!cancelled && Array.isArray(ms)) {
         setMembers(ms);
         const alreadyMember = ms.some((m) => m.id === myId.current);
-        const storedName = localStorage.getItem("mp-username") ?? "";
-        if (!alreadyMember) {
-          setNeedName(true);
-        } else if (storedName) {
-          // Re-announce even as an existing member. `join` records this device's
-          // device→account pairing before its early return, and that pairing is
-          // the ONLY thing that lets an admin name us in a role grant — the
-          // members list an admin sees comes from the node's group membership,
-          // which knows nothing about accounts. A member whose row predates the
-          // account-keyed contract (or who has never moved a cursor) is otherwise
-          // permanently un-grantable: the grant fails with "that member hasn't
-          // opened this document yet". Idempotent — an unchanged pairing writes
-          // no CRDT delta.
-          rpcCall(ctxId, "join", { username: storedName, avatar: null, timestamp: ts() })
-            .catch(() => {});
-        }
+        // Whether to ask for a name is the TEAM's question, decided below.
+        setOnProject(alreadyMember);
       }
-
-      const cs = await rpcCall<CursorState[]>(ctxId, "get_cursors", {}).catch(() => [] as CursorState[]);
-      if (!cancelled && Array.isArray(cs)) setCursors(cs);
 
       if (!cancelled) { setReady(true); clearHistory(); }
     })();
@@ -344,28 +317,84 @@ export default function EditorPage() {
     };
   }, []);
 
-  // ── SSE: debounced refetch on any contract event ──────────────────────────
-  // A reconnect refetches too: whatever changed while the stream was down
-  // arrives as no event at all.
-  const scheduleRefetch = () => {
+  // ── Events: debounced re-read of what they changed ─────────────────────────
+  // A burst (the history at open is one) is read once, and only the parts its
+  // events touched. A reconnect reads all of it: whatever changed while the
+  // stream was down arrives as no event at all.
+  const pendingReads = useRef<Set<Read>>(new Set());
+  const scheduleRefetch = (reads: readonly Read[]) => {
+    if (reads.length === 0) return;
+    for (const r of reads) pendingReads.current.add(r);
     if (refetchTimer.current) clearTimeout(refetchTimer.current);
-    refetchTimer.current = setTimeout(() => { refetch(); }, 300);
+    refetchTimer.current = setTimeout(() => {
+      const due = pendingReads.current;
+      pendingReads.current = new Set();
+      void refetch(due);
+    }, 300);
   };
-  useSse(ctxId || null, scheduleRefetch, scheduleRefetch);
+  useSse(
+    ctxId || null,
+    (kind, data) => scheduleRefetch(readsFor(kind, data, api.accountId)),
+    () => scheduleRefetch(ALL_READS),
+  );
 
   // ── Join / username ───────────────────────────────────────────────────────
+  // Puts you on this project's roster under `username` (the team's name for you).
+  // Once at a time: the team's name settling while a join is in flight must
+  // not join twice.
+  const joining = useRef(false);
   const handleJoin = useCallback(async (username: string) => {
+    if (joining.current) return;
+    joining.current = true;
     try {
-      await rpcCall(ctxId, "join", { username, avatar: null, timestamp: ts() });
-      setNeedName(false);
-      localStorage.setItem("mp-username", username);
-      const role = await rpcCall<Role>(ctxId, "my_role", {}).catch(() => "viewer" as Role);
+      await pix.join({ username, avatar: null, timestamp: i64(ts()) });
+      setOnProject(true);
+      // The roster arrives with the join's own event (`MemberJoined`).
+      const role = await (pix.myRole() as Promise<Role>).catch(() => "viewer" as Role);
       setRole(role);
-      refetch();
     } catch (e) {
       showToast(errMsg(e), "error");
+    } finally {
+      joining.current = false;
     }
-  }, [ctxId, setRole, refetch, showToast, rpcCall]);
+  }, [setRole, showToast, pix]);
+
+  // The name asked for once for the whole team (only for a team made before
+  // names were asked on create/join): the team keeps it, then the roster.
+  const handleTeamName = useCallback(async (username: string) => {
+    setNeedName(false);
+    try {
+      await myName.setName(username);
+    } catch {
+      /* best effort: the roster below has it either way */
+    }
+    if (!onProject) await handleJoin(username);
+  }, [myName, onProject, handleJoin]);
+
+  // A name is asked for once per TEAM, never per project: a project you are
+  // not on yet is joined under your team name, silently. Decided only once the
+  // team's names have loaded — deciding earlier asked people who already had one.
+  const rosterName = members.find((m) => m.id === myId.current)?.username ?? "";
+  useEffect(() => {
+    const action = decideProjectName({
+      onProject,
+      rosterName,
+      teamReady: myName.ready,
+      teamName: myName.name,
+      legacyName: legacyUsername(),
+    });
+    if (action.kind === "ask") {
+      setNameSuggestion(action.suggestion);
+      setNeedName(true);
+      return;
+    }
+    if (action.kind !== "use") return;
+    setNeedName(false);
+    // A name the roster or this browser already had: the team takes it, unasked.
+    if (action.adopt) void myName.setName(action.name).catch(() => {});
+    if (action.join) void handleJoin(action.name);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onProject, rosterName, myName.ready, myName.name]);
 
   // ── Pixel commit (raster) ───────────────────────────────────────────────
   const commitPixels = useCallback(async (layerId: string) => {
@@ -378,8 +407,8 @@ export default function EditorPage() {
       if (!blobId) throw new Error("blob upload failed");
       loadedBlobs.current.add(blobId);
       const now = ts();
-      await rpcCall(ctxId, "update_layer_content", {
-        id: layerId, blob_id: blobId, width: c.width, height: c.height, updated_at: now,
+      await pix.updateLayerContent({
+        id: layerId, blobId, width: c.width, height: c.height, updatedAt: i64(now),
       });
       const l = useEditorStore.getState().layers.find((x) => x.id === layerId);
       if (l) upsertLayer({ ...l, blobId, width: c.width, height: c.height, updatedAt: now });
@@ -388,7 +417,7 @@ export default function EditorPage() {
     } finally {
       setSaving(false);
     }
-  }, [ctxId, upsertLayer, showToast, adminUploadBlob, rpcCall]);
+  }, [ctxId, upsertLayer, showToast, adminUploadBlob, pix]);
 
   const commitMaskPixels = useCallback(async (layerId: string) => {
     const c = peekMaskCanvas(layerId);
@@ -400,13 +429,13 @@ export default function EditorPage() {
       if (!blobId) throw new Error("mask upload failed");
       loadedBlobs.current.add(blobId);
       const now = ts();
-      await rpcCall(ctxId, "update_layer_mask", { id: layerId, mask_blob_id: blobId, updated_at: now });
+      await pix.updateLayerMask({ id: layerId, maskBlobId: blobId, updatedAt: i64(now) });
       const l = useEditorStore.getState().layers.find((x) => x.id === layerId);
       if (l) upsertLayer({ ...l, maskBlobId: blobId, updatedAt: now });
     } catch (e) {
       showToast(errMsg(e), "error");
     } finally { setSaving(false); }
-  }, [ctxId, upsertLayer, showToast, adminUploadBlob, rpcCall]);
+  }, [ctxId, upsertLayer, showToast, adminUploadBlob, pix]);
 
   // ── Metadata commit (transform / props) ───────────────────────────────────
   const commitMeta = useCallback(async (layerId: string, patch: Partial<Layer>) => {
@@ -416,27 +445,27 @@ export default function EditorPage() {
     // make borsh deserialization panic ("invalid type: floating point …").
     // Round every numeric field defensively before sending.
     const ri = (v: number | undefined | null) => (v == null ? null : Math.round(v));
-    const args: Record<string, unknown> = {
+    const args: UpdateLayerArgs = {
       id: layerId,
       name: patch.name ?? null,
       visible: patch.visible ?? null,
       locked: patch.locked ?? null,
       opacity: ri(patch.opacity),
-      blend_mode: patch.blendMode ?? null,
-      x: ri(patch.x),
-      y: ri(patch.y),
+      blendMode: patch.blendMode ?? null,
+      x: optI64(ri(patch.x)),
+      y: optI64(ri(patch.y)),
       width: ri(patch.width),
       height: ri(patch.height),
       rotation: ri(patch.rotation),
-      scale_x: ri(patch.scaleX),
-      scale_y: ri(patch.scaleY),
+      scaleX: ri(patch.scaleX),
+      scaleY: ri(patch.scaleY),
       fill: patch.fill ?? null,
-      updated_at: now,
+      updatedAt: i64(now),
     };
     try {
-      await rpcCall(ctxId, "update_layer", args);
+      await pix.updateLayer(args);
     } catch (e) { showToast(errMsg(e), "error"); }
-  }, [ctxId, showToast, rpcCall]);
+  }, [showToast, pix]);
 
   /**
    * Re-parent layers, preferring the one-shot `move_layers`.
@@ -453,15 +482,15 @@ export default function EditorPage() {
     const layersNow = useEditorStore.getState().layers;
     await rpcWithFallback(
       "move_layers",
-      () => rpcCall(ctxId, "move_layers", { moves, updated_at: updatedAt }),
+      () => pix.moveLayers({ moves, updatedAt: i64(updatedAt) }),
       async () => {
         for (const [id, parentId] of moves) {
           const layer = layersNow.find((l) => l.id === id);
-          await rpcCall(ctxId, "move_layer", {
+          await pix.moveLayer({
             id,
-            parent_id: parentId,
-            layer_index: layer?.layerIndex ?? 0,
-            updated_at: updatedAt,
+            parentId,
+            layerIndex: layer?.layerIndex ?? 0,
+            updatedAt: i64(updatedAt),
           });
         }
       },
@@ -469,7 +498,7 @@ export default function EditorPage() {
         "This project's app build predates folders — grouping is being saved one layer at a time.",
       ),
     );
-  }, [ctxId, showToast, rpcCall]);
+  }, [showToast, pix]);
 
   /**
    * Persist a free-transform patch via `update_transform`.
@@ -490,17 +519,17 @@ export default function EditorPage() {
     // rather than failing the whole call.
     rpcWithFallback(
       "update_transform",
-      () => rpcCall(ctxId, "update_transform", {
+      () => pix.updateTransform({
         id,
         rotation: ri(patch.rotation),
-        scale_x: ri(patch.scaleX),
-        scale_y: ri(patch.scaleY),
-        skew_x: ri(patch.skewX),
-        skew_y: ri(patch.skewY),
-        flip_h: patch.flipH ?? null,
-        flip_v: patch.flipV ?? null,
+        scaleX: ri(patch.scaleX),
+        scaleY: ri(patch.scaleY),
+        skewX: ri(patch.skewX),
+        skewY: ri(patch.skewY),
+        flipH: patch.flipH ?? null,
+        flipV: patch.flipV ?? null,
         warp: patch.warp ?? null,
-        updated_at: now,
+        updatedAt: i64(now),
       }),
       () => commitMeta(id, {
         rotation: patch.rotation, scaleX: patch.scaleX, scaleY: patch.scaleY,
@@ -510,7 +539,7 @@ export default function EditorPage() {
         + "rotation and scale are still saved.",
       ),
     ).catch((e) => showToast(errMsg(e), "error"));
-  }, [ctxId, canEdit, upsertLayer, bumpRender, showToast, rpcCall]);
+  }, [ctxId, canEdit, upsertLayer, bumpRender, showToast, pix]);
 
   const onUpdateMeta = useCallback((id: string, patch: Partial<Layer>) => {
     const l = useEditorStore.getState().layers.find((x) => x.id === id);
@@ -519,13 +548,13 @@ export default function EditorPage() {
     upsertLayer(next);
     bumpRender();
     if (patch.parentId !== undefined) {
-      rpcCall(ctxId, "move_layer", {
-        id, parent_id: patch.parentId ?? null, layer_index: next.layerIndex, updated_at: next.updatedAt,
+      pix.moveLayer({
+        id, parentId: patch.parentId ?? null, layerIndex: next.layerIndex, updatedAt: i64(next.updatedAt),
       }).catch((e) => showToast(errMsg(e), "error"));
     } else {
       commitMeta(id, patch);
     }
-  }, [ctxId, upsertLayer, bumpRender, commitMeta, showToast, rpcCall]);
+  }, [upsertLayer, bumpRender, commitMeta, showToast, pix]);
 
   // ── Layer lifecycle ────────────────────────────────────────────────────────
   const nextIndex = () => Math.max(0, ...useEditorStore.getState().layers.map((l) => l.layerIndex)) + 1;
@@ -574,9 +603,9 @@ export default function EditorPage() {
     upsertLayer(layer);
     selectLayer(layer.id);
     bumpRender();
-    try { await rpcCall(ctxId, "add_layer", { layer }); }
+    try { await pix.addLayer({ layer }); }
     catch (e) { showToast(errMsg(e), "error"); }
-  }, [ctxId, doc, canEdit, upsertLayer, selectLayer, bumpRender, showToast, rpcCall]);
+  }, [ctxId, doc, canEdit, upsertLayer, selectLayer, bumpRender, showToast, pix]);
 
   const onDelete = useCallback(async (id: string) => {
     // Deleting a folder lifts its children to the top level rather than taking
@@ -588,9 +617,9 @@ export default function EditorPage() {
     dropLayerCanvas(id);
     dropMaskCanvas(id);
     bumpRender();
-    try { await rpcCall(ctxId, "delete_layer", { id }); }
+    try { await pix.deleteLayer({ id }); }
     catch (e) { showToast(errMsg(e), "error"); }
-  }, [ctxId, removeLayer, upsertLayer, bumpRender, showToast, rpcCall]);
+  }, [removeLayer, upsertLayer, bumpRender, showToast, pix]);
 
   const onDuplicate = useCallback(async (id: string) => {
     const src = useEditorStore.getState().layers.find((l) => l.id === id);
@@ -606,10 +635,10 @@ export default function EditorPage() {
     selectLayer(copy.id);
     bumpRender();
     try {
-      await rpcCall(ctxId, "add_layer", { layer: copy });
+      await pix.addLayer({ layer: copy });
       if (srcCanvas) await commitPixels(copy.id);
     } catch (e) { showToast(errMsg(e), "error"); }
-  }, [ctxId, canEdit, upsertLayer, selectLayer, bumpRender, commitPixels, showToast, rpcCall]);
+  }, [canEdit, upsertLayer, selectLayer, bumpRender, commitPixels, showToast, pix]);
 
   const onReorder = useCallback(async (topToBottom: string[]) => {
     // top of panel = highest index
@@ -622,9 +651,9 @@ export default function EditorPage() {
       return found ? { ...l, layerIndex: found[1], updatedAt: now } : l;
     }));
     bumpRender();
-    try { await rpcCall(ctxId, "reorder_layers", { order, updated_at: now }); }
+    try { await pix.reorderLayers({ order, updatedAt: i64(now) }); }
     catch (e) { showToast(errMsg(e), "error"); }
-  }, [ctxId, setLayers, bumpRender, showToast, rpcCall]);
+  }, [setLayers, bumpRender, showToast, pix]);
 
   /**
    * Wrap the whole selection in a new folder — the Cmd/Ctrl-G every editor has.
@@ -663,12 +692,12 @@ export default function EditorPage() {
     bumpRender();
 
     try {
-      await rpcCall(ctxId, "add_layer", { layer: group });
+      await pix.addLayer({ layer: group });
       // One RPC for the whole selection where the contract has it: `move_layers`
       // also refuses any pair that would close a cycle.
       await persistMoves(members.map((m) => [m.id, group.id]), now);
     } catch (e) { showToast(errMsg(e), "error"); }
-  }, [ctxId, canEdit, upsertLayer, bumpRender, persistMoves, showToast, rpcCall]);
+  }, [ctxId, canEdit, upsertLayer, bumpRender, persistMoves, showToast, pix]);
 
   /** Dissolve a folder: its children move up to the folder's own parent, and the
    *  now-empty folder layer is deleted. Contents keep their pixels and order. */
@@ -691,9 +720,9 @@ export default function EditorPage() {
 
     try {
       await persistMoves(children.map((c) => [c.id, grandparent]), now);
-      await rpcCall(ctxId, "delete_layer", { id });
+      await pix.deleteLayer({ id });
     } catch (e) { showToast(errMsg(e), "error"); }
-  }, [ctxId, canEdit, upsertLayer, removeLayer, bumpRender, persistMoves, showToast, rpcCall]);
+  }, [canEdit, upsertLayer, removeLayer, bumpRender, persistMoves, showToast, pix]);
 
   /**
    * Bake a layer's live transform into its pixels: render it through its own
@@ -733,12 +762,12 @@ export default function EditorPage() {
     try {
       await commitPixels(id);
       await commitMeta(id, { x, y, width: canvas.width, height: canvas.height });
-      await rpcCall(ctxId, "update_transform", {
-        id, rotation: 0, scale_x: 100, scale_y: 100, skew_x: 0, skew_y: 0,
-        flip_h: false, flip_v: false, warp: "", updated_at: now,
+      await pix.updateTransform({
+        id, rotation: 0, scaleX: 100, scaleY: 100, skewX: 0, skewY: 0,
+        flipH: false, flipV: false, warp: "", updatedAt: i64(now),
       });
     } catch (e) { showToast(errMsg(e), "error"); }
-  }, [ctxId, canEdit, upsertLayer, bumpRender, commitPixels, commitMeta, showToast, rpcCall]);
+  }, [canEdit, upsertLayer, bumpRender, commitPixels, commitMeta, showToast, pix]);
 
   // ── Merge / flatten / rasterize ─────────────────────────────────────────────
   // Composite `sources` (bottom→top) into one doc-sized raster layer, replace
@@ -764,11 +793,11 @@ export default function EditorPage() {
     selectLayer(merged.id);
     bumpRender();
     try {
-      await rpcCall(ctxId, "add_layer", { layer: merged });
+      await pix.addLayer({ layer: merged });
       await commitPixels(merged.id);
-      for (const l of sources) await rpcCall(ctxId, "delete_layer", { id: l.id });
+      for (const l of sources) await pix.deleteLayer({ id: l.id });
     } catch (e) { showToast(errMsg(e), "error"); }
-  }, [ctxId, doc, canEdit, upsertLayer, removeLayer, selectLayer, bumpRender, commitPixels, showToast, rpcCall]);
+  }, [ctxId, doc, canEdit, upsertLayer, removeLayer, selectLayer, bumpRender, commitPixels, showToast, pix]);
 
   const onRasterize = useCallback(() => {
     const sel = useEditorStore.getState().selectedLayer();
@@ -812,7 +841,7 @@ export default function EditorPage() {
       upsertLayer({ ...l, maskBlobId: null, updatedAt: ts() });
       setEditingMask(null);
       bumpRender();
-      try { await rpcCall(ctxId, "update_layer_mask", { id, mask_blob_id: null, updated_at: ts() }); }
+      try { await pix.updateLayerMask({ id, maskBlobId: null, updatedAt: i64(ts()) }); }
       catch (e) { showToast(errMsg(e), "error"); }
     } else {
       getMaskCanvas(id, l.width, l.height); // white = fully visible
@@ -820,7 +849,7 @@ export default function EditorPage() {
       await commitMaskPixels(id);
       bumpRender();
     }
-  }, [ctxId, canEdit, upsertLayer, setEditingMask, bumpRender, commitMaskPixels, showToast, rpcCall]);
+  }, [canEdit, upsertLayer, setEditingMask, bumpRender, commitMaskPixels, showToast, pix]);
 
   // ── Adjustments ─────────────────────────────────────────────────────────
   const onAdjust = useCallback((patch: Partial<Adjustments>) => {
@@ -832,7 +861,7 @@ export default function EditorPage() {
     if (adjTimer.current) clearTimeout(adjTimer.current);
     const id = sel.id;
     adjTimer.current = setTimeout(() => {
-      rpcCall(ctxId, "update_adjustments", {
+      pix.updateAdjustments({
         id,
         brightness: adjustments.brightness,
         contrast: adjustments.contrast,
@@ -842,10 +871,10 @@ export default function EditorPage() {
         blur: adjustments.blur,
         invert: adjustments.invert,
         curves: adjustments.curves ?? "",
-        updated_at: ts(),
+        updatedAt: i64(ts()),
       }).catch((e) => showToast(errMsg(e), "error"));
     }, 350);
-  }, [ctxId, canEdit, upsertLayer, bumpRender, showToast, rpcCall]);
+  }, [canEdit, upsertLayer, bumpRender, showToast, pix]);
 
   const onApplyCurves = useCallback(async (curvesJson: string) => {
     const sel = useEditorStore.getState().selectedLayer();
@@ -864,14 +893,14 @@ export default function EditorPage() {
       await commitPixels(sel.id);
     }
     // record the curve on the layer too
-    rpcCall(ctxId, "update_adjustments", {
+    pix.updateAdjustments({
       id: sel.id,
       brightness: sel.adjustments.brightness, contrast: sel.adjustments.contrast,
       saturation: sel.adjustments.saturation, hue: sel.adjustments.hue,
       exposure: sel.adjustments.exposure, blur: sel.adjustments.blur,
-      invert: sel.adjustments.invert, curves: curvesJson, updated_at: ts(),
+      invert: sel.adjustments.invert, curves: curvesJson, updatedAt: i64(ts()),
     }).catch(() => {});
-  }, [ctxId, canEdit, bumpRender, commitPixels, rpcCall]);
+  }, [canEdit, bumpRender, commitPixels, pix]);
 
   const onApplyLevels = useCallback(async (levels: LevelsData) => {
     const sel = useEditorStore.getState().selectedLayer();
@@ -908,12 +937,12 @@ export default function EditorPage() {
       upsertLayer(layer);
       selectLayer(layer.id);
       bumpRender();
-      await rpcCall(ctxId, "add_layer", { layer });
+      await pix.addLayer({ layer });
       await commitPixels(layer.id);
     } catch (e) {
       showToast(errMsg(e), "error");
     } finally { setSaving(false); }
-  }, [ctxId, doc, canEdit, upsertLayer, selectLayer, bumpRender, commitPixels, showToast, rpcCall]);
+  }, [ctxId, doc, canEdit, upsertLayer, selectLayer, bumpRender, commitPixels, showToast, pix]);
 
   const onImportSvg = useCallback(async (file: File) => {
     if (!canEdit() || !doc) { showToast("You need editor access to add SVGs.", "error"); return; }
@@ -935,12 +964,12 @@ export default function EditorPage() {
       upsertLayer(layer);
       selectLayer(layer.id);
       bumpRender();
-      await rpcCall(ctxId, "add_layer", { layer });
+      await pix.addLayer({ layer });
       await commitPixels(layer.id);
     } catch (e) {
       showToast(errMsg(e), "error");
     } finally { setSaving(false); }
-  }, [ctxId, doc, canEdit, upsertLayer, selectLayer, bumpRender, commitPixels, showToast, rpcCall]);
+  }, [ctxId, doc, canEdit, upsertLayer, selectLayer, bumpRender, commitPixels, showToast, pix]);
 
   // ── Shape / gradient → new raster layer ────────────────────────────────────
   const onCreateRasterLayer = useCallback(async ({ name, x, y, canvas }: { name: string; x: number; y: number; canvas: HTMLCanvasElement }) => {
@@ -956,9 +985,9 @@ export default function EditorPage() {
     upsertLayer(layer);
     selectLayer(layer.id);
     bumpRender();
-    try { await rpcCall(ctxId, "add_layer", { layer }); await commitPixels(layer.id); }
+    try { await pix.addLayer({ layer }); await commitPixels(layer.id); }
     catch (e) { showToast(errMsg(e), "error"); }
-  }, [ctxId, doc, canEdit, upsertLayer, selectLayer, bumpRender, commitPixels, showToast, rpcCall]);
+  }, [ctxId, doc, canEdit, upsertLayer, selectLayer, bumpRender, commitPixels, showToast, pix]);
 
   // ── Text layer create / commit ──────────────────────────────────────────────
   const onCreateTextLayer = useCallback(async (x: number, y: number): Promise<string | undefined> => {
@@ -972,10 +1001,10 @@ export default function EditorPage() {
     upsertLayer(layer);
     selectLayer(layer.id);
     bumpRender();
-    try { await rpcCall(ctxId, "add_layer", { layer }); }
+    try { await pix.addLayer({ layer }); }
     catch (e) { showToast(errMsg(e), "error"); }
     return layer.id;
-  }, [ctxId, doc, canEdit, upsertLayer, selectLayer, bumpRender, showToast, rpcCall]);
+  }, [ctxId, doc, canEdit, upsertLayer, selectLayer, bumpRender, showToast, pix]);
 
   const onCommitText = useCallback((id: string, text: TextProps, width: number, height: number) => {
     const l = useEditorStore.getState().layers.find((x) => x.id === id);
@@ -983,12 +1012,12 @@ export default function EditorPage() {
     const now = ts();
     upsertLayer({ ...l, text, width, height, updatedAt: now });
     bumpRender();
-    rpcCall(ctxId, "update_text", {
-      id, content: text.content, font_family: text.fontFamily, font_size: text.fontSize,
-      color: text.color, bold: text.bold, italic: text.italic, align: text.align ?? "left", updated_at: now,
+    pix.updateText({
+      id, content: text.content, fontFamily: text.fontFamily, fontSize: text.fontSize,
+      color: text.color, bold: text.bold, italic: text.italic, align: text.align ?? "left", updatedAt: i64(now),
     }).catch((e) => showToast(errMsg(e), "error"));
     commitMeta(id, { width, height });
-  }, [ctxId, upsertLayer, bumpRender, commitMeta, showToast, rpcCall]);
+  }, [upsertLayer, bumpRender, commitMeta, showToast, pix]);
 
   /** Typography change from the options bar — re-fit the layer box to the text. */
   const onUpdateText = useCallback((id: string, patch: Partial<TextProps>) => {
@@ -1019,10 +1048,10 @@ export default function EditorPage() {
     setSelection(null);
     bumpRender();
     try {
-      await rpcCall(ctxId, "update_document", { width: w, height: h });
+      await pix.updateDocument({ width: w, height: h });
       for (const l of moved) await commitMeta(l.id, { x: l.x, y: l.y });
     } catch (e) { showToast(errMsg(e), "error"); }
-  }, [ctxId, doc, canEdit, setLayers, setDoc, setSelection, bumpRender, commitMeta, showToast, rpcCall]);
+  }, [doc, canEdit, setLayers, setDoc, setSelection, bumpRender, commitMeta, showToast, pix]);
 
   // ── Filters (Image menu) — destructive, on the active raster/fill layer ─────
   const onApplyFilter = useCallback(async (kind: FilterKind) => {
@@ -1090,7 +1119,7 @@ export default function EditorPage() {
         dropMaskCanvas(l.id);
       }
       for (const l of existing) {
-        await rpcCall(ctxId, "delete_layer", { id: l.id }).catch(() => {});
+        await pix.deleteLayer({ id: l.id }).catch(() => {});
       }
 
       // 2. Resize the document to the project's canvas.
@@ -1100,7 +1129,7 @@ export default function EditorPage() {
         height: project.height,
         background: project.background,
       } as DocumentInfo);
-      await rpcCall(ctxId, "update_document", {
+      await pix.updateDocument({
         width: project.width, height: project.height, background: project.background,
       }).catch((e) => showToast(errMsg(e), "error"));
       setZoom(Math.min(1, 900 / project.width));
@@ -1139,7 +1168,7 @@ export default function EditorPage() {
       // `parentId` is applied by a single `move_layers` afterwards, which is why
       // the layers can be created in any order.
       await mapLimit(built.layers, UPLOAD_CONCURRENCY, (layer) =>
-        rpcCall(ctxId, "add_layer", { layer: { ...layer, parentId: null } }));
+        pix.addLayer({ layer: { ...layer, parentId: null } }));
 
       const contentPatches = await mapLimit(
         built.layers.filter((l) => built.canvases.has(l.id) || built.masks.has(l.id)),
@@ -1152,9 +1181,9 @@ export default function EditorPage() {
             if (blobId) {
               loadedBlobs.current.add(blobId);
               patch.blobId = blobId;
-              await rpcCall(ctxId, "update_layer_content", {
-                id: layer.id, blob_id: blobId,
-                width: pixels.width, height: pixels.height, updated_at: ts(),
+              await pix.updateLayerContent({
+                id: layer.id, blobId,
+                width: pixels.width, height: pixels.height, updatedAt: i64(ts()),
               });
             }
           }
@@ -1164,8 +1193,8 @@ export default function EditorPage() {
             if (blobId) {
               loadedBlobs.current.add(blobId);
               patch.maskBlobId = blobId;
-              await rpcCall(ctxId, "update_layer_mask", {
-                id: layer.id, mask_blob_id: blobId, updated_at: ts(),
+              await pix.updateLayerMask({
+                id: layer.id, maskBlobId: blobId, updatedAt: i64(ts()),
               });
             }
           }
@@ -1197,7 +1226,7 @@ export default function EditorPage() {
     }
   }, [
     ctxId, doc, canEdit, setDoc, setLayers, selectLayer, clearHistory, removeLayer,
-    setZoom, setPan, bumpRender, persistMoves, showToast, adminUploadBlob, rpcCall,
+    setZoom, setPan, bumpRender, persistMoves, showToast, adminUploadBlob, pix,
   ]);
 
   // A deep link (`?showcase=aurora`) opens straight into a populated document —
@@ -1253,13 +1282,8 @@ export default function EditorPage() {
     a.click();
   }, [doc]);
 
-  // ── Cursor broadcast ───────────────────────────────────────────────────────
-  const onCursorMove = useCallback((x: number, y: number) => {
-    const now = Date.now();
-    if (now - lastCursor.current < 1500) return;
-    lastCursor.current = now;
-    rpcCall(ctxId, "update_cursor", { x: Math.round(x), y: Math.round(y), updated_at: now }).catch(() => {});
-  }, [ctxId, rpcCall]);
+  // ── Cursor broadcast (presence, see hooks/useCursorPresence) ───────────────
+  const onCursorMove = moveCursor;
 
   // ── Keyboard shortcuts ─────────────────────────────────────────────────────
   useEffect(() => {
@@ -1427,7 +1451,14 @@ export default function EditorPage() {
               onDeleteLayer={onDelete}
               onCrop={onCrop}
               onCursorMove={onCursorMove}
-              overlay={<CursorsOverlay cursors={screenCursors} myIdentity={myId.current} members={members} />}
+              overlay={
+                <CursorsOverlay
+                  cursors={screenCursors}
+                  myIdentity={myId.current}
+                  members={members}
+                  teamName={teamNameOf}
+                />
+              }
             />
           </div>
         </div>
@@ -1489,7 +1520,11 @@ export default function EditorPage() {
         </div>
       )}
 
-      {!ready && !fatal && <div className={styles.loading}>Loading project…</div>}
+      {!ready && !fatal && (
+        <div className={styles.loading}>
+          Loading project…
+        </div>
+      )}
       {showShowcase && (
         <ShowcasePicker
           hasContent={layers.length > 0}
@@ -1498,13 +1533,13 @@ export default function EditorPage() {
           onClose={() => setShowShowcase(false)}
         />
       )}
-      {needName && <UsernameModal onSubmit={handleJoin} initialValue={localStorage.getItem("mp-username") ?? ""} />}
-      {showInvite && teamId && <InviteModal teamId={teamId} onClose={() => setShowInvite(false)} />}
+      {needName && <UsernameModal onSubmit={(n) => void handleTeamName(n)} initialValue={nameSuggestion} />}
+      {teamId && <TeamInviteDialog teamId={teamId} open={showInvite} onClose={() => setShowInvite(false)} />}
       {showSettings && (
         <SettingsModal
           type="project"
           id={ctxId}
-          groupId={subgroupId}
+          namespaceId={teamId}
           name={doc?.name ?? "Project"}
           onClose={() => setShowSettings(false)}
         />

@@ -1,0 +1,213 @@
+/* One section of the settings panel (SettingsPanel): rows stacked, no frame
+   of its own — the panel draws that. */
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  color: var(--glass-ink);
+  font-family: var(--glass-font);
+}
+
+.row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.label {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--glass-muted);
+}
+
+.labelRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* A TEE node backs this group: infrastructure, shown here, never as a member. */
+.teeBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  background: var(--glass-good-bg);
+  color: var(--glass-good-ink);
+  border-radius: 20px;
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.copyRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--glass-sunken);
+  border: 1px solid var(--glass-line-strong);
+  border-radius: var(--glass-radius-sm);
+  padding: 8px 10px;
+}
+
+.code {
+  flex: 1;
+  font-size: 11px;
+  font-family: monospace;
+  word-break: break-all;
+  color: var(--glass-ink);
+}
+
+.copyBtn {
+  flex-shrink: 0;
+  padding: 4px 10px;
+  border: 1px solid var(--glass-line-strong);
+  border-radius: 999px;
+  color: var(--glass-ink);
+  background: var(--glass-surface-solid);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.copyBtn:hover { background: var(--glass-sunken); }
+.copyBtn:disabled { opacity: 0.5; cursor: default; }
+
+.nameInput {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--glass-ink);
+  font: inherit;
+  font-size: 13px;
+  outline: none;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  background: var(--glass-good-bg);
+  color: var(--glass-good-ink);
+  border-radius: 20px;
+  font-size: 12px;
+  font-weight: 500;
+  width: fit-content;
+}
+
+.divider {
+  height: 1px;
+  background: var(--glass-sunken);
+}
+
+.muted {
+  font-size: 12px;
+  color: var(--glass-muted);
+}
+
+.memberList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: none;
+}
+
+.member {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.memberAvatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--glass-tint) 40%, var(--glass-surface-solid));
+  color: var(--glass-ink);
+  font-size: 12px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.memberInfo {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.memberLabel {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--glass-ink);
+}
+
+.memberIdRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.memberId {
+  font-size: 11px;
+  color: var(--glass-muted);
+  font-family: monospace;
+}
+
+.copyIcon {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid var(--glass-line-strong);
+  border-radius: 6px;
+  background: var(--glass-surface-solid);
+  font-size: 11px;
+  color: var(--glass-ink-2);
+  cursor: pointer;
+  line-height: 1;
+}
+.copyIcon:hover { background: var(--glass-sunken); color: var(--glass-ink); }
+
+.youTag {
+  font-size: 10px;
+  color: var(--glass-muted);
+}
+
+.roleBadge {
+  flex-shrink: 0;
+  padding: 2px 9px;
+  border-radius: 20px;
+  font-size: 11px;
+  font-weight: 600;
+}
+.roleAdmin { background: var(--glass-wait-bg); color: var(--glass-wait-ink); }
+.roleMember { background: var(--glass-sunken); color: var(--glass-ink-2); }
+
+.roleBtn {
+  flex-shrink: 0;
+  padding: 4px 10px;
+  border: 1px solid var(--glass-line-strong);
+  border-radius: 999px;
+  color: var(--glass-ink);
+  background: var(--glass-surface-solid);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--glass-ink);
+  cursor: pointer;
+}
+.roleBtn:hover:not(:disabled) { background: var(--glass-sunken); border-color: var(--glass-muted); }
+.roleBtn:disabled { opacity: 0.5; cursor: default; }
+
+.removeBtn { color: var(--glass-bad-ink); }
+.removeBtn:hover:not(:disabled) { background: var(--glass-bad-bg); border-color: var(--glass-bad-ink); }

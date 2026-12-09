@@ -1,150 +1,236 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import {
-  setContextId,
-  setContextIdentity,
-  getContextIdentity,
-  useMero,
-} from "@calimero-network/mero-react";
+import { decideSelfName } from "@calimero-apps/names";
+import { useInstanceRelease } from "@calimero-apps/passkey";
 
-import { loadAccountId } from "../../api/identity";
-import { bindSession } from "../../api/session";
+import { bindCalendar, getBinding } from "../../api/binding";
+import type { Owner } from "../../api/booking";
+import { readOrg, setMyTeamName } from "../../api/teams";
+import { useSignedIn } from "../../api/sessionContext";
+import { TeamScopeContext } from "../../api/teamScope";
+import { forgetCalendar, rememberCalendar } from "../../utils/lastVisit";
+import { useToast } from "../../contexts/ToastContext";
+import { changedBy, type Changed } from "../../hooks/useAppEvents";
 import { ClientApiDataSource } from "../../api/dataSource/ClientApiDataSource";
 import Calendar from "../../components/calendar/Calendar";
 import UsernameModal from "../../components/common/modals/username-modal/UsernameModal";
+import BookingLinksModal from "../../components/common/modals/booking-links-modal/BookingLinksModal";
 
 import "../../common.scss";
-import { useActions, useModal, useSse } from "../../hooks";
+import { useActions, useAppEvents, useModal } from "../../hooks";
 
-// localStorage key for a per-context display name the user picked once.
-const nameKey = (ctx: string) => `mc-username-${ctx}`;
+/**
+ * The calendar username this browser last set in a calendar, from before your
+ * name lived on the team. Only read now, to adopt into the team.
+ */
+const nameKey = (app: string) => `mc-username-${app}`;
 
+/** How long a burst of events waits before one re-read. */
+const COALESCE_MS = 250;
+
+/** This frontend's base URL, where `/book` lives (relative builds run under a node's `/{version}/`). */
+function frontendBase(): string {
+  const { origin, pathname } = window.location;
+  const at = pathname.indexOf("/teams/");
+  return origin + (at >= 0 ? pathname.slice(0, at) : "");
+}
+
+/**
+ * One calendar: an app instance (v1: a context) in a team's org.
+ *
+ * What v1 had to do before the first read is gone: no context to join, no
+ * context identity to pick, no node session to bind. The page binds the
+ * signed-in client and the instance for the data layer, reads events and
+ * members, and follows the instance's event stream.
+ */
 export default function CalendarPage() {
   const navigate = useNavigate();
   const { teamId, contextId } = useParams<{ teamId: string; contextId: string }>();
+  const { client, accountId, passkey, after, targetKey } = useSignedIn();
+  // A calendar is an app instance, served the frontend of the release it runs.
+  useInstanceRelease(client, contextId);
   const { getEvents, getMembers } = useActions();
   const { openErrorModal } = useModal();
-  // `admin`, not `mero.admin`: the session-aware client. On an account its
-  // `getNodeIdentity` is the ACCOUNT and its `getContextIdentitiesOwned` is the
-  // account too — where the relay's own routes would name the relay.
-  const { admin } = useMero();
+  const { showToast } = useToast();
   const [ready, setReady] = useState(false);
-  const [askUsername, setAskUsername] = useState(false);
-  const setupDone = useRef(false);
+  const [showBookingLinks, setShowBookingLinks] = useState(false);
+  const [skipped, setSkipped] = useState(false);
+  const [teamNames, setTeamNames] = useState<Map<string, string>>(new Map());
+  const [teamRead, setTeamRead] = useState(false);
+  // Your username in this calendar's roster; null until read.
+  const [rosterName, setRosterName] = useState<string | null>(null);
+  const setupFor = useRef<string | null>(null);
 
-  // ── Activate the context + identity, register a username, load data ─────────
-  // The rest of the data layer reads the *active* context from getContextId()
-  // and the executor from getContextIdentity(), so this is the one place that
-  // wires them up. Everything downstream (redux thunks, SSE) needs no contextId.
+  useEffect(() => {
+    if (teamId && contextId) rememberCalendar(targetKey, teamId, contextId);
+  }, [targetKey, teamId, contextId]);
+
+  // The names members set on the team: yours is the one every calendar in it
+  // uses, and theirs stand in for people with no calendar username.
+  useEffect(() => {
+    if (!teamId) return;
+    let live = true;
+    readOrg(client, teamId)
+      .then((org) => {
+        if (!live) return;
+        setTeamNames(org.names);
+        setTeamRead(true);
+      })
+      .catch(() => {})
+      .finally(after);
+    return () => {
+      live = false;
+    };
+  }, [client, teamId, after]);
+
+  // The open calendar is bound for the data layer for as long as this page
+  // shows it, and on every mount: StrictMode mounts twice, and a bind done once
+  // behind the setup guard below was cleared by the first unmount and never
+  // redone, so every read after it failed with "No active calendar". Declared
+  // before the setup so the first read already finds it bound.
+  useEffect(() => {
+    if (!contextId) return;
+    bindCalendar({ client, app: contextId, after });
+    return () => {
+      if (getBinding().app === contextId) bindCalendar({ app: "" });
+    };
+  }, [client, contextId, after]);
+
   useEffect(() => {
     if (!contextId) {
-      // Back to the team's calendar picker when we know the team, since that is
-      // where a missing context is actually chosen; only a URL with no team at
-      // all sends you all the way out to the teams list.
       navigate(teamId ? `/teams/${teamId}` : "/teams");
       return;
     }
-    if (!admin) return; // the session is still connecting; run once it is
-    if (setupDone.current) return;
-    setupDone.current = true;
+    if (setupFor.current === contextId) return;
+    setupFor.current = contextId;
 
+    setRosterName(null);
     (async () => {
-      setContextId(contextId);
-      // The team keys an account's device-local private store (api/privateStore).
-      bindSession({ namespaceId: teamId ?? "" });
-
-      // Who we are, for the OWNERSHIP checks (Edit / Delete / view-only). This
-      // is the ACCOUNT and is a different value from the context signing key
-      // resolved just below — see api/identity for why conflating them silently
-      // hid Edit and Delete from every event's owner. Resolved before the
-      // calendar is revealed so the first render already knows what it owns.
-      await loadAccountId(admin);
-
-      // Resolve the public key this session owns in the context and make it the
-      // executor identity. Failure is non-fatal — fall back to whatever's stored.
-      try {
-        const res = (await admin.getContextIdentitiesOwned(contextId)) as
-          | { identities?: string[] }
-          | string[];
-        const ids = Array.isArray(res) ? res : (res.identities ?? []);
-        const pk = ids[0];
-        if (pk) setContextIdentity(pk);
-      } catch {
-        /* keep existing identity */
-      }
-
-      // Register a display name once per context so peers see a real name
-      // instead of a 44-char key. If we've never set one, prompt for it.
-      const stored = localStorage.getItem(nameKey(contextId));
-      if (stored) {
-        try {
-          await new ClientApiDataSource().setUsername(stored);
-        } catch {
-          /* best-effort */
-        }
-      } else {
-        setAskUsername(true);
-      }
-
-      // Load events + members, then reveal the calendar.
+      const mine = (await new ClientApiDataSource().getMembers()).data?.find((m) => m.id === accountId);
+      setRosterName(mine?.username?.trim() ?? "");
       try {
         await Promise.all([getEvents(), getMembers()]);
       } catch (error) {
-        const message =
-          error instanceof Error ? error.message : "Failed to load calendar.";
+        const message = error instanceof Error ? error.message : "Failed to load calendar.";
         openErrorModal({ message, errorType: "appError" });
       }
       setReady(true);
     })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [contextId, admin]);
+  }, [contextId, teamId, client, accountId, after, navigate, getEvents, getMembers, openErrorModal]);
 
-  // ── Live updates: re-fetch events + members on every context mutation ───────
-  // …and on every reconnect: whatever changed while the stream was down
-  // arrives as no event at all.
-  const refreshCalendar = () => {
-    getEvents();
-    getMembers();
-  };
-  useSse(contextId ?? null, refreshCalendar, refreshCalendar);
+  // Every event only means "read again" what it changed (the events, the
+  // members): a burst is coalesced into one read of each that changed.
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const stale = useRef<Changed>({ events: false, members: false });
+  const refresh = useCallback(
+    (kind: string | null) => {
+      const changed = changedBy(kind);
+      stale.current = {
+        events: stale.current.events || changed.events,
+        members: stale.current.members || changed.members,
+      };
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = setTimeout(() => {
+        timer.current = null;
+        const { events, members } = stale.current;
+        stale.current = { events: false, members: false };
+        if (events) getEvents();
+        if (members) getMembers();
+      }, COALESCE_MS);
+    },
+    [getEvents, getMembers],
+  );
+  useEffect(() => () => {
+    if (timer.current) clearTimeout(timer.current);
+  }, []);
+  // Access lost (taken out of the team, the calendar deleted): close it and
+  // go back to the team's calendars, rather than retrying for good.
+  const closeLost = useCallback(() => {
+    if (teamId && contextId) forgetCalendar(targetKey, teamId, contextId);
+    showToast("You no longer have access to this calendar.");
+    navigate(teamId ? `/teams/${teamId}` : "/teams", { replace: true });
+  }, [teamId, contextId, targetKey, showToast, navigate]);
+  useAppEvents(
+    client,
+    contextId ?? null,
+    (kind) => refresh(kind),
+    () => refresh(null),
+    closeLost,
+  );
 
-  async function handleUsernameSubmit(name: string) {
-    const trimmed = name.trim();
-    if (trimmed && contextId) {
-      localStorage.setItem(nameKey(contextId), trimmed);
+  // Your name is the team's, asked once for the team, never per calendar.
+  const myTeamName = teamNames.get(accountId) ?? "";
+  const decision = decideSelfName({
+    orgReady: teamRead && rosterName !== null,
+    orgName: myTeamName,
+    fallbacks: [rosterName, contextId ? localStorage.getItem(nameKey(contextId)) : null],
+  });
+
+  /** Your name on the team, for every calendar in it (and in this calendar's roster). */
+  const saveTeamName = useCallback(
+    async (name: string) => {
+      const trimmed = name.trim();
+      if (!trimmed || !teamId) return;
       try {
-        await new ClientApiDataSource().setUsername(trimmed);
-        getMembers();
+        await setMyTeamName(client, teamId, accountId, trimmed);
       } catch {
-        /* best-effort */
+        /* the calendar still shows it; the team asks again next time */
+      } finally {
+        after();
       }
-    }
-    setAskUsername(false);
-  }
+      setTeamNames((prev) => new Map(prev).set(accountId, trimmed));
+    },
+    [client, teamId, accountId, after],
+  );
 
-  // Default a name suggestion from the active identity (short pubkey).
-  const defaultName = (() => {
-    const pk = getContextIdentity() ?? "";
-    return pk ? `user-${pk.slice(0, 6)}` : "";
-  })();
+  // A name another calendar or an older version knew is published to the team.
+  const adopt = decision.kind === "adopt" ? decision.name : "";
+  useEffect(() => {
+    if (adopt) void saveTeamName(adopt);
+  }, [adopt, saveTeamName]);
+
+  // The team's name is copied into this calendar's roster without asking.
+  // Only when it differs: every rename is an event to everyone in the calendar.
+  const use = decision.kind === "use" ? decision.name : "";
+  useEffect(() => {
+    if (!use || rosterName === null || rosterName === use) return;
+    // Silent: only into the calendar that is open, never into none.
+    if (!contextId || getBinding().app !== contextId) return;
+    setRosterName(use);
+    // The rename's `MemberUsernameUpdated` re-reads the members.
+    void new ClientApiDataSource().setUsername(use);
+  }, [use, rosterName, contextId]);
+
+  const askUsername = decision.kind === "ask" && !skipped;
+  const defaultName =
+    (decision.kind === "ask" && decision.suggestion) || (accountId ? `user-${accountId.slice(0, 6)}` : "");
+
+  const owner: Owner | null = useMemo(
+    () => (contextId ? { client, app: contextId, passkey, after } : null),
+    [client, contextId, passkey, after],
+  );
+  const scope = useMemo(() => ({ names: teamNames }), [teamNames]);
 
   return (
-    <div data-testid="calendar-container">
-      {askUsername && (
-        <UsernameModal
-          defaultName={defaultName}
-          onSubmit={handleUsernameSubmit}
-          onSkip={() => setAskUsername(false)}
-        />
-      )}
-      {ready && (
-        <Calendar
-          // One level up is the team's OTHER calendars, not the teams list. A
-          // team can hold several, so jumping straight out made switching
-          // between two calendars a two-step trip through an unrelated page.
-          onBack={teamId ? () => navigate(`/teams/${teamId}`) : undefined}
-        />
-      )}
-    </div>
+    <TeamScopeContext.Provider value={scope}>
+      <div data-testid="calendar-container">
+        {askUsername && (
+          <UsernameModal
+            defaultName={defaultName}
+            onSubmit={(name) => void saveTeamName(name)}
+            onSkip={() => setSkipped(true)}
+          />
+        )}
+        {ready && (
+          <Calendar
+            onBack={teamId ? () => navigate(`/teams/${teamId}`) : undefined}
+            onOpenBookingLinks={owner ? () => setShowBookingLinks(true) : undefined}
+          />
+        )}
+        {showBookingLinks && owner && (
+          <BookingLinksModal owner={owner} base={frontendBase()} onClose={() => setShowBookingLinks(false)} />
+        )}
+      </div>
+    </TeamScopeContext.Provider>
   );
 }

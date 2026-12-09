@@ -1,10 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import styled from 'styled-components';
-import { useToast } from '@calimero-network/mero-ui';
+import { useToast } from '@calimero-network/mero-design';
 import { tokens as t, useTheme } from '../../theme';
 import { IconLogout, KindIcon } from '../../components/icons';
 import { Button, Input, Label, Page, Panel, Row, Select, Tabs } from '../../components/ui';
 import { useSignOut } from '../../auth/signOut';
+import { useSignedIn } from '../../sessionContext';
+import TrustPanel from '../../components/TrustPanel';
+import UpdatesPanel from '../../components/UpdatesPanel';
 import { ACTIVITY_KINDS, ACTIVITY_LABEL } from '../../utils/crm';
 import { describeError } from '../../utils/errors';
 import type { StageView } from '../../hooks/useCrm';
@@ -12,9 +15,11 @@ import { useAppCtx } from './appContext';
 
 /** Pipeline setup: stages, the automations that keep deals moving, and the
  *  two knobs (currency, rotting threshold), shared by everyone on the pipeline;
- *  then this browser's own appearance and the way out. */
+ *  the trust view of the release it runs and its updates; then this browser's own appearance
+ *  and the way out. */
 export default function SettingsPage(): React.ReactElement {
-  const { data } = useAppCtx();
+  const { data, ws } = useAppCtx();
+  const { source } = useSignedIn();
   const toast = useToast();
   const run = async (fn: () => Promise<unknown>, ok?: string) => {
     try {
@@ -30,7 +35,7 @@ export default function SettingsPage(): React.ReactElement {
     const j = idx + dir;
     if (j < 0 || j >= ids.length) return;
     [ids[idx], ids[j]] = [ids[j], ids[idx]];
-    void run(() => data.act((c) => c.reorderStages({ stage_ids: ids })));
+    void run(() => data.act((c) => c.reorderStages({ stageIds: ids })));
   };
 
   return (
@@ -46,12 +51,12 @@ export default function SettingsPage(): React.ReactElement {
               first={i === 0}
               last={i === data.stages.length - 1}
               openDeals={data.deals.filter((d) => d.status === 'open' && d.stage_id === s.id).length}
-              onSave={(name, probability) => run(() => data.act((c) => c.updateStage({ stage_id: s.id, name, probability })), 'Stage saved')}
+              onSave={(name, probability) => run(() => data.act((c) => c.updateStage({ stageId: s.id, name, probability })), 'Stage saved')}
               onUp={() => move(i, -1)}
               onDown={() => move(i, 1)}
               onDelete={() => {
                 if (!window.confirm(`Delete the ${s.name} stage and its automations?`)) return;
-                void run(() => data.act((c) => c.deleteStage({ stage_id: s.id })));
+                void run(() => data.act((c) => c.deleteStage({ stageId: s.id })));
               }}
             />
           ))}
@@ -73,20 +78,20 @@ export default function SettingsPage(): React.ReactElement {
                 type="checkbox"
                 checked={a.enabled}
                 aria-label={a.enabled ? 'Disable automation' : 'Enable automation'}
-                onChange={() => run(() => data.act((c) => c.setAutomationEnabled({ automation_id: a.id, enabled: !a.enabled })))}
+                onChange={() => run(() => data.act((c) => c.setAutomationEnabled({ automationId: a.id, enabled: !a.enabled })))}
               />
               <span>
                 When a deal enters <strong>{data.stages.find((s) => s.id === a.stage_id)?.name ?? '—'}</strong>, schedule{' '}
                 <KindIcon kind={a.kind} /> <strong>{a.subject}</strong>{' '}
                 {a.due_in_days === 0 ? 'for the same day' : `due in ${a.due_in_days} day${a.due_in_days === 1 ? '' : 's'}`}
               </span>
-              <button className="x" aria-label="Delete automation" onClick={() => run(() => data.act((c) => c.deleteAutomation({ automation_id: a.id })))}>×</button>
+              <button className="x" aria-label="Delete automation" onClick={() => run(() => data.act((c) => c.deleteAutomation({ automationId: a.id })))}>×</button>
             </li>
           ))}
         </AutoList>
         <AddAutomation
           stages={data.stages}
-          onAdd={(stageId, kind, subject, days) => run(() => data.act((c) => c.addAutomation({ stage_id: stageId, kind, subject, due_in_days: days })), 'Automation added')}
+          onAdd={(stageId, kind, subject, days) => run(() => data.act((c) => c.addAutomation({ stageId, kind, subject, dueInDays: days })), 'Automation added')}
         />
       </Panel>
 
@@ -99,6 +104,14 @@ export default function SettingsPage(): React.ReactElement {
           onRotting={(days) => run(() => data.act((c) => c.setRottingDays({ days })), 'Saved')}
         />
       </Panel>
+
+      {ws.activePipeline && (
+        <TrustPanel appId={ws.activePipeline} source={source} pipeline={ws.pipelines.find((p) => p.contextId === ws.activePipeline)?.name} />
+      )}
+
+      {ws.activePipeline && (
+        <UpdatesPanel appId={ws.activePipeline} pipeline={ws.pipelines.find((p) => p.contextId === ws.activePipeline)?.name} />
+      )}
 
       <Account />
     </Page>
@@ -126,7 +139,7 @@ function Account() {
         <div className="row">
           <div>
             <div className="name">Log out</div>
-            <div className="hint">Signs this browser out of your node. Your pipeline stays on it.</div>
+            <div className="hint">Signs this browser out. Your pipelines stay in the workspace.</div>
           </div>
           <Button onClick={signOut} data-testid="settings-logout-btn"><IconLogout size={14} /> Log out</Button>
         </div>

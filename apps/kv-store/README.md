@@ -1,147 +1,179 @@
 # KV Store
 
-The reference Calimero app, and the template every other app in this repo is
-shaped after.
+The reference Calimero app, and the template every other app's port to the
+1.0 runtime follows. A string key-value store: a contract on core's **component
+SDK** (`calimero-sdk`, a `calimero:app` WebAssembly component on the node's
+wasmtime runtime), developed with core's **`meroctl`** on a local cluster
+(`merod local`), with a frontend on mero-js's **`CalimeroClient`** that talks
+to a **Calimero Cloud** cluster in production and to the local nodes in
+development. It is also `meroctl app new`'s default template.
 
-An `UnorderedMap<String, LwwRegister<String>>` in a Rust/WASM contract, driven
-from a TypeScript client **generated out of that contract's own ABI**.
+```bash
+meroctl app new my-app && cd my-app   # a copy of this app, ready to rename
+pnpm install
+meroctl local dev apps/kv-store       # cluster, build, upload, frontend on http://localhost:5173
+```
+
+`meroctl` is 1.0.0-rc.24 or later, from core's installer (into `~/.local/bin`,
+checked against the release's `SHA256SUMS`); `sh -s -- merod meroctl` also
+installs `merod` for the local cluster (Linux only; elsewhere add `--docker`):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/calimero-network/core/master/scripts/install.sh | sh -s -- merod meroctl
+```
 
 ```
 apps/kv-store/
-├── logic/                 Rust → WASM. The whole backend.
-│   ├── src/lib.rs         #[app::state], #[app::logic], #[app::event] + TestHost tests
-│   ├── tests/converge.rs  3-replica convergence, no node, no wasm
-│   ├── res/               abi.json + state-schema.json, emitted by `cargo mero build`
-│   └── workflows/         merobox e2e across two real nodes
-└── app/                   Vite + React + TypeScript
-    └── src/generated/     the typed client — generated, committed, diffed in CI
+├── logic/                   a standalone crate (own [workspace] + Cargo.lock)
+│   ├── src/lib.rs           #[app::state], #[app::logic], #[app::event], #[app::error]
+│   ├── tests/harness.rs     TestApp: the built component on core's real engine
+│   ├── tests/scenarios.rs   every scenarios/*.json in the harness
+│   ├── scenarios/           simple-store, converge, access (+ .org.json): harness AND merod local
+│   └── res/abi.json         the component's ABI (committed, diffed in CI)
+└── app/                     Vite + React; @calimero-apps/connect + mero-js CalimeroClient
+    └── src/generated/       KvStoreClient: `meroctl app codegen` from res/abi.json (committed)
 ```
+
+See [docs/COMPONENT-APPS.md](../../docs/COMPONENT-APPS.md) for how component
+apps are built, run and tested in this repo.
 
 ## Run it
 
 ```bash
-pnpm install                     # once, at the repo root
-cargo mero build -p kv-store     # emits res/kv_store.wasm + res/abi.json
-pnpm -F kv-store codegen         # regenerates src/generated from that ABI
-pnpm -F kv-store dev             # http://localhost:5173
+pnpm install                         # once, at the repo root
+rustup target add wasm32-wasip2      # once
+meroctl local dev apps/kv-store      # cluster, build, upload, http://localhost:5173/; rebuilds on save
 ```
 
-Install the wasm on a node, then use the app's own **Choose a context** screen —
-under `AppMode.MultiContext` the auth callback returns tokens and an application
-id and nothing else, so context selection is the app's job.
+`meroctl local dev` starts the local cluster unless one runs (`meroctl local
+up`, `meroctl local status`, `meroctl local down` drive it by hand), builds and
+uploads the contract, writes `app/.env.development.local` and runs `pnpm dev`.
+`merod` must be on the `PATH` (or in `MEROD`), or run it in Docker with
+`--docker`. Inside this repository, `pnpm dev:local kv-store` is the
+monorepo's own equivalent (`packages/merod-local`, `merod` on the `PATH` or in
+`MEROD_BIN`; it prints how to get it when it is missing). In the browser,
+**create an account** (a passkey), **create a store** (shared stores live in an
+organization of their own, so you can invite others), and use it. A second
+browser profile with its own passkey and the invitation link is a second member.
 
 ## Test it
 
 | | what it covers | needs a node |
 |---|---|---|
-| `cargo test -p kv-store` | `TestHost` unit tests + 3-replica convergence | no |
-| `pnpm -F kv-store test` | the generated client covers the ABI | no |
-| `merobox bootstrap run workflows/simple-store.yml` | two real nodes converging | yes |
+| `meroctl local test apps/kv-store/logic` (or `cargo test --manifest-path apps/kv-store/logic/Cargo.toml`) | v1's `TestHost` tests method for method, v1's convergence tests as what they become under one log, access and wire checks, and every `scenarios/*.json`, on core's wasmtime engine | no |
+| `pnpm -F kv-store test` | the generated client has exactly the committed ABI's methods, sent as calls or views with its parameter names, and syncs the session after each; the panel, sign-in, stores, invitations, session restore (mocked client) | no |
+| `pnpm merod-local e2e kv-store` | every `scenarios/*.json` on `merod local`: real accounts with passkeys, an org per scenario, each account on a different node, event streams | yes |
 
-The `cargo test` layer is the one worth knowing about: `converge_app` and
-`TestHost` drive real CRDT state through a native mock host, so convergence is
-testable with no node and no wasm at all.
+The scenarios are ported from the two merobox workflows: `simple-store.json`
+walks the whole surface with writes from one account read back by another;
+`converge.json` keeps what `converge.yml` checked that still means something
+under one log (every account's write survives, one key holds one value, an
+account that wrote nothing reads everything). `access.json` adds what merobox
+never could: anonymous callers and accounts outside the org refused, a guest
+allowed, typed errors, a trap, malformed arguments.
 
-## The three behaviours the e2e pins down
+## The behaviours the tests pin down
 
-Easy to get subtly wrong, and all three pass a naive test:
+- **`updateIfExists` must not insert.** Asserted *before* any write, so the map
+  is genuinely empty.
+- **`getOrInsert` returns the EXISTING value**, not the argument.
+- **`remove` and `clear` emit nothing for a no-op.** An event for an absent key
+  announces a change that never happened.
+- **`getUnchecked` panics on purpose**: the node answers `422 TRAP` and nothing
+  in that run commits. It is the cheapest demonstration of why `getResult` exists.
 
-- **`update_if_exists` must not insert.** Asserted *before* any write, so the map
-  is genuinely empty — run it after a `set` and it passes either way.
-- **`get_or_insert` returns the EXISTING value**, not the argument. If it
-  returned the argument, `or_insert` would be overwriting, which is the opposite
-  of the entry API's point.
-- **`remove` and `clear` emit nothing for a no-op.** Emitting for an absent key
-  broadcasts a change that never happened.
+## What changed in the port, and why
 
-## Invitations and deep links
+Same methods, same arguments, same events. What a client sees differently:
 
-Ported from `mero-chat-pwa`, which is the reference implementation, with the
-payload adapted: chat invites you to a chat group, this invites you to a KV
-**context**, so the payload carries the signed namespace invitation plus the
-namespace and context ids.
+| | v1 (`calimero-sdk`, wasmer) | now (component SDK) | why |
+|---|---|---|---|
+| method names | `update_if_exists`, `get_or_insert`, `get_result`, `get_unchecked` | `updateIfExists`, `getOrInsert`, `getResult`, `getUnchecked` (others unchanged) | the ABI names methods and arguments in camelCase |
+| transport | JSON-RPC `execute` on your own node, a context id | `POST /apps/{app}/intents` (calls) and `/views` (reads) on any node of the cluster, an app id | one app per replicated log; any node serves any request |
+| `len` result | the number `2` | the string `"2"` | `u64` travels as a decimal string (no precision loss in JSON) |
+| `entries` | every entry | at most the first 1,000, in key order | multi-row reads are pages of at most 1,000 |
+| reads | any method | `entries`, `len`, `get`, `getUnchecked`, `getResult` are views (`#[app::view]`); calling a write as a view is `NotAView` | a view is answered without touching the log |
+| `getResult` on a missing key | `{"kind":"NotFound","data":"k"}` | `422 APP_ERROR` `{ code: "NotFound", fields: { key: "k" } }` | `#[app::error]`'s wire shape |
+| `getUnchecked` on a missing key | the execution aborted | `422 TRAP` | the same panic, reported by the node |
+| a concurrent write to one key | `LwwRegister` picks by timestamp | the leader's log orders them; the later one holds | no CRDT merge under one log |
+| events | emitted before the write | emitted after it, to everyone the app reaches (`Audience::All`) | an event describes a write that happened |
+| who may call | any member of the context | any member, admin or guest of the app's org, and the owner; anonymous `401`, others `404` | the org is the access boundary |
+| malformed arguments | depends on the decoder | `BadArgs` (unknown keys refused, every parameter required) | the generated dispatcher |
+| `Option` results in the ABI | lost (`get` typed `string`) | kept (`option<string>`) | the component ABI records it |
+
+The frontend changed with it: mero-react's provider, the node login, the
+context picker, the namespace invitations and the desktop SSO hand-off are
+gone, and v1's abi-codegen `KvStoreClient` is now core's. It now resolves its target from the build
+(`@calimero-apps/connect`: `merod local` under `vite`, a Cloud cluster under
+`vite build`), signs in with a **passkey**, lists and creates **stores** (app
+instances: v1's contexts), shares one through an **organization** (v1's
+namespace) with an **invite link** (made in mero-react's shared invite dialog, approved on the node's
+consent page; opening it after signing in asks in the shared accept dialog and
+opens the shared store; the pending
+invite is `@calimero-apps/connect`'s `createInviteStore`, dropped on sign-out), and calls the contract through
+`KvStoreClient` (`src/generated/client.ts`), which `meroctl app codegen`
+writes from `logic/res/abi.json`.
+
+## The generated client
+
+```bash
+scripts/install-meroctl.sh          # once, from the repo root: meroctl at its pinned release
+pnpm -F kv-store codegen            # meroctl app codegen: logic/res/abi.json -> app/src/generated/
+```
+
+`App.tsx` builds `new KvStoreClient(client, appId, { after })`, where `after`
+syncs the stored session after every call and view; `KvPanel` calls its
+methods (`kv.set({ key, value })`) and the event stream is `kv.events()`. The
+directory is committed and CI regenerates it and fails when it is stale (see
+[docs/COMPONENT-APPS.md, "The app's typed client"](../../docs/COMPONENT-APPS.md#the-apps-typed-client)).
+After a contract change: rebuild `logic/res/abi.json`
+(`scripts/component-build.sh apps/kv-store/logic`, the build CI diffs it
+against), `pnpm -F kv-store codegen`, then `tsc -b`
+shows every call site to fix.
+
+## Production
+
+`vite build` connects to Calimero Cloud, and refuses to start without the
+attestation floor set where the bundle's frontend is built:
 
 ```
-InviteCard   createNamespaceInvitation → payload → deflate → base58 → createLink
-             → https://links.calimero.network/com.calimero.kv-store/join?invitation=…
-
-main.tsx     primeDeepLinkCapture() — an IIFE at module scope, BEFORE createRoot
-JoinCard     paste path, for a link that arrived some other way
+VITE_CALIMERO_MIN_RELEASE=<lowest mero-tee release a node may run>
+VITE_CALIMERO_CLUSTER=<optional: a cluster name in the cloud's node directory>
 ```
 
-Four things here are deliberate, and each exists because the naive version
-breaks:
+The publish workflow passes them from the repository variables
+`CALIMERO_MIN_RELEASE` (optional: unset, it is the lowest mero-tee release the
+cluster's nodes run at publish time, from `scripts/cluster-min-release.py`) and
+`CALIMERO_CLUSTER` (default `eu-shared-1` for that derivation). On a page the cluster serves, a build without a cluster
+connects to the nodes serving it; on any other page it asks the directory
+where `com.calimero.kv-store` runs and connects to its primary cluster, and
+when no cluster runs it, shows the listing page (`<AppListing>` from
+`@calimero-apps/passkey`): "Open KV Store" at the copy Calimero Cloud serves,
+`https://{label}.apps.calimero.network/`, and a link to deploy it there.
 
-- **Capture happens before React mounts.** On a cold invite open the user is not
-  authenticated, so the component that would read the invitation never mounts
-  until after the auth reload — by which point the URL is gone. A component
-  effect is always too late.
-- **The intent is durable and only acked on success.** `PendingIntentStore`
-  keeps it in localStorage across the login reload, and
-  `isTerminalInvitationError` discards it *only* for errors that can never
-  succeed (expired, invalid, bad signature, already a member). Anything
-  unrecognised — a timeout, "no online member" — is kept and retried. The
-  asymmetry is the point: a dropped invitation is unrecoverable for the user, a
-  retried one costs a round trip.
-- **The invitation object is passed through opaquely.** It carries a signature
-  over a signed body plus unsigned bootstrap fields that sit outside it, so
-  re-modelling it through a local type drops fields and invalidates the
-  signature. `parseInvitationPayload` shape-checks only far enough to see the
-  envelope, and a unit test asserts an unknown field survives the round trip.
-- **One link, HTTPS.** The https link already hands off to the desktop launcher;
-  a second `calimero://` link would ask the user to choose between two things
-  they cannot tell apart.
+The production frontend is the one **packed into the `.mpk`** (`frontend-dir`),
+which the cluster serves from the package's own origin: a Cloud node trusts
+passkey ceremonies only from its own origins and from frontends it serves from a
+bundle, so a copy on another origin cannot sign in. On that page the client
+takes the cluster's nodes from `/.well-known/calimero.json` (the page's CSP
+allows only those), and instances are created from the package
+(`com.calimero.kv-store`). The `frontend` link in `logic/Cargo.toml` and the
+Vercel project (`app/vercel.json`) stay as the listing's link; they are not
+where people sign in.
 
-### ⚠️ The launcher path needs the frontend actually deployed
+```bash
+pnpm -F kv-store build
+meroctl app signer new release.key       # once: the production signing key; keep it secret
+meroctl app pack apps/kv-store/logic --key release.key --app-version <x.y.z>
+meroctl app inspect apps/kv-store/logic/dist/com.calimero.kv-store-<x.y.z>.mpk
+meroctl app publish apps/kv-store/logic/dist/com.calimero.kv-store-<x.y.z>.mpk   # CALIMERO_REGISTRY_API_KEY
+```
 
-The code is complete, and the **paste** path works now. Opening a link from a
-browser or Calimero Desktop additionally needs the *published bundle* to declare
-`links.frontend`: the launcher resolves the link to an installed app, reads that
-field, and **forgets the link** when it is missing — `"app has no frontend URL;
-cannot open"`.
+`meroctl app pack` reads the crate's `[package.metadata.calimero]` (`package`,
+`min-runtime-version`, `frontend-dir`), builds the component and packs the
+built frontend; without `--key` the development key signs, which the registry
+refuses. The repository's release workflow does the same in CI.
 
-`logic/Cargo.toml` now declares `frontend = "https://mero-kv-store.vercel.app"`,
-so the next release carries it. Two things still have to be true, and neither is
-enforced by CI:
-
-1. **The Vercel project must exist, named `mero-kv-store`**, with Root Directory
-   `apps/kv-store/app`. The project name is what owns `<project>.vercel.app`, so
-   a project named anything else produces a different origin and silently
-   invalidates the declared one.
-2. **It must exist before the release publishes.** The release workflow runs on
-   a push to main, so linking Vercel and merging are the same step. A merge
-   without the project leaves a published bundle authorizing a login callback at
-   an origin nobody controls — this field is the registered redirect URI, and it
-   is compared by exact origin.
-
-Until a release has actually published, the launcher path stays dark: what
-matters to the launcher is the field in the *published* bundle, not the one in
-this repo.
-
-### `vercel.json`
-
-`app/vercel.json` is an SPA fallback rewrite and nothing else.
-
-⚠️ **It cannot carry comments.** Vercel's schema sets `additionalProperties:
-false`, so a `"// note"` key — the usual JSON comment trick — fails the deploy
-outright with *should NOT have additional property `// note`*. The file declares
-`$schema`, which is a real supported property, so an editor flags this before a
-deploy does.
-
-The note that used to live in that file, kept here because it is the part worth
-remembering: **the Vercel PROJECT owns the production domain**
-(`<project>.vercel.app`), not the repo. That is why moving an app into this
-monorepo keeps its URL, and therefore keeps its published bundle's
-`links.frontend` valid, with no republish.
-
-## Two caveats worth carrying to the next app
-
-**The ABI loses `Option<T>`.** `get(key) -> Option<String>` is recorded as
-`"kind": "string"`, so the generated client types it `Promise<string>` when a
-missing key really returns `null`. Codegen makes **method names and argument
-names** compile-time facts; it does not make nullability one. Needs fixing in
-core's ABI emitter.
-
-**`get_unchecked` panics on purpose.** It is in the contract as the
-counter-example — a panic aborts the whole execution, so nothing in that call
-commits. Keep it; it is the cheapest demonstration of why `get_result` exists.
+⚠️ Known gap: mero-js checks a Cloud node's release against
+`cloud.calimero.network` mirrors, which the served page's CSP does not list
+(docs/COMPONENT-APPS.md, "What the component SDK does not have yet").

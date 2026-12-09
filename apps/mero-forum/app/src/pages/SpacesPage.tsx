@@ -1,34 +1,41 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { useMero } from "@calimero-network/mero-react";
-import { useApplicationId } from "../hooks/useApplicationId";
+import {
+  appInviteTeams,
+  appOnlyInviteNote,
+  ConsentNotStarted,
+  describeError,
+  otherOrgs,
+  type OtherOrg,
+} from "@calimero-apps/connect";
+import { CreateWorkspaceDialog, InviteDialog } from "@calimero-network/mero-react";
+import { lastUsedName, setOrgName } from "@calimero-apps/names";
+import { ConnectExistingOrg, reviewRelease, useResolvedSource } from "@calimero-apps/passkey";
+import { useLocation, useNavigate } from "react-router-dom";
+import { APP_PACKAGE } from "../config";
 import { useToast } from "../contexts/ToastContext";
-import { setActiveForum, setForumName } from "../lib/session";
-import { decodeInvite } from "../lib/inviteCodec";
+import { useSignedIn } from "../sessionContext";
 import {
-  createSpaceNamespace,
+  CONNECTED_FORUM_NAME,
+  createForum,
+  finishSpace,
   deleteSpace,
-  listSpaceNamespaces,
-  mintNamespaceInvite,
-  redeemFailureMessage,
-  redeemInvite,
+  inviteLinkBase,
+  isSpaceAdmin,
+  leaveSpace,
+  leaveSpaceOrg,
+  PRODUCT_NAME,
+  listSpaces,
   type NamespaceRow,
-} from "../lib/groups";
-import InviteModal from "../components/InviteModal";
-import { invitationFromRaw } from "../lib/inviteLink";
+} from "../lib/spaces";
+import SessionMenu from "../components/SessionMenu";
 import { useDialogOpen } from "../hooks/useDialogOpen";
-import {
-  AccountChip,
-  Avatar,
-  NavItem,
-  Shell,
-  SideCard,
-} from "../components/chrome";
+import { Avatar, NavItem, Shell, SideCard } from "../components/chrome";
 import {
   AlertIcon,
   CopyIcon,
   HashIcon,
   LayersIcon,
+  LogOutIcon,
   MoreIcon,
   PlusIcon,
   TrashIcon,
@@ -37,65 +44,53 @@ import {
 } from "../components/icons";
 import styles from "./Picker.module.css";
 
-/** Focus the create field from the rail's call to action. Presentation only. */
-function focusCreate() {
-  const el = document.getElementById("space-name");
-  if (el) {
-    el.scrollIntoView({ block: "center" });
-    el.focus();
-  }
-}
+const INVITE_LABELS = {
+  noun: "space",
+  title: "Invite people to this space",
+  subtitle: "They can read every forum inside it. Choose what they can do.",
+};
+
+const CREATE_LABELS = {
+  title: "New space",
+  subtitle: "Name your space. Its forums are reachable by its members only.",
+  nameLabel: "Space name",
+  namePlaceholder: "e.g. Design guild",
+  selfLabel: "Your name in this space",
+  selfPlaceholder: "e.g. Ana",
+};
 
 /**
- * Spaces = NAMESPACES. One level up from where this page used to sit.
+ * Spaces = ORGANIZATIONS (v1: namespaces).
  *
- * It used to list contexts and name each one a "space", which collapsed two
- * distinct things into one and left no forum for forums: creating a space made a
- * namespace plus a context and nothing could ever add a second forum to it. The
- * model that actually matches Calimero, and what the two-node suite proves:
+ *   Organization ("space")  ← you invite people HERE
+ *     └── App instance ("forum")   ← one board   → /spaces/:id
  *
- *   Namespace ("space")  ← you invite people HERE
- *     └── Subgroup ("forum") + Context   ← one board   → /spaces/:id
- *
- * So: this page creates namespaces, invites to namespaces, and accepts any invite
- * code. Forums live on ForumsPage.
- *
- * Invite codes are the SAME format mero-chat and mero-blocks use — one base58
- * token of deflated JSON (lib/inviteCodec) — so a code minted by any of them
- * decodes here, and a code from here pastes into a chat window without being
- * mangled.
+ * So: this page creates orgs and invites to orgs. Forums live on ForumsPage.
+ * Joining is not done here: an invitation reaches the app only as an opened
+ * link, and the app-level `InvitationPrompt` takes it from there.
  */
 export default function SpacesPage() {
   const navigate = useNavigate();
-  const { mero, logout, nodeUrl } = useMero();
+  const location = useLocation();
+  const { client, accountId, source, passkey, after } = useSignedIn();
+  const { source: release, pending: releasePending } = useResolvedSource(client, accountId, source);
   const { showToast } = useToast();
-  // Resolved from the NODE by package, not from the session — see lib/appId.
-  const { appId, resolving: resolvingAppId, notInstalled } = useApplicationId();
-  const nodeLabel = (() => {
-    if (!nodeUrl) return "";
-    try {
-      const u = new URL(nodeUrl);
-      return u.port ? `${u.hostname}:${u.port}` : u.hostname;
-    } catch {
-      return nodeUrl;
-    }
-  })();
 
   const [namespaces, setNamespaces] = useState<NamespaceRow[]>([]);
   const [listing, setListing] = useState(true);
-  const [name, setName] = useState("");
-  const [joinCode, setJoinCode] = useState("");
+  // The last list failed. An empty list then is not "no spaces": offering a
+  // create would found a duplicate of a space you have.
+  const [listFailed, setListFailed] = useState(false);
+  const [showCreate, setShowCreate] = useState(false);
 
-  // One key names the action in flight ("create", "join", `invite:<id>`), instead
-  // of a single `busy` boolean. With a boolean, clicking Invite disabled Create,
-  // Join and every row, and all of them read "Working…" — indistinguishable from
+  // One key names the action in flight ("create", `invite:<id>`), instead of a
+  // single `busy` boolean. With a boolean, clicking Invite disabled Create and
+  // every row, and all of them read "Working…" — indistinguishable from
   // the page having locked up.
   const [pending, setPending] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [invite, setInvite] = useState<{ id: string; code: string } | null>(
-    null,
-  );
+  const [invite, setInvite] = useState<{ org: string; teams: string[]; appOnly: boolean } | null>(null);
   // The space pending deletion. A confirm step rather than `confirm()`, because
   // this takes every forum in the space with it and the sentence has to say so.
   // Which card's menu is open. mero-design keys this by id and closes on an
@@ -121,36 +116,40 @@ export default function SpacesPage() {
       try {
         await fn(setStatus);
       } catch (e) {
-        setError(e instanceof Error ? e.message : String(e));
+        // They chose not to go to the approval page: nothing changed, nothing to say.
+        if (!(e instanceof ConsentNotStarted)) setError(describeError(e));
       } finally {
         setPending(null);
         setStatus(null);
+        after();
       }
     },
-    [],
+    [after],
   );
 
   const load = useCallback(
     async (showSpinner = true) => {
-      if (!mero || !appId) {
-        setListing(false);
-        return;
-      }
       if (showSpinner) setListing(true);
       try {
-        setNamespaces(await listSpaceNamespaces(mero.admin, appId));
+        setNamespaces(await listSpaces(client, source));
+        setListFailed(false);
       } catch (e) {
-        setError(e instanceof Error ? e.message : "Could not load spaces.");
+        setListFailed(true);
+        setError(describeError(e));
       } finally {
         setListing(false);
+        after();
       }
     },
-    [mero, appId],
+    [client, source, after],
   );
 
+  // Keyed on the navigation too. Accepting an invitation lands on `/spaces`
+  // (or a space) — possibly this page, which React Router does not remount —
+  // so without the key the joined space would be missing until a reload.
   useEffect(() => {
     void load();
-  }, [load]);
+  }, [load, location.key]);
 
   // Close an open card menu on an outside click. The ref is attached to the
   // OPEN card only (see the grid below), so this compares against one node
@@ -164,117 +163,91 @@ export default function SpacesPage() {
     return () => document.removeEventListener("mousedown", onDown);
   }, [menuOpenId]);
 
-  const create = useCallback(() => {
-    const spaceName = name.trim();
-    if (!spaceName || !mero) return;
-    if (!appId) {
-      setError(
-        "Missing application id — reopen Mero Forum from the desktop app.",
-      );
-      return;
+  const created = useCallback(
+    ({ orgId, selfName }: { orgId: string; name: string; selfName: string }) => {
+      setShowCreate(false);
+      void run("create", async (onStatus) => {
+        const { namespaceId, warning } = await finishSpace(client, orgId, passkey, source);
+        if (warning) showToast(warning, "error");
+        // Best effort: without it the first post asks for a name.
+        await setOrgName(client, orgId, accountId, selfName).catch(() => undefined);
+        onStatus("Refreshing your spaces…");
+        await load(false);
+        // Straight into the new space: it has no forums yet, and making one is
+        // the only useful next step.
+        navigate(`/spaces/${namespaceId}`);
+      });
+    },
+    [client, accountId, passkey, source, run, load, navigate, showToast],
+  );
+
+  // "Connect to an existing organization": forums go into an org the account
+  // has for another app only on this explicit choice, with a first forum.
+  const loadOtherOrgs = useCallback(async () => {
+    try {
+      return await otherOrgs(client, source);
+    } finally {
+      after();
     }
-    void run("create", async (onStatus) => {
-      const { namespaceId } = await createSpaceNamespace(
-        mero.admin,
-        { applicationId: appId, name: spaceName },
-        onStatus,
-      );
-      setName("");
-      onStatus("Refreshing your spaces…");
+  }, [client, source, after]);
+  const connectOrg = useCallback(
+    async (org: OtherOrg) => {
+      try {
+        await createForum(client, source, org.orgId, CONNECTED_FORUM_NAME, passkey);
+      } finally {
+        after();
+      }
       await load(false);
-      // Straight into the new namespace: it has no forums yet, and making one is
-      // the only useful next step.
-      navigate(`/spaces/${namespaceId}`);
-    });
-  }, [name, mero, appId, run, load, navigate]);
+      navigate(`/spaces/${org.orgId}`);
+    },
+    [client, source, passkey, after, load, navigate],
+  );
 
   const mintInvite = useCallback(
     (ns: NamespaceRow) => {
-      if (!mero) return;
-      void run(`invite:${ns.namespaceId}`, async (onStatus) => {
-        const code = await mintNamespaceInvite(
-          mero.admin,
-          { namespaceId: ns.namespaceId, namespaceName: ns.name },
-          onStatus,
-        );
-        setInvite({ id: ns.namespaceId, code });
-        showToast(`Invite ready for “${ns.name}”.`);
+      void run(`invite:${ns.namespaceId}`, async () => {
+        const { teams, appOnly } = await appInviteTeams(client, ns.namespaceId, source);
+        setInvite({ org: ns.namespaceId, teams, appOnly });
       });
     },
-    [mero, run, showToast],
+    [client, source, run],
   );
 
   const removeSpace = useCallback(
     (ns: NamespaceRow) => {
-      if (!mero) return;
       setPendingDelete(null);
       void run(`delete:${ns.namespaceId}`, async (onStatus) => {
-        await deleteSpace(
-          mero.admin,
-          { namespaceId: ns.namespaceId },
-          onStatus,
-        );
+        onStatus("Approve the deletion with your passkey…");
+        await deleteSpace(client, ns.namespaceId, passkey, ns.name);
         onStatus("Refreshing your spaces…");
         await load(false);
         showToast(`Deleted \u201c${ns.name}\u201d.`);
       });
     },
-    [mero, run, load, showToast],
+    [client, passkey, run, load, showToast],
   );
 
-  /**
-   * Accept any code: a namespace invite, or a forum invite (which carries the
-   * namespace invitation too, so someone with no prior membership gets both joins
-   * from one paste). A forum code that names its context takes you into the forum.
-   */
-  const acceptCode = useCallback(
-    (raw: string) => {
-      if (!mero) return;
-      // Accept a LINK pasted into the code field, not just a code. People paste
-      // whatever they were sent, and the two are indistinguishable to them —
-      // rejecting a link here would be the app refusing its own invitation.
-      // Accepts a platform link, a `calimero://` deep link, this app's older
-      // `?invite=` link, or the bare code — people paste whatever they were sent.
-      const candidate = invitationFromRaw(raw) ?? raw;
-      const payload = decodeInvite(candidate);
-      if (!payload) {
-        setError(
-          "That invite is not valid. If you pasted a code, paste the whole thing — it is one long line with no spaces.",
-        );
-        return;
-      }
-      void run("join", async (onStatus) => {
-        // Shared with the app-level link prompt, so the two cannot drift. A forum
-        // invitation needs BOTH joins — the namespace grant and the forum's
-        // context — and this sequence is where that lives.
-        const { outcome, landed } = await redeemInvite(
-          mero.admin,
-          payload,
-          onStatus,
-        );
-        if (!landed) {
-          setError(redeemFailureMessage(outcome));
-          return;
+  const exitSpace = useCallback(
+    (ns: NamespaceRow) => {
+      void run(`leave:${ns.namespaceId}`, async (onStatus) => {
+        onStatus("Approve leaving with your passkey…");
+        const left = await leaveSpace(client, ns.namespaceId, source, passkey);
+        // An org that keeps its apps apart: Hyperfeed Forum only. When it was the
+        // last app there, the organization itself is offered too.
+        if (
+          left.left === "app" &&
+          left.lastApp &&
+          window.confirm(`${PRODUCT_NAME} was your last app in this organization. Leave the organization too?`)
+        ) {
+          onStatus("Approve leaving the organization with your passkey…");
+          await leaveSpaceOrg(client, ns.namespaceId, passkey);
         }
-        setJoinCode("");
         onStatus("Refreshing your spaces…");
         await load(false);
-
-        if (landed.kind === "forum") {
-          if (landed.forumName)
-            setForumName(landed.contextId, landed.forumName);
-          setActiveForum(landed.contextId, landed.identity, landed.namespaceId);
-          navigate("/f");
-          return;
-        }
-        if (landed.kind === "namespace") {
-          navigate(`/spaces/${landed.namespaceId}`);
-          return;
-        }
-        showToast("Joined. Your spaces are listed below.");
+        showToast(`Left \u201c${ns.name}\u201d.`);
       });
     },
-    [mero, run, load, navigate, showToast],
+    [client, source, passkey, run, load, showToast],
   );
 
   useDialogOpen(deleteDialogRef, !!pendingDelete);
@@ -287,7 +260,7 @@ export default function SpacesPage() {
           <button
             type="button"
             className="ui-btn ui-btn-primary x-ctaBtn"
-            onClick={focusCreate}
+            onClick={() => setShowCreate(true)}
             aria-label="New space"
           >
             <span className="x-ctaIcon">
@@ -296,13 +269,7 @@ export default function SpacesPage() {
             <span className="x-ctaLabel">New space</span>
           </button>
         }
-        account={
-          <AccountChip
-            host={nodeLabel || null}
-            hostTitle={nodeUrl ?? undefined}
-            onLogout={logout}
-          />
-        }
+        account={<SessionMenu />}
         header={
           <div className="x-headRow">
             <div className="x-headText">
@@ -315,34 +282,6 @@ export default function SpacesPage() {
         }
         aside={
           <>
-            <SideCard title="Join a space">
-              <p className="x-sideText">
-                Got an invitation? Paste the link or code you were sent.
-              </p>
-              <div className="x-sideForm">
-                <input
-                  className="ui-input"
-                  placeholder="Paste an invitation link or code…"
-                  aria-label="Invitation link or code"
-                  value={joinCode}
-                  onChange={(e) => setJoinCode(e.target.value)}
-                  data-testid="join-input"
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && joinCode.trim())
-                      acceptCode(joinCode);
-                  }}
-                />
-                <button
-                  className="ui-btn ui-btn-dark ui-btn-block"
-                  onClick={() => acceptCode(joinCode)}
-                  disabled={pending === "join" || !joinCode.trim()}
-                  data-testid="join-btn"
-                  style={{ height: 40 }}
-                >
-                  {pending === "join" ? "Joining…" : "Join"}
-                </button>
-              </div>
-            </SideCard>
             <SideCard title="How it works">
               <ul className={styles.howList}>
                 <li className={styles.howItem}>
@@ -368,8 +307,8 @@ export default function SpacesPage() {
                     <UsersIcon size={16} />
                   </span>
                   <span>
-                    <strong>Peer to peer</strong>
-                    Everything lives on members' nodes — no central server.
+                    <strong>Members only</strong>
+                    A space&apos;s forums are reachable by its members, nobody else.
                   </span>
                 </li>
               </ul>
@@ -379,26 +318,15 @@ export default function SpacesPage() {
       >
         <div className={styles.createRow}>
           <Avatar label="+" seed="space" square icon={<PlusIcon size={20} />} />
-          <input
-            id="space-name"
-            className={styles.createInput}
-            placeholder="Name a new space…"
-            aria-label="New space name"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            data-testid="space-name-input"
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && name.trim()) create();
-            }}
-          />
+          <span className={styles.createLabel}>Name a new space</span>
           <button
             className="ui-btn ui-btn-primary"
-            onClick={create}
-            disabled={pending === "create" || !name.trim() || !appId}
+            onClick={() => setShowCreate(true)}
+            disabled={pending === "create"}
             data-testid="create-space"
           >
             {pending === "create" && <span className="ui-spinner" />}
-            {pending === "create" ? "Creating…" : "Create"}
+            {pending === "create" ? "Creating…" : "New space"}
           </button>
         </div>
 
@@ -415,22 +343,35 @@ export default function SpacesPage() {
           </p>
         )}
 
-        {notInstalled && (
-          <p className={`${styles.note} ${styles.noteWarn}`}>
-            <AlertIcon size={16} />
-            Mero Forum is not installed on this node. Install it from the
-            marketplace, then reload — spaces are listed per application.
-          </p>
-        )}
+        <div style={{ margin: "8px 0 16px" }}>
+          <ConnectExistingOrg appName="Hyperfeed Forum" load={loadOtherOrgs} onConnect={connectOrg} />
+        </div>
 
-        {listing || resolvingAppId ? (
+        {listing ? (
           <div aria-label="Loading…">
             <div className={styles.skeletonRow} />
             <div className={styles.skeletonRow} />
             <div className={styles.skeletonRow} />
           </div>
+        ) : namespaces.length === 0 && listFailed ? (
+          <div className={styles.empty} data-testid="spaces-list-failed">
+            <span className={styles.emptyTitle}>
+              Your spaces could not be loaded
+            </span>
+            Try again before creating one, so you do not end up with a second
+            copy of a space you have.
+            <button
+              type="button"
+              className="ui-btn ui-btn-primary"
+              style={{ marginTop: 14 }}
+              onClick={() => void load()}
+              data-testid="spaces-retry"
+            >
+              Try again
+            </button>
+          </div>
         ) : namespaces.length === 0 ? (
-          !notInstalled && (
+          (
             <div className={styles.empty} data-testid="spaces-empty">
               <Avatar
                 label="S"
@@ -440,12 +381,12 @@ export default function SpacesPage() {
                 icon={<LayersIcon size={26} />}
               />
               <span className={styles.emptyTitle}>No spaces yet</span>
-              Create one above, or join one with an invitation.
+              Create one above, or open an invitation link someone sent you.
               <button
                 type="button"
                 className="ui-btn ui-btn-primary"
                 style={{ marginTop: 14 }}
-                onClick={focusCreate}
+                onClick={() => setShowCreate(true)}
               >
                 <PlusIcon size={16} />
                 New space
@@ -532,19 +473,36 @@ export default function SpacesPage() {
                       <CopyIcon size={17} />
                       Copy space ID
                     </button>
-                    <button
-                      className="ui-menuItem"
-                      role="menuitem"
-                      data-danger="true"
-                      onClick={() => {
-                        setMenuOpenId(null);
-                        setPendingDelete(ns);
-                      }}
-                      data-testid="delete-space"
-                    >
-                      <TrashIcon size={17} />
-                      Delete
-                    </button>
+                    {isSpaceAdmin(ns.role) && (
+                      <button
+                        className="ui-menuItem"
+                        role="menuitem"
+                        data-danger="true"
+                        onClick={() => {
+                          setMenuOpenId(null);
+                          setPendingDelete(ns);
+                        }}
+                        data-testid="delete-space"
+                      >
+                        <TrashIcon size={17} />
+                        Delete
+                      </button>
+                    )}
+                    {!isSpaceAdmin(ns.role) && (
+                      <button
+                        className="ui-menuItem"
+                        role="menuitem"
+                        data-danger="true"
+                        onClick={() => {
+                          setMenuOpenId(null);
+                          exitSpace(ns);
+                        }}
+                        data-testid="leave-space"
+                      >
+                        <LogOutIcon size={17} />
+                        Leave
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
@@ -569,8 +527,7 @@ export default function SpacesPage() {
             {pendingDelete?.forumCount === 1 ? "" : "s"}
           </strong>{" "}
           inside it will be deleted, with every post and comment in them. This
-          happens for everyone in the space, not just on this node, and it
-          cannot be undone.
+          happens for everyone in the space, and it cannot be undone.
         </p>
         <div className={styles.confirmRow}>
           <button
@@ -587,11 +544,29 @@ export default function SpacesPage() {
         </div>
       </dialog>
 
-      <InviteModal
-        open={!!invite}
-        code={invite?.code ?? ""}
-        scope={`Whole space · ${namespaces.find((n) => n.namespaceId === invite?.id)?.name ?? ""}`}
-        onClose={() => setInvite(null)}
+      {invite && (
+        <InviteDialog
+          client={client}
+          passkey={passkey()}
+          open
+          onClose={() => setInvite(null)}
+          org={invite.org}
+          teams={invite.teams}
+          appName={PRODUCT_NAME}
+          labels={invite.appOnly ? { ...INVITE_LABELS, note: appOnlyInviteNote(PRODUCT_NAME) } : INVITE_LABELS}
+          linkBase={inviteLinkBase(invite.org)}
+        />
+      )}
+
+      <CreateWorkspaceDialog
+        client={client}
+        passkey={passkey()}
+        release={releasePending ? null : (reviewRelease(release) ?? { package: APP_PACKAGE })}
+        defaultSelfName={lastUsedName()}
+        open={showCreate}
+        onClose={() => setShowCreate(false)}
+        onCreated={created}
+        labels={CREATE_LABELS}
       />
     </>
   );

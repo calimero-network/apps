@@ -56,12 +56,22 @@ export function buildRoster(args: {
   me: string;
   selfName: string;
   selfLive: boolean;
+  /**
+   * The name a member set for the whole namespace (`useMemberNames().nameOf`),
+   * for anyone the contract has no name for. Someone who named themselves in
+   * another app on the stream should not appear here as an id.
+   */
+  nameOf?: (memberId: string) => string | undefined;
 }): Person[] {
-  const { members, liveIds, me, selfName, selfLive } = args;
+  const { members, liveIds, me, selfName, selfLive, nameOf } = args;
+  const fallback = (id: string) => nameOf?.(id) || shortId(id);
 
   const rows: Person[] = members.map((m) => ({
     memberId: m.memberId,
-    name: m.memberId === me ? selfName : m.name,
+    name:
+      m.memberId === me
+        ? selfName
+        : (m.name ?? "").trim() || fallback(m.memberId),
     live: m.memberId === me ? selfLive : liveIds.has(m.memberId),
     isSelf: m.memberId === me,
   }));
@@ -76,7 +86,7 @@ export function buildRoster(args: {
   const known = new Set(rows.map((r) => r.memberId));
   for (const id of liveIds) {
     if (known.has(id)) continue;
-    rows.push({ memberId: id, name: shortId(id), live: true, isSelf: false });
+    rows.push({ memberId: id, name: fallback(id), live: true, isSelf: false });
   }
 
   // Ourselves first, then live, then by name — so the list answers "who is
@@ -91,4 +101,16 @@ export function buildRoster(args: {
 /** A member id shortened for display when no name is known yet. */
 export function shortId(memberId: string): string {
   return `${memberId.slice(0, 8)}…`;
+}
+
+/**
+ * An account id shortened for display: head and tail. (v1 took this from
+ * `@calimero-apps/names`, whose other helpers read namespace metadata the
+ * component runtime does not have; stream names are org member metadata now,
+ * see lib/streams.ts.)
+ */
+export function shortAccount(id: string | null | undefined, head = 6, tail = 4): string {
+  const s = id?.trim() ?? "";
+  if (!s) return "unknown";
+  return s.length <= head + tail + 1 ? s : `${s.slice(0, head)}…${s.slice(-tail)}`;
 }

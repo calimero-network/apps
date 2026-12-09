@@ -1,5 +1,8 @@
 # Rust
 /target/
+# Component apps are standalone crates, each with its own target dir unless
+# CARGO_TARGET_DIR says otherwise (scripts/component-build.sh).
+apps/*/logic/target/
 **/*.rs.bk
 
 # `cargo mero build` writes the contract into the app's res/ alongside abi.json.
@@ -19,6 +22,9 @@ node_modules/
 # cannot be ignored by accident.
 apps/*/app/dist/
 apps/*/app/dist-types/
+apps/*/extension/dist/
+apps/*/extension/dist-types/
+apps/*/extension/*.zip
 *.tsbuildinfo
 
 # merobox drops several hundred MB of node state here.
@@ -32,6 +38,13 @@ apps/*/logic/workflows/data/
 # Signed bundles are build output; the registry is the distribution channel
 dist/*.mpk
 apps/*/logic/dist/
+# Bundle fixtures an app's build-multi-service-bundle.sh writes for its tests.
+apps/*/logic/res/*.mpk
+
+# `pnpm dev:local` / `pnpm merod-local`: merod local's state and log.
+/.merod-local/
+# merod local's default --dir when started by hand from the repo root.
+.merod-local/
 
 # Local env
 .env

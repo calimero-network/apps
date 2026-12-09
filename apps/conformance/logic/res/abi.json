@@ -1,0 +1,518 @@
+{
+  "abiVersion": 1,
+  "errors": {
+    "FrozenNotFound": {
+      "hashHex": "string"
+    },
+    "NoBody": {},
+    "NotAWriter": {
+      "account": "string"
+    },
+    "NotAnAccount": {},
+    "NotAuthor": {
+      "key": "string"
+    },
+    "NotFound": {
+      "key": "string"
+    },
+    "NotItemOwner": {
+      "index": "u64"
+    }
+  },
+  "events": {
+    "AuthoredInserted": {
+      "key": "string",
+      "owner": "string",
+      "value": "string"
+    },
+    "AuthoredRemoved": {
+      "key": "string"
+    },
+    "AuthoredUpdated": {
+      "key": "string",
+      "value": "string"
+    },
+    "AuthoredVecPushed": {
+      "index": "u64",
+      "owner": "string",
+      "value": "string"
+    },
+    "AuthoredVecUpdated": {
+      "index": "u64",
+      "value": "string"
+    },
+    "FrozenAdded": {
+      "hash": "string",
+      "value": "string"
+    },
+    "Inserted": {
+      "key": "string",
+      "value": "string"
+    },
+    "Removed": {
+      "key": "string"
+    },
+    "SharedSet": {
+      "by": "string",
+      "value": "string"
+    },
+    "SharedWriterAdded": {
+      "writer": "string"
+    },
+    "Updated": {
+      "key": "string",
+      "value": "string"
+    },
+    "UserSimpleSet": {
+      "account": "string",
+      "value": "string"
+    }
+  },
+  "methods": {
+    "addFrozen": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Stores `value` and returns its hash (hex); the same value again writes\nnothing and returns the same hash. Emits `FrozenAdded` when it is new.",
+      "kind": "call",
+      "params": [
+        [
+          "value",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "authoredGet": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The value under `key` of its first author (by account id), or `null`.",
+      "kind": "view",
+      "params": [
+        [
+          "key",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "option<string>"
+    },
+    "authoredGetOwner": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The first author (by account id) of an entry under `key`, or `null`.",
+      "kind": "view",
+      "params": [
+        [
+          "key",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "option<string>"
+    },
+    "authoredInsert": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Adds (or replaces) the caller's own entry under `key`: keys are per\nauthor, so another author's entry under the same key is untouched.\nEmits `AuthoredInserted` for a new entry, `AuthoredUpdated` otherwise.",
+      "kind": "call",
+      "params": [
+        [
+          "key",
+          "string"
+        ],
+        [
+          "value",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "authoredRemove": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Removes the caller's own entry under `key`, returning its value, or\n`null` when it has none. Emits `AuthoredRemoved` only when one went.",
+      "kind": "call",
+      "params": [
+        [
+          "key",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "option<string>"
+    },
+    "authoredUpdate": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Replaces the caller's own entry under `key`; `NotAuthor` when it has\nnone (another author's entry is never changed). Emits `AuthoredUpdated`.",
+      "kind": "call",
+      "params": [
+        [
+          "key",
+          "string"
+        ],
+        [
+          "value",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "authoredVecGet": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The value at `index`, or `null`.",
+      "kind": "view",
+      "params": [
+        [
+          "index",
+          "u64"
+        ]
+      ],
+      "public": false,
+      "returns": "option<string>"
+    },
+    "authoredVecGetOwner": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Who pushed the item at `index`, or `null`.",
+      "kind": "view",
+      "params": [
+        [
+          "index",
+          "u64"
+        ]
+      ],
+      "public": false,
+      "returns": "option<string>"
+    },
+    "authoredVecLen": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "How many items were pushed: a decimal string.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "u64"
+    },
+    "authoredVecPush": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Appends `value`, authored by the caller, and returns its index (a decimal\nstring). Emits `AuthoredVecPushed`.",
+      "kind": "call",
+      "params": [
+        [
+          "value",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "u64"
+    },
+    "authoredVecUpdate": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Replaces the item at `index`; `NotItemOwner` unless the caller pushed it.\nEmits `AuthoredVecUpdated`.",
+      "kind": "call",
+      "params": [
+        [
+          "index",
+          "u64"
+        ],
+        [
+          "value",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "confirmedSet": {
+      "allowSystem": false,
+      "confirm": true,
+      "doc": "`set`, approved with the caller's passkey (`412 CONFIRM_REQUIRED` without it).",
+      "kind": "call",
+      "params": [
+        [
+          "key",
+          "string"
+        ],
+        [
+          "value",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "get": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The value under `key`, or `null`.",
+      "kind": "view",
+      "params": [
+        [
+          "key",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "option<string>"
+    },
+    "getFile": {
+      "allowSystem": false,
+      "answersStream": true,
+      "confirm": false,
+      "doc": "The file `name` as a stream of bytes; `NotFound { key }` when there is none.",
+      "kind": "view",
+      "params": [
+        [
+          "name",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "getFrozen": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The value with this hash; `FrozenNotFound` when there is none or\n`hash_hex` is not a 64-digit hex hash.",
+      "kind": "view",
+      "params": [
+        [
+          "hashHex",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "getResult": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The value under `key`; `NotFound { key }` when it is absent.",
+      "kind": "view",
+      "params": [
+        [
+          "key",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "getUnchecked": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The value under `key`; an absent key panics, which the node reports as\na trap (`422 TRAP`) and which commits nothing.",
+      "kind": "view",
+      "params": [
+        [
+          "key",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "getUserSimple": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The caller's own value, or `null`.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "option<string>"
+    },
+    "getUserSimpleFor": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "`account`'s value, or `null`: anyone the app reaches may read it.",
+      "kind": "view",
+      "params": [
+        [
+          "account",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "option<string>"
+    },
+    "init": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The empty state, with the app's owner as the shared value's one writer\n(v1: the context's creator). The node runs it once, as the owner.",
+      "kind": "init",
+      "params": [],
+      "public": false,
+      "returns": null
+    },
+    "len": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "How many public keys there are (a stored count): a decimal string.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "u64"
+    },
+    "myAccount": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The caller's account id: what the platform names it, the id the\nauthored and shared methods record.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "string"
+    },
+    "publicGet": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The value under `key`, readable by anyone once the app's access is public.",
+      "kind": "view",
+      "params": [
+        [
+          "key",
+          "string"
+        ]
+      ],
+      "public": true,
+      "returns": "option<string>"
+    },
+    "putFile": {
+      "acceptsBody": true,
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Keeps this call's byte body (at most 16 MiB) as the file `name`,\nreplacing any earlier one, and returns its size (a decimal string);\n`NoBody` without one.",
+      "kind": "call",
+      "params": [
+        [
+          "name",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "u64"
+    },
+    "remove": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Removes `key`, returning what it held; emits `Removed` only when it held something.",
+      "kind": "call",
+      "params": [
+        [
+          "key",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "option<string>"
+    },
+    "set": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Stores `value` under `key`. Emits `Inserted` for a new key, `Updated` otherwise.",
+      "kind": "call",
+      "params": [
+        [
+          "key",
+          "string"
+        ],
+        [
+          "value",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "setUserSimple": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Stores the caller's own value. Emits `UserSimpleSet`.",
+      "kind": "call",
+      "params": [
+        [
+          "value",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "sharedAddWriter": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Adds `account` to the writer set; `NotAWriter` unless the caller is a\nwriter. Emits `SharedWriterAdded` when the account was not one yet.",
+      "kind": "call",
+      "params": [
+        [
+          "account",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "sharedGet": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The shared value, or `null` before any writer set it.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "option<string>"
+    },
+    "sharedGetWriters": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The writer set, in account order (at most 1,000: one page).",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<string>"
+    },
+    "sharedSet": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Sets the shared value; `NotAWriter` unless the caller is in the writer\nset (the app's owner, and whoever a writer added). Emits `SharedSet`.",
+      "kind": "call",
+      "params": [
+        [
+          "value",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    }
+  },
+  "state": {
+    "fields": {
+      "authored": "unorderedMap",
+      "authoredVec": "vector",
+      "files": "unorderedMap",
+      "frozen": "frozen",
+      "items": "unorderedMap",
+      "shared": "cell",
+      "user": "perUser",
+      "writers": "set"
+    },
+    "search": {
+      "authored": [],
+      "authoredVec": [],
+      "files": [],
+      "frozen": [],
+      "items": [],
+      "shared": [],
+      "user": [],
+      "writers": []
+    },
+    "version": 1
+  },
+  "world": "calimero:app@1.0.1"
+}

@@ -1,10 +1,6 @@
-// Human names for teams (namespaces) and calendars (contexts) aren't always
-// available from the server on the node that *joined* one — the metadata may not
-// have synced yet, and a context carries no alias in the admin API's response at
-// all, so either would otherwise render as a raw ID. We cache the name locally:
-//   - when a team or calendar is created (the creator knows the name)
-//   - when a team is joined (the inviter embeds the name in the invitation)
-// and fall back to it when the server returns no alias/name.
+// Labels for teams (orgs) and calendars (app instances). On Calimero 1.0 both
+// carry their name on the cluster, which every member reads; the local cache is
+// only a fallback for a name not read yet (the creator knows it at once).
 
 function readName(key: string): string {
   try {

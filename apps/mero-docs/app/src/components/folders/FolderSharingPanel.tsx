@@ -23,8 +23,8 @@
 // the Role radio) - a follow-up; today only the preset dropdown ships.
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { UserPlus, Link2, Globe, Trash2 } from 'lucide-react';
-import { useGroupCapabilities, useMero } from '@calimero-network/mero-react';
+import { UserPlus, Link2, Globe, Lock, Trash2 } from 'lucide-react';
+import { useGroupCapabilities, useMero } from '@/calimero/react';
 import { Button } from '@/components/ui/button';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { useContextEvents } from '@/hooks/useContextEvents';
@@ -32,7 +32,6 @@ import { useDriveWorkspace } from '@/hooks/useDriveWorkspace';
 import { useFolderPermissions } from '@/hooks/useFolderPermissions';
 import { useFolderMembership } from '@/hooks/useFolderMembership';
 import { useMemberName } from '@/hooks/useMemberName';
-import { useCreateFolderInvite } from '@/hooks/useNamespaceInvitation';
 import { InviteDialog } from '@/components/workspace/InviteDialog';
 import { FolderMemberRoleRow } from '@/components/admin/FolderMemberRoleRow';
 import { MemberLabel, UNNAMED_MEMBER_LABEL } from '@/components/common/MemberLabel';
@@ -62,10 +61,10 @@ export function FolderSharingPanel({ folderId }: Props) {
     rootGroupId,
   } = useDriveWorkspace();
   const { admin } = useMero();
+  const { name: myName } = useMemberName(namespaceId, selfIdentity ?? '');
   const perms = useFolderPermissions(namespaceId ?? '', folderId);
   const { members, loading, error, add, refetch } =
     useFolderMembership(folderId);
-  const { create: createFolderInvite } = useCreateFolderInvite();
   // Live-refresh members when remote admin ops land for this folder
   // (add/remove/role-change); roles are core's, read per row.
   const onFolderEvent = useCallback(() => {
@@ -81,6 +80,10 @@ export function FolderSharingPanel({ folderId }: Props) {
   // else (Restricted, or not-yet-resolved) keeps the explicit-members
   // layout, which is the safe default.
   const isOpenFolder = folder?.visibility === 'Open';
+  const wall = folder?.restrictedBy
+    ? folders.find((f) => f.id === folder.restrictedBy)
+    : undefined;
+  const wallLabel = wall ? folderLabel(wall.alias) : 'the folder above';
 
   const [identity, setIdentity] = useState('');
   const [inviting, setInviting] = useState(false);
@@ -212,7 +215,7 @@ export function FolderSharingPanel({ folderId }: Props) {
     setRemoveError(null);
     try {
       if (!admin) throw new Error('Workspace not ready');
-      // The admin client throws on a refusal, where the mero-react hook would not.
+      // The admin client throws on a refusal, where the v1 hook would not.
       await admin.removeGroupMembers(folderId, { members: [id] });
       await refetch();
       if (id !== selfIdentity) {
@@ -264,12 +267,28 @@ export function FolderSharingPanel({ folderId }: Props) {
 
       {isOpenFolder && (
         <p className="flex items-start gap-2 border-b border-border/60 px-4 py-2.5 text-xs text-muted-foreground">
-          <Globe className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+          {folder?.restricted ? (
+            <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+          ) : (
+            <Globe className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+          )}
           <span>
-            Open to all workspace members. Anyone in the workspace can join
-            and edit this folder. Use the role dropdowns below to pin a
-            specific person to <strong>Read only</strong> or{' '}
-            <strong>Manager</strong>.
+            {folder?.restricted ? (
+              // Open inside a Restricted folder: the parent's members, and
+              // nobody else in the workspace.
+              <>
+                Open to members of <strong>{wallLabel}</strong>. Anyone with
+                access to it can join and edit this folder; nobody else in the
+                workspace can see it.
+              </>
+            ) : (
+              <>
+                Open to all workspace members. Anyone in the workspace can
+                join and edit this folder.
+              </>
+            )}{' '}
+            Use the role dropdowns below to pin a specific person to{' '}
+            <strong>Read only</strong> or <strong>Manager</strong>.
           </span>
         </p>
       )}
@@ -429,22 +448,17 @@ export function FolderSharingPanel({ folderId }: Props) {
         </div>
       )}
 
-      {inviteLinkOpen && (
-        <InviteDialog
-          title="Invite to folder"
-          description={
-            <>
-              Share this link to add someone to{' '}
-              <span className="font-medium text-foreground">{folderAlias}</span>
-              {' '}only. They won't gain access to the rest of the
-              workspace.
-            </>
-          }
-          footnote="Scope: this folder only. Anyone with this link and a Calimero account can join."
-          onCreate={() => createFolderInvite(folderId)}
-          onClose={() => setInviteLinkOpen(false)}
-        />
-      )}
+      <InviteDialog
+        groupId={folderId}
+        inviterName={myName ?? undefined}
+        labels={{
+          noun: 'folder',
+          title: 'Invite to folder',
+          subtitle: `Choose what the people you invite can do in ${folderAlias}. They won't gain access to the rest of the workspace.`,
+        }}
+        open={inviteLinkOpen}
+        onClose={() => setInviteLinkOpen(false)}
+      />
     </section>
   );
 }

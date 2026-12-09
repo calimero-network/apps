@@ -1,101 +1,119 @@
-import { type ReactNode, useEffect } from "react";
-import { Routes, Route, Navigate } from "react-router-dom";
-import { useMero } from "@calimero-network/mero-react";
-import { bindSession } from "./api/session";
-import { loadAccountId } from "./api/identity";
+import { useRef, useState, type ReactNode } from "react";
+import { Routes, Route, Navigate, useLocation, useNavigate } from "react-router-dom";
+import { useSessionApi } from "./api/sessionContext";
+import { deferInvite, inviteDeferred, joinedAtSignUpPending, pendingInvite } from "./api/teams";
 import LandingPage from "./pages/landing/LandingPage";
 import TeamsPage from "./pages/teams/TeamsPage";
 import TeamCalendarsPage from "./pages/teams/TeamCalendarsPage";
 import CalendarPage from "./pages/calendar";
+import BookPage from "./pages/book/BookPage";
 import { ToastProvider } from "./contexts/ToastContext";
+import ConsentReturn from "./components/common/consent-return/ConsentReturn";
+import InvitationPrompt from "./components/common/invitation-prompt/InvitationPrompt";
+import SignInModal from "./components/common/modals/sign-in-modal/SignInModal";
+import InvitationPage from "./components/common/invitation-page/InvitationPage";
+
+/** Where a signed-out visitor was going when the guard sent them to the front door. */
+type FromState = { from?: string; resume?: boolean } | null;
+
+/**
+ * The front door's redirect state, one object: a new one each render re-runs
+ * `<Navigate>`, which then wins over InvitationPrompt's move to the joined team.
+ */
+const RESUME = { resume: true };
 
 /** Every path the shared landing page serves. See src/pages/landing. */
-const LANDING_PATHS = ['/', '/docs', '/preview'];
+const LANDING_PATHS = ["/", "/docs", "/preview"];
 
-
-/**
- * Hands the live session to the data layer, which cannot call `useMero()`.
- *
- * The redux thunks build their data source once at module load; it reads the
- * contract transport (`mero.rpc` — a node's JSON-RPC, or the relay for an
- * account) and whether the session is delegated from `api/session`, which this
- * keeps current. The account id is loaded here too, so the ownership gates
- * (Edit / Delete) know who "me" is on every page, not only the calendar.
- */
-function MeroSessionBridge() {
-  const { mero, admin, isDelegated } = useMero();
-  useEffect(() => {
-    bindSession({ rpc: mero?.rpc ?? null, isDelegated });
-  }, [mero, isDelegated]);
-  useEffect(() => {
-    if (admin) void loadAccountId(admin);
-  }, [admin]);
-  return null;
+/** The session while it connects; nothing to redirect on yet. */
+function useConnecting(): boolean {
+  return useSessionApi().api.session.status === "connecting";
 }
 
-// Route guards driven by mero-react auth state. `isLoading` gates the redirect
-// so we don't flash to /login while the auth probe is still in flight.
+/** Signed-in routes. Signed out, the front door (which offers the passkey sign-in). */
 function RequireAuth({ children }: { children: ReactNode }) {
-  const { isAuthenticated, isLoading } = useMero();
-  if (isLoading) return null;
-  if (!isAuthenticated) return <Navigate to="/" replace />;
+  const { api } = useSessionApi();
+  const location = useLocation();
+  if (api.session.status === "connecting") return null;
+  // The route travels with the redirect, so signing in on the front door goes
+  // on to the page that was asked for rather than to the team list.
+  if (api.session.status !== "signed-in") {
+    return <Navigate to="/" replace state={{ from: `${location.pathname}${location.search}` } satisfies FromState} />;
+  }
   return <>{children}</>;
 }
 
-
 /**
- * An authenticated visitor has no business on the marketing page.
+ * The front door. A signed-in visitor goes on to their teams (resuming the
+ * team and calendar open last, utils/lastVisit), or to the page the route
+ * guard sent them here from. Signed out, the landing page's call to action
+ * opens the passkey sign-in.
  *
- * ⚠️ THIS IS THE STEP THAT CARRIES YOU INTO THE APP. The SSO callback returns
- * to wherever login started — `connectToNode` uses `window.location.href` as
- * the callback URL — which for a visitor who pressed Connect on the landing
- * page is `/`. Without this guard the tokens land, `isAuthenticated` flips
- * true, and the router renders the landing page again: you log in successfully
- * and end up exactly where you started.
- *
- * The app used to get this from a `RedirectIfAuthed` wrapped around its
- * `/login` route. Deleting that page took the redirect with it; the landing
- * routes need the same guard, because they are now where login begins and ends.
+ * Signed out with an invitation waiting, the invitation IS the page: no hero
+ * behind it, no popup, no extra click. "Not now" comes back to the ordinary
+ * page, keeping the token for a later sign-in.
  */
-function RedirectIfAuthed({ children }: { children: ReactNode }) {
-  const { isAuthenticated, isLoading } = useMero();
-  if (isLoading) return null; // the auth probe is still in flight
-  if (isAuthenticated) return <Navigate to="/teams" replace />;
-  return <>{children}</>;
+function FrontDoor({ bounce }: { bounce: boolean }) {
+  const { api } = useSessionApi();
+  const navigate = useNavigate();
+  const from = (useLocation().state as FromState)?.from;
+  const [signingIn, setSigningIn] = useState(false);
+  const [deferred, setDeferred] = useState(() => inviteDeferred());
+  const signedIn = api.session.status === "signed-in";
+  // Joined at sign-up: InvitationPrompt is opening what the link named. Held
+  // until this page unmounts, so a later render cannot redirect first.
+  const joining = useRef(false);
+  if (joinedAtSignUpPending()) joining.current = true;
+  if (useConnecting()) return null;
+  if (bounce && signedIn && joining.current) return null;
+  if (bounce && signedIn) {
+    // With an invitation waiting, the page asked for comes AFTER joining
+    // (InvitationPrompt goes there): opened before, it is not yours to read yet.
+    return from && pendingInvite() === null ? (
+      <Navigate to={from} replace />
+    ) : (
+      <Navigate to="/teams" replace state={RESUME} />
+    );
+  }
+  if (!signedIn && !deferred && pendingInvite() !== null) {
+    return (
+      <InvitationPage
+        onNotNow={() => {
+          deferInvite();
+          setDeferred(true);
+        }}
+      />
+    );
+  }
+  return (
+    <>
+      <LandingPage
+        onConnect={() => setSigningIn(true)}
+        isAuthenticated={signedIn}
+        onOpenApp={() => navigate("/teams")}
+      />
+      {signingIn && !signedIn && <SignInModal onClose={() => setSigningIn(false)} />}
+    </>
+  );
 }
 
 export default function App() {
   return (
     <ToastProvider>
-      <MeroSessionBridge />
+      {/* Back from the node's consent page: finishes a team's role, removal, leave or deletion. */}
+      <ConsentReturn />
+      {/* Above the routes: an invitation link can open this app on any page. */}
+      <InvitationPrompt />
       <Routes>
-        {/* The landing page is three pages: `/`, `/docs` and `/preview`. They are
-            real URLs so they can be shared and opened cold, which needs a route
-            here — otherwise this app's catch-all swallows the deep link before
-            the page ever renders. */}
         {LANDING_PATHS.map((landingPath) => (
-          <Route
-            key={landingPath}
-            path={landingPath}
-            // ⚠️ Only `/` bounces a signed-in visitor into the app. `/docs` and
-            // `/preview` are reference pages, and somebody already signed in is
-            // exactly the person most likely to want to read them.
-            element={
-              landingPath === '/' ? (
-                <RedirectIfAuthed>
-                  <LandingPage />
-                </RedirectIfAuthed>
-              ) : (
-                <LandingPage />
-              )
-            }
-          />
+          // Only `/` bounces a signed-in visitor into the app: `/docs` and
+          // `/preview` are reference pages.
+          <Route key={landingPath} path={landingPath} element={<FrontDoor bounce={landingPath === "/"} />} />
         ))}
-        {/* The /login PAGE is gone — every app had one, every one looked
-            different, and its whole content was a button the visitor had
-            already pressed to get there. The path stays as a redirect so a
-            bookmark lands on the front door instead of a blank route. */}
         <Route path="/login" element={<Navigate to="/" replace />} />
+        {/* A booking link's guest: no session, the link's API key is the whole
+            credential. Outside RequireAuth on purpose. */}
+        <Route path="/book" element={<BookPage />} />
         <Route
           path="/teams"
           element={
@@ -104,7 +122,6 @@ export default function App() {
             </RequireAuth>
           }
         />
-        {/* Which calendar inside a team to open, and removing the stale ones. */}
         <Route
           path="/teams/:teamId"
           element={
@@ -113,7 +130,6 @@ export default function App() {
             </RequireAuth>
           }
         />
-        {/* The shared calendar for a context. teamId carried for "back to team". */}
         <Route
           path="/teams/:teamId/calendar/:contextId"
           element={
@@ -122,6 +138,7 @@ export default function App() {
             </RequireAuth>
           }
         />
+        <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </ToastProvider>
   );
