@@ -607,11 +607,31 @@ jobs:
     if: needs.changes.outputs.conformance == 'true'
     uses: ./.github/workflows/conformance.yml
 
+  # Every PR keeps BOTH pin sets locked and building: main's committed pins
+  # (production) and pins/staging/ (what `apply-pins.py staging` swaps in). A
+  # dependency added to an app without its staging lockfile goes red here, not
+  # at the next release. scripts/apply-pins.py --check installs each set's
+  # lockfiles frozen/locked in a scratch copy (offline first, then online).
+  pins:
+    name: Pin sets (production, staging)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - run: python3 scripts/apply-pins.py --check production
+      - run: python3 scripts/apply-pins.py --check staging
+
   # The one check to require. A job skipped because the change does not reach
   # it is a pass; a failure or a cancellation anywhere is not.
   ok:
     name: CI OK
-    needs: [changes, metadata, frontend, conformance]
+    needs: [changes, metadata, frontend, conformance, pins]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

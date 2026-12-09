@@ -53,8 +53,9 @@ jobs:
     timeout-minutes: 5
     outputs:
       # Each job's own matrix: see scripts/ci-scope.py components.
+      # [{app, pins}]: each app once per pin set (production, then staging).
       rust: ${{ steps.set.outputs.rust }}
-      # [{app, build}]: `build` legs make their own wasm (the contract did not
+      # [{app, build, pins}]: `build` legs make their own wasm (the contract did not
       # change, only the JS that drives it), the rest take it from `rust`.
       e2e: ${{ steps.set.outputs.e2e }}
       browser_apps: ${{ steps.set.outputs.browser }}
@@ -91,9 +92,15 @@ jobs:
             scope=$(python3 scripts/ci-scope.py components --all)
           fi
           echo "scope: $scope"
-          for k in rust e2e browser; do
-            echo "$k=$(jq -c ".$k" <<<"$scope")" >> "$GITHUB_OUTPUT"
-          done
+          # The rust and e2e legs run once per pin set (production = main's
+          # committed pins, staging = pins/staging/ via apply-pins.py), for the
+          # same apps: the ones the PR changes. A PR that adds a dependency
+          # without updating the staging lockfiles goes red on its staging leg.
+          # (scripts/release-select.py was not reused: it needs the base to be
+          # an ancestor and refuses non-component apps, both fatal for a PR.)
+          echo "rust=$(jq -c '[.rust[] as $a | ("production","staging") as $p | {app: $a, pins: $p}]' <<<"$scope")" >> "$GITHUB_OUTPUT"
+          echo "e2e=$(jq -c '[.e2e[] as $e | ("production","staging") as $p | $e + {pins: $p}]' <<<"$scope")" >> "$GITHUB_OUTPUT"
+          echo "browser=$(jq -c .browser <<<"$scope")" >> "$GITHUB_OUTPUT"
           echo "cross_app=$(jq -r '.cross_app' <<<"$scope")" >> "$GITHUB_OUTPUT"
           echo "::notice::rust: $(jq -c .rust <<<"$scope") | e2e: $(jq -c '[.e2e[].app]' <<<"$scope") | browser: $(jq -c .browser <<<"$scope") | cross-app: $(jq -r .cross_app <<<"$scope") (core $tag)"
 
@@ -127,7 +134,8 @@ jobs:
         run: pnpm --filter @calimero-apps/names --filter @calimero-apps/cross-app-e2e lint
 
   rust:
-    name: Rust (${{ matrix.app }})
+    # The production leg keeps the name it always had.
+    name: Rust (${{ matrix.app }}${{ matrix.pins == 'staging' && ', staging' || '' }})
     needs: changes
     if: needs.changes.outputs.rust != '[]'
     runs-on: ubuntu-latest
@@ -135,7 +143,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: ${{ fromJSON(needs.changes.outputs.rust != '[]' && needs.changes.outputs.rust || '["none"]') }}
+        include: ${{ fromJSON(needs.changes.outputs.rust != '[]' && needs.changes.outputs.rust || '[{"app":"none","pins":"production"}]') }}
     env:
       LOGIC: apps/${{ matrix.app }}/logic
       # One target dir for the app, its nested wasm32-wasip2 test build and
@@ -143,6 +151,9 @@ jobs:
       CARGO_TARGET_DIR: ${{ github.workspace }}/target-components
     steps:
       - uses: actions/checkout@v4
+      # Swap in this leg's pin set (production: verifies the tree is committed).
+      - name: Apply the pin set
+        run: python3 scripts/apply-pins.py "${{ matrix.pins }}"
       # The core release this app builds and runs on: component-core-tag, or its
       # own under component-core-ahead (scripts/core-tag.py).
       - name: Resolve the app's core release
@@ -215,7 +226,7 @@ jobs:
       # and only on main: a pull request's cache is visible to that PR alone,
       # and 27 of them evicted main's.
       - name: Save the shared cache (main only)
-        if: github.event_name == 'push' && matrix.app == fromJSON(needs.changes.outputs.rust)[0]
+        if: github.event_name == 'push' && matrix.pins == 'production' && matrix.app == fromJSON(needs.changes.outputs.rust)[0].app
         uses: actions/cache/save@v4
         with:
           path: |
@@ -225,14 +236,15 @@ jobs:
           key: ${{ needs.changes.outputs.cache_key }}
       - uses: actions/upload-artifact@v4
         with:
-          name: component-${{ matrix.app }}-${{ github.sha }}
+          name: component-${{ matrix.app }}-${{ matrix.pins }}-${{ github.sha }}
           path: |
             apps/${{ matrix.app }}/logic/res/*.wasm
             dist/${{ matrix.app }}-dev.mpk
           retention-days: 7
 
   e2e:
-    name: E2E on merod local (${{ matrix.app }})
+    # The production leg keeps the name it always had.
+    name: E2E on merod local (${{ matrix.app }}${{ matrix.pins == 'staging' && ', staging' || '' }})
     needs: [changes, rust]
     # `rust` is skipped when no contract changed (a merod-local or mero-js
     # change), and a skipped `needs:` skips this job unless the `if:` says
@@ -245,12 +257,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.changes.outputs.e2e != '[]' && needs.changes.outputs.e2e || '[{"app":"none","build":false}]') }}
+        include: ${{ fromJSON(needs.changes.outputs.e2e != '[]' && needs.changes.outputs.e2e || '[{"app":"none","build":false,"pins":"production"}]') }}
     env:
       LOGIC: apps/${{ matrix.app }}/logic
       CARGO_TARGET_DIR: ${{ github.workspace }}/target-components
     steps:
       - uses: actions/checkout@v4
+      # Swap in this leg's pin set (production: verifies the tree is committed).
+      - name: Apply the pin set
+        run: python3 scripts/apply-pins.py "${{ matrix.pins }}"
       # The core release this app builds and runs on: component-core-tag, or its
       # own under component-core-ahead (scripts/core-tag.py).
       - name: Resolve the app's core release
@@ -260,7 +275,7 @@ jobs:
       - if: ${{ !matrix.build }}
         uses: actions/download-artifact@v4
         with:
-          name: component-${{ matrix.app }}-${{ github.sha }}
+          name: component-${{ matrix.app }}-${{ matrix.pins }}-${{ github.sha }}
 
       # A `build` leg: the contract is unchanged, so only its release wasm is
       # needed, not the whole `rust` leg (fmt, clippy, tests) to get it.
