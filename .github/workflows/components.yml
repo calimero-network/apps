@@ -143,6 +143,8 @@ jobs:
       CARGO_TARGET_DIR: ${{ github.workspace }}/target-components
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the legacy-upgrade tests `git archive` an older revision
       # The core release this app builds and runs on: component-core-tag, or its
       # own under component-core-ahead (scripts/core-tag.py).
       - name: Resolve the app's core release
