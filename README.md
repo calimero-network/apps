@@ -41,8 +41,11 @@ The apps are independent products, but they are not independent codebases. They 
   `meroctl app codegen` writes the typed client, `meroctl local dev` runs it on a local cluster;
   Vite + TypeScript for frontends. CI builds, packs and signs releases with the same released
   `meroctl`, at the release [`scripts/install-meroctl.sh`](scripts/install-meroctl.sh) pins.
-- **The same release path** — signed `.mpk` packages published to the
-  [app registry](https://apps.calimero.network/).
+- **The same release path** — one branch, two builds, two registries: a merge to `main`
+  builds each changed app once against the staging pins and once against production's, tests
+  each bundle, and publishes signed `.mpk` packages to the staging registry and to the
+  [production app registry](https://apps.calimero.network/). [`RELEASING.md`](RELEASING.md)
+  is the whole story.
 - **The same integration surface** — passkey sign-in, organizations and invitations, a local
   cluster (`merod local`) in development and Calimero Cloud in production.
 
@@ -63,8 +66,9 @@ single atomic change with a single CI signal.
 ## Apps
 
 Twenty-eight apps, each `apps/<name>/{logic,app}`, every one a component app (Calimero 1.0). **Package** is the registry id; the linked name is the
-live deployment. Versions are owned by the registry, not by `Cargo.toml` — the release workflow
-increments them on publish.
+live deployment. Versions are owned by the registries, not by `Cargo.toml` — the release workflow
+increments them on publish, and the staging and production registries each number their own, so
+one app is routinely at a different version in each.
 
 ### Reference
 
@@ -203,9 +207,19 @@ check under one log.
 apps/                       one directory per application
                             (see Anatomy above for what each contains)
 
+pins/staging/               the staging pin set: pins.toml plus copies of every lockfile
+RELEASING.md                how an app reaches staging and production
+
 scripts/
   app-packages.sh           v1 app packages from cargo metadata (release.yml; none remain)
   ci-scope.py               which apps / jobs a change reaches (both CI workflows)
+  pins.py                   every core / SDK pin in the tree, read and written as one set (a library)
+  apply-pins.py             staging|production: swap pins/staging/ in; --check <set>: lockfiles agree
+  pin-state.py              a digest of every pin-deciding file (a build must not move it)
+  release-target.py         the targets a ref releases to (main: staging and production)
+  release-select.py         the (app, target) pairs a release run builds
+  release-stale-gate.sh     a re-run of an older release must not publish over a newer one
+  check-bundle.sh           a downloaded .mpk is the one the build signed
   check-app-metadata.sh     registry manifest vs the workspace pins
   check-app-icons.py        real icons, not the "default" placeholder
   check-live-frontends.py   the deployed <title> matches the committed one
@@ -227,14 +241,17 @@ packages/
 
 docs/
   COMPONENT-APPS.md         component apps: build, merod local, Cloud, CI, migration guide
+  RELEASE-SETTINGS.md       the admin checklist: environments, secrets, variables
   SESSION-AND-INVITES.md    sign-in and invitations, and how each is tested
   VERCEL.md                 one deploy convention for every app
 
-.github/workflows/          ci.yml · components.yml · conformance.yml · release.yml ·
+.github/workflows/          ci.yml · components.yml · conformance.yml · release.yml
+                            (select, then per target: build → e2e → publish) ·
                             publish-component.yml (reusable) · per-app mobile workflows
 
 Cargo.toml                  ONE core pin (component-core-tag) and the other fleet-wide
-                            values, in [workspace.metadata.mero-apps]
+                            values, in [workspace.metadata.mero-apps]: production's
+                            (the staging set is pins/staging/pins.toml)
 pnpm-workspace.yaml         ONE version per JS dependency, via catalog:
 tsconfig.base.json
 ```
@@ -261,6 +278,13 @@ that existed on 2026-08-26 — all sixteen now share a single value for each row
 
 Thirteen pins × nine apps was up to 117 places to edit for one decision. Here it
 is 13.
+
+There are now **two such sets, one place each**. `main`'s committed pins and lockfiles are
+production's (what the fleet's nodes run). The staging set is `pins/staging/` — `pins.toml`
+keyed as `scripts/pins.py` names the pins, plus a copy of every lockfile — and
+`python3 scripts/apply-pins.py staging` swaps it into the tree for a staging build or to try it
+locally. Neither set is allowed to drift apart internally: `python3 scripts/apply-pins.py --check
+<production|staging>` verifies a set's lockfiles against its pins and manifests, and CI runs both.
 The `merobox` and `calimero-client-py` rows have since gone with the merobox
 e2e job itself: merobox is retired, and component apps run their scenarios on
 `merod local`.
@@ -292,8 +316,8 @@ pnpm -r test
 ```
 
 The gates CI runs, all runnable locally — the first four are in `ci.yml`'s
-always-on `metadata` job and the component pins in `components.yml`'s `checks`,
-so they fire on every pull request:
+always-on `metadata` job, the pin sets in its `pins` job and the component pins in
+`components.yml`'s `checks`, so they fire on every pull request:
 
 ```bash
 bash   scripts/check-app-metadata.sh      # manifest vs the workspace pins
@@ -301,6 +325,8 @@ python3 scripts/check-app-icons.py        # a real icon, square, opaque, >=512²
 python3 scripts/check-live-frontends.py   # deployed <title> vs the committed one
 python3 scripts/check-lockfile.py         # no duplicated keys in pnpm-lock.yaml
 python3 scripts/check-component-pins.py   # every component crate pins component-core-tag
+python3 scripts/apply-pins.py --check production   # main's pins and lockfiles agree
+python3 scripts/apply-pins.py --check staging      # pins/staging/ agrees with itself
 bash   scripts/check-vercel-output.sh --build   # vercel.json vs the real output
 python3 scripts/check-registry-sync.py    # published wasm vs this tree (manual)
 ```
@@ -326,11 +352,18 @@ the change does not reach it counts as a pass):
 | `ci.yml` | `metadata` | always | the manifest / icon / node-wire / org-module / live-frontend / lockfile gates, plus their own unit tests |
 | `ci.yml` | `frontend` | a member's frontend, contract or a package it imports changed, or a workspace-wide JS change | lint, typecheck, codegen diff, unit tests, build, `check-vercel-output.sh`, over those members only |
 | `ci.yml` | `conformance` | the rig, a package or a JS pin changed | `conformance.yml` |
+| `ci.yml` | `pins` | always | `apply-pins.py --check` on both pin sets: production's committed pins and `pins/staging/` |
 | `components.yml` | `checks` | always | pins, `packages/connect` + `passkey` + `merod-local` |
-| `components.yml` | `rust` | per app whose **contract** changed | fmt, clippy, `cargo test` (scenarios), release build, ABI current, dev `.mpk` |
-| `components.yml` | `e2e` | per app whose contract changed, or every app when `packages/merod-local` / a mero-js pin changed | scenarios on `merod local` |
+| `components.yml` | `rust` | per app whose **contract** changed | fmt, clippy, `cargo test` (scenarios), release build, ABI current, dev `.mpk` — once per pin set |
+| `components.yml` | `e2e` | per app whose contract changed, or every app when `packages/merod-local` / a mero-js pin changed | scenarios on `merod local` — once per pin set |
 | `components.yml` | `browser` | per app with a Playwright suite whose frontend, contract or harness inputs changed | the suite on `merod local` |
 | `components.yml` | `cross-app` | Chat, Home or KV Store (or what they import) changed | `e2e/cross-app` |
+
+`rust` and `e2e` run twice on a pull request and on a dispatch: against the production pins
+and against the staging set (`apply-pins.py staging`), the latter also for the apps a change to
+`pins/staging/` alone reaches. The staging legs skip the committed-ABI check, because `res/abi.json`
+is committed for production's SDK. A push to `main` runs the production legs only: the release run
+builds and tests each target itself.
 
 A push to `main` and a dispatch run everything. `scripts/ci-scope.py` makes the
 per-app call for both workflows; see what a diff would run with
@@ -354,10 +387,18 @@ the narrower question of which apps a given lockfile diff can actually affect.
 
 ### Bumping core
 
-The fleet currently sits on **`1.0.0-rc.23`** (`component-core-tag`; bundles still
-declare `1.0.0-rc.20` as their `component-min-runtime-version`, see below). Every core crate must carry the
+Production sits on **`1.0.0-rc.44`** (`component-core-tag` in `main`'s `Cargo.toml`, measured
+2026-12-09 against `eu-shared-1` on mero-tee 2.3.169); the staging set sits on `1.0.0-rc.43`
+(`eu-shared-staging-1`, mero-tee 2.3.168). Every core crate must carry the
 *exact* same tag — a version string cannot express it, because core's workspace
-version at a tag is `0.0.0`. The steps (`docs/COMPONENT-APPS.md`, "Moving to a
+version at a tag is `0.0.0`.
+
+Core's `fleet-bump` workflow does the bump in two modes: `mode: cut` writes `pins/staging/`
+(a candidate, published to staging only), and `mode: promotion` writes `main`'s committed pins
+(published to production). **Until that core change lands, a cut still bumps `main`'s pins**,
+which publishes to both registries. The committed pins move only at promotion; a change that needs
+an SDK API production does not have yet waits on a branch (see [`RELEASING.md`](RELEASING.md)).
+The steps below are what either mode edits, in its own set (`docs/COMPONENT-APPS.md`, "Moving to a
 new core release"):
 
 1. `component-core-tag` and `component-min-runtime-version` in
@@ -373,8 +414,9 @@ new core release"):
 4. Rebuild each app's `res/abi.json` and regenerate its client
    (`pnpm -r codegen`); CI's e2e job downloads the new `merod`.
 
-CI rebuilds every app and the release workflow republishes all of them, because
-the SDK pin changes every contract's bytes.
+CI rebuilds every app and the release workflow republishes all of them — to the registry of the
+set that moved, staging for a cut, production for a promotion — because the SDK pin changes every
+contract's bytes.
 
 ⚠️ **Keep `min-runtime-version` equal to the tag**, unless the new release added
 no host function (rc.21 to rc.23 did not, which is why it stays at rc.20). A newer SDK can import host
@@ -401,7 +443,9 @@ component app"): `logic/Cargo.toml` a standalone `cdylib` crate with an empty
 `[package.metadata.calimero]` block; `apps/<name>/logic` added to
 `[workspace].exclude` in the root `Cargo.toml`; `app/package.json` with
 `catalog:` versions (`"@calimero-network/mero-js": "catalog:component"`), and an
-`app/vercel.json` matching the convention in `docs/VERCEL.md`. The CI matrices
+`app/vercel.json` matching the convention in `docs/VERCEL.md`, and its `logic/Cargo.lock` copied
+to `pins/staging/apps/<name>/logic/Cargo.lock` (`apply-pins.py staging` refuses an incomplete set, and
+the `pins` job goes red). The CI matrices
 come from `scripts/component-apps.sh` (every `apps/*/logic` that depends on
 `calimero-sdk`), so there is no list to update.
 
@@ -411,7 +455,7 @@ To pass the always-on gates it also needs a real icon at `app/public/icon-512.pn
 
 ⚠️ **The `package` id is forever.** The release workflow finds an app by its
 directory (`apps/$APP/logic`) and publishes under the `package` its
-`[package.metadata.calimero]` names; the registry pins that id's signer and the
+`[package.metadata.calimero]` names, to both registries; each registry pins that id's signer and the
 node derives the application id from (package, signer), so a changed `package`
 is a different app, not a new version of this one.
 
