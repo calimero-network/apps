@@ -1806,6 +1806,267 @@ fn a_meeting_too_long_for_one_request_is_read_in_parts_and_nothing_is_dropped() 
     }
 }
 
+/// Whether a request asks for notes on a chunk of the whole meeting (not of one person's lines).
+fn meeting_notes(request: &Value) -> bool {
+    let instructions = common::instructions(request);
+    instructions.contains("You take notes") && !instructions.contains("Every line was said by")
+}
+
+/// Whether a request asks for the meeting's summary.
+fn summary_request(request: &Value) -> bool {
+    common::instructions(request).contains("expert meeting note-taker")
+}
+
+/// The chunk a notes request is about: its `k` in "Part k of n".
+fn part_of(request: &Value) -> u32 {
+    let text = user_text(request);
+    text["Part ".len()..text.find(" of ").unwrap()]
+        .parse()
+        .unwrap()
+}
+
+#[test]
+fn a_short_meeting_is_sent_whole_in_one_request() {
+    let mut t = app();
+    let ai = common::FakeInference::install(&mut t);
+    let id = start(&mut t, "bob", "Sync");
+    append(&mut t, "bob", &id, vec![seg(0, "you", LATE_COMMITMENT)]);
+    call(
+        &mut t,
+        "bob",
+        "analyzeWithAi",
+        json!({ "meetingId": id, "model": MODEL }),
+    );
+    settle(&mut t, &ai, notes_model);
+    let requests = ai.requests();
+    assert!(!requests
+        .iter()
+        .any(|r| common::instructions(r).contains("You take notes")));
+    let summaries: Vec<&Value> = requests.iter().filter(|r| summary_request(r)).collect();
+    assert_eq!(summaries.len(), 1);
+    assert!(user_text(summaries[0]).ends_with(&format!("Transcript:\nyou: {LATE_COMMITMENT}")));
+}
+
+#[test]
+fn the_request_over_the_notes_waits_for_every_chunk_in_any_order() {
+    let mut t = app();
+    let ai = common::FakeInference::install(&mut t);
+    let id = start(&mut t, "bob", "Quarterly planning");
+    long_meeting(&mut t, &id, 120);
+    call(
+        &mut t,
+        "bob",
+        "analyzeWithAi",
+        json!({ "meetingId": id, "model": MODEL }),
+    );
+    sent(t.run_started_actions());
+    let chunks = ai.requests().iter().filter(|r| meeting_notes(r)).count() as u32;
+    assert!(chunks >= 3, "{chunks}");
+
+    // The chunks land last first; the summary is asked only once the first has landed too.
+    for k in (1..=chunks).rev() {
+        assert!(
+            !ai.requests().iter().any(summary_request),
+            "asked before chunk {k}"
+        );
+        sent(ai.land_where(
+            &mut t,
+            |r| meeting_notes(r) && part_of(r) == k,
+            |r| {
+                Ok(format!(
+                    "- Notes on part {}. {}",
+                    part_of(r),
+                    notes_model(r).unwrap()
+                ))
+            },
+        ));
+        sent(t.run_started_actions());
+    }
+    let summaries: Vec<Value> = ai.requests().into_iter().filter(summary_request).collect();
+    assert_eq!(summaries.len(), 1);
+    // The notes in time order, whatever order they landed in.
+    let text = user_text(&summaries[0]);
+    let at: Vec<usize> = (1..=chunks)
+        .map(|k| {
+            text.find(&format!("- Notes on part {k}."))
+                .expect("every chunk's notes")
+        })
+        .collect();
+    assert!(at.windows(2).all(|w| w[0] < w[1]), "{at:?}");
+    assert!(text.contains(LATE_COMMITMENT));
+    settle(&mut t, &ai, notes_model);
+    assert_eq!(
+        view(&mut t, "bob", "getMeeting", json!({ "meetingId": id }))["summary"],
+        "Priya takes the contract."
+    );
+    assert!(common::ai_failures(&t, "bob").is_empty());
+    assert!(
+        !common::stored_has(&t, "Notes on part"),
+        "no chunk's notes are left"
+    );
+}
+
+#[test]
+fn the_answer_over_the_notes_is_read_when_it_lands_before_its_request_is_recorded() {
+    let mut t = app();
+    let ai = common::FakeInference::install(&mut t);
+    let id = start(&mut t, "bob", "Quarterly planning");
+    long_meeting(&mut t, &id, 120);
+    call(
+        &mut t,
+        "bob",
+        "analyzeWithAi",
+        json!({ "meetingId": id, "model": MODEL }),
+    );
+    sent(t.run_started_actions());
+    sent(ai.land_where(&mut t, meeting_notes, notes_model));
+    // The summary's action is started, not run: its answer is told first.
+    let early = ai.next_id();
+    t.deliver(
+        common::INFERENCE,
+        "aiAnswered",
+        json!({ "requestId": early }),
+    )
+    .expect("the callback");
+    sent(t.run_started_actions());
+    let answered = ai.answer_where(summary_request, notes_model);
+    assert_eq!(
+        answered
+            .iter()
+            .map(|(id, _)| id.as_str())
+            .collect::<Vec<_>>(),
+        [early.as_str()]
+    );
+    sent(t.run_started_actions());
+    assert_eq!(
+        view(&mut t, "bob", "getMeeting", json!({ "meetingId": id }))["summary"],
+        "Priya takes the contract."
+    );
+    let actions = view(&mut t, "bob", "listActions", json!({ "meetingId": id }));
+    assert_eq!(actions[0]["createdBy"], "bob", "made for whoever asked");
+}
+
+#[test]
+fn a_chunk_that_fails_ends_its_request_once_and_drops_the_notes() {
+    let mut t = app();
+    let ai = common::FakeInference::install(&mut t);
+    let id = start(&mut t, "bob", "Quarterly planning");
+    long_meeting(&mut t, &id, 120);
+    call(
+        &mut t,
+        "bob",
+        "analyzeWithAi",
+        json!({ "meetingId": id, "model": MODEL }),
+    );
+    sent(t.run_started_actions());
+    let kept = |_: &Value| Ok("- NOTE-KEPT".to_owned());
+    sent(ai.land_where(&mut t, |r| meeting_notes(r) && part_of(r) == 1, kept));
+    assert!(
+        common::stored_has(&t, "NOTE-KEPT"),
+        "the first chunk's notes are kept"
+    );
+
+    sent(ai.land_where(
+        &mut t,
+        |r| meeting_notes(r) && part_of(r) == 2,
+        |_| Err("the inference service answered 500".to_owned()),
+    ));
+    let failures = common::ai_failures(&t, "bob");
+    assert_eq!(failures.len(), 1, "{failures:?}");
+    assert_eq!(failures[0]["method"], "aiSummary");
+    assert!(failures[0]["reason"].as_str().unwrap().contains("500"));
+    assert!(!common::stored_has(&t, "NOTE-KEPT"));
+
+    // The other chunks' answers land and are dropped: no summary, no second failure.
+    sent(ai.land_where(&mut t, meeting_notes, kept));
+    settle(&mut t, &ai, notes_model);
+    assert!(!ai.requests().iter().any(summary_request));
+    assert_eq!(common::ai_failures(&t, "bob").len(), 1);
+    assert!(!common::stored_has(&t, "NOTE-KEPT"));
+    assert!(
+        !common::stored_has(&t, "aiNotes"),
+        "no chunk request is left"
+    );
+    assert_eq!(
+        view(&mut t, "bob", "getMeeting", json!({ "meetingId": id }))["summary"],
+        ""
+    );
+}
+
+#[test]
+fn a_chunk_refused_when_sent_ends_its_request_once() {
+    let mut t = app();
+    let ai = common::FakeInference::install(&mut t);
+    let id = start(&mut t, "bob", "Quarterly planning");
+    long_meeting(&mut t, &id, 120);
+    call(
+        &mut t,
+        "bob",
+        "analyzeWithAi",
+        json!({ "meetingId": id, "model": MODEL }),
+    );
+    ai.refuse("NoAccess", json!({}));
+    // Priya's request is sent whole and refused as before; each chunked one is told once.
+    let refused = t
+        .run_started_actions()
+        .into_iter()
+        .filter(Result::is_err)
+        .count();
+    assert_eq!(refused, 1);
+    let mut methods: Vec<String> = common::ai_failures(&t, "bob")
+        .iter()
+        .map(|f| f["method"].as_str().unwrap().to_owned())
+        .collect();
+    methods.sort_unstable();
+    assert_eq!(methods, ["aiPerson", "aiSummary"]);
+    assert!(common::ai_failures(&t, "bob")
+        .iter()
+        .all(|f| f["reason"].as_str().unwrap().contains("NoAccess")));
+    assert!(
+        !common::stored_has(&t, "too long for one request"),
+        "no chunked request is left"
+    );
+}
+
+#[test]
+fn a_meeting_read_in_chunks_costs_what_a_short_one_does() {
+    let mut t = app();
+    let ai = common::FakeInference::install(&mut t);
+    let id = start(&mut t, "bob", "Quarterly planning");
+    long_meeting(&mut t, &id, 120);
+    // Spend all but the 3 requests a meeting of two people takes (MAX_CLOUD_AI_REQUESTS).
+    let (first, second) = (upload(&mut t), upload(&mut t));
+    ai.refuse("NoAccess", json!({}));
+    for n in 0..6_000_u32 - 3 {
+        let (meeting, index) = if n < 4_000 {
+            (&first, n)
+        } else {
+            (&second, n - 4_000)
+        };
+        call(&mut t, "bob", "transcribePiece", piece(meeting, index, 0));
+    }
+    let _ = t.run_started_actions();
+    ai.accept();
+
+    call(
+        &mut t,
+        "bob",
+        "analyzeWithAi",
+        json!({ "meetingId": id, "model": MODEL }),
+    );
+    settle(&mut t, &ai, notes_model);
+    assert!(ai.requests().iter().filter(|r| meeting_notes(r)).count() >= 3);
+    let actions = view(&mut t, "bob", "listActions", json!({ "meetingId": id }));
+    assert_eq!(actions[0]["assignee"], "Priya", "{actions}");
+    let over = t
+        .as_("bob")
+        .call("transcribePiece", piece(&second, 1_997, 0));
+    assert!(
+        format!("{over:?}").contains("Cloud AI requests"),
+        "{over:?}"
+    );
+}
+
 /// "OggS" and a little more, as base64url: a piece's bytes.
 const PIECE: &str = "T2dnUwACAAAAAAAAAAA";
 
