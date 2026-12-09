@@ -63,7 +63,7 @@ button once signed in; an app that wraps it differently has an entry in
 
 Chat is not in the default list: a package no cluster serves is not skipped,
 it fails at step 1, and no cluster serves chat yet
-(`GET https://manager.cloud.calimero.network/api/v2/directory/package/com.calimero.chat`
+(`GET https://manager.cloud.calimero.network/api/directory/package/com.calimero.chat`
 answers "No cluster serves com.calimero.chat"). Once a cluster serves it, run
 it by hand (**Run workflow** with `com.calimero.chat` in packages) or locally:
 

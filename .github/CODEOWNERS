@@ -1,0 +1,18 @@
+# PLACEHOLDER: owners pending (only the infra team exists); replace before enabling code-owner review.
+*                          @calimero-network/infra
+
+# Release paths: workflows, the pin sets, and the release/registry/pin tooling.
+/.github/                  @calimero-network/infra
+/pins/                     @calimero-network/infra
+/scripts/pins.*            @calimero-network/infra
+/scripts/apply-pins.*      @calimero-network/infra
+/scripts/release-*         @calimero-network/infra
+/scripts/registry-*        @calimero-network/infra
+
+# Production pin files (what `main` builds against).
+/Cargo.toml                @calimero-network/infra
+/pnpm-workspace.yaml       @calimero-network/infra
+/pnpm-lock.yaml            @calimero-network/infra
+/apps/*/logic/Cargo.lock   @calimero-network/infra
+/scripts/install-meroctl.sh @calimero-network/infra
+/.github/actions/install-cargo-mero/ @calimero-network/infra

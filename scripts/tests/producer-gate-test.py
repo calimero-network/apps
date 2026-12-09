@@ -9,13 +9,15 @@ v1 pipeline `wasm` was gated on contract changes only while `browser` (which
 downloaded its bundle) was gated on frontend changes too, and every
 frontend-only PR got zero browser e2e (#35).
 
-components.yml has one such link: `e2e` downloads `component-<app>-<sha>` from
+components.yml has one such link: `e2e` downloads `component-<app>-<pins>-<sha>` from
 `rust`. `rust` runs only for apps whose contract changed, while `e2e` also runs
 when only the JS that drives a node changed (packages/merod-local, a mero-js
 pin), building the wasm itself in those legs (`build: true`). This asserts:
 
   * `e2e` needs `rust` and still runs when `rust` was SKIPPED (an empty rust
-    matrix), but not when it failed or was cancelled;
+    matrix) or one of its legs failed: the pin sets are independent, so one
+    set's build failure must not skip the other set's e2e (a leg whose own
+    build failed fails at its artifact download). A cancel still stops it;
   * the artifact download is limited to legs that do not build (`!matrix.build`),
     and the build steps to the legs that do;
   * every leg's wasm comes from one of the two: scripts/ci-scope.py marks a
@@ -51,14 +53,12 @@ check("e2e needs rust", re.search(r"^    needs: \[[^\]]*\brust\b[^\]]*\]", e2e, 
 cond = re.search(r"^    if: >-\n((?:      .*\n)+)", e2e, re.M)
 cond = " ".join(cond.group(1).split()) if cond else (re.search(r"^    if: (.+)$", e2e, re.M) or [None, ""])[1]
 check("e2e's `if:` carries a status function (else a skipped rust skips it)", "!cancelled()" in cond)
-check("e2e runs when rust was skipped", "needs.rust.result == 'skipped'" in cond)
-check("e2e runs when rust succeeded", "needs.rust.result == 'success'" in cond)
-check("e2e does not run on a failed rust", "'failure'" not in cond)
+check("e2e does not gate on rust's result (the pin sets are independent)", "needs.rust.result" not in cond)
 
-dl = re.search(r"- if: \$\{\{ !matrix\.build \}\}\n\s+uses: actions/download-artifact@v4\n\s+with:\n\s+name: component-\$\{\{ matrix\.app \}\}-", e2e)
+dl = re.search(r"- if: \$\{\{ !matrix\.build \}\}\n\s+uses: actions/download-artifact@v4\n\s+with:\n\s+name: component-\$\{\{ matrix\.app \}\}-\$\{\{ matrix\.pins \}\}-", e2e)
 check("only `build: false` legs download rust's artifact", dl is not None)
 check("`build: true` legs run the release build", re.search(r"name: Release build\n\s+if: matrix\.build\n", e2e) is not None)
-check("rust uploads that artifact", "name: component-${{ matrix.app }}-${{ github.sha }}" in rust)
+check("rust uploads that artifact", "name: component-${{ matrix.app }}-${{ matrix.pins }}-${{ github.sha }}" in rust)
 
 if failures:
     print(f"\n{len(failures)} producer/consumer gate check(s) failed in {WF.name}")

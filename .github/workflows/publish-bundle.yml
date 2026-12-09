@@ -1,5 +1,12 @@
 # Build, sign and publish ONE app's bundle to the Calimero App Registry.
 #
+# UNREACHABLE FROM release.yml since the per-target release (staging and
+# production from main, each with its own pins and e2e): this v1 pipeline
+# publishes to production only, with no staging leg and no e2e, so release.yml
+# refuses a v1 app in `select` instead of calling it. A v1 app must move to the
+# component SDK (publish-component.yml), or this workflow must first get its own
+# staging path and e2e, before it can be released again. No v1 apps remain.
+#
 # Reusable on purpose. Before the monorepo this pipeline existed as seven
 # near-identical copies of 313-416 lines, no two byte-identical, each hard-coding
 # its own default branch in `on.push.branches` — so copying it into a repo whose
