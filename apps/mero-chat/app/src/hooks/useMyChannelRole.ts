@@ -10,15 +10,18 @@ import type { WebSocketEvent } from "../types/WebSocketTypes";
  * and re-reads when the tab becomes visible again (events missed while it
  * was hidden). There is no timer: the events already cover every change.
  *
- * Default is `"User"` (matches the WASM semantics: absence ↔ `User`).
+ * `null` until the role is read; a member with no entry reads `"User"`.
  *
  * Requires WebSocketProvider in the tree (provided at app root in main.tsx).
  */
 export function useMyChannelRole(
   contextId: string | undefined,
   executorPublicKey: string | undefined,
-): Role {
-  const [role, setRole] = useState<Role>("User");
+): Role | null {
+  // Keyed by context: null until this context's role is read, never the old context's role.
+  const key = `${contextId}:${executorPublicKey}`;
+  const [held, setHeld] = useState<{ key: string; role: Role } | null>(null);
+  const role = held?.key === key ? held.role : null;
 
   // Keep a stable ref so the SSE callback can call refresh without
   // being added to its own dependency array.
@@ -26,7 +29,7 @@ export function useMyChannelRole(
 
   useEffect(() => {
     if (!contextId || !executorPublicKey) {
-      setRole("User");
+      setHeld({ key, role: "User" });
       return;
     }
     let cancelled = false;
@@ -39,7 +42,7 @@ export function useMyChannelRole(
       if (cancelled) return;
       if (resp.error || !resp.data) return; // keep last known-good
       const entry = resp.data.find((r) => r.identity === executorPublicKey);
-      setRole(entry?.role ?? "User");
+      setHeld({ key, role: entry?.role ?? "User" });
     };
 
     refreshRef.current = refresh;
@@ -53,7 +56,7 @@ export function useMyChannelRole(
       cancelled = true;
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [contextId, executorPublicKey]);
+  }, [contextId, executorPublicKey, key]);
 
   // Immediately re-fetch when any RoleUpdated event arrives in this context.
   useWebSocketEvents(

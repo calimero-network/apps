@@ -4,6 +4,7 @@ const h = vi.hoisted(() => ({
   callWithBody: vi.fn(),
   viewStream: vi.fn(),
   apps: { call: vi.fn(), view: vi.fn(), publicViewRead: vi.fn() },
+  nodeUrl: "https://node.example/",
 }));
 
 vi.mock("./calimero", () => ({
@@ -12,7 +13,17 @@ vi.mock("./calimero", () => ({
   getClient: () => h,
 }));
 
-import { deleteBlob, downloadBlob, isUsableBlobId, toBlobIdHex, uploadBlob } from "./blobs";
+import {
+  deleteBlob,
+  downloadBlob,
+  isUsableBlobId,
+  revokeAllShares,
+  revokeFileShares,
+  shareFile,
+  shareUrl,
+  toBlobIdHex,
+  uploadBlob,
+} from "./blobs";
 
 const ID = "ab".repeat(32);
 
@@ -68,5 +79,46 @@ describe("downloadBlob / deleteBlob", () => {
       expect.objectContaining({ app: "app-open", method: "discardUpload" }),
       expect.anything(),
     );
+  });
+});
+
+describe("share links", () => {
+  it("name the public route of the app with the token as its argument", () => {
+    const url = shareUrl("https://node.example/", "app-1", "t.k");
+    expect(url).toBe(`https://node.example/apps/app-1/public/getShared?args=${encodeURIComponent('{"token":"t.k"}')}`);
+  });
+
+  it("are minted by shareLink for the file", async () => {
+    h.apps.call.mockResolvedValue({ result: { token: "t.k", expiresAt: "1700086400" }, index: 1, events: [] });
+    const link = await shareFile(ID, "app-1");
+    expect(link.expiresAt).toBe(1700086400);
+    expect(link.url).toContain("/apps/app-1/public/getShared?args=");
+    expect(h.apps.call).toHaveBeenCalledWith(
+      expect.objectContaining({ app: "app-1", method: "shareLink", args: { blobId: ID } }),
+      expect.anything(),
+    );
+  });
+
+  it("are withdrawn by revokeShares for the file", async () => {
+    h.apps.call.mockResolvedValue({ result: null, index: 1, events: [] });
+    await revokeFileShares(ID, "app-1");
+    expect(h.apps.call).toHaveBeenCalledWith(
+      expect.objectContaining({ app: "app-1", method: "revokeShares", args: { blobId: ID } }),
+      expect.anything(),
+    );
+  });
+
+  it("are all withdrawn by revokeShares with no file", async () => {
+    h.apps.call.mockResolvedValue({ result: null, index: 1, events: [] });
+    await revokeAllShares("app-1");
+    expect(h.apps.call).toHaveBeenCalledWith(
+      expect.objectContaining({ app: "app-1", method: "revokeShares", args: { blobId: null } }),
+      expect.anything(),
+    );
+  });
+
+  it("refuse an id that is not one", async () => {
+    await expect(shareFile("nope", "app-1")).rejects.toThrow(/usable blob id/);
+    await expect(revokeFileShares("nope", "app-1")).rejects.toThrow(/usable blob id/);
   });
 });

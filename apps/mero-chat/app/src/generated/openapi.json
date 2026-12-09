@@ -1600,6 +1600,64 @@
         ],
         "type": "object"
       },
+      "GetSharedArgs": {
+        "description": "The arguments of `getShared`, by name.",
+        "properties": {
+          "token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "type": "object"
+      },
+      "GetSharedRequest": {
+        "properties": {
+          "args": {
+            "$ref": "#/components/schemas/GetSharedArgs"
+          },
+          "consistency": {
+            "default": "strong",
+            "description": "`strong` reads the leader's latest state; `stale` any replica at least as new as `minIndex`.",
+            "enum": [
+              "strong",
+              "stale"
+            ],
+            "type": "string"
+          },
+          "minIndex": {
+            "default": 0,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "args"
+        ],
+        "type": "object"
+      },
+      "GetSharedResponse": {
+        "properties": {
+          "index": {
+            "description": "The log index the answer reflects.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/Receipt"
+          },
+          "result": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "index",
+          "result",
+          "receipt"
+        ],
+        "type": "object"
+      },
       "GetUnreadCountArgs": {
         "description": "The arguments of `getUnreadCount`, by name.",
         "properties": {},
@@ -2221,6 +2279,65 @@
         ],
         "type": "object"
       },
+      "RevokeSharesArgs": {
+        "description": "The arguments of `revokeShares`, by name.",
+        "properties": {
+          "blobId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "RevokeSharesRequest": {
+        "properties": {
+          "args": {
+            "$ref": "#/components/schemas/RevokeSharesArgs"
+          },
+          "idempotencyKey": {
+            "description": "A retry with the same key is answered once, from the first run.",
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "RevokeSharesResponse": {
+        "properties": {
+          "events": {
+            "description": "The events the call emitted that the caller is in the audience of.",
+            "items": {
+              "$ref": "#/components/schemas/CallEvent"
+            },
+            "type": "array"
+          },
+          "index": {
+            "description": "The log index the answer reflects.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/Receipt"
+          },
+          "result": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "index",
+          "result",
+          "events",
+          "receipt"
+        ],
+        "type": "object"
+      },
       "Role": {
         "oneOf": [
           {
@@ -2823,6 +2940,94 @@
         ],
         "type": "object"
       },
+      "ShareLink": {
+        "properties": {
+          "expiresAt": {
+            "description": "A u64 as a decimal string (0..=18446744073709551615).",
+            "pattern": "^(0|[1-9][0-9]*)$",
+            "type": "string",
+            "x-calimero-type": "u64"
+          },
+          "token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "expiresAt"
+        ],
+        "type": "object",
+        "x-calimero-abi-type": "ShareLink"
+      },
+      "ShareLinkArgs": {
+        "description": "The arguments of `shareLink`, by name.",
+        "properties": {
+          "blobId": {
+            "type": "string"
+          },
+          "ttlSecs": {
+            "anyOf": [
+              {
+                "description": "A u64 as a decimal string (0..=18446744073709551615).",
+                "pattern": "^(0|[1-9][0-9]*)$",
+                "type": "string",
+                "x-calimero-type": "u64"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "blobId"
+        ],
+        "type": "object"
+      },
+      "ShareLinkRequest": {
+        "properties": {
+          "args": {
+            "$ref": "#/components/schemas/ShareLinkArgs"
+          },
+          "idempotencyKey": {
+            "description": "A retry with the same key is answered once, from the first run.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "args"
+        ],
+        "type": "object"
+      },
+      "ShareLinkResponse": {
+        "properties": {
+          "events": {
+            "description": "The events the call emitted that the caller is in the audience of.",
+            "items": {
+              "$ref": "#/components/schemas/CallEvent"
+            },
+            "type": "array"
+          },
+          "index": {
+            "description": "The log index the answer reflects.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/Receipt"
+          },
+          "result": {
+            "$ref": "#/components/schemas/ShareLink"
+          }
+        },
+        "required": [
+          "index",
+          "result",
+          "events",
+          "receipt"
+        ],
+        "type": "object"
+      },
       "Trap": {
         "properties": {
           "details": {
@@ -2848,6 +3053,66 @@
           "error",
           "message",
           "details"
+        ],
+        "type": "object"
+      },
+      "UnbarFileArgs": {
+        "description": "The arguments of `unbarFile`, by name.",
+        "properties": {
+          "account": {
+            "type": "string"
+          },
+          "blobId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "blobId",
+          "account"
+        ],
+        "type": "object"
+      },
+      "UnbarFileRequest": {
+        "properties": {
+          "args": {
+            "$ref": "#/components/schemas/UnbarFileArgs"
+          },
+          "idempotencyKey": {
+            "description": "A retry with the same key is answered once, from the first run.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "args"
+        ],
+        "type": "object"
+      },
+      "UnbarFileResponse": {
+        "properties": {
+          "events": {
+            "description": "The events the call emitted that the caller is in the audience of.",
+            "items": {
+              "$ref": "#/components/schemas/CallEvent"
+            },
+            "type": "array"
+          },
+          "index": {
+            "description": "The log index the answer reflects.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/Receipt"
+          },
+          "result": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "index",
+          "result",
+          "events",
+          "receipt"
         ],
         "type": "object"
       },
@@ -3341,7 +3606,7 @@
           "kind": "call",
           "public": false
         },
-        "x-calimero-publisher-description": "Forgets a file the caller uploaded and no message or profile names yet\n(an attachment taken off before sending), so the node collects its\nbytes. Answers whether it was forgotten; anything else is kept."
+        "x-calimero-publisher-description": "Forgets a file the caller uploaded and no message or profile names yet\n(an attachment taken off before sending), so the node collects its\nbytes. Answers whether it was forgotten; anything else is kept, a file\nanother member uploaded too among it."
       }
     },
     "/apps/{app}/methods/downloadFile": {
@@ -4021,6 +4286,81 @@
         "x-calimero-publisher-description": "Every member's profile, in account order; at most 1,000."
       }
     },
+    "/apps/{app}/methods/getShared": {
+      "post": {
+        "description": "A view: runs as `POST /apps/{app}/views` with `method: \"getShared\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
+        "operationId": "getShared",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/app"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GetSharedRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GetSharedResponse"
+                }
+              },
+              "application/vnd.calimero.stream": {
+                "schema": {
+                  "contentMediaType": "application/vnd.calimero.stream",
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The method ran."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "422": {
+            "$ref": "#/components/responses/AppError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "view `getShared`",
+        "tags": [
+          "view"
+        ],
+        "x-calimero-method": {
+          "answersStream": true,
+          "confirm": false,
+          "kind": "view",
+          "public": false
+        },
+        "x-calimero-publisher-description": "The bytes behind a `shareLink` token, as a stream, for anyone who holds\nit. Public: the token is the credential, so it is checked here, not by\nthe node. `Invalid` for a token that is forged, malformed or made for\nsomething else, `Forbidden` once expired or revoked, `NotFound` when the\nfile is gone or no visible message carries it, and `Forbidden` once the\nminter is banned or has left the org. A view reads the newest log entry's\ntime, which the clock timer moves every 15 minutes, so an idle\nconversation expires a link at most 15 minutes late."
+      }
+    },
     "/apps/{app}/methods/getUnreadCount": {
       "post": {
         "description": "A view: runs as `POST /apps/{app}/views` with `method: \"getUnreadCount\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
@@ -4423,6 +4763,73 @@
         "x-calimero-publisher-description": "The position of the top-level message `messageId`, for opening a search\nhit where it was said (`getMessagesFrom`). A reply, or an unknown id,\nhas none."
       }
     },
+    "/apps/{app}/methods/revokeShares": {
+      "post": {
+        "description": "A call: runs as `POST /apps/{app}/intents` with `method: \"revokeShares\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
+        "operationId": "revokeShares",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/app"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevokeSharesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevokeSharesResponse"
+                }
+              }
+            },
+            "description": "The method ran."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "422": {
+            "$ref": "#/components/responses/AppError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "call `revokeShares`",
+        "tags": [
+          "call"
+        ],
+        "x-calimero-method": {
+          "confirm": false,
+          "kind": "call",
+          "public": false
+        },
+        "x-calimero-publisher-description": "Withdraws the share links of file `blobId`, or of every file when it is\nnull. A member withdraws only the links they made; an admin withdraws\nevery link of the file, and only an admin may withdraw every file's\n(`Forbidden`). Links minted afterwards are unaffected."
+      }
+    },
     "/apps/{app}/methods/saveDraft": {
       "post": {
         "description": "A call: runs as `POST /apps/{app}/intents` with `method: \"saveDraft\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
@@ -4688,7 +5095,7 @@
           "kind": "call",
           "public": false
         },
-        "x-calimero-publisher-description": "Sends a message as the caller: top-level, or a reply to the top-level\nmessage `parentMessage`. `timestamp` is the client's clock in seconds, at\nmost `MAX_CLOCK_SKEW_SECS` ahead of the log's. Attachments name blobs\nuploaded to this app. Emits `MessageSent` or `MessageSentThread`."
+        "x-calimero-publisher-description": "Sends a message as the caller: top-level, or a reply to the top-level\nmessage `parentMessage`. `timestamp` is the client's clock in seconds, at\nmost `MAX_CLOCK_SKEW_SECS` ahead of the log's. Attachments name blobs\nuploaded to this app; a file counts toward share links only when the\nsender uploaded it, and shows either way. Emits `MessageSent` or\n`MessageSentThread`."
       }
     },
     "/apps/{app}/methods/setMemberRole": {
@@ -4823,6 +5230,140 @@
           "public": false
         },
         "x-calimero-publisher-description": "Sets the caller's profile. The username is kept from the first call on\n(only the avatar changes after that); it must not be blank and is at\nmost 50 bytes (`Invalid`). `avatar` is a blob id; `null` keeps the\ncurrent one. Emits `ProfileUpdated`."
+      }
+    },
+    "/apps/{app}/methods/shareLink": {
+      "post": {
+        "description": "A call: runs as `POST /apps/{app}/intents` with `method: \"shareLink\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
+        "operationId": "shareLink",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/app"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShareLinkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareLinkResponse"
+                }
+              }
+            },
+            "description": "The method ran."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "422": {
+            "$ref": "#/components/responses/AppError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "call `shareLink`",
+        "tags": [
+          "call"
+        ],
+        "x-calimero-method": {
+          "confirm": false,
+          "kind": "call",
+          "public": false
+        },
+        "x-calimero-publisher-description": "A link anyone holding it can read file `blobId` through while the\ndeployer allows public file links. Lasts `ttlSecs` seconds (default one\nday, at most seven). Only someone who uploaded the file can make one, and\nonly while one of their own visible messages carries it. `NotFound` for a\nfile this conversation does not hold or none of the caller's messages\ncarries, `Forbidden` for a file a moderator barred for the caller, a\ncaller who did not upload it and a guest of the instance (whose links\n`getShared` would refuse), `Banned` for a banned member."
+      }
+    },
+    "/apps/{app}/methods/unbarFile": {
+      "post": {
+        "description": "A call: runs as `POST /apps/{app}/intents` with `method: \"unbarFile\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
+        "operationId": "unbarFile",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/app"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnbarFileRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnbarFileResponse"
+                }
+              }
+            },
+            "description": "The method ran."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "422": {
+            "$ref": "#/components/responses/AppError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "call `unbarFile`",
+        "tags": [
+          "call"
+        ],
+        "x-calimero-method": {
+          "confirm": false,
+          "kind": "call",
+          "public": false
+        },
+        "x-calimero-publisher-description": "Lifts the bar a staff hide or removal put on file `blobId` for `account`, so a mistaken\nhide is not permanent: they can send and link it again, but links made before stay dead.\nAdmin only (`Forbidden`); `NotFound` for a pair that is not barred."
       }
     },
     "/apps/{app}/methods/updateInfo": {
@@ -5049,7 +5590,7 @@
           "kind": "call",
           "public": false
         },
-        "x-calimero-publisher-description": "Keeps this call's byte body (at most 16 MiB) as a file of the\nconversation, for an attachment or an avatar; answers its id, which\n`sendMessage` and `setProfile` then name. Sending the same bytes again\nanswers the same id. A banned member is refused (`Banned`)."
+        "x-calimero-publisher-description": "Keeps this call's byte body (at most 16 MiB) as a file of the\nconversation, for an attachment or an avatar; answers its id, which\n`sendMessage` and `setProfile` then name. Sending the same bytes again\nanswers the same id, and every sender is an uploader of it. A banned\nmember is refused (`Banned`)."
       }
     }
   },

@@ -271,6 +271,19 @@ class ChatClient private constructor(
             ListSerializer(UserProfile.serializer()),
         )
 
+    /** view `getShared`; answers a stream read from the public route, whole and unverified. */
+    suspend fun getShared(
+        token: String,
+        minIndex: Long? = null,
+    ): ByteArray =
+        invokePublicRead(
+            "getShared",
+            buildJsonObject {
+                put("token", encode(String.serializer(), token))
+            },
+            minIndex,
+        )
+
     /** view `getUnreadCount`. */
     suspend fun getUnreadCount(
         stale: Boolean = false,
@@ -357,6 +370,21 @@ class ChatClient private constructor(
             minIndex,
             U64AsString.nullable,
         )
+
+    /** call `revokeShares`. */
+    suspend fun revokeShares(
+        blobId: String? = null,
+        idempotencyKey: String? = null,
+    ) {
+        invokeCall(
+            "revokeShares",
+            buildJsonObject {
+                if (blobId != null) put("blobId", encode(String.serializer().nullable, blobId))
+            },
+            idempotencyKey,
+            JsonElement.serializer(),
+        )
+    }
 
     /** call `saveDraft`. */
     suspend fun saveDraft(
@@ -472,6 +500,39 @@ class ChatClient private constructor(
             idempotencyKey,
             String.serializer(),
         )
+
+    /** call `shareLink`. */
+    suspend fun shareLink(
+        blobId: String,
+        ttlSecs: ULong? = null,
+        idempotencyKey: String? = null,
+    ): ShareLink =
+        invokeCall(
+            "shareLink",
+            buildJsonObject {
+                put("blobId", encode(String.serializer(), blobId))
+                if (ttlSecs != null) put("ttlSecs", encode(U64AsString.nullable, ttlSecs))
+            },
+            idempotencyKey,
+            ShareLink.serializer(),
+        )
+
+    /** call `unbarFile`. */
+    suspend fun unbarFile(
+        blobId: String,
+        account: String,
+        idempotencyKey: String? = null,
+    ) {
+        invokeCall(
+            "unbarFile",
+            buildJsonObject {
+                put("blobId", encode(String.serializer(), blobId))
+                put("account", encode(String.serializer(), account))
+            },
+            idempotencyKey,
+            JsonElement.serializer(),
+        )
+    }
 
     /** call `updateInfo`. */
     suspend fun updateInfo(
@@ -1133,6 +1194,41 @@ class ChatClient private constructor(
                         hits = field(fields, "hits", ListSerializer(SearchHit.serializer())),
                         nextCursor = field(fields, "nextCursor", String.serializer().nullable),
                         frontierTimestamp = field(fields, "frontierTimestamp", U64AsString.nullable),
+                    )
+                }
+            }
+        }
+    }
+
+    /** The app type `ShareLink`. */
+    @Serializable(with = ShareLink.Companion.Wire::class)
+    data class ShareLink(
+        val token: String,
+        val expiresAt: ULong,
+    ) {
+        companion object {
+            /** `ShareLink`'s JSON form. */
+            internal object Wire : KSerializer<ShareLink> {
+                override val descriptor: SerialDescriptor = JsonElement.serializer().descriptor
+
+                override fun serialize(
+                    encoder: Encoder,
+                    value: ShareLink,
+                ) {
+                    (encoder as JsonEncoder).encodeJsonElement(
+                        buildJsonObject {
+                            put("token", encode(String.serializer(), value.token))
+                            put("expiresAt", encode(U64AsString, value.expiresAt))
+                        },
+                    )
+                }
+
+                override fun deserialize(decoder: Decoder): ShareLink {
+                    val data = (decoder as JsonDecoder).decodeJsonElement()
+                    val fields = obj(data, "ShareLink")
+                    return ShareLink(
+                        token = field(fields, "token", String.serializer()),
+                        expiresAt = field(fields, "expiresAt", U64AsString),
                     )
                 }
             }

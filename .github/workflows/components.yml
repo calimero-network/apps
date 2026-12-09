@@ -178,6 +178,8 @@ jobs:
       CARGO_TARGET_DIR: ${{ github.workspace }}/target-components
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the legacy-upgrade tests `git archive` an older revision
       # Swap in this leg's pin set (production: verifies the tree is committed).
       - name: Apply the pin set
         run: python3 scripts/apply-pins.py "${{ matrix.pins }}"

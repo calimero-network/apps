@@ -17,7 +17,7 @@ import { withRoutes } from "@calimero-apps/connect/testing";
 const abi = JSON.parse(readFileSync(resolve(__dirname, "../../logic/res/abi.json"), "utf8")) as {
   methods: Record<string, { kind: string; params: Array<[string, string]> }>;
 };
-const methods = Object.entries(abi.methods).filter(([, m]) => m.kind !== "init");
+const methods = Object.entries(abi.methods).filter(([, m]) => m.kind !== "init" && m.kind !== "timer");
 
 // A signed-in mero-js client is what api/meroChat.ts hands the class: if mero-js's
 // `apps.call` / `apps.view` / `events` drift from the generated `AppTransport`,
@@ -63,10 +63,14 @@ describe("the generated client covers the contract", () => {
       yield new Uint8Array(0);
       return { size: 0, sha256: "" };
     });
-    const c = new MeroChatClient(
-      Object.assign(withRoutes({ call: vi.fn(record("call")), view: vi.fn(record("view")) }), { callWithBody, viewStream }) as never,
-      "app-1",
-    );
+    // A public view (`getShared`) is read from the public route, as a view.
+    const publicViewRead = vi.fn(async ({ app, method, args }: { app: string; method: string; args: string }) => {
+      await record("view")(app, method, JSON.parse(args));
+      return new Blob();
+    });
+    const transport = withRoutes({ call: vi.fn(record("call")), view: vi.fn(record("view")) });
+    Object.assign(transport.apps, { publicViewRead });
+    const c = new MeroChatClient(Object.assign(transport, { callWithBody, viewStream }) as never, "app-1");
     await Promise.all(methods.map(([name, m]) => invoke(c, name, m.params)));
     for (const [name, m] of methods) {
       expect(sent.get(name), name).toEqual({ route: m.kind, args: m.params.map(([p]) => p).sort() });
