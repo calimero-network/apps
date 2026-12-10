@@ -62,10 +62,11 @@ The environments, secrets and variables are an admin's settings:
 
 ## A version that is never promoted
 
-If e2e fails after a version reached staging, that version is never promoted. Yank it on staging
-and add it to the signed deny-list (the registry and the nodes check it), then open a release PR
-with the next number. Until it is yanked, a re-run of the Release workflow would try to promote it
-again.
+If e2e fails after a version reached staging, that version is never promoted. Add it to the signed
+deny-list, `release/deny-list.json` (see `release/README.md`): on the merge it is signed and
+uploaded to both registries, which yank it and refuse it, and nodes check the same list. Then open
+a release PR with the next number. Until it is denied, a re-run of the Release workflow would try
+to promote it again.
 
 ## Staging and the candidate core
 
