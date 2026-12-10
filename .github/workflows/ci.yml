@@ -413,6 +413,20 @@ jobs:
       - name: Assert a re-run older than main's tip never publishes
         run: python3 scripts/tests/release-stale-gate-test.py
 
+      # The deny-list (release/deny-list.json) is signed and uploaded on merge
+      # (deny-list.yml); the registries refuse a list that drops an entry or
+      # does not raise its sequence, so a bad change is caught here first.
+      - name: Assert the deny-list signer and its rules
+        run: node scripts/tests/deny-list-test.mjs
+      - name: Check the deny-list follows main's
+        run: |
+          set -euo pipefail
+          node scripts/deny-list.mjs check release/deny-list.json
+          if git cat-file -e origin/main:release/deny-list.json 2>/dev/null; then
+            git show origin/main:release/deny-list.json > "$RUNNER_TEMP/deny-list-base.json"
+            node scripts/deny-list.mjs follows "$RUNNER_TEMP/deny-list-base.json" release/deny-list.json
+          fi
+
       # The vitest copy-lint suite only scans string literals and JSX text in a
       # handful of files, so an em dash in a comment, a test name or a Rust doc
       # comment slips past review every time. This scans

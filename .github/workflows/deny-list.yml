@@ -1,0 +1,117 @@
+# Sign release/deny-list.json and upload it to both app registries.
+#
+# A version that reached the staging registry and was never promoted (its e2e
+# failed, or it was abandoned) is yanked by adding it to release/deny-list.json
+# in a reviewed pull request, with `sequence` raised by one. On the merge this
+# workflow signs the list once with the key that signs the apps (environment
+# apps-signing) and uploads the same signed file to staging and production
+# (environment apps-publish). Each registry then refuses to publish an entry,
+# shows it yanked, and refuses to unyank it; nodes check the same list
+# (app-registry RELEASING.md). The registry refuses a list whose sequence does
+# not move forward or that drops an entry, so the list is append-only.
+#
+# A re-run uploads the same sequence again, which the registry refuses with
+# stale_sequence once the first upload landed: that answer counts as done.
+
+name: Deny-list
+
+on:
+  push:
+    branches: [main]
+    paths: [release/deny-list.json]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deny-list
+  cancel-in-progress: false
+
+jobs:
+  sign:
+    name: Sign
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: apps-signing
+    steps:
+      - name: Refuse any ref but main
+        if: github.ref != 'refs/heads/main'
+        run: echo "::error::the deny-list is signed only from main" && exit 1
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check the list
+        run: node scripts/deny-list.mjs check release/deny-list.json
+      - name: Sign the list
+        env:
+          MERO_SIGN_KEY: ${{ secrets.MERO_SIGN_KEY }}
+        run: |
+          set -euo pipefail
+          [ -n "$MERO_SIGN_KEY" ] || { echo "::error::MERO_SIGN_KEY is not set"; exit 1; }
+          umask 077
+          printf '%s' "$MERO_SIGN_KEY" > "$RUNNER_TEMP/mero-sign-key.json"
+          mkdir -p signed
+          node scripts/deny-list.mjs sign release/deny-list.json "$RUNNER_TEMP/mero-sign-key.json" > signed/deny-list.json
+          rm -f "$RUNNER_TEMP/mero-sign-key.json"
+      - name: Remove signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/mero-sign-key.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deny-list
+          path: signed/deny-list.json
+          if-no-files-found: error
+          retention-days: 30
+
+  upload:
+    name: Upload (${{ matrix.registry }})
+    needs: sign
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: apps-publish
+    strategy:
+      fail-fast: false
+      matrix:
+        # Staging first is not required: the registries check the list
+        # independently, and a version must be denied on both.
+        registry: [staging, production]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: deny-list
+          path: signed
+      - name: Upload the signed list
+        env:
+          REGISTRY: ${{ matrix.registry }}
+          STAGING_REGISTRY_API_KEY: ${{ matrix.registry == 'staging' && secrets.STAGING_REGISTRY_API_KEY || '' }}
+          CALIMERO_REGISTRY_API_KEY: ${{ matrix.registry == 'production' && secrets.CALIMERO_REGISTRY_API_KEY || '' }}
+        run: |
+          set -euo pipefail
+          case "$REGISTRY" in
+            staging) url=https://apps.staging.cloud.calimero.network; key=$STAGING_REGISTRY_API_KEY ;;
+            production) url=https://apps.calimero.network; key=$CALIMERO_REGISTRY_API_KEY ;;
+          esac
+          [ -n "$key" ] || { echo "::error::no API key for the $REGISTRY registry"; exit 1; }
+          code=$(curl -sS -o response.json -w '%{http_code}' --retry 3 --max-time 60 -X PUT \
+            -H "Authorization: Bearer $key" -H "Content-Type: application/json" \
+            --data-binary @signed/deny-list.json "$url/api/deny-list")
+          cat response.json; echo
+          case "$code" in
+            200) echo "::notice::$REGISTRY accepted the deny-list" ;;
+            409)
+              # Done only if the registry holds exactly this list (a re-run).
+              # A list that kept an old sequence is an error, not a no-op.
+              jq -e '.error == "stale_sequence"' response.json >/dev/null ||
+                { echo "::error::$REGISTRY refused the deny-list ($code)"; exit 1; }
+              curl -fsS --retry 3 --max-time 30 "$url/api/deny-list" > stored.json
+              if jq -e --slurpfile mine signed/deny-list.json \
+                  '[.lists[] | select(.signerId == $mine[0].signerId)][0] | .sequence == $mine[0].sequence and .entries == $mine[0].entries' \
+                  stored.json >/dev/null; then
+                echo "::notice::$REGISTRY already holds this list"
+              else
+                echo "::error::$REGISTRY holds a different list at or above this sequence: raise sequence in release/deny-list.json"; exit 1
+              fi ;;
+            *) echo "::error::$REGISTRY refused the deny-list ($code)"; exit 1 ;;
+          esac
