@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { SealedTransportError } from "@calimero-network/mero-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FromSpeech, ToSpeech } from "./ai/speechProtocol";
 import type { DeviceInfo } from "./lib/device";
@@ -309,6 +310,22 @@ describe("UploadRecording", () => {
     await waitFor(() => expect(onDone).toHaveBeenCalledWith("m1"));
     const resent = sent.filter((s) => s.method === "appendSegments").slice(1).flatMap((s) => s.args.segments as unknown[]);
     expect(resent).toHaveLength(150);
+  });
+
+  it("says in plain words that the node is out of reach, when saving and when saving again", async () => {
+    const { onDone } = setup({
+      appendSegments: () => {
+        throw new SealedTransportError(503, undefined, "Sealed request refused: HTTP 503");
+      },
+    });
+    const plain = "Can't reach Sylence right now. Check your connection, then try again.";
+    choose();
+    fireEvent.click(screen.getByTestId("upload-start"));
+    expect((await screen.findByRole("alert")).textContent).toBe(plain);
+    fireEvent.click(screen.getByTestId("upload-resave"));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe(plain));
+    expect(screen.queryByText(/Sealed request refused/)).toBeNull();
+    expect(onDone).not.toHaveBeenCalled();
   });
 
   it("asks before the page closes while a recording is being transcribed", async () => {

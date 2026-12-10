@@ -22,6 +22,7 @@ import {
   toSegmentInputs,
   tooLargeForAudio,
 } from "./lib/upload";
+import { plainError } from "./lib/errors";
 import { formatMb } from "./lib/modelDownloads";
 import { CLOUD_AI_READY, getAnalyzeWith, type AnalyzeWith } from "./lib/analyzeWith";
 import { billing as defaultBilling, CALLS_PER_PACK, canAffordRun, gateCloudAiRun, OUT_OF_CREDITS, type BillingClient } from "./lib/billing";
@@ -468,7 +469,7 @@ export function UploadRecording({
     } catch (e) {
       if (me !== runId.current) return;
       setRun(null);
-      setError(e instanceof Error ? e.message : String(e));
+      setError(plainError(e));
     }
   };
 
@@ -494,7 +495,7 @@ export function UploadRecording({
     setRun(null);
     started.current = null;
     if (meeting) settle(meeting, audioNote ? `the rest did not finish. ${audioNote}` : "the rest did not finish.");
-    setError(e instanceof Error ? e.message : String(e));
+    setError(plainError(e));
   };
 
   /**
@@ -528,7 +529,7 @@ export function UploadRecording({
     } catch (e) {
       if (e instanceof Cancelled || !live()) throw e;
       // The transcript is the point; a recording that could not be kept is noted, and the run goes on.
-      return `The audio could not be kept: ${e instanceof Error ? e.message : String(e)}`;
+      return `The audio could not be kept: ${plainError(e)}`;
     }
   };
 
