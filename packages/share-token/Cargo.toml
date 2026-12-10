@@ -1,0 +1,18 @@
+[package]
+name = "calimero-share-token"
+description = "The signed public share-link token an app mints and checks"
+version = "0.1.0"
+edition = "2021"
+authors = ["Calimero Limited <info@calimero.network>"]
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/calimero-network/apps"
+publish = false
+
+# Standalone: no calimero-sdk, so the core pin machinery never sees it. Excluded
+# from the root workspace (root Cargo.toml) like the component apps that use it.
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+hex = "0.4"
+
+[workspace]

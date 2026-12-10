@@ -7,6 +7,7 @@
 // the SHA-256); `downloadFile` answers them back as a verified stream to anyone
 // who reaches the conversation. The contract's attachments keep only the id,
 // as v1 did.
+import { publicViewUrl } from "@calimero-apps/share-links";
 import { getClient, after, getContextId } from "./calimero";
 import { MeroChatClient, type AppBytesTransport } from "../generated/client";
 
@@ -84,12 +85,6 @@ export async function downloadBlob(blobId: string, contextId: string, signal?: A
   }
 }
 
-/** The public route a `getShared` token is read on: the token travels in the query string. */
-export function shareUrl(nodeUrl: string, app: string, token: string): string {
-  const args = encodeURIComponent(JSON.stringify({ token }));
-  return `${nodeUrl.replace(/\/+$/, "")}/apps/${encodeURIComponent(app)}/public/getShared?args=${args}`;
-}
-
 /** A short-lived public link to a file of `contextId` (`shareLink`); `expiresAt` is in seconds. */
 export async function shareFile(blobId: string, contextId: string): Promise<{ url: string; expiresAt: number }> {
   const app = requireApp(contextId, "shareFile");
@@ -97,7 +92,7 @@ export async function shareFile(blobId: string, contextId: string): Promise<{ ur
   if (!id) throw new Error(`Not a usable blob id: ${blobId}`);
   try {
     const link = await files(app).shareLink({ blobId: id });
-    return { url: shareUrl(getClient().nodeUrl, app, link.token), expiresAt: Number(link.expiresAt) };
+    return { url: publicViewUrl(getClient().nodeUrl, app, "getShared", { token: link.token }), expiresAt: Number(link.expiresAt) };
   } finally {
     after();
   }

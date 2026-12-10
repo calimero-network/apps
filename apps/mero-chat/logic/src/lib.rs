@@ -49,6 +49,7 @@ use std::collections::BTreeMap;
 use calimero_sdk::env::Caller;
 use calimero_sdk::files;
 use calimero_sdk::prelude::*;
+use calimero_share_token::{self as share_token, SharePayload, SHARE_PURPOSE};
 use serde::{Deserialize, Serialize};
 
 mod search;
@@ -89,12 +90,6 @@ pub const MAX_UNREAD_SCAN: u64 = 500;
 /// The most messages one read returns, and the page every multi-row read is
 /// taken in.
 pub const MAX_PAGE: u32 = 1_000;
-
-/// The `purpose` a share token is signed for.
-const SHARE_PURPOSE: &str = "share";
-
-/// The longest token `getShared` decodes; a real one is under 1 KiB.
-const MAX_SHARE_TOKEN_LEN: usize = 2_048;
 
 /// Emoji containing it are refused (v1 used it to join key parts; kept so the
 /// same emoji are accepted as before).
@@ -233,16 +228,11 @@ pub struct ShareLink {
     pub expires_at: u64,
 }
 
-/// What a share token's tag covers.
+/// What a share token grants beyond the common fields: one file.
 #[derive(Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct SharePayload {
-    purpose: String,
+#[serde(rename_all = "camelCase")]
+struct SharedFile {
     blob_id: String,
-    by: String,  // the minter
-    expiry: u64, // seconds
-    epoch: u64,
-    app_id: String, // the conversation it was minted in
 }
 
 /// What `uploadFile` answers.
@@ -971,15 +961,17 @@ impl MeroChat {
         let payload = SharePayload {
             purpose: SHARE_PURPOSE.to_owned(),
             epoch: self.current_share_epoch(&blob_id, &me)?,
-            blob_id,
+            subject: SharedFile { blob_id },
             by: me,
             expiry,
             app_id: env::app_id(),
         };
-        let bytes = serde_json::to_vec(&payload).map_err(|e| invalid(e.to_string()))?;
-        let tag = env::sign(&bytes)?;
+        let token = share_token::mint(&payload, |bytes| {
+            env::sign(bytes).map_err(|e| e.to_string())
+        })
+        .map_err(share_error)?;
         Ok(ShareLink {
-            token: format!("{}.{}", hex(&bytes), hex(&tag)),
+            token,
             expires_at: expiry,
         })
     }
@@ -1036,22 +1028,21 @@ impl MeroChat {
     #[app::public_view]
     #[app::answers_stream]
     pub fn get_shared(&self, token: String) -> app::Result<()> {
-        let payload = self.open_share_token(&token)?;
-        if payload.app_id != env::app_id() {
-            return Err(invalid("This link is not valid"));
-        }
-        if payload.expiry <= env::time_now() / 1000 {
-            return Err(forbidden("This link has expired"));
-        }
-        if payload.epoch != self.current_share_epoch(&payload.blob_id, &payload.by)? {
+        let payload: SharePayload<SharedFile> = share_token::open(
+            &token,
+            &env::app_id(),
+            env::time_now() / 1000,
+            |body, tag| env::verify(body, tag).map_err(|e| e.to_string()),
+        )
+        .map_err(share_error)?;
+        let blob_id = &payload.subject.blob_id;
+        if payload.epoch != self.current_share_epoch(blob_id, &payload.by)? {
             return Err(forbidden("This link has been revoked"));
         }
-        let Some(upload) = self.uploads.get(&payload.blob_id)? else {
+        let Some(upload) = self.uploads.get(blob_id)? else {
             return Err(not_found("No such file"));
         };
-        if self.refs_of(&payload.blob_id, &payload.by)? == 0
-            || self.is_barred(&payload.blob_id, &payload.by)?
-        {
+        if self.refs_of(blob_id, &payload.by)? == 0 || self.is_barred(blob_id, &payload.by)? {
             return Err(not_found("No such file"));
         }
         if self.role_of(&payload.by)? == Role::Banned
@@ -1496,27 +1487,6 @@ impl MeroChat {
         Ok(())
     }
 
-    /// The payload of a token this app signed for `SHARE_PURPOSE`.
-    fn open_share_token(&self, token: &str) -> app::Result<SharePayload> {
-        let bad = || invalid("This link is not valid");
-        if token.len() > MAX_SHARE_TOKEN_LEN {
-            return Err(bad());
-        }
-        let (body, tag) = token.split_once('.').ok_or_else(bad)?;
-        let (body, tag) = (
-            hex::decode(body).map_err(|_| bad())?,
-            hex::decode(tag).map_err(|_| bad())?,
-        );
-        if !env::verify(&body, &tag)? {
-            return Err(bad());
-        }
-        let payload: SharePayload = serde_json::from_slice(&body).map_err(|_| bad())?;
-        if payload.purpose != SHARE_PURPOSE {
-            return Err(bad());
-        }
-        Ok(payload)
-    }
-
     /// Moves on with every bump, of the whole conversation, the file, the minter's own links of
     /// it or the minter's bans. Only ever grows, so a token fails once any of them bumps.
     fn current_share_epoch(&self, blob_id: &str, minter: &str) -> app::Result<u64> {
@@ -1897,6 +1867,14 @@ fn fresh_id() -> String {
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn share_error(e: share_token::ShareError) -> AppError {
+    match e {
+        share_token::ShareError::Expired => forbidden("This link has expired"),
+        share_token::ShareError::Host(message) => invalid(message),
+        _ => invalid("This link is not valid"),
+    }
 }
 
 fn forbidden(message: impl Into<String>) -> AppError {
