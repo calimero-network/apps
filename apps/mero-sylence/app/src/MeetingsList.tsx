@@ -71,41 +71,43 @@ export function MeetingsList({
         </p>
       )}
       {searching && shown && shown.length > 0 && <h3 className="list-label">Meetings</h3>}
-      <ul className="meeting-list" hidden={shown?.length === 0}>
-        {shown?.map((m) => (
-          <li key={m.id}>
-            <button className="meeting-row" onClick={() => onOpen(m.id)} data-testid="meeting-row">
-              <PlatformMark platform={m.platform} />
-              <span className="meeting-main">
-                <span className="meeting-title">
-                  {m.title}
-                  {m.live && <LiveBadge />}
-                </span>
-                <span className="meeting-meta">
-                  <span>{formatWhen(m.startedAt)}</span>
-                  <span className="dot" aria-hidden="true" />
-                  <span>{platformName(m.platform)}</span>
-                  <span className="dot" aria-hidden="true" />
-                  <span>
-                    by <PersonName account={m.recorder} />
+      {shown && shown.length > 0 && (
+        <ul className="meeting-list">
+          {shown.map((m) => (
+            <li key={m.id}>
+              <button className="meeting-row" onClick={() => onOpen(m.id)} data-testid="meeting-row">
+                <PlatformMark platform={m.platform} />
+                <span className="meeting-main">
+                  <span className="meeting-title">
+                    {m.title}
+                    {m.live && <LiveBadge />}
+                  </span>
+                  <span className="meeting-meta">
+                    <span>{formatWhen(m.startedAt)}</span>
+                    <span className="dot" aria-hidden="true" />
+                    <span>{platformName(m.platform)}</span>
+                    <span className="dot" aria-hidden="true" />
+                    <span>
+                      by <PersonName account={m.recorder} />
+                    </span>
                   </span>
                 </span>
-              </span>
-              <span className="meeting-stats">
-                <span title="Length">
-                  <Clock size={14} aria-hidden="true" /> {m.durationMs ? formatDuration(m.durationMs) : "—"}
+                <span className="meeting-stats">
+                  <span title="Length">
+                    <Clock size={14} aria-hidden="true" /> {m.durationMs ? formatDuration(m.durationMs) : "—"}
+                  </span>
+                  <span title="Words">
+                    <FileText size={14} aria-hidden="true" /> {m.words.toLocaleString()}
+                  </span>
+                  <span title="Open action items" className={m.openActions ? "has-open" : undefined}>
+                    <CheckSquare size={14} aria-hidden="true" /> {m.openActions}
+                  </span>
                 </span>
-                <span title="Words">
-                  <FileText size={14} aria-hidden="true" /> {m.words.toLocaleString()}
-                </span>
-                <span title="Open action items" className={m.openActions ? "has-open" : undefined}>
-                  <CheckSquare size={14} aria-hidden="true" /> {m.openActions}
-                </span>
-              </span>
-            </button>
-          </li>
-        ))}
-      </ul>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       {searching && searchTranscripts && (
         <TranscriptHits query={query} state={lines} onOpen={onOpen} onOlder={lines.older} />
       )}
@@ -214,14 +216,12 @@ function TranscriptHits({
       )}
       {state.more && <p className="dim">Showing the first {state.hits?.length ?? 0} lines. Add a word to narrow it down.</p>}
       {state.next && !state.more && !state.loading && (
-        <>
-          <p className="dim" data-testid="search-stopped">
-            Searched the newest {state.scanned.toLocaleString()} lines.
-          </p>
-          <button type="button" className="btn small ghost" onClick={onOlder}>
+        <p className="dim">
+          <span data-testid="search-stopped">Searched the newest {state.scanned.toLocaleString()} lines.</span>{" "}
+          <button type="button" className="link" onClick={onOlder}>
             Search older lines
           </button>
-        </>
+        </p>
       )}
     </section>
   );

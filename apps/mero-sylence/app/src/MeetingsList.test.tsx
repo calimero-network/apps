@@ -26,7 +26,7 @@ describe("MeetingsList", () => {
   });
 
   it("searches titles as you type", () => {
-    render(<MeetingsList meetings={meetings} onOpen={() => {}} />);
+    const { container } = render(<MeetingsList meetings={meetings} onOpen={() => {}} />);
     fireEvent.change(screen.getByRole("searchbox", { name: "Search meetings" }), { target: { value: "sync" } });
     expect(screen.getAllByTestId("meeting-row").map((r) => r.querySelector(".meeting-title")!.textContent)).toEqual([
       "Weekly sync",
@@ -35,6 +35,8 @@ describe("MeetingsList", () => {
     fireEvent.change(screen.getByRole("searchbox"), { target: { value: "budget" } });
     expect(screen.queryAllByTestId("meeting-row")).toHaveLength(0);
     expect(screen.getByTestId("no-match").textContent).toContain("budget");
+    // No empty list is left behind: its border would show as a bare line.
+    expect(container.querySelector(".meeting-list")).toBeNull();
   });
 
   it("opens a meeting", () => {
