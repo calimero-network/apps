@@ -106,7 +106,7 @@ describe("MeetingPage", () => {
   it("says when part of a call didn't save, and leads to the developer logs", async () => {
     setup({ pages: [[]], segments: 0 });
     const notice = await screen.findByTestId("save-check");
-    expect(notice.textContent).toContain("transcript saved");
+    expect(notice.textContent).toContain("Part of this call may not have saved: no transcript lines were saved.");
     fireEvent.click(within(notice).getByRole("button", { name: "Get developer logs" }));
     expect(within(await screen.findByTestId("devlogs")).getByTestId("check-transcript").textContent).toContain("no transcript lines");
   });
