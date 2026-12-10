@@ -1112,6 +1112,8 @@
       "images": "unorderedMap",
       "managers": "set",
       "order": "unorderedMap",
+      "releaseFrom": "cell",
+      "releasing": "unorderedMap",
       "tags": "unorderedMap",
       "views": "unorderedMap"
     },
@@ -1125,6 +1127,8 @@
       "images": [],
       "managers": [],
       "order": [],
+      "releaseFrom": [],
+      "releasing": [],
       "tags": [],
       "views": []
     },

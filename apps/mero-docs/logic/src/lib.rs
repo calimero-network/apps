@@ -71,6 +71,10 @@ pub const MAX_IMAGE_BYTES: u64 = 10 * 1024 * 1024;
 const IMAGE_URL_PREFIX: &str = "blob:";
 /// Rows read per page when a method walks a whole collection.
 const BATCH: u32 = 1000;
+/// Candidates one write examines for release; bounds its reads.
+const SWEEP_BATCH: u32 = 100;
+/// How long an unused image stays a candidate, so undo can bring it back.
+const RELEASE_GRACE_MS: u64 = 24 * 60 * 60 * 1000;
 
 // ── stored records ───────────────────────────────────────────────────────────
 
@@ -293,6 +297,10 @@ pub struct MeroDocs {
     /// file id -> the image file `addImage` stored, named by image blocks'
     /// `url` attribute as `blob:<file id>`.
     images: UnorderedMap<String, BlobRef>,
+    /// file id -> when no block last named it; released after `RELEASE_GRACE_MS` if still unused.
+    releasing: UnorderedMap<String, u64>,
+    /// Where the next sweep of `releasing` resumes; empty = the start.
+    release_from: Cell<String>,
     // ---- a workspace's registry
     /// Accounts the owner made managers.
     managers: Set<String>,
@@ -743,6 +751,16 @@ impl MeroDocs {
         key: String,
         value: Option<String>,
     ) -> app::Result<()> {
+        if let Some(id) = value
+            .as_deref()
+            .and_then(|v| v.strip_prefix(IMAGE_URL_PREFIX))
+            .map(str::to_owned)
+        {
+            if self.images.get(&id)?.is_none() {
+                return Err(invalid(format!("no image {id}: upload it with addImage")));
+            }
+            let _ = self.releasing.remove(&id)?;
+        }
         let mut replaced = None;
         self.change_block(doc, block, |row| {
             replaced = match value {
@@ -1074,6 +1092,8 @@ impl MeroDocs {
         }
         let id = image.id();
         let _ = self.images.insert(&id, &image)?;
+        let _ = self.releasing.remove(&id)?;
+        self.sweep()?;
         Ok(id)
     }
 
@@ -1528,23 +1548,48 @@ impl MeroDocs {
         })
     }
 
-    /// Drops each of `ids` from `images` unless a block, deleted ones included
-    /// (a deleted block can come back), still names it. One pass over all blocks.
+    /// Marks each of `ids` as a release candidate, then sweeps. A scan in
+    /// `sweep` keeps any a block (deleted ones included, they can come back) still names.
     fn release_unused_images(&mut self, ids: &BTreeSet<String>) -> app::Result<()> {
-        if ids.is_empty() {
+        let now = env::time_now();
+        for id in ids {
+            let _ = self.releasing.insert(id, &now)?;
+        }
+        self.sweep()
+    }
+
+    /// Looks at up to `SWEEP_BATCH` candidates: one in use again stops being one,
+    /// one unused for `RELEASE_GRACE_MS` is dropped from `images`.
+    fn sweep(&mut self) -> app::Result<()> {
+        let from = self.release_from.get()?.unwrap_or_default();
+        let mut opts = FindOpts::default().limit(SWEEP_BATCH);
+        if !from.is_empty() {
+            opts = opts.cursor(from);
+        }
+        let page = self.releasing.page(opts)?;
+        self.release_from.set(&page.next.unwrap_or_default())?;
+        let now = env::time_now();
+        let mut pending: BTreeMap<String, bool> = page
+            .items
+            .into_iter()
+            .map(|(id, at)| (id, now.saturating_sub(at) >= RELEASE_GRACE_MS))
+            .collect();
+        if !pending.values().any(|aged| *aged) {
             return Ok(());
         }
-        let mut used = BTreeSet::new();
         for entry in self.blocks.iter() {
             let (_, row) = entry?;
-            used.extend(
-                image_ids(&row.attrs)
-                    .filter(|id| ids.contains(*id))
-                    .map(str::to_owned),
-            );
+            for id in image_ids(&row.attrs) {
+                if pending.remove(id).is_some() {
+                    let _ = self.releasing.remove(&id.to_owned())?;
+                }
+            }
         }
-        for id in ids.difference(&used) {
-            let _ = self.images.remove(id)?;
+        for (id, aged) in pending {
+            if aged {
+                let _ = self.images.remove(&id)?;
+                let _ = self.releasing.remove(&id)?;
+            }
         }
         Ok(())
     }

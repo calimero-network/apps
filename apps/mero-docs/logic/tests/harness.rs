@@ -1550,14 +1550,43 @@ fn set_url(t: &mut TestApp, doc: &str, block: &str, url: Option<String>) {
     );
 }
 
+/// The grace an unused image keeps, matching `RELEASE_GRACE_MS`.
+const GRACE: u64 = 24 * 60 * 60 * 1000;
+
+/// Runs a sweep by uploading some bytes no test looks at.
+fn sweep(t: &mut TestApp) {
+    add_image(t, b"sweep trigger");
+}
+
+fn age_and_sweep(t: &mut TestApp) {
+    t.advance(GRACE);
+    sweep(t);
+}
+
 #[test]
-fn deleting_the_only_document_using_an_image_releases_it() {
+fn deleting_the_only_document_using_an_image_releases_it_after_the_grace() {
     let mut t = app();
     let d = doc(&mut t, "owner", "a");
     let img = add_image(&mut t, &[1; 50]);
     image_block(&mut t, &d, &img);
-    assert_eq!(t.blob_refs(&img), 1);
     call(&mut t, "owner", "deleteDoc", json!({ "id": d }));
+    assert_eq!(t.blob_refs(&img), 1);
+    age_and_sweep(&mut t);
+    assert_eq!(t.blob_refs(&img), 0);
+}
+
+#[test]
+fn the_grace_boundary_is_exact() {
+    let mut t = app();
+    let d = doc(&mut t, "owner", "a");
+    let img = add_image(&mut t, &[1; 50]);
+    image_block(&mut t, &d, &img);
+    call(&mut t, "owner", "deleteDoc", json!({ "id": d }));
+    t.advance(GRACE - 1);
+    sweep(&mut t);
+    assert_eq!(t.blob_refs(&img), 1);
+    t.advance(1);
+    sweep(&mut t);
     assert_eq!(t.blob_refs(&img), 0);
 }
 
@@ -1568,10 +1597,11 @@ fn an_image_two_documents_use_survives_until_the_last_is_deleted() {
     let img = add_image(&mut t, &[2; 50]);
     image_block(&mut t, &d1, &img);
     image_block(&mut t, &d2, &img);
-    image_block(&mut t, &d2, &img);
     call(&mut t, "owner", "deleteDoc", json!({ "id": d1 }));
+    age_and_sweep(&mut t);
     assert_eq!(t.blob_refs(&img), 1);
     call(&mut t, "owner", "deleteDoc", json!({ "id": d2 }));
+    age_and_sweep(&mut t);
     assert_eq!(t.blob_refs(&img), 0);
 }
 
@@ -1582,13 +1612,13 @@ fn deleted_and_archived_blocks_keep_their_image_for_undo() {
     let img = add_image(&mut t, &[3; 50]);
     let b = image_block(&mut t, &d, &img);
     call(&mut t, "owner", "archiveDoc", json!({ "id": d }));
-    assert_eq!(t.blob_refs(&img), 1);
     call(
         &mut t,
         "owner",
         "deleteBlock",
         json!({ "doc": d, "block": b }),
     );
+    age_and_sweep(&mut t);
     assert_eq!(t.blob_refs(&img), 1);
     call(
         &mut t,
@@ -1600,18 +1630,100 @@ fn deleted_and_archived_blocks_keep_their_image_for_undo() {
 }
 
 #[test]
-fn replacing_an_image_url_releases_the_old_one_only_when_unused() {
+fn replacing_an_image_url_then_undoing_keeps_the_image() {
+    let mut t = app();
+    let d = doc(&mut t, "owner", "a");
+    let (old, new) = (add_image(&mut t, &[4; 50]), add_image(&mut t, &[5; 50]));
+    let b = image_block(&mut t, &d, &old);
+    set_url(&mut t, &d, &b, Some(format!("blob:{new}")));
+    t.advance(GRACE / 2);
+    set_url(&mut t, &d, &b, Some(format!("blob:{old}")));
+    age_and_sweep(&mut t);
+    assert_eq!(t.blob_refs(&old), 1);
+    view(&mut t, "bob", "image", json!({ "id": old }));
+}
+
+#[test]
+fn a_candidate_that_regained_a_use_is_not_dropped() {
     let mut t = app();
     let d = doc(&mut t, "owner", "a");
     let (old, new) = (add_image(&mut t, &[4; 50]), add_image(&mut t, &[5; 50]));
     let b1 = image_block(&mut t, &d, &old);
     let b2 = image_block(&mut t, &d, &old);
     set_url(&mut t, &d, &b1, Some(format!("blob:{new}")));
-    assert_eq!(t.blob_refs(&old), 1);
     set_url(&mut t, &d, &b2, None);
-    assert_eq!(t.blob_refs(&old), 0);
+    // b1 re-attaches the old image by a call that bypasses setAttr's undo path.
+    call(
+        &mut t,
+        "owner",
+        "setAttr",
+        json!({ "doc": d, "block": b1, "key": "other", "value": format!("blob:{old}") }),
+    );
+    age_and_sweep(&mut t);
+    assert_eq!(t.blob_refs(&old), 1);
     assert_eq!(t.blob_refs(&new), 1);
-    // Setting the same url again keeps it.
-    set_url(&mut t, &d, &b1, Some(format!("blob:{new}")));
-    assert_eq!(t.blob_refs(&new), 1);
+}
+
+#[test]
+fn attaching_an_image_the_folder_does_not_hold_is_refused() {
+    let mut t = app();
+    let d = doc(&mut t, "owner", "a");
+    let b = block(&mut t, &d, None, "image");
+    let r = t.as_("owner").call(
+        "setAttr",
+        json!({ "doc": d, "block": b, "key": "url", "value": "blob:nope" }),
+    );
+    assert_eq!(code(r), "Invalid");
+}
+
+#[test]
+fn an_upload_racing_the_last_removal_never_leaves_a_dangling_id() {
+    let mut t = app();
+    let d = doc(&mut t, "owner", "a");
+    let img = add_image(&mut t, &[6; 50]);
+    image_block(&mut t, &d, &img);
+    // Bob uploads the same bytes (same id), then the last user goes, then bob attaches.
+    assert_eq!(
+        s(&{
+            let png = [b"\x89PNG\r\n\x1a\n".as_slice(), &[6; 50]].concat();
+            t.as_("bob")
+                .call_with_body("addImage", json!({}), &png)
+                .unwrap()
+        }),
+        img
+    );
+    call(&mut t, "owner", "deleteDoc", json!({ "id": d }));
+    let d2 = doc(&mut t, "bob", "b");
+    let b = block(&mut t, &d2, None, "image");
+    set_url(&mut t, &d2, &b, Some(format!("blob:{img}")));
+    age_and_sweep(&mut t);
+    assert_eq!(t.blob_refs(&img), 1);
+    view(&mut t, "cy", "image", json!({ "id": img }));
+}
+
+#[test]
+fn a_sweep_examines_a_bounded_batch_per_call() {
+    let mut t = app();
+    let d = doc(&mut t, "owner", "a");
+    let b = block(&mut t, &d, None, "image");
+    let ids: Vec<String> = (0..250u32)
+        .map(|n| add_image(&mut t, &[&[7u8; 40][..], &n.to_be_bytes()].concat()))
+        .collect();
+    for (n, id) in ids.iter().enumerate() {
+        call(
+            &mut t,
+            "owner",
+            "setAttr",
+            json!({ "doc": d, "block": b, "key": format!("i{n}"), "value": format!("blob:{id}") }),
+        );
+    }
+    call(&mut t, "owner", "deleteDoc", json!({ "id": d }));
+    t.advance(GRACE);
+    let held = |t: &TestApp| ids.iter().filter(|i| t.blob_refs(i) > 0).count();
+    assert_eq!(held(&t), 250);
+    sweep(&mut t);
+    assert_eq!(held(&t), 150);
+    sweep(&mut t);
+    sweep(&mut t);
+    assert_eq!(held(&t), 0);
 }
