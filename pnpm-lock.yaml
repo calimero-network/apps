@@ -1156,6 +1156,9 @@ importers:
       '@calimero-apps/passkey':
         specifier: workspace:*
         version: link:../../../packages/passkey
+      '@calimero-apps/share-links':
+        specifier: workspace:*
+        version: link:../../../packages/share-links
       '@calimero-network/mero-icons':
         specifier: 'catalog:'
         version: 1.0.0-rc.44(react@19.2.8)
@@ -2110,6 +2113,9 @@ importers:
       '@calimero-apps/passkey':
         specifier: workspace:*
         version: link:../../../packages/passkey
+      '@calimero-apps/share-links':
+        specifier: workspace:*
+        version: link:../../../packages/share-links
       '@calimero-network/mero-design':
         specifier: 'catalog:'
         version: 1.0.0-rc.44(@floating-ui/dom@1.8.0)(@tiptap/core@3.30.5(@tiptap/pm@3.30.5))(@tiptap/pm@3.30.5)(@types/react-dom@19.2.5(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
