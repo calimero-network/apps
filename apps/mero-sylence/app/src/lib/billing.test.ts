@@ -121,7 +121,7 @@ describe("the check before a Cloud AI run", () => {
   });
 
   it("is shown as a callout with Buy 10 calls", () => {
-    expect(aiFailureNotice("Out of Cloud AI calls: you have none left.")).toMatchObject({
+    expect(aiFailureNotice("out_of_requests")).toMatchObject({
       title: "Out of Cloud AI calls",
       buyCredits: true,
     });

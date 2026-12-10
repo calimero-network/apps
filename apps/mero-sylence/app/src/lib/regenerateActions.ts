@@ -20,7 +20,7 @@ import type { Workspace } from "../useWorkspace";
 import { actionsToAdd, writeNotes, type ChatMessage } from "../../../extension/src/lib/notes";
 import { findActions } from "../../../extension/src/lib/actionItems";
 import type { FromInsightsWorker, ToInsightsWorker, WriterId } from "../ai/insightsProtocol";
-import { NO_ANSWER_YET, aiFailureOf, explainAiFailure, explainError } from "./analyzeWith";
+import { AiError, NO_ANSWER_CODE, NO_ANSWER_YET, aiErrorOf, aiFailureOf, explainAiFailure } from "./analyzeWith";
 import type { AiFailure } from "../../../extension/src/lib/cloudAi";
 
 /** An action item to add: its words, who does it, and the line it came from (if known). */
@@ -163,14 +163,14 @@ export async function regenerateWithCloudAi({
     try {
       await act((c) => c.analyzeWithAi({ meetingId, model, replace: [...replaced] }));
     } catch (e) {
-      throw new Error(explainError(e));
+      throw aiErrorOf(e);
     }
     const silent = new Promise<{ how: "silent" }>((resolve) => {
       timer = setTimeout(() => resolve({ how: "silent" }), waitMs);
     });
     const result = await Promise.race([outcome, silent]);
     if (result.how === "answered") return;
-    throw new Error(result.how === "failed" ? explainAiFailure(result.failure) : NO_ANSWER_YET);
+    throw result.how === "failed" ? new AiError(explainAiFailure(result.failure), result.failure.code) : new AiError(NO_ANSWER_YET, NO_ANSWER_CODE);
   } finally {
     unsubscribe?.();
     if (timer) clearTimeout(timer);

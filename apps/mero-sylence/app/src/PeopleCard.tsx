@@ -238,7 +238,7 @@ function AnalyzeControls({
     }
     void analyze.run(opts);
   };
-  const notice = analyze.phase === "error" && analyze.message ? aiFailureNotice(analyze.message) : null;
+  const notice = analyze.phase === "error" && analyze.message ? aiFailureNotice(analyze.code) : null;
   if (busy) {
     const pct = Math.round(analyze.fraction * 100);
     const cloudAi = analyze.engine === "cloud";

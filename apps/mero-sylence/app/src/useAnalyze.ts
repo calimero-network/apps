@@ -6,7 +6,7 @@ import type { TalkStats } from "./lib/stats";
 import { buildPeople, llmPrompt, parseLlm, toInput, type AnalyzedLine } from "./lib/insights";
 import { EMOTION_MODEL, WRITERS, pickWriter, type FromInsightsWorker, type ToInsightsWorker } from "./ai/insightsProtocol";
 import { isModelStored } from "./lib/storedModels";
-import { AI_MODEL, CLOUD_AI_READY, NO_ANSWER_YET, aiFailureOf, explainAiFailure, explainError, isAiAction, type AnalyzeWith } from "./lib/analyzeWith";
+import { AI_MODEL, CLOUD_AI_READY, NO_ANSWER_CODE, NO_ANSWER_YET, aiFailureOf, codeOfError, explainAiFailure, explainError, isAiAction, type AnalyzeWith } from "./lib/analyzeWith";
 import { CLOUD_AI_DEADLINE_MS, type AiFailure } from "../../extension/src/lib/cloudAi";
 import { billing as defaultBilling, gateCloudAiRun, meetingShape, type BillingClient } from "./lib/billing";
 
@@ -21,6 +21,8 @@ export interface Analyze {
   fraction: number;
   /** What went wrong, or a note on how it went. */
   message: string | null;
+  /** The failure code behind an error `message` from Cloud AI, if it had one. */
+  code: string | null;
   /** What the last run saved (`setInsights`'s answer), so the page can show it before any event. */
   saved: Insights | null;
   /** WebGPU is there: the local profiles can be written by a Smart notes model. */
@@ -82,6 +84,7 @@ export function useAnalyze({
   const [phase, setPhase] = useState<AnalyzePhase>("idle");
   const [fraction, setFraction] = useState(0);
   const [message, setMessage] = useState<string | null>(null);
+  const [code, setCode] = useState<string | null>(null);
   const [saved, setSaved] = useState<Insights | null>(null);
   const [engine, setEngine] = useState<AnalyzeWith>("local");
   /** The emotion model's weights were already in this browser when the run started: loading, not downloading. */
@@ -111,6 +114,7 @@ export function useAnalyze({
     setPhase("idle");
     setFraction(0);
     setMessage(null);
+    setCode(null);
   }, [stop]);
 
   /** One request to the worker, answered by `pick`; progress drives the phase. */
@@ -176,6 +180,7 @@ export function useAnalyze({
         if (!check.ok) {
           setPhase("error");
           setMessage(check.message);
+          setCode(check.code);
           return;
         }
       }
@@ -212,11 +217,13 @@ export function useAnalyze({
         } else {
           setPhase("error");
           setMessage(failures.length ? explainAiFailure(failures[0]!) : NO_ANSWER_YET);
+          setCode(failures.length ? failures[0]!.code : NO_ANSWER_CODE);
         }
       } catch (e) {
         if (!live()) return;
         setPhase("error");
         setMessage(explainError(e));
+        setCode(codeOfError(e));
       } finally {
         unsubscribe?.();
         if (timer) clearTimeout(timer);
@@ -325,5 +332,5 @@ export function useAnalyze({
     [ask, createWorker, runWithCloudAi],
   );
 
-  return { phase, fraction, message, saved, canWrite: hasWebGpu(), engine, modelCached, run, cancel };
+  return { phase, fraction, message, code, saved, canWrite: hasWebGpu(), engine, modelCached, run, cancel };
 }

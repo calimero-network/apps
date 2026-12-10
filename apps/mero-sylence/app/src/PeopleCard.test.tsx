@@ -25,6 +25,7 @@ const analyze = (over: Partial<Analyze> = {}): Analyze => ({
   phase: "idle",
   fraction: 0,
   message: null,
+  code: null,
   saved: null,
   canWrite: false,
   engine: "local",
@@ -394,7 +395,7 @@ describe("useAnalyze", () => {
 describe("Cloud AI not approved", () => {
   it("shows the refusal as a callout with a title and what to do", () => {
     const message = explainAiFailure({ code: "not_approved", fatal: true });
-    render(<PeopleCard insights={null} stats={stats} actions={[]} displayName={names} canAnalyze analyze={analyze({ phase: "error", engine: "cloud", message })} />);
+    render(<PeopleCard insights={null} stats={stats} actions={[]} displayName={names} canAnalyze analyze={analyze({ phase: "error", engine: "cloud", message, code: "not_approved" })} />);
     const callout = screen.getByRole("alert");
     expect(callout.className).toMatch(/callout warn/);
     expect(within(callout).getByText("Use the local model for now")).toBeTruthy();
@@ -413,7 +414,9 @@ describe("Cloud AI not approved", () => {
 describe("explainAiFailure", () => {
   it("says the sentence for the failure's code, never the node's words", () => {
     expect(explainAiFailure({ code: "not_approved", fatal: true })).toMatch(/isn't turned on for this workspace, so/);
-    expect(explainAiFailure({ code: "awaiting_approval", fatal: true })).toMatch(/for this version of Sylence yet/);
+    expect(explainAiFailure({ code: "awaiting_approval", fatal: true })).toBe(
+      "Cloud AI isn't approved for this version of Sylence in this workspace yet, so nothing was sent.",
+    );
     expect(explainAiFailure({ code: "over_monthly_limit", fatal: true })).toMatch(/allowance for the month/);
     expect(explainAiFailure({ code: "failed", fatal: false })).toBe(GENERIC);
   });

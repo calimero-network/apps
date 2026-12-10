@@ -10,8 +10,8 @@
  * The choice is kept per cluster and account in this browser.
  */
 import { CLOUD_AI_MODEL } from "../../../extension/src/lib/notes";
-import { CLOUD_AI_OFF, UNKNOWN_FAILURE, explainCode, failureOfError, failureOfReason, type AiFailure } from "../../../extension/src/lib/cloudAi";
-import { OUT_OF_CREDITS, buildFlag } from "./billing";
+import { UNKNOWN_FAILURE, explainCode, failureOfError, failureOfReason, type AiFailure } from "../../../extension/src/lib/cloudAi";
+import { OUT_OF_CREDITS_CODE, buildFlag } from "./billing";
 import { scopedKey } from "./workspaceStore";
 
 export type AnalyzeWith = "local" | "cloud";
@@ -53,6 +53,25 @@ export const isAiAction = (method: string) => /^ai_?(person|summary)$/i.test(met
 export const NO_ANSWER_YET =
   "No answer from Cloud AI yet. If none arrives, Cloud AI may not be set up or approved for this workspace yet.";
 
+/** The code of the failure for a Cloud AI request nothing came back from in time. */
+export const NO_ANSWER_CODE = "no_answer";
+
+/** An Analyze failure in words that keeps its code, so a page can choose its callout by it. */
+export class AiError extends Error {
+  constructor(
+    message: string,
+    readonly code: string,
+  ) {
+    super(message);
+  }
+}
+
+/** The code of a thrown error: its Cloud AI refusal's, or its own for an {@link AiError}. */
+export const codeOfError = (e: unknown): string => (e instanceof AiError ? e.code : failureOfError(e).code);
+
+/** The error a contract call's failure becomes: its words, its code kept. */
+export const aiErrorOf = (e: unknown): AiError => new AiError(explainError(e), codeOfError(e));
+
 /**
  * A Cloud AI request's failure, from a workspace event: refused when it was sent
  * (`ActionFailed`, the action's own failure, its reason the node's `{ code, fields }`)
@@ -87,32 +106,33 @@ export function explainError(e: unknown): string {
 export const PICK_LOCAL_ON_REGENERATE = "click Regenerate and pick Local model";
 
 /**
- * A title and what to do for an Analyze message the page shows as a callout
- * rather than a plain error line; `null` for any other message. `pickLocal` says
+ * A title and what to do for the failure `code` of an Analyze message the page shows as a
+ * callout rather than a plain error line; `null` for any other code. `pickLocal` says
  * where the page's model picker is.
  */
 export function aiFailureNotice(
-  message: string,
+  code: string | null | undefined,
   pickLocal = "pick Local model above",
 ): { title: string; hint: string; buyCredits?: true } | null {
-  if (message.startsWith(OUT_OF_CREDITS)) {
-    return {
-      title: "Out of Cloud AI calls",
-      hint: `Nothing was sent. Buy 10 more calls, or ${pickLocal}: it's free and runs on this computer.`,
-      buyCredits: true,
-    };
+  switch (code) {
+    case OUT_OF_CREDITS_CODE:
+      return {
+        title: "Out of Cloud AI calls",
+        hint: `Nothing was sent. Buy 10 more calls, or ${pickLocal}: it's free and runs on this computer.`,
+        buyCredits: true,
+      };
+    case NO_ANSWER_CODE:
+      return {
+        title: "No answer from Cloud AI yet",
+        hint: `Meanwhile, ${pickLocal} to analyze on this laptop.`,
+      };
+    case "not_approved":
+    case "awaiting_approval":
+      return {
+        title: "Use the local model for now",
+        hint: `Calimero turns Cloud AI on for workspaces; there is nothing to approve here. Until then, ${pickLocal} to analyze on this laptop.`,
+      };
+    default:
+      return null;
   }
-  if (/^No answer from Cloud AI/.test(message)) {
-    return {
-      title: "No answer from Cloud AI yet",
-      hint: `Meanwhile, ${pickLocal} to analyze on this laptop.`,
-    };
-  }
-  if (message.startsWith(CLOUD_AI_OFF)) {
-    return {
-      title: "Use the local model for now",
-      hint: `Calimero turns Cloud AI on for workspaces; there is nothing to approve here. Until then, ${pickLocal} to analyze on this laptop.`,
-    };
-  }
-  return null;
 }

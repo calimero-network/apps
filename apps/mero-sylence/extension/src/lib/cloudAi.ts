@@ -50,9 +50,6 @@ export function pieceTaken(e: unknown): { status: string; actionId: string } | n
   return typeof status === "string" && typeof actionId === "string" ? { status, actionId } : null;
 }
 
-/** The start of the message for a workspace whose organization has not approved Cloud AI. */
-export const CLOUD_AI_OFF = "Cloud AI isn't turned on for this workspace";
-
 const ALLOWANCE = "This workspace has used its Cloud AI allowance for the month, so nothing was sent. Use the free local models meanwhile.";
 const MODEL = "This workspace's Cloud AI doesn't offer the model Sylence asked for, so nothing was sent.";
 const NODE_OFF = "This node doesn't send requests to Cloud AI, so nothing was sent.";
@@ -70,8 +67,8 @@ const MESSAGES: Record<string, string> = {
   request_too_large: "This meeting is too long to send to Cloud AI in one request.",
   out_of_requests: "You have used this month's Cloud AI requests, so nothing was sent. The local models still work.",
   not_set_up: "Cloud AI has no key on this deployment, so nothing was sent. Whoever runs the deployment sets it.",
-  not_approved: `${CLOUD_AI_OFF}, so nothing was sent.`,
-  awaiting_approval: `${CLOUD_AI_OFF} for this version of Sylence yet, so nothing was sent.`,
+  not_approved: "Cloud AI isn't turned on for this workspace, so nothing was sent.",
+  awaiting_approval: "Cloud AI isn't approved for this version of Sylence in this workspace yet, so nothing was sent.",
   egress_off: "Your organization turned off requests outside the workspace, so nothing was sent to Cloud AI.",
   outbound_off: NODE_OFF,
   host_not_allowed: NODE_OFF,

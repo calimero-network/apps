@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ActionView, SegmentView } from "./sylenceApi";
 import type { Workspace } from "./useWorkspace";
-import { AI_MODEL, aiFailureNotice, CLOUD_AI_READY, getAnalyzeWith, PICK_LOCAL_ON_REGENERATE, setAnalyzeWith, type AnalyzeWith } from "./lib/analyzeWith";
+import { AI_MODEL, aiFailureNotice, codeOfError, CLOUD_AI_READY, getAnalyzeWith, PICK_LOCAL_ON_REGENERATE, setAnalyzeWith, type AnalyzeWith } from "./lib/analyzeWith";
 import { CLOUD_AI_WAIT_MS } from "./useAnalyze";
 import { billing as defaultBilling, gateCloudAiRun, meetingShape, type BillingClient } from "./lib/billing";
 import { BuyCreditsLink } from "./PlanCredits";
@@ -27,7 +27,7 @@ type State =
   | { phase: "confirm" }
   | { phase: "running"; step: string; fraction: number | null }
   | { phase: "done"; note: string }
-  | { phase: "error"; message: string };
+  | { phase: "error"; message: string; code?: string };
 
 /**
  * The "Regenerate" control in the action items' header: asks first, then
@@ -104,7 +104,7 @@ export function RegenerateActions({
           const check = await gateCloudAiRun(billing, meetingShape(segments), meetingId);
           if (!live()) return;
           if (!check.ok) {
-            setState({ phase: "error", message: check.message });
+            setState({ phase: "error", message: check.message, code: check.code });
             return;
           }
         }
@@ -152,12 +152,12 @@ export function RegenerateActions({
     } catch (e) {
       if (!live()) return;
       stopWorker();
-      setState({ phase: "error", message: e instanceof Error ? e.message : String(e) });
+      setState({ phase: "error", message: e instanceof Error ? e.message : String(e), code: codeOfError(e) });
     }
   };
 
   if (state.phase === "idle" || state.phase === "done" || state.phase === "error") {
-    const notice = state.phase === "error" ? aiFailureNotice(state.message, PICK_LOCAL_ON_REGENERATE) : null;
+    const notice = state.phase === "error" ? aiFailureNotice(state.code, PICK_LOCAL_ON_REGENERATE) : null;
     return (
       <>
         <button

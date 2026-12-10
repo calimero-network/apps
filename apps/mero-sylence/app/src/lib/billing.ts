@@ -291,10 +291,13 @@ export function dollars(cents: number): string {
   return Number.isInteger(d) ? `$${d}` : `$${d.toFixed(2)}`;
 }
 
-/** The start of the message a refused run shows; {@link aiFailureNotice} knows it. */
+/** The start of the message a refused run shows. */
 export const OUT_OF_CREDITS = "Out of Cloud AI calls";
 
-export type CreditCheck = { ok: true; cost: number; balance: number | null } | { ok: false; cost: number; balance: number; message: string };
+/** The failure code of a run refused for want of calls; {@link aiFailureNotice} knows it. */
+export const OUT_OF_CREDITS_CODE = "out_of_requests";
+
+export type CreditCheck = { ok: true; cost: number; balance: number | null } | { ok: false; cost: number; balance: number; message: string; code: typeof OUT_OF_CREDITS_CODE };
 
 /**
  * Whether a Cloud AI run of a call may start: the call already used one, or there is one
@@ -317,6 +320,7 @@ export async function gateCloudAiRun(client: BillingClient | null, shape: RunSha
       ok: false,
       cost,
       balance: credits,
+      code: OUT_OF_CREDITS_CODE,
       message: `${OUT_OF_CREDITS}: you have none left. Buy ${CALLS_PER_PACK} more, or use the free local models.`,
     };
   }
@@ -349,6 +353,7 @@ export async function gateCloudAiCalls(client: BillingClient | null, meetingIds:
       ok: false,
       cost,
       balance: left,
+      code: OUT_OF_CREDITS_CODE,
       message: `${OUT_OF_CREDITS}: this review needs ${need} and ${have}. Buy ${CALLS_PER_PACK} more, or review on this computer for free.`,
     };
   }
