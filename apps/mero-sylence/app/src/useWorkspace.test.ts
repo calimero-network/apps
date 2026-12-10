@@ -45,7 +45,7 @@ afterEach(() => {
   streams.length = 0;
 });
 
-const down = () => new UnavailableError("NETWORK", "the node could not be reached");
+const down = () => new UnavailableError("UNAVAILABLE", "503 UNAVAILABLE: busy");
 
 function transport(call: (args: Record<string, unknown>) => Promise<unknown>, view = call) {
   return {

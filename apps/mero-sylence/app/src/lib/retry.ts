@@ -13,6 +13,9 @@ export function isTransient(e: unknown): boolean {
   return e instanceof UnavailableError || (e instanceof CalimeroError && (e.status === 502 || e.status === 504));
 }
 
+/** No node answered: mero-js already retried each one and failed over, so a retry here only makes the wait longer. */
+const unreachable = (e: unknown) => e instanceof UnavailableError && e.reason === "network";
+
 /** The pause before retry `n` (from 0): doubling up to `cap`, its upper half random so tabs do not retry in step. */
 export function backoffMs(n: number, random: () => number = Math.random, cap = MAX_DELAY_MS): number {
   const ceiling = Math.min(cap, BASE_DELAY_MS * 2 ** n);
@@ -30,7 +33,7 @@ export async function withRetry<T>(send: () => Promise<T>, signal?: AbortSignal)
     try {
       return await send();
     } catch (e) {
-      if (attempt >= RETRIES || !isTransient(e) || signal?.aborted) throw e;
+      if (attempt >= RETRIES || !isTransient(e) || unreachable(e) || signal?.aborted) throw e;
       await sleep(backoffMs(attempt));
     }
   }

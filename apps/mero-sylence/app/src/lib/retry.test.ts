@@ -46,13 +46,20 @@ describe("withRetry", () => {
     vi.useFakeTimers();
     const fn = vi
       .fn<() => Promise<string>>()
-      .mockRejectedValueOnce(new UnavailableError("NETWORK", "down"))
+      .mockRejectedValueOnce(new UnavailableError("UNAVAILABLE", "503 UNAVAILABLE: busy"))
       .mockRejectedValueOnce(new CalimeroError(502, "BAD_GATEWAY", "bad gateway"))
       .mockResolvedValue("ok");
     const out = withRetry(fn);
     await vi.runAllTimersAsync();
     await expect(out).resolves.toBe("ok");
     expect(fn).toHaveBeenCalledTimes(3);
+  });
+
+  it("never sends again what mero-js could not get to any node", async () => {
+    const down = new UnavailableError("NETWORK", "the node could not be reached");
+    const fn = vi.fn<() => Promise<string>>().mockRejectedValue(down);
+    await expect(withRetry(fn)).rejects.toBe(down);
+    expect(fn).toHaveBeenCalledTimes(1);
   });
 
   it("never sends a refusal again", async () => {
@@ -64,7 +71,7 @@ describe("withRetry", () => {
 
   it("gives up after its retries with the last failure", async () => {
     vi.useFakeTimers();
-    const down = new UnavailableError("NETWORK", "down");
+    const down = new UnavailableError("UNAVAILABLE", "503 UNAVAILABLE: busy");
     const fn = vi.fn<() => Promise<string>>().mockRejectedValue(down);
     const out = withRetry(fn);
     const settled = out.catch((e: unknown) => e);
