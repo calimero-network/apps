@@ -624,6 +624,10 @@ export default function CanvasPage() {
         contextId={projectId ?? ""}
         onExportPng={() => canvasRef.current?.exportPng()}
         onExportSvg={() => canvasRef.current?.exportSvg()}
+        renderSnapshot={() => {
+          if (!canvasRef.current) throw new Error("The canvas is not ready yet.");
+          return canvasRef.current.snapshotPng();
+        }}
         onPreview={() => setPreviewMode(true)}
         onPresent={handlePresent}
         onImageUpload={handleImageUpload}

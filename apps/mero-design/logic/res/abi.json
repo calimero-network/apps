@@ -360,6 +360,22 @@
       "public": false,
       "returns": "string"
     },
+    "getShared": {
+      "allowSystem": false,
+      "answersStream": true,
+      "confirm": false,
+      "doc": "The bytes behind a `shareSnapshot` token, as a stream, for anyone who\nholds it. Public: the token is the credential, so it is checked here.\n`Invalid` for a forged or foreign token, `Forbidden` once expired or\nrevoked or when its maker can no longer edit the board. A view reads the\nnewest log entry's time, so an idle board expires a link a little late.",
+      "kind": "view",
+      "params": [
+        [
+          "token",
+          "string"
+        ]
+      ],
+      "public": false,
+      "publicView": true,
+      "returns": null
+    },
     "grantEditor": {
       "allowSystem": false,
       "confirm": false,
@@ -437,6 +453,20 @@
       "public": false,
       "returns": null
     },
+    "revokeShares": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Withdraws the caller's snapshot link `shareId`, or every one of theirs when\nit is null; a file no link names any more is released after the grace.\n`Invalid` for a link that is not the caller's.",
+      "kind": "call",
+      "params": [
+        [
+          "shareId",
+          "option<string>"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
     "sendToBack": {
       "allowSystem": false,
       "confirm": false,
@@ -472,6 +502,20 @@
       ],
       "public": false,
       "returns": null
+    },
+    "shareSnapshot": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "A link anyone holding it can read board file `file` (one `uploadBlob` kept,\ntypically a rendered export) through for a week, while the deployer allows\npublic file links. Editors only. `Invalid` for a file the board does not\nhold or when the board already keeps 100 live links.",
+      "kind": "call",
+      "params": [
+        [
+          "file",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "SnapshotLink"
     },
     "transferOwnership": {
       "allowSystem": false,
@@ -767,7 +811,8 @@
       "owner": "cell",
       "releaseFrom": "cell",
       "releasing": "unorderedMap",
-      "replies": "unorderedMap"
+      "replies": "unorderedMap",
+      "shares": "unorderedMap"
     },
     "search": {
       "admins": [],
@@ -783,7 +828,8 @@
       "owner": [],
       "releaseFrom": [],
       "releasing": [],
-      "replies": []
+      "replies": [],
+      "shares": []
     },
     "version": 1
   },
@@ -1257,6 +1303,23 @@
         [
           "account",
           "option<string>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "SnapshotLink": {
+      "fields": [
+        [
+          "token",
+          "string"
+        ],
+        [
+          "shareId",
+          "string"
+        ],
+        [
+          "expiresAt",
+          "u64"
         ]
       ],
       "kind": "record"

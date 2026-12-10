@@ -50,6 +50,7 @@ import StatusBar from "../components/StatusBar";
 import CursorsOverlay from "../components/CursorsOverlay";
 import TeamInviteDialog from "../components/TeamInviteDialog";
 import SettingsModal from "../components/SettingsModal";
+import SnapshotShareDialog from "../components/SnapshotShareDialog";
 import ShowcasePicker from "../components/ShowcasePicker";
 import UsernameModal from "../components/UsernameModal";
 import styles from "./EditorPage.module.css";
@@ -131,6 +132,7 @@ export default function EditorPage() {
   const [onProject, setOnProject] = useState<boolean | null>(null);
   const [showInvite, setShowInvite] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [showShare, setShowShare] = useState(false);
   const [showShowcase, setShowShowcase] = useState(false);
   /** id of the showcase currently being written to the node ("" = none) */
   const [loadingShowcase, setLoadingShowcase] = useState("");
@@ -1439,6 +1441,7 @@ export default function EditorPage() {
         onImportImage={onImportImage}
         onImportSvg={onImportSvg}
         onExport={onExport}
+        onShareSnapshot={() => setShowShare(true)}
         onApplyFilter={onApplyFilter}
         onSelectAll={onSelectAll}
         onDeselect={onDeselect}
@@ -1564,6 +1567,13 @@ export default function EditorPage() {
       )}
       {needName && <UsernameModal onSubmit={(n) => void handleTeamName(n)} initialValue={nameSuggestion} />}
       {teamId && <TeamInviteDialog teamId={teamId} open={showInvite} onClose={() => setShowInvite(false)} />}
+      {showShare && doc && (
+        <SnapshotShareDialog
+          ctxId={ctxId}
+          render={() => composite(useEditorStore.getState().layers, doc.width, doc.height, { background: doc.background })}
+          onClose={() => setShowShare(false)}
+        />
+      )}
       {showSettings && (
         <SettingsModal
           type="project"

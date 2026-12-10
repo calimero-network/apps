@@ -1,0 +1,21 @@
+.modal {
+  width: min(420px, 94vw);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.title { font-size: 16px; font-weight: 700; }
+.close {
+  background: none; border: none;
+  font-size: 14px; color: var(--text-faint);
+  cursor: pointer; padding: 4px;
+}
+.close:hover { color: var(--text); }
+
+.hint { margin: 0; font-size: 12px; color: var(--text-dim); }

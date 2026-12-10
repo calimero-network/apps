@@ -32,6 +32,7 @@
 use calimero_sdk::env::OrgRole;
 use calimero_sdk::files;
 use calimero_sdk::prelude::*;
+use calimero_share_token::{self as share_token, SharePayload, SHARE_PURPOSE};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
@@ -52,6 +53,11 @@ const SWEEP_BATCH: u32 = 100;
 /// How long a file must stay unnamed before a sweep drops it.
 const RELEASE_GRACE_MS: u64 = 86_400_000; // 24 hours
 const CONTENT_STATE: &str = "c:"; // tags a content state; masks and states from before tagging are bare
+
+/// Live snapshot links a document keeps.
+const MAX_SHARES: usize = 100;
+/// How long a snapshot link opens, in seconds.
+const SHARE_TTL_SECS: u64 = 7 * 24 * 60 * 60;
 
 pub const ROLE_ADMIN: &str = "admin";
 pub const ROLE_EDITOR: &str = "editor";
@@ -212,6 +218,34 @@ pub struct Document {
 
 // ── Answers ──────────────────────────────────────────────────────────────────
 
+/// What `shareSnapshot` answers.
+#[derive(Clone, Debug, Serialize, AbiType)]
+#[serde(rename_all = "camelCase")]
+pub struct SnapshotLink {
+    /// Opaque; the argument of `getShared`.
+    pub token: String,
+    /// Names this link for `revokeShares`.
+    pub share_id: String,
+    /// Seconds; a decimal string on the wire.
+    #[serde(with = "calimero_sdk::json::u64_str")]
+    pub expires_at: u64,
+}
+
+/// A snapshot link: the file it opens, who made it, and when it stops opening.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct Share {
+    file: String,
+    by: String,
+    expires_at: u64, // seconds
+}
+
+/// What a share token grants beyond the common fields: one share.
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SharedSnapshot {
+    share_id: String,
+}
+
 #[derive(Clone, Debug, Serialize, AbiType)]
 #[serde(rename_all = "camelCase")]
 pub struct DocumentInfo {
@@ -256,6 +290,9 @@ pub struct PixArt {
     candidates: UnorderedMap<String, u64>,
     /// Where the next sweep of `files` resumes; empty = the start.
     sweep_from: Cell<String>,
+    /// Snapshot links by share id: a share names its file, so the file stays
+    /// while the share lives. Revoking removes the record.
+    shares: UnorderedMap<String, Share>,
 }
 
 /// The account the caller acts for. Anyone else is `LoginRequired`.
@@ -295,6 +332,8 @@ pub enum Error {
     ViewOnly,
     /// Only the document's owner (its admin) may do this.
     OwnerOnly,
+    /// A snapshot link that no longer opens, and why.
+    Forbidden { message: String },
     /// An argument the contract refuses, and why.
     Invalid { message: String },
 }
@@ -313,6 +352,25 @@ pub enum Event {
     CursorMoved { identity: String },
     RoleUpdated { member: String },
     OwnerTransferred { member: String },
+}
+
+fn forbidden(message: impl Into<String>) -> AppError {
+    Error::Forbidden {
+        message: message.into(),
+    }
+    .into()
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn share_error(e: share_token::ShareError) -> AppError {
+    match e {
+        share_token::ShareError::Expired => forbidden("This link has expired"),
+        share_token::ShareError::Host(message) => invalid(message),
+        _ => invalid("This link is not valid"),
+    }
 }
 
 fn invalid(message: impl Into<String>) -> AppError {
@@ -410,7 +468,7 @@ impl PixArt {
         Ok(true)
     }
 
-    /// Every file a layer or a retained state still names.
+    /// Every file a layer, a retained state or a snapshot link still names.
     fn in_use(&self) -> app::Result<HashSet<String>> {
         let mut used = HashSet::new();
         for l in self.all_layers()? {
@@ -419,6 +477,9 @@ impl PixArt {
         }
         for (_, ids) in self.history.page(FindOpts::default().limit(ROWS))?.items {
             used.extend(ids.iter().map(|s| state_file(s).to_owned()));
+        }
+        for entry in self.shares.iter() {
+            used.insert(entry?.1.file);
         }
         Ok(used)
     }
@@ -465,6 +526,22 @@ impl PixArt {
             }
         }
         Ok(())
+    }
+
+    /// Removes the shares that have expired and releases their files; runs when a link is made.
+    fn drop_expired_shares(&mut self) -> app::Result<()> {
+        let now = env::time_now() / 1000;
+        let mut gone = Vec::new();
+        for entry in self.shares.iter() {
+            let (id, share) = entry?;
+            if share.expires_at <= now {
+                gone.push((id, share.file));
+            }
+        }
+        for (id, _) in &gone {
+            let _ = self.shares.remove(id)?;
+        }
+        self.release(gone.into_iter().map(|(_, file)| file).collect())
     }
 
     /// Keep `old` as one of the layer's last `KEEP_STATES` earlier states and
@@ -1078,6 +1155,104 @@ impl PixArt {
         let _old = self.files.insert(&id, &file)?;
         let _ = self.candidates.remove(&id)?;
         Ok(id)
+    }
+
+    /// A link anyone holding it can read document file `file` (one `uploadBlob`
+    /// kept, typically a rendered export) through for a week, while the deployer
+    /// allows public file links. Editors only. `Invalid` for a file the document
+    /// does not hold or when it already keeps 100 live links.
+    pub fn share_snapshot(&mut self, file: String) -> app::Result<SnapshotLink> {
+        let me = self.require_editor()?;
+        if !self.files.contains(&file)? {
+            return Err(invalid("the document holds no such file"));
+        }
+        self.drop_expired_shares()?;
+        if self.shares.len()? as usize >= MAX_SHARES {
+            return Err(invalid(
+                "the document keeps at most 100 links; revoke some first",
+            ));
+        }
+        let share_id = hex(&env::random_bytes(16));
+        let expires_at = env::time_now() / 1000 + SHARE_TTL_SECS;
+        let _ = self.candidates.remove(&file)?;
+        let _ = self.shares.insert(
+            &share_id,
+            &Share {
+                file,
+                by: me.clone(),
+                expires_at,
+            },
+        )?;
+        let payload = SharePayload {
+            purpose: SHARE_PURPOSE.to_owned(),
+            by: me,
+            expiry: expires_at,
+            epoch: 0, // revoking removes the share, so there is no epoch to compare
+            app_id: env::app_id(),
+            subject: SharedSnapshot {
+                share_id: share_id.clone(),
+            },
+        };
+        let token = share_token::mint(&payload, |bytes| {
+            env::sign(bytes).map_err(|e| e.to_string())
+        })
+        .map_err(share_error)?;
+        Ok(SnapshotLink {
+            token,
+            share_id,
+            expires_at,
+        })
+    }
+
+    /// Withdraws the caller's snapshot link `shareId`, or every one of theirs when
+    /// it is null; a file no link names any more is released after the grace.
+    /// `Invalid` for a link that is not the caller's.
+    pub fn revoke_shares(&mut self, share_id: Option<String>) -> app::Result<()> {
+        let me = caller()?;
+        let mut keys = Vec::new();
+        for entry in self.shares.iter() {
+            let (id, share) = entry?;
+            if share.by == me && share_id.as_ref().is_none_or(|s| *s == id) {
+                keys.push((id, share.file));
+            }
+        }
+        if share_id.is_some() && keys.is_empty() {
+            return Err(invalid("you have no such link"));
+        }
+        for (id, _) in &keys {
+            let _ = self.shares.remove(id)?;
+        }
+        self.release(keys.into_iter().map(|(_, file)| file).collect())
+    }
+
+    /// The bytes behind a `shareSnapshot` token, as a stream, for anyone who
+    /// holds it. Public: the token is the credential, so it is checked here.
+    /// `Invalid` for a forged or foreign token, `Forbidden` once expired or
+    /// revoked or when its maker can no longer edit the document. A view reads
+    /// the newest log entry's time, so an idle document expires a link a little late.
+    #[app::view]
+    #[app::public_view]
+    #[app::answers_stream]
+    pub fn get_shared(&self, token: String) -> app::Result<()> {
+        let payload: SharePayload<SharedSnapshot> = share_token::open(
+            &token,
+            &env::app_id(),
+            env::time_now() / 1000,
+            |body, tag| env::verify(body, tag).map_err(|e| e.to_string()),
+        )
+        .map_err(share_error)?;
+        let revoked = || forbidden("This link has been revoked");
+        let share = self
+            .shares
+            .get(&payload.subject.share_id)?
+            .ok_or_else(revoked)?;
+        if !self.is_editor(&share.by)? {
+            return Err(revoked());
+        }
+        let Some(file) = self.files.get(&share.file)? else {
+            return Err(revoked());
+        };
+        app::stream(&[app::StreamPart { file, range: None }])
     }
 
     /// The bytes of the document's file `id` (a layer's `blobId` or
