@@ -1942,6 +1942,65 @@ fn a_new_answer_replaces_only_the_items_nobody_touched_once_it_lands() {
     );
 }
 
+/// An untouched item on bob's meeting, and whether it is still there.
+fn bobs_item(t: &mut TestApp) -> (String, String) {
+    let id = start(t, "bob", "Sync");
+    append(t, "bob", &id, vec![seg(0, "you", LATE_COMMITMENT)]);
+    let item = call(
+        t,
+        "bob",
+        "addAction",
+        json!({ "meetingId": id, "text": "Book the room", "assignee": "" }),
+    )
+    .as_str()
+    .unwrap()
+    .to_owned();
+    (id, item)
+}
+
+fn has_item(t: &mut TestApp, id: &str, item: &str) -> bool {
+    view(t, "bob", "listActions", json!({ "meetingId": id }))
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|a| a["id"] == item)
+}
+
+#[test]
+fn an_answer_asked_for_by_someone_who_may_not_edit_the_meeting_replaces_nothing() {
+    let mut t = app();
+    let ai = common::FakeInference::install(&mut t);
+    let (id, item) = bobs_item(&mut t);
+    call(
+        &mut t,
+        "cy",
+        "aiSummary",
+        json!({ "job": { "meetingId": id, "model": MODEL, "text": "forged", "replace": [item] } }),
+    );
+    settle(&mut t, &ai, notes_model);
+    assert!(has_item(&mut t, &id, &item));
+}
+
+#[test]
+fn an_answer_replaces_at_most_a_meetings_worth_of_items() {
+    let mut t = app();
+    let ai = common::FakeInference::install(&mut t);
+    let (id, item) = bobs_item(&mut t);
+    let mut replace: Vec<String> = (0..500).map(|n| format!("missing-{n}")).collect();
+    replace.push(item.clone());
+    call(
+        &mut t,
+        "bob",
+        "aiSummary",
+        json!({ "job": { "meetingId": id, "model": MODEL, "text": "x", "replace": replace } }),
+    );
+    settle(&mut t, &ai, notes_model);
+    assert!(
+        has_item(&mut t, &id, &item),
+        "the ids past the cap are ignored"
+    );
+}
+
 #[test]
 fn the_request_over_the_notes_waits_for_every_chunk_in_any_order() {
     let mut t = app();

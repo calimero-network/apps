@@ -1878,6 +1878,11 @@ fn ai_code_of_reason(reason: &str) -> String {
     }
 }
 
+/// Whether `account` recorded the meeting or owns the instance.
+fn may_edit(row: &MeetingRow, account: &str) -> bool {
+    row.recorder == account || env::app_owner() == account
+}
+
 /// The calling account. API keys act for their account; nobody else writes.
 fn me() -> app::Result<String> {
     match env::caller() {
@@ -2513,7 +2518,7 @@ impl Sylence {
     pub fn delete_meeting(&mut self, meeting_id: String) -> app::Result<DeleteResult> {
         let caller = me()?;
         if let Some(row) = self.meetings.get(&meeting_id)? {
-            if row.recorder != caller && env::app_owner() != caller {
+            if !may_edit(&row, &caller) {
                 return Err(forbidden(
                     "only the meeting's recorder or the workspace's owner may delete it",
                 ));
@@ -3526,7 +3531,13 @@ impl Sylence {
                 Audience::All,
             )?;
         }
-        for id in job.replace {
+        // Rechecked here: aiSummary can be started directly, not only via analyzeWithAi.
+        let replace = if may_edit(&row, &request.by) {
+            job.replace
+        } else {
+            Vec::new()
+        };
+        for id in replace.into_iter().take(MAX_ACTIONS as usize) {
             if let Some(a) = self.actions.get(&id)? {
                 if a.meeting_id == meeting_id && !a.done && a.updated_at == a.created_at {
                     self.drop_action(id, a)?;
@@ -5864,7 +5875,7 @@ impl Sylence {
     fn editors(&self, id: &str) -> app::Result<MeetingRow> {
         let caller = me()?;
         let row = self.meeting(id)?;
-        if row.recorder != caller && env::app_owner() != caller {
+        if !may_edit(&row, &caller) {
             return Err(forbidden(
                 "only the meeting's recorder or the workspace's owner may change this",
             ));
