@@ -2282,6 +2282,50 @@ fn a_whole_answer_that_lands_before_its_request_is_recorded_is_read() {
     assert!(common::ai_failures(&t, "bob").is_empty());
 }
 
+#[test]
+fn a_cloud_ai_action_that_fails_before_it_claims_its_request_leaves_nothing_behind() {
+    let mut t = app();
+    let ai = common::FakeInference::install(&mut t);
+    let id = start(&mut t, "bob", "Launch sync");
+    append(
+        &mut t,
+        "bob",
+        &id,
+        vec![seg(0, "you", "We launch on Friday")],
+    );
+    call(
+        &mut t,
+        "bob",
+        "analyzeWithAi",
+        json!({ "meetingId": id, "model": MODEL }),
+    );
+    let actions = common::stored_action_keys(&t);
+    assert_eq!(actions.len(), 2, "the summary's and one person's");
+    let failed =
+        |action: &str| json!({ "actionId": action, "method": "aiSummary", "reason": "timed out" });
+
+    // Only whoever started them hears they failed.
+    let other = t.as_("cy").call("onActionFailed", failed(&actions[0]));
+    assert_eq!(code(other), "Forbidden");
+    assert!(common::stored_has(&t, "aiSummary"));
+
+    // The node reports both failed before they ran.
+    for action in &actions {
+        call(&mut t, "bob", "onActionFailed", failed(action));
+    }
+    assert!(common::stored_action_keys(&t).is_empty());
+    assert!(!common::stored_has(&t, "aiSummary") && !common::stored_has(&t, "aiPerson"));
+
+    // A late run of either is refused before anything is sent.
+    let late = t.run_started_actions();
+    assert_eq!(late.len(), 2);
+    for result in late {
+        let failure = format!("{:?}", result.expect_err("its request is gone"));
+        assert!(failure.contains("only analyzeWithAi"), "{failure}");
+    }
+    assert!(ai.requests().is_empty());
+}
+
 /// "OggS" and a little more, as base64url: a piece's bytes.
 const PIECE: &str = "T2dnUwACAAAAAAAAAAA";
 

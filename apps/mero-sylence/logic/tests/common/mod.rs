@@ -399,6 +399,19 @@ pub fn stored_has(t: &TestApp, needle: &str) -> bool {
         .any(|v| v.windows(needle.len()).any(|w| w == needle.as_bytes()))
 }
 
+/// The action keys (`a.` and 32 hex characters) stored in any key or value.
+pub fn stored_action_keys(t: &TestApp) -> Vec<String> {
+    let state = t.export_state();
+    let mut keys: Vec<String> = state
+        .windows(34)
+        .filter(|w| w.starts_with(b"a.") && w[2..].iter().all(u8::is_ascii_hexdigit))
+        .map(|w| String::from_utf8_lossy(w).into_owned())
+        .collect();
+    keys.sort();
+    keys.dedup();
+    keys
+}
+
 /// The stored values, from `export_state`'s CBOR map of byte strings.
 pub fn stored_values(t: &TestApp) -> Vec<Vec<u8>> {
     fn head(b: &[u8], i: &mut usize) -> (u8, usize) {
