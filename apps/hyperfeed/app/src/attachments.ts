@@ -1,3 +1,4 @@
+import { shrinkImage } from "@calimero-apps/image-shrink";
 import type { Attachment } from "./hyperfeedTypes";
 
 /**
@@ -24,6 +25,12 @@ export function refuseImage(file: { name: string; type: string; size: number }, 
   if (file.size === 0) return `${name} is empty.`;
   if (file.size > MAX_IMAGE_BYTES) return `${name} is ${megabytes(file.size)}; the limit is 10 MB.`;
   return null;
+}
+
+/** The picked image shrunk before upload, so the size limit judges what is stored. */
+export async function prepareImage(file: File): Promise<File> {
+  const shrunk = await shrinkImage(file);
+  return shrunk === file ? file : new File([shrunk], file.name, { type: shrunk.type });
 }
 
 /** Upload one picked image and describe it for `say_with`. */

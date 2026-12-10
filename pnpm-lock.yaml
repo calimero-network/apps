@@ -329,6 +329,9 @@ importers:
       '@calimero-apps/glass':
         specifier: workspace:*
         version: link:../../../packages/glass
+      '@calimero-apps/image-shrink':
+        specifier: workspace:*
+        version: link:../../../packages/image-shrink
       '@calimero-apps/install':
         specifier: workspace:*
         version: link:../../../packages/install
