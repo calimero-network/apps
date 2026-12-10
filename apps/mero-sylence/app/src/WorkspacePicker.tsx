@@ -8,6 +8,7 @@ import { canDeleteWorkspace, deleteWorkspace, deleteWorkspaceOrg, roleName } fro
 import { avatarHue } from "./lib/people";
 import { DeleteWorkspaceDialog } from "./DeleteWorkspaceDialog";
 import { ErrorToast } from "./ErrorToast";
+import { LoadError } from "./LoadError";
 import { record, describeError as devError } from "./lib/devlog";
 import { forgetWorkspaceRecordings } from "./useRecording";
 import type { ActiveWorkspace } from "./lib/workspaceStore";
@@ -25,6 +26,9 @@ const CREATE_LABELS = {
   selfLabel: "Your name, as your team sees it",
   selfPlaceholder: "e.g. Alex",
 };
+
+/** Each account's last workspace list read here, shown while a later read fails. */
+const lastLists = new Map<string, WorkspaceRow[]>();
 
 function shortId(id: string) {
   return id.length > 16 ? `${id.slice(0, 8)}…${id.slice(-6)}` : id;
@@ -177,8 +181,8 @@ export function WorkspacePicker({
   const { client, accountId, source, passkey, after } = useSignedIn();
   const { source: release, pending: releasePending } = useResolvedSource(client, accountId, source);
   const [orgs, setOrgs] = useState<OrgRow[] | null>(null);
-  const [workspaces, setWorkspaces] = useState<WorkspaceRow[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [workspaces, setWorkspaces] = useState<WorkspaceRow[] | null>(() => lastLists.get(accountId) ?? null);
+  const [error, setError] = useState<unknown>(null);
   /** Why the last workspace creation failed: kept until dismissed, not cleared by the list reload. */
   const [createError, setCreateError] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
@@ -199,14 +203,15 @@ export function WorkspacePicker({
         if (!live) return;
         setOrgs(o);
         setWorkspaces(w);
+        lastLists.set(accountId, w);
         setError(null);
       })
-      .catch((e: unknown) => live && setError(describeError(e)))
+      .catch((e: unknown) => live && setError(e))
       .finally(after);
     return () => {
       live = false;
     };
-  }, [client, source, after, tick]);
+  }, [client, source, after, accountId, tick]);
 
   /** The new organization and its name come from the shared dialog, which the node approved. */
   async function created({ orgId, name: title, selfName }: { orgId: string; name: string; selfName: string }) {
@@ -299,6 +304,7 @@ export function WorkspacePicker({
         </div>
       )}
       {!createOnly && workspaces === null && !error && <p className="empty">Loading workspaces…</p>}
+      {!createOnly && error !== null && <LoadError stale={workspaces !== null} error={error} onRetry={() => setTick((t) => t + 1)} />}
       {!createOnly && workspaces && workspaces.length > 0 && (
         <ul className="ws-grid">
           {workspaces.map((w) => (
@@ -318,7 +324,7 @@ export function WorkspacePicker({
         </ul>
       )}
 
-      <h2 className="section-title">{workspaces && workspaces.length > 0 && !createOnly ? "Or get another one" : "Get started"}</h2>
+      <h2 className="section-title">{!createOnly && (workspaces?.length || error !== null) ? "Or get another one" : "Get started"}</h2>
       <div className={createOnly ? "start-layout solo" : "start-layout"}>
       <div className="start-grid">
         <section className="start-card">
@@ -366,7 +372,6 @@ export function WorkspacePicker({
       )}
       </div>
 
-      {error && <pre className="err">{error}</pre>}
       <ErrorToast title="The workspace wasn't created" message={createError} onDismiss={() => setCreateError(null)} />
 
       <DeleteWorkspaceDialog

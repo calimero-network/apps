@@ -6,6 +6,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkspaceDeletion } from "./lib/manage";
+import { UnavailableError } from "@calimero-network/mero-js";
 import { createWorkspaceInNewOrg } from "./lib/orgs";
 
 vi.mock("@calimero-network/mero-react", () => ({
@@ -23,18 +24,25 @@ vi.mock("@calimero-apps/passkey", async (orig) => ({
   useResolvedSource: () => ({ source: null, pending: false }),
 }));
 vi.mock("./sessionContext", () => ({
-  useSignedIn: () => ({ client: CLIENT, source: { package: "com.calimero.sylence" }, accountId: "acc", passkey: () => ({}), after: () => undefined }),
+  useSignedIn: () => ({ client: CLIENT, source: SOURCE, accountId: account.id, passkey: () => ({}), after: AFTER }),
 }));
 const CLIENT = { session: {} };
+// Stable across renders, as the session context's are: new ones would read the list again.
+const SOURCE = { package: "com.calimero.sylence" };
+const AFTER = () => undefined;
+/** The signed-in account: one this browser has not listed workspaces for yet has no list to fall back on. */
+const account = { id: "acc" };
 vi.mock("./lib/orgs", () => ({
   createWorkspaceInNewOrg: vi.fn(),
   inviteUrl: () => null,
   listOrgs: async () => [{ orgId: "o1", name: "Product team", role: "owner" }],
-  listWorkspaces: async () => [
-    { appId: "a1", name: "Standup", org: "o1", owner: "acc" },
-    { appId: "a2", name: "Sales", org: "o2", owner: "acc" },
-  ],
+  listWorkspaces: () => listWorkspaces(),
 }));
+const WORKSPACES = [
+  { appId: "a1", name: "Standup", org: "o1", owner: "acc" },
+  { appId: "a2", name: "Sales", org: "o2", owner: "acc" },
+];
+const listWorkspaces = vi.fn(async () => WORKSPACES);
 const deletion = { plan: null as WorkspaceDeletion | null, homeUrl: null as string | null, error: null as string | null };
 const asked: unknown[] = [];
 vi.mock("./useWorkspaceDeletion", () => ({
@@ -56,6 +64,9 @@ vi.mock("./useRecording", () => ({ forgetWorkspaceRecordings: vi.fn(async () => 
 import { WorkspacePicker } from "./WorkspacePicker";
 
 beforeEach(() => {
+  account.id = "acc";
+  listWorkspaces.mockReset();
+  listWorkspaces.mockImplementation(async () => WORKSPACES);
   Object.assign(deletion, { plan: null, homeUrl: null, error: null });
   asked.length = 0;
   deleteWorkspace.mockClear();
@@ -133,5 +144,28 @@ describe("creating a workspace fails", () => {
     expect(screen.getByTestId("error-toast")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
     expect(screen.queryByTestId("error-toast")).toBeNull();
+  });
+});
+
+describe("the workspace list fails to load", () => {
+  it("says so with a retry, and does not greet a returning user as new", async () => {
+    account.id = "acc-new";
+    listWorkspaces.mockRejectedValueOnce(new UnavailableError("NETWORK", "the node could not be reached: fetch failed"));
+    render(<WorkspacePicker onOpen={() => {}} />);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/can't reach Sylence/i);
+    expect(screen.queryByText("Get started")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Standup")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("keeps showing the list it read last time", async () => {
+    const first = render(<WorkspacePicker onOpen={() => {}} />);
+    expect(await screen.findByText("Sales")).toBeTruthy();
+    first.unmount();
+    listWorkspaces.mockRejectedValueOnce(new UnavailableError("NETWORK", "down"));
+    render(<WorkspacePicker onOpen={() => {}} />);
+    expect((await screen.findByRole("status")).textContent).toMatch(/couldn't refresh/i);
+    expect(screen.getByText("Sales")).toBeTruthy();
   });
 });
