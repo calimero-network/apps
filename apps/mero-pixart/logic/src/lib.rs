@@ -51,8 +51,7 @@ pub const KEEP_STATES: usize = 20;
 const SWEEP_BATCH: u32 = 100;
 /// How long a file must stay unnamed before a sweep drops it.
 const RELEASE_GRACE_MS: u64 = 86_400_000; // 24 hours
-/// Marks a mask among a layer's retained states; content states are bare ids.
-const MASK_STATE: &str = "m:";
+const CONTENT_STATE: &str = "c:"; // tags a content state; masks and states from before tagging are bare
 
 pub const ROLE_ADMIN: &str = "admin";
 pub const ROLE_EDITOR: &str = "editor";
@@ -269,9 +268,17 @@ fn caller() -> app::Result<String> {
     }
 }
 
-/// The file a retained state names, without its mask tag.
+/// The file a retained state names, without its tag.
 fn state_file(state: &str) -> &str {
-    state.strip_prefix(MASK_STATE).unwrap_or(state)
+    state.strip_prefix(CONTENT_STATE).unwrap_or(state)
+}
+
+/// The content states undo may restore; a bare entry may be a mask, so it is never offered.
+fn content_states(states: Vec<String>) -> Vec<String> {
+    states
+        .into_iter()
+        .filter_map(|s| s.strip_prefix(CONTENT_STATE).map(str::to_owned))
+        .collect()
 }
 
 /// A blob id as the node writes it: `hex(SHA-256)`, 64 lowercase hex digits.
@@ -465,7 +472,7 @@ impl PixArt {
     /// frees files from before retention began.
     fn retire(&mut self, layer: &str, old: Option<String>, mask: bool) -> app::Result<()> {
         let mut ids = self.history.get(&layer.to_owned())?.unwrap_or_default();
-        let tag = if mask { MASK_STATE } else { "" };
+        let tag = if mask { "" } else { CONTENT_STATE };
         ids.extend(old.filter(|o| !o.is_empty()).map(|o| format!("{tag}{o}")));
         let out = ids.len().saturating_sub(KEEP_STATES);
         let dropped: Vec<String> = ids
@@ -1087,15 +1094,11 @@ impl PixArt {
 
     /// The files of a layer's earlier content states, oldest first, at most
     /// `KEEP_STATES`; the layer's current file is not among them. `updateLayerContent`
-    /// takes one back as the current state. Masks are left out.
+    /// takes one back as the current state. Masks and untagged older states are left out.
     #[app::view]
     pub fn get_history(&self, id: String) -> app::Result<Vec<String>> {
         let _ = caller()?;
-        let states = self.history.get(&id)?.unwrap_or_default();
-        Ok(states
-            .into_iter()
-            .filter(|s| !s.starts_with(MASK_STATE))
-            .collect())
+        Ok(content_states(self.history.get(&id)?.unwrap_or_default()))
     }
 
     /// Every layer, bottom to top (`layerIndex`, then id). At most
@@ -1250,4 +1253,16 @@ fn clean_username(username: String) -> app::Result<String> {
         )));
     }
     Ok(username)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_tagged_content_states_are_offered() {
+        let content = "a".repeat(64);
+        let states = vec!["b".repeat(64), format!("{CONTENT_STATE}{content}")];
+        assert_eq!(content_states(states), vec![content]);
+    }
 }

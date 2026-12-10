@@ -4467,7 +4467,7 @@
           "kind": "view",
           "public": false
         },
-        "x-calimero-publisher-description": "The files of a layer's earlier content states, oldest first, at most\n`KEEP_STATES`; the layer's current file is not among them. `updateLayerContent`\ntakes one back as the current state. Masks are left out."
+        "x-calimero-publisher-description": "The files of a layer's earlier content states, oldest first, at most\n`KEEP_STATES`; the layer's current file is not among them. `updateLayerContent`\ntakes one back as the current state. Masks and untagged older states are left out."
       }
     },
     "/apps/{app}/methods/getLayer": {
