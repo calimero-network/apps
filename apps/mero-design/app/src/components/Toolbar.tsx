@@ -6,6 +6,7 @@ import { useShallow } from "zustand/react/shallow";
 import { useCanvasStore, type Background } from "../store/canvasStore";
 import { fileToDataUrl } from "../utils/export";
 import { getImageDimensions } from "../utils/image";
+import { getKeepOriginal, setKeepOriginal } from "../utils/boardImage";
 import { useOptionalShell } from "./shell/shellContext";
 import { initialsOf } from "../utils/artwork";
 import styles from "./Toolbar.module.css";
@@ -238,6 +239,7 @@ export default function Toolbar({
   const optionsRef = useRef<HTMLDivElement>(null);
   const [membersOpen, setMembersOpen] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
+  const [keepOriginal, setKeepOriginalState] = useState(getKeepOriginal);
   const [pendingImport, setPendingImport] = useState<{ name: string; snapshot: ProjectSnapshot } | null>(null);
   const { showToast } = useToast();
   const reportFailure = createMutationReporter((m) => showToast(m, "error"));
@@ -431,6 +433,18 @@ export default function Toolbar({
                 />
               ))}
             </div>
+            <div className={styles.optionsDivider} />
+            <p className={styles.optionsGroupLabel}>Images</p>
+            <button
+              className={styles.optionsItem}
+              role="menuitemcheckbox"
+              aria-checked={keepOriginal}
+              onClick={() => { setKeepOriginal(!keepOriginal); setKeepOriginalState(!keepOriginal); }}
+              data-testid="keep-original-images"
+            >
+              Keep original quality
+              <span className={styles.optionsHint}>{keepOriginal ? "On: uploads the file as picked" : "Off: shrunk before upload"}</span>
+            </button>
             <div className={styles.optionsDivider} />
             <p className={styles.optionsGroupLabel}>Export</p>
             <button className={styles.optionsItem} onClick={() => { onExportPng(); setOptionsOpen(false); }} data-testid="export-png">Export PNG</button>

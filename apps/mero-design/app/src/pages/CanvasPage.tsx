@@ -23,6 +23,7 @@ import PresentationView from "../components/PresentationView";
 import { listScreens, screenForSelection } from "../utils/screens";
 import { loadStarter, type StarterId } from "../starter/starters";
 import { exportProject, importProject, validateSnapshot, type ProjectSnapshot } from "../utils/projectFile";
+import { boardImageBytes } from "../utils/boardImage";
 import { savedMessage } from "../utils/saveFile";
 import { accessLost, extractErrorMessage } from "../utils/errorMessage";
 import { useToast } from "../contexts/ToastContext";
@@ -528,7 +529,7 @@ export default function CanvasPage() {
     // Upload the image as a blob of this board, so every member can read it.
     let blobId = "";
     try {
-      const buf = await file.arrayBuffer();
+      const buf = await (await boardImageBytes(file)).arrayBuffer();
       const result = await uploadBlob(buf, projectId);
       blobId = result?.blobId ?? "";
     } catch (err) {
