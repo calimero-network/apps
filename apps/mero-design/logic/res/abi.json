@@ -765,6 +765,8 @@
       "members": "unorderedMap",
       "name": "cell",
       "owner": "cell",
+      "releaseFrom": "cell",
+      "releasing": "unorderedMap",
       "replies": "unorderedMap"
     },
     "search": {
@@ -779,6 +781,8 @@
       "members": [],
       "name": [],
       "owner": [],
+      "releaseFrom": [],
+      "releasing": [],
       "replies": []
     },
     "version": 1

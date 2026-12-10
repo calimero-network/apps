@@ -1527,3 +1527,218 @@ fn an_image_is_sent_as_a_call_body_and_streams_back() {
         "NotFound"
     );
 }
+
+fn add_image(t: &mut TestApp, bytes: &[u8]) -> String {
+    let png = [b"\x89PNG\r\n\x1a\n".as_slice(), bytes].concat();
+    s(&t.as_("owner")
+        .call_with_body("addImage", json!({}), &png)
+        .expect("stored"))
+}
+
+fn image_block(t: &mut TestApp, doc: &str, image: &str) -> String {
+    let b = block(t, doc, None, "image");
+    set_url(t, doc, &b, Some(format!("blob:{image}")));
+    b
+}
+
+fn set_url(t: &mut TestApp, doc: &str, block: &str, url: Option<String>) {
+    call(
+        t,
+        "owner",
+        "setAttr",
+        json!({ "doc": doc, "block": block, "key": "url", "value": url }),
+    );
+}
+
+/// The grace an unused image keeps, matching `RELEASE_GRACE_MS`.
+const GRACE: u64 = 24 * 60 * 60 * 1000;
+
+/// Runs a sweep by uploading some bytes no test looks at.
+fn sweep(t: &mut TestApp) {
+    add_image(t, b"sweep trigger");
+}
+
+fn age_and_sweep(t: &mut TestApp) {
+    t.advance(GRACE);
+    sweep(t);
+}
+
+#[test]
+fn deleting_the_only_document_using_an_image_releases_it_after_the_grace() {
+    let mut t = app();
+    let d = doc(&mut t, "owner", "a");
+    let img = add_image(&mut t, &[1; 50]);
+    image_block(&mut t, &d, &img);
+    call(&mut t, "owner", "deleteDoc", json!({ "id": d }));
+    assert_eq!(t.blob_refs(&img), 1);
+    age_and_sweep(&mut t);
+    assert_eq!(t.blob_refs(&img), 0);
+}
+
+#[test]
+fn the_grace_boundary_is_exact() {
+    let mut t = app();
+    let d = doc(&mut t, "owner", "a");
+    let img = add_image(&mut t, &[1; 50]);
+    image_block(&mut t, &d, &img);
+    call(&mut t, "owner", "deleteDoc", json!({ "id": d }));
+    t.advance(GRACE - 1);
+    sweep(&mut t);
+    assert_eq!(t.blob_refs(&img), 1);
+    t.advance(1);
+    sweep(&mut t);
+    assert_eq!(t.blob_refs(&img), 0);
+}
+
+#[test]
+fn an_image_two_documents_use_survives_until_the_last_is_deleted() {
+    let mut t = app();
+    let (d1, d2) = (doc(&mut t, "owner", "a"), doc(&mut t, "owner", "b"));
+    let img = add_image(&mut t, &[2; 50]);
+    image_block(&mut t, &d1, &img);
+    image_block(&mut t, &d2, &img);
+    call(&mut t, "owner", "deleteDoc", json!({ "id": d1 }));
+    age_and_sweep(&mut t);
+    assert_eq!(t.blob_refs(&img), 1);
+    call(&mut t, "owner", "deleteDoc", json!({ "id": d2 }));
+    age_and_sweep(&mut t);
+    assert_eq!(t.blob_refs(&img), 0);
+}
+
+#[test]
+fn deleted_and_archived_blocks_keep_their_image_for_undo() {
+    let mut t = app();
+    let d = doc(&mut t, "owner", "a");
+    let img = add_image(&mut t, &[3; 50]);
+    let b = image_block(&mut t, &d, &img);
+    call(&mut t, "owner", "archiveDoc", json!({ "id": d }));
+    call(
+        &mut t,
+        "owner",
+        "deleteBlock",
+        json!({ "doc": d, "block": b }),
+    );
+    age_and_sweep(&mut t);
+    assert_eq!(t.blob_refs(&img), 1);
+    call(
+        &mut t,
+        "owner",
+        "moveBlock",
+        json!({ "doc": d, "block": b, "after": null }),
+    );
+    view(&mut t, "bob", "image", json!({ "id": img }));
+}
+
+#[test]
+fn replacing_an_image_url_then_undoing_keeps_the_image() {
+    let mut t = app();
+    let d = doc(&mut t, "owner", "a");
+    let (old, new) = (add_image(&mut t, &[4; 50]), add_image(&mut t, &[5; 50]));
+    let b = image_block(&mut t, &d, &old);
+    set_url(&mut t, &d, &b, Some(format!("blob:{new}")));
+    t.advance(GRACE / 2);
+    set_url(&mut t, &d, &b, Some(format!("blob:{old}")));
+    age_and_sweep(&mut t);
+    assert_eq!(t.blob_refs(&old), 1);
+    view(&mut t, "bob", "image", json!({ "id": old }));
+}
+
+#[test]
+fn a_candidate_that_regained_a_use_is_not_dropped() {
+    let mut t = app();
+    let d = doc(&mut t, "owner", "a");
+    let (old, new) = (add_image(&mut t, &[4; 50]), add_image(&mut t, &[5; 50]));
+    let b1 = image_block(&mut t, &d, &old);
+    let b2 = image_block(&mut t, &d, &old);
+    set_url(&mut t, &d, &b1, Some(format!("blob:{new}")));
+    set_url(&mut t, &d, &b2, None);
+    set_url(&mut t, &d, &b1, Some(format!("blob:{old}")));
+    age_and_sweep(&mut t);
+    assert_eq!(t.blob_refs(&old), 1);
+    assert_eq!(t.blob_refs(&new), 0);
+}
+
+#[test]
+fn text_starting_with_blob_is_plain_text_never_refused_or_counted() {
+    let mut t = app();
+    let d = doc(&mut t, "owner", "a");
+    let b = block(&mut t, &d, None, "image");
+    for (key, value) in [
+        ("caption", "blob: sunset"),
+        ("name", "blob:notes.txt"),
+        ("caption", "blob:"),
+    ] {
+        call(
+            &mut t,
+            "owner",
+            "setAttr",
+            json!({ "doc": d, "block": b, "key": key, "value": value }),
+        );
+    }
+    let img = add_image(&mut t, &[3; 50]);
+    let used = image_block(&mut t, &d, &img);
+    call(
+        &mut t,
+        "owner",
+        "setAttr",
+        json!({ "doc": d, "block": b, "key": "caption", "value": format!("blob:{img}") }),
+    );
+    set_url(&mut t, &d, &used, None);
+    age_and_sweep(&mut t);
+    assert_eq!(t.blob_refs(&img), 0);
+}
+
+#[test]
+fn a_url_naming_an_unheld_file_is_stored_as_a_reference() {
+    let mut t = app();
+    let d = doc(&mut t, "owner", "a");
+    let b = block(&mut t, &d, None, "image");
+    set_url(&mut t, &d, &b, Some(format!("blob:{}", "a".repeat(64))));
+    set_url(&mut t, &d, &b, Some(format!("blob:{}", "A".repeat(64))));
+}
+
+#[test]
+fn an_upload_racing_the_last_removal_never_leaves_a_dangling_id() {
+    let mut t = app();
+    let d = doc(&mut t, "owner", "a");
+    let img = add_image(&mut t, &[6; 50]);
+    image_block(&mut t, &d, &img);
+    // Bob uploads the same bytes (same id), then the last user goes, then bob attaches.
+    assert_eq!(
+        s(&{
+            let png = [b"\x89PNG\r\n\x1a\n".as_slice(), &[6; 50]].concat();
+            t.as_("bob")
+                .call_with_body("addImage", json!({}), &png)
+                .unwrap()
+        }),
+        img
+    );
+    call(&mut t, "owner", "deleteDoc", json!({ "id": d }));
+    let d2 = doc(&mut t, "bob", "b");
+    let b = block(&mut t, &d2, None, "image");
+    set_url(&mut t, &d2, &b, Some(format!("blob:{img}")));
+    age_and_sweep(&mut t);
+    assert_eq!(t.blob_refs(&img), 1);
+    view(&mut t, "cy", "image", json!({ "id": img }));
+}
+
+#[test]
+fn a_sweep_examines_a_bounded_batch_per_call() {
+    let mut t = app();
+    let d = doc(&mut t, "owner", "a");
+    let ids: Vec<String> = (0..250u32)
+        .map(|n| add_image(&mut t, &[&[7u8; 40][..], &n.to_be_bytes()].concat()))
+        .collect();
+    for id in &ids {
+        image_block(&mut t, &d, id);
+    }
+    call(&mut t, "owner", "deleteDoc", json!({ "id": d }));
+    t.advance(GRACE);
+    let held = |t: &TestApp| ids.iter().filter(|i| t.blob_refs(i) > 0).count();
+    assert_eq!(held(&t), 250);
+    sweep(&mut t);
+    assert_eq!(held(&t), 150);
+    sweep(&mut t);
+    sweep(&mut t);
+    assert_eq!(held(&t), 0);
+}
