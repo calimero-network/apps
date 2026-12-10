@@ -208,7 +208,7 @@ checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 [[package]]
 name = "calimero-app-abi"
 version = "0.0.0"
-source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.43#6343da27506ebf9fa1deb39dd3c299eb7cd6348d"
+source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.45#30986e22ed1d7e03f7bd22bdde1fdfde7e50ec93"
 dependencies = [
  "calimero-bundle",
  "eyre",
@@ -221,7 +221,7 @@ dependencies = [
 [[package]]
 name = "calimero-app-build"
 version = "0.0.0"
-source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.43#6343da27506ebf9fa1deb39dd3c299eb7cd6348d"
+source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.45#30986e22ed1d7e03f7bd22bdde1fdfde7e50ec93"
 dependencies = [
  "calimero-app-abi",
  "calimero-bundle",
@@ -235,7 +235,7 @@ dependencies = [
 [[package]]
 name = "calimero-app-engine-wasmtime"
 version = "0.0.0"
-source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.43#6343da27506ebf9fa1deb39dd3c299eb7cd6348d"
+source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.45#30986e22ed1d7e03f7bd22bdde1fdfde7e50ec93"
 dependencies = [
  "async-trait",
  "bytes",
@@ -259,7 +259,7 @@ dependencies = [
 [[package]]
 name = "calimero-app-host"
 version = "0.0.0"
-source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.43#6343da27506ebf9fa1deb39dd3c299eb7cd6348d"
+source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.45#30986e22ed1d7e03f7bd22bdde1fdfde7e50ec93"
 dependencies = [
  "calimero-app-wit",
  "calimero-cbor",
@@ -267,6 +267,7 @@ dependencies = [
  "rand 0.10.4",
  "rand_chacha 0.10.0",
  "ring",
+ "semver",
  "serde_json",
  "sha2 0.11.3",
  "thiserror",
@@ -275,12 +276,12 @@ dependencies = [
 [[package]]
 name = "calimero-app-wit"
 version = "0.0.0"
-source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.43#6343da27506ebf9fa1deb39dd3c299eb7cd6348d"
+source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.45#30986e22ed1d7e03f7bd22bdde1fdfde7e50ec93"
 
 [[package]]
 name = "calimero-bundle"
 version = "0.0.0"
-source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.43#6343da27506ebf9fa1deb39dd3c299eb7cd6348d"
+source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.45#30986e22ed1d7e03f7bd22bdde1fdfde7e50ec93"
 dependencies = [
  "base64",
  "bs58",
@@ -302,7 +303,7 @@ dependencies = [
 [[package]]
 name = "calimero-cbor"
 version = "0.0.0"
-source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.43#6343da27506ebf9fa1deb39dd3c299eb7cd6348d"
+source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.45#30986e22ed1d7e03f7bd22bdde1fdfde7e50ec93"
 dependencies = [
  "serde",
  "thiserror",
@@ -311,7 +312,7 @@ dependencies = [
 [[package]]
 name = "calimero-collections"
 version = "0.0.0"
-source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.43#6343da27506ebf9fa1deb39dd3c299eb7cd6348d"
+source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.45#30986e22ed1d7e03f7bd22bdde1fdfde7e50ec93"
 dependencies = [
  "base64",
  "calimero-cbor",
@@ -323,7 +324,7 @@ dependencies = [
 [[package]]
 name = "calimero-primitives"
 version = "0.0.0"
-source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.43#6343da27506ebf9fa1deb39dd3c299eb7cd6348d"
+source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.45#30986e22ed1d7e03f7bd22bdde1fdfde7e50ec93"
 dependencies = [
  "borsh",
  "eyre",
@@ -338,7 +339,7 @@ dependencies = [
 [[package]]
 name = "calimero-sdk"
 version = "0.0.0"
-source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.43#6343da27506ebf9fa1deb39dd3c299eb7cd6348d"
+source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.45#30986e22ed1d7e03f7bd22bdde1fdfde7e50ec93"
 dependencies = [
  "base64",
  "calimero-app-engine-wasmtime",
@@ -363,7 +364,7 @@ dependencies = [
 [[package]]
 name = "calimero-sdk-macros"
 version = "0.0.0"
-source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.43#6343da27506ebf9fa1deb39dd3c299eb7cd6348d"
+source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.45#30986e22ed1d7e03f7bd22bdde1fdfde7e50ec93"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",
@@ -375,7 +376,7 @@ dependencies = [
 [[package]]
 name = "calimero-search"
 version = "0.0.0"
-source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.43#6343da27506ebf9fa1deb39dd3c299eb7cd6348d"
+source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.45#30986e22ed1d7e03f7bd22bdde1fdfde7e50ec93"
 dependencies = [
  "calimero-cbor",
  "calimero-primitives",
