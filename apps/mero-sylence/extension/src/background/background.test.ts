@@ -18,7 +18,7 @@ interface Meeting {
   model: string;
   ended: boolean;
   durationMs: number;
-  segments: Map<number, QueuedSegment>;
+  segments: Map<number, QueuedSegment & { edited?: boolean }>;
   summary?: string;
 }
 
@@ -151,6 +151,7 @@ class FakeNode {
       },
       dropSegments: async (a: { meetingId: string; fromSeq: number; beforeSeq: number }) => {
         this.dropCalls.push([a.fromSeq, a.beforeSeq]);
+        this.check("dropSegments");
         const m = this.meetings.get(a.meetingId)!;
         let removed = 0;
         for (const seq of [...m.segments.keys()]) {
@@ -1359,6 +1360,44 @@ describe("service worker: the transcript redone after the call", () => {
     expect(node.texts("m1")).toEqual(["one live line", "two live lines"]);
     expect(node.dropCalls).toEqual([[2, 0xffffffff]]);
     expect(status().improved).toEqual({ done: false, why: "The improved transcript couldn't be saved." });
+  });
+
+  const improvedLines = (c: OffscreenCommand) =>
+    c.type === "improve"
+      ? ({
+          type: "improved",
+          startedAt: 0,
+          lines: [
+            { speaker: "others", startMs: 0, endMs: 2_000, text: "Eve, can you send the deck by Friday?" },
+            { speaker: "you", startMs: 2_500, endMs: 4_000, text: "Sure, I will." },
+          ],
+        } as Event)
+      : null;
+
+  it("keeps both transcripts when dropping the live one fails, and drops it on a later try", async () => {
+    redo(improvedLines);
+    node.broken.set("dropSegments", () => new Error("503 Service Unavailable"));
+    await record(["Anna can you sand the deck", "sure"], true);
+    expect(node.texts("m1")).toEqual(["Anna can you sand the deck", "sure", "Eve, can you send the deck by Friday?", "Sure, I will."]);
+    // Never rolled back: the improved lines are all there.
+    expect(node.dropCalls.every(([from]) => from === 0)).toBe(true);
+    expect(status().improved).toMatchObject({ done: false, why: expect.stringMatching(/will finish/) });
+    expect(unsaved().m1).toMatchObject({ improve: { base: 2, keep: "improved" } });
+    node.broken.delete("dropSegments");
+    await ringAlarm();
+    expect(node.texts("m1")).toEqual(["Eve, can you send the deck by Friday?", "Sure, I will."]);
+    expect(unsaved()).toEqual({});
+  });
+
+  it("keeps the live transcript when it was edited on the page during the second pass", async () => {
+    redo((c) => {
+      if (c.type === "improve") node.meetings.get("m1")!.segments.get(1)!.edited = true;
+      return improvedLines(c);
+    });
+    await record(["Anna can you sand the deck", "sure"]);
+    expect(node.texts("m1")).toEqual(["Anna can you sand the deck", "sure"]);
+    expect(node.dropCalls).toEqual([[2, 0xffffffff]]);
+    expect(status().improved).toMatchObject({ done: false, why: expect.stringMatching(/edited on the page/) });
   });
 
   it("does not try without WebGPU, or when turned off", async () => {

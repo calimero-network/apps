@@ -166,6 +166,11 @@ export interface Unsaved {
   /** When it is tried again (ms since the epoch); 0 while a try runs. */
   retryAt: number;
   lastError: string | null;
+  /**
+   * A second pass appended from segment `base`: drop the live lines before it
+   * (`keep: "improved"`, unless they were edited) or its own from it on.
+   */
+  improve?: { base: number; keep: "improved" | "live" } | null;
 }
 
 export const IDLE: RecorderStatus = {

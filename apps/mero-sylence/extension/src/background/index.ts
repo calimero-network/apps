@@ -44,6 +44,7 @@ import { log } from "../lib/diagnostics";
 import { resolveTier, TIERS, TIER_ORDER, type Capabilities, type TierId, canImproveAfterCall, tierBlock } from "../lib/tiers";
 import { CloudQueue, type CloudNode, type CloudState, type CloudStore } from "../lib/cloudLive";
 import { nameFor, pushChange, type SpeakerChange } from "../lib/speakers";
+import type { SegmentView } from "../generated/client";
 
 const OFFSCREEN = "offscreen.html";
 const RETRY_ALARM = "sylence-save"; // wakes the worker to try saving finished calls again
@@ -809,8 +810,8 @@ async function abandon(message: string): Promise<void> {
  * The action items said in the meeting (`lib/actionItems.ts`), added to it:
  * read back the saved transcript, skip what is already there, add the rest.
  */
-async function savedTranscript(meeting: { id: string; appId: string }): Promise<TranscriptLine[]> {
-  const lines: TranscriptLine[] = [];
+async function savedTranscript(meeting: { id: string; appId: string }): Promise<SegmentView[]> {
+  const lines: SegmentView[] = [];
   let from: number | null = 0;
   while (from !== null) {
     const fromSeq: number = from;
@@ -895,9 +896,9 @@ async function dropSegments(meeting: { id: string; appId: string }, fromSeq: num
 /**
  * The second pass (lib/improve.ts): the offscreen page transcribes the whole
  * recording again with the best model; its lines, named from the speaker
- * timeline, are appended after the live ones, then the live ones are dropped.
- * If the upload fails halfway, what was sent is dropped and the live
- * transcript stays. Returns why it did not replace the transcript, or null.
+ * timeline, are appended after the live ones, then the live ones are dropped,
+ * unless edited on the page meanwhile. If the upload fails halfway, what was
+ * sent is dropped and the live transcript stays. Returns why it did not replace the transcript, or null.
  */
 async function improveTranscript(meeting: { id: string; appId: string }, language: string, durationMs: number): Promise<string | null> {
   await setStatus((st) => ({ ...st, phase: "improving", improve: { step: "transcribe", fraction: 0 } }));
@@ -932,11 +933,41 @@ async function improveTranscript(meeting: { id: string; appId: string }, languag
     }
   } catch (e) {
     await log(`improve: upload failed (${describe(e)}); keeping the live transcript`);
-    await dropSegments(meeting, base, 0xffffffff).catch(() => undefined);
+    await endImprove(meeting, { base, keep: "live" });
     return "The improved transcript couldn't be saved.";
   }
-  await dropSegments(meeting, 0, base);
-  return null;
+  return endImprove(meeting, { base, keep: "improved" });
+}
+
+const LIVE_EDITED = "The live transcript was edited on the page during the second pass.";
+
+/** Drops one of the two transcripts a second pass leaves; the live one stays if it was edited. Returns why it stays, or null. */
+async function settleImprove(meeting: { id: string; appId: string }, step: NonNullable<Unsaved["improve"]>): Promise<string | null> {
+  const edited = step.keep === "improved" && (await savedTranscript(meeting)).some((l) => l.seq < step.base && l.edited);
+  if (step.keep === "improved" && !edited) {
+    await dropSegments(meeting, 0, step.base);
+    return null;
+  }
+  await dropSegments(meeting, step.base, 0xffffffff);
+  return edited ? LIVE_EDITED : null;
+}
+
+/** Settles a second pass now, or, when the node does not answer, keeps it to settle on a later try. */
+async function endImprove(meeting: { id: string; appId: string }, step: NonNullable<Unsaved["improve"]>): Promise<string | null> {
+  try {
+    return await settleImprove(meeting, step);
+  } catch (e) {
+    if (isPermanent(e)) throw e;
+    const accountId = (await auth())?.accountId ?? null;
+    const failures = 1;
+    const later = { failures, retryAt: Date.now() + backoff(failures, MAX_RETRY_MS), lastError: describe(e), improve: step };
+    await changeUnsaved(meeting.id, (u) =>
+      u ? { ...u, ...later } : { accountId, appId: meeting.appId, meetingId: meeting.id, title: "", durationMs: 0, end: false, audio: false, lines: 0, ...later },
+    );
+    await scheduleRetry();
+    await log(`improve: ${describe(e)}; settled later`);
+    return "The improved transcript is saved; replacing the live one will finish once the workspace answers.";
+  }
 }
 
 /**
@@ -1091,6 +1122,15 @@ async function trySave(id: string): Promise<Unsaved | null> {
         await update({ audio: false });
         await reflect(id, { audio: { kept: false, why: `The recording couldn't be saved: ${describe(e)}` } });
       }
+    }
+    if (u.improve) {
+      try {
+        await settleImprove({ id, appId: u.appId }, u.improve);
+      } catch (e) {
+        if (!isPermanent(e)) throw e;
+        await log(`improve: ${describe(e)}; both transcripts kept`);
+      }
+      await update({ improve: null });
     }
     if (failed) throw failed;
     await changeUnsaved(id, () => null);
