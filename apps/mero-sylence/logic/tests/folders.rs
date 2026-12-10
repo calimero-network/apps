@@ -645,7 +645,9 @@ fn only_the_lens_starts_a_review_or_a_comparison() {
         json!({ "job": { "folderId": f, "key": "r", "model": MODEL, "brief": brief(),
         "ids": [m], "names": ["Eve"], "overall": [90], "text": "forged" } }),
     );
-    for result in t.run_started_actions() {
+    let ran = t.run_started_actions();
+    assert_eq!(ran.len(), 2);
+    for result in ran {
         let failure = format!("{:?}", result.expect_err("not started by the lens"));
         assert!(failure.contains("only analyzeWithAi"), "{failure}");
     }
@@ -693,7 +695,9 @@ fn cloud_ai_refuses_what_it_cannot_read() {
     let ai = common::FakeInference::install(&mut t);
     ai.refuse("NoAccess", json!({}));
     call(&mut t, "bob", "reviewWithAi", args(&f));
-    for result in t.run_started_actions() {
+    let ran = t.run_started_actions();
+    assert_eq!(ran.len(), 1);
+    for result in ran {
         let failure = format!("{:?}", result.expect_err("refused"));
         assert!(failure.contains("NoAccess"), "{failure}");
     }

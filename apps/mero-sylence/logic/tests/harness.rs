@@ -1559,7 +1559,9 @@ fn private_inference_refusals_reach_the_starter_and_save_nothing() {
         "analyzeWithAi",
         json!({ "meetingId": id, "model": MODEL }),
     );
-    for result in t.run_started_actions() {
+    let ran = t.run_started_actions();
+    assert_eq!(ran.len(), 2);
+    for result in ran {
         let failure = format!("{:?}", result.expect_err("no endpoint, no request"));
         assert!(failure.contains("NotLinked"), "{failure}");
     }
@@ -1579,7 +1581,9 @@ fn private_inference_refusals_reach_the_starter_and_save_nothing() {
             "analyzeWithAi",
             json!({ "meetingId": id, "model": MODEL }),
         );
-        for result in t.run_started_actions() {
+        let ran = t.run_started_actions();
+        assert_eq!(ran.len(), 2);
+        for result in ran {
             let failure = format!("{:?}", result.expect_err("refused at Private Inference"));
             assert!(failure.contains(code), "{failure}");
         }
@@ -2116,7 +2120,9 @@ fn only_analyze_acts_for_a_chunked_request() {
         "text": "forged", "chunked": chunked } }),
     );
     ai.refuse("NoAccess", json!({}));
-    for result in t.run_started_actions() {
+    let ran = t.run_started_actions();
+    assert_eq!(ran.len(), 2);
+    for result in ran {
         let failure = format!("{:?}", result.expect_err("not started by analyzeWithAi"));
         assert!(failure.contains("only analyzeWithAi"), "{failure}");
     }
@@ -2165,7 +2171,9 @@ fn only_analyze_starts_a_meetings_cloud_ai_request() {
             "model": MODEL, "text": "forged" } }),
         );
     }
-    for result in t.run_started_actions() {
+    let ran = t.run_started_actions();
+    assert_eq!(ran.len(), 4);
+    for result in ran {
         let failure = format!("{:?}", result.expect_err("not started by analyzeWithAi"));
         assert!(failure.contains("only analyzeWithAi"), "{failure}");
     }
