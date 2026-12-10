@@ -386,21 +386,21 @@ describe("useAnalyze", () => {
     });
     expect(result.current.phase).toBe("error");
     expect(result.current.engine).toBe("cloud");
-    expect(result.current.message).toMatch(/has no key on this deployment, so nothing was sent/);
-    expect(result.current.message).toMatch(/local model still works/);
+    expect(result.current.message).toBe(explainAiFailure({ code: "not_set_up", fatal: true }));
     expect(listener).toBeNull();
   });
 });
 
 describe("Cloud AI not approved", () => {
   it("shows the refusal as a callout with a title and what to do", () => {
-    const message = `${explainAiFailure({ code: "not_approved", fatal: true })} The local model still works.`;
+    const message = explainAiFailure({ code: "not_approved", fatal: true });
     render(<PeopleCard insights={null} stats={stats} actions={[]} displayName={names} canAnalyze analyze={analyze({ phase: "error", engine: "cloud", message })} />);
     const callout = screen.getByRole("alert");
     expect(callout.className).toMatch(/callout warn/);
-    expect(within(callout).getByText("Cloud AI isn't on for this workspace yet")).toBeTruthy();
+    expect(within(callout).getByText("Use the local model for now")).toBeTruthy();
     expect(callout.textContent).toMatch(/Cloud AI isn't turned on for this workspace, so nothing was sent/);
     expect(callout.textContent).toMatch(/Calimero turns Cloud AI on for workspaces/);
+    expect(callout.textContent).toMatch(/pick Local model above/);
   });
 
   it("keeps other errors as a plain error line", () => {

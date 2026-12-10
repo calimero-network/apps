@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { Refresh } from "@calimero-network/mero-icons";
 import type { SegmentView } from "./sylenceApi";
 import type { Workspace } from "./useWorkspace";
-import { AI_MODEL, aiFailureNotice, CLOUD_AI_READY, getAnalyzeWith, setAnalyzeWith, type AnalyzeWith } from "./lib/analyzeWith";
+import { AI_MODEL, aiFailureNotice, CLOUD_AI_READY, getAnalyzeWith, PICK_LOCAL_ON_REGENERATE, setAnalyzeWith, type AnalyzeWith } from "./lib/analyzeWith";
 import { CLOUD_AI_WAIT_MS } from "./useAnalyze";
 import { billing as defaultBilling, gateCloudAiRun, meetingShape, type BillingClient } from "./lib/billing";
 import { BuyCreditsLink } from "./PlanCredits";
@@ -10,7 +9,7 @@ import { WRITERS, pickWriter } from "./ai/insightsProtocol";
 import { isModelStored } from "./lib/storedModels";
 import { writerOn, type WriterWorker } from "./lib/regenerateActions";
 import { summarizeWithCloudAi, writeSummaryWithModel } from "./lib/regenerateSummary";
-import { Callout, Icon } from "./ui";
+import { Callout, Icon, RefreshIcon } from "./ui";
 import { useModelConsent, type MissingModels } from "./useModelConsent";
 
 const defaultWorker = (): WriterWorker => new Worker(new URL("./ai/insights.worker.ts", import.meta.url), { type: "module" });
@@ -163,7 +162,7 @@ export function RegenerateSummary({
   };
 
   if (state.phase === "idle" || state.phase === "done" || state.phase === "error") {
-    const notice = state.phase === "error" ? aiFailureNotice(state.message) : null;
+    const notice = state.phase === "error" ? aiFailureNotice(state.message, PICK_LOCAL_ON_REGENERATE) : null;
     const picked = getAnalyzeWith();
     return (
       <>
@@ -179,7 +178,7 @@ export function RegenerateSummary({
           title={has ? "Write the summary again from the transcript" : `Write the summary from the transcript with ${ENGINE_NAME[picked]}`}
           data-testid="regenerate-summary"
         >
-          {has ? <Refresh size={14} aria-hidden="true" /> : <Icon name="sparkle" size={14} />} {has ? "Regenerate" : "Generate summary"}
+          {has ? <RefreshIcon /> : <Icon name="sparkle" size={14} />} {has ? "Regenerate" : "Generate summary"}
         </button>
         {state.phase === "done" && (
           <p className="regen-note dim" role="status">
@@ -270,7 +269,7 @@ export function RegenerateSummary({
           Cancel
         </button>
         <button type="button" className="btn small primary" onClick={() => void start(engine)}>
-          <Refresh size={14} aria-hidden="true" /> Replace summary
+          <RefreshIcon /> Replace summary
         </button>
       </div>
       {consent.dialog}

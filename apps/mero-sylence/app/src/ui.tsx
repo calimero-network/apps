@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { Refresh } from "@calimero-network/mero-icons";
 import { displayName, initials } from "./lib/people";
 import { useSpaceNames } from "./names";
 
@@ -165,6 +166,11 @@ const paths: Record<string, ReactNode> = {
     </>
   ),
 };
+
+/** mero-icons' Refresh at 14px, stroked like {@link Icon} (4.8 of its 48-unit box is 1.6 of 16). */
+export function RefreshIcon() {
+  return <Refresh size={14} strokeWidth={4.8} absoluteStrokeWidth aria-hidden="true" />;
+}
 
 export function Icon({ name, size = 16 }: { name: keyof typeof paths; size?: number }) {
   return (

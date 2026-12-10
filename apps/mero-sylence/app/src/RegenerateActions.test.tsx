@@ -142,7 +142,9 @@ describe("Regenerate action items", () => {
     await waitFor(() => expect(fake.sent.some((s) => s.method === "analyzeWithAi")).toBe(true));
     fake.emit({ kind: "ActionFailed", data: { actionId: "x", method: "aiSummary", reason: JSON.stringify({ code: "CloudAi", fields: { code: "awaiting_approval", fatal: true, message: "node words" } }) } });
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain("Cloud AI isn't on for this workspace yet");
+    expect(alert.textContent).toContain("Use the local model for now");
+    expect(alert.textContent).not.toMatch(/above/);
+    expect(alert.textContent).toMatch(/click Regenerate and pick Local model/);
     expect(fake.sent.map((s) => s.method)).toEqual(["analyzeWithAi"]);
   });
 });

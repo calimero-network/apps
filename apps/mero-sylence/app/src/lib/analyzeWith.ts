@@ -71,35 +71,47 @@ export function explainAiFailure(failure: AiFailure): string {
   return explainCode(failure.code);
 }
 
-/** A thrown error in words: a Cloud AI refusal by its code, any other error (offline, signed out) as it says. */
+/**
+ * A thrown error in words: a Cloud AI refusal by its code, another contract refusal
+ * (`appCode`) as a sentence of its own words, any other error (offline, signed out) as it says.
+ */
 export function explainError(e: unknown): string {
   const failure = failureOfError(e);
   if (failure !== UNKNOWN_FAILURE) return explainCode(failure.code);
-  return e instanceof Error ? e.message : String(e);
+  const message = e instanceof Error ? e.message : String(e);
+  if (typeof (e as { appCode?: unknown } | null)?.appCode !== "string" || !message) return message;
+  return `${message.charAt(0).toUpperCase()}${message.slice(1)}${/[.!?]$/.test(message) ? "" : "."}`;
 }
+
+/** Where a Regenerate button's model picker is: in the panel it opens. */
+export const PICK_LOCAL_ON_REGENERATE = "click Regenerate and pick Local model";
 
 /**
  * A title and what to do for an Analyze message the page shows as a callout
- * rather than a plain error line; `null` for any other message.
+ * rather than a plain error line; `null` for any other message. `pickLocal` says
+ * where the page's model picker is.
  */
-export function aiFailureNotice(message: string): { title: string; hint: string; buyCredits?: true } | null {
+export function aiFailureNotice(
+  message: string,
+  pickLocal = "pick Local model above",
+): { title: string; hint: string; buyCredits?: true } | null {
   if (message.startsWith(OUT_OF_CREDITS)) {
     return {
       title: "Out of Cloud AI calls",
-      hint: "Nothing was sent. Buy 10 more calls, or pick Local model above: it's free and runs on this computer.",
+      hint: `Nothing was sent. Buy 10 more calls, or ${pickLocal}: it's free and runs on this computer.`,
       buyCredits: true,
     };
   }
   if (/^No answer from Cloud AI/.test(message)) {
     return {
       title: "No answer from Cloud AI yet",
-      hint: "Meanwhile, pick Local model above to analyze on this laptop.",
+      hint: `Meanwhile, ${pickLocal} to analyze on this laptop.`,
     };
   }
   if (message.startsWith(CLOUD_AI_OFF)) {
     return {
-      title: "Cloud AI isn't on for this workspace yet",
-      hint: "Calimero turns Cloud AI on for workspaces; there is nothing to approve here. Until then, pick Local model above to analyze on this laptop.",
+      title: "Use the local model for now",
+      hint: `Calimero turns Cloud AI on for workspaces; there is nothing to approve here. Until then, ${pickLocal} to analyze on this laptop.`,
     };
   }
   return null;

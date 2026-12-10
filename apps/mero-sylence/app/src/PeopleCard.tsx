@@ -328,7 +328,7 @@ function AnalyzeControls({
           }
           role="alert"
         >
-          {analyze.message.replace(/\s*The local model still works\.$/, "")}
+          {analyze.message}
         </Callout>
       )}
       {consent.dialog}

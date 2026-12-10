@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Brief, Review, SegmentView } from "./generated/client";
 import type { Workspace } from "./useWorkspace";
-import { AI_MODEL, CLOUD_AI_READY, getAnalyzeWith, setAnalyzeWith, type AnalyzeWith } from "./lib/analyzeWith";
+import { AI_MODEL, CLOUD_AI_READY, explainError, getAnalyzeWith, setAnalyzeWith, type AnalyzeWith } from "./lib/analyzeWith";
 import { CLOUD_AI_WAIT_MS } from "./useAnalyze";
 import { EMOTION_MODEL, WRITERS, type FromInsightsWorker, type ToInsightsWorker } from "./ai/insightsProtocol";
 import { writerOn, type WriterWorker } from "./lib/regenerateActions";
@@ -201,7 +201,7 @@ export function useLens({
       } catch (e) {
         if (e instanceof LensStopped || !live()) return;
         stopWorker();
-        setState({ phase: "error", message: e instanceof Error ? e.message : String(e) });
+        setState({ phase: "error", message: explainError(e) });
       }
     },
     [billingClient, consent, createWorker, engine, folderId, model, stopWorker, waitMs, webgpu],

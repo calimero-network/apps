@@ -211,11 +211,7 @@ export function useAnalyze({
           setMessage(null);
         } else {
           setPhase("error");
-          setMessage(
-            failures.length
-              ? `${explainAiFailure(failures[0]!)} The local model still works.`
-              : NO_ANSWER_YET,
-          );
+          setMessage(failures.length ? explainAiFailure(failures[0]!) : NO_ANSWER_YET);
         }
       } catch (e) {
         if (!live()) return;

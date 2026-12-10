@@ -371,6 +371,33 @@ describe("a Cloud AI run", () => {
     expect(asked).toMatchObject({ folderId: "f1", meetingId: "aa11", candidate: "Eve", model: "z-ai/glm-5.3-flash" });
   });
 
+  it("tells a failed comparison apart from the calls, and keeps the scores' order", async () => {
+    const fake = fakeWorkspace({
+      reviewWithAi: (args) => {
+        setTimeout(() => fake.emit({ kind: "LensChanged", data: { folderId: "f1", meetingId: args.meetingId as string } } as AppEvent), 0);
+        return null;
+      },
+      lensReviews: () => [review("aa11")],
+      rankWithAi: () => {
+        setTimeout(() => fake.emit({ kind: "AiFailed", data: { method: "aiRank", reason: "x", code: "not_approved", fatal: true, meetingId: "", folderId: "f1" } } as AppEvent), 0);
+        return null;
+      },
+      saveReport: (args) => ({ ...(args.report as object), order: [], updatedBy: "bob", updatedAt: "1" }),
+    });
+    const outcome = await runLensWithCloudAi({
+      folderId: "f1",
+      brief,
+      calls: [{ item: item("aa11", "Eve"), candidate: "Eve" }],
+      reviews: [],
+      readTranscript: async () => interview,
+      act: fake.workspace.act,
+      subscribe: fake.workspace.subscribe,
+      model: "z-ai/glm-5.3-flash",
+      waitMs: 1_000,
+    });
+    expect(outcome).toEqual({ read: 1, cached: 0, failed: [], compared: true, uncompared: expect.stringMatching(/isn't turned on for this workspace/) });
+  });
+
   it("puts a refused request in words and falls back to the scores' order", async () => {
     const fake = fakeWorkspace({
       reviewWithAi: () => {

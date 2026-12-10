@@ -150,6 +150,7 @@ function LensOutcomeNote({ outcome }: { outcome: Extract<Lens["state"], { phase:
           {outcome.failed.map((f) => `${f.title || "A call"}: ${f.reason}`).join(" · ")}
         </Callout>
       )}
+      {outcome.uncompared && <Callout title="Ranked by score only">{outcome.uncompared}</Callout>}
     </div>
   );
 }

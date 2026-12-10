@@ -695,6 +695,8 @@ export interface LensOutcome {
   failed: { meetingId: string; title: string; reason: string }[];
   /** The comparison was saved. */
   compared: boolean;
+  /** Why Cloud AI didn't compare the candidates, so the scores' order stands. */
+  uncompared?: string;
 }
 
 /** What the runners need from the page. */
@@ -965,11 +967,7 @@ export async function runLensWithCloudAi(
         // No comparison from Cloud AI: the scores' order stands, with a plain reason.
         await act((x) => x.saveReport({ folderId, report: { key: reportKey(brief, now), model: "scores", best: "", reason: "", risks: [] } }));
         outcome.compared = true;
-        outcome.failed.push({
-          meetingId: "",
-          title: "Comparison",
-          reason: typeof result === "object" ? explainAiFailure(result) : "Cloud AI did not compare in time; ranked by score.",
-        });
+        outcome.uncompared = typeof result === "object" ? explainAiFailure(result) : "Cloud AI didn't compare the candidates in time.";
       }
     }
     onProgress?.({ done: of, of, step: "Done" });
