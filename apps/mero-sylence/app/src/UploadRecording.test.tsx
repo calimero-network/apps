@@ -426,6 +426,7 @@ describe("UploadRecording", () => {
       fireEvent.click(screen.getByTestId("upload-start"));
       const choice = await screen.findByTestId("upload-elsewhere");
       expect(choice.textContent).toMatch(/^This recording is already attached to "Board review" \(.*2026.*\)\./);
+      expect(screen.queryByText(/Transcribed on this laptop/)).toBeNull();
       // The transcript is done before the question: the meeting ended, its action items added.
       expect(order).toContain("endMeeting");
       expect(order).toContain("addAction");

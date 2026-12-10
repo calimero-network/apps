@@ -276,6 +276,12 @@
   gap: 6px;
 }
 
+/* Three choices do not fit one row of the dialog: stack them as the phone layout does, the main one first. */
+.upload-actions.upload-choices {
+  flex-direction: column-reverse;
+  align-items: stretch;
+}
+
 @media (max-width: 480px) {
   .upload-actions {
     flex-direction: column-reverse;

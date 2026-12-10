@@ -791,11 +791,13 @@ export function UploadRecording({
             <Icon name="x" />
           </button>
         </div>
-        <p className="empty upload-lede">
-          {cloud
-            ? "Transcribed by Cloud AI, with the voices told apart on this laptop."
-            : "Transcribed on this laptop, with the voices told apart. The models download once and stay in the browser."}
-        </p>
+        {!elsewhere && (
+          <p className="empty upload-lede">
+            {cloud
+              ? "Transcribed by Cloud AI, with the voices told apart on this laptop."
+              : "Transcribed on this laptop, with the voices told apart. The models download once and stay in the browser."}
+          </p>
+        )}
 
         {!busy && !elsewhere && (
           <>
@@ -1015,7 +1017,7 @@ export function UploadRecording({
                 ? `This recording is already attached to "${elsewhere.holder.title}" (${formatWhen(elsewhere.holder.startedAt)}).`
                 : "This recording is already attached to another meeting."}
             </p>
-            <div className="row end upload-actions">
+            <div className="row end upload-actions upload-choices">
               <button type="button" className="btn ghost" disabled={moving} onClick={() => onDone(elsewhere.meetingId)}>
                 Keep transcript only
               </button>
