@@ -161,19 +161,18 @@ export class UploadQueue {
   }
 
   /**
-   * Sends everything, waiting out backoffs, for at most `attempts` failed
-   * sends. Returns whether it all went; what did not stays saved for later.
+   * Sends everything now, backing off between its own failed sends, for at
+   * most `attempts` of them. Returns whether it all went; the rest stays saved.
    */
   async drain(attempts = 6, sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms))): Promise<boolean> {
     let failed = 0;
     while (this.state.pending.length > 0) {
-      const wait = this.state.retryAt - this.now();
-      if (wait > 0) await sleep(wait);
       const before = this.state.failures;
       await this.flush(true);
       if (this.state.failures > before) {
         failed += 1;
         if (failed >= attempts) return false;
+        await sleep(backoff(failed));
       }
     }
     return true;

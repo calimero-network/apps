@@ -8,6 +8,7 @@
  * - `storage`: settings, the session and transcript lines waiting to be saved;
  * - `sidePanel`: the live transcript beside the call;
  * - `notifications`: ask whether to stop when the recorded call seems to have ended;
+ * - `alarms`: wake the service worker to try saving a finished call again;
  * - `scripting`: on Record, read who is talking from the call tab (speaker
  *   names). It runs only on the tab the person recorded, through the popup's
  *   activeTab grant, so it needs no host permission for the call sites.
@@ -45,7 +46,7 @@ export function buildManifest(options: { key: string; version: string; store?: b
     action: { default_title: "Sylence", default_popup: "popup.html", default_icon: icons },
     background: { service_worker: "background.js", type: "module" },
     side_panel: { default_path: "sidepanel.html" },
-    permissions: ["tabCapture", "offscreen", "activeTab", "tabs", "storage", "sidePanel", "scripting", "notifications"],
+    permissions: ["tabCapture", "offscreen", "activeTab", "tabs", "storage", "sidePanel", "scripting", "notifications", "alarms"],
     host_permissions: [
       "https://*.calimero.network/*",
       ...(options.store ? [] : DEV_HOSTS),

@@ -165,6 +165,21 @@ describe("upload queue", () => {
     expect(n.stored.size).toBe(150);
   });
 
+  it("drains at once, whatever backoff an earlier failure left", async () => {
+    const store = memoryStore();
+    const n = node();
+    n.failNext = 12;
+    const q = await UploadQueue.start("app", "m1", store, n.send, () => 0);
+    await q.add(seg(0));
+    for (let i = 0; i < 10; i++) await q.flush(true);
+    expect(q.snapshot.failures).toBe(10);
+    const waits: number[] = [];
+    expect(await q.drain(6, async (ms) => void waits.push(ms))).toBe(true);
+    expect(n.calls).toHaveLength(13);
+    expect(waits).toHaveLength(2);
+    expect(Math.max(...waits)).toBeLessThanOrEqual(2_000);
+  });
+
   it("gives up draining after repeated failures and keeps the rest saved", async () => {
     const store = memoryStore();
     const n = node();
