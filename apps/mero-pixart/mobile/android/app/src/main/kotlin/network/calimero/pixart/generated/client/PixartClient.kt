@@ -176,6 +176,22 @@ class PixartClient private constructor(
             DocumentInfo.serializer(),
         )
 
+    /** view `getHistory`. */
+    suspend fun getHistory(
+        id: String,
+        stale: Boolean = false,
+        minIndex: Long = 0,
+    ): List<String> =
+        invokeView(
+            "getHistory",
+            buildJsonObject {
+                put("id", encode(String.serializer(), id))
+            },
+            stale,
+            minIndex,
+            ListSerializer(String.serializer()),
+        )
+
     /** view `getLayer`. */
     suspend fun getLayer(
         id: String,
