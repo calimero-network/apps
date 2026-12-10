@@ -355,51 +355,13 @@ leg used to compile core from scratch.
 
 ### Release to the App Registry
 
-One branch, two builds, two registries: [`RELEASING.md`](../RELEASING.md) is the whole story,
-this is the mechanics. `.github/workflows/release.yml` runs `select`, which asks
-`scripts/release-target.py` for the targets of the ref (`main`: staging and production; any
-other ref is refused) and `scripts/release-select.py` for the (app, target) pairs to build, then
-calls [`publish-component.yml`](../.github/workflows/publish-component.yml) once per pair (a v1
-app is refused: `publish-bundle.yml` is unreachable from here). A dispatch is for a re-release:
-
-```bash
-gh workflow run release.yml -f app=kv-store          # one app, both targets
-gh workflow run release.yml                          # every component app, both targets
-gh workflow run release.yml -f app=kv-store -f version=1.0.0
-```
-
-`publish-component.yml` runs four jobs per (app, target):
-
-1. **check**: resolves the package and, from the target's registry, the next version. The
-   registry owns the version (the highest published `X.Y.Z` plus a patch,
-   `scripts/registry-release.sh next-version`), and the two registries number independently.
-2. **build** (environment `apps-signing`, the only job that reads `MERO_SIGN_KEY`): applies the
-   target's pins (`scripts/apply-pins.py "$TARGET"`: production is the committed tree, staging
-   swaps `pins/staging/` in). The frontend is built for the page the cluster serves from the
-   bundle: `VITE_CALIMERO_TARGET=cloud`, the target's cluster (`CALIMERO_CLUSTER`, default
-   `eu-shared-1`, or `CALIMERO_STAGING_CLUSTER`) and release floor (`CALIMERO_MIN_RELEASE` or
-   `CALIMERO_STAGING_MIN_RELEASE`, required, no default). No Vercel deploy is involved. The key
-   is written to a 0600 file only after the wasm and the frontend are built (meroctl refuses a
-   key others can read), `meroctl app pack --key` signs, the file is removed,
-   and `meroctl app inspect` verifies the signature and prints `{bundleHash, manifest}`. The
-   signed manifest's `signerId` must be the package's published one
-   (`scripts/registry-release.sh check-signer`). `scripts/pin-state.py` fails the job if a build
-   step moved a pin or a lockfile.
-3. **e2e** (no secrets): downloads that `.mpk`, checks its hash and wasm
-   (`scripts/check-bundle.sh`), and runs the app's scenarios on `merod local` at the target's
-   core tag (`scripts/core-tag.py`) against that same wasm.
-4. **publish** (environment `apps-publish`, only the target's registry key): re-checks the hash,
-   skips when the bundle equals the registry's latest (`scripts/registry-unchanged.py`; an
-   explicit `version` is never skipped), refuses a re-run of an older run that `main` has moved
-   past (`scripts/release-stale-gate.sh`), then `scripts/publish-bundle.sh` uploads it to
-   <https://apps.staging.cloud.calimero.network> or <https://apps.calimero.network>
-   (production).
-
-A push to `main` releases the apps it reaches, measured from the last successful push release
-run, only when the repository variable `RELEASE_COMPONENTS_ON_PUSH` is `true`; otherwise the run
-lists what it would have released and cancels itself, so that it never counts as a release.
-The environments, secrets and variables are set up by an admin from
-[`RELEASE-SETTINGS.md`](RELEASE-SETTINGS.md).
+A reviewed pull request records the version in `apps/<app>/logic/release-version`; the
+Release workflow signs it once, publishes it to the staging registry, runs the app's e2e on the
+file staging serves, and promotes that same file to production.
+[`RELEASING.md`](../RELEASING.md) is the whole story;
+[`release.yml`](../.github/workflows/release.yml),
+[`publish-component.yml`](../.github/workflows/publish-component.yml) and
+`scripts/release-plan.py` are the mechanics, each commented job by job.
 
 ## Moving to a new core release
 
