@@ -291,6 +291,10 @@
 .skeleton-block.tall {
   min-height: 112px;
 }
+.folder-head .meeting-tools {
+  padding-top: 0;
+  border-top: 0;
+}
 .folder-head-main {
   display: flex;
   align-items: center;
