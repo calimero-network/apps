@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { CheckSquare, Clock, FileText } from "@calimero-network/mero-icons";
 import type { MeetingView } from "./sylenceApi";
-import type { SearchHit, SearchResult } from "./generated/client";
+import type { SearchFrom, SearchHit, SearchResult } from "./generated/client";
 import { formatClock, formatDuration, formatWhen, highlightParts, platformName, queryWords, searchMeetings, speakerLabel } from "./lib/transcript";
 import { PlatformMark } from "./PlatformMark";
 import { PersonName } from "./names";
@@ -32,7 +32,7 @@ export function MeetingsList({
   /** Reads the list again after a failed read. */
   onRetry?: () => void;
   onOpen: (id: string, seq?: number) => void;
-  searchTranscripts?: (query: string) => Promise<SearchResult>;
+  searchTranscripts?: (query: string, from?: SearchFrom | null) => Promise<SearchResult>;
   /** Opens the upload dialog: a recording becomes a meeting. */
   onUpload?: () => void;
 }) {
@@ -65,7 +65,7 @@ export function MeetingsList({
           </button>
         )}
       </div>
-      {searching && shown && shown.length === 0 && (!lines.hits || lines.hits.length === 0) && !lines.loading && (
+      {searching && shown && shown.length === 0 && (!lines.hits || lines.hits.length === 0) && !lines.loading && !lines.next && (
         <p className="empty" data-testid="no-match">
           Nothing matches &ldquo;{query.trim()}&rdquo;{searchTranscripts ? " in titles or transcripts" : ""}.
         </p>
@@ -107,7 +107,7 @@ export function MeetingsList({
         ))}
       </ul>
       {searching && searchTranscripts && (
-        <TranscriptHits query={query} state={lines} onOpen={onOpen} />
+        <TranscriptHits query={query} state={lines} onOpen={onOpen} onOlder={lines.older} />
       )}
     </section>
   );
@@ -116,42 +116,68 @@ export function MeetingsList({
 interface SearchState {
   hits: SearchHit[] | null;
   more: boolean;
+  /** Where the search stopped short of the oldest line, and the lines it read so far. */
+  next: SearchFrom | null;
+  scanned: number;
   loading: boolean;
   error: string | null;
 }
 
-/** The contract's search for `query`, after a pause in typing; the last answer wins. */
-function useTranscriptSearch(query: string, search?: (q: string) => Promise<SearchResult>): SearchState {
-  const [state, setState] = useState<SearchState>({ hits: null, more: false, loading: false, error: null });
+const NO_SEARCH: SearchState = { hits: null, more: false, next: null, scanned: 0, loading: false, error: null };
+
+/** The contract's search for `query`, after a pause in typing; the last answer wins. `older` reads on from where it stopped. */
+function useTranscriptSearch(
+  query: string,
+  search?: (q: string, from?: SearchFrom | null) => Promise<SearchResult>,
+): SearchState & { older: () => void } {
+  const [state, setState] = useState<SearchState>(NO_SEARCH);
+  const [from, setFrom] = useState<SearchFrom | null>(null);
+  useEffect(() => setFrom(null), [query, search]);
   useEffect(() => {
     const q = query.trim();
     if (!search || queryWords(q).length === 0) {
-      setState({ hits: null, more: false, loading: false, error: null });
+      setState(NO_SEARCH);
       return;
     }
     let live = true;
     setState((s) => ({ ...s, loading: true, error: null }));
-    const t = setTimeout(() => {
-      search(q)
-        .then((r) => live && setState({ hits: r.hits.filter((h) => h.seq !== null && h.seq !== undefined), more: r.more, loading: false, error: null }))
-        .catch((e: unknown) => live && setState({ hits: null, more: false, loading: false, error: plainError(e) }));
-    }, SEARCH_DELAY_MS);
+    const t = setTimeout(
+      () => {
+        (from ? search(q, from) : search(q))
+          .then(
+            (r) =>
+              live &&
+              setState((s) => ({
+                hits: [...(from ? (s.hits ?? []) : []), ...r.hits.filter((h) => h.seq !== null && h.seq !== undefined)],
+                more: r.more,
+                next: r.next,
+                scanned: (from ? s.scanned : 0) + r.scanned,
+                loading: false,
+                error: null,
+              })),
+          )
+          .catch((e: unknown) => live && setState({ ...NO_SEARCH, error: plainError(e) }));
+      },
+      from ? 0 : SEARCH_DELAY_MS,
+    );
     return () => {
       live = false;
       clearTimeout(t);
     };
-  }, [query, search]);
-  return state;
+  }, [query, search, from]);
+  return { ...state, older: () => setFrom(state.next) };
 }
 
 function TranscriptHits({
   query,
   state,
   onOpen,
+  onOlder,
 }: {
   query: string;
   state: SearchState;
   onOpen: (id: string, seq?: number) => void;
+  onOlder: () => void;
 }) {
   const words = queryWords(query);
   return (
@@ -161,7 +187,7 @@ function TranscriptHits({
         {state.loading && <span className="dim"> · searching…</span>}
       </h3>
       {state.error && <p className="err">{state.error}</p>}
-      {state.hits && state.hits.length === 0 && !state.loading && <p className="empty">No transcript line matches.</p>}
+      {state.hits && state.hits.length === 0 && !state.loading && !state.next && <p className="empty">No transcript line matches.</p>}
       {state.hits && state.hits.length > 0 && (
         <ul className="meeting-list">
           {state.hits.map((h) => (
@@ -187,6 +213,16 @@ function TranscriptHits({
         </ul>
       )}
       {state.more && <p className="dim">Showing the first {state.hits?.length ?? 0} lines. Add a word to narrow it down.</p>}
+      {state.next && !state.more && !state.loading && (
+        <>
+          <p className="dim" data-testid="search-stopped">
+            Searched the newest {state.scanned.toLocaleString()} lines.
+          </p>
+          <button type="button" className="btn small ghost" onClick={onOlder}>
+            Search older lines
+          </button>
+        </>
+      )}
     </section>
   );
 }

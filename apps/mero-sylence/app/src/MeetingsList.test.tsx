@@ -76,6 +76,8 @@ describe("MeetingsList", () => {
         { meetingId: "b2", title: "Weekly sync", platform: "meet", startedAt: "1700000000000", seq: 4, startMs: 65_000, speaker: "others", name: null, text: "The pricing page ships Friday" },
       ],
       more: false,
+      next: null,
+      scanned: 40,
     };
     const search = vi.fn(async () => result);
     const onOpen = vi.fn();
@@ -94,7 +96,7 @@ describe("MeetingsList", () => {
   it("waits for a pause in typing and keeps only the last answer", async () => {
     vi.useFakeTimers();
     try {
-      const search = vi.fn(async (q: string) => ({ hits: [], more: false, q }));
+      const search = vi.fn(async (q: string) => ({ hits: [], more: false, next: null, scanned: 0, q }));
       render(<MeetingsList meetings={meetings} onOpen={() => {}} searchTranscripts={search} />);
       const box = screen.getByRole("searchbox", { name: "Search meetings" });
       fireEvent.change(box, { target: { value: "p" } });
@@ -109,8 +111,28 @@ describe("MeetingsList", () => {
   });
 
   it("says when nothing matches titles or transcripts", async () => {
-    render(<MeetingsList meetings={meetings} onOpen={() => {}} searchTranscripts={async () => ({ hits: [], more: false })} />);
+    render(<MeetingsList meetings={meetings} onOpen={() => {}} searchTranscripts={async () => ({ hits: [], more: false, next: null, scanned: 0 })} />);
     fireEvent.change(screen.getByRole("searchbox", { name: "Search meetings" }), { target: { value: "zebra" } });
     expect((await screen.findByTestId("no-match")).textContent).toContain("in titles or transcripts");
+  });
+
+  it("says how far a search read and searches older lines on request", async () => {
+    const next = { startedAt: "1700000000000", meetingId: "b2", seq: 120 };
+    const older: SearchResult = {
+      hits: [{ meetingId: "b2", title: "Weekly sync", platform: "meet", startedAt: "1700000000000", seq: 130, startMs: 65_000, speaker: "you", name: null, text: "Pricing moves to May" }],
+      more: false,
+      next: null,
+      scanned: 900,
+    };
+    const search = vi.fn(async (_q: string, from?: SearchResult["next"]) => (from ? older : { hits: [], more: false, next, scanned: 5_000 }));
+    render(<MeetingsList meetings={meetings} onOpen={() => {}} searchTranscripts={search} />);
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search meetings" }), { target: { value: "pricing" } });
+    expect((await screen.findByTestId("search-stopped")).textContent).toBe("Searched the newest 5,000 lines.");
+    expect(screen.queryByTestId("no-match")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Search older lines" }));
+    expect((await screen.findByTestId("search-hit")).textContent).toContain("Pricing moves to May");
+    expect(search).toHaveBeenLastCalledWith("pricing", next);
+    expect(screen.queryByTestId("search-stopped")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Search older lines" })).toBeNull();
   });
 });
