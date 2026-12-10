@@ -32,7 +32,8 @@ import type { Brief, FolderMeeting, MeetingView, Review, ReviewInput, SegmentVie
 import type { ChatMessage } from "../../../extension/src/lib/notes";
 import type { Workspace } from "../useWorkspace";
 import { formatClock, speakerKey } from "./transcript";
-import { aiFailureOf, explainAiFailure } from "./analyzeWith";
+import { aiFailureOf, explainAiFailure, explainError } from "./analyzeWith";
+import type { AiFailure } from "../../../extension/src/lib/cloudAi";
 
 /** The limits the contract holds a brief to (logic/src/lib.rs). */
 export const BRIEF_LIMITS = {
@@ -886,10 +887,10 @@ export async function runLensWithCloudAi(
   const of = todo.length + 1;
   const waiting = new Set<string>();
   const title = new Map(calls.map((c) => [c.item.meeting.id, c.item.meeting.title]));
-  const reasons: string[] = [];
+  const reasons: AiFailure[] = [];
   let failedCount = 0;
   let reviewsDone: () => void = () => undefined;
-  let compared: (ok: boolean | string) => void = () => undefined;
+  let compared: (ok: boolean | AiFailure) => void = () => undefined;
   let started = false;
   // Failures carry no meeting id: once as many have failed as calls are still awaited, nothing more is coming.
   const settle = () => {
@@ -906,11 +907,11 @@ export async function runLensWithCloudAi(
     }
     const failed = aiFailureOf(event);
     if (failed && isReviewAction(failed.method)) {
-      reasons.push(failed.reason);
+      reasons.push(failed.failure);
       failedCount += 1;
       settle();
     }
-    if (failed && isRankAction(failed.method)) compared(failed.reason);
+    if (failed && isRankAction(failed.method)) compared(failed.failure);
   });
   const within = <T,>(p: Promise<T>, fallback: T) => Promise.race([p, new Promise<T>((resolve) => setTimeout(() => resolve(fallback), waitMs))]);
   try {
@@ -933,7 +934,7 @@ export async function runLensWithCloudAi(
         } catch (e) {
           if (e instanceof LensStopped) throw e;
           waiting.delete(m.id);
-          outcome.failed.push({ meetingId: m.id, title: m.title, reason: e instanceof Error ? e.message : String(e) });
+          outcome.failed.push({ meetingId: m.id, title: m.title, reason: explainError(e) });
         }
         check();
       }
@@ -952,7 +953,7 @@ export async function runLensWithCloudAi(
     }
     if (outcome.read + outcome.cached > 0) {
       onProgress?.({ done: todo.length, of, step: "Cloud AI is comparing the candidates" });
-      const done = new Promise<boolean | string>((resolve) => {
+      const done = new Promise<boolean | AiFailure>((resolve) => {
         compared = resolve;
       });
       const now = await act((x) => x.lensReviews({ folderId }));
@@ -967,7 +968,7 @@ export async function runLensWithCloudAi(
         outcome.failed.push({
           meetingId: "",
           title: "Comparison",
-          reason: typeof result === "string" ? explainAiFailure(result) : "Cloud AI did not compare in time; ranked by score.",
+          reason: typeof result === "object" ? explainAiFailure(result) : "Cloud AI did not compare in time; ranked by score.",
         });
       }
     }

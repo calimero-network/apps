@@ -6,11 +6,12 @@ import type { TalkStats } from "./lib/stats";
 import { buildPeople, llmPrompt, parseLlm, toInput, type AnalyzedLine } from "./lib/insights";
 import { EMOTION_MODEL, WRITERS, pickWriter, type FromInsightsWorker, type ToInsightsWorker } from "./ai/insightsProtocol";
 import { isModelStored } from "./lib/storedModels";
-import { AI_MODEL, CLOUD_AI_READY, NO_ANSWER_YET, aiFailureOf, explainAiFailure, isAiAction, type AnalyzeWith } from "./lib/analyzeWith";
+import { AI_MODEL, CLOUD_AI_READY, NO_ANSWER_YET, aiFailureOf, explainAiFailure, explainError, isAiAction, type AnalyzeWith } from "./lib/analyzeWith";
+import { CLOUD_AI_DEADLINE_MS, type AiFailure } from "../../extension/src/lib/cloudAi";
 import { billing as defaultBilling, gateCloudAiRun, meetingShape, type BillingClient } from "./lib/billing";
 
-/** How long Analyze with Cloud AI waits for the model's first answer before it says so. */
-export const CLOUD_AI_WAIT_MS = 90_000;
+/** How long a Cloud AI run waits for an answer: until Private Inference can no longer send one. */
+export const CLOUD_AI_WAIT_MS = CLOUD_AI_DEADLINE_MS;
 
 export type AnalyzePhase = "idle" | "model" | "classifying" | "writing" | "saving" | "done" | "error";
 
@@ -181,7 +182,7 @@ export function useAnalyze({
       let unsubscribe: (() => void) | undefined;
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
-        const failures: string[] = [];
+        const failures: AiFailure[] = [];
         let queued: number | null = null;
         let settle: (outcome: "answered" | "failed" | "silent") => void = () => undefined;
         const outcome = new Promise<"answered" | "failed" | "silent">((resolve) => {
@@ -190,7 +191,7 @@ export function useAnalyze({
             if (event.kind === "InsightsChanged" && event.data.meetingId === mid) resolve("answered");
             const failed = aiFailureOf(event);
             if (failed && isAiAction(failed.method)) {
-              failures.push(failed.reason);
+              failures.push(failed.failure);
               if (queued !== null && failures.length >= queued) resolve("failed");
             }
           });
@@ -219,7 +220,7 @@ export function useAnalyze({
       } catch (e) {
         if (!live()) return;
         setPhase("error");
-        setMessage(e instanceof Error ? e.message : String(e));
+        setMessage(explainError(e));
       } finally {
         unsubscribe?.();
         if (timer) clearTimeout(timer);

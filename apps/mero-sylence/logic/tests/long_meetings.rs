@@ -142,6 +142,43 @@ fn a_ten_thousand_line_meeting_is_analyzed_in_parts_and_nothing_is_dropped() {
 }
 
 #[test]
+fn a_meeting_analyzed_in_parts_replaces_the_items_it_names() {
+    let mut t = app();
+    let ai = common::FakeInference::install(&mut t);
+    let id = start(&mut t, "All day offsite");
+    fill(&mut t, &id, LINES, ("Priya", LATE_COMMITMENT));
+    let stale = call(
+        &mut t,
+        "bob",
+        "addAction",
+        json!({ "meetingId": id, "text": "Book the room", "assignee": "" }),
+    );
+
+    call(
+        &mut t,
+        "bob",
+        "analyzeWithAi",
+        json!({ "meetingId": id, "model": MODEL, "replace": [stale] }),
+    );
+    for _ in 0..20 {
+        sent(t.run_started_actions());
+        if ai.queued() == 0 {
+            break;
+        }
+        sent(ai.land(&mut t, notes_model));
+    }
+
+    let actions = view(&mut t, "bob", "listActions", json!({ "meetingId": id }));
+    let texts: Vec<&str> = actions
+        .as_array()
+        .expect("actions")
+        .iter()
+        .filter_map(|a| a["text"].as_str())
+        .collect();
+    assert_eq!(texts, ["Send the contract (by March 3)"]);
+}
+
+#[test]
 fn a_ten_thousand_line_call_is_reviewed_from_across_the_whole_call() {
     let mut t = app();
     let f = call(

@@ -10,6 +10,7 @@
  * The choice is kept per cluster and account in this browser.
  */
 import { CLOUD_AI_MODEL } from "../../../extension/src/lib/notes";
+import { CLOUD_AI_OFF, UNKNOWN_FAILURE, explainCode, failureOfError, failureOfReason, type AiFailure } from "../../../extension/src/lib/cloudAi";
 import { OUT_OF_CREDITS, buildFlag } from "./billing";
 import { scopedKey } from "./workspaceStore";
 
@@ -54,73 +55,27 @@ export const NO_ANSWER_YET =
 
 /**
  * A Cloud AI request's failure, from a workspace event: refused when it was sent
- * (`ActionFailed`, the action's own failure) or failed after Cloud AI took it
- * (`AiFailed`, told to whoever asked). Both name the action that sent it.
+ * (`ActionFailed`, the action's own failure, its reason the node's `{ code, fields }`)
+ * or failed after Cloud AI took it (`AiFailed`, with its code). Both name the action that sent it.
  */
-export function aiFailureOf(event: { kind: string; data?: unknown }): { method: string; reason: string } | null {
+export function aiFailureOf(event: { kind: string; data?: unknown }): { method: string; failure: AiFailure } | null {
   if (event.kind !== "ActionFailed" && event.kind !== "AiFailed") return null;
-  const data = (event.data ?? {}) as { method?: unknown; reason?: unknown };
-  return { method: String(data.method ?? ""), reason: String(data.reason ?? "") };
+  const data = (event.data ?? {}) as { method?: unknown; reason?: unknown; code?: unknown; fatal?: unknown };
+  const method = String(data.method ?? "");
+  if (event.kind === "ActionFailed") return { method, failure: failureOfReason(String(data.reason ?? "")) };
+  return { method, failure: typeof data.code === "string" ? { code: data.code, fatal: data.fatal === true } : UNKNOWN_FAILURE };
 }
 
-/**
- * What a failed Cloud AI request means, from its reason (`ActionFailed.reason` or
- * `AiFailed.reason`): the workspace's Cloud AI endpoint missing, refusing Sylence or
- * out of allowance, a missing key, an endpoint the organization has not approved,
- * outbound requests turned off, or the model's own error.
- */
-/** The start of the message for a workspace whose organization has not approved Cloud AI; {@link aiFailureNotice} knows it. */
-export const CLOUD_AI_OFF = "Cloud AI isn't turned on for this workspace";
+/** What a failed Cloud AI request means, in one sentence for its code. */
+export function explainAiFailure(failure: AiFailure): string {
+  return explainCode(failure.code);
+}
 
-export function explainAiFailure(reason: string): string {
-  const r = reason.trim();
-  if (/\bNotLinked\b/.test(r)) {
-    return "This workspace isn't connected to Cloud AI yet, so nothing was sent. Updating the workspace to the latest Sylence connects it.";
-  }
-  if (/\bNoAccess\b/.test(r)) {
-    return "This workspace's Cloud AI doesn't let Sylence ask it, so nothing was sent. The workspace's owner can allow it.";
-  }
-  if (/\b(OverMonthlyLimit|RequestOverLimit)\b/.test(r)) {
-    return "This workspace has used its Cloud AI allowance for the month, so nothing was sent. Use the free local models meanwhile.";
-  }
-  if (/\b(ModelNotAllowed|ModelNotOffered|NotUnitAdmin)\b/.test(r)) {
-    return "This workspace's Cloud AI doesn't offer the model Sylence asked for, so nothing was sent.";
-  }
-  if (/\bTooLarge\b/.test(r)) {
-    return "This meeting is too long to send to Cloud AI in one request.";
-  }
-  if (/expired before an answer/i.test(r)) {
-    return "Cloud AI didn't answer within a day, so nothing was saved. Try again.";
-  }
-  if (/_API_KEY\b/.test(r) && /no value/i.test(r)) {
-    return "Cloud AI has no key on this deployment, so nothing was sent. Whoever runs the deployment sets it.";
-  }
-  // The contract's own monthly limit on an account's Cloud AI requests.
-  if (/Cloud AI requests/.test(r)) {
-    return "You have used this month's Cloud AI requests, so nothing was sent. The local models still work.";
-  }
-  // The server's refusal of an unpaid run.
-  if (/NoCredits:/.test(r)) {
-    return `${OUT_OF_CREDITS}: nothing was sent. Buy more calls, or use the free local models.`;
-  }
-  // The node's reasons (a request Private Inference refused) and Private Inference's own words for them.
-  if (/NotApproved:|^not approved:/i.test(r)) {
-    return `${CLOUD_AI_OFF}, so nothing was sent.`;
-  }
-  if (/AwaitingApproval:|^awaiting approval:/i.test(r)) {
-    return `${CLOUD_AI_OFF} for this version of Sylence yet, so nothing was sent.`;
-  }
-  if (/EgressOff:/.test(r)) {
-    return "Your organization turned off requests outside the workspace, so nothing was sent to Cloud AI.";
-  }
-  if (/operator has not turned on outbound/i.test(r)) {
-    return "This node does not send requests outside, so nothing was sent to Cloud AI.";
-  }
-  if (/no signed release|declares no outbound/i.test(r)) {
-    return "This copy of Sylence is not a signed release that may reach Cloud AI, so nothing was sent.";
-  }
-  const cut = r.length > 200 ? `${r.slice(0, 200)}…` : r;
-  return `Cloud AI did not answer: ${cut || "no reason given"}`;
+/** A thrown error in words: a Cloud AI refusal by its code, any other error (offline, signed out) as it says. */
+export function explainError(e: unknown): string {
+  const failure = failureOfError(e);
+  if (failure !== UNKNOWN_FAILURE) return explainCode(failure.code);
+  return e instanceof Error ? e.message : String(e);
 }
 
 /**

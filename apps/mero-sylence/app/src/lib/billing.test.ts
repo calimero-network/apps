@@ -15,7 +15,7 @@ import {
   runCredits,
   type BillingClient,
 } from "./billing";
-import { aiFailureNotice, explainAiFailure } from "./analyzeWith";
+import { aiFailureNotice } from "./analyzeWith";
 
 afterEach(() => {
   localStorage.clear();
@@ -118,12 +118,6 @@ describe("the check before a Cloud AI run", () => {
     const down: BillingClient = { ...mockBilling(), balance: () => Promise.reject(new Error("offline")) };
     expect(await gateCloudAiRun(down, hour, "m1")).toMatchObject({ ok: true, balance: null });
     expect(await canAffordRun(down, hour)).toBe(true);
-  });
-
-  it("reads the server's refusal of an unpaid call the same way", () => {
-    const said = explainAiFailure("NoCredits: account has 0 calls");
-    expect(said).toMatch(/^Out of Cloud AI calls/);
-    expect(aiFailureNotice(said)?.buyCredits).toBe(true);
   });
 
   it("is shown as a callout with Buy 10 calls", () => {

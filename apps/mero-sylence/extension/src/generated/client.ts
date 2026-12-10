@@ -164,6 +164,8 @@ export interface PieceView {
   startMs: number;
   status: string;
   reason: string;
+  code: string;
+  fatal: boolean;
   lines: number;
   actionId: string;
 }
@@ -370,6 +372,7 @@ export interface AiAnsweredArgs {
 export interface AnalyzeWithAiArgs {
   meetingId: string;
   model: string;
+  replace?: string[] | null;
 }
 
 /** The arguments of `appendSegments`. */
@@ -682,6 +685,13 @@ export interface TranscriptArgs {
   limit: number;
 }
 
+/** The fields of the app error `CloudAi`. */
+export interface CloudAiError {
+  code: string;
+  fatal: boolean;
+  message: string;
+}
+
 /** The fields of the app error `Forbidden`. */
 export interface ForbiddenError {
   message: string;
@@ -697,13 +707,20 @@ export interface NotFoundError {
   message: string;
 }
 
+/** The fields of the app error `PieceTaken`. */
+export interface PieceTakenError {
+  actionId: string;
+  message: string;
+  status: string;
+}
+
 /** The fields of the app error `Refused`. */
 export interface RefusedError {
   message: string;
 }
 
 /** The app's error codes: `details.code` of a `422 APP_ERROR`. */
-export type AppErrorCode = 'Forbidden' | 'Invalid' | 'NotFound' | 'Refused';
+export type AppErrorCode = 'CloudAi' | 'Forbidden' | 'Invalid' | 'NotFound' | 'PieceTaken' | 'Refused';
 
 /** The fields of the event `ActionChanged`. */
 export interface ActionChangedEvent {
@@ -720,6 +737,8 @@ export interface ActionFailedEvent {
 
 /** The fields of the event `AiFailed`. */
 export interface AiFailedEvent {
+  code: string;
+  fatal: boolean;
   folderId: string;
   meetingId: string;
   method: string;

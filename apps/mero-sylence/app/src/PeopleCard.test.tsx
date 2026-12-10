@@ -5,6 +5,7 @@ import { PeopleCard } from "./PeopleCard";
 import { talkStats } from "./lib/stats";
 import { useAnalyze, type Analyze, type WorkerFactory } from "./useAnalyze";
 import { CLOUD_AI_READY, explainAiFailure, getAnalyzeWith, setAnalyzeWith } from "./lib/analyzeWith";
+import { GENERIC } from "../../extension/src/lib/cloudAi";
 import type { FromInsightsWorker, ToInsightsWorker } from "./ai/insightsProtocol";
 
 afterEach(() => {
@@ -359,10 +360,11 @@ describe("useAnalyze", () => {
         listener = null;
       };
     };
-    const refused = "secret NEAR_AI_API_KEY has no value for this app: its owner, its deployment or this node's operator sets it";
+    const refused = "not set up: secret NEAR_AI_API_KEY has no value for this app";
+    const reason = JSON.stringify({ code: "CloudAi", fields: { code: "not_set_up", fatal: true, message: refused } });
     // The node refuses both requests while the call is answered.
     const analyzeWithAi = vi.fn(async () => {
-      listener?.({ kind: "ActionFailed", data: { actionId: "1", method: "aiPerson", reason: refused } });
+      listener?.({ kind: "ActionFailed", data: { actionId: "1", method: "aiPerson", reason } });
       return 2;
     });
     const workspace = { act: async <T,>(fn: (c: never) => Promise<T>) => fn({ analyzeWithAi } as never) };
@@ -379,7 +381,7 @@ describe("useAnalyze", () => {
     expect(result.current.phase).toBe("writing");
     await act(async () => {
       // Failed after Cloud AI took it: told to whoever asked.
-      listener?.({ kind: "AiFailed", data: { method: "aiSummary", reason: refused, meetingId: "m1", folderId: "" } });
+      listener?.({ kind: "AiFailed", data: { method: "aiSummary", reason: refused, code: "not_set_up", fatal: true, meetingId: "m1", folderId: "" } } as never);
       await done;
     });
     expect(result.current.phase).toBe("error");
@@ -392,7 +394,7 @@ describe("useAnalyze", () => {
 
 describe("Cloud AI not approved", () => {
   it("shows the refusal as a callout with a title and what to do", () => {
-    const message = `${explainAiFailure("NotApproved: https://cloud-api.near.ai/v1/chat/completions")} The local model still works.`;
+    const message = `${explainAiFailure({ code: "not_approved", fatal: true })} The local model still works.`;
     render(<PeopleCard insights={null} stats={stats} actions={[]} displayName={names} canAnalyze analyze={analyze({ phase: "error", engine: "cloud", message })} />);
     const callout = screen.getByRole("alert");
     expect(callout.className).toMatch(/callout warn/);
@@ -409,27 +411,10 @@ describe("Cloud AI not approved", () => {
 });
 
 describe("explainAiFailure", () => {
-  it("says in words why the node refused Cloud AI", () => {
-    expect(explainAiFailure("NotApproved: https://cloud-api.near.ai/v1/chat/completions")).toMatch(/isn't turned on for this workspace, so/);
-    expect(explainAiFailure("AwaitingApproval: https://the Cloud AI endpoint/v1/")).toMatch(/for this version of Sylence yet/);
-    // Private Inference's own words for the same refusals, as an answer it stored says them.
-    expect(explainAiFailure("not approved: the organization has not approved the inference service for this endpoint")).toMatch(/isn't turned on for this workspace, so/);
-    expect(explainAiFailure("awaiting approval: the organization has not approved the inference service's address yet")).toMatch(/for this version of Sylence yet/);
-    expect(explainAiFailure("EgressOff: the organization turned egress off")).toMatch(/turned off requests outside/);
-    expect(explainAiFailure("this node's operator has not turned on outbound requests")).toMatch(/does not send requests outside/);
-    expect(explainAiFailure("its signed release declares no outbound prefix")).toMatch(/not a signed release/);
-    expect(explainAiFailure("the model answered 401: bad key")).toBe("Cloud AI did not answer: the model answered 401: bad key");
-  });
-
-  it("says in words why the workspace's Cloud AI refused", () => {
-    const refused = (message: string) => JSON.stringify({ code: "Refused", fields: { message } });
-    expect(explainAiFailure(refused("NotLinked: this workspace has no Cloud AI endpoint yet"))).toMatch(/isn't connected to Cloud AI yet/);
-    expect(explainAiFailure(refused("NoAccess: this workspace's Cloud AI does not let Sylence ask it"))).toMatch(/doesn't let Sylence ask it/);
-    expect(explainAiFailure(refused("OverMonthlyLimit: this workspace used its Cloud AI allowance for the month"))).toMatch(/allowance for the month/);
-    expect(explainAiFailure("RequestOverLimit: the request is larger")).toMatch(/allowance for the month/);
-    expect(explainAiFailure("ModelNotAllowed: this workspace's Cloud AI does not allow m")).toMatch(/doesn't offer the model/);
-    expect(explainAiFailure("TooLarge: Cloud AI takes at most 65536 for prompt")).toMatch(/too long/);
-    expect(explainAiFailure("expired before an answer")).toMatch(/didn't answer within a day/);
-    expect(explainAiFailure("the inference service answered 500: busy")).toBe("Cloud AI did not answer: the inference service answered 500: busy");
+  it("says the sentence for the failure's code, never the node's words", () => {
+    expect(explainAiFailure({ code: "not_approved", fatal: true })).toMatch(/isn't turned on for this workspace, so/);
+    expect(explainAiFailure({ code: "awaiting_approval", fatal: true })).toMatch(/for this version of Sylence yet/);
+    expect(explainAiFailure({ code: "over_monthly_limit", fatal: true })).toMatch(/allowance for the month/);
+    expect(explainAiFailure({ code: "failed", fatal: false })).toBe(GENERIC);
   });
 });

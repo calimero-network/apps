@@ -374,13 +374,13 @@ describe("a Cloud AI run", () => {
   it("puts a refused request in words and falls back to the scores' order", async () => {
     const fake = fakeWorkspace({
       reviewWithAi: () => {
-        setTimeout(() => fake.emit({ kind: "ActionFailed", data: { method: "aiReview", reason: "NotApproved: cloud-api.near.ai" } } as AppEvent), 0);
+        setTimeout(() => fake.emit({ kind: "ActionFailed", data: { method: "aiReview", reason: JSON.stringify({ code: "CloudAi", fields: { code: "not_approved", fatal: true, message: "node words" } }) } } as AppEvent), 0);
         return null;
       },
       lensReviews: () => [],
       rankWithAi: () => {
         // Failed after Cloud AI took it.
-        setTimeout(() => fake.emit({ kind: "AiFailed", data: { method: "aiRank", reason: "NotApproved: x", meetingId: "", folderId: "f1" } } as AppEvent), 0);
+        setTimeout(() => fake.emit({ kind: "AiFailed", data: { method: "aiRank", reason: "x", code: "not_approved", fatal: true, meetingId: "", folderId: "f1" } } as AppEvent), 0);
         return null;
       },
       saveReport: (args) => ({ ...(args.report as object), order: [], updatedBy: "bob", updatedAt: "1" }),

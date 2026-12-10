@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use calimero_app_build::build_component;
-use calimero_sdk::testing::{Org, TestApp};
+use calimero_sdk::testing::{Failure, Org, TestApp};
 use serde_json::Value;
 
 /// The harness's clock at `init`.
@@ -143,6 +143,8 @@ struct Endpoint {
     /// Who set the models, and which.
     model_sets: Vec<Vec<String>>,
     forgotten: Vec<String>,
+    /// The `code` a failed answer names; none, as from a release before codes.
+    fail_code: Option<String>,
 }
 
 /// A stand-in for the workspace's Private Inference that keeps its contract:
@@ -184,6 +186,11 @@ impl FakeInference {
         self.lock().refuse = None;
     }
 
+    /// Failed answers name `code`, as Private Inference's `result` does.
+    pub fn fail_with_code(&self, code: &str) {
+        self.lock().fail_code = Some(code.to_owned());
+    }
+
     /// Answers land with `finish_reason` `reason`, as `length` when the budget ran out.
     pub fn finish_with(&self, reason: &str) {
         self.lock().finish = Some(reason.to_owned());
@@ -209,6 +216,10 @@ impl FakeInference {
         use serde_json::json;
         let mut e = self.lock();
         let id = || args["requestId"].as_str().unwrap_or_default().to_owned();
+        let failed_code = |answer: &Answer| match answer {
+            Ok(_) => Value::Null,
+            Err(_) => json!(e.fail_code),
+        };
         match method {
             "complete" => {
                 if let Some(refusal) = e.refuse.clone() {
@@ -277,9 +288,10 @@ impl FakeInference {
                         };
                         return Ok(json!({ "requestId": id, "model": model, "status": status,
                                           "answer": null, "transcript": transcript, "error": error,
-                                          "createdAt": "0", "action": null }));
+                                          "code": failed_code(answer), "createdAt": "0", "action": null }));
                     }
                     let finish = e.finish.as_deref().unwrap_or("stop");
+                    let code = failed_code(answer);
                     let (status, answer, error) = match answer {
                         Ok(text) => (
                             "done",
@@ -291,7 +303,8 @@ impl FakeInference {
                         Err(why) => ("failed", Value::Null, json!(why)),
                     };
                     return Ok(json!({ "requestId": id, "model": model, "status": status,
-                                      "answer": answer, "error": error, "createdAt": "0", "action": null }));
+                                      "answer": answer, "error": error, "code": code,
+                                      "createdAt": "0", "action": null }));
                 }
                 if let Some((_, r)) = e.queued.iter().find(|(q, _)| *q == id) {
                     return Ok(
@@ -369,6 +382,27 @@ impl FakeInference {
     /// The id the next request taken is given.
     pub fn next_id(&self) -> String {
         format!("req-{}", self.lock().next + 1)
+    }
+}
+
+/// A `CloudAi` refusal's code and whether it is fatal.
+pub fn cloud_ai(failure: &Failure) -> (String, bool) {
+    match failure {
+        Failure::App { code, fields } if code == "CloudAi" => (
+            fields["code"].as_str().unwrap_or_default().to_owned(),
+            fields["fatal"].as_bool().unwrap_or_default(),
+        ),
+        other => panic!("expected a CloudAi refusal, got {other:?}"),
+    }
+}
+
+/// An app error as the node reports an action's failure (`ActionFailed.reason`): `{ code, fields }`.
+pub fn node_reason(failure: &Failure) -> String {
+    match failure {
+        Failure::App { code, fields } => {
+            serde_json::json!({ "code": code, "fields": fields }).to_string()
+        }
+        other => panic!("expected an app error, got {other:?}"),
     }
 }
 
