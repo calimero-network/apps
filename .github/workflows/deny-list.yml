@@ -11,7 +11,8 @@
 # not move forward or that drops an entry, so the list is append-only.
 #
 # A re-run uploads the same sequence again, which the registry refuses with
-# stale_sequence once the first upload landed: that answer counts as done.
+# stale_sequence once the first upload landed: that counts as done only when
+# the registry holds exactly this list.
 
 name: Deny-list
 
