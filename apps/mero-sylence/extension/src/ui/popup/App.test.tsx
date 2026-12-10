@@ -360,12 +360,47 @@ describe("popup", () => {
       expect(screen.queryByTestId("unsaved-m1")).toBeNull();
     });
 
+    it("does not claim the meeting saved when it failed to save", async () => {
+      chrome.areas.local.set(KEYS.auth, AUTH);
+      chrome.areas.session.set(KEYS.status, { ...SAVED, error: "The meeting couldn't be saved: no such meeting" });
+      render(<App />);
+      expect(await screen.findByRole("heading", { name: "Not saved" })).toBeTruthy();
+      expect(screen.queryByRole("heading", { name: "Meeting saved" })).toBeNull();
+    });
+
+    it("says not everything saved when lines were dropped, in a warning banner", async () => {
+      chrome.areas.local.set(KEYS.auth, AUTH);
+      chrome.areas.session.set(KEYS.status, { ...SAVED, uploadError: "100 lines couldn't be saved: too large" });
+      render(<App />);
+      expect(await screen.findByRole("heading", { name: "Not fully saved" })).toBeTruthy();
+      expect(screen.getByText("100 lines couldn't be saved: too large").closest(".banner")?.classList.contains("bad")).toBe(true);
+    });
+
+    it("reads the second pass's reason once", async () => {
+      chrome.areas.local.set(KEYS.auth, AUTH);
+      const why = "The live transcript was kept: it was edited on the page during the second pass.";
+      chrome.areas.session.set(KEYS.status, { ...SAVED, improved: { done: false, why } });
+      render(<App />);
+      expect((await screen.findByTestId("improved")).textContent).toBe(why);
+    });
+
+    it("shows a spinner, not the warning icon, in the header while saving", async () => {
+      chrome.areas.local.set(KEYS.auth, AUTH);
+      chrome.areas.session.set(KEYS.status, SAVED);
+      chrome.areas.local.set(KEYS.unsaved, { m1: left({ retryAt: 0 }) });
+      render(<App />);
+      const heading = await screen.findByRole("heading", { name: "Saving…" });
+      expect(heading.closest(".hero")?.querySelector(".tile .spin")).toBeTruthy();
+    });
+
     it("lists an earlier call not saved yet when ready to record", async () => {
       chrome.areas.local.set(KEYS.auth, AUTH);
       chrome.areas.local.set(KEYS.unsaved, { m0: left({ meetingId: "m0", title: "", lines: 0, end: true, audio: false }) });
       render(<App />);
       const banner = await screen.findByTestId("unsaved-m0");
       expect(banner.textContent).toContain("An earlier meeting isn't saved yet: its end is kept on this laptop");
+      const record = screen.getByRole("button", { name: "Record meeting" });
+      expect(banner.compareDocumentPosition(record) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(within(banner).getByRole("button", { name: "Try now" })).toBeTruthy();
     });
   });

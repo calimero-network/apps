@@ -1359,7 +1359,7 @@ describe("service worker: the transcript redone after the call", () => {
     expect(calls).toBeGreaterThan(2);
     expect(node.texts("m1")).toEqual(["one live line", "two live lines"]);
     expect(node.dropCalls).toEqual([[2, 0xffffffff]]);
-    expect(status().improved).toEqual({ done: false, why: "The improved transcript couldn't be saved." });
+    expect(status().improved).toEqual({ done: false, why: "The live transcript was kept: the improved one couldn't be saved." });
   });
 
   const improvedLines = (c: OffscreenCommand) =>

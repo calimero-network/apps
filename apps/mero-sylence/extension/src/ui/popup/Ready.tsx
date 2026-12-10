@@ -65,6 +65,7 @@ export function Ready({
 
   return (
     <main className="body">
+      <UnsavedCalls />
       <section className="card stack" style={{ gap: 12 }} aria-label="This tab">
         <div className="tab-card">
           <span className="tile">
@@ -180,8 +181,6 @@ export function Ready({
           )}
         </div>
       )}
-
-      <UnsavedCalls />
 
       <div className="stack" style={{ marginTop: "auto", gap: 12 }}>
         <div className="hstack" style={{ gap: 8 }}>

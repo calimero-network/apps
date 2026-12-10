@@ -1,6 +1,6 @@
 import { KEYS, type RecorderStatus, type Unsaved } from "../../lib/messages";
 import { NOTES_MODELS } from "../../lib/notes";
-import { AlertIcon, CheckIcon, ExternalIcon } from "../icons";
+import { AlertIcon, CheckIcon, ExternalIcon, Spinner } from "../icons";
 import { useStored } from "../hooks";
 import { ask } from "../rpc";
 import { UnsavedCalls } from "./Unsaved";
@@ -8,15 +8,16 @@ import { UnsavedCalls } from "./Unsaved";
 export function Saved({ status }: { status: RecorderStatus }) {
   const unsaved = useStored<Record<string, Unsaved>>("local", KEYS.unsaved);
   const left = status.meeting ? unsaved?.[status.meeting.id] : undefined;
+  const failed = !!status.error || !!status.uploadError;
   const open = () => {
     if (status.link) void chrome.tabs.create({ url: status.link });
   };
   return (
     <main className="body">
       <div className="hero" style={{ padding: "32px 8px 8px" }}>
-        <span className="tile lg">{left ? <AlertIcon size={22} /> : <CheckIcon size={22} />}</span>
+        <span className="tile lg">{left?.retryAt === 0 ? <Spinner size={22} /> : left || failed ? <AlertIcon size={22} /> : <CheckIcon size={22} />}</span>
         <div>
-          <h1 className="title">{!left ? "Meeting saved" : left.retryAt === 0 ? "Saving…" : "Not saved yet"}</h1>
+          <h1 className="title">{left ? (left.retryAt === 0 ? "Saving…" : "Not saved yet") : status.error ? "Not saved" : status.uploadError ? "Not fully saved" : "Meeting saved"}</h1>
           <p className="subtitle">{status.meeting?.title}</p>
         </div>
       </div>
@@ -37,7 +38,7 @@ export function Saved({ status }: { status: RecorderStatus }) {
         <p className="by-line" data-testid="improved">
           {status.improved.done
             ? "Transcript improved after the call with Whisper large-v3 turbo."
-            : `The live transcript was kept. ${status.improved.why}`}
+            : status.improved.why}
         </p>
       )}
       {status.notesBy && (
@@ -57,7 +58,12 @@ export function Saved({ status }: { status: RecorderStatus }) {
           <span className="grow">{status.error}</span>
         </div>
       )}
-      {status.uploadError && <div className="banner">{status.uploadError}</div>}
+      {status.uploadError && (
+        <div className="banner bad">
+          <AlertIcon size={14} />
+          <span className="grow">{status.uploadError}</span>
+        </div>
+      )}
       <UnsavedCalls />
       <div className="stack" style={{ marginTop: "auto" }}>
         <button className="btn primary block lg" onClick={open} disabled={!status.link}>

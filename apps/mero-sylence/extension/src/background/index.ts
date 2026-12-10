@@ -934,12 +934,12 @@ async function improveTranscript(meeting: { id: string; appId: string }, languag
   } catch (e) {
     await log(`improve: upload failed (${describe(e)}); keeping the live transcript`);
     await endImprove(meeting, { base, keep: "live" });
-    return "The improved transcript couldn't be saved.";
+    return "The live transcript was kept: the improved one couldn't be saved.";
   }
   return endImprove(meeting, { base, keep: "improved" });
 }
 
-const LIVE_EDITED = "The live transcript was edited on the page during the second pass.";
+const LIVE_EDITED = "The live transcript was kept: it was edited on the page during the second pass.";
 
 /** Drops one of the two transcripts a second pass leaves; the live one stays if it was edited. Returns why it stays, or null. */
 async function settleImprove(meeting: { id: string; appId: string }, step: NonNullable<Unsaved["improve"]>): Promise<string | null> {
@@ -966,7 +966,7 @@ async function endImprove(meeting: { id: string; appId: string }, step: NonNulla
     );
     await scheduleRetry();
     await log(`improve: ${describe(e)}; settled later`);
-    return "The improved transcript is saved; replacing the live one will finish once the workspace answers.";
+    return "The live transcript was kept for now: the improved one is saved, and replacing it will finish once the workspace answers.";
   }
 }
 
