@@ -1527,3 +1527,91 @@ fn an_image_is_sent_as_a_call_body_and_streams_back() {
         "NotFound"
     );
 }
+
+fn add_image(t: &mut TestApp, bytes: &[u8]) -> String {
+    let png = [b"\x89PNG\r\n\x1a\n".as_slice(), bytes].concat();
+    s(&t.as_("owner")
+        .call_with_body("addImage", json!({}), &png)
+        .expect("stored"))
+}
+
+fn image_block(t: &mut TestApp, doc: &str, image: &str) -> String {
+    let b = block(t, doc, None, "image");
+    set_url(t, doc, &b, Some(format!("blob:{image}")));
+    b
+}
+
+fn set_url(t: &mut TestApp, doc: &str, block: &str, url: Option<String>) {
+    call(
+        t,
+        "owner",
+        "setAttr",
+        json!({ "doc": doc, "block": block, "key": "url", "value": url }),
+    );
+}
+
+#[test]
+fn deleting_the_only_document_using_an_image_releases_it() {
+    let mut t = app();
+    let d = doc(&mut t, "owner", "a");
+    let img = add_image(&mut t, &[1; 50]);
+    image_block(&mut t, &d, &img);
+    assert_eq!(t.blob_refs(&img), 1);
+    call(&mut t, "owner", "deleteDoc", json!({ "id": d }));
+    assert_eq!(t.blob_refs(&img), 0);
+}
+
+#[test]
+fn an_image_two_documents_use_survives_until_the_last_is_deleted() {
+    let mut t = app();
+    let (d1, d2) = (doc(&mut t, "owner", "a"), doc(&mut t, "owner", "b"));
+    let img = add_image(&mut t, &[2; 50]);
+    image_block(&mut t, &d1, &img);
+    image_block(&mut t, &d2, &img);
+    image_block(&mut t, &d2, &img);
+    call(&mut t, "owner", "deleteDoc", json!({ "id": d1 }));
+    assert_eq!(t.blob_refs(&img), 1);
+    call(&mut t, "owner", "deleteDoc", json!({ "id": d2 }));
+    assert_eq!(t.blob_refs(&img), 0);
+}
+
+#[test]
+fn deleted_and_archived_blocks_keep_their_image_for_undo() {
+    let mut t = app();
+    let d = doc(&mut t, "owner", "a");
+    let img = add_image(&mut t, &[3; 50]);
+    let b = image_block(&mut t, &d, &img);
+    call(&mut t, "owner", "archiveDoc", json!({ "id": d }));
+    assert_eq!(t.blob_refs(&img), 1);
+    call(
+        &mut t,
+        "owner",
+        "deleteBlock",
+        json!({ "doc": d, "block": b }),
+    );
+    assert_eq!(t.blob_refs(&img), 1);
+    call(
+        &mut t,
+        "owner",
+        "moveBlock",
+        json!({ "doc": d, "block": b, "after": null }),
+    );
+    view(&mut t, "bob", "image", json!({ "id": img }));
+}
+
+#[test]
+fn replacing_an_image_url_releases_the_old_one_only_when_unused() {
+    let mut t = app();
+    let d = doc(&mut t, "owner", "a");
+    let (old, new) = (add_image(&mut t, &[4; 50]), add_image(&mut t, &[5; 50]));
+    let b1 = image_block(&mut t, &d, &old);
+    let b2 = image_block(&mut t, &d, &old);
+    set_url(&mut t, &d, &b1, Some(format!("blob:{new}")));
+    assert_eq!(t.blob_refs(&old), 1);
+    set_url(&mut t, &d, &b2, None);
+    assert_eq!(t.blob_refs(&old), 0);
+    assert_eq!(t.blob_refs(&new), 1);
+    // Setting the same url again keeps it.
+    set_url(&mut t, &d, &b1, Some(format!("blob:{new}")));
+    assert_eq!(t.blob_refs(&new), 1);
+}

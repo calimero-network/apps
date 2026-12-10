@@ -37,7 +37,7 @@
 //! Every change a client sees, compared with v1, is in `apps/mero-docs/README.md`,
 //! "What changed in the port".
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use calimero_sdk::env::Caller;
 use calimero_sdk::files;
@@ -67,6 +67,8 @@ pub const DEFAULT_DOC_SEARCH_LIMIT: u32 = 20;
 pub const MAX_DOC_SEARCH_LIMIT: u32 = 100;
 /// The largest image `addImage` takes, in bytes.
 pub const MAX_IMAGE_BYTES: u64 = 10 * 1024 * 1024;
+/// An image block's `url` attribute starts with this, then the file id.
+const IMAGE_URL_PREFIX: &str = "blob:";
 /// Rows read per page when a method walks a whole collection.
 const BATCH: u32 = 1000;
 
@@ -300,6 +302,13 @@ pub struct MeroDocs {
     views: UnorderedMap<String, ViewRow>,
 }
 
+/// The file ids a block's attributes name as images.
+fn image_ids(attrs: &BTreeMap<String, String>) -> impl Iterator<Item = &str> {
+    attrs
+        .values()
+        .filter_map(|v| v.strip_prefix(IMAGE_URL_PREFIX))
+}
+
 /// The text holding a document's title.
 fn title_of(doc: &str) -> RichText {
     rich::text(format!("dt:{doc}"))
@@ -481,13 +490,15 @@ impl MeroDocs {
         let blocks = self
             .blocks
             .prefix_iter(&[KeyPart::Str(id.clone())], FindOpts::default())
-            .map(|entry| entry.map(|(key, _)| key))
-            .collect::<Result<Vec<(String, String)>, _>>()?;
-        for (doc, block) in blocks {
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut images = BTreeSet::new();
+        for ((doc, block), row) in blocks {
+            images.extend(image_ids(&row.attrs).map(str::to_owned));
             body_of(&doc, &block).clear()?;
             let _ = self.blocks.remove(&(doc, block))?;
         }
         let _ = self.order.remove(&id)?;
+        self.release_unused_images(&images)?;
         loop {
             let page = self.doc_tags.prefix(
                 &[KeyPart::Str(id.clone())],
@@ -732,12 +743,18 @@ impl MeroDocs {
         key: String,
         value: Option<String>,
     ) -> app::Result<()> {
+        let mut replaced = None;
         self.change_block(doc, block, |row| {
-            let _old = match value {
+            replaced = match value {
                 Some(v) => row.attrs.insert(key, v),
                 None => row.attrs.remove(&key),
             };
-        })
+        })?;
+        let old: BTreeSet<String> = replaced
+            .iter()
+            .filter_map(|v| v.strip_prefix(IMAGE_URL_PREFIX).map(str::to_owned))
+            .collect();
+        self.release_unused_images(&old)
     }
 
     /// Splits a block in two at a character. The text from `at` on moves, with
@@ -1509,6 +1526,27 @@ impl MeroDocs {
             updated_by: meta.updated_by.clone(),
             can_delete: may_delete(&meta.created_by)?,
         })
+    }
+
+    /// Drops each of `ids` from `images` unless a block, deleted ones included
+    /// (a deleted block can come back), still names it. One pass over all blocks.
+    fn release_unused_images(&mut self, ids: &BTreeSet<String>) -> app::Result<()> {
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let mut used = BTreeSet::new();
+        for entry in self.blocks.iter() {
+            let (_, row) = entry?;
+            used.extend(
+                image_ids(&row.attrs)
+                    .filter(|id| ids.contains(*id))
+                    .map(str::to_owned),
+            );
+        }
+        for id in ids.difference(&used) {
+            let _ = self.images.remove(id)?;
+        }
+        Ok(())
     }
 
     fn block_row(&self, doc: &str, block: &str) -> app::Result<BlockRow> {
