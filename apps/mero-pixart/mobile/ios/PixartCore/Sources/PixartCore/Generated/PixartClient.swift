@@ -454,6 +454,40 @@ public struct PixartClient: Sendable {
         }
     }
 
+    /// The app type `SnapshotLink`.
+    public struct SnapshotLink: Codable, Sendable, Equatable {
+        public var token: String
+        public var shareId: String
+        public var expiresAt: UInt64
+
+        public init(
+            token: String,
+            shareId: String,
+            expiresAt: UInt64
+        ) {
+            self.token = token
+            self.shareId = shareId
+            self.expiresAt = expiresAt
+        }
+
+        public init(from decoder: Decoder) throws {
+            let fields = try decoder.container(keyedBy: Key.self)
+            let v0 = try fields.decode(String.self, forKey: Key("token"))
+            let v1 = try fields.decode(String.self, forKey: Key("shareId"))
+            let v2 = try fields.decode(DecimalString<UInt64>.self, forKey: Key("expiresAt")).value
+            self.token = v0
+            self.shareId = v1
+            self.expiresAt = v2
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var fields = encoder.container(keyedBy: Key.self)
+            try fields.encode(self.token, forKey: Key("token"))
+            try fields.encode(self.shareId, forKey: Key("shareId"))
+            try fields.encode(DecimalString(self.expiresAt), forKey: Key("expiresAt"))
+        }
+    }
+
     /// The app type `TextProps`.
     public struct TextProps: Codable, Sendable, Equatable {
         public var content: String
@@ -660,6 +694,16 @@ public struct PixartClient: Sendable {
         return result
     }
 
+    /// view `getShared`; answers a stream read from the public route, whole and unverified.
+    public func getShared(
+        token: String,
+        minIndex: Int? = nil
+    ) async throws -> Data {
+        var args = Args()
+        args.add("token", token)
+        return try await invokePublicRead("getShared", args, minIndex: minIndex)
+    }
+
     /// call `grantEditor`.
     public func grantEditor(
         member: String,
@@ -754,6 +798,16 @@ public struct PixartClient: Sendable {
         _ = try await invokeCall("revokeEditor", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
     }
 
+    /// call `revokeShares`.
+    public func revokeShares(
+        shareId: String? = nil,
+        idempotencyKey: String? = nil
+    ) async throws {
+        var args = Args()
+        if let value = shareId { args.add("shareId", value) }
+        _ = try await invokeCall("revokeShares", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
+    }
+
     /// call `sendToBack`.
     public func sendToBack(
         id: String,
@@ -764,6 +818,18 @@ public struct PixartClient: Sendable {
         args.add("id", id)
         args.add("updatedAt", DecimalString(updatedAt))
         _ = try await invokeCall("sendToBack", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
+    }
+
+    /// call `shareSnapshot`.
+    @discardableResult
+    public func shareSnapshot(
+        file: String,
+        idempotencyKey: String? = nil
+    ) async throws -> SnapshotLink {
+        var args = Args()
+        args.add("file", file)
+        let result = try await invokeCall("shareSnapshot", args, idempotencyKey: idempotencyKey, as: SnapshotLink.self)
+        return result
     }
 
     /// call `transferOwnership`.
@@ -1120,6 +1186,8 @@ public struct PixartClient: Sendable {
 
     /// The app's refusal: a `422 APP_ERROR`'s code and fields (`AppError.appCode`, `fields`), typed.
     public enum Refusal: Sendable {
+        /// The error `Forbidden`.
+        case forbidden(message: String)
         /// The error `Invalid`.
         case invalid(message: String)
         /// The error `OwnerOnly`.
@@ -1137,6 +1205,7 @@ public struct PixartClient: Sendable {
         private static func decode(_ error: MeroKit.AppError) throws -> Self {
             let fields = Fields(.object(error.fields))
             switch error.appCode {
+            case "Forbidden": return try .forbidden(message: fields.decode("message", String.self))
             case "Invalid": return try .invalid(message: fields.decode("message", String.self))
             case "OwnerOnly": return .ownerOnly
             case "ViewOnly": return .viewOnly
