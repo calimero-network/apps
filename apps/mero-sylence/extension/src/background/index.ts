@@ -37,6 +37,7 @@ import {
 import { detectPlatform, meetingTitle, meetingUrl, type Platform } from "../lib/platform";
 import { UploadQueue, type QueueState, type QueueStore, type QueuedSegment } from "../lib/queue";
 import { describe, isSignedOut, withClient } from "../lib/session";
+import { withTries } from "../lib/retry";
 import { read, write } from "../lib/storage";
 import { log } from "../lib/diagnostics";
 import { resolveTier, TIERS, TIER_ORDER, type Capabilities, type TierId, canImproveAfterCall, tierBlock } from "../lib/tiers";
@@ -870,21 +871,6 @@ async function writeMeetingNotes(
     }
   }
   return { actions, wroteSummary, byModel: add.length > 0 || wroteSummary };
-}
-
-/** How many times a batch of the redone transcript is sent before giving up. */
-const IMPROVE_TRIES = 3;
-
-async function withTries<T>(work: () => Promise<T>): Promise<T> {
-  let last: unknown;
-  for (let i = 0; i < IMPROVE_TRIES; i++) {
-    try {
-      return await work();
-    } catch (e) {
-      last = e;
-    }
-  }
-  throw last;
 }
 
 /** Drops segments `fromSeq`..`beforeSeq`, batch by batch. */

@@ -436,6 +436,13 @@ async function event(e: Event): Promise<void> {
 }
 
 const status = () => h.session.get("sylence:status") as RecorderStatus;
+
+/** Runs time on (the backoffs between retries) until the recording is saved. */
+async function untilSaved(): Promise<void> {
+  vi.useFakeTimers({ toFake: ["setTimeout", "Date"], shouldAdvanceTime: true, advanceTimeDelta: 1_000 });
+  for (let i = 0; i < 400 && status().phase !== "saved"; i++) await vi.advanceTimersByTimeAsync(1_000);
+  vi.useRealTimers();
+}
 const savedQueue = () => h.local.get("sylence:queue") as QueueState | undefined;
 const logLines = () => (h.session.get("sylence:log") as string[] | undefined) ?? [];
 
@@ -753,12 +760,9 @@ describe("service worker: when recording goes wrong", () => {
     await event(segment("others", 2_000, "two"));
     expect(status().uploadError).toBe("node unreachable");
     expect(status().pending).toBe(2);
-    // Drain waits out its backoffs: run it on fake time.
-    vi.useFakeTimers({ toFake: ["setTimeout", "Date"], shouldAdvanceTime: true, advanceTimeDelta: 1_000 });
     await request({ type: "stop" });
     h.listener!({ type: "drained", durationMs: 4_000, source: "offscreen" }, {}, () => undefined);
-    for (let i = 0; i < 400 && status().phase !== "saved"; i++) await vi.advanceTimersByTimeAsync(1_000);
-    vi.useRealTimers();
+    await untilSaved();
     const st = status();
     expect(st.phase).toBe("saved");
     expect(st.pending).toBe(2);
@@ -1094,11 +1098,16 @@ describe("service worker: the transcript redone after the call", () => {
       return true;
     };
   };
-  const record = async (lines: string[]) => {
+  const record = async (lines: string[], retries = false) => {
     await request({ type: "start", tabId: 7 });
     await event({ type: "model", tier: "best", state: "ready" });
     for (const [i, t] of lines.entries()) await event(segment(i % 2 ? "others" : "you", i * 3_000, t));
     await request({ type: "stop" });
+    if (retries) {
+      h.listener!({ type: "drained", durationMs: 9_000, source: "offscreen" }, {}, () => undefined);
+      await untilSaved();
+      return;
+    }
     await event({ type: "drained", durationMs: 9_000 });
     await settle(80);
   };
@@ -1157,7 +1166,7 @@ describe("service worker: the transcript redone after the call", () => {
         },
       };
     };
-    await record(["one live line", "two live lines"]);
+    await record(["one live line", "two live lines"], true);
     expect(calls).toBeGreaterThan(2);
     expect(node.texts("m1")).toEqual(["one live line", "two live lines"]);
     expect(node.dropCalls).toEqual([[2, 0xffffffff]]);

@@ -1,5 +1,6 @@
+import { AppError } from "@calimero-network/mero-js";
 import { describe, expect, it } from "vitest";
-import { BATCH, UploadQueue, backoff, type QueueState, type QueueStore, type QueuedSegment } from "./queue";
+import { BATCH, UploadQueue, type QueueState, type QueueStore, type QueuedSegment } from "./queue";
 
 function memoryStore(): QueueStore & { value: QueueState | null; saves: number } {
   const s = {
@@ -25,8 +26,13 @@ function node() {
     calls,
     failNext: 0,
     loseAnswerNext: 0,
+    refuseNext: 0,
     send: async (_app: string, _meeting: string, batch: QueuedSegment[]) => {
       calls.push(batch.map((s) => s.seq));
+      if (n.refuseNext > 0) {
+        n.refuseNext -= 1;
+        throw new AppError("refused", { code: "Refused", fields: { message: "a meeting keeps at most 10000 segments; start a new one" } });
+      }
       if (n.failNext > 0) {
         n.failNext -= 1;
         throw new Error("offline");
@@ -73,28 +79,37 @@ describe("upload queue", () => {
     await q.add(seg(0));
     await q.flush();
     expect(q.snapshot.failures).toBe(1);
-    expect(q.snapshot.retryAt).toBe(2_000);
+    expect(q.snapshot.retryAt).toBeGreaterThanOrEqual(1_500);
+    expect(q.snapshot.retryAt).toBeLessThanOrEqual(2_000);
     expect(q.snapshot.lastError).toBe("offline");
     expect(q.due()).toBe(false);
     expect(await q.flush()).toBe(false);
     expect(n.calls).toHaveLength(1);
     now = 2_000;
     await q.flush();
-    expect(q.snapshot.retryAt).toBe(2_000 + 2_000);
+    expect(q.snapshot.retryAt - now).toBeGreaterThanOrEqual(1_000);
+    expect(q.snapshot.retryAt - now).toBeLessThanOrEqual(2_000);
     now = 4_000;
     await q.flush();
-    expect(q.snapshot.retryAt).toBe(4_000 + 4_000);
+    expect(q.snapshot.retryAt - now).toBeLessThanOrEqual(4_000);
     now = 8_000;
     expect(await q.flush()).toBe(true);
     expect(q.snapshot.failures).toBe(0);
     expect(q.snapshot.lastError).toBeNull();
   });
 
-  it("caps the backoff at a minute", () => {
-    expect(backoff(0)).toBe(0);
-    expect(backoff(1)).toBe(1_000);
-    expect(backoff(4)).toBe(8_000);
-    expect(backoff(30)).toBe(60_000);
+  it("drops a batch the node refuses for good, says so, and sends the rest without waiting", async () => {
+    const n = node();
+    n.refuseNext = 1;
+    const q = await UploadQueue.start("app", "m1", memoryStore(), n.send, () => 0);
+    for (let i = 0; i < 150; i++) await q.add(seg(i));
+    expect(await q.flush()).toBe(false);
+    expect(q.pending).toBe(50);
+    expect(q.snapshot.dropped).toEqual({ lines: 100, why: "a meeting keeps at most 10000 segments; start a new one" });
+    expect(q.snapshot.failures).toBe(0);
+    expect(q.due()).toBe(true);
+    expect(await q.flush()).toBe(true);
+    expect([...n.stored.keys()]).toEqual([...Array(50).keys()].map((i) => i + 100));
   });
 
   it("resends a batch whose answer was lost; the node keeps one copy", async () => {
@@ -144,7 +159,9 @@ describe("upload queue", () => {
       now += ms;
     });
     expect(ok).toBe(true);
-    expect(waits).toEqual([1_000, 2_000]);
+    expect(waits).toHaveLength(2);
+    expect(waits[0]!).toBeLessThanOrEqual(1_000);
+    expect(waits[1]!).toBeGreaterThanOrEqual(1_000);
     expect(n.stored.size).toBe(150);
   });
 
