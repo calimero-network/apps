@@ -2272,14 +2272,7 @@ fn a_member_cannot_read_or_drop_another_members_cloud_ai_answer() {
 
     // cy names bob's answers before Private Inference tells Sylence they landed.
     for (request_id, _) in &landed {
-        call(
-            &mut t,
-            "cy",
-            "aiRead",
-            json!({ "requestId": request_id, "request": { "method": "aiSummary",
-            "meetingId": id, "folderId": "", "model": MODEL, "by": "cy", "job": "{}",
-            "sentAt": "0" } }),
-        );
+        call(&mut t, "cy", "aiRead", json!({ "requestId": request_id }));
     }
     let ran = t.run_started_actions();
     assert_eq!(ran.len(), landed.len());
@@ -2343,6 +2336,59 @@ fn a_whole_answer_that_lands_before_its_request_is_recorded_is_read() {
     assert_eq!(insights["updatedBy"], "bob");
     assert_eq!(ai.forgotten(), [early]);
     assert!(common::ai_failures(&t, "bob").is_empty());
+}
+
+#[test]
+fn the_asker_reading_their_own_answer_saves_it_as_it_was_asked() {
+    let mut t = app();
+    let ai = common::FakeInference::install(&mut t);
+    let id = start(&mut t, "bob", "Launch sync");
+    append(
+        &mut t,
+        "bob",
+        &id,
+        vec![seg(0, "you", "We launch on Friday")],
+    );
+    call(
+        &mut t,
+        "bob",
+        "analyzeWithAi",
+        json!({ "meetingId": id, "model": MODEL }),
+    );
+    sent(t.run_started_actions());
+    let landed = ai.answer_where(|r| !summary_request(r), model_answer);
+    assert_eq!(landed.len(), 1, "one person");
+
+    // Bob reads his own answer before it is told landed, naming a job he wrote: not taken.
+    let forged = json!({ "meetingId": id, "key": "FORGED-LABEL", "name": "x", "model": MODEL,
+        "text": "", "chunked": "" })
+    .to_string();
+    call(
+        &mut t,
+        "bob",
+        "aiRead",
+        json!({ "requestId": landed[0].0, "request": { "method": "aiPerson",
+        "meetingId": id, "folderId": "", "model": MODEL, "by": "bob", "job": forged,
+        "sentAt": "0" } }),
+    );
+    let _ = t.run_started_actions();
+    t.deliver(
+        common::INFERENCE,
+        "aiAnswered",
+        json!({ "requestId": landed[0].0 }),
+    )
+    .expect("the callback");
+    sent(t.run_started_actions());
+    let insights = view(&mut t, "bob", "insights", json!({ "meetingId": id }));
+    assert_eq!(
+        insights["people"].as_array().map(Vec::len),
+        Some(1),
+        "{insights}"
+    );
+    assert_eq!(
+        insights["people"][0]["label"], "you",
+        "the label it was asked for"
+    );
 }
 
 #[test]

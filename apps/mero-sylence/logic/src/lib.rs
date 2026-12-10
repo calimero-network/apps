@@ -1035,15 +1035,7 @@ struct Claim<'a> {
     folder_id: &'a str,
 }
 
-/// `aiRead`'s arguments: the request whose answer landed, and what it is for.
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct ReadArgs<'a> {
-    request_id: &'a str,
-    request: &'a AiRequest,
-}
-
-/// `mayReadAi`'s arguments.
+/// `aiRead`'s and `mayReadAi`'s arguments.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct RequestArg<'a> {
@@ -3010,13 +3002,16 @@ impl Sylence {
             .unwrap_or_default())
     }
 
-    /// Refuses all but the workspace's Private Inference and the account that asked
-    /// for Cloud AI request `requestId`. Only the app's own actions read it.
+    /// Cloud AI request `requestId`: what its answer is for. Refuses all but the workspace's
+    /// Private Inference and the account that asked. Only the app's own actions read it.
     #[app::view]
     #[app::allow(action)]
     #[app::allow(app = "*")]
-    pub fn may_read_ai(&self, request_id: String) -> app::Result<()> {
-        self.reads_ai(&request_id)
+    pub fn may_read_ai(&self, request_id: String) -> app::Result<AiRequest> {
+        self.reads_ai(&request_id)?;
+        self.ai_requests
+            .get(&request_id)?
+            .ok_or_else(|| not_found("no such Cloud AI request"))
     }
 
     /// Records a request Private Inference took, with the job its answer is
@@ -3066,9 +3061,8 @@ impl Sylence {
         if self.ai_landed.remove(&request_id)? {
             let _ = env::start_action(
                 "aiRead",
-                &ReadArgs {
+                &RequestArg {
                     request_id: &request_id,
-                    request: &request,
                 },
             )?;
         }
@@ -3082,20 +3076,16 @@ impl Sylence {
     #[app::allow(app = "*")]
     pub fn ai_answered(&mut self, request_id: String) -> app::Result<()> {
         from_endpoint()?;
-        match self.ai_requests.get(&request_id)? {
-            Some(request) => {
-                let _ = env::start_action(
-                    "aiRead",
-                    &ReadArgs {
-                        request_id: &request_id,
-                        request: &request,
-                    },
-                )?;
-            }
+        if self.ai_requests.contains(&request_id)? {
+            let _ = env::start_action(
+                "aiRead",
+                &RequestArg {
+                    request_id: &request_id,
+                },
+            )?;
+        } else {
             // Its action has not recorded it yet: `trackAi` reads it.
-            None => {
-                let _ = self.ai_landed.insert(&request_id)?;
-            }
+            let _ = self.ai_landed.insert(&request_id)?;
         }
         Ok(())
     }
@@ -3107,8 +3097,8 @@ impl Sylence {
     /// asked when the answer landed first; anyone else is refused (`mayReadAi`).
     #[app::action]
     #[app::allow(app = "*")]
-    pub fn ai_read(ctx: &mut ActionCtx, request_id: String, request: AiRequest) -> app::Result<()> {
-        ctx.view::<(), _>(
+    pub fn ai_read(ctx: &mut ActionCtx, request_id: String) -> app::Result<()> {
+        let request: AiRequest = ctx.view(
             "mayReadAi",
             &RequestArg {
                 request_id: &request_id,
