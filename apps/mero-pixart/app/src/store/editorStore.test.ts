@@ -253,7 +253,7 @@ describe("history", () => {
 
   it("caps the stack so a long session cannot grow without bound", () => {
     for (let i = 0; i < 60; i++) useEditorStore.getState().pushHistory([], `edit ${i}`);
-    expect(useEditorStore.getState().undoStack.length).toBeLessThanOrEqual(40);
+    expect(useEditorStore.getState().undoStack.length).toBe(40);
     // the OLDEST entries are the ones dropped
     expect(useEditorStore.getState().undoStack[0].label).not.toBe("edit 0");
   });

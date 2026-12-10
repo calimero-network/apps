@@ -419,6 +419,7 @@ fn add_layer_stamps_the_caller_as_author() {
 fn layer_content_and_adjustments_update() {
     let mut t = app();
     add(&mut t, layer("l1"));
+    let (a, b) = (upload(&mut t, 1), upload(&mut t, 2));
     let _ = call(
         &mut t,
         "owner",
@@ -439,21 +440,21 @@ fn layer_content_and_adjustments_update() {
         &mut t,
         "owner",
         "updateLayerContent",
-        json!({ "id": "l1", "blobId": blob('a'), "width": 256, "height": 256, "updatedAt": "3" }),
+        json!({ "id": "l1", "blobId": a, "width": 256, "height": 256, "updatedAt": "3" }),
     );
     let l = get_layer(&mut t, "l1");
     assert_eq!(
         (&l["width"], &l["height"], &l["blobId"]),
-        (&json!(256), &json!(256), &json!(blob('a')))
+        (&json!(256), &json!(256), &json!(a))
     );
 
     let _ = call(
         &mut t,
         "owner",
         "updateLayerMask",
-        json!({ "id": "l1", "maskBlobId": blob('b'), "updatedAt": "4" }),
+        json!({ "id": "l1", "maskBlobId": b, "updatedAt": "4" }),
     );
-    assert_eq!(get_layer(&mut t, "l1")["maskBlobId"], json!(blob('b')));
+    assert_eq!(get_layer(&mut t, "l1")["maskBlobId"], json!(b));
     let _ = call(
         &mut t,
         "owner",
@@ -930,4 +931,262 @@ fn wire_checks() {
         )),
         "BadArgs"
     );
+}
+
+// ── file retention ───────────────────────────────────────────────────────────
+
+const RELEASE_GRACE_MS: u64 = 86_400_000; // mirrors the app's grace
+
+/// A write that sweeps: replace a throwaway layer's file twice.
+fn sweep(t: &mut TestApp) {
+    for n in [200, 201] {
+        let id = upload(t, n);
+        add(t, with(layer("sweeper"), "blobId", json!(id)));
+    }
+}
+
+/// Let the grace pass, then sweep.
+fn lapse(t: &mut TestApp) {
+    t.advance(RELEASE_GRACE_MS + 1);
+    sweep(t);
+}
+
+/// Keep a distinct file of the document and answer its id.
+fn upload(t: &mut TestApp, n: u8) -> String {
+    let id = t
+        .as_("owner")
+        .call_with_body("uploadBlob", json!({}), &[1, n])
+        .expect("kept");
+    id.as_str().expect("an id").to_owned()
+}
+
+fn commit(t: &mut TestApp, layer: &str, blob: &str) {
+    let args = json!({ "id": layer, "blobId": blob, "width": 1, "height": 1, "updatedAt": "2" });
+    let _ = call(t, "owner", "updateLayerContent", args);
+}
+
+fn commit_mask(t: &mut TestApp, layer: &str, mask: Value) {
+    let args = json!({ "id": layer, "maskBlobId": mask, "updatedAt": "2" });
+    let _ = call(t, "owner", "updateLayerMask", args);
+}
+
+/// A layer on file `n`, then `commits` further states: ids oldest first.
+fn layer_with_states(t: &mut TestApp, commits: u8) -> Vec<String> {
+    let first = upload(t, 0);
+    add(t, with(layer("l1"), "blobId", json!(first)));
+    let mut ids = vec![first];
+    for n in 1..=commits {
+        let id = upload(t, n);
+        commit(t, "l1", &id);
+        ids.push(id);
+    }
+    ids
+}
+
+#[test]
+fn the_twenty_first_commit_releases_the_first_state_after_the_grace() {
+    let mut t = app();
+    let ids = layer_with_states(&mut t, 20);
+    // The first state and 19 more are retained, the current one is the 21st.
+    assert_eq!(t.blob_refs(&ids[0]), 1, "20 earlier states are kept");
+    let id = upload(&mut t, 21);
+    commit(&mut t, "l1", &id);
+    assert_eq!(
+        t.blob_refs(&ids[0]),
+        1,
+        "a candidate, held through the grace"
+    );
+    t.advance(RELEASE_GRACE_MS - 1);
+    sweep(&mut t);
+    assert_eq!(t.blob_refs(&ids[0]), 1, "one tick short of the grace");
+    t.advance(1);
+    sweep(&mut t);
+    assert_eq!(t.blob_refs(&ids[0]), 0, "the oldest state is released");
+    assert_eq!(t.blob_refs(&ids[1]), 1);
+    assert_eq!(t.blob_refs(&id), 1);
+}
+
+#[test]
+fn a_file_another_layer_or_a_retained_state_uses_is_not_released() {
+    let mut t = app();
+    let ids = layer_with_states(&mut t, 0);
+    // A second layer on the same bytes, and the same bytes again in the history.
+    add(&mut t, with(layer("l2"), "blobId", json!(ids[0])));
+    for n in 1..=21 {
+        let id = upload(&mut t, n);
+        commit(&mut t, "l1", &id);
+    }
+    assert_eq!(t.blob_refs(&ids[0]), 1, "l2 still shows it");
+    commit(&mut t, "l2", &ids[0]);
+    // l1's history lost it; l2 now shows the same file as before.
+    let other = upload(&mut t, 50);
+    commit(&mut t, "l2", &other);
+    assert_eq!(t.blob_refs(&ids[0]), 1, "l2 keeps it as a retained state");
+}
+
+#[test]
+fn bytes_that_recur_in_the_history_are_released_with_the_last_use() {
+    let mut t = app();
+    let a = upload(&mut t, 1);
+    let b = upload(&mut t, 2);
+    add(&mut t, with(layer("l1"), "blobId", json!(a)));
+    commit(&mut t, "l1", &b);
+    commit(&mut t, "l1", &a);
+    commit(&mut t, "l1", &b);
+    for n in 3..=21 {
+        let id = upload(&mut t, n);
+        commit(&mut t, "l1", &id);
+    }
+    // history: a, b, a, b, 3..=21 (23 entries, 20 kept): the first a and b age out,
+    // the second ones stay.
+    assert_eq!(t.blob_refs(&a), 1);
+    assert_eq!(t.blob_refs(&b), 1);
+    for n in 22..=25 {
+        let id = upload(&mut t, n);
+        commit(&mut t, "l1", &id);
+    }
+    lapse(&mut t);
+    assert_eq!(t.blob_refs(&a), 0);
+    assert_eq!(t.blob_refs(&b), 0);
+}
+
+#[test]
+fn a_mask_is_retained_and_released_like_content() {
+    let mut t = app();
+    let ids = layer_with_states(&mut t, 0);
+    let m = upload(&mut t, 90);
+    commit_mask(&mut t, "l1", json!(m));
+    commit_mask(&mut t, "l1", Value::Null);
+    assert_eq!(t.blob_refs(&m), 1, "removing a mask keeps it for undo");
+    for n in 1..=20 {
+        let id = upload(&mut t, n);
+        commit(&mut t, "l1", &id);
+    }
+    lapse(&mut t);
+    assert_eq!(t.blob_refs(&m), 0, "the oldest state, a mask, aged out");
+    assert_eq!(t.blob_refs(&ids[0]), 1);
+}
+
+#[test]
+fn replacing_a_layer_by_its_id_keeps_its_old_file_as_a_state() {
+    let mut t = app();
+    let ids = layer_with_states(&mut t, 0);
+    let id = upload(&mut t, 7);
+    add(&mut t, with(layer("l1"), "blobId", json!(id)));
+    assert_eq!(t.blob_refs(&ids[0]), 1, "kept as a state");
+    assert_eq!(t.blob_refs(&id), 1);
+}
+
+#[test]
+fn delete_layer_releases_its_files_but_not_a_shared_one() {
+    let mut t = app();
+    let ids = layer_with_states(&mut t, 3);
+    let m = upload(&mut t, 90);
+    commit_mask(&mut t, "l1", json!(m));
+    add(&mut t, with(layer("l2"), "blobId", json!(ids[1])));
+    let _ = call(&mut t, "owner", "deleteLayer", json!({ "id": "l1" }));
+    lapse(&mut t);
+    for (i, id) in ids.iter().enumerate() {
+        assert_eq!(t.blob_refs(id), usize::from(i == 1), "state {i}");
+    }
+    assert_eq!(t.blob_refs(&m), 0);
+}
+
+#[test]
+fn clear_releases_every_file() {
+    let mut t = app();
+    let ids = layer_with_states(&mut t, 3);
+    let loose = upload(&mut t, 99);
+    let _ = call(&mut t, "owner", "clearLayers", json!({}));
+    lapse(&mut t);
+    for id in ids.iter().chain([&loose]) {
+        assert_eq!(t.blob_refs(id), 0);
+    }
+}
+
+#[test]
+fn a_write_sweeps_unreferenced_files_after_the_grace_and_spares_new_ones() {
+    let mut t = app();
+    let old = upload(&mut t, 1);
+    let ids = layer_with_states(&mut t, 0);
+    let next = upload(&mut t, 3);
+    commit(&mut t, "l1", &next);
+    assert_eq!(t.blob_refs(&old), 1, "first seen unnamed: a candidate");
+    t.advance(RELEASE_GRACE_MS);
+    let fresh = upload(&mut t, 2);
+    sweep(&mut t);
+    assert_eq!(t.blob_refs(&old), 0, "unnamed for the whole grace");
+    assert_eq!(t.blob_refs(&fresh), 1, "uploaded a moment ago");
+    assert_eq!(t.blob_refs(&ids[0]), 1);
+    assert_eq!(t.blob_refs(&next), 1);
+}
+
+/// Fill a layer's states so `ids[0]` ages out into the candidates: answers it.
+fn age_out_first_state(t: &mut TestApp) -> String {
+    let ids = layer_with_states(t, 20);
+    let id = upload(t, 21);
+    commit(t, "l1", &id);
+    ids[0].clone()
+}
+
+#[test]
+fn a_candidate_named_again_is_kept() {
+    let mut t = app();
+    let f = age_out_first_state(&mut t);
+    t.advance(RELEASE_GRACE_MS - 1);
+    add(&mut t, with(layer("l2"), "blobId", json!(f)));
+    lapse(&mut t);
+    assert_eq!(t.blob_refs(&f), 1, "l2 names it");
+    assert_eq!(get_layer(&mut t, "l2")["blobId"], json!(f));
+}
+
+#[test]
+fn a_reupload_ends_the_candidacy() {
+    let mut t = app();
+    let f = age_out_first_state(&mut t);
+    t.advance(RELEASE_GRACE_MS - 1);
+    assert_eq!(upload(&mut t, 0), f, "identical bytes, the same id");
+    t.advance(2);
+    sweep(&mut t);
+    assert_eq!(t.blob_refs(&f), 1, "the grace restarted");
+}
+
+#[test]
+fn a_file_released_between_upload_and_attach_is_never_left_dangling() {
+    let mut t = app();
+    let f = age_out_first_state(&mut t);
+    // Bob re-uploads the same bytes, then F's grace runs out before he attaches.
+    assert_eq!(upload(&mut t, 0), f);
+    t.advance(RELEASE_GRACE_MS + 1);
+    sweep(&mut t);
+    let attach = t.as_("owner").call(
+        "addLayer",
+        json!({ "layer": with(layer("l2"), "blobId", json!(f)) }),
+    );
+    match attach {
+        Ok(_) => assert!(t.blob_refs(&f) > 0, "attached, so held"),
+        Err(e) => assert_eq!(code(Err(e)), "Invalid"),
+    }
+}
+
+#[test]
+fn naming_a_file_the_document_does_not_hold_is_refused() {
+    let mut t = app();
+    let ids = layer_with_states(&mut t, 0);
+    let unknown = blob('c');
+    let add_it = json!({ "layer": with(layer("l2"), "blobId", json!(unknown)) });
+    let set = json!({ "id": "l1", "blobId": unknown, "width": 1, "height": 1, "updatedAt": "2" });
+    let mask = json!({ "id": "l1", "maskBlobId": unknown, "updatedAt": "2" });
+    for (method, args) in [
+        ("addLayer", add_it),
+        ("updateLayerContent", set),
+        ("updateLayerMask", mask),
+    ] {
+        assert_eq!(
+            code(t.as_("owner").call(method, args)),
+            "Invalid",
+            "{method}"
+        );
+    }
+    assert_eq!(get_layer(&mut t, "l1")["blobId"], json!(ids[0]));
 }
