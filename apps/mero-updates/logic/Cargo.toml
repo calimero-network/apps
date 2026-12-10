@@ -2,8 +2,9 @@
 # Directory == cargo package == npm package (`apps/$APP/logic` and `pnpm -F $APP`).
 name = "mero-updates"
 description = "Investor updates and investor relations on Calimero, on the component SDK"
-# NOT the release version: the release workflow passes the next appVersion to
-# `meroctl app pack --app-version`. Cargo requires the field.
+# NOT the release version: that is `release-version` beside this file, set by
+# a release PR (RELEASING.md) and passed to `meroctl app pack --app-version`.
+# Cargo requires the field; bundling locally without --app-version uses it.
 version = "0.1.0"
 edition = "2021"
 authors = ["Calimero Limited <info@calimero.network>"]

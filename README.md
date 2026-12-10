@@ -217,7 +217,8 @@ scripts/
   apply-pins.py             staging|production: swap pins/staging/ in; --check <set>: lockfiles agree
   pin-state.py              a digest of every pin-deciding file (a build must not move it)
   release-target.py         the targets a ref releases to (main: staging and production)
-  release-select.py         the (app, target) pairs a release run builds
+  release-plan.py           what a release run does per app (release, promote, nothing)
+  release-select.py         the apps a change reaches on the staging pins (components.yml)
   release-stale-gate.sh     a re-run of an older release must not publish over a newer one
   check-bundle.sh           a downloaded .mpk is the one the build signed
   check-app-metadata.sh     registry manifest vs the workspace pins

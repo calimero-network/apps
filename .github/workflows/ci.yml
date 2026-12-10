@@ -387,12 +387,17 @@ jobs:
       - name: Assert the publish script uploads straight to storage
         run: bash scripts/publish-bundle.test.sh
 
-      # Release skips a component whose manifest equals the registry's latest.
-      # Wrong one way and a change nodes act on (outbound, frontendAliases,
-      # upgrades, the guide) silently never ships; wrong the other and every
-      # dispatch adds a duplicate version to the registry's Redis.
-      - name: Assert Release skips only a component nothing changed in
-        run: python3 scripts/tests/registry-unchanged-test.py
+      # The release PR picks the version; the two registries decide whether
+      # it is released, promoted or refused (scripts/release-plan.py).
+      - name: Assert the release plan follows the recorded versions
+        run: python3 scripts/tests/release-plan-test.py
+
+      # Every recorded version must be releasable: already in production, or
+      # above production's newest and not yanked on staging. Reads both
+      # registries; a release PR that picks a taken or lower number fails here
+      # rather than after merge.
+      - name: Check every app's release-version against both registries
+        run: python3 scripts/release-plan.py --check
 
       # The frontend packed into a bundle is built with the lowest release the
       # cluster runs: too high and it refuses every node of a half-rolled-out
