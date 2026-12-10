@@ -2950,6 +2950,35 @@ fn an_avatar_is_kept_while_a_profile_names_it_and_released_once_replaced() {
 }
 
 #[test]
+fn a_profile_update_without_an_avatar_keeps_the_avatar() {
+    let mut t = app();
+    keep_sweep_trigger(&mut t);
+    let id = upload(&mut t, "bob", b"avatar png");
+    let profile = |avatar: Value| json!({ "username": "Bob", "avatar": avatar });
+    call(&mut t, "bob", "setProfile", profile(json!(id)));
+    call(&mut t, "bob", "setProfile", profile(Value::Null));
+    age_and_sweep(&mut t);
+    assert_eq!(t.blob_refs(&id), 1);
+}
+
+#[test]
+fn a_replaced_avatar_a_message_still_names_is_kept() {
+    let mut t = app();
+    keep_sweep_trigger(&mut t);
+    let old = upload(&mut t, "bob", b"old avatar");
+    let profile = |avatar: &str| json!({ "username": "Bob", "avatar": avatar });
+    call(&mut t, "bob", "setProfile", profile(&old));
+    let sent = attach(&mut t, "bob", &old, 12);
+    let new = upload(&mut t, "bob", b"new avatar");
+    call(&mut t, "bob", "setProfile", profile(&new));
+    age_and_sweep(&mut t);
+    assert_eq!(t.blob_refs(&old), 1, "the message still names it");
+    delete(&mut t, "bob", &sent, None);
+    age_and_sweep(&mut t);
+    assert_eq!(t.blob_refs(&old), 0);
+}
+
+#[test]
 fn a_file_from_before_counting_is_never_released() {
     let mut t = legacy_app();
     let id = upload(&mut t, "bob", b"old");

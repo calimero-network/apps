@@ -44,7 +44,7 @@
 //! Everything a client sees differently from v1 is in
 //! `apps/mero-chat/README.md`, "What changed in the port".
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use calimero_sdk::env::Caller;
 use calimero_sdk::files;
@@ -424,7 +424,7 @@ pub struct MeroChat {
     uploaders: Set<(String, String)>,
     /// `(file, minter)` → bumps that withdraw one member's links of a file.
     minter_epochs: UnorderedMap<(String, String), u64>,
-    /// File id -> live messages naming it; only files uploaded since release was added have one.
+    /// File id -> live messages and profiles naming it; only files uploaded since release was added have one.
     file_uses: UnorderedMap<String, u64>,
     /// File id -> when it last had no message; released after `RELEASE_GRACE_MS` if still unused.
     releasing: UnorderedMap<String, u64>,
@@ -596,21 +596,20 @@ impl MeroChat {
             }
             self.mark_attached(blob)?;
         }
-        let profile = match self.profiles.get(&me)? {
-            Some(existing) => {
-                if let Some(old) = existing
-                    .avatar
-                    .as_ref()
-                    .filter(|o| avatar.as_ref() != Some(*o))
-                {
-                    self.mark_idle(old)?;
-                }
-                Profile {
-                    username: existing.username,
-                    avatar: avatar.or(existing.avatar),
-                }
+        let existing = self.profiles.get(&me)?;
+        let kept = existing.as_ref().and_then(|p| p.avatar.clone());
+        let next = avatar.or_else(|| kept.clone());
+        if next != kept {
+            if let Some(new) = &next {
+                let _ = self.hold(new)?;
             }
-            None => Profile { username, avatar },
+            if let Some(old) = &kept {
+                self.unhold(old)?;
+            }
+        }
+        let profile = Profile {
+            username: existing.map_or(username, |p| p.username),
+            avatar: next,
         };
         let _ = self.profiles.insert(&me, &profile)?;
         env::emit(Event::ProfileUpdated { account: me }, Audience::All)?;
@@ -1563,13 +1562,9 @@ impl MeroChat {
         if aged.is_empty() {
             return Ok(());
         }
-        let mut avatars = BTreeSet::new();
-        for entry in self.profiles.iter() {
-            avatars.extend(entry?.1.avatar);
-        }
         for id in aged {
             let _ = self.releasing.remove(&id)?;
-            if self.file_uses.get(&id)? == Some(0) && !avatars.contains(&id) {
+            if self.file_uses.get(&id)? == Some(0) {
                 let _ = self.uploads.remove(&id)?;
                 let _ = self.file_uses.remove(&id)?;
             }
