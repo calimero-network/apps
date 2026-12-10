@@ -221,7 +221,7 @@ export function WorkspacePicker({
       const made = await createWorkspaceInNewOrg(client, source, title, orgId, () => passkey());
       // Best effort: a member without a name still works.
       await setOrgName(client, orgId, accountId, selfName).catch(() => undefined);
-      onOpen(made);
+      onOpen({ ...made, name: title });
     } catch (e) {
       setCreateError(describeError(e));
       record({ kind: "error", name: "createWorkspace", ok: false, ...devError(e) });
@@ -314,7 +314,7 @@ export function WorkspacePicker({
               orgName={orgName(w.org)}
               role={w.owner === accountId ? "owner" : (orgs?.find((o) => o.orgId === w.org)?.role ?? "member")}
               canDelete={canDeleteWorkspace(w, accountId, orgs?.find((o) => o.orgId === w.org)?.role)}
-              onOpen={() => onOpen({ appId: w.appId, org: w.org })}
+              onOpen={() => onOpen({ appId: w.appId, org: w.org, name: w.name })}
               onDelete={() => {
                 setDeleteError(null);
                 setDeleting({ appId: w.appId, name: w.name, org: w.org, busy: false });

@@ -169,3 +169,16 @@ describe("the workspace list fails to load", () => {
     expect(screen.getByText("Sales")).toBeTruthy();
   });
 });
+
+describe("opening a workspace", () => {
+  it("hands over its name with it, for the header to show before the workspace reads its own", async () => {
+    const onOpen = vi.fn();
+    vi.mocked(createWorkspaceInNewOrg).mockResolvedValueOnce({ appId: "a9", org: "o9" });
+    render(<WorkspacePicker onOpen={onOpen} />);
+    fireEvent.click(await screen.findByText("Standup"));
+    expect(onOpen).toHaveBeenLastCalledWith({ appId: "a1", org: "o1", name: "Standup" });
+    fireEvent.click(screen.getByTestId("start-workspace"));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm create" }));
+    await waitFor(() => expect(onOpen).toHaveBeenLastCalledWith({ appId: "a9", org: "o9", name: "Design" }));
+  });
+});
