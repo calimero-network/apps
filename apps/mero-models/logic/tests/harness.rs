@@ -1004,3 +1004,44 @@ fn recreating_a_deleted_asset_keeps_numbering_and_stops_the_drop() {
         "the recreated asset's rows are not dropped"
     );
 }
+
+/// `meshes` meshes with `KEEP_VERSIONS` versions each.
+fn scene_with_history(t: &mut TestApp, meshes: u64) -> Vec<String> {
+    let ids: Vec<String> = (0..meshes).map(|i| format!("m{i}")).collect();
+    for chunk in ids.chunks(100) {
+        let objects: Vec<_> = chunk.iter().map(|id| object(id, "mesh")).collect();
+        ok(put(t, OWNER, json!(objects), 1));
+    }
+    for (i, id) in ids.iter().enumerate() {
+        for v in 0..20 {
+            version(t, id, 10_000 + i as u64 * 20 + v, "");
+        }
+    }
+    ids
+}
+
+#[test]
+fn deleting_200_meshes_with_full_histories_succeeds_and_drains_later() {
+    let mut t = app();
+    let ids = scene_with_history(&mut t, 200);
+    ok(t.as_(OWNER)
+        .call("deleteObjects", json!({ "ids": ids, "now": now(900) })));
+    assert!(numbers(&mut t, "m0").len() + numbers(&mut t, "m199").len() > 0);
+    for n in 0..60 {
+        version(&mut t, "other", 900_000 + n, "");
+    }
+    assert!(numbers(&mut t, "m0").is_empty() && numbers(&mut t, "m199").is_empty());
+}
+
+#[test]
+fn clearing_a_scene_with_800_full_histories_succeeds_and_drains_later() {
+    let mut t = app();
+    scene_with_history(&mut t, 800);
+    ok(t.as_(ADA).call("clearScene", json!({})));
+    let scene = ok(t.as_(OWNER).view("getScene", json!({})));
+    assert_eq!(scene["object_count"], json!(0));
+    for n in 0..200 {
+        version(&mut t, "other", 900_000 + n, "");
+    }
+    assert!(numbers(&mut t, "m0").is_empty() && numbers(&mut t, "m799").is_empty());
+}

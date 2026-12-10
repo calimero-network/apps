@@ -680,6 +680,7 @@ impl MeroModels {
             let _ = self.locks.remove(id)?;
             self.drop_history(id)?;
         }
+        self.drain_gone(PRUNE_BATCH)?;
         env::emit(Event::ObjectsDeleted { ids }, Audience::All)?;
         Ok(())
     }
@@ -692,10 +693,10 @@ impl MeroModels {
         let _ = self.objects.clear()?;
         let _ = self.meshes.clear()?;
         let _ = self.textures.clear()?;
-        let _ = self.history.clear()?;
-        let _ = self.history_len.clear()?;
-        let _ = self.pruned.clear()?;
-        let _ = self.gone.clear()?;
+        for (asset, _) in read_all(&self.history_len)? {
+            self.drop_history(&asset)?;
+        }
+        self.drain_gone(PRUNE_BATCH)?;
         let _ = self.locks.clear()?;
         let _ = self.pending.clear()?;
         env::emit(Event::SceneCleared, Audience::All)?;
@@ -905,6 +906,7 @@ impl MeroModels {
             let _ = self.textures.remove(id)?;
             self.drop_history(id)?;
         }
+        self.drain_gone(PRUNE_BATCH)?;
         env::emit(Event::TexturesDeleted { ids }, Audience::All)?;
         Ok(())
     }
@@ -1167,13 +1169,13 @@ impl MeroModels {
         self.drain_gone(PRUNE_BATCH)
     }
 
-    /// Mark a deleted asset's history for dropping and drop a batch of it now.
+    /// Mark a deleted asset's history for dropping; `drain_gone` does the work.
     fn drop_history(&mut self, asset: &str) -> app::Result<()> {
         if self.history_len.contains(&asset.to_owned())? {
             let _ = self.gone.insert(&asset.to_owned())?;
             let _ = self.pruned.remove(&asset.to_owned())?; // noted rows go too
         }
-        self.drain_gone(PRUNE_BATCH)
+        Ok(())
     }
 
     /// Drop the history of deleted assets, at most `budget` rows in all.
