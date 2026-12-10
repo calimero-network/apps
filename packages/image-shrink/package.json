@@ -1,0 +1,21 @@
+{
+  "name": "@calimero-apps/image-shrink",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Shrinks a picked image to a sensible size before upload, so storage is not billed for a camera original.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "types": "./src/index.ts",
+  "sideEffects": false,
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "jsdom": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

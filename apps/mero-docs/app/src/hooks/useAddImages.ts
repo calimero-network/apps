@@ -6,6 +6,7 @@ import { useCallback } from 'react';
 import { useMero } from '@/calimero/react';
 import { classifyError } from '@/calimero/errors';
 import { toast } from 'sonner';
+import { shrinkImage } from '@calimero-apps/image-shrink';
 import type { DriveEditor } from '@/components/editor/blocknote/schema';
 import { MAX_IMAGE_BYTES, blobRef, checkImageFile, parseBlobRef } from '@/lib/images';
 
@@ -16,8 +17,12 @@ const UPLOAD_FAILED = 'Check your connection and try again.';
 
 type Block = DriveEditor['document'][number];
 
-/** Adds `files` as image blocks at `near`, the id of the block they were asked from. */
-export type AddImages = (files: File[], near: string) => Promise<void>;
+/** Adds `files` as image blocks at `near`, the id of the block they were asked from; `keepOriginal` skips shrinking. */
+export type AddImages = (
+  files: File[],
+  near: string,
+  opts?: { keepOriginal?: boolean },
+) => Promise<void>;
 
 /** Puts `image` in place of an empty line at `near`, else after it, else at the end. */
 function place(editor: DriveEditor, near: string, image: { name: string; url: string }): string {
@@ -40,13 +45,14 @@ function resumeTypingAfter(editor: DriveEditor, imageId: string): void {
 export function useAddImages(editor: DriveEditor | null, contextId: string | null): AddImages {
   const { admin } = useMero();
   return useCallback(
-    async (files, near) => {
+    async (files, near, { keepOriginal = false } = {}) => {
       if (!editor) return;
       let anchor = near;
       let placed = false;
       for (const file of files) {
         const title = `Couldn't add ${file.name}`;
-        const checked = await checkImageFile(file);
+        const upload = keepOriginal ? file : await shrinkImage(file);
+        const checked = await checkImageFile(upload);
         if ('error' in checked) {
           const description = checked.error === 'type' ? IMAGE_TYPE_REFUSED : IMAGE_SIZE_REFUSED;
           toast.error(title, { description });
@@ -55,7 +61,7 @@ export function useAddImages(editor: DriveEditor | null, contextId: string | nul
         const id = toast.loading(`Adding ${file.name}…`);
         try {
           if (!admin || !contextId) throw new Error('not connected to the folder yet');
-          const { blobId } = await admin.uploadBlob({ data: file, contextId });
+          const { blobId } = await admin.uploadBlob({ data: upload, contextId });
           const url = blobRef(blobId);
           if (!parseBlobRef(url)) throw new Error(`unusable blob id ${blobId}`);
           anchor = place(editor, anchor, { name: file.name, url });
