@@ -231,14 +231,14 @@ export const EditorShell: React.FC<EditorShellProps> = ({
   const pickImage = useMemo(
     () =>
       onAddImages
-        ? () => {
+        ? (keepOriginal?: boolean) => {
             const near = editor.getTextCursorPosition().block.id;
             const input = document.createElement('input');
             input.type = 'file';
             input.accept = IMAGE_TYPES.join(',');
             input.multiple = true;
             input.onchange = () =>
-              void onAddImages([...(input.files ?? [])], near);
+              void onAddImages([...(input.files ?? [])], near, { keepOriginal });
             input.click();
           }
         : undefined,

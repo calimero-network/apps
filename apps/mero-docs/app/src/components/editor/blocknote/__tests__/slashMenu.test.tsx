@@ -44,9 +44,20 @@ describe('slashMenuItems', () => {
     expect(image).toMatchObject({ group: 'Media', title: 'Image' });
     image!.onItemClick();
     expect(pickImage).toHaveBeenCalledOnce();
+    expect(pickImage).toHaveBeenCalledWith();
     expect(
       filterSuggestionItems(slashMenuItems(editor, pickImage), 'photo').map((i) => i.title),
     ).toEqual(['Image']);
+  });
+
+  it('offers the same pick at original quality as a second item', () => {
+    const pickImage = vi.fn();
+    const original = slashMenuItems(editorWith(''), pickImage).find(
+      (item) => item.key === 'image_original',
+    );
+    expect(original).toMatchObject({ group: 'Media', title: 'Image, original quality' });
+    original!.onItemClick();
+    expect(pickImage).toHaveBeenCalledWith(true);
   });
 
   it('names shortcuts by modifier, not by platform', () => {
