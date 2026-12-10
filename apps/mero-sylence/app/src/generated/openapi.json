@@ -90,6 +90,40 @@
                     "details": {
                       "properties": {
                         "code": {
+                          "const": "InAnotherMeeting"
+                        },
+                        "fields": {
+                          "$ref": "#/components/schemas/InAnotherMeetingError"
+                        },
+                        "index": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "fields"
+                      ],
+                      "type": "object"
+                    },
+                    "error": {
+                      "const": "APP_ERROR"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message",
+                    "details"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "details": {
+                      "properties": {
+                        "code": {
                           "const": "Invalid"
                         },
                         "fields": {
@@ -2512,6 +2546,21 @@
         ],
         "type": "object"
       },
+      "InAnotherMeetingError": {
+        "properties": {
+          "meetingId": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "meetingId",
+          "message"
+        ],
+        "type": "object"
+      },
       "Insights": {
         "properties": {
           "model": {
@@ -3270,6 +3319,80 @@
         ],
         "type": "object",
         "x-calimero-abi-type": "MeetingView"
+      },
+      "MoveAudioArgs": {
+        "description": "The arguments of `moveAudio`, by name.",
+        "properties": {
+          "durationMs": {
+            "maximum": 4294967295,
+            "minimum": 0,
+            "type": "integer",
+            "x-calimero-type": "u32"
+          },
+          "meetingId": {
+            "type": "string"
+          },
+          "mime": {
+            "type": "string"
+          },
+          "parts": {
+            "maximum": 4294967295,
+            "minimum": 0,
+            "type": "integer",
+            "x-calimero-type": "u32"
+          }
+        },
+        "required": [
+          "meetingId",
+          "parts",
+          "mime",
+          "durationMs"
+        ],
+        "type": "object"
+      },
+      "MoveAudioRequest": {
+        "properties": {
+          "args": {
+            "$ref": "#/components/schemas/MoveAudioArgs"
+          },
+          "idempotencyKey": {
+            "description": "A retry with the same key is answered once, from the first run.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "args"
+        ],
+        "type": "object"
+      },
+      "MoveAudioResponse": {
+        "properties": {
+          "events": {
+            "description": "The events the call emitted that the caller is in the audience of.",
+            "items": {
+              "$ref": "#/components/schemas/CallEvent"
+            },
+            "type": "array"
+          },
+          "index": {
+            "description": "The log index the answer reflects.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/Receipt"
+          },
+          "result": {
+            "$ref": "#/components/schemas/MeetingView"
+          }
+        },
+        "required": [
+          "index",
+          "result",
+          "events",
+          "receipt"
+        ],
+        "type": "object"
       },
       "MyAccountArgs": {
         "description": "The arguments of `myAccount`, by name.",
@@ -6833,7 +6956,7 @@
           "kind": "call",
           "public": false
         },
-        "x-calimero-publisher-description": "Gives the meeting its recording: the `parts` parts sent with `audioPart`\n(indexes `0..parts`), played as `mime`. Replaces any earlier recording\n(whose files the node then collects). The recorder only."
+        "x-calimero-publisher-description": "Gives the meeting its recording: the `parts` parts sent with `audioPart`\n(indexes `0..parts`), played as `mime`. Replaces any earlier recording\n(whose files the node then collects). The recorder only. A recording\nanother meeting holds is refused with `InAnotherMeeting`."
       }
     },
     "/apps/{app}/methods/audio": {
@@ -8342,6 +8465,73 @@
           "public": false
         },
         "x-calimero-publisher-description": "The ids of the collections a meeting is in."
+      }
+    },
+    "/apps/{app}/methods/moveAudio": {
+      "post": {
+        "description": "A call: runs as `POST /apps/{app}/intents` with `method: \"moveAudio\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
+        "operationId": "moveAudio",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/app"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoveAudioRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoveAudioResponse"
+                }
+              }
+            },
+            "description": "The method ran."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "422": {
+            "$ref": "#/components/responses/AppError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "call `moveAudio`",
+        "tags": [
+          "call"
+        ],
+        "x-calimero-method": {
+          "confirm": false,
+          "kind": "call",
+          "public": false
+        },
+        "x-calimero-publisher-description": "`attachAudio` for a recording another meeting holds: that meeting loses\nit. The recorder of both meetings only."
       }
     },
     "/apps/{app}/methods/myAccount": {

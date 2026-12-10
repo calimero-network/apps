@@ -402,6 +402,82 @@ describe("UploadRecording", () => {
     expect(order.filter((m) => m === "startMeeting")).toHaveLength(1);
   });
 
+  describe("a recording another meeting holds", () => {
+    /** `attachAudio` refused as the contract refuses a file meeting `m0` holds. */
+    const heldBy = (over: Partial<ReturnType<typeof meeting>> | null, handlers: Record<string, Handler> = {}) =>
+      setup({
+        attachAudio: () => {
+          throw Object.assign(new Error("app error"), {
+            appCode: "InAnotherMeeting",
+            fields: { message: "that recording belongs to another meeting", meetingId: "m0" },
+          });
+        },
+        getMeeting: () => {
+          if (!over) throw Object.assign(new Error("app error"), { appCode: "NotFound", fields: { message: "no such meeting" } });
+          return meeting({ id: "m0", title: "Board review", recorder: "bob", ...over });
+        },
+        myAccount: () => "bob",
+        ...handlers,
+      });
+
+    it("moves it to this meeting when asked, then says it is saved", async () => {
+      const { sent, order, onDone } = heldBy({}, { moveAudio: () => meeting({ id: "m1" }) });
+      choose();
+      fireEvent.click(screen.getByTestId("upload-start"));
+      const choice = await screen.findByTestId("upload-elsewhere");
+      expect(choice.textContent).toMatch(/^This recording is already attached to "Board review" \(.*2026.*\)\./);
+      // The transcript is done before the question: the meeting ended, its action items added.
+      expect(order).toContain("endMeeting");
+      expect(order).toContain("addAction");
+      expect(onDone).not.toHaveBeenCalled();
+      expect(screen.queryByRole("alert")).toBeNull();
+      fireEvent.click(within(choice).getByRole("button", { name: "Move it to this meeting" }));
+      expect(await screen.findByText("The transcript and the audio are saved; the recording moved to this meeting.")).toBeTruthy();
+      expect(screen.queryByTestId("upload-elsewhere")).toBeNull();
+      expect(sent.find((s) => s.method === "moveAudio")!.args).toEqual({ meetingId: "m1", parts: 1, mime: "audio/mpeg", durationMs: 150_000 });
+      fireEvent.click(screen.getByTestId("upload-open"));
+      expect(onDone).toHaveBeenCalledWith("m1");
+    });
+
+    it("says why a move failed and still offers the choice", async () => {
+      heldBy(
+        {},
+        {
+          moveAudio: () => {
+            throw Object.assign(new Error("app error"), { appCode: "Forbidden", fields: { message: "only the meeting's recorder may change it" } });
+          },
+        },
+      );
+      choose();
+      fireEvent.click(screen.getByTestId("upload-start"));
+      fireEvent.click(within(await screen.findByTestId("upload-elsewhere")).getByRole("button", { name: "Move it to this meeting" }));
+      expect((await screen.findByRole("alert")).textContent).toBe("only the meeting's recorder may change it");
+      expect(screen.getByTestId("upload-elsewhere")).toBeTruthy();
+    });
+
+    it("opens that meeting, and offers no move of a meeting someone else recorded", async () => {
+      const { onDone } = heldBy({ recorder: "cy" });
+      choose();
+      fireEvent.click(screen.getByTestId("upload-start"));
+      const choice = await screen.findByTestId("upload-elsewhere");
+      expect(choice.textContent).toContain('"Board review"');
+      expect(within(choice).queryByRole("button", { name: "Move it to this meeting" })).toBeNull();
+      fireEvent.click(within(choice).getByRole("button", { name: "Open that meeting" }));
+      expect(onDone).toHaveBeenCalledWith("m0");
+    });
+
+    it("keeps the transcript only, with no word about the audio, when that meeting cannot be read", async () => {
+      const { onDone } = heldBy(null);
+      choose();
+      fireEvent.click(screen.getByTestId("upload-start"));
+      const choice = await screen.findByTestId("upload-elsewhere");
+      expect(choice.textContent).toMatch(/^This recording is already attached to another meeting\./);
+      expect(within(choice).queryByRole("button", { name: "Open that meeting" })).toBeNull();
+      fireEvent.click(within(choice).getByRole("button", { name: "Keep transcript only" }));
+      expect(onDone.mock.calls).toEqual([["m1"]]);
+    });
+  });
+
   it("keeps no audio of a type the workspace does not keep, and still saves the transcript", async () => {
     const { order, onDone, upload } = setup();
     choose(3, "clip.mov", "video/quicktime");

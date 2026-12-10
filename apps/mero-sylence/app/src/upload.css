@@ -536,3 +536,8 @@
     transition: none;
   }
 }
+
+/* Its question and buttons take the dialog's own spacing. */
+.upload-elsewhere {
+  display: contents;
+}
