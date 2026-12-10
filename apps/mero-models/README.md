@@ -101,8 +101,10 @@ See [Blobs](#blobs-and-large-models).
 | `objects` | `UnorderedMap<id, SceneObject>` | one record per object; a later write replaces it whole |
 | `meshes` | `UnorderedMap<id, MeshRow>` | the blob holding each mesh's vertices — a `BlobRef`, size, counts, author, note |
 | `textures` | `UnorderedMap<id, TextureRow>` | each texture's image blob, size, colour space |
-| `history` | `UnorderedMap<(asset, number), VersionRecord>` | every version of every mesh and texture, numbered per asset; one asset's history is a prefix read |
+| `history` | `UnorderedMap<(asset, number), VersionRecord>` | the newest 20 versions of each mesh and texture and any with a note, numbered per asset; one asset's history is a prefix read |
 | `history_len` | `UnorderedMap<asset, u64>` | the number of each asset's last version |
+| `pruned` | `UnorderedMap<asset, u64>` | the highest version number already examined for pruning |
+| `gone` | `Set<asset>` | deleted assets whose history is still being dropped |
 | `locks` | `UnorderedMap<id, Lock>` | check-outs: who holds an asset and until when |
 | `environment` | `Cell<Environment>` | the scene's name, background and ambient light |
 | `members` | `UnorderedMap<account, Member>` | each person's display name, written only by their own `join` |
@@ -171,10 +173,15 @@ as before. `readBlob` streams the parts back as one file. So:
   (`Invalid`). Split a large model into several objects (each its own mesh
   file), decimate it on import, or keep the heavy original in a DCC and import
   a game-ready version.
-- **Every version is kept** while the history names it: a history row is a
-  reference too, so a file stays on the cluster as long as any mesh, texture or
-  version row refers to it. `clearScene` drops every reference; a node then
-  collects the files. A part sent and not yet saved is kept for its sender
+- **The newest 20 versions of an asset are kept, and any version with a note**
+  (a non-empty `message`, such as one saved with "Save version"). A history row
+  is a reference too, so a file stays on the cluster as long as any mesh,
+  texture or kept version row refers to it; an older unnoted version is dropped
+  by the asset's next write, and its file is collected an hour after nothing
+  names it. A deleted mesh or texture loses its whole history, and the editor's
+  undo of a delete re-sends the shape, so it needs no history. A history longer
+  than that from before this rule shrinks 100 rows per write. `clearScene` drops
+  every reference; a node then collects the files. A part sent and not yet saved is kept for its sender
   (at most 32; past that their older unused parts are forgotten).
 - **Guests and the app's own page** are served the bytes only while the
   workspace's bytes egress is on: the release declares it

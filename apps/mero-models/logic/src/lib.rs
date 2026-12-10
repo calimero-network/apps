@@ -38,11 +38,14 @@
 //! that does not is refused when it is saved, and the editor says so before
 //! uploading.
 //!
-//! **Every version is kept.** Each mesh or texture write also adds a
-//! [`VersionRecord`] to `history`, keyed by asset and a per-asset sequence
-//! number, so any earlier version can be listed and restored. Restoring is
-//! writing the old file id again; a history row is a reference too, so the
-//! file of every version listed is still there to restore.
+//! **The newest [`KEEP_VERSIONS`] versions are kept, and any with a note.** Each
+//! mesh or texture write also adds a [`VersionRecord`] to `history`, keyed by
+//! asset and a per-asset sequence number, so a kept version can be listed and
+//! restored. Restoring is writing the old file id again; a history row is a
+//! reference too, so the file of every version listed is still there to restore.
+//! A write drops what fell out of the window (a batch at a time, so a history
+//! from before this rule shrinks over the next writes), unless its `message` is
+//! not empty; a deleted asset's whole history goes, also a batch per call.
 //!
 //! **Check-out locks are coordination.** An editor checks an asset out; while
 //! the lock is live, every write to it by anyone else is refused. Locks expire,
@@ -125,6 +128,12 @@ pub const MAX_LOCK_HOURS: u32 = 168;
 
 /// The most history rows `listHistory` returns, newest kept.
 pub const MAX_HISTORY_VIEW: u32 = 500;
+
+/// Newest versions of an asset kept; older ones stay only when they carry a note.
+pub const KEEP_VERSIONS: u64 = 20;
+
+/// History rows one call examines or drops: bounds its writes on a long history.
+const PRUNE_BATCH: u32 = 100;
 
 /// Longest object or scene name, in characters.
 pub const MAX_NAME_LEN: usize = 80;
@@ -469,6 +478,10 @@ pub struct MeroModels {
     /// Parts sent with `putPart` and not yet used, keyed `(account, part id)`:
     /// the reference keeps the bytes until `putMesh` or `putTexture` takes them.
     pending: UnorderedMap<(String, String), BlobRef>,
+    /// Per asset, the highest version number already examined for pruning.
+    pruned: UnorderedMap<String, u64>,
+    /// Deleted assets whose history is still being dropped, a batch per call.
+    gone: Set<String>,
 }
 
 /// A typed failure: `422 APP_ERROR` with `{ code, fields }` on the wire. v1
@@ -651,7 +664,7 @@ impl MeroModels {
     /// Delete objects and their meshes. Editors only. Ids already gone are fine.
     /// Children of a deleted object are not deleted — they read as root objects —
     /// so delete them in the same call to remove a whole branch. A deleted mesh's
-    /// history is kept, so an undo can bring it back. Fails, deleting nothing, when
+    /// history is dropped (the editor's undo re-sends the shape). Fails, deleting nothing, when
     /// the batch is over 200 or one of the objects is checked out by someone else.
     /// Emits one `ObjectsDeleted` event.
     pub fn delete_objects(&mut self, ids: Vec<String>, now: u64) -> app::Result<()> {
@@ -665,6 +678,7 @@ impl MeroModels {
             let _ = self.objects.remove(id)?;
             let _ = self.meshes.remove(id)?;
             let _ = self.locks.remove(id)?;
+            self.drop_history(id)?;
         }
         env::emit(Event::ObjectsDeleted { ids }, Audience::All)?;
         Ok(())
@@ -680,6 +694,8 @@ impl MeroModels {
         let _ = self.textures.clear()?;
         let _ = self.history.clear()?;
         let _ = self.history_len.clear()?;
+        let _ = self.pruned.clear()?;
+        let _ = self.gone.clear()?;
         let _ = self.locks.clear()?;
         let _ = self.pending.clear()?;
         env::emit(Event::SceneCleared, Audience::All)?;
@@ -878,7 +894,7 @@ impl MeroModels {
     }
 
     /// Delete textures. Editors only. Materials that name a deleted texture simply
-    /// draw without it. Their history is kept. Fails, deleting nothing, when the
+    /// draw without it. Their history is dropped. Fails, deleting nothing, when the
     /// batch is over 200 or one of them is checked out by someone else. Emits
     /// `TexturesDeleted`.
     pub fn delete_textures(&mut self, ids: Vec<String>, now: u64) -> app::Result<()> {
@@ -887,6 +903,7 @@ impl MeroModels {
         self.require_unlocked(ids.iter().map(String::as_str), now)?;
         for id in &ids {
             let _ = self.textures.remove(id)?;
+            self.drop_history(id)?;
         }
         env::emit(Event::TexturesDeleted { ids }, Audience::All)?;
         Ok(())
@@ -1133,14 +1150,86 @@ impl MeroModels {
         Ok(())
     }
 
-    /// Add one version to an asset's history, numbered after the last.
+    /// Add one version to an asset's history, numbered after the last, then
+    /// drop what fell out of the newest `KEEP_VERSIONS` (a batch per call).
     fn record_version(&mut self, record: VersionRecord) -> app::Result<()> {
-        let number = self.history_len.get(&record.asset_id)?.unwrap_or(0) + 1;
-        let _ = self.history_len.insert(&record.asset_id, &number)?;
-        let _ = self
-            .history
-            .insert(&(record.asset_id.clone(), number), &record)?;
+        let asset = record.asset_id.clone();
+        let number = self.history_len.get(&asset)?.unwrap_or(0) + 1;
+        let _ = self.history_len.insert(&asset, &number)?;
+        let _ = self.history.insert(&(asset.clone(), number), &record)?;
+        let _ = self.gone.remove(&asset)?;
+        let _ = self.prune(
+            &asset,
+            number.saturating_sub(KEEP_VERSIONS),
+            true,
+            PRUNE_BATCH,
+        )?;
+        self.drain_gone(PRUNE_BATCH)
+    }
+
+    /// Mark a deleted asset's history for dropping and drop a batch of it now.
+    fn drop_history(&mut self, asset: &str) -> app::Result<()> {
+        if self.history_len.contains(&asset.to_owned())? {
+            let _ = self.gone.insert(&asset.to_owned())?;
+            let _ = self.pruned.remove(&asset.to_owned())?; // noted rows go too
+        }
+        self.drain_gone(PRUNE_BATCH)
+    }
+
+    /// Drop the history of deleted assets, at most `budget` rows in all.
+    fn drain_gone(&mut self, mut budget: u32) -> app::Result<()> {
+        for asset in self.gone.page(FindOpts::default().limit(PAGE))?.items {
+            if budget == 0 {
+                break;
+            }
+            let last = self.history_len.get(&asset)?.unwrap_or(0);
+            let (spent, done) = self.prune(&asset, last, false, budget)?;
+            budget -= spent;
+            if done {
+                let _ = self.gone.remove(&asset)?;
+                let _ = self.history_len.remove(&asset)?;
+                let _ = self.pruned.remove(&asset)?;
+            }
+        }
         Ok(())
+    }
+
+    /// Remove the asset's rows numbered up to `through` that were not examined
+    /// yet, at most `limit` of them, sparing noted ones when `keep_noted`.
+    /// Answers how many it examined and whether it reached `through`. A removed
+    /// row's `BlobRef`s go with it; the node frees a file no other row names.
+    fn prune(
+        &mut self,
+        asset: &str,
+        through: u64,
+        keep_noted: bool,
+        limit: u32,
+    ) -> app::Result<(u32, bool)> {
+        let from = self.pruned.get(&asset.to_owned())?.unwrap_or(0);
+        if from >= through {
+            return Ok((0, true));
+        }
+        let page = self.history.prefix(
+            &[KeyPart::Str(asset.to_owned())],
+            FindOpts::default()
+                .limit(limit)
+                .from(vec![KeyPart::Int(i128::from(from) + 1)])
+                .to(vec![KeyPart::Int(i128::from(through) + 1)]),
+        )?;
+        let examined = u32::try_from(page.items.len()).unwrap_or(u32::MAX);
+        let done = page.next.is_none();
+        let mut reached = through;
+        for ((_, number), row) in page.items {
+            reached = number;
+            if !(keep_noted && !row.message.is_empty()) {
+                let _ = self.history.remove(&(asset.to_owned(), number))?;
+            }
+        }
+        if done {
+            reached = through;
+        }
+        let _ = self.pruned.insert(&asset.to_owned(), &reached)?;
+        Ok((examined, done))
     }
 
     /// `Locked` when any of `ids` is checked out, live, by someone other than the caller.
