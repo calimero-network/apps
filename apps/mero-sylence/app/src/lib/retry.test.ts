@@ -1,4 +1,4 @@
-import { CalimeroError, NotFound, UnavailableError } from "@calimero-network/mero-js";
+import { CalimeroError, NotFound, SealedTransportError, UnavailableError } from "@calimero-network/mero-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { backoffMs, isTransient, withRetry } from "./retry";
@@ -13,6 +13,14 @@ describe("isTransient", () => {
     expect(isTransient(new UnavailableError("NETWORK", "the node could not be reached"))).toBe(true);
     expect(isTransient(new CalimeroError(502, "BAD_GATEWAY", "bad gateway"))).toBe(true);
     expect(isTransient(new CalimeroError(504, "GATEWAY_TIMEOUT", "timeout"))).toBe(true);
+  });
+
+  it("is the same statuses refusing the sealed envelope, as a proxy in front of the node does", () => {
+    for (const status of [502, 503, 504]) {
+      expect(isTransient(new SealedTransportError(status, undefined, `Sealed request refused: HTTP ${status}`))).toBe(true);
+    }
+    expect(isTransient(new SealedTransportError(400, "bad_envelope", "Sealed request refused: bad envelope"))).toBe(false);
+    expect(isTransient(new SealedTransportError(409, "unknown_session", "Sealed request refused: unknown session"))).toBe(false);
   });
 
   it("is never a refusal", () => {

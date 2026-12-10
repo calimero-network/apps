@@ -1,4 +1,4 @@
-import { CalimeroError, UnavailableError } from "@calimero-network/mero-js";
+import { CalimeroError, SealedTransportError, UnavailableError } from "@calimero-network/mero-js";
 
 const RETRIES = 3; // on top of mero-js's own retries, which cover about 9 s per node
 const BASE_DELAY_MS = 1_000; // the first pause; each retry doubles it
@@ -6,9 +6,10 @@ const MAX_DELAY_MS = 8_000; // the longest pause between two tries
 
 /**
  * A failure of the way to the node, not an answer of it: a `503` or a node out
- * of reach once mero-js's retries ran out, or a gateway's `502`/`504`.
+ * of reach once mero-js's retries ran out, or a gateway's `502`/`504`, also when it refused the sealed envelope.
  */
 export function isTransient(e: unknown): boolean {
+  if (e instanceof SealedTransportError) return e.status === 502 || e.status === 503 || e.status === 504;
   return e instanceof UnavailableError || (e instanceof CalimeroError && (e.status === 502 || e.status === 504));
 }
 
