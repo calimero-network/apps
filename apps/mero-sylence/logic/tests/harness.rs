@@ -2128,6 +2128,64 @@ fn only_analyze_acts_for_a_chunked_request() {
     assert_eq!(meeting["summary"], "Priya takes the contract.");
 }
 
+#[test]
+fn only_analyze_starts_a_meetings_cloud_ai_request() {
+    let mut t = app();
+    let ai = common::FakeInference::install(&mut t);
+    let id = start(&mut t, "bob", "Launch sync");
+    append(
+        &mut t,
+        "bob",
+        &id,
+        vec![seg(0, "you", "We launch on Friday")],
+    );
+    call(
+        &mut t,
+        "bob",
+        "analyzeWithAi",
+        json!({ "meetingId": id, "model": MODEL }),
+    );
+    settle(&mut t, &ai, model_answer);
+    let sent_before = ai.requests().len();
+
+    // A member starting the actions on bob's meeting, or bob on his own without
+    // analyzeWithAi's check and charge, is refused before anything is sent.
+    for who in ["cy", "bob"] {
+        call(
+            &mut t,
+            who,
+            "aiSummary",
+            json!({ "job": { "meetingId": id, "model": MODEL, "text": "forged" } }),
+        );
+        call(
+            &mut t,
+            who,
+            "aiPerson",
+            json!({ "job": { "meetingId": id, "key": "you", "name": "you",
+            "model": MODEL, "text": "forged" } }),
+        );
+    }
+    for result in t.run_started_actions() {
+        let failure = format!("{:?}", result.expect_err("not started by analyzeWithAi"));
+        assert!(failure.contains("only analyzeWithAi"), "{failure}");
+    }
+    assert_eq!(ai.requests().len(), sent_before);
+    let meeting = view(&mut t, "bob", "getMeeting", json!({ "meetingId": id }));
+    assert_eq!(meeting["summary"], "The team agreed to launch on Friday.");
+    let insights = view(&mut t, "bob", "insights", json!({ "meetingId": id }));
+    assert_eq!(insights["updatedBy"], "bob");
+
+    // The legitimate path still works after the refusals.
+    call(
+        &mut t,
+        "bob",
+        "analyzeWithAi",
+        json!({ "meetingId": id, "model": MODEL }),
+    );
+    settle(&mut t, &ai, model_answer);
+    assert_eq!(ai.requests().len(), sent_before * 2);
+}
+
 /// "OggS" and a little more, as base64url: a piece's bytes.
 const PIECE: &str = "T2dnUwACAAAAAAAAAAA";
 

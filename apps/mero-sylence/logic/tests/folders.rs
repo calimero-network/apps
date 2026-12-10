@@ -621,6 +621,47 @@ fn cloud_ai_reads_each_call_and_then_compares_them() {
 }
 
 #[test]
+fn only_the_lens_starts_a_review_or_a_comparison() {
+    let mut t = app();
+    let f = folder(&mut t, "bob", "Hiring", "interview");
+    let m = meeting(&mut t, "bob", "Eve, round 1");
+    add(&mut t, "bob", &f, &m).unwrap();
+    let ai = common::FakeInference::install(&mut t);
+
+    // Started by a client, with no reviewWithAi or rankWithAi to check and charge it:
+    // refused before anything is sent, and nothing is saved.
+    call(
+        &mut t,
+        "cy",
+        "aiReview",
+        json!({ "job": { "folderId": f, "meetingId": m, "key": "k", "candidate": "Eve",
+        "name": "Eve", "model": MODEL, "title": "Eve", "brief": brief(), "attitude": null,
+        "text": "forged", "lines": [] } }),
+    );
+    call(
+        &mut t,
+        "cy",
+        "aiRank",
+        json!({ "job": { "folderId": f, "key": "r", "model": MODEL, "brief": brief(),
+        "ids": [m], "names": ["Eve"], "overall": [90], "text": "forged" } }),
+    );
+    for result in t.run_started_actions() {
+        let failure = format!("{:?}", result.expect_err("not started by the lens"));
+        assert!(failure.contains("only analyzeWithAi"), "{failure}");
+    }
+    assert!(ai.requests().is_empty());
+    sent(ai.land(&mut t, model_answer));
+    assert_eq!(
+        view(&mut t, "bob", "lensReviews", json!({ "folderId": f })),
+        json!([])
+    );
+    assert_eq!(
+        view(&mut t, "bob", "lensReport", json!({ "folderId": f })),
+        Value::Null
+    );
+}
+
+#[test]
 fn cloud_ai_refuses_what_it_cannot_read() {
     let mut t = app();
     let plain = folder(&mut t, "bob", "Plain", "plain");

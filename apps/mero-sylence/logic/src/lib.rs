@@ -1025,6 +1025,16 @@ struct Track<'a> {
     chunked: &'a str,
 }
 
+/// `claimAi`'s arguments.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Claim<'a> {
+    action: &'a str,
+    method: &'a str,
+    meeting_id: &'a str,
+    folder_id: &'a str,
+}
+
 /// `aiRead`'s arguments: the request whose answer landed, and what it is for.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -1338,9 +1348,6 @@ fn or_fail_chunked(ctx: &mut ActionCtx, chunked: &str, sent: app::Result<()>) ->
 /// ended (another chunk failed); refused when the request did not start it for chunk
 /// `chunk` (`None`: the request over the notes), as when a client starts it itself.
 fn acts_for(ctx: &mut ActionCtx, chunked: &str, chunk: Option<u32>) -> app::Result<bool> {
-    if chunked.is_empty() && chunk.is_none() {
-        return Ok(true);
-    }
     let actions: Vec<String> = ctx.view("chunkActions", &ChunkedArg { chunked })?;
     if actions.is_empty() {
         return Ok(false);
@@ -1353,6 +1360,21 @@ fn acts_for(ctx: &mut ActionCtx, chunked: &str, chunk: Option<u32>) -> app::Resu
         return Err(forbidden("only analyzeWithAi reads a meeting in chunks"));
     }
     Ok(true)
+}
+
+/// Refuses a whole Cloud AI request a client started itself: only the methods that
+/// check who may ask and charge the request start one (`claimAi`).
+fn claim(ctx: &mut ActionCtx, method: &str, meeting_id: &str, folder_id: &str) -> app::Result<()> {
+    let action = ctx.key();
+    ctx.call(
+        "claimAi",
+        &Claim {
+            action: &action,
+            method,
+            meeting_id,
+            folder_id,
+        },
+    )
 }
 
 /// An error's message, as `AiFailed` tells it.
@@ -1604,6 +1626,9 @@ pub struct Sylence {
     cloud_ai_spent: UnorderedMap<String, CloudAiSpent>,
     /// Requests read in chunks, by id, until the request over every chunk's notes is sent.
     chunked: UnorderedMap<String, Chunked>,
+    /// Whole Cloud AI requests the app started, by action key: `(method, meetingId,
+    /// folderId, by)`, until the action claims it (`claimAi`).
+    ai_actions: UnorderedMap<String, (String, String, String, String)>,
 }
 
 #[app::error]
@@ -2762,7 +2787,7 @@ impl Sylence {
                 chunked: String::new(),
             };
             if whole {
-                let _ = env::start_action("aiPerson", &JobArg { job: &job })?;
+                self.start_ai("aiPerson", &job, &meeting_id, "")?;
                 continue;
             }
             let head = ai::person_head(&job.name);
@@ -2791,7 +2816,7 @@ impl Sylence {
             chunked: String::new(),
         };
         if whole {
-            let _ = env::start_action("aiSummary", &JobArg { job: &job })?;
+            self.start_ai("aiSummary", &job, &meeting_id, "")?;
         } else {
             let head = ai::summary_head(&speakers);
             let chunks = ai::chunks(&turns, "", &instructions, &head);
@@ -2814,7 +2839,9 @@ impl Sylence {
     #[app::allow(app = "*")]
     pub fn ai_person(ctx: &mut ActionCtx, job: PersonJob) -> app::Result<()> {
         account_or_endpoint()?;
-        if !acts_for(ctx, &job.chunked, None)? {
+        if job.chunked.is_empty() {
+            claim(ctx, "aiPerson", &job.meeting_id, "")?;
+        } else if !acts_for(ctx, &job.chunked, None)? {
             return Ok(());
         }
         let text = if job.chunked.is_empty() {
@@ -2846,7 +2873,9 @@ impl Sylence {
     #[app::allow(app = "*")]
     pub fn ai_summary(ctx: &mut ActionCtx, job: SummaryJob) -> app::Result<()> {
         account_or_endpoint()?;
-        if !acts_for(ctx, &job.chunked, None)? {
+        if job.chunked.is_empty() {
+            claim(ctx, "aiSummary", &job.meeting_id, "")?;
+        } else if !acts_for(ctx, &job.chunked, None)? {
             return Ok(());
         }
         let text = if job.chunked.is_empty() {
@@ -2924,6 +2953,26 @@ impl Sylence {
         let last = env::start_action(&chunked.request.method, &JobArg { job: &whole })?;
         chunked.actions.push(last);
         let _ = self.chunked.insert(&job.chunked, &chunked)?;
+        Ok(())
+    }
+
+    /// Takes the whole Cloud AI request the app started as action `action`, for `method` on
+    /// this meeting and collection by the caller. Only the app's own actions reach it.
+    #[app::allow(action)]
+    pub fn claim_ai(
+        &mut self,
+        action: String,
+        method: String,
+        meeting_id: String,
+        folder_id: String,
+    ) -> app::Result<()> {
+        let asked = (method, meeting_id, folder_id, me()?);
+        if self.ai_actions.get(&action)?.as_ref() != Some(&asked) {
+            return Err(forbidden(
+                "only analyzeWithAi, reviewWithAi and rankWithAi start a Cloud AI request",
+            ));
+        }
+        let _ = self.ai_actions.remove(&action)?;
         Ok(())
     }
 
@@ -4458,14 +4507,15 @@ impl Sylence {
             lines: refs,
         };
         self.spend_cloud_ai(&me()?, 1)?;
-        let _ = env::start_action("aiReview", &JobArg { job: &job })?;
-        Ok(())
+        let (meeting_id, folder_id) = (job.meeting_id.clone(), job.folder_id.clone());
+        self.start_ai("aiReview", &job, &meeting_id, &folder_id)
     }
 
     /// One call's request to the model, handed to Cloud AI; its answer goes to
     /// `saveAiReview` when it lands (`aiAnswered`).
     #[app::action]
     pub fn ai_review(ctx: &mut ActionCtx, job: ReviewJob) -> app::Result<()> {
+        claim(ctx, "aiReview", &job.meeting_id, &job.folder_id)?;
         let body = ai::request_body_with(
             &job.model,
             &lens::review_instructions(&job.brief, &job.name),
@@ -4520,14 +4570,15 @@ impl Sylence {
             overall: list.iter().map(|r| r.overall).collect(),
         };
         self.spend_cloud_ai(&me()?, 1)?;
-        let _ = env::start_action("aiRank", &JobArg { job: &job })?;
-        Ok(())
+        let folder_id = job.folder_id.clone();
+        self.start_ai("aiRank", &job, "", &folder_id)
     }
 
     /// The comparison's request to the model, handed to Cloud AI; its answer
     /// goes to `saveAiReport` when it lands (`aiAnswered`).
     #[app::action]
     pub fn ai_rank(ctx: &mut ActionCtx, job: RankJob) -> app::Result<()> {
+        claim(ctx, "aiRank", "", &job.folder_id)?;
         let body = ai::request_body_with(
             &job.model,
             &lens::rank_instructions(&job.brief),
@@ -4906,6 +4957,26 @@ impl Sylence {
         piece.reason = ai::cut(reason, 1_000);
         piece.updated_at = env::time_now();
         let _ = self.pieces.insert(&key, &piece)?;
+        Ok(())
+    }
+
+    /// Starts action `method` on `job`, a whole Cloud AI request the caller may make
+    /// and was charged for, kept for the action to claim (`claimAi`).
+    fn start_ai<J: Serialize>(
+        &mut self,
+        method: &str,
+        job: &J,
+        meeting_id: &str,
+        folder_id: &str,
+    ) -> app::Result<()> {
+        let action = env::start_action(method, &JobArg { job })?;
+        let started = (
+            method.to_owned(),
+            meeting_id.to_owned(),
+            folder_id.to_owned(),
+            me()?,
+        );
+        let _ = self.ai_actions.insert(&action, &started)?;
         Ok(())
     }
 

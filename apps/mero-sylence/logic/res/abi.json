@@ -346,6 +346,33 @@
       "public": false,
       "returns": "list<string>"
     },
+    "claimAi": {
+      "allowAction": true,
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Takes the whole Cloud AI request the app started as action `action`, for `method` on\nthis meeting and collection by the caller. Only the app's own actions reach it.",
+      "kind": "call",
+      "params": [
+        [
+          "action",
+          "string"
+        ],
+        [
+          "method",
+          "string"
+        ],
+        [
+          "meetingId",
+          "string"
+        ],
+        [
+          "folderId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
     "clearShareLink": {
       "allowSystem": false,
       "confirm": false,
@@ -1491,6 +1518,7 @@
     "fields": {
       "accountShares": "set",
       "actions": "unorderedMap",
+      "aiActions": "unorderedMap",
       "aiLanded": "set",
       "aiRequests": "unorderedMap",
       "audioOwner": "unorderedMap",
@@ -1522,6 +1550,7 @@
     "search": {
       "accountShares": [],
       "actions": [],
+      "aiActions": [],
       "aiLanded": [],
       "aiRequests": [],
       "audioOwner": [],
