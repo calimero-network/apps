@@ -614,6 +614,7 @@ function WorkspaceView({
         <MeetingsList
           meetings={meetings.data}
           error={meetings.error}
+          onRetry={meetings.retry}
           onOpen={(id, seq) => go(seq === undefined ? { page: "meeting", id } : { page: "meeting", id, seq })}
           searchTranscripts={searchTranscripts}
           onUpload={() => setUploading(true)}

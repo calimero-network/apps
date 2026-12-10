@@ -285,18 +285,20 @@ export function admitted(client: Transport, onNotFound: () => void): Transport {
 }
 
 /**
- * Read `load` whenever `version` (or anything in `deps`) moves. Keeps the last
- * good value while re-reading, and reports a failed read without dropping it.
+ * Read `load` whenever `version` (or anything in `deps`) moves, or on `retry`.
+ * Keeps the last good value while re-reading, and reports a failed read without dropping it.
  */
 export function useRead<T>(
   client: MeroSylenceClient | null,
   version: number,
   load: (c: MeroSylenceClient) => Promise<T>,
   deps: unknown[],
-): { data: T | null; error: string | null; loading: boolean } {
+): { data: T | null; error: Error | null; loading: boolean; retry: () => void } {
   const [data, setData] = useState<T | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Error | null>(null);
   const [loading, setLoading] = useState(true);
+  const [tries, setTries] = useState(0);
+  const retry = useCallback(() => setTries((n) => n + 1), []);
   const loadRef = useRef(load);
   loadRef.current = load;
 
@@ -312,7 +314,7 @@ export function useRead<T>(
         setError(null);
       })
       .catch((e: unknown) => {
-        if (live) setError(e instanceof Error ? e.message : String(e));
+        if (live) setError(e instanceof Error ? e : new Error(String(e)));
       })
       .finally(() => {
         if (live) setLoading(false);
@@ -321,7 +323,7 @@ export function useRead<T>(
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [client, version, ...deps]);
+  }, [client, version, tries, ...deps]);
 
-  return { data, error, loading };
+  return { data, error, loading, retry };
 }

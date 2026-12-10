@@ -2,7 +2,8 @@ import { CalimeroError, NotFound, UnavailableError } from "@calimero-network/mer
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { admitted, useWorkspace, workspaceBlobs } from "./useWorkspace";
+import type { MeroSylenceClient } from "./sylenceApi";
+import { admitted, useRead, useWorkspace, workspaceBlobs } from "./useWorkspace";
 
 /** What the node's workspace list answers (`listWorkspaces`); a throw is a list that could not be read. */
 const listed = vi.fn<() => Promise<{ appId: string }[]>>();
@@ -193,5 +194,22 @@ describe("useWorkspace's event stream", () => {
     unmount();
     await vi.advanceTimersByTimeAsync(60_000);
     expect(streams).toHaveLength(1);
+  });
+});
+
+describe("useRead", () => {
+  it("keeps the error itself, and reads again on retry", async () => {
+    const down = new UnavailableError("NETWORK", "down");
+    const load = vi.fn<() => Promise<string>>().mockRejectedValueOnce(down).mockResolvedValue("fresh");
+    const client = {} as MeroSylenceClient;
+    const { result } = renderHook(() => useRead(client, 0, load, []));
+    await act(async () => {});
+    expect(result.current.error).toBe(down);
+    await act(async () => {
+      result.current.retry();
+    });
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(result.current.data).toBe("fresh");
+    expect(result.current.error).toBeNull();
   });
 });

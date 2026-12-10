@@ -1,3 +1,4 @@
+import { UnavailableError } from "@calimero-network/mero-js";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SearchResult } from "./generated/client";
@@ -55,8 +56,17 @@ describe("MeetingsList", () => {
   it("says it is loading, and shows a failed read", () => {
     const { rerender } = render(<MeetingsList meetings={null} onOpen={() => {}} />);
     expect(screen.getByText("Loading meetings…")).toBeTruthy();
-    rerender(<MeetingsList meetings={null} error="no route to node" onOpen={() => {}} />);
-    expect(screen.getByText("no route to node")).toBeTruthy();
+    const retry = vi.fn();
+    rerender(<MeetingsList meetings={null} error={new UnavailableError("NETWORK", "no route to node")} onRetry={retry} onOpen={() => {}} />);
+    expect(screen.getByRole("alert").textContent).toMatch(/can't reach Sylence/i);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(retry).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the list when a later read fails, and says it could not refresh", () => {
+    render(<MeetingsList meetings={[meeting()]} error={new UnavailableError("NETWORK", "down")} onRetry={() => {}} onOpen={() => {}} />);
+    expect(screen.getAllByTestId("meeting-row")).toHaveLength(1);
+    expect(screen.getByRole("status").textContent).toMatch(/couldn't refresh/i);
   });
 
   it("searches the transcripts too and opens a meeting at the matching line", async () => {

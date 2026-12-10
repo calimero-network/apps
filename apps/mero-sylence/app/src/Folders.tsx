@@ -6,6 +6,8 @@ import { useRead } from "./useWorkspace";
 import { Icon } from "./ui";
 import { inPopover, Popover } from "./Popover";
 import "./folders.css";
+import { plainError } from "./lib/errors";
+import { LoadError } from "./LoadError";
 
 /** The limits the contract holds collections to (logic/src/lib.rs). */
 export const FOLDER_NAME_MAX = 80;
@@ -111,7 +113,7 @@ export function NewFolderDialog({
       await onCreate(trimmed, kind);
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(plainError(err));
     } finally {
       setBusy(false);
     }
@@ -205,7 +207,7 @@ export function FoldersPage({
         <span className="spacer" />
         {list.length > 0 && newButton("plain", "New collection")}
       </div>
-      {folders.error && !folders.data && <p className="err small">{folders.error}</p>}
+      {folders.error && <LoadError stale={folders.data !== null} error={folders.error} onRetry={folders.retry} />}
       {!folders.data && !folders.error && <FoldersSkeleton />}
       {folders.data && list.length === 0 && (
         <div className="card folders-empty">
@@ -327,7 +329,7 @@ export function AddToFolder({
       else await workspace.act((c) => c.addToFolder({ folderId: f.id, meetingId }));
       setTick((t) => t + 1);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(plainError(e));
     } finally {
       setBusy(null);
     }

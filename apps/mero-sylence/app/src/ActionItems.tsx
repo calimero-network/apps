@@ -10,6 +10,7 @@ import { Icon } from "./ui";
 import { findActions } from "../../extension/src/lib/actionItems";
 import type { SegmentView } from "./sylenceApi";
 import "./polish.css";
+import { plainError } from "./lib/errors";
 
 /**
  * A meeting's action items: anyone in the workspace adds, ticks and edits
@@ -55,7 +56,7 @@ export function ActionItems({
     try {
       await fn();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(plainError(e));
     }
   };
 

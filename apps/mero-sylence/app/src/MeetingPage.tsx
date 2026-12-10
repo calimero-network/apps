@@ -28,6 +28,7 @@ import { AUTO_SUMMARY_MIN_LINES, useAutoSummary } from "./lib/autoSummary";
 import { billing, canAffordRun, meetingShape } from "./lib/billing";
 import type { Highlighter } from "./lib/transcript";
 import { useRead, type Workspace } from "./useWorkspace";
+import { LoadError } from "./LoadError";
 import { Icon } from "./ui";
 import { talkStats } from "./lib/stats";
 import { speakerColor, speakerLanes } from "./lib/playback";
@@ -100,9 +101,7 @@ export function MeetingPage({
     return (
       <section className="card">
         <BackButton onBack={onBack} />
-        <p className="err" role="alert">
-          {meeting.error}
-        </p>
+        <LoadError error={meeting.error} onRetry={meeting.retry} />
       </section>
     );
   }
