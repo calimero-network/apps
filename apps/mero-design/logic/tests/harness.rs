@@ -1263,32 +1263,16 @@ fn a_candidate_that_regained_a_use_is_not_dropped() {
 }
 
 #[test]
-fn attaching_a_file_the_board_does_not_hold_is_refused() {
+fn an_element_naming_an_unknown_file_is_stored_with_the_rest() {
     let mut t = app();
     let nope = "0".repeat(64);
-    let r = t
-        .as_("owner")
-        .call("addElement", json!({ "element": image("a", 0, &nope) }));
-    assert_eq!(code(r), "Invalid");
-    let r = t.as_("owner").call(
+    call(
+        &mut t,
+        "owner",
         "addElements",
-        json!({ "elements": [element("ok", 0), image("a", 1, &nope)] }),
+        json!({ "elements": [element("r1", 0), image("a", 1, &nope), element("r2", 2)] }),
     );
-    assert_eq!(code(r), "Invalid");
-    assert!(elements(&mut t).is_empty());
-}
-
-#[test]
-fn attaching_a_released_file_is_refused() {
-    let mut t = app();
-    let f = upload(&mut t, &[7, 1]);
-    put(&mut t, image("a", 0, &f));
-    call(&mut t, "owner", "deleteElement", json!({ "id": "a" }));
-    age_and_sweep(&mut t);
-    let r = t
-        .as_("owner")
-        .call("addElement", json!({ "element": image("a", 0, &f) }));
-    assert_eq!(code(r), "Invalid");
+    assert_eq!(elements(&mut t).len(), 3);
 }
 
 #[test]

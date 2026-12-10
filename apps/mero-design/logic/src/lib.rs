@@ -1116,13 +1116,7 @@ impl MeroDesign {
             return Err(invalid("an element needs an id"));
         }
         if let Some(file) = file_of(&element) {
-            let file = file.to_owned();
-            if self.files.get(&file)?.is_none() {
-                return Err(invalid(format!(
-                    "the board holds no file {file}: upload it first"
-                )));
-            }
-            let _ = self.releasing.remove(&file)?;
+            let _ = self.releasing.remove(&file.to_owned())?;
         }
         let mut old_file = None;
         element.created_by = match self.elements.get(&id)? {

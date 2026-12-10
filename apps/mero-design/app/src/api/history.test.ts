@@ -74,7 +74,7 @@ describe("undo / redo on the board", () => {
     expect(uploadBlob.mock.invocationCallOrder[0]).toBeLessThan(addElements.mock.invocationCallOrder[0]);
   });
 
-  it("reports a missing local copy and skips the element it would dangle", async () => {
+  it("reports a missing local copy and still writes the element", async () => {
     const img: Element = { ...rect("i"), data: { kind: "image", naturalWidth: 1, naturalHeight: 1, blobId: "gone" } };
     const s = useCanvasStore.getState();
     s.setElements([img]);
@@ -83,10 +83,11 @@ describe("undo / redo on the board", () => {
     await undoOnBoard("ctx", onError);
     expect(onError).toHaveBeenCalledWith("upload_blob", expect.any(Error));
     expect(uploadBlob).not.toHaveBeenCalled();
-    expect(addElements).not.toHaveBeenCalled();
+    const [, written] = addElements.mock.calls[0] as unknown as [string, Element[]];
+    expect(written.map((e) => e.id)).toEqual(["i"]);
   });
 
-  it("reports a failed re-upload and still restores the other elements", async () => {
+  it("reports a failed re-upload and still writes every restored element", async () => {
     const img: Element = { ...rect("i"), data: { kind: "image", naturalWidth: 1, naturalHeight: 1, blobId: "f1" } };
     cached.set("f1", new ArrayBuffer(3));
     uploadBlob.mockRejectedValueOnce(new Error("offline"));
@@ -98,7 +99,7 @@ describe("undo / redo on the board", () => {
     await undoOnBoard("ctx", onError);
     expect(onError).toHaveBeenCalledWith("upload_blob", expect.objectContaining({ message: "offline" }));
     const [, written] = addElements.mock.calls[0] as unknown as [string, Element[]];
-    expect(written.map((e) => e.id)).toEqual(["r"]);
+    expect(written.map((e) => e.id).sort()).toEqual(["i", "r"]);
   });
 
   it("does not re-upload for an undone edit of an element still on the board", async () => {
