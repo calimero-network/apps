@@ -41,11 +41,11 @@ calimero-sdk = { workspace = true }
 """
 
 
-def run(sdk="calimero-sdk", pin='tag = "1.0.0-rc.9"', runtime="1.0.0-rc.9", workspace="[workspace]", exclude='"apps/kv-store/logic"', ahead=""):
+def run(extra="", sdk="calimero-sdk", pin='tag = "1.0.0-rc.9"', runtime="1.0.0-rc.9", workspace="[workspace]", exclude='"apps/kv-store/logic"', ahead=""):
     with tempfile.TemporaryDirectory() as d:
         root = pathlib.Path(d)
         (root / "Cargo.toml").write_text(ROOT_TOML.format(exclude=exclude, ahead=ahead))
-        for app, body in (("kv-store", APP.format(sdk=sdk, pin=pin, runtime=runtime, workspace=workspace)), ("chat", V1)):
+        for app, body in (("kv-store", APP.format(sdk=sdk, pin=pin, runtime=runtime, workspace=workspace) + extra), ("chat", V1)):
             (root / "apps" / app / "logic").mkdir(parents=True)
             (root / "apps" / app / "logic" / "Cargo.toml").write_text(body)
         r = subprocess.run([sys.executable, str(CHECK), str(root)], capture_output=True, text=True)
@@ -73,6 +73,12 @@ assert code == 1 and "does not exclude apps/kv-store/logic" in out, out
 
 code, out = run(sdk="calimero-app-sdk")
 assert code == 1 and "calimero-app-sdk is the old name" in out, out
+
+# A path dependency on a packages/ crate is fine; one into a core checkout is not.
+code, out = run(extra='[dependencies.calimero-share-token]\npath = "../../../packages/share-token"\n')
+assert code == 0, out
+code, out = run(extra='[dependencies.calimero-share-token]\npath = "../../../../core/crates/sdk"\n')
+assert code == 1 and "is a path dependency" in out, out
 
 # An app ahead of the rest pins its own release, and names it as its runtime.
 AHEAD = '[workspace.metadata.mero-apps.component-core-ahead]\nkv-store = "1.0.0-rc.10"'

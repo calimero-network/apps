@@ -262,7 +262,7 @@ def _strings(node, key=""):
 
 
 def logic_inputs_outside(root: pathlib.Path, app: str) -> set[str]:
-    """Files an app's logic manifests point at outside logic/ (its icon).
+    """Files an app's logic manifests point at outside logic/ (its icon, a path dependency).
 
     `frontend-dir` is left out: the rust job bundles `--no-frontend`.
     """
@@ -473,6 +473,10 @@ def decide(paths: list[str], repo: Repo, verdicts: dict[str, list[str]] | None =
         m = C_PKG_RE.match(p)
         if m:
             s.package(m["member"], p)
+            # A Rust crate an app's logic takes by path (packages/share-token).
+            for app, inputs in repo.icons.items():
+                if any(p.startswith(i + "/") for i in inputs):
+                    s.touch(app, "logic", f"{p} (a path dependency of its logic)")
             continue
         # docs/, other workflows, scripts/check-*.py (run by `checks`/ci.yml), ...
 

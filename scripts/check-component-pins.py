@@ -13,6 +13,7 @@ git (a v1 app inherits its `calimero-sdk` from the root workspace instead):
 * no dependency still names `calimero-app-sdk`, the name core renamed to
   `calimero-sdk` in 1.0.0-rc.9 (kept there only as an alias);
 
+* a path dependency on a crate of this repo's `packages/` is left alone;
 * every dependency from github.com/calimero-network/core (in any dependency
   table) names `tag = "<component-core-tag>"`: no branch, no rev, no path;
 * `min-runtime-version` in `[package.metadata.calimero]` equals
@@ -73,6 +74,9 @@ def check_crate(path: Path, tag: str, runtime: str, root: Path, excluded: set[st
             if not isinstance(spec, dict):
                 continue
             git = spec.get("git", "")
+            # A crate of this repo's packages/ is not core, whatever it is called.
+            if "path" in spec and (path.parent / spec["path"]).resolve().parent == (root / "packages").resolve():
+                continue
             if CORE not in git and not (name.startswith("calimero-") and "path" in spec):
                 continue
             if "path" in spec:

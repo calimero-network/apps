@@ -246,6 +246,9 @@ outside = [a for a in real.apps if 'icon = "../' in (cs.ROOT / "apps" / a / "log
 check("an icon outside logic/ is found for every app that has one", [a for a in outside if not real.icons[a]], [])
 check("...and that is most apps (the scan is not silently empty)", len(outside) > len(real.apps) // 2, True)
 
+real_rust = cs.decide(["packages/share-token/src/lib.rs"], real).result()["rust"]
+check("a change to packages/share-token rebuilds the apps that take it by path", "mero-chat" in real_rust, True)
+
 if FAILURES:
     print(f"\n{len(FAILURES)} failed: {', '.join(FAILURES)}")
     sys.exit(1)
