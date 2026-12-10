@@ -2,6 +2,7 @@ import React, { useState, useCallback, useEffect, useRef } from "react";
 import { styled, keyframes } from "styled-components";
 import { useNavigate } from "react-router-dom";
 import { ManageInHomeLink } from "@calimero-apps/passkey";
+import { shrinkImage } from "@calimero-apps/image-shrink";
 import BaseModal from "../common/popups/BaseModal";
 import { useCalimero as useMero, getContextIdentity as getExecutorPublicKey, getContextId } from "../../api/calimero";
 import {
@@ -23,6 +24,8 @@ import { avatarOf, invalidateAvatarCache } from "../../hooks/useAvatarUrl";
 import { setMemberAvatar } from "../../api/platform";
 import { GENERAL_CHANNEL } from "../../utils/createChannel";
 import { useTheme, type Theme } from "../../theme/theme";
+
+const AVATAR_MAX_SIDE = 512; // a profile picture is never shown larger
 // ─── Animations ────────────────────────────────────────────────────────────────
 
 const fadeIn = keyframes`
@@ -605,7 +608,8 @@ export default function SettingsPopup({
           });
           return;
         }
-        const uploadRes = await uploadBlobDirect(file, holder);
+        const avatar = await shrinkImage(file, { maxSide: AVATAR_MAX_SIDE });
+        const uploadRes = await uploadBlobDirect(avatar, holder);
         if (!uploadRes.data?.blobId) {
           addToast({ title: "Avatar", message: uploadRes.error?.message || "Upload failed", type: "channel", duration: 3000 });
           return;
@@ -623,7 +627,7 @@ export default function SettingsPopup({
         }
 
         // Show the new image immediately.
-        const newUrl = URL.createObjectURL(file);
+        const newUrl = URL.createObjectURL(avatar);
         if (avatarObjectUrlRef.current) URL.revokeObjectURL(avatarObjectUrlRef.current);
         avatarObjectUrlRef.current = newUrl;
         setAvatarObjectUrl(newUrl);

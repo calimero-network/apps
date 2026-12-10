@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent } from "react";
 import type { Attachment } from "./hyperfeedTypes";
-import { IMAGE_TYPES, MAX_ATTACHMENTS, refuseImage, uploadImage, type BlobStore } from "./attachments";
+import { IMAGE_TYPES, MAX_ATTACHMENTS, prepareImage, refuseImage, uploadImage, type BlobStore } from "./attachments";
 
 /** An image picked for the next message, with its local preview. */
 interface Picked {
@@ -39,11 +39,12 @@ export function useImagePicker(images: BlobStore | null): ImagePicker {
   // The previews' object URLs go with the box.
   useEffect(() => () => pickedRef.current.forEach((p) => URL.revokeObjectURL(p.preview)), []);
 
-  const add = (files: Iterable<File>) => {
+  const add = async (files: Iterable<File>) => {
     if (!images) return;
-    const next = [...picked];
+    const prepared = await Promise.all(Array.from(files, prepareImage));
+    const next = [...pickedRef.current];
     let why: string | null = null;
-    for (const file of files) {
+    for (const file of prepared) {
       const refusal = refuseImage(file, next.length);
       if (refusal) {
         why = refusal;

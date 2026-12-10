@@ -8,6 +8,7 @@ import {
   Heading2,
   Heading3,
   ImageIcon,
+  ImageUp,
   List,
   Pilcrow,
   type LucideIcon,
@@ -52,7 +53,10 @@ const sentenceCase = (text: string) =>
   text.charAt(0) + text.slice(1).toLowerCase();
 
 /** `pickImage` is left out for someone who may not add images, and the item with it. */
-export function slashMenuItems(editor: DriveEditor, pickImage?: () => void): SlashItem[] {
+export function slashMenuItems(
+  editor: DriveEditor,
+  pickImage?: (keepOriginal?: boolean) => void,
+): SlashItem[] {
   const openPicker = (trigger: string) => () =>
     editor.getExtension(SuggestionMenu)?.openSuggestionMenu(trigger);
   const blocks = getDefaultSlashMenuItems(editor).map((item) => ({
@@ -93,7 +97,15 @@ export function slashMenuItems(editor: DriveEditor, pickImage?: () => void): Sla
             group: MEDIA_GROUP,
             aliases: ['picture', 'photo', 'upload', 'img'],
             icon: ImageIcon,
-            onItemClick: pickImage,
+            onItemClick: () => pickImage(),
+          },
+          {
+            key: 'image_original',
+            title: 'Image, original quality',
+            group: MEDIA_GROUP,
+            aliases: ['original', 'full size', 'quality'],
+            icon: ImageUp,
+            onItemClick: () => pickImage(true),
           },
         ]
       : []),

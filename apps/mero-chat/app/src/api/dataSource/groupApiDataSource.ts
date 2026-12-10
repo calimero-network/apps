@@ -123,7 +123,7 @@ const ALL_CAPABILITIES = 0xfff;
  * `{ data, error }` envelope this module's callers expect.
  */
 export async function uploadBlobDirect(
-  file: File,
+  file: Blob,
   contextId: string,
 ): ApiResponse<BlobUploadResult> {
   try {

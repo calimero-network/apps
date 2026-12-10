@@ -1,5 +1,9 @@
-import { describe, expect, it } from "vitest";
-import { MAX_ATTACHMENTS, MAX_IMAGE_BYTES, refuseImage, uploadImage } from "./attachments";
+import { describe, expect, it, vi } from "vitest";
+
+const h = vi.hoisted(() => ({ shrinkImage: vi.fn() }));
+vi.mock("@calimero-apps/image-shrink", () => h);
+
+import { MAX_ATTACHMENTS, MAX_IMAGE_BYTES, prepareImage, refuseImage, uploadImage } from "./attachments";
 
 const file = (type: string, size: number, name = "x.png") => ({ name, type, size });
 
@@ -28,5 +32,21 @@ describe("images on a message", () => {
     const picked = new File([new Uint8Array(5)], "shot.png", { type: "image/png" });
     expect(await uploadImage(store, picked)).toEqual({ blob_id: "ab".repeat(32), name: "shot.png", mime: "image/png", size: 5 });
     expect(stored).toEqual([picked]);
+  });
+});
+
+describe("preparing a picked image", () => {
+  const picked = new File([new Uint8Array(50)], "shot.png", { type: "image/png" });
+
+  it("swaps in the shrunk bytes under the same name", async () => {
+    h.shrinkImage.mockResolvedValueOnce(new Blob([new Uint8Array(5)], { type: "image/jpeg" }));
+    const out = await prepareImage(picked);
+    expect(out).toMatchObject({ name: "shot.png", type: "image/jpeg", size: 5 });
+    expect(out).toBeInstanceOf(File);
+  });
+
+  it("keeps the very same file when nothing was shrunk", async () => {
+    h.shrinkImage.mockResolvedValueOnce(picked);
+    expect(await prepareImage(picked)).toBe(picked);
   });
 });

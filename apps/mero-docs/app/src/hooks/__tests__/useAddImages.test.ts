@@ -6,6 +6,7 @@ import { HTTPError } from '@/calimero/errors';
 import { toast } from 'sonner';
 import { schema, type DriveEditor } from '@/components/editor/blocknote/schema';
 import { MAX_IMAGE_BYTES } from '@/lib/images';
+import { shrinkImage } from '@calimero-apps/image-shrink';
 import { IMAGE_SIZE_REFUSED, IMAGE_TYPE_REFUSED, useAddImages } from '../useAddImages';
 
 const uploadBlob = vi.fn();
@@ -14,6 +15,8 @@ vi.mock('@/calimero/react', () => ({ useMero: () => ({ mero, admin: mero.admin }
 vi.mock('sonner', () => ({
   toast: { error: vi.fn(), loading: vi.fn(), dismiss: vi.fn() },
 }));
+
+vi.mock('@calimero-apps/image-shrink', () => ({ shrinkImage: vi.fn(async (f: Blob) => f) }));
 
 const CTX = 'ctx-1';
 const ID = '0f'.repeat(32);
@@ -40,6 +43,7 @@ const images = (editor: DriveEditor) =>
 beforeEach(() => {
   uploadBlob.mockReset().mockResolvedValue({ blobId: ID, size: 12 });
   vi.mocked(toast.error).mockClear();
+  vi.mocked(shrinkImage).mockClear();
 });
 
 describe('useAddImages', () => {
@@ -113,5 +117,22 @@ describe('useAddImages', () => {
     const after = editor.getNextBlock(last)!;
     expect(after.type).toBe('paragraph');
     expect(editor.getTextCursorPosition().block.id).toBe(after.id);
+  });
+
+  it('uploads the shrunk bytes, and judges the size limit after shrinking', async () => {
+    const { editor, add } = setup([{ type: 'paragraph' }]);
+    const small = png('small.png', 20);
+    vi.mocked(shrinkImage).mockResolvedValueOnce(small);
+    await act(() => add([png('big.png', MAX_IMAGE_BYTES + 1)], editor.document[0].id));
+    expect(uploadBlob).toHaveBeenCalledWith({ data: small, contextId: CTX });
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('sends the original untouched when asked to keep it', async () => {
+    const { editor, add } = setup([{ type: 'paragraph' }]);
+    const file = png();
+    await act(() => add([file], editor.document[0].id, { keepOriginal: true }));
+    expect(shrinkImage).not.toHaveBeenCalled();
+    expect(uploadBlob).toHaveBeenCalledWith({ data: file, contextId: CTX });
   });
 });

@@ -13,7 +13,7 @@ export function EditorSlashMenu({
   pickImage,
 }: {
   editor: DriveEditor;
-  pickImage?: () => void;
+  pickImage?: (keepOriginal?: boolean) => void;
 }) {
   const getItems = useCallback(
     async (query: string) =>
