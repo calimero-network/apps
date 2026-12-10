@@ -1,20 +1,22 @@
-import type { RecorderStatus } from "../../lib/messages";
+import { KEYS, type RecorderStatus, type Unsaved } from "../../lib/messages";
 import { NOTES_MODELS } from "../../lib/notes";
 import { AlertIcon, CheckIcon, ExternalIcon } from "../icons";
+import { useStored } from "../hooks";
 import { ask } from "../rpc";
+import { UnsavedCalls } from "./Unsaved";
 
 export function Saved({ status }: { status: RecorderStatus }) {
+  const unsaved = useStored<Record<string, Unsaved>>("local", KEYS.unsaved);
+  const left = status.meeting ? unsaved?.[status.meeting.id] : undefined;
   const open = () => {
     if (status.link) void chrome.tabs.create({ url: status.link });
   };
   return (
     <main className="body">
       <div className="hero" style={{ padding: "32px 8px 8px" }}>
-        <span className="tile lg">
-          <CheckIcon size={22} />
-        </span>
+        <span className="tile lg">{left ? <AlertIcon size={22} /> : <CheckIcon size={22} />}</span>
         <div>
-          <h1 className="title">Meeting saved</h1>
+          <h1 className="title">{!left ? "Meeting saved" : left.retryAt === 0 ? "Saving…" : "Not saved yet"}</h1>
           <p className="subtitle">{status.meeting?.title}</p>
         </div>
       </div>
@@ -56,6 +58,7 @@ export function Saved({ status }: { status: RecorderStatus }) {
         </div>
       )}
       {status.uploadError && <div className="banner">{status.uploadError}</div>}
+      <UnsavedCalls />
       <div className="stack" style={{ marginTop: "auto" }}>
         <button className="btn primary block lg" onClick={open} disabled={!status.link}>
           Open in Sylence <ExternalIcon size={14} />

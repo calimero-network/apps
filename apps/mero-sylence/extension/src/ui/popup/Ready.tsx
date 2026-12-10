@@ -8,6 +8,7 @@ import { useCaps, useMicAllowed, type ActiveTab } from "../hooks";
 import { AlertIcon, ChevronRightIcon, ChipIcon, CloudIcon, DownloadIcon, ExternalIcon, LockIcon, MicIcon, MicOffIcon, Spinner, VideoIcon } from "../icons";
 import { ask } from "../rpc";
 import { ModelSheet } from "./ModelSheet";
+import { UnsavedCalls } from "./Unsaved";
 
 export function Ready({
   auth,
@@ -179,6 +180,8 @@ export function Ready({
           )}
         </div>
       )}
+
+      <UnsavedCalls />
 
       <div className="stack" style={{ marginTop: "auto", gap: 12 }}>
         <div className="hstack" style={{ gap: 8 }}>
