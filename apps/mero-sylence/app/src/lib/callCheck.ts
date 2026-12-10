@@ -16,7 +16,6 @@ export interface RecordingView {
   url: string | null;
   loading: boolean;
   error: string | null;
-  playbackOff?: boolean;
 }
 
 /**
@@ -75,11 +74,9 @@ export function checkCall(
       out.push(
         recording.url
           ? { id: "plays", label: "Recording plays", status: "ok", note: "It streamed back to this page." }
-          : recording.playbackOff
-            ? { id: "plays", label: "Recording plays", status: "warn", note: "The node won't stream it to this page: playback is off in this workspace." }
-            : recording.error
-              ? { id: "plays", label: "Recording plays", status: "fail", note: "It couldn't be streamed back; see the log below." }
-              : { id: "plays", label: "Recording plays", status: "warn", note: recording.loading ? "Still loading." : "Not loaded yet." },
+          : recording.error
+            ? { id: "plays", label: "Recording plays", status: "fail", note: "It couldn't be streamed back; see the log below." }
+            : { id: "plays", label: "Recording plays", status: "warn", note: recording.loading ? "Still loading." : "Not loaded yet." },
       );
     }
   }

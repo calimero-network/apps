@@ -32,11 +32,6 @@ describe("saved correctly?", () => {
     ]);
   });
 
-  it("reports playback switched off as a warning, not a failure", () => {
-    const plays = checkCall(base, 40, { url: null, loading: false, error: null, playbackOff: true }, []).find((c) => c.id === "plays")!;
-    expect(plays.status).toBe("warn");
-  });
-
   it("builds a report with the call's shape and its log, and nothing private", () => {
     const log: DevEntry[] = [
       { at, kind: "call", name: "endMeeting", meeting: "ab12", ok: true, ms: 40 },

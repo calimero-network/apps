@@ -574,38 +574,3 @@
     animation: none;
   }
 }
-
-/* The recording is saved but this page may not stream it: bytes egress is off (Cloud). */
-.playback-off {
-  display: flex;
-  gap: 12px;
-  align-items: flex-start;
-  flex-wrap: wrap;
-  padding: 12px 14px;
-  margin: 0 0 12px;
-  border: 1px solid color-mix(in srgb, var(--coral) 25%, var(--border));
-  border-radius: var(--r-lg);
-  background: color-mix(in srgb, var(--coral) 6%, var(--surface));
-  color: var(--text-2);
-}
-.playback-off > .icon {
-  flex: none;
-  margin-top: 2px;
-  color: var(--coral);
-}
-.playback-off-text {
-  flex: 1 1 260px;
-  min-width: 0;
-}
-.playback-off-text p {
-  margin: 0 0 4px;
-  line-height: 1.45;
-}
-.playback-off-title {
-  font-weight: 600;
-  color: var(--text);
-}
-.playback-off .btn {
-  flex: none;
-  align-self: center;
-}
