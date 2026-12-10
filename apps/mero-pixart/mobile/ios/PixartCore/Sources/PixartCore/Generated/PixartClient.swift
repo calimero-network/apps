@@ -650,6 +650,18 @@ public struct PixartClient: Sendable {
         return result
     }
 
+    /// view `getHistory`.
+    public func getHistory(
+        id: String,
+        stale: Bool = false,
+        minIndex: Int = 0
+    ) async throws -> [String] {
+        var args = Args()
+        args.add("id", id)
+        let result = try await invokeView("getHistory", args, stale: stale, minIndex: minIndex, as: [String].self)
+        return result
+    }
+
     /// view `getLayer`.
     public func getLayer(
         id: String,

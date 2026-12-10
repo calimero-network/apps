@@ -1105,6 +1105,73 @@ fn clear_releases_every_file() {
     }
 }
 
+fn history(t: &mut TestApp, layer: &str) -> Vec<String> {
+    let v = view(t, "bob", "getHistory", json!({ "id": layer }));
+    serde_json::from_value(v).expect("a list of ids")
+}
+
+#[test]
+fn history_lists_a_layers_earlier_states_oldest_first() {
+    let mut t = app();
+    let ids = layer_with_states(&mut t, 3);
+    assert_eq!(
+        history(&mut t, "l1"),
+        ids[..3].to_vec(),
+        "the current one is not history"
+    );
+    assert!(history(&mut t, "missing").is_empty());
+}
+
+#[test]
+fn history_is_kept_per_layer() {
+    let mut t = app();
+    let ids = layer_with_states(&mut t, 2);
+    let other = upload(&mut t, 80);
+    add(&mut t, with(layer("l2"), "blobId", json!(other)));
+    let next = upload(&mut t, 81);
+    commit(&mut t, "l2", &next);
+    assert_eq!(history(&mut t, "l1"), ids[..2].to_vec());
+    assert_eq!(history(&mut t, "l2"), vec![other]);
+}
+
+#[test]
+fn history_stops_at_the_retention_limit() {
+    let mut t = app();
+    let ids = layer_with_states(&mut t, 25);
+    assert_eq!(
+        history(&mut t, "l1"),
+        ids[5..25].to_vec(),
+        "the 20 newest earlier states"
+    );
+}
+
+#[test]
+fn history_leaves_out_mask_states() {
+    let mut t = app();
+    let ids = layer_with_states(&mut t, 1);
+    let m = upload(&mut t, 90);
+    commit_mask(&mut t, "l1", json!(m));
+    commit_mask(&mut t, "l1", Value::Null);
+    let id = upload(&mut t, 2);
+    commit(&mut t, "l1", &id);
+    assert_eq!(history(&mut t, "l1"), vec![ids[0].clone(), ids[1].clone()]);
+}
+
+#[test]
+fn history_is_gone_with_a_deleted_layer_and_after_clear() {
+    let mut t = app();
+    layer_with_states(&mut t, 2);
+    let _ = call(&mut t, "owner", "deleteLayer", json!({ "id": "l1" }));
+    assert!(history(&mut t, "l1").is_empty());
+    let first = upload(&mut t, 70);
+    add(&mut t, with(layer("l3"), "blobId", json!(first)));
+    let next = upload(&mut t, 71);
+    commit(&mut t, "l3", &next);
+    assert_eq!(history(&mut t, "l3").len(), 1);
+    let _ = call(&mut t, "owner", "clearLayers", json!({}));
+    assert!(history(&mut t, "l3").is_empty());
+}
+
 #[test]
 fn a_write_sweeps_unreferenced_files_after_the_grace_and_spares_new_ones() {
     let mut t = app();

@@ -52,6 +52,7 @@ pub const KEEP_STATES: usize = 20;
 const SWEEP_BATCH: u32 = 100;
 /// How long a file must stay unnamed before a sweep drops it.
 const RELEASE_GRACE_MS: u64 = 86_400_000; // 24 hours
+const CONTENT_STATE: &str = "c:"; // tags a content state; masks and states from before tagging are bare
 
 /// Live snapshot links a document keeps.
 const MAX_SHARES: usize = 100;
@@ -304,6 +305,19 @@ fn caller() -> app::Result<String> {
     }
 }
 
+/// The file a retained state names, without its tag.
+fn state_file(state: &str) -> &str {
+    state.strip_prefix(CONTENT_STATE).unwrap_or(state)
+}
+
+/// The content states undo may restore; a bare entry may be a mask, so it is never offered.
+fn content_states(states: Vec<String>) -> Vec<String> {
+    states
+        .into_iter()
+        .filter_map(|s| s.strip_prefix(CONTENT_STATE).map(str::to_owned))
+        .collect()
+}
+
 /// A blob id as the node writes it: `hex(SHA-256)`, 64 lowercase hex digits.
 fn is_blob_id(id: &str) -> bool {
     id.len() == 64
@@ -462,7 +476,7 @@ impl PixArt {
             used.extend(l.mask_blob_id);
         }
         for (_, ids) in self.history.page(FindOpts::default().limit(ROWS))?.items {
-            used.extend(ids);
+            used.extend(ids.iter().map(|s| state_file(s).to_owned()));
         }
         for entry in self.shares.iter() {
             used.insert(entry?.1.file);
@@ -533,11 +547,15 @@ impl PixArt {
     /// Keep `old` as one of the layer's last `KEEP_STATES` earlier states and
     /// release what that pushes out. Then sweep a slice of `files`, which also
     /// frees files from before retention began.
-    fn retire(&mut self, layer: &str, old: Option<String>) -> app::Result<()> {
+    fn retire(&mut self, layer: &str, old: Option<String>, mask: bool) -> app::Result<()> {
         let mut ids = self.history.get(&layer.to_owned())?.unwrap_or_default();
-        ids.extend(old.filter(|o| !o.is_empty()));
+        let tag = if mask { "" } else { CONTENT_STATE };
+        ids.extend(old.filter(|o| !o.is_empty()).map(|o| format!("{tag}{o}")));
         let out = ids.len().saturating_sub(KEEP_STATES);
-        let dropped: Vec<String> = ids.drain(..out).collect();
+        let dropped: Vec<String> = ids
+            .drain(..out)
+            .map(|s| state_file(&s).to_owned())
+            .collect();
         let _ = self.history.insert(&layer.to_owned(), &ids)?;
         self.release(dropped)?;
         self.sweep()
@@ -799,10 +817,10 @@ impl PixArt {
         let old = self.layers.insert(&id, &layer)?;
         if let Some(old) = old {
             if old.blob_id != layer.blob_id {
-                self.retire(&id, Some(old.blob_id))?;
+                self.retire(&id, Some(old.blob_id), false)?;
             }
             if old.mask_blob_id != layer.mask_blob_id {
-                self.retire(&id, old.mask_blob_id)?;
+                self.retire(&id, old.mask_blob_id, true)?;
             }
         }
         emit(Event::LayerAdded { id: id.clone() })?;
@@ -970,7 +988,7 @@ impl PixArt {
         })?;
         if changed {
             if old.as_deref() != Some(blob_id.as_str()) {
-                self.retire(&id, old)?;
+                self.retire(&id, old, false)?;
             }
             emit(Event::LayerUpdated { id })?;
         }
@@ -996,7 +1014,7 @@ impl PixArt {
         })?;
         if changed {
             if old != mask_blob_id {
-                self.retire(&id, old)?;
+                self.retire(&id, old, true)?;
             }
             emit(Event::LayerUpdated { id })?;
         }
@@ -1112,7 +1130,8 @@ impl PixArt {
             let _old = self.layers.insert(&child.id.clone(), &child)?;
         }
         if let Some(gone) = self.layers.remove(&id)? {
-            let mut ids = self.history.remove(&id)?.unwrap_or_default();
+            let states = self.history.remove(&id)?.unwrap_or_default();
+            let mut ids: Vec<String> = states.iter().map(|s| state_file(s).to_owned()).collect();
             ids.push(gone.blob_id);
             ids.extend(gone.mask_blob_id);
             self.release(ids)?;
@@ -1246,6 +1265,15 @@ impl PixArt {
             return Err(invalid("the document holds no such file"));
         };
         app::stream(&[app::StreamPart { file, range: None }])
+    }
+
+    /// The files of a layer's earlier content states, oldest first, at most
+    /// `KEEP_STATES`; the layer's current file is not among them. `updateLayerContent`
+    /// takes one back as the current state. Masks and untagged older states are left out.
+    #[app::view]
+    pub fn get_history(&self, id: String) -> app::Result<Vec<String>> {
+        let _ = caller()?;
+        Ok(content_states(self.history.get(&id)?.unwrap_or_default()))
     }
 
     /// Every layer, bottom to top (`layerIndex`, then id). At most
@@ -1400,4 +1428,16 @@ fn clean_username(username: String) -> app::Result<String> {
         )));
     }
     Ok(username)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_tagged_content_states_are_offered() {
+        let content = "a".repeat(64);
+        let states = vec!["b".repeat(64), format!("{CONTENT_STATE}{content}")];
+        assert_eq!(content_states(states), vec![content]);
+    }
 }

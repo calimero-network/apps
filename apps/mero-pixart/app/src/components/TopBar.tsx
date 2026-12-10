@@ -58,7 +58,7 @@ export default function TopBar({
   onOpenSettings, saving,
 }: Props) {
   const {
-    zoom, setZoom, setPan, undo, redo, undoStack, redoStack, selection,
+    zoom, setZoom, setPan, undo, redo, undoStack, hasStored, redoStack, selection,
     layers, selectedLayerId, selectedLayerIds, doc, showRulers, toggleRulers, setTool,
     view, setView, guides, clearGuides, panels, togglePanel, setSelection,
     setTransformMode, setAllGroupsCollapsed, panelCollapsed, togglePanelCollapsed,
@@ -69,6 +69,7 @@ export default function TopBar({
     undo: s.undo,
     redo: s.redo,
     undoStack: s.undoStack,
+    hasStored: (s.storedStates[s.selectedLayerId ?? ""]?.length ?? 0) > 0,
     redoStack: s.redoStack,
     selection: s.selection,
     layers: s.layers,
@@ -95,7 +96,7 @@ export default function TopBar({
   const [menu, setMenu] = useState<MenuId>(null);
 
   const zoomPct = Math.round(zoom * 100);
-  const canUndo = undoStack.length > 0;
+  const canUndo = undoStack.length > 0 || hasStored;
   const canRedo = redoStack.length > 0;
   const sel = layers.find((l) => l.id === selectedLayerId);
   const hasSel = !!sel;
