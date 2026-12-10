@@ -931,3 +931,159 @@ fn wire_checks() {
         "BadArgs"
     );
 }
+
+// ── file retention ───────────────────────────────────────────────────────────
+
+/// Keep a distinct file of the document and answer its id.
+fn upload(t: &mut TestApp, n: u8) -> String {
+    let id = t
+        .as_("owner")
+        .call_with_body("uploadBlob", json!({}), &[1, n])
+        .expect("kept");
+    id.as_str().expect("an id").to_owned()
+}
+
+fn commit(t: &mut TestApp, layer: &str, blob: &str) {
+    let args = json!({ "id": layer, "blobId": blob, "width": 1, "height": 1, "updatedAt": "2" });
+    let _ = call(t, "owner", "updateLayerContent", args);
+}
+
+fn commit_mask(t: &mut TestApp, layer: &str, mask: Value) {
+    let args = json!({ "id": layer, "maskBlobId": mask, "updatedAt": "2" });
+    let _ = call(t, "owner", "updateLayerMask", args);
+}
+
+/// A layer on file `n`, then `commits` further states: ids oldest first.
+fn layer_with_states(t: &mut TestApp, commits: u8) -> Vec<String> {
+    let first = upload(t, 0);
+    add(t, with(layer("l1"), "blobId", json!(first)));
+    let mut ids = vec![first];
+    for n in 1..=commits {
+        let id = upload(t, n);
+        commit(t, "l1", &id);
+        ids.push(id);
+    }
+    ids
+}
+
+#[test]
+fn the_twenty_first_commit_releases_the_first_state() {
+    let mut t = app();
+    let ids = layer_with_states(&mut t, 20);
+    // The first state and 19 more are retained, the current one is the 21st.
+    assert_eq!(t.blob_refs(&ids[0]), 1, "20 earlier states are kept");
+    let id = upload(&mut t, 21);
+    commit(&mut t, "l1", &id);
+    assert_eq!(t.blob_refs(&ids[0]), 0, "the oldest state is released");
+    assert_eq!(t.blob_refs(&ids[1]), 1);
+    assert_eq!(t.blob_refs(&id), 1);
+}
+
+#[test]
+fn a_file_another_layer_or_a_retained_state_uses_is_not_released() {
+    let mut t = app();
+    let ids = layer_with_states(&mut t, 0);
+    // A second layer on the same bytes, and the same bytes again in the history.
+    add(&mut t, with(layer("l2"), "blobId", json!(ids[0])));
+    for n in 1..=21 {
+        let id = upload(&mut t, n);
+        commit(&mut t, "l1", &id);
+    }
+    assert_eq!(t.blob_refs(&ids[0]), 1, "l2 still shows it");
+    commit(&mut t, "l2", &ids[0]);
+    // l1's history lost it; l2 now shows the same file as before.
+    let other = upload(&mut t, 50);
+    commit(&mut t, "l2", &other);
+    assert_eq!(t.blob_refs(&ids[0]), 1, "l2 keeps it as a retained state");
+}
+
+#[test]
+fn bytes_that_recur_in_the_history_are_released_with_the_last_use() {
+    let mut t = app();
+    let a = upload(&mut t, 1);
+    let b = upload(&mut t, 2);
+    add(&mut t, with(layer("l1"), "blobId", json!(a)));
+    commit(&mut t, "l1", &b);
+    commit(&mut t, "l1", &a);
+    commit(&mut t, "l1", &b);
+    for n in 3..=21 {
+        let id = upload(&mut t, n);
+        commit(&mut t, "l1", &id);
+    }
+    // history: a, b, a, b, 3..=21 (23 entries, 20 kept): the first a and b age out,
+    // the second ones stay.
+    assert_eq!(t.blob_refs(&a), 1);
+    assert_eq!(t.blob_refs(&b), 1);
+    for n in 22..=25 {
+        let id = upload(&mut t, n);
+        commit(&mut t, "l1", &id);
+    }
+    assert_eq!(t.blob_refs(&a), 0);
+    assert_eq!(t.blob_refs(&b), 0);
+}
+
+#[test]
+fn a_mask_is_retained_and_released_like_content() {
+    let mut t = app();
+    let ids = layer_with_states(&mut t, 0);
+    let m = upload(&mut t, 90);
+    commit_mask(&mut t, "l1", json!(m));
+    commit_mask(&mut t, "l1", Value::Null);
+    assert_eq!(t.blob_refs(&m), 1, "removing a mask keeps it for undo");
+    for n in 1..=20 {
+        let id = upload(&mut t, n);
+        commit(&mut t, "l1", &id);
+    }
+    assert_eq!(t.blob_refs(&m), 0, "the oldest state, a mask, aged out");
+    assert_eq!(t.blob_refs(&ids[0]), 1);
+}
+
+#[test]
+fn replacing_a_layer_by_its_id_keeps_its_old_file_as_a_state() {
+    let mut t = app();
+    let ids = layer_with_states(&mut t, 0);
+    let id = upload(&mut t, 7);
+    add(&mut t, with(layer("l1"), "blobId", json!(id)));
+    assert_eq!(t.blob_refs(&ids[0]), 1, "kept as a state");
+    assert_eq!(t.blob_refs(&id), 1);
+}
+
+#[test]
+fn delete_layer_releases_its_files_but_not_a_shared_one() {
+    let mut t = app();
+    let ids = layer_with_states(&mut t, 3);
+    let m = upload(&mut t, 90);
+    commit_mask(&mut t, "l1", json!(m));
+    add(&mut t, with(layer("l2"), "blobId", json!(ids[1])));
+    let _ = call(&mut t, "owner", "deleteLayer", json!({ "id": "l1" }));
+    for (i, id) in ids.iter().enumerate() {
+        assert_eq!(t.blob_refs(id), usize::from(i == 1), "state {i}");
+    }
+    assert_eq!(t.blob_refs(&m), 0);
+}
+
+#[test]
+fn clear_releases_every_file() {
+    let mut t = app();
+    let ids = layer_with_states(&mut t, 3);
+    let loose = upload(&mut t, 99);
+    let _ = call(&mut t, "owner", "clearLayers", json!({}));
+    for id in ids.iter().chain([&loose]) {
+        assert_eq!(t.blob_refs(id), 0);
+    }
+}
+
+#[test]
+fn a_write_sweeps_old_unreferenced_files_and_spares_fresh_ones() {
+    let mut t = app();
+    let old = upload(&mut t, 1);
+    t.advance(2 * 3_600_000);
+    let fresh = upload(&mut t, 2);
+    let ids = layer_with_states(&mut t, 0);
+    let next = upload(&mut t, 3);
+    commit(&mut t, "l1", &next);
+    assert_eq!(t.blob_refs(&old), 0, "unreferenced for over an hour");
+    assert_eq!(t.blob_refs(&fresh), 1, "uploaded a moment ago");
+    assert_eq!(t.blob_refs(&ids[0]), 1);
+    assert_eq!(t.blob_refs(&next), 1);
+}

@@ -170,6 +170,13 @@ keeps its bytes) and answers its hex id; `Layer.blobId` and `maskBlobId` store
 that id as a string. Anyone who reaches the document reads the bytes back
 through the `blob` view, which answers a byte stream.
 
+**Retention.** A layer keeps its last 20 earlier states (content and mask files)
+in `history`; an older one is released, as is every file of a deleted layer, and
+`clearLayers` releases all. A file is released only when no layer or retained
+state names it. Files uploaded and never attached are released after an hour.
+Billing counts a file until it is released, so this bounds storage. The editor's
+undo stack is capped at the same 20.
+
 Removed: the merobox workflows (`logic/workflows/`, now `scenarios/`), the
 `TestHost` unit tests (ported into `tests/harness.rs`), `res/state-schema.json`,
 `calimero.json`, the Makefile and `scripts/` (merobox / merod 0.x dev nodes), the

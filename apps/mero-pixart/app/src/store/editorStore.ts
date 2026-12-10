@@ -32,7 +32,7 @@ export function normalizeLayer(l: Layer): Layer {
   };
 }
 
-const MAX_HISTORY = 40;
+const MAX_HISTORY = 20; // the node keeps this many earlier states per layer, so undo never outruns it
 
 /**
  * Which dock panels start collapsed to just their header.

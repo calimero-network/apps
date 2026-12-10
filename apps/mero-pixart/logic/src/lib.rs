@@ -33,6 +33,7 @@ use calimero_sdk::env::OrgRole;
 use calimero_sdk::files;
 use calimero_sdk::prelude::*;
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 
 /// Rows one storage read returns: a page of a collection.
 const ROWS: u32 = 1_000;
@@ -44,6 +45,14 @@ pub const MAX_USERNAME: usize = 64;
 pub const MAX_ACCOUNT: usize = 256;
 /// Parent hops `moveLayers` follows before giving up (a cycle guard).
 const MAX_DEPTH: usize = 64;
+/// Superseded states kept per layer; the client's undo depth matches it.
+pub const KEEP_STATES: usize = 20;
+/// Files one call examines for release; bounds its reads on a long-lived document.
+const SWEEP_BATCH: u32 = 100;
+/// Files `clearLayers` releases per call; bounds its writes (a run allows 10,000).
+const CLEAR_BATCH: u64 = 500;
+/// How long an upload may stay unreferenced before a sweep can release it.
+const FRESH_MS: u64 = 3_600_000;
 
 pub const ROLE_ADMIN: &str = "admin";
 pub const ROLE_EDITOR: &str = "editor";
@@ -239,8 +248,15 @@ pub struct PixArt {
     /// One pointer per account.
     cursors: UnorderedMap<String, CursorState>,
     /// The PNGs `uploadBlob` kept, by file id: holding the ref keeps the file.
-    /// Layers name them by id (`blobId`, `maskBlobId`).
+    /// Layers name them by id (`blobId`, `maskBlobId`); a file nothing names
+    /// is removed (`retire`, `sweep`).
     files: UnorderedMap<String, BlobRef>,
+    /// Per layer, the content and mask files it showed before, oldest first.
+    history: UnorderedMap<String, Vec<String>>,
+    /// Upload time of each file kept since retention began, by file id.
+    uploaded: UnorderedMap<String, u64>,
+    /// Where the next sweep of `files` resumes; empty = the start.
+    sweep_from: Cell<String>,
 }
 
 /// The account the caller acts for. Anyone else is `LoginRequired`.
@@ -388,6 +404,65 @@ impl PixArt {
         f(&mut layer);
         let _old = self.layers.insert(&key, &layer)?;
         Ok(true)
+    }
+
+    /// Every file a layer or a retained state still names.
+    fn in_use(&self) -> app::Result<HashSet<String>> {
+        let mut used = HashSet::new();
+        for l in self.all_layers()? {
+            used.insert(l.blob_id);
+            used.extend(l.mask_blob_id);
+        }
+        for (_, ids) in self.history.page(FindOpts::default().limit(ROWS))?.items {
+            used.extend(ids);
+        }
+        Ok(used)
+    }
+
+    /// Forget the files among `ids` that nothing names any more.
+    fn release(&mut self, ids: Vec<String>) -> app::Result<()> {
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let used = self.in_use()?;
+        for id in ids.into_iter().filter(|i| !used.contains(i)) {
+            let _ = self.files.remove(&id)?;
+            let _ = self.uploaded.remove(&id)?;
+        }
+        Ok(())
+    }
+
+    /// Keep `old` as one of the layer's last `KEEP_STATES` earlier states and
+    /// release what that pushes out. Then sweep a slice of `files`, which also
+    /// frees files from before retention began.
+    fn retire(&mut self, layer: &str, old: Option<String>) -> app::Result<()> {
+        let mut ids = self.history.get(&layer.to_owned())?.unwrap_or_default();
+        ids.extend(old.filter(|o| !o.is_empty()));
+        let out = ids.len().saturating_sub(KEEP_STATES);
+        let dropped: Vec<String> = ids.drain(..out).collect();
+        let _ = self.history.insert(&layer.to_owned(), &ids)?;
+        self.release(dropped)?;
+        self.sweep()
+    }
+
+    /// Release up to `SWEEP_BATCH` unreferenced files that are not fresh uploads.
+    fn sweep(&mut self) -> app::Result<()> {
+        let from = self.sweep_from.get()?.unwrap_or_default();
+        let mut opts = FindOpts::default().limit(SWEEP_BATCH);
+        if !from.is_empty() {
+            opts = opts.cursor(from);
+        }
+        let page = self.files.page(opts)?;
+        self.sweep_from.set(&page.next.unwrap_or_default())?;
+        let now = env::time_now();
+        let mut stale = Vec::new();
+        for (id, _) in page.items {
+            match self.uploaded.get(&id)? {
+                Some(at) if now.saturating_sub(at) < FRESH_MS => {}
+                _ => stale.push(id),
+            }
+        }
+        self.release(stale)
     }
 
     /// True when `candidate` sits anywhere under `ancestor`.
@@ -631,7 +706,15 @@ impl PixArt {
                 "a document holds at most {MAX_LAYERS} layers"
             )));
         }
-        let _old = self.layers.insert(&id, &layer)?;
+        let old = self.layers.insert(&id, &layer)?;
+        if let Some(old) = old {
+            if old.blob_id != layer.blob_id {
+                self.retire(&id, Some(old.blob_id))?;
+            }
+            if old.mask_blob_id != layer.mask_blob_id {
+                self.retire(&id, old.mask_blob_id)?;
+            }
+        }
         emit(Event::LayerAdded { id: id.clone() })?;
         Ok(id)
     }
@@ -788,13 +871,17 @@ impl PixArt {
     ) -> app::Result<()> {
         let _ = self.require_editor()?;
         check_blob(&blob_id)?;
+        let mut old = None;
         let changed = self.patch(&id, |l| {
-            l.blob_id = blob_id;
+            old = Some(std::mem::replace(&mut l.blob_id, blob_id.clone()));
             l.width = width;
             l.height = height;
             l.updated_at = updated_at;
         })?;
         if changed {
+            if old.as_deref() != Some(blob_id.as_str()) {
+                self.retire(&id, old)?;
+            }
             emit(Event::LayerUpdated { id })?;
         }
         Ok(())
@@ -811,11 +898,16 @@ impl PixArt {
         if let Some(mask) = &mask_blob_id {
             check_blob(mask)?;
         }
+        let mut old = None;
         let changed = self.patch(&id, |l| {
-            l.mask_blob_id = mask_blob_id;
+            old = l.mask_blob_id.clone();
+            l.mask_blob_id = mask_blob_id.clone();
             l.updated_at = updated_at;
         })?;
         if changed {
+            if old != mask_blob_id {
+                self.retire(&id, old)?;
+            }
             emit(Event::LayerUpdated { id })?;
         }
         Ok(())
@@ -929,7 +1021,12 @@ impl PixArt {
             child.updated_at = child.updated_at.saturating_add(1);
             let _old = self.layers.insert(&child.id.clone(), &child)?;
         }
-        let _old = self.layers.remove(&id)?;
+        if let Some(gone) = self.layers.remove(&id)? {
+            let mut ids = self.history.remove(&id)?.unwrap_or_default();
+            ids.push(gone.blob_id);
+            ids.extend(gone.mask_blob_id);
+            self.release(ids)?;
+        }
         emit(Event::LayerDeleted { id })
     }
 
@@ -947,6 +1044,7 @@ impl PixArt {
         }
         let id = file.id();
         let _old = self.files.insert(&id, &file)?;
+        let _old = self.uploaded.insert(&id, &env::time_now())?;
         Ok(id)
     }
 
@@ -1063,6 +1161,9 @@ impl PixArt {
     pub fn clear_layers(&mut self) -> app::Result<()> {
         let _ = self.require_owner()?;
         let _ = self.layers.clear()?;
+        let _ = self.history.clear()?;
+        let _ = self.files.clear_some(CLEAR_BATCH)?;
+        let _ = self.uploaded.clear_some(CLEAR_BATCH)?;
         emit(Event::LayersReordered {})
     }
 
