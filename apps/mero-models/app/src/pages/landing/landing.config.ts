@@ -64,7 +64,7 @@ export const CONFIG: LandingConfig = {
         { label: "Where the model lives", them: "In the vendor’s cloud", us: "In your studio’s own app instance, which only its members reach" },
         { label: "Editing together", them: "Through the vendor’s servers", us: "Every change ordered by one log, and seen by everyone at once" },
         { label: "Who may change it", them: "Whatever the vendor’s backend allows", us: "Editors the scene’s admin names, enforced by the contract" },
-        { label: "Getting your work out", them: "An export button, while the service lasts", us: "glTF, OBJ and STL out of the box, and every version kept" },
+        { label: "Getting your work out", them: "An export button, while the service lasts", us: "glTF, OBJ and STL out of the box, and your recent versions kept" },
         { label: "Signing in", them: "An email and a password", us: "A passkey: nothing to remember, nothing to leak" },
       ],
     },
@@ -128,7 +128,7 @@ export const CONFIG: LandingConfig = {
       bullets: [
         "One record per object: its name, kind, parent, position, rotation, scale, visibility, material and light settings. Two people changing the same object end with the later write, whole.",
         "Meshes and textures as the scene’s own blobs — up to 4 million vertices a mesh, 16,384 pixels a side a texture, and at most 47.25 MiB each once encoded. State holds only a reference to each: the blob id, its size and what is in it.",
-        "Every version of every mesh and texture, in order, with who saved it and an optional note. Restoring writes the old blob again as a new version, so nothing is ever copied.",
+        "The newest 20 versions of every mesh and texture, plus any you add a note to, with who saved each. Restoring writes the old blob again as a new version, so nothing is ever copied.",
         "Check-outs: who holds which asset, and until when. While one is live, the contract refuses anyone else’s change to that asset.",
         "The scene’s name, background and ambient light, and each member’s display name.",
         "Who may edit, as a role the admin grants, checked by the contract on every write.",

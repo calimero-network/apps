@@ -7,7 +7,7 @@
 
 import { describe, it, expect } from "vitest";
 import { SHOWCASE_PROJECTS, findShowcase } from "./index";
-import { buildShowcase, resolveWarp, stableIds } from "./build";
+import { buildShowcase, resolveWarp, stableIds, toCreateInput } from "./build";
 import { renderShowcase, renderShowcaseThumb } from "./preview";
 import { paintCanvas } from "./paint";
 import { parseWarp } from "../utils/transform";
@@ -118,6 +118,15 @@ describe.each(SHOWCASE_PROJECTS.map((p) => [p.id, p] as const))("%s", (_id, proj
     for (const l of built.layers) {
       const hasMask = built.masks.has(l.id);
       expect(Boolean(l.maskBlobId), l.name).toBe(hasMask);
+    }
+  });
+
+  it("creates layers with no mask id and no parent, as the node refuses the placeholder", () => {
+    for (const l of built.layers) {
+      const input = toCreateInput(l);
+      expect(input.maskBlobId, l.name).toBeNull();
+      expect(input.parentId, l.name).toBeNull();
+      expect(input.id).toBe(l.id);
     }
   });
 

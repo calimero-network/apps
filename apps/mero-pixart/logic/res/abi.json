@@ -714,20 +714,26 @@
   },
   "state": {
     "fields": {
+      "candidates": "unorderedMap",
       "cursors": "unorderedMap",
       "document": "cell",
       "editors": "set",
       "files": "unorderedMap",
+      "history": "unorderedMap",
       "layers": "unorderedMap",
-      "members": "unorderedMap"
+      "members": "unorderedMap",
+      "sweepFrom": "cell"
     },
     "search": {
+      "candidates": [],
       "cursors": [],
       "document": [],
       "editors": [],
       "files": [],
+      "history": [],
       "layers": [],
-      "members": []
+      "members": [],
+      "sweepFrom": []
     },
     "version": 1
   },

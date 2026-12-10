@@ -3048,7 +3048,7 @@
           "kind": "call",
           "public": false
         },
-        "x-calimero-publisher-description": "Delete objects and their meshes. Editors only. Ids already gone are fine.\nChildren of a deleted object are not deleted — they read as root objects —\nso delete them in the same call to remove a whole branch. A deleted mesh's\nhistory is kept, so an undo can bring it back. Fails, deleting nothing, when\nthe batch is over 200 or one of the objects is checked out by someone else.\nEmits one `ObjectsDeleted` event."
+        "x-calimero-publisher-description": "Delete objects and their meshes. Editors only. Ids already gone are fine.\nChildren of a deleted object are not deleted — they read as root objects —\nso delete them in the same call to remove a whole branch. A deleted mesh's\nhistory is dropped (the editor's undo re-sends the shape). Fails, deleting nothing, when\nthe batch is over 200 or one of the objects is checked out by someone else.\nEmits one `ObjectsDeleted` event."
       }
     },
     "/apps/{app}/methods/deleteTextures": {
@@ -3115,7 +3115,7 @@
           "kind": "call",
           "public": false
         },
-        "x-calimero-publisher-description": "Delete textures. Editors only. Materials that name a deleted texture simply\ndraw without it. Their history is kept. Fails, deleting nothing, when the\nbatch is over 200 or one of them is checked out by someone else. Emits\n`TexturesDeleted`."
+        "x-calimero-publisher-description": "Delete textures. Editors only. Materials that name a deleted texture simply\ndraw without it. Their history is dropped. Fails, deleting nothing, when the\nbatch is over 200 or one of them is checked out by someone else. Emits\n`TexturesDeleted`."
       }
     },
     "/apps/{app}/methods/getMembers": {

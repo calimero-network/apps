@@ -276,7 +276,7 @@ fn a_scene_holds_at_most_2000_objects() {
 }
 
 #[test]
-fn deleting_objects_drops_their_meshes_and_check_outs_but_keeps_history() {
+fn deleting_objects_drops_their_meshes_check_outs_and_history() {
     let mut t = app();
     ok(put(
         &mut t,
@@ -303,8 +303,8 @@ fn deleting_objects_drops_their_meshes_and_check_outs_but_keeps_history() {
         json!([])
     );
     let history = ok(t.as_(OWNER).view("listHistory", json!({ "assetId": "m" })));
-    assert_eq!(history.as_array().unwrap().len(), 1);
-    assert_eq!(history[0]["current"], json!(false));
+    assert_eq!(history, json!([]));
+    assert_eq!(t.blob_refs(&blob(1)), 0);
 }
 
 // ── meshes, textures, history ───────────────────────────────────────────────
@@ -543,9 +543,10 @@ fn textures_are_listed_by_name_versioned_and_deleted() {
         json!({ "ids": ["t1", "nope"], "now": now(5) }),
     ));
     assert_eq!(ids(&ok(t.as_(BOB).view("listTextures", json!({})))), ["t2"]);
-    // The history stays, with nothing current.
     let history = ok(t.as_(BOB).view("listHistory", json!({ "assetId": "t1" })));
-    assert_eq!(history[1]["current"], json!(false));
+    assert_eq!(history, json!([]));
+    assert_eq!(t.blob_refs(&blob(3)), 0);
+    assert_eq!(t.blob_refs(&blob(1)), 2, "t2 still uses its file");
 }
 
 #[test]
@@ -878,4 +879,221 @@ fn wire_errors() {
         ok(t.as_(OWNER).view("getMembers", json!({})))[0]["joined_at"],
         json!(5)
     );
+}
+
+// ── retention ───────────────────────────────────────────────────────────────
+
+/// A file the app holds and no row names yet; `n` makes it distinct.
+fn file(t: &mut TestApp, n: u64) -> String {
+    t.add_file(&n.to_be_bytes()).id()
+}
+
+/// Write version `n` of mesh `id` (file `n`, an unnamed one unless `note`).
+fn version(t: &mut TestApp, id: &str, n: u64, note: &str) -> String {
+    let blob = file(t, n);
+    let mut m = mesh(id, &blob, 10);
+    m["message"] = json!(note);
+    ok(t.as_(OWNER)
+        .call("putMesh", json!({ "mesh": m, "now": now(n) })));
+    blob
+}
+
+fn numbers(t: &mut TestApp, id: &str) -> Vec<u64> {
+    ok(t.as_(OWNER).view("listHistory", json!({ "assetId": id })))
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["number"].as_u64().unwrap())
+        .collect()
+}
+
+#[test]
+fn the_twenty_first_version_releases_the_oldest_unnamed_one() {
+    let mut t = app();
+    let files: Vec<String> = (1..=21)
+        .map(|n| version(&mut t, "m", 100 + n, ""))
+        .collect();
+    assert_eq!(numbers(&mut t, "m"), (2..=21).collect::<Vec<_>>());
+    assert_eq!(t.blob_refs(&files[0]), 0, "version 1 is released");
+    assert_eq!(t.blob_refs(&files[1]), 1);
+    assert_eq!(
+        t.blob_refs(&files[20]),
+        2,
+        "the current one: mesh row and history row"
+    );
+}
+
+#[test]
+fn a_named_version_survives_the_window() {
+    let mut t = app();
+    let kept = version(&mut t, "m", 100, "before retopo");
+    let files: Vec<String> = (1..=22)
+        .map(|n| version(&mut t, "m", 100 + n, ""))
+        .collect();
+    let mut want = vec![1];
+    want.extend(4..=23);
+    assert_eq!(numbers(&mut t, "m"), want);
+    assert_eq!(t.blob_refs(&kept), 1);
+    assert_eq!(t.blob_refs(&files[0]), 0);
+    assert_eq!(t.blob_refs(&files[1]), 0);
+}
+
+#[test]
+fn a_file_another_asset_still_uses_is_not_released() {
+    let mut t = app();
+    let shared = version(&mut t, "m", 100, "");
+    let mut other = mesh("n", &shared, 10);
+    other["message"] = json!("");
+    ok(t.as_(OWNER)
+        .call("putMesh", json!({ "mesh": other, "now": now(1) })));
+    for n in 1..=21 {
+        version(&mut t, "m", 100 + n, "");
+    }
+    assert_eq!(numbers(&mut t, "m")[0], 3, "m's versions 1 and 2 are gone");
+    assert_eq!(t.blob_refs(&shared), 2, "n's mesh row and history row");
+    // The same bytes written again by m in the window keep it too.
+    let mut again = mesh("m", &shared, 10);
+    again["message"] = json!("");
+    ok(t.as_(OWNER)
+        .call("putMesh", json!({ "mesh": again, "now": now(500) })));
+    assert_eq!(t.blob_refs(&shared), 4);
+}
+
+#[test]
+fn deleting_an_asset_drops_a_long_history_a_batch_at_a_time() {
+    let mut t = app();
+    ok(put(&mut t, OWNER, json!([object("m", "mesh")]), 1));
+    let files: Vec<String> = (1..=150)
+        .map(|n| version(&mut t, "m", 100 + n, "keep"))
+        .collect();
+    assert_eq!(numbers(&mut t, "m").len(), 150, "named versions all stay");
+    ok(t.as_(OWNER)
+        .call("deleteObjects", json!({ "ids": ["m"], "now": now(900) })));
+    let left = numbers(&mut t, "m").len();
+    assert!(
+        left > 0 && left < 150,
+        "one call drops a batch, not all: {left}"
+    );
+    // Later writes finish the job.
+    for n in 0..3 {
+        version(&mut t, "other", 5_000 + n, "");
+    }
+    assert_eq!(numbers(&mut t, "m"), Vec::<u64>::new());
+    assert!(files.iter().all(|f| t.blob_refs(f) == 0));
+}
+
+#[test]
+fn recreating_a_deleted_asset_keeps_numbering_and_stops_the_drop() {
+    let mut t = app();
+    ok(put(&mut t, OWNER, json!([object("m", "mesh")]), 1));
+    for n in 1..=150 {
+        version(&mut t, "m", 100 + n, "keep");
+    }
+    ok(t.as_(OWNER)
+        .call("deleteObjects", json!({ "ids": ["m"], "now": now(900) })));
+    let kept = version(&mut t, "m", 9_000, "undo of the delete");
+    let rows = numbers(&mut t, "m");
+    assert_eq!(rows.last(), Some(&151), "numbering continues");
+    assert_eq!(t.blob_refs(&kept), 2);
+    for n in 0..3 {
+        version(&mut t, "other", 5_000 + n, "");
+    }
+    assert_eq!(
+        numbers(&mut t, "m"),
+        rows,
+        "the recreated asset's rows are not dropped"
+    );
+}
+
+/// `meshes` meshes with `KEEP_VERSIONS` versions each.
+fn scene_with_history(t: &mut TestApp, meshes: u64) -> Vec<String> {
+    let ids: Vec<String> = (0..meshes).map(|i| format!("m{i}")).collect();
+    for chunk in ids.chunks(100) {
+        let objects: Vec<_> = chunk.iter().map(|id| object(id, "mesh")).collect();
+        ok(put(t, OWNER, json!(objects), 1));
+    }
+    for (i, id) in ids.iter().enumerate() {
+        for v in 0..20 {
+            version(t, id, 10_000 + i as u64 * 20 + v, "");
+        }
+    }
+    ids
+}
+
+#[test]
+fn deleting_200_meshes_with_full_histories_succeeds_and_drains_later() {
+    let mut t = app();
+    let ids = scene_with_history(&mut t, 200);
+    ok(t.as_(OWNER)
+        .call("deleteObjects", json!({ "ids": ids, "now": now(900) })));
+    assert!(numbers(&mut t, "m0").len() + numbers(&mut t, "m199").len() > 0);
+    for n in 0..60 {
+        version(&mut t, "other", 900_000 + n, "");
+    }
+    assert!(numbers(&mut t, "m0").is_empty() && numbers(&mut t, "m199").is_empty());
+}
+
+#[test]
+fn clearing_a_scene_with_800_full_histories_succeeds_and_drains_later() {
+    let mut t = app();
+    scene_with_history(&mut t, 800);
+    ok(t.as_(ADA).call("clearScene", json!({})));
+    let scene = ok(t.as_(OWNER).view("getScene", json!({})));
+    assert_eq!(scene["object_count"], json!(0));
+    for n in 0..200 {
+        version(&mut t, "other", 900_000 + n, "");
+    }
+    assert!(numbers(&mut t, "m0").is_empty() && numbers(&mut t, "m799").is_empty());
+}
+
+/// A full scene: MAX_OBJECTS meshes and MAX_TEXTURES textures, one version each.
+fn full_scene(t: &mut TestApp) {
+    for c in 0..10u64 {
+        let objects: Vec<_> = (0..200)
+            .map(|i| object(&format!("m{}", c * 200 + i), "mesh"))
+            .collect();
+        ok(put(t, OWNER, json!(objects), 1));
+    }
+    for i in 0..2000 {
+        ok(t.as_(OWNER).call(
+            "putMesh",
+            json!({ "mesh": mesh(&format!("m{i}"), &blob(1), 10), "now": now(2 + i) }),
+        ));
+    }
+    for i in 0..1000 {
+        ok(t.as_(OWNER).call(
+            "putTexture",
+            json!({ "texture": texture(&format!("t{i}"), "T", &blob(2)), "now": now(5_000 + i) }),
+        ));
+    }
+}
+
+#[test]
+fn clearing_a_full_scene_succeeds_and_its_history_drains_later() {
+    let mut t = app();
+    full_scene(&mut t);
+    ok(t.as_(ADA).call("clearScene", json!({})));
+    let scene = ok(t.as_(OWNER).view("getScene", json!({})));
+    assert_eq!(scene["mesh_count"], json!(0));
+    assert_eq!(scene["texture_count"], json!(0));
+    for n in 0..80 {
+        version(&mut t, "other", 900_000 + n, "");
+    }
+    assert!(numbers(&mut t, "m0").is_empty() && numbers(&mut t, "m1999").is_empty());
+}
+
+#[test]
+fn assets_recreated_after_a_clear_are_not_drained_with_the_rest() {
+    let mut t = app();
+    let ids: Vec<String> = (0..300).map(|i| format!("m{i}")).collect();
+    for (i, id) in ids.iter().enumerate() {
+        version(&mut t, id, 100 + i as u64, "keep");
+    }
+    ok(t.as_(ADA).call("clearScene", json!({})));
+    for (i, id) in ids.iter().enumerate() {
+        version(&mut t, id, 1_000 + i as u64, "again");
+    }
+    for id in &ids {
+        assert!(!numbers(&mut t, id).is_empty(), "{id} lost its new version");
+    }
 }

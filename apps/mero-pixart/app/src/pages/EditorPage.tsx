@@ -33,7 +33,7 @@ import {
   NEUTRAL_ADJUSTMENTS, type Adjustments, type DocumentInfo,
   type FilterKind, type Layer, type LayerKind, type Member, type Role, type TextProps,
 } from "../types";
-import { buildShowcase } from "../showcase/build";
+import { buildShowcase, toCreateInput } from "../showcase/build";
 import { findShowcase } from "../showcase";
 import type { ShowcaseProject } from "../showcase/types";
 import Toolbar from "../components/Toolbar";
@@ -1168,7 +1168,7 @@ export default function EditorPage() {
       // `parentId` is applied by a single `move_layers` afterwards, which is why
       // the layers can be created in any order.
       await mapLimit(built.layers, UPLOAD_CONCURRENCY, (layer) =>
-        pix.addLayer({ layer: { ...layer, parentId: null } }));
+        pix.addLayer({ layer: toCreateInput(layer) }));
 
       const contentPatches = await mapLimit(
         built.layers.filter((l) => built.canvases.has(l.id) || built.masks.has(l.id)),

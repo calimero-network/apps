@@ -126,6 +126,11 @@ export function buildShowcase(
   return { layers, canvases, masks, warnings };
 }
 
+/** The layer as `addLayer` takes it: the mask id is set by `updateLayerMask` once the mask is uploaded. */
+export function toCreateInput(layer: Layer): Layer {
+  return { ...layer, parentId: null, maskBlobId: null };
+}
+
 /** Deterministic ids, for previews and tests: `<project>-<nn>`. */
 export function stableIds(project: ShowcaseProject) {
   return (_spec: ShowcaseLayer, index: number) =>
