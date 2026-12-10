@@ -40,7 +40,11 @@ pub fn mint<T: Serialize>(
 ) -> Result<String, ShareError> {
     let body = serde_json::to_vec(payload).map_err(|e| ShareError::Host(e.to_string()))?;
     let tag = sign(&body).map_err(ShareError::Host)?;
-    Ok(format!("{}.{}", hex::encode(&body), hex::encode(tag)))
+    let token = format!("{}.{}", hex::encode(&body), hex::encode(tag));
+    if token.len() > MAX_TOKEN_LEN {
+        return Err(ShareError::Malformed); // `open` would refuse it
+    }
+    Ok(token)
 }
 
 /// The payload of a token `verify` accepts, made for `SHARE_PURPOSE` and
@@ -168,6 +172,36 @@ mod tests {
         let t = token(&payload(SHARE_PURPOSE, APP, NOW + 1));
         let padded = format!("{t}{}", "0".repeat(MAX_TOKEN_LEN));
         assert_eq!(open_blob(&padded), Err(ShareError::Malformed));
+    }
+
+    #[test]
+    fn a_token_over_the_length_cap_is_not_minted() {
+        let mut p = payload(SHARE_PURPOSE, APP, NOW + 1);
+        p.subject.blob_id = "a".repeat(MAX_TOKEN_LEN);
+        assert_eq!(mint(&p, sign), Err(ShareError::Malformed));
+    }
+
+    #[test]
+    fn a_subject_field_named_like_a_common_one_fails_closed() {
+        #[derive(Serialize, Deserialize, Debug, PartialEq, Eq)]
+        struct Clash {
+            purpose: String,
+        }
+        let p = SharePayload {
+            purpose: SHARE_PURPOSE.into(),
+            by: "alice".into(),
+            expiry: NOW + 1,
+            epoch: 0,
+            app_id: APP.into(),
+            subject: Clash {
+                purpose: "other".into(),
+            },
+        };
+        let t = mint(&p, sign).unwrap();
+        assert_eq!(
+            open::<Clash>(&t, APP, NOW, verify),
+            Err(ShareError::Malformed)
+        );
     }
 
     #[test]
