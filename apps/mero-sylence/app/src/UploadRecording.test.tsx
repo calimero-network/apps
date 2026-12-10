@@ -293,6 +293,41 @@ describe("UploadRecording", () => {
     expect(onDone).toHaveBeenCalledWith("m1");
   });
 
+  it("keeps a transcript whose save failed, and saves it on retry", async () => {
+    let failing = true;
+    const { sent, onDone } = setup({
+      appendSegments: (a) => {
+        if (failing) throw new Error("the node is unreachable");
+        return { added: (a.segments as unknown[]).length, skipped: 0, nextSeq: 0 };
+      },
+    });
+    choose();
+    fireEvent.click(screen.getByTestId("upload-start"));
+    expect(await screen.findByText("the node is unreachable")).toBeTruthy();
+    failing = false;
+    fireEvent.click(screen.getByTestId("upload-resave"));
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith("m1"));
+    const resent = sent.filter((s) => s.method === "appendSegments").slice(1).flatMap((s) => s.args.segments as unknown[]);
+    expect(resent).toHaveLength(150);
+  });
+
+  it("asks before the page closes while a recording is being transcribed", async () => {
+    let release: () => void = () => {};
+    const slow = vi.fn(async () => {
+      await new Promise<void>((r) => (release = r));
+      return { audio: new Float32Array(16_000 * 150), durationMs: 150_000 };
+    });
+    const { onDone } = setup({}, { decode: slow });
+    choose();
+    fireEvent.click(screen.getByTestId("upload-start"));
+    await waitFor(() => expect(slow).toHaveBeenCalledTimes(1));
+    const leaving = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(leaving);
+    expect(leaving.defaultPrevented).toBe(true);
+    await act(async () => release());
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith("m1"));
+  });
+
   it("starts one meeting when cancelled and started again while decoding", async () => {
     let first = true;
     let releaseFirst: () => void = () => {};

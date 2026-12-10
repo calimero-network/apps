@@ -35,6 +35,7 @@ import { Icon } from "./ui";
 import { useModelConsent, type MissingModels } from "./useModelConsent";
 import { rememberRecording } from "./useRecording";
 import type { Workspace } from "./useWorkspace";
+import { useLeaveWarning } from "./useLeaveWarning";
 import "./upload.css";
 
 type StepId = "decode" | "load" | "transcribe" | "voices" | "diarize" | "save" | "actions";
@@ -251,6 +252,8 @@ export function UploadRecording({
   const [error, setError] = useState<string | null>(null);
   /** What is already in the workspace when something fails after the meeting started. */
   const [saved, setSaved] = useState<{ meetingId: string; note: string } | null>(null);
+  /** A transcript whose save failed, kept so it can be sent again. */
+  const [unsaved, setUnsaved] = useState<{ meetingId: string; segments: ReturnType<typeof toSegmentInputs> } | null>(null);
   const worker = useRef<ReturnType<SpeechWorkerFactory> | null>(null);
   /** Rejects the model run in flight, so a cancel ends `start`. */
   const stopRun = useRef<(() => void) | null>(null);
@@ -286,11 +289,13 @@ export function UploadRecording({
 
   const audioRefusal = file ? (unkeptType(file) ?? tooLargeForAudio(file.size)) : null;
   const busy = run !== null;
+  useLeaveWarning(busy);
 
   const pick = (f: File | undefined | null) => {
     if (!f) return;
     setError(null);
     setSaved(null);
+    setUnsaved(null);
     if (!isAudioFile(f)) {
       setError("That file is not a recording Sylence can read. Use mp3, m4a, wav, webm, ogg or mp4.");
       return;
@@ -428,14 +433,42 @@ export function UploadRecording({
       }
       started.current = meeting;
       const parts = batches(segments, 100);
-      for (let i = 0; i < parts.length; i++) {
-        step("save", (0.7 * i) / parts.length);
-        await workspace.act((c) => c.appendSegments({ meetingId: id, segments: parts[i]! }));
+      try {
+        for (let i = 0; i < parts.length; i++) {
+          step("save", (0.7 * i) / parts.length);
+          await workspace.act((c) => c.appendSegments({ meetingId: id, segments: parts[i]! }));
+        }
+      } catch (e) {
+        if (!(e instanceof Cancelled)) setUnsaved({ meetingId: id, segments });
+        throw e;
       }
       meeting.note = "The transcript is saved";
       await finish(meeting, segments, live, step);
     } catch (e) {
       await fail(e, live);
+    }
+  };
+
+  /** Sends a transcript whose save failed again: the contract skips the lines it already has. */
+  const resave = async () => {
+    if (!unsaved) return;
+    const me = ++runId.current;
+    setError(null);
+    const parts = batches(unsaved.segments, 100);
+    try {
+      for (let i = 0; i < parts.length; i++) {
+        if (me !== runId.current) return;
+        setRun({ step: "save", fraction: i / parts.length });
+        await workspace.act((c) => c.appendSegments({ meetingId: unsaved.meetingId, segments: parts[i]! }));
+      }
+      if (me !== runId.current) return;
+      setUnsaved(null);
+      setRun(null);
+      onDone(unsaved.meetingId);
+    } catch (e) {
+      if (me !== runId.current) return;
+      setRun(null);
+      setError(e instanceof Error ? e.message : String(e));
     }
   };
 
@@ -930,6 +963,11 @@ export function UploadRecording({
               <button type="button" className="btn ghost" onClick={close}>
                 Close
               </button>
+              {unsaved && (
+                <button type="button" className="btn" onClick={() => void resave()} data-testid="upload-resave">
+                  Retry saving the transcript
+                </button>
+              )}
               {saved ? (
                 // Part of it is in the workspace already: open that, rather than make a second meeting.
                 <button type="button" className="btn primary" onClick={() => onDone(saved.meetingId)} data-testid="upload-open">
