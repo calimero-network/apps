@@ -31,9 +31,10 @@ const CALIMERO = {
   }),
 };
 vi.mock("./sessionContext", () => ({
-  useSignedIn: () => ({ client: CALIMERO, source: { package: "com.calimero.sylence" }, after: AFTER }),
+  useSignedIn: () => ({ client: CALIMERO, source: SOURCE, after: AFTER }),
 }));
 const AFTER = () => undefined;
+const SOURCE = { package: "com.calimero.sylence" };
 
 afterEach(() => {
   cleanup();
@@ -148,5 +149,49 @@ describe("useWorkspace, when the node answers 404", () => {
   it("loses the workspace once the list, read again a moment later, no longer has it", async () => {
     const onLost = await notFoundOnce(async () => [{ appId: "a2" }]);
     expect(onLost).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("useWorkspace's event stream", () => {
+  it("opens again, after a pause, when the node closes it, and re-reads what it missed", async () => {
+    vi.useFakeTimers();
+    listed.mockResolvedValue([{ appId: "a1" }]);
+    const { result } = renderHook(() => useWorkspace("a1"));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(streams).toHaveLength(1);
+    const before = result.current.version;
+    await act(async () => {
+      streams[0]!.end();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(result.current.version).toBeGreaterThan(before);
+    expect(streams).toHaveLength(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_000);
+    });
+    expect(streams).toHaveLength(2);
+    // And again after a second drop, with a longer pause.
+    await act(async () => {
+      streams[1]!.end();
+      await vi.advanceTimersByTimeAsync(800);
+    });
+    expect(streams).toHaveLength(2);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_300);
+    });
+    expect(streams).toHaveLength(3);
+  });
+
+  it("stops for good once the workspace is closed", async () => {
+    vi.useFakeTimers();
+    const { unmount } = renderHook(() => useWorkspace("a1"));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    unmount();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(streams).toHaveLength(1);
   });
 });

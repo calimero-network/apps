@@ -6,7 +6,7 @@ import { useSignedIn } from "./sessionContext";
 import { visibleInterval } from "./lib/visibleInterval";
 import { describeError, meetingOf, record, track } from "./lib/devlog";
 import { listWorkspaces } from "./lib/orgs";
-import { sleep, withRetry } from "./lib/retry";
+import { backoffMs, sleep, withRetry } from "./lib/retry";
 
 /** Re-read on a timer too: a dropped stream must not leave the workspace stale. */
 const POLL_MS = 30_000;
@@ -17,6 +17,9 @@ export const SETTLE_MS = 1_500;
 /** How long after a 404 the workspace list is read to confirm the workspace is gone. */
 const CONFIRM_LOST_MS = 2_000;
 
+/** The longest pause before the event stream is opened again. */
+const STREAM_MAX_DELAY_MS = 30_000;
+
 export type EventListener = (event: AppEvent) => void;
 
 /**
@@ -25,7 +28,8 @@ export type EventListener = (event: AppEvent) => void;
  * events as they arrive: a meeting page re-reads only the transcript range a
  * `TranscriptChanged` names instead of the whole meeting.
  *
- * The stream starts at the log's head. The safety-net poll skips ticks while
+ * The stream starts at the log's head, and opens again (from the head, after
+ * a re-read) whenever it closes. The safety-net poll skips ticks while
  * the tab is hidden. `onLost` runs once the node no longer admits this account:
  * a 404 alone may be a node that does not have the workspace yet, so it is
  * believed only when the account's workspace list, read again, agrees.
@@ -70,27 +74,32 @@ export function useWorkspace(appId: string, onLost?: () => void) {
   useEffect(() => {
     const abort = new AbortController();
     void (async () => {
-      let ended = false;
-      try {
-        const from = (await client.raw.myAccount()).index + 1;
-        streaming.current = true;
-        for await (const event of client.events(from, abort.signal)) {
-          for (const fn of listeners.current) fn(event);
-          if (settle.current) clearTimeout(settle.current);
-          settle.current = null;
-          if (pending.current) clearTimeout(pending.current);
-          pending.current = setTimeout(() => {
-            pending.current = null;
-            bump();
-          }, 250);
+      for (let drops = 0; ; drops++) {
+        try {
+          const from = (await client.raw.myAccount()).index + 1;
+          streaming.current = true;
+          for await (const event of client.events(from, abort.signal)) {
+            drops = 0;
+            for (const fn of listeners.current) fn(event);
+            if (settle.current) clearTimeout(settle.current);
+            settle.current = null;
+            if (pending.current) clearTimeout(pending.current);
+            pending.current = setTimeout(() => {
+              pending.current = null;
+              bump();
+            }, 250);
+          }
+        } catch (e) {
+          if (!abort.signal.aborted && e instanceof NotFound) suspectLost();
+        } finally {
+          streaming.current = false;
         }
-        ended = true;
-      } catch (e) {
-        if (!abort.signal.aborted && e instanceof NotFound) suspectLost();
-      } finally {
-        streaming.current = false;
+        if (abort.signal.aborted) return;
+        // Closed or failed (a node restarting): re-read what it missed, then open it again.
+        bump();
+        await sleep(backoffMs(drops, Math.random, STREAM_MAX_DELAY_MS));
+        if (abort.signal.aborted) return;
       }
-      if (ended && !abort.signal.aborted) bump();
     })();
     return () => {
       abort.abort();
