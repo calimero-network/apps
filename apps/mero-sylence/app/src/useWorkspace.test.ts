@@ -1,10 +1,46 @@
-import { CalimeroError, UnavailableError } from "@calimero-network/mero-js";
+import { CalimeroError, NotFound, UnavailableError } from "@calimero-network/mero-js";
+import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { admitted, workspaceBlobs } from "./useWorkspace";
+import { admitted, useWorkspace, workspaceBlobs } from "./useWorkspace";
+
+/** What the node's workspace list answers (`listWorkspaces`); a throw is a list that could not be read. */
+const listed = vi.fn<() => Promise<{ appId: string }[]>>();
+vi.mock("./lib/orgs", () => ({ listWorkspaces: () => listed() }));
+
+/** The signed-in client's views: `myAccount` for the stream's head, anything else as the test says. */
+const answerView = vi.fn<(method: string) => Promise<unknown>>();
+/** Each stream the hook opens; `end` closes it as a restarting node would. */
+const streams: { end: () => void }[] = [];
+const CALIMERO = {
+  apps: {
+    call: vi.fn(),
+    view: vi.fn(async (args: { method: string }) =>
+      args.method === "myAccount" ? { result: "acc", index: 4 } : { result: await answerView(args.method), index: 4 },
+    ),
+  },
+  events: (_app: string, _from: number, signal?: AbortSignal): AsyncIterable<never> => ({
+    [Symbol.asyncIterator]: () => ({
+      next: () =>
+        new Promise<IteratorResult<never>>((resolve) => {
+          const end = () => resolve({ done: true, value: undefined });
+          streams.push({ end });
+          signal?.addEventListener("abort", end);
+        }),
+    }),
+  }),
+};
+vi.mock("./sessionContext", () => ({
+  useSignedIn: () => ({ client: CALIMERO, source: { package: "com.calimero.sylence" }, after: AFTER }),
+}));
+const AFTER = () => undefined;
 
 afterEach(() => {
+  cleanup();
   vi.useRealTimers();
+  listed.mockReset();
+  answerView.mockReset();
+  streams.length = 0;
 });
 
 const down = () => new UnavailableError("NETWORK", "the node could not be reached");
@@ -78,5 +114,39 @@ describe("workspaceBlobs", () => {
     expect(keys).toHaveLength(2);
     expect(keys[0]?.idempotencyKey).toEqual(expect.any(String));
     expect(keys[1]?.idempotencyKey).toBe(keys[0]?.idempotencyKey);
+  });
+});
+
+describe("useWorkspace, when the node answers 404", () => {
+  async function notFoundOnce(list: () => Promise<{ appId: string }[]>) {
+    vi.useFakeTimers();
+    listed.mockImplementation(list);
+    answerView.mockRejectedValue(new NotFound("404 NOT_FOUND: no such app"));
+    const onLost = vi.fn();
+    const { result } = renderHook(() => useWorkspace("a1", onLost));
+    await act(async () => {
+      await expect(result.current.client!.listMeetings()).rejects.toBeInstanceOf(NotFound);
+      await expect(result.current.client!.openActions()).rejects.toBeInstanceOf(NotFound);
+      await vi.advanceTimersByTimeAsync(5_000);
+    });
+    return onLost;
+  }
+
+  it("keeps the workspace while the workspace list still has it", async () => {
+    const onLost = await notFoundOnce(async () => [{ appId: "a1" }]);
+    expect(listed).toHaveBeenCalledTimes(1);
+    expect(onLost).not.toHaveBeenCalled();
+  });
+
+  it("keeps the workspace when the list cannot be read either", async () => {
+    const onLost = await notFoundOnce(async () => {
+      throw new UnavailableError("NETWORK", "down");
+    });
+    expect(onLost).not.toHaveBeenCalled();
+  });
+
+  it("loses the workspace once the list, read again a moment later, no longer has it", async () => {
+    const onLost = await notFoundOnce(async () => [{ appId: "a2" }]);
+    expect(onLost).toHaveBeenCalledTimes(1);
   });
 });
