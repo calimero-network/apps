@@ -359,6 +359,12 @@ jobs:
       - name: Assert the mobile staging check still catches what it claims to
         run: python3 scripts/tests/mobile-staging-test.py
 
+      # Core refuses a release with a public view unless it declares bytes egress.
+      - name: Assert every app with a public view declares bytes egress
+        run: python3 scripts/check-bytes-egress.py
+      - name: Assert the bytes egress check still catches what it claims to
+        run: python3 scripts/tests/bytes-egress-test.py
+
       - name: Assert the node shield gate check still catches what it claims to
         run: python3 scripts/tests/node-shield-gate-test.py
 

@@ -58,21 +58,6 @@ describe("useRecording", () => {
     expect(created).toEqual([]);
   });
 
-  it("says playback is off when the node will not stream to this page, and loads again on retry", async () => {
-    let off = true;
-    const b = blobs(async () => {
-      if (off) throw Object.assign(new Error("no such stream"), { status: 404 });
-      return bytes.slice().buffer as ArrayBuffer;
-    });
-    const { result } = renderHook(() => useRecording(b, "m1", audio(id)));
-    await waitFor(() => expect(result.current.playbackOff).toBe(true));
-    expect(result.current.error).toBeNull();
-    off = false;
-    act(() => result.current.retry());
-    await waitFor(() => expect(result.current.url).toBe("blob:rec-1"));
-    expect(result.current.playbackOff).toBeFalsy();
-  });
-
   it("makes no URL once unmounted mid-download", async () => {
     let release: (v: ArrayBuffer) => void = () => {};
     const b = blobs(() => new Promise<ArrayBuffer>((r) => (release = r)));

@@ -48,7 +48,6 @@ import { RegenerateActions } from "./RegenerateActions";
 import { RegenerateSummary } from "./RegenerateSummary";
 import { ConversationCharts } from "./ConversationCharts";
 import { ShareDialog } from "./ShareDialog";
-import { PlaybackOff } from "./PlaybackOff";
 import { DevLogsDialog } from "./DevLogsDialog";
 import { checkCall } from "./lib/callCheck";
 import { record } from "./lib/devlog";
@@ -610,9 +609,6 @@ export function MeetingBody({
         </p>
       )}
       <DevLogsDialog open={devLogs} meeting={m} loadedLines={segments.length} recording={recordingView} onClose={() => setDevLogs(false)} />
-      {hasAudio && recording.playbackOff && recordingBlobs && (
-        <PlaybackOff appId={recordingBlobs.appId} isOwner={isOwner} onTurnedOn={recording.retry} />
-      )}
 
       {hasAudio && (
         <Player
