@@ -329,6 +329,9 @@ importers:
       '@calimero-apps/glass':
         specifier: workspace:*
         version: link:../../../packages/glass
+      '@calimero-apps/image-shrink':
+        specifier: workspace:*
+        version: link:../../../packages/image-shrink
       '@calimero-apps/install':
         specifier: workspace:*
         version: link:../../../packages/install
@@ -769,6 +772,9 @@ importers:
       '@calimero-apps/glass':
         specifier: workspace:*
         version: link:../../../packages/glass
+      '@calimero-apps/image-shrink':
+        specifier: workspace:*
+        version: link:../../../packages/image-shrink
       '@calimero-apps/install':
         specifier: workspace:*
         version: link:../../../packages/install
@@ -1132,6 +1138,9 @@ importers:
       '@calimero-apps/glass':
         specifier: workspace:*
         version: link:../../../packages/glass
+      '@calimero-apps/image-shrink':
+        specifier: workspace:*
+        version: link:../../../packages/image-shrink
       '@calimero-apps/install':
         specifier: workspace:*
         version: link:../../../packages/install
@@ -1244,6 +1253,9 @@ importers:
       '@calimero-apps/glass':
         specifier: workspace:*
         version: link:../../../packages/glass
+      '@calimero-apps/image-shrink':
+        specifier: workspace:*
+        version: link:../../../packages/image-shrink
       '@calimero-apps/install':
         specifier: workspace:*
         version: link:../../../packages/install
@@ -3278,6 +3290,18 @@ importers:
       '@fontsource-variable/figtree':
         specifier: ^5.3.0
         version: 5.3.0
+
+  packages/image-shrink:
+    devDependencies:
+      jsdom:
+        specifier: 'catalog:'
+        version: 25.0.1
+      typescript:
+        specifier: 'catalog:'
+        version: 5.8.3
+      vitest:
+        specifier: 'catalog:'
+        version: 4.1.11(@types/node@26.4.0)(jsdom@25.0.1)(vite@7.3.7(@types/node@26.4.0)(jiti@2.7.0)(lightningcss@1.33.0)(sass@1.103.1)(terser@5.51.4)(tsx@4.23.13))
 
   packages/install:
     dependencies:
