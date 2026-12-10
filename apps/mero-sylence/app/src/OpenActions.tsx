@@ -39,8 +39,11 @@ export function OpenActions({ workspace, onOpen }: { workspace: Workspace; onOpe
       <OpenActionsList
         actions={actions.list}
         meetings={meetings.data}
-        error={open.error}
-        onRetry={open.retry}
+        error={open.error ?? meetings.error}
+        onRetry={() => {
+          open.retry();
+          meetings.retry();
+        }}
         onToggle={(a) =>
           run(async () => {
             actions.mark(a.id, !a.done);
