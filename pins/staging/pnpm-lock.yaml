@@ -7,11 +7,11 @@ settings:
 catalogs:
   component:
     '@calimero-network/mero-js':
-      specifier: 1.0.0-rc.45
-      version: 1.0.0-rc.45
+      specifier: 1.0.0-rc.46
+      version: 1.0.0-rc.46
     '@calimero-network/mero-react':
-      specifier: 1.0.0-rc.45
-      version: 1.0.0-rc.45
+      specifier: 1.0.0-rc.46
+      version: 1.0.0-rc.46
   default:
     '@calimero-network/mero-design':
       specifier: ^1.0.0-rc.43
@@ -110,7 +110,7 @@ catalogs:
 overrides:
   base-x@2.0.6: 3.0.11
   '@calimero-network/mero-react@10>@calimero-network/mero-js': 26.11.0
-  '@calimero-network/mero-react@11>@calimero-network/mero-js': 1.0.0-rc.45
+  '@calimero-network/mero-react@11>@calimero-network/mero-js': 1.0.0-rc.46
 
 importers:
 
@@ -148,10 +148,10 @@ importers:
         version: 1.0.0-rc.43(react@19.2.8)
       '@calimero-network/mero-js':
         specifier: catalog:component
-        version: 1.0.0-rc.45
+        version: 1.0.0-rc.46
       '@calimero-network/mero-react':
         specifier: catalog:component
-        version: 1.0.0-rc.45(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+        version: 1.0.0-rc.46(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       '@fontsource-variable/jetbrains-mono':
         specifier: ^5.3.0
         version: 5.3.0
@@ -224,7 +224,7 @@ importers:
         version: link:../../../packages/connect
       '@calimero-network/mero-js':
         specifier: catalog:component
-        version: 1.0.0-rc.45
+        version: 1.0.0-rc.46
       react:
         specifier: 'catalog:'
         version: 19.2.8
@@ -346,10 +346,10 @@ importers:
         version: 1.0.0-rc.43(react@19.2.8)
       '@calimero-network/mero-js':
         specifier: catalog:component
-        version: 1.0.0-rc.45
+        version: 1.0.0-rc.46
       '@calimero-network/mero-react':
         specifier: catalog:component
-        version: 1.0.0-rc.45(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+        version: 1.0.0-rc.46(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       '@fontsource/ibm-plex-mono':
         specifier: ^5
         version: 5.3.0
@@ -431,10 +431,10 @@ importers:
         version: link:../../../packages/passkey
       '@calimero-network/mero-js':
         specifier: catalog:component
-        version: 1.0.0-rc.45
+        version: 1.0.0-rc.46
       '@calimero-network/mero-react':
         specifier: catalog:component
-        version: 1.0.0-rc.45(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+        version: 1.0.0-rc.46(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       react:
         specifier: 'catalog:'
         version: 19.2.8
@@ -507,10 +507,10 @@ importers:
         version: 1.0.0-rc.43(react@19.2.8)
       '@calimero-network/mero-js':
         specifier: catalog:component
-        version: 1.0.0-rc.45
+        version: 1.0.0-rc.46
       '@calimero-network/mero-react':
         specifier: catalog:component
-        version: 1.0.0-rc.45(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+        version: 1.0.0-rc.46(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       react:
         specifier: 'catalog:'
         version: 19.2.8
@@ -592,10 +592,10 @@ importers:
         version: 1.0.0-rc.43(react@19.2.8)
       '@calimero-network/mero-js':
         specifier: catalog:component
-        version: 1.0.0-rc.45
+        version: 1.0.0-rc.46
       '@calimero-network/mero-react':
         specifier: catalog:component
-        version: 1.0.0-rc.45(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+        version: 1.0.0-rc.46(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       react:
         specifier: 'catalog:'
         version: 19.2.8
@@ -680,10 +680,10 @@ importers:
         version: 1.0.0-rc.43(react@19.2.8)
       '@calimero-network/mero-js':
         specifier: catalog:component
-        version: 1.0.0-rc.45
+        version: 1.0.0-rc.46
       '@calimero-network/mero-react':
         specifier: catalog:component
-        version: 1.0.0-rc.45(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+        version: 1.0.0-rc.46(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       '@reduxjs/toolkit':
         specifier: ^1.8.3
         version: 1.9.7(react-redux@8.1.3(@types/react-dom@19.2.5(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(redux@5.0.1))(react@19.2.8)
@@ -801,10 +801,10 @@ importers:
         version: 1.0.0-rc.43(react@19.2.8)
       '@calimero-network/mero-js':
         specifier: catalog:component
-        version: 1.0.0-rc.45
+        version: 1.0.0-rc.46
       '@calimero-network/mero-react':
         specifier: catalog:component
-        version: 1.0.0-rc.45(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+        version: 1.0.0-rc.46(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       '@radix-ui/react-accordion':
         specifier: ^1.2.20
         version: 1.2.20(@types/react-dom@19.2.5(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
@@ -967,10 +967,10 @@ importers:
         version: 1.0.0-rc.43(react@19.2.8)
       '@calimero-network/mero-js':
         specifier: catalog:component
-        version: 1.0.0-rc.45
+        version: 1.0.0-rc.46
       '@calimero-network/mero-react':
         specifier: catalog:component
-        version: 1.0.0-rc.45(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+        version: 1.0.0-rc.46(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       react:
         specifier: 'catalog:'
         version: 19.2.8
@@ -1064,10 +1064,10 @@ importers:
         version: 1.0.0-rc.43(react@19.2.8)
       '@calimero-network/mero-js':
         specifier: catalog:component
-        version: 1.0.0-rc.45
+        version: 1.0.0-rc.46
       '@calimero-network/mero-react':
         specifier: catalog:component
-        version: 1.0.0-rc.45(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+        version: 1.0.0-rc.46(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       react:
         specifier: 'catalog:'
         version: 19.2.8
@@ -1164,10 +1164,10 @@ importers:
         version: 1.0.0-rc.43(react@19.2.8)
       '@calimero-network/mero-js':
         specifier: catalog:component
-        version: 1.0.0-rc.45
+        version: 1.0.0-rc.46
       '@calimero-network/mero-react':
         specifier: catalog:component
-        version: 1.0.0-rc.45(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+        version: 1.0.0-rc.46(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       clsx:
         specifier: 'catalog:'
         version: 2.1.1
@@ -1282,10 +1282,10 @@ importers:
         version: 1.0.0-rc.43(react@19.2.8)
       '@calimero-network/mero-js':
         specifier: catalog:component
-        version: 1.0.0-rc.45
+        version: 1.0.0-rc.46
       '@calimero-network/mero-react':
         specifier: catalog:component
-        version: 1.0.0-rc.45(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+        version: 1.0.0-rc.46(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       '@floating-ui/react':
         specifier: 0.27.20
         version: 0.27.20(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
@@ -1472,10 +1472,10 @@ importers:
         version: 1.0.0-rc.43(react@19.2.8)
       '@calimero-network/mero-js':
         specifier: catalog:component
-        version: 1.0.0-rc.45
+        version: 1.0.0-rc.46
       '@calimero-network/mero-react':
         specifier: catalog:component
-        version: 1.0.0-rc.45(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+        version: 1.0.0-rc.46(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       react:
         specifier: 'catalog:'
         version: 19.2.8
@@ -1560,10 +1560,10 @@ importers:
         version: 1.0.0-rc.43(react@19.2.8)
       '@calimero-network/mero-js':
         specifier: catalog:component
-        version: 1.0.0-rc.45
+        version: 1.0.0-rc.46
       '@calimero-network/mero-react':
         specifier: catalog:component
-        version: 1.0.0-rc.45(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+        version: 1.0.0-rc.46(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       react:
         specifier: 'catalog:'
         version: 19.2.8
@@ -1645,10 +1645,10 @@ importers:
         version: link:../../../packages/passkey
       '@calimero-network/mero-js':
         specifier: catalog:component
-        version: 1.0.0-rc.45
+        version: 1.0.0-rc.46
       '@calimero-network/mero-react':
         specifier: catalog:component
-        version: 1.0.0-rc.45(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+        version: 1.0.0-rc.46(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       react:
         specifier: 'catalog:'
         version: 19.2.8
@@ -1739,10 +1739,10 @@ importers:
         version: 1.0.0-rc.43(react@19.2.8)
       '@calimero-network/mero-js':
         specifier: catalog:component
-        version: 1.0.0-rc.45
+        version: 1.0.0-rc.46
       '@calimero-network/mero-react':
         specifier: catalog:component
-        version: 1.0.0-rc.45(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+        version: 1.0.0-rc.46(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       react:
         specifier: 'catalog:'
         version: 19.2.8
@@ -1830,10 +1830,10 @@ importers:
         version: 1.0.0-rc.43(react@19.2.8)
       '@calimero-network/mero-js':
         specifier: catalog:component
-        version: 1.0.0-rc.45
+        version: 1.0.0-rc.46
       '@calimero-network/mero-react':
         specifier: catalog:component
-        version: 1.0.0-rc.45(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+        version: 1.0.0-rc.46(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       react:
         specifier: 'catalog:'
         version: 19.2.8
@@ -1918,10 +1918,10 @@ importers:
         version: 1.0.0-rc.43(react@19.2.8)
       '@calimero-network/mero-js':
         specifier: catalog:component
-        version: 1.0.0-rc.45
+        version: 1.0.0-rc.46
       '@calimero-network/mero-react':
         specifier: catalog:component
-        version: 1.0.0-rc.45(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+        version: 1.0.0-rc.46(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       fflate:
         specifier: 'catalog:'
         version: 0.8.3
@@ -2018,13 +2018,13 @@ importers:
         version: 1.0.0-rc.43(react@19.2.8)
       '@calimero-network/mero-js':
         specifier: catalog:component
-        version: 1.0.0-rc.45
+        version: 1.0.0-rc.46
       '@calimero-network/mero-pass':
         specifier: workspace:*
         version: link:../../../packages/mero-pass
       '@calimero-network/mero-react':
         specifier: catalog:component
-        version: 1.0.0-rc.45(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+        version: 1.0.0-rc.46(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       react:
         specifier: 'catalog:'
         version: 19.2.8
@@ -2124,10 +2124,10 @@ importers:
         version: 1.0.0-rc.43(react@19.2.8)
       '@calimero-network/mero-js':
         specifier: catalog:component
-        version: 1.0.0-rc.45
+        version: 1.0.0-rc.46
       '@calimero-network/mero-react':
         specifier: catalog:component
-        version: 1.0.0-rc.45(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+        version: 1.0.0-rc.46(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       clsx:
         specifier: ^2.1.1
         version: 2.1.1
@@ -2227,10 +2227,10 @@ importers:
         version: 1.0.0-rc.43(react@19.2.8)
       '@calimero-network/mero-js':
         specifier: catalog:component
-        version: 1.0.0-rc.45
+        version: 1.0.0-rc.46
       '@calimero-network/mero-react':
         specifier: catalog:component
-        version: 1.0.0-rc.45(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+        version: 1.0.0-rc.46(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       fflate:
         specifier: 'catalog:'
         version: 0.8.3
@@ -2327,10 +2327,10 @@ importers:
         version: 1.0.0-rc.43(react@19.2.8)
       '@calimero-network/mero-js':
         specifier: catalog:component
-        version: 1.0.0-rc.45
+        version: 1.0.0-rc.46
       '@calimero-network/mero-react':
         specifier: catalog:component
-        version: 1.0.0-rc.45(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+        version: 1.0.0-rc.46(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       '@radix-ui/react-slot':
         specifier: ^1.2.3
         version: 1.3.3(@types/react@19.2.18)(react@19.2.8)
@@ -2502,10 +2502,10 @@ importers:
         version: link:../../../packages/passkey
       '@calimero-network/mero-js':
         specifier: catalog:component
-        version: 1.0.0-rc.45
+        version: 1.0.0-rc.46
       '@calimero-network/mero-react':
         specifier: catalog:component
-        version: 1.0.0-rc.45(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+        version: 1.0.0-rc.46(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       react:
         specifier: 'catalog:'
         version: 19.2.8
@@ -2590,10 +2590,10 @@ importers:
         version: 1.0.0-rc.43(react@19.2.8)
       '@calimero-network/mero-js':
         specifier: catalog:component
-        version: 1.0.0-rc.45
+        version: 1.0.0-rc.46
       '@calimero-network/mero-react':
         specifier: catalog:component
-        version: 1.0.0-rc.45(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+        version: 1.0.0-rc.46(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       react:
         specifier: 'catalog:'
         version: 19.2.8
@@ -2684,10 +2684,10 @@ importers:
         version: 1.0.0-rc.43(react@19.2.8)
       '@calimero-network/mero-js':
         specifier: catalog:component
-        version: 1.0.0-rc.45
+        version: 1.0.0-rc.46
       '@calimero-network/mero-react':
         specifier: catalog:component
-        version: 1.0.0-rc.45(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+        version: 1.0.0-rc.46(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       '@fontsource-variable/inter':
         specifier: ^5.3.0
         version: 5.3.0
@@ -2763,7 +2763,7 @@ importers:
     dependencies:
       '@calimero-network/mero-js':
         specifier: catalog:component
-        version: 1.0.0-rc.45
+        version: 1.0.0-rc.46
       '@fontsource-variable/inter':
         specifier: ^5.3.0
         version: 5.3.0
@@ -2851,7 +2851,7 @@ importers:
         version: link:../../../packages/passkey
       '@calimero-network/mero-js':
         specifier: catalog:component
-        version: 1.0.0-rc.45
+        version: 1.0.0-rc.46
       react:
         specifier: 'catalog:'
         version: 19.2.8
@@ -2933,10 +2933,10 @@ importers:
         version: 1.0.0-rc.43(react@19.2.8)
       '@calimero-network/mero-js':
         specifier: catalog:component
-        version: 1.0.0-rc.45
+        version: 1.0.0-rc.46
       '@calimero-network/mero-react':
         specifier: catalog:component
-        version: 1.0.0-rc.45(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+        version: 1.0.0-rc.46(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       react:
         specifier: 'catalog:'
         version: 19.2.8
@@ -3021,10 +3021,10 @@ importers:
         version: link:../../../packages/passkey
       '@calimero-network/mero-js':
         specifier: catalog:component
-        version: 1.0.0-rc.45
+        version: 1.0.0-rc.46
       '@calimero-network/mero-react':
         specifier: catalog:component
-        version: 1.0.0-rc.45(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+        version: 1.0.0-rc.46(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       '@noble/curves':
         specifier: ^2.4.0
         version: 2.4.0
@@ -3112,10 +3112,10 @@ importers:
         version: 1.0.0-rc.43(react@19.2.8)
       '@calimero-network/mero-js':
         specifier: catalog:component
-        version: 1.0.0-rc.45
+        version: 1.0.0-rc.46
       '@calimero-network/mero-react':
         specifier: catalog:component
-        version: 1.0.0-rc.45(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+        version: 1.0.0-rc.46(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       react:
         specifier: 'catalog:'
         version: 19.2.8
@@ -3167,7 +3167,7 @@ importers:
         version: link:../../../packages/passkey
       '@calimero-network/mero-js':
         specifier: catalog:component
-        version: 1.0.0-rc.45
+        version: 1.0.0-rc.46
       bootstrap:
         specifier: ^5.3.7
         version: 5.3.8(@popperjs/core@2.11.8)
@@ -3231,7 +3231,7 @@ importers:
     devDependencies:
       '@calimero-network/mero-js':
         specifier: catalog:component
-        version: 1.0.0-rc.45
+        version: 1.0.0-rc.46
       '@playwright/test':
         specifier: 'catalog:'
         version: 1.62.1
@@ -3256,7 +3256,7 @@ importers:
     devDependencies:
       '@calimero-network/mero-js':
         specifier: catalog:component
-        version: 1.0.0-rc.45
+        version: 1.0.0-rc.46
       '@playwright/test':
         specifier: 'catalog:'
         version: 1.62.1
@@ -3274,7 +3274,7 @@ importers:
     devDependencies:
       '@calimero-network/mero-js':
         specifier: catalog:component
-        version: 1.0.0-rc.45
+        version: 1.0.0-rc.46
       '@types/node':
         specifier: 'catalog:'
         version: 22.20.1
@@ -3396,7 +3396,7 @@ importers:
     dependencies:
       '@calimero-network/mero-js':
         specifier: catalog:component
-        version: 1.0.0-rc.45
+        version: 1.0.0-rc.46
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
@@ -3470,11 +3470,11 @@ importers:
         version: link:../connect
       '@calimero-network/mero-react':
         specifier: catalog:component
-        version: 1.0.0-rc.45(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+        version: 1.0.0-rc.46(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
     devDependencies:
       '@calimero-network/mero-js':
         specifier: catalog:component
-        version: 1.0.0-rc.45
+        version: 1.0.0-rc.46
       '@testing-library/react':
         specifier: 'catalog:'
         version: 16.3.2(@testing-library/dom@10.4.1)(@types/react-dom@19.2.5(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
@@ -4784,16 +4784,16 @@ packages:
     peerDependencies:
       react: ^18.3.1
 
-  '@calimero-network/mero-js@1.0.0-rc.45':
-    resolution: {integrity: sha512-h11GeqiLLx9682JzgC8+gr7iK9sTNdo9TCd92LO2gcQK4CDRx1bgResgiSx3cOdG/6izUGnBT3xa1BN26qvQSQ==}
+  '@calimero-network/mero-js@1.0.0-rc.46':
+    resolution: {integrity: sha512-uHOaOFDE7N5vnVkpyV3xt0VytJtlUuObnvsBSy+k5Fcv7BwaHCtz/Ju2Y28pS5ssvGHzD0ZKqxcXrrE2gVDgZQ==}
     engines: {node: '>=18.0.0'}
 
   '@calimero-network/mero-js@26.11.0':
     resolution: {integrity: sha512-LMc1xxszexp78gpdmzfb8lyDvIWQlL9eQhN/I6rDq/GXDgNcpBT4YU96YMVqZQecbRLZRHv5lSK+xEoaryUyQg==}
     engines: {node: '>=18.0.0'}
 
-  '@calimero-network/mero-react@1.0.0-rc.45':
-    resolution: {integrity: sha512-kEuLXm7+EsuQaqgTGWX1WUcY3fcMWQfJJQ0qqIteBsxTWQQScH7Ag0pdycRVMoLvyAR6lvPsI4TLjAlcY+p/JQ==}
+  '@calimero-network/mero-react@1.0.0-rc.46':
+    resolution: {integrity: sha512-BJDvxLY+fzDTCTxcrjSQC20AfFqGMTR+nnTIQn1nqVl/zGyWe6ru67g4T/rQk0NFSoN8kpwUl/LvxMBO4e0TaQ==}
     peerDependencies:
       react: ^18.0.0 || ^19.0.0
       react-dom: ^18.0.0 || ^19.0.0
@@ -13062,7 +13062,7 @@ snapshots:
     dependencies:
       react: 19.2.8
 
-  '@calimero-network/mero-js@1.0.0-rc.45':
+  '@calimero-network/mero-js@1.0.0-rc.46':
     dependencies:
       '@noble/hashes': 2.4.0
       '@phala/dcap-qvl': 0.5.3
@@ -13076,9 +13076,9 @@ snapshots:
     transitivePeerDependencies:
       - encoding
 
-  '@calimero-network/mero-react@1.0.0-rc.45(react-dom@19.2.8(react@19.2.8))(react@19.2.8)':
+  '@calimero-network/mero-react@1.0.0-rc.46(react-dom@19.2.8(react@19.2.8))(react@19.2.8)':
     dependencies:
-      '@calimero-network/mero-js': 1.0.0-rc.45
+      '@calimero-network/mero-js': 1.0.0-rc.46
       react: 19.2.8
       react-dom: 19.2.8(react@19.2.8)
     transitivePeerDependencies:

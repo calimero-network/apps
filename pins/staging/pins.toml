@@ -137,5 +137,5 @@
 "pnpm-workspace.yaml:catalog.@calimero-network/mero-platform" = "^0.1.0"
 "pnpm-workspace.yaml:catalog.@calimero-network/mero-platform-react" = "^0.1.0"
 "pnpm-workspace.yaml:catalog.@calimero-network/abi-codegen" = "^2.4.0"
-"pnpm-workspace.yaml:catalogs.component.@calimero-network/mero-js" = "1.0.0-rc.45"
-"pnpm-workspace.yaml:catalogs.component.@calimero-network/mero-react" = "1.0.0-rc.45"
+"pnpm-workspace.yaml:catalogs.component.@calimero-network/mero-js" = "1.0.0-rc.46"
+"pnpm-workspace.yaml:catalogs.component.@calimero-network/mero-react" = "1.0.0-rc.46"
