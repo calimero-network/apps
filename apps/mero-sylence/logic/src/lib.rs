@@ -1107,6 +1107,16 @@ pub struct PieceRow {
     pub tries: u32,
 }
 
+/// A whole Cloud AI request the app started, until its action claims it (`claimAi`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartedAi {
+    pub method: String,
+    pub meeting_id: String,
+    pub folder_id: String,
+    pub by: String,
+}
+
 /// The Cloud AI requests an account started in the current window ([`MAX_CLOUD_AI_REQUESTS`]).
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1633,9 +1643,8 @@ pub struct Sylence {
     cloud_ai_spent: UnorderedMap<String, CloudAiSpent>,
     /// Requests read in chunks, by id, until the request over every chunk's notes is sent.
     chunked: UnorderedMap<String, Chunked>,
-    /// Whole Cloud AI requests the app started, by action key: `(method, meetingId,
-    /// folderId, by)`, until the action claims it (`claimAi`).
-    ai_actions: UnorderedMap<String, (String, String, String, String)>,
+    /// Whole Cloud AI requests the app started, by action key.
+    ai_actions: UnorderedMap<String, StartedAi>,
 }
 
 #[app::error]
@@ -2973,7 +2982,12 @@ impl Sylence {
         meeting_id: String,
         folder_id: String,
     ) -> app::Result<()> {
-        let asked = (method, meeting_id, folder_id, me()?);
+        let asked = StartedAi {
+            method,
+            meeting_id,
+            folder_id,
+            by: me()?,
+        };
         if self.ai_actions.get(&action)?.as_ref() != Some(&asked) {
             return Err(forbidden(
                 "only analyzeWithAi, reviewWithAi and rankWithAi start a Cloud AI request",
@@ -5018,12 +5032,12 @@ impl Sylence {
         folder_id: &str,
     ) -> app::Result<()> {
         let action = env::start_action(method, &JobArg { job })?;
-        let started = (
-            method.to_owned(),
-            meeting_id.to_owned(),
-            folder_id.to_owned(),
-            me()?,
-        );
+        let started = StartedAi {
+            method: method.to_owned(),
+            meeting_id: meeting_id.to_owned(),
+            folder_id: folder_id.to_owned(),
+            by: me()?,
+        };
         let _ = self.ai_actions.insert(&action, &started)?;
         Ok(())
     }
