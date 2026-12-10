@@ -572,7 +572,10 @@ export async function uploadBlob(data: ArrayBuffer | Uint8Array, app: string): P
   try {
     const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
     const { result } = await client.callWithBody(app, "uploadBlob", {}, bytes).catch(rethrow);
-    return { blobId: typeof result === "string" ? result : "" };
+    const blobId = typeof result === "string" ? result : "";
+    // Kept so an undo can put the file again once the node has released it.
+    if (blobId) setCachedBlob(blobId, bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
+    return { blobId };
   } finally {
     after();
   }

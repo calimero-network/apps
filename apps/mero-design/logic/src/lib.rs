@@ -38,7 +38,7 @@
 //! Everything a client sees differently from v1 is in `apps/mero-design/README.md`,
 //! "What changed in the port".
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use calimero_sdk::env::{Caller, OrgRole};
 use calimero_sdk::files;
@@ -54,6 +54,10 @@ pub const MAX_PAGE: u32 = 1000;
 pub const DEFAULT_PAGE: u32 = 500;
 /// Rows read per batch when a method walks a collection.
 const BATCH: u32 = 1000;
+/// Candidates one write examines for release; bounds its reads.
+const SWEEP_BATCH: u32 = 100;
+/// How long an unused file stays a candidate, so undo can bring it back.
+const RELEASE_GRACE_MS: u64 = 24 * 60 * 60 * 1000;
 
 const ROLE_ADMIN: &str = "admin";
 const ROLE_EDITOR: &str = "editor";
@@ -374,6 +378,10 @@ pub struct MeroDesign {
     /// The image and SVG files `uploadBlob` kept, by file id: holding the ref
     /// keeps the file. Elements name them by id (`data.blobId`).
     files: UnorderedMap<String, BlobRef>,
+    /// file id -> when no element last named it; released after `RELEASE_GRACE_MS` if still unused.
+    releasing: UnorderedMap<String, u64>,
+    /// Where the next sweep of `releasing` resumes; empty = the start.
+    release_from: Cell<String>,
 }
 
 #[app::logic]
@@ -831,6 +839,8 @@ impl MeroDesign {
         }
         let id = file.id();
         let _ = self.files.insert(&id, &file)?;
+        let _ = self.releasing.remove(&id)?;
+        self.sweep()?;
         Ok(id)
     }
 
@@ -1105,6 +1115,15 @@ impl MeroDesign {
         if id.is_empty() {
             return Err(invalid("an element needs an id"));
         }
+        if let Some(file) = file_of(&element) {
+            let file = file.to_owned();
+            if self.files.get(&file)?.is_none() {
+                return Err(invalid(format!(
+                    "the board holds no file {file}: upload it first"
+                )));
+            }
+            let _ = self.releasing.remove(&file)?;
+        }
         let mut old_file = None;
         element.created_by = match self.elements.get(&id)? {
             Some(existing) => {
@@ -1128,19 +1147,48 @@ impl MeroDesign {
         Ok(file_of(&old).map(str::to_owned))
     }
 
-    /// Drops each of `ids` from `files` unless an element still names it. One
-    /// pass over the board, so a delete of many costs one scan.
+    /// Marks each of `ids` as a release candidate, then sweeps. A scan in
+    /// `sweep` keeps any an element still names.
     fn release_unused_files(&mut self, ids: &BTreeSet<String>) -> app::Result<()> {
-        if ids.is_empty() {
+        let now = env::time_now();
+        for id in ids {
+            let _ = self.releasing.insert(id, &now)?;
+        }
+        self.sweep()
+    }
+
+    /// Looks at up to `SWEEP_BATCH` candidates: one in use again stops being one,
+    /// one unused for `RELEASE_GRACE_MS` is dropped from `files`.
+    fn sweep(&mut self) -> app::Result<()> {
+        let from = self.release_from.get()?.unwrap_or_default();
+        let mut opts = FindOpts::default().limit(SWEEP_BATCH);
+        if !from.is_empty() {
+            opts = opts.cursor(from);
+        }
+        let page = self.releasing.page(opts)?;
+        self.release_from.set(&page.next.unwrap_or_default())?;
+        let now = env::time_now();
+        let mut pending: BTreeMap<String, bool> = page
+            .items
+            .into_iter()
+            .map(|(id, at)| (id, now.saturating_sub(at) >= RELEASE_GRACE_MS))
+            .collect();
+        if !pending.values().any(|aged| *aged) {
             return Ok(());
         }
-        let mut used = BTreeSet::new();
         for entry in self.elements.iter() {
             let (_, el) = entry?;
-            used.extend(file_of(&el).filter(|f| ids.contains(*f)).map(str::to_owned));
+            if let Some(file) = file_of(&el) {
+                if pending.remove(file).is_some() {
+                    let _ = self.releasing.remove(&file.to_owned())?;
+                }
+            }
         }
-        for id in ids.difference(&used) {
-            let _ = self.files.remove(id)?;
+        for (id, aged) in pending {
+            if aged {
+                let _ = self.files.remove(&id)?;
+                let _ = self.releasing.remove(&id)?;
+            }
         }
         Ok(())
     }
@@ -1362,8 +1410,6 @@ pub enum Event {
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
-/// The calling account; anything else (anonymous, the system, another app) is
-/// `LoginRequired`.
 /// The file an image or SVG element names, if any.
 fn file_of(el: &Element) -> Option<&str> {
     match &el.data {
@@ -1376,6 +1422,8 @@ fn file_of(el: &Element) -> Option<&str> {
     }
 }
 
+/// The calling account; anything else (anonymous, the system, another app) is
+/// `LoginRequired`.
 fn caller() -> app::Result<String> {
     match env::caller() {
         Caller::Account(account) | Caller::ApiKey { account, .. } => Ok(account),

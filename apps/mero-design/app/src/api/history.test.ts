@@ -29,7 +29,8 @@ describe("undo / redo on the board", () => {
   beforeEach(() => {
     addElements.mockClear();
     deleteElements.mockClear();
-    uploadBlob.mockClear();
+    uploadBlob.mockReset();
+    onError.mockClear();
     cached.clear();
     useCanvasStore.setState({ elements: [], undoStack: [], redoStack: [], historyOpen: false, elementLabels: {} });
   });
@@ -71,6 +72,33 @@ describe("undo / redo on the board", () => {
     expect(uploadBlob).toHaveBeenCalledTimes(1);
     expect(uploadBlob.mock.calls[0]).toEqual([cached.get("f1"), "ctx"]);
     expect(uploadBlob.mock.invocationCallOrder[0]).toBeLessThan(addElements.mock.invocationCallOrder[0]);
+  });
+
+  it("reports a missing local copy and skips the element it would dangle", async () => {
+    const img: Element = { ...rect("i"), data: { kind: "image", naturalWidth: 1, naturalHeight: 1, blobId: "gone" } };
+    const s = useCanvasStore.getState();
+    s.setElements([img]);
+    s.snapshot();
+    s.removeElement("i");
+    await undoOnBoard("ctx", onError);
+    expect(onError).toHaveBeenCalledWith("upload_blob", expect.any(Error));
+    expect(uploadBlob).not.toHaveBeenCalled();
+    expect(addElements).not.toHaveBeenCalled();
+  });
+
+  it("reports a failed re-upload and still restores the other elements", async () => {
+    const img: Element = { ...rect("i"), data: { kind: "image", naturalWidth: 1, naturalHeight: 1, blobId: "f1" } };
+    cached.set("f1", new ArrayBuffer(3));
+    uploadBlob.mockRejectedValueOnce(new Error("offline"));
+    const s = useCanvasStore.getState();
+    s.setElements([img, rect("r")]);
+    s.snapshot();
+    s.removeElement("i");
+    s.removeElement("r");
+    await undoOnBoard("ctx", onError);
+    expect(onError).toHaveBeenCalledWith("upload_blob", expect.objectContaining({ message: "offline" }));
+    const [, written] = addElements.mock.calls[0] as unknown as [string, Element[]];
+    expect(written.map((e) => e.id)).toEqual(["r"]);
   });
 
   it("does not re-upload for an undone edit of an element still on the board", async () => {
