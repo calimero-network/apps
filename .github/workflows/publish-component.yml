@@ -14,7 +14,12 @@
 #             continue production's signer lineage and not be yanked, and for a
 #             release its bundleHash must be build's. Artifact staged-<app>.
 #   e2e       no secrets. The app's scenarios on `merod local`, at production's
-#             core tag, on the wasm packed in that staged file.
+#             core tag, on the wasm packed in that staged file: the fast
+#             pre-check.
+#   e2e-staging  staging e2e identity only. The same scenarios on the staging
+#             cluster (eu-shared-staging-1): each scenario's owner installs the
+#             version from the staging registry on the cluster, which must run
+#             the staged wasm, and the scenario runs on that release.
 #   promote   production registry key only (environment apps-publish): the same
 #             staged file, its hash checked again, uploaded to production.
 #
@@ -31,6 +36,11 @@
 #   MERO_SIGN_KEY             read only by `build` (environment apps-signing).
 #   STAGING_REGISTRY_API_KEY  read only by `stage`   (environment apps-publish).
 #   CALIMERO_REGISTRY_API_KEY read only by `promote` (environment apps-publish).
+#   STAGING_E2E_IDENTITY      read only by `e2e-staging`: a staging account with
+#                             a deployer grant on eu-shared-staging-1, as its
+#                             software passkey (`pnpm merod-local identity
+#                             --cluster staging`). Staging-only: it installs
+#                             and runs apps on the staging cluster, nothing else.
 
 name: Publish component
 
@@ -42,6 +52,8 @@ on:
       CALIMERO_REGISTRY_API_KEY:
         required: true
       STAGING_REGISTRY_API_KEY:
+        required: true
+      STAGING_E2E_IDENTITY:
         required: true
     inputs:
       app:
@@ -422,10 +434,78 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  promote:
-    name: Promote to production
+  # Release-process spec, packages line, Apps 2: e2e on staging. The same
+  # scenarios as `e2e`, on the staging cluster, each app created from the
+  # version as the staging registry serves it: the node installs it from that
+  # registry and must run the staged wasm (checked by its sha256). Staging's
+  # nodes run the debug TEE image, trusted here only under the debug profiles
+  # (meroctl's --tee-profiles debug --allow-debug-profiles), at the release the
+  # cluster runs now.
+  e2e-staging:
+    name: E2E on the staging cluster
     needs: [staged, e2e]
     if: ${{ !cancelled() && needs.staged.result == 'success' && needs.e2e.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      BUNDLE_HASH: ${{ needs.staged.outputs.bundle-hash }}
+      MPK: staged/${{ inputs.package }}.mpk
+      WASM: staged/${{ needs.staged.outputs.wasm }}
+      STAGING_CLUSTER: eu-shared-staging-1
+      STAGING_DIRECTORY: https://manager.staging.cloud.calimero.network/api/directory
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: staged-${{ inputs.app }}
+          path: staged
+      - uses: ./.github/actions/install-meroctl-for-app
+        with:
+          app: ${{ inputs.app }}
+      - name: Check the wasm is the one the staged file packs
+        run: scripts/check-bundle.sh "$MPK" "$BUNDLE_HASH" "$WASM" > /dev/null
+      - name: Find the app's scenarios
+        id: scenarios
+        run: |
+          if [ -d "apps/$APP/logic/scenarios" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::$APP has no scenarios/ — no staging e2e for $VERSION"
+            echo "- \`$APP\` $VERSION: **no staging e2e**, apps/$APP/logic/scenarios/ does not exist" >> "$GITHUB_STEP_SUMMARY"
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Check the staging e2e identity
+        if: steps.scenarios.outputs.run == 'true'
+        env:
+          CALIMERO_E2E_IDENTITY: ${{ secrets.STAGING_E2E_IDENTITY }}
+        run: '[ -n "$CALIMERO_E2E_IDENTITY" ] || { echo "::error::STAGING_E2E_IDENTITY is not set: nothing is promoted without e2e on the staging cluster"; exit 1; }'
+      - name: Read the release the staging cluster runs
+        if: steps.scenarios.outputs.run == 'true'
+        run: echo "CALIMERO_MIN_RELEASE=$(scripts/cluster-min-release.py --cluster "$STAGING_CLUSTER" --directory "$STAGING_DIRECTORY")" >> "$GITHUB_ENV"
+      - if: steps.scenarios.outputs.run == 'true'
+        uses: pnpm/action-setup@v4
+      - if: steps.scenarios.outputs.run == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - if: steps.scenarios.outputs.run == 'true'
+        run: pnpm install --frozen-lockfile
+      - name: Run the scenarios on the staging cluster
+        if: steps.scenarios.outputs.run == 'true'
+        env:
+          CALIMERO_E2E_IDENTITY: ${{ secrets.STAGING_E2E_IDENTITY }}
+          CALIMERO_E2E_DIRECTORY: ${{ env.STAGING_DIRECTORY }}
+        run: |
+          pnpm merod-local e2e "$APP" --cluster staging --package "$PACKAGE" --version "$VERSION" --wasm "$WASM"
+          echo "- \`$APP\` $VERSION: e2e passed on $STAGING_CLUSTER (mero-tee $CALIMERO_MIN_RELEASE, debug image), installed from $STAGING" >> "$GITHUB_STEP_SUMMARY"
+
+  promote:
+    name: Promote to production
+    needs: [staged, e2e, e2e-staging]
+    if: >-
+      !cancelled() && needs.staged.result == 'success' &&
+      needs.e2e.result == 'success' && needs.e2e-staging.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: apps-publish
@@ -467,7 +547,7 @@ jobs:
             echo ""
             echo "- **Package:** \`$PACKAGE\`"
             echo "- **Action:** \`$ACTION\`"
-            echo "- **Bundle hash:** \`$BUNDLE_HASH\` (signed once; the file staging served and e2e ran)"
+            echo "- **Bundle hash:** \`$BUNDLE_HASH\` (signed once; the file staging served, e2e ran locally and on the staging cluster)"
             echo "- **Staging:** $STAGING/api/bundles/$PACKAGE/$VERSION"
             echo "- **Production:** $PRODUCTION/api/bundles/$PACKAGE/$VERSION"
           } >> "$GITHUB_STEP_SUMMARY"

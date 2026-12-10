@@ -357,7 +357,8 @@ leg used to compile core from scratch.
 
 A reviewed pull request records the version in `apps/<app>/logic/release-version`; the
 Release workflow signs it once, publishes it to the staging registry, runs the app's e2e on the
-file staging serves, and promotes that same file to production.
+file staging serves (on `merod local`, then on the staging cluster), and promotes that same file
+to production.
 [`RELEASING.md`](../RELEASING.md) is the whole story;
 [`release.yml`](../.github/workflows/release.yml),
 [`publish-component.yml`](../.github/workflows/publish-component.yml) and
