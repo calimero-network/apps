@@ -371,6 +371,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "calimero-share-token"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "cc"
 version = "1.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1394,7 +1403,7 @@ version = "3.1.1"
 dependencies = [
  "calimero-app-build",
  "calimero-sdk",
- "hex",
+ "calimero-share-token",
  "serde",
  "serde_json",
  "sha2 0.10.9",

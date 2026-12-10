@@ -1,0 +1,6 @@
+/* Same look as the chat controls it was lifted from; every name is `sl-`-prefixed. */
+.sl-row { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.sl-button { border: none; background: none; cursor: pointer; padding: 0; font-size: 12px; color: var(--glass-accent); }
+.sl-button--danger { color: var(--glass-bad-ink); }
+.sl-note { flex-basis: 100%; font-size: 11px; color: var(--glass-muted); }
+.sl-note--bad { color: var(--glass-bad-ink); }

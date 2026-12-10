@@ -1,0 +1,31 @@
+{
+  "name": "@calimero-apps/share-links",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Public share links: the URL of a public view and the copy/revoke controls, the same in every app.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./share-links.css": "./src/share-links.css"
+  },
+  "types": "./src/index.ts",
+  "sideEffects": [
+    "*.css"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "peerDependencies": {
+    "react": ">=18"
+  },
+  "devDependencies": {
+    "@testing-library/react": "catalog:",
+    "@types/react": "^19.2.18",
+    "jsdom": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

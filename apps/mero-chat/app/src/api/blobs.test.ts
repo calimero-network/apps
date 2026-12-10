@@ -20,7 +20,6 @@ import {
   revokeAllShares,
   revokeFileShares,
   shareFile,
-  shareUrl,
   toBlobIdHex,
   uploadBlob,
 } from "./blobs";
@@ -83,16 +82,11 @@ describe("downloadBlob / deleteBlob", () => {
 });
 
 describe("share links", () => {
-  it("name the public route of the app with the token as its argument", () => {
-    const url = shareUrl("https://node.example/", "app-1", "t.k");
-    expect(url).toBe(`https://node.example/apps/app-1/public/getShared?args=${encodeURIComponent('{"token":"t.k"}')}`);
-  });
-
-  it("are minted by shareLink for the file", async () => {
+  it("are minted by shareLink for the file, on the public route of the app with the token as its argument", async () => {
     h.apps.call.mockResolvedValue({ result: { token: "t.k", expiresAt: "1700086400" }, index: 1, events: [] });
     const link = await shareFile(ID, "app-1");
     expect(link.expiresAt).toBe(1700086400);
-    expect(link.url).toContain("/apps/app-1/public/getShared?args=");
+    expect(link.url).toBe(`https://node.example/apps/app-1/public/getShared?args=${encodeURIComponent('{"token":"t.k"}')}`);
     expect(h.apps.call).toHaveBeenCalledWith(
       expect.objectContaining({ app: "app-1", method: "shareLink", args: { blobId: ID } }),
       expect.anything(),
