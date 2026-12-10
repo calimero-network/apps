@@ -341,6 +341,7 @@
 }
 .optionsItem:hover:not(:disabled) { background: var(--glass-sunken); }
 .optionsItem:disabled { color: var(--glass-muted); opacity: 0.6; cursor: default; }
+.optionsShare { padding: 6px 12px 4px; }
 .optionsHint {
   display: block;
   margin-top: 1px;

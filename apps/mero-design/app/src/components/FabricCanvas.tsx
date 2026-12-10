@@ -51,6 +51,7 @@ import {
   formatBinding,
   type Anchor,
 } from "../utils/connectors";
+import { dataUrlToBytes } from "../utils/export";
 import { saveDataUrl, saveText, savedMessage } from "../utils/saveFile";
 import type { Element } from "../types";
 import {
@@ -116,6 +117,8 @@ function restack(fc: Canvas, layers?: Map<string, number>): void {
 
 export interface FabricCanvasHandle {
   exportPng: () => Promise<void>;
+  /** The board as PNG bytes, as `exportPng` renders it, for a shared snapshot. */
+  snapshotPng: () => Uint8Array;
   exportSvg: () => Promise<void>;
   exportSelectedPng: () => Promise<void>;
   exportSelectedSvg: () => Promise<void>;
@@ -293,6 +296,10 @@ const FabricCanvas = forwardRef<FabricCanvasHandle, Props>(
       async exportPng() {
         const url = withSolidBgData(() => fabricRef.current!.toDataURL({ format: "png", multiplier: 2 }));
         await runExport("PNG", "mero-design-export.png", (name) => saveDataUrl(url, name));
+      },
+      snapshotPng() {
+        const url = withSolidBgData(() => fabricRef.current!.toDataURL({ format: "png", multiplier: 2 }));
+        return dataUrlToBytes(url);
       },
       async exportSvg() {
         const svg = withSolidBgData(() => fabricRef.current!.toSVG());

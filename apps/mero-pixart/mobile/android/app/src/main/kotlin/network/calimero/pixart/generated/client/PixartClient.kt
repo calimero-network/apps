@@ -250,6 +250,19 @@ class PixartClient private constructor(
             String.serializer(),
         )
 
+    /** view `getShared`; answers a stream read from the public route, whole and unverified. */
+    suspend fun getShared(
+        token: String,
+        minIndex: Long? = null,
+    ): ByteArray =
+        invokePublicRead(
+            "getShared",
+            buildJsonObject {
+                put("token", encode(String.serializer(), token))
+            },
+            minIndex,
+        )
+
     /** call `grantEditor`. */
     suspend fun grantEditor(
         member: String,
@@ -380,6 +393,21 @@ class PixartClient private constructor(
         )
     }
 
+    /** call `revokeShares`. */
+    suspend fun revokeShares(
+        shareId: String? = null,
+        idempotencyKey: String? = null,
+    ) {
+        invokeCall(
+            "revokeShares",
+            buildJsonObject {
+                if (shareId != null) put("shareId", encode(String.serializer().nullable, shareId))
+            },
+            idempotencyKey,
+            JsonElement.serializer(),
+        )
+    }
+
     /** call `sendToBack`. */
     suspend fun sendToBack(
         id: String,
@@ -396,6 +424,20 @@ class PixartClient private constructor(
             JsonElement.serializer(),
         )
     }
+
+    /** call `shareSnapshot`. */
+    suspend fun shareSnapshot(
+        file: String,
+        idempotencyKey: String? = null,
+    ): SnapshotLink =
+        invokeCall(
+            "shareSnapshot",
+            buildJsonObject {
+                put("file", encode(String.serializer(), file))
+            },
+            idempotencyKey,
+            SnapshotLink.serializer(),
+        )
 
     /** call `transferOwnership`. */
     suspend fun transferOwnership(
@@ -831,6 +873,11 @@ class PixartClient private constructor(
 
     /** The app's refusal: a `422 APP_ERROR`'s code and fields ([AppError.appCode], [AppError.fields]), typed. */
     sealed interface Refusal {
+        /** The error `Forbidden`. */
+        data class Forbidden(
+            val message: String,
+        ) : Refusal
+
         /** The error `Invalid`. */
         data class Invalid(
             val message: String,
@@ -853,6 +900,7 @@ class PixartClient private constructor(
             fun from(error: AppError): Refusal =
                 try {
                     when (error.appCode) {
+                        "Forbidden" -> Forbidden(message = field(error.fields, "message", String.serializer()))
                         "Invalid" -> Invalid(message = field(error.fields, "message", String.serializer()))
                         "OwnerOnly" -> OwnerOnly
                         "ViewOnly" -> ViewOnly
@@ -1203,6 +1251,44 @@ class PixartClient private constructor(
                     return MemberRole(
                         member = field(fields, "member", String.serializer()),
                         role = field(fields, "role", String.serializer()),
+                    )
+                }
+            }
+        }
+    }
+
+    /** The app type `SnapshotLink`. */
+    @Serializable(with = SnapshotLink.Companion.Wire::class)
+    data class SnapshotLink(
+        val token: String,
+        val shareId: String,
+        val expiresAt: ULong,
+    ) {
+        companion object {
+            /** `SnapshotLink`'s JSON form. */
+            internal object Wire : KSerializer<SnapshotLink> {
+                override val descriptor: SerialDescriptor = JsonElement.serializer().descriptor
+
+                override fun serialize(
+                    encoder: Encoder,
+                    value: SnapshotLink,
+                ) {
+                    (encoder as JsonEncoder).encodeJsonElement(
+                        buildJsonObject {
+                            put("token", encode(String.serializer(), value.token))
+                            put("shareId", encode(String.serializer(), value.shareId))
+                            put("expiresAt", encode(U64AsString, value.expiresAt))
+                        },
+                    )
+                }
+
+                override fun deserialize(decoder: Decoder): SnapshotLink {
+                    val data = (decoder as JsonDecoder).decodeJsonElement()
+                    val fields = obj(data, "SnapshotLink")
+                    return SnapshotLink(
+                        token = field(fields, "token", String.serializer()),
+                        shareId = field(fields, "shareId", String.serializer()),
+                        expiresAt = field(fields, "expiresAt", U64AsString),
                     )
                 }
             }
