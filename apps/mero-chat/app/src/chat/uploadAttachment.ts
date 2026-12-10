@@ -31,10 +31,17 @@ export async function uploadChatAttachment(file: globalThis.File): Promise<ChatF
 
   const fileObject: FileObject = {
     blobId: res.data.blobId,
-    name: file.name,
+    name: upload.type === file.type ? file.name : renamedFor(file.name, upload.type),
     size: upload.size,
     type: upload.type,
     uploadedAt: Date.now(),
   };
   return { file: fileObject, previewUrl: URL.createObjectURL(upload) };
+}
+
+/** `name` with the extension of `type`, for an image re-encoded on upload. */
+function renamedFor(name: string, type: string): string {
+  const ext = type === "image/jpeg" ? "jpg" : type.split("/")[1];
+  const dot = name.lastIndexOf(".");
+  return `${dot > 0 ? name.slice(0, dot) : name}.${ext}`;
 }

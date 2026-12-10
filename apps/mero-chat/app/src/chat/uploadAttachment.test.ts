@@ -26,8 +26,20 @@ describe("uploadChatAttachment", () => {
     h.shrinkImage.mockResolvedValue(shrunk);
     const res = await uploadChatAttachment(original);
     expect(h.uploadBlobDirect).toHaveBeenCalledWith(shrunk, "ctx");
-    expect(res.file).toMatchObject({ blobId: "b1", name: "photo.png", size: 100, type: "image/jpeg" });
+    expect(res.file).toMatchObject({ blobId: "b1", name: "photo.jpg", size: 100, type: "image/jpeg" });
     expect(URL.createObjectURL).toHaveBeenCalledWith(shrunk);
+  });
+
+  it("keeps the name when the bytes kept their type", async () => {
+    h.shrinkImage.mockResolvedValue(original);
+    const res = await uploadChatAttachment(original);
+    expect(res.file.name).toBe("photo.png");
+  });
+
+  it("gives a re-encoded file a name with no extension one", async () => {
+    h.shrinkImage.mockResolvedValue(shrunk);
+    const res = await uploadChatAttachment(new File([new Uint8Array(1000)], "scan", { type: "image/png" }));
+    expect(res.file.name).toBe("scan.jpg");
   });
 
   it("does not shrink when there is no conversation", async () => {
