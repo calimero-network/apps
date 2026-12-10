@@ -69,6 +69,10 @@ pub const MAX_DOC_SEARCH_LIMIT: u32 = 100;
 pub const MAX_IMAGE_BYTES: u64 = 10 * 1024 * 1024;
 /// An image block's `url` attribute starts with this, then the file id.
 const IMAGE_URL_PREFIX: &str = "blob:";
+/// The attribute that names an image.
+const IMAGE_URL_KEY: &str = "url";
+/// Hex characters in a file id.
+const IMAGE_ID_LEN: usize = 64;
 /// Rows read per page when a method walks a whole collection.
 const BATCH: u32 = 1000;
 /// Candidates one write examines for release; bounds its reads.
@@ -310,11 +314,16 @@ pub struct MeroDocs {
     views: UnorderedMap<String, ViewRow>,
 }
 
+/// The file id an attribute names, only for `url` holding `blob:` and 64 lowercase hex.
+fn image_ref<'a>(key: &str, value: &'a str) -> Option<&'a str> {
+    let id = value.strip_prefix(IMAGE_URL_PREFIX)?;
+    let hex = id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+    (key == IMAGE_URL_KEY && id.len() == IMAGE_ID_LEN && hex).then_some(id)
+}
+
 /// The file ids a block's attributes name as images.
 fn image_ids(attrs: &BTreeMap<String, String>) -> impl Iterator<Item = &str> {
-    attrs
-        .values()
-        .filter_map(|v| v.strip_prefix(IMAGE_URL_PREFIX))
+    attrs.iter().filter_map(|(k, v)| image_ref(k, v))
 }
 
 /// The text holding a document's title.
@@ -751,16 +760,10 @@ impl MeroDocs {
         key: String,
         value: Option<String>,
     ) -> app::Result<()> {
-        if let Some(id) = value
-            .as_deref()
-            .and_then(|v| v.strip_prefix(IMAGE_URL_PREFIX))
-            .map(str::to_owned)
-        {
-            if self.images.get(&id)?.is_none() {
-                return Err(invalid(format!("no image {id}: upload it with addImage")));
-            }
-            let _ = self.releasing.remove(&id)?;
+        if let Some(id) = value.as_deref().and_then(|v| image_ref(&key, v)) {
+            let _ = self.releasing.remove(&id.to_owned())?;
         }
+        let old_key = key.clone();
         let mut replaced = None;
         self.change_block(doc, block, |row| {
             replaced = match value {
@@ -770,7 +773,7 @@ impl MeroDocs {
         })?;
         let old: BTreeSet<String> = replaced
             .iter()
-            .filter_map(|v| v.strip_prefix(IMAGE_URL_PREFIX).map(str::to_owned))
+            .filter_map(|v| image_ref(&old_key, v).map(str::to_owned))
             .collect();
         self.release_unused_images(&old)
     }

@@ -1652,28 +1652,49 @@ fn a_candidate_that_regained_a_use_is_not_dropped() {
     let b2 = image_block(&mut t, &d, &old);
     set_url(&mut t, &d, &b1, Some(format!("blob:{new}")));
     set_url(&mut t, &d, &b2, None);
-    // b1 re-attaches the old image by a call that bypasses setAttr's undo path.
+    set_url(&mut t, &d, &b1, Some(format!("blob:{old}")));
+    age_and_sweep(&mut t);
+    assert_eq!(t.blob_refs(&old), 1);
+    assert_eq!(t.blob_refs(&new), 0);
+}
+
+#[test]
+fn text_starting_with_blob_is_plain_text_never_refused_or_counted() {
+    let mut t = app();
+    let d = doc(&mut t, "owner", "a");
+    let b = block(&mut t, &d, None, "image");
+    for (key, value) in [
+        ("caption", "blob: sunset"),
+        ("name", "blob:notes.txt"),
+        ("caption", "blob:"),
+    ] {
+        call(
+            &mut t,
+            "owner",
+            "setAttr",
+            json!({ "doc": d, "block": b, "key": key, "value": value }),
+        );
+    }
+    let img = add_image(&mut t, &[3; 50]);
+    let used = image_block(&mut t, &d, &img);
     call(
         &mut t,
         "owner",
         "setAttr",
-        json!({ "doc": d, "block": b1, "key": "other", "value": format!("blob:{old}") }),
+        json!({ "doc": d, "block": b, "key": "caption", "value": format!("blob:{img}") }),
     );
+    set_url(&mut t, &d, &used, None);
     age_and_sweep(&mut t);
-    assert_eq!(t.blob_refs(&old), 1);
-    assert_eq!(t.blob_refs(&new), 1);
+    assert_eq!(t.blob_refs(&img), 0);
 }
 
 #[test]
-fn attaching_an_image_the_folder_does_not_hold_is_refused() {
+fn a_url_naming_an_unheld_file_is_stored_as_a_reference() {
     let mut t = app();
     let d = doc(&mut t, "owner", "a");
     let b = block(&mut t, &d, None, "image");
-    let r = t.as_("owner").call(
-        "setAttr",
-        json!({ "doc": d, "block": b, "key": "url", "value": "blob:nope" }),
-    );
-    assert_eq!(code(r), "Invalid");
+    set_url(&mut t, &d, &b, Some(format!("blob:{}", "a".repeat(64))));
+    set_url(&mut t, &d, &b, Some(format!("blob:{}", "A".repeat(64))));
 }
 
 #[test]
@@ -1705,17 +1726,11 @@ fn an_upload_racing_the_last_removal_never_leaves_a_dangling_id() {
 fn a_sweep_examines_a_bounded_batch_per_call() {
     let mut t = app();
     let d = doc(&mut t, "owner", "a");
-    let b = block(&mut t, &d, None, "image");
     let ids: Vec<String> = (0..250u32)
         .map(|n| add_image(&mut t, &[&[7u8; 40][..], &n.to_be_bytes()].concat()))
         .collect();
-    for (n, id) in ids.iter().enumerate() {
-        call(
-            &mut t,
-            "owner",
-            "setAttr",
-            json!({ "doc": d, "block": b, "key": format!("i{n}"), "value": format!("blob:{id}") }),
-        );
+    for id in &ids {
+        image_block(&mut t, &d, id);
     }
     call(&mut t, "owner", "deleteDoc", json!({ "id": d }));
     t.advance(GRACE);
