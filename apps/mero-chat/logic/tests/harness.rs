@@ -20,7 +20,7 @@ const MAC_KEY: [u8; 32] = [7; 32]; // the harness's app key
 const LEGACY_REV: &str = "6f1c81f93";
 const APP_ID: &str = "test-app"; // the harness's app id
 const MAX_TOKEN_LEN: usize = 2_048; // `MAX_SHARE_TOKEN_LEN` in the logic
-const MAX_DELETE_WRITES: u32 = 150; // a 20-file staff delete measures 122
+const MAX_DELETE_WRITES: u32 = 200; // a 20-file staff delete measures 182
 const MAX_DELETE_FUEL: u64 = 3_000_000; // and about 1.9M fuel
 const DAY: u64 = 24 * 60 * 60; // seconds
 
@@ -2739,4 +2739,267 @@ fn a_ban_then_unban_does_not_revive_the_old_links() {
     assert_eq!(code(get_shared(&mut t, &old)), "Forbidden");
     let fresh = token_of(share(&mut t, "bob", &id, None).unwrap());
     get_shared(&mut t, &fresh).unwrap();
+}
+
+// ── release of files no message names ────────────────────────────────────────
+
+const GRACE: u64 = 24 * 60 * 60 * 1000; // `RELEASE_GRACE_MS` in the logic, in ms
+
+/// Runs a sweep by re-uploading a file that is always in use, so it adds no candidate.
+fn sweep(t: &mut TestApp) {
+    upload(t, "bob", b"sweep trigger");
+}
+
+/// Sends the file `sweep` uploads, so it is in use from then on.
+fn keep_sweep_trigger(t: &mut TestApp) {
+    shared_file(t, "bob", b"sweep trigger");
+}
+
+fn age_and_sweep(t: &mut TestApp) {
+    t.advance(GRACE);
+    sweep(t);
+}
+
+fn downloads(t: &mut TestApp, id: &str) -> bool {
+    t.as_("cy")
+        .view("downloadFile", json!({ "blobId": id }))
+        .is_ok()
+}
+
+#[test]
+fn deleting_the_only_message_naming_a_file_releases_it_after_the_grace() {
+    let mut t = app();
+    keep_sweep_trigger(&mut t);
+    let id = upload(&mut t, "bob", b"report");
+    let m = attach(&mut t, "bob", &id, 6);
+    delete(&mut t, "bob", &m, None);
+    assert_eq!(t.blob_refs(&id), 1);
+    age_and_sweep(&mut t);
+    assert_eq!(t.blob_refs(&id), 0);
+    assert!(!downloads(&mut t, &id));
+}
+
+#[test]
+fn the_grace_boundary_is_exact() {
+    let mut t = app();
+    keep_sweep_trigger(&mut t);
+    let id = upload(&mut t, "bob", b"report");
+    let m = attach(&mut t, "bob", &id, 6);
+    delete(&mut t, "bob", &m, None);
+    t.advance(GRACE - 1);
+    sweep(&mut t);
+    assert_eq!(t.blob_refs(&id), 1);
+    t.advance(1);
+    sweep(&mut t);
+    assert_eq!(t.blob_refs(&id), 0);
+}
+
+#[test]
+fn a_file_two_messages_name_survives_until_the_last_goes() {
+    let mut t = app();
+    keep_sweep_trigger(&mut t);
+    let id = upload(&mut t, "bob", b"shared bytes");
+    assert_eq!(upload(&mut t, "cy", b"shared bytes"), id);
+    let parent = send(&mut t, "dee", "p", NOW);
+    let (a, b) = (
+        attach(&mut t, "bob", &id, 12),
+        attach(&mut t, "cy", &id, 12),
+    );
+    let r = reply_with(&mut t, "bob", &parent, &id);
+    delete(&mut t, "bob", &a, None);
+    delete(&mut t, "cy", &b, None);
+    age_and_sweep(&mut t);
+    assert_eq!(t.blob_refs(&id), 1, "a reply still names it");
+    delete(&mut t, "bob", &r, Some(&parent));
+    age_and_sweep(&mut t);
+    assert_eq!(t.blob_refs(&id), 0);
+}
+
+#[test]
+fn a_file_a_non_uploader_sent_is_not_released_under_them() {
+    let mut t = app();
+    keep_sweep_trigger(&mut t);
+    let id = upload(&mut t, "bob", b"bytes");
+    let (by_bob, by_dee) = (attach(&mut t, "bob", &id, 5), attach(&mut t, "dee", &id, 5));
+    delete(&mut t, "bob", &by_bob, None);
+    age_and_sweep(&mut t);
+    assert_eq!(t.blob_refs(&id), 1);
+    assert!(downloads(&mut t, &id));
+    delete(&mut t, "dee", &by_dee, None);
+    age_and_sweep(&mut t);
+    assert_eq!(t.blob_refs(&id), 0);
+}
+
+#[test]
+fn editing_a_message_keeps_its_file() {
+    let mut t = app();
+    keep_sweep_trigger(&mut t);
+    let id = upload(&mut t, "bob", b"report");
+    let m = attach(&mut t, "bob", &id, 6);
+    call(
+        &mut t,
+        "bob",
+        "editMessage",
+        json!({ "messageId": m, "newMessage": "v2", "timestamp": NOW.to_string(), "parentId": null }),
+    );
+    age_and_sweep(&mut t);
+    assert_eq!(t.blob_refs(&id), 1);
+    delete(&mut t, "bob", &m, None);
+    age_and_sweep(&mut t);
+    assert_eq!(t.blob_refs(&id), 0);
+}
+
+#[test]
+fn a_staff_removal_releases_the_file_and_keeps_the_bar() {
+    let mut t = app();
+    keep_sweep_trigger(&mut t);
+    let top = upload(&mut t, "bob", b"top");
+    let nested = upload(&mut t, "bob", b"nested");
+    let m = attach(&mut t, "bob", &top, 3);
+    let parent = send(&mut t, "cy", "p", NOW);
+    let r = reply_with(&mut t, "bob", &parent, &nested);
+    delete(&mut t, "owner", &m, None);
+    delete(&mut t, "owner", &r, Some(&parent));
+    age_and_sweep(&mut t);
+    assert_eq!((t.blob_refs(&top), t.blob_refs(&nested)), (0, 0));
+    // The bar outlives the upload: the same bytes cannot come back through the same sender.
+    assert_eq!(upload(&mut t, "bob", b"top"), top);
+    let mut args = send_args("again", None, NOW);
+    args["files"] = json!([{ "name": "a", "mimeType": "x", "size": 3, "blobIdStr": top }]);
+    assert_eq!(code(t.as_("bob").call("sendMessage", args)), "Forbidden");
+}
+
+#[test]
+fn attaching_a_candidate_again_within_the_grace_keeps_it() {
+    let mut t = app();
+    keep_sweep_trigger(&mut t);
+    let id = upload(&mut t, "bob", b"report");
+    let m = attach(&mut t, "bob", &id, 6);
+    delete(&mut t, "bob", &m, None);
+    t.advance(GRACE / 2);
+    assert_eq!(upload(&mut t, "cy", b"report"), id);
+    attach(&mut t, "cy", &id, 6);
+    age_and_sweep(&mut t);
+    assert_eq!(t.blob_refs(&id), 1);
+    assert!(downloads(&mut t, &id));
+}
+
+#[test]
+fn an_upload_racing_the_last_removal_never_leaves_a_dangling_id() {
+    let mut t = app();
+    keep_sweep_trigger(&mut t);
+    let id = upload(&mut t, "bob", b"report");
+    let m = attach(&mut t, "bob", &id, 6);
+    delete(&mut t, "bob", &m, None);
+    // Cy uploads the same bytes just before the grace ends, then sends them a little later.
+    t.advance(GRACE - 1);
+    assert_eq!(upload(&mut t, "cy", b"report"), id);
+    t.advance(1);
+    sweep(&mut t);
+    assert_eq!(t.blob_refs(&id), 1);
+    attach(&mut t, "cy", &id, 6);
+    age_and_sweep(&mut t);
+    assert!(downloads(&mut t, &id));
+}
+
+#[test]
+fn an_upload_not_yet_sent_is_released_only_after_the_grace() {
+    let mut t = app();
+    keep_sweep_trigger(&mut t);
+    let id = upload(&mut t, "bob", b"unsent");
+    t.advance(GRACE - 1);
+    sweep(&mut t);
+    assert_eq!(t.blob_refs(&id), 1);
+    t.advance(1);
+    sweep(&mut t);
+    assert_eq!(t.blob_refs(&id), 0);
+}
+
+#[test]
+fn a_discarded_upload_sent_by_someone_else_within_the_grace_is_kept() {
+    let mut t = app();
+    keep_sweep_trigger(&mut t);
+    let id = upload(&mut t, "bob", b"report");
+    call(&mut t, "bob", "discardUpload", json!({ "blobId": id }));
+    assert_eq!(upload(&mut t, "cy", b"report"), id);
+    attach(&mut t, "cy", &id, 6);
+    age_and_sweep(&mut t);
+    assert_eq!(t.blob_refs(&id), 1);
+}
+
+#[test]
+fn an_avatar_is_kept_while_a_profile_names_it_and_released_once_replaced() {
+    let mut t = app();
+    keep_sweep_trigger(&mut t);
+    let old = upload(&mut t, "bob", b"old png");
+    let set = |t: &mut TestApp, avatar: &str| {
+        call(
+            t,
+            "bob",
+            "setProfile",
+            json!({ "username": "Bob", "avatar": avatar }),
+        );
+    };
+    set(&mut t, &old);
+    age_and_sweep(&mut t);
+    assert_eq!(t.blob_refs(&old), 1);
+    let new = upload(&mut t, "bob", b"new png");
+    set(&mut t, &new);
+    age_and_sweep(&mut t);
+    assert_eq!((t.blob_refs(&old), t.blob_refs(&new)), (0, 1));
+}
+
+#[test]
+fn a_file_from_before_counting_is_never_released() {
+    let mut t = legacy_app();
+    let id = upload(&mut t, "bob", b"old");
+    let m = attach(&mut t, "bob", &id, 3);
+    t.upgrade(common::component()).unwrap();
+    t.tick("advanceClock").unwrap();
+    delete(&mut t, "bob", &m, None);
+    age_and_sweep(&mut t);
+    assert_eq!(t.blob_refs(&id), 1);
+}
+
+#[test]
+fn a_link_to_a_released_file_is_refused_and_stays_dead_when_the_bytes_return() {
+    let mut t = app();
+    keep_sweep_trigger(&mut t);
+    let id = upload(&mut t, "bob", b"report");
+    let m = attach(&mut t, "bob", &id, 6);
+    let token = token_of(share(&mut t, "bob", &id, Some(3 * DAY)).unwrap());
+    delete(&mut t, "bob", &m, None);
+    age_and_sweep(&mut t);
+    assert_eq!(t.blob_refs(&id), 0);
+    assert_eq!(code(get_shared(&mut t, &token)), "Forbidden");
+    assert_eq!(code(share(&mut t, "bob", &id, None)), "NotFound");
+    assert_eq!(upload(&mut t, "bob", b"report"), id);
+    attach(&mut t, "bob", &id, 6);
+    assert_eq!(code(get_shared(&mut t, &token)), "Forbidden");
+}
+
+#[test]
+fn a_sweep_examines_a_bounded_batch_per_call() {
+    let mut t = app();
+    keep_sweep_trigger(&mut t);
+    let sent: Vec<(String, String)> = (0..250u32)
+        .map(|n| {
+            let bytes = [&[7u8; 40][..], &n.to_be_bytes()].concat();
+            let id = upload(&mut t, "bob", &bytes);
+            let m = attach(&mut t, "bob", &id, bytes.len());
+            (id, m)
+        })
+        .collect();
+    let ids: Vec<String> = sent.iter().map(|(id, _)| id.clone()).collect();
+    for (_, m) in &sent {
+        delete(&mut t, "bob", m, None);
+    }
+    t.advance(GRACE);
+    let held = |t: &TestApp| ids.iter().filter(|i| t.blob_refs(i) > 0).count();
+    assert_eq!(held(&t), 250);
+    sweep(&mut t);
+    assert_eq!(held(&t), 150);
+    sweep(&mut t);
+    sweep(&mut t);
+    assert_eq!(held(&t), 0);
 }
