@@ -131,6 +131,20 @@
       "public": false,
       "returns": "DocumentInfo"
     },
+    "getHistory": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The files of a layer's earlier content states, oldest first, at most\n`KEEP_STATES`; the layer's current file is not among them. `updateLayerContent`\ntakes one back as the current state. Masks are left out.",
+      "kind": "view",
+      "params": [
+        [
+          "id",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "list<string>"
+    },
     "getLayer": {
       "allowSystem": false,
       "confirm": false,

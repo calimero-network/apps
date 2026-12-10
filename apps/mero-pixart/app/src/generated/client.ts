@@ -125,6 +125,11 @@ export interface DeleteLayerArgs {
   id: string;
 }
 
+/** The arguments of `getHistory`. */
+export interface GetHistoryArgs {
+  id: string;
+}
+
 /** The arguments of `getLayer`. */
 export interface GetLayerArgs {
   id: string;
@@ -480,6 +485,8 @@ export interface MeroPixartApi {
   getCursors(options?: ViewOptions): Promise<CursorState[]>;
   /** view `getDocument`. */
   getDocument(options?: ViewOptions): Promise<DocumentInfo>;
+  /** view `getHistory`. */
+  getHistory(args: GetHistoryArgs, options?: ViewOptions): Promise<string[]>;
   /** view `getLayer`. */
   getLayer(args: GetLayerArgs, options?: ViewOptions): Promise<Layer | null>;
   /** view `getLayers`. */
@@ -551,6 +558,8 @@ export interface MeroPixartRawApi {
   getCursors(options?: ViewOptions): Promise<ViewAnswer<CursorState[]>>;
   /** view `getDocument`. */
   getDocument(options?: ViewOptions): Promise<ViewAnswer<DocumentInfo>>;
+  /** view `getHistory`. */
+  getHistory(args: GetHistoryArgs, options?: ViewOptions): Promise<ViewAnswer<string[]>>;
   /** view `getLayer`. */
   getLayer(args: GetLayerArgs, options?: ViewOptions): Promise<ViewAnswer<Layer | null>>;
   /** view `getLayers`. */
@@ -625,6 +634,7 @@ export class MeroPixartClient<T extends AppCallTransport = AppTransport> impleme
       deleteLayer: (args, options = {}) => this.#call<null>('deleteLayer', args, options),
       getCursors: (options = {}) => this.#view<CursorState[]>('getCursors', {}, options),
       getDocument: (options = {}) => this.#view<DocumentInfo>('getDocument', {}, options),
+      getHistory: (args, options = {}) => this.#view<string[]>('getHistory', args, options),
       getLayer: (args, options = {}) => this.#view<Layer | null>('getLayer', args, options),
       getLayers: (options = {}) => this.#view<Layer[]>('getLayers', {}, options),
       getMembers: (options = {}) => this.#view<Member[]>('getMembers', {}, options),
@@ -743,6 +753,11 @@ export class MeroPixartClient<T extends AppCallTransport = AppTransport> impleme
   /** view `getDocument`. */
   async getDocument(options: ViewOptions = {}): Promise<DocumentInfo> {
     return (await this.#view<DocumentInfo>('getDocument', {}, options)).result;
+  }
+
+  /** view `getHistory`. */
+  async getHistory(args: GetHistoryArgs, options: ViewOptions = {}): Promise<string[]> {
+    return (await this.#view<string[]>('getHistory', args, options)).result;
   }
 
   /** view `getLayer`. */
