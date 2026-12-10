@@ -1127,3 +1127,101 @@ fn an_image_is_uploaded_as_a_body_and_streamed_back() {
         "Invalid"
     );
 }
+
+fn upload(t: &mut TestApp, bytes: &[u8]) -> String {
+    let id = t
+        .as_("owner")
+        .call_with_body("uploadBlob", json!({}), bytes)
+        .expect("kept");
+    id.as_str().expect("an id").to_owned()
+}
+
+fn image(id: &str, layer: u32, blob: &str) -> Value {
+    let mut el = element(id, layer);
+    el["data"] = json!({ "kind": "image", "naturalWidth": 1, "naturalHeight": 1, "blobId": blob });
+    el
+}
+
+fn put(t: &mut TestApp, el: Value) {
+    call(t, "owner", "addElement", json!({ "element": el }));
+}
+
+#[test]
+fn deleting_the_only_element_using_a_file_releases_it() {
+    let mut t = app();
+    let f = upload(&mut t, &[1, 1]);
+    put(&mut t, image("a", 0, &f));
+    assert_eq!(t.blob_refs(&f), 1);
+    call(&mut t, "owner", "deleteElement", json!({ "id": "a" }));
+    assert_eq!(t.blob_refs(&f), 0);
+}
+
+#[test]
+fn a_file_shared_by_elements_is_released_with_the_last_of_them() {
+    let mut t = app();
+    let f = upload(&mut t, &[2, 2]);
+    for (i, id) in ["a", "b", "c"].iter().enumerate() {
+        put(&mut t, image(id, i as u32, &f));
+    }
+    call(&mut t, "owner", "deleteElement", json!({ "id": "a" }));
+    assert_eq!(t.blob_refs(&f), 1);
+    call(&mut t, "owner", "deleteElements", json!({ "ids": ["b"] }));
+    assert_eq!(t.blob_refs(&f), 1);
+    call(
+        &mut t,
+        "owner",
+        "deleteElements",
+        json!({ "ids": ["c", "gone"] }),
+    );
+    assert_eq!(t.blob_refs(&f), 0);
+}
+
+#[test]
+fn a_batch_delete_of_every_user_releases_the_file() {
+    let mut t = app();
+    let f = upload(&mut t, &[3, 3]);
+    put(&mut t, image("a", 0, &f));
+    put(&mut t, image("b", 1, &f));
+    call(
+        &mut t,
+        "owner",
+        "deleteElements",
+        json!({ "ids": ["a", "b"] }),
+    );
+    assert_eq!(t.blob_refs(&f), 0);
+}
+
+#[test]
+fn clearing_the_board_releases_every_file_but_not_an_unattached_upload() {
+    let mut t = app();
+    let (f, g, spare) = (
+        upload(&mut t, &[4, 1]),
+        upload(&mut t, &[4, 2]),
+        upload(&mut t, &[4, 3]),
+    );
+    put(&mut t, image("a", 0, &f));
+    put(&mut t, image("b", 1, &f));
+    put(&mut t, image("c", 2, &g));
+    call(&mut t, "owner", "clearElements", json!({}));
+    assert_eq!((t.blob_refs(&f), t.blob_refs(&g)), (0, 0));
+    assert_eq!(t.blob_refs(&spare), 1);
+}
+
+#[test]
+fn replacing_an_element_releases_its_old_file_only_when_unused() {
+    let mut t = app();
+    let (f, g) = (upload(&mut t, &[5, 1]), upload(&mut t, &[5, 2]));
+    put(&mut t, image("a", 0, &f));
+    put(&mut t, image("b", 1, &f));
+    put(&mut t, image("a", 0, &g));
+    assert_eq!((t.blob_refs(&f), t.blob_refs(&g)), (1, 1));
+    // The same file again changes nothing.
+    put(&mut t, image("a", 0, &g));
+    assert_eq!(t.blob_refs(&g), 1);
+    // A replace that is not an image drops the file it held.
+    put(&mut t, element("b", 1));
+    assert_eq!(t.blob_refs(&f), 0);
+    let els = vec![image("a", 0, &f)];
+    call(&mut t, "owner", "addElements", json!({ "elements": els }));
+    assert_eq!(t.blob_refs(&g), 0);
+}

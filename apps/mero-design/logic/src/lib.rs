@@ -38,6 +38,8 @@
 //! Everything a client sees differently from v1 is in `apps/mero-design/README.md`,
 //! "What changed in the port".
 
+use std::collections::BTreeSet;
+
 use calimero_sdk::env::{Caller, OrgRole};
 use calimero_sdk::files;
 use calimero_sdk::prelude::*;
@@ -554,7 +556,8 @@ impl MeroDesign {
     /// `blobId` names a blob uploaded to this app. Answers the id. Emits `ElementAdded`.
     pub fn add_element(&mut self, element: Element) -> app::Result<String> {
         self.require_editor()?;
-        let id = self.insert_element(element)?;
+        let (id, old) = self.insert_element(element)?;
+        self.release_unused_files(&old.into_iter().collect())?;
         env::emit(Event::ElementAdded { id: id.clone() }, Audience::All)?;
         Ok(id)
     }
@@ -569,9 +572,13 @@ impl MeroDesign {
             return Ok(Vec::new());
         }
         let mut ids = Vec::with_capacity(elements.len());
+        let mut replaced = BTreeSet::new();
         for element in elements {
-            ids.push(self.insert_element(element)?);
+            let (id, old) = self.insert_element(element)?;
+            ids.push(id);
+            replaced.extend(old);
         }
+        self.release_unused_files(&replaced)?;
         env::emit(Event::ElementsAdded { ids: ids.clone() }, Audience::All)?;
         Ok(ids)
     }
@@ -760,8 +767,14 @@ impl MeroDesign {
     /// Emits `LayerReordered`.
     pub fn clear_elements(&mut self) -> app::Result<()> {
         self.require_admin()?;
+        let held = self
+            .elements
+            .iter()
+            .map(|e| e.map(|(_, el)| el))
+            .collect::<Result<Vec<_>, _>>()?;
         let _ = self.elements.clear()?;
         let _ = self.layers.clear()?;
+        self.release_unused_files(&held.iter().filter_map(file_of).map(str::to_owned).collect())?;
         env::emit(Event::LayerReordered {}, Audience::All)?;
         Ok(())
     }
@@ -779,7 +792,8 @@ impl MeroDesign {
     /// emits `ElementDeleted`.
     pub fn delete_element(&mut self, id: String) -> app::Result<()> {
         self.require_editor()?;
-        self.remove_element(&id)?;
+        let old = self.remove_element(&id)?;
+        self.release_unused_files(&old.into_iter().collect())?;
         env::emit(Event::ElementDeleted { id }, Audience::All)?;
         Ok(())
     }
@@ -792,9 +806,11 @@ impl MeroDesign {
         if ids.is_empty() {
             return Ok(());
         }
+        let mut removed = BTreeSet::new();
         for id in &ids {
-            self.remove_element(id)?;
+            removed.extend(self.remove_element(id)?);
         }
+        self.release_unused_files(&removed)?;
         env::emit(Event::ElementsDeleted { ids }, Audience::All)?;
         Ok(())
     }
@@ -1083,26 +1099,48 @@ impl MeroDesign {
 
     /// Stores one element and keeps `layers` in step. `createdBy` is the caller,
     /// or, when the id is already on the board, whoever created it first.
-    fn insert_element(&mut self, mut element: Element) -> app::Result<String> {
+    /// Also answers the file the replaced element held, if any.
+    fn insert_element(&mut self, mut element: Element) -> app::Result<(String, Option<String>)> {
         let id = element.id.clone();
         if id.is_empty() {
             return Err(invalid("an element needs an id"));
         }
+        let mut old_file = None;
         element.created_by = match self.elements.get(&id)? {
             Some(existing) => {
                 let _ = self.layers.remove(&(existing.layer_index, id.clone()))?;
+                old_file = file_of(&existing).map(str::to_owned);
                 existing.created_by
             }
             None => caller()?,
         };
         let _ = self.layers.insert(&(element.layer_index, id.clone()))?;
         let _ = self.elements.insert(&id, &element)?;
-        Ok(id)
+        Ok((id, old_file))
     }
 
-    fn remove_element(&mut self, id: &str) -> app::Result<()> {
-        if let Some(old) = self.elements.remove(&id.to_owned())? {
-            let _ = self.layers.remove(&(old.layer_index, id.to_owned()))?;
+    /// Answers the file the removed element held, if any.
+    fn remove_element(&mut self, id: &str) -> app::Result<Option<String>> {
+        let Some(old) = self.elements.remove(&id.to_owned())? else {
+            return Ok(None);
+        };
+        let _ = self.layers.remove(&(old.layer_index, id.to_owned()))?;
+        Ok(file_of(&old).map(str::to_owned))
+    }
+
+    /// Drops each of `ids` from `files` unless an element still names it. One
+    /// pass over the board, so a delete of many costs one scan.
+    fn release_unused_files(&mut self, ids: &BTreeSet<String>) -> app::Result<()> {
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let mut used = BTreeSet::new();
+        for entry in self.elements.iter() {
+            let (_, el) = entry?;
+            used.extend(file_of(&el).filter(|f| ids.contains(*f)).map(str::to_owned));
+        }
+        for id in ids.difference(&used) {
+            let _ = self.files.remove(id)?;
         }
         Ok(())
     }
@@ -1326,6 +1364,18 @@ pub enum Event {
 
 /// The calling account; anything else (anonymous, the system, another app) is
 /// `LoginRequired`.
+/// The file an image or SVG element names, if any.
+fn file_of(el: &Element) -> Option<&str> {
+    match &el.data {
+        ElementData::Image { blob_id, .. } | ElementData::Svg { blob_id, .. }
+            if !blob_id.is_empty() =>
+        {
+            Some(blob_id)
+        }
+        _ => None,
+    }
+}
+
 fn caller() -> app::Result<String> {
     match env::caller() {
         Caller::Account(account) | Caller::ApiKey { account, .. } => Ok(account),
