@@ -107,8 +107,8 @@
       "kind": "action",
       "params": [
         [
-          "part",
-          "AnalyzePart"
+          "analysis",
+          "string"
         ]
       ],
       "public": false,
@@ -246,16 +246,20 @@
       "allowAction": true,
       "allowSystem": false,
       "confirm": false,
-      "doc": "One part of a long meeting's analysis from line `part.seq`: notes on its chunks, and\non the last part the requests over every part's notes. Answers where the next part\nstarts. Only `aiAnalyzeRest` reaches it, for the analysis `analyzeWithAi` began.",
+      "doc": "The next part of long meeting analysis `analysis`: notes on its chunks, and on the\nlast part the requests over every part's notes. Answers whether a part is left. Only\nthe `aiAnalyzeRest` action `analyzeWithAi` started (`action`) reaches it.",
       "kind": "call",
       "params": [
         [
-          "part",
-          "AnalyzePart"
+          "analysis",
+          "string"
+        ],
+        [
+          "action",
+          "string"
         ]
       ],
       "public": false,
-      "returns": "option<u32>"
+      "returns": "bool"
     },
     "analyzeWithAi": {
       "allowSystem": false,
@@ -1568,6 +1572,7 @@
       "aiActions": "unorderedMap",
       "aiLanded": "set",
       "aiRequests": "unorderedMap",
+      "analysisRuns": "unorderedMap",
       "audioOwner": "unorderedMap",
       "audioParts": "unorderedMap",
       "byTime": "set",
@@ -1600,6 +1605,7 @@
       "aiActions": [],
       "aiLanded": [],
       "aiRequests": [],
+      "analysisRuns": [],
       "audioOwner": [],
       "audioParts": [],
       "byTime": [],
@@ -1712,27 +1718,6 @@
         [
           "sentAt",
           "u64"
-        ]
-      ],
-      "kind": "record"
-    },
-    "AnalyzePart": {
-      "fields": [
-        [
-          "meetingId",
-          "string"
-        ],
-        [
-          "model",
-          "string"
-        ],
-        [
-          "analysis",
-          "string"
-        ],
-        [
-          "seq",
-          "u32"
         ]
       ],
       "kind": "record"

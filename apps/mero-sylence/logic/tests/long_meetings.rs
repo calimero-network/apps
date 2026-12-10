@@ -303,9 +303,66 @@ fn only_the_analysis_a_member_began_goes_on() {
     let _ai = common::FakeInference::install(&mut t);
     let id = start(&mut t, "Offsite");
     fill_long_lines(&mut t, &id, 800);
-    let part =
-        json!({ "part": { "meetingId": id, "model": MODEL, "analysis": "made-up", "seq": 300 } });
-    let started = t.as_("bob").action("aiAnalyzeRest", part);
-    let failure = format!("{:?}", started.expect_err("no such analysis"));
-    assert!(failure.contains("no such analysis"), "{failure}");
+    let started = t
+        .as_("bob")
+        .action("aiAnalyzeRest", json!({ "analysis": "made-up" }));
+    let failure = format!("{:?}", started.expect_err("not analyzeWithAi's run"));
+    assert!(failure.contains("only the run analyzeWithAi"), "{failure}");
+}
+
+/// The analysis a long meeting's chunked requests belong to, read from the stored jobs.
+fn live_analysis(t: &TestApp) -> String {
+    common::stored_values(t)
+        .iter()
+        .find_map(|v| {
+            let s = String::from_utf8_lossy(v);
+            let (_, rest) = s.split_once("\"chunked\":\"")?;
+            let (id, _) = rest.split_once('"')?;
+            id.strip_suffix('/').map(str::to_owned)
+        })
+        .expect("an analysis under way")
+}
+
+/// Analyzes an 800-line meeting, `forge` run once the first part is read and once the
+/// analysis is done; the requests sent.
+fn analyze_long(forge: impl Fn(&mut TestApp, &str)) -> usize {
+    let mut t = app();
+    let ai = common::FakeInference::install(&mut t);
+    let id = start(&mut t, "Offsite");
+    fill_long_lines(&mut t, &id, 800);
+    call(
+        &mut t,
+        "bob",
+        "analyzeWithAi",
+        json!({ "meetingId": id, "model": MODEL }),
+    );
+    let analysis = live_analysis(&t);
+    forge(&mut t, &analysis);
+    for _ in 0..20 {
+        sent(t.run_started_actions());
+        if ai.queued() == 0 {
+            break;
+        }
+        sent(ai.land(&mut t, notes_model));
+    }
+    assert!(common::ai_failures(&t, "bob").is_empty());
+    let meeting = view(&mut t, "bob", "getMeeting", json!({ "meetingId": id }));
+    assert_eq!(meeting["summary"], "A review.");
+    forge(&mut t, &analysis);
+    ai.requests().len()
+}
+
+#[test]
+fn only_the_run_analyze_with_ai_started_reads_the_rest_of_a_meeting() {
+    let clean = analyze_long(|_, _| {});
+    // The recorder starting the rest himself is refused and nothing is sent, while the
+    // analysis is under way and once it is done.
+    let forged = analyze_long(|t, analysis| {
+        let started = t
+            .as_("bob")
+            .action("aiAnalyzeRest", json!({ "analysis": analysis }));
+        let failure = format!("{:?}", started.expect_err("not analyzeWithAi's run"));
+        assert!(failure.contains("only the run analyzeWithAi"), "{failure}");
+    });
+    assert_eq!(forged, clean);
 }

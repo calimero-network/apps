@@ -961,21 +961,25 @@ pub struct Chunked {
     pub actions: Vec<String>,
 }
 
-/// Where a long meeting's analysis goes on (`aiAnalyzeRest`, `analyzePart`): its chunked
-/// requests are `<analysis>/` (the summary) and `<analysis>/<speaker key>`.
-#[derive(Clone, Debug, Serialize, Deserialize, AbiType)]
-#[serde(rename_all = "camelCase")]
-pub struct AnalyzePart {
-    pub meeting_id: String,
-    pub model: String,
-    pub analysis: String,
-    /// The line the part starts at.
-    pub seq: u32,
+/// A long meeting's analysis read in parts: its chunked requests are `<analysis>/` (the
+/// summary) and `<analysis>/<speaker key>`.
+struct AnalyzePart {
+    meeting_id: String,
+    model: String,
+    analysis: String,
 }
 
+/// `aiAnalyzeRest`'s arguments.
+#[derive(Serialize)]
+struct RestArg<'a> {
+    analysis: &'a str,
+}
+
+/// `analyzePart`'s arguments: the analysis, and the key of the action reading it.
 #[derive(Serialize)]
 struct PartArg<'a> {
-    part: &'a AnalyzePart,
+    analysis: &'a str,
+    action: &'a str,
 }
 
 /// An action's arguments by parameter name: `aiPerson(job)`, `aiSummary(job)`.
@@ -1676,6 +1680,9 @@ pub struct Sylence {
     pieces: UnorderedMap<(String, u32), PieceRow>,
     /// The piece each `aiTranscribe` action sends, by action id, until it is done or failed.
     piece_actions: UnorderedMap<String, (String, u32)>,
+    /// Long meetings' analyses read in parts, by id: the `aiAnalyzeRest` action reading
+    /// them and the line the next part starts at, until the last part is read.
+    analysis_runs: UnorderedMap<String, (String, u32)>,
     /// The Cloud AI requests each account started in the current 30-day window.
     cloud_ai_spent: UnorderedMap<String, CloudAiSpent>,
     /// Requests read in chunks, by id, until the request over every chunk's notes is sent.
@@ -2838,11 +2845,12 @@ impl Sylence {
                 meeting_id,
                 model,
                 analysis: random_id(),
-                seq,
             };
             let read = segments.len();
             let requests = self.analyze_part_of(&row, &part, read, (people, turns), true, false)?;
-            let _ = env::start_action("aiAnalyzeRest", &PartArg { part: &part })?;
+            let analysis = &part.analysis;
+            let action = env::start_action("aiAnalyzeRest", &RestArg { analysis })?;
+            let _ = self.analysis_runs.insert(analysis, &(action, seq))?;
             return Ok(requests);
         }
         // One request per person (at most `MAX_PEOPLE`) and one for the summary, chunks free.
@@ -2924,29 +2932,53 @@ impl Sylence {
     /// Reads the rest of a meeting too long for one run, one part a call (`analyzePart`),
     /// until every request over its notes is sent.
     #[app::action]
-    pub fn ai_analyze_rest(ctx: &mut ActionCtx, part: AnalyzePart) -> app::Result<()> {
-        let mut part = part;
-        while let Some(seq) = ctx.call::<Option<u32>, _>("analyzePart", &PartArg { part: &part })? {
-            part.seq = seq;
-        }
+    pub fn ai_analyze_rest(ctx: &mut ActionCtx, analysis: String) -> app::Result<()> {
+        let action = ctx.key();
+        let part = PartArg {
+            analysis: &analysis,
+            action: &action,
+        };
+        while ctx.call::<bool, _>("analyzePart", &part)? {}
         Ok(())
     }
 
-    /// One part of a long meeting's analysis from line `part.seq`: notes on its chunks, and
-    /// on the last part the requests over every part's notes. Answers where the next part
-    /// starts. Only `aiAnalyzeRest` reaches it, for the analysis `analyzeWithAi` began.
+    /// The next part of long meeting analysis `analysis`: notes on its chunks, and on the
+    /// last part the requests over every part's notes. Answers whether a part is left. Only
+    /// the `aiAnalyzeRest` action `analyzeWithAi` started (`action`) reaches it.
     #[app::allow(action)]
-    pub fn analyze_part(&mut self, part: AnalyzePart) -> app::Result<Option<u32>> {
+    pub fn analyze_part(&mut self, analysis: String, action: String) -> app::Result<bool> {
+        let seq = match self.analysis_runs.get(&analysis)? {
+            Some((started, seq)) if started == action => seq,
+            _ => {
+                return Err(forbidden(
+                    "only the run analyzeWithAi started reads the rest of a meeting",
+                ))
+            }
+        };
+        let summary = self
+            .chunked
+            .get(&format!("{analysis}/"))?
+            .ok_or_else(|| not_found("no such analysis"))?;
+        let part = AnalyzePart {
+            meeting_id: summary.request.meeting_id,
+            model: summary.request.model,
+            analysis,
+        };
         let row = self.editors(&part.meeting_id)?;
         let (segments, next) = self.lines_within(
             &part.meeting_id,
-            part.seq..u32::MAX,
+            seq..u32::MAX,
             (LINES_FUEL, ANALYZE_FUEL),
             ANALYZE_RUN_BYTES,
         )?;
         let lines = people_and_turns(&row, &segments);
         self.analyze_part_of(&row, &part, segments.len(), lines, false, next.is_none())?;
-        Ok(next)
+        if let Some(seq) = next {
+            let _ = self.analysis_runs.insert(&part.analysis, &(action, seq))?;
+        } else {
+            let _ = self.analysis_runs.remove(&part.analysis)?;
+        }
+        Ok(next.is_some())
     }
 
     /// One person's request to the model, handed to Cloud AI; its answer goes
