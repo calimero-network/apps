@@ -171,11 +171,12 @@ that id as a string. Anyone who reaches the document reads the bytes back
 through the `blob` view, which answers a byte stream.
 
 **Retention.** A layer keeps its last 20 earlier states (content and mask files)
-in `history`; an older one is released, as is every file of a deleted layer, and
-`clearLayers` releases all. A file is released only when no layer or retained
-state names it. Files uploaded and never attached are released after an hour.
-Billing counts a file until it is released, so this bounds storage. The editor's
-undo stack is capped at the same 20.
+in `history`; an older one, every file of a deleted layer, and every file after
+`clearLayers` become release candidates. A candidate is dropped once it has been
+unnamed for 24 hours, and naming or re-uploading it first clears the mark. So do
+files uploaded and never attached. Billing counts a file until it is dropped, so
+this bounds storage. A layer call that names a file the document does not hold
+is refused with `Invalid`.
 
 Removed: the merobox workflows (`logic/workflows/`, now `scenarios/`), the
 `TestHost` unit tests (ported into `tests/harness.rs`), `res/state-schema.json`,

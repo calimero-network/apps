@@ -49,10 +49,8 @@ const MAX_DEPTH: usize = 64;
 pub const KEEP_STATES: usize = 20;
 /// Files one call examines for release; bounds its reads on a long-lived document.
 const SWEEP_BATCH: u32 = 100;
-/// Files `clearLayers` releases per call; bounds its writes (a run allows 10,000).
-const CLEAR_BATCH: u64 = 500;
-/// How long an upload may stay unreferenced before a sweep can release it.
-const FRESH_MS: u64 = 3_600_000;
+/// How long a file must stay unnamed before a sweep drops it.
+const RELEASE_GRACE_MS: u64 = 86_400_000; // 24 hours
 
 pub const ROLE_ADMIN: &str = "admin";
 pub const ROLE_EDITOR: &str = "editor";
@@ -249,12 +247,12 @@ pub struct PixArt {
     cursors: UnorderedMap<String, CursorState>,
     /// The PNGs `uploadBlob` kept, by file id: holding the ref keeps the file.
     /// Layers name them by id (`blobId`, `maskBlobId`); a file nothing names
-    /// is removed (`retire`, `sweep`).
+    /// is removed after `RELEASE_GRACE_MS` (`retire`, `sweep`).
     files: UnorderedMap<String, BlobRef>,
     /// Per layer, the content and mask files it showed before, oldest first.
     history: UnorderedMap<String, Vec<String>>,
-    /// Upload time of each file kept since retention began, by file id.
-    uploaded: UnorderedMap<String, u64>,
+    /// Files nothing named when last checked, by id, with the time first seen so.
+    candidates: UnorderedMap<String, u64>,
     /// Where the next sweep of `files` resumes; empty = the start.
     sweep_from: Cell<String>,
 }
@@ -312,14 +310,6 @@ fn invalid(message: impl Into<String>) -> AppError {
 
 fn emit(event: Event) -> app::Result<()> {
     env::emit(event, Audience::All)
-}
-
-fn check_blob(id: &str) -> app::Result<()> {
-    if id.is_empty() || is_blob_id(id) {
-        Ok(())
-    } else {
-        Err(invalid("a blob id is the 64-hex id `uploadBlob` answered"))
-    }
 }
 
 /// An account a grant or transfer may name: someone the app's org holds
@@ -419,15 +409,46 @@ impl PixArt {
         Ok(used)
     }
 
-    /// Forget the files among `ids` that nothing names any more.
+    /// Accept a blob id a layer is about to name: empty, or a file the document
+    /// holds. Naming a file ends its release grace.
+    fn hold(&mut self, id: &str) -> app::Result<()> {
+        if id.is_empty() {
+            return Ok(());
+        }
+        if !is_blob_id(id) {
+            return Err(invalid("a blob id is the 64-hex id `uploadBlob` answered"));
+        }
+        if !self.files.contains(&id.to_owned())? {
+            return Err(invalid("the document holds no such file; upload it again"));
+        }
+        let _ = self.candidates.remove(&id.to_owned())?;
+        Ok(())
+    }
+
+    /// Of the files among `ids`, drop those nothing named for `RELEASE_GRACE_MS`,
+    /// start the clock on newly unnamed ones, and clear it on named ones.
     fn release(&mut self, ids: Vec<String>) -> app::Result<()> {
         if ids.is_empty() {
             return Ok(());
         }
         let used = self.in_use()?;
-        for id in ids.into_iter().filter(|i| !used.contains(i)) {
-            let _ = self.files.remove(&id)?;
-            let _ = self.uploaded.remove(&id)?;
+        let now = env::time_now();
+        for id in ids {
+            if used.contains(&id) {
+                let _ = self.candidates.remove(&id)?;
+                continue;
+            }
+            match self.candidates.get(&id)? {
+                Some(at) if now.saturating_sub(at) >= RELEASE_GRACE_MS => {
+                    let _ = self.files.remove(&id)?;
+                    let _ = self.candidates.remove(&id)?;
+                }
+                Some(_) => {}
+                None if self.files.contains(&id)? => {
+                    let _ = self.candidates.insert(&id, &now)?;
+                }
+                None => {}
+            }
         }
         Ok(())
     }
@@ -445,7 +466,7 @@ impl PixArt {
         self.sweep()
     }
 
-    /// Release up to `SWEEP_BATCH` unreferenced files that are not fresh uploads.
+    /// Check up to `SWEEP_BATCH` files for release.
     fn sweep(&mut self) -> app::Result<()> {
         let from = self.sweep_from.get()?.unwrap_or_default();
         let mut opts = FindOpts::default().limit(SWEEP_BATCH);
@@ -454,15 +475,7 @@ impl PixArt {
         }
         let page = self.files.page(opts)?;
         self.sweep_from.set(&page.next.unwrap_or_default())?;
-        let now = env::time_now();
-        let mut stale = Vec::new();
-        for (id, _) in page.items {
-            match self.uploaded.get(&id)? {
-                Some(at) if now.saturating_sub(at) < FRESH_MS => {}
-                _ => stale.push(id),
-            }
-        }
-        self.release(stale)
+        self.release(page.items.into_iter().map(|(id, _)| id).collect())
     }
 
     /// True when `candidate` sits anywhere under `ancestor`.
@@ -691,9 +704,9 @@ impl PixArt {
     /// caller, whatever the argument says. Answers the id.
     pub fn add_layer(&mut self, layer: Layer) -> app::Result<String> {
         let me = self.require_editor()?;
-        check_blob(&layer.blob_id)?;
+        self.hold(&layer.blob_id)?;
         if let Some(mask) = &layer.mask_blob_id {
-            check_blob(mask)?;
+            self.hold(mask)?;
         }
         if layer.id.is_empty() {
             return Err(invalid("a layer needs an id"));
@@ -870,7 +883,7 @@ impl PixArt {
         updated_at: u64,
     ) -> app::Result<()> {
         let _ = self.require_editor()?;
-        check_blob(&blob_id)?;
+        self.hold(&blob_id)?;
         let mut old = None;
         let changed = self.patch(&id, |l| {
             old = Some(std::mem::replace(&mut l.blob_id, blob_id.clone()));
@@ -896,7 +909,7 @@ impl PixArt {
     ) -> app::Result<()> {
         let _ = self.require_editor()?;
         if let Some(mask) = &mask_blob_id {
-            check_blob(mask)?;
+            self.hold(mask)?;
         }
         let mut old = None;
         let changed = self.patch(&id, |l| {
@@ -1044,7 +1057,7 @@ impl PixArt {
         }
         let id = file.id();
         let _old = self.files.insert(&id, &file)?;
-        let _old = self.uploaded.insert(&id, &env::time_now())?;
+        let _ = self.candidates.remove(&id)?;
         Ok(id)
     }
 
@@ -1162,8 +1175,7 @@ impl PixArt {
         let _ = self.require_owner()?;
         let _ = self.layers.clear()?;
         let _ = self.history.clear()?;
-        let _ = self.files.clear_some(CLEAR_BATCH)?;
-        let _ = self.uploaded.clear_some(CLEAR_BATCH)?;
+        self.sweep()?;
         emit(Event::LayersReordered {})
     }
 

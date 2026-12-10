@@ -106,8 +106,7 @@
     },
     "createdBy": "x",
     "createdAt": 1,
-    "updatedAt": 1,
-    "blobId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    "updatedAt": 1
    }
   },
   "expect": {
@@ -194,7 +193,7 @@
   "method": "updateLayerContent",
   "args": {
    "id": "bg",
-   "blobId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+   "blobId": "",
    "width": 200,
    "height": 150,
    "updatedAt": "4"
@@ -238,7 +237,6 @@
      "createdBy": "@owner",
      "createdAt": 1,
      "updatedAt": 4,
-     "blobId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
      "skewX": 0,
      "skewY": 0,
      "flipH": false,
