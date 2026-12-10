@@ -92,9 +92,11 @@ describe("deleting a workspace from the picker", () => {
     const closed = vi.fn();
     render(<WorkspacePicker onOpen={() => {}} deleteAppId="a1" onDeleteClosed={closed} />);
     expect(await screen.findByTestId("delete-elsewhere")).toBeTruthy();
+    // The dialog's content renders a commit before showModal opens it.
+    const close = (await screen.findAllByRole("button", { name: "Close" })).at(-1)!;
     expect(screen.queryByRole("button", { name: "Delete workspace" })).toBeNull();
     expect(screen.getByTestId("delete-in-home")).toBeTruthy();
-    fireEvent.click(screen.getAllByRole("button", { name: "Close" }).at(-1)!);
+    fireEvent.click(close);
     expect(closed).toHaveBeenCalledTimes(1);
   });
 
