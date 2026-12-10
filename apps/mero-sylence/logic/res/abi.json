@@ -168,7 +168,7 @@
       ],
       "allowSystem": false,
       "confirm": false,
-      "doc": "Reads an answer from Private Inference and saves it as what its request\nwas for; a failed request or an answer that does not read is reported to\nwhoever asked (`AiFailed`). Private Inference forgets it after. Started\nby `aiAnswered`, so it runs as the workspace's Private Inference, which\nthe saving methods check.",
+      "doc": "Reads an answer from Private Inference and saves it as what its request\nwas for; a failed request or an answer that does not read is reported to\nwhoever asked (`AiFailed`). Private Inference forgets it after. Started by\n`aiAnswered` as the workspace's Private Inference, or by `trackAi` as whoever\nasked when the answer landed first; anyone else is refused (`mayReadAi`).",
       "kind": "action",
       "params": [
         [
@@ -685,6 +685,24 @@
       ],
       "public": false,
       "returns": "MeetingView"
+    },
+    "mayReadAi": {
+      "allowAction": true,
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Refuses all but the workspace's Private Inference and the account that asked\nfor Cloud AI request `requestId`. Only the app's own actions read it.",
+      "kind": "view",
+      "params": [
+        [
+          "requestId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
     },
     "meetingFolders": {
       "allowSystem": false,

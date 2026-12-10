@@ -2186,6 +2186,102 @@ fn only_analyze_starts_a_meetings_cloud_ai_request() {
     assert_eq!(ai.requests().len(), sent_before * 2);
 }
 
+#[test]
+fn a_member_cannot_read_or_drop_another_members_cloud_ai_answer() {
+    let mut t = app();
+    let ai = common::FakeInference::install(&mut t);
+    let id = start(&mut t, "bob", "Launch sync");
+    append(
+        &mut t,
+        "bob",
+        &id,
+        vec![seg(0, "you", "We launch on Friday")],
+    );
+    call(
+        &mut t,
+        "bob",
+        "analyzeWithAi",
+        json!({ "meetingId": id, "model": MODEL }),
+    );
+    sent(t.run_started_actions());
+    let landed = ai.answer_where(|_| true, model_answer);
+    assert_eq!(landed.len(), 2, "the summary and one person");
+
+    // cy names bob's answers before Private Inference tells Sylence they landed.
+    for (request_id, _) in &landed {
+        call(
+            &mut t,
+            "cy",
+            "aiRead",
+            json!({ "requestId": request_id, "request": { "method": "aiSummary",
+            "meetingId": id, "folderId": "", "model": MODEL, "by": "cy", "job": "{}",
+            "sentAt": "0" } }),
+        );
+    }
+    let ran = t.run_started_actions();
+    assert_eq!(ran.len(), landed.len());
+    for result in ran {
+        let failure = format!("{:?}", result.expect_err("not started by aiAnswered"));
+        assert!(failure.contains("only who asked"), "{failure}");
+    }
+    assert!(ai.forgotten().is_empty(), "nothing forgotten");
+    assert!(common::ai_failures(&t, "bob").is_empty());
+
+    // Bob's answers are still read and saved when they land.
+    for (request_id, callback) in landed {
+        t.deliver(
+            common::INFERENCE,
+            &callback,
+            json!({ "requestId": request_id }),
+        )
+        .expect("the callback");
+    }
+    let read = t.run_started_actions();
+    assert_eq!(read.len(), 2);
+    sent(read);
+    let meeting = view(&mut t, "bob", "getMeeting", json!({ "meetingId": id }));
+    assert_eq!(meeting["summary"], "The team agreed to launch on Friday.");
+    let insights = view(&mut t, "bob", "insights", json!({ "meetingId": id }));
+    assert_eq!(insights["updatedBy"], "bob");
+    assert_eq!(ai.forgotten().len(), 2);
+}
+
+#[test]
+fn a_whole_answer_that_lands_before_its_request_is_recorded_is_read() {
+    let mut t = app();
+    let ai = common::FakeInference::install(&mut t);
+    let id = start(&mut t, "bob", "Launch sync");
+    append(
+        &mut t,
+        "bob",
+        &id,
+        vec![seg(0, "you", "We launch on Friday")],
+    );
+    call(
+        &mut t,
+        "bob",
+        "analyzeWithAi",
+        json!({ "meetingId": id, "model": MODEL }),
+    );
+    let early = ai.next_id();
+    t.deliver(
+        common::INFERENCE,
+        "aiAnswered",
+        json!({ "requestId": early }),
+    )
+    .expect("the callback");
+    sent(t.run_started_actions());
+    // The person's request, sent first, is the one whose answer was told early.
+    assert_eq!(ai.answer_where(|_| true, model_answer).len(), 2);
+    let read = t.run_started_actions();
+    assert_eq!(read.len(), 1, "trackAi starts the read");
+    sent(read);
+    let insights = view(&mut t, "bob", "insights", json!({ "meetingId": id }));
+    assert_eq!(insights["updatedBy"], "bob");
+    assert_eq!(ai.forgotten(), [early]);
+    assert!(common::ai_failures(&t, "bob").is_empty());
+}
+
 /// "OggS" and a little more, as base64url: a piece's bytes.
 const PIECE: &str = "T2dnUwACAAAAAAAAAAA";
 

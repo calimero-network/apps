@@ -1043,6 +1043,13 @@ struct ReadArgs<'a> {
     request: &'a AiRequest,
 }
 
+/// `mayReadAi`'s arguments.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RequestArg<'a> {
+    request_id: &'a str,
+}
+
 /// `failAi`'s arguments.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -2989,6 +2996,15 @@ impl Sylence {
             .unwrap_or_default())
     }
 
+    /// Refuses all but the workspace's Private Inference and the account that asked
+    /// for Cloud AI request `requestId`. Only the app's own actions read it.
+    #[app::view]
+    #[app::allow(action)]
+    #[app::allow(app = "*")]
+    pub fn may_read_ai(&self, request_id: String) -> app::Result<()> {
+        self.reads_ai(&request_id)
+    }
+
     /// Records a request Private Inference took, with the job its answer is
     /// for, as the account that asked. Only the app's own actions reach it.
     /// `chunked` names the chunked request a request over notes finishes: it is
@@ -3065,12 +3081,18 @@ impl Sylence {
 
     /// Reads an answer from Private Inference and saves it as what its request
     /// was for; a failed request or an answer that does not read is reported to
-    /// whoever asked (`AiFailed`). Private Inference forgets it after. Started
-    /// by `aiAnswered`, so it runs as the workspace's Private Inference, which
-    /// the saving methods check.
+    /// whoever asked (`AiFailed`). Private Inference forgets it after. Started by
+    /// `aiAnswered` as the workspace's Private Inference, or by `trackAi` as whoever
+    /// asked when the answer landed first; anyone else is refused (`mayReadAi`).
     #[app::action]
     #[app::allow(app = "*")]
     pub fn ai_read(ctx: &mut ActionCtx, request_id: String, request: AiRequest) -> app::Result<()> {
+        ctx.view::<(), _>(
+            "mayReadAi",
+            &RequestArg {
+                request_id: &request_id,
+            },
+        )?;
         let client = endpoint()?;
         let outcome = match app::block_on(client.result(&request_id)) {
             Ok(c) if c.status == "pending" => return Ok(()),
@@ -3100,7 +3122,10 @@ impl Sylence {
     #[app::allow(action)]
     #[app::allow(app = "*")]
     pub fn fail_ai(&mut self, request_id: String, reason: String) -> app::Result<()> {
-        account_or_endpoint()?;
+        if self.asker(&request_id)?.is_none() {
+            return Ok(());
+        }
+        self.reads_ai(&request_id)?;
         let request = match self.ai_requests.remove(&request_id)? {
             Some(r) if r.method == NOTES_ACTION => {
                 let job: NotesJob = job_of(&r)?;
@@ -4934,9 +4959,9 @@ impl Sylence {
     }
 
     /// The Cloud AI request `request_id` of action `method`, taken out: what
-    /// its answer is for. The workspace's Private Inference only.
+    /// its answer is for. The workspace's Private Inference, or whoever asked.
     fn take_ai(&mut self, request_id: &str, method: &str) -> app::Result<AiRequest> {
-        from_endpoint()?;
+        self.reads_ai(request_id)?;
         let request = self
             .ai_requests
             .get(&request_id.to_owned())?
@@ -4944,6 +4969,29 @@ impl Sylence {
             .ok_or_else(|| not_found("no such Cloud AI request"))?;
         let _ = self.ai_requests.remove(&request_id.to_owned())?;
         Ok(request)
+    }
+
+    /// The account that asked for Cloud AI request `request_id`, or chunked request `request_id`.
+    fn asker(&self, request_id: &str) -> app::Result<Option<String>> {
+        let id = request_id.to_owned();
+        Ok(match self.ai_requests.get(&id)? {
+            Some(r) => Some(r.by),
+            None => self.chunked.get(&id)?.map(|c| c.request.by),
+        })
+    }
+
+    /// Refuses all but the workspace's Private Inference and the account that asked
+    /// for `request_id`: its own action reads an answer that landed before `trackAi`.
+    fn reads_ai(&self, request_id: &str) -> app::Result<()> {
+        if from_endpoint().is_ok() {
+            return Ok(());
+        }
+        match self.asker(request_id)? {
+            Some(by) if by == me()? => Ok(()),
+            _ => Err(forbidden(
+                "only who asked, or this workspace's Cloud AI, reads a Cloud AI answer",
+            )),
+        }
     }
 
     /// Marks piece `index` of the meeting's recording failed, with why.
