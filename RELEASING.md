@@ -155,8 +155,9 @@ like any other.
    (app-registry `docs/runbooks/staging-registry-wipe.md`). Keep `RELEASE_COMPONENTS_ON_PUSH`
    off during the wipe.
 2. Check each `release-version` is still production's newest: `python3 scripts/release-plan.py`
-   prints `released` for every app and an empty plan. A version published by the old pipeline
-   after this branch was cut shows as an error; record the new number.
+   prints `released` for every app and an empty plan. If the old pipeline published a newer
+   version after this branch was cut, the recorded one still reads as released: set it to
+   production's newest so the file says what production runs.
 3. Merge. The push run's plan is empty: nothing is published.
 4. The next release PR of one app proves the line: its run stages, tests and promotes one version,
    and `curl -s '<registry>/api/bundles/<package>/<version>'` on both registries returns the same
