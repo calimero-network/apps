@@ -651,3 +651,92 @@ fn methods_and_arguments_are_camel_case() {
         "NotAView"
     );
 }
+
+// ── Photos ───────────────────────────────────────────────────────────────────
+
+fn photo(id: &str, blob: &str) -> Value {
+    let mut o = cube(id);
+    o["data"] = json!({ "kind": "image", "blobId": blob, "naturalWidth": 4, "naturalHeight": 3 });
+    o
+}
+
+fn put(t: &mut TestApp, o: Value) {
+    call(t, "owner", "addObject", json!({ "object": o }));
+}
+
+#[test]
+fn deleting_the_only_photo_object_releases_its_file() {
+    let mut t = app();
+    let f = call_body(&mut t, "owner", b"photo one");
+    put(&mut t, photo("a", &f));
+    assert_eq!(t.blob_refs(&f), 1);
+    call(&mut t, "owner", "deleteObject", json!({ "id": "a" }));
+    assert_eq!(t.blob_refs(&f), 0);
+}
+
+#[test]
+fn a_photo_two_objects_share_is_released_with_the_last() {
+    let mut t = app();
+    let f = call_body(&mut t, "owner", b"photo two");
+    put(&mut t, photo("a", &f));
+    put(&mut t, photo("b", &f));
+    call(&mut t, "owner", "deleteObject", json!({ "id": "a" }));
+    assert_eq!(t.blob_refs(&f), 1);
+    call(&mut t, "owner", "deleteObject", json!({ "id": "b" }));
+    assert_eq!(t.blob_refs(&f), 0);
+}
+
+#[test]
+fn a_locked_photo_object_keeps_its_file_when_the_delete_is_refused() {
+    let mut t = app();
+    let f = call_body(&mut t, "owner", b"photo locked");
+    put(&mut t, photo("a", &f));
+    call(&mut t, "owner", "lockObject", json!({ "id": "a" }));
+    call(&mut t, "ada", "deleteObject", json!({ "id": "a" }));
+    assert_eq!(t.blob_refs(&f), 1);
+}
+
+#[test]
+fn clearing_the_scene_releases_every_photo_but_not_the_world_map_or_an_unused_upload() {
+    let mut t = app();
+    let (f, g, map, spare) = (
+        call_body(&mut t, "owner", b"p1"),
+        call_body(&mut t, "owner", b"p2"),
+        call_body(&mut t, "owner", b"map"),
+        call_body(&mut t, "owner", b"spare"),
+    );
+    call(&mut t, "owner", "setWorldMap", json!({ "blobId": map }));
+    put(&mut t, photo("a", &f));
+    put(&mut t, photo("b", &f));
+    put(&mut t, photo("c", &g));
+    call(&mut t, "owner", "clearObjects", json!({}));
+    assert_eq!((t.blob_refs(&f), t.blob_refs(&g)), (0, 0));
+    assert_eq!((t.blob_refs(&map), t.blob_refs(&spare)), (1, 1));
+}
+
+#[test]
+fn replacing_a_photo_object_releases_the_old_file_only_when_unused() {
+    let mut t = app();
+    let (f, g) = (
+        call_body(&mut t, "owner", b"old"),
+        call_body(&mut t, "owner", b"new"),
+    );
+    put(&mut t, photo("a", &f));
+    put(&mut t, photo("b", &f));
+    put(&mut t, photo("a", &g));
+    assert_eq!((t.blob_refs(&f), t.blob_refs(&g)), (1, 1));
+    put(&mut t, photo("a", &g));
+    assert_eq!(t.blob_refs(&g), 1);
+    put(&mut t, cube("b"));
+    assert_eq!(t.blob_refs(&f), 0);
+}
+
+#[test]
+fn a_file_the_scan_names_survives_a_photo_delete() {
+    let mut t = app();
+    let f = call_body(&mut t, "owner", b"shared bytes");
+    call(&mut t, "owner", "setRoomScan", scan(&f));
+    put(&mut t, photo("a", &f));
+    call(&mut t, "owner", "deleteObject", json!({ "id": "a" }));
+    assert_eq!(t.blob_refs(&f), 1);
+}

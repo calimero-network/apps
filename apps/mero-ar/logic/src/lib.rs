@@ -626,12 +626,13 @@ impl MeroAR {
     /// Emits `RoomScanUpdated` with id `"0"`.
     pub fn clear_room_scan(&mut self) -> app::Result<()> {
         self.require_admin()?;
-        if let Some(old) = self.room_scan.get()? {
+        let previous = self.room_scan.get()?;
+        self.room_scan.clear()?;
+        if let Some(old) = previous {
             for id in std::iter::once(old.json_blob).chain(old.usdz_blob) {
                 self.drop_file(&id)?;
             }
         }
-        self.room_scan.clear()?;
         env::emit(Event::RoomScanUpdated { id: "0".to_owned() }, Audience::All)?;
         Ok(())
     }
@@ -698,7 +699,10 @@ impl MeroAR {
         // A client cannot pre-lock an object for someone else on the way in.
         object.locked_by = None;
         object.version = self.bump_version()?;
-        let _ = self.objects.insert(&id, &object)?;
+        let replaced = self.objects.insert(&id, &object)?;
+        if let Some(old) = replaced.as_ref().and_then(photo_of) {
+            self.drop_file(old)?;
+        }
         env::emit(Event::ObjectAdded { id: id.clone() }, Audience::All)?;
         Ok(id)
     }
@@ -786,12 +790,16 @@ impl MeroAR {
     /// has locked is the most destructive way to ignore it. Emits `ObjectDeleted`.
     pub fn delete_object(&mut self, id: String) -> app::Result<()> {
         let editor = self.require_editor()?;
-        if let Some(obj) = self.objects.get(&id)? {
+        let removed = self.objects.get(&id)?;
+        if let Some(obj) = &removed {
             if !pure::can_edit(obj.locked_by.as_deref(), &editor) {
                 return Ok(());
             }
         }
         let _ = self.objects.remove(&id)?;
+        if let Some(old) = removed.as_ref().and_then(photo_of) {
+            self.drop_file(old)?;
+        }
         env::emit(Event::ObjectDeleted { id }, Audience::All)?;
         Ok(())
     }
@@ -799,8 +807,12 @@ impl MeroAR {
     /// Clear the whole scene. Admin only. Emits `ObjectDeleted` for each object.
     pub fn clear_objects(&mut self) -> app::Result<()> {
         self.require_admin()?;
-        let ids: Vec<String> = all(&self.objects)?.into_iter().map(|(k, _)| k).collect();
+        let held = all(&self.objects)?;
         let _ = self.objects.clear()?;
+        for photo in held.iter().filter_map(|(_, o)| photo_of(o)) {
+            self.drop_file(photo)?;
+        }
+        let ids: Vec<String> = held.into_iter().map(|(k, _)| k).collect();
         for id in ids {
             env::emit(Event::ObjectDeleted { id }, Audience::All)?;
         }
@@ -926,10 +938,22 @@ impl MeroAR {
 
     /// Gate a scene mutation. Viewers can look around and be present, but not
     /// place, move, or delete anything.
-    /// Lets go of file `id` unless the world map still names it.
+    /// Lets go of file `id` unless the world map, the scan or a photo object still names it.
     fn drop_file(&mut self, id: &str) -> app::Result<()> {
         if id.is_empty() || self.world_map_blob.get()?.as_deref() == Some(id) {
             return Ok(());
+        }
+        let in_scan = self
+            .room_scan
+            .get()?
+            .is_some_and(|s| s.json_blob == id || s.usdz_blob.as_deref() == Some(id));
+        if in_scan {
+            return Ok(());
+        }
+        for entry in self.objects.iter() {
+            if photo_of(&entry?.1) == Some(id) {
+                return Ok(());
+            }
         }
         let _was = self.files.remove(&id.to_owned())?;
         Ok(())
@@ -1028,6 +1052,14 @@ pub enum Event {
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 /// Who is calling, as an account. Never trust a client-supplied id.
+/// The file an image object names, if any.
+fn photo_of(o: &SceneObject) -> Option<&str> {
+    match &o.data {
+        ObjectData::Image { blob_id, .. } if !blob_id.is_empty() => Some(blob_id),
+        _ => None,
+    }
+}
+
 fn caller() -> app::Result<String> {
     match env::caller() {
         Caller::Account(account) | Caller::ApiKey { account, .. } => Ok(account),
