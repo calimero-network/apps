@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { NotFound } from "@calimero-network/mero-js";
+import { NotFound, newIdempotencyKey } from "@calimero-network/mero-js";
 import type { AppEvent, Audio } from "./generated/client";
 import { sylenceClient, type MeroSylenceClient } from "./sylenceApi";
 import { useSignedIn } from "./sessionContext";
 import { visibleInterval } from "./lib/visibleInterval";
 import { describeError, meetingOf, record, track } from "./lib/devlog";
+import { withRetry } from "./lib/retry";
 
 /** Re-read on a timer too: a dropped stream must not leave the workspace stale. */
 const POLL_MS = 30_000;
@@ -123,7 +124,7 @@ export interface WorkspaceBlobs {
 }
 
 interface BlobClient {
-  callWithBody(app: string, method: string, args: unknown, data: Uint8Array): Promise<unknown>;
+  callWithBody(app: string, method: string, args: unknown, data: Uint8Array, options?: { idempotencyKey?: string }): Promise<unknown>;
   viewStream(app: string, method: string, args: unknown): AsyncGenerator<Uint8Array, unknown>;
 }
 
@@ -150,10 +151,13 @@ export function workspaceBlobs(
       try {
         for (let index = 0; index < parts.length; index++) {
           const part = parts[index]!;
-          await track("upload", "audioPart", meetingId, () => c.callWithBody(appId, "audioPart", { meetingId, index }, part), {
-            index,
-            bytes: part.byteLength,
-          });
+          const key = newIdempotencyKey();
+          await withRetry(() =>
+            track("upload", "audioPart", meetingId, () => c.callWithBody(appId, "audioPart", { meetingId, index }, part, { idempotencyKey: key }), {
+              index,
+              bytes: part.byteLength,
+            }),
+          );
         }
       } finally {
         after();
@@ -166,7 +170,7 @@ export function workspaceBlobs(
       const started = now();
       let got = 0;
       try {
-        const out = await readAll(meetingId, (n) => (got = n));
+        const out = await withRetry(() => readAll(meetingId, (n) => (got = n)));
         record({ kind: "stream", name: "audio", meeting: meetingId, ok: true, ms: Math.round(now() - started), detail: { bytes: got } });
         return out;
       } catch (e) {
@@ -205,8 +209,11 @@ export type Workspace = ReturnType<typeof useWorkspace>;
 
 type Transport = Parameters<typeof sylenceClient>[0];
 
-/** `client` with `onLost` run when the node refuses a call because the app is not there for this account any more. */
-function admitted(client: Transport, onLost: () => void): Transport {
+/**
+ * `client` with transient failures retried, and `onLost` run when the node
+ * refuses a call because the app is not there for this account any more.
+ */
+export function admitted(client: Transport, onLost: () => void): Transport {
   const check = (e: unknown): never => {
     if (e instanceof NotFound && typeof (e as { appCode?: unknown }).appCode !== "string") onLost();
     throw e;
@@ -215,8 +222,13 @@ function admitted(client: Transport, onLost: () => void): Transport {
     ...client,
     apps: {
       // Every call and view goes in the developer logs: method, call id, time, how it went.
-      call: (args, options) => track("call", args.method, meetingOf(args.args), () => client.apps.call(args, options)).catch(check),
-      view: (args, options) => track("view", args.method, meetingOf(args.args), () => client.apps.view(args, options)).catch(check),
+      call: (args, options) => {
+        // One key for every try: the node runs the call once, however often it arrives.
+        const keyed = { ...args, idempotencyKey: args.idempotencyKey ?? newIdempotencyKey() };
+        return withRetry(() => track("call", args.method, meetingOf(args.args), () => client.apps.call(keyed, options)), options?.signal).catch(check);
+      },
+      view: (args, options) =>
+        withRetry(() => track("view", args.method, meetingOf(args.args), () => client.apps.view(args, options)), options?.signal).catch(check),
     },
     events: client.events?.bind(client),
   };
