@@ -1738,10 +1738,11 @@ fn notes_model(request: &Value) -> common::Answer {
 /// Hands every request on to Cloud AI and lands its answers until none is left.
 fn settle(t: &mut TestApp, ai: &common::FakeInference, model: fn(&Value) -> common::Answer) {
     for _ in 0..10 {
-        sent(t.run_started_actions());
-        if ai.queued() == 0 {
+        let ran = t.run_started_actions();
+        if ran.is_empty() && ai.queued() == 0 {
             return;
         }
+        sent(ran);
         sent(ai.land(t, model));
     }
     panic!("Cloud AI still has requests");
@@ -1948,6 +1949,60 @@ fn the_answer_over_the_notes_is_read_when_it_lands_before_its_request_is_recorde
     );
     let actions = view(&mut t, "bob", "listActions", json!({ "meetingId": id }));
     assert_eq!(actions[0]["createdBy"], "bob", "made for whoever asked");
+}
+
+/// How many requests a long meeting's first run sends: the same for the same meeting.
+fn long_meeting_first_requests() -> usize {
+    let mut t = app();
+    let ai = common::FakeInference::install(&mut t);
+    let id = start(&mut t, "bob", "Quarterly planning");
+    long_meeting(&mut t, &id, 120);
+    call(
+        &mut t,
+        "bob",
+        "analyzeWithAi",
+        json!({ "meetingId": id, "model": MODEL }),
+    );
+    sent(t.run_started_actions());
+    ai.requests().len()
+}
+
+#[test]
+fn notes_that_all_land_before_they_are_recorded_still_finish_the_request() {
+    let n = long_meeting_first_requests();
+    let mut t = app();
+    let ai = common::FakeInference::install(&mut t);
+    let id = start(&mut t, "bob", "Quarterly planning");
+    long_meeting(&mut t, &id, 120);
+    call(
+        &mut t,
+        "bob",
+        "analyzeWithAi",
+        json!({ "meetingId": id, "model": MODEL }),
+    );
+    // Every chunk's answer is told before its action records it: trackAi reads each as bob.
+    for k in 1..=n {
+        t.deliver(
+            common::INFERENCE,
+            "aiAnswered",
+            json!({ "requestId": format!("req-{k}") }),
+        )
+        .expect("the callback");
+    }
+    sent(t.run_started_actions());
+    assert_eq!(ai.answer_where(|_| true, notes_model).len(), n);
+    settle(&mut t, &ai, notes_model);
+
+    assert!(common::ai_failures(&t, "bob").is_empty());
+    let meeting = view(&mut t, "bob", "getMeeting", json!({ "meetingId": id }));
+    assert_eq!(meeting["summary"], "Priya takes the contract.");
+    let insights = view(&mut t, "bob", "insights", json!({ "meetingId": id }));
+    assert_eq!(
+        insights["people"].as_array().map(Vec::len),
+        Some(2),
+        "{insights}"
+    );
+    assert!(!common::stored_has(&t, "req-"), "no answer left waiting");
 }
 
 #[test]

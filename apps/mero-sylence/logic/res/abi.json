@@ -137,7 +137,7 @@
       ],
       "allowSystem": false,
       "confirm": false,
-      "doc": "One person's request to the model, handed to Cloud AI; its answer goes\nto `saveAiPerson` when it lands (`aiAnswered`). Over a chunked request's notes,\n`saveAiNotes` starts it as the workspace's Private Inference.",
+      "doc": "One person's request to the model, handed to Cloud AI; its answer goes\nto `saveAiPerson` when it lands (`aiAnswered`). Over a chunked request's notes,\n`saveAiNotes` starts it as the workspace's Private Inference, or as whoever asked.",
       "kind": "action",
       "params": [
         [
@@ -203,7 +203,7 @@
       ],
       "allowSystem": false,
       "confirm": false,
-      "doc": "The meeting's request to the model, handed to Cloud AI; its answer goes\nto `saveAiSummary` when it lands (`aiAnswered`). Over a chunked request's notes,\n`saveAiNotes` starts it as the workspace's Private Inference.",
+      "doc": "The meeting's request to the model, handed to Cloud AI; its answer goes\nto `saveAiSummary` when it lands (`aiAnswered`). Over a chunked request's notes,\n`saveAiNotes` starts it as the workspace's Private Inference, or as whoever asked.",
       "kind": "action",
       "params": [
         [
@@ -1418,7 +1418,7 @@
       ],
       "allowSystem": false,
       "confirm": false,
-      "doc": "Records a request Private Inference took, with the job its answer is\nfor, as the account that asked. Only the app's own actions reach it.\n`chunked` names the chunked request a request over notes finishes: it is\nsent by an action of the workspace's Private Inference, for whoever asked.",
+      "doc": "Records a request Private Inference took, with the job its answer is\nfor, as the account that asked. Only the app's own actions reach it.\n`chunked` names the chunked request a request over notes finishes: it is\nsent by the action `saveAiNotes` started, as Private Inference or whoever asked.",
       "kind": "call",
       "params": [
         [

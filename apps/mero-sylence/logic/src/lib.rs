@@ -2850,7 +2850,7 @@ impl Sylence {
 
     /// One person's request to the model, handed to Cloud AI; its answer goes
     /// to `saveAiPerson` when it lands (`aiAnswered`). Over a chunked request's notes,
-    /// `saveAiNotes` starts it as the workspace's Private Inference.
+    /// `saveAiNotes` starts it as the workspace's Private Inference, or as whoever asked.
     #[app::action]
     #[app::allow(app = "*")]
     pub fn ai_person(ctx: &mut ActionCtx, job: PersonJob) -> app::Result<()> {
@@ -2884,7 +2884,7 @@ impl Sylence {
 
     /// The meeting's request to the model, handed to Cloud AI; its answer goes
     /// to `saveAiSummary` when it lands (`aiAnswered`). Over a chunked request's notes,
-    /// `saveAiNotes` starts it as the workspace's Private Inference.
+    /// `saveAiNotes` starts it as the workspace's Private Inference, or as whoever asked.
     #[app::action]
     #[app::allow(app = "*")]
     pub fn ai_summary(ctx: &mut ActionCtx, job: SummaryJob) -> app::Result<()> {
@@ -3022,7 +3022,7 @@ impl Sylence {
     /// Records a request Private Inference took, with the job its answer is
     /// for, as the account that asked. Only the app's own actions reach it.
     /// `chunked` names the chunked request a request over notes finishes: it is
-    /// sent by an action of the workspace's Private Inference, for whoever asked.
+    /// sent by the action `saveAiNotes` started, as Private Inference or whoever asked.
     #[app::allow(action)]
     #[app::allow(app = "*")]
     #[allow(clippy::too_many_arguments)]
@@ -3039,12 +3039,19 @@ impl Sylence {
         let by = if chunked.is_empty() {
             me()?
         } else {
-            from_endpoint()?;
-            self.chunked
-                .remove(&chunked)?
+            let by = self
+                .chunked
+                .get(&chunked)?
                 .ok_or_else(|| not_found("no such Cloud AI request"))?
                 .request
-                .by
+                .by;
+            if from_endpoint().is_err() && me()? != by {
+                return Err(forbidden(
+                    "only who asked, or this workspace's Cloud AI, records it",
+                ));
+            }
+            let _ = self.chunked.remove(&chunked)?;
+            by
         };
         let request = AiRequest {
             method,
