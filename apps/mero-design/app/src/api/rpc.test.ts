@@ -16,6 +16,11 @@ import {
   readElements,
   uploadBlob,
 } from "./rpc";
+const setCachedBlob = vi.fn();
+vi.mock("../utils/blobCache", () => ({
+  getCachedBlob: async () => null,
+  setCachedBlob: (...a: unknown[]) => setCachedBlob(...a),
+}));
 import { withRoutes } from "@calimero-apps/connect/testing";
 
 // The fake holds wrapper-named mocks (`view`, `listApps`, ...); `withRoutes` routes the client's methods to them.
@@ -172,6 +177,17 @@ describe("blobs", () => {
     expect(await uploadBlob(new Uint8Array([1, 2, 3]), "board-1")).toEqual({ blobId: "ab".repeat(32) });
     expect(callWithBody).toHaveBeenCalledWith("board-1", "uploadBlob", {}, new Uint8Array([1, 2, 3]));
     await expect(uploadBlob(new Uint8Array(), "")).rejects.toThrow(/board's id/);
+  });
+
+  it("keeps an uploaded file in the local blob cache so undo can put it again", async () => {
+    const callWithBody = vi.fn().mockResolvedValue({ index: 3, result: "ab".repeat(32), events: [] });
+    bind({ callWithBody });
+    setCachedBlob.mockClear();
+    await uploadBlob(new Uint8Array([0, 1, 2, 3]).subarray(1), "board-1");
+    expect(setCachedBlob).toHaveBeenCalledTimes(1);
+    const [id, buf] = setCachedBlob.mock.calls[0] as unknown as [string, ArrayBuffer];
+    expect(id).toBe("ab".repeat(32));
+    expect(new Uint8Array(buf)).toEqual(new Uint8Array([1, 2, 3]));
   });
 
   it("reads the file back whole through the contract's blob stream", async () => {

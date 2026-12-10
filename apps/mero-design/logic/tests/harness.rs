@@ -367,6 +367,7 @@ fn a_rename_is_the_callers_own() {
 #[test]
 fn every_element_kind_round_trips() {
     let mut t = app();
+    let (img, svg) = (upload(&mut t, b"png bytes"), upload(&mut t, b"<svg/>"));
     let kinds = [
         json!({ "kind": "rect" }),
         json!({ "kind": "circle" }),
@@ -376,8 +377,8 @@ fn every_element_kind_round_trips() {
         json!({ "kind": "path", "points": "M 0 0 L 40 40 Z" }),
         json!({ "kind": "text", "content": "Hi", "fontSize": 24, "fontFamily": "sans-serif", "bold": true, "italic": false, "text_align": "center", "vertical_align": "top" }),
         json!({ "kind": "text", "content": "", "fontSize": 12, "fontFamily": "serif", "bold": false, "italic": true }),
-        json!({ "kind": "image", "naturalWidth": 800, "naturalHeight": 600, "blobId": "ab".repeat(32) }),
-        json!({ "kind": "svg", "naturalWidth": 10, "naturalHeight": 20, "blobId": "cd".repeat(32) }),
+        json!({ "kind": "image", "naturalWidth": 800, "naturalHeight": 600, "blobId": img }),
+        json!({ "kind": "svg", "naturalWidth": 10, "naturalHeight": 20, "blobId": svg }),
     ];
     for (i, data) in kinds.iter().enumerate() {
         let mut el = element(&format!("e{i}"), i as u32);
@@ -1126,4 +1127,193 @@ fn an_image_is_uploaded_as_a_body_and_streamed_back() {
         code(t.as_("bob").view("blob", json!({ "id": "ef".repeat(32) }))),
         "Invalid"
     );
+}
+
+fn upload(t: &mut TestApp, bytes: &[u8]) -> String {
+    let id = t
+        .as_("owner")
+        .call_with_body("uploadBlob", json!({}), bytes)
+        .expect("kept");
+    id.as_str().expect("an id").to_owned()
+}
+
+fn image(id: &str, layer: u32, blob: &str) -> Value {
+    let mut el = element(id, layer);
+    el["data"] = json!({ "kind": "image", "naturalWidth": 1, "naturalHeight": 1, "blobId": blob });
+    el
+}
+
+fn put(t: &mut TestApp, el: Value) {
+    call(t, "owner", "addElement", json!({ "element": el }));
+}
+
+/// The grace an unused file keeps, matching `RELEASE_GRACE_MS`.
+const GRACE: u64 = 24 * 60 * 60 * 1000;
+
+/// Runs a sweep by uploading some bytes no test looks at.
+fn sweep(t: &mut TestApp) {
+    upload(t, b"sweep trigger");
+}
+
+fn age_and_sweep(t: &mut TestApp) {
+    t.advance(GRACE);
+    sweep(t);
+}
+
+#[test]
+fn deleting_the_only_element_using_a_file_releases_it_after_the_grace() {
+    let mut t = app();
+    let f = upload(&mut t, &[1, 1]);
+    put(&mut t, image("a", 0, &f));
+    call(&mut t, "owner", "deleteElement", json!({ "id": "a" }));
+    assert_eq!(t.blob_refs(&f), 1);
+    age_and_sweep(&mut t);
+    assert_eq!(t.blob_refs(&f), 0);
+}
+
+#[test]
+fn the_grace_boundary_is_exact() {
+    let mut t = app();
+    let f = upload(&mut t, &[1, 2]);
+    put(&mut t, image("a", 0, &f));
+    call(&mut t, "owner", "deleteElement", json!({ "id": "a" }));
+    t.advance(GRACE - 1);
+    sweep(&mut t);
+    assert_eq!(t.blob_refs(&f), 1);
+    t.advance(1);
+    sweep(&mut t);
+    assert_eq!(t.blob_refs(&f), 0);
+}
+
+#[test]
+fn a_file_shared_by_elements_is_released_with_the_last_of_them() {
+    let mut t = app();
+    let f = upload(&mut t, &[2, 2]);
+    for (i, id) in ["a", "b", "c"].iter().enumerate() {
+        put(&mut t, image(id, i as u32, &f));
+    }
+    call(&mut t, "owner", "deleteElement", json!({ "id": "a" }));
+    call(&mut t, "owner", "deleteElements", json!({ "ids": ["b"] }));
+    age_and_sweep(&mut t);
+    assert_eq!(t.blob_refs(&f), 1);
+    call(
+        &mut t,
+        "owner",
+        "deleteElements",
+        json!({ "ids": ["c", "gone"] }),
+    );
+    age_and_sweep(&mut t);
+    assert_eq!(t.blob_refs(&f), 0);
+}
+
+#[test]
+fn clearing_the_board_releases_every_file_but_not_an_unattached_upload() {
+    let mut t = app();
+    let (f, g, spare) = (
+        upload(&mut t, &[4, 1]),
+        upload(&mut t, &[4, 2]),
+        upload(&mut t, &[4, 3]),
+    );
+    put(&mut t, image("a", 0, &f));
+    put(&mut t, image("b", 1, &f));
+    put(&mut t, image("c", 2, &g));
+    call(&mut t, "owner", "clearElements", json!({}));
+    age_and_sweep(&mut t);
+    assert_eq!((t.blob_refs(&f), t.blob_refs(&g)), (0, 0));
+    assert_eq!(t.blob_refs(&spare), 1);
+}
+
+#[test]
+fn replacing_an_element_releases_its_old_file_only_when_unused() {
+    let mut t = app();
+    let (f, g) = (upload(&mut t, &[5, 1]), upload(&mut t, &[5, 2]));
+    put(&mut t, image("a", 0, &f));
+    put(&mut t, image("b", 1, &f));
+    put(&mut t, image("a", 0, &g));
+    age_and_sweep(&mut t);
+    assert_eq!((t.blob_refs(&f), t.blob_refs(&g)), (1, 1));
+    // A replace that is not an image drops the file it held.
+    put(&mut t, element("b", 1));
+    age_and_sweep(&mut t);
+    assert_eq!(t.blob_refs(&f), 0);
+}
+
+#[test]
+fn a_deleted_element_undone_within_the_grace_keeps_its_file() {
+    let mut t = app();
+    let f = upload(&mut t, &[6, 1]);
+    put(&mut t, image("a", 0, &f));
+    call(&mut t, "owner", "deleteElement", json!({ "id": "a" }));
+    t.advance(GRACE / 2);
+    put(&mut t, image("a", 0, &f));
+    age_and_sweep(&mut t);
+    assert_eq!(t.blob_refs(&f), 1);
+    view(&mut t, "bob", "blob", json!({ "id": f }));
+}
+
+#[test]
+fn a_candidate_that_regained_a_use_is_not_dropped() {
+    let mut t = app();
+    let f = upload(&mut t, &[6, 2]);
+    put(&mut t, image("a", 0, &f));
+    call(&mut t, "owner", "deleteElement", json!({ "id": "a" }));
+    put(&mut t, image("b", 1, &f));
+    age_and_sweep(&mut t);
+    assert_eq!(t.blob_refs(&f), 1);
+}
+
+#[test]
+fn an_element_naming_an_unknown_file_is_stored_with_the_rest() {
+    let mut t = app();
+    let nope = "0".repeat(64);
+    call(
+        &mut t,
+        "owner",
+        "addElements",
+        json!({ "elements": [element("r1", 0), image("a", 1, &nope), element("r2", 2)] }),
+    );
+    assert_eq!(elements(&mut t).len(), 3);
+}
+
+#[test]
+fn an_upload_racing_the_last_removal_never_leaves_a_dangling_id() {
+    let mut t = app();
+    call(&mut t, "owner", "grantEditor", json!({ "member": "bob" }));
+    let f = upload(&mut t, &[8, 1]);
+    put(&mut t, image("a", 0, &f));
+    let again = t
+        .as_("bob")
+        .call_with_body("uploadBlob", json!({}), &[8, 1])
+        .expect("kept");
+    assert_eq!(again.as_str(), Some(f.as_str()));
+    call(&mut t, "owner", "deleteElement", json!({ "id": "a" }));
+    call(
+        &mut t,
+        "bob",
+        "addElement",
+        json!({ "element": image("b", 0, &f) }),
+    );
+    age_and_sweep(&mut t);
+    assert_eq!(t.blob_refs(&f), 1);
+    view(&mut t, "cy", "blob", json!({ "id": f }));
+}
+
+#[test]
+fn a_sweep_examines_a_bounded_batch_per_call() {
+    let mut t = app();
+    let ids: Vec<String> = (0..250u32)
+        .map(|n| upload(&mut t, &[&[9u8; 40][..], &n.to_be_bytes()].concat()))
+        .collect();
+    for (n, id) in ids.iter().enumerate() {
+        put(&mut t, image(&format!("e{n}"), 0, id));
+    }
+    call(&mut t, "owner", "clearElements", json!({}));
+    t.advance(GRACE);
+    let held = |t: &TestApp| ids.iter().filter(|i| t.blob_refs(i) > 0).count();
+    assert_eq!(held(&t), 250);
+    sweep(&mut t);
+    assert_eq!(held(&t), 150);
+    sweep(&mut t);
+    sweep(&mut t);
+    assert_eq!(held(&t), 0);
 }

@@ -68,7 +68,8 @@ export async function importProject(
     }).catch(() => {});
   }
 
-  await addElements(contextId, snapshot.elements, () => {});
+  let writeFailure: unknown = null;
+  await addElements(contextId, snapshot.elements, (_method, e) => { writeFailure ??= e; });
 
   // On import, comment/reply authorship is re-attributed to the importer
   // (the signer) — author is no longer client-supplied.
@@ -89,4 +90,6 @@ export async function importProject(
       }).catch(() => {});
     }
   }
+  // Thrown last so the comments still import; the caller toasts it.
+  if (writeFailure !== null) throw writeFailure;
 }

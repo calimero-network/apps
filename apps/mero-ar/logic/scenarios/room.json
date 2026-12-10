@@ -244,18 +244,7 @@
    "sample": true
   },
   "expect": {
-   "ok": "1"
-  },
-  "events": {
-   "cy": [
-    "MemberJoined",
-    "RoleUpdated",
-    "ObjectAdded",
-    "ObjectLocked",
-    "ObjectUnlocked",
-    "ObjectUpdated",
-    "RoomScanUpdated"
-   ]
+   "error": "Invalid"
   }
  },
  {
@@ -286,7 +275,6 @@
     "ObjectLocked",
     "ObjectUnlocked",
     "ObjectUpdated",
-    "RoomScanUpdated",
     "PresenceUpdated"
    ]
   }
@@ -316,7 +304,6 @@
     "ObjectLocked",
     "ObjectUnlocked",
     "ObjectUpdated",
-    "RoomScanUpdated",
     "PresenceUpdated",
     "ObjectDeleted"
    ]

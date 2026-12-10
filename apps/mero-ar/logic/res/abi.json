@@ -530,6 +530,8 @@
       "objects": "unorderedMap",
       "owner": "cell",
       "presence": "unorderedMap",
+      "releaseFrom": "cell",
+      "releasing": "unorderedMap",
       "roomScan": "cell",
       "version": "cell",
       "worldMapBlob": "cell"
@@ -544,6 +546,8 @@
       "objects": [],
       "owner": [],
       "presence": [],
+      "releaseFrom": [],
+      "releasing": [],
       "roomScan": [],
       "version": [],
       "worldMapBlob": []
