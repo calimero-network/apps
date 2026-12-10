@@ -15,8 +15,9 @@ import { basename } from "node:path";
 
 import { CalimeroClient, passkeyConfirm, type NodeEvent } from "@calimero-network/mero-js";
 
-import { LOCAL_NODES, localClient, signUp, type Person } from "./cluster.ts";
+import { localTarget, signUpOn, type Person, type Target } from "./cluster.ts";
 import { accounts, check, substitute, unsupported, type OrgSpec, type Outcome, type Step } from "./scenario.ts";
+import { checkInstalled } from "./staging.ts";
 
 const EVENT_WAIT_MS = 15_000;
 
@@ -62,8 +63,26 @@ function roleOf(org: OrgSpec, name: string): "admin" | "member" | "guest" | unde
   return undefined;
 }
 
-/** Runs one scenario file against the cluster at `nodes` with the uploaded `bundle`. */
-export async function runScenario(file: string, bundle: string, nodes: string[] = LOCAL_NODES): Promise<Result> {
+/**
+ * What each scenario's app runs: a raw bundle uploaded to the cluster
+ * (`merod local`), or a release the owner installs from the cluster's
+ * registry, checked to be the staged wasm (staging).
+ */
+export type Source = { bundle: string } | { package: string; version: string; wasmHash: string };
+
+export interface RunOptions {
+  /** Where to run; `merod local` by default. */
+  target?: Target;
+  /** The scenario's `owner`, signed in; a fresh sign-up by default. */
+  owner?: () => Promise<Person>;
+  /** Delete the scenario's app and organization afterwards (a shared cluster). */
+  cleanUp?: boolean;
+}
+
+/** Runs one scenario file against `target` with the app from `source`. */
+export async function runScenario(file: string, source: Source, options: RunOptions = {}): Promise<Result> {
+  const target = options.target ?? localTarget();
+  const nodes = target.nodes;
   const steps = JSON.parse(readFileSync(file, "utf8")) as Step[];
   if (!Array.isArray(steps)) throw new Error(`${file}: a scenario is a JSON array of steps`);
   const org = readOrg(file);
@@ -76,10 +95,24 @@ export async function runScenario(file: string, bundle: string, nodes: string[] 
   // Round-robin over the nodes: a write from a follower is forwarded to the
   // leader, a view is answered where it is asked.
   for (const [i, name] of names.entries()) {
-    people.set(name, await signUp(`${name}-${run}`, nodes[i % nodes.length] as string, nodes));
+    const node = nodes[i % nodes.length] as string;
+    people.set(
+      name,
+      name === "owner" && options.owner ? await options.owner() : await signUpOn(target, `${name}-${run}`, node),
+    );
   }
   const owner = people.get("owner") as Person;
   const orgId = (await owner.client.orgs.create({ name: `e2e ${run}` })).orgId;
+  let created: { bundle: string } | { package: string; version: string };
+  if ("bundle" in source) {
+    created = { bundle: source.bundle };
+  } else {
+    // Installed for this organization by its owner, who holds the deployer
+    // grant; the node fetches it from its registry (staging's) and verifies it.
+    const installed = await owner.client.packages.install({ package: source.package, version: source.version, org: orgId });
+    checkInstalled(installed, source);
+    created = { package: source.package, version: source.version };
+  }
   for (const name of names) {
     const role = roleOf(org, name);
     if (!role) continue;
@@ -88,11 +121,11 @@ export async function runScenario(file: string, bundle: string, nodes: string[] 
     ).token;
     await (people.get(name) as Person).client.orgs.inviteRedeem({ token });
   }
-  const app = (await owner.client.apps.create({ name: `e2e-${run}`, bundle, org: orgId })).appId;
+  const app = (await owner.client.apps.create({ name: `e2e-${run}`, ...created, org: orgId })).appId;
 
   const listeners = new Map<string, Listener>();
   for (const [name, person] of people) listeners.set(name, listen(person.client, app));
-  const anonymous = localClient(nodes[0] as string, nodes);
+  const anonymous = target.client(nodes[0] as string);
   const accountOf = (name: string) => {
     const person = people.get(name);
     if (!person) throw new Error(`@${name} is not an account of this scenario`);
@@ -146,6 +179,11 @@ export async function runScenario(file: string, bundle: string, nodes: string[] 
     }
   } finally {
     for (const listener of listeners.values()) listener.stop();
+    if (options.cleanUp) {
+      // Best effort: a failed clean-up never hides the scenario's own outcome.
+      await owner.client.apps.delete({ app }, { confirm: passkeyConfirm(owner.passkey) }).catch(() => {});
+      await owner.client.orgs.delete({ org: orgId }, { confirm: passkeyConfirm(owner.passkey) }).catch(() => {});
+    }
   }
   return { file, status: "passed" };
 }

@@ -156,12 +156,37 @@ export interface Person {
   accountId: string;
 }
 
-/** Signs up `name` on `node` with a fresh software passkey. */
-export async function signUp(name: string, node: string, nodes: string[] = LOCAL_NODES): Promise<Person> {
-  const client = localClient(node, nodes);
-  const passkey = new SoftPasskey(PASSKEY_RP_ID, PASSKEY_ORIGIN);
+/** Where scenarios run: the nodes, how they are trusted, and the passkeys' relying party. */
+export interface Target {
+  name: string;
+  nodes: string[];
+  client(node: string): CalimeroClient;
+  rpId: string;
+  origin: string;
+}
+
+/** `merod local`'s nodes (or `nodes`), mock quotes trusted. */
+export function localTarget(nodes: string[] = LOCAL_NODES): Target {
+  return {
+    name: "merod local",
+    nodes,
+    client: (node) => localClient(node, nodes),
+    rpId: PASSKEY_RP_ID,
+    origin: PASSKEY_ORIGIN,
+  };
+}
+
+/** Signs up `name` on `node` of `target` with a fresh software passkey. */
+export async function signUpOn(target: Target, name: string, node: string, zeroCounter = false): Promise<Person> {
+  const client = target.client(node);
+  const passkey = new SoftPasskey(target.rpId, target.origin, { zeroCounter });
   const session = await client.signUp(passkey, name);
   return { name, client, passkey, accountId: session.accountId };
+}
+
+/** Signs up `name` on `node` of `merod local` with a fresh software passkey. */
+export async function signUp(name: string, node: string, nodes: string[] = LOCAL_NODES): Promise<Person> {
+  return signUpOn(localTarget(nodes), name, node);
 }
 
 /** `apps/<app>`, checked to be a component app. */

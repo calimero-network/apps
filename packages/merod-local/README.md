@@ -25,4 +25,25 @@ stream per account. `ok`, `error` (+ `fields`), `trap`, `confirmRequired` and
 that ticks a timer, advances the clock, calls as `@system` or needs teams is
 skipped with the reason (the harness covers it).
 
+### On the staging cluster
+
+```bash
+CALIMERO_MIN_RELEASE=<mero-tee> CALIMERO_E2E_IDENTITY=<json> \
+  pnpm merod-local e2e <app> --cluster staging --package <pkg> --version <v> --wasm <staged wasm>
+pnpm merod-local identity --cluster staging --name <name>   # once: the stored identity (prints it)
+```
+
+The release pipeline's `e2e-staging` job (`publish-component.yml`): the same
+scenarios on `eu-shared-staging-1` (nodes from the staging directory, the
+`debug` TEE image trusted at `CALIMERO_MIN_RELEASE`). Its deployments are
+`granted`, so each scenario's `owner` is the stored identity
+(`CALIMERO_E2E_IDENTITY`, the `STAGING_E2E_IDENTITY` secret: a staging
+account with a deployer grant, as a software passkey whose counter stays 0).
+The owner installs `<pkg>@<v>` for the scenario's org from the cluster's
+registry (staging's), the install must run `--wasm`'s sha256, and the app is
+created from that release. Other accounts sign up fresh; the passkeys claim
+`https://staging.cloud.calimero.network` (`CALIMERO_E2E_ORIGIN`) under the
+relying party `calimero.network`. Each scenario's app and org are deleted
+afterwards (best effort). See [`src/staging.ts`](src/staging.ts).
+
 See [docs/COMPONENT-APPS.md](../../docs/COMPONENT-APPS.md).
