@@ -104,6 +104,8 @@ const MAX_RUN_BYTES: usize = 1024 * 1024;
 const SEARCH_FUEL: (u64, u64) = (14_000, 55);
 const ANALYZE_FUEL: (u64, u64) = (10_000, 220);
 const REVIEW_FUEL: (u64, u64) = (22_000, 120);
+/// Measured fuel per meeting a search visits, and per byte of its title.
+const SEARCH_MEETING_FUEL: (u64, u64) = (48_000, 55);
 /// Text one analysis run reads: its started requests carry it about three times over.
 const ANALYZE_RUN_BYTES: usize = MAX_RUN_BYTES / 4;
 /// Rows a budgeted read takes from storage at a time.
@@ -482,14 +484,15 @@ pub struct SearchResult {
     pub scanned: u32,
 }
 
-/// Where a search goes on from: line `seq` of a meeting, then the meetings older than it.
+/// Where a search goes on from: line `seq` of a meeting (none: its title), then the
+/// meetings older than it.
 #[derive(Clone, Debug, Serialize, Deserialize, AbiType)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchFrom {
     #[serde(with = "calimero_sdk::json::u64_str")]
     pub started_at: u64,
     pub meeting_id: String,
-    pub seq: u32,
+    pub seq: Option<u32>,
 }
 
 #[derive(Clone, Debug, Serialize, AbiType)]
@@ -4124,7 +4127,7 @@ impl Sylence {
             let text = text.to_lowercase();
             words.iter().all(|w| text.contains(w.as_str()))
         };
-        let mut fuel = 0u64;
+        let (mut fuel, mut titles) = (0u64, 0u32);
         let mut opts = FindOpts::default().limit(ROWS).reverse();
         // Where a search stopped: that meeting's lines from there on, then older meetings.
         let mut resume = None;
@@ -4138,16 +4141,22 @@ impl Sylence {
         loop {
             let meetings = self.by_time.page(opts)?;
             let older = meetings.items.into_iter().map(|(at, id)| (at, id, None));
-            for (started_at, id, seq) in resume
-                .take()
-                .map(|(a, i, s)| (a, i, Some(s)))
-                .into_iter()
-                .chain(older)
-            {
+            for (started_at, id, seq) in resume.take().into_iter().chain(older) {
                 let Some(row) = self.meetings.get(&id)? else {
                     continue;
                 };
-                fuel += line_fuel(&row.title, SEARCH_FUEL);
+                fuel += line_fuel(&row.title, SEARCH_MEETING_FUEL);
+                if seq.is_none() {
+                    if fuel > LINES_FUEL && found.scanned + titles > 0 {
+                        found.next = Some(SearchFrom {
+                            started_at,
+                            meeting_id: id,
+                            seq: None,
+                        });
+                        return Ok(found);
+                    }
+                    titles += 1;
+                }
                 let hit = |seq: Option<u32>, line: Option<&SegmentRow>| SearchHit {
                     meeting_id: id.clone(),
                     title: row.title.clone(),
@@ -4177,11 +4186,11 @@ impl Sylence {
                     let count = page.items.len();
                     for ((_, seq), line) in page.items {
                         fuel += line_fuel(&line.text, SEARCH_FUEL);
-                        if fuel > LINES_FUEL && found.scanned > 0 {
+                        if fuel > LINES_FUEL && found.scanned + titles > 0 {
                             found.next = Some(SearchFrom {
                                 started_at,
                                 meeting_id: id.clone(),
-                                seq,
+                                seq: Some(seq),
                             });
                             return Ok(found);
                         }

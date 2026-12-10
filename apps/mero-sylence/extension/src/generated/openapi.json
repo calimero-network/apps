@@ -4497,10 +4497,17 @@
             "type": "string"
           },
           "seq": {
-            "maximum": 4294967295,
-            "minimum": 0,
-            "type": "integer",
-            "x-calimero-type": "u32"
+            "anyOf": [
+              {
+                "maximum": 4294967295,
+                "minimum": 0,
+                "type": "integer",
+                "x-calimero-type": "u32"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "startedAt": {
             "description": "A u64 as a decimal string (0..=18446744073709551615).",

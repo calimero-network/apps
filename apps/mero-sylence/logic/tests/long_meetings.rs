@@ -10,6 +10,7 @@ use serde_json::{json, Value};
 
 const MODEL: &str = "z-ai/glm-5.3-flash";
 const LINES: u32 = 10_000;
+const MEETINGS_WITHOUT_LINES: u32 = 6_000;
 /// What Priya commits to near the end of a long meeting.
 const LATE_COMMITMENT: &str =
     "Priya will send the contract by March 3, once legal has been through the redlines.";
@@ -365,4 +366,54 @@ fn only_the_run_analyze_with_ai_started_reads_the_rest_of_a_meeting() {
         assert!(failure.contains("only the run analyzeWithAi"), "{failure}");
     });
     assert_eq!(forged, clean);
+}
+
+#[test]
+fn a_search_over_thousands_of_meetings_without_lines_pages_through_them_all() {
+    let mut t = app();
+    let base = "Weekly sync on the budget ".repeat(7);
+    let ids: Vec<String> = (0..MEETINGS_WITHOUT_LINES)
+        .map(|i| {
+            // Only the oldest meeting's title matches.
+            let word = if i == 0 { "zebra" } else { "" };
+            let id = start(&mut t, &format!("{base}m{i}x {word}"));
+            t.advance(1);
+            id
+        })
+        .collect();
+
+    let search = |t: &mut TestApp, query: &str, from: &Value| {
+        view(
+            t,
+            "bob",
+            "search",
+            json!({ "query": query, "limit": 10, "from": from }),
+        )
+    };
+    let mut from = Value::Null;
+    let mut stops = Vec::new();
+    let mut hits = Vec::new();
+    for _ in 0..20 {
+        let r = search(&mut t, "zebra", &from);
+        hits.extend(r["hits"].as_array().expect("hits").iter().cloned());
+        from = r["next"].clone();
+        if from.is_null() {
+            break;
+        }
+        stops.push(from.clone());
+    }
+    assert!(from.is_null(), "the search never finished");
+    assert!(!stops.is_empty(), "read in one run");
+    assert_eq!(hits.len(), 1, "{hits:?}");
+    assert_eq!(hits[0]["meetingId"], ids[0].as_str());
+
+    // A search that stopped at a meeting reads that meeting's title when it goes on.
+    let stop = &stops[0];
+    assert_eq!(stop["seq"], Value::Null);
+    let i = ids
+        .iter()
+        .position(|id| stop["meetingId"] == id.as_str())
+        .expect("a meeting");
+    let r = search(&mut t, &format!("m{i}x"), stop);
+    assert_eq!(r["hits"][0]["meetingId"], ids[i].as_str(), "{r}");
 }

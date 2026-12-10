@@ -2581,7 +2581,7 @@
         ],
         [
           "seq",
-          "u32"
+          "option<u32>"
         ]
       ],
       "kind": "record"

@@ -243,7 +243,7 @@ export interface Score {
 export interface SearchFrom {
   startedAt: string;
   meetingId: string;
-  seq: number;
+  seq: number | null;
 }
 
 /** The app type `SearchHit`. */
