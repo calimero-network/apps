@@ -1,5 +1,6 @@
 import { useContext } from "react";
 import { ShareControls as SharedControls } from "@calimero-apps/share-links";
+import "@calimero-apps/share-links/share-links.css";
 import { revokeFileShares, shareFile } from "../api/blobs";
 import { ChannelRoleContext } from "./ChannelRoleContext";
 

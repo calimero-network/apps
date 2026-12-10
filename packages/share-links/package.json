@@ -5,7 +5,8 @@
   "description": "Public share links: the URL of a public view and the copy/revoke controls, the same in every app.",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./share-links.css": "./src/share-links.css"
   },
   "types": "./src/index.ts",
   "sideEffects": [
