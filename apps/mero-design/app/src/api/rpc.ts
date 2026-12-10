@@ -23,6 +23,7 @@ import {
   type OtherOrg,
 } from "@calimero-apps/connect";
 import { setOrgName } from "@calimero-apps/names";
+import { publicViewUrl } from "@calimero-apps/share-links";
 import { getApi, peekApi } from "./client";
 import { askOrgConsent } from "./consent";
 import { MeroDesignClient, type AppTransport, type Element as WireElement } from "../generated/client";
@@ -579,6 +580,18 @@ export async function uploadBlob(data: ArrayBuffer | Uint8Array, app: string): P
   } finally {
     after();
   }
+}
+
+/** A public link to a read-only snapshot of board `app`: `bytes` go up as a file, then `shareSnapshot` names it. */
+export async function shareSnapshot(bytes: Uint8Array, app: string): Promise<string> {
+  const { blobId } = await uploadBlob(bytes, app);
+  const link = await design(app).shareSnapshot({ file: blobId });
+  return publicViewUrl(getApi().client.nodeUrl, app, "getShared", { token: link.token });
+}
+
+/** Withdraws every snapshot link the caller made on board `app`. */
+export async function revokeSnapshotShares(app: string): Promise<void> {
+  await design(app).revokeShares({ shareId: null });
 }
 
 export async function getBlob(blobId: string, app: string): Promise<ArrayBuffer> {
