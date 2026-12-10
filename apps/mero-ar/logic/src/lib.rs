@@ -46,6 +46,8 @@
 //! client's wire shape); a top-level `u64` parameter or result is a decimal
 //! string, as the SDK writes every one.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use calimero_sdk::env::{Caller, OrgRole};
 use calimero_sdk::files;
 use calimero_sdk::prelude::*;
@@ -53,6 +55,10 @@ use serde::{Deserialize, Serialize};
 
 /// Rows read per page when a method walks a collection.
 const BATCH: u32 = 1000;
+/// Candidates one write examines for release; bounds its reads.
+const SWEEP_BATCH: u32 = 100;
+/// How long an unused file stays a candidate, so a replaced one can come back.
+const RELEASE_GRACE_MS: u64 = 24 * 60 * 60 * 1000;
 
 const ROLE_ADMIN: &str = "admin";
 const ROLE_EDITOR: &str = "editor";
@@ -383,6 +389,10 @@ pub struct MeroAR {
     /// The room's files (world maps, scans, photos), by id: sent with
     /// `uploadBlob`, read with `blob`. What keeps their bytes.
     files: UnorderedMap<String, BlobRef>,
+    /// file id -> when nothing last named it; released after `RELEASE_GRACE_MS` if still unused.
+    releasing: UnorderedMap<String, u64>,
+    /// Where the next sweep of `releasing` resumes; empty = the start.
+    release_from: Cell<String>,
 }
 
 #[app::logic]
@@ -525,6 +535,8 @@ impl MeroAR {
         }
         let id = file.id();
         let _old = self.files.insert(&id, &file)?;
+        let _ = self.releasing.remove(&id)?;
+        self.sweep()?;
         Ok(id)
     }
 
@@ -546,10 +558,11 @@ impl MeroAR {
     /// anchored. Emits `AnchorsUpdated`.
     pub fn set_world_map(&mut self, blob_id: String) -> app::Result<()> {
         self.require_editor()?;
+        self.attach(&blob_id)?;
         let previous = self.world_map_blob.get()?.unwrap_or_default();
         self.world_map_blob.set(&blob_id)?;
         if previous != blob_id {
-            self.drop_file(&previous)?;
+            self.release_files([previous])?;
         }
         env::emit(Event::AnchorsUpdated, Audience::All)?;
         Ok(())
@@ -580,6 +593,10 @@ impl MeroAR {
         if let Err(reason) = pure::validate_scan_dimensions(width, length, height) {
             return Err(invalid(reason));
         }
+        self.attach(&json_blob)?;
+        if let Some(usdz) = &usdz_blob {
+            self.attach(usdz)?;
+        }
         let current = self.room_scan.get()?.map(|s| (s.version, s.scanned_at));
         let version = pure::next_scan_version(current.map(|(v, _)| v));
         let scanned_at = stamp_after(current.map_or(0, |(_, at)| at));
@@ -600,11 +617,7 @@ impl MeroAR {
         let previous = self.room_scan.get()?;
         self.room_scan.set(&scan)?;
         if let Some(old) = previous {
-            for id in std::iter::once(old.json_blob).chain(old.usdz_blob) {
-                if id != scan.json_blob && scan.usdz_blob.as_deref() != Some(id.as_str()) {
-                    self.drop_file(&id)?;
-                }
-            }
+            self.release_files(std::iter::once(old.json_blob).chain(old.usdz_blob))?;
         }
         env::emit(
             Event::RoomScanUpdated {
@@ -629,9 +642,7 @@ impl MeroAR {
         let previous = self.room_scan.get()?;
         self.room_scan.clear()?;
         if let Some(old) = previous {
-            for id in std::iter::once(old.json_blob).chain(old.usdz_blob) {
-                self.drop_file(&id)?;
-            }
+            self.release_files(std::iter::once(old.json_blob).chain(old.usdz_blob))?;
         }
         env::emit(Event::RoomScanUpdated { id: "0".to_owned() }, Audience::All)?;
         Ok(())
@@ -690,6 +701,9 @@ impl MeroAR {
                 return Err(invalid(reason));
             }
         }
+        if let Some(photo) = photo_of(&object) {
+            self.attach(photo)?;
+        }
         let mut object = object;
         let id = object.id.clone();
         object.created_by = me;
@@ -700,9 +714,7 @@ impl MeroAR {
         object.locked_by = None;
         object.version = self.bump_version()?;
         let replaced = self.objects.insert(&id, &object)?;
-        if let Some(old) = replaced.as_ref().and_then(photo_of) {
-            self.drop_file(old)?;
-        }
+        self.release_files(replaced.as_ref().and_then(photo_of))?;
         env::emit(Event::ObjectAdded { id: id.clone() }, Audience::All)?;
         Ok(id)
     }
@@ -797,9 +809,7 @@ impl MeroAR {
             }
         }
         let _ = self.objects.remove(&id)?;
-        if let Some(old) = removed.as_ref().and_then(photo_of) {
-            self.drop_file(old)?;
-        }
+        self.release_files(removed.as_ref().and_then(photo_of))?;
         env::emit(Event::ObjectDeleted { id }, Audience::All)?;
         Ok(())
     }
@@ -809,9 +819,7 @@ impl MeroAR {
         self.require_admin()?;
         let held = all(&self.objects)?;
         let _ = self.objects.clear()?;
-        for photo in held.iter().filter_map(|(_, o)| photo_of(o)) {
-            self.drop_file(photo)?;
-        }
+        self.release_files(held.iter().filter_map(|(_, o)| photo_of(o)))?;
         let ids: Vec<String> = held.into_iter().map(|(k, _)| k).collect();
         for id in ids {
             env::emit(Event::ObjectDeleted { id }, Audience::All)?;
@@ -936,29 +944,79 @@ impl MeroAR {
         Ok(me)
     }
 
-    /// Gate a scene mutation. Viewers can look around and be present, but not
-    /// place, move, or delete anything.
-    /// Lets go of file `id` unless the world map, the scan or a photo object still names it.
-    fn drop_file(&mut self, id: &str) -> app::Result<()> {
-        if id.is_empty() || self.world_map_blob.get()?.as_deref() == Some(id) {
+    /// Refuses a file id the room does not hold, so a client never stores a dead one.
+    fn attach(&mut self, id: &str) -> app::Result<()> {
+        if id.is_empty() {
             return Ok(());
         }
-        let in_scan = self
-            .room_scan
-            .get()?
-            .is_some_and(|s| s.json_blob == id || s.usdz_blob.as_deref() == Some(id));
-        if in_scan {
-            return Ok(());
+        let id = id.to_owned();
+        if self.files.get(&id)?.is_none() {
+            return Err(invalid(format!(
+                "the room holds no file {id}: upload it first"
+            )));
         }
-        for entry in self.objects.iter() {
-            if photo_of(&entry?.1) == Some(id) {
-                return Ok(());
-            }
-        }
-        let _was = self.files.remove(&id.to_owned())?;
+        let _ = self.releasing.remove(&id)?;
         Ok(())
     }
 
+    /// Marks each of `ids` as a release candidate, then sweeps. A scan in
+    /// `sweep` keeps any the world map, the scan or a photo object still names.
+    fn release_files<S: AsRef<str>>(
+        &mut self,
+        ids: impl IntoIterator<Item = S>,
+    ) -> app::Result<()> {
+        let now = env::time_now();
+        for id in ids.into_iter().filter(|id| !id.as_ref().is_empty()) {
+            let _ = self.releasing.insert(&id.as_ref().to_owned(), &now)?;
+        }
+        self.sweep()
+    }
+
+    /// Looks at up to `SWEEP_BATCH` candidates: one in use again stops being one,
+    /// one unused for `RELEASE_GRACE_MS` is dropped from `files`.
+    fn sweep(&mut self) -> app::Result<()> {
+        let from = self.release_from.get()?.unwrap_or_default();
+        let mut opts = FindOpts::default().limit(SWEEP_BATCH);
+        if !from.is_empty() {
+            opts = opts.cursor(from);
+        }
+        let page = self.releasing.page(opts)?;
+        self.release_from.set(&page.next.unwrap_or_default())?;
+        let now = env::time_now();
+        let pending: BTreeMap<String, bool> = page
+            .items
+            .into_iter()
+            .map(|(id, at)| (id, now.saturating_sub(at) >= RELEASE_GRACE_MS))
+            .collect();
+        if !pending.values().any(|aged| *aged) {
+            return Ok(());
+        }
+        let used = self.used_files()?;
+        for (id, aged) in pending {
+            if used.contains(&id) {
+                let _ = self.releasing.remove(&id)?;
+            } else if aged {
+                let _ = self.files.remove(&id)?;
+                let _ = self.releasing.remove(&id)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Every file the world map, the scan or a photo object names.
+    fn used_files(&self) -> app::Result<BTreeSet<String>> {
+        let mut used: BTreeSet<String> = self.world_map_blob.get()?.into_iter().collect();
+        if let Some(scan) = self.room_scan.get()? {
+            used.extend(std::iter::once(scan.json_blob).chain(scan.usdz_blob));
+        }
+        for entry in self.objects.iter() {
+            used.extend(photo_of(&entry?.1).map(str::to_owned));
+        }
+        Ok(used)
+    }
+
+    /// Gate a scene mutation. Viewers can look around and be present, but not
+    /// place, move, or delete anything.
     fn require_editor(&self) -> app::Result<String> {
         let me = caller()?;
         if !self.is_editor(&me)? {
@@ -1051,7 +1109,6 @@ pub enum Event {
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-/// Who is calling, as an account. Never trust a client-supplied id.
 /// The file an image object names, if any.
 fn photo_of(o: &SceneObject) -> Option<&str> {
     match &o.data {
@@ -1060,6 +1117,7 @@ fn photo_of(o: &SceneObject) -> Option<&str> {
     }
 }
 
+/// Who is calling, as an account. Never trust a client-supplied id.
 fn caller() -> app::Result<String> {
     match env::caller() {
         Caller::Account(account) | Caller::ApiKey { account, .. } => Ok(account),

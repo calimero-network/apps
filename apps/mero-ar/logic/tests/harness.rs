@@ -397,14 +397,15 @@ fn comments_are_deleted_by_their_author_or_an_admin() {
 #[test]
 fn the_world_map_is_published_by_editors() {
     let mut t = app();
+    let map = call_body(&mut t, "owner", b"map");
     assert_eq!(
-        code(t.as_("bob").call("setWorldMap", json!({ "blobId": "map" }))),
+        code(t.as_("bob").call("setWorldMap", json!({ "blobId": map }))),
         "Forbidden"
     );
-    call(&mut t, "owner", "setWorldMap", json!({ "blobId": "map" }));
+    call(&mut t, "owner", "setWorldMap", json!({ "blobId": map }));
     assert_eq!(
         view(&mut t, "bob", "getRoom", json!({}))["worldMapBlob"],
-        json!("map")
+        json!(map)
     );
     assert_eq!(names(&t, "bob"), ["AnchorsUpdated"]);
 }
@@ -441,14 +442,17 @@ fn files_are_sent_as_a_byte_body_and_stream_back_to_members() {
     // A new world map or scan lets go of the one it replaces.
     let next = call_body(&mut t, "owner", b"another map");
     call(&mut t, "owner", "setWorldMap", json!({ "blobId": next }));
+    age_and_sweep(&mut t);
     assert_eq!(t.blob_refs(&id), 0);
     let first = call_body(&mut t, "owner", b"{\"walls\":[]}");
     call(&mut t, "owner", "setRoomScan", scan(&first));
     assert_eq!(t.blob_refs(&first), 1);
     let second = call_body(&mut t, "owner", b"{\"walls\":[1]}");
     call(&mut t, "owner", "setRoomScan", scan(&second));
+    age_and_sweep(&mut t);
     assert_eq!(t.blob_refs(&first), 0);
     call(&mut t, "owner", "clearRoomScan", json!({}));
+    age_and_sweep(&mut t);
     assert_eq!(t.blob_refs(&second), 0);
     assert_eq!(t.blob_refs(&next), 1, "the world map stays");
 }
@@ -485,10 +489,14 @@ fn a_scan_is_published_replaced_and_cleared() {
         code(t.as_("bob").call("setRoomScan", scan("a"))),
         "Forbidden"
     );
-    assert_eq!(call(&mut t, "owner", "setRoomScan", scan("a")), json!("1"));
-    assert_eq!(call(&mut t, "owner", "setRoomScan", scan("b")), json!("2"));
+    let (a, b) = (
+        call_body(&mut t, "owner", b"a"),
+        call_body(&mut t, "owner", b"b"),
+    );
+    assert_eq!(call(&mut t, "owner", "setRoomScan", scan(&a)), json!("1"));
+    assert_eq!(call(&mut t, "owner", "setRoomScan", scan(&b)), json!("2"));
     let current = view(&mut t, "bob", "getRoomScan", json!({}));
-    assert_eq!(current["jsonBlob"], json!("b"));
+    assert_eq!(current["jsonBlob"], json!(b));
     assert_eq!(
         current["jsonSize"],
         json!(4096),
@@ -654,6 +662,19 @@ fn methods_and_arguments_are_camel_case() {
 
 // ── Photos ───────────────────────────────────────────────────────────────────
 
+/// The grace an unused file keeps, matching `RELEASE_GRACE_MS`.
+const GRACE: u64 = 24 * 60 * 60 * 1000;
+
+/// Runs a sweep by uploading some bytes no test looks at.
+fn sweep(t: &mut TestApp) {
+    call_body(t, "owner", b"sweep trigger");
+}
+
+fn age_and_sweep(t: &mut TestApp) {
+    t.advance(GRACE);
+    sweep(t);
+}
+
 fn photo(id: &str, blob: &str) -> Value {
     let mut o = cube(id);
     o["data"] = json!({ "kind": "image", "blobId": blob, "naturalWidth": 4, "naturalHeight": 3 });
@@ -665,12 +686,27 @@ fn put(t: &mut TestApp, o: Value) {
 }
 
 #[test]
-fn deleting_the_only_photo_object_releases_its_file() {
+fn deleting_the_only_photo_object_releases_its_file_after_the_grace() {
     let mut t = app();
     let f = call_body(&mut t, "owner", b"photo one");
     put(&mut t, photo("a", &f));
-    assert_eq!(t.blob_refs(&f), 1);
     call(&mut t, "owner", "deleteObject", json!({ "id": "a" }));
+    assert_eq!(t.blob_refs(&f), 1);
+    age_and_sweep(&mut t);
+    assert_eq!(t.blob_refs(&f), 0);
+}
+
+#[test]
+fn the_grace_boundary_is_exact() {
+    let mut t = app();
+    let f = call_body(&mut t, "owner", b"photo edge");
+    put(&mut t, photo("a", &f));
+    call(&mut t, "owner", "deleteObject", json!({ "id": "a" }));
+    t.advance(GRACE - 1);
+    sweep(&mut t);
+    assert_eq!(t.blob_refs(&f), 1);
+    t.advance(1);
+    sweep(&mut t);
     assert_eq!(t.blob_refs(&f), 0);
 }
 
@@ -681,8 +717,10 @@ fn a_photo_two_objects_share_is_released_with_the_last() {
     put(&mut t, photo("a", &f));
     put(&mut t, photo("b", &f));
     call(&mut t, "owner", "deleteObject", json!({ "id": "a" }));
+    age_and_sweep(&mut t);
     assert_eq!(t.blob_refs(&f), 1);
     call(&mut t, "owner", "deleteObject", json!({ "id": "b" }));
+    age_and_sweep(&mut t);
     assert_eq!(t.blob_refs(&f), 0);
 }
 
@@ -693,6 +731,7 @@ fn a_locked_photo_object_keeps_its_file_when_the_delete_is_refused() {
     put(&mut t, photo("a", &f));
     call(&mut t, "owner", "lockObject", json!({ "id": "a" }));
     call(&mut t, "ada", "deleteObject", json!({ "id": "a" }));
+    age_and_sweep(&mut t);
     assert_eq!(t.blob_refs(&f), 1);
 }
 
@@ -710,6 +749,7 @@ fn clearing_the_scene_releases_every_photo_but_not_the_world_map_or_an_unused_up
     put(&mut t, photo("b", &f));
     put(&mut t, photo("c", &g));
     call(&mut t, "owner", "clearObjects", json!({}));
+    age_and_sweep(&mut t);
     assert_eq!((t.blob_refs(&f), t.blob_refs(&g)), (0, 0));
     assert_eq!((t.blob_refs(&map), t.blob_refs(&spare)), (1, 1));
 }
@@ -724,11 +764,124 @@ fn replacing_a_photo_object_releases_the_old_file_only_when_unused() {
     put(&mut t, photo("a", &f));
     put(&mut t, photo("b", &f));
     put(&mut t, photo("a", &g));
+    age_and_sweep(&mut t);
     assert_eq!((t.blob_refs(&f), t.blob_refs(&g)), (1, 1));
-    put(&mut t, photo("a", &g));
-    assert_eq!(t.blob_refs(&g), 1);
     put(&mut t, cube("b"));
+    age_and_sweep(&mut t);
     assert_eq!(t.blob_refs(&f), 0);
+}
+
+#[test]
+fn a_photo_replaced_then_restored_within_the_grace_keeps_its_file() {
+    let mut t = app();
+    let (f, g) = (
+        call_body(&mut t, "owner", b"first"),
+        call_body(&mut t, "owner", b"second"),
+    );
+    put(&mut t, photo("a", &f));
+    put(&mut t, photo("a", &g));
+    t.advance(GRACE / 2);
+    put(&mut t, photo("a", &f));
+    age_and_sweep(&mut t);
+    assert_eq!(t.blob_refs(&f), 1);
+}
+
+#[test]
+fn a_candidate_that_regained_a_use_is_not_dropped() {
+    let mut t = app();
+    let f = call_body(&mut t, "owner", b"regained");
+    put(&mut t, photo("a", &f));
+    call(&mut t, "owner", "deleteObject", json!({ "id": "a" }));
+    call(&mut t, "owner", "setRoomScan", scan(&f));
+    age_and_sweep(&mut t);
+    assert_eq!(t.blob_refs(&f), 1);
+}
+
+#[test]
+fn attaching_a_file_the_room_does_not_hold_is_refused() {
+    let mut t = app();
+    let nope = "0".repeat(64);
+    let r = t
+        .as_("owner")
+        .call("addObject", json!({ "object": photo("a", &nope) }));
+    assert_eq!(code(r), "Invalid");
+    assert_eq!(
+        code(
+            t.as_("owner")
+                .call("setWorldMap", json!({ "blobId": nope }))
+        ),
+        "Invalid"
+    );
+    assert_eq!(
+        code(t.as_("owner").call("setRoomScan", scan(&nope))),
+        "Invalid"
+    );
+    let f = call_body(&mut t, "owner", b"held");
+    let mut with_usdz = scan(&f);
+    with_usdz["usdzBlob"] = json!(nope);
+    assert_eq!(
+        code(t.as_("owner").call("setRoomScan", with_usdz)),
+        "Invalid"
+    );
+    assert!(view(&mut t, "bob", "getObjects", json!({}))
+        .as_array()
+        .unwrap()
+        .is_empty());
+}
+
+#[test]
+fn attaching_a_released_file_is_refused() {
+    let mut t = app();
+    let f = call_body(&mut t, "owner", b"gone");
+    put(&mut t, photo("a", &f));
+    call(&mut t, "owner", "deleteObject", json!({ "id": "a" }));
+    age_and_sweep(&mut t);
+    let r = t
+        .as_("owner")
+        .call("addObject", json!({ "object": photo("a", &f) }));
+    assert_eq!(code(r), "Invalid");
+}
+
+#[test]
+fn an_upload_racing_the_last_removal_never_leaves_a_dangling_id() {
+    let mut t = app();
+    call(&mut t, "owner", "grantEditor", json!({ "member": "bob" }));
+    let f = call_body(&mut t, "owner", b"raced");
+    put(&mut t, photo("a", &f));
+    assert_eq!(call_body(&mut t, "bob", b"raced"), f);
+    call(&mut t, "owner", "deleteObject", json!({ "id": "a" }));
+    call(&mut t, "bob", "setWorldMap", json!({ "blobId": f }));
+    age_and_sweep(&mut t);
+    assert_eq!(t.blob_refs(&f), 1);
+    t.as_("cy")
+        .view("blob", json!({ "id": f }))
+        .expect("still held");
+}
+
+#[test]
+fn a_sweep_examines_a_bounded_batch_per_call() {
+    let mut t = app();
+    let ids: Vec<String> = (0..250u32)
+        .map(|n| {
+            call_body(
+                &mut t,
+                "owner",
+                &[&[9u8; 40][..], &n.to_be_bytes()].concat(),
+            )
+        })
+        .collect();
+    for (n, id) in ids.iter().enumerate() {
+        put(&mut t, photo(&format!("o{n}"), id));
+    }
+    call(&mut t, "owner", "clearObjects", json!({}));
+    t.advance(GRACE);
+    let held = |t: &TestApp| ids.iter().filter(|i| t.blob_refs(i) > 0).count();
+    assert_eq!(held(&t), 250);
+    sweep(&mut t);
+    assert_eq!(held(&t), 150);
+    sweep(&mut t);
+    sweep(&mut t);
+    assert_eq!(held(&t), 0);
 }
 
 #[test]
@@ -738,5 +891,6 @@ fn a_file_the_scan_names_survives_a_photo_delete() {
     call(&mut t, "owner", "setRoomScan", scan(&f));
     put(&mut t, photo("a", &f));
     call(&mut t, "owner", "deleteObject", json!({ "id": "a" }));
+    age_and_sweep(&mut t);
     assert_eq!(t.blob_refs(&f), 1);
 }
