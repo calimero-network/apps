@@ -966,7 +966,7 @@ export function UploadRecording({
               </button>
               {unsaved && (
                 <button type="button" className="btn" onClick={() => void resave()} data-testid="upload-resave">
-                  Retry saving the transcript
+                  Retry saving
                 </button>
               )}
               {saved ? (
