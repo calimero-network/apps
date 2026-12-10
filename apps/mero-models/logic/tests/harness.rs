@@ -1045,3 +1045,55 @@ fn clearing_a_scene_with_800_full_histories_succeeds_and_drains_later() {
     }
     assert!(numbers(&mut t, "m0").is_empty() && numbers(&mut t, "m799").is_empty());
 }
+
+/// A full scene: MAX_OBJECTS meshes and MAX_TEXTURES textures, one version each.
+fn full_scene(t: &mut TestApp) {
+    for c in 0..10u64 {
+        let objects: Vec<_> = (0..200)
+            .map(|i| object(&format!("m{}", c * 200 + i), "mesh"))
+            .collect();
+        ok(put(t, OWNER, json!(objects), 1));
+    }
+    for i in 0..2000 {
+        ok(t.as_(OWNER).call(
+            "putMesh",
+            json!({ "mesh": mesh(&format!("m{i}"), &blob(1), 10), "now": now(2 + i) }),
+        ));
+    }
+    for i in 0..1000 {
+        ok(t.as_(OWNER).call(
+            "putTexture",
+            json!({ "texture": texture(&format!("t{i}"), "T", &blob(2)), "now": now(5_000 + i) }),
+        ));
+    }
+}
+
+#[test]
+fn clearing_a_full_scene_succeeds_and_its_history_drains_later() {
+    let mut t = app();
+    full_scene(&mut t);
+    ok(t.as_(ADA).call("clearScene", json!({})));
+    let scene = ok(t.as_(OWNER).view("getScene", json!({})));
+    assert_eq!(scene["mesh_count"], json!(0));
+    assert_eq!(scene["texture_count"], json!(0));
+    for n in 0..80 {
+        version(&mut t, "other", 900_000 + n, "");
+    }
+    assert!(numbers(&mut t, "m0").is_empty() && numbers(&mut t, "m1999").is_empty());
+}
+
+#[test]
+fn assets_recreated_after_a_clear_are_not_drained_with_the_rest() {
+    let mut t = app();
+    let ids: Vec<String> = (0..300).map(|i| format!("m{i}")).collect();
+    for (i, id) in ids.iter().enumerate() {
+        version(&mut t, id, 100 + i as u64, "keep");
+    }
+    ok(t.as_(ADA).call("clearScene", json!({})));
+    for (i, id) in ids.iter().enumerate() {
+        version(&mut t, id, 1_000 + i as u64, "again");
+    }
+    for id in &ids {
+        assert!(!numbers(&mut t, id).is_empty(), "{id} lost its new version");
+    }
+}

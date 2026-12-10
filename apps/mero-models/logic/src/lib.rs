@@ -482,6 +482,9 @@ pub struct MeroModels {
     pruned: UnorderedMap<String, u64>,
     /// Deleted assets whose history is still being dropped, a batch per call.
     gone: Set<String>,
+    /// While set, `history_len` is being swept from this cursor ("" = the start)
+    /// for assets with no live row; set by `clearScene`.
+    sweep: Cell<String>,
 }
 
 /// A typed failure: `422 APP_ERROR` with `{ code, fields }` on the wire. v1
@@ -680,7 +683,7 @@ impl MeroModels {
             let _ = self.locks.remove(id)?;
             self.drop_history(id)?;
         }
-        self.drain_gone(PRUNE_BATCH)?;
+        self.drain_gone(PRUNE_BATCH, None)?;
         env::emit(Event::ObjectsDeleted { ids }, Audience::All)?;
         Ok(())
     }
@@ -693,10 +696,8 @@ impl MeroModels {
         let _ = self.objects.clear()?;
         let _ = self.meshes.clear()?;
         let _ = self.textures.clear()?;
-        for (asset, _) in read_all(&self.history_len)? {
-            self.drop_history(&asset)?;
-        }
-        self.drain_gone(PRUNE_BATCH)?;
+        self.sweep.set(&String::new())?;
+        self.drain_gone(PRUNE_BATCH, None)?;
         let _ = self.locks.clear()?;
         let _ = self.pending.clear()?;
         env::emit(Event::SceneCleared, Audience::All)?;
@@ -906,7 +907,7 @@ impl MeroModels {
             let _ = self.textures.remove(id)?;
             self.drop_history(id)?;
         }
-        self.drain_gone(PRUNE_BATCH)?;
+        self.drain_gone(PRUNE_BATCH, None)?;
         env::emit(Event::TexturesDeleted { ids }, Audience::All)?;
         Ok(())
     }
@@ -1166,7 +1167,7 @@ impl MeroModels {
             true,
             PRUNE_BATCH,
         )?;
-        self.drain_gone(PRUNE_BATCH)
+        self.drain_gone(PRUNE_BATCH, Some(&asset))
     }
 
     /// Mark a deleted asset's history for dropping; `drain_gone` does the work.
@@ -1178,8 +1179,9 @@ impl MeroModels {
         Ok(())
     }
 
-    /// Drop the history of deleted assets, at most `budget` rows in all.
-    fn drain_gone(&mut self, mut budget: u32) -> app::Result<()> {
+    /// Drop the history of deleted assets, at most `budget` rows in all. `live`
+    /// is an asset being written whose row is not stored yet; a sweep spares it.
+    fn drain_gone(&mut self, mut budget: u32, live: Option<&str>) -> app::Result<()> {
         for asset in self.gone.page(FindOpts::default().limit(PAGE))?.items {
             if budget == 0 {
                 break;
@@ -1193,7 +1195,50 @@ impl MeroModels {
                 let _ = self.pruned.remove(&asset)?;
             }
         }
-        Ok(())
+        self.sweep_cleared(budget, live)
+    }
+
+    /// After `clearScene`: visit up to `budget` assets of `history_len` and drop
+    /// the history of those with no mesh or texture row, resuming from the cursor.
+    fn sweep_cleared(&mut self, mut budget: u32, live: Option<&str>) -> app::Result<()> {
+        let Some(mut cursor) = self.sweep.get()? else {
+            return Ok(());
+        };
+        while budget > 0 {
+            let mut opts = FindOpts::default().limit(1);
+            if !cursor.is_empty() {
+                opts = opts.cursor(cursor.clone());
+            }
+            let page = self.history_len.page(opts)?;
+            let mut advance = true;
+            if let Some((asset, last)) = page.items.into_iter().next() {
+                budget -= 1;
+                let held = live == Some(asset.as_str())
+                    || self.meshes.contains(&asset)?
+                    || self.textures.contains(&asset)?;
+                if !held {
+                    let (spent, done) = self.prune(&asset, last, false, budget)?;
+                    budget -= spent;
+                    advance = done;
+                    if done {
+                        let _ = self.history_len.remove(&asset)?;
+                        let _ = self.pruned.remove(&asset)?;
+                        let _ = self.gone.remove(&asset)?;
+                    }
+                }
+            }
+            if !advance {
+                break;
+            }
+            match page.next {
+                Some(next) => cursor = next,
+                None => {
+                    let _ = self.sweep.take()?;
+                    return Ok(());
+                }
+            }
+        }
+        Ok(self.sweep.set(&cursor)?)
     }
 
     /// Remove the asset's rows numbered up to `through` that were not examined
