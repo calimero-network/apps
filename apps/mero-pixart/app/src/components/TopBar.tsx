@@ -15,6 +15,7 @@ interface Props {
   onImportImage: (file: File) => void;
   onImportSvg: (file: File) => void;
   onExport: (format: "png" | "jpeg" | "svg") => void;
+  onShareSnapshot: () => void;
   onApplyFilter: (kind: FilterKind) => void;
   onSelectAll: () => void;
   onDeselect: () => void;
@@ -50,7 +51,7 @@ function check(on: boolean): string {
 }
 
 export default function TopBar({
-  docName, members, role, onBack, onImportImage, onImportSvg, onExport,
+  docName, members, role, onBack, onImportImage, onImportSvg, onExport, onShareSnapshot,
   onApplyFilter, onSelectAll, onDeselect, onAddLayer, onDuplicateLayer,
   onDeleteLayer, onGroupSelected, onUngroup, onOpenShowcase, onToggleMask,
   onRasterize, onMergeDown, onMergeVisible, onFlatten, onOpenInvite,
@@ -135,6 +136,9 @@ export default function TopBar({
             <button onClick={() => { onExport("png"); close(); }}>Export as PNG<kbd>⌘E</kbd></button>
             <button onClick={() => { onExport("jpeg"); close(); }}>Export as JPG</button>
             <button onClick={() => { onExport("svg"); close(); }}>Export as SVG</button>
+            {role !== "viewer" && (
+              <button data-testid="menu-share-snapshot" onClick={() => { onShareSnapshot(); close(); }}>Share snapshot…</button>
+            )}
             <hr />
             <button onClick={() => { onBack(); close(); }}>Close Project</button>
           </Menu>
