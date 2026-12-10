@@ -55,13 +55,6 @@ frontend = "https://mero-models.vercel.app"
 # package's own origin. Build it first: `pnpm -F mero-models build`.
 frontend-dir = "../app/dist"
 
-# Meshes and textures are read on the app's own page (the `readBlob` view streams
-# them). Cloud serves a stream to a session on the app's page, or to a guest, only
-# when the release declares bytes egress and the workspace's owner turned it on
-# (core#5782).
-[package.metadata.calimero.bytes]
-egress = true
-
 # Standalone: excluded from the root workspace (root Cargo.toml), its own
 # Cargo.lock, as core's component apps are.
 [workspace]
