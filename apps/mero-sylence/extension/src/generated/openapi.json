@@ -1401,6 +1401,92 @@
         ],
         "type": "object"
       },
+      "CloudAiUsage": {
+        "properties": {
+          "max": {
+            "maximum": 4294967295,
+            "minimum": 0,
+            "type": "integer",
+            "x-calimero-type": "u32"
+          },
+          "requests": {
+            "maximum": 4294967295,
+            "minimum": 0,
+            "type": "integer",
+            "x-calimero-type": "u32"
+          },
+          "windowEnd": {
+            "description": "A u64 as a decimal string (0..=18446744073709551615).",
+            "pattern": "^(0|[1-9][0-9]*)$",
+            "type": "string",
+            "x-calimero-type": "u64"
+          },
+          "windowStart": {
+            "description": "A u64 as a decimal string (0..=18446744073709551615).",
+            "pattern": "^(0|[1-9][0-9]*)$",
+            "type": "string",
+            "x-calimero-type": "u64"
+          }
+        },
+        "required": [
+          "requests",
+          "max",
+          "windowStart",
+          "windowEnd"
+        ],
+        "type": "object",
+        "x-calimero-abi-type": "CloudAiUsage"
+      },
+      "CloudAiUsageArgs": {
+        "description": "The arguments of `cloudAiUsage`, by name.",
+        "properties": {},
+        "required": [],
+        "type": "object"
+      },
+      "CloudAiUsageRequest": {
+        "properties": {
+          "args": {
+            "$ref": "#/components/schemas/CloudAiUsageArgs"
+          },
+          "consistency": {
+            "default": "strong",
+            "description": "`strong` reads the leader's latest state; `stale` any replica at least as new as `minIndex`.",
+            "enum": [
+              "strong",
+              "stale"
+            ],
+            "type": "string"
+          },
+          "minIndex": {
+            "default": 0,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "CloudAiUsageResponse": {
+        "properties": {
+          "index": {
+            "description": "The log index the answer reflects.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/Receipt"
+          },
+          "result": {
+            "$ref": "#/components/schemas/CloudAiUsage"
+          }
+        },
+        "required": [
+          "index",
+          "result",
+          "receipt"
+        ],
+        "type": "object"
+      },
       "Confirm": {
         "description": "The passkey's approval of this exact call: the 412's challenge id and the WebAuthn assertion over its challenge.",
         "properties": {
@@ -6172,6 +6258,78 @@
         ],
         "type": "object"
       },
+      "StorageUsage": {
+        "properties": {
+          "bytes": {
+            "description": "A u64 as a decimal string (0..=18446744073709551615).",
+            "pattern": "^(0|[1-9][0-9]*)$",
+            "type": "string",
+            "x-calimero-type": "u64"
+          },
+          "recordings": {
+            "maximum": 4294967295,
+            "minimum": 0,
+            "type": "integer",
+            "x-calimero-type": "u32"
+          }
+        },
+        "required": [
+          "recordings",
+          "bytes"
+        ],
+        "type": "object",
+        "x-calimero-abi-type": "StorageUsage"
+      },
+      "StorageUsageArgs": {
+        "description": "The arguments of `storageUsage`, by name.",
+        "properties": {},
+        "required": [],
+        "type": "object"
+      },
+      "StorageUsageRequest": {
+        "properties": {
+          "args": {
+            "$ref": "#/components/schemas/StorageUsageArgs"
+          },
+          "consistency": {
+            "default": "strong",
+            "description": "`strong` reads the leader's latest state; `stale` any replica at least as new as `minIndex`.",
+            "enum": [
+              "strong",
+              "stale"
+            ],
+            "type": "string"
+          },
+          "minIndex": {
+            "default": 0,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "StorageUsageResponse": {
+        "properties": {
+          "index": {
+            "description": "The log index the answer reflects.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/Receipt"
+          },
+          "result": {
+            "$ref": "#/components/schemas/StorageUsage"
+          }
+        },
+        "required": [
+          "index",
+          "result",
+          "receipt"
+        ],
+        "type": "object"
+      },
       "TranscribePieceArgs": {
         "description": "The arguments of `transcribePiece`, by name.",
         "properties": {
@@ -7192,6 +7350,73 @@
           "public": false
         },
         "x-calimero-publisher-description": "Turns public sharing off and returns the link's key (to revoke at\ncore), or `None` when it was off. Every share stops answering; they\nanswer again if the same link is set back. The instance's owner only."
+      }
+    },
+    "/apps/{app}/methods/cloudAiUsage": {
+      "post": {
+        "description": "A view: runs as `POST /apps/{app}/views` with `method: \"cloudAiUsage\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
+        "operationId": "cloudAiUsage",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/app"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloudAiUsageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudAiUsageResponse"
+                }
+              }
+            },
+            "description": "The method ran."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "422": {
+            "$ref": "#/components/responses/AppError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "view `cloudAiUsage`",
+        "tags": [
+          "view"
+        ],
+        "x-calimero-method": {
+          "confirm": false,
+          "kind": "view",
+          "public": false
+        },
+        "x-calimero-publisher-description": "The Cloud AI requests the caller started in the current 30-day window\n(see [`MAX_CLOUD_AI_REQUESTS`])."
       }
     },
     "/apps/{app}/methods/createFolder": {
@@ -10490,6 +10715,73 @@
           "public": false
         },
         "x-calimero-publisher-description": "Stops a share: its address answers no longer. Its author, the\nmeeting's recorder or the instance's owner."
+      }
+    },
+    "/apps/{app}/methods/storageUsage": {
+      "post": {
+        "description": "A view: runs as `POST /apps/{app}/views` with `method: \"storageUsage\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
+        "operationId": "storageUsage",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/app"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StorageUsageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorageUsageResponse"
+                }
+              }
+            },
+            "description": "The method ran."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "422": {
+            "$ref": "#/components/responses/AppError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "view `storageUsage`",
+        "tags": [
+          "view"
+        ],
+        "x-calimero-method": {
+          "confirm": false,
+          "kind": "view",
+          "public": false
+        },
+        "x-calimero-publisher-description": "The recordings the caller keeps and their bytes together."
       }
     },
     "/apps/{app}/methods/transcribePiece": {

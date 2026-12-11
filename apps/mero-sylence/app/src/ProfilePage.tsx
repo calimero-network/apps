@@ -11,6 +11,7 @@ import { useSessionApi, useSignedIn } from "./sessionContext";
 import { ExportWorkspace } from "./ExportWorkspace";
 import { PlanCredits } from "./PlanCredits";
 import { StoredModels } from "./StoredModels";
+import { Usage, type UsageClient } from "./Usage";
 import { Avatar, Icon } from "./ui";
 import type { Workspace } from "./useWorkspace";
 
@@ -173,6 +174,7 @@ export function ProfilePage({
   onBack,
   onSwitchWorkspace,
   onLogout,
+  usageClient = null,
   workspace,
 }: {
   /** `null` when no workspace is open. */
@@ -183,6 +185,8 @@ export function ProfilePage({
   onBack?: () => void;
   onSwitchWorkspace?: () => void;
   onLogout: () => void;
+  /** The open workspace, for its figures in Usage. */
+  usageClient?: UsageClient | null;
 }) {
   const { accountId } = useSignedIn();
   const { api } = useSessionApi();
@@ -246,6 +250,8 @@ export function ProfilePage({
       </section>
 
       <PlanCredits />
+
+      <Usage client={usageClient} />
 
       {workspace && workspaceName !== null && (
         <ExportWorkspace client={workspace.client} blobs={workspace.blobs} workspaceName={workspaceName} me={accountId} nameOf={nameOf} />

@@ -2651,6 +2651,101 @@ button.text-close:hover:not(:disabled) {
   gap: 6px;
 }
 
+/* ── Usage (profile) ───────────────────────────────────────────────────── */
+.usage-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+@media (max-width: 640px) {
+  .usage-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.usage-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+}
+.usage-block header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.usage-block h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+}
+.usage-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  background: var(--sunken);
+  color: var(--text);
+}
+.usage-note {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.usage-block .soon-tag {
+  margin-left: auto;
+}
+.usage-facts {
+  display: grid;
+  margin: 0;
+}
+.usage-facts > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 6px 0;
+  border-top: 1px solid var(--border);
+  font-size: 13px;
+}
+.usage-facts > div:first-child {
+  border-top: 0;
+}
+.usage-facts dt {
+  color: var(--text-dim);
+}
+.usage-facts dd {
+  margin: 0 0 0 auto;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.usage-meter {
+  width: 100%;
+  min-width: 96px;
+  height: 4px;
+  margin-top: 6px;
+  border-radius: 999px;
+  background: var(--sunken);
+  overflow: hidden;
+}
+.usage-meter > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--coral);
+}
+.usage-window,
+.usage-none {
+  margin: 0;
+}
+
 /* An error that stays until dismissed (ErrorToast): bottom of the screen, above the page. */
 .error-toast {
   position: fixed;

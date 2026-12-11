@@ -617,7 +617,7 @@ function WorkspaceView({
         </nav>
       )}
       {route.page === "people" && <PeoplePage appId={appId} workspaceName={name} onLeft={onSwitchWorkspace} />}
-      {route.page === "profile" && <ProfilePage workspaceName={name} workspace={workspace} onBack={() => go({ page: "meetings" })} onSwitchWorkspace={onSwitchWorkspace} onLogout={onLogout} />}
+      {route.page === "profile" && <ProfilePage workspaceName={name} workspace={workspace} onBack={() => go({ page: "meetings" })} onSwitchWorkspace={onSwitchWorkspace} onLogout={onLogout} usageClient={workspace.client} />}
       {route.page === "meetings" && (
         <MeetingsList
           meetings={meetings.data}

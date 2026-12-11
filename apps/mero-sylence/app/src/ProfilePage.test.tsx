@@ -19,6 +19,7 @@ vi.mock("./lib/orgs", () => ({ saveNameToWorkspaces: save }));
 vi.mock("./lib/manage", () => ({ roleName: () => "" }));
 vi.mock("./PlanCredits", () => ({ PlanCredits: () => null }));
 vi.mock("./StoredModels", () => ({ StoredModels: () => null }));
+vi.mock("./Usage", () => ({ Usage: () => null }));
 
 import { ProfilePage } from "./ProfilePage";
 

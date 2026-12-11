@@ -8,6 +8,7 @@ import { EngineChoiceDialog } from "./EngineChoiceDialog";
 import { BuyCreditsLink } from "./PlanCredits";
 import { WRITERS, pickWriter } from "./ai/insightsProtocol";
 import { isModelStored, missingModels } from "./lib/storedModels";
+import { countLocalRun } from "./lib/usage";
 import { AUTO_SUMMARY_MIN_LINES, markTried, wasTried } from "./lib/autoSummary";
 import { writerOn, type WriterWorker } from "./lib/regenerateActions";
 import { summarizeWithCloudAi, writeSummaryWithModel } from "./lib/regenerateSummary";
@@ -175,6 +176,7 @@ export function RegenerateSummary({
       }
       setState({ phase: "running", step: "Saving the summary", fraction: null });
       await workspace.act((c) => c.setSummary({ meetingId, summary: text }));
+      countLocalRun("summary");
       if (!live()) return;
       setState({ phase: "done", note: `Summary written with ${ENGINE_NAME.local}.` });
     } catch (e) {

@@ -3161,6 +3161,76 @@ fn an_account_starts_at_most_its_cloud_ai_requests_in_30_days() {
 }
 
 #[test]
+fn cloud_ai_usage_counts_the_callers_requests_in_the_window() {
+    let mut t = app();
+    let _ai = common::FakeInference::install(&mut t);
+    let window = 30 * 24 * 60 * 60 * 1_000_u64;
+    let start = common::T0 / window * window;
+    let fresh = view(&mut t, "bob", "cloudAiUsage", json!({}));
+    assert_eq!(
+        fresh,
+        json!({ "requests": 0, "max": 6_000, "windowStart": start.to_string(),
+                "windowEnd": (start + window).to_string() })
+    );
+    let id = upload(&mut t);
+    for index in 0..3 {
+        call(&mut t, "bob", "transcribePiece", piece(&id, index, 0));
+    }
+    assert_eq!(
+        view(&mut t, "bob", "cloudAiUsage", json!({}))["requests"],
+        3
+    );
+    // Only the caller's own requests.
+    assert_eq!(view(&mut t, "cy", "cloudAiUsage", json!({}))["requests"], 0);
+    // A new window starts from nothing (the harness moves a view's clock with a call).
+    t.set_time(start + window);
+    let _ = upload(&mut t);
+    let next = view(&mut t, "bob", "cloudAiUsage", json!({}));
+    assert_eq!(next["requests"], 0, "{next}");
+    assert_eq!(next["windowStart"], (start + window).to_string());
+}
+
+#[test]
+fn storage_usage_sums_the_callers_recordings() {
+    let mut t = app();
+    assert_eq!(
+        view(&mut t, "bob", "storageUsage", json!({})),
+        json!({ "recordings": 0, "bytes": "0" })
+    );
+    let first = upload_meeting(&mut t, "bob");
+    attach(
+        &mut t,
+        "bob",
+        &first,
+        &[&[1_u8; 4_096]],
+        "audio/mpeg",
+        1_000,
+    )
+    .unwrap();
+    let second = upload_meeting(&mut t, "bob");
+    attach(
+        &mut t,
+        "bob",
+        &second,
+        &[&[2_u8; 1_000], &[3_u8; 24]],
+        "audio/mpeg",
+        1_000,
+    )
+    .unwrap();
+    let other = upload_meeting(&mut t, "cy");
+    attach(&mut t, "cy", &other, &[&[4_u8; 512]], "audio/mpeg", 1_000).unwrap();
+    assert_eq!(
+        view(&mut t, "bob", "storageUsage", json!({})),
+        json!({ "recordings": 2, "bytes": "5120" })
+    );
+    call(&mut t, "bob", "removeAudio", json!({ "meetingId": first }));
+    assert_eq!(
+        view(&mut t, "bob", "storageUsage", json!({})),
+        json!({ "recordings": 1, "bytes": "1024" })
+    );
+}
+
+#[test]
 fn without_cloud_ai_a_piece_is_refused_when_sent() {
     let mut t = app();
     let id = upload(&mut t);
