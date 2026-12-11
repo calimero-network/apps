@@ -577,6 +577,14 @@ export interface MeetingFoldersArgs {
   meetingId: string;
 }
 
+/** The arguments of `moveAudio`. */
+export interface MoveAudioArgs {
+  meetingId: string;
+  parts: number;
+  mime: string;
+  durationMs: number;
+}
+
 /** The arguments of `nameSegments`. */
 export interface NameSegmentsArgs {
   meetingId: string;
@@ -787,6 +795,12 @@ export interface ForbiddenError {
   message: string;
 }
 
+/** The fields of the app error `InAnotherMeeting`. */
+export interface InAnotherMeetingError {
+  meetingId: string;
+  message: string;
+}
+
 /** The fields of the app error `Invalid`. */
 export interface InvalidError {
   message: string;
@@ -810,7 +824,7 @@ export interface RefusedError {
 }
 
 /** The app's error codes: `details.code` of a `422 APP_ERROR`. */
-export type AppErrorCode = 'Billing' | 'CloudAi' | 'Forbidden' | 'Invalid' | 'NotFound' | 'PieceTaken' | 'Refused';
+export type AppErrorCode = 'Billing' | 'CloudAi' | 'Forbidden' | 'InAnotherMeeting' | 'Invalid' | 'NotFound' | 'PieceTaken' | 'Refused';
 
 /** The fields of the event `ActionChanged`. */
 export interface ActionChangedEvent {
@@ -1076,6 +1090,8 @@ export interface MeroSylenceApi {
   markNotified(args: MarkNotifiedArgs, options?: CallOptions): Promise<MeetingView>;
   /** view `meetingFolders`. */
   meetingFolders(args: MeetingFoldersArgs, options?: ViewOptions): Promise<string[]>;
+  /** call `moveAudio`. */
+  moveAudio(args: MoveAudioArgs, options?: CallOptions): Promise<MeetingView>;
   /** view `myAccount`. */
   myAccount(options?: ViewOptions): Promise<string>;
   /** call `nameSegments`. */
@@ -1217,6 +1233,8 @@ export interface MeroSylenceRawApi {
   markNotified(args: MarkNotifiedArgs, options?: CallOptions): Promise<CallAnswer<MeetingView>>;
   /** view `meetingFolders`. */
   meetingFolders(args: MeetingFoldersArgs, options?: ViewOptions): Promise<ViewAnswer<string[]>>;
+  /** call `moveAudio`. */
+  moveAudio(args: MoveAudioArgs, options?: CallOptions): Promise<CallAnswer<MeetingView>>;
   /** view `myAccount`. */
   myAccount(options?: ViewOptions): Promise<ViewAnswer<string>>;
   /** call `nameSegments`. */
@@ -1336,6 +1354,7 @@ export class MeroSylenceClient<T extends AppCallTransport = AppTransport> implem
       listShares: (args, options = {}) => this.#view<ShareView[]>('listShares', args, options),
       markNotified: (args, options = {}) => this.#call<MeetingView>('markNotified', args, options),
       meetingFolders: (args, options = {}) => this.#view<string[]>('meetingFolders', args, options),
+      moveAudio: (args, options = {}) => this.#call<MeetingView>('moveAudio', args, options),
       myAccount: (options = {}) => this.#view<string>('myAccount', {}, options),
       nameSegments: (args, options = {}) => this.#call<number>('nameSegments', args, options),
       onActionFailed: (args, options = {}) => this.#call<null>('onActionFailed', args, options),
@@ -1602,6 +1621,11 @@ export class MeroSylenceClient<T extends AppCallTransport = AppTransport> implem
   /** view `meetingFolders`. */
   async meetingFolders(args: MeetingFoldersArgs, options: ViewOptions = {}): Promise<string[]> {
     return (await this.#view<string[]>('meetingFolders', args, options)).result;
+  }
+
+  /** call `moveAudio`. */
+  async moveAudio(args: MoveAudioArgs, options: CallOptions = {}): Promise<MeetingView> {
+    return (await this.#call<MeetingView>('moveAudio', args, options)).result;
   }
 
   /** view `myAccount`. */

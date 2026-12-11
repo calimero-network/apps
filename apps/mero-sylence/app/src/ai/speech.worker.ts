@@ -125,15 +125,29 @@ type Processor = Awaited<ReturnType<typeof AutoProcessor.from_pretrained>> & {
   post_process_speaker_diarization(logits: Tensor, samples: number): { id: number; start: number; end: number; confidence: number }[][];
 };
 
-async function diarize(audio: Float32Array, onProgress: ReturnType<typeof downloads>): Promise<Turn[]> {
-  const ready = loadRuntime(onProgress);
-  const [segProc, segModel, embProc, embModel] = await Promise.all([
+let voiceModels: ReturnType<typeof fetchVoices> | null = null;
+
+/** The voice models, loaded once per worker so a `prepare` before the audio is decoded is not repeated; a failed load is retried. */
+function loadVoices(onProgress: ReturnType<typeof downloads>) {
+  voiceModels ??= fetchVoices(onProgress).catch((e: unknown) => {
+    voiceModels = null;
+    throw e;
+  });
+  return voiceModels;
+}
+
+function fetchVoices(onProgress: ReturnType<typeof downloads>) {
+  return Promise.all([
     AutoProcessor.from_pretrained(SEGMENTATION, { revision: revisionOf(SEGMENTATION), progress_callback: onProgress }) as Promise<Processor>,
     AutoModelForAudioFrameClassification.from_pretrained(SEGMENTATION, { dtype: "q8" as never, revision: revisionOf(SEGMENTATION), progress_callback: onProgress }),
     AutoProcessor.from_pretrained(EMBEDDING, { revision: revisionOf(EMBEDDING), progress_callback: onProgress }),
     AutoModel.from_pretrained(EMBEDDING, { dtype: "q8" as never, revision: revisionOf(EMBEDDING), progress_callback: onProgress }),
-    ready,
+    loadRuntime(onProgress),
   ]);
+}
+
+async function diarize(audio: Float32Array, onProgress: ReturnType<typeof downloads>): Promise<Turn[]> {
+  const [segProc, segModel, embProc, embModel] = await loadVoices(onProgress);
   progress("diarize", 0);
   const win = DIARIZE_S * RATE;
   const windows = Math.max(1, Math.ceil(audio.length / win));
@@ -194,6 +208,12 @@ async function diarize(audio: Float32Array, onProgress: ReturnType<typeof downlo
 
 self.onmessage = async (e: MessageEvent<ToSpeech>) => {
   const m = e.data;
+  if (m.type === "prepare") {
+    // A failure here is reported by the `voices` that follows, which retries the load.
+    progress("voices", 0);
+    loadVoices(downloads("voices")).catch(() => undefined);
+    return;
+  }
   if (m.type === "voices") {
     // A recording whose lines are saved already: only who spoke when.
     try {

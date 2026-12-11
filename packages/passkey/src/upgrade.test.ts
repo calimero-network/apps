@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
-import type { AppsReport, ReportedApp } from "@calimero-network/mero-js";
+import { CalimeroError, type AppsReport, type ReportedApp } from "@calimero-network/mero-js";
 import type { KeyValueStorage } from "@calimero-apps/connect";
 
 import {
@@ -287,6 +287,37 @@ describe("upgradeOffer", () => {
   });
 });
 
+/** `client` with the node's `GET /apps/{app}/update` answering `available` (the deployment's offer). */
+function fromDeployment<C extends UpgradeClient>(client: C, available: { version: string } | null): C {
+  (client.apps as Record<string, unknown>).update = vi.fn(async () => ({
+    running: { package: PKG, version: "1.0.0" },
+    available: available && { package: PKG, version: available.version, source: "deployment" },
+  }));
+  return client;
+}
+
+describe("an instance from a deployment", () => {
+  it("is offered nothing while its deployment offers the release it runs, though the registry has newer", async () => {
+    const client = fromDeployment(fakeClient({ getOrg: vi.fn(async () => org("owner")) }), null);
+    expect(await upgradeOffer(client, "app-1")).toBeNull();
+  });
+
+  it("is offered the release its deployment offers, not the registry's newest", async () => {
+    const client = fromDeployment(fakeClient({ getOrg: vi.fn(async () => org("owner")) }), { version: "1.1.0" });
+    expect(await upgradeOffer(client, "app-1")).toMatchObject({ current: "1.0.0", latest: "1.1.0", reachable: true, canUpgrade: true });
+    const offers = await upgradeOffers(fromDeployment(fakeClient({ me: vi.fn(async () => ({ orgs: [{ orgId: "org-1", role: "owner" }] })) }), null), {
+      package: PKG,
+    });
+    expect(offers).toEqual([]);
+  });
+
+  it("keeps the report's offer when the node cannot say", async () => {
+    const client = fakeClient({ getOrg: vi.fn(async () => org("owner")) });
+    (client.apps as Record<string, unknown>).update = vi.fn(async () => Promise.reject(new CalimeroError(404, "NOT_FOUND", "no such route")));
+    expect(await upgradeOffer(client, "app-1")).toMatchObject({ latest: "1.2.0" });
+  });
+});
+
 describe("upgradeOffers", () => {
   it("reads the account's own apps and each organization's, of this package only", async () => {
     const client = fakeClient({
@@ -482,6 +513,22 @@ describe("watchUpgrades", () => {
       me: vi.fn(async () => ({ orgs: [{ orgId: "org-1", role: "owner" }] })),
       appsReportAll: vi.fn(async (scope: string | null) => (scope === null ? report([]) : report([reported({ app: "app-1" })]))),
     });
+
+  it("says in plain words when the node refuses the update for leaving its deployment", async () => {
+    const client = ownerClient();
+    client.requestConsent!.mockImplementation(async () => {
+      throw new CalimeroError(409, "OUTSIDE_DEPLOYMENT", "an instance from a deployment runs the release its deployment offers");
+    });
+    const stop = watchUpgrades({ client, package: PKG, appName: "KV Store", storage, href: "https://kv/1.0.0/" });
+    await vi.waitFor(() => expect(document.querySelector("[data-testid=upgrade-prompt]")).not.toBeNull());
+    (document.querySelector("[data-testid=upgrade-update]") as HTMLElement).click();
+    await vi.waitFor(() =>
+      expect(document.querySelector("[data-testid=upgrade-error]")?.textContent).toBe(
+        "This workspace was created from a deployment and moves only to the release the deployment offers. Check again for its current offer.",
+      ),
+    );
+    stop();
+  });
 
   it("shows the prompt to someone who may upgrade; Not now hides it for that version for good", async () => {
     const client = ownerClient();

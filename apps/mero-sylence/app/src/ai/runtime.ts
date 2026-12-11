@@ -1,12 +1,16 @@
 /**
- * The ONNX runtime a model worker runs on: bundled with the page, and
- * downloaded with the worker's first models so its 27 MB count in their
- * progress rather than arriving unseen after the bar is full.
+ * The ONNX runtime a model worker runs on, downloaded with the worker's first
+ * models so its 27 MB count in their progress. It comes from jsDelivr, used
+ * only when its bytes hash to the copy the page bundles, which is the fallback:
+ * a node serves 27 MB slowly.
  */
 import { env } from "@huggingface/transformers";
 import ortMjs from "/ort-dist/ort-wasm-simd-threaded.asyncify.mjs?url";
 import ortWasm from "/ort-dist/ort-wasm-simd-threaded.asyncify.wasm?url";
-import { endingAfter, readBody, RUNTIME_BYTES } from "./download";
+import { endingAfter, readBody, RUNTIME_BYTES, verifiedOr } from "./download";
+
+/** The same runtime, at the version the page bundles, on jsDelivr. */
+const CDN_WASM = `https://cdn.jsdelivr.net/npm/onnxruntime-web@${__ORT_RUNTIME__.version}/dist/ort-wasm-simd-threaded.asyncify.wasm`;
 
 /** A download's progress, as transformers.js reports each model file's. */
 type OnFile = (p: { status: string; name?: string; file?: string; loaded?: number; total?: number }) => void;
@@ -25,10 +29,11 @@ if (env.backends.onnx.wasm) {
 export function loadRuntime(onProgress: OnFile): Promise<void> {
   if (runtime) return runtime;
   const report = (loaded: number) => onProgress({ status: "progress", name: "runtime", file: "ort.wasm", loaded, total: RUNTIME_BYTES });
-  report(0);
-  runtime = self
-    .fetch(new URL(ortWasm, self.location.href))
-    .then((res) => readBody(res, report))
+  const download = async (url: string) => {
+    report(0);
+    return readBody(await self.fetch(url), report);
+  };
+  runtime = verifiedOr(download, CDN_WASM, __ORT_RUNTIME__.sha256, new URL(ortWasm, self.location.href).href)
     .then((wasm) => {
       if (env.backends.onnx.wasm) env.backends.onnx.wasm.wasmBinary = wasm;
     })

@@ -56,7 +56,7 @@ frontend-dir = "../app/dist"
 # browser (transformers.js): Hugging Face and the file servers its downloads
 # redirect to. Signed into the manifest's `frontend.connect`; a node that knows
 # the field adds them to this page's `connect-src`, an older one ignores it.
-frontend-connect = ["https://huggingface.co", "https://*.huggingface.co", "https://*.hf.co"]
+frontend-connect = ["https://huggingface.co", "https://*.huggingface.co", "https://*.hf.co", "https://cdn.jsdelivr.net"]
 
 # Cloud AI: Calimero's Private Inference, created with each workspace. Sylence is its
 # admin (`env::unit_of`): it allows the models it asks for with `setModelsFromUnit`, and

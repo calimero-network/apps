@@ -1,5 +1,26 @@
 /** The ONNX runtime the page bundles (`ort-wasm-simd-threaded.asyncify.wasm`), downloaded with a worker's first models. */
-export const RUNTIME_BYTES = 26_861_777;
+export const RUNTIME_BYTES = __ORT_RUNTIME__.bytes;
+
+/** `url`'s body as `fetchBody` reads it when its SHA-256 is `sha256`, else `fallback`'s: a mirror serves only the exact bytes the page bundles. */
+export async function verifiedOr(
+  fetchBody: (url: string) => Promise<ArrayBuffer>,
+  url: string,
+  sha256: string,
+  fallback: string,
+): Promise<ArrayBuffer> {
+  try {
+    const body = await fetchBody(url);
+    if ((await sha256Hex(body)) === sha256) return body;
+  } catch {
+    // Unreachable or refused: the page's own copy.
+  }
+  return fetchBody(fallback);
+}
+
+async function sha256Hex(body: ArrayBuffer): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", body));
+  return Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("");
+}
 
 /** A response's whole body, telling `onBytes` how many bytes are read so far. */
 export async function readBody(res: Response, onBytes: (loaded: number) => void): Promise<ArrayBuffer> {

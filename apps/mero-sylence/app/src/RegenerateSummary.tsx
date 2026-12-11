@@ -38,6 +38,7 @@ export function RegenerateSummary({
   segments,
   canSave,
   busy = false,
+  writing = false,
   createWorker = defaultWorker,
   webgpu = hasWebGpu,
   model = AI_MODEL,
@@ -53,6 +54,8 @@ export function RegenerateSummary({
   canSave: boolean;
   /** Something else is writing the summary already (Analyze, the automatic summary). */
   busy?: boolean;
+  /** That is Cloud AI writing this summary now: say so in the button's place. */
+  writing?: boolean;
   createWorker?: () => WriterWorker;
   webgpu?: () => boolean;
   model?: string;
@@ -164,6 +167,14 @@ export function RegenerateSummary({
       setState({ phase: "error", message: e instanceof Error ? e.message : String(e), code: codeOfError(e) });
     }
   };
+
+  if (writing && state.phase !== "running" && state.phase !== "confirm") {
+    return (
+      <span className="regen-step dim" role="status" aria-live="polite" data-testid="summary-writing">
+        <span className="btn-spinner" aria-hidden="true" /> Cloud AI is writing the summary…
+      </span>
+    );
+  }
 
   if (state.phase === "idle" || state.phase === "done" || state.phase === "error") {
     const notice = state.phase === "error" ? aiFailureNotice(state.code, PICK_LOCAL_ON_REGENERATE) : null;

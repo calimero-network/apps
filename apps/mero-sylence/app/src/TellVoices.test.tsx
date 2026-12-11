@@ -3,8 +3,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FromSpeech, ToSpeech } from "./ai/speechProtocol";
 import type { DeviceInfo } from "./lib/device";
 import { TellVoices, type VoicesWorkerFactory } from "./TellVoices";
+import { setVoicesJob } from "./lib/voicesJobs";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  setVoicesJob("m1", null);
+});
 
 const strong: DeviceInfo = { webgpu: false, maxBufferSize: 0, memoryGb: 8, cores: 8, chromeOS: false, mobile: false, gpu: null, cached: [] };
 const lines = [
@@ -68,6 +72,25 @@ function setup({
 }
 
 describe("Tell voices apart", () => {
+  it("shows how far the voices an upload left running are, and cancels them", async () => {
+    const cancel = vi.fn();
+    setVoicesJob("m1", { meetingId: "m1", step: "Preparing the voice models", fraction: 0.4, cancel });
+    setup();
+    expect(screen.getByTestId("voices-running").textContent).toContain("Preparing the voice models…");
+    expect(screen.queryByTestId("tell-voices")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(cancel).toHaveBeenCalled();
+  });
+
+  it("says why the upload's voices failed, and tries again from the saved recording", async () => {
+    setVoicesJob("m1", { meetingId: "m1", error: "no WebAssembly" });
+    const { named } = setup();
+    expect((await screen.findByRole("alert")).textContent).toBe("Telling the voices apart failed: no WebAssembly");
+    fireEvent.click(await screen.findByRole("button", { name: /Try again/ }));
+    await waitFor(() => expect(named).toHaveLength(1));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("runs the voice models only, then names the unnamed lines Voice 1, Voice 2 for everyone", async () => {
     const { named, sent } = setup();
     expect(screen.getByText("3 lines have no speaker name")).toBeTruthy();
