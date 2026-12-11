@@ -204,7 +204,16 @@ export const KEYS = {
   /** The call's pieces on their way to Cloud AI (lib/cloudLive.ts); each piece's audio is under `cloudPiece` + its index. */
   cloud: "sylence:cloud",
   cloudPiece: "sylence:cloud-piece:",
+  /** The settings migrations this install has had ({@link SETTINGS_VERSION}). */
+  settingsVersion: "sylence:settings-version",
 } as const;
+
+/**
+ * Settings migrations, run once per install by the service worker.
+ * 1: the recording notice is turned off once for every install; after that
+ * the person's choice stands.
+ */
+export const SETTINGS_VERSION = 1;
 
 /** Popup / side panel → service worker. */
 export type Request =

@@ -500,6 +500,8 @@ async function boot(): Promise<void> {
   node = new FakeNode();
   h = installChrome();
   h.local.set("sylence:auth", AUTH);
+  // An install that has had this version's settings migrations.
+  h.local.set("sylence:settings-version", 1);
   await import("./index");
 }
 
@@ -1605,8 +1607,7 @@ describe("service worker: speaker names", () => {
     expect(node.meetings.get("m1")!.ended).toBe(true);
   });
 
-  it("posts the note with developer mode off: a setting kept from before it moved there still counts", async () => {
-    // As stored before the switch moved to the developer settings: no `developer` key.
+  it("posts the note with developer mode off (no `developer` key stored)", async () => {
     h.local.set("sylence:settings", { ...DEFAULT_SETTINGS, announceRecording: true });
     await request({ type: "start", tabId: 7 });
     await settle();
@@ -1656,6 +1657,49 @@ describe("service worker: speaker names", () => {
     await settle();
     expect(h.notices).toHaveLength(1);
     expect(h.notices[0]!.tabId).toBe(7);
+  });
+
+  /** A new worker over `local` (what an earlier version left in storage). */
+  async function workerOver(local: Map<string, unknown>): Promise<void> {
+    vi.resetModules();
+    h = installChrome();
+    for (const [k, v] of local) h.local.set(k, v);
+    await import("./index");
+    await settle();
+  }
+
+  it("turns the note off once for an existing install, then keeps the person's choice across restarts", async () => {
+    // Left by an earlier version: the notice on, no migration yet.
+    await workerOver(new Map<string, unknown>([["sylence:auth", AUTH], ["sylence:settings", { ...DEFAULT_SETTINGS, developer: true, announceRecording: true }]]));
+    expect(h.local.get("sylence:settings")).toMatchObject({ developer: true, announceRecording: false });
+    expect(h.local.get("sylence:settings-version")).toBe(1);
+    await request({ type: "start", tabId: 7 });
+    await settle();
+    expect(h.notices).toHaveLength(0);
+    await request({ type: "stop" });
+    await event({ type: "drained", durationMs: 1_000 });
+    await settle(40);
+    // The person turns it on again: kept, and posted, also after a restart.
+    h.local.set("sylence:settings", { ...(h.local.get("sylence:settings") as object), announceRecording: true });
+    for (let restart = 0; restart < 2; restart++) {
+      await workerOver(new Map(h.local));
+      expect(h.local.get("sylence:settings")).toMatchObject({ announceRecording: true });
+      await request({ type: "start", tabId: 7 });
+      await settle();
+      expect(h.notices).toHaveLength(1);
+      await request({ type: "stop" });
+      await event({ type: "drained", durationMs: 1_000 });
+      await settle(40);
+    }
+  });
+
+  it("a new install starts with the note off and is marked migrated", async () => {
+    await workerOver(new Map<string, unknown>([["sylence:auth", AUTH]]));
+    expect(h.local.get("sylence:settings-version")).toBe(1);
+    expect(h.local.get("sylence:settings")).toBeUndefined();
+    await request({ type: "start", tabId: 7 });
+    await settle();
+    expect(h.notices).toHaveLength(0);
   });
 
   it("never posts the note with the setting off, developer mode or not", async () => {
