@@ -26,18 +26,20 @@ import {
 import { plainError } from "./lib/errors";
 import { formatMb } from "./lib/modelDownloads";
 import { RUNTIME_BYTES } from "./ai/download";
+import { formatWhen } from "./lib/transcript";
 import { CLOUD_AI_READY, getAnalyzeWith, setAnalyzeWith, type AnalyzeWith } from "./lib/analyzeWith";
 import { billing as defaultBilling, CALLS_PER_PACK, canAffordRun, gateCloudAiRun, OUT_OF_CREDITS, type BillingClient } from "./lib/billing";
 import { ahead, encodePieces, pieceBounds, pieceEncoder, toBase64Url, type PieceEncoder } from "./lib/cloudPieces";
 import { describeFailures, PieceTracker, sendPieces } from "./lib/cloudTranscribe";
 import { inRuns, voiceNames } from "./lib/voices";
-import type { SegmentView } from "./sylenceApi";
+import type { AttachAudioArgs } from "./generated/client";
+import type { MeetingView, SegmentView } from "./sylenceApi";
 import { missingModels } from "./lib/storedModels";
 import { ModelPicker } from "./ModelPicker";
 import { Icon } from "./ui";
 import { useModelConsent, type MissingModels } from "./useModelConsent";
 import { rememberRecording } from "./useRecording";
-import type { Workspace } from "./useWorkspace";
+import { audioParts, type Workspace } from "./useWorkspace";
 import { useLeaveWarning } from "./useLeaveWarning";
 import "./upload.css";
 
@@ -101,6 +103,23 @@ interface StartedMeeting {
   note: string;
   durationMs: number;
   kept?: boolean;
+  /** Its recording was refused because meeting `other` holds the same file; `move` moves it here. */
+  elsewhere?: { other: string; move: AttachAudioArgs };
+}
+
+/** The recording another meeting holds: that meeting, when it can be read, and whether the caller may move it. */
+interface Elsewhere {
+  meetingId: string;
+  other: string;
+  holder: MeetingView | null;
+  mine: boolean;
+  move: AttachAudioArgs;
+}
+
+/** The meeting holding the same file, from `attachAudio`'s `InAnotherMeeting` refusal. */
+function heldBy(e: unknown): string | null {
+  const { appCode, fields } = (e ?? {}) as { appCode?: unknown; fields?: { meetingId?: unknown } };
+  return appCode === "InAnotherMeeting" && typeof fields?.meetingId === "string" ? fields.meetingId : null;
 }
 
 /** The speech model last picked for an upload, kept for the next one. */
@@ -272,6 +291,8 @@ export function UploadRecording({
   const [saved, setSaved] = useState<{ meetingId: string; note: string } | null>(null);
   /** A transcript whose save failed, kept so it can be sent again. */
   const [unsaved, setUnsaved] = useState<{ meetingId: string; segments: ReturnType<typeof toSegmentInputs> } | null>(null);
+  const [elsewhere, setElsewhere] = useState<Elsewhere | null>(null);
+  const [moving, setMoving] = useState(false);
   const worker = useRef<ReturnType<SpeechWorkerFactory> | null>(null);
   /** Rejects the model run in flight, so a cancel ends `start`. */
   const stopRun = useRef<(() => void) | null>(null);
@@ -349,6 +370,21 @@ export function UploadRecording({
       setError(null);
     } else {
       setError("Cancelled. Nothing was saved.");
+    }
+  };
+
+  const moveHere = async (to: Elsewhere) => {
+    setMoving(true);
+    setError(null);
+    try {
+      const m = await workspace.act((c) => c.moveAudio(to.move));
+      if (m.audio && file) void rememberRecording(workspace.blobs.appId, m.audio.blob, file.slice(0, file.size, to.move.mime));
+      setElsewhere(null);
+      setSaved({ meetingId: to.meetingId, note: "The transcript and the audio are saved; the recording moved to this meeting." });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setMoving(false);
     }
   };
 
@@ -530,11 +566,13 @@ export function UploadRecording({
     const mime = file ? audioMime(file) : null;
     if (!file || !keepAudio || audioRefusal || !mime) return null;
     progress(0.75);
+    let move: AttachAudioArgs | null = null;
     try {
       // At the account's cap the upload would be refused after sending it all: ask first.
       const left = await workspace.act((c) => c.recordingsLeft());
       if (left === 0) throw new Error("you keep 100 recordings already; remove one to keep this one");
       const bytes = new Uint8Array(await file.arrayBuffer());
+      move = { meetingId: meeting.id, parts: audioParts(bytes).length, mime, durationMs: meeting.durationMs };
       progress(0.8);
       const audio = await workspace.blobs.upload(meeting.id, bytes, mime, meeting.durationMs);
       meeting.kept = true;
@@ -547,6 +585,8 @@ export function UploadRecording({
       return null;
     } catch (e) {
       if (e instanceof Cancelled || !live()) throw e;
+      const other = heldBy(e);
+      if (other && move) meeting.elsewhere = { other, move };
       // The transcript is the point; a recording that could not be kept is noted, and the run goes on.
       return `The audio could not be kept: ${plainError(e)}`;
     }
@@ -579,6 +619,18 @@ export function UploadRecording({
       await workspace.act((c) => c.addAction({ meetingId: id, text: a.text, assignee: a.assignee, sourceSeq: a.sourceSeq }));
     }
     if (!live()) return;
+    if (meeting.elsewhere) {
+      const { other, move } = meeting.elsewhere;
+      const [holder, me] = await Promise.all([
+        workspace.act((c) => c.getMeeting({ meetingId: other })).catch(() => null),
+        workspace.act((c) => c.myAccount()).catch(() => null),
+      ]);
+      if (!live()) return;
+      started.current = null;
+      setRun(null);
+      setElsewhere({ meetingId: id, other, holder, mine: !!holder && holder.recorder === me, move });
+      return;
+    }
     started.current = null;
     setRun(null);
     const notes = [note, audioNote].filter(Boolean).join(" ");
@@ -739,13 +791,15 @@ export function UploadRecording({
             <Icon name="x" />
           </button>
         </div>
-        <p className="empty upload-lede">
-          {cloud
-            ? "Transcribed by Cloud AI, with the voices told apart on this laptop."
-            : "Transcribed on this laptop, with the voices told apart. The models download once and stay in the browser."}
-        </p>
+        {!elsewhere && (
+          <p className="empty upload-lede">
+            {cloud
+              ? "Transcribed by Cloud AI, with the voices told apart on this laptop."
+              : "Transcribed on this laptop, with the voices told apart. The models download once and stay in the browser."}
+          </p>
+        )}
 
-        {!busy && (
+        {!busy && !elsewhere && (
           <>
             <label
               className={`upload-drop${dragging ? " dragging" : ""}${file ? " has-file" : ""}`}
@@ -956,6 +1010,30 @@ export function UploadRecording({
           </p>
         )}
 
+        {elsewhere ? (
+          <div className="upload-elsewhere" data-testid="upload-elsewhere">
+            <p className="upload-saved" role="status">
+              {elsewhere.holder
+                ? `This recording is already attached to "${elsewhere.holder.title}" (${formatWhen(elsewhere.holder.startedAt)}).`
+                : "This recording is already attached to another meeting."}
+            </p>
+            <div className="row end upload-actions upload-choices">
+              <button type="button" className="btn ghost" disabled={moving} onClick={() => onDone(elsewhere.meetingId)}>
+                Keep transcript only
+              </button>
+              {elsewhere.holder && (
+                <button type="button" className="btn" disabled={moving} onClick={() => onDone(elsewhere.other)}>
+                  Open that meeting
+                </button>
+              )}
+              {elsewhere.mine && (
+                <button type="button" className="btn primary" disabled={moving} onClick={() => void moveHere(elsewhere)}>
+                  Move it to this meeting
+                </button>
+              )}
+            </div>
+          </div>
+        ) : (
         <div className="row end upload-actions">
           {busy ? (
             <button type="button" className="btn ghost" onClick={cancel}>
@@ -990,6 +1068,7 @@ export function UploadRecording({
             </>
           )}
         </div>
+        )}
       </div>
       {/* The model download question opens over this dialog. */}
       {consent.dialog}

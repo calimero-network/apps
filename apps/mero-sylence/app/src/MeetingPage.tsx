@@ -600,7 +600,7 @@ export function MeetingBody({
       {saveFailed.length > 0 && (
         <p className="notice save-check" role="status" data-testid="save-check">
           <span>
-            <b>Part of this call may not have saved:</b> {saveFailed.map((c) => c.label.toLowerCase()).join(", ")}.
+            <b>Part of this call may not have saved:</b> {saveFailed.map((c) => c.problem).join("; ")}.
           </span>
           <button type="button" className="btn small" onClick={() => setDevLogs(true)}>
             Get developer logs

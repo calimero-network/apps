@@ -9,6 +9,10 @@
     "Forbidden": {
       "message": "string"
     },
+    "InAnotherMeeting": {
+      "meetingId": "string",
+      "message": "string"
+    },
     "Invalid": {
       "message": "string"
     },
@@ -319,7 +323,7 @@
     "attachAudio": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Gives the meeting its recording: the `parts` parts sent with `audioPart`\n(indexes `0..parts`), played as `mime`. Replaces any earlier recording\n(whose files the node then collects). The recorder only.",
+      "doc": "Gives the meeting its recording: the `parts` parts sent with `audioPart`\n(indexes `0..parts`), played as `mime`. Replaces any earlier recording\n(whose files the node then collects). The recorder only. A recording\nanother meeting holds is refused with `InAnotherMeeting`.",
       "kind": "call",
       "params": [
         [
@@ -769,6 +773,32 @@
       ],
       "public": false,
       "returns": "list<string>"
+    },
+    "moveAudio": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "`attachAudio` for a recording another meeting holds: that meeting loses\nit. The recorder of both meetings only.",
+      "kind": "call",
+      "params": [
+        [
+          "meetingId",
+          "string"
+        ],
+        [
+          "parts",
+          "u32"
+        ],
+        [
+          "mime",
+          "string"
+        ],
+        [
+          "durationMs",
+          "u32"
+        ]
+      ],
+      "public": false,
+      "returns": "MeetingView"
     },
     "myAccount": {
       "allowSystem": false,

@@ -1145,16 +1145,26 @@ fn an_account_keeps_a_bounded_number_of_recordings() {
     attach(&mut t, "cy", &cy, &[&b], "audio/mpeg", 1_000).unwrap();
     // Removing one, or deleting a meeting, frees a place.
     call(&mut t, "bob", "removeAudio", json!({ "meetingId": ids[0] }));
-    let b = fresh();
-    attach(&mut t, "bob", &extra, &[&b], "audio/mpeg", 1_000).unwrap();
+    let on_extra = fresh();
+    attach(&mut t, "bob", &extra, &[&on_extra], "audio/mpeg", 1_000).unwrap();
     let another = upload_meeting(&mut t, "bob");
     let b = fresh();
     assert_eq!(
         code(attach(&mut t, "bob", &another, &[&b], "audio/mpeg", 1_000)),
         "Refused"
     );
-    // The owner deleting Bob's meeting frees Bob's place, not the owner's.
     assert_eq!(view(&mut t, "bob", "recordingsLeft", json!({})), 0);
+    // Moving a recording between Bob's meetings takes no second place, there and back.
+    for (to, from) in [(&another, &extra), (&extra, &another)] {
+        assert_eq!(
+            code(attach(&mut t, "bob", to, &[&on_extra], "audio/mpeg", 1_000)),
+            "InAnotherMeeting"
+        );
+        move_audio(&mut t, "bob", to, 1).unwrap();
+        assert!(get(&mut t, "bob", from)["audio"].is_null());
+        assert_eq!(view(&mut t, "bob", "recordingsLeft", json!({})), 0);
+    }
+    // The owner deleting Bob's meeting frees Bob's place, not the owner's.
     call(
         &mut t,
         "owner",
@@ -1278,7 +1288,7 @@ fn a_recording_belongs_to_one_meeting() {
     // Another meeting cannot name it, so removing it from the first removes it.
     assert_eq!(
         code(attach(&mut t, "cy", &b, &[audio], "audio/mpeg", 1_000)),
-        "Refused"
+        "InAnotherMeeting"
     );
     // Its own meeting can attach it again.
     attach(&mut t, "bob", &a, &[audio], "audio/mpeg", 2_000).unwrap();
@@ -1290,6 +1300,75 @@ fn a_recording_belongs_to_one_meeting() {
     call(&mut t, "bob", "deleteMeeting", json!({ "meetingId": a }));
     let c = upload_meeting(&mut t, "cy");
     attach(&mut t, "cy", &c, &[audio], "audio/mpeg", 1_000).unwrap();
+}
+
+/// `moveAudio` for the `parts` parts sent with an `attachAudio` that was refused.
+fn move_audio(t: &mut TestApp, who: &str, id: &str, parts: u32) -> Result<Value, Failure> {
+    t.as_(who).call(
+        "moveAudio",
+        json!({ "meetingId": id, "parts": parts, "mime": "audio/mpeg", "durationMs": 1_000 }),
+    )
+}
+
+fn get(t: &mut TestApp, who: &str, id: &str) -> Value {
+    view(t, who, "getMeeting", json!({ "meetingId": id }))
+}
+
+/// The fields of an app error.
+fn refusal(result: Result<Value, Failure>) -> Value {
+    match result {
+        Err(Failure::App { fields, .. }) => fields,
+        other => panic!("expected an app error, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_recorder_moves_a_recording_to_another_of_their_meetings() {
+    let mut t = app();
+    let a = start(&mut t, "bob", "Board review");
+    let b = upload_meeting(&mut t, "bob");
+    let audio: &[u8] = &[42_u8; 64];
+    attach(&mut t, "bob", &a, &[audio], "audio/mpeg", 1_000).unwrap();
+    let left = view(&mut t, "bob", "recordingsLeft", json!({}));
+    // The refusal names the meeting holding it, so the page can offer to move it.
+    let fields = refusal(attach(&mut t, "bob", &b, &[audio], "audio/mpeg", 1_000));
+    assert_eq!(fields["meetingId"], a.as_str());
+    assert!(get(&mut t, "bob", &b)["audio"].is_null());
+    let m = move_audio(&mut t, "bob", &b, 1).unwrap();
+    assert_eq!(m["audio"]["mime"], "audio/mpeg");
+    assert!(get(&mut t, "bob", &a)["audio"].is_null());
+    assert_eq!(view(&mut t, "bob", "recordingsLeft", json!({})), left);
+    // It belongs to the meeting it moved to now.
+    let fields = refusal(attach(&mut t, "bob", &a, &[audio], "audio/mpeg", 1_000));
+    assert_eq!(fields["meetingId"], b.as_str());
+    // Moving onto a meeting that kept another recording replaces it and frees its place.
+    let c = upload_meeting(&mut t, "bob");
+    attach(&mut t, "bob", &c, &[&[43_u8; 64]], "audio/mpeg", 1_000).unwrap();
+    let left = view(&mut t, "bob", "recordingsLeft", json!({}));
+    let _ = refusal(attach(&mut t, "bob", &c, &[audio], "audio/mpeg", 1_000));
+    move_audio(&mut t, "bob", &c, 1).unwrap();
+    assert!(get(&mut t, "bob", &b)["audio"].is_null());
+    assert_eq!(
+        view(&mut t, "bob", "recordingsLeft", json!({})),
+        left.as_u64().unwrap() + 1
+    );
+}
+
+#[test]
+fn only_the_recorder_of_both_meetings_moves_a_recording() {
+    let mut t = app();
+    let a = start(&mut t, "bob", "Board review");
+    let b = upload_meeting(&mut t, "cy");
+    let audio: &[u8] = &[42_u8; 64];
+    attach(&mut t, "bob", &a, &[audio], "audio/mpeg", 1_000).unwrap();
+    let fields = refusal(attach(&mut t, "cy", &b, &[audio], "audio/mpeg", 1_000));
+    assert_eq!(fields["meetingId"], a.as_str());
+    assert!(!fields.to_string().contains("Board review"));
+    let failure = move_audio(&mut t, "cy", &b, 1);
+    assert!(!format!("{failure:?}").contains("Board review"));
+    assert_eq!(code(failure), "Forbidden");
+    assert_eq!(get(&mut t, "cy", &a)["audio"]["mime"], "audio/mpeg");
+    assert!(get(&mut t, "cy", &b)["audio"].is_null());
 }
 
 #[test]
