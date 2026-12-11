@@ -125,7 +125,7 @@ const TIERS: Tier[] = [
       { icon: "infinity", text: "Unlimited calls" },
       { icon: "doc", text: "Transcripts made on your computer" },
       { icon: "sparkle", text: "Summaries, action items and people insights" },
-      { icon: "users", text: "Collections to keep related calls together" },
+      { icon: "search", text: "Search, playback and excerpts to share" },
       { icon: "download", text: `Models download once (${gb(FULL_MB)}), then run offline` },
       { icon: "lock", text: "Nothing leaves your computer and workspace" },
     ],
@@ -141,7 +141,7 @@ const TIERS: Tier[] = [
     features: [
       { icon: "cloud", text: "Transcription in the cloud" },
       { icon: "sparkle", text: "Every call analyzed by Cloud AI" },
-      { icon: "users", text: "Interview reviews: Cloud AI compares candidates across calls" },
+      { icon: "users", text: "Collections and interview reviews: Cloud AI compares candidates across calls" },
       { icon: "laptop", text: "Any laptop or desktop, old or new" },
       { icon: "refresh", text: "Analyze a call again at no extra cost" },
       { icon: "receipt", text: "Paid once, never renews" },
@@ -385,7 +385,7 @@ const GROUPS: Group[] = [
       row("search"),
       row("playback"),
       row("share"),
-      row("collections"),
+      row("collections", true, "Cloud AI only"),
     ],
   },
   {

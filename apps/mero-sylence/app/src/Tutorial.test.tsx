@@ -67,38 +67,39 @@ describe("Tutorial", () => {
 describe("the tutorial's plan pills", () => {
   afterEach(cleanup);
 
-  it("say Free, Cloud AI and uses calls, or Coming soon before Cloud AI is ready", () => {
+  it("say Free, Free · Cloud AI, or Cloud AI only with calls or Coming soon", () => {
     expect(planLabel("free", true)).toBe("Free");
-    expect(planLabel("both", false)).toBe("Free");
-    expect(planLabel("cloud", true)).toBe("Cloud AI · uses calls");
-    expect(planLabel("cloud", false)).toBe("Coming soon");
+    expect(planLabel("both", false)).toBe("Free · Cloud AI");
+    expect(planLabel("cloud", true)).toBe("Cloud AI only · uses calls");
+    expect(planLabel("cloud", false)).toBe("Cloud AI only · Coming soon");
   });
 
   it("show on each step, with the plan the pricing page gives the feature", () => {
     render(<Tutorial open onClose={() => {}} />);
-    expect(screen.getByTestId("tutorial-tier").textContent).toBe("Free");
+    expect(screen.getByTestId("tutorial-tier").textContent).toBe("Free · Cloud AI");
     const items = openOverview();
     const labelOf = (title: string) => items.find((b) => b.getAttribute("aria-label")?.includes(`: ${title},`))?.getAttribute("aria-label");
     expect(labelOf("Or upload a recording")).toMatch(new RegExp(`, ${planLabel(FEATURES.upload.plan, CLOUD_AI_READY)}$`));
     expect(labelOf("Your plan and calls")).toMatch(new RegExp(`, ${CLOUD}$`));
   });
 
-  it("tag interview reviews as Cloud AI, never free", () => {
+  it("tag collections and interview reviews as Cloud AI only, never free", () => {
     expect(FEATURES.interviewReview.plan).toBe("cloud");
+    expect(FEATURES.collections.plan).toBe("cloud");
     render(<Tutorial open onClose={() => {}} />);
     fireEvent.click(screen.getByRole("tab", { name: /Collections and interview reviews/ }));
     expect(screen.getByTestId("tutorial-tier").textContent).toBe(CLOUD);
-    expect(screen.getByTestId("tutorial-tier").textContent).not.toBe("Free");
+    expect(screen.getByTestId("tutorial-tier").textContent).not.toMatch(/^Free/);
   });
 
   it.skipIf(CLOUD_AI_READY)("show Coming soon on Cloud AI steps while Cloud AI is off", () => {
     render(<Tutorial open onClose={() => {}} />);
     fireEvent.click(screen.getByRole("tab", { name: /Collections and interview reviews/ }));
-    expect(screen.getByTestId("tutorial-tier").textContent).toBe("Coming soon");
+    expect(screen.getByTestId("tutorial-tier").textContent).toBe("Cloud AI only · Coming soon");
     expect(screen.queryByText(/uses calls/)).toBeNull();
     openOverview();
     expect(screen.queryByText(/uses calls/)).toBeNull();
-    expect(screen.getAllByText("Coming soon").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText(/Coming soon/).length).toBeGreaterThanOrEqual(2);
   });
 });
 

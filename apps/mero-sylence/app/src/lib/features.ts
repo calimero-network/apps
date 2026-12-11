@@ -15,16 +15,20 @@ export const FEATURES = {
   workspace: { name: "Sealed workspace for your team", plan: "both" },
   search: { name: "Search every transcript", plan: "both" },
   share: { name: "Share excerpts by link", plan: "both" },
-  collections: { name: "Collections", plan: "both" },
+  collections: { name: "Collections", plan: "cloud" },
   interviewReview: { name: "Interview reviews of a collection", plan: "cloud" },
 } as const satisfies Record<string, { name: string; plan: Plan }>;
 
 export type FeatureId = keyof typeof FEATURES;
 
-/** What a plan's pill says: free features say so; Cloud AI ones say they use calls, or that they're coming. */
+/**
+ * What a plan's pill says. Cloud AI only features aren't locked; local models just can't do
+ * them well. They say they use calls, or that Cloud AI is coming.
+ */
 export function planLabel(plan: Plan, cloudReady: boolean): string {
-  if (plan !== "cloud") return "Free";
-  return cloudReady ? "Cloud AI · uses calls" : "Coming soon";
+  if (plan === "free") return "Free";
+  if (plan === "both") return "Free · Cloud AI";
+  return `Cloud AI only · ${cloudReady ? "uses calls" : "Coming soon"}`;
 }
 
 /** Whether the free plan has `plan`'s features. */

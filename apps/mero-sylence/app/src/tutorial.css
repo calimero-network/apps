@@ -1373,11 +1373,7 @@ button[aria-current] .tutorial-overview-n {
     max-height: 56dvh;
   }
   .tutorial-overview button {
-    grid-template-columns: auto minmax(0, 1fr) auto;
     min-height: 48px;
-  }
-  .tutorial-overview-n {
-    grid-row: auto;
   }
 }
 

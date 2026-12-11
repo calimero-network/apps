@@ -55,5 +55,6 @@ describe("the comparison's shared features", () => {
       expect(free!.querySelector("[aria-label='Not included']") !== null).toBe(f.plan === "cloud");
       expect(cloud!.querySelector("[aria-label='Not included']") !== null).toBe(f.plan === "free");
     }
+    expect(screen.getByTestId("tier-free").textContent).not.toMatch(/collection|interview review/i);
   });
 });

@@ -475,7 +475,7 @@ const STEPS: Step[] = [
   },
   {
     title: "Collections and interview reviews",
-    body: "Keep related calls together in a collection. For interviews, Cloud AI reviews the calls, compares the candidates, and you can export the review.",
+    body: "With Cloud AI, keep related calls together in a collection. For interviews, it reviews the calls, compares the candidates, and you can export the review.",
     tier: FEATURES.interviewReview.plan,
     scene: <SceneCollection />,
   },
