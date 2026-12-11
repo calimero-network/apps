@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
-function reducedMotion(): boolean {
+/** The person asked for less motion. */
+export function prefersReducedMotion(): boolean {
   return typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
@@ -16,7 +17,7 @@ export function usePresence(open: boolean, ms = 150): { mounted: boolean; closin
       return;
     }
     if (!mounted) return;
-    const t = setTimeout(() => setMounted(false), reducedMotion() ? 0 : ms);
+    const t = setTimeout(() => setMounted(false), prefersReducedMotion() ? 0 : ms);
     return () => clearTimeout(t);
   }, [open, mounted, ms]);
   return { mounted: mounted || open, closing: mounted && !open };

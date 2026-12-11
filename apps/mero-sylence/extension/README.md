@@ -53,6 +53,15 @@ model sheet says why Whisper large-v3 turbo is unavailable.
    saves the meeting and links to it on the page, where the team reads it and
    adds action items.
 
+## Saving after a call
+
+Stop sends what is left of the call: the last lines, the meeting's end and its recording.
+Nothing is deleted from the laptop until the workspace has it.
+Each finished call is kept by its meeting id until it is all saved: its lines in `sylence:queue:{meetingId}`, the steps left in `sylence:unsaved` (both `chrome.storage.local`), its recording in the extension's IndexedDB.
+A new call never replaces an older one.
+What fails for a reason that may pass (offline, a node restarting) is tried again with a growing wait (up to 15 minutes, jittered) on an alarm, at once when the browser is back online, when the browser starts and when the popup opens; the popup says when, and offers **Try now**.
+A refusal no retry fixes (the meeting was deleted, it is full) is dropped and the popup says why.
+
 ## Speaker names
 
 On Record, the service worker injects `speakers.js` (`src/content/speakers.ts`)

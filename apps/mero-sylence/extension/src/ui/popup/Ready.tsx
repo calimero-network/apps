@@ -8,6 +8,7 @@ import { useCaps, useMicAllowed, type ActiveTab } from "../hooks";
 import { AlertIcon, ChevronRightIcon, ChipIcon, CloudIcon, DownloadIcon, ExternalIcon, LockIcon, MicIcon, MicOffIcon, Spinner, VideoIcon } from "../icons";
 import { ask } from "../rpc";
 import { ModelSheet } from "./ModelSheet";
+import { UnsavedCalls } from "./Unsaved";
 
 export function Ready({
   auth,
@@ -64,6 +65,7 @@ export function Ready({
 
   return (
     <main className="body">
+      <UnsavedCalls />
       <section className="card stack" style={{ gap: 12 }} aria-label="This tab">
         <div className="tab-card">
           <span className="tile">

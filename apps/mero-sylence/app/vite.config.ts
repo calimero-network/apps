@@ -6,7 +6,8 @@ import react from "@vitejs/plugin-react";
 import { servedAssetsFallback } from "@calimero-apps/node-served/vite";
 import { extensionDownload } from "./extensionDownload";
 import type { Plugin } from "vite";
-import { realpathSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 
@@ -19,6 +20,14 @@ function ortDir(): string {
   const transformers = realpathSync(join(import.meta.dirname, "node_modules/@huggingface/transformers"));
   const fromTransformers = createRequire(join(transformers, "package.json"));
   return dirname(fromTransformers.resolve("onnxruntime-web"));
+}
+
+/** The runtime the page bundles, so a CDN's copy can be held to the same bytes: its onnxruntime-web version, size and SHA-256. */
+function ortRuntime(): { version: string; bytes: number; sha256: string } {
+  const dir = ortDir();
+  const wasm = readFileSync(join(dir, "ort-wasm-simd-threaded.asyncify.wasm"));
+  const { version } = JSON.parse(readFileSync(join(dir, "../package.json"), "utf8")) as { version: string };
+  return { version, bytes: wasm.length, sha256: createHash("sha256").update(wasm).digest("hex") };
 }
 
 /**
@@ -50,6 +59,7 @@ export default defineConfig({
   // runtime's loader in dev and answer 404 for it.
   resolve: { alias: [{ find: /^\/ort-dist\//, replacement: `${ortDir()}/` }], dedupe: meroDedupe },
   worker: { format: "es" },
+  define: { __ORT_RUNTIME__: JSON.stringify(ortRuntime()) },
   // Dev only: the speech worker imports transformers.js. Discovered late, it
   // was re-bundled mid-run and the worker got Vite's "outdated" 504.
   optimizeDeps: { include: ["@huggingface/transformers"] },

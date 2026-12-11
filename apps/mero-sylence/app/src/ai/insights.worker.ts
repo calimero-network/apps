@@ -2,26 +2,19 @@
  * People insights on this device, with transformers.js: the GoEmotions model
  * scores each transcript line, and (on WebGPU) a Smart notes model writes
  * profiles. The weights come from Hugging Face once and stay in the browser's
- * cache; the ONNX runtime is bundled with the page. Text never leaves here.
+ * cache; the ONNX runtime is bundled with the page (runtime.ts). Text never leaves here.
  */
 import { env, pipeline, type TextClassificationPipeline, type TextGenerationPipeline } from "@huggingface/transformers";
-import ortMjs from "/ort-dist/ort-wasm-simd-threaded.asyncify.mjs?url";
-import ortWasm from "/ort-dist/ort-wasm-simd-threaded.asyncify.wasm?url";
 import { EMOTION_MODEL, WRITERS, type FromInsightsWorker, type ToInsightsWorker, type WriterId } from "./insightsProtocol";
 import { pinnedFetch, revisionOf } from "./models";
+import { afterRuntime, loadRuntime } from "./runtime";
 import { GENERATION, MAX_NEW_TOKENS } from "../../../extension/src/lib/notes";
 
 env.allowLocalModels = false;
 env.useBrowserCache = true;
 env.useWasmCache = false;
 // Every Hugging Face request, the library's own config probes included, reads the pinned commit.
-env.fetch = pinnedFetch(self.fetch.bind(self));
-if (env.backends.onnx.wasm) {
-  env.backends.onnx.wasm.wasmPaths = {
-    mjs: new URL(ortMjs, self.location.href).href,
-    wasm: new URL(ortWasm, self.location.href).href,
-  };
-}
+env.fetch = afterRuntime(pinnedFetch(self.fetch.bind(self)));
 
 const post = (m: FromInsightsWorker) => (self as unknown as Worker).postMessage(m);
 
@@ -49,12 +42,17 @@ function progressOf(step: "model" | "writer") {
 }
 
 function loadClassifier(): Promise<TextClassificationPipeline> {
-  classifier ??= pipeline("text-classification", EMOTION_MODEL.repo, {
-    device: "wasm",
-    dtype: EMOTION_MODEL.dtype as never,
-    revision: revisionOf(EMOTION_MODEL.repo),
-    progress_callback: progressOf("model"),
-  }) as Promise<TextClassificationPipeline>;
+  if (classifier) return classifier;
+  const onProgress = progressOf("model");
+  classifier = Promise.all([
+    pipeline("text-classification", EMOTION_MODEL.repo, {
+      device: "wasm",
+      dtype: EMOTION_MODEL.dtype as never,
+      revision: revisionOf(EMOTION_MODEL.repo),
+      progress_callback: onProgress,
+    }) as Promise<TextClassificationPipeline>,
+    loadRuntime(onProgress),
+  ]).then(([clf]) => clf);
   classifier.catch(() => {
     classifier = null;
   });
@@ -94,12 +92,17 @@ function loadWriter(model: WriterId): Promise<TextGenerationPipeline> {
   const previous = writer?.gen;
   const gen = (async () => {
     await (await previous?.catch(() => null))?.dispose();
-    return (await pipeline("text-generation", m.repo, {
-      device: "webgpu",
-      dtype: m.dtype as never,
-      revision: revisionOf(m.repo),
-      progress_callback: progressOf("writer"),
-    })) as TextGenerationPipeline;
+    const onProgress = progressOf("writer");
+    const [gen] = await Promise.all([
+      pipeline("text-generation", m.repo, {
+        device: "webgpu",
+        dtype: m.dtype as never,
+        revision: revisionOf(m.repo),
+        progress_callback: onProgress,
+      }) as Promise<TextGenerationPipeline>,
+      loadRuntime(onProgress),
+    ]);
+    return gen;
   })();
   writer = { model, gen };
   gen.then(

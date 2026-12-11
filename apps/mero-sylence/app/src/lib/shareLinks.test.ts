@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { CalimeroError } from "@calimero-network/mero-js";
 
 import {
+  applyShareConsent,
   ConsentKindMissing,
   coreShareLinks,
   finishShareConsent,
@@ -29,22 +30,51 @@ function memory() {
 }
 
 /** A client bound to Sylence's frontend (`/auth/me` names the package) or not. */
-function client({ bound = false, create }: { bound?: boolean; create?: () => Promise<unknown> } = {}) {
+type Decision = { kind?: string; status: string; outcome?: Record<string, unknown> };
+
+function client({
+  bound = false,
+  create,
+  wait,
+  result,
+}: {
+  bound?: boolean;
+  create?: () => Promise<unknown>;
+  /** What polling the node answers (default: approved at once). */
+  wait?: (signal: AbortSignal) => Promise<Decision>;
+  /** What one read of the result answers. */
+  result?: Decision;
+} = {}) {
   const publicLinkCreate = vi.fn(create ?? (async () => ({ link: LINK, token: TOKEN })));
   const publicLinkRevoke = vi.fn(async () => ({}));
   const openConsentPage = vi.fn(
-    async (_request: unknown, options?: { confirm?: (s: { requestId: string; code: string; url: string }) => Promise<boolean> }) => {
-      const started = { requestId: "r1", code: "123456", url: "https://node.example.com/consent/r1" };
-      await options?.confirm?.(started);
+    async (
+      _request: unknown,
+      options?: { confirm?: (s: { requestId: string; code: string; url: string }) => Promise<boolean>; navigate?: (url: string) => void },
+    ) => {
+      const started = { requestId: "r1", code: "ABC-123", url: "https://node.example.com/consent/r1", expiresAt: 4_000_000_000 };
+      if ((await options?.confirm?.(started)) !== false) options?.navigate?.(started.url);
       return started;
     },
   );
+  const waitForConsent = vi.fn(async (_id: string, o: { signal: AbortSignal }) =>
+    wait ? wait(o.signal) : { kind: "createPublicLink", status: "approved", outcome: { link: LINK, token: TOKEN } },
+  );
+  const pageResult = vi.fn(async () => result ?? { status: "pending" });
   const c = {
     auth: { me: async () => (bound ? { accountId: "acc", app: "com.calimero.sylence" } : { accountId: "acc" }) },
     apps: { publicLinkCreate, publicLinkRevoke },
     openConsentPage,
+    waitForConsent,
+    consent: { pageResult },
   };
-  return { client: c as unknown as ShareLinkClient, publicLinkCreate, publicLinkRevoke, openConsentPage };
+  return { client: c as unknown as ShareLinkClient, publicLinkCreate, publicLinkRevoke, openConsentPage, waitForConsent, pageResult };
+}
+
+/** The blank window a click opened. */
+function popupWindow() {
+  const win = { closed: false, location: { href: "" }, close: vi.fn(() => void (win.closed = true)), focus: vi.fn() };
+  return win;
 }
 
 const passkey = () => ({}) as never;
@@ -75,7 +105,7 @@ describe("making the share link", () => {
       subject: { app: APP, label: SHARE_LINK_LABEL, ratePerMinute: SHARE_LINK_RATE },
       returnTo: RETURN,
     });
-    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ code: "123456" }), "Turn on public sharing for this workspace");
+    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ code: "ABC-123" }), "Turn on public sharing for this workspace");
     expect(shareConsentIntent(storage)).toEqual({ kind: "createPublicLink", app: APP });
   });
 
@@ -120,6 +150,85 @@ describe("making the share link", () => {
     expect(await core.revokeOnConsentPage(APP, LINK)).toBe("consent");
     expect(c.openConsentPage.mock.calls[0]![0]).toEqual({ kind: "revokePublicLink", subject: { app: APP, link: LINK }, returnTo: RETURN });
     expect(shareConsentIntent(storage)).toEqual({ kind: "revokePublicLink", app: APP, link: LINK });
+  });
+});
+
+describe("approving in a small window", () => {
+  function contract() {
+    const setShareLink = vi.fn(async () => ({ enabled: true, token: TOKEN }));
+    const clearShareLink = vi.fn(async () => LINK);
+    const c = { setShareLink, clearShareLink } as unknown as ShareLinkContract;
+    return { act: <T,>(fn: (x: ShareLinkContract) => Promise<T>) => fn(c), setShareLink, clearShareLink };
+  }
+
+  it("loads the consent page in the window, waits for the decision, and the workspace records the link", async () => {
+    const c = client({ bound: true });
+    const storage = memory();
+    const confirm = vi.fn(async () => true);
+    const win = popupWindow();
+    const onStarted = vi.fn();
+    const core = coreShareLinks(c.client, passkey, { storage, confirm, returnTo: () => RETURN });
+    const got = await core.create(APP, { win: win as unknown as Window, onStarted });
+    expect(win.location.href).toBe("https://node.example.com/consent/r1");
+    expect(onStarted).toHaveBeenCalledWith("ABC-123", "https://node.example.com/consent/r1");
+    // The code shows in the dialog, not in the full-page handoff.
+    expect(confirm).not.toHaveBeenCalled();
+    expect(c.waitForConsent).toHaveBeenCalledWith("r1", expect.objectContaining({ expiresAt: 4_000_000_000 }));
+    expect(got).toEqual({ decided: { kind: "createPublicLink", status: "approved", outcome: { link: LINK, token: TOKEN } } });
+    expect(win.close).toHaveBeenCalled();
+    // Nothing kept for a return to this tab.
+    expect(storage.kv.size).toBe(0);
+
+    const w = contract();
+    const r = await applyShareConsent("createPublicLink", (got as { decided: never }).decided, w.act);
+    expect(w.setShareLink).toHaveBeenCalledWith({ link: LINK, token: TOKEN, expiresAt: "0" });
+    expect(r).toMatchObject({ done: true });
+  });
+
+  it("reads the result once more when the window closes, and a closed window is not approved", async () => {
+    const c = client({
+      bound: true,
+      wait: (signal) => new Promise((resolve) => signal.addEventListener("abort", () => resolve({ status: "pending" }))),
+      result: { kind: "createPublicLink", status: "pending" },
+    });
+    const win = popupWindow();
+    const core = coreShareLinks(c.client, passkey, { storage: memory(), returnTo: () => RETURN });
+    const pending = core.create(APP, { win: win as unknown as Window });
+    await vi.waitFor(() => expect(c.waitForConsent).toHaveBeenCalled());
+    win.closed = true;
+    const got = await pending;
+    expect(c.pageResult).toHaveBeenCalledWith({ request: "r1" });
+    expect(got).toEqual({ decided: { kind: "createPublicLink", status: "pending" } });
+    const w = contract();
+    expect(await applyShareConsent("createPublicLink", (got as { decided: never }).decided, w.act)).toEqual({
+      kind: "createPublicLink",
+      done: false,
+      message: "Not approved. Public sharing stays off.",
+    });
+    expect(w.setShareLink).not.toHaveBeenCalled();
+  });
+
+  it("stops waiting on Cancel and changes nothing", async () => {
+    const c = client({ bound: true, wait: () => new Promise(() => undefined) });
+    const win = popupWindow();
+    const stop = new AbortController();
+    const core = coreShareLinks(c.client, passkey, { storage: memory(), returnTo: () => RETURN });
+    const pending = core.create(APP, { win: win as unknown as Window, signal: stop.signal });
+    await vi.waitFor(() => expect(c.waitForConsent).toHaveBeenCalled());
+    stop.abort();
+    expect(await pending).toBe("stayed");
+    expect(win.close).toHaveBeenCalled();
+  });
+
+  it("revokes in the window too", async () => {
+    const c = client({ bound: true, wait: async () => ({ kind: "revokePublicLink", status: "approved", outcome: { app: APP, link: LINK } }) });
+    const win = popupWindow();
+    const storage = memory();
+    const core = coreShareLinks(c.client, passkey, { storage, returnTo: () => RETURN });
+    const got = await core.revokeOnConsentPage(APP, LINK, { win: win as unknown as Window });
+    expect(c.openConsentPage.mock.calls[0]![0]).toEqual({ kind: "revokePublicLink", subject: { app: APP, link: LINK }, returnTo: RETURN });
+    expect(got).toMatchObject({ decided: { status: "approved" } });
+    expect(storage.kv.size).toBe(0);
   });
 });
 

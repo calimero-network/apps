@@ -29,10 +29,10 @@
  * there. The report fallback below stays for clusters still below
  * 1.0.0-rc.32, until every cluster the apps run on serves the route.
  */
-import { CalimeroError, routePath, type CalimeroClient } from "@calimero-network/mero-js";
+import { CalimeroError, type CalimeroClient } from "@calimero-network/mero-js";
 import { instancePackage } from "@calimero-apps/connect";
 
-import { upgradeOffer, type UpgradeClient } from "./upgrade";
+import { fetchAppUpdate, upgradeOffer, type UpgradeClient } from "./upgrade";
 
 /** Who approves an instance's upgrades, as the node says (`approvers`). */
 export type UpdateApprovers = "owner-and-admins" | "operator" | "managers";
@@ -88,21 +88,6 @@ export function parseAppUpdate(app: string, answer: unknown): AppUpdate {
     approvers,
     via: "route",
   };
-}
-
-/**
- * `GET /apps/{app}/update` through the client.
- *
- * TODO(core#5192): `client.apps.update({ app })` once the published mero-js
- * generates it; until then the route is sent through the client's own
- * transport (the attested, sealed channel and the session every generated
- * method uses), the one place in the apps that names this path.
- */
-async function fetchAppUpdate(client: AppUpdateClient, app: string): Promise<unknown> {
-  const generated = (client.apps as { update?: (args: { app: string }) => Promise<unknown> } | undefined)?.update;
-  if (typeof generated === "function") return generated.call(client.apps, { app });
-  if (!client.transport) throw new Error("this client cannot read whether an update is available");
-  return client.transport.json("GET", routePath("apps/{app}/update", { app }));
 }
 
 /** The answer worked out from the version report, for a node without the route (before core#5192). */

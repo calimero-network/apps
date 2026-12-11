@@ -101,6 +101,10 @@
         [
           "transcript",
           "option<Transcript>"
+        ],
+        [
+          "code",
+          "option<string>"
         ]
       ],
       "public": false,
@@ -217,11 +221,11 @@
     },
     "send": {
       "action": {
-        "wallSecs": 120
+        "wallSecs": 300
       },
       "allowSystem": true,
       "confirm": false,
-      "doc": "Sends one request to the inference service (a prompt with the connector's `chat_streamed`,\naudio to its speech-to-text endpoint) and writes back what came (an action with 120 s,\nnot retried after a timeout: it may have charged).",
+      "doc": "Sends one request to the inference service (a prompt with the connector's `chat_streamed`,\naudio to its speech-to-text endpoint) and writes back what came (an action with 300 s,\ncore's most, not retried after a timeout: it may have charged).",
       "kind": "action",
       "params": [
         [
@@ -520,6 +524,10 @@
         ],
         [
           "error",
+          "option<string>"
+        ],
+        [
+          "code",
           "option<string>"
         ],
         [

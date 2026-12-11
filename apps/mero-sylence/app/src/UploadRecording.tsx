@@ -21,68 +21,65 @@ import {
   titleFromFile,
   toSegmentInputs,
   tooLargeForAudio,
+  type Turn,
 } from "./lib/upload";
+import { plainError } from "./lib/errors";
 import { formatMb } from "./lib/modelDownloads";
-import { CLOUD_AI_READY, getAnalyzeWith, type AnalyzeWith } from "./lib/analyzeWith";
+import { RUNTIME_BYTES } from "./ai/download";
+import { formatWhen } from "./lib/transcript";
+import { CLOUD_AI_READY, getAnalyzeWith, setAnalyzeWith, type AnalyzeWith } from "./lib/analyzeWith";
 import { billing as defaultBilling, CALLS_PER_PACK, canAffordRun, gateCloudAiRun, OUT_OF_CREDITS, type BillingClient } from "./lib/billing";
 import { ahead, encodePieces, pieceBounds, pieceEncoder, toBase64Url, type PieceEncoder } from "./lib/cloudPieces";
 import { describeFailures, PieceTracker, sendPieces } from "./lib/cloudTranscribe";
 import { inRuns, voiceNames } from "./lib/voices";
-import type { SegmentView } from "./sylenceApi";
+import type { AttachAudioArgs } from "./generated/client";
+import type { MeetingView, SegmentView } from "./sylenceApi";
 import { missingModels } from "./lib/storedModels";
+import { countLocalRun } from "./lib/usage";
 import { ModelPicker } from "./ModelPicker";
 import { Icon } from "./ui";
+import { UploadProgress, type Run, type Step, type StepId } from "./UploadProgress";
 import { useModelConsent, type MissingModels } from "./useModelConsent";
 import { rememberRecording } from "./useRecording";
-import type { Workspace } from "./useWorkspace";
+import { audioParts, type Workspace } from "./useWorkspace";
+import { useLeaveWarning } from "./useLeaveWarning";
+import { setVoicesJob, voicesStep } from "./lib/voicesJobs";
 import "./upload.css";
+import { EngineToggle } from "./EngineToggle";
 
-type StepId = "decode" | "load" | "transcribe" | "voices" | "diarize" | "save" | "actions";
-
-const STEPS: { id: StepId; label: string }[] = [
+const STEPS: Step[] = [
   { id: "decode", label: "Reading the recording" },
-  { id: "load", label: "Loading the speech model" },
+  { id: "load", label: "Loading the speech model", preparing: "Preparing the speech model" },
   { id: "transcribe", label: "Transcribing" },
-  { id: "voices", label: "Loading the voice models" },
+  { id: "voices", label: "Loading the voice models", preparing: "Preparing the voice models" },
   { id: "diarize", label: "Telling voices apart" },
   { id: "save", label: "Saving to the workspace" },
   { id: "actions", label: "Finding action items" },
 ];
 
-/** With Cloud AI: no speech model to load; the voice models tell the voices apart while it transcribes. */
-const CLOUD_STEPS: { id: StepId; label: string }[] = [
+/** With Cloud AI: no speech model to load; the voices are told apart after the dialog closes. */
+const CLOUD_STEPS: Step[] = [
   { id: "decode", label: "Reading the recording" },
   { id: "transcribe", label: "Transcribing with Cloud AI" },
-  { id: "voices", label: "Loading the voice models" },
-  { id: "diarize", label: "Telling voices apart" },
   { id: "save", label: "Saving to the workspace" },
   { id: "actions", label: "Finding action items" },
 ];
 
 /** How much of the whole bar each step is. */
 const WEIGHT: Record<StepId, number> = { decode: 0.04, load: 0.12, transcribe: 0.52, voices: 0.04, diarize: 0.16, save: 0.1, actions: 0.02 };
-const CLOUD_WEIGHT: Record<StepId, number> = { decode: 0.04, load: 0, transcribe: 0.7, voices: 0.02, diarize: 0.08, save: 0.12, actions: 0.04 };
+const CLOUD_WEIGHT: Record<StepId, number> = { decode: 0.04, load: 0, transcribe: 0.8, voices: 0, diarize: 0, save: 0.12, actions: 0.04 };
+
+/** Said on the meeting a Cloud AI upload opens, while its voices are still being told apart. */
+export const SPEAKERS_LATER = "The speakers are being told apart on this laptop; their names appear here once that is done, if this tab stays open.";
 
 /** The speech model a meeting Cloud AI transcribed names. */
 export const CLOUD_SPEECH_MODEL = "Cloud AI";
 
 /** What the dialog says about Cloud AI, and what it downloads. */
-export const CLOUD_SUMMARY = `Transcribed by Cloud AI. Only a small voice model (${formatMb(VOICE_MODELS.segmentation.sizeMb + VOICE_MODELS.embedding.sizeMb)}) downloads, to tell voices apart.`;
+/** The voice models and the ONNX runtime they run on, MB: what a first upload downloads to tell voices apart. */
+const VOICES_MB = Math.round(VOICE_MODELS.segmentation.sizeMb + VOICE_MODELS.embedding.sizeMb + RUNTIME_BYTES / 1_000_000);
 
-interface Run {
-  step: StepId;
-  fraction: number;
-  /** A download's bytes so far and in all. */
-  bytes?: { loaded: number; total: number };
-  /** Cloud AI: pieces transcribed so far, and in all. */
-  count?: { done: number; total: number };
-}
-
-/** `12.3 / 30.1 MB`. */
-function formatDownload({ loaded, total }: { loaded: number; total: number }): string {
-  const mb = (n: number) => (n / 1_000_000).toFixed(n < 10_000_000 ? 1 : 0);
-  return `${mb(loaded)} / ${mb(total)} MB`;
-}
+export const CLOUD_SUMMARY = `Transcribed by Cloud AI. Only the voice models (${formatMb(VOICES_MB)}) download, once, to tell voices apart.`;
 
 class Cancelled extends Error {}
 
@@ -92,6 +89,23 @@ interface StartedMeeting {
   note: string;
   durationMs: number;
   kept?: boolean;
+  /** Its recording was refused because meeting `other` holds the same file; `move` moves it here. */
+  elsewhere?: { other: string; move: AttachAudioArgs };
+}
+
+/** The recording another meeting holds: that meeting, when it can be read, and whether the caller may move it. */
+interface Elsewhere {
+  meetingId: string;
+  other: string;
+  holder: MeetingView | null;
+  mine: boolean;
+  move: AttachAudioArgs;
+}
+
+/** The meeting holding the same file, from `attachAudio`'s `InAnotherMeeting` refusal. */
+function heldBy(e: unknown): string | null {
+  const { appCode, fields } = (e ?? {}) as { appCode?: unknown; fields?: { meetingId?: unknown } };
+  return appCode === "InAnotherMeeting" && typeof fields?.meetingId === "string" ? fields.meetingId : null;
 }
 
 /** The speech model last picked for an upload, kept for the next one. */
@@ -116,11 +130,11 @@ function rememberTier(tier: TierId) {
 
 const VOICE_REPOS = [VOICE_MODELS.segmentation.repo, VOICE_MODELS.embedding.repo];
 
-/** "Downloads Whisper base (77 MB) and the voice models (9 MB) once, then transcribes here, about …". */
+/** "Downloads Whisper base (77 MB) and the voice models (36 MB) once, then transcribes here, about …". */
 function summary(o: TierOption, voicesMissing: boolean): string {
   const downloads = [
     ...(o.cached ? [] : [`${o.name} (${formatMb(o.sizeMb)})`]),
-    ...(voicesMissing ? [`the voice models (${formatMb(VOICE_MODELS.segmentation.sizeMb + VOICE_MODELS.embedding.sizeMb)})`] : []),
+    ...(voicesMissing ? [`the voice models (${formatMb(VOICES_MB)})`] : []),
   ];
   const time = describeTime(o.minutesPerHour);
   return downloads.length
@@ -139,6 +153,26 @@ function overall(run: Run, engine: AnalyzeWith): number {
 }
 
 type Read = <T>(fn: (c: NonNullable<Workspace["client"]>) => Promise<T>) => Promise<T>;
+
+/** What the voice models answered: who spoke when, or why not (`null`: cancelled). */
+type VoicesResult = { turns: Turn[] } | { error: string | null };
+
+/** Names a saved meeting's lines by voice once `voices` lands (one voice found: one speaker), saying how it goes in its job. */
+async function nameVoices(voices: Promise<VoicesResult>, read: Read, act: Workspace["act"], meetingId: string): Promise<void> {
+  const result = await voices;
+  if (!("turns" in result)) return;
+  setVoicesJob(meetingId, { meetingId, step: "Saving the names", fraction: 0.95 });
+  try {
+    const lines = await allLines(read, meetingId);
+    const named = result.turns.length
+      ? voiceNames(lines, result.turns, "Speaker")
+      : lines.filter((l) => l.speaker === "others" && !l.name.trim()).map((l) => ({ seq: l.seq, name: "Speaker 1" }));
+    for (const names of inRuns(named)) await act((c) => c.nameSegments({ meetingId, names }));
+    setVoicesJob(meetingId, null);
+  } catch (e) {
+    setVoicesJob(meetingId, { meetingId, error: `The speaker names could not be saved: ${plainError(e)}` });
+  }
+}
 
 /** Every line of a meeting, a page at a time. */
 async function allLines(read: Read, meetingId: string): Promise<SegmentView[]> {
@@ -251,6 +285,10 @@ export function UploadRecording({
   const [error, setError] = useState<string | null>(null);
   /** What is already in the workspace when something fails after the meeting started. */
   const [saved, setSaved] = useState<{ meetingId: string; note: string } | null>(null);
+  /** A transcript whose save failed, kept so it can be sent again. */
+  const [unsaved, setUnsaved] = useState<{ meetingId: string; segments: ReturnType<typeof toSegmentInputs> } | null>(null);
+  const [elsewhere, setElsewhere] = useState<Elsewhere | null>(null);
+  const [moving, setMoving] = useState(false);
   const worker = useRef<ReturnType<SpeechWorkerFactory> | null>(null);
   /** Rejects the model run in flight, so a cancel ends `start`. */
   const stopRun = useRef<(() => void) | null>(null);
@@ -286,11 +324,13 @@ export function UploadRecording({
 
   const audioRefusal = file ? (unkeptType(file) ?? tooLargeForAudio(file.size)) : null;
   const busy = run !== null;
+  useLeaveWarning(busy);
 
   const pick = (f: File | undefined | null) => {
     if (!f) return;
     setError(null);
     setSaved(null);
+    setUnsaved(null);
     if (!isAudioFile(f)) {
       setError("That file is not a recording Sylence can read. Use mp3, m4a, wav, webm, ogg or mp4.");
       return;
@@ -329,12 +369,29 @@ export function UploadRecording({
     }
   };
 
+  const moveHere = async (to: Elsewhere) => {
+    setMoving(true);
+    setError(null);
+    try {
+      const m = await workspace.act((c) => c.moveAudio(to.move));
+      if (m.audio && file) void rememberRecording(workspace.blobs.appId, m.audio.blob, file.slice(0, file.size, to.move.mime));
+      setElsewhere(null);
+      setSaved({ meetingId: to.meetingId, note: "The transcript and the audio are saved; the recording moved to this meeting." });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setMoving(false);
+    }
+  };
+
   /**
    * Transcribe, once the models this run downloads (the speech model for this
    * device, and the voice models) are approved. Cancel leaves the dialog as it was.
    */
   const transcribe = async () => {
     if (!file || saved) return;
+    // The engine picked here is the one later summaries and notes start from.
+    if (CLOUD_AI_READY) setAnalyzeWith(engine);
     if (cloud) {
       // Cloud AI transcribes: only the voice models download.
       if (!(await consent.confirm(VOICE_REPOS))) return;
@@ -428,14 +485,43 @@ export function UploadRecording({
       }
       started.current = meeting;
       const parts = batches(segments, 100);
-      for (let i = 0; i < parts.length; i++) {
-        step("save", (0.7 * i) / parts.length);
-        await workspace.act((c) => c.appendSegments({ meetingId: id, segments: parts[i]! }));
+      try {
+        for (let i = 0; i < parts.length; i++) {
+          step("save", (0.7 * i) / parts.length);
+          await workspace.act((c) => c.appendSegments({ meetingId: id, segments: parts[i]! }));
+        }
+      } catch (e) {
+        if (!(e instanceof Cancelled)) setUnsaved({ meetingId: id, segments });
+        throw e;
       }
+      countLocalRun("transcription");
       meeting.note = "The transcript is saved";
       await finish(meeting, segments, live, step);
     } catch (e) {
       await fail(e, live);
+    }
+  };
+
+  /** Sends a transcript whose save failed again: the contract skips the lines it already has. */
+  const resave = async () => {
+    if (!unsaved) return;
+    const me = ++runId.current;
+    setError(null);
+    const parts = batches(unsaved.segments, 100);
+    try {
+      for (let i = 0; i < parts.length; i++) {
+        if (me !== runId.current) return;
+        setRun({ step: "save", fraction: i / parts.length });
+        await workspace.act((c) => c.appendSegments({ meetingId: unsaved.meetingId, segments: parts[i]! }));
+      }
+      if (me !== runId.current) return;
+      setUnsaved(null);
+      setRun(null);
+      onDone(unsaved.meetingId);
+    } catch (e) {
+      if (me !== runId.current) return;
+      setRun(null);
+      setError(plainError(e));
     }
   };
 
@@ -447,6 +533,8 @@ export function UploadRecording({
     if (!live() || e instanceof Cancelled) return;
     worker.current?.terminate();
     worker.current = null;
+    // Settles a voices job already shown, which a terminated worker would leave loading.
+    stopRun.current?.();
     stopRun.current = null;
     const meeting = started.current;
     let audioNote: string | null = null;
@@ -461,7 +549,7 @@ export function UploadRecording({
     setRun(null);
     started.current = null;
     if (meeting) settle(meeting, audioNote ? `the rest did not finish. ${audioNote}` : "the rest did not finish.");
-    setError(e instanceof Error ? e.message : String(e));
+    setError(plainError(e));
   };
 
   /**
@@ -477,11 +565,13 @@ export function UploadRecording({
     const mime = file ? audioMime(file) : null;
     if (!file || !keepAudio || audioRefusal || !mime) return null;
     progress(0.75);
+    let move: AttachAudioArgs | null = null;
     try {
       // At the account's cap the upload would be refused after sending it all: ask first.
       const left = await workspace.act((c) => c.recordingsLeft());
       if (left === 0) throw new Error("you keep 100 recordings already; remove one to keep this one");
       const bytes = new Uint8Array(await file.arrayBuffer());
+      move = { meetingId: meeting.id, parts: audioParts(bytes).length, mime, durationMs: meeting.durationMs };
       progress(0.8);
       const audio = await workspace.blobs.upload(meeting.id, bytes, mime, meeting.durationMs);
       meeting.kept = true;
@@ -494,8 +584,10 @@ export function UploadRecording({
       return null;
     } catch (e) {
       if (e instanceof Cancelled || !live()) throw e;
+      const other = heldBy(e);
+      if (other && move) meeting.elsewhere = { other, move };
       // The transcript is the point; a recording that could not be kept is noted, and the run goes on.
-      return `The audio could not be kept: ${e instanceof Error ? e.message : String(e)}`;
+      return `The audio could not be kept: ${plainError(e)}`;
     }
   };
 
@@ -526,6 +618,18 @@ export function UploadRecording({
       await workspace.act((c) => c.addAction({ meetingId: id, text: a.text, assignee: a.assignee, sourceSeq: a.sourceSeq }));
     }
     if (!live()) return;
+    if (meeting.elsewhere) {
+      const { other, move } = meeting.elsewhere;
+      const [holder, me] = await Promise.all([
+        workspace.act((c) => c.getMeeting({ meetingId: other })).catch(() => null),
+        workspace.act((c) => c.myAccount()).catch(() => null),
+      ]);
+      if (!live()) return;
+      started.current = null;
+      setRun(null);
+      setElsewhere({ meetingId: id, other, holder, mine: !!holder && holder.recorder === me, move });
+      return;
+    }
     started.current = null;
     setRun(null);
     const notes = [note, audioNote].filter(Boolean).join(" ");
@@ -537,8 +641,8 @@ export function UploadRecording({
    * Cloud AI: the recording is decoded here, cut at pauses into pieces of at
    * most 240 KiB, and each sent through the contract (`transcribePiece`), a few
    * at a time; the contract stores each piece's lines when its transcript
-   * lands. Meanwhile the voice models tell the voices apart on this laptop, and
-   * their labels name the lines after.
+   * lands. Meanwhile the voice models, downloading from the start, tell the
+   * voices apart on this laptop, and their labels name the lines after.
    */
   const startCloud = async () => {
     if (!file || saved) return;
@@ -560,6 +664,9 @@ export function UploadRecording({
     };
     try {
       step("decode");
+      const w = createWorker();
+      worker.current = w;
+      w.postMessage({ type: "prepare" } satisfies ToSpeech);
       const probed = await probe(file);
       if (probed !== null && probed > MAX_DURATION_MS) throw new Error("Recordings up to 3 hours can be uploaded.");
       if (probed === null && file.size > MAX_UNPROBED_BYTES) {
@@ -599,34 +706,41 @@ export function UploadRecording({
       const t = tracker;
       unsubscribe = workspace.subscribe?.((event) => t.onEvent(event, id));
 
-      // The voices, from the samples once every piece is made, while Cloud AI transcribes.
-      let voiceProgress: Run | null = null;
+      // The voices, from the samples once every piece is made; they outlive the dialog once the transcript is in.
       let encoded: () => void = () => undefined;
       const allEncoded = new Promise<void>((resolve) => (encoded = resolve));
-      const voices = allEncoded.then(
-        () =>
-          new Promise<Extract<FromSpeech, { type: "done" }>["turns"]>((resolve) => {
-            if (!live()) {
-              resolve([]);
-              return;
-            }
-            // Without voices the lines are still saved, all as one speaker.
-            stopVoices = () => resolve([]);
-            const w = createWorker();
-            worker.current = w;
-            w.onmessage = (e: MessageEvent<FromSpeech>) => {
-              if (!live()) return;
-              const m = e.data;
-              if (m.type === "progress" && (m.stage === "voices" || m.stage === "diarize")) {
-                voiceProgress = { step: m.stage, fraction: m.fraction, ...(m.bytes ? { bytes: m.bytes } : {}) };
-              } else if (m.type === "done") resolve(m.turns);
-              else if (m.type === "error") resolve([]);
-            };
-            w.onerror = () => resolve([]);
-            const msg: ToSpeech = { type: "voices", audio };
-            w.postMessage(msg, [audio.buffer]);
-          }),
-      );
+      const voices = new Promise<VoicesResult>((resolve) => {
+        // A failure stays on the meeting's page, which offers to try again from the saved recording.
+        // Once over, a message the worker had already sent can't bring the job back.
+        let over = false;
+        const end = (result: VoicesResult) => {
+          if (over) return;
+          over = true;
+          w.terminate();
+          if ("error" in result) setVoicesJob(id, result.error ? { meetingId: id, error: result.error } : null);
+          resolve(result);
+        };
+        // A run given up before the transcript is in names no voices: its job goes, even where the voices were done.
+        const cancel = () => {
+          end({ error: null });
+          setVoicesJob(id, null);
+        };
+        stopVoices = cancel;
+        setVoicesJob(id, { meetingId: id, step: "Loading the voice models", fraction: 0.1, cancel });
+        w.onmessage = (e: MessageEvent<FromSpeech>) => {
+          if (over) return;
+          const m = e.data;
+          if (m.type === "progress") setVoicesJob(id, { meetingId: id, ...voicesStep(m), cancel });
+          else if (m.type === "done") end({ turns: m.turns });
+          else if (m.type === "error") end({ error: m.error });
+        };
+        w.onerror = (e) => end({ error: e.message || "the voice models stopped" });
+        void allEncoded.then(() => {
+          if (over) return;
+          if (!live()) return cancel();
+          w.postMessage({ type: "voices", audio } satisfies ToSpeech, [audio.buffer]);
+        });
+      });
       const pieces = ahead(encodePieces(audio, encoder, bounds), { onEnd: encoded });
       const total = () => Math.max(bounds.length, pieces.made());
       setRun({ step: "transcribe", fraction: 0, count: { done: 0, total: total() } });
@@ -649,32 +763,14 @@ export function UploadRecording({
       const gaps = describeFailures(result, total());
       if (result.lines === 0) throw new Error(gaps ?? "No speech was found in this recording.");
 
-      // The voices: wait for them, showing how far they are.
-      step("voices", 0);
-      const shown = setInterval(() => live() && voiceProgress && setRun(voiceProgress), 250);
-      const turns = await voices.finally(() => clearInterval(shown));
-      worker.current?.terminate();
+      // The transcript is in: the voices name its lines whenever they land, so a slow laptop holds nothing up.
       worker.current = null;
       stopRun.current = null;
+      void nameVoices(voices, read, workspace.act, id).catch(() => undefined);
       step("save", 0.1);
       const lines = await allLines(read, id);
-      const named = turns.length
-        ? voiceNames(lines, turns, "Speaker")
-        : lines.filter((l) => l.speaker === "others" && !l.name.trim()).map((l) => ({ seq: l.seq, name: "Speaker 1" }));
-      const runs = inRuns(named);
-      for (let i = 0; i < runs.length; i++) {
-        step("save", 0.2 + (0.5 * i) / runs.length);
-        await workspace.act((c) => c.nameSegments({ meetingId: id, names: runs[i]! }));
-      }
-      const nameOf = new Map(named.map((n) => [n.seq, n.name]));
       meeting.note = "The transcript is saved";
-      await finish(
-        meeting,
-        lines.map((l) => ({ ...l, name: nameOf.get(l.seq) ?? l.name })),
-        live,
-        step,
-        gaps,
-      );
+      await finish(meeting, lines, live, step, [gaps, SPEAKERS_LATER].filter(Boolean).join(" "));
     } catch (e) {
       await fail(e, live);
     } finally {
@@ -684,7 +780,6 @@ export function UploadRecording({
   };
 
   const steps = cloud ? CLOUD_STEPS : STEPS;
-  const currentIndex = run ? steps.findIndex((s) => s.id === run.step) : -1;
 
   return (
     <dialog
@@ -704,13 +799,15 @@ export function UploadRecording({
             <Icon name="x" />
           </button>
         </div>
-        <p className="empty upload-lede">
-          {cloud
-            ? "Transcribed by Cloud AI, with the voices told apart on this laptop."
-            : "Transcribed on this laptop, with the voices told apart. The models download once and stay in the browser."}
-        </p>
+        {!elsewhere && (
+          <p className="empty upload-lede">
+            {cloud
+              ? "Transcribed by Cloud AI, with the voices told apart on this laptop."
+              : "Transcribed on this laptop, with the voices told apart. The models download once and stay in the browser."}
+          </p>
+        )}
 
-        {!busy && (
+        {!busy && !elsewhere && (
           <>
             <label
               className={`upload-drop${dragging ? " dragging" : ""}${file ? " has-file" : ""}`}
@@ -757,24 +854,14 @@ export function UploadRecording({
                   <span className="upload-field-label" id="upload-engine-label">
                     Engine
                   </span>
-                  <div className="segmented upload-engine" role="radiogroup" aria-labelledby="upload-engine-label" data-testid="upload-engine">
-                    {(["local", "cloud"] as const).map((v) => (
-                      <button
-                        key={v}
-                        type="button"
-                        role="radio"
-                        aria-checked={(v === "cloud") === cloud}
-                        className={(v === "cloud") === cloud ? "active" : ""}
-                        disabled={v === "cloud" && !CLOUD_AI_READY}
-                        title={v === "cloud" && !CLOUD_AI_READY ? "Cloud AI is coming soon" : undefined}
-                        onClick={() => setEngine(v)}
-                        data-testid={`upload-engine-${v}`}
-                      >
-                        <Icon name={v === "local" ? "monitor" : "sparkle"} size={12} /> {v === "local" ? "This laptop" : "Cloud AI"}
-                        {v === "cloud" && !CLOUD_AI_READY && <span className="soon-tag">Coming soon</span>}
-                      </button>
-                    ))}
-                  </div>
+                  <EngineToggle
+                    value={cloud ? "cloud" : "local"}
+                    onChange={setEngine}
+                    localLabel="This laptop"
+                    labelledBy="upload-engine-label"
+                    className="upload-engine"
+                    testId="upload-engine"
+                  />
                 </div>
                 <div className="upload-field">
                   <label className="upload-field-label" htmlFor="upload-language">
@@ -860,54 +947,7 @@ export function UploadRecording({
           </>
         )}
 
-        {busy && run && (
-          <div className="upload-progress" aria-live="polite">
-            <div
-              className="upload-bar"
-              role="progressbar"
-              aria-label="Upload progress"
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={Math.round(overall(run, cloud ? "cloud" : "local") * 100)}
-            >
-              <span style={{ width: `${Math.max(2, overall(run, cloud ? "cloud" : "local") * 100)}%` }} />
-            </div>
-            <ol className="upload-steps">
-              {steps.map((s, i) => {
-                const state = i < currentIndex ? "done" : i === currentIndex ? "active" : "todo";
-                const counting = state === "active" && s.id === "transcribe" && run.count;
-                return (
-                  <li key={s.id} className={`upload-step ${state}`}>
-                    <span className="upload-step-mark" aria-hidden="true">
-                      {state === "done" ? <Icon name="check" size={12} /> : null}
-                    </span>
-                    <span data-testid={counting ? "upload-cloud-progress" : undefined}>
-                      {counting ? `Cloud AI is transcribing · ${run.count!.done} of ${run.count!.total}` : s.label}
-                    </span>
-                    {state === "active" && !counting && (s.id === "load" || s.id === "transcribe" || s.id === "voices" || s.id === "diarize") && (
-                      <span className="dim mono">{run.bytes && run.bytes.total ? formatDownload(run.bytes) : `${Math.round(run.fraction * 100)}%`}</span>
-                    )}
-                    {state === "active" && (
-                      <span
-                        className="upload-step-bar"
-                        role="progressbar"
-                        aria-label={s.label}
-                        aria-valuemin={0}
-                        aria-valuemax={100}
-                        aria-valuenow={Math.round(run.fraction * 100)}
-                      >
-                        <span style={{ width: `${Math.max(2, run.fraction * 100)}%` }} />
-                      </span>
-                    )}
-                  </li>
-                );
-              })}
-            </ol>
-            {(run.step === "load" || run.step === "voices") && (
-              <p className="dim upload-note">The first upload downloads the models once; later uploads start at once.</p>
-            )}
-          </div>
-        )}
+        {busy && run && <UploadProgress steps={steps} run={run} overall={overall(run, cloud ? "cloud" : "local")} />}
 
         {error && (
           <p className="err" role="alert">
@@ -920,6 +960,30 @@ export function UploadRecording({
           </p>
         )}
 
+        {elsewhere ? (
+          <div className="upload-elsewhere" data-testid="upload-elsewhere">
+            <p className="upload-saved" role="status">
+              {elsewhere.holder
+                ? `This recording is already attached to "${elsewhere.holder.title}" (${formatWhen(elsewhere.holder.startedAt)}).`
+                : "This recording is already attached to another meeting."}
+            </p>
+            <div className="row end upload-actions upload-choices">
+              <button type="button" className="btn ghost" disabled={moving} onClick={() => onDone(elsewhere.meetingId)}>
+                Keep transcript only
+              </button>
+              {elsewhere.holder && (
+                <button type="button" className="btn" disabled={moving} onClick={() => onDone(elsewhere.other)}>
+                  Open that meeting
+                </button>
+              )}
+              {elsewhere.mine && (
+                <button type="button" className="btn primary" disabled={moving} onClick={() => void moveHere(elsewhere)}>
+                  Move it to this meeting
+                </button>
+              )}
+            </div>
+          </div>
+        ) : (
         <div className="row end upload-actions">
           {busy ? (
             <button type="button" className="btn ghost" onClick={cancel}>
@@ -930,6 +994,11 @@ export function UploadRecording({
               <button type="button" className="btn ghost" onClick={close}>
                 Close
               </button>
+              {unsaved && (
+                <button type="button" className="btn" onClick={() => void resave()} data-testid="upload-resave">
+                  Retry saving
+                </button>
+              )}
               {saved ? (
                 // Part of it is in the workspace already: open that, rather than make a second meeting.
                 <button type="button" className="btn primary" onClick={() => onDone(saved.meetingId)} data-testid="upload-open">
@@ -949,6 +1018,7 @@ export function UploadRecording({
             </>
           )}
         </div>
+        )}
       </div>
       {/* The model download question opens over this dialog. */}
       {consent.dialog}

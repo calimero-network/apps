@@ -285,16 +285,37 @@ export function setBillingForTests(client: BillingClient | null | undefined): vo
   shared = client;
 }
 
+/**
+ * Whether this account has Sylence's premium features (exporting a whole workspace).
+ * With billing off (not configured or disabled) everyone has them. With billing on, that
+ * means a paid Cloud plan, and a balance that can't be read is not premium. This is the
+ * one place that says so.
+ *
+ * A product gate, not a security boundary: the person can already read everything an
+ * export holds.
+ */
+export async function isPremium(client: BillingClient | null = billing()): Promise<boolean> {
+  if (!client) return true;
+  try {
+    return (await client.balance()).plan === "cloud";
+  } catch {
+    return false;
+  }
+}
+
 /** `1234` cents as "$12.34", whole dollars as "$10". */
 export function dollars(cents: number): string {
   const d = cents / 100;
   return Number.isInteger(d) ? `$${d}` : `$${d.toFixed(2)}`;
 }
 
-/** The start of the message a refused run shows; {@link aiFailureNotice} knows it. */
+/** The start of the message a refused run shows. */
 export const OUT_OF_CREDITS = "Out of Cloud AI calls";
 
-export type CreditCheck = { ok: true; cost: number; balance: number | null } | { ok: false; cost: number; balance: number; message: string };
+/** The failure code of a run refused for want of calls; {@link aiFailureNotice} knows it. */
+export const OUT_OF_CREDITS_CODE = "out_of_requests";
+
+export type CreditCheck = { ok: true; cost: number; balance: number | null } | { ok: false; cost: number; balance: number; message: string; code: typeof OUT_OF_CREDITS_CODE };
 
 /**
  * Whether a Cloud AI run of a call may start: the call already used one, or there is one
@@ -317,6 +338,7 @@ export async function gateCloudAiRun(client: BillingClient | null, shape: RunSha
       ok: false,
       cost,
       balance: credits,
+      code: OUT_OF_CREDITS_CODE,
       message: `${OUT_OF_CREDITS}: you have none left. Buy ${CALLS_PER_PACK} more, or use the free local models.`,
     };
   }
@@ -349,7 +371,8 @@ export async function gateCloudAiCalls(client: BillingClient | null, meetingIds:
       ok: false,
       cost,
       balance: left,
-      message: `${OUT_OF_CREDITS}: this review needs ${need} and ${have}. Buy ${CALLS_PER_PACK} more, or review on this computer for free.`,
+      code: OUT_OF_CREDITS_CODE,
+      message: `${OUT_OF_CREDITS}: this review needs ${need} and ${have}. Interview reviews use Cloud AI: buy ${CALLS_PER_PACK} more to run this one.`,
     };
   }
   for (const id of due) client.simulateRun?.(id, client.estimate({ minutes: 0, people: 0 }));

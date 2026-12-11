@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import { readLog } from "../../lib/diagnostics";
 import { validOverride } from "../../lib/format";
 import { CLOUD_AI_READY, KEYS, transcribesWithCloud, type AuthState, type Settings } from "../../lib/messages";
@@ -36,6 +36,7 @@ export function SettingsView({
   const save = (s: Partial<Settings>) => write("local", KEYS.settings, { ...settings, ...s });
   const [override, setOverride] = useState(settings.pageOverride);
   const developer = settings.developer ?? !!settings.pageOverride;
+  const toggleAnnounce = () => void save({ announceRecording: !settings.announceRecording });
   const overrideOk = validOverride(override);
   // The second pass runs the 1.5 GB model: only where it is allowed and already downloaded.
   const improveOk = canImproveAfterCall(caps);
@@ -181,6 +182,8 @@ export function SettingsView({
             onClick={() => void save({ speakerNames: !settings.speakerNames })}
           />
         </div>
+        {/* Out of developer mode it stays in sight while on: it still posts on every start. */}
+        {!developer && settings.announceRecording && <AnnounceSwitch on onToggle={toggleAnnounce} />}
         <div className="row" style={{ cursor: "default" }}>
           <span className="grow">
             <span className="name">Improve the transcript after the call</span>
@@ -229,19 +232,7 @@ export function SettingsView({
 
       {developer && (
         <div className="card stack" style={{ gap: 16 }} data-testid="developer">
-          <div className="row" style={{ cursor: "default", padding: 0 }}>
-            <span className="grow">
-              <span className="name">Tell the call it’s recorded</span>
-              <span className="meta">Posts a short note in the Meet, Zoom or Teams chat when you start recording.</span>
-            </span>
-            <button
-              className="switch"
-              role="switch"
-              aria-checked={settings.announceRecording}
-              aria-label="Tell the call it’s recorded"
-              onClick={() => void save({ announceRecording: !settings.announceRecording })}
-            />
-          </div>
+          <AnnounceSwitch on={settings.announceRecording} onToggle={toggleAnnounce} style={{ padding: 0 }} />
           <hr className="divider" />
           <div className="field">
             <label htmlFor="override">Sign-in page</label>
@@ -283,6 +274,19 @@ export function SettingsView({
         />
       </label>
     </main>
+  );
+}
+
+/** "Tell the call it’s recorded": a note in the call's chat on every start while on. */
+function AnnounceSwitch({ on, onToggle, style }: { on: boolean; onToggle: () => void; style?: CSSProperties }) {
+  return (
+    <div className="row" style={{ cursor: "default", ...style }}>
+      <span className="grow">
+        <span className="name">Tell the call it’s recorded</span>
+        <span className="meta">Posts a short note in the Meet, Zoom or Teams chat every time you start recording.</span>
+      </span>
+      <button className="switch" role="switch" aria-checked={on} aria-label="Tell the call it’s recorded" onClick={onToggle} />
+    </div>
   );
 }
 

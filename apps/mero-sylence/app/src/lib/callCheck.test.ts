@@ -32,9 +32,28 @@ describe("saved correctly?", () => {
     ]);
   });
 
-  it("reports playback switched off as a warning, not a failure", () => {
-    const plays = checkCall(base, 40, { url: null, loading: false, error: null, playbackOff: true }, []).find((c) => c.id === "plays")!;
-    expect(plays.status).toBe("warn");
+  it("counts only the call's failed requests, not this page's own earlier checks", () => {
+    const log: DevEntry[] = [
+      { at, kind: "check", name: "saved correctly", meeting: "ab12", ok: false, code: "requests" },
+      { at, kind: "call", name: "attachAudio", meeting: "ab12", ok: false, status: 422, code: "Refused" },
+    ];
+    expect(checkCall(base, 40, null, log).find((c) => c.id === "requests")!.note).toBe("1 failed; see the log below.");
+    expect(checkCall(base, 40, null, log.slice(0, 1)).find((c) => c.id === "requests")!.status).toBe("ok");
+  });
+
+  it("says in plain words what each failed check means", () => {
+    const log: DevEntry[] = [
+      { at, kind: "call", name: "attachAudio", meeting: "ab12", ok: false },
+      { at, kind: "upload", name: "audioPart", meeting: "ab12", ok: false },
+    ];
+    const checks = checkCall({ ...base, segments: 0, audio: { ...base.audio, size: 0 } }, 0, { url: null, loading: false, error: "x" }, log);
+    expect(checks.flatMap((c) => (c.status === "fail" ? [c.problem] : []))).toEqual([
+      "no transcript lines were saved",
+      "the recording was saved empty",
+      "the recording does not play back",
+      "2 requests failed: see Get developer logs",
+    ]);
+    expect(checkCall(base, 40, null, log.slice(0, 1)).find((c) => c.id === "requests")).toMatchObject({ problem: "a request failed: see Get developer logs" });
   });
 
   it("builds a report with the call's shape and its log, and nothing private", () => {

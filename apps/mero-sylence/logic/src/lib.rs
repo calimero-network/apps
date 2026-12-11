@@ -34,6 +34,7 @@
 //! | send a piece of its recording to Cloud AI to transcribe (`transcribePiece`) | the meeting's recorder |
 //! | delete a meeting | its recorder or the instance's owner |
 //! | attach or remove a meeting's audio | the meeting's recorder |
+//! | move a recording from one meeting to another (`moveAudio`) | the recorder of both |
 //! | name a speaker, save the people insights | the meeting's recorder or the instance's owner |
 //! | add an action item, tick it off, edit it | any account that reaches the app |
 //! | remove an action item | its author, the meeting's recorder or the instance's owner |
@@ -95,8 +96,21 @@ const MAX_ACTIONS: u32 = 500;
 const MAX_PAGE: u32 = 500;
 /// At most this many hits per search.
 const MAX_HITS: u32 = 100;
-/// Lines a search reads before it stops and says there may be more.
-const SEARCH_SCAN: usize = 50_000;
+/// Fuel one run may burn (core's `DEFAULT_FUEL`); reading lines stops at half of it.
+const RUN_FUEL: u64 = 200_000_000;
+const LINES_FUEL: u64 = RUN_FUEL / 2;
+/// Bytes one run may write (core's `MAX_RUN_BYTES`).
+const MAX_RUN_BYTES: usize = 1024 * 1024;
+/// Measured fuel per line read, and per byte of its text: `(line, byte)`.
+const SEARCH_FUEL: (u64, u64) = (14_000, 55);
+const ANALYZE_FUEL: (u64, u64) = (10_000, 220);
+const REVIEW_FUEL: (u64, u64) = (22_000, 120);
+/// Measured fuel per meeting a search visits, and per byte of its title.
+const SEARCH_MEETING_FUEL: (u64, u64) = (48_000, 55);
+/// Text one analysis run reads: its started requests carry it about three times over.
+const ANALYZE_RUN_BYTES: usize = MAX_RUN_BYTES / 4;
+/// Rows a budgeted read takes from storage at a time.
+const READ_ROWS: u32 = 100;
 /// Segments one `deleteMeeting` call removes; the client calls again while some remain.
 const DELETE_BATCH: u32 = 1_000;
 /// The largest recording a meeting may name, all its parts together.
@@ -153,6 +167,29 @@ const MAX_LINE_MS: u32 = 12_000;
 const TRANSCRIBE_ACTION: &str = "aiTranscribe";
 /// The method of this app's action that asks for notes on one chunk of a long meeting.
 const NOTES_ACTION: &str = "aiNotes";
+/// Cloud AI failure codes after which every later request fails the same way until someone
+/// changes the setup: a client stops sending on the first. Any other code is worth a retry.
+const FATAL_AI_CODES: [&str; 17] = [
+    "not_linked",
+    "no_access",
+    "over_monthly_limit",
+    "request_over_limit",
+    "model_not_allowed",
+    "model_not_offered",
+    "not_unit_admin",
+    "out_of_requests",
+    "not_set_up",
+    "not_approved",
+    "awaiting_approval",
+    "egress_off",
+    "limit_reached",
+    "host_not_allowed",
+    "not_declared",
+    "outbound_off",
+    "busy",
+];
+/// The code of a Cloud AI failure that names none (an older Private Inference, a node's own reason).
+const AI_FAILED: &str = "failed";
 /// Speaker names one meeting keeps.
 const MAX_ALIASES: usize = 50;
 /// People one insights record describes.
@@ -353,6 +390,9 @@ pub struct SegmentRow {
     pub edited: bool,
 }
 
+/// A meeting's lines by number, in order.
+type Lines = Vec<(u32, SegmentRow)>;
+
 /// An action item as it is stored.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -460,8 +500,24 @@ pub struct SearchHit {
 #[serde(rename_all = "camelCase")]
 pub struct SearchResult {
     pub hits: Vec<SearchHit>,
-    /// The search stopped at its limit or its scan budget: there may be more.
+    /// The search stopped at its limit: there may be more, from `next`.
     pub more: bool,
+    /// Where to search on from: past the last hit when the search stopped at its limit,
+    /// or where it stopped when it read all one run can before the oldest line.
+    pub next: Option<SearchFrom>,
+    /// The lines it read.
+    pub scanned: u32,
+}
+
+/// Where a search goes on from: line `seq` of a meeting (none: its title), then the
+/// meetings older than it.
+#[derive(Clone, Debug, Serialize, Deserialize, AbiType)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchFrom {
+    #[serde(with = "calimero_sdk::json::u64_str")]
+    pub started_at: u64,
+    pub meeting_id: String,
+    pub seq: Option<u32>,
 }
 
 #[derive(Clone, Debug, Serialize, AbiType)]
@@ -903,6 +959,9 @@ pub struct SummaryJob {
     /// The chunked request this one finishes, its `text` the notes on each chunk; else empty.
     #[serde(default)]
     pub chunked: String,
+    /// Action items the answer replaces: each still untouched when it lands is removed.
+    #[serde(default)]
+    pub replace: Vec<String>,
 }
 
 /// One chunk of a meeting too long for one request, for the model to take notes on (`aiNotes`).
@@ -931,6 +990,33 @@ pub struct Chunked {
     pub notes: Vec<String>,
     /// The actions it started: one per chunk, then the request over the notes.
     pub actions: Vec<String>,
+    /// The chunks after the first, started once the first one's notes land: a request
+    /// Cloud AI fails sends one chunk, not all of them.
+    #[serde(default)]
+    pub waiting: Vec<NotesJob>,
+}
+
+/// A long meeting's analysis read in parts: its chunked requests are `<analysis>/` (the
+/// summary) and `<analysis>/<speaker key>`.
+struct AnalyzePart {
+    meeting_id: String,
+    model: String,
+    analysis: String,
+    /// The first part's summary request carries it; later parts leave it empty.
+    replace: Vec<String>,
+}
+
+/// `aiAnalyzeRest`'s arguments.
+#[derive(Serialize)]
+struct RestArg<'a> {
+    analysis: &'a str,
+}
+
+/// `analyzePart`'s arguments: the analysis, and the key of the action reading it.
+#[derive(Serialize)]
+struct PartArg<'a> {
+    analysis: &'a str,
+    action: &'a str,
 }
 
 /// An action's arguments by parameter name: `aiPerson(job)`, `aiSummary(job)`.
@@ -1025,12 +1111,21 @@ struct Track<'a> {
     chunked: &'a str,
 }
 
-/// `aiRead`'s arguments: the request whose answer landed, and what it is for.
+/// `claimAi`'s arguments.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct ReadArgs<'a> {
+struct Claim<'a> {
+    action: &'a str,
+    method: &'a str,
+    meeting_id: &'a str,
+    folder_id: &'a str,
+}
+
+/// `aiRead`'s and `mayReadAi`'s arguments.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RequestArg<'a> {
     request_id: &'a str,
-    request: &'a AiRequest,
 }
 
 /// `failAi`'s arguments.
@@ -1039,6 +1134,7 @@ struct ReadArgs<'a> {
 struct FailArgs<'a> {
     request_id: &'a str,
     reason: &'a str,
+    code: &'a str,
 }
 
 /// One piece of a meeting's recording for Cloud AI to transcribe (`aiTranscribe`):
@@ -1077,6 +1173,9 @@ pub struct PieceRow {
     pub status: String,
     /// Why it failed; empty otherwise.
     pub reason: String,
+    /// Its Cloud AI code, once failed; empty otherwise.
+    #[serde(default)]
+    pub code: String,
     /// The lines it added, once done.
     pub lines: u32,
     /// The `aiTranscribe` action that sent it.
@@ -1090,6 +1189,16 @@ pub struct PieceRow {
     pub tries: u32,
 }
 
+/// A whole Cloud AI request the app started, until its action claims it (`claimAi`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartedAi {
+    pub method: String,
+    pub meeting_id: String,
+    pub folder_id: String,
+    pub by: String,
+}
+
 /// The Cloud AI requests an account started in the current window ([`MAX_CLOUD_AI_REQUESTS`]).
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1097,6 +1206,32 @@ pub struct CloudAiSpent {
     #[serde(with = "calimero_sdk::json::u64_str")]
     pub window: u64,
     pub requests: u32,
+}
+
+/// The caller's Cloud AI requests in the current window (`cloudAiUsage`).
+#[derive(Clone, Debug, Serialize, AbiType)]
+#[serde(rename_all = "camelCase")]
+pub struct CloudAiUsage {
+    /// Requests started in the window.
+    pub requests: u32,
+    /// [`MAX_CLOUD_AI_REQUESTS`].
+    pub max: u32,
+    /// When the window began, ms.
+    #[serde(with = "calimero_sdk::json::u64_str")]
+    pub window_start: u64,
+    /// When it ends and the count starts again, ms.
+    #[serde(with = "calimero_sdk::json::u64_str")]
+    pub window_end: u64,
+}
+
+/// The recordings the caller keeps (`storageUsage`).
+#[derive(Clone, Debug, Serialize, AbiType)]
+#[serde(rename_all = "camelCase")]
+pub struct StorageUsage {
+    pub recordings: u32,
+    /// Their bytes together.
+    #[serde(with = "calimero_sdk::json::u64_str")]
+    pub bytes: u64,
 }
 
 /// How one piece sent to Cloud AI went (`transcribing`).
@@ -1108,6 +1243,9 @@ pub struct PieceView {
     /// `sent` (on its way), `done` or `failed`.
     pub status: String,
     pub reason: String,
+    /// Why it failed, as `CloudAi`'s `code`, and whether that stops every later piece.
+    pub code: String,
+    pub fatal: bool,
     pub lines: u32,
     /// The action that sent it, as `transcribePiece` answered it.
     pub action_id: String,
@@ -1139,15 +1277,21 @@ struct SaveTranscript<'a> {
 }
 
 /// The piece's transcript, from Private Inference's answer.
-fn transcript_of(c: pi::Completion) -> Result<pi::Transcript, String> {
+fn transcript_of(c: pi::Completion) -> app::Result<pi::Transcript> {
     match c.status.as_str() {
         "done" => c
             .transcript
-            .ok_or_else(|| "Cloud AI sent no transcript".to_owned()),
-        _ => Err(c
-            .error
-            .unwrap_or_else(|| format!("the request is {}", c.status))),
+            .ok_or_else(|| cloud_ai("bad_answer", "Cloud AI sent no transcript")),
+        _ => Err(failed_completion(c)),
     }
+}
+
+/// A request Private Inference settled as failed, with its code (none from an older release).
+fn failed_completion(c: pi::Completion) -> AppError {
+    let message = c
+        .error
+        .unwrap_or_else(|| format!("the request is {}", c.status));
+    cloud_ai(c.code.as_deref().unwrap_or(AI_FAILED), message)
 }
 
 /// The lines of a piece's transcript, placed in the recording: at most
@@ -1194,7 +1338,7 @@ fn save_transcript(
     request_id: &str,
     request: &AiRequest,
     transcript: &pi::Transcript,
-) -> Result<(), String> {
+) -> app::Result<()> {
     let saved = job_of::<PieceJob>(request).and_then(|job| {
         ctx.call::<(), _>(
             "saveAiTranscript",
@@ -1204,48 +1348,54 @@ fn save_transcript(
             },
         )
     });
-    saved.map_err(|e| match e.fields.get("message") {
-        Some(serde_json::Value::String(m)) => m.clone(),
-        _ => e.to_string(),
-    })
+    saved.map_err(|e| cloud_ai("bad_answer", message_of(&e)))
 }
 
-/// A refusal from Private Inference (or no endpoint at all), worded for the
-/// person who asked: its code first, so the page can say what to do.
+/// A refusal from Private Inference, with its code, so the page can say what to do.
 fn cloud_refusal(e: pi::Error) -> AppError {
-    refused(match e {
-        pi::Error::NoAccess => {
-            "NoAccess: this workspace's Cloud AI does not let Sylence ask it".to_owned()
-        }
-        pi::Error::ModelNotAllowed { model } => {
-            format!("ModelNotAllowed: this workspace's Cloud AI does not allow {model}")
-        }
-        pi::Error::ModelNotOffered { model } => {
-            format!("ModelNotOffered: Cloud AI does not offer {model}")
-        }
-        pi::Error::OverMonthlyLimit { .. } => {
-            "OverMonthlyLimit: this workspace used its Cloud AI allowance for the month".to_owned()
-        }
-        pi::Error::RequestOverLimit { .. } => {
-            "RequestOverLimit: the request is larger than this workspace's Cloud AI allowance"
-                .to_owned()
-        }
-        pi::Error::TooLarge { what, max } => {
-            format!("TooLarge: Cloud AI takes at most {max} for {what}")
-        }
-        pi::Error::NotUnitAdmin => "NotUnitAdmin: this workspace's Cloud AI was attached to it, \
-             not created with it, so Sylence cannot choose its models"
-            .to_owned(),
-        pi::Error::BadMessage { reason } => format!("BadMessage: {reason}"),
-        other => format!("Cloud AI refused the request: {other}"),
-    })
+    let (code, message) = match e {
+        pi::Error::NoAccess => (
+            "no_access",
+            "this workspace's Cloud AI does not let Sylence ask it".to_owned(),
+        ),
+        pi::Error::ModelNotAllowed { model } => (
+            "model_not_allowed",
+            format!("this workspace's Cloud AI does not allow {model}"),
+        ),
+        pi::Error::ModelNotOffered { model } => (
+            "model_not_offered",
+            format!("Cloud AI does not offer {model}"),
+        ),
+        pi::Error::OverMonthlyLimit { .. } => (
+            "over_monthly_limit",
+            "this workspace used its Cloud AI allowance for the month".to_owned(),
+        ),
+        pi::Error::RequestOverLimit { .. } => (
+            "request_over_limit",
+            "the request is larger than this workspace's Cloud AI allowance".to_owned(),
+        ),
+        pi::Error::TooLarge { what, max } => (
+            "request_too_large",
+            format!("Cloud AI takes at most {max} for {what}"),
+        ),
+        pi::Error::NotUnitAdmin => (
+            "not_unit_admin",
+            "this workspace's Cloud AI was attached to it, not created with it, so Sylence \
+             cannot choose its models"
+                .to_owned(),
+        ),
+        pi::Error::BadMessage { reason } => ("bad_message", reason),
+        other => ("refused", format!("Cloud AI refused the request: {other}")),
+    };
+    cloud_ai(code, message)
 }
 
 /// The workspace's Private Inference, created with it (`uses.inference`).
 fn endpoint() -> app::Result<pi::Client> {
     pi::Client::linked().ok_or_else(|| {
-        refused(
-            "NotLinked: this workspace has no Cloud AI endpoint yet; update Sylence to create one",
+        cloud_ai(
+            "not_linked",
+            "this workspace has no Cloud AI endpoint yet; update Sylence to create one",
         )
     })
 }
@@ -1328,6 +1478,7 @@ fn or_fail_chunked(ctx: &mut ActionCtx, chunked: &str, sent: app::Result<()>) ->
             &FailArgs {
                 request_id: chunked,
                 reason: &message_of(&e),
+                code: &ai_code(&e),
             },
         ),
         other => other,
@@ -1338,9 +1489,6 @@ fn or_fail_chunked(ctx: &mut ActionCtx, chunked: &str, sent: app::Result<()>) ->
 /// ended (another chunk failed); refused when the request did not start it for chunk
 /// `chunk` (`None`: the request over the notes), as when a client starts it itself.
 fn acts_for(ctx: &mut ActionCtx, chunked: &str, chunk: Option<u32>) -> app::Result<bool> {
-    if chunked.is_empty() && chunk.is_none() {
-        return Ok(true);
-    }
     let actions: Vec<String> = ctx.view("chunkActions", &ChunkedArg { chunked })?;
     if actions.is_empty() {
         return Ok(false);
@@ -1353,6 +1501,21 @@ fn acts_for(ctx: &mut ActionCtx, chunked: &str, chunk: Option<u32>) -> app::Resu
         return Err(forbidden("only analyzeWithAi reads a meeting in chunks"));
     }
     Ok(true)
+}
+
+/// Refuses a whole Cloud AI request a client started itself: only the methods that
+/// check who may ask and charge the request start one (`claimAi`).
+fn claim(ctx: &mut ActionCtx, method: &str, meeting_id: &str, folder_id: &str) -> app::Result<()> {
+    let action = ctx.key();
+    ctx.call(
+        "claimAi",
+        &Claim {
+            action: &action,
+            method,
+            meeting_id,
+            folder_id,
+        },
+    )
 }
 
 /// An error's message, as `AiFailed` tells it.
@@ -1374,12 +1537,15 @@ fn job_of<T: serde::de::DeserializeOwned>(request: &AiRequest) -> app::Result<T>
 }
 
 /// What the model answered: its message's text; an answer its budget cut off does not read.
-fn answer_text(c: pi::Completion) -> Result<String, String> {
+fn answer_text(c: pi::Completion) -> app::Result<String> {
     match c.status.as_str() {
         "done" => match c.answer {
-            Some(a) if a.finish_reason == "length" => Err(format!(
-                "the model ran out of tokens: its answer was cut off at {} tokens",
-                a.usage.completion_tokens
+            Some(a) if a.finish_reason == "length" => Err(cloud_ai(
+                "cut_off",
+                format!(
+                    "the model ran out of tokens: its answer was cut off at {} tokens",
+                    a.usage.completion_tokens
+                ),
             )),
             Some(pi::Answer {
                 message:
@@ -1389,11 +1555,9 @@ fn answer_text(c: pi::Completion) -> Result<String, String> {
                     },
                 ..
             }) if !text.trim().is_empty() => Ok(text),
-            _ => Err("the model answered no text".to_owned()),
+            _ => Err(cloud_ai("bad_answer", "the model answered no text")),
         },
-        _ => Err(c
-            .error
-            .unwrap_or_else(|| format!("the request is {}", c.status))),
+        _ => Err(failed_completion(c)),
     }
 }
 
@@ -1404,8 +1568,8 @@ fn save_answer(
     request_id: &str,
     request: &AiRequest,
     text: &str,
-) -> Result<(), String> {
-    save_parsed(ctx, request_id, request, text).map_err(|e| message_of(&e))
+) -> app::Result<()> {
+    save_parsed(ctx, request_id, request, text).map_err(|e| cloud_ai("bad_answer", message_of(&e)))
 }
 
 fn save_parsed(
@@ -1600,10 +1764,15 @@ pub struct Sylence {
     pieces: UnorderedMap<(String, u32), PieceRow>,
     /// The piece each `aiTranscribe` action sends, by action id, until it is done or failed.
     piece_actions: UnorderedMap<String, (String, u32)>,
+    /// Long meetings' analyses read in parts, by id: the `aiAnalyzeRest` action reading
+    /// them and the line the next part starts at, until the last part is read.
+    analysis_runs: UnorderedMap<String, (String, u32)>,
     /// The Cloud AI requests each account started in the current 30-day window.
     cloud_ai_spent: UnorderedMap<String, CloudAiSpent>,
     /// Requests read in chunks, by id, until the request over every chunk's notes is sent.
     chunked: UnorderedMap<String, Chunked>,
+    /// Whole Cloud AI requests the app started, by action key.
+    ai_actions: UnorderedMap<String, StartedAi>,
 }
 
 #[app::error]
@@ -1616,6 +1785,22 @@ pub enum Error {
     Forbidden { message: String },
     /// The state refuses it now: a meeting full, a recording ended.
     Refused { message: String },
+    /// Cloud AI refused or failed a request: `code` a stable word, `fatal` whether every
+    /// later request fails the same way until someone changes the setup.
+    CloudAi {
+        code: String,
+        fatal: bool,
+        message: String,
+    },
+    /// `transcribePiece` of a piece already `sent`, `done`, or `failed` its every try (`status`),
+    /// by action `actionId`: `transcribing` tells how that action went.
+    PieceTaken {
+        status: String,
+        action_id: String,
+        message: String,
+    },
+    /// The recording sent is meeting `meeting_id`'s already; `moveAudio` moves it.
+    InAnotherMeeting { message: String, meeting_id: String },
 }
 
 /// Emitted after the write that caused it. Carries ids, never meeting text
@@ -1652,6 +1837,9 @@ pub enum Event {
     AiFailed {
         method: String,
         reason: String,
+        /// A stable word for why (`CloudAi`'s `code`), and whether it stops every later request.
+        code: String,
+        fatal: bool,
         meeting_id: String,
         folder_id: String,
     },
@@ -1690,6 +1878,39 @@ fn refused(message: impl Into<String>) -> AppError {
         message: message.into(),
     }
     .into()
+}
+
+fn cloud_ai(code: &str, message: impl Into<String>) -> AppError {
+    Error::CloudAi {
+        code: code.to_owned(),
+        fatal: FATAL_AI_CODES.contains(&code),
+        message: message.into(),
+    }
+    .into()
+}
+
+/// The Cloud AI code of an error this app raised (`CloudAi`), else [`AI_FAILED`].
+fn ai_code(e: &AppError) -> String {
+    match (e.code.as_str(), e.fields.get("code")) {
+        ("CloudAi", Some(serde_json::Value::String(code))) => code.clone(),
+        _ => AI_FAILED.to_owned(),
+    }
+}
+
+/// The Cloud AI code in an action's failure reason as the node writes an app error
+/// (`{"code":"CloudAi","fields":{"code":...}}`); [`AI_FAILED`] for any other reason.
+fn ai_code_of_reason(reason: &str) -> String {
+    match serde_json::from_str::<serde_json::Value>(reason) {
+        Ok(v) if v["code"] == "CloudAi" => {
+            v["fields"]["code"].as_str().unwrap_or(AI_FAILED).to_owned()
+        }
+        _ => AI_FAILED.to_owned(),
+    }
+}
+
+/// Whether `account` recorded the meeting or owns the instance.
+fn may_edit(row: &MeetingRow, account: &str) -> bool {
+    row.recorder == account || env::app_owner() == account
 }
 
 /// The calling account. API keys act for their account; nobody else writes.
@@ -1771,6 +1992,37 @@ fn speaker_key(speaker: &str, name: &str) -> String {
     } else {
         "others".to_owned()
     }
+}
+
+/// A meeting's people (their lines by speaker key) and turns (`Name: text`) in `segments`.
+fn people_and_turns(row: &MeetingRow, segments: &[(u32, SegmentRow)]) -> (ai::People, Vec<String>) {
+    let mut people = ai::People::default();
+    let mut turns = Vec::with_capacity(segments.len());
+    for (_, seg) in segments {
+        let key = ai::speaker_key(&seg.speaker, &seg.name);
+        let shown = alias_of(&row.aliases, &key).unwrap_or_else(|| key.clone());
+        people.push(&key, &seg.text);
+        let text = seg.text.trim();
+        if !text.is_empty() {
+            turns.push(format!("{shown}: {text}"));
+        }
+    }
+    (people, turns)
+}
+
+/// Who a person request says it describes: their name, or what `you` and `others` are.
+fn person_name(row: &MeetingRow, key: &str) -> String {
+    match alias_of(&row.aliases, key) {
+        Some(alias) => alias,
+        None if key == "you" => "the person who recorded the meeting".to_owned(),
+        None if key == "others" => "the other participants, together".to_owned(),
+        None => key.to_owned(),
+    }
+}
+
+/// The fuel reading `text` costs at `(per line, per byte)`.
+fn line_fuel(text: &str, (line, byte): (u64, u64)) -> u64 {
+    line + byte * text.len() as u64
 }
 
 fn random_id() -> String {
@@ -2296,7 +2548,7 @@ impl Sylence {
     pub fn delete_meeting(&mut self, meeting_id: String) -> app::Result<DeleteResult> {
         let caller = me()?;
         if let Some(row) = self.meetings.get(&meeting_id)? {
-            if row.recorder != caller && env::app_owner() != caller {
+            if !may_edit(&row, &caller) {
                 return Err(forbidden(
                     "only the meeting's recorder or the workspace's owner may delete it",
                 ));
@@ -2411,13 +2663,37 @@ impl Sylence {
 
     /// Gives the meeting its recording: the `parts` parts sent with `audioPart`
     /// (indexes `0..parts`), played as `mime`. Replaces any earlier recording
-    /// (whose files the node then collects). The recorder only.
+    /// (whose files the node then collects). The recorder only. A recording
+    /// another meeting holds is refused with `InAnotherMeeting`.
     pub fn attach_audio(
         &mut self,
         meeting_id: String,
         parts: u32,
         mime: String,
         duration_ms: u32,
+    ) -> app::Result<MeetingView> {
+        self.attach(meeting_id, parts, mime, duration_ms, false)
+    }
+
+    /// `attachAudio` for a recording another meeting holds: that meeting loses
+    /// it. The recorder of both meetings only.
+    pub fn move_audio(
+        &mut self,
+        meeting_id: String,
+        parts: u32,
+        mime: String,
+        duration_ms: u32,
+    ) -> app::Result<MeetingView> {
+        self.attach(meeting_id, parts, mime, duration_ms, true)
+    }
+
+    fn attach(
+        &mut self,
+        meeting_id: String,
+        parts: u32,
+        mime: String,
+        duration_ms: u32,
+        take: bool,
     ) -> app::Result<MeetingView> {
         // Any meeting: an uploaded recording, or a call recorded by the extension.
         let mut row = self.recorders(&meeting_id)?;
@@ -2475,7 +2751,14 @@ impl Sylence {
         let blob_id = files_in_order[0].id();
         if let Some(owner) = self.audio_owner.get(&blob_id)? {
             if owner != meeting_id {
-                return Err(refused("that recording belongs to another meeting"));
+                if !take {
+                    return Err(Error::InAnotherMeeting {
+                        message: "that recording belongs to another meeting".to_owned(),
+                        meeting_id: owner,
+                    }
+                    .into());
+                }
+                self.take_audio_from(&owner)?;
             }
         }
         let key = (row.recorder.clone(), meeting_id.clone());
@@ -2708,23 +2991,53 @@ impl Sylence {
     /// Answers how many requests it queued, chunks not counted. A request Private
     /// Inference refuses reaches its starter as `ActionFailed`, one that fails later,
     /// or a chunk of it that fails, as `AiFailed`. `model` is one of the Cloud AI
-    /// models. The recorder or the instance's owner.
-    pub fn analyze_with_ai(&mut self, meeting_id: String, model: String) -> app::Result<u32> {
+    /// models. A meeting too long for one run is read in parts (`aiAnalyzeRest`), each
+    /// in chunks, and the answer counts the requests of the first part only. `replace`
+    /// names the meeting's action items the new answer replaces: each one nobody edited
+    /// or ticked by then is removed when the answer lands, so a failed request leaves
+    /// them. The recorder or the instance's owner.
+    pub fn analyze_with_ai(
+        &mut self,
+        meeting_id: String,
+        model: String,
+        replace: Option<Vec<String>>,
+    ) -> app::Result<u32> {
         let row = self.editors(&meeting_id)?;
         let model = cloud_model(&model)?;
-        let mut people = ai::People::default();
-        let mut turns = Vec::new();
-        for (_, seg) in self.meeting_segments(&meeting_id)? {
-            let key = ai::speaker_key(&seg.speaker, &seg.name);
-            let shown = alias_of(&row.aliases, &key).unwrap_or_else(|| key.clone());
-            people.push(&key, &seg.text);
-            let text = seg.text.trim();
-            if !text.is_empty() {
-                turns.push(format!("{shown}: {text}"));
+        let replace = replace.unwrap_or_default();
+        if replace.len() > MAX_ACTIONS as usize {
+            return Err(invalid(format!(
+                "replace names at most {MAX_ACTIONS} items"
+            )));
+        }
+        for id in &replace {
+            if self.action(id)?.meeting_id != meeting_id {
+                return Err(invalid("replace names an action item of another meeting"));
             }
         }
+        let (segments, next) = self.lines_within(
+            &meeting_id,
+            0..u32::MAX,
+            (LINES_FUEL, ANALYZE_FUEL),
+            ANALYZE_RUN_BYTES,
+        )?;
+        let (people, turns) = people_and_turns(&row, &segments);
         if turns.is_empty() {
             return Err(refused("the meeting has no transcript to analyze"));
+        }
+        if let Some(seq) = next {
+            let part = AnalyzePart {
+                meeting_id,
+                model,
+                analysis: random_id(),
+                replace,
+            };
+            let read = segments.len();
+            let requests = self.analyze_part_of(&row, &part, read, (people, turns), true, false)?;
+            let analysis = &part.analysis;
+            let action = env::start_action("aiAnalyzeRest", &RestArg { analysis })?;
+            let _ = self.analysis_runs.insert(analysis, &(action, seq))?;
+            return Ok(requests);
         }
         // One request per person (at most `MAX_PEOPLE`) and one for the summary, chunks free.
         let requests = u32::try_from(people.order.len().min(MAX_PEOPLE)).unwrap_or(u32::MAX) + 1;
@@ -2741,12 +3054,7 @@ impl Sylence {
         };
         for key in people.order.iter().take(MAX_PEOPLE) {
             let lines = &people.lines[key];
-            let name = match alias_of(&row.aliases, key) {
-                Some(alias) => alias,
-                None if key == "you" => "the person who recorded the meeting".to_owned(),
-                None if key == "others" => "the other participants, together".to_owned(),
-                None => key.clone(),
-            };
+            let name = person_name(&row, key);
             let instructions = ai::person_instructions(&name);
             let whole = ai::lines_fit(&instructions, &ai::person_text(&name, ""), lines);
             let mut job = PersonJob {
@@ -2762,11 +3070,11 @@ impl Sylence {
                 chunked: String::new(),
             };
             if whole {
-                let _ = env::start_action("aiPerson", &JobArg { job: &job })?;
+                self.start_ai("aiPerson", &job, &meeting_id, "")?;
                 continue;
             }
             let head = ai::person_head(&job.name);
-            let chunks = ai::chunks(lines, &job.name, &instructions, &head);
+            let chunks = ai::chunks(lines, &job.name, &instructions, &head, 1);
             job.text = head;
             job.chunked = random_id();
             let about = job.name.clone();
@@ -2789,12 +3097,13 @@ impl Sylence {
                 String::new()
             },
             chunked: String::new(),
+            replace,
         };
         if whole {
-            let _ = env::start_action("aiSummary", &JobArg { job: &job })?;
+            self.start_ai("aiSummary", &job, &meeting_id, "")?;
         } else {
             let head = ai::summary_head(&speakers);
-            let chunks = ai::chunks(&turns, "", &instructions, &head);
+            let chunks = ai::chunks(&turns, "", &instructions, &head, 1);
             job.text = head;
             job.chunked = random_id();
             self.ask_in_chunks(
@@ -2807,14 +3116,69 @@ impl Sylence {
         Ok(requests)
     }
 
+    /// Reads the rest of a meeting too long for one run, one part a call (`analyzePart`),
+    /// until every request over its notes is sent.
+    #[app::action]
+    pub fn ai_analyze_rest(ctx: &mut ActionCtx, analysis: String) -> app::Result<()> {
+        let action = ctx.key();
+        let part = PartArg {
+            analysis: &analysis,
+            action: &action,
+        };
+        while ctx.call::<bool, _>("analyzePart", &part)? {}
+        Ok(())
+    }
+
+    /// The next part of long meeting analysis `analysis`: notes on its chunks, and on the
+    /// last part the requests over every part's notes. Answers whether a part is left. Only
+    /// the `aiAnalyzeRest` action `analyzeWithAi` started (`action`) reaches it.
+    #[app::allow(action)]
+    pub fn analyze_part(&mut self, analysis: String, action: String) -> app::Result<bool> {
+        let seq = match self.analysis_runs.get(&analysis)? {
+            Some((started, seq)) if started == action => seq,
+            _ => {
+                return Err(forbidden(
+                    "only the run analyzeWithAi started reads the rest of a meeting",
+                ))
+            }
+        };
+        let summary = self
+            .chunked
+            .get(&format!("{analysis}/"))?
+            .ok_or_else(|| not_found("no such analysis"))?;
+        let part = AnalyzePart {
+            meeting_id: summary.request.meeting_id,
+            model: summary.request.model,
+            analysis,
+            replace: Vec::new(),
+        };
+        let row = self.editors(&part.meeting_id)?;
+        let (segments, next) = self.lines_within(
+            &part.meeting_id,
+            seq..u32::MAX,
+            (LINES_FUEL, ANALYZE_FUEL),
+            ANALYZE_RUN_BYTES,
+        )?;
+        let lines = people_and_turns(&row, &segments);
+        self.analyze_part_of(&row, &part, segments.len(), lines, false, next.is_none())?;
+        if let Some(seq) = next {
+            let _ = self.analysis_runs.insert(&part.analysis, &(action, seq))?;
+        } else {
+            let _ = self.analysis_runs.remove(&part.analysis)?;
+        }
+        Ok(next.is_some())
+    }
+
     /// One person's request to the model, handed to Cloud AI; its answer goes
     /// to `saveAiPerson` when it lands (`aiAnswered`). Over a chunked request's notes,
-    /// `saveAiNotes` starts it as the workspace's Private Inference.
+    /// `saveAiNotes` starts it as the workspace's Private Inference, or as whoever asked.
     #[app::action]
     #[app::allow(app = "*")]
     pub fn ai_person(ctx: &mut ActionCtx, job: PersonJob) -> app::Result<()> {
         account_or_endpoint()?;
-        if !acts_for(ctx, &job.chunked, None)? {
+        if job.chunked.is_empty() {
+            claim(ctx, "aiPerson", &job.meeting_id, "")?;
+        } else if !acts_for(ctx, &job.chunked, None)? {
             return Ok(());
         }
         let text = if job.chunked.is_empty() {
@@ -2841,12 +3205,14 @@ impl Sylence {
 
     /// The meeting's request to the model, handed to Cloud AI; its answer goes
     /// to `saveAiSummary` when it lands (`aiAnswered`). Over a chunked request's notes,
-    /// `saveAiNotes` starts it as the workspace's Private Inference.
+    /// `saveAiNotes` starts it as the workspace's Private Inference, or as whoever asked.
     #[app::action]
     #[app::allow(app = "*")]
     pub fn ai_summary(ctx: &mut ActionCtx, job: SummaryJob) -> app::Result<()> {
         account_or_endpoint()?;
-        if !acts_for(ctx, &job.chunked, None)? {
+        if job.chunked.is_empty() {
+            claim(ctx, "aiSummary", &job.meeting_id, "")?;
+        } else if !acts_for(ctx, &job.chunked, None)? {
             return Ok(());
         }
         let text = if job.chunked.is_empty() {
@@ -2872,9 +3238,13 @@ impl Sylence {
     }
 
     /// One chunk of a long meeting's request to the model, for notes, handed to
-    /// Cloud AI; its answer goes to `saveAiNotes` when it lands (`aiAnswered`).
+    /// Cloud AI; its answer goes to `saveAiNotes` when it lands (`aiAnswered`). The first
+    /// chunk runs as whoever asked; `saveAiNotes` starts the rest as the workspace's
+    /// Private Inference.
     #[app::action]
+    #[app::allow(app = "*")]
     pub fn ai_notes(ctx: &mut ActionCtx, job: NotesJob) -> app::Result<()> {
+        account_or_endpoint()?;
         if !acts_for(ctx, &job.chunked, Some(job.chunk))? {
             return Ok(());
         }
@@ -2884,11 +3254,12 @@ impl Sylence {
             &ai::notes_text(job.chunk + 1, job.chunks, job.max as usize, &job.text),
             ai::NOTES_TOKENS,
         );
+        let by_endpoint = if job.chunk == 0 { "" } else { &job.chunked };
         let sent = ask_cloud(
             ctx,
             NOTES_ACTION,
             (&job.meeting_id, "", &job.model),
-            "",
+            by_endpoint,
             body,
             &job,
         );
@@ -2907,23 +3278,47 @@ impl Sylence {
         let Some(mut chunked) = self.chunked.get(&job.chunked)? else {
             return Ok(());
         };
+        if chunked.notes.is_empty() {
+            return Ok(());
+        }
         *chunked
             .notes
             .get_mut(job.chunk as usize)
             .ok_or_else(|| invalid("no such chunk"))? = notes;
+        for rest in std::mem::take(&mut chunked.waiting) {
+            chunked
+                .actions
+                .push(env::start_action(NOTES_ACTION, &JobArg { job: &rest })?);
+        }
         if chunked.notes.iter().any(String::is_empty) {
             let _ = self.chunked.insert(&job.chunked, &chunked)?;
             return Ok(());
         }
-        let mut whole: serde_json::Value = serde_json::from_str(&chunked.request.job)
-            .map_err(|e| invalid(format!("the job does not read: {e}")))?;
-        let head = whole["text"].as_str().unwrap_or_default().to_owned();
-        whole["text"] = ai::notes_joined(&head, &chunked.notes).into();
-        // The request keeps who asked until `trackAi` records it; the notes go now.
-        chunked.notes.clear();
-        let last = env::start_action(&chunked.request.method, &JobArg { job: &whole })?;
-        chunked.actions.push(last);
-        let _ = self.chunked.insert(&job.chunked, &chunked)?;
+        self.send_over_notes(&job.chunked, chunked)
+    }
+
+    /// Takes the whole Cloud AI request the app started as action `action`, for `method` on
+    /// this meeting and collection by the caller. Only the app's own actions reach it.
+    #[app::allow(action)]
+    pub fn claim_ai(
+        &mut self,
+        action: String,
+        method: String,
+        meeting_id: String,
+        folder_id: String,
+    ) -> app::Result<()> {
+        let asked = StartedAi {
+            method,
+            meeting_id,
+            folder_id,
+            by: me()?,
+        };
+        if self.ai_actions.get(&action)?.as_ref() != Some(&asked) {
+            return Err(forbidden(
+                "only analyzeWithAi, reviewWithAi and rankWithAi start a Cloud AI request",
+            ));
+        }
+        let _ = self.ai_actions.remove(&action)?;
         Ok(())
     }
 
@@ -2940,10 +3335,22 @@ impl Sylence {
             .unwrap_or_default())
     }
 
+    /// Cloud AI request `requestId`: what its answer is for. Refuses all but the workspace's
+    /// Private Inference and the account that asked. Only the app's own actions read it.
+    #[app::view]
+    #[app::allow(action)]
+    #[app::allow(app = "*")]
+    pub fn may_read_ai(&self, request_id: String) -> app::Result<AiRequest> {
+        self.reads_ai(&request_id)?;
+        self.ai_requests
+            .get(&request_id)?
+            .ok_or_else(|| not_found("no such Cloud AI request"))
+    }
+
     /// Records a request Private Inference took, with the job its answer is
     /// for, as the account that asked. Only the app's own actions reach it.
     /// `chunked` names the chunked request a request over notes finishes: it is
-    /// sent by an action of the workspace's Private Inference, for whoever asked.
+    /// sent by the action `saveAiNotes` started, as Private Inference or whoever asked.
     #[app::allow(action)]
     #[app::allow(app = "*")]
     #[allow(clippy::too_many_arguments)]
@@ -2960,12 +3367,22 @@ impl Sylence {
         let by = if chunked.is_empty() {
             me()?
         } else {
-            from_endpoint()?;
-            self.chunked
-                .remove(&chunked)?
+            let by = self
+                .chunked
+                .get(&chunked)?
                 .ok_or_else(|| not_found("no such Cloud AI request"))?
                 .request
-                .by
+                .by;
+            if from_endpoint().is_err() && me()? != by {
+                return Err(forbidden(
+                    "only who asked, or this workspace's Cloud AI, records it",
+                ));
+            }
+            // A later chunk keeps the request; the request over the notes ends it.
+            if method != NOTES_ACTION {
+                let _ = self.chunked.remove(&chunked)?;
+            }
+            by
         };
         let request = AiRequest {
             method,
@@ -2980,9 +3397,8 @@ impl Sylence {
         if self.ai_landed.remove(&request_id)? {
             let _ = env::start_action(
                 "aiRead",
-                &ReadArgs {
+                &RequestArg {
                     request_id: &request_id,
-                    request: &request,
                 },
             )?;
         }
@@ -2996,32 +3412,34 @@ impl Sylence {
     #[app::allow(app = "*")]
     pub fn ai_answered(&mut self, request_id: String) -> app::Result<()> {
         from_endpoint()?;
-        match self.ai_requests.get(&request_id)? {
-            Some(request) => {
-                let _ = env::start_action(
-                    "aiRead",
-                    &ReadArgs {
-                        request_id: &request_id,
-                        request: &request,
-                    },
-                )?;
-            }
+        if self.ai_requests.contains(&request_id)? {
+            let _ = env::start_action(
+                "aiRead",
+                &RequestArg {
+                    request_id: &request_id,
+                },
+            )?;
+        } else {
             // Its action has not recorded it yet: `trackAi` reads it.
-            None => {
-                let _ = self.ai_landed.insert(&request_id)?;
-            }
+            let _ = self.ai_landed.insert(&request_id)?;
         }
         Ok(())
     }
 
     /// Reads an answer from Private Inference and saves it as what its request
     /// was for; a failed request or an answer that does not read is reported to
-    /// whoever asked (`AiFailed`). Private Inference forgets it after. Started
-    /// by `aiAnswered`, so it runs as the workspace's Private Inference, which
-    /// the saving methods check.
+    /// whoever asked (`AiFailed`). Private Inference forgets it after. Started by
+    /// `aiAnswered` as the workspace's Private Inference, or by `trackAi` as whoever
+    /// asked when the answer landed first; anyone else is refused (`mayReadAi`).
     #[app::action]
     #[app::allow(app = "*")]
-    pub fn ai_read(ctx: &mut ActionCtx, request_id: String, request: AiRequest) -> app::Result<()> {
+    pub fn ai_read(ctx: &mut ActionCtx, request_id: String) -> app::Result<()> {
+        let request: AiRequest = ctx.view(
+            "mayReadAi",
+            &RequestArg {
+                request_id: &request_id,
+            },
+        )?;
         let client = endpoint()?;
         let outcome = match app::block_on(client.result(&request_id)) {
             Ok(c) if c.status == "pending" => return Ok(()),
@@ -3029,14 +3447,18 @@ impl Sylence {
                 transcript_of(c).and_then(|t| save_transcript(ctx, &request_id, &request, &t))
             }
             Ok(c) => answer_text(c).and_then(|text| save_answer(ctx, &request_id, &request, &text)),
-            Err(e) => Err(format!("Cloud AI has no answer for this request: {e}")),
+            Err(e) => Err(cloud_ai(
+                "bad_answer",
+                format!("Cloud AI has no answer for this request: {e}"),
+            )),
         };
-        if let Err(reason) = outcome {
+        if let Err(e) = outcome {
             ctx.call::<(), _>(
                 "failAi",
                 &FailArgs {
                     request_id: &request_id,
-                    reason: &reason,
+                    reason: &message_of(&e),
+                    code: &ai_code(&e),
                 },
             )?;
         }
@@ -3050,15 +3472,24 @@ impl Sylence {
     /// the whole chunked request and its notes. Only the app's own actions reach it.
     #[app::allow(action)]
     #[app::allow(app = "*")]
-    pub fn fail_ai(&mut self, request_id: String, reason: String) -> app::Result<()> {
-        account_or_endpoint()?;
+    pub fn fail_ai(
+        &mut self,
+        request_id: String,
+        reason: String,
+        code: Option<String>,
+    ) -> app::Result<()> {
+        if self.asker(&request_id)?.is_none() {
+            return Ok(());
+        }
+        self.reads_ai(&request_id)?;
+        let code = code.unwrap_or_else(|| AI_FAILED.to_owned());
         let request = match self.ai_requests.remove(&request_id)? {
             Some(r) if r.method == NOTES_ACTION => {
                 let job: NotesJob = job_of(&r)?;
-                self.chunked.remove(&job.chunked)?.map(|c| c.request)
+                self.end_chunked(&job.chunked)?
             }
             Some(r) => Some(r),
-            None => self.chunked.remove(&request_id)?.map(|c| c.request),
+            None => self.end_chunked(&request_id)?,
         };
         // A chunked request is told failed once, by its first chunk that fails.
         let Some(request) = request else {
@@ -3066,13 +3497,15 @@ impl Sylence {
         };
         if request.method == TRANSCRIBE_ACTION {
             if let Ok(job) = job_of::<PieceJob>(&request) {
-                self.fail_piece(&job.meeting_id, job.index, &reason)?;
+                self.fail_piece(&job.meeting_id, job.index, &code, &reason)?;
             }
         }
         env::emit(
             Event::AiFailed {
                 method: request.method,
                 reason: ai::cut(&reason, 1_000),
+                fatal: FATAL_AI_CODES.contains(&code.as_str()),
+                code,
                 meeting_id: request.meeting_id,
                 folder_id: request.folder_id,
             },
@@ -3133,9 +3566,9 @@ impl Sylence {
         Ok(())
     }
 
-    /// Saves the summary the model wrote and adds the action items it found
-    /// that the meeting does not have yet. Only the app's own actions reach
-    /// it, with the answer to `requestId`.
+    /// Saves the summary the model wrote, removes the untouched items it replaces,
+    /// and adds the action items it found that the meeting does not have yet.
+    /// Only the app's own actions reach it, with the answer to `requestId`.
     #[app::allow(action)]
     #[app::allow(app = "*")]
     pub fn save_ai_summary(
@@ -3145,6 +3578,7 @@ impl Sylence {
         actions: Vec<AiActionInput>,
     ) -> app::Result<()> {
         let request = self.take_ai(&request_id, "aiSummary")?;
+        let job: SummaryJob = job_of(&request)?;
         let meeting_id = request.meeting_id;
         let mut row = self.meeting(&meeting_id)?;
         let summary = clean("summary", &summary, MAX_SUMMARY, false)?;
@@ -3157,6 +3591,19 @@ impl Sylence {
                 },
                 Audience::All,
             )?;
+        }
+        // Rechecked here: aiSummary can be started directly, not only via analyzeWithAi.
+        let replace = if may_edit(&row, &request.by) {
+            job.replace
+        } else {
+            Vec::new()
+        };
+        for id in replace.into_iter().take(MAX_ACTIONS as usize) {
+            if let Some(a) = self.actions.get(&id)? {
+                if a.meeting_id == meeting_id && !a.done && a.updated_at == a.created_at {
+                    self.drop_action(id, a)?;
+                }
+            }
         }
         let have: std::collections::BTreeSet<String> = self
             .meeting_action_views(&meeting_id)?
@@ -3242,15 +3689,19 @@ impl Sylence {
         let tries = match self.pieces.get(&(meeting_id.clone(), index))? {
             None => 0,
             Some(old) if old.status == "failed" && old.tries < MAX_PIECE_TRIES => old.tries,
-            Some(old) if old.status == "failed" => {
-                return Err(refused(format!(
-                    "this piece was sent {MAX_PIECE_TRIES} times already"
-                )))
+            Some(old) => {
+                let message = match old.status.as_str() {
+                    "done" => "this piece is transcribed already".to_owned(),
+                    "failed" => format!("this piece was sent {MAX_PIECE_TRIES} times already"),
+                    _ => "this piece is being transcribed".to_owned(),
+                };
+                return Err(Error::PieceTaken {
+                    status: old.status,
+                    action_id: old.action_id,
+                    message,
+                }
+                .into());
             }
-            Some(old) if old.status == "done" => {
-                return Err(refused("this piece is transcribed already"))
-            }
-            Some(_) => return Err(refused("this piece is being transcribed")),
         };
         self.spend_cloud_ai(&by, 1)?;
         let job = PieceJob {
@@ -3278,6 +3729,7 @@ impl Sylence {
                 start_ms,
                 status: "sent".to_owned(),
                 reason: String::new(),
+                code: String::new(),
                 lines: 0,
                 action_id: action_id.clone(),
                 by,
@@ -3429,9 +3881,10 @@ impl Sylence {
 
     /// The node's report that an action this app started for the caller failed
     /// for good, run as its starter: a piece Cloud AI refused (`aiTranscribe`) is
-    /// marked failed with why, for `transcribing`. Other actions reach their
-    /// starter as `ActionFailed` only. Any app may be told too: an action an
-    /// answer starts (`aiRead`) runs as the workspace's Private Inference.
+    /// marked failed with why, for `transcribing`, and a whole Cloud AI request
+    /// never claimed is dropped. Other actions reach their starter as
+    /// `ActionFailed` only. Any app may be told too: an action an answer starts
+    /// (`aiRead`) runs as the workspace's Private Inference.
     #[app::allow(app = "*")]
     pub fn on_action_failed(
         &mut self,
@@ -3440,6 +3893,15 @@ impl Sylence {
         reason: String,
     ) -> app::Result<()> {
         let _ = method;
+        if let Some(started) = self.ai_actions.get(&action_id)? {
+            if started.by != me()? {
+                return Err(forbidden(
+                    "only who asked hears how a Cloud AI request went",
+                ));
+            }
+            let _ = self.ai_actions.remove(&action_id)?;
+            return Ok(());
+        }
         let Some((meeting_id, index)) = self.piece_actions.get(&action_id)? else {
             return Ok(());
         };
@@ -3448,7 +3910,7 @@ impl Sylence {
         if piece.is_some_and(|p| p.by != caller) {
             return Err(forbidden("only who sent a piece hears how it went"));
         }
-        self.fail_piece(&meeting_id, index, &reason)
+        self.fail_piece(&meeting_id, index, &ai_code_of_reason(&reason), &reason)
     }
 
     /// How the pieces of the meeting's recording sent to Cloud AI went, from
@@ -3472,6 +3934,8 @@ impl Sylence {
                 start_ms: p.start_ms,
                 status: p.status,
                 reason: p.reason,
+                fatal: FATAL_AI_CODES.contains(&p.code.as_str()),
+                code: p.code,
                 lines: p.lines,
                 action_id: p.action_id,
             })
@@ -3801,6 +4265,47 @@ impl Sylence {
         Ok(MAX_RECORDINGS_PER_ACCOUNT.saturating_sub(self.recordings_of(&caller)?))
     }
 
+    /// The Cloud AI requests the caller started in the current 30-day window
+    /// (see [`MAX_CLOUD_AI_REQUESTS`]).
+    #[app::view]
+    pub fn cloud_ai_usage(&self) -> app::Result<CloudAiUsage> {
+        let caller = me()?;
+        let window = env::time_now() / CLOUD_AI_WINDOW_MS;
+        let requests = self
+            .cloud_ai_spent
+            .get(&caller)?
+            .filter(|spent| spent.window == window)
+            .map_or(0, |spent| spent.requests);
+        let window_start = window * CLOUD_AI_WINDOW_MS;
+        Ok(CloudAiUsage {
+            requests,
+            max: MAX_CLOUD_AI_REQUESTS,
+            window_start,
+            window_end: window_start + CLOUD_AI_WINDOW_MS,
+        })
+    }
+
+    /// The recordings the caller keeps and their bytes together.
+    #[app::view]
+    pub fn storage_usage(&self) -> app::Result<StorageUsage> {
+        let caller = me()?;
+        let page = self.recorded.prefix(
+            &[KeyPart::Str(caller)],
+            FindOpts::default().limit(MAX_RECORDINGS_PER_ACCOUNT),
+        )?;
+        let mut usage = StorageUsage {
+            recordings: 0,
+            bytes: 0,
+        };
+        for (_, id) in page.items {
+            if let Some(audio) = self.meetings.get(&id)?.and_then(|row| row.audio) {
+                usage.recordings += 1;
+                usage.bytes += u64::from(audio.size);
+            }
+        }
+        Ok(usage)
+    }
+
     /// A meeting's people insights, if any were saved.
     #[app::view]
     pub fn insights(&self, meeting_id: String) -> app::Result<Option<Insights>> {
@@ -3865,80 +4370,135 @@ impl Sylence {
 
     /// Meetings whose title, and lines whose text, contain every word of
     /// `query` (any case), newest meeting first and lines in order; at most
-    /// `limit` hits (1–100).
+    /// `limit` hits (1–100). A search reads as many lines as one run can: when it
+    /// stops at its limit or short of the oldest line, `next` is where to search on
+    /// from (`from`).
     #[app::view]
-    pub fn search(&self, query: String, limit: u32) -> app::Result<SearchResult> {
+    pub fn search(
+        &self,
+        query: String,
+        limit: u32,
+        from: Option<SearchFrom>,
+    ) -> app::Result<SearchResult> {
         let _ = me()?;
         let words: Vec<String> = query
             .to_lowercase()
             .split_whitespace()
             .map(str::to_owned)
             .collect();
+        let mut found = SearchResult {
+            hits: Vec::new(),
+            more: false,
+            next: None,
+            scanned: 0,
+        };
         if words.is_empty() {
-            return Ok(SearchResult {
-                hits: Vec::new(),
-                more: false,
-            });
+            return Ok(found);
         }
         let limit = limit.clamp(1, MAX_HITS) as usize;
         let matches = |text: &str| {
             let text = text.to_lowercase();
             words.iter().all(|w| text.contains(w.as_str()))
         };
-        let mut hits = Vec::new();
-        let mut scanned = 0usize;
-        let meetings = self
-            .by_time
-            .page(FindOpts::default().limit(ROWS).reverse())?;
-        for (_, id) in meetings.items {
-            let Some(row) = self.meetings.get(&id)? else {
-                continue;
-            };
-            let hit = |seq: Option<u32>, line: Option<&SegmentRow>| SearchHit {
-                meeting_id: id.clone(),
-                title: row.title.clone(),
-                platform: row.platform.clone(),
-                started_at: row.started_at,
-                seq,
-                start_ms: line.map(|l| l.start_ms),
-                speaker: line.map(|l| l.speaker.clone()),
-                name: line.map(|l| l.name.clone()),
-                text: line.map(|l| l.text.clone()),
-            };
-            if matches(&row.title) {
-                hits.push(hit(None, None));
-                if hits.len() >= limit {
-                    return Ok(SearchResult { hits, more: true });
+        let (mut fuel, mut titles) = (0u64, 0u32);
+        let mut opts = FindOpts::default().limit(ROWS).reverse();
+        // Where a search stopped: that meeting's lines from there on, then older meetings.
+        let mut resume = None;
+        if let Some(f) = from {
+            opts = opts.to(vec![
+                KeyPart::Int(i128::from(f.started_at)),
+                KeyPart::Str(f.meeting_id.clone()),
+            ]);
+            resume = Some((f.started_at, f.meeting_id, f.seq));
+        }
+        loop {
+            let meetings = self.by_time.page(opts)?;
+            let older = meetings.items.into_iter().map(|(at, id)| (at, id, None));
+            for (started_at, id, seq) in resume.take().into_iter().chain(older) {
+                let Some(row) = self.meetings.get(&id)? else {
+                    continue;
+                };
+                fuel += line_fuel(&row.title, SEARCH_MEETING_FUEL);
+                if seq.is_none() {
+                    if fuel > LINES_FUEL && found.scanned + titles > 0 {
+                        found.next = Some(SearchFrom {
+                            started_at,
+                            meeting_id: id,
+                            seq: None,
+                        });
+                        return Ok(found);
+                    }
+                    titles += 1;
                 }
-            }
-            let mut from = 0u32;
-            loop {
-                let page = self.segments.prefix(
-                    &[KeyPart::Str(id.clone())],
-                    FindOpts::default()
-                        .limit(MAX_PAGE)
-                        .from(vec![KeyPart::Int(i128::from(from))]),
-                )?;
-                let count = page.items.len();
-                for ((_, seq), line) in page.items {
-                    scanned += 1;
-                    from = seq.saturating_add(1);
-                    if matches(&line.text) {
-                        hits.push(hit(Some(seq), Some(&line)));
-                        if hits.len() >= limit {
-                            return Ok(SearchResult { hits, more: true });
+                let hit = |seq: Option<u32>, line: Option<&SegmentRow>| SearchHit {
+                    meeting_id: id.clone(),
+                    title: row.title.clone(),
+                    platform: row.platform.clone(),
+                    started_at,
+                    seq,
+                    start_ms: line.map(|l| l.start_ms),
+                    speaker: line.map(|l| l.speaker.clone()),
+                    name: line.map(|l| l.name.clone()),
+                    text: line.map(|l| l.text.clone()),
+                };
+                if seq.is_none() && matches(&row.title) {
+                    found.hits.push(hit(None, None));
+                    if found.hits.len() >= limit {
+                        // Go on with this meeting's lines, past its title.
+                        found.more = true;
+                        found.next = Some(SearchFrom {
+                            started_at,
+                            meeting_id: id.clone(),
+                            seq: Some(0),
+                        });
+                        return Ok(found);
+                    }
+                }
+                let mut from = seq.unwrap_or(0);
+                loop {
+                    let page = self.segments.prefix(
+                        &[KeyPart::Str(id.clone())],
+                        FindOpts::default()
+                            .limit(READ_ROWS)
+                            .from(vec![KeyPart::Int(i128::from(from))]),
+                    )?;
+                    let count = page.items.len();
+                    for ((_, seq), line) in page.items {
+                        fuel += line_fuel(&line.text, SEARCH_FUEL);
+                        if fuel > LINES_FUEL && found.scanned + titles > 0 {
+                            found.next = Some(SearchFrom {
+                                started_at,
+                                meeting_id: id.clone(),
+                                seq: Some(seq),
+                            });
+                            return Ok(found);
+                        }
+                        found.scanned += 1;
+                        from = seq.saturating_add(1);
+                        if matches(&line.text) {
+                            found.hits.push(hit(Some(seq), Some(&line)));
+                            if found.hits.len() >= limit {
+                                // Go on right after this line.
+                                found.more = true;
+                                found.next = Some(SearchFrom {
+                                    started_at,
+                                    meeting_id: id.clone(),
+                                    seq: Some(seq.saturating_add(1)),
+                                });
+                                return Ok(found);
+                            }
                         }
                     }
-                    if scanned >= SEARCH_SCAN {
-                        return Ok(SearchResult { hits, more: true });
+                    if count < READ_ROWS as usize || from == u32::MAX {
+                        break;
                     }
                 }
-                if count < MAX_PAGE as usize || from == u32::MAX {
-                    break;
-                }
+            }
+            match meetings.next {
+                Some(next) => opts = FindOpts::default().limit(ROWS).reverse().cursor(next),
+                None => return Ok(found),
             }
         }
-        Ok(SearchResult { hits, more: false })
     }
 
     /// The calling account.
@@ -4010,23 +4570,7 @@ impl Sylence {
                 "only its author, the meeting's recorder or the workspace's owner may remove it",
             ));
         }
-        let _ = self.actions.remove(&action_id)?;
-        let _ = self.meeting_actions.remove(&(
-            row.meeting_id.clone(),
-            row.created_at,
-            action_id.clone(),
-        ))?;
-        let _ = self
-            .open_actions
-            .remove(&(row.meeting_id.clone(), action_id.clone()))?;
-        env::emit(
-            Event::ActionChanged {
-                id: action_id,
-                meeting_id: row.meeting_id,
-            },
-            Audience::All,
-        )?;
-        Ok(())
+        self.drop_action(action_id, row)
     }
 
     /// A meeting's action items, oldest first.
@@ -4400,7 +4944,7 @@ impl Sylence {
         let key = clean("key", &key, MAX_LENS_KEY, true)?;
         let candidate = clean("candidate", &candidate, MAX_ASSIGNEE, true)?;
         let name = clean("name", &name, MAX_ASSIGNEE, false)?;
-        let segments = self.meeting_segments(&meeting_id)?;
+        let segments = self.spread_lines(&meeting_id, meeting.next_seq)?;
         // Every line labelled with its role, never the raw speaker label.
         let mut lines = Vec::new();
         for (seq, seg) in &segments {
@@ -4425,15 +4969,14 @@ impl Sylence {
             }
         }
         let text = ai::fit_lines(&lines, lens::MAX_LENS_TEXT);
-        let starts: std::collections::BTreeMap<u32, u32> =
-            segments.iter().map(|(seq, s)| (*seq, s.start_ms)).collect();
         // The candidate's lines the model is shown: the only ones a quote may come from.
         let refs: Vec<LineRef> = lens::candidate_lines(&text)
             .into_iter()
             .filter_map(|(seq, _)| {
+                let at = segments.binary_search_by_key(&seq, |(s, _)| *s).ok()?;
                 Some(LineRef {
                     seq,
-                    start_ms: *starts.get(&seq)?,
+                    start_ms: segments[at].1.start_ms,
                 })
             })
             .collect();
@@ -4458,14 +5001,15 @@ impl Sylence {
             lines: refs,
         };
         self.spend_cloud_ai(&me()?, 1)?;
-        let _ = env::start_action("aiReview", &JobArg { job: &job })?;
-        Ok(())
+        let (meeting_id, folder_id) = (job.meeting_id.clone(), job.folder_id.clone());
+        self.start_ai("aiReview", &job, &meeting_id, &folder_id)
     }
 
     /// One call's request to the model, handed to Cloud AI; its answer goes to
     /// `saveAiReview` when it lands (`aiAnswered`).
     #[app::action]
     pub fn ai_review(ctx: &mut ActionCtx, job: ReviewJob) -> app::Result<()> {
+        claim(ctx, "aiReview", &job.meeting_id, &job.folder_id)?;
         let body = ai::request_body_with(
             &job.model,
             &lens::review_instructions(&job.brief, &job.name),
@@ -4520,14 +5064,15 @@ impl Sylence {
             overall: list.iter().map(|r| r.overall).collect(),
         };
         self.spend_cloud_ai(&me()?, 1)?;
-        let _ = env::start_action("aiRank", &JobArg { job: &job })?;
-        Ok(())
+        let folder_id = job.folder_id.clone();
+        self.start_ai("aiRank", &job, "", &folder_id)
     }
 
     /// The comparison's request to the model, handed to Cloud AI; its answer
     /// goes to `saveAiReport` when it lands (`aiAnswered`).
     #[app::action]
     pub fn ai_rank(ctx: &mut ActionCtx, job: RankJob) -> app::Result<()> {
+        claim(ctx, "aiRank", "", &job.folder_id)?;
         let body = ai::request_body_with(
             &job.model,
             &lens::rank_instructions(&job.brief),
@@ -4883,9 +5428,9 @@ impl Sylence {
     }
 
     /// The Cloud AI request `request_id` of action `method`, taken out: what
-    /// its answer is for. The workspace's Private Inference only.
+    /// its answer is for. The workspace's Private Inference, or whoever asked.
     fn take_ai(&mut self, request_id: &str, method: &str) -> app::Result<AiRequest> {
-        from_endpoint()?;
+        self.reads_ai(request_id)?;
         let request = self
             .ai_requests
             .get(&request_id.to_owned())?
@@ -4895,17 +5440,67 @@ impl Sylence {
         Ok(request)
     }
 
+    /// The account that asked for Cloud AI request `request_id`, or chunked request `request_id`.
+    fn asker(&self, request_id: &str) -> app::Result<Option<String>> {
+        let id = request_id.to_owned();
+        Ok(match self.ai_requests.get(&id)? {
+            Some(r) => Some(r.by),
+            None => self.chunked.get(&id)?.map(|c| c.request.by),
+        })
+    }
+
+    /// Refuses all but the workspace's Private Inference and the account that asked
+    /// for `request_id`: its own action reads an answer that landed before `trackAi`.
+    fn reads_ai(&self, request_id: &str) -> app::Result<()> {
+        if from_endpoint().is_ok() {
+            return Ok(());
+        }
+        match self.asker(request_id)? {
+            Some(by) if by == me()? => Ok(()),
+            _ => Err(forbidden(
+                "only who asked, or this workspace's Cloud AI, reads a Cloud AI answer",
+            )),
+        }
+    }
+
     /// Marks piece `index` of the meeting's recording failed, with why.
-    fn fail_piece(&mut self, meeting_id: &str, index: u32, reason: &str) -> app::Result<()> {
+    fn fail_piece(
+        &mut self,
+        meeting_id: &str,
+        index: u32,
+        code: &str,
+        reason: &str,
+    ) -> app::Result<()> {
         let key = (meeting_id.to_owned(), index);
         let Some(mut piece) = self.pieces.get(&key)? else {
             return Ok(());
         };
         let _ = self.piece_actions.remove(&piece.action_id)?;
         piece.status = "failed".to_owned();
+        piece.code = code.to_owned();
         piece.reason = ai::cut(reason, 1_000);
         piece.updated_at = env::time_now();
         let _ = self.pieces.insert(&key, &piece)?;
+        Ok(())
+    }
+
+    /// Starts action `method` on `job`, a whole Cloud AI request the caller may make
+    /// and was charged for, kept for the action to claim (`claimAi`).
+    fn start_ai<J: Serialize>(
+        &mut self,
+        method: &str,
+        job: &J,
+        meeting_id: &str,
+        folder_id: &str,
+    ) -> app::Result<()> {
+        let action = env::start_action(method, &JobArg { job })?;
+        let started = StartedAi {
+            method: method.to_owned(),
+            meeting_id: meeting_id.to_owned(),
+            folder_id: folder_id.to_owned(),
+            by: me()?,
+        };
+        let _ = self.ai_actions.insert(&action, &started)?;
         Ok(())
     }
 
@@ -4920,9 +5515,9 @@ impl Sylence {
     ) -> app::Result<()> {
         let count = u32::try_from(chunks.len()).unwrap_or(u32::MAX);
         let notes = vec![String::new(); chunks.len()];
-        let mut actions = Vec::with_capacity(chunks.len() + 1);
-        for (chunk, text) in (0..).zip(chunks) {
-            let job = NotesJob {
+        let mut waiting: Vec<NotesJob> = (0..)
+            .zip(chunks)
+            .map(|(chunk, text)| NotesJob {
                 chunked: id.to_owned(),
                 chunk,
                 chunks: count,
@@ -4931,30 +5526,275 @@ impl Sylence {
                 about: about.to_owned(),
                 max: u32::try_from(max).unwrap_or(u32::MAX),
                 text,
-            };
-            actions.push(env::start_action(NOTES_ACTION, &JobArg { job: &job })?);
-        }
+            })
+            .collect();
+        let first = waiting.remove(0);
+        let actions = vec![env::start_action(NOTES_ACTION, &JobArg { job: &first })?];
         let chunked = Chunked {
             request,
             notes,
             actions,
+            waiting,
         };
         let _ = self.chunked.insert(&id.to_owned(), &chunked)?;
         Ok(())
     }
 
-    /// Every line of the meeting, in order: one storage read returns at most [`ROWS`].
-    fn meeting_segments(&self, id: &str) -> app::Result<Vec<(u32, SegmentRow)>> {
-        let mut out = Vec::new();
-        let mut opts = FindOpts::default().limit(ROWS);
+    /// The meeting's lines numbered in `seqs`, in order, as many as `fuel` pays for at `cost`
+    /// a line and `max_bytes` of text allow (at least one); and the number of the first left.
+    fn lines_within(
+        &self,
+        id: &str,
+        seqs: std::ops::Range<u32>,
+        (fuel, cost): (u64, (u64, u64)),
+        max_bytes: usize,
+    ) -> app::Result<(Lines, Option<u32>)> {
+        let (mut out, mut spent, mut bytes) = (Vec::new(), 0u64, 0usize);
+        let mut from = seqs.start;
         loop {
-            let page = self.segments.prefix(&[KeyPart::Str(id.to_owned())], opts)?;
-            out.extend(page.items.into_iter().map(|((_, seq), s)| (seq, s)));
-            match page.next {
-                Some(next) => opts = FindOpts::default().limit(ROWS).cursor(next),
-                None => return Ok(out),
+            let page = self.segments.prefix(
+                &[KeyPart::Str(id.to_owned())],
+                FindOpts::default()
+                    .limit(READ_ROWS)
+                    .from(vec![KeyPart::Int(i128::from(from))])
+                    .to(vec![KeyPart::Int(i128::from(seqs.end))]),
+            )?;
+            let full = page.items.len() == READ_ROWS as usize;
+            for ((_, seq), line) in page.items {
+                spent += line_fuel(&line.text, cost);
+                bytes += line.text.len();
+                if !out.is_empty() && (spent > fuel || bytes > max_bytes) {
+                    return Ok((out, Some(seq)));
+                }
+                from = seq.saturating_add(1);
+                out.push((seq, line));
+            }
+            if !full || from >= seqs.end {
+                return Ok((out, None));
             }
         }
+    }
+
+    /// Starts notes on `read` lines of a long meeting under analysis `part.analysis`: one
+    /// chunked request for the summary and one per person (`first` opens them, spending
+    /// one Cloud AI request each); `last` sends each once its notes are in. Answers the
+    /// requests it opened.
+    fn analyze_part_of(
+        &mut self,
+        row: &MeetingRow,
+        part: &AnalyzePart,
+        read: usize,
+        (people, turns): (ai::People, Vec<String>),
+        first: bool,
+        last: bool,
+    ) -> app::Result<u32> {
+        let by = me()?;
+        let summary = format!("{}/", part.analysis);
+        let request = |method: &str, job: String| AiRequest {
+            method: method.to_owned(),
+            meeting_id: part.meeting_id.clone(),
+            folder_id: String::new(),
+            model: part.model.clone(),
+            by: by.clone(),
+            job,
+            sent_at: env::time_now(),
+        };
+        let mut opened = 0u32;
+        if first {
+            let mut speakers = ai::speakers_of(turns.iter().map(String::as_str));
+            for s in &row.speakers {
+                let key = ai::speaker_key(&s.speaker, &s.name);
+                let shown = alias_of(&row.aliases, &key).unwrap_or(key);
+                if !speakers.contains(&shown) {
+                    speakers.push(shown);
+                }
+            }
+            let job = SummaryJob {
+                meeting_id: part.meeting_id.clone(),
+                model: part.model.clone(),
+                text: ai::summary_head(&speakers),
+                chunked: summary.clone(),
+                replace: part.replace.clone(),
+            };
+            self.open_chunked(&summary, request("aiSummary", to_json(&job)?))?;
+            opened += 1;
+        }
+        let known: Vec<String> = self
+            .chunked
+            .starts_with(
+                &[KeyPart::Str(summary.clone())],
+                FindOpts::default().limit(ROWS),
+            )?
+            .items
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect();
+        match self.chunked.get(&summary)? {
+            Some(c) if c.request.by == by && c.request.meeting_id == part.meeting_id => {}
+            _ => return Err(not_found("no such analysis")),
+        }
+        // The parts the meeting is likely read in, so each chunk's notes leave room for the rest.
+        let parts = (row.segments as usize).div_ceil(read.max(1)).max(1);
+        self.add_notes(&summary, &turns, "", &ai::summary_instructions(), parts)?;
+        let mut people_known = known.len() - 1;
+        for key in &people.order {
+            let id = format!("{summary}{key}");
+            let name = person_name(row, key);
+            if !known.contains(&id) {
+                if people_known >= MAX_PEOPLE {
+                    continue;
+                }
+                let job = PersonJob {
+                    meeting_id: part.meeting_id.clone(),
+                    key: key.clone(),
+                    name: name.clone(),
+                    model: part.model.clone(),
+                    text: ai::person_head(&name),
+                    chunked: id.clone(),
+                };
+                self.open_chunked(&id, request("aiPerson", to_json(&job)?))?;
+                people_known += 1;
+                opened += 1;
+            }
+            let instructions = ai::person_instructions(&name);
+            self.add_notes(&id, &people.lines[key], &name, &instructions, parts)?;
+        }
+        if last {
+            self.send_analysis(&summary)?;
+        }
+        self.spend_cloud_ai(&by, opened)?;
+        Ok(opened)
+    }
+
+    /// A chunked request an analysis adds parts to: its last note stays empty, so the
+    /// request is not sent, until the analysis has read the whole meeting.
+    fn open_chunked(&mut self, id: &str, request: AiRequest) -> app::Result<()> {
+        let open = Chunked {
+            request,
+            notes: vec![String::new()],
+            actions: Vec::new(),
+            waiting: Vec::new(),
+        };
+        let _ = self.chunked.insert(&id.to_owned(), &open)?;
+        Ok(())
+    }
+
+    /// Asks for notes on `lines` in chunks, for chunked request `id` still open, its notes
+    /// sized for about `parts` times as many chunks.
+    fn add_notes(
+        &mut self,
+        id: &str,
+        lines: &[String],
+        about: &str,
+        instructions: &str,
+        parts: usize,
+    ) -> app::Result<()> {
+        let Some(mut c) = self.chunked.get(&id.to_owned())? else {
+            return Ok(());
+        };
+        if c.notes.is_empty() || lines.is_empty() {
+            return Ok(());
+        }
+        let whole: serde_json::Value = job_of(&c.request)?;
+        let head = whole["text"].as_str().unwrap_or_default();
+        let (chunks, max) = ai::chunks(lines, about, instructions, head, parts);
+        let had = c.notes.len() - 1;
+        let total = (had + chunks.len()).max(parts * chunks.len());
+        for text in chunks {
+            let chunk = c.notes.len() - 1;
+            let job = NotesJob {
+                chunked: id.to_owned(),
+                chunk: u32::try_from(chunk).unwrap_or(u32::MAX),
+                chunks: u32::try_from(total).unwrap_or(u32::MAX),
+                meeting_id: c.request.meeting_id.clone(),
+                model: c.request.model.clone(),
+                about: about.to_owned(),
+                max: u32::try_from(max).unwrap_or(u32::MAX),
+                text,
+            };
+            c.actions
+                .push(env::start_action(NOTES_ACTION, &JobArg { job: &job })?);
+            c.notes.insert(chunk, String::new());
+        }
+        let _ = self.chunked.insert(&id.to_owned(), &c)?;
+        Ok(())
+    }
+
+    /// Closes analysis `prefix`'s chunked requests: each is sent once its notes are in.
+    fn send_analysis(&mut self, prefix: &str) -> app::Result<()> {
+        let open = self.chunked.starts_with(
+            &[KeyPart::Str(prefix.to_owned())],
+            FindOpts::default().limit(ROWS),
+        )?;
+        for (id, mut c) in open.items {
+            // Ended by a failed chunk, or never given one.
+            if c.notes.pop().is_none() || c.notes.is_empty() {
+                let _ = self.chunked.remove(&id)?;
+            } else if c.notes.iter().any(String::is_empty) {
+                let _ = self.chunked.insert(&id, &c)?;
+            } else {
+                self.send_over_notes(&id, c)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Starts chunked request `id`'s request over its notes, each cut to fit.
+    fn send_over_notes(&mut self, id: &str, mut chunked: Chunked) -> app::Result<()> {
+        let mut whole: serde_json::Value = job_of(&chunked.request)?;
+        let head = whole["text"].as_str().unwrap_or_default().to_owned();
+        let instructions = match chunked.request.method.as_str() {
+            "aiPerson" => ai::person_instructions(whole["name"].as_str().unwrap_or_default()),
+            _ => ai::summary_instructions(),
+        };
+        whole["text"] = ai::notes_fitting(&instructions, &head, &chunked.notes).into();
+        // The request keeps who asked until `trackAi` records it; the notes go now.
+        chunked.notes.clear();
+        let last = env::start_action(&chunked.request.method, &JobArg { job: &whole })?;
+        chunked.actions.push(last);
+        let _ = self.chunked.insert(&id.to_owned(), &chunked)?;
+        Ok(())
+    }
+
+    /// Ends chunked request `id` after a failure; its request, unless it had ended already.
+    /// One an analysis is still adding parts to stays, empty, so they skip it.
+    fn end_chunked(&mut self, id: &str) -> app::Result<Option<AiRequest>> {
+        let Some(mut c) = self.chunked.get(&id.to_owned())? else {
+            return Ok(None);
+        };
+        if c.notes.is_empty() && c.actions.is_empty() {
+            return Ok(None);
+        }
+        // An open analysis has a note no chunk was started or held back for.
+        if c.notes.len() > c.actions.len() + c.waiting.len() {
+            c.notes.clear();
+            c.actions.clear();
+            let _ = self.chunked.insert(&id.to_owned(), &c)?;
+            return Ok(Some(c.request));
+        }
+        let _ = self.chunked.remove(&id.to_owned())?;
+        Ok(Some(c.request))
+    }
+
+    /// The meeting's lines numbered below `end`, read in [`ai::STRETCHES`] stretches of
+    /// numbers: all of them when the fuel allows, else as many from each stretch as it pays for.
+    fn spread_lines(&self, id: &str, end: u32) -> app::Result<Lines> {
+        let stretches = ai::STRETCHES as u32;
+        let mut out = Vec::new();
+        let mut left = LINES_FUEL;
+        for i in 0..stretches {
+            let from = (u64::from(end) * u64::from(i) / u64::from(stretches)) as u32;
+            let to = (u64::from(end) * u64::from(i + 1) / u64::from(stretches)) as u32;
+            let share = left / u64::from(stretches - i);
+            let (lines, _) = self.lines_within(id, from..to, (share, REVIEW_FUEL), usize::MAX)?;
+            left -= lines
+                .iter()
+                .map(|(_, l)| line_fuel(&l.text, REVIEW_FUEL))
+                .sum::<u64>()
+                .min(left);
+            out.extend(lines);
+        }
+        Ok(out)
     }
 
     fn meeting(&self, id: &str) -> app::Result<MeetingRow> {
@@ -4980,9 +5820,12 @@ impl Sylence {
         }
         let after = spent.requests.saturating_add(requests);
         if after > MAX_CLOUD_AI_REQUESTS {
-            return Err(refused(format!(
-                "you have used this month's {MAX_CLOUD_AI_REQUESTS} Cloud AI requests; the local models still work"
-            )));
+            return Err(cloud_ai(
+                "out_of_requests",
+                format!(
+                    "you have used this month's {MAX_CLOUD_AI_REQUESTS} Cloud AI requests; the local models still work"
+                ),
+            ));
         }
         spent.requests = after;
         let _ = self.cloud_ai_spent.insert(&account.to_owned(), &spent)?;
@@ -4996,6 +5839,18 @@ impl Sylence {
             return Err(forbidden("only the meeting's recorder may change it"));
         }
         Ok(row)
+    }
+
+    /// Clears the recording of the caller's meeting `id`, freeing its place, for another meeting to take.
+    fn take_audio_from(&mut self, id: &str) -> app::Result<()> {
+        let mut row = self.recorders(id)?;
+        row.audio = None;
+        let _ = self
+            .recorded
+            .remove(&(row.recorder.clone(), id.to_owned()))?;
+        let _ = self.meetings.insert(&id.to_owned(), &row)?;
+        env::emit(Event::MeetingChanged { id: id.to_owned() }, Audience::All)?;
+        Ok(())
     }
 
     /// Recordings `account` keeps, counted up to the cap plus one.
@@ -5147,7 +6002,7 @@ impl Sylence {
     fn editors(&self, id: &str) -> app::Result<MeetingRow> {
         let caller = me()?;
         let row = self.meeting(id)?;
-        if row.recorder != caller && env::app_owner() != caller {
+        if !may_edit(&row, &caller) {
             return Err(forbidden(
                 "only the meeting's recorder or the workspace's owner may change this",
             ));
@@ -5159,6 +6014,26 @@ impl Sylence {
         self.actions
             .get(&id.to_owned())?
             .ok_or_else(|| not_found("no such action item"))
+    }
+
+    fn drop_action(&mut self, action_id: String, row: ActionRow) -> app::Result<()> {
+        let _ = self.actions.remove(&action_id)?;
+        let _ = self.meeting_actions.remove(&(
+            row.meeting_id.clone(),
+            row.created_at,
+            action_id.clone(),
+        ))?;
+        let _ = self
+            .open_actions
+            .remove(&(row.meeting_id.clone(), action_id.clone()))?;
+        env::emit(
+            Event::ActionChanged {
+                id: action_id,
+                meeting_id: row.meeting_id,
+            },
+            Audience::All,
+        )?;
+        Ok(())
     }
 
     fn save_action(&mut self, id: &str, row: &ActionRow) -> app::Result<()> {

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Trash } from "@calimero-network/mero-icons";
+import { ActionEditCard, RemoveActionDialog } from "./ActionEdit";
 import { AssigneeChip, useMemberNames } from "./Assignee";
 import { assignables, assigneeColor, assigneeInitials, callSpeakers, sameName, speakersOf, type Assignable } from "./lib/assignee";
 import { displayName } from "./lib/people";
@@ -11,6 +12,8 @@ import type { ActionView, MeetingView } from "./sylenceApi";
 import { PersonName } from "./names";
 import { formatWhen } from "./lib/transcript";
 import { useRead, type Workspace } from "./useWorkspace";
+import { plainError } from "./lib/errors";
+import { LoadError } from "./LoadError";
 
 /**
  * Every open action item across the workspace's meetings, by call or by
@@ -25,7 +28,7 @@ export function OpenActions({ workspace, onOpen }: { workspace: Workspace; onOpe
   const [error, setError] = useState<string | null>(null);
   const run = (fn: () => Promise<unknown>) => {
     setError(null);
-    fn().catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+    fn().catch((e: unknown) => setError(plainError(e)));
   };
   return (
     <>
@@ -37,7 +40,11 @@ export function OpenActions({ workspace, onOpen }: { workspace: Workspace; onOpe
       <OpenActionsList
         actions={actions.list}
         meetings={meetings.data}
-        error={open.error}
+        error={open.error ?? meetings.error}
+        onRetry={() => {
+          open.retry();
+          meetings.retry();
+        }}
         onToggle={(a) =>
           run(async () => {
             actions.mark(a.id, !a.done);
@@ -45,7 +52,7 @@ export function OpenActions({ workspace, onOpen }: { workspace: Workspace; onOpe
           })
         }
         onAssign={(a, who) => run(() => workspace.act((c) => c.editAction({ actionId: a.id, text: a.text, assignee: who })))}
-        onEdit={(a, text) => run(() => workspace.act((c) => c.editAction({ actionId: a.id, text, assignee: a.assignee })))}
+        onEdit={(a, text, assignee) => run(() => workspace.act((c) => c.editAction({ actionId: a.id, text, assignee })))}
         onRemove={(a) =>
           run(async () => {
             await workspace.act((c) => c.removeAction({ actionId: a.id }));
@@ -97,7 +104,7 @@ type Handlers = {
   onToggle: (a: ActionView) => void;
   /** Absent: assignees only show. */
   onAssign?: (a: ActionView, who: string) => void;
-  onEdit?: (a: ActionView, text: string) => void;
+  onEdit?: (a: ActionView, text: string, assignee: string) => void;
   onRemove?: (a: ActionView) => void;
   onOpen: (meetingId: string) => void;
   /**
@@ -111,11 +118,13 @@ export function OpenActionsList({
   actions,
   meetings,
   error,
+  onRetry,
   ...handlers
 }: {
   actions: ActionView[] | null;
   meetings: MeetingView[] | null;
-  error?: string | null;
+  error?: Error | null;
+  onRetry?: () => void;
 } & Handlers) {
   const groups = useMemo(() => {
     if (!actions) return null;
@@ -124,7 +133,7 @@ export function OpenActionsList({
     return [...byMeeting.entries()].map(([id, items]) => ({ meeting: meetings?.find((m) => m.id === id) ?? null, id, items }));
   }, [actions, meetings]);
 
-  if (error && !actions) return <pre className="err">{error}</pre>;
+  if (error && !actions) return <LoadError error={error} onRetry={onRetry} />;
   if (!groups) return <section className="card"><p className="empty">Loading…</p></section>;
   if (groups.length === 0) {
     return (
@@ -134,7 +143,12 @@ export function OpenActionsList({
       </section>
     );
   }
-  return <OpenGroups groups={groups} {...handlers} />;
+  return (
+    <>
+      {error && <LoadError stale error={error} onRetry={onRetry} />}
+      <OpenGroups groups={groups} {...handlers} />
+    </>
+  );
 }
 
 type Group = { meeting: MeetingView | null; id: string; items: ActionView[] };
@@ -273,34 +287,22 @@ function OpenRow({
   onPicker,
   children,
 }: { action: ActionView; people: readonly Assignable[]; onPicker?: () => void; children?: React.ReactNode } & Handlers) {
-  const [draft, setDraft] = useState<string | null>(null);
-  if (draft !== null) {
+  const [editing, setEditing] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  if (editing) {
     return (
       <li className="action editing" data-testid="open-action">
-        <form
-          className="action-edit"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!draft.trim()) return;
-            onEdit?.(a, draft.trim());
-            setDraft(null);
+        <ActionEditCard
+          text={a.text}
+          assignee={a.assignee}
+          people={people}
+          onPicker={onPicker}
+          onSave={(text, who) => {
+            onEdit?.(a, text, who);
+            setEditing(false);
           }}
-        >
-          <input
-            aria-label="Action item text"
-            autoFocus
-            maxLength={500}
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={(e) => e.key === "Escape" && setDraft(null)}
-          />
-          <button type="submit" className="btn small primary">
-            Save
-          </button>
-          <button type="button" className="btn small ghost" onClick={() => setDraft(null)}>
-            Cancel
-          </button>
-        </form>
+          onCancel={() => setEditing(false)}
+        />
       </li>
     );
   }
@@ -316,23 +318,33 @@ function OpenRow({
           people={people}
           label={a.text}
           onOpen={onPicker}
-          onAssign={onAssign && !a.done ? (who) => onAssign(a, who) : undefined}
+          onAssign={onAssign ? (who) => onAssign(a, who) : undefined}
         />
         {children}
       </span>
       {(onEdit || onRemove) && (
         <span className="row-tools">
           {onEdit && (
-            <button type="button" className="icon-btn" aria-label={`Edit ${a.text}`} onClick={() => setDraft(a.text)}>
+            <button type="button" className="icon-btn" aria-label={`Edit ${a.text}`} onClick={() => setEditing(true)}>
               <Icon name="pen" size={14} />
             </button>
           )}
           {onRemove && (
-            <button type="button" className="icon-btn danger" aria-label={`Remove ${a.text}`} onClick={() => onRemove(a)}>
+            <button type="button" className="icon-btn danger" aria-label={`Remove ${a.text}`} onClick={() => setConfirming(true)}>
               <Trash size={14} aria-hidden="true" />
             </button>
           )}
         </span>
+      )}
+      {confirming && onRemove && (
+        <RemoveActionDialog
+          text={a.text}
+          onCancel={() => setConfirming(false)}
+          onConfirm={() => {
+            setConfirming(false);
+            onRemove(a);
+          }}
+        />
       )}
     </li>
   );
@@ -387,7 +399,8 @@ function ByPerson({
             {p.items.map(({ action: a, meeting }) => (
               <OpenRow key={a.id} action={a} people={peopleOf(a.meetingId)} onPicker={() => need(a.meetingId)} {...handlers}>
                 <button type="button" className="oa-call" onClick={() => handlers.onOpen(a.meetingId)} title="Open the call">
-                  <Icon name="mic" size={12} /> {meeting?.title || "Meeting"}
+                  <Icon name="mic" size={12} />
+                  <span className="oa-call-name">{meeting?.title || "Meeting"}</span>
                 </button>
               </OpenRow>
             ))}
