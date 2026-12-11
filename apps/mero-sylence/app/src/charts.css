@@ -106,9 +106,9 @@
   fill: var(--chart-pos);
   --key: var(--chart-pos);
 }
-.tone-neutral {
-  fill: var(--chart-mid);
-  --key: var(--chart-mid);
+.tone-curious {
+  fill: var(--chart-curious);
+  --key: var(--chart-curious);
 }
 .tone-concerned {
   fill: var(--chart-neg);

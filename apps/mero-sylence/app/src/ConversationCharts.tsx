@@ -465,8 +465,9 @@ function Pace({ segments, span, onSeek }: ChartInput) {
 
 // ── 4. tone by person ──────────────────────────────────────────────────────
 
-const POLARITY_NAME: Record<Polarity, string> = { positive: "Positive", neutral: "Neutral", concerned: "Concerned" };
+const POLARITY_NAME: Record<Polarity, string> = { positive: "Positive", curious: "Curious", concerned: "Concerned" };
 const TONE_ROW = 24;
+const NEUTRAL_W = 84;
 
 function ToneChart({ insights, stats, nameOf, colorOf }: ChartInput & { insights: Insights }) {
   const [box, width] = useWidth<HTMLDivElement>();
@@ -475,18 +476,21 @@ function ToneChart({ insights, stats, nameOf, colorOf }: ChartInput & { insights
   const rows = useMemo(() => toneMix(insights.people, stats.speakers.map((s) => s.label)), [insights, stats]);
   if (!rows.length) return null;
   const labelW = Math.min(120, Math.max(72, width * 0.18));
-  const plotW = Math.max(40, width - labelW);
+  const plotW = Math.max(40, width - labelW - NEUTRAL_W);
   const height = rows.length * TONE_ROW;
   const gap = 2;
-  const summary = `Tone by person: ${rows
-    .map((r) => `${nameOf(r.label)} ${POLARITIES.map((p) => `${formatShare(r[p])} ${p}`).join(", ")}`)
+  const summary = `Tone by person, besides neutral: ${rows
+    .map(
+      (r) =>
+        `${nameOf(r.label)} ${POLARITIES.map((p) => `${formatShare(r[p])} ${p}`).join(", ")} (${formatShare(r.neutral)} neutral)`,
+    )
     .join("; ")}.`;
 
   return (
     <figure className="chart-fig chart-tone" data-testid="chart-tone">
       <figcaption className="chart-title">
         Tone by person
-        <span className="chart-sub">From People insights, by emotion</span>
+        <span className="chart-sub">From People insights, besides neutral speech</span>
       </figcaption>
       <ul className="chart-legend" aria-hidden="true">
         {POLARITIES.map((p) => (
@@ -513,7 +517,11 @@ function ToneChart({ insights, stats, nameOf, colorOf }: ChartInput & { insights
                 <clipPath id={`${clip}-${i}`}>
                   <rect x={labelW} y={y} width={plotW} height={h} rx={4} />
                 </clipPath>
+                <text className="chart-axis" x={width} y={y + h / 2} textAnchor="end" dominantBaseline="central">
+                  {formatShare(r.neutral)} neutral
+                </text>
                 <g clipPath={`url(#${clip}-${i})`}>
+                  {!parts.length && <rect className="chart-track" x={labelW} y={y} width={plotW} height={h} />}
                   {parts.map((p) => {
                     const w = r[p] * usable;
                     const at = x;
@@ -563,6 +571,7 @@ function ToneChart({ insights, stats, nameOf, colorOf }: ChartInput & { insights
                 {POLARITY_NAME[p]}
               </th>
             ))}
+            <th scope="col">Neutral overall</th>
           </tr>
         </thead>
         <tbody>
@@ -572,6 +581,7 @@ function ToneChart({ insights, stats, nameOf, colorOf }: ChartInput & { insights
               {POLARITIES.map((p) => (
                 <td key={p}>{formatShare(r[p])}</td>
               ))}
+              <td>{formatShare(r.neutral)}</td>
             </tr>
           ))}
         </tbody>

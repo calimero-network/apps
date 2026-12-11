@@ -2,7 +2,7 @@ import { useMemo, useState, type CSSProperties } from "react";
 import type { ActionView, Insights, PersonInsight } from "./generated/client";
 import type { Analyze } from "./useAnalyze";
 import { formatShare, type SpeakerStats, type TalkStats } from "./lib/stats";
-import { assignedTo, TONE_GROUPS, type Tone } from "./lib/insights";
+import { assignedTo, toneOf, type Tone } from "./lib/insights";
 import { EMOTION_MODEL, WRITERS, pickWriter } from "./ai/insightsProtocol";
 import { formatClock, formatWhen } from "./lib/transcript";
 import { speakerColor } from "./lib/playback";
@@ -401,7 +401,7 @@ function Person({
             <li key={e.label} style={{ "--k": k } as CSSProperties}>
               <span className="emotion-label">{e.label}</span>
               <span className="emotion-track" aria-hidden="true">
-                <span className={`emotion-fill tone-${(Object.hasOwn(TONE_GROUPS, e.label) && TONE_GROUPS[e.label]) || "neutral"}`} style={{ width: `${Math.max(4, e.share / 10)}%` }} />
+                <span className={`emotion-fill tone-${toneOf(e.label)}`} style={{ width: `${Math.max(4, e.share / 10)}%` }} />
               </span>
               <span className="emotion-value dim">{Math.round(e.share / 10)}%</span>
             </li>

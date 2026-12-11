@@ -45,6 +45,16 @@ export const TONE_GROUPS: Record<string, Tone> = {
   neutral: "neutral",
 };
 
+/**
+ * The tone an emotion label reads as. Cloud AI stores tone names
+ * (`concerned`), the local model GoEmotions labels (`fear`); both map here.
+ * Anything else reads as neutral.
+ */
+export function toneOf(label: string): Tone {
+  if ((TONES as readonly string[]).includes(label)) return label as Tone;
+  return Object.hasOwn(TONE_GROUPS, label) ? TONE_GROUPS[label]! : "neutral";
+}
+
 /** The contract's limits (logic/src/lib.rs). */
 export const LIMITS = {
   keyPoints: 8,

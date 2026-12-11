@@ -1,5 +1,5 @@
 import type { PersonInsight, SegmentView } from "../generated/client";
-import { TONE_GROUPS, type Tone } from "./insights";
+import { toneOf, type Tone } from "./insights";
 import type { SpeakerStats } from "./stats";
 
 /**
@@ -142,31 +142,35 @@ export function shareSegments(speakers: readonly SpeakerStats[]): ShareSegment[]
     });
 }
 
-/** Tone collapsed to one polarity: warm/positive, flat, or concerned. */
-export type Polarity = "positive" | "neutral" | "concerned";
+/** A non-neutral tone collapsed to one polarity: warm, inquisitive, or concerned. */
+export type Polarity = "positive" | "curious" | "concerned";
 
-export const POLARITIES: readonly Polarity[] = ["positive", "neutral", "concerned"];
+export const POLARITIES: readonly Polarity[] = ["positive", "curious", "concerned"];
 
-const POLARITY_OF: Record<Tone, Polarity> = {
+const POLARITY_OF: Record<Tone, Polarity | null> = {
   enthusiastic: "positive",
   positive: "positive",
-  neutral: "neutral",
-  curious: "neutral",
+  neutral: null,
+  curious: "curious",
   concerned: "concerned",
   frustrated: "concerned",
 };
 
 export interface ToneMix {
   label: string;
-  /** Shares of the person's listed emotions, 0–1, summing to 1 (all 0 with none). */
+  /** Shares of the person's non-neutral emotions, 0–1, summing to 1 (all 0 when every emotion is neutral). */
   positive: number;
-  neutral: number;
+  curious: number;
   concerned: number;
+  /** The neutral share of all the person's listed emotions, 0–1. */
+  neutral: number;
 }
 
 /**
- * Each analysed person's emotions as a positive / neutral / concerned mix,
- * in `order` (unknown people last). People with no emotions are left out.
+ * Each analysed person's non-neutral emotions as a positive / curious /
+ * concerned mix, with the neutral share beside it, in `order` (unknown people
+ * last). Most speech is neutral, so leaving it out of the mix keeps a calm
+ * speaker's shape visible. People with no emotions are left out.
  */
 export function toneMix(people: readonly PersonInsight[], order: readonly string[] = []): ToneMix[] {
   const rank = (label: string) => {
@@ -175,18 +179,23 @@ export function toneMix(people: readonly PersonInsight[], order: readonly string
   };
   return people
     .map((p) => {
-      const mass: Record<Polarity, number> = { positive: 0, neutral: 0, concerned: 0 };
+      const mass: Record<Polarity, number> = { positive: 0, curious: 0, concerned: 0 };
+      let neutral = 0;
       for (const e of p.emotions) {
-        const tone = Object.hasOwn(TONE_GROUPS, e.label) ? TONE_GROUPS[e.label]! : "neutral";
-        mass[POLARITY_OF[tone]] += Math.max(0, e.share);
+        const share = Math.max(0, e.share);
+        const polarity = POLARITY_OF[toneOf(e.label)];
+        if (polarity) mass[polarity] += share;
+        else neutral += share;
       }
-      const total = mass.positive + mass.neutral + mass.concerned;
+      const emotive = mass.positive + mass.curious + mass.concerned;
+      const total = emotive + neutral;
       return {
         label: p.label,
         total,
-        positive: total ? mass.positive / total : 0,
-        neutral: total ? mass.neutral / total : 0,
-        concerned: total ? mass.concerned / total : 0,
+        positive: emotive ? mass.positive / emotive : 0,
+        curious: emotive ? mass.curious / emotive : 0,
+        concerned: emotive ? mass.concerned / emotive : 0,
+        neutral: total ? neutral / total : 0,
       };
     })
     .filter((m) => m.total > 0)

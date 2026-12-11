@@ -11,6 +11,7 @@ import {
   profileFor,
   sentencesOf,
   TONE_GROUPS,
+  toneOf,
   type AnalyzedLine,
 } from "./insights";
 import { talkStats } from "./stats";
@@ -22,6 +23,17 @@ describe("TONE_GROUPS", () => {
     expect(TONE_GROUPS.curiosity).toBe("curious");
     expect(TONE_GROUPS.annoyance).toBe("frustrated");
     expect(TONE_GROUPS.neutral).toBe("neutral");
+  });
+});
+
+describe("toneOf", () => {
+  it("maps tone names and GoEmotions labels, anything else to neutral", () => {
+    expect(toneOf("concerned")).toBe("concerned");
+    expect(toneOf("enthusiastic")).toBe("enthusiastic");
+    expect(toneOf("fear")).toBe("concerned");
+    expect(toneOf("curiosity")).toBe("curious");
+    expect(toneOf("toString")).toBe("neutral");
+    expect(toneOf("")).toBe("neutral");
   });
 });
 
