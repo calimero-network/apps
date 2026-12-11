@@ -52,6 +52,14 @@ Where the secrets live today (names only, `gh secret list -R calimero-network/ap
 | CALIMERO_REGISTRY_API_KEY | no | yes, visibility ALL |
 | STAGING_REGISTRY_API_KEY | yes | yes, visibility SELECTED (apps, mdma) |
 
+**STAGING_E2E_IDENTITY** (repository secret; not in either environment, since `e2e-staging` holds no signing or registry key). The stored identity the staging-cluster e2e runs as. Make it once, as a person with a `calimero.network` staging Cloud account:
+
+1. `CALIMERO_MIN_RELEASE=$(scripts/cluster-min-release.py --cluster eu-shared-staging-1 --directory https://manager.staging.cloud.calimero.network/api/directory) pnpm merod-local identity --cluster staging --name apps-release-e2e` signs up a staging account whose software passkey keeps its counter at 0, and prints `{ accountId, credential }`.
+2. Have the staging operator grant that `accountId` a deployer grant on `eu-shared-staging-1` (`POST /ops/deployers`; the cluster's deployments are `granted`).
+3. Store the printed JSON as the secret: `gh secret set STAGING_E2E_IDENTITY -R calimero-network/apps` (paste it on stdin).
+
+It is staging-only: it can install and run apps on the staging cluster, nothing on production. Without it, `e2e-staging` fails and nothing is promoted.
+
 Keep the caller's `MERO_SIGN_KEY: ${{ secrets.MERO_SIGN_KEY }}` pass-through in `release.yml` permanently. GitHub requires the caller to pass the secret; after the move it resolves empty in the caller and the environment secret takes precedence inside the job that names the environment ("Reuse workflows", "Using inputs and secrets in a reusable workflow"). The same holds for the two registry keys.
 
 ## Step 3. Verify with a real release
@@ -68,7 +76,7 @@ Verify both targets published and the jobs ran in the environments:
     gh run view <databaseId> -R calimero-network/apps --json jobs --jq '[.jobs[]|select(.name|test("Build & sign|Publish|Promote"))|{name,conclusion}]'
     gh api repos/calimero-network/apps/deployments --jq '[.[0:6][]|{environment,ref}]'
 
-Expected: conclusion `success`; for an app the plan releases, "Build & sign", "Publish to staging", "Fetch the staged file", "E2E on the staged file" and "Promote to production" all `success`; deployments list `apps-signing` and `apps-publish` with ref `main`. The signer and ApplicationId in the run summary must be unchanged from the previous release.
+Expected: conclusion `success`; for an app the plan releases, "Build & sign", "Publish to staging", "Fetch the staged file", "E2E on the staged file", "E2E on the staging cluster" and "Promote to production" all `success`; deployments list `apps-signing` and `apps-publish` with ref `main`. The signer and ApplicationId in the run summary must be unchanged from the previous release.
 Today: not run (the environments do not exist).
 
 ## Step 4. Narrow the org secrets; delete the repo duplicate
