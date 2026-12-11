@@ -4,11 +4,12 @@ import type { Analyze } from "./useAnalyze";
 import { formatShare, type SpeakerStats, type TalkStats } from "./lib/stats";
 import { assignedTo, TONE_GROUPS, type Tone } from "./lib/insights";
 import { EMOTION_MODEL, WRITERS, pickWriter } from "./ai/insightsProtocol";
-import { formatClock, formatWhen } from "./lib/transcript";
+import { formatWhen } from "./lib/transcript";
 import { speakerColor } from "./lib/playback";
 import { aiFailureNotice, CLOUD_AI_READY, getAnalyzeWith, setAnalyzeWith, type AnalyzeWith } from "./lib/analyzeWith";
 import { BuyCreditsLink } from "./PlanCredits";
 import { Callout, Icon } from "./ui";
+import { PlayFirst } from "./PlayFirst";
 import { useModelConsent, type MissingModels } from "./useModelConsent";
 import "./people.css";
 
@@ -437,9 +438,7 @@ function Person({
       </div>
 
       {stats && onSeek && (
-        <button type="button" className="btn small ghost person-jump" onClick={() => onSeek(stats.firstMs)}>
-          <Icon name="right" size={14} /> First spoke at {formatClock(stats.firstMs)}
-        </button>
+        <PlayFirst ms={stats.firstMs} onSeek={onSeek} />
       )}
     </li>
   );

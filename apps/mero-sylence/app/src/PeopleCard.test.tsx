@@ -220,7 +220,7 @@ describe("PeopleCard", () => {
     const onSeek = vi.fn();
     render(<PeopleCard insights={null} stats={stats} actions={[]} displayName={names} canAnalyze={false} analyze={analyze()} onSeek={onSeek} />);
     fireEvent.click(screen.getAllByRole("tab")[1]!);
-    fireEvent.click(screen.getByRole("button", { name: /First spoke at/ }));
+    fireEvent.click(screen.getByRole("button", { name: /first spoke at/i }));
     expect(onSeek).toHaveBeenCalledWith(6_000);
   });
 });

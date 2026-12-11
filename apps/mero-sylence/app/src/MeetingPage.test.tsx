@@ -376,6 +376,9 @@ describe("talk time and playback", () => {
     expect(await screen.findByRole("region", { name: "Recording" })).toBeTruthy();
     await waitFor(() => expect(document.querySelector("audio")?.getAttribute("src")).toBe("blob:recording"));
     const play = await screen.findByRole("button", { name: "Play from 1:05" });
+    // A play pill: the play icon before the time.
+    expect(play.querySelector("svg")).toBeTruthy();
+    expect(play.textContent).toBe("1:05");
     act(() => fireEvent.click(play));
     expect(screen.getByRole("slider", { name: "Seek" }).getAttribute("aria-valuetext")).toBe("1:05");
     // Not the recorder: no rename.
