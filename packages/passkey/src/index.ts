@@ -92,6 +92,7 @@ export {
   upgradeDismissed,
   upgradeOffer,
   upgradeOffers,
+  updateRefusal,
   upgradeReturnTo,
   watchUpgrades,
   type StartUpgradeOptions,

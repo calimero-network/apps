@@ -85,6 +85,13 @@ export interface MemberRole {
   role: string;
 }
 
+/** The app type `SnapshotLink`. */
+export interface SnapshotLink {
+  token: string;
+  shareId: string;
+  expiresAt: string;
+}
+
 /** The app type `TextProps`. */
 export interface TextProps {
   content: string;
@@ -125,6 +132,11 @@ export interface DeleteLayerArgs {
   id: string;
 }
 
+/** The arguments of `getHistory`. */
+export interface GetHistoryArgs {
+  id: string;
+}
+
 /** The arguments of `getLayer`. */
 export interface GetLayerArgs {
   id: string;
@@ -133,6 +145,11 @@ export interface GetLayerArgs {
 /** The arguments of `getRole`. */
 export interface GetRoleArgs {
   member: string;
+}
+
+/** The arguments of `getShared`. */
+export interface GetSharedArgs {
+  token: string;
 }
 
 /** The arguments of `grantEditor`. */
@@ -172,10 +189,20 @@ export interface RevokeEditorArgs {
   member: string;
 }
 
+/** The arguments of `revokeShares`. */
+export interface RevokeSharesArgs {
+  shareId?: string | null;
+}
+
 /** The arguments of `sendToBack`. */
 export interface SendToBackArgs {
   id: string;
   updatedAt: string;
+}
+
+/** The arguments of `shareSnapshot`. */
+export interface ShareSnapshotArgs {
+  file: string;
 }
 
 /** The arguments of `transferOwnership`. */
@@ -281,6 +308,11 @@ export interface UpdateTransformArgs {
   updatedAt: string;
 }
 
+/** The fields of the app error `Forbidden`. */
+export interface ForbiddenError {
+  message: string;
+}
+
 /** The fields of the app error `Invalid`. */
 export interface InvalidError {
   message: string;
@@ -293,7 +325,7 @@ export type OwnerOnlyError = Record<string, never>;
 export type ViewOnlyError = Record<string, never>;
 
 /** The app's error codes: `details.code` of a `422 APP_ERROR`. */
-export type AppErrorCode = 'Invalid' | 'OwnerOnly' | 'ViewOnly';
+export type AppErrorCode = 'Forbidden' | 'Invalid' | 'OwnerOnly' | 'ViewOnly';
 
 /** The fields of the event `CursorMoved`. */
 export interface CursorMovedEvent {
@@ -480,6 +512,8 @@ export interface MeroPixartApi {
   getCursors(options?: ViewOptions): Promise<CursorState[]>;
   /** view `getDocument`. */
   getDocument(options?: ViewOptions): Promise<DocumentInfo>;
+  /** view `getHistory`. */
+  getHistory(args: GetHistoryArgs, options?: ViewOptions): Promise<string[]>;
   /** view `getLayer`. */
   getLayer(args: GetLayerArgs, options?: ViewOptions): Promise<Layer | null>;
   /** view `getLayers`. */
@@ -488,6 +522,8 @@ export interface MeroPixartApi {
   getMembers(options?: ViewOptions): Promise<Member[]>;
   /** view `getRole`. */
   getRole(args: GetRoleArgs, options?: ViewOptions): Promise<string>;
+  /** view `getShared`; answers a stream read from the public route, whole and unverified. */
+  getShared(args: GetSharedArgs, options?: StreamOptions): Promise<Blob>;
   /** call `grantEditor`. */
   grantEditor(args: GrantEditorArgs, options?: CallOptions): Promise<null>;
   /** call `join`. */
@@ -504,8 +540,12 @@ export interface MeroPixartApi {
   reorderLayers(args: ReorderLayersArgs, options?: CallOptions): Promise<null>;
   /** call `revokeEditor`. */
   revokeEditor(args: RevokeEditorArgs, options?: CallOptions): Promise<null>;
+  /** call `revokeShares`. */
+  revokeShares(args: RevokeSharesArgs, options?: CallOptions): Promise<null>;
   /** call `sendToBack`. */
   sendToBack(args: SendToBackArgs, options?: CallOptions): Promise<null>;
+  /** call `shareSnapshot`. */
+  shareSnapshot(args: ShareSnapshotArgs, options?: CallOptions): Promise<SnapshotLink>;
   /** call `transferOwnership`. */
   transferOwnership(args: TransferOwnershipArgs, options?: CallOptions): Promise<null>;
   /** call `updateAdjustments`. */
@@ -551,6 +591,8 @@ export interface MeroPixartRawApi {
   getCursors(options?: ViewOptions): Promise<ViewAnswer<CursorState[]>>;
   /** view `getDocument`. */
   getDocument(options?: ViewOptions): Promise<ViewAnswer<DocumentInfo>>;
+  /** view `getHistory`. */
+  getHistory(args: GetHistoryArgs, options?: ViewOptions): Promise<ViewAnswer<string[]>>;
   /** view `getLayer`. */
   getLayer(args: GetLayerArgs, options?: ViewOptions): Promise<ViewAnswer<Layer | null>>;
   /** view `getLayers`. */
@@ -575,8 +617,12 @@ export interface MeroPixartRawApi {
   reorderLayers(args: ReorderLayersArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `revokeEditor`. */
   revokeEditor(args: RevokeEditorArgs, options?: CallOptions): Promise<CallAnswer<null>>;
+  /** call `revokeShares`. */
+  revokeShares(args: RevokeSharesArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `sendToBack`. */
   sendToBack(args: SendToBackArgs, options?: CallOptions): Promise<CallAnswer<null>>;
+  /** call `shareSnapshot`. */
+  shareSnapshot(args: ShareSnapshotArgs, options?: CallOptions): Promise<CallAnswer<SnapshotLink>>;
   /** call `transferOwnership`. */
   transferOwnership(args: TransferOwnershipArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `updateAdjustments`. */
@@ -625,6 +671,7 @@ export class MeroPixartClient<T extends AppCallTransport = AppTransport> impleme
       deleteLayer: (args, options = {}) => this.#call<null>('deleteLayer', args, options),
       getCursors: (options = {}) => this.#view<CursorState[]>('getCursors', {}, options),
       getDocument: (options = {}) => this.#view<DocumentInfo>('getDocument', {}, options),
+      getHistory: (args, options = {}) => this.#view<string[]>('getHistory', args, options),
       getLayer: (args, options = {}) => this.#view<Layer | null>('getLayer', args, options),
       getLayers: (options = {}) => this.#view<Layer[]>('getLayers', {}, options),
       getMembers: (options = {}) => this.#view<Member[]>('getMembers', {}, options),
@@ -637,7 +684,9 @@ export class MeroPixartClient<T extends AppCallTransport = AppTransport> impleme
       myRole: (options = {}) => this.#view<string>('myRole', {}, options),
       reorderLayers: (args, options = {}) => this.#call<null>('reorderLayers', args, options),
       revokeEditor: (args, options = {}) => this.#call<null>('revokeEditor', args, options),
+      revokeShares: (args, options = {}) => this.#call<null>('revokeShares', args, options),
       sendToBack: (args, options = {}) => this.#call<null>('sendToBack', args, options),
+      shareSnapshot: (args, options = {}) => this.#call<SnapshotLink>('shareSnapshot', args, options),
       transferOwnership: (args, options = {}) => this.#call<null>('transferOwnership', args, options),
       updateAdjustments: (args, options = {}) => this.#call<null>('updateAdjustments', args, options),
       updateCursor: (args, options = {}) => this.#call<null>('updateCursor', args, options),
@@ -745,6 +794,11 @@ export class MeroPixartClient<T extends AppCallTransport = AppTransport> impleme
     return (await this.#view<DocumentInfo>('getDocument', {}, options)).result;
   }
 
+  /** view `getHistory`. */
+  async getHistory(args: GetHistoryArgs, options: ViewOptions = {}): Promise<string[]> {
+    return (await this.#view<string[]>('getHistory', args, options)).result;
+  }
+
   /** view `getLayer`. */
   async getLayer(args: GetLayerArgs, options: ViewOptions = {}): Promise<Layer | null> {
     return (await this.#view<Layer | null>('getLayer', args, options)).result;
@@ -765,6 +819,10 @@ export class MeroPixartClient<T extends AppCallTransport = AppTransport> impleme
     return (await this.#view<string>('getRole', args, options)).result;
   }
 
+  /** view `getShared`; answers a stream read from the public route, whole and unverified. */
+  async getShared(this: MeroPixartClient<AppBytesTransport>, args: GetSharedArgs, options: StreamOptions = {}): Promise<Blob> {
+    return this.#publicRead('getShared', args, options);
+  }
   /** call `grantEditor`. */
   async grantEditor(args: GrantEditorArgs, options: CallOptions = {}): Promise<null> {
     return (await this.#call<null>('grantEditor', args, options)).result;
@@ -805,9 +863,19 @@ export class MeroPixartClient<T extends AppCallTransport = AppTransport> impleme
     return (await this.#call<null>('revokeEditor', args, options)).result;
   }
 
+  /** call `revokeShares`. */
+  async revokeShares(args: RevokeSharesArgs, options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('revokeShares', args, options)).result;
+  }
+
   /** call `sendToBack`. */
   async sendToBack(args: SendToBackArgs, options: CallOptions = {}): Promise<null> {
     return (await this.#call<null>('sendToBack', args, options)).result;
+  }
+
+  /** call `shareSnapshot`. */
+  async shareSnapshot(args: ShareSnapshotArgs, options: CallOptions = {}): Promise<SnapshotLink> {
+    return (await this.#call<SnapshotLink>('shareSnapshot', args, options)).result;
   }
 
   /** call `transferOwnership`. */

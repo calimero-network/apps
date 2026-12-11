@@ -6,7 +6,7 @@ import { describeError } from "@calimero-apps/connect";
 
 import { readAppUpdate, type AppUpdate, type UpdateApprovers } from "./appUpdate";
 import { useShieldStore } from "./nodeShieldStore";
-import { startUpgrade, upgradeReturnTo, type StartUpgradeOptions } from "./upgrade";
+import { startUpgrade, updateRefusal, upgradeReturnTo, type StartUpgradeOptions } from "./upgrade";
 
 /** Who approves, for someone who may not: the sentence under the available release. */
 export function approversCopy(approvers: UpdateApprovers): string {
@@ -24,12 +24,8 @@ export function approversCopy(approvers: UpdateApprovers): string {
 export function describeUpdateRefusal(error: unknown, approvers: UpdateApprovers): string {
   if (error instanceof CalimeroError) {
     if (error.status === 403) return approversCopy(approvers);
-    if (error.code === "OUTSIDE_DEPLOYMENT") {
-      return "This workspace was created from a deployment and moves only to the release the deployment offers. Check again for its current offer.";
-    }
-    if (error.code === "RELEASE_DEADLINE") return `This update cannot be approved now: ${describeError(error)}`;
   }
-  return `Could not start the update: ${describeError(error)}`;
+  return updateRefusal(error) ?? `Could not start the update: ${describeError(error)}`;
 }
 
 /** What was read for `appId` on `client`: the answer, or that the read failed. */

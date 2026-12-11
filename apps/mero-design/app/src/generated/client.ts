@@ -120,6 +120,13 @@ export interface MemberRole {
   account: string | null;
 }
 
+/** The app type `SnapshotLink`. */
+export interface SnapshotLink {
+  token: string;
+  shareId: string;
+  expiresAt: string;
+}
+
 /** The arguments of `addComment`. */
 export interface AddCommentArgs {
   id: string;
@@ -199,6 +206,11 @@ export interface GetRoleArgs {
   member: string;
 }
 
+/** The arguments of `getShared`. */
+export interface GetSharedArgs {
+  token: string;
+}
+
 /** The arguments of `grantEditor`. */
 export interface GrantEditorArgs {
   member: string;
@@ -216,6 +228,11 @@ export interface RevokeEditorArgs {
   member: string;
 }
 
+/** The arguments of `revokeShares`. */
+export interface RevokeSharesArgs {
+  shareId?: string | null;
+}
+
 /** The arguments of `sendToBack`. */
 export interface SendToBackArgs {
   id: string;
@@ -226,6 +243,11 @@ export interface SetLayerIndexArgs {
   id: string;
   index: number;
   updatedAt: string;
+}
+
+/** The arguments of `shareSnapshot`. */
+export interface ShareSnapshotArgs {
+  file: string;
 }
 
 /** The arguments of `transferOwnership`. */
@@ -572,6 +594,8 @@ export interface MeroDesignApi {
   getMembers(options?: ViewOptions): Promise<Member[]>;
   /** view `getRole`. */
   getRole(args: GetRoleArgs, options?: ViewOptions): Promise<string>;
+  /** view `getShared`; answers a stream read from the public route, whole and unverified. */
+  getShared(args: GetSharedArgs, options?: StreamOptions): Promise<Blob>;
   /** call `grantEditor`. */
   grantEditor(args: GrantEditorArgs, options?: CallOptions): Promise<null>;
   /** call `join`. */
@@ -582,10 +606,14 @@ export interface MeroDesignApi {
   myRole(options?: ViewOptions): Promise<string>;
   /** call `revokeEditor`. */
   revokeEditor(args: RevokeEditorArgs, options?: CallOptions): Promise<null>;
+  /** call `revokeShares`. */
+  revokeShares(args: RevokeSharesArgs, options?: CallOptions): Promise<null>;
   /** call `sendToBack`. */
   sendToBack(args: SendToBackArgs, options?: CallOptions): Promise<null>;
   /** call `setLayerIndex`. */
   setLayerIndex(args: SetLayerIndexArgs, options?: CallOptions): Promise<null>;
+  /** call `shareSnapshot`. */
+  shareSnapshot(args: ShareSnapshotArgs, options?: CallOptions): Promise<SnapshotLink>;
   /** call `transferOwnership`. */
   transferOwnership(args: TransferOwnershipArgs, options?: CallOptions): Promise<null>;
   /** call `updateBoard`. */
@@ -669,10 +697,14 @@ export interface MeroDesignRawApi {
   myRole(options?: ViewOptions): Promise<ViewAnswer<string>>;
   /** call `revokeEditor`. */
   revokeEditor(args: RevokeEditorArgs, options?: CallOptions): Promise<CallAnswer<null>>;
+  /** call `revokeShares`. */
+  revokeShares(args: RevokeSharesArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `sendToBack`. */
   sendToBack(args: SendToBackArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `setLayerIndex`. */
   setLayerIndex(args: SetLayerIndexArgs, options?: CallOptions): Promise<CallAnswer<null>>;
+  /** call `shareSnapshot`. */
+  shareSnapshot(args: ShareSnapshotArgs, options?: CallOptions): Promise<CallAnswer<SnapshotLink>>;
   /** call `transferOwnership`. */
   transferOwnership(args: TransferOwnershipArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `updateBoard`. */
@@ -740,8 +772,10 @@ export class MeroDesignClient<T extends AppCallTransport = AppTransport> impleme
       listRoles: (options = {}) => this.#view<MemberRole[]>('listRoles', {}, options),
       myRole: (options = {}) => this.#view<string>('myRole', {}, options),
       revokeEditor: (args, options = {}) => this.#call<null>('revokeEditor', args, options),
+      revokeShares: (args, options = {}) => this.#call<null>('revokeShares', args, options),
       sendToBack: (args, options = {}) => this.#call<null>('sendToBack', args, options),
       setLayerIndex: (args, options = {}) => this.#call<null>('setLayerIndex', args, options),
+      shareSnapshot: (args, options = {}) => this.#call<SnapshotLink>('shareSnapshot', args, options),
       transferOwnership: (args, options = {}) => this.#call<null>('transferOwnership', args, options),
       updateBoard: (args, options = {}) => this.#call<null>('updateBoard', args, options),
       updateCursor: (args, options = {}) => this.#call<null>('updateCursor', args, options),
@@ -919,6 +953,10 @@ export class MeroDesignClient<T extends AppCallTransport = AppTransport> impleme
     return (await this.#view<string>('getRole', args, options)).result;
   }
 
+  /** view `getShared`; answers a stream read from the public route, whole and unverified. */
+  async getShared(this: MeroDesignClient<AppBytesTransport>, args: GetSharedArgs, options: StreamOptions = {}): Promise<Blob> {
+    return this.#publicRead('getShared', args, options);
+  }
   /** call `grantEditor`. */
   async grantEditor(args: GrantEditorArgs, options: CallOptions = {}): Promise<null> {
     return (await this.#call<null>('grantEditor', args, options)).result;
@@ -944,6 +982,11 @@ export class MeroDesignClient<T extends AppCallTransport = AppTransport> impleme
     return (await this.#call<null>('revokeEditor', args, options)).result;
   }
 
+  /** call `revokeShares`. */
+  async revokeShares(args: RevokeSharesArgs, options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('revokeShares', args, options)).result;
+  }
+
   /** call `sendToBack`. */
   async sendToBack(args: SendToBackArgs, options: CallOptions = {}): Promise<null> {
     return (await this.#call<null>('sendToBack', args, options)).result;
@@ -952,6 +995,11 @@ export class MeroDesignClient<T extends AppCallTransport = AppTransport> impleme
   /** call `setLayerIndex`. */
   async setLayerIndex(args: SetLayerIndexArgs, options: CallOptions = {}): Promise<null> {
     return (await this.#call<null>('setLayerIndex', args, options)).result;
+  }
+
+  /** call `shareSnapshot`. */
+  async shareSnapshot(args: ShareSnapshotArgs, options: CallOptions = {}): Promise<SnapshotLink> {
+    return (await this.#call<SnapshotLink>('shareSnapshot', args, options)).result;
   }
 
   /** call `transferOwnership`. */

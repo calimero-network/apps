@@ -437,14 +437,6 @@ fn a_file_is_sent_in_parts_and_read_back_whole() {
     ));
     ok(t.as_(BOB).view("readBlob", json!({ "blobId": blob(2) })));
     assert_eq!(t.last_stream_bytes(), Some(vec![2]));
-    // A guest is served the bytes only while the workspace's bytes egress is on.
-    assert!(t
-        .as_(GUEST)
-        .view("readBlob", json!({ "blobId": blob(2) }))
-        .is_err());
-    t.set_bytes_egress(true);
-    ok(t.as_(GUEST).view("readBlob", json!({ "blobId": blob(2) })));
-    assert_eq!(t.last_stream_bytes(), Some(vec![2]));
 }
 
 #[test]

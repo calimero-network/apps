@@ -123,6 +123,11 @@ A pull request that moves a value in both sets at once (a non-core package bumpe
 in `pins/staging/` together) passes the guard. A core version reaches `pins/staging/` through a
 cut, and `main` through a promotion, never by hand.
 
+Every npm pin in `pins/staging/pins.toml` names one exact version (`1.0.0-rc.43`, not
+`^1.0.0-rc.43`): the version `pins/staging/pnpm-lock.yaml` resolves. A range there lets the next
+lock refresh pick any later version it covers (an abandoned candidate included), and core's cut
+moves only pins it can read as a version. `apply-pins.py --check staging` refuses a range.
+
 ## Trying the staging set by hand
 
 ```bash

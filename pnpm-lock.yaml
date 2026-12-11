@@ -1156,6 +1156,9 @@ importers:
       '@calimero-apps/passkey':
         specifier: workspace:*
         version: link:../../../packages/passkey
+      '@calimero-apps/share-links':
+        specifier: workspace:*
+        version: link:../../../packages/share-links
       '@calimero-network/mero-icons':
         specifier: 'catalog:'
         version: 1.0.0-rc.44(react@19.2.8)
@@ -2110,6 +2113,9 @@ importers:
       '@calimero-apps/passkey':
         specifier: workspace:*
         version: link:../../../packages/passkey
+      '@calimero-apps/share-links':
+        specifier: workspace:*
+        version: link:../../../packages/share-links
       '@calimero-network/mero-design':
         specifier: 'catalog:'
         version: 1.0.0-rc.44(@floating-ui/dom@1.8.0)(@tiptap/core@3.30.5(@tiptap/pm@3.30.5))(@tiptap/pm@3.30.5)(@types/react-dom@19.2.5(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
@@ -2688,6 +2694,9 @@ importers:
       '@huggingface/transformers':
         specifier: 4.3.2
         version: 4.3.2(@types/node@22.20.1)
+      client-zip:
+        specifier: 2.5.1
+        version: 2.5.1
       react:
         specifier: 'catalog:'
         version: 19.2.8
@@ -7728,6 +7737,9 @@ packages:
 
   classnames@2.5.1:
     resolution: {integrity: sha512-saHYOzhIQs6wy2sVxTM6bUDsQO4F50V9RQ22qBpEdCW+I+/Wmke2HOl6lS6dTpdxVhb88/I6+Hs+438c3lfUow==}
+
+  client-zip@2.5.1:
+    resolution: {integrity: sha512-yOvNSBsQX1B7wtdvIVXJEIIShrlPiX+adhli7sWvQhsx3nX1DjvpSt+AwOxaX+3DCsT/Yx0nRy5hIjRLIYfebw==}
 
   cliui@7.0.4:
     resolution: {integrity: sha512-OcRE68cOsVMXp1Yvonl/fzkQOyjLSu/8bhPDfQt0e0/Eb283TKP20Fs2MqoPsr9SwA595rRCA+QMzYc9nBP+JQ==}
@@ -16124,6 +16136,8 @@ snapshots:
       clsx: 2.1.1
 
   classnames@2.5.1: {}
+
+  client-zip@2.5.1: {}
 
   cliui@7.0.4:
     dependencies:

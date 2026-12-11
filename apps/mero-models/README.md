@@ -183,9 +183,6 @@ as before. `readBlob` streams the parts back as one file. So:
   than that from before this rule shrinks 100 rows per write. `clearScene` drops
   every reference; a node then collects the files. A part sent and not yet saved is kept for its sender
   (at most 32; past that their older unused parts are forgotten).
-- **Guests and the app's own page** are served the bytes only while the
-  workspace's bytes egress is on: the release declares it
-  (`[package.metadata.calimero.bytes] egress = true`, core#5782).
 
 The contract stores each blob id as a `BlobRef` (`logic/src/blob.rs`): CBOR tag
 51,739 around the blob's SHA-256, exactly the bytes core's
