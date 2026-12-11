@@ -95,9 +95,17 @@ function setup({ missing = [] as string[], folders = ["f1"] } = {}) {
   const tree = (shown: readonly string[]): ReactNode =>
     createElement(
       LensRunsProvider,
-      { workspace: fake.workspace, createWorker: worker.create, modelsMissing, billing: null, waitMs: 1_000 },
-      ...shown.map((f) => createElement(Page, { key: f, folderId: f })),
-      createElement(LensRunPill),
+      {
+        workspace: fake.workspace,
+        createWorker: worker.create,
+        modelsMissing,
+        billing: null,
+        waitMs: 1_000,
+        children: [
+          ...shown.map((f) => createElement(Page, { key: f, folderId: f })),
+          createElement(LensRunPill, { key: "pill" }),
+        ],
+      },
     );
   const view = render(tree(folders));
   const show = (shown: readonly string[]) => view.rerender(tree(shown));
