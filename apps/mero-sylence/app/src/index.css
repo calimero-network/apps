@@ -1390,6 +1390,7 @@ dialog.dialog[open] {
   color: var(--text);
   text-align: left;
   font-weight: 400;
+  line-height: 1.4;
   white-space: normal;
 }
 .meeting-row:hover:not(:disabled) {
@@ -1404,6 +1405,7 @@ dialog.dialog[open] {
 .meeting-title {
   font-weight: 500;
   font-size: 14px;
+  line-height: 1.45;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

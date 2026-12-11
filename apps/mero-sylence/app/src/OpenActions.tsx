@@ -400,7 +400,8 @@ function ByPerson({
             {p.items.map(({ action: a, meeting }) => (
               <OpenRow key={a.id} action={a} people={peopleOf(a.meetingId)} onPicker={() => need(a.meetingId)} {...handlers}>
                 <button type="button" className="oa-call" onClick={() => handlers.onOpen(a.meetingId)} title="Open the call">
-                  <Icon name="mic" size={12} /> {meeting?.title || "Meeting"}
+                  <Icon name="mic" size={12} />
+                  <span className="oa-call-name">{meeting?.title || "Meeting"}</span>
                 </button>
               </OpenRow>
             ))}
