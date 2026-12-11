@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   browserPasskey,
+  LoginRequired,
   type CalimeroClient,
   type PasskeyProvider,
   type SignUpPolicy,
@@ -44,6 +45,12 @@ import { describeInviteRefused, type InviteRefused } from "./inviteRefused";
 
 /** How long a sign-up pressed before the policy lands waits for the read. */
 export const POLICY_READ_TIMEOUT_MS = 3000;
+
+/**
+ * How long a restored session waits, still `connecting`, for the node to
+ * confirm it (`GET /auth/me`) before the page shows it signed in anyway.
+ */
+export const RESTORE_CHECK_TIMEOUT_MS = 5000;
 
 export { accountHintKey, knownPasskeysKey, type JoinedAtSignUp } from "./ceremony";
 export { describeInviteRefused, type InviteRefused } from "./inviteRefused";
@@ -284,11 +291,33 @@ export function usePasskeySession(app: string, deps: SessionDeps, options: Passk
         if (!live) return;
         setStore(sessions);
         setKnownAccount(knownAccountHere(target, hintStorage));
-        if (sessions.restore(client) && client.session) {
-          setSession({ status: "signed-in", client, target, accountId: client.session.accountId });
-        } else {
+        if (!sessions.restore(client) || !client.session) {
           setSession({ status: "signed-out", client, target });
+          return;
         }
+        // A stored session the cluster no longer knows (recreated, revoked)
+        // signs out here, not at the app's first call: one cheap read through
+        // the client, which swaps the refresh token if it has to. Only a
+        // refusal signs out; a node that is down or slow keeps the session.
+        const accountId = client.session.accountId;
+        const signedIn = () => setSession({ status: "signed-in", client, target, accountId });
+        const timer = setTimeout(() => live && signedIn(), RESTORE_CHECK_TIMEOUT_MS);
+        try {
+          await client.auth.me();
+          sessions.sync(client);
+        } catch (e) {
+          if (e instanceof LoginRequired) {
+            clearTimeout(timer);
+            sessions.clear();
+            // The old client still holds the dead session: start clean.
+            const fresh = await deps.makeClient(target);
+            if (live) setSession({ status: "signed-out", client: fresh, target });
+            return;
+          }
+        } finally {
+          clearTimeout(timer);
+        }
+        if (live) signedIn();
       } catch (e) {
         if (live) setSession({ status: "unconfigured", message: describeError(e) });
       }
