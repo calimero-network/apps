@@ -1,5 +1,5 @@
 //! Cloud AI calls through the workspace's Billing member, on core's real wasmtime engine
-//! (`TestApp`), with the stand-in in `common` keeping Billing's contract: one call held per
+//! (`TestApp`), with the stand-in in `common` answering as Billing does: one call held per
 //! meeting whatever its requests, spent on the first answer saved, given back on a fatal
 //! failure before any, free again for a meeting charged before, the trial once billing is
 //! set up, nothing charged while it is not, and the page's billing calls passed on.
@@ -653,4 +653,50 @@ fn only_the_apps_own_actions_and_cloud_ai_settle_a_call() {
     let other = t.deliver("other-app", "dropHeldCall", json!({ "meetingId": id }));
     assert_eq!(refusal(other).0, "Forbidden");
     assert!(bill.held(&key(&id)));
+}
+
+#[test]
+fn an_answer_saved_after_the_call_was_given_back_is_charged() {
+    let (mut t, ai, bill) = billed(1);
+    let id = call(
+        &mut t,
+        "bob",
+        "startMeeting",
+        json!({ "title": "Upload", "platform": "upload", "url": "", "model": "Cloud AI", "language": "en" }),
+    )
+    .as_str()
+    .unwrap()
+    .to_owned();
+    let piece = |t: &mut TestApp, index: u32| {
+        call(
+            t,
+            "bob",
+            "transcribePiece",
+            json!({ "meetingId": id, "index": index, "startMs": index * 30_000, "mime": "audio/ogg",
+                    "audio": PIECE, "language": "en" }),
+        );
+    };
+    // The first piece is out with Cloud AI; the second is refused for good.
+    piece(&mut t, 0);
+    sent(t.run_started_actions());
+    ai.refuse("NoAccess", json!({}));
+    piece(&mut t, 1);
+    let _ = t.run_started_actions();
+    assert_eq!(bill.calls("release").len(), 1);
+    assert_eq!(bill.balance("calls"), 1);
+
+    // The first piece's answer is saved after all: the meeting is charged, not free.
+    let transcript =
+        json!({ "text": "", "segments": [{ "start": 0.0, "end": 2.0, "text": "Hello there" }],
+                             "duration": 30.0 })
+        .to_string();
+    sent(ai.land(&mut t, |_| Ok(transcript.clone())));
+    assert!(bill.charged(&key(&id)));
+    assert_eq!(bill.balance("calls"), 0);
+
+    // Its later Cloud AI work asks the member, which answers it charged.
+    ai.accept();
+    piece(&mut t, 2);
+    assert_eq!(bill.calls("hold").len(), 3);
+    assert_eq!(bill.balance("calls"), 0);
 }

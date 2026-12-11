@@ -510,7 +510,7 @@ struct Ledger {
     next: u32,
 }
 
-/// A stand-in for the workspace's Billing member that keeps its contract
+/// A stand-in for the workspace's Billing member that answers as it does
 /// (`com.calimero.billing` 0.1.0, the ABI vendored in `calimero/abi/billing.json`):
 /// `hold` takes nothing for a key held (`already`, still held) or charged before
 /// (`already`), lets everything through while the catalog is empty (`configured: false`),

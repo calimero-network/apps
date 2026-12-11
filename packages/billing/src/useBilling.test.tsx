@@ -1,7 +1,7 @@
 import { StrictMode } from "react";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanReturn, readReturn, resetConfirmationsForTests, returnUrlFor, useBilling, type UseBillingOptions } from "./useBilling";
+import { cleanReturn, isPaymentPageUrl, readReturn, resetConfirmationsForTests, returnUrlFor, useBilling, type UseBillingOptions } from "./useBilling";
 import { account, fakeApi, pack } from "./testing";
 
 afterEach(resetConfirmationsForTests);
@@ -89,6 +89,21 @@ describe("useBilling", () => {
     expect(navigate).not.toHaveBeenCalled();
     expect(result.current.actionError?.code).toBe("Stripe");
     expect(result.current.busy).toBeNull();
+  });
+
+  it("opens only a web page: a checkout answered with any other address is not followed", async () => {
+    const api = fakeApi({ catalog: [pack("price_10", 10, 1400)] });
+    api.api.checkout = async () => ({ url: "javascript:alert(1)", sessionId: "cs_x" });
+    const { result, navigate } = setup(PAGE, api);
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    await act(() => result.current.buy("price_10"));
+    expect(navigate).not.toHaveBeenCalled();
+    expect(result.current.actionError?.code).toBe("Failed");
+    expect(isPaymentPageUrl("https://checkout.stripe.com/c/pay/cs_1")).toBe(true);
+    expect(isPaymentPageUrl("http://localhost:5173/?billing_session=cs_1")).toBe(true);
+    for (const bad of ["http://checkout.example/", "data:text/html,x", "//evil.example", "not a url"]) {
+      expect(isPaymentPageUrl(bad)).toBe(false);
+    }
   });
 
   it("confirms a paid checkout once on return and cleans the URL", async () => {

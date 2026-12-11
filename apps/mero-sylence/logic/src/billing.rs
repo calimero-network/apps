@@ -10,9 +10,9 @@
 //!   ([`CALLS`]). Before the first Cloud AI request for a meeting the call is held under
 //!   the meeting's key ([`meeting_key`]); every later request for that meeting (each
 //!   person, the summary, each transcribed piece, a review) names the same key, so the
-//!   meeting costs one call. The first answer saved spends it; a fatal failure before any
-//!   answer gives it back; a hold nobody settles is given back by the member after
-//!   [`HOLD_SECS`]. A meeting already charged is analysed again for free (`already`).
+//!   meeting costs one call. The first answer saved spends it (or charges it anew if it was
+//!   given back meanwhile); a fatal failure before any answer gives it back; a hold nobody
+//!   settles is given back by the member after [`HOLD_SECS`]. A meeting already charged is analysed again for free (`already`).
 //! - **Any other premium feature** calls [`require_entitlement`] (a plan) or
 //!   [`hold_units`] (a metered balance) in one line.
 //! - **Billing off:** until the developer has connected Stripe and offers a product
@@ -129,10 +129,18 @@ pub async fn require_entitlement(name: &str) -> app::Result<()> {
     member.require(name).await.map_err(refusal)
 }
 
-/// Spends what `key` holds: the work it was held for is done. Best effort: a hold not
-/// spent is given back after [`HOLD_SECS`], which only makes the work free.
-pub async fn spend(key: &str) {
-    if let Some(member) = member() {
+/// Charges `key` for work whose answer was saved: spends what it holds, or, when nothing is
+/// held any more (given back after another request's fatal failure, or expired), holds a
+/// unit anew and spends it. A key charged before, or billing off, takes nothing. Best
+/// effort: a refusal (no calls left by then) leaves that answer free.
+pub async fn charge(key: &str) {
+    let Some(member) = member() else {
+        return;
+    };
+    if member.spend(key).await.unwrap_or(true) {
+        return;
+    }
+    if let Ok(Held::Taken | Held::Already) = try_hold(CALLS, key, 1).await {
         let _ = member.spend(key).await;
     }
 }

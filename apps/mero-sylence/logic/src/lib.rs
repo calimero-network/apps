@@ -3522,7 +3522,7 @@ impl Sylence {
             Ok(())
                 if !request.meeting_id.is_empty() && (call == CALL_HELD || call == CALL_NONE) =>
             {
-                app::block_on(billing::spend(&billing::meeting_key(&request.meeting_id)));
+                app::block_on(billing::charge(&billing::meeting_key(&request.meeting_id)));
             }
             Ok(()) => {}
             Err(e) => {
@@ -5596,8 +5596,9 @@ impl Sylence {
         // Its answer is saved: the action that read it spends the meeting's call
         // (`aiRead`), and the meeting's later Cloud AI work is free.
         if !request.meeting_id.is_empty() && billing::member().is_some() {
-            let state = self.call_state(&request.meeting_id)?;
-            if state == CALL_HELD || state == CALL_NONE {
+            // Only a call Sylence holds: one given back meanwhile is charged by `aiRead`
+            // anew, and the member says so to the next hold.
+            if self.call_state(&request.meeting_id)? == CALL_HELD {
                 self.mark(&billing::meeting_key(&request.meeting_id), CALL_CHARGED)?;
             }
         }

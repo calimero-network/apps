@@ -38,6 +38,19 @@ export function readReturn(href: string): { sessionId: string | null; returned: 
   return { sessionId: sessionId || null, returned: Boolean(sessionId) || url.searchParams.has(RETURN_PARAM) };
 }
 
+/**
+ * Whether `url` may be opened as a checkout or the customer portal: an `https:` page, or
+ * `http:` on this computer for development (as Billing checks a return URL).
+ */
+export function isPaymentPageUrl(url: string): boolean {
+  try {
+    const u = new URL(url);
+    return u.protocol === "https:" || (u.protocol === "http:" && (u.hostname === "localhost" || u.hostname === "127.0.0.1"));
+  } catch {
+    return false;
+  }
+}
+
 /** `href` without the return's parameters. */
 export function cleanReturn(href: string): string {
   const url = new URL(href);
@@ -191,6 +204,7 @@ export function useBilling(api: BillingApi | null, options: UseBillingOptions = 
       setActionError(null);
       try {
         const { url } = await open();
+        if (!isPaymentPageUrl(url)) throw new Error("not a payment page");
         (opts.current.navigate ?? ((u: string) => window.location.assign(u)))(url);
       } catch (e) {
         setActionError(billingErrorOf(e, unitsRef.current));
