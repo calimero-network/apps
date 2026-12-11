@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { nodeBasename } from "@calimero-apps/node-served";
 import { parseShareParts, type ShareTarget } from "./lib/share";
+import { BILLING_ENABLED } from "./lib/billing";
 
 /** The router base: `/{version}/` when a node serves the app, else `/`. */
 export const BASE = nodeBasename(new URL(window.location.href), "/");
@@ -13,6 +14,8 @@ export type Route =
   | { page: "install" }
   | { page: "people" }
   | { page: "profile" }
+  /** `#/billing`: the workspace's Cloud AI calls and plan (behind `VITE_SYLENCE_BILLING`). */
+  | { page: "billing" }
   | { page: "home" }
   | { page: "doc"; doc: Doc }
   /** An address that names no page: the 404 page. */
@@ -58,8 +61,9 @@ export function parseRoute(hash: string): Route {
   if (parts[0] === "collections") return { page: "folders" };
   if (parts[0] === "install") return { page: "install" };
   if (parts[0] === "people") return { page: "people" };
-  // `#/plan` (`#/credits` before): the Profile page, at Plan (a "Buy calls" link).
-  if (parts[0] === "profile" || parts[0] === "plan" || parts[0] === "credits") return { page: "profile" };
+  if (parts[0] === "profile") return { page: "profile" };
+  // `#/plan` and `#/credits` were the Profile page's Plan before the Billing page.
+  if (parts[0] === "billing" || parts[0] === "plan" || parts[0] === "credits") return BILLING_ENABLED ? { page: "billing" } : { page: "profile" };
   if (parts[0] === "home") return { page: "home" };
   if (isDoc(parts[0])) return { page: "doc", doc: parts[0] };
   if (parts[0] === "cloud-ai") return { page: "doc", doc: "pricing" };
@@ -82,6 +86,7 @@ export function routeHash(route: Route): string {
   if (route.page === "install") return "#/install";
   if (route.page === "people") return "#/people";
   if (route.page === "profile") return "#/profile";
+  if (route.page === "billing") return "#/billing";
   if (route.page === "home") return "#/home";
   if (route.page === "doc") return `#/${route.doc}`;
   if (route.page === "notfound") return "#/not-found";

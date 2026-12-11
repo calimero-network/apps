@@ -3,7 +3,7 @@ import { AiError, NO_ANSWER_CODE, aiErrorOf, aiFailureNotice, codeOfError } from
 
 describe("aiFailureNotice", () => {
   it("picks the callout by the failure's code", () => {
-    expect(aiFailureNotice("out_of_requests")).toMatchObject({ title: "Out of Cloud AI calls", buyCredits: true });
+    expect(aiFailureNotice("no_credits")).toMatchObject({ title: "Out of Cloud AI calls", buyCredits: true });
     expect(aiFailureNotice(NO_ANSWER_CODE)).toMatchObject({ title: "No answer from Cloud AI yet" });
     expect(aiFailureNotice("not_approved")?.title).toBe("Use the local model for now");
     expect(aiFailureNotice("awaiting_approval")?.title).toBe("Use the local model for now");

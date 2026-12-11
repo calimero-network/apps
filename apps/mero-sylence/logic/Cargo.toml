@@ -66,6 +66,12 @@ frontend-connect = ["https://huggingface.co", "https://*.huggingface.co", "https
 # calimero.lock and vendors its ABI under calimero/abi/; `meroctl app pack` checks both.
 [package.metadata.calimero.uses]
 inference = { package = "com.calimero.private-inference", range = ">=0.1.11, <0.2", mode = "create" }
+# Billing: Calimero's generic Billing product, created with each workspace. Sylence is its
+# admin (`env::unit_of`): it holds, spends and releases the workspace's Cloud AI calls
+# (`hold`, `spend`, `release`), grants the free trial (`grant`), and passes the page's
+# billing calls on (`checkout`, `confirm`, `portal`, `refresh`), all as itself. Billing
+# sends its own requests to the developer's Stripe; Sylence declares no host for it.
+billing = { package = "com.calimero.billing", range = ">=0.1.0, <0.2", mode = "create" }
 
 # Standalone: excluded from the root workspace (root Cargo.toml), its own Cargo.lock.
 [workspace]

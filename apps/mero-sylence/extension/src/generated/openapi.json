@@ -22,6 +22,40 @@
                     "details": {
                       "properties": {
                         "code": {
+                          "const": "Billing"
+                        },
+                        "fields": {
+                          "$ref": "#/components/schemas/BillingError"
+                        },
+                        "index": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "fields"
+                      ],
+                      "type": "object"
+                    },
+                    "error": {
+                      "const": "APP_ERROR"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message",
+                    "details"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "details": {
+                      "properties": {
+                        "code": {
                           "const": "CloudAi"
                         },
                         "fields": {
@@ -312,6 +346,47 @@
       }
     },
     "schemas": {
+      "Account": {
+        "properties": {
+          "balances": {
+            "additionalProperties": {
+              "description": "A i64_number as a JSON number, as plain serde writes it; JavaScript loses precision past 2^53.",
+              "maximum": 9223372036854775807,
+              "minimum": -9223372036854775808,
+              "type": "integer",
+              "x-calimero-type": "i64_number"
+            },
+            "type": "object"
+          },
+          "configured": {
+            "type": "boolean"
+          },
+          "entitlements": {
+            "items": {
+              "$ref": "#/components/schemas/Entitlement"
+            },
+            "type": "array"
+          },
+          "hasCustomer": {
+            "type": "boolean"
+          },
+          "openSessions": {
+            "maximum": 4294967295,
+            "minimum": 0,
+            "type": "integer",
+            "x-calimero-type": "u32"
+          }
+        },
+        "required": [
+          "balances",
+          "entitlements",
+          "hasCustomer",
+          "openSessions",
+          "configured"
+        ],
+        "type": "object",
+        "x-calimero-abi-type": "Account"
+      },
       "ActionChangedEvent": {
         "properties": {
           "id": {
@@ -1086,6 +1161,433 @@
         ],
         "type": "object"
       },
+      "BillingCatalogArgs": {
+        "description": "The arguments of `billingCatalog`, by name.",
+        "properties": {},
+        "required": [],
+        "type": "object"
+      },
+      "BillingCatalogRequest": {
+        "properties": {
+          "args": {
+            "$ref": "#/components/schemas/BillingCatalogArgs"
+          },
+          "consistency": {
+            "default": "strong",
+            "description": "`strong` reads the leader's latest state; `stale` any replica at least as new as `minIndex`.",
+            "enum": [
+              "strong",
+              "stale"
+            ],
+            "type": "string"
+          },
+          "minIndex": {
+            "default": 0,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "BillingCatalogResponse": {
+        "properties": {
+          "index": {
+            "description": "The log index the answer reflects.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/Receipt"
+          },
+          "result": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogProduct"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "index",
+          "result",
+          "receipt"
+        ],
+        "type": "object"
+      },
+      "BillingCheckoutArgs": {
+        "description": "The arguments of `billingCheckout`, by name.",
+        "properties": {
+          "priceId": {
+            "type": "string"
+          },
+          "returnUrl": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "priceId",
+          "returnUrl"
+        ],
+        "type": "object"
+      },
+      "BillingCheckoutRequest": {
+        "properties": {
+          "args": {
+            "$ref": "#/components/schemas/BillingCheckoutArgs"
+          },
+          "idempotencyKey": {
+            "description": "A retry with the same key is answered once, from the first run.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "args"
+        ],
+        "type": "object"
+      },
+      "BillingCheckoutResponse": {
+        "properties": {
+          "events": {
+            "description": "The events the call emitted that the caller is in the audience of.",
+            "items": {
+              "$ref": "#/components/schemas/CallEvent"
+            },
+            "type": "array"
+          },
+          "index": {
+            "description": "The log index the answer reflects.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/Receipt"
+          },
+          "result": {
+            "$ref": "#/components/schemas/CheckoutResult"
+          }
+        },
+        "required": [
+          "index",
+          "result",
+          "events",
+          "receipt"
+        ],
+        "type": "object"
+      },
+      "BillingConfirmArgs": {
+        "description": "The arguments of `billingConfirm`, by name.",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sessionId"
+        ],
+        "type": "object"
+      },
+      "BillingConfirmRequest": {
+        "properties": {
+          "args": {
+            "$ref": "#/components/schemas/BillingConfirmArgs"
+          },
+          "idempotencyKey": {
+            "description": "A retry with the same key is answered once, from the first run.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "args"
+        ],
+        "type": "object"
+      },
+      "BillingConfirmResponse": {
+        "properties": {
+          "events": {
+            "description": "The events the call emitted that the caller is in the audience of.",
+            "items": {
+              "$ref": "#/components/schemas/CallEvent"
+            },
+            "type": "array"
+          },
+          "index": {
+            "description": "The log index the answer reflects.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/Receipt"
+          },
+          "result": {
+            "$ref": "#/components/schemas/ConfirmResult"
+          }
+        },
+        "required": [
+          "index",
+          "result",
+          "events",
+          "receipt"
+        ],
+        "type": "object"
+      },
+      "BillingError": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "type": "object"
+      },
+      "BillingPortalArgs": {
+        "description": "The arguments of `billingPortal`, by name.",
+        "properties": {
+          "returnUrl": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "returnUrl"
+        ],
+        "type": "object"
+      },
+      "BillingPortalRequest": {
+        "properties": {
+          "args": {
+            "$ref": "#/components/schemas/BillingPortalArgs"
+          },
+          "idempotencyKey": {
+            "description": "A retry with the same key is answered once, from the first run.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "args"
+        ],
+        "type": "object"
+      },
+      "BillingPortalResponse": {
+        "properties": {
+          "events": {
+            "description": "The events the call emitted that the caller is in the audience of.",
+            "items": {
+              "$ref": "#/components/schemas/CallEvent"
+            },
+            "type": "array"
+          },
+          "index": {
+            "description": "The log index the answer reflects.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/Receipt"
+          },
+          "result": {
+            "$ref": "#/components/schemas/PortalResult"
+          }
+        },
+        "required": [
+          "index",
+          "result",
+          "events",
+          "receipt"
+        ],
+        "type": "object"
+      },
+      "BillingRefreshArgs": {
+        "description": "The arguments of `billingRefresh`, by name.",
+        "properties": {},
+        "required": [],
+        "type": "object"
+      },
+      "BillingRefreshCatalogArgs": {
+        "description": "The arguments of `billingRefreshCatalog`, by name.",
+        "properties": {},
+        "required": [],
+        "type": "object"
+      },
+      "BillingRefreshCatalogRequest": {
+        "properties": {
+          "args": {
+            "$ref": "#/components/schemas/BillingRefreshCatalogArgs"
+          },
+          "idempotencyKey": {
+            "description": "A retry with the same key is answered once, from the first run.",
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "BillingRefreshCatalogResponse": {
+        "properties": {
+          "events": {
+            "description": "The events the call emitted that the caller is in the audience of.",
+            "items": {
+              "$ref": "#/components/schemas/CallEvent"
+            },
+            "type": "array"
+          },
+          "index": {
+            "description": "The log index the answer reflects.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/Receipt"
+          },
+          "result": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogProduct"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "index",
+          "result",
+          "events",
+          "receipt"
+        ],
+        "type": "object"
+      },
+      "BillingRefreshRequest": {
+        "properties": {
+          "args": {
+            "$ref": "#/components/schemas/BillingRefreshArgs"
+          },
+          "idempotencyKey": {
+            "description": "A retry with the same key is answered once, from the first run.",
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "BillingRefreshResponse": {
+        "properties": {
+          "events": {
+            "description": "The events the call emitted that the caller is in the audience of.",
+            "items": {
+              "$ref": "#/components/schemas/CallEvent"
+            },
+            "type": "array"
+          },
+          "index": {
+            "description": "The log index the answer reflects.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/Receipt"
+          },
+          "result": {
+            "$ref": "#/components/schemas/RefreshResult"
+          }
+        },
+        "required": [
+          "index",
+          "result",
+          "events",
+          "receipt"
+        ],
+        "type": "object"
+      },
+      "BillingStatus": {
+        "properties": {
+          "account": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Account"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "canBuy": {
+            "type": "boolean"
+          },
+          "linked": {
+            "type": "boolean"
+          },
+          "owner": {
+            "type": "boolean"
+          },
+          "trialCalls": {
+            "maximum": 4294967295,
+            "minimum": 0,
+            "type": "integer",
+            "x-calimero-type": "u32"
+          }
+        },
+        "required": [
+          "linked",
+          "account",
+          "trialCalls",
+          "canBuy",
+          "owner"
+        ],
+        "type": "object",
+        "x-calimero-abi-type": "BillingStatus"
+      },
+      "BillingStatusArgs": {
+        "description": "The arguments of `billingStatus`, by name.",
+        "properties": {},
+        "required": [],
+        "type": "object"
+      },
+      "BillingStatusRequest": {
+        "properties": {
+          "args": {
+            "$ref": "#/components/schemas/BillingStatusArgs"
+          },
+          "consistency": {
+            "default": "strong",
+            "description": "`strong` reads the leader's latest state; `stale` any replica at least as new as `minIndex`.",
+            "enum": [
+              "strong",
+              "stale"
+            ],
+            "type": "string"
+          },
+          "minIndex": {
+            "default": 0,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "BillingStatusResponse": {
+        "properties": {
+          "index": {
+            "description": "The log index the answer reflects.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/Receipt"
+          },
+          "result": {
+            "$ref": "#/components/schemas/BillingStatus"
+          }
+        },
+        "required": [
+          "index",
+          "result",
+          "receipt"
+        ],
+        "type": "object"
+      },
       "BlobRef": {
         "type": "string",
         "x-calimero-abi-type": "BlobRef"
@@ -1293,6 +1795,118 @@
           }
         ]
       },
+      "CatalogProduct": {
+        "properties": {
+          "balance": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "currency": {
+            "type": "string"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "entitlement": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "interval": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "period": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "priceId": {
+            "type": "string"
+          },
+          "productName": {
+            "type": "string"
+          },
+          "unitAmount": {
+            "anyOf": [
+              {
+                "description": "A i64 as a decimal string (-9223372036854775808..=9223372036854775807).",
+                "pattern": "^(0|-?[1-9][0-9]*)$",
+                "type": "string",
+                "x-calimero-type": "i64"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "units": {
+            "anyOf": [
+              {
+                "maximum": 4294967295,
+                "minimum": 0,
+                "type": "integer",
+                "x-calimero-type": "u32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "priceId",
+          "productName",
+          "currency"
+        ],
+        "type": "object",
+        "x-calimero-abi-type": "CatalogProduct"
+      },
+      "CheckoutResult": {
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "sessionId"
+        ],
+        "type": "object",
+        "x-calimero-abi-type": "CheckoutResult"
+      },
       "ClearShareLinkArgs": {
         "description": "The arguments of `clearShareLink`, by name.",
         "properties": {},
@@ -1344,6 +1958,64 @@
           "index",
           "result",
           "events",
+          "receipt"
+        ],
+        "type": "object"
+      },
+      "CloudAiCallArgs": {
+        "description": "The arguments of `cloudAiCall`, by name.",
+        "properties": {
+          "meetingId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "meetingId"
+        ],
+        "type": "object"
+      },
+      "CloudAiCallRequest": {
+        "properties": {
+          "args": {
+            "$ref": "#/components/schemas/CloudAiCallArgs"
+          },
+          "consistency": {
+            "default": "strong",
+            "description": "`strong` reads the leader's latest state; `stale` any replica at least as new as `minIndex`.",
+            "enum": [
+              "strong",
+              "stale"
+            ],
+            "type": "string"
+          },
+          "minIndex": {
+            "default": 0,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "args"
+        ],
+        "type": "object"
+      },
+      "CloudAiCallResponse": {
+        "properties": {
+          "index": {
+            "description": "The log index the answer reflects.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/Receipt"
+          },
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "index",
+          "result",
           "receipt"
         ],
         "type": "object"
@@ -1445,6 +2117,22 @@
           "details"
         ],
         "type": "object"
+      },
+      "ConfirmResult": {
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/Account"
+          },
+          "applied": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "applied",
+          "account"
+        ],
+        "type": "object",
+        "x-calimero-abi-type": "ConfirmResult"
       },
       "CreateFolderArgs": {
         "description": "The arguments of `createFolder`, by name.",
@@ -1979,6 +2667,35 @@
           "receipt"
         ],
         "type": "object"
+      },
+      "Entitlement": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "until": {
+            "anyOf": [
+              {
+                "description": "A u64 as a decimal string (0..=18446744073709551615).",
+                "pattern": "^(0|[1-9][0-9]*)$",
+                "type": "string",
+                "x-calimero-type": "u64"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "status"
+        ],
+        "type": "object",
+        "x-calimero-abi-type": "Entitlement"
       },
       "EventFrame": {
         "oneOf": [
@@ -3642,6 +4359,18 @@
         "type": "object",
         "x-calimero-abi-type": "PieceView"
       },
+      "PortalResult": {
+        "properties": {
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "type": "object",
+        "x-calimero-abi-type": "PortalResult"
+      },
       "Quote": {
         "properties": {
           "seq": {
@@ -3818,6 +4547,32 @@
           "receipt"
         ],
         "type": "object"
+      },
+      "RefreshResult": {
+        "properties": {
+          "applied": {
+            "type": "boolean"
+          },
+          "checked": {
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "checked",
+          "applied"
+        ],
+        "type": "object",
+        "x-calimero-abi-type": "RefreshResult"
       },
       "RefusedError": {
         "properties": {
@@ -6699,7 +7454,7 @@
           "kind": "call",
           "public": false
         },
-        "x-calimero-publisher-description": "Asks the model `model` on Cloud AI about the meeting: one request per\nperson for their tone, emotions, profile and key points, and one for the\nsummary and action items. Each is an action that hands the request to the\nworkspace's Private Inference; each answer is saved when it lands\n(`InsightsChanged`, `MeetingChanged`, `ActionChanged`). A request too long to\nsend whole is read in chunks first (`aiNotes`), then sent over their notes.\nAnswers how many requests it queued, chunks not counted. A request Private\nInference refuses reaches its starter as `ActionFailed`, one that fails later,\nor a chunk of it that fails, as `AiFailed`. `model` is one of the Cloud AI\nmodels. A meeting too long for one run is read in parts (`aiAnalyzeRest`), each\nin chunks, and the answer counts the requests of the first part only. `replace`\nnames the meeting's action items the new answer replaces: each one nobody edited\nor ticked by then is removed when the answer lands, so a failed request leaves\nthem. The recorder or the instance's owner."
+        "x-calimero-publisher-description": "Asks the model `model` on Cloud AI about the meeting: one request per\nperson for their tone, emotions, profile and key points, and one for the\nsummary and action items. Each is an action that hands the request to the\nworkspace's Private Inference; each answer is saved when it lands\n(`InsightsChanged`, `MeetingChanged`, `ActionChanged`). A request too long to\nsend whole is read in chunks first (`aiNotes`), then sent over their notes.\nAnswers how many requests it queued, chunks not counted. A request Private\nInference refuses reaches its starter as `ActionFailed`, one that fails later,\nor a chunk of it that fails, as `AiFailed`. `model` is one of the Cloud AI\nmodels. A meeting too long for one run is read in parts (`aiAnalyzeRest`), each\nin chunks, and the answer counts the requests of the first part only. `replace`\nnames the meeting's action items the new answer replaces: each one nobody edited\nor ticked by then is removed when the answer lands, so a failed request leaves\nthem. The meeting's Cloud AI call is held first ([`billing`]): a workspace out of\ncalls is refused `CloudAi` `no_credits`, and a meeting charged before is free. The\nrecorder or the instance's owner."
       }
     },
     "/apps/{app}/methods/appendSegments": {
@@ -7004,6 +7759,475 @@
         "x-calimero-publisher-description": "Keeps one part of the meeting's recording: this call's byte body (at most\n16 MiB), part `index` of at most [`MAX_AUDIO_PARTS`]. Sending an index again\nreplaces it. `attachAudio` then makes the parts the meeting's recording.\nThe recorder only."
       }
     },
+    "/apps/{app}/methods/billingCatalog": {
+      "post": {
+        "description": "A view: runs as `POST /apps/{app}/views` with `method: \"billingCatalog\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
+        "operationId": "billingCatalog",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/app"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BillingCatalogRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillingCatalogResponse"
+                }
+              }
+            },
+            "description": "The method ran."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "422": {
+            "$ref": "#/components/responses/AppError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "view `billingCatalog`",
+        "tags": [
+          "view"
+        ],
+        "x-calimero-method": {
+          "confirm": false,
+          "kind": "view",
+          "public": false
+        },
+        "x-calimero-publisher-description": "What the developer sells: one-time packs first, then plans, each by price. Empty\nwhile billing is not set up. Anyone who reaches the app."
+      }
+    },
+    "/apps/{app}/methods/billingCheckout": {
+      "post": {
+        "description": "A call: runs as `POST /apps/{app}/intents` with `method: \"billingCheckout\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
+        "operationId": "billingCheckout",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/app"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BillingCheckoutRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillingCheckoutResponse"
+                }
+              }
+            },
+            "description": "The method ran."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "422": {
+            "$ref": "#/components/responses/AppError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "call `billingCheckout`",
+        "tags": [
+          "call"
+        ],
+        "x-calimero-method": {
+          "confirm": false,
+          "kind": "call",
+          "public": false
+        },
+        "x-calimero-publisher-description": "Starts a checkout of `priceId`; open `url`. The buyer comes back to `returnUrl` with\n`billing_session=<sessionId>` added, for `billingConfirm`. The workspace's owner and\nits organization's members."
+      }
+    },
+    "/apps/{app}/methods/billingConfirm": {
+      "post": {
+        "description": "A call: runs as `POST /apps/{app}/intents` with `method: \"billingConfirm\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
+        "operationId": "billingConfirm",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/app"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BillingConfirmRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillingConfirmResponse"
+                }
+              }
+            },
+            "description": "The method ran."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "422": {
+            "$ref": "#/components/responses/AppError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "call `billingConfirm`",
+        "tags": [
+          "call"
+        ],
+        "x-calimero-method": {
+          "confirm": false,
+          "kind": "call",
+          "public": false
+        },
+        "x-calimero-publisher-description": "Credits paid checkout `sessionId` to the workspace, once; what it has after. The\nworkspace's owner and its organization's members."
+      }
+    },
+    "/apps/{app}/methods/billingPortal": {
+      "post": {
+        "description": "A call: runs as `POST /apps/{app}/intents` with `method: \"billingPortal\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
+        "operationId": "billingPortal",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/app"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BillingPortalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillingPortalResponse"
+                }
+              }
+            },
+            "description": "The method ran."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "422": {
+            "$ref": "#/components/responses/AppError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "call `billingPortal`",
+        "tags": [
+          "call"
+        ],
+        "x-calimero-method": {
+          "confirm": false,
+          "kind": "call",
+          "public": false
+        },
+        "x-calimero-publisher-description": "The payment service's customer portal for the workspace (invoices, payment method,\ncancelling a plan); open `url`. Refused `NoCustomer` before the first purchase. The\nworkspace's owner and its organization's members."
+      }
+    },
+    "/apps/{app}/methods/billingRefresh": {
+      "post": {
+        "description": "A call: runs as `POST /apps/{app}/intents` with `method: \"billingRefresh\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
+        "operationId": "billingRefresh",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/app"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BillingRefreshRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillingRefreshResponse"
+                }
+              }
+            },
+            "description": "The method ran."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "422": {
+            "$ref": "#/components/responses/AppError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "call `billingRefresh`",
+        "tags": [
+          "call"
+        ],
+        "x-calimero-method": {
+          "confirm": false,
+          "kind": "call",
+          "public": false
+        },
+        "x-calimero-publisher-description": "Asks the payment service about one thing that may have changed (a checkout not\nconfirmed, a plan's next period). The workspace's owner and its organization's members."
+      }
+    },
+    "/apps/{app}/methods/billingRefreshCatalog": {
+      "post": {
+        "description": "A call: runs as `POST /apps/{app}/intents` with `method: \"billingRefreshCatalog\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
+        "operationId": "billingRefreshCatalog",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/app"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BillingRefreshCatalogRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillingRefreshCatalogResponse"
+                }
+              }
+            },
+            "description": "The method ran."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "422": {
+            "$ref": "#/components/responses/AppError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "call `billingRefreshCatalog`",
+        "tags": [
+          "call"
+        ],
+        "x-calimero-method": {
+          "confirm": false,
+          "kind": "call",
+          "public": false
+        },
+        "x-calimero-publisher-description": "Reads what the developer sells again. The workspace's owner and its organization's members."
+      }
+    },
+    "/apps/{app}/methods/billingStatus": {
+      "post": {
+        "description": "A view: runs as `POST /apps/{app}/views` with `method: \"billingStatus\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
+        "operationId": "billingStatus",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/app"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BillingStatusRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillingStatusResponse"
+                }
+              }
+            },
+            "description": "The method ran."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "422": {
+            "$ref": "#/components/responses/AppError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "view `billingStatus`",
+        "tags": [
+          "view"
+        ],
+        "x-calimero-method": {
+          "confirm": false,
+          "kind": "view",
+          "public": false
+        },
+        "x-calimero-publisher-description": "The workspace's billing: its Cloud AI calls and plans, whether billing is set up,\nthe trial still to come, and what the caller may do. Anyone who reaches the app."
+      }
+    },
     "/apps/{app}/methods/clearShareLink": {
       "post": {
         "description": "A call: runs as `POST /apps/{app}/intents` with `method: \"clearShareLink\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
@@ -7069,6 +8293,76 @@
           "public": false
         },
         "x-calimero-publisher-description": "Turns public sharing off and returns the link's key (to revoke at\ncore), or `None` when it was off. Every share stops answering; they\nanswer again if the same link is set back. The instance's owner only."
+      }
+    },
+    "/apps/{app}/methods/cloudAiCall": {
+      "post": {
+        "description": "A view: runs as `POST /apps/{app}/views` with `method: \"cloudAiCall\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
+        "operationId": "cloudAiCall",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/app"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloudAiCallRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudAiCallResponse"
+                }
+              }
+            },
+            "description": "The method ran."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "422": {
+            "$ref": "#/components/responses/AppError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "view `cloudAiCall`",
+        "tags": [
+          "view"
+        ],
+        "x-calimero-method": {
+          "allowApps": [
+            "*"
+          ],
+          "confirm": false,
+          "kind": "view",
+          "public": false
+        },
+        "x-calimero-publisher-description": "What Sylence noted about the meeting's Cloud AI call: `held`, `charged` (running\nCloud AI on it again is free), `free` (billing is off) or `none`. Anyone who\nreaches the app, and the workspace's Private Inference (its answers' `aiRead`)."
       }
     },
     "/apps/{app}/methods/createFolder": {
@@ -8679,7 +9973,7 @@
           "kind": "call",
           "public": false
         },
-        "x-calimero-publisher-description": "Asks the model `model` on Cloud AI which reviewed candidate fits the\nbrief best, and why; the order is the reviews' scores. Saved as the\ncollection's comparison (`LensChanged` with no meeting). Anyone who reaches the app."
+        "x-calimero-publisher-description": "Asks the model `model` on Cloud AI which reviewed candidate fits the\nbrief best, and why; the order is the reviews' scores. Saved as the\ncollection's comparison (`LensChanged` with no meeting). It reads the reviews, each\nof which held its call's Cloud AI call, so it holds none of its own. Anyone who\nreaches the app."
       }
     },
     "/apps/{app}/methods/recordingsLeft": {
@@ -9148,7 +10442,7 @@
           "kind": "call",
           "public": false
         },
-        "x-calimero-publisher-description": "Asks the model `model` on Cloud AI to review one call of the\ncollection: speaker `candidate`, shown as `name`, the questions they\nanswered and the criteria graded against the brief. `attitude` is the\npage's own score (emotion model and talk stats), saved as is. The\nanswer is saved as the call's review (`LensChanged`); a refused request\nreaches its starter as `ActionFailed`, one that fails later as\n`AiFailed`. `key` is the page's cache key for the review. Anyone who\nreaches the app."
+        "x-calimero-publisher-description": "Asks the model `model` on Cloud AI to review one call of the\ncollection: speaker `candidate`, shown as `name`, the questions they\nanswered and the criteria graded against the brief. `attitude` is the\npage's own score (emotion model and talk stats), saved as is. The\nanswer is saved as the call's review (`LensChanged`); a refused request\nreaches its starter as `ActionFailed`, one that fails later as\n`AiFailed`. `key` is the page's cache key for the review. The call's one\nCloud AI call is held first ([`billing`]). Anyone who reaches the app."
       }
     },
     "/apps/{app}/methods/saveReport": {
@@ -10366,7 +11660,7 @@
           "kind": "call",
           "public": false
         },
-        "x-calimero-publisher-description": "Sends piece `index` of the meeting's recording to Cloud AI to transcribe:\n`audio` (1 B to 240 KiB, base64url) as `mime` (`audio/ogg`, `audio/webm`,\n`audio/wav`, `audio/mpeg` or `audio/mp4`), starting `startMs` into the\nrecording; `language` is a 2- or 3-letter code, or empty to detect it. An\naction hands it to the workspace's Private Inference; when the transcript\nlands its lines are stored at their place in the recording, numbered from\n`index * 100`, as `speaker` (`you` or `others`; none for `others`) with no\nname (`TranscriptChanged`, then `PieceDone`). Sending an index again sends it again. Answers the action's\nid: a refusal reaches the caller as `ActionFailed`, a failure after as\n`AiFailed`, and `transcribing` shows either. The recorder only."
+        "x-calimero-publisher-description": "Sends piece `index` of the meeting's recording to Cloud AI to transcribe:\n`audio` (1 B to 240 KiB, base64url) as `mime` (`audio/ogg`, `audio/webm`,\n`audio/wav`, `audio/mpeg` or `audio/mp4`), starting `startMs` into the\nrecording; `language` is a 2- or 3-letter code, or empty to detect it. An\naction hands it to the workspace's Private Inference; when the transcript\nlands its lines are stored at their place in the recording, numbered from\n`index * 100`, as `speaker` (`you` or `others`; none for `others`) with no\nname (`TranscriptChanged`, then `PieceDone`). Sending an index again sends it again. Answers the action's\nid: a refusal reaches the caller as `ActionFailed`, a failure after as\n`AiFailed`, and `transcribing` shows either. Every piece names the meeting's one\nCloud AI call ([`billing`]): out of calls, refused `CloudAi` `no_credits`. The\nrecorder only."
       }
     },
     "/apps/{app}/methods/transcribing": {

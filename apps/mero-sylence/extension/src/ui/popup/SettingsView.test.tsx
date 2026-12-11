@@ -194,7 +194,7 @@ describe("settings: transcription", () => {
   });
 
   it("Cloud AI can't be picked with no calls left", async () => {
-    render(<SettingsView auth={AUTH} settings={DEFAULT_SETTINGS} onBack={() => undefined} billing loadPlan={async () => ({ plan: "free" as const, credits: 0, mock: false })} />);
+    render(<SettingsView auth={AUTH} settings={DEFAULT_SETTINGS} onBack={() => undefined} billing loadPlan={async () => ({ plan: "free" as const, credits: 0, configured: true })} />);
     await waitFor(() => expect((radio("Cloud AI") as HTMLButtonElement).disabled).toBe(true));
   });
 });
@@ -203,7 +203,7 @@ describe("settings: plan and Cloud AI calls (billing on)", () => {
   const settings = { ...DEFAULT_SETTINGS, smartNotes: true, notesModel: "auto" as const };
 
   it.skipIf(!CLOUD_AI_READY)("shows Free with no calls, opens the web app to buy, and Cloud AI cannot be picked", async () => {
-    const loadPlan = vi.fn(async () => ({ plan: "free" as const, credits: 0, mock: false }));
+    const loadPlan = vi.fn(async () => ({ plan: "free" as const, credits: 0, configured: true }));
     render(<SettingsView auth={AUTH} settings={settings} onBack={() => undefined} billing loadPlan={loadPlan} />);
     await waitFor(() => expect(screen.getByTestId("plan-name").textContent).toBe("Free"));
     expect(screen.getByTestId("plan-balance").textContent).toContain("free and unlimited");
@@ -216,16 +216,25 @@ describe("settings: plan and Cloud AI calls (billing on)", () => {
   });
 
   it.skipIf(!CLOUD_AI_READY)("shows Cloud AI and the calls left; Cloud AI can be picked", async () => {
-    render(<SettingsView auth={AUTH} settings={settings} onBack={() => undefined} billing loadPlan={async () => ({ plan: "cloud", credits: 1234, mock: false })} />);
+    render(<SettingsView auth={AUTH} settings={settings} onBack={() => undefined} billing loadPlan={async () => ({ plan: "cloud" as const, credits: 1234, configured: true })} />);
     await waitFor(() => expect(screen.getByTestId("plan-name").textContent).toBe("Cloud AI"));
-    expect(screen.getByTestId("plan-balance").textContent).toBe("1,234 Cloud AI calls left");
+    expect(screen.getByTestId("plan-balance").textContent).toBe("1,234 Cloud AI calls left in this workspace");
+    fireEvent.click(within(screen.getByTestId("notes-card")).getByRole("button", { name: /^Model/ }));
+    expect((within(screen.getByTestId("notes-card")).getByRole("radio", { name: "Cloud AI" }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.queryByTestId("notes-no-credits")).toBeNull();
+  });
+
+  it.skipIf(!CLOUD_AI_READY)("billing not set up yet: nothing to buy and Cloud AI stays open", async () => {
+    render(<SettingsView auth={AUTH} settings={settings} onBack={() => undefined} billing loadPlan={async () => ({ plan: "free" as const, credits: 0, configured: false })} />);
+    await waitFor(() => expect(screen.getByTestId("plan-name").textContent).toBe("Free"));
+    expect(screen.queryByRole("button", { name: /Buy calls/ })).toBeNull();
     fireEvent.click(within(screen.getByTestId("notes-card")).getByRole("button", { name: /^Model/ }));
     expect((within(screen.getByTestId("notes-card")).getByRole("radio", { name: "Cloud AI" }) as HTMLButtonElement).disabled).toBe(false);
     expect(screen.queryByTestId("notes-no-credits")).toBeNull();
   });
 
   it.skipIf(CLOUD_AI_READY)("Cloud AI is coming soon: Free, Cloud AI marked coming soon, nothing to buy and no plan read", () => {
-    const loadPlan = vi.fn(async () => ({ plan: "free" as const, credits: 0, mock: false }));
+    const loadPlan = vi.fn(async () => ({ plan: "free" as const, credits: 0, configured: true }));
     render(<SettingsView auth={AUTH} settings={settings} onBack={() => undefined} billing loadPlan={loadPlan} />);
     expect(screen.getByTestId("plan-name").textContent).toBe("Free");
     expect(screen.getByTestId("plan-cloud-soon").textContent).toContain("Coming soon");

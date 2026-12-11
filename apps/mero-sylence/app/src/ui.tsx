@@ -165,6 +165,18 @@ const paths: Record<string, ReactNode> = {
       <path d="M8 6.2v3M8 11.6h0" />
     </>
   ),
+  lock: (
+    <>
+      <rect x="3" y="7" width="10" height="7" rx="1.5" />
+      <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" />
+    </>
+  ),
+  card: (
+    <>
+      <rect x="1.75" y="3.5" width="12.5" height="9" rx="1.5" />
+      <path d="M1.75 6.5h12.5M4.5 10h2" />
+    </>
+  ),
 };
 
 /** mero-icons' Refresh at 14px, stroked like {@link Icon} (4.8 of its 48-unit box is 1.6 of 16). */

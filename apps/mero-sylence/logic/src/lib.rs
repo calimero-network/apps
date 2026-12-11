@@ -68,9 +68,11 @@ use serde::{Deserialize, Serialize};
 
 // The typed client of the workspace's Private Inference (`uses.inference` in Cargo.toml).
 app::uses!();
+use uses::billing as bill;
 use uses::inference as pi;
 
 mod ai;
+mod billing;
 mod lens;
 
 /// Rows one storage read returns.
@@ -168,8 +170,9 @@ const TRANSCRIBE_ACTION: &str = "aiTranscribe";
 const NOTES_ACTION: &str = "aiNotes";
 /// Cloud AI failure codes after which every later request fails the same way until someone
 /// changes the setup: a client stops sending on the first. Any other code is worth a retry.
-const FATAL_AI_CODES: [&str; 17] = [
+const FATAL_AI_CODES: [&str; 18] = [
     "not_linked",
+    NO_CREDITS,
     "no_access",
     "over_monthly_limit",
     "request_over_limit",
@@ -187,6 +190,16 @@ const FATAL_AI_CODES: [&str; 17] = [
     "outbound_off",
     "busy",
 ];
+/// The code of a Cloud AI request refused because the workspace has no calls left
+/// ([`billing`]): fatal until someone buys more.
+const NO_CREDITS: &str = "no_credits";
+/// What Sylence noted about a meeting's Cloud AI call ([`CallMark`]).
+const CALL_HELD: &str = "held";
+const CALL_CHARGED: &str = "charged";
+const CALL_FREE: &str = "free";
+const CALL_NONE: &str = "none";
+/// The mark of the trial once Sylence asked the Billing member for it.
+const TRIAL_MARK: &str = "trial";
 /// The code of a Cloud AI failure that names none (an older Private Inference, a node's own reason).
 const AI_FAILED: &str = "failed";
 /// Speaker names one meeting keeps.
@@ -1197,6 +1210,44 @@ pub struct StartedAi {
     pub by: String,
 }
 
+/// What Sylence noted about a meeting's Cloud AI call: `held` (the Billing member holds
+/// it), `charged` (spent: the meeting's later Cloud AI work is free), `free` (billing is
+/// off), or the trial `granted`, with when.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CallMark {
+    pub state: String,
+    #[serde(with = "calimero_sdk::json::u64_str")]
+    pub at: u64,
+}
+
+/// `cloudAiCall`'s and `dropHeldCall`'s arguments.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MeetingArg<'a> {
+    meeting_id: &'a str,
+}
+
+/// The workspace's billing, as the Billing page shows it (`billingStatus`).
+#[derive(Clone, Debug, Serialize, AbiType)]
+#[serde(rename_all = "camelCase")]
+pub struct BillingStatus {
+    /// Whether the workspace has a Billing member: `false` for one created before Sylence
+    /// used Billing, until it is updated. Nothing is charged without one.
+    pub linked: bool,
+    /// What the workspace has: its balances (Cloud AI calls under `calls`), plans and
+    /// whether billing is set up (`configured`); none without a member.
+    pub account: Option<bill::Account>,
+    /// The free calls the workspace still gets the first time it runs out, once billing is
+    /// set up: `billing::TRIAL_CALLS` until then, 0 after.
+    pub trial_calls: u32,
+    /// Whether the caller may buy and manage billing here: the workspace's owner and its
+    /// organization's members, not guests.
+    pub can_buy: bool,
+    /// Whether the caller owns the workspace.
+    pub owner: bool,
+}
+
 /// The Cloud AI requests an account started in the current window ([`MAX_CLOUD_AI_REQUESTS`]).
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1425,7 +1476,13 @@ fn ask_cloud<J: Serialize>(
     body: Vec<u8>,
     job: &J,
 ) -> app::Result<()> {
-    let request_id = app::block_on(send_request(body))?;
+    let request_id = match app::block_on(send_request(body)) {
+        Ok(id) => id,
+        Err(e) => {
+            release_if_fatal(ctx, meeting_id, &e);
+            return Err(e);
+        }
+    };
     let job = to_json(job)?;
     ctx.call::<(), _>(
         "trackAi",
@@ -1439,6 +1496,27 @@ fn ask_cloud<J: Serialize>(
             chunked,
         },
     )
+}
+
+/// Whether `e` stops every later Cloud AI request the same way.
+fn is_fatal(e: &AppError) -> bool {
+    FATAL_AI_CODES.contains(&ai_code(e).as_str())
+}
+
+/// After a fatal failure of a request for meeting `meeting_id`, gives its Cloud AI call back
+/// when nothing for the meeting was saved yet (Sylence's note still says `held`): the meeting
+/// costs nothing. Best effort: a hold not given back is given back by the Billing member
+/// after 15 minutes. A failure worth a retry keeps the call held for the retry.
+fn release_if_fatal(ctx: &mut ActionCtx, meeting_id: &str, e: &AppError) {
+    if meeting_id.is_empty() || !is_fatal(e) {
+        return;
+    }
+    let held = ctx
+        .call::<bool, _>("dropHeldCall", &MeetingArg { meeting_id })
+        .unwrap_or(false);
+    if held {
+        app::block_on(billing::release(&billing::meeting_key(meeting_id)));
+    }
 }
 
 /// `sent`, or, for a request read in chunks, its refusal told as `AiFailed` (`failAi`): one
@@ -1745,6 +1823,10 @@ pub struct Sylence {
     chunked: UnorderedMap<String, Chunked>,
     /// Whole Cloud AI requests the app started, by action key.
     ai_actions: UnorderedMap<String, StartedAi>,
+    /// What Sylence noted about each meeting's Cloud AI call, by hold key
+    /// (`billing::meeting_key`), and the trial under `trial`: so a meeting's later requests
+    /// do not ask the Billing member again ([`billing`]).
+    billing_marks: UnorderedMap<String, CallMark>,
 }
 
 #[app::error]
@@ -1764,6 +1846,11 @@ pub enum Error {
         fatal: bool,
         message: String,
     },
+    /// The workspace's Billing member refused (`code`: `NoCredits`, `NotEntitled`,
+    /// `NotConfigured`, `Stripe`, `NoCustomer`, `UnknownPrice`, `NotThisInstance`, `TooMany`,
+    /// `Invalid`, `NotAdmin`, `NotLinked`, `NotApproved`, `AwaitingApproval`, `EgressOff` or
+    /// `Failed`); `message` starts with the code.
+    Billing { code: String, message: String },
     /// `transcribePiece` of a piece already `sent`, `done`, or `failed` its every try (`status`),
     /// by action `actionId`: `transcribing` tells how that action went.
     PieceTaken {
@@ -1881,6 +1968,29 @@ fn ai_code_of_reason(reason: &str) -> String {
 /// Whether `account` recorded the meeting or owns the instance.
 fn may_edit(row: &MeetingRow, account: &str) -> bool {
     row.recorder == account || env::app_owner() == account
+}
+
+/// Whether `account` may buy and manage the workspace's billing: its owner and its
+/// organization's members, not guests (as the Billing member itself admits people).
+fn may_buy(account: &str) -> bool {
+    account == env::app_owner() || env::org_role(account).is_some_and(|r| r >= env::OrgRole::Member)
+}
+
+/// The workspace's Billing member, for a caller who may buy.
+fn buyer_member() -> app::Result<bill::Client> {
+    if !may_buy(&me()?) {
+        return Err(forbidden(
+            "only the workspace's owner and its organization's members buy for it",
+        ));
+    }
+    billing::member().ok_or_else(|| {
+        Error::Billing {
+            code: "NotLinked".to_owned(),
+            message: "NotLinked: this workspace has no billing yet; update Sylence to add it"
+                .to_owned(),
+        }
+        .into()
+    })
 }
 
 /// The calling account. API keys act for their account; nobody else writes.
@@ -2934,8 +3044,10 @@ impl Sylence {
     /// in chunks, and the answer counts the requests of the first part only. `replace`
     /// names the meeting's action items the new answer replaces: each one nobody edited
     /// or ticked by then is removed when the answer lands, so a failed request leaves
-    /// them. The recorder or the instance's owner.
-    pub fn analyze_with_ai(
+    /// them. The meeting's Cloud AI call is held first ([`billing`]): a workspace out of
+    /// calls is refused `CloudAi` `no_credits`, and a meeting charged before is free. The
+    /// recorder or the instance's owner.
+    pub async fn analyze_with_ai(
         &mut self,
         meeting_id: String,
         model: String,
@@ -2964,6 +3076,8 @@ impl Sylence {
         if turns.is_empty() {
             return Err(refused("the meeting has no transcript to analyze"));
         }
+        // The meeting's one Cloud AI call, held before anything is sent ([`billing`]).
+        self.hold_call(&meeting_id).await?;
         if let Some(seq) = next {
             let part = AnalyzePart {
                 meeting_id,
@@ -3380,6 +3494,19 @@ impl Sylence {
             },
         )?;
         let client = endpoint()?;
+        // The meeting's Cloud AI call, as Sylence noted it before this answer is saved: the
+        // first answer saved spends a call still held ([`billing`]).
+        let call = if request.meeting_id.is_empty() {
+            CALL_NONE.to_owned()
+        } else {
+            ctx.view::<String, _>(
+                "cloudAiCall",
+                &MeetingArg {
+                    meeting_id: &request.meeting_id,
+                },
+            )
+            .unwrap_or_else(|_| CALL_NONE.to_owned())
+        };
         let outcome = match app::block_on(client.result(&request_id)) {
             Ok(c) if c.status == "pending" => return Ok(()),
             Ok(c) if request.method == TRANSCRIBE_ACTION => {
@@ -3391,15 +3518,24 @@ impl Sylence {
                 format!("Cloud AI has no answer for this request: {e}"),
             )),
         };
-        if let Err(e) = outcome {
-            ctx.call::<(), _>(
-                "failAi",
-                &FailArgs {
-                    request_id: &request_id,
-                    reason: &message_of(&e),
-                    code: &ai_code(&e),
-                },
-            )?;
+        match outcome {
+            Ok(())
+                if !request.meeting_id.is_empty() && (call == CALL_HELD || call == CALL_NONE) =>
+            {
+                app::block_on(billing::spend(&billing::meeting_key(&request.meeting_id)));
+            }
+            Ok(()) => {}
+            Err(e) => {
+                ctx.call::<(), _>(
+                    "failAi",
+                    &FailArgs {
+                        request_id: &request_id,
+                        reason: &message_of(&e),
+                        code: &ai_code(&e),
+                    },
+                )?;
+                release_if_fatal(ctx, &request.meeting_id, &e);
+            }
         }
         // Best effort: an answer not forgotten is deleted a day after it landed.
         let _ = app::block_on(client.forget(&request_id));
@@ -3575,9 +3711,11 @@ impl Sylence {
     /// `index * 100`, as `speaker` (`you` or `others`; none for `others`) with no
     /// name (`TranscriptChanged`, then `PieceDone`). Sending an index again sends it again. Answers the action's
     /// id: a refusal reaches the caller as `ActionFailed`, a failure after as
-    /// `AiFailed`, and `transcribing` shows either. The recorder only.
+    /// `AiFailed`, and `transcribing` shows either. Every piece names the meeting's one
+    /// Cloud AI call ([`billing`]): out of calls, refused `CloudAi` `no_credits`. The
+    /// recorder only.
     #[allow(clippy::too_many_arguments)]
-    pub fn transcribe_piece(
+    pub async fn transcribe_piece(
         &mut self,
         meeting_id: String,
         index: u32,
@@ -3642,6 +3780,8 @@ impl Sylence {
                 .into());
             }
         };
+        // Every piece of a recording names the meeting's one Cloud AI call ([`billing`]).
+        self.hold_call(&meeting_id).await?;
         self.spend_cloud_ai(&by, 1)?;
         let job = PieceJob {
             meeting_id: meeting_id.clone(),
@@ -3700,14 +3840,21 @@ impl Sylence {
         {
             return Err(forbidden("only transcribePiece sends a piece to Cloud AI"));
         }
-        let client = endpoint()?;
         let request = pi::TranscribeRequest {
             audio: pi::Bytes(audio),
             mime: job.mime.clone(),
             language: (!job.language.is_empty()).then(|| job.language.clone()),
             callback: Some(AI_CALLBACK.to_owned()),
         };
-        let request_id = app::block_on(client.transcribe(&request)).map_err(cloud_refusal)?;
+        let sent = endpoint()
+            .and_then(|client| app::block_on(client.transcribe(&request)).map_err(cloud_refusal));
+        let request_id = match sent {
+            Ok(id) => id,
+            Err(e) => {
+                release_if_fatal(ctx, &job.meeting_id, &e);
+                return Err(e);
+            }
+        };
         let tracked = to_json(&job)?;
         ctx.call::<(), _>(
             "trackAi",
@@ -4803,10 +4950,10 @@ impl Sylence {
     /// page's own score (emotion model and talk stats), saved as is. The
     /// answer is saved as the call's review (`LensChanged`); a refused request
     /// reaches its starter as `ActionFailed`, one that fails later as
-    /// `AiFailed`. `key` is the page's cache key for the review. Anyone who
-    /// reaches the app.
+    /// `AiFailed`. `key` is the page's cache key for the review. The call's one
+    /// Cloud AI call is held first ([`billing`]). Anyone who reaches the app.
     #[allow(clippy::too_many_arguments)]
-    pub fn review_with_ai(
+    pub async fn review_with_ai(
         &mut self,
         folder_id: String,
         meeting_id: String,
@@ -4885,6 +5032,8 @@ impl Sylence {
             text,
             lines: refs,
         };
+        // A review reads one call: the meeting's one Cloud AI call ([`billing`]).
+        self.hold_call(&job.meeting_id).await?;
         self.spend_cloud_ai(&me()?, 1)?;
         let (meeting_id, folder_id) = (job.meeting_id.clone(), job.folder_id.clone());
         self.start_ai("aiReview", &job, &meeting_id, &folder_id)
@@ -4923,7 +5072,9 @@ impl Sylence {
 
     /// Asks the model `model` on Cloud AI which reviewed candidate fits the
     /// brief best, and why; the order is the reviews' scores. Saved as the
-    /// collection's comparison (`LensChanged` with no meeting). Anyone who reaches the app.
+    /// collection's comparison (`LensChanged` with no meeting). It reads the reviews, each
+    /// of which held its call's Cloud AI call, so it holds none of its own. Anyone who
+    /// reaches the app.
     pub fn rank_with_ai(
         &mut self,
         folder_id: String,
@@ -4982,6 +5133,126 @@ impl Sylence {
         let request = self.take_ai(&request_id, "aiRank")?;
         self.store_report(request.folder_id, report, request.by)
             .map(|_| ())
+    }
+    // ── Billing ──────────────────────────────────────────────────────────────
+    //
+    // The page's billing calls, passed on to the workspace's Billing member as Sylence:
+    // a session opened on Sylence's frontend reaches Sylence's own instances only, so the
+    // page cannot call the member itself ([`billing`]).
+
+    /// What Sylence noted about the meeting's Cloud AI call: `held`, `charged` (running
+    /// Cloud AI on it again is free), `free` (billing is off) or `none`. Anyone who
+    /// reaches the app, and the workspace's Private Inference (its answers' `aiRead`).
+    #[app::view]
+    #[app::allow(app = "*")]
+    pub fn cloud_ai_call(&self, meeting_id: String) -> app::Result<String> {
+        account_or_endpoint()?;
+        self.call_state(&meeting_id)
+    }
+
+    /// Forgets that the meeting's Cloud AI call is held, after a fatal failure; whether it
+    /// was, so the action gives it back to the Billing member. Only the app's own actions
+    /// reach it.
+    #[app::allow(action)]
+    #[app::allow(app = "*")]
+    pub fn drop_held_call(&mut self, meeting_id: String) -> app::Result<bool> {
+        account_or_endpoint()?;
+        if self.call_state(&meeting_id)? != CALL_HELD {
+            return Ok(false);
+        }
+        let _ = self
+            .billing_marks
+            .remove(&billing::meeting_key(&meeting_id))?;
+        Ok(true)
+    }
+
+    /// The workspace's billing: its Cloud AI calls and plans, whether billing is set up,
+    /// the trial still to come, and what the caller may do. Anyone who reaches the app.
+    #[app::view]
+    pub async fn billing_status(&self) -> app::Result<BillingStatus> {
+        let caller = me()?;
+        let owner = caller == env::app_owner();
+        let can_buy = may_buy(&caller);
+        let Some(member) = billing::member() else {
+            return Ok(BillingStatus {
+                linked: false,
+                account: None,
+                trial_calls: 0,
+                can_buy,
+                owner,
+            });
+        };
+        let account = member.account().await.map_err(billing::refusal)?;
+        let trial_calls =
+            if account.configured && !self.billing_marks.contains(&TRIAL_MARK.to_owned())? {
+                billing::TRIAL_CALLS
+            } else {
+                0
+            };
+        Ok(BillingStatus {
+            linked: true,
+            account: Some(account),
+            trial_calls,
+            can_buy,
+            owner,
+        })
+    }
+
+    /// What the developer sells: one-time packs first, then plans, each by price. Empty
+    /// while billing is not set up. Anyone who reaches the app.
+    #[app::view]
+    pub async fn billing_catalog(&self) -> app::Result<Vec<bill::CatalogProduct>> {
+        let _ = me()?;
+        match billing::member() {
+            Some(member) => member.catalog().await.map_err(billing::refusal),
+            None => Ok(Vec::new()),
+        }
+    }
+
+    /// Starts a checkout of `priceId`; open `url`. The buyer comes back to `returnUrl` with
+    /// `billing_session=<sessionId>` added, for `billingConfirm`. The workspace's owner and
+    /// its organization's members.
+    pub async fn billing_checkout(
+        &mut self,
+        price_id: String,
+        return_url: String,
+    ) -> app::Result<bill::CheckoutResult> {
+        let member = buyer_member()?;
+        member
+            .checkout(&price_id, &return_url)
+            .await
+            .map_err(billing::refusal)
+    }
+
+    /// Credits paid checkout `sessionId` to the workspace, once; what it has after. The
+    /// workspace's owner and its organization's members.
+    pub async fn billing_confirm(
+        &mut self,
+        session_id: String,
+    ) -> app::Result<bill::ConfirmResult> {
+        let member = buyer_member()?;
+        member.confirm(&session_id).await.map_err(billing::refusal)
+    }
+
+    /// The payment service's customer portal for the workspace (invoices, payment method,
+    /// cancelling a plan); open `url`. Refused `NoCustomer` before the first purchase. The
+    /// workspace's owner and its organization's members.
+    pub async fn billing_portal(&mut self, return_url: String) -> app::Result<bill::PortalResult> {
+        let member = buyer_member()?;
+        member.portal(&return_url).await.map_err(billing::refusal)
+    }
+
+    /// Asks the payment service about one thing that may have changed (a checkout not
+    /// confirmed, a plan's next period). The workspace's owner and its organization's members.
+    pub async fn billing_refresh(&mut self) -> app::Result<bill::RefreshResult> {
+        let member = buyer_member()?;
+        member.refresh().await.map_err(billing::refusal)
+    }
+
+    /// Reads what the developer sells again. The workspace's owner and its organization's members.
+    pub async fn billing_refresh_catalog(&mut self) -> app::Result<Vec<bill::CatalogProduct>> {
+        let member = buyer_member()?;
+        member.refresh_catalog().await.map_err(billing::refusal)
     }
 }
 
@@ -5322,7 +5593,82 @@ impl Sylence {
             .filter(|r| r.method == method)
             .ok_or_else(|| not_found("no such Cloud AI request"))?;
         let _ = self.ai_requests.remove(&request_id.to_owned())?;
+        // Its answer is saved: the action that read it spends the meeting's call
+        // (`aiRead`), and the meeting's later Cloud AI work is free.
+        if !request.meeting_id.is_empty() && billing::member().is_some() {
+            let state = self.call_state(&request.meeting_id)?;
+            if state == CALL_HELD || state == CALL_NONE {
+                self.mark(&billing::meeting_key(&request.meeting_id), CALL_CHARGED)?;
+            }
+        }
         Ok(request)
+    }
+
+    /// What Sylence noted about the meeting's Cloud AI call, while the note holds:
+    /// `held`, `charged`, `free` or `none`.
+    fn call_state(&self, meeting_id: &str) -> app::Result<String> {
+        let Some(mark) = self.billing_marks.get(&billing::meeting_key(meeting_id))? else {
+            return Ok(CALL_NONE.to_owned());
+        };
+        let age = env::time_now().saturating_sub(mark.at);
+        let fresh = match mark.state.as_str() {
+            CALL_CHARGED => age < billing::CHARGED_FOR_MS,
+            CALL_HELD | CALL_FREE => age < billing::HELD_FOR_MS,
+            _ => false,
+        };
+        Ok(if fresh {
+            mark.state
+        } else {
+            CALL_NONE.to_owned()
+        })
+    }
+
+    fn mark(&mut self, key: &str, state: &str) -> app::Result<()> {
+        let _ = self.billing_marks.insert(
+            &key.to_owned(),
+            &CallMark {
+                state: state.to_owned(),
+                at: env::time_now(),
+            },
+        )?;
+        Ok(())
+    }
+
+    /// Holds the meeting's Cloud AI call before a request for it is sent ([`billing`]):
+    /// one call per meeting, whatever its requests. A meeting whose call is held or charged
+    /// already, as Sylence noted it, asks the Billing member nothing. Out of calls, a
+    /// workspace that never had its trial gets it first; otherwise refused `no_credits`.
+    async fn hold_call(&mut self, meeting_id: &str) -> app::Result<()> {
+        if self.call_state(meeting_id)? != CALL_NONE {
+            return Ok(());
+        }
+        let key = billing::meeting_key(meeting_id);
+        let held = match billing::try_hold(billing::CALLS, &key, 1).await {
+            Ok(held) => held,
+            Err(bill::Error::NoCredits { .. })
+                if !self.billing_marks.contains(&TRIAL_MARK.to_owned())? =>
+            {
+                // Only a workspace whose billing is set up is refused, so the trial is
+                // granted only then.
+                let _ = billing::grant_trial().await?;
+                self.mark(TRIAL_MARK, "granted")?;
+                match billing::try_hold(billing::CALLS, &key, 1).await {
+                    Ok(held) => held,
+                    Err(bill::Error::NoCredits { .. }) => return Err(billing::no_calls()),
+                    Err(e) => return Err(billing::refusal(e)),
+                }
+            }
+            Err(bill::Error::NoCredits { .. }) => return Err(billing::no_calls()),
+            Err(e) => return Err(billing::refusal(e)),
+        };
+        match held {
+            billing::Held::Taken => self.mark(&key, CALL_HELD),
+            billing::Held::Charged => self.mark(&key, CALL_CHARGED),
+            billing::Held::Free => self.mark(&key, CALL_FREE),
+            // Held by an earlier request Sylence has no fresh note of: the first answer
+            // saved spends it all the same (`aiRead` spends a call it has no note of).
+            billing::Held::Already => Ok(()),
+        }
     }
 
     /// The account that asked for Cloud AI request `request_id`, or chunked request `request_id`.

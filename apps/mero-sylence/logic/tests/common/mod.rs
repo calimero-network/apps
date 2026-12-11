@@ -482,3 +482,237 @@ pub fn stored_values(t: &TestApp) -> Vec<Vec<u8>> {
         })
         .collect()
 }
+
+/// The app id the harness gives the workspace's Billing member.
+pub const BILLING: &str = "billing-app";
+
+/// A price the stand-in's catalog offers: 10 calls, once.
+pub const PACK_PRICE: &str = "price_calls_10";
+
+#[derive(Default)]
+struct Ledger {
+    /// The developer's catalog: billing is set up (`configured`) while it is not empty.
+    catalog: Vec<Value>,
+    balances: std::collections::BTreeMap<String, i64>,
+    /// Held units by key: `(balance, units)`.
+    holds: std::collections::BTreeMap<String, (String, i64)>,
+    charged: std::collections::BTreeSet<String>,
+    grants: std::collections::BTreeSet<String>,
+    entitlements: Vec<Value>,
+    customer: bool,
+    /// Checkout sessions started and not credited, by id, with their price.
+    open: std::collections::BTreeMap<String, String>,
+    credited: std::collections::BTreeSet<String>,
+    /// What the next member call (`checkout`, `confirm`, `portal`, `refresh`) refuses with.
+    refuse: Option<Value>,
+    /// Every call and view, as `(method, args)`.
+    log: Vec<(String, Value)>,
+    next: u32,
+}
+
+/// A stand-in for the workspace's Billing member that keeps its contract
+/// (`com.calimero.billing` 0.1.0, the ABI vendored in `calimero/abi/billing.json`):
+/// `hold` takes nothing for a key held (`already`, still held) or charged before
+/// (`already`), lets everything through while the catalog is empty (`configured: false`),
+/// and refuses `NoCredits` when the balance is short; `spend` and `release` settle a hold
+/// once; `grant` grants a reason once; `require` refuses `NotEntitled`; the views answer
+/// the account and catalog as Billing does.
+#[derive(Clone, Default)]
+pub struct FakeBilling {
+    inner: std::sync::Arc<std::sync::Mutex<Ledger>>,
+}
+
+impl FakeBilling {
+    /// Links `t`'s `billing` to the stand-in, with billing not set up yet.
+    pub fn install(t: &mut TestApp) -> Self {
+        let me = Self::default();
+        t.link("billing", Some(BILLING));
+        let handler = me.clone();
+        t.mock_app(BILLING, move |c: &calimero_sdk::testing::OtherAppCall| {
+            handler.answer(&c.method, &c.args)
+        });
+        me
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Ledger> {
+        self.inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// The developer connected Stripe and offers a pack: billing is set up.
+    pub fn configure(&self) {
+        self.lock().catalog = vec![serde_json::json!({
+            "priceId": PACK_PRICE, "productName": "10 Cloud AI calls", "description": null,
+            "unitAmount": "1400", "currency": "usd", "interval": null, "balance": "calls",
+            "units": 10, "entitlement": null, "period": null })];
+    }
+
+    pub fn set_balance(&self, balance: &str, units: i64) {
+        self.lock().balances.insert(balance.to_owned(), units);
+    }
+
+    pub fn balance(&self, balance: &str) -> i64 {
+        self.lock().balances.get(balance).copied().unwrap_or(0)
+    }
+
+    pub fn entitle(&self, name: &str, status: &str) {
+        self.lock()
+            .entitlements
+            .push(serde_json::json!({ "name": name, "status": status, "until": "1700100000000" }));
+    }
+
+    /// The next member call refuses with `code` and `fields`.
+    pub fn refuse_next(&self, code: &str, fields: Value) {
+        self.lock().refuse = Some(serde_json::json!({ "code": code, "fields": fields }));
+    }
+
+    pub fn held(&self, key: &str) -> bool {
+        self.lock().holds.contains_key(key)
+    }
+
+    pub fn charged(&self, key: &str) -> bool {
+        self.lock().charged.contains(key)
+    }
+
+    /// The calls of `method` so far, by their arguments.
+    pub fn calls(&self, method: &str) -> Vec<Value> {
+        self.lock()
+            .log
+            .iter()
+            .filter(|(m, _)| m == method)
+            .map(|(_, a)| a.clone())
+            .collect()
+    }
+
+    fn account(e: &Ledger) -> Value {
+        serde_json::json!({
+            "balances": e.balances, "entitlements": e.entitlements, "hasCustomer": e.customer,
+            "openSessions": e.open.len(), "configured": !e.catalog.is_empty() })
+    }
+
+    fn answer(&self, method: &str, args: &Value) -> Result<Value, Value> {
+        use serde_json::json;
+        let mut e = self.lock();
+        e.log.push((method.to_owned(), args.clone()));
+        let s = |k: &str| args[k].as_str().unwrap_or_default().to_owned();
+        let configured = !e.catalog.is_empty();
+        if matches!(
+            method,
+            "checkout" | "confirm" | "portal" | "refresh" | "refreshCatalog"
+        ) {
+            if let Some(refusal) = e.refuse.take() {
+                return Err(refusal);
+            }
+        }
+        match method {
+            "account" => Ok(Self::account(&e)),
+            "catalog" | "refreshCatalog" => Ok(json!(e.catalog)),
+            "balance" => Ok(json!(e.balances.get(&s("name")).copied().unwrap_or(0))),
+            "entitled" => Ok(json!(e
+                .entitlements
+                .iter()
+                .any(|x| x["name"] == args["name"]))),
+            "hold" => {
+                let (balance, key) = (s("balance"), s("key"));
+                let units = args["units"].as_i64().unwrap_or(0);
+                if key.is_empty() || key.len() > 128 || units == 0 {
+                    return Err(json!({ "code": "Invalid", "fields": { "reason": "bad hold" } }));
+                }
+                if e.holds.contains_key(&key) {
+                    return Ok(json!({ "held": true, "already": true }));
+                }
+                if e.charged.contains(&key) {
+                    return Ok(json!({ "held": false, "already": true }));
+                }
+                if !configured {
+                    return Ok(json!({ "held": false, "already": false }));
+                }
+                let available = e.balances.get(&balance).copied().unwrap_or(0);
+                if available < units {
+                    return Err(json!({ "code": "NoCredits", "fields": {
+                        "balance": balance, "available": available.to_string(), "needed": units.to_string() } }));
+                }
+                e.balances.insert(balance.clone(), available - units);
+                e.holds.insert(key, (balance, units));
+                Ok(json!({ "held": true, "already": false }))
+            }
+            "spend" => {
+                let key = s("key");
+                Ok(json!(match e.holds.remove(&key) {
+                    Some(_) => {
+                        e.charged.insert(key);
+                        true
+                    }
+                    None => false,
+                }))
+            }
+            "release" => {
+                let key = s("key");
+                Ok(json!(match e.holds.remove(&key) {
+                    Some((balance, units)) => {
+                        *e.balances.entry(balance).or_default() += units;
+                        true
+                    }
+                    None => false,
+                }))
+            }
+            "grant" => {
+                let (balance, reason) = (s("balance"), s("reason"));
+                let units = args["units"].as_i64().unwrap_or(0);
+                if !e.grants.insert(reason) {
+                    let now = e.balances.get(&balance).copied().unwrap_or(0);
+                    return Ok(json!({ "granted": false, "balance": now.to_string() }));
+                }
+                let now = e.balances.entry(balance).or_default();
+                *now += units;
+                Ok(json!({ "granted": true, "balance": now.to_string() }))
+            }
+            "require" => {
+                let name = s("entitlement");
+                if !configured || e.entitlements.iter().any(|x| x["name"] == json!(name)) {
+                    Ok(Value::Null)
+                } else {
+                    Err(json!({ "code": "NotEntitled", "fields": { "entitlement": name } }))
+                }
+            }
+            "checkout" => {
+                let price = s("priceId");
+                if !configured {
+                    return Err(
+                        json!({ "code": "NotConfigured", "fields": { "reason": "the developer offers no product yet" } }),
+                    );
+                }
+                if !e.catalog.iter().any(|p| p["priceId"] == json!(price)) {
+                    return Err(json!({ "code": "UnknownPrice", "fields": { "priceId": price } }));
+                }
+                e.next += 1;
+                let id = format!("cs_test_{}", e.next);
+                e.open.insert(id.clone(), price);
+                Ok(
+                    json!({ "url": format!("https://checkout.stripe.com/c/pay/{id}"), "sessionId": id }),
+                )
+            }
+            "confirm" => {
+                let id = s("sessionId");
+                let applied = match e.open.remove(&id) {
+                    Some(_) if e.credited.insert(id) => {
+                        *e.balances.entry("calls".to_owned()).or_default() += 10;
+                        e.customer = true;
+                        true
+                    }
+                    _ => false,
+                };
+                Ok(json!({ "applied": applied, "account": Self::account(&e) }))
+            }
+            "portal" => {
+                if !e.customer {
+                    return Err(json!({ "code": "NoCustomer", "fields": {} }));
+                }
+                Ok(json!({ "url": "https://billing.stripe.com/p/session/test" }))
+            }
+            "refresh" => Ok(json!({ "checked": "none", "applied": false, "error": null })),
+            other => Err(json!({ "code": "UnknownMethod", "fields": { "method": other } })),
+        }
+    }
+}

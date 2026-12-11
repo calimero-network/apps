@@ -1,0 +1,492 @@
+{
+  "abiVersion": 1,
+  "errors": {
+    "Invalid": {
+      "reason": "string"
+    },
+    "NoCredits": {
+      "available": "i64",
+      "balance": "string",
+      "needed": "i64"
+    },
+    "NoCustomer": {},
+    "NotAdmin": {},
+    "NotConfigured": {
+      "reason": "string"
+    },
+    "NotEntitled": {
+      "entitlement": "string"
+    },
+    "NotThisInstance": {},
+    "Stripe": {
+      "code": "option<string>",
+      "kind": "string",
+      "status": "u32"
+    },
+    "TooMany": {
+      "max": "u32",
+      "what": "string"
+    },
+    "UnknownPrice": {
+      "priceId": "string"
+    }
+  },
+  "events": {},
+  "methods": {
+    "account": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "What the workspace has: balances, entitlements and whether billing is set up.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "Account"
+    },
+    "balance": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Units left on balance `name`, held units not included.",
+      "kind": "view",
+      "params": [
+        [
+          "name",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "i64"
+    },
+    "catalog": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The products the developer offers: one-time purchases first, then subscriptions,\neach by price.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<CatalogProduct>"
+    },
+    "checkout": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Starts a Stripe checkout for `priceId`; open `url`. Stripe sends the buyer back to\n`returnUrl` with `billing_session=<sessionId>` added: pass it to `confirm`.",
+      "kind": "call",
+      "params": [
+        [
+          "priceId",
+          "string"
+        ],
+        [
+          "returnUrl",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "CheckoutResult"
+    },
+    "confirm": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Credits a paid checkout session, once: a session credited before asks Stripe nothing\nand changes nothing. A session another instance started is refused.",
+      "kind": "call",
+      "params": [
+        [
+          "sessionId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "ConfirmResult"
+    },
+    "entitled": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Whether the workspace has `name` now (whether or not billing is set up: `require`\nis what lets everything through while it is not).",
+      "kind": "view",
+      "params": [
+        [
+          "name",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "bool"
+    },
+    "grant": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Adds `units` to `balance` (a free trial, a gift), once per `reason`: a reason granted\nbefore adds nothing.",
+      "kind": "call",
+      "params": [
+        [
+          "balance",
+          "string"
+        ],
+        [
+          "units",
+          "u32"
+        ],
+        [
+          "reason",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "GrantResult"
+    },
+    "hold": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Holds `units` of `balance` for the work `key` names. A key held or charged before\ntakes nothing again (`already`). `NoCredits` when the balance is short. While billing\nis not set up (`configured: false`) it takes nothing and lets the work through.",
+      "kind": "call",
+      "params": [
+        [
+          "balance",
+          "string"
+        ],
+        [
+          "key",
+          "string"
+        ],
+        [
+          "units",
+          "u32"
+        ]
+      ],
+      "public": false,
+      "returns": "HoldResult"
+    },
+    "init": {
+      "allowSystem": false,
+      "confirm": false,
+      "kind": "init",
+      "params": [],
+      "public": false,
+      "returns": null
+    },
+    "portal": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Stripe's customer portal for the workspace: invoices, payment method, cancelling.",
+      "kind": "call",
+      "params": [
+        [
+          "returnUrl",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "PortalResult"
+    },
+    "refresh": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Asks Stripe about one thing that may have changed (an open checkout session, a\nsubscription past its period end, or a stale catalog) and releases expired holds.",
+      "kind": "call",
+      "params": [],
+      "public": false,
+      "returns": "RefreshResult"
+    },
+    "refreshCatalog": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Reads the developer's offered prices from Stripe again; the new catalog.",
+      "kind": "call",
+      "params": [],
+      "public": false,
+      "returns": "list<CatalogProduct>"
+    },
+    "release": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Gives back what `key` holds. `false` when nothing was held under it.",
+      "kind": "call",
+      "params": [
+        [
+          "key",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "bool"
+    },
+    "require": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "`NotEntitled` unless the workspace has `entitlement`; while billing is not set up\n(`configured: false`) everything is allowed.",
+      "kind": "call",
+      "params": [
+        [
+          "entitlement",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "spend": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Charges what `key` holds: the units are gone, and the key stays charged (a later\n`hold` of it is free). `false` when nothing was held under it.",
+      "kind": "call",
+      "params": [
+        [
+          "key",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "bool"
+    },
+    "tick": {
+      "allowSystem": true,
+      "confirm": false,
+      "doc": "Every minute: `refresh`.",
+      "every": "1m",
+      "kind": "timer",
+      "params": [],
+      "public": false,
+      "returns": null
+    }
+  },
+  "state": {
+    "fields": {
+      "balances": "unorderedMap",
+      "catalog": "unorderedMap",
+      "charged": "unorderedMap",
+      "chargedByTime": "unorderedMap",
+      "credited": "unorderedMap",
+      "forever": "unorderedMap",
+      "grants": "unorderedMap",
+      "holds": "unorderedMap",
+      "holdsByTime": "unorderedMap",
+      "meta": "cell",
+      "open": "unorderedMap",
+      "subscriptions": "unorderedMap"
+    },
+    "search": {
+      "balances": [],
+      "catalog": [],
+      "charged": [],
+      "chargedByTime": [],
+      "credited": [],
+      "forever": [],
+      "grants": [],
+      "holds": [],
+      "holdsByTime": [],
+      "meta": [],
+      "open": [],
+      "subscriptions": []
+    },
+    "version": 1
+  },
+  "types": {
+    "Account": {
+      "fields": [
+        [
+          "balances",
+          "BTreeMap<string,i64_number>"
+        ],
+        [
+          "entitlements",
+          "list<Entitlement>"
+        ],
+        [
+          "hasCustomer",
+          "bool"
+        ],
+        [
+          "openSessions",
+          "u32"
+        ],
+        [
+          "configured",
+          "bool"
+        ]
+      ],
+      "kind": "record"
+    },
+    "CatalogProduct": {
+      "fields": [
+        [
+          "priceId",
+          "string"
+        ],
+        [
+          "productName",
+          "string"
+        ],
+        [
+          "description",
+          "option<string>"
+        ],
+        [
+          "unitAmount",
+          "option<i64>"
+        ],
+        [
+          "currency",
+          "string"
+        ],
+        [
+          "interval",
+          "option<string>"
+        ],
+        [
+          "balance",
+          "option<string>"
+        ],
+        [
+          "units",
+          "option<u32>"
+        ],
+        [
+          "entitlement",
+          "option<string>"
+        ],
+        [
+          "period",
+          "option<string>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "CheckoutResult": {
+      "fields": [
+        [
+          "url",
+          "string"
+        ],
+        [
+          "sessionId",
+          "string"
+        ]
+      ],
+      "kind": "record"
+    },
+    "ConfirmResult": {
+      "fields": [
+        [
+          "applied",
+          "bool"
+        ],
+        [
+          "account",
+          "Account"
+        ]
+      ],
+      "kind": "record"
+    },
+    "Entitlement": {
+      "fields": [
+        [
+          "name",
+          "string"
+        ],
+        [
+          "status",
+          "string"
+        ],
+        [
+          "until",
+          "option<u64>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "GrantResult": {
+      "fields": [
+        [
+          "granted",
+          "bool"
+        ],
+        [
+          "balance",
+          "i64"
+        ]
+      ],
+      "kind": "record"
+    },
+    "HoldResult": {
+      "fields": [
+        [
+          "held",
+          "bool"
+        ],
+        [
+          "already",
+          "bool"
+        ]
+      ],
+      "kind": "record"
+    },
+    "PortalResult": {
+      "fields": [
+        [
+          "url",
+          "string"
+        ]
+      ],
+      "kind": "record"
+    },
+    "RefreshResult": {
+      "fields": [
+        [
+          "checked",
+          "string"
+        ],
+        [
+          "applied",
+          "bool"
+        ],
+        [
+          "error",
+          "option<string>"
+        ]
+      ],
+      "kind": "record"
+    }
+  },
+  "world": "calimero:app@1.0.1"
+}

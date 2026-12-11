@@ -66,6 +66,7 @@ const MESSAGES: Record<string, string> = {
   not_unit_admin: MODEL,
   request_too_large: "This meeting is too long to send to Cloud AI in one request.",
   out_of_requests: "You have used this month's Cloud AI requests, so nothing was sent. The local models still work.",
+  no_credits: "This workspace has no Cloud AI calls left, so nothing was sent. Buy more on the Billing page; the local models still work.",
   not_set_up: "Cloud AI has no key on this deployment, so nothing was sent. Whoever runs the deployment sets it.",
   not_approved: "Cloud AI isn't turned on for this workspace, so nothing was sent.",
   awaiting_approval: "Cloud AI isn't approved for this version of Sylence in this workspace yet, so nothing was sent.",

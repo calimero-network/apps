@@ -1,0 +1,244 @@
+//! Cloud AI calls and premium features, sold through the workspace's Billing member
+//! (`uses.billing` in Cargo.toml: Calimero's Billing, created with each workspace).
+//!
+//! Sylence is the member's admin: only Sylence holds, spends and releases its units and
+//! grants the trial, always as itself. The developer sells through their own Stripe; the
+//! member keeps the workspace's balances and entitlements, and Sylence asks it before
+//! premium work:
+//!
+//! - **Cloud AI** costs one call per meeting, from the `calls` balance
+//!   ([`CALLS`]). Before the first Cloud AI request for a meeting the call is held under
+//!   the meeting's key ([`meeting_key`]); every later request for that meeting (each
+//!   person, the summary, each transcribed piece, a review) names the same key, so the
+//!   meeting costs one call. The first answer saved spends it; a fatal failure before any
+//!   answer gives it back; a hold nobody settles is given back by the member after 15
+//!   minutes. A meeting already charged is analysed again for free (`already`).
+//! - **Any other premium feature** calls [`require_entitlement`] (a plan) or
+//!   [`hold_units`] (a metered balance) in one line.
+//! - **Billing off:** until the developer has connected Stripe and offers a product
+//!   (`configured: false`), the member lets every hold and requirement through. A
+//!   workspace with no Billing member (one created before this release, until it is
+//!   updated) is the same: nothing is charged.
+//! - **Trial:** a workspace gets [`TRIAL_CALLS`] free calls once billing is set up. The
+//!   member is created with the workspace but learns the developer's catalog only later
+//!   (its timer), so at create time billing is never set up yet: the trial is granted the
+//!   first time the workspace runs out while billing is set up (`hold` refused
+//!   `NoCredits`), once per workspace (`grant` keeps one grant per reason).
+//!
+//! The page cannot call the member itself: a session opened on Sylence's frontend reaches
+//! Sylence's own instances only, and the member is another package's instance. So the
+//! page's billing calls (`billingStatus`, `billingCatalog`, `billingCheckout`,
+//! `billingConfirm`, `billingPortal`, `billingRefresh`) are thin pass-throughs on
+//! Sylence, which checks who may buy and forwards them unchanged.
+
+use calimero_sdk::prelude::*;
+
+use crate::uses::billing as bill;
+use crate::Error;
+
+/// The balance Cloud AI calls are kept on.
+pub const CALLS: &str = "calls";
+
+/// The free Cloud AI calls a workspace gets once its developer has set billing up.
+pub const TRIAL_CALLS: u32 = 2;
+
+/// The reason the trial is granted under: the member grants one reason once.
+pub const TRIAL_REASON: &str = "trial";
+
+/// How long Sylence trusts its own note that a meeting's call is held, without asking
+/// the member: under the member's 15 minutes, after which it gives an unsettled hold back.
+pub const HELD_FOR_MS: u64 = 10 * 60 * 1_000;
+
+/// How long Sylence trusts its own note that a meeting's call was charged: under the
+/// member's 90 days, after which a hold of the same key charges again.
+pub const CHARGED_FOR_MS: u64 = 89 * 24 * 60 * 60 * 1_000;
+
+/// The hold key of a meeting's Cloud AI work.
+pub fn meeting_key(meeting_id: &str) -> String {
+    format!("meeting:{meeting_id}")
+}
+
+/// The workspace's Billing member, or none for a workspace created before Sylence used it.
+pub fn member() -> Option<bill::Client> {
+    bill::Client::linked()
+}
+
+/// What a hold did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Held {
+    /// Units are held for the key now, taken this time.
+    Taken,
+    /// The key was held before and still is: nothing was taken.
+    Already,
+    /// The key was charged before: the work is free.
+    Charged,
+    /// Billing is off (not set up, or no member): nothing was taken.
+    Free,
+}
+
+impl From<bill::HoldResult> for Held {
+    fn from(h: bill::HoldResult) -> Self {
+        match (h.held, h.already) {
+            (true, false) => Self::Taken,
+            (true, true) => Self::Already,
+            (false, true) => Self::Charged,
+            (false, false) => Self::Free,
+        }
+    }
+}
+
+/// Holds `units` of `balance` for the work `key` names, as the member answers it; its
+/// refusal unchanged. No member: [`Held::Free`].
+pub async fn try_hold(balance: &str, key: &str, units: u32) -> Result<Held, bill::Error> {
+    let Some(member) = member() else {
+        return Ok(Held::Free);
+    };
+    member.hold(balance, key, units).await.map(Held::from)
+}
+
+/// Holds `units` of `balance` for the work `key` names, before a premium feature runs:
+/// one line for any metered feature. Refused as [`Error::Billing`] (`NoCredits`).
+/// Cloud AI uses [`try_hold`] to grant the trial first; nothing else is metered yet.
+#[allow(dead_code)]
+pub async fn hold_units(balance: &str, key: &str, units: u32) -> app::Result<Held> {
+    try_hold(balance, key, units).await.map_err(refusal)
+}
+
+/// Refuses unless the workspace has entitlement `name` (a plan): one line for any
+/// feature a plan unlocks. Billing off lets it through. Refused as [`Error::Billing`]
+/// (`NotEntitled`). No feature needs a plan yet.
+#[allow(dead_code)]
+pub async fn require_entitlement(name: &str) -> app::Result<()> {
+    let Some(member) = member() else {
+        return Ok(());
+    };
+    member.require(name).await.map_err(refusal)
+}
+
+/// Spends what `key` holds: the work it was held for is done. Best effort: a hold not
+/// spent is given back after 15 minutes, which only makes the work free.
+pub async fn spend(key: &str) {
+    if let Some(member) = member() {
+        let _ = member.spend(key).await;
+    }
+}
+
+/// Gives back what `key` holds: the work failed before anything was saved.
+pub async fn release(key: &str) {
+    if let Some(member) = member() {
+        let _ = member.release(key).await;
+    }
+}
+
+/// Grants the trial's [`TRIAL_CALLS`] calls, once per workspace; whether this call added them.
+pub async fn grant_trial() -> app::Result<bool> {
+    let Some(member) = member() else {
+        return Ok(false);
+    };
+    member
+        .grant(CALLS, TRIAL_CALLS, TRIAL_REASON)
+        .await
+        .map(|g| g.granted)
+        .map_err(refusal)
+}
+
+/// A refusal of the member as Sylence's [`Error::Billing`]: its code, and a sentence that
+/// starts with the code (`NoCredits: …`), which the page reads. A node's refusal of the
+/// member's request to the payment service keeps its reason's word (`NotApproved`,
+/// `AwaitingApproval`, `EgressOff`).
+pub fn refusal(e: bill::Error) -> AppError {
+    let (code, message) = match e {
+        bill::Error::NoCredits {
+            balance,
+            available,
+            needed,
+        } => (
+            "NoCredits",
+            format!("{balance} has {available} left and this needs {needed}"),
+        ),
+        bill::Error::NotEntitled { entitlement } => (
+            "NotEntitled",
+            format!("this workspace's plan does not include {entitlement}"),
+        ),
+        bill::Error::NotConfigured { reason } => ("NotConfigured", reason),
+        bill::Error::Stripe { status, kind, code } => (
+            "Stripe",
+            match code {
+                Some(code) => format!("the payment service answered {status} ({kind}, {code})"),
+                None => format!("the payment service answered {status} ({kind})"),
+            },
+        ),
+        bill::Error::NoCustomer => (
+            "NoCustomer",
+            "nothing was bought in this workspace yet".to_owned(),
+        ),
+        bill::Error::UnknownPrice { price_id } => {
+            ("UnknownPrice", format!("{price_id} is not on sale"))
+        }
+        bill::Error::NotThisInstance => (
+            "NotThisInstance",
+            "that checkout was started in another workspace".to_owned(),
+        ),
+        bill::Error::TooMany { what, max } => ("TooMany", format!("at most {max} {what}")),
+        bill::Error::Invalid { reason } => ("Invalid", reason),
+        bill::Error::NotAdmin => (
+            "NotAdmin",
+            "this workspace's billing belongs to another app".to_owned(),
+        ),
+        // The node's refusal of the member's request to the payment service (`Fetch`): its
+        // organization has not approved the payment service's host for this release yet,
+        // or turned requests outside the workspace off.
+        bill::Error::Other(e) => {
+            let text = format!("{} {}", e.code, e.fields);
+            let code = ["NotApproved", "AwaitingApproval", "EgressOff"]
+                .into_iter()
+                .find(|c| text.contains(c))
+                .unwrap_or("Failed");
+            (code, e.to_string())
+        }
+    };
+    Error::Billing {
+        code: code.to_owned(),
+        message: format!("{code}: {message}"),
+    }
+    .into()
+}
+
+/// The member's `NoCredits` refusal of a Cloud AI call as a Cloud AI failure the page
+/// explains (`no_credits`, fatal until someone buys more).
+pub fn no_calls() -> AppError {
+    crate::cloud_ai(
+        crate::NO_CREDITS,
+        "NoCredits: this workspace has no Cloud AI calls left; buy more on the Billing page, or use the free local models",
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_hold_reads_as_what_it_did() {
+        let h = |held, already| Held::from(bill::HoldResult { held, already });
+        assert_eq!(h(true, false), Held::Taken);
+        assert_eq!(h(true, true), Held::Already);
+        assert_eq!(h(false, true), Held::Charged);
+        assert_eq!(h(false, false), Held::Free);
+    }
+
+    #[test]
+    fn a_meeting_key_is_one_printable_word_under_the_members_limit() {
+        let key = meeting_key(&"a".repeat(64));
+        assert!(key.len() <= 128);
+        assert!(key.bytes().all(|b| b.is_ascii_graphic()));
+        assert_eq!(meeting_key("ab12"), "meeting:ab12");
+    }
+
+    #[test]
+    fn the_trial_is_small_and_named() {
+        assert_eq!(TRIAL_CALLS, 2);
+        assert_eq!(TRIAL_REASON, "trial");
+        const { assert!(HELD_FOR_MS < 15 * 60 * 1_000) };
+        const { assert!(CHARGED_FOR_MS < 90 * 24 * 60 * 60 * 1_000) };
+    }
+}

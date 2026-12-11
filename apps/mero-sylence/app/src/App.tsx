@@ -20,6 +20,8 @@ import { FoldersPage } from "./Folders";
 import { FolderPage } from "./FolderPage";
 import { PeoplePage } from "./PeoplePage";
 import { ProfilePage } from "./ProfilePage";
+import { BillingPage } from "./BillingPage";
+import { BILLING_ENABLED, bindBillingWorkspace } from "./lib/billing";
 import { InvitationHost, SignInModal, SignInPanel } from "./SignIn";
 import { WorkspacePicker } from "./WorkspacePicker";
 import { listWorkspaces } from "./lib/orgs";
@@ -372,6 +374,8 @@ function SignedInApp({ theme, setTheme, onLogout }: { theme: Theme; setTheme: (t
           <InstallPage onBack={() => go({ page: "meetings" })} backLabel="Your workspaces" />
         ) : route.page === "profile" ? (
           <ProfilePage workspaceName={null} onBack={() => go({ page: "meetings" })} onLogout={onLogout} />
+        ) : route.page === "billing" && BILLING_ENABLED ? (
+          <BillingPage workspaceName={null} onBack={() => go({ page: "meetings" })} />
         ) : (
           <>
             {deletedNotice}
@@ -493,6 +497,11 @@ function WorkspaceView({
     onLost();
   }, [appId, onLost]);
   const workspace = useWorkspace(appId, lostHere);
+  // Billing's calls go through the open workspace (lib/billing.ts).
+  useEffect(() => {
+    bindBillingWorkspace(workspace.client);
+    return () => bindBillingWorkspace(null);
+  }, [workspace.client]);
   // Back from the node's consent page with public sharing turned on or off.
   const shareConsent = useShareConsentReturn(appId, workspace.act);
   const [route, go] = useRoute();
@@ -615,6 +624,7 @@ function WorkspaceView({
       )}
       {route.page === "people" && <PeoplePage appId={appId} workspaceName={name} onLeft={onSwitchWorkspace} />}
       {route.page === "profile" && <ProfilePage workspaceName={name} onBack={() => go({ page: "meetings" })} onSwitchWorkspace={onSwitchWorkspace} onLogout={onLogout} />}
+      {route.page === "billing" && BILLING_ENABLED && <BillingPage workspaceName={name} onBack={() => go({ page: "meetings" })} />}
       {route.page === "meetings" && (
         <MeetingsList
           meetings={meetings.data}
@@ -795,6 +805,11 @@ function Menu({
             {me && (
               <a className="menu-item home-link" href="#/profile" onClick={() => setOpen(false)}>
                 <Icon name="user" /> Profile
+              </a>
+            )}
+            {me && BILLING_ENABLED && (
+              <a className="menu-item home-link" href="#/billing" onClick={() => setOpen(false)} data-testid="menu-billing">
+                <Icon name="card" /> Billing
               </a>
             )}
             {me && org && (

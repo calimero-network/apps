@@ -6,7 +6,7 @@ import type { WriterWorker } from "./lib/regenerateActions";
 import { fakeWorkspace, meeting } from "./test/workspace";
 import { RegenerateSummary } from "./RegenerateSummary";
 import { CLOUD_AI_READY, getAnalyzeWith, setAnalyzeWith } from "./lib/analyzeWith";
-import type { BillingClient } from "./lib/billing";
+import { mockBilling, type BillingClient } from "./lib/billing";
 
 afterEach(() => {
   cleanup();
@@ -134,20 +134,54 @@ describe("Generate and regenerate the summary", () => {
     expect(screen.getByTestId("regenerate-summary").textContent).toContain("Generate summary");
   });
 
-  it.skipIf(!CLOUD_AI_READY)("stops at the Cloud AI billing gate when the calls are used up", async () => {
+  it.skipIf(!CLOUD_AI_READY)("locks Cloud AI when the workspace's calls are used up", async () => {
     setAnalyzeWith("cloud");
     const fake = fakeWorkspace({ analyzeWithAi: () => 2 });
+    const billing = mockBilling(localStorage, { start: { calls: 0, trial: 0 } });
+    render(<RegenerateSummary workspace={fake.workspace} meetingId="m1" summary="" segments={segments} canSave model="qwen" billing={billing} />);
+    fireEvent.click(screen.getByTestId("regenerate-summary"));
+    expect((await screen.findByTestId("cloud-ai-locked")).textContent).toContain("Out of Cloud AI calls");
+    expect((screen.getByRole("button", { name: /Write summary/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect(fake.sent).toEqual([]);
+  });
+
+  it.skipIf(!CLOUD_AI_READY)("stops at the gate when the calls ran out after the panel opened", async () => {
+    setAnalyzeWith("cloud");
+    const fake = fakeWorkspace({ analyzeWithAi: () => 2 });
+    let credits = 1;
     const billing: BillingClient = {
       mock: true,
-      balance: async () => ({ plan: "free", credits: 0, recent: [] }),
-      packs: async () => [],
-      checkout: async () => "",
+      api: mockBilling().api,
+      balance: async () => ({ configured: true, credits, trial: 0 }),
+      covers: async () => false,
       estimate: () => 1,
     };
     render(<RegenerateSummary workspace={fake.workspace} meetingId="m1" summary="" segments={segments} canSave model="qwen" billing={billing} />);
-    generate();
+    fireEvent.click(screen.getByTestId("regenerate-summary"));
+    await screen.findByTestId("cloud-ai-calls");
+    credits = 0;
+    fireEvent.click(screen.getByRole("button", { name: /Write summary/ }));
     expect((await screen.findByRole("alert")).textContent).toContain("Out of Cloud AI calls");
+    expect(screen.getByRole("link", { name: /Buy calls/ }).getAttribute("href")).toBe("#/billing");
     expect(fake.sent).toEqual([]);
+  });
+
+  it.skipIf(!CLOUD_AI_READY)("says the backend's no_credits refusal with the way to buy", async () => {
+    setAnalyzeWith("cloud");
+    const refusal = Object.assign(new Error("NoCredits: none left"), {
+      appCode: "CloudAi",
+      fields: { code: "no_credits", fatal: true, message: "NoCredits: this workspace has no Cloud AI calls left" },
+    });
+    const fake = fakeWorkspace({
+      analyzeWithAi: () => {
+        throw refusal;
+      },
+    });
+    render(<RegenerateSummary workspace={fake.workspace} meetingId="m1" summary="" segments={segments} canSave model="qwen" billing={null} />);
+    generate();
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Out of Cloud AI calls");
+    expect(screen.getByRole("link", { name: /Buy calls/ }).getAttribute("href")).toBe("#/billing");
   });
 
   it.skipIf(!CLOUD_AI_READY)("offers the remembered model for a first summary, and the local one instead when picked", async () => {

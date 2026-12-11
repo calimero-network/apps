@@ -27,13 +27,14 @@ import { plainError } from "./lib/errors";
 import { formatMb } from "./lib/modelDownloads";
 import { RUNTIME_BYTES } from "./ai/download";
 import { CLOUD_AI_READY, getAnalyzeWith, setAnalyzeWith, type AnalyzeWith } from "./lib/analyzeWith";
-import { billing as defaultBilling, CALLS_PER_PACK, canAffordRun, gateCloudAiRun, OUT_OF_CREDITS, type BillingClient } from "./lib/billing";
+import { billing as defaultBilling, canAffordRun, gateCloudAiRun, OUT_OF_CREDITS, type BillingClient } from "./lib/billing";
 import { ahead, encodePieces, pieceBounds, pieceEncoder, toBase64Url, type PieceEncoder } from "./lib/cloudPieces";
 import { describeFailures, PieceTracker, sendPieces } from "./lib/cloudTranscribe";
 import { inRuns, voiceNames } from "./lib/voices";
 import type { SegmentView } from "./sylenceApi";
 import { missingModels } from "./lib/storedModels";
 import { ModelPicker } from "./ModelPicker";
+import { CloudAiCalls, useCloudAiCalls } from "./CloudAiCalls";
 import { Icon } from "./ui";
 import { useModelConsent, type MissingModels } from "./useModelConsent";
 import { rememberRecording } from "./useRecording";
@@ -227,6 +228,8 @@ export function UploadRecording({
   const [engine, setEngine] = useState<AnalyzeWith>(() => (getAnalyzeWith() === "cloud" ? "cloud" : "local"));
   // While Cloud AI is coming soon, everything runs on this laptop.
   const cloud = CLOUD_AI_READY && engine === "cloud";
+  // A new recording takes one of the workspace's Cloud AI calls.
+  const calls = useCloudAiCalls(billing, null, cloud);
   /** This device, read once the dialog opens; `null` while it is read. */
   const [device, setDevice] = useState<DeviceInfo | null>(null);
   /** The model the person picked here or last time; `null` follows the recommendation. */
@@ -625,7 +628,7 @@ export function UploadRecording({
       // One call per recording, whatever its length; a later Cloud AI run on it is covered.
       const shape = { minutes: durationMs / 60_000, people: 0 };
       if (billing && !(await canAffordRun(billing, shape))) {
-        throw new Error(`${OUT_OF_CREDITS}: you have none left. Buy ${CALLS_PER_PACK} more, or transcribe on this laptop for free.`);
+        throw new Error(`${OUT_OF_CREDITS}: this workspace has none left. Buy more on the Billing page, or transcribe on this laptop for free.`);
       }
       step("decode", 0.6);
       const encoder = await makeEncoder();
@@ -828,6 +831,7 @@ export function UploadRecording({
                     <p className="upload-summary" data-testid="upload-summary">
                       {CLOUD_SUMMARY}
                     </p>
+                    <CloudAiCalls state={calls} pickLocal="pick This laptop above" />
                   </div>
                 )}
                 {!cloud && (
@@ -980,7 +984,7 @@ export function UploadRecording({
                 <button
                   type="button"
                   className="btn primary"
-                  disabled={!file || (!cloud && plan !== null && !plan.ok)}
+                  disabled={!file || (!cloud && plan !== null && !plan.ok) || (cloud && calls.kind === "out")}
                   onClick={() => void transcribe()}
                   data-testid="upload-start"
                 >

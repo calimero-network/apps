@@ -12,6 +12,10 @@ import { StoredModels } from "./StoredModels";
 import { PACKAGE } from "../../lib/appHost";
 import { BackIcon, ExternalIcon, Mark, SignOutIcon } from "../icons";
 import { ask } from "../rpc";
+import type { BillingStatus } from "../../generated/client";
+
+/** The workspace's plan, read by the background with the session. */
+const loadPlanFromBackground = (a: AuthState) => accountPlan(a, (req) => ask<BillingStatus>(req));
 
 /** Sylence's page on the Calimero App Registry (the registry's per-package page, as the publish workflow links it). */
 export const REGISTRY_URL = `https://apps.calimero.network/apps/${PACKAGE}`;
@@ -21,7 +25,7 @@ export function SettingsView({
   settings,
   onBack,
   billing = BILLING_ENABLED,
-  loadPlan = accountPlan,
+  loadPlan = loadPlanFromBackground,
 }: {
   auth: AuthState | null;
   settings: Settings;
@@ -51,7 +55,7 @@ export function SettingsView({
   // Nothing to read or buy while Cloud AI is coming soon.
   const plan = useAccountPlan(auth, billing && CLOUD_AI_READY, loadPlan);
   // A balance that can't be read leaves Cloud AI as it is: the server decides.
-  const noCredits = billing && !!auth && plan.plan !== null && plan.plan.credits <= 0;
+  const noCredits = billing && !!auth && plan.plan !== null && plan.plan.configured && plan.plan.credits <= 0;
 
   return (
     <main className="body">

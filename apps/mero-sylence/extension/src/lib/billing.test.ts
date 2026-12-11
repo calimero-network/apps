@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { PREVIEW_PLAN, accountPlan, buildFlag } from "./billing";
+import { accountPlan, buildFlag, planOf } from "./billing";
 import { creditsLink } from "./appHost";
 
 const auth = { session: { accountId: "a", sessionToken: "tok", refreshToken: "r", expiresAt: 2e12 }, nodeUrl: "https://node.example" };
@@ -26,22 +26,19 @@ describe("plan and Cloud AI credits", () => {
     }
   });
 
-  it("without a billing API says the preview answer: Free, no credits", async () => {
-    expect(await accountPlan(auth, { api: "" })).toEqual(PREVIEW_PLAN);
+  it("reads the workspace's calls through the background, the trial still to come included", async () => {
+    const account = (calls: number, configured = true) => ({ balances: { calls }, entitlements: [], hasCustomer: false, openSessions: 0, configured });
+    const ask = vi.fn(async () => ({ linked: true, account: account(3), trialCalls: 2, canBuy: true, owner: false }));
+    expect(await accountPlan(auth, ask)).toEqual({ plan: "cloud", credits: 5, configured: true });
+    expect(ask).toHaveBeenCalledWith({ type: "billingStatus" });
+    expect(planOf({ linked: true, account: account(0), trialCalls: 0 })).toEqual({ plan: "free", credits: 0, configured: true });
+    // Not set up, or no Billing member: nothing charged, the trial not counted.
+    expect(planOf({ linked: true, account: account(0, false), trialCalls: 2 })).toEqual({ plan: "free", credits: 0, configured: false });
+    expect(planOf({ linked: false, account: null, trialCalls: 0 })).toEqual({ plan: "free", credits: 0, configured: false });
   });
 
-  it("asks the billing API with the session", async () => {
-    const fetcher = vi.fn(async () => new Response(JSON.stringify({ credits: 250 }), { status: 200 }));
-    expect(await accountPlan(auth, { api: "https://billing.example", fetcher: fetcher as typeof fetch })).toEqual({ plan: "cloud", credits: 250, mock: false });
-    const [url, init] = fetcher.mock.calls[0]! as unknown as [string, RequestInit];
-    expect(url).toBe("https://billing.example/balance");
-    expect(init.headers).toMatchObject({ Authorization: "Bearer tok", "X-Calimero-Node": "https://node.example" });
-    fetcher.mockResolvedValueOnce(new Response("", { status: 500 }));
-    await expect(accountPlan(auth, { api: "https://billing.example", fetcher: fetcher as typeof fetch })).rejects.toThrow(/500/);
-  });
-
-  it("opens the web app's Plan to buy calls", () => {
-    expect(creditsLink({ origin: "https://sylence.example", version: "0.2.0" })).toBe("https://sylence.example/0.2.0/#/plan");
-    expect(creditsLink({ origin: "http://localhost:5173", version: null })).toBe("http://localhost:5173/#/plan");
+  it("opens the web app's Billing page to buy calls", () => {
+    expect(creditsLink({ origin: "https://sylence.example", version: "0.2.0" })).toBe("https://sylence.example/0.2.0/#/billing");
+    expect(creditsLink({ origin: "http://localhost:5173", version: null })).toBe("http://localhost:5173/#/billing");
   });
 });
