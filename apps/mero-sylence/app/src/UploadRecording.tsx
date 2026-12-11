@@ -725,15 +725,24 @@ export function UploadRecording({
       const allEncoded = new Promise<void>((resolve) => (encoded = resolve));
       const voices = new Promise<VoicesResult>((resolve) => {
         // A failure stays on the meeting's page, which offers to try again from the saved recording.
+        // Once over, a message the worker had already sent can't bring the job back.
+        let over = false;
         const end = (result: VoicesResult) => {
+          if (over) return;
+          over = true;
           w.terminate();
           if ("error" in result) setVoicesJob(id, result.error ? { meetingId: id, error: result.error } : null);
           resolve(result);
         };
-        const cancel = () => end({ error: null });
+        // A run given up before the transcript is in names no voices: its job goes, even where the voices were done.
+        const cancel = () => {
+          end({ error: null });
+          setVoicesJob(id, null);
+        };
         stopVoices = cancel;
         setVoicesJob(id, { meetingId: id, step: "Loading the voice models", fraction: 0.1, cancel });
         w.onmessage = (e: MessageEvent<FromSpeech>) => {
+          if (over) return;
           const m = e.data;
           if (m.type === "progress") setVoicesJob(id, { meetingId: id, ...voicesStep(m), cancel });
           else if (m.type === "done") end({ turns: m.turns });
@@ -741,6 +750,7 @@ export function UploadRecording({
         };
         w.onerror = (e) => end({ error: e.message || "the voice models stopped" });
         void allEncoded.then(() => {
+          if (over) return;
           if (!live()) return cancel();
           w.postMessage({ type: "voices", audio } satisfies ToSpeech, [audio.buffer]);
         });
