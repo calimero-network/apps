@@ -11,6 +11,7 @@ import { MAX_AUDIO_BYTES } from "./lib/upload";
 import { setVoicesJob, useVoicesJob } from "./lib/voicesJobs";
 import { fakeWorkspace, meeting, type Handler } from "./test/workspace";
 import type { Workspace } from "./useWorkspace";
+import { describedBy } from "./test/a11y";
 
 afterEach(() => {
   cleanup();
@@ -619,8 +620,7 @@ describe("UploadRecording with Cloud AI", () => {
     const { order, onDone, worker } = setup();
     const cloud = screen.getByTestId("upload-engine-cloud");
     expect(cloud.hasAttribute("disabled")).toBe(true);
-    expect(cloud.getAttribute("title")).toBe("Cloud AI is coming soon");
-    expect(cloud.textContent).toContain("Coming soon");
+    expect(describedBy(cloud)).toBe("Coming soon");
     expect(screen.getByTestId("upload-engine-local").getAttribute("aria-checked")).toBe("true");
     fireEvent.click(cloud);
     expect(screen.queryByTestId("upload-cloud")).toBeNull();

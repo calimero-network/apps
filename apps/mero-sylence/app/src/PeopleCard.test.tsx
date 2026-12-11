@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ActionView, Insights, SegmentView } from "./generated/client";
 import { PeopleCard } from "./PeopleCard";
+import { describedBy } from "./test/a11y";
 import { talkStats } from "./lib/stats";
 import { useAnalyze, type Analyze, type WorkerFactory } from "./useAnalyze";
 import { CLOUD_AI_READY, explainAiFailure, getAnalyzeWith, setAnalyzeWith } from "./lib/analyzeWith";
@@ -120,7 +121,7 @@ describe("PeopleCard", () => {
     render(<PeopleCard insights={null} stats={stats} actions={[]} displayName={names} canAnalyze analyze={a} modelsMissing={async () => []} />);
     const cloud = screen.getByRole("radio", { name: /Cloud AI/ }) as HTMLButtonElement;
     expect(cloud.disabled).toBe(true);
-    expect(cloud.textContent).toMatch(/Coming soon/);
+    expect(describedBy(cloud)).toBe("Coming soon");
     expect(screen.getByRole("radio", { name: /Local model/ }).getAttribute("aria-checked")).toBe("true");
     fireEvent.click(screen.getByRole("button", { name: /Analyze/ }));
     await waitFor(() => expect(a.run).toHaveBeenCalledWith(expect.objectContaining({ engine: "local" })));

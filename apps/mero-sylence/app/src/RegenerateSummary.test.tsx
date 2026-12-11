@@ -34,7 +34,7 @@ function notesWorker(answer: string): () => WriterWorker {
   };
 }
 
-/** Generate summary, then Write summary in the panel that asks which model. */
+/** Generate summary, then Write summary in the dialog that asks which model. */
 function generate() {
   fireEvent.click(screen.getByTestId("regenerate-summary"));
   fireEvent.click(screen.getByRole("button", { name: /Write summary/ }));
@@ -63,7 +63,7 @@ describe("Generate and regenerate the summary", () => {
     expect(button.textContent).toContain("Generate summary");
     fireEvent.click(button);
     expect(screen.getByTestId("regenerate-summary-confirm").textContent).toContain("Write a summary?");
-    expect(screen.getByRole("radio", { name: /Local model/ }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("radio", { name: /On this laptop/ }).getAttribute("aria-checked")).toBe("true");
     fireEvent.click(screen.getByRole("button", { name: /Write summary/ }));
     const dialog = await screen.findByRole("dialog", { name: "Download a model to this browser?" });
     expect(createWorker).not.toHaveBeenCalled();
@@ -72,7 +72,7 @@ describe("Generate and regenerate the summary", () => {
     expect(fake.sent.map((s) => [s.method, s.args])).toEqual([["setSummary", { meetingId: "m1", summary: "Pricing deck due Friday." }]]);
   });
 
-  it("asks before replacing a summary: Cancel keeps it, Replace summary writes a new one", async () => {
+  it("asks before replacing a summary: Cancel keeps it, Write summary writes a new one", async () => {
     const fake = fakeWorkspace({ setSummary: (a) => meeting({ summary: String(a.summary) }) });
     render(
       <RegenerateSummary
@@ -96,9 +96,40 @@ describe("Generate and regenerate the summary", () => {
     expect(fake.sent).toEqual([]);
 
     fireEvent.click(screen.getByTestId("regenerate-summary"));
-    fireEvent.click(screen.getByRole("button", { name: /Replace summary/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Write summary/ }));
     expect(await screen.findByText(/Summary written with the Smart notes model/)).toBeTruthy();
     expect(fake.sent.map((s) => s.method)).toEqual(["setSummary"]);
+  });
+
+  it("asks in a dialog that Esc cancels, and remembers the model picked only once it writes", async () => {
+    const fake = fakeWorkspace({ setSummary: (a) => meeting({ summary: String(a.summary) }) });
+    render(
+      <RegenerateSummary
+        workspace={fake.workspace}
+        meetingId="m1"
+        summary="Edited by hand."
+        segments={segments}
+        canSave
+        webgpu={() => true}
+        createWorker={notesWorker(answer)}
+        modelsMissing={async () => []}
+        billing={null}
+      />,
+    );
+    fireEvent.click(screen.getByTestId("regenerate-summary"));
+    const dialog = screen.getByRole("dialog", { name: "Replace the current summary?" });
+    expect(screen.getByTestId("regenerate-summary-confirm-warning").textContent).toContain("changes made to the current one by hand are lost");
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(Object.keys(localStorage).filter((k) => k.includes("analyze-with"))).toEqual([]);
+    expect(fake.sent).toEqual([]);
+
+    fireEvent.click(screen.getByTestId("regenerate-summary"));
+    fireEvent.click(screen.getByRole("button", { name: /Write summary/ }));
+    expect(await screen.findByText(/Summary written with the Smart notes model/)).toBeTruthy();
+    const kept = Object.keys(localStorage).find((k) => k.includes("analyze-with"));
+    expect(kept && localStorage.getItem(kept)).toBe("local");
+    expect(getAnalyzeWith()).toBe("local");
   });
 
   it("says Cloud AI is writing the summary in the button's place while it does", () => {
@@ -175,7 +206,7 @@ describe("Generate and regenerate the summary", () => {
     );
     fireEvent.click(screen.getByTestId("regenerate-summary"));
     expect(screen.getByRole("radio", { name: /Cloud AI/ }).getAttribute("aria-checked")).toBe("true");
-    fireEvent.click(screen.getByRole("radio", { name: /Local model/ }));
+    fireEvent.click(screen.getByRole("radio", { name: /On this laptop/ }));
     fireEvent.click(screen.getByRole("button", { name: /Write summary/ }));
     expect(await screen.findByText(/Summary written with the Smart notes model/)).toBeTruthy();
     expect(fake.sent.map((s) => s.method)).toEqual(["setSummary"]);

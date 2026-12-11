@@ -43,6 +43,7 @@ import { audioParts, type Workspace } from "./useWorkspace";
 import { useLeaveWarning } from "./useLeaveWarning";
 import { setVoicesJob, voicesStep } from "./lib/voicesJobs";
 import "./upload.css";
+import { EngineToggle } from "./EngineToggle";
 
 type StepId = "decode" | "load" | "transcribe" | "voices" | "diarize" | "save" | "actions";
 
@@ -859,24 +860,14 @@ export function UploadRecording({
                   <span className="upload-field-label" id="upload-engine-label">
                     Engine
                   </span>
-                  <div className="segmented upload-engine" role="radiogroup" aria-labelledby="upload-engine-label" data-testid="upload-engine">
-                    {(["local", "cloud"] as const).map((v) => (
-                      <button
-                        key={v}
-                        type="button"
-                        role="radio"
-                        aria-checked={(v === "cloud") === cloud}
-                        className={(v === "cloud") === cloud ? "active" : ""}
-                        disabled={v === "cloud" && !CLOUD_AI_READY}
-                        title={v === "cloud" && !CLOUD_AI_READY ? "Cloud AI is coming soon" : undefined}
-                        onClick={() => setEngine(v)}
-                        data-testid={`upload-engine-${v}`}
-                      >
-                        <Icon name={v === "local" ? "monitor" : "sparkle"} size={12} /> {v === "local" ? "This laptop" : "Cloud AI"}
-                        {v === "cloud" && !CLOUD_AI_READY && <span className="soon-tag">Coming soon</span>}
-                      </button>
-                    ))}
-                  </div>
+                  <EngineToggle
+                    value={cloud ? "cloud" : "local"}
+                    onChange={setEngine}
+                    localLabel="This laptop"
+                    labelledBy="upload-engine-label"
+                    className="upload-engine"
+                    testId="upload-engine"
+                  />
                 </div>
                 <div className="upload-field">
                   <label className="upload-field-label" htmlFor="upload-language">

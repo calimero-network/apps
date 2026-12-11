@@ -103,7 +103,7 @@ export function explainError(e: unknown): string {
 }
 
 /** Where a Regenerate button's model picker is: in the panel it opens. */
-export const PICK_LOCAL_ON_REGENERATE = "click Regenerate and pick Local model";
+export const PICK_LOCAL_ON_REGENERATE = "click Regenerate and pick On this laptop";
 
 /**
  * A title and what to do for the failure `code` of an Analyze message the page shows as a

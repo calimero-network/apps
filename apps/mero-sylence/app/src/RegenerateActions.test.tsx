@@ -67,7 +67,7 @@ describe("Regenerate action items", () => {
     expect(confirm.textContent).toContain("1 open item written earlier will be replaced");
     expect(confirm.textContent).toContain("2 items people ticked off, edited or added stay");
     expect(fake.sent).toEqual([]);
-    fireEvent.click(screen.getByRole("button", { name: /Replace action items/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Write action items/ }));
     expect(await screen.findByText(/Wrote 1 with the Smart notes model/)).toBeTruthy();
     expect(fake.sent.map((s) => [s.method, s.args])).toEqual([
       ["removeAction", { actionId: "gen" }],
@@ -82,6 +82,22 @@ describe("Regenerate action items", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByTestId("regenerate-confirm")).toBeNull();
     expect(fake.sent).toEqual([]);
+  });
+
+  it("cancels on Esc, and opens on the model picked last", async () => {
+    const fake = fakeWorkspace({ removeAction: () => null, addAction: () => "new" });
+    render(<RegenerateActions workspace={fake.workspace} meetingId="m1" actions={actions} segments={segments} writers={["bob"]} webgpu={() => false} />);
+    fireEvent.click(screen.getByTestId("regenerate-actions"));
+    fireEvent.keyDown(screen.getByRole("dialog", { name: "Write the action items again?" }), { key: "Escape" });
+    expect(screen.queryByTestId("regenerate-confirm")).toBeNull();
+    expect(fake.sent).toEqual([]);
+
+    fireEvent.click(screen.getByTestId("regenerate-actions"));
+    expect(screen.getByRole("radio", { name: /On this laptop/ }).getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: /Write action items/ }));
+    expect(await screen.findByText(/with phrase matching/)).toBeTruthy();
+    const kept = Object.keys(localStorage).find((k) => k.includes("analyze-with"));
+    expect(kept && localStorage.getItem(kept)).toBe("local");
   });
 
   it("asks before downloading the notes model: Cancel changes nothing, Download and continue writes them", async () => {
@@ -100,7 +116,7 @@ describe("Regenerate action items", () => {
       />,
     );
     fireEvent.click(screen.getByTestId("regenerate-actions"));
-    fireEvent.click(screen.getByRole("button", { name: /Replace action items/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Write action items/ }));
     let dialog = await screen.findByRole("dialog", { name: "Download a model to this browser?" });
     expect(dialog.textContent).toMatch(/Profiles and notes · Qwen2\.5/);
     expect(within(dialog).getByRole("link").getAttribute("href")).toMatch(/^https:\/\/huggingface\.co\/onnx-community\/Qwen2\.5-[\d.]+B-Instruct\/tree\/[0-9a-f]{40}$/);
@@ -115,7 +131,7 @@ describe("Regenerate action items", () => {
     expect(screen.queryByRole("alert")).toBeNull();
 
     fireEvent.click(screen.getByTestId("regenerate-actions"));
-    fireEvent.click(screen.getByRole("button", { name: /Replace action items/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Write action items/ }));
     dialog = await screen.findByRole("dialog", { name: "Download a model to this browser?" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Download and continue" }));
     expect(await screen.findByText(/Wrote 1 with the Smart notes model/)).toBeTruthy();
@@ -126,7 +142,7 @@ describe("Regenerate action items", () => {
     const fake = fakeWorkspace({ removeAction: () => null, addAction: () => "new" });
     render(<RegenerateActions workspace={fake.workspace} meetingId="m1" actions={actions} segments={segments} writers={["bob"]} webgpu={() => false} />);
     fireEvent.click(screen.getByTestId("regenerate-actions"));
-    fireEvent.click(screen.getByRole("button", { name: /Replace action items/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Write action items/ }));
     expect(await screen.findByText(/with phrase matching/)).toBeTruthy();
     expect(fake.sent[0]).toEqual({ method: "removeAction", args: { actionId: "gen" } });
   });
@@ -137,14 +153,14 @@ describe("Regenerate action items", () => {
     fireEvent.click(screen.getByTestId("regenerate-actions"));
     fireEvent.click(screen.getByRole("radio", { name: /Cloud AI/ }));
     expect(screen.getByTestId("regenerate-confirm").textContent).toContain("sent to Cloud AI");
-    fireEvent.click(screen.getByRole("button", { name: /Replace action items/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Write action items/ }));
     expect((await screen.findByTestId("regenerate-running")).textContent).toContain("Cloud AI is writing");
     await waitFor(() => expect(fake.sent.some((s) => s.method === "analyzeWithAi")).toBe(true));
     fake.emit({ kind: "ActionFailed", data: { actionId: "x", method: "aiSummary", reason: JSON.stringify({ code: "CloudAi", fields: { code: "awaiting_approval", fatal: true, message: "node words" } }) } });
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("Use the local model for now");
     expect(alert.textContent).not.toMatch(/above/);
-    expect(alert.textContent).toMatch(/click Regenerate and pick Local model/);
+    expect(alert.textContent).toMatch(/click Regenerate and pick On this laptop/);
     expect(fake.sent.map((s) => s.method)).toEqual(["analyzeWithAi"]);
   });
 });
