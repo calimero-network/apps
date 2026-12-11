@@ -1895,6 +1895,32 @@ mark {
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
+.hit-group {
+  display: grid;
+  padding: 12px 0 8px;
+}
+.hit-group-head {
+  padding: 0 16px 4px;
+}
+.hit-lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.hit-lines .hit-row {
+  padding: 8px 16px;
+}
+.hit-group-more {
+  justify-self: start;
+  margin: 4px 16px 4px;
+}
+.hits-more {
+  display: flex;
+  justify-content: center;
+}
+.list-more {
+  margin: 0;
+}
 .strong-meta {
   color: var(--text-2);
   font-weight: 500;
