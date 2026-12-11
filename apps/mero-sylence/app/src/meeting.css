@@ -314,13 +314,118 @@
   }
 }
 
-/* speaker colour on the transcript filter */
-.speaker-filter .chip .spk-dot {
+/* the transcript's speaker filter: one button, a list to tick */
+.speaker-filter-button {
+  max-width: 100%;
+  min-width: 0;
+}
+.speaker-filter-button.narrowed {
+  border-color: var(--border-strong);
+  background: var(--sunken);
+}
+.speaker-filter-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.speaker-filter-button .icon {
+  flex: none;
+  color: var(--text-dim);
+  transition: transform 0.2s var(--ease-out);
+}
+.speaker-filter-button[aria-expanded="true"] .icon {
+  transform: rotate(180deg);
+}
+.spk-dots {
+  display: inline-flex;
+  flex: none;
+}
+.spk-dots .spk-dot {
+  background: var(--spk);
+  box-shadow: 0 0 0 2px var(--surface);
+}
+.spk-dots .spk-dot + .spk-dot {
+  margin-left: -3px;
+}
+.speaker-picker {
+  padding: 6px;
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-float);
+}
+.speaker-options {
+  display: grid;
+  max-height: 260px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.speaker-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 8px;
+  border-radius: var(--r-sm);
+  color: var(--text);
+  font-size: 13px;
+  cursor: pointer;
+  user-select: none;
+}
+.speaker-option:hover,
+.speaker-option:focus-visible {
+  background: var(--hover);
+}
+.speaker-option:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.speaker-option .spk-dot {
   background: var(--spk);
 }
-.speaker-filter .chip.active {
-  border-color: color-mix(in srgb, var(--spk, var(--ink)) 60%, var(--border));
-  background: color-mix(in srgb, var(--spk, var(--ink)) 9%, var(--surface));
+.speaker-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--on-ink);
+  transition:
+    background 0.15s,
+    border-color 0.15s;
+}
+.speaker-option.on .speaker-check {
+  background: var(--ink);
+  border-color: var(--ink);
+}
+.speaker-option-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.speaker-picker-foot {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+.speaker-picker-foot .primary {
+  margin-left: auto;
+}
+@media (prefers-reduced-motion: reduce) {
+  .speaker-filter-button .icon,
+  .speaker-check {
+    transition: none;
+  }
 }
 
 /* ── Regenerate action items ── */
