@@ -1254,6 +1254,48 @@ dialog.dialog[open] {
   font-size: 13px;
   line-height: 1.55;
 }
+
+/* Creating a workspace: a blocking overlay with its steps. */
+.creating-steps {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.creating-step {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  color: var(--text-dim);
+}
+.creating-step.active {
+  color: var(--text);
+  font-weight: 600;
+}
+.creating-step.done {
+  color: var(--text-2);
+}
+.creating-mark {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+}
+.creating-step.active .creating-mark {
+  border-color: transparent;
+  color: var(--text);
+}
+.creating-step.done .creating-mark {
+  border-color: var(--text);
+  background: var(--text);
+  color: var(--surface);
+}
 .dialog-body input:not([type="checkbox"]):not([type="radio"]):not([type="file"]) {
   width: 100%;
   /* Inputs grow along a row (flex: 1 1 160px); in the dialog's column that would make them 160px tall. */
