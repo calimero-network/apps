@@ -137,7 +137,7 @@
       ],
       "allowSystem": false,
       "confirm": false,
-      "doc": "One person's request to the model, handed to Cloud AI; its answer goes\nto `saveAiPerson` when it lands (`aiAnswered`). Over a chunked request's notes,\n`saveAiNotes` starts it as the workspace's Private Inference.",
+      "doc": "One person's request to the model, handed to Cloud AI; its answer goes\nto `saveAiPerson` when it lands (`aiAnswered`). Over a chunked request's notes,\n`saveAiNotes` starts it as the workspace's Private Inference, or as whoever asked.",
       "kind": "action",
       "params": [
         [
@@ -168,16 +168,12 @@
       ],
       "allowSystem": false,
       "confirm": false,
-      "doc": "Reads an answer from Private Inference and saves it as what its request\nwas for; a failed request or an answer that does not read is reported to\nwhoever asked (`AiFailed`). Private Inference forgets it after. Started\nby `aiAnswered`, so it runs as the workspace's Private Inference, which\nthe saving methods check.",
+      "doc": "Reads an answer from Private Inference and saves it as what its request\nwas for; a failed request or an answer that does not read is reported to\nwhoever asked (`AiFailed`). Private Inference forgets it after. Started by\n`aiAnswered` as the workspace's Private Inference, or by `trackAi` as whoever\nasked when the answer landed first; anyone else is refused (`mayReadAi`).",
       "kind": "action",
       "params": [
         [
           "requestId",
           "string"
-        ],
-        [
-          "request",
-          "AiRequest"
         ]
       ],
       "public": false,
@@ -203,7 +199,7 @@
       ],
       "allowSystem": false,
       "confirm": false,
-      "doc": "The meeting's request to the model, handed to Cloud AI; its answer goes\nto `saveAiSummary` when it lands (`aiAnswered`). Over a chunked request's notes,\n`saveAiNotes` starts it as the workspace's Private Inference.",
+      "doc": "The meeting's request to the model, handed to Cloud AI; its answer goes\nto `saveAiSummary` when it lands (`aiAnswered`). Over a chunked request's notes,\n`saveAiNotes` starts it as the workspace's Private Inference, or as whoever asked.",
       "kind": "action",
       "params": [
         [
@@ -345,6 +341,33 @@
       ],
       "public": false,
       "returns": "list<string>"
+    },
+    "claimAi": {
+      "allowAction": true,
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Takes the whole Cloud AI request the app started as action `action`, for `method` on\nthis meeting and collection by the caller. Only the app's own actions reach it.",
+      "kind": "call",
+      "params": [
+        [
+          "action",
+          "string"
+        ],
+        [
+          "method",
+          "string"
+        ],
+        [
+          "meetingId",
+          "string"
+        ],
+        [
+          "folderId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
     },
     "clearShareLink": {
       "allowSystem": false,
@@ -659,6 +682,24 @@
       "public": false,
       "returns": "MeetingView"
     },
+    "mayReadAi": {
+      "allowAction": true,
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Cloud AI request `requestId`: what its answer is for. Refuses all but the workspace's\nPrivate Inference and the account that asked. Only the app's own actions read it.",
+      "kind": "view",
+      "params": [
+        [
+          "requestId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "AiRequest"
+    },
     "meetingFolders": {
       "allowSystem": false,
       "confirm": false,
@@ -706,7 +747,7 @@
       ],
       "allowSystem": false,
       "confirm": false,
-      "doc": "The node's report that an action this app started for the caller failed\nfor good, run as its starter: a piece Cloud AI refused (`aiTranscribe`) is\nmarked failed with why, for `transcribing`. Other actions reach their\nstarter as `ActionFailed` only. Any app may be told too: an action an\nanswer starts (`aiRead`) runs as the workspace's Private Inference.",
+      "doc": "The node's report that an action this app started for the caller failed\nfor good, run as its starter: a piece Cloud AI refused (`aiTranscribe`) is\nmarked failed with why, for `transcribing`, and a whole Cloud AI request\nnever claimed is dropped. Other actions reach their starter as\n`ActionFailed` only. Any app may be told too: an action an answer starts\n(`aiRead`) runs as the workspace's Private Inference.",
       "kind": "call",
       "params": [
         [
@@ -1373,7 +1414,7 @@
       ],
       "allowSystem": false,
       "confirm": false,
-      "doc": "Records a request Private Inference took, with the job its answer is\nfor, as the account that asked. Only the app's own actions reach it.\n`chunked` names the chunked request a request over notes finishes: it is\nsent by an action of the workspace's Private Inference, for whoever asked.",
+      "doc": "Records a request Private Inference took, with the job its answer is\nfor, as the account that asked. Only the app's own actions reach it.\n`chunked` names the chunked request a request over notes finishes: it is\nsent by the action `saveAiNotes` started, as Private Inference or whoever asked.",
       "kind": "call",
       "params": [
         [
@@ -1491,6 +1532,7 @@
     "fields": {
       "accountShares": "set",
       "actions": "unorderedMap",
+      "aiActions": "unorderedMap",
       "aiLanded": "set",
       "aiRequests": "unorderedMap",
       "audioOwner": "unorderedMap",
@@ -1522,6 +1564,7 @@
     "search": {
       "accountShares": [],
       "actions": [],
+      "aiActions": [],
       "aiLanded": [],
       "aiRequests": [],
       "audioOwner": [],

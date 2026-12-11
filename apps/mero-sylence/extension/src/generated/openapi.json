@@ -8349,7 +8349,7 @@
           "kind": "call",
           "public": false
         },
-        "x-calimero-publisher-description": "The node's report that an action this app started for the caller failed\nfor good, run as its starter: a piece Cloud AI refused (`aiTranscribe`) is\nmarked failed with why, for `transcribing`. Other actions reach their\nstarter as `ActionFailed` only. Any app may be told too: an action an\nanswer starts (`aiRead`) runs as the workspace's Private Inference."
+        "x-calimero-publisher-description": "The node's report that an action this app started for the caller failed\nfor good, run as its starter: a piece Cloud AI refused (`aiTranscribe`) is\nmarked failed with why, for `transcribing`, and a whole Cloud AI request\nnever claimed is dropped. Other actions reach their starter as\n`ActionFailed` only. Any app may be told too: an action an answer starts\n(`aiRead`) runs as the workspace's Private Inference."
       }
     },
     "/apps/{app}/methods/openActions": {

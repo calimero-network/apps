@@ -1559,7 +1559,9 @@ fn private_inference_refusals_reach_the_starter_and_save_nothing() {
         "analyzeWithAi",
         json!({ "meetingId": id, "model": MODEL }),
     );
-    for result in t.run_started_actions() {
+    let ran = t.run_started_actions();
+    assert_eq!(ran.len(), 2);
+    for result in ran {
         let failure = format!("{:?}", result.expect_err("no endpoint, no request"));
         assert!(failure.contains("NotLinked"), "{failure}");
     }
@@ -1579,7 +1581,9 @@ fn private_inference_refusals_reach_the_starter_and_save_nothing() {
             "analyzeWithAi",
             json!({ "meetingId": id, "model": MODEL }),
         );
-        for result in t.run_started_actions() {
+        let ran = t.run_started_actions();
+        assert_eq!(ran.len(), 2);
+        for result in ran {
             let failure = format!("{:?}", result.expect_err("refused at Private Inference"));
             assert!(failure.contains(code), "{failure}");
         }
@@ -1734,10 +1738,11 @@ fn notes_model(request: &Value) -> common::Answer {
 /// Hands every request on to Cloud AI and lands its answers until none is left.
 fn settle(t: &mut TestApp, ai: &common::FakeInference, model: fn(&Value) -> common::Answer) {
     for _ in 0..10 {
-        sent(t.run_started_actions());
-        if ai.queued() == 0 {
+        let ran = t.run_started_actions();
+        if ran.is_empty() && ai.queued() == 0 {
             return;
         }
+        sent(ran);
         sent(ai.land(t, model));
     }
     panic!("Cloud AI still has requests");
@@ -1946,6 +1951,60 @@ fn the_answer_over_the_notes_is_read_when_it_lands_before_its_request_is_recorde
     assert_eq!(actions[0]["createdBy"], "bob", "made for whoever asked");
 }
 
+/// How many requests a long meeting's first run sends: the same for the same meeting.
+fn long_meeting_first_requests() -> usize {
+    let mut t = app();
+    let ai = common::FakeInference::install(&mut t);
+    let id = start(&mut t, "bob", "Quarterly planning");
+    long_meeting(&mut t, &id, 120);
+    call(
+        &mut t,
+        "bob",
+        "analyzeWithAi",
+        json!({ "meetingId": id, "model": MODEL }),
+    );
+    sent(t.run_started_actions());
+    ai.requests().len()
+}
+
+#[test]
+fn notes_that_all_land_before_they_are_recorded_still_finish_the_request() {
+    let n = long_meeting_first_requests();
+    let mut t = app();
+    let ai = common::FakeInference::install(&mut t);
+    let id = start(&mut t, "bob", "Quarterly planning");
+    long_meeting(&mut t, &id, 120);
+    call(
+        &mut t,
+        "bob",
+        "analyzeWithAi",
+        json!({ "meetingId": id, "model": MODEL }),
+    );
+    // Every chunk's answer is told before its action records it: trackAi reads each as bob.
+    for k in 1..=n {
+        t.deliver(
+            common::INFERENCE,
+            "aiAnswered",
+            json!({ "requestId": format!("req-{k}") }),
+        )
+        .expect("the callback");
+    }
+    sent(t.run_started_actions());
+    assert_eq!(ai.answer_where(|_| true, notes_model).len(), n);
+    settle(&mut t, &ai, notes_model);
+
+    assert!(common::ai_failures(&t, "bob").is_empty());
+    let meeting = view(&mut t, "bob", "getMeeting", json!({ "meetingId": id }));
+    assert_eq!(meeting["summary"], "Priya takes the contract.");
+    let insights = view(&mut t, "bob", "insights", json!({ "meetingId": id }));
+    assert_eq!(
+        insights["people"].as_array().map(Vec::len),
+        Some(2),
+        "{insights}"
+    );
+    assert!(!common::stored_has(&t, "req-"), "no answer left waiting");
+}
+
 #[test]
 fn a_chunk_that_fails_ends_its_request_once_and_drops_the_notes() {
     let mut t = app();
@@ -2116,7 +2175,9 @@ fn only_analyze_acts_for_a_chunked_request() {
         "text": "forged", "chunked": chunked } }),
     );
     ai.refuse("NoAccess", json!({}));
-    for result in t.run_started_actions() {
+    let ran = t.run_started_actions();
+    assert_eq!(ran.len(), 2);
+    for result in ran {
         let failure = format!("{:?}", result.expect_err("not started by analyzeWithAi"));
         assert!(failure.contains("only analyzeWithAi"), "{failure}");
     }
@@ -2126,6 +2187,252 @@ fn only_analyze_acts_for_a_chunked_request() {
     assert!(common::ai_failures(&t, "bob").is_empty());
     let meeting = view(&mut t, "bob", "getMeeting", json!({ "meetingId": id }));
     assert_eq!(meeting["summary"], "Priya takes the contract.");
+}
+
+#[test]
+fn only_analyze_starts_a_meetings_cloud_ai_request() {
+    let mut t = app();
+    let ai = common::FakeInference::install(&mut t);
+    let id = start(&mut t, "bob", "Launch sync");
+    append(
+        &mut t,
+        "bob",
+        &id,
+        vec![seg(0, "you", "We launch on Friday")],
+    );
+    call(
+        &mut t,
+        "bob",
+        "analyzeWithAi",
+        json!({ "meetingId": id, "model": MODEL }),
+    );
+    settle(&mut t, &ai, model_answer);
+    let sent_before = ai.requests().len();
+
+    // A member starting the actions on bob's meeting, or bob on his own without
+    // analyzeWithAi's check and charge, is refused before anything is sent.
+    for who in ["cy", "bob"] {
+        call(
+            &mut t,
+            who,
+            "aiSummary",
+            json!({ "job": { "meetingId": id, "model": MODEL, "text": "forged" } }),
+        );
+        call(
+            &mut t,
+            who,
+            "aiPerson",
+            json!({ "job": { "meetingId": id, "key": "you", "name": "you",
+            "model": MODEL, "text": "forged" } }),
+        );
+    }
+    let ran = t.run_started_actions();
+    assert_eq!(ran.len(), 4);
+    for result in ran {
+        let failure = format!("{:?}", result.expect_err("not started by analyzeWithAi"));
+        assert!(failure.contains("only analyzeWithAi"), "{failure}");
+    }
+    assert_eq!(ai.requests().len(), sent_before);
+    let meeting = view(&mut t, "bob", "getMeeting", json!({ "meetingId": id }));
+    assert_eq!(meeting["summary"], "The team agreed to launch on Friday.");
+    let insights = view(&mut t, "bob", "insights", json!({ "meetingId": id }));
+    assert_eq!(insights["updatedBy"], "bob");
+
+    // The legitimate path still works after the refusals.
+    call(
+        &mut t,
+        "bob",
+        "analyzeWithAi",
+        json!({ "meetingId": id, "model": MODEL }),
+    );
+    settle(&mut t, &ai, model_answer);
+    assert_eq!(ai.requests().len(), sent_before * 2);
+}
+
+#[test]
+fn a_member_cannot_read_or_drop_another_members_cloud_ai_answer() {
+    let mut t = app();
+    let ai = common::FakeInference::install(&mut t);
+    let id = start(&mut t, "bob", "Launch sync");
+    append(
+        &mut t,
+        "bob",
+        &id,
+        vec![seg(0, "you", "We launch on Friday")],
+    );
+    call(
+        &mut t,
+        "bob",
+        "analyzeWithAi",
+        json!({ "meetingId": id, "model": MODEL }),
+    );
+    sent(t.run_started_actions());
+    let landed = ai.answer_where(|_| true, model_answer);
+    assert_eq!(landed.len(), 2, "the summary and one person");
+
+    // cy names bob's answers before Private Inference tells Sylence they landed.
+    for (request_id, _) in &landed {
+        call(&mut t, "cy", "aiRead", json!({ "requestId": request_id }));
+    }
+    let ran = t.run_started_actions();
+    assert_eq!(ran.len(), landed.len());
+    for result in ran {
+        let failure = format!("{:?}", result.expect_err("not started by aiAnswered"));
+        assert!(failure.contains("only who asked"), "{failure}");
+    }
+    assert!(ai.forgotten().is_empty(), "nothing forgotten");
+    assert!(common::ai_failures(&t, "bob").is_empty());
+
+    // Bob's answers are still read and saved when they land.
+    for (request_id, callback) in landed {
+        t.deliver(
+            common::INFERENCE,
+            &callback,
+            json!({ "requestId": request_id }),
+        )
+        .expect("the callback");
+    }
+    let read = t.run_started_actions();
+    assert_eq!(read.len(), 2);
+    sent(read);
+    let meeting = view(&mut t, "bob", "getMeeting", json!({ "meetingId": id }));
+    assert_eq!(meeting["summary"], "The team agreed to launch on Friday.");
+    let insights = view(&mut t, "bob", "insights", json!({ "meetingId": id }));
+    assert_eq!(insights["updatedBy"], "bob");
+    assert_eq!(ai.forgotten().len(), 2);
+}
+
+#[test]
+fn a_whole_answer_that_lands_before_its_request_is_recorded_is_read() {
+    let mut t = app();
+    let ai = common::FakeInference::install(&mut t);
+    let id = start(&mut t, "bob", "Launch sync");
+    append(
+        &mut t,
+        "bob",
+        &id,
+        vec![seg(0, "you", "We launch on Friday")],
+    );
+    call(
+        &mut t,
+        "bob",
+        "analyzeWithAi",
+        json!({ "meetingId": id, "model": MODEL }),
+    );
+    let early = ai.next_id();
+    t.deliver(
+        common::INFERENCE,
+        "aiAnswered",
+        json!({ "requestId": early }),
+    )
+    .expect("the callback");
+    sent(t.run_started_actions());
+    // The person's request, sent first, is the one whose answer was told early.
+    assert_eq!(ai.answer_where(|_| true, model_answer).len(), 2);
+    let read = t.run_started_actions();
+    assert_eq!(read.len(), 1, "trackAi starts the read");
+    sent(read);
+    let insights = view(&mut t, "bob", "insights", json!({ "meetingId": id }));
+    assert_eq!(insights["updatedBy"], "bob");
+    assert_eq!(ai.forgotten(), [early]);
+    assert!(common::ai_failures(&t, "bob").is_empty());
+}
+
+#[test]
+fn the_asker_reading_their_own_answer_saves_it_as_it_was_asked() {
+    let mut t = app();
+    let ai = common::FakeInference::install(&mut t);
+    let id = start(&mut t, "bob", "Launch sync");
+    append(
+        &mut t,
+        "bob",
+        &id,
+        vec![seg(0, "you", "We launch on Friday")],
+    );
+    call(
+        &mut t,
+        "bob",
+        "analyzeWithAi",
+        json!({ "meetingId": id, "model": MODEL }),
+    );
+    sent(t.run_started_actions());
+    let landed = ai.answer_where(|r| !summary_request(r), model_answer);
+    assert_eq!(landed.len(), 1, "one person");
+
+    // Bob reads his own answer before it is told landed, naming a job he wrote: not taken.
+    let forged = json!({ "meetingId": id, "key": "FORGED-LABEL", "name": "x", "model": MODEL,
+        "text": "", "chunked": "" })
+    .to_string();
+    call(
+        &mut t,
+        "bob",
+        "aiRead",
+        json!({ "requestId": landed[0].0, "request": { "method": "aiPerson",
+        "meetingId": id, "folderId": "", "model": MODEL, "by": "bob", "job": forged,
+        "sentAt": "0" } }),
+    );
+    let _ = t.run_started_actions();
+    t.deliver(
+        common::INFERENCE,
+        "aiAnswered",
+        json!({ "requestId": landed[0].0 }),
+    )
+    .expect("the callback");
+    sent(t.run_started_actions());
+    let insights = view(&mut t, "bob", "insights", json!({ "meetingId": id }));
+    assert_eq!(
+        insights["people"].as_array().map(Vec::len),
+        Some(1),
+        "{insights}"
+    );
+    assert_eq!(
+        insights["people"][0]["label"], "you",
+        "the label it was asked for"
+    );
+}
+
+#[test]
+fn a_cloud_ai_action_that_fails_before_it_claims_its_request_leaves_nothing_behind() {
+    let mut t = app();
+    let ai = common::FakeInference::install(&mut t);
+    let id = start(&mut t, "bob", "Launch sync");
+    append(
+        &mut t,
+        "bob",
+        &id,
+        vec![seg(0, "you", "We launch on Friday")],
+    );
+    call(
+        &mut t,
+        "bob",
+        "analyzeWithAi",
+        json!({ "meetingId": id, "model": MODEL }),
+    );
+    let actions = common::stored_action_keys(&t);
+    assert_eq!(actions.len(), 2, "the summary's and one person's");
+    let failed =
+        |action: &str| json!({ "actionId": action, "method": "aiSummary", "reason": "timed out" });
+
+    // Only whoever started them hears they failed.
+    let other = t.as_("cy").call("onActionFailed", failed(&actions[0]));
+    assert_eq!(code(other), "Forbidden");
+    assert!(common::stored_has(&t, "aiSummary"));
+
+    // The node reports both failed before they ran.
+    for action in &actions {
+        call(&mut t, "bob", "onActionFailed", failed(action));
+    }
+    assert!(common::stored_action_keys(&t).is_empty());
+    assert!(!common::stored_has(&t, "aiSummary") && !common::stored_has(&t, "aiPerson"));
+
+    // A late run of either is refused before anything is sent.
+    let late = t.run_started_actions();
+    assert_eq!(late.len(), 2);
+    for result in late {
+        let failure = format!("{:?}", result.expect_err("its request is gone"));
+        assert!(failure.contains("only analyzeWithAi"), "{failure}");
+    }
+    assert!(ai.requests().is_empty());
 }
 
 /// "OggS" and a little more, as base64url: a piece's bytes.
