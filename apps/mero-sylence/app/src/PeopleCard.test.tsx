@@ -186,11 +186,40 @@ describe("PeopleCard", () => {
     expect(e.getByText(/talked the most/)).toBeTruthy();
     expect(e.getByText("excitement")).toBeTruthy();
     expect(e.queryByText("neutral")).toBeNull();
+    // Expressiveness apart from the mix; the mix is renormalised without neutral.
+    const meter = e.getByRole("meter", { name: "Expressiveness" });
+    expect(meter.getAttribute("aria-valuenow")).toBe("68");
+    expect(meter.textContent).toContain("High 68%");
+    expect(e.getByRole("list", { name: /emotion mix/ }).textContent).toMatch(/excitement81%.*joy19%/);
+    // One analysed person: nobody to stand out against.
+    expect(e.queryByTestId("standout")).toBeNull();
+    expect(within(other!).queryByTestId("expressiveness")).toBeNull();
     expect(e.getByText("We ship Friday.")).toBeTruthy();
     expect(e.getByText("Write the release notes")).toBeTruthy();
     expect(within(other!).queryByText("Write the release notes")).toBeNull();
     expect(screen.getByRole("button", { name: /Re-analyze/ })).toBeTruthy();
     expect(screen.getByText(/go-emotions/)).toBeTruthy();
+  });
+
+  it("says where each person stands out against the others, for Cloud AI's tone groups too", () => {
+    const lines = ["John", "Eve"].flatMap((label, k) =>
+      Array.from({ length: 6 }, (_, i) => ({ startMs: (k * 6 + i) * 4_000, endMs: (k * 6 + i) * 4_000 + 3_000, text: "We talked about the plan.", label })),
+    );
+    const many = talkStats(lines, (s) => s.label);
+    const both: Insights = {
+      ...insights,
+      model: "cloud",
+      people: [
+        { label: "John", tone: "curious", profile: "", keyPoints: [], emotions: [{ label: "curious", share: 300 }, { label: "neutral", share: 700 }] },
+        { label: "Eve", tone: "neutral", profile: "", keyPoints: [], emotions: [{ label: "neutral", share: 900 }, { label: "positive", share: 100 }] },
+      ],
+    };
+    render(<PeopleCard insights={both} stats={many} actions={[]} displayName={(l) => l} canAnalyze={false} analyze={analyze()} />);
+    const [john, eve] = screen.getAllByTestId("person");
+    expect(within(john!).getByTestId("standout").textContent).toBe("More curious than the others");
+    expect(within(john!).getByRole("meter").textContent).toContain("Medium 30%");
+    expect(within(eve!).getByTestId("standout").textContent).toBe("More positive than the others");
+    expect(within(eve!).getByTestId("expressiveness").textContent).toContain("Low 10%");
   });
 
   it("is read-only for people who cannot analyze", () => {
@@ -268,6 +297,35 @@ describe("useAnalyze", () => {
       ["Speaker 1", "enthusiastic"],
       ["Speaker 2", "curious"],
     ]);
+  });
+
+  it("classifies sentences, not whole lines, and skips filler and short ones", async () => {
+    const lines: SegmentView[] = [
+      { ...segs[0]!, name: "John", text: "Yeah, okay. We decided to ship the beta on Friday. That makes me really happy." },
+      { ...segs[1]!, name: "Eve", text: "Sure. Who tests it before then?" },
+    ];
+    const sent: string[][] = [];
+    const { factory } = fakeWorker((m, post) => {
+      if (m.type === "classify") {
+        sent.push(m.texts);
+        post({ type: "scores", id: m.id, scores: [{ neutral: 0.9 }, { joy: 0.8, neutral: 0.1 }, { curiosity: 0.6, neutral: 0.4 }] });
+      }
+    });
+    const setInsights = vi.fn(async () => null);
+    const workspace = { act: async <T,>(fn: (c: never) => Promise<T>) => fn({ setInsights } as never) };
+    const { result } = renderHook(() =>
+      useAnalyze({ workspace: workspace as never, meetingId: "m1", segments: lines, labelOf: (s) => s.name, stats: talkStats(lines, (s) => s.name), createWorker: factory }),
+    );
+    await act(() => result.current.run());
+    expect(sent).toEqual([["We decided to ship the beta on Friday.", "That makes me really happy.", "Who tests it before then?"]]);
+    const args = (setInsights.mock.calls[0] as unknown as [{ insights: { people: { label: string; tone: string; emotions: { label: string; share: number }[] }[] } }])[0];
+    const john = args.insights.people.find((p) => p.label === "John")!;
+    expect(john.tone).toBe("enthusiastic");
+    expect(john.emotions).toEqual([
+      { label: "joy", share: 500 },
+      { label: "neutral", share: 500 },
+    ]);
+    expect(args.insights.people.find((p) => p.label === "Eve")!.tone).toBe("curious");
   });
 
   it("reports a model error and cancels cleanly", async () => {

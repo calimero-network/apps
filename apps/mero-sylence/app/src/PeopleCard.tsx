@@ -2,7 +2,7 @@ import { useMemo, useState, type CSSProperties } from "react";
 import type { ActionView, Insights, PersonInsight } from "./generated/client";
 import type { Analyze } from "./useAnalyze";
 import { formatShare, type SpeakerStats, type TalkStats } from "./lib/stats";
-import { assignedTo, toneOf, type Tone } from "./lib/insights";
+import { assignedTo, emotionProfile, expressivenessLevel, standsOut, toneOf, type Tone } from "./lib/insights";
 import { EMOTION_MODEL, WRITERS, pickWriter } from "./ai/insightsProtocol";
 import { formatClock, formatWhen } from "./lib/transcript";
 import { speakerColor } from "./lib/playback";
@@ -21,7 +21,9 @@ const TONE_NAMES: Record<Tone, string> = {
   frustrated: "Frustrated",
 };
 
-const asTone = (t: string): Tone => (t in TONE_NAMES ? (t as Tone) : "neutral");
+const EXPRESSIVENESS_NAMES = { low: "Low", medium: "Medium", high: "High" } as const;
+
+const asTone =(t: string): Tone => (t in TONE_NAMES ? (t as Tone) : "neutral");
 
 const PHASE_TEXT: Record<Analyze["phase"], string> = {
   idle: "",
@@ -149,6 +151,11 @@ function PeopleTabs({
     const i = stats.speakers.findIndex((s) => s.label === label);
     return speakerColor(i < 0 ? 7 : i);
   };
+  // Where each person stands out against the others in this meeting.
+  const standout = useMemo(
+    () => standsOut(people.flatMap((p) => (p.insight ? [{ label: p.label, emotions: p.insight.emotions, lines: p.stats?.lines ?? 0 }] : []))),
+    [people],
+  );
   return (
     <div className="people-tabs">
       <div className="ptabs-bar">
@@ -202,6 +209,7 @@ function PeopleTabs({
             label={p.label}
             stats={p.stats}
             insight={p.insight}
+            standout={standout.get(p.label) ?? null}
             actions={(actions ?? []).filter((a) => assignedTo(a.assignee, displayName(p.label), p.label))}
             onSeek={onSeek}
           />
@@ -345,6 +353,7 @@ function Person({
   label,
   stats,
   insight,
+  standout,
   actions,
   onSeek,
 }: {
@@ -356,11 +365,17 @@ function Person({
   label: string;
   stats: SpeakerStats | null;
   insight: PersonInsight | null;
+  /** The tone where they stand out against the others, if any. */
+  standout: Tone | null;
   actions: ActionView[];
   onSeek?: (ms: number) => void;
 }) {
   const tone = insight ? asTone(insight.tone) : null;
-  const emotions = (insight?.emotions ?? []).filter((e) => e.label !== "neutral").slice(0, 3);
+  // Expressiveness apart from the mix: the mix is the non-neutral emotions only, renormalised.
+  const feeling = emotionProfile(insight?.emotions ?? []);
+  const emotions = feeling.mix.slice(0, 3);
+  const expressive = feeling.expressiveness === null ? null : Math.round(feeling.expressiveness * 100);
+  const level = feeling.expressiveness === null ? null : EXPRESSIVENESS_NAMES[expressivenessLevel(feeling.expressiveness)];
   const initial = (name.trim()[0] ?? "?").toUpperCase();
   return (
     <li
@@ -395,15 +410,47 @@ function Person({
 
       {insight?.profile && <p className="person-profile">{insight.profile}</p>}
 
+      {(expressive !== null || standout) && (
+        <div className="person-emotion">
+          {expressive !== null && (
+            <div
+              className="expressiveness"
+              role="meter"
+              aria-label="Expressiveness"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={expressive}
+              aria-valuetext={`${level}, ${expressive}%`}
+              title="How much of their speech carried any emotion rather than neutral"
+              data-testid="expressiveness"
+            >
+              <span className="expressiveness-label">Expressiveness</span>
+              <span className="expressiveness-track" aria-hidden="true">
+                <span className="expressiveness-fill" style={{ width: `${Math.max(2, expressive)}%` }} />
+              </span>
+              <span className="expressiveness-value">
+                {level} <span className="dim">{expressive}%</span>
+              </span>
+            </div>
+          )}
+          {standout && (
+            <span className={`standout tone-${standout}`} data-testid="standout">
+              <span className="tone-dot" aria-hidden="true" />
+              More {TONE_NAMES[standout].toLowerCase()} than the others
+            </span>
+          )}
+        </div>
+      )}
+
       {emotions.length > 0 && (
-        <ul className="emotion-bars" aria-label={`${name}'s strongest emotions`}>
+        <ul className="emotion-bars" aria-label={`${name}'s emotion mix, besides neutral speech`}>
           {emotions.map((e, k) => (
             <li key={e.label} style={{ "--k": k } as CSSProperties}>
               <span className="emotion-label">{e.label}</span>
               <span className="emotion-track" aria-hidden="true">
-                <span className={`emotion-fill tone-${toneOf(e.label)}`} style={{ width: `${Math.max(4, e.share / 10)}%` }} />
+                <span className={`emotion-fill tone-${toneOf(e.label)}`} style={{ width: `${Math.max(4, e.share * 100)}%` }} />
               </span>
-              <span className="emotion-value dim">{Math.round(e.share / 10)}%</span>
+              <span className="emotion-value dim">{Math.round(e.share * 100)}%</span>
             </li>
           ))}
         </ul>
