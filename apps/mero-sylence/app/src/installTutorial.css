@@ -1,0 +1,1002 @@
+/* ══════════════════════════════════════════════════════════════════════════
+   The install walkthrough: a player drawn in the page (a mock browser, a
+   cursor, captions), tabs for Chrome and Brave, and the steps as text.
+   Positions inside the stage are percentages, matching installTutorialScenes.
+   ══════════════════════════════════════════════════════════════════════════ */
+
+.itut {
+  display: grid;
+  gap: 16px;
+}
+.itut-panel {
+  display: grid;
+  gap: 16px;
+}
+
+/* ── tabs ── */
+.itut-tablist {
+  display: inline-flex;
+  justify-self: start;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--sunken);
+}
+.itut-tabbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-dim);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background 0.15s,
+    color 0.15s,
+    box-shadow 0.15s;
+}
+.itut-tabbtn:hover {
+  color: var(--text);
+}
+.itut-tabbtn.on {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow:
+    var(--shadow-sm),
+    0 0 0 1px var(--border);
+}
+.itut-tabbtn:focus-visible,
+.itut-player:focus-visible,
+.itut-icon-btn:focus-visible,
+.itut-cc-btn:focus-visible,
+.itut-big-play:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* ── the player frame ── */
+.itut-player {
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+}
+.itut-view {
+  position: relative;
+}
+.itut-stage {
+  position: relative;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  background: var(--bg);
+  container-type: inline-size;
+  cursor: pointer;
+  user-select: none;
+}
+.itut-player.still .itut-stage {
+  cursor: default;
+}
+.itut-screen {
+  position: absolute;
+  inset: 0;
+  font-size: 1.7cqw;
+  line-height: 1.25;
+  color: var(--text);
+  transition: transform 0.7s var(--ease-out);
+}
+.itut-screen .icon {
+  width: 1.3em;
+  height: 1.3em;
+}
+.itut-scene {
+  position: absolute;
+  inset: 0;
+  animation: itut-scene-in 0.45s var(--ease-out);
+}
+@keyframes itut-scene-in {
+  from {
+    opacity: 0;
+    transform: scale(1.015);
+  }
+}
+.itut-a {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  white-space: nowrap;
+}
+.itut-dim {
+  display: block;
+  color: var(--text-dim);
+  font-size: 0.85em;
+}
+
+/* ── a browser window ── */
+.itut-tabs {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 9%;
+  display: flex;
+  align-items: flex-end;
+  gap: 2%;
+  padding: 0 2%;
+  background: var(--sunken);
+}
+.itut-dots {
+  display: inline-flex;
+  gap: 0.45em;
+  align-self: center;
+}
+.itut-dots i {
+  width: 0.7em;
+  height: 0.7em;
+  border-radius: 50%;
+  background: var(--border-strong);
+}
+.itut-tab {
+  height: 72%;
+  min-width: 22%;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 1.2em;
+  border-radius: 0.6em 0.6em 0 0;
+  background: var(--surface);
+  font-size: 0.85em;
+  color: var(--text-2);
+}
+.itut-toolbar {
+  position: absolute;
+  inset: 9% 0 auto;
+  height: 12%;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+.itut-nav {
+  position: absolute;
+  left: 2%;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  gap: 0.8em;
+  color: var(--faint);
+}
+.itut-omni {
+  position: absolute;
+  left: 14%;
+  right: 28%;
+  top: 18%;
+  bottom: 18%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 1.2em;
+  border-radius: 999px;
+  background: var(--sunken);
+  box-shadow: 0 0 0 0 transparent;
+  transition: box-shadow 0.2s;
+}
+.itut-omni.on {
+  background: var(--surface);
+  box-shadow: 0 0 0 0.15em var(--coral);
+}
+.itut-omni-text {
+  font-family: var(--mono);
+  font-size: 0.95em;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.itut-caret {
+  display: inline-block;
+  width: 0.1em;
+  height: 1.1em;
+  margin-left: 0.1em;
+  vertical-align: middle;
+  background: var(--text);
+  animation: itut-blink 1s steps(1) infinite;
+}
+@keyframes itut-blink {
+  50% {
+    opacity: 0;
+  }
+}
+.itut-shields {
+  display: inline-flex;
+  opacity: 0.9;
+}
+.itut-tool {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+  width: 2.2em;
+  height: 2.2em;
+  border-radius: 50%;
+  color: var(--text-2);
+}
+.itut-tool img {
+  width: 1.4em;
+  height: 1.4em;
+}
+.itut-pinned,
+.itut-dl-tool {
+  animation: itut-pop 0.35s var(--ease-out);
+}
+.itut-dl-tool {
+  color: var(--coral);
+}
+
+/* ── pages ── */
+.itut-line {
+  height: 1.2%;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--coral) 45%, transparent);
+}
+.itut-title {
+  font-size: 2em;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+.itut-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6em;
+  padding: 0.9em 1.6em;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--on-ink);
+  font-weight: 600;
+  transition: transform 0.12s;
+}
+.itut-cta.pressed {
+  transform: translate(-50%, -50%) scale(0.94);
+}
+.itut-chip-btn.pressed {
+  transform: scale(0.94);
+}
+.itut-pop {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  padding: 1em;
+  border: 1px solid var(--border);
+  border-radius: 0.8em;
+  background: var(--surface);
+  box-shadow: var(--shadow-float);
+  animation: itut-drop 0.3s var(--ease-out);
+}
+@keyframes itut-drop {
+  from {
+    opacity: 0;
+    translate: 0 -0.6em;
+  }
+}
+.itut-dl {
+  display: flex;
+  gap: 0.8em;
+  align-items: center;
+  width: 30%;
+}
+.itut-dl strong {
+  display: block;
+  font-size: 0.9em;
+  font-weight: 600;
+}
+.itut-bar {
+  display: block;
+  margin-top: 0.5em;
+  height: 0.35em;
+  border-radius: 999px;
+  background: var(--sunken);
+  overflow: hidden;
+}
+.itut-bar i {
+  display: block;
+  height: 100%;
+  background: var(--coral);
+}
+.itut-file {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 2em;
+  height: 2.4em;
+  border-radius: 0.3em;
+  background: var(--sunken);
+  border: 1px solid var(--border-strong);
+  font-size: 0.65em;
+  font-weight: 700;
+  color: var(--text-dim);
+}
+.itut-file.big {
+  width: 4.2em;
+  height: 5em;
+  font-size: 0.9em;
+}
+.itut-folder {
+  display: block;
+  width: 5em;
+  height: 3.8em;
+  border-radius: 0.3em 0.6em 0.5em 0.5em;
+  background: linear-gradient(#6aa8f7, #3d7dff);
+  position: relative;
+}
+.itut-folder::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: -0.5em;
+  width: 45%;
+  height: 0.8em;
+  border-radius: 0.3em 0.3em 0 0;
+  background: #6aa8f7;
+}
+.itut-folder.small {
+  display: inline-block;
+  width: 1.6em;
+  height: 1.2em;
+  vertical-align: middle;
+  margin-right: 0.4em;
+}
+.itut-folder.small::before {
+  top: -0.25em;
+  height: 0.4em;
+}
+
+/* the file window */
+.itut-finder {
+  position: absolute;
+  inset: 0;
+  background: var(--surface);
+}
+.itut-finder-bar {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 12%;
+  display: flex;
+  align-items: center;
+  gap: 3%;
+  padding: 0 2%;
+  background: var(--sunken);
+  border-bottom: 1px solid var(--border);
+}
+.itut-finder-side {
+  position: absolute;
+  left: 0;
+  top: 12%;
+  bottom: 0;
+  width: 22%;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4em;
+  padding: 1.2em 0.8em;
+  background: color-mix(in srgb, var(--sunken) 60%, var(--surface));
+  border-right: 1px solid var(--border);
+  font-size: 0.9em;
+  color: var(--text-dim);
+}
+.itut-finder-side span {
+  padding: 0.3em 0.6em;
+  border-radius: 0.4em;
+}
+.itut-finder-side .on {
+  background: var(--hover);
+  color: var(--text);
+  font-weight: 600;
+}
+.itut-icon {
+  display: grid;
+  justify-items: center;
+  gap: 0.5em;
+  padding: 0.6em;
+  border-radius: 0.6em;
+  font-size: 0.9em;
+}
+.itut-icon.sel {
+  background: color-mix(in srgb, var(--chart-pos) 16%, transparent);
+}
+.itut-pop-in {
+  animation: itut-pop 0.4s var(--ease-out);
+}
+@keyframes itut-pop {
+  from {
+    opacity: 0;
+    scale: 0.6;
+  }
+}
+.itut-win {
+  display: grid;
+  gap: 0.4em;
+  padding: 0.7em;
+  min-width: 22%;
+}
+.itut-menu-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+  padding: 0.4em 0.6em;
+  border-radius: 0.4em;
+  font-size: 0.9em;
+}
+.itut-menu-row.on {
+  background: var(--hover);
+  font-weight: 600;
+}
+
+/* the new tab page and the Enter key */
+.itut-ntp svg {
+  width: 6em;
+  height: 6em;
+  opacity: 0.85;
+}
+.itut-key {
+  padding: 0.4em 0.9em;
+  border: 1px solid var(--border-strong);
+  border-bottom-width: 0.25em;
+  border-radius: 0.5em;
+  background: var(--surface);
+  font-weight: 600;
+  animation: itut-pop 0.25s var(--ease-out);
+}
+
+/* the extensions page */
+.itut-ext-head {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 25%;
+  height: 16%;
+  display: flex;
+  align-items: center;
+  gap: 1em;
+  padding: 0 3%;
+  border-bottom: 1px solid var(--border);
+  font-size: 1.15em;
+}
+.itut-ext-head strong {
+  font-weight: 600;
+}
+.itut-search {
+  position: absolute;
+  left: 32%;
+  width: 30%;
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+  padding: 0.5em 1em;
+  border-radius: 999px;
+  background: var(--sunken);
+  color: var(--faint);
+  font-size: 0.75em;
+}
+.itut-devmode-label {
+  font-size: 0.95em;
+  color: var(--text-2);
+}
+.itut-switch {
+  width: 3.2em;
+  height: 1.7em;
+  border-radius: 999px;
+  background: var(--border-strong);
+  transition: background 0.2s;
+}
+.itut-switch::after {
+  content: "";
+  position: absolute;
+  top: 0.2em;
+  left: 0.2em;
+  width: 1.3em;
+  height: 1.3em;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+  transition: translate 0.25s var(--ease-out);
+}
+.itut-switch.on {
+  background: var(--chart-pos);
+}
+.itut-switch.on::after {
+  translate: 1.5em 0;
+}
+.itut-card .itut-switch {
+  position: relative;
+  flex: none;
+  margin-left: auto;
+}
+.itut-devbar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 41%;
+  height: 8%;
+  display: flex;
+  align-items: center;
+  gap: 1.5%;
+  padding: 0 3%;
+  border-bottom: 1px solid var(--border);
+  animation: itut-drop 0.3s var(--ease-out);
+}
+.itut-chip-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.35em 0.9em;
+  border: 1px solid var(--border-strong);
+  border-radius: 0.4em;
+  background: var(--surface);
+  color: var(--chart-pos);
+  font-size: 0.85em;
+  font-weight: 600;
+  transition: transform 0.12s;
+}
+.itut-chip-btn.primary {
+  background: var(--chart-pos);
+  border-color: var(--chart-pos);
+  color: #fff;
+}
+.itut-card {
+  position: absolute;
+  left: 3%;
+  top: 55%;
+  width: 46%;
+  display: flex;
+  align-items: center;
+  gap: 0.8em;
+  padding: 1em;
+  border: 1px solid var(--border);
+  border-radius: 0.6em;
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  animation: itut-pop 0.4s var(--ease-out);
+}
+.itut-card strong {
+  display: block;
+  font-size: 0.9em;
+  font-weight: 600;
+}
+
+/* the folder picker */
+.itut-dialog {
+  position: absolute;
+  left: 26%;
+  right: 26%;
+  top: 30%;
+  bottom: 8%;
+  border: 1px solid var(--border);
+  border-radius: 0.8em;
+  background: var(--surface);
+  box-shadow: var(--shadow-float);
+  animation: itut-drop 0.3s var(--ease-out);
+}
+.itut-dialog > strong {
+  position: absolute;
+  left: 5%;
+  top: 9%;
+  font-size: 0.95em;
+  font-weight: 600;
+}
+.itut-row {
+  position: absolute;
+  left: 4%;
+  right: 4%;
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  padding: 0.5em 0.7em;
+  border-radius: 0.4em;
+  font-size: 0.9em;
+}
+.itut-row.sel {
+  background: var(--chart-pos);
+  color: #fff;
+}
+.itut-row.dim {
+  color: var(--faint);
+}
+.itut-dialog-btns {
+  position: absolute;
+  right: 4%;
+  bottom: 6%;
+  display: flex;
+  gap: 0.6em;
+}
+
+/* the extensions menu */
+.itut-menu {
+  transform: none;
+  left: 58%;
+  right: 4%;
+  top: 22%;
+  height: 32%;
+  padding: 0;
+}
+.itut-menu > strong {
+  position: absolute;
+  left: 5%;
+  top: 12%;
+  font-weight: 600;
+}
+.itut-menu .itut-menu-row {
+  position: absolute;
+  left: 3%;
+  right: 3%;
+  background: var(--hover);
+}
+.itut-pin {
+  display: inline-grid;
+  place-items: center;
+  margin-left: auto;
+  width: 1.8em;
+  height: 1.8em;
+  border-radius: 50%;
+  color: var(--text-dim);
+}
+.itut-pin svg {
+  width: 1.1em;
+  height: 1.1em;
+}
+.itut-pin.on {
+  color: var(--chart-pos);
+}
+.itut-menu-foot {
+  position: absolute;
+  left: 5%;
+  bottom: 10%;
+  font-size: 0.85em;
+  color: var(--text-dim);
+}
+
+/* a call, and the extension's popup */
+.itut-meet {
+  position: absolute;
+  inset: 21% 0 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.5%;
+  padding: 2%;
+  background: #202124;
+}
+.itut-tile {
+  position: relative;
+  display: grid;
+  place-items: center;
+  border-radius: 0.6em;
+  background: #3c4043;
+}
+.itut-avatar {
+  display: grid;
+  place-items: center;
+  width: 3.4em;
+  height: 3.4em;
+  border-radius: 50%;
+  background: #5f6368;
+  color: #fff;
+  font-size: 1.1em;
+  font-weight: 600;
+}
+.itut-name {
+  position: absolute;
+  left: 0.8em;
+  bottom: 0.6em;
+  color: #fff;
+  font-size: 0.8em;
+}
+.itut-popup {
+  transform: none;
+  left: 62%;
+  right: 4%;
+  top: 22%;
+  bottom: 26%;
+}
+.itut-popup-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  margin-bottom: 0.4em;
+}
+.itut-popup-head img {
+  width: 1.4em;
+  height: 1.4em;
+}
+.itut-rec {
+  position: absolute;
+  left: 8%;
+  right: 8%;
+  top: 64%;
+  height: 14%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5em;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--on-ink);
+  font-weight: 600;
+  font-size: 0.9em;
+}
+.itut-rec.on {
+  background: var(--danger-soft);
+  color: var(--rec);
+}
+.itut-rec i {
+  width: 0.6em;
+  height: 0.6em;
+  border-radius: 50%;
+  background: var(--rec);
+  animation: itut-blink 1.2s infinite;
+}
+
+/* ── the cursor, the click and the highlight ── */
+.itut-cursor {
+  position: absolute;
+  width: 2.6cqw;
+  height: 2.6cqw;
+  min-width: 12px;
+  min-height: 12px;
+  translate: -12% -8%;
+  pointer-events: none;
+  z-index: 3;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.25));
+}
+.itut-cursor svg {
+  width: 100%;
+  height: 100%;
+  transition: scale 0.1s;
+}
+.itut-cursor.down svg {
+  scale: 0.85;
+}
+.itut-ripple {
+  position: absolute;
+  left: 12%;
+  top: 8%;
+  width: 5cqw;
+  height: 5cqw;
+  margin: -2.5cqw 0 0 -2.5cqw;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--coral) 35%, transparent);
+  animation: itut-ripple 0.45s var(--ease-out) forwards;
+}
+@keyframes itut-ripple {
+  from {
+    scale: 0.2;
+    opacity: 1;
+  }
+  to {
+    scale: 1.4;
+    opacity: 0;
+  }
+}
+.itut-ring {
+  width: 9cqw;
+  height: 9cqw;
+  border-radius: 50%;
+  border: 2px solid var(--coral);
+  box-shadow: 0 0 0 0 color-mix(in srgb, var(--coral) 40%, transparent);
+  pointer-events: none;
+  z-index: 2;
+  animation: itut-pulse 1.3s var(--ease-out) infinite;
+}
+@keyframes itut-pulse {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--coral) 40%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 1.6cqw transparent;
+  }
+}
+
+/* ── captions and the big play button ── */
+.itut-cc {
+  position: absolute;
+  left: 50%;
+  bottom: 4%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 92%;
+  margin: 0;
+  text-align: center;
+  z-index: 4;
+  pointer-events: none;
+}
+.itut-cc span {
+  display: inline;
+  padding: 0.25em 0.6em;
+  border-radius: 6px;
+  background: rgba(17, 17, 19, 0.84);
+  color: #fff;
+  font-size: 15px;
+  line-height: 1.6;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+.itut-big-play {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 48px;
+  padding: 0 22px 0 18px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--on-ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: var(--shadow-float);
+  transition: transform 0.15s var(--ease-out);
+}
+.itut-big-play:hover {
+  transform: translate(-50%, -50%) scale(1.03);
+}
+.itut-stage:has(.itut-big-play)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  background: color-mix(in srgb, var(--bg) 55%, transparent);
+  pointer-events: none;
+}
+
+/* ── controls ── */
+.itut-controls {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--border);
+}
+.itut-track {
+  position: relative;
+  height: 4px;
+  margin: 6px 0;
+  border-radius: 999px;
+  background: var(--sunken);
+}
+.itut-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: inherit;
+  background: var(--coral);
+}
+.itut-mark {
+  position: absolute;
+  top: -1px;
+  bottom: -1px;
+  width: 3px;
+  margin-left: -1.5px;
+  background: var(--surface);
+}
+.itut-track input {
+  position: absolute;
+  inset: -10px 0;
+  width: 100%;
+  height: 24px;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.itut-track:has(input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 4px;
+}
+.itut-buttons {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.itut-icon-btn,
+.itut-cc-btn {
+  display: inline-grid;
+  place-items: center;
+  height: 32px;
+  min-width: 32px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+.itut-icon-btn:hover,
+.itut-cc-btn:hover {
+  background: var(--hover);
+}
+.itut-time {
+  margin: 0 6px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+.itut-step-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.itut-player.still .itut-time {
+  flex: 1;
+  text-align: center;
+}
+.itut-cc-btn {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--faint);
+}
+.itut-cc-btn span,
+.itut-cc-btn.on {
+  color: var(--text);
+}
+.itut-cc-btn.on {
+  box-shadow: inset 0 -2px 0 var(--coral);
+}
+
+/* On a phone the caption sits under the picture, so it hides nothing. */
+@media (max-width: 560px) {
+  .itut-cc {
+    position: static;
+    transform: none;
+    width: auto;
+    max-width: none;
+    padding: 8px 12px;
+    background: rgba(17, 17, 19, 0.9);
+    text-align: left;
+  }
+  .itut-cc span {
+    padding: 0;
+    background: none;
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .itut-big-play {
+    height: 40px;
+    font-size: 13px;
+  }
+  .itut-step-name {
+    display: none;
+  }
+  .itut-tablist {
+    justify-self: stretch;
+  }
+  .itut-tabbtn {
+    flex: 1;
+    justify-content: center;
+  }
+}
+
+/* Less motion: still frames (the JS shows one per step), nothing moves. */
+.itut-player.still *,
+.itut-player.still *::before,
+.itut-player.still *::after {
+  animation: none !important;
+  transition: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .itut *,
+  .itut *::before,
+  .itut *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+  .itut-screen {
+    transform: none !important;
+  }
+}

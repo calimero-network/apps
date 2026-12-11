@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
+import { InstallTutorial } from "./InstallTutorial";
 import { BraveMark, ChromeMark } from "./Landing";
 import { Icon } from "./ui";
 
@@ -38,8 +39,6 @@ export function InstallPage({
   onSignIn?: () => void;
 }) {
   const browser = browserName();
-  const page = extensionsPage(browser);
-  const [copied, setCopied] = useState(false);
   const supported = browser !== "other";
 
   useEffect(() => {
@@ -50,16 +49,6 @@ export function InstallPage({
       document.title = before;
     };
   }, []);
-
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(page);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1_600);
-    } catch {
-      /* the address is on screen to type */
-    }
-  };
 
   return (
     <section className="install" aria-labelledby="install-title" data-testid="install-page">
@@ -100,56 +89,8 @@ export function InstallPage({
       </div>
 
       <div className="install-body">
-        <h2 className="install-h2">Five steps, about a minute</h2>
-        <ol className="install-steps">
-          <li>
-            <span className="step-n">1</span>
-            <div>
-              <strong>Unzip the download.</strong>
-              <p className="dim">
-                You get a folder named <code>sylence</code>. Keep it somewhere it can stay, such as Documents.
-              </p>
-            </div>
-          </li>
-          <li>
-            <span className="step-n">2</span>
-            <div>
-              <strong>Open your browser's extensions page.</strong>
-              <p className="dim">Paste this address into a new tab:</p>
-              <div className="copy-field">
-                <code data-testid="extensions-address">{page}</code>
-                <button type="button" className="btn small" onClick={() => void copy()}>
-                  <Icon name={copied ? "check" : "copy"} size={14} /> {copied ? "Copied" : "Copy"}
-                </button>
-              </div>
-            </div>
-          </li>
-          <li>
-            <span className="step-n">3</span>
-            <div>
-              <strong>Turn on Developer mode</strong>
-              <p className="dim">The switch is at the top right of the extensions page.</p>
-            </div>
-          </li>
-          <li>
-            <span className="step-n">4</span>
-            <div>
-              <strong>
-                Click Load unpacked and choose the <code>sylence</code> folder.
-              </strong>
-              <p className="dim">
-                Sylence appears in the list. Pin it from the puzzle icon in the toolbar so it is one click away.
-              </p>
-            </div>
-          </li>
-          <li>
-            <span className="step-n">5</span>
-            <div>
-              <strong>Open your call and click Sylence.</strong>
-              <p className="dim">Sign in with your passkey, pick a workspace, and press Record meeting.</p>
-            </div>
-          </li>
-        </ol>
+        <h2 className="install-h2">Watch how to install it, about a minute</h2>
+        <InstallTutorial detected={browser} />
 
         <p className="dim install-note">
           To update, download again, replace the folder, and click the reload arrow on Sylence in the extensions page.
