@@ -400,9 +400,6 @@
   color: var(--text-dim);
   text-decoration: line-through;
 }
-.person-jump {
-  margin-top: 10px;
-}
 
 @media (max-width: 520px) {
   .person {

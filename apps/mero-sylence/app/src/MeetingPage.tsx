@@ -1117,6 +1117,7 @@ const SegmentRow = memo(function SegmentRow({
       )}
       {onSeek ? (
         <button type="button" className="segment-time seekable mono" onClick={() => onSeek(segment.startMs)} aria-label={`Play from ${formatClock(segment.startMs)}`}>
+          <Icon name="play" size={10} />
           {formatClock(segment.startMs)}
         </button>
       ) : (

@@ -1656,7 +1656,7 @@ dialog.dialog[open] {
 }
 .segment {
   display: grid;
-  grid-template-columns: 44px minmax(56px, 128px) minmax(0, 1fr) auto;
+  grid-template-columns: 64px minmax(56px, 128px) minmax(0, 1fr) auto;
   gap: 2px 12px;
   align-items: baseline;
   padding: 6px 8px;

@@ -24,7 +24,7 @@ describe("SpeakersCard", () => {
     expect(tile("Words")).toBe("3");
     fireEvent.click(screen.getByRole("button", { name: /^Speaker 1:/ }));
     expect(tile("Words")).toBe("5");
-    fireEvent.click(screen.getByRole("button", { name: /First spoke at/ }));
+    fireEvent.click(screen.getByRole("button", { name: /first spoke at/i }));
     expect(onSeek).toHaveBeenCalledWith(0);
   });
 
