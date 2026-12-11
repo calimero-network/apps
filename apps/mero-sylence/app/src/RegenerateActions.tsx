@@ -67,7 +67,7 @@ export function RegenerateActions({
 }) {
   const consent = useModelConsent(modelsMissing);
   const [state, setState] = useState<State>({ phase: "idle" });
-  const [engine, setEngine] = useState<AnalyzeWith>(getAnalyzeWith);
+  const [engine, setEngine] = useState<AnalyzeWith>(() => getAnalyzeWith("actions"));
   const worker = useRef<WriterWorker | null>(null);
   const runId = useRef(0);
   useEffect(
@@ -95,7 +95,7 @@ export function RegenerateActions({
     const live = () => id === runId.current;
     const { keep, replace } = plan;
     const kept = keep.map((a) => a.text);
-    setAnalyzeWith(engine);
+    setAnalyzeWith(engine, "actions");
     setState({ phase: "preparing" });
     try {
       if (engine === "cloud" && CLOUD_AI_READY) {
@@ -166,7 +166,7 @@ export function RegenerateActions({
           type="button"
           className="btn small ghost actions-regenerate"
           onClick={() => {
-            setEngine(getAnalyzeWith());
+            setEngine(getAnalyzeWith("actions"));
             setState({ phase: "confirm" });
           }}
           disabled={!segments.length || state.phase === "preparing"}

@@ -80,10 +80,10 @@ export function PeopleCard({
 
   const busy = analyze.phase !== "idle" && analyze.phase !== "done" && analyze.phase !== "error";
   // Which model Analyze uses, kept per account in this browser.
-  const [engine, setEngine] = useState<AnalyzeWith>(getAnalyzeWith);
+  const [engine, setEngine] = useState<AnalyzeWith>(() => getAnalyzeWith("analyze"));
   const choose = (next: AnalyzeWith) => {
     setEngine(next);
-    setAnalyzeWith(next);
+    setAnalyzeWith(next, "analyze");
   };
 
   if (!people.length && !canAnalyze) return null;

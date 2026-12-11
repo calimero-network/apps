@@ -137,14 +137,16 @@ describe("PeopleCard", () => {
     expect(screen.queryByLabelText(/Smart notes/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Analyze/ }));
     expect(a.run).toHaveBeenCalledWith({ useLlm: false, engine: "cloud" });
-    expect(getAnalyzeWith()).toBe("cloud");
+    expect(getAnalyzeWith("analyze")).toBe("cloud");
+    // Analyze's choice is its own: the summary's and the action items' stay.
+    expect(getAnalyzeWith("summary")).toBe("local");
 
     first.unmount();
     render(<PeopleCard insights={null} stats={stats} actions={[]} displayName={names} canAnalyze analyze={a} />);
     expect(screen.getByRole("radio", { name: /Cloud AI/ }).getAttribute("aria-checked")).toBe("true");
     fireEvent.click(screen.getByRole("radio", { name: /Local model/ }));
     expect(screen.getByLabelText(/Write profiles with Smart notes model/)).toBeTruthy();
-    expect(getAnalyzeWith()).toBe("local");
+    expect(getAnalyzeWith("analyze")).toBe("local");
   });
 
   it("shows Cloud AI's progress without a percentage", () => {

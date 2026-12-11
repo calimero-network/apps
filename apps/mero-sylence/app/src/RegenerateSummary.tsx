@@ -68,7 +68,7 @@ export function RegenerateSummary({
 }) {
   const consent = useModelConsent(modelsMissing);
   const [state, setState] = useState<State>({ phase: "idle" });
-  const [engine, setEngine] = useState<AnalyzeWith>(getAnalyzeWith);
+  const [engine, setEngine] = useState<AnalyzeWith>(() => getAnalyzeWith("summary"));
   const worker = useRef<WriterWorker | null>(null);
   const runId = useRef(0);
   useEffect(
@@ -95,7 +95,7 @@ export function RegenerateSummary({
     const id = ++runId.current;
     const live = () => id === runId.current;
     setEngine(using);
-    setAnalyzeWith(using);
+    setAnalyzeWith(using, "summary");
     setState({ phase: "preparing" });
     try {
       if (using === "cloud" && CLOUD_AI_READY) {
@@ -173,7 +173,7 @@ export function RegenerateSummary({
 
   if (state.phase !== "running") {
     const notice = state.phase === "error" ? aiFailureNotice(state.code, PICK_LOCAL_ON_REGENERATE) : null;
-    const picked = getAnalyzeWith();
+    const picked = getAnalyzeWith("summary");
     const writer = WRITERS[pickWriter((navigator as { deviceMemory?: number }).deviceMemory)];
     return (
       <>

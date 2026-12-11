@@ -5,7 +5,7 @@ import type { FromInsightsWorker, ToInsightsWorker } from "./ai/insightsProtocol
 import type { WriterWorker } from "./lib/regenerateActions";
 import { fakeWorkspace } from "./test/workspace";
 import { RegenerateActions } from "./RegenerateActions";
-import { CLOUD_AI_READY } from "./lib/analyzeWith";
+import { CLOUD_AI_READY, storedAnalyzeWith } from "./lib/analyzeWith";
 
 afterEach(() => {
   cleanup();
@@ -96,8 +96,9 @@ describe("Regenerate action items", () => {
     expect(screen.getByRole("radio", { name: /On this laptop/ }).getAttribute("aria-checked")).toBe("true");
     fireEvent.click(screen.getByRole("button", { name: /Write action items/ }));
     expect(await screen.findByText(/with phrase matching/)).toBeTruthy();
-    const kept = Object.keys(localStorage).find((k) => k.includes("analyze-with"));
-    expect(kept && localStorage.getItem(kept)).toBe("local");
+    // Kept for the action items alone.
+    expect(Object.keys(localStorage).filter((k) => k.includes("analyze-with"))).toEqual([expect.stringContaining("analyze-with:actions")]);
+    expect(storedAnalyzeWith("actions")).toBe("local");
   });
 
   it("asks before downloading the notes model: Cancel changes nothing, Download and continue writes them", async () => {

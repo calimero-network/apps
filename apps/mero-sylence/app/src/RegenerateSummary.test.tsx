@@ -5,7 +5,7 @@ import type { FromInsightsWorker, ToInsightsWorker } from "./ai/insightsProtocol
 import type { WriterWorker } from "./lib/regenerateActions";
 import { fakeWorkspace, meeting } from "./test/workspace";
 import { RegenerateSummary } from "./RegenerateSummary";
-import { CLOUD_AI_READY, getAnalyzeWith, setAnalyzeWith } from "./lib/analyzeWith";
+import { CLOUD_AI_READY, getAnalyzeWith, setAnalyzeWith, storedAnalyzeWith } from "./lib/analyzeWith";
 import type { BillingClient } from "./lib/billing";
 
 afterEach(() => {
@@ -127,9 +127,9 @@ describe("Generate and regenerate the summary", () => {
     fireEvent.click(screen.getByTestId("regenerate-summary"));
     fireEvent.click(screen.getByRole("button", { name: /Write summary/ }));
     expect(await screen.findByText(/Summary written with the Smart notes model/)).toBeTruthy();
-    const kept = Object.keys(localStorage).find((k) => k.includes("analyze-with"));
-    expect(kept && localStorage.getItem(kept)).toBe("local");
-    expect(getAnalyzeWith()).toBe("local");
+    // Kept for the summary alone.
+    expect(Object.keys(localStorage).filter((k) => k.includes("analyze-with"))).toEqual([expect.stringContaining("analyze-with:summary")]);
+    expect(storedAnalyzeWith("summary")).toBe("local");
   });
 
   it("says Cloud AI is writing the summary in the button's place while it does", () => {
@@ -210,6 +210,8 @@ describe("Generate and regenerate the summary", () => {
     fireEvent.click(screen.getByRole("button", { name: /Write summary/ }));
     expect(await screen.findByText(/Summary written with the Smart notes model/)).toBeTruthy();
     expect(fake.sent.map((s) => s.method)).toEqual(["setSummary"]);
-    expect(getAnalyzeWith()).toBe("local");
+    expect(getAnalyzeWith("summary")).toBe("local");
+    // Only the summary's choice changed: Analyze still starts on Cloud AI.
+    expect(getAnalyzeWith("analyze")).toBe("cloud");
   });
 });

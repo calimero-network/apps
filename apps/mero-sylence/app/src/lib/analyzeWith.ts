@@ -27,20 +27,39 @@ export const AI_MODEL: string = String(import.meta.env.VITE_SYLENCE_AI_MODEL ?? 
 
 const KEY = "analyze-with";
 
-export function getAnalyzeWith(): AnalyzeWith {
-  if (!CLOUD_AI_READY) return "local";
+/**
+ * What the choice is for. Each task keeps its own, so picking Cloud AI for a
+ * summary doesn't change what Analyze or the action items start on. A task
+ * with nothing kept yet starts on the shared choice earlier versions kept.
+ */
+export type EngineTask = "summary" | "actions" | "analyze";
+
+const keyOf = (task?: EngineTask) => scopedKey(task ? `${KEY}:${task}` : KEY);
+
+/** The choice kept for `task` (else the shared one), whatever the build allows. */
+export function storedAnalyzeWith(task?: EngineTask): AnalyzeWith {
   try {
+    const own = task ? localStorage.getItem(keyOf(task)) : null;
     // "nearai" is what earlier versions kept for the same choice.
-    const v = localStorage.getItem(scopedKey(KEY));
+    const v = own ?? localStorage.getItem(keyOf());
     return v === "cloud" || v === "nearai" ? "cloud" : "local";
   } catch {
     return "local";
   }
 }
 
-export function setAnalyzeWith(value: AnalyzeWith): void {
+/**
+ * The model `task` starts on (no task: the shared choice, for uploads, reviews
+ * and the automatic summary). Only a default: every picker still offers the other.
+ */
+export function getAnalyzeWith(task?: EngineTask): AnalyzeWith {
+  return CLOUD_AI_READY ? storedAnalyzeWith(task) : "local";
+}
+
+/** Keeps `value` as `task`'s choice (no task: the shared one); other tasks keep theirs. */
+export function setAnalyzeWith(value: AnalyzeWith, task?: EngineTask): void {
   try {
-    localStorage.setItem(scopedKey(KEY), value);
+    localStorage.setItem(keyOf(task), value);
   } catch {
     /* kept for this page only */
   }
