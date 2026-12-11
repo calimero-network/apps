@@ -52,11 +52,6 @@
   margin-bottom: 8px;
   font-size: 13px;
 }
-.analyze-with .segmented button {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
 .analyze-note {
   margin: 0 0 12px;
   font-size: 12.5px;

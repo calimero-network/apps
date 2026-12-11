@@ -449,9 +449,6 @@
   flex: 1 1 100%;
   margin: 0;
 }
-.summary-card .card-head .regen-engine {
-  margin-left: 0;
-}
 .regen-panel {
   display: grid;
   gap: 10px;
@@ -459,28 +456,6 @@
   border-radius: var(--r);
   background: color-mix(in srgb, var(--coral) 5%, var(--sunken));
   border: 1px solid color-mix(in srgb, var(--coral) 22%, var(--border));
-}
-.regen-title {
-  margin: 0;
-  font-weight: 600;
-  font-size: 13.5px;
-}
-.regen-text {
-  margin: 0;
-  font-size: 12.5px;
-  line-height: 1.5;
-}
-.regen-engine {
-  justify-self: start;
-  margin: 0;
-}
-.actions-card .card-head .regen-engine {
-  margin-left: 0;
-}
-.regen-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
 }
 .regen-progress-row {
   display: flex;
