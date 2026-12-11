@@ -4,8 +4,10 @@
  * recording can go wrong on the way.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CLOUD_AI_READY, DEFAULT_SETTINGS, type AuthState, type OffscreenCommand, type OffscreenEvent, type RecorderStatus, type Reply } from "../lib/messages";
+import { explainCode } from "../lib/cloudAi";
+import { CLOUD_AI_READY, DEFAULT_SETTINGS, type AuthState, type OffscreenCommand, type OffscreenEvent, type RecorderStatus, type Reply, type Unsaved } from "../lib/messages";
 import type { QueuedSegment, QueueState } from "../lib/queue";
+import { AppError, NotFound, UnavailableError } from "@calimero-network/mero-js";
 
 // ── a fake node ──────────────────────────────────────────────────────────────
 
@@ -17,7 +19,7 @@ interface Meeting {
   model: string;
   ended: boolean;
   durationMs: number;
-  segments: Map<number, QueuedSegment>;
+  segments: Map<number, QueuedSegment & { edited?: boolean }>;
   summary?: string;
 }
 
@@ -34,9 +36,13 @@ interface PieceArgs {
 interface Piece extends PieceArgs {
   status: "sent" | "done" | "failed";
   reason: string;
+  code: string;
+  fatal: boolean;
   lines: number;
   actionId: string;
 }
+
+const appError = (appCode: string, fields: Record<string, unknown>) => Object.assign(new Error(appCode), { appCode, fields });
 
 class FakeNode {
   meetings = new Map<string, Meeting>();
@@ -58,15 +64,29 @@ class FakeNode {
   /** The recording parts sent as call bodies. */
   blobs: Array<{ app: string; method: string; meetingId: string; index: number; size: number }> = [];
   attached: Array<{ meetingId: string; parts: number; mime: string; durationMs: number }> = [];
+  /** The idempotency key of every call that reached the node, by method, in order. */
+  keys = new Map<string, Array<string | undefined>>();
+  /** Answers to lose, by method: the call runs (or is answered from its key), then the answer never arrives. */
+  lose = new Map<string, number>();
+  /** The node no longer knows the keys it was sent: a repeat runs again. */
+  keysExpire = false;
+  /** What each idempotency key's call answered: the same key is answered again, not run again. */
+  private spent = new Map<string, unknown>();
+  /** The parts sent for each meeting's recording and not attached yet: an attach takes them. */
+  private parts = new Map<string, Map<number, number>>();
+  /** The recording each meeting holds. */
+  audio = new Map<string, { size: number; mime: string; durationMs: number }>();
   /** Meetings marked as told: the call's chat got the recording notice. */
   notified: string[] = [];
   /** Cloud AI pieces, by meeting and index, as `transcribing` shows them. */
   pieces = new Map<string, Piece>();
   /** Every `transcribePiece` call that got through, in order. */
   pieceSends: PieceArgs[] = [];
-  /** `transcribePiece` refuses with this. */
-  pieceRefusal: string | null = null;
+  /** `transcribePiece` refuses with this Cloud AI code. */
+  pieceRefusal: { code: string; fatal: boolean } | null = null;
   named: Array<{ seq: number; name: string }> = [];
+  /** Methods that fail with this error until taken out (`endMeeting`, `audioPart`, `attachAudio`). */
+  broken = new Map<string, () => Error>();
   private n = 0;
   private actionN = 0;
 
@@ -82,14 +102,45 @@ class FakeNode {
     p.lines = texts.length;
   }
 
-  failPiece(meetingId: string, index: number, reason: string): void {
+  failPiece(meetingId: string, index: number, code: string, fatal = false): void {
     const p = this.pieces.get(`${meetingId}:${index}`)!;
     p.status = "failed";
-    p.reason = reason;
+    p.reason = `the node's own words for ${code}`;
+    p.code = code;
+    p.fatal = fatal;
   }
 
   inFlight(meetingId: string): number[] {
     return [...this.pieces.values()].filter((p) => p.meetingId === meetingId && p.status === "sent").map((p) => p.index);
+  }
+
+  /**
+   * Runs `work` once per idempotency key, as the node does: a key seen before
+   * is answered with what it answered. Loses the answer while `lose` says so.
+   */
+  async once<T>(method: string, key: string | undefined, work: () => Promise<T>): Promise<T> {
+    this.keys.set(method, [...(this.keys.get(method) ?? []), key]);
+    const r = key !== undefined && !this.keysExpire && this.spent.has(key) ? (this.spent.get(key) as T) : await work();
+    if (key !== undefined) this.spent.set(key, r);
+    const lost = this.lose.get(method) ?? 0;
+    if (lost > 0) {
+      this.lose.set(method, lost - 1);
+      throw new UnavailableError("TIMEOUT", "the answer was lost");
+    }
+    return r;
+  }
+
+  /** Keeps part `index` of `meetingId`'s recording. */
+  keepPart(meetingId: string, index: number, size: number): void {
+    const parts = this.parts.get(meetingId) ?? new Map<number, number>();
+    parts.set(index, size);
+    this.parts.set(meetingId, parts);
+  }
+
+  /** Throws while `method` is broken. */
+  check(method: string): void {
+    const fail = this.broken.get(method);
+    if (fail) throw fail();
   }
 
   private gate(): void {
@@ -123,6 +174,7 @@ class FakeNode {
       },
       endMeeting: async (a: { meetingId: string; durationMs: number }) => {
         this.gate();
+        this.check("endMeeting");
         const m = this.meetings.get(a.meetingId)!;
         m.ended = true;
         m.durationMs = a.durationMs;
@@ -137,10 +189,11 @@ class FakeNode {
       getMeeting: async (a: { meetingId: string }) => {
         const m = this.meetings.get(a.meetingId);
         const seqs = [...(m?.segments.keys() ?? [])];
-        return { summary: m?.summary ?? "", nextSeq: seqs.length ? Math.max(...seqs) + 1 : 0 };
+        return { title: m?.title ?? "", summary: m?.summary ?? "", nextSeq: seqs.length ? Math.max(...seqs) + 1 : 0, audio: this.audio.get(a.meetingId) ?? null };
       },
       dropSegments: async (a: { meetingId: string; fromSeq: number; beforeSeq: number }) => {
         this.dropCalls.push([a.fromSeq, a.beforeSeq]);
+        this.check("dropSegments");
         const m = this.meetings.get(a.meetingId)!;
         let removed = 0;
         for (const seq of [...m.segments.keys()]) {
@@ -156,7 +209,9 @@ class FakeNode {
         return {};
       },
       listActions: async (a: { meetingId: string }) => this.actions.filter((x) => x.meetingId === a.meetingId),
-      analyzeWithAi: async (a: { meetingId: string; model: string }) => {
+      analyzeWithAi: async (a: { meetingId: string; model: string }, o: { idempotencyKey?: string } = {}) => {
+        this.keys.set("analyzeWithAi", [...(this.keys.get("analyzeWithAi") ?? []), o.idempotencyKey]);
+        this.check("analyzeWithAi");
         if (this.aiRefused) throw new Error(this.aiRefused);
         this.aiAsked.push(a);
         return 3;
@@ -165,27 +220,39 @@ class FakeNode {
         this.actions.push(a);
         return `a${this.actions.length}`;
       },
-      attachAudio: async (a: { meetingId: string; parts: number; mime: string; durationMs: number }) => {
-        this.attached.push(a);
-        return {};
+      attachAudio: async (a: { meetingId: string; parts: number; mime: string; durationMs: number }, o: { idempotencyKey?: string } = {}) => {
+        this.check("attachAudio");
+        return this.once("attachAudio", o.idempotencyKey, async () => {
+          // As the contract: the parts must be there, and attaching takes them.
+          const parts = this.parts.get(a.meetingId);
+          let size = 0;
+          for (let i = 0; i < a.parts; i++) {
+            const part = parts?.get(i);
+            if (part === undefined) throw new AppError("refused", { code: "NotFound", fields: { message: `part ${i} of the recording was not sent` } });
+            size += part;
+          }
+          this.parts.delete(a.meetingId);
+          this.attached.push(a);
+          this.audio.set(a.meetingId, { size, mime: a.mime, durationMs: a.durationMs });
+          return {};
+        });
       },
       transcribePiece: async (a: PieceArgs) => {
         this.gate();
-        if (this.pieceRefusal) throw new Error(this.pieceRefusal);
+        if (this.pieceRefusal) throw appError("CloudAi", { ...this.pieceRefusal, message: "refused" });
         const key = `${a.meetingId}:${a.index}`;
         const old = this.pieces.get(key);
-        if (old?.status === "sent") throw new Error("Refused: this piece is being transcribed");
-        if (old?.status === "done") throw new Error("Refused: this piece is transcribed already");
+        if (old && old.status !== "failed") throw appError("PieceTaken", { status: old.status, actionId: old.actionId, message: "taken" });
         this.pieceSends.push(a);
         const actionId = `a.${++this.actionN}`;
-        this.pieces.set(key, { ...a, status: "sent", reason: "", lines: 0, actionId });
+        this.pieces.set(key, { ...a, status: "sent", reason: "", code: "", fatal: false, lines: 0, actionId });
         return actionId;
       },
       transcribing: async (a: { meetingId: string; fromIndex: number }) =>
         [...this.pieces.values()]
           .filter((p) => p.meetingId === a.meetingId && p.index >= a.fromIndex)
           .sort((x, y) => x.index - y.index)
-          .map((p) => ({ index: p.index, startMs: p.startMs, status: p.status, reason: p.reason, lines: p.lines, actionId: p.actionId })),
+          .map((p) => ({ index: p.index, startMs: p.startMs, status: p.status, reason: p.reason, code: p.code, fatal: p.fatal, lines: p.lines, actionId: p.actionId })),
       nameSegments: async (a: { meetingId: string; names: { seq: number; name: string }[] }) => {
         const m = this.meetings.get(a.meetingId)!;
         for (const n of a.names) {
@@ -233,28 +300,31 @@ vi.mock("../lib/session", () => ({
           return { appId: a.app, deleted: true };
         },
       },
-      callWithBody: async (app: string, method: string, args: { meetingId: string; index: number }, body: Uint8Array) => {
-        node.blobs.push({ app, method, meetingId: args.meetingId, index: args.index, size: body.byteLength });
-        return { result: args.index };
+      callWithBody: async (app: string, method: string, args: { meetingId: string; index: number }, body: Uint8Array, o: { idempotencyKey?: string } = {}) => {
+        node.check(method);
+        return node.once(method, o.idempotencyKey, async () => {
+          node.blobs.push({ app, method, meetingId: args.meetingId, index: args.index, size: body.byteLength });
+          node.keepPart(args.meetingId, args.index, body.byteLength);
+          return { result: args.index };
+        });
       },
       orgs: { get: async () => ({ memberMetadata: node.names }) },
     };
     return work(client, node.app(auth.workspace?.appId ?? ""));
   },
   isSignedOut: (e: unknown) => e instanceof LoginRequired,
-  describe: (e: unknown) => (e instanceof Error ? e.message : String(e)),
+  describe: (e: unknown) => (e instanceof AppError ? String(e.fields.message) : e instanceof Error ? e.message : String(e)),
+  detail: (e: unknown) => (e instanceof Error ? e.message : String(e)),
 }));
 
-/** The call's recording the offscreen page kept, as the service worker will take it. */
-const callAudio = { current: null as { blob: Blob; mime: string; durationMs: number } | null };
+/** The calls' recordings the offscreen page kept, by meeting, as the audio store holds them. */
+const callAudio = new Map<string, { blob: Blob; mime: string; durationMs: number }>();
 vi.mock("../lib/callAudio", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  takeCallAudio: async () => {
-    const a = callAudio.current;
-    callAudio.current = null;
-    return a;
-  },
+  readCallAudio: async (meetingId: string) => callAudio.get(meetingId) ?? null,
+  dropCallAudio: async (meetingId: string) => void callAudio.delete(meetingId),
 }));
+const someAudio = (bytes = 4_000) => ({ blob: new Blob([new Uint8Array(bytes)], { type: "audio/webm" }), mime: "audio/webm", durationMs: 60_500 });
 
 // ── a fake chrome ────────────────────────────────────────────────────────────
 
@@ -278,6 +348,11 @@ interface Harness {
   badge: string;
   buttonListeners: ((id: string, button: number) => void)[];
   startupListeners: (() => void)[];
+  alarmListeners: ((alarm: { name: string }) => void)[];
+  /** The worker's `online` listeners: the browser is back online. */
+  onlineListeners: (() => void)[];
+  /** Alarms set, by name: when each goes off. */
+  alarms: Map<string, number>;
   listener: Listener | null;
   /** The tab Record is pressed on. */
   tab: { url: string; title: string };
@@ -311,6 +386,9 @@ function installChrome(): Harness {
     badge: "",
     buttonListeners: [],
     startupListeners: [],
+    alarmListeners: [],
+    onlineListeners: [],
+    alarms: new Map(),
     listener: null,
     tab: { url: "https://meet.google.com/abc-defg-hij", title: "Meet - Weekly sync" },
     injected: [],
@@ -384,6 +462,11 @@ function installChrome(): Harness {
       onButtonClicked: { addListener: (l: (id: string, button: number) => void) => h.buttonListeners.push(l) },
       onClicked: { addListener() {} },
     },
+    alarms: {
+      create: async (name: string, info: { when: number }) => void h.alarms.set(name, info.when),
+      clear: async (name: string) => h.alarms.delete(name),
+      onAlarm: { addListener: (l: (alarm: { name: string }) => void) => h.alarmListeners.push(l) },
+    },
     action: {
       setBadgeText: async ({ text }: { text: string }) => {
         h.badge = text;
@@ -402,6 +485,10 @@ function installChrome(): Harness {
     },
   };
   (globalThis as unknown as { chrome: unknown }).chrome = chromeLike;
+  // Each worker its own: a listener on the real global would outlive the test.
+  globalThis.addEventListener = ((type: string, l: () => void) => {
+    if (type === "online") h.onlineListeners.push(l);
+  }) as typeof globalThis.addEventListener;
   return h;
 }
 
@@ -436,14 +523,38 @@ async function event(e: Event): Promise<void> {
 }
 
 const status = () => h.session.get("sylence:status") as RecorderStatus;
-const savedQueue = () => h.local.get("sylence:queue") as QueueState | undefined;
+
+/** Runs time on (the backoffs between retries) until the recording is saved. */
+async function untilSaved(): Promise<void> {
+  vi.useFakeTimers({ toFake: ["setTimeout", "Date"], shouldAdvanceTime: true, advanceTimeDelta: 1_000 });
+  for (let i = 0; i < 400 && status().phase !== "saved"; i++) await vi.advanceTimersByTimeAsync(1_000);
+  vi.useRealTimers();
+}
+const savedQueue = (meetingId = "m1") => h.local.get(`sylence:queue:${meetingId}`) as QueueState | undefined;
+const unsaved = () => (h.local.get("sylence:unsaved") as Record<string, Unsaved> | undefined) ?? {};
+
+/** The retry alarm goes off when it was set for; the backoffs inside the try run on fake time. */
+async function ringAlarm(): Promise<void> {
+  const when = h.alarms.get("sylence-save");
+  expect(when).toBeDefined();
+  h.alarms.delete("sylence-save");
+  vi.useFakeTimers({ toFake: ["setTimeout", "Date"], shouldAdvanceTime: true, advanceTimeDelta: 1_000 });
+  vi.setSystemTime(when!);
+  for (const l of h.alarmListeners) l({ name: "sylence-save" });
+  await vi.advanceTimersByTimeAsync(1_000);
+  for (let i = 0; i < 400 && Object.values(unsaved()).some((u) => u.retryAt === 0); i++) await vi.advanceTimersByTimeAsync(1_000);
+  vi.useRealTimers();
+}
 const logLines = () => (h.session.get("sylence:log") as string[] | undefined) ?? [];
 
 async function boot(): Promise<void> {
   vi.resetModules();
+  callAudio.clear();
   node = new FakeNode();
   h = installChrome();
   h.local.set("sylence:auth", AUTH);
+  // An install that has had this version's settings migrations.
+  h.local.set("sylence:settings-version", 1);
   await import("./index");
 }
 
@@ -589,7 +700,7 @@ describe("service worker: the call's recording", () => {
   };
 
   it("is saved with the meeting for playback, as an uploaded recording is", async () => {
-    callAudio.current = { blob: new Blob([new Uint8Array(4_000)], { type: "audio/webm" }), mime: "audio/webm", durationMs: 60_500 };
+    callAudio.set("m1", someAudio());
     await recordAndStop();
     expect(node.blobs).toEqual([{ app: "app1", method: "audioPart", meetingId: "m1", index: 0, size: 4_000 }]);
     expect(node.attached).toEqual([{ meetingId: "m1", parts: 1, mime: "audio/webm", durationMs: 60_500 }]);
@@ -600,7 +711,7 @@ describe("service worker: the call's recording", () => {
 
   it("sends a recording over 16 MiB in parts, then attaches them together", async () => {
     const size = 16 * 1024 * 1024 + 5;
-    callAudio.current = { blob: new Blob([new Uint8Array(size)], { type: "audio/webm" }), mime: "audio/webm", durationMs: 5_400_000 };
+    callAudio.set("m1", { ...someAudio(size), durationMs: 5_400_000 });
     await recordAndStop();
     expect(node.blobs.map((b) => [b.index, b.size])).toEqual([
       [0, 16 * 1024 * 1024],
@@ -616,11 +727,227 @@ describe("service worker: the call's recording", () => {
     expect(status().audio).toEqual({ kept: false, why: "No audio was recorded." });
 
     await boot();
-    callAudio.current = { blob: new Blob([new Uint8Array(1)]), mime: "audio/webm", durationMs: 1 };
-    Object.defineProperty(callAudio.current.blob, "size", { value: 60 * 1024 * 1024 });
+    const big = someAudio(1);
+    Object.defineProperty(big.blob, "size", { value: 60 * 1024 * 1024 });
+    callAudio.set("m1", big);
     await recordAndStop();
     expect(node.blobs).toEqual([]);
     expect(status().audio).toMatchObject({ kept: false, why: expect.stringMatching(/longer than one workspace file holds/) });
+  });
+});
+
+describe("service worker: saving after the call", () => {
+  const recordAndStop = async (meetingId = "m1", text = "Good morning everyone") => {
+    await request({ type: "start", tabId: 7 });
+    await event({ type: "model", tier: "light", state: "ready" });
+    await event(segment("others", 0, text));
+    callAudio.set(meetingId, someAudio());
+    await request({ type: "stop" });
+    h.listener!({ type: "drained", durationMs: 61_000, source: "offscreen" }, {}, () => undefined);
+    await untilSaved();
+  };
+  const unavailable = () => new Error("503 Service Unavailable");
+
+  it("keeps the recording when attaching it fails at Stop, and attaches it on a later try", async () => {
+    node.broken.set("attachAudio", unavailable);
+    await recordAndStop();
+    expect(status().phase).toBe("saved");
+    expect(node.attached).toEqual([]);
+    expect(callAudio.has("m1")).toBe(true);
+    expect(unsaved().m1).toMatchObject({ end: false, audio: true, failures: 1, lastError: "503 Service Unavailable" });
+    expect(unsaved().m1!.retryAt).toBeGreaterThan(Date.now());
+
+    // Still down at the first retry: kept, and the next one waits longer.
+    const first = unsaved().m1!.retryAt;
+    await ringAlarm();
+    expect(callAudio.has("m1")).toBe(true);
+    expect(unsaved().m1!.failures).toBe(2);
+    expect(unsaved().m1!.retryAt - first).toBeGreaterThanOrEqual(1_000);
+
+    node.broken.delete("attachAudio");
+    await ringAlarm();
+    expect(node.attached).toEqual([{ meetingId: "m1", parts: 1, mime: "audio/webm", durationMs: 60_500 }]);
+    expect(callAudio.has("m1")).toBe(false);
+    expect(unsaved()).toEqual({});
+    expect(status().audio).toEqual({ kept: true });
+  });
+
+  it("ends the meeting on a later try when ending it fails at Stop", async () => {
+    node.broken.set("endMeeting", unavailable);
+    await recordAndStop();
+    expect(node.meetings.get("m1")!.ended).toBe(false);
+    expect(unsaved().m1).toMatchObject({ end: true, durationMs: 61_000 });
+    node.broken.delete("endMeeting");
+    await ringAlarm();
+    expect(node.meetings.get("m1")).toMatchObject({ ended: true, durationMs: 61_000 });
+    expect(unsaved()).toEqual({});
+  });
+
+  it("never lets a new call overwrite an older one not saved yet", async () => {
+    node.down = true;
+    node.broken.set("audioPart", unavailable);
+    await recordAndStop("m1", "first call");
+    expect(unsaved().m1).toMatchObject({ lines: 1, audio: true });
+
+    // The node is back for the second call, before the first one's retry is due.
+    node.down = false;
+    node.broken.delete("audioPart");
+    await recordAndStop("m2", "second call");
+    expect(node.texts("m2")).toEqual(["second call"]);
+    expect(node.attached.map((a) => a.meetingId)).toEqual(["m2"]);
+    expect(savedQueue("m1")!.pending.map((s) => s.text)).toEqual(["first call"]);
+    expect(callAudio.has("m1")).toBe(true);
+    expect(Object.keys(unsaved())).toEqual(["m1"]);
+
+    await ringAlarm();
+    expect(node.texts("m1")).toEqual(["first call"]);
+    expect(node.attached.map((a) => a.meetingId)).toEqual(["m2", "m1"]);
+    expect(unsaved()).toEqual({});
+  });
+
+  it("tries again as soon as the browser is back online", async () => {
+    node.broken.set("attachAudio", unavailable);
+    await recordAndStop();
+    node.broken.delete("attachAudio");
+    for (const l of h.onlineListeners) l();
+    await settle(40);
+    expect(node.attached).toHaveLength(1);
+    expect(unsaved()).toEqual({});
+  });
+
+  it("carries on after the service worker restarts", async () => {
+    node.broken.set("attachAudio", unavailable);
+    await recordAndStop();
+    node.broken.delete("attachAudio");
+    // A new worker over the same storage, once the retry is due.
+    const local = new Map(h.local);
+    const due = unsaved().m1!.retryAt;
+    vi.resetModules();
+    h = installChrome();
+    for (const [k, v] of local) h.local.set(k, v);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(due);
+    await import("./index");
+    vi.useRealTimers();
+    await settle(40);
+    expect(node.attached).toHaveLength(1);
+    expect(unsaved()).toEqual({});
+  });
+
+  it("drops what is left when the meeting is gone, and does not try again", async () => {
+    node.broken.set("endMeeting", () => new AppError("refused", { code: "NotFound", fields: { message: "no such meeting" } }));
+    await recordAndStop();
+    expect(unsaved()).toEqual({});
+    expect(callAudio.has("m1")).toBe(false);
+    expect(h.alarms.has("sylence-save")).toBe(false);
+    expect(status().error).toBe("The meeting couldn't be saved: no such meeting");
+  });
+
+  it("waits for the account that recorded it, then saves it when the popup opens", async () => {
+    node.broken.set("attachAudio", unavailable);
+    await recordAndStop();
+    node.broken.delete("attachAudio");
+    h.local.set("sylence:auth", { ...AUTH, accountId: "someone-else" });
+    await ringAlarm();
+    expect(node.attached).toEqual([]);
+    expect(callAudio.has("m1")).toBe(true);
+    // Not woken again for a call this account can't save.
+    expect(h.alarms.has("sylence-save")).toBe(false);
+    h.local.set("sylence:auth", AUTH);
+    await request({ type: "checkSession" });
+    await settle(40);
+    expect(node.attached).toHaveLength(1);
+    expect(unsaved()).toEqual({});
+  });
+
+  it("retries now when the person asks", async () => {
+    node.broken.set("attachAudio", unavailable);
+    await recordAndStop();
+    node.broken.delete("attachAudio");
+    expect((await request({ type: "retrySaving" })).ok).toBe(true);
+    await settle(40);
+    expect(node.attached).toHaveLength(1);
+    expect(unsaved()).toEqual({});
+  });
+
+  it("sends a part and the attach again with the same key when an answer is lost, and counts it saved", async () => {
+    node.lose.set("audioPart", 1);
+    node.lose.set("attachAudio", 1);
+    await recordAndStop();
+    const parts = node.keys.get("audioPart")!;
+    const attaches = node.keys.get("attachAudio")!;
+    expect(parts).toHaveLength(2);
+    expect(parts[0]).toBeTruthy();
+    expect(parts[1]).toBe(parts[0]);
+    expect(attaches).toHaveLength(2);
+    expect(attaches[0]).toBeTruthy();
+    expect(attaches[1]).toBe(attaches[0]);
+    expect(node.attached).toHaveLength(1);
+    expect(status().audio).toEqual({ kept: true });
+    expect(callAudio.has("m1")).toBe(false);
+    expect(unsaved()).toEqual({});
+  });
+
+  it("counts the recording saved when a repeated attach is refused because the lost one attached it", async () => {
+    // The first attach runs but its answer is lost, and the node no longer knows its key:
+    // the repeat runs again, finds the parts taken, and is refused.
+    node.lose.set("attachAudio", 1);
+    node.keysExpire = true;
+    await recordAndStop();
+    expect(node.keys.get("attachAudio")).toHaveLength(2);
+    expect(node.attached).toHaveLength(1);
+    expect(status().audio).toEqual({ kept: true });
+    expect(callAudio.has("m1")).toBe(false);
+    expect(unsaved()).toEqual({});
+  });
+
+  it("still drops a recording the workspace refuses and does not have", async () => {
+    node.broken.set("attachAudio", () => new AppError("refused", { code: "Refused", fields: { message: "an account keeps at most 500 recordings" } }));
+    await recordAndStop();
+    expect(node.attached).toEqual([]);
+    expect(callAudio.has("m1")).toBe(false);
+    expect(status().audio).toEqual({ kept: false, why: "The recording couldn't be saved: an account keeps at most 500 recordings" });
+    expect(unsaved()).toEqual({});
+  });
+
+  it("keeps everything and tries again when the node answers 404 but the workspace is still listed", async () => {
+    node.broken.set("endMeeting", () => new NotFound("no such app"));
+    node.broken.set("audioPart", () => new NotFound("no such app"));
+    await recordAndStop();
+    expect(unsaved().m1).toMatchObject({ end: true, audio: true, failures: 1 });
+    expect(callAudio.has("m1")).toBe(true);
+    expect(status().error ?? null).toBeNull();
+    expect(h.alarms.has("sylence-save")).toBe(true);
+    expect((h.local.get("sylence:auth") as AuthState).workspace).toEqual(AUTH.workspace);
+
+    node.broken.clear();
+    await ringAlarm();
+    expect(node.meetings.get("m1")!.ended).toBe(true);
+    expect(node.attached).toHaveLength(1);
+    expect(unsaved()).toEqual({});
+  });
+
+  it("forgets the call when the node answers 404 and the workspace is no longer listed", async () => {
+    node.broken.set("endMeeting", () => new NotFound("no such app"));
+    node.broken.set("audioPart", () => new NotFound("no such app"));
+    node.apps = [];
+    await recordAndStop();
+    expect(unsaved()).toEqual({});
+    expect(callAudio.has("m1")).toBe(false);
+    expect(h.alarms.has("sylence-save")).toBe(false);
+    expect(status().error).toMatch(/workspace isn't available/);
+    expect((h.local.get("sylence:auth") as AuthState).workspace).toBeNull();
+  });
+
+  it("keeps the recording, and names the meeting holding it, when another meeting already has it", async () => {
+    node.meetings.set("m0", { id: "m0", appId: "app1", title: "Planning", platform: "meet", model: "light", ended: true, durationMs: 1, segments: new Map() });
+    node.broken.set("attachAudio", () => new AppError("refused", { code: "InAnotherMeeting", fields: { message: "that recording belongs to another meeting", meetingId: "m0" } }));
+    // The first meeting the fake makes is m1 still: m0 was put in by hand.
+    await recordAndStop();
+    expect(node.attached).toEqual([]);
+    expect(callAudio.has("m1")).toBe(true);
+    expect(status().audio).toMatchObject({ kept: false, why: expect.stringContaining("“Planning”") });
+    expect(unsaved()).toEqual({});
   });
 });
 
@@ -649,6 +976,24 @@ describe("service worker: when recording goes wrong", () => {
     expect(st.error).toBe("Could not record the tab: Error starting tab capture");
     expect(st.meeting).toBeNull();
     expect(savedQueue()).toBeUndefined();
+    expect(h.offscreenOpen).toBe(false);
+  });
+
+  it("starts no speaker reader and posts no notice when the offscreen page can't record the tab", async () => {
+    h.local.set("sylence:settings", { ...DEFAULT_SETTINGS, developer: true, announceRecording: true });
+    h.offscreen = async (c) => {
+      if (c.type === "caps") return { webgpu: false, deviceMemoryGb: 8, cores: 8, cached: ["light"] };
+      if (c.type !== "capture") return true;
+      // As the page does: it reports the error, then answers false.
+      h.listener!({ type: "captureError", message: "Could not record the tab: Error starting tab capture", source: "offscreen" }, {}, () => undefined);
+      return false;
+    };
+    await request({ type: "start", tabId: 7 });
+    await settle(40);
+    expect(h.injected).toEqual([]);
+    expect(h.notices).toEqual([]);
+    expect(node.deleted).toEqual(["m1"]);
+    expect(status()).toMatchObject({ phase: "error", error: "Could not record the tab: Error starting tab capture", meeting: null });
     expect(h.offscreenOpen).toBe(false);
   });
 
@@ -753,22 +1098,26 @@ describe("service worker: when recording goes wrong", () => {
     await event(segment("others", 2_000, "two"));
     expect(status().uploadError).toBe("node unreachable");
     expect(status().pending).toBe(2);
-    // Drain waits out its backoffs: run it on fake time.
-    vi.useFakeTimers({ toFake: ["setTimeout", "Date"], shouldAdvanceTime: true, advanceTimeDelta: 1_000 });
     await request({ type: "stop" });
     h.listener!({ type: "drained", durationMs: 4_000, source: "offscreen" }, {}, () => undefined);
-    for (let i = 0; i < 400 && status().phase !== "saved"; i++) await vi.advanceTimersByTimeAsync(1_000);
-    vi.useRealTimers();
+    await untilSaved();
     const st = status();
     expect(st.phase).toBe("saved");
     expect(st.pending).toBe(2);
-    expect(st.uploadError).toMatch(/still waiting/);
-    // Kept for later, with the meeting it belongs to.
+    // Kept for later, with the meeting it belongs to, and tried again on an alarm.
     expect(savedQueue()).toMatchObject({ appId: "app1", meetingId: "m1" });
     expect(savedQueue()!.pending.map((s) => s.text)).toEqual(["one", "two"]);
+    expect(unsaved().m1).toMatchObject({ lines: 2, end: false, failures: 1, lastError: "node unreachable" });
+    expect(h.alarms.get("sylence-save")).toBeGreaterThanOrEqual(unsaved().m1!.retryAt);
+    node.down = false;
+    await ringAlarm();
+    expect(node.texts("m1")).toEqual(["one", "two"]);
+    expect(unsaved()).toEqual({});
+    expect(savedQueue()).toBeUndefined();
+    expect(h.alarms.has("sylence-save")).toBe(false);
   });
 
-  it("sends what was waiting when the browser starts again", async () => {
+  it("sends what an older version left waiting when the browser starts again", async () => {
     h.local.set("sylence:queue", {
       appId: "app1",
       meetingId: "m1",
@@ -782,11 +1131,14 @@ describe("service worker: when recording goes wrong", () => {
       lastError: "offline",
       sent: 0,
     } satisfies QueueState);
-    node.meetings.set("m1", { id: "m1", appId: "app1", title: "t", platform: "meet", model: "x", ended: true, durationMs: 1, segments: new Map() });
+    node.meetings.set("m1", { id: "m1", appId: "app1", title: "t", platform: "meet", model: "x", ended: false, durationMs: 1, segments: new Map() });
     for (const l of h.startupListeners) l();
     await settle(40);
     expect(node.texts("m1")).toEqual(["left over", "from before"]);
-    expect(savedQueue()!.pending).toEqual([]);
+    expect(node.meetings.get("m1")!.ended).toBe(true);
+    expect(h.local.has("sylence:queue")).toBe(false);
+    expect(savedQueue()).toBeUndefined();
+    expect(unsaved()).toEqual({});
   });
 
   it("asks whether to stop when the call shows its ended screen, and stops on Stop and save", async () => {
@@ -924,7 +1276,13 @@ describe("service worker: when recording goes wrong", () => {
     await request({ type: "stop" });
     await event({ type: "drained", durationMs: 20_000 });
     expect(h.toOffscreen.map((c) => c.type)).not.toContain("notes");
-    expect(status().notesBy).toMatchObject({ kind: "phrases", why: expect.stringMatching(/download the Smart notes model in Settings, or choose Cloud AI/) });
+    // Cloud AI is offered only once it can be chosen; while it is coming soon the download is the one way.
+    expect(status().notesBy).toEqual({
+      kind: "phrases",
+      why: CLOUD_AI_READY
+        ? "No summary yet: download the Smart notes model in Settings, or choose Cloud AI there (nothing to download)."
+        : "No summary yet: download the Smart notes model in Settings.",
+    });
   });
 
   describe.skipIf(!CLOUD_AI_READY)("notes written by Cloud AI", () => {
@@ -945,6 +1303,34 @@ describe("service worker: when recording goes wrong", () => {
       expect(h.toOffscreen.map((c) => c.type)).not.toContain("notes");
       expect(status().notesBy).toEqual({ kind: "cloud", queued: 3 });
       expect(node.actions).toEqual([]);
+    });
+
+    it("asks again with the same key when the node is briefly unavailable, so it is charged once", async () => {
+      node.broken.set("analyzeWithAi", () => {
+        node.broken.delete("analyzeWithAi");
+        return new UnavailableError("UNAVAILABLE", "rolling out");
+      });
+      await request({ type: "start", tabId: 7 });
+      await event({ type: "model", tier: "light", state: "ready" });
+      await event(segment("others", 0, "Eve, can you send the deck by Friday?"));
+      await request({ type: "stop" });
+      // The wait before asking again runs on fake time.
+      h.listener!({ type: "drained", durationMs: 20_000, source: "offscreen" }, {}, () => undefined);
+      await untilSaved();
+      const keys = node.keys.get("analyzeWithAi")!;
+      expect(keys).toHaveLength(2);
+      expect(keys[0]).toBeTruthy();
+      expect(keys[1]).toBe(keys[0]);
+      expect(node.aiAsked).toHaveLength(1);
+      expect(status().notesBy).toEqual({ kind: "cloud", queued: 3 });
+    });
+
+    it("does not ask again after a refusal", async () => {
+      node.broken.set("analyzeWithAi", () => new AppError("refused", { code: "CloudAi", fields: { code: "NoCredits", fatal: true, message: "no credits" } }));
+      await recordAndStop();
+      expect(node.keys.get("analyzeWithAi")).toHaveLength(1);
+      expect(node.aiAsked).toEqual([]);
+      expect(status().notesBy).toMatchObject({ kind: "phrases" });
     });
 
     it("falls back to phrase matching when the node refuses", async () => {
@@ -1094,11 +1480,16 @@ describe("service worker: the transcript redone after the call", () => {
       return true;
     };
   };
-  const record = async (lines: string[]) => {
+  const record = async (lines: string[], retries = false) => {
     await request({ type: "start", tabId: 7 });
     await event({ type: "model", tier: "best", state: "ready" });
     for (const [i, t] of lines.entries()) await event(segment(i % 2 ? "others" : "you", i * 3_000, t));
     await request({ type: "stop" });
+    if (retries) {
+      h.listener!({ type: "drained", durationMs: 9_000, source: "offscreen" }, {}, () => undefined);
+      await untilSaved();
+      return;
+    }
     await event({ type: "drained", durationMs: 9_000 });
     await settle(80);
   };
@@ -1125,6 +1516,32 @@ describe("service worker: the transcript redone after the call", () => {
     expect(st.phase).toBe("saved");
     expect(st.improved).toEqual({ done: true });
     expect(st.improve).toBeNull();
+  });
+
+  it("still runs when Chrome restarted the service worker during the call", async () => {
+    redo((c) =>
+      c.type === "improve"
+        ? ({ type: "improved", startedAt: 0, lines: [{ speaker: "others", startMs: 0, endMs: 2_000, text: "Hello there, everyone." }] } as Event)
+        : null,
+    );
+    await request({ type: "start", tabId: 7 });
+    await event({ type: "model", tier: "best", state: "ready" });
+    await event(segment("others", 0, "Hello there everyone."));
+    // A new worker over the same storage, the offscreen page still recording.
+    const { local, session, offscreen } = h;
+    vi.resetModules();
+    h = installChrome();
+    for (const [k, v] of local) h.local.set(k, v);
+    for (const [k, v] of session) h.session.set(k, v);
+    h.offscreen = offscreen;
+    h.offscreenOpen = true;
+    await import("./index");
+    await settle();
+    await request({ type: "stop" });
+    await event({ type: "drained", durationMs: 9_000 });
+    await settle(80);
+    expect(h.toOffscreen.some((c) => c.type === "improve")).toBe(true);
+    expect(status().improved).toEqual({ done: true });
   });
 
   it("keeps the live transcript when the second pass fails", async () => {
@@ -1157,11 +1574,49 @@ describe("service worker: the transcript redone after the call", () => {
         },
       };
     };
-    await record(["one live line", "two live lines"]);
+    await record(["one live line", "two live lines"], true);
     expect(calls).toBeGreaterThan(2);
     expect(node.texts("m1")).toEqual(["one live line", "two live lines"]);
     expect(node.dropCalls).toEqual([[2, 0xffffffff]]);
-    expect(status().improved).toEqual({ done: false, why: "The improved transcript couldn't be saved." });
+    expect(status().improved).toEqual({ done: false, why: "The live transcript was kept: the improved one couldn't be saved." });
+  });
+
+  const improvedLines = (c: OffscreenCommand) =>
+    c.type === "improve"
+      ? ({
+          type: "improved",
+          startedAt: 0,
+          lines: [
+            { speaker: "others", startMs: 0, endMs: 2_000, text: "Eve, can you send the deck by Friday?" },
+            { speaker: "you", startMs: 2_500, endMs: 4_000, text: "Sure, I will." },
+          ],
+        } as Event)
+      : null;
+
+  it("keeps both transcripts when dropping the live one fails, and drops it on a later try", async () => {
+    redo(improvedLines);
+    node.broken.set("dropSegments", () => new Error("503 Service Unavailable"));
+    await record(["Anna can you sand the deck", "sure"], true);
+    expect(node.texts("m1")).toEqual(["Anna can you sand the deck", "sure", "Eve, can you send the deck by Friday?", "Sure, I will."]);
+    // Never rolled back: the improved lines are all there.
+    expect(node.dropCalls.every(([from]) => from === 0)).toBe(true);
+    expect(status().improved).toMatchObject({ done: false, why: expect.stringMatching(/will finish/) });
+    expect(unsaved().m1).toMatchObject({ improve: { base: 2, keep: "improved" } });
+    node.broken.delete("dropSegments");
+    await ringAlarm();
+    expect(node.texts("m1")).toEqual(["Eve, can you send the deck by Friday?", "Sure, I will."]);
+    expect(unsaved()).toEqual({});
+  });
+
+  it("keeps the live transcript when it was edited on the page during the second pass", async () => {
+    redo((c) => {
+      if (c.type === "improve") node.meetings.get("m1")!.segments.get(1)!.edited = true;
+      return improvedLines(c);
+    });
+    await record(["Anna can you sand the deck", "sure"]);
+    expect(node.texts("m1")).toEqual(["Anna can you sand the deck", "sure"]);
+    expect(node.dropCalls).toEqual([[2, 0xffffffff]]);
+    expect(status().improved).toMatchObject({ done: false, why: expect.stringMatching(/edited on the page/) });
   });
 
   it("does not try without WebGPU, or when turned off", async () => {
@@ -1363,11 +1818,109 @@ describe("service worker: speaker names", () => {
     expect(node.meetings.get("m1")!.ended).toBe(true);
   });
 
-  it("ignores a stored note setting from before it became a developer setting", async () => {
+  it("posts the note with developer mode off (no `developer` key stored)", async () => {
     h.local.set("sylence:settings", { ...DEFAULT_SETTINGS, announceRecording: true });
     await request({ type: "start", tabId: 7 });
     await settle();
+    expect(h.notices).toHaveLength(1);
+    await vi.waitFor(() => expect(node.notified).toEqual(["m1"]));
+  });
+
+  it("posts the note after developer mode is turned off, or its sign-in page cleared", async () => {
+    for (const off of [{ developer: false }, { pageOverride: "" }]) {
+      await boot();
+      h.local.set("sylence:settings", { ...DEFAULT_SETTINGS, announceRecording: true, ...off });
+      await request({ type: "start", tabId: 7 });
+      await settle();
+      expect(h.notices).toHaveLength(1);
+    }
+  });
+
+  it("posts the note on every start: a second recording in the same call is announced too", async () => {
+    h.local.set("sylence:settings", { ...DEFAULT_SETTINGS, announceRecording: true });
+    for (const n of [1, 2]) {
+      await request({ type: "start", tabId: 7 });
+      await settle();
+      expect(h.notices).toHaveLength(n);
+      expect(h.notices.at(-1)!.tabId).toBe(7);
+      await request({ type: "stop" });
+      await event({ type: "drained", durationMs: 1_000 });
+      await settle(40);
+      expect(status().phase).toBe("saved");
+    }
+  });
+
+  it("posts the note after the service worker restarts", async () => {
+    h.local.set("sylence:settings", { ...DEFAULT_SETTINGS, announceRecording: true });
+    await request({ type: "start", tabId: 7 });
+    await settle();
+    await request({ type: "stop" });
+    await event({ type: "drained", durationMs: 1_000 });
+    await settle(40);
+    expect(h.notices).toHaveLength(1);
+    // A new worker over the same storage.
+    const local = new Map(h.local);
+    vi.resetModules();
+    h = installChrome();
+    for (const [k, v] of local) h.local.set(k, v);
+    await import("./index");
+    await request({ type: "start", tabId: 7 });
+    await settle();
+    expect(h.notices).toHaveLength(1);
+    expect(h.notices[0]!.tabId).toBe(7);
+  });
+
+  /** A new worker over `local` (what an earlier version left in storage). */
+  async function workerOver(local: Map<string, unknown>): Promise<void> {
+    vi.resetModules();
+    h = installChrome();
+    for (const [k, v] of local) h.local.set(k, v);
+    await import("./index");
+    await settle();
+  }
+
+  it("turns the note off once for an existing install, then keeps the person's choice across restarts", async () => {
+    // Left by an earlier version: the notice on, no migration yet.
+    await workerOver(new Map<string, unknown>([["sylence:auth", AUTH], ["sylence:settings", { ...DEFAULT_SETTINGS, developer: true, announceRecording: true }]]));
+    expect(h.local.get("sylence:settings")).toMatchObject({ developer: true, announceRecording: false });
+    expect(h.local.get("sylence:settings-version")).toBe(1);
+    await request({ type: "start", tabId: 7 });
+    await settle();
     expect(h.notices).toHaveLength(0);
+    await request({ type: "stop" });
+    await event({ type: "drained", durationMs: 1_000 });
+    await settle(40);
+    // The person turns it on again: kept, and posted, also after a restart.
+    h.local.set("sylence:settings", { ...(h.local.get("sylence:settings") as object), announceRecording: true });
+    for (let restart = 0; restart < 2; restart++) {
+      await workerOver(new Map(h.local));
+      expect(h.local.get("sylence:settings")).toMatchObject({ announceRecording: true });
+      await request({ type: "start", tabId: 7 });
+      await settle();
+      expect(h.notices).toHaveLength(1);
+      await request({ type: "stop" });
+      await event({ type: "drained", durationMs: 1_000 });
+      await settle(40);
+    }
+  });
+
+  it("a new install starts with the note off and is marked migrated", async () => {
+    await workerOver(new Map<string, unknown>([["sylence:auth", AUTH]]));
+    expect(h.local.get("sylence:settings-version")).toBe(1);
+    expect(h.local.get("sylence:settings")).toBeUndefined();
+    await request({ type: "start", tabId: 7 });
+    await settle();
+    expect(h.notices).toHaveLength(0);
+  });
+
+  it("never posts the note with the setting off, developer mode or not", async () => {
+    for (const dev of [{}, { developer: false }, { developer: true }]) {
+      await boot();
+      h.local.set("sylence:settings", { ...DEFAULT_SETTINGS, ...dev });
+      await request({ type: "start", tabId: 7 });
+      await settle();
+      expect(h.notices).toHaveLength(0);
+    }
   });
 
   it("Meet: someone with the recorder's Google account name is still named; the account names only the recorder's lines", async () => {
@@ -1494,7 +2047,7 @@ describe.skipIf(!CLOUD_AI_READY)("service worker: live Cloud AI transcription", 
     later();
     await tick();
     expect(node.pieceSends).toHaveLength(1);
-    node.failPiece("m1", 0, "Cloud AI timed out");
+    node.failPiece("m1", 0, "timed_out");
     later();
     await tick();
     expect(node.pieceSends.map((p) => p.index)).toEqual([0, 0]);
@@ -1505,11 +2058,11 @@ describe.skipIf(!CLOUD_AI_READY)("service worker: live Cloud AI transcription", 
     await request({ type: "start", tabId: 7 });
     await event(piece("others", 0));
     await event(piece("others", 6_000));
-    node.failPiece("m1", 1, "NotApproved: the organization has not approved Sylence");
+    node.failPiece("m1", 1, "not_approved", true);
     later();
     await tick();
     const st = status();
-    expect(st.cloudStopped).toBe("Your organization hasn't approved Cloud AI for Sylence yet.");
+    expect(st.cloudStopped).toBe(explainCode("not_approved"));
     expect(st.engine).toBe("cloud");
     expect(h.toOffscreen.at(-1)).toEqual({ target: "offscreen", type: "cloudStopped" });
     const note = h.notifications.find((n) => n.id === "sylence-cloud-stopped")!;
@@ -1534,10 +2087,10 @@ describe.skipIf(!CLOUD_AI_READY)("service worker: live Cloud AI transcription", 
   });
 
   it("the notification's button takes this laptop too", async () => {
-    node.pieceRefusal = "Refused: you have used this month's 6000 Cloud AI requests";
+    node.pieceRefusal = { code: "out_of_requests", fatal: true };
     await request({ type: "start", tabId: 7 });
     await event(piece("you", 0));
-    expect(status().cloudStopped).toBe("You have used this month's Cloud AI requests.");
+    expect(status().cloudStopped).toBe(explainCode("out_of_requests"));
     for (const l of h.buttonListeners) l("sylence-cloud-stopped", 0);
     await settle();
     expect(h.toOffscreen.at(-1)).toMatchObject({ type: "localSpeech" });

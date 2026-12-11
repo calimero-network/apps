@@ -1,7 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PieceView } from "../generated/client";
 import type { Piece } from "./cloudPieces";
-import { CloudAiRefused, describeFailures, isFatal, PieceTracker, sendPieces, type Outcome } from "./cloudTranscribe";
+import { CLOUD_AI_DEADLINE_MS } from "../../../extension/src/lib/cloudAi";
+import { CloudAiRefused, describeFailures, PIECE_TIMEOUT_MS, PieceTracker, sendPieces, type Outcome } from "./cloudTranscribe";
+
+const retry = (code: string): Outcome => ({ ok: false, failure: { code, fatal: false } });
+const fatal = (code: string): Outcome => ({ ok: false, failure: { code, fatal: true } });
+/** A contract refusal as mero-js throws it: `appCode` and `fields`. */
+const appError = (appCode: string, fields: Record<string, unknown>) => Object.assign(new Error(appCode), { appCode, fields });
 
 afterEach(() => {
   vi.useRealTimers();
@@ -46,13 +52,15 @@ describe("sendPieces", () => {
         sent.push(p.index);
         return `a.${sent.length}`;
       },
-      async (p): Promise<Outcome> => (p.index === 1 ? { ok: false, reason: "the inference service answered 502" } : { ok: true, lines: 1 }),
+      async (p): Promise<Outcome> => (p.index === 1 ? retry("provider_error") : { ok: true, lines: 1 }),
       { concurrency: 1 },
     );
     expect(sent).toEqual([0, 1, 1, 1, 2]);
     expect(result.lines).toBe(2);
-    expect(result.failed).toEqual([{ index: 1, startMs: 30_000, reason: "the inference service answered 502" }]);
-    expect(describeFailures(result, 3)).toMatch(/^Cloud AI could not transcribe 1 stretch of 3, so the transcript has gaps there\. Cloud AI did not answer: the inference service answered 502/);
+    expect(result.failed).toEqual([{ index: 1, startMs: 30_000, failure: { code: "provider_error", fatal: false } }]);
+    expect(describeFailures(result, 3)).toBe(
+      "Cloud AI could not transcribe 1 stretch of 3, so the transcript has gaps there. Cloud AI couldn't answer this time, so nothing was saved. Try again.",
+    );
   });
 
   it("counts a piece that lands on a retry, and a send that throws as a failure", async () => {
@@ -71,7 +79,7 @@ describe("sendPieces", () => {
     expect(result).toEqual({ lines: 3, failed: [] });
   });
 
-  it("stops at once on a refusal no retry fixes, in words", async () => {
+  it("stops on the first failure the contract calls fatal: no further piece is sent", async () => {
     const sent: number[] = [];
     const run = sendPieces(
       pieces(20),
@@ -80,13 +88,46 @@ describe("sendPieces", () => {
         sent.push(p.index);
         return `a.${p.index}`;
       },
-      async (p): Promise<Outcome> =>
-        p.index === 2 ? { ok: false, reason: "Refused: OverMonthlyLimit: this workspace used its Cloud AI allowance for the month" } : { ok: true, lines: 1 },
+      async (p): Promise<Outcome> => (p.index === 0 ? fatal("over_monthly_limit") : { ok: true, lines: 1 }),
+      { concurrency: 1 },
     );
     await expect(run).rejects.toBeInstanceOf(CloudAiRefused);
     await expect(run).rejects.toThrow(/used its Cloud AI allowance for the month/);
-    expect(sent.filter((i) => i === 2)).toHaveLength(1);
-    expect(sent.length).toBeLessThan(20);
+    expect(sent).toEqual([0]);
+  });
+
+  it("stops on a fatal refusal thrown by the send itself", async () => {
+    const sent: number[] = [];
+    const run = sendPieces(
+      pieces(5),
+      () => 5,
+      async (p) => {
+        sent.push(p.index);
+        throw appError("CloudAi", { code: "out_of_requests", fatal: true, message: "node words" });
+      },
+      async () => ({ ok: true, lines: 1 }),
+      { concurrency: 1 },
+    );
+    await expect(run).rejects.toThrow("You have used this month's Cloud AI requests, so nothing was sent. The local models still work.");
+    expect(sent).toEqual([0]);
+  });
+
+  it("waits on the action that has a piece when a resend is refused as out or done, not as a failure", async () => {
+    const waited: string[] = [];
+    const result = await sendPieces(
+      pieces(1),
+      () => 1,
+      async () => {
+        if (waited.length === 0) return "a.first";
+        throw appError("PieceTaken", { status: "sent", actionId: "a.first", message: "this piece is being transcribed" });
+      },
+      async (_p, actionId) => {
+        waited.push(actionId);
+        return waited.length === 1 ? retry("timed_out") : { ok: true, lines: 4 };
+      },
+    );
+    expect(waited).toEqual(["a.first", "a.first"]);
+    expect(result).toEqual({ lines: 4, failed: [] });
   });
 
   it("sends nothing more once stopped", async () => {
@@ -100,7 +141,7 @@ describe("sendPieces", () => {
         if (p.index === 1) stop = true;
         return `a.${p.index}`;
       },
-      async () => ({ ok: false, reason: "cancelled" }),
+      async () => retry("cancelled"),
       { stopped: () => stop, concurrency: 1 },
       // Piece 0 failed before the stop; piece 1, stopped mid-way, is not reported.
     ).then((r) => expect(r.failed.map((f) => f.index)).toEqual([0]));
@@ -130,22 +171,13 @@ describe("sendPieces", () => {
   });
 });
 
-describe("isFatal", () => {
-  it("knows the refusals of the workspace's Cloud AI", () => {
-    for (const r of ["NotLinked: this workspace has no Cloud AI endpoint yet", "NoAccess: no", "OverMonthlyLimit: x", "not approved: outbound"]) {
-      expect(isFatal(r)).toBe(true);
-    }
-    for (const r of ["the inference service answered 502", "Cloud AI did not answer in time", "TooLarge: Cloud AI takes at most 245760 for audio"]) {
-      expect(isFatal(r)).toBe(false);
-    }
-  });
-});
-
 const view = (index: number, actionId: string, status: string, over: Partial<PieceView> = {}): PieceView => ({
   index,
   startMs: index * 30_000,
   status,
   reason: "",
+  code: "",
+  fatal: false,
   lines: 0,
   actionId,
   ...over,
@@ -153,7 +185,7 @@ const view = (index: number, actionId: string, status: string, over: Partial<Pie
 
 describe("PieceTracker", () => {
   it("settles a piece when transcribing shows it done for its action, reading from the lowest piece waited on", async () => {
-    let state: PieceView[] = [view(3, "a.old", "failed", { reason: "earlier try" }), view(4, "a.4", "sent")];
+    let state: PieceView[] = [view(3, "a.old", "failed", { code: "provider_error" }), view(4, "a.4", "sent")];
     const read = vi.fn(async (from: number) => state.filter((p) => p.index >= from));
     const t = new PieceTracker(read, { pollMs: 1_000_000 });
     const three = t.wait(3, "a.3");
@@ -161,10 +193,10 @@ describe("PieceTracker", () => {
     await t.refresh();
     expect(read).toHaveBeenLastCalledWith(3);
     // An earlier try's failure is not this action's.
-    state = [view(3, "a.3", "done", { lines: 7 }), view(4, "a.4", "failed", { reason: "the inference service answered 413" })];
+    state = [view(3, "a.3", "done", { lines: 7 }), view(4, "a.4", "failed", { reason: "node words", code: "not_approved", fatal: true })];
     await t.refresh();
     expect(await three).toEqual({ ok: true, lines: 7 });
-    expect(await four).toEqual({ ok: false, reason: "the inference service answered 413" });
+    expect(await four).toEqual(fatal("not_approved"));
   });
 
   it("polls while it waits, and reads at once on news of the meeting's pieces", async () => {
@@ -191,25 +223,24 @@ describe("PieceTracker", () => {
     const t = new PieceTracker(async () => [], { pollMs: 1_000, timeoutMs: 5_000 });
     const refused = t.wait(0, "a.0");
     const silent = t.wait(1, "a.1");
-    t.onEvent({ kind: "ActionFailed", data: { actionId: "a.0", method: "aiTranscribe", reason: "Refused: NoAccess" } }, "m1");
-    expect(await refused).toEqual({ ok: false, reason: "Refused: NoAccess" });
+    const reason = JSON.stringify({ code: "CloudAi", fields: { code: "no_access", fatal: true, message: "node words" } });
+    t.onEvent({ kind: "ActionFailed", data: { actionId: "a.0", method: "aiTranscribe", reason } }, "m1");
+    expect(await refused).toEqual(fatal("no_access"));
     await vi.advanceTimersByTimeAsync(5_000);
-    expect(await silent).toEqual({ ok: false, reason: "Cloud AI did not answer in time" });
+    expect(await silent).toEqual(retry("timed_out"));
   });
 
   it("settles everything as cancelled when stopped", async () => {
     const t = new PieceTracker(async () => [], { pollMs: 1_000_000 });
     const w = t.wait(0, "a.0");
     t.stop();
-    expect(await w).toEqual({ ok: false, reason: "cancelled" });
+    expect(await w).toEqual(retry("cancelled"));
   });
 });
 
 
-describe("the monthly limit", () => {
-  it("stops the run rather than retrying", async () => {
-    const { isFatal } = await import("./cloudTranscribe");
-    expect(isFatal("Refused: you have used this month's 6000 Cloud AI requests; the local models still work")).toBe(true);
-    expect(isFatal("the inference service answered 500")).toBe(false);
+describe("the wait for a piece", () => {
+  it("is Private Inference's own deadline, from the vendored ABI", () => {
+    expect(PIECE_TIMEOUT_MS).toBe(CLOUD_AI_DEADLINE_MS);
   });
 });

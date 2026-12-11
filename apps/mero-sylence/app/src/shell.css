@@ -87,6 +87,7 @@
   border-radius: var(--r-lg);
   box-shadow: var(--shadow-sm);
   text-align: left;
+  line-height: 1.4;
   transition: border-color 120ms ease-out, transform 160ms var(--ease-out);
 }
 .ws-card:hover:not(:disabled) {
@@ -1045,12 +1046,56 @@
 }
 .ws-bar-name {
   min-width: 0;
+  line-height: 1.4;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-weight: 600;
   font-size: 15px;
   letter-spacing: -0.01em;
+}
+/* an interview review running: where it is, and the way back to it */
+.lens-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: var(--chart-track);
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: 500;
+  text-decoration: none;
+  transition: color 0.15s, background 0.15s;
+}
+.lens-pill:hover {
+  color: var(--text);
+}
+.lens-pill-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lens-pill-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--chart-pos);
+  animation: lens-pill-pulse 1.6s ease-in-out infinite;
+}
+@keyframes lens-pill-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lens-pill-dot {
+    animation: none;
+  }
 }
 .ws-bar-switch {
   flex: none;
@@ -1196,6 +1241,15 @@
 .confirm-dialog h2 {
   margin: 0;
   font-size: 17px;
+}
+.confirm-quote {
+  margin: 0;
+  padding: 8px 12px;
+  border-left: 3px solid var(--danger-line);
+  border-radius: var(--r-sm);
+  background: var(--sunken);
+  color: var(--text);
+  overflow-wrap: anywhere;
 }
 .confirm-label {
   display: grid;
@@ -1410,6 +1464,7 @@
 .oa-title h2 {
   margin: 0;
   font-size: 14px;
+  line-height: 1.45;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1469,7 +1524,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 24px;
+  height: 26px;
   padding: 0 9px 0 3px;
   border: 1px solid color-mix(in srgb, var(--who) 35%, transparent);
   border-radius: 999px;
@@ -1477,6 +1532,7 @@
   color: var(--text);
   font-size: 12px;
   font-weight: 600;
+  line-height: 1.4;
   white-space: nowrap;
   transition: border-color 0.15s, background-color 0.15s;
 }
@@ -1562,11 +1618,47 @@ button.who-chip.empty:hover:not(:disabled) {
 .who-source {
   font-size: 11px;
 }
-.who-option.clear {
+/* "Unassign" or "Add without assigning": pinned under the search, above the
+   list that scrolls. */
+.who-option.who-pinned {
+  margin-bottom: 4px;
   color: var(--text-dim);
-  border-top: 1px solid var(--border);
-  border-radius: 0;
-  margin-top: 4px;
+}
+.who-option.who-unassign {
+  color: var(--danger);
+}
+.who-option.who-unassign:hover:not(:disabled) {
+  background: var(--danger-soft);
+}
+/* The x on an assigned chip: unassign in one click. */
+.who-wrap.assigned > .who-chip {
+  padding-right: 24px;
+}
+.who-clear {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--text-dim);
+  transform: translateY(-50%);
+  transition: background-color 0.15s, color 0.15s;
+}
+.who-clear:hover:not(:disabled),
+.who-clear:focus-visible {
+  background: var(--hover);
+  color: var(--text);
+}
+@media (prefers-reduced-motion: reduce) {
+  .who-clear {
+    transition: none;
+  }
 }
 
 /* An on/off switch: coral when on. */
@@ -1632,7 +1724,7 @@ input[type="checkbox"].switch:focus-visible {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 24px;
+  height: 26px;
   padding: 0 9px;
   border: 1px solid var(--border);
   border-radius: 999px;
@@ -1640,7 +1732,14 @@ input[type="checkbox"].switch:focus-visible {
   color: var(--text-2);
   font-size: 12px;
   font-weight: 500;
+  line-height: 1.4;
   max-width: 220px;
+}
+.oa-call > .icon {
+  flex: none;
+}
+.oa-call-name {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }

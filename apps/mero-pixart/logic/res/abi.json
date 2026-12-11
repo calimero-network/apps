@@ -1,6 +1,9 @@
 {
   "abiVersion": 1,
   "errors": {
+    "Forbidden": {
+      "message": "string"
+    },
     "Invalid": {
       "message": "string"
     },
@@ -131,6 +134,20 @@
       "public": false,
       "returns": "DocumentInfo"
     },
+    "getHistory": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The files of a layer's earlier content states, oldest first, at most\n`KEEP_STATES`; the layer's current file is not among them. `updateLayerContent`\ntakes one back as the current state. Masks and untagged older states are left out.",
+      "kind": "view",
+      "params": [
+        [
+          "id",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "list<string>"
+    },
     "getLayer": {
       "allowSystem": false,
       "confirm": false,
@@ -175,6 +192,22 @@
       ],
       "public": false,
       "returns": "string"
+    },
+    "getShared": {
+      "allowSystem": false,
+      "answersStream": true,
+      "confirm": false,
+      "doc": "The bytes behind a `shareSnapshot` token, as a stream, for anyone who\nholds it. Public: the token is the credential, so it is checked here.\n`Invalid` for a forged or foreign token, `Forbidden` once expired or\nrevoked or when its maker can no longer edit the document. A view reads\nthe newest log entry's time, so an idle document expires a link a little late.",
+      "kind": "view",
+      "params": [
+        [
+          "token",
+          "string"
+        ]
+      ],
+      "public": false,
+      "publicView": true,
+      "returns": null
     },
     "grantEditor": {
       "allowSystem": false,
@@ -331,6 +364,20 @@
       "public": false,
       "returns": null
     },
+    "revokeShares": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Withdraws the caller's snapshot link `shareId`, or every one of theirs when\nit is null; a file no link names any more is released after the grace.\n`Invalid` for a link that is not the caller's.",
+      "kind": "call",
+      "params": [
+        [
+          "shareId",
+          "option<string>"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
     "sendToBack": {
       "allowSystem": false,
       "confirm": false,
@@ -348,6 +395,20 @@
       ],
       "public": false,
       "returns": null
+    },
+    "shareSnapshot": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "A link anyone holding it can read document file `file` (one `uploadBlob`\nkept, typically a rendered export) through for a week, while the deployer\nallows public file links. Editors only. `Invalid` for a file the document\ndoes not hold or when it already keeps 100 live links.",
+      "kind": "call",
+      "params": [
+        [
+          "file",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "SnapshotLink"
     },
     "transferOwnership": {
       "allowSystem": false,
@@ -722,6 +783,7 @@
       "history": "unorderedMap",
       "layers": "unorderedMap",
       "members": "unorderedMap",
+      "shares": "unorderedMap",
       "sweepFrom": "cell"
     },
     "search": {
@@ -733,6 +795,7 @@
       "history": [],
       "layers": [],
       "members": [],
+      "shares": [],
       "sweepFrom": []
     },
     "version": 1
@@ -1025,6 +1088,23 @@
         [
           "role",
           "string"
+        ]
+      ],
+      "kind": "record"
+    },
+    "SnapshotLink": {
+      "fields": [
+        [
+          "token",
+          "string"
+        ],
+        [
+          "shareId",
+          "string"
+        ],
+        [
+          "expiresAt",
+          "u64"
         ]
       ],
       "kind": "record"

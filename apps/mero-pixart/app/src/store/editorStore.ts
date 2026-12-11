@@ -59,6 +59,14 @@ interface HistoryEntry {
   label: string; // human-readable name surfaced in the History panel
 }
 
+/** What undo needs from the document once the in-memory stack is empty. */
+export interface StoredUndoBackend {
+  /** Make `blobId` the layer's current file and answer its pixels as a data URL; null when the document no longer holds it. */
+  restore: (layerId: string, blobId: string) => Promise<string | null>;
+  /** Tell the user no stored state could be restored. */
+  exhausted: () => void;
+}
+
 export interface ViewSettings {
   showGrid: boolean;
   gridSize: number;       // doc-space px between grid lines
@@ -121,6 +129,9 @@ export interface EditorState {
 
   undoStack: HistoryEntry[];
   redoStack: HistoryEntry[];
+  /** Per layer, the contract's earlier file ids oldest first, read on load; undo walks them once the stack is empty. */
+  storedStates: Record<string, string[]>;
+  storedBackend: StoredUndoBackend | null;
 
   // ── setters ──
   setDoc: (doc: DocumentInfo | null) => void;
@@ -170,8 +181,10 @@ export interface EditorState {
 
   // ── history ──
   pushHistory: (affectedLayerIds: string[], label?: string) => void;
-  undo: () => void;
+  undo: () => void | Promise<void>;
   redo: () => void;
+  seedStoredStates: (layerId: string, ids: string[]) => void;
+  setStoredBackend: (backend: StoredUndoBackend | null) => void;
   jumpHistory: (targetUndoLength: number) => void;
   clearHistory: () => void;
 
@@ -228,6 +241,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   undoStack: [],
   redoStack: [],
+  storedStates: {},
+  storedBackend: null,
 
   setDoc: (doc) => set({ doc }),
 
@@ -366,7 +381,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   undo: () => {
     const s = get();
     const entry = s.undoStack[s.undoStack.length - 1];
-    if (!entry) return;
+    if (!entry) return undoStored();
     // capture current state into redo
     const redoPixels: Record<string, string> = {};
     for (const id of Object.keys(entry.pixels)) {
@@ -431,6 +446,14 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   clearHistory: () => set({ undoStack: [], redoStack: [] }),
 
+  seedStoredStates: (layerId, ids) =>
+    set((s) => {
+      const current = s.layers.find((l) => l.id === layerId)?.blobId;
+      return { storedStates: { ...s.storedStates, [layerId]: ids.filter((id) => id !== current) } };
+    }),
+
+  setStoredBackend: (storedBackend) => set({ storedBackend }),
+
   selectedLayer: () => {
     const s = get();
     return s.layers.find((l) => l.id === s.selectedLayerId);
@@ -447,6 +470,48 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 // only apply the most recently *requested* restore for each layer so the final
 // pixels match the final metadata state (no out-of-order clobbering).
 const restoreSeq = new Map<string, number>();
+
+let storedBusy = false; // one stored restore at a time: a second undo would pick the same id
+
+// Undo past the in-memory stack: the selected layer's newest stored state the
+// document still holds becomes current. An id it refuses is skipped.
+async function undoStored(): Promise<void> {
+  const { selectedLayerId: id, storedBackend: backend } = useEditorStore.getState();
+  if (!id || !backend || storedBusy) return;
+  const left = [...(useEditorStore.getState().storedStates[id] ?? [])];
+  if (left.length === 0) return;
+  storedBusy = true;
+  try {
+    const before = useEditorStore.getState();
+    const snap = snapshotLayerCanvas(id);
+    const redoEntry: HistoryEntry = {
+      doc: before.doc ? { ...before.doc } : null,
+      layers: before.layers.map((l) => ({ ...l })),
+      pixels: snap ? { [id]: snap } : {},
+      selectedLayerId: id,
+      label: "Restore earlier state",
+    };
+    while (left.length > 0) {
+      const blobId = left.pop()!;
+      const url = await backend.restore(id, blobId).catch(() => null);
+      if (!url) continue;
+      const s = useEditorStore.getState();
+      const layers = s.layers.map((l) => (l.id === id ? { ...l, blobId } : l));
+      restorePixels({ [id]: url }, layers);
+      useEditorStore.setState({
+        layers,
+        storedStates: { ...s.storedStates, [id]: left },
+        redoStack: [...s.redoStack, redoEntry].slice(-MAX_HISTORY),
+        renderTick: s.renderTick + 1,
+      });
+      return;
+    }
+    useEditorStore.setState((s) => ({ storedStates: { ...s.storedStates, [id]: [] } }));
+    backend.exhausted();
+  } finally {
+    storedBusy = false;
+  }
+}
 
 // Restore pixel snapshots onto layer canvases. Async (image decode) but the
 // store update has already happened; we bump render once decoding completes.

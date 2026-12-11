@@ -4,8 +4,6 @@ import {
   CloudQueue,
   MAX_TRIES,
   MAX_WAITING_CHARS,
-  explainRefusal,
-  isFatal,
   type CloudNode,
   type CloudState,
   type CloudStore,
@@ -31,11 +29,14 @@ function memoryStore() {
 type Sent = { index: number; startMs: number; mime: string; audio: string; language: string; speaker: string };
 
 /** A contract: pieces sent are `sent` until the test lands or fails them. */
+/** A contract refusal as mero-js throws it: `appCode` and `fields`. */
+const appError = (appCode: string, fields: Record<string, unknown>) => Object.assign(new Error(appCode), { appCode, fields });
+
 class FakeContract implements CloudNode {
   sent: Sent[] = [];
   views = new Map<number, PieceView>();
   landedPieces: LivePiece[] = [];
-  refuse: string | null = null;
+  refuse: Error | null = null;
   offline = 0;
   private n = 0;
 
@@ -44,12 +45,12 @@ class FakeContract implements CloudNode {
       this.offline -= 1;
       throw new Error("offline");
     }
-    if (this.refuse) throw new Error(this.refuse);
+    if (this.refuse) throw this.refuse;
     const old = this.views.get(p.index);
-    if (old?.status === "sent") throw new Error("Refused: this piece is being transcribed");
+    if (old?.status === "sent") throw appError("PieceTaken", { status: "sent", actionId: old.actionId, message: "this piece is being transcribed" });
     this.sent.push(p);
     const actionId = `a.${++this.n}`;
-    this.views.set(p.index, { index: p.index, status: "sent", reason: "", lines: 0, actionId });
+    this.views.set(p.index, { index: p.index, status: "sent", reason: "", code: "", fatal: false, lines: 0, actionId });
     return actionId;
   }
   async read(_s: Readonly<CloudState>, from: number): Promise<PieceView[]> {
@@ -65,9 +66,9 @@ class FakeContract implements CloudNode {
     const v = this.views.get(index)!;
     this.views.set(index, { ...v, status: "done", lines });
   }
-  fail(index: number, reason: string) {
+  fail(index: number, code: string, fatal = false) {
     const v = this.views.get(index)!;
-    this.views.set(index, { ...v, status: "failed", reason });
+    this.views.set(index, { ...v, status: "failed", reason: "node words", code, fatal });
   }
 }
 
@@ -142,12 +143,12 @@ describe("live Cloud AI pieces", () => {
     }
     expect(node.sent).toHaveLength(1);
     for (let i = 1; i < MAX_TRIES; i++) {
-      node.fail(0, "Cloud AI timed out");
+      node.fail(0, "timed_out");
       c.t += 5_000;
       await q.pump();
       expect(node.sent).toHaveLength(i + 1);
     }
-    node.fail(0, "Cloud AI timed out");
+    node.fail(0, "timed_out");
     c.t += 5_000;
     await q.pump();
     expect(node.sent).toHaveLength(MAX_TRIES);
@@ -159,10 +160,10 @@ describe("live Cloud AI pieces", () => {
     const { q, node, c } = await started();
     for (let i = 0; i < 5; i++) await q.add(piece(i));
     await q.pump();
-    node.fail(1, "NotApproved: the organization has not approved Sylence");
+    node.fail(1, "not_approved", true);
     c.t += 5_000;
     await q.pump();
-    expect(q.snapshot.stopped).toBe("Your organization hasn't approved Cloud AI for Sylence yet.");
+    expect(q.snapshot.stopped).toBe("Cloud AI isn't turned on for this workspace, so nothing was sent.");
     expect(node.sent).toHaveLength(3);
     // Pieces 3 and 4 waited, piece 1 was refused: lost. Pieces 0 and 2 may still land.
     expect(q.snapshot.lost).toBe(3);
@@ -176,12 +177,12 @@ describe("live Cloud AI pieces", () => {
 
   it("stops when transcribePiece itself is refused for the month's limit", async () => {
     const node = new FakeContract();
-    node.refuse = "Refused: you have used this month's 6000 Cloud AI requests";
+    node.refuse = appError("CloudAi", { code: "out_of_requests", fatal: true, message: "node words" });
     const { q } = await started(node);
     await q.add(piece(0));
     await q.add(piece(1));
     await q.pump();
-    expect(q.snapshot.stopped).toBe("You have used this month's Cloud AI requests.");
+    expect(q.snapshot.stopped).toBe("You have used this month's Cloud AI requests, so nothing was sent. The local models still work.");
     expect(q.snapshot.lost).toBe(2);
     expect(q.settled).toBe(true);
   });
@@ -245,16 +246,23 @@ describe("live Cloud AI pieces", () => {
 });
 
 describe("Cloud AI refusals", () => {
-  it("tells the ones that stop Cloud AI from the ones a retry may fix", () => {
-    for (const r of ["NotLinked", "NoAccess: x", "OverMonthlyLimit", "AwaitingApproval", "not approved: Sylence", "you have used this month's 6000 Cloud AI requests"]) {
-      expect(isFatal(r), r).toBe(true);
-    }
-    for (const r of ["Cloud AI timed out", "offline", "Refused: this piece is being transcribed"]) expect(isFatal(r), r).toBe(false);
+  it("a send refused with a code the contract does not call fatal is retried, not a stop", async () => {
+    const node = new FakeContract();
+    node.refuse = appError("CloudAi", { code: "request_too_large", fatal: false, message: "node words" });
+    const { q } = await started(node);
+    await q.add(piece(0));
+    await q.pump();
+    expect(q.snapshot.stopped).toBeNull();
+    expect(q.snapshot.pieces[0]!.status).toBe("check");
   });
 
-  it("says why in words, never the raw reason", () => {
-    expect(explainRefusal("NoAccess")).toBe("This workspace's Cloud AI doesn't let Sylence ask it.");
-    expect(explainRefusal("OverMonthlyLimit")).toMatch(/allowance for the month/);
-    expect(explainRefusal("NotLinked")).toMatch(/isn't connected to Cloud AI/);
+  it("a piece out of tries at the contract is lost, not sent again", async () => {
+    const node = new FakeContract();
+    node.refuse = appError("PieceTaken", { status: "failed", actionId: "a.9", message: "this piece was sent 3 times already" });
+    const { q } = await started(node);
+    await q.add(piece(0));
+    await q.pump();
+    expect(q.snapshot.lost).toBe(1);
+    expect(q.settled).toBe(true);
   });
 });

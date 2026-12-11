@@ -11,7 +11,8 @@
 import type { SegmentView } from "../sylenceApi";
 import type { Workspace } from "../useWorkspace";
 import { writeNotes, type ChatMessage } from "../../../extension/src/lib/notes";
-import { NO_ANSWER_YET, aiFailureOf, explainAiFailure } from "./analyzeWith";
+import { AiError, NO_ANSWER_CODE, NO_ANSWER_YET, aiErrorOf, aiFailureOf, explainAiFailure } from "./analyzeWith";
+import type { AiFailure } from "../../../extension/src/lib/cloudAi";
 
 const lineOf = (s: Pick<SegmentView, "seq" | "speaker" | "name" | "text" | "startMs" | "endMs">) => ({
   seq: s.seq,
@@ -58,25 +59,25 @@ export async function summarizeWithCloudAi({
   if (!subscribe) throw new Error("This page can't hear the workspace's events, so it can't wait for Cloud AI.");
   let unsubscribe: (() => void) | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const outcome = new Promise<{ how: "answered" } | { how: "failed"; reason: string } | { how: "silent" }>((resolve) => {
+  const outcome = new Promise<{ how: "answered" } | { how: "failed"; failure: AiFailure } | { how: "silent" }>((resolve) => {
     unsubscribe = subscribe((event) => {
       if (event.kind === "MeetingChanged" && event.data.id === meetingId) resolve({ how: "answered" });
       const failed = aiFailureOf(event);
-      if (failed && isSummaryAction(failed.method)) resolve({ how: "failed", reason: failed.reason });
+      if (failed && isSummaryAction(failed.method)) resolve({ how: "failed", failure: failed.failure });
     });
   });
   try {
     try {
       await act((c) => c.analyzeWithAi({ meetingId, model }));
     } catch (e) {
-      throw new Error(explainAiFailure(e instanceof Error ? e.message : String(e)));
+      throw aiErrorOf(e);
     }
     const silent = new Promise<{ how: "silent" }>((resolve) => {
       timer = setTimeout(() => resolve({ how: "silent" }), waitMs);
     });
     const result = await Promise.race([outcome, silent]);
     if (result.how === "answered") return;
-    throw new Error(result.how === "failed" ? explainAiFailure(result.reason) : NO_ANSWER_YET);
+    throw result.how === "failed" ? new AiError(explainAiFailure(result.failure), result.failure.code) : new AiError(NO_ANSWER_YET, NO_ANSWER_CODE);
   } finally {
     unsubscribe?.();
     if (timer) clearTimeout(timer);

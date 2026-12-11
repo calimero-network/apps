@@ -8,11 +8,11 @@ import type { OffscreenCommand, OffscreenEvent } from "../lib/messages";
 import type { FromWorker, ToWorker } from "../transcribe/protocol";
 
 vi.mock("../audio/tap.worklet.ts?worker&url", () => ({ default: "tap.worklet.js" }));
-const kept: { current: { size: number; mime: string } | null } = { current: null };
+const kept: { current: { size: number; mime: string; meetingId: string } | null } = { current: null };
 vi.mock("../lib/callAudio", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  keepCallAudio: async (a: { blob: Blob; mime: string }) => {
-    kept.current = { size: a.blob.size, mime: a.mime };
+  keepCallAudio: async (a: { blob: Blob; mime: string }, meetingId: string) => {
+    kept.current = { size: a.blob.size, mime: a.mime, meetingId };
   },
 }));
 vi.mock("../lib/caps", () => ({
@@ -138,7 +138,7 @@ function command(c: Omit<OffscreenCommand, "target"> & { type: OffscreenCommand[
 }
 
 const capture = (mic = true, tier = "light") =>
-  command({ type: "capture", streamId: "s1", mic, tier, language: "en" } as Omit<OffscreenCommand, "target"> & { type: "capture" });
+  command({ type: "capture", streamId: "s1", meetingId: "m1", mic, tier, language: "en" } as Omit<OffscreenCommand, "target"> & { type: "capture" });
 
 const worker = () => FakeWorker.all[0]!;
 const tabNode = () => FakeWorkletNode.all[0]!;
@@ -384,7 +384,7 @@ describe("offscreen pipeline", () => {
       expect(await capture(true)).toBe(true);
       await command({ type: "stop" });
       await flushMicrotasks();
-      expect(kept.current).toEqual({ size: 1_234, mime });
+      expect(kept.current).toEqual({ size: 1_234, mime, meetingId: "m1" });
       expect(asked[0]!.mimeType).toBe(supported[0]);
       vi.unstubAllGlobals();
       vi.stubGlobal("AudioContext", FakeAudioContext);
@@ -424,7 +424,7 @@ describe("offscreen pipeline", () => {
     await command({ type: "stop" });
     await flushMicrotasks();
     expect(asked).toEqual(["audio/mp4;codecs=mp4a.40.2", "audio/webm;codecs=opus"]);
-    expect(kept.current).toEqual({ size: 777, mime: "audio/webm" });
+    expect(kept.current).toEqual({ size: 777, mime: "audio/webm", meetingId: "m1" });
     expect(ofType("log").some((l) => /mp4a\.40\.2 failed \(EncodingError/.test(l.message))).toBe(true);
     vi.unstubAllGlobals();
     vi.stubGlobal("AudioContext", FakeAudioContext);
@@ -466,7 +466,7 @@ describe("offscreen pipeline", () => {
     release();
     await stopped;
     await flushMicrotasks();
-    expect(kept.current).toEqual({ size: 500, mime: "audio/mp4" });
+    expect(kept.current).toEqual({ size: 500, mime: "audio/mp4", meetingId: "m1" });
     expect(ofType("drained")).toHaveLength(1);
     vi.unstubAllGlobals();
     vi.stubGlobal("AudioContext", FakeAudioContext);
@@ -608,7 +608,7 @@ describe("the transcript redone after the call", () => {
 
 describe("offscreen pipeline with Cloud AI", () => {
   const cloudCapture = (mic = false) =>
-    command({ type: "capture", streamId: "s1", mic, tier: null, language: "en", engine: "cloud" } as Omit<OffscreenCommand, "target"> & { type: "capture" });
+    command({ type: "capture", streamId: "s1", meetingId: "m1", mic, tier: null, language: "en", engine: "cloud" } as Omit<OffscreenCommand, "target"> & { type: "capture" });
   const bytesOf = (b64: string) => Uint8Array.from(atob(b64.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
   const pieces = () => ofType("piece");
 

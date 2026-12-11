@@ -8,7 +8,8 @@
  * workspace's contract from here (lib/cloudLive.ts), kept the same way.
  */
 import { pickWorkspaces, type AppRow } from "../lib/workspaces";
-import { audioParts, callAudioBytes, takeCallAudio, unkeptCallAudio } from "../lib/callAudio";
+import { AppError } from "@calimero-network/mero-js";
+import { audioParts, callAudioBytes, dropCallAudio, readCallAudio, unkeptCallAudio } from "../lib/callAudio";
 import { APPS_DOMAIN, PACKAGE, creditsLink, deleteWorkspaceLink, latestVersion, meetingLink, servedPage, isLocalPage, workspaceLink } from "../lib/appHost";
 import { leftCall } from "../lib/callEnded";
 import { callNoticeText, postCallNotice, type NoticeResult } from "../lib/callNotice";
@@ -20,6 +21,7 @@ import {
   DEFAULT_SETTINGS,
   IDLE,
   KEYS,
+  SETTINGS_VERSION,
   CLOUD_AI_READY,
   transcribesWithCloud,
   usesCloudAi,
@@ -32,25 +34,52 @@ import {
   type Request,
   type Settings,
   type SpeakersEvent,
+  type Unsaved,
   type Workspace,
 } from "../lib/messages";
 import { detectPlatform, meetingTitle, meetingUrl, type Platform } from "../lib/platform";
 import { UploadQueue, type QueueState, type QueueStore, type QueuedSegment } from "../lib/queue";
-import { describe, isSignedOut, withClient } from "../lib/session";
+import { describe, detail, isSignedOut, withClient } from "../lib/session";
+import { backoff, isPermanent, isTransient, mayBeGone, withKeyedTries, withTries } from "../lib/retry";
 import { read, write } from "../lib/storage";
 import { log } from "../lib/diagnostics";
 import { resolveTier, TIERS, TIER_ORDER, type Capabilities, type TierId, canImproveAfterCall, tierBlock } from "../lib/tiers";
 import { CloudQueue, type CloudNode, type CloudState, type CloudStore } from "../lib/cloudLive";
 import { nameFor, pushChange, type SpeakerChange } from "../lib/speakers";
+import type { SegmentView } from "../generated/client";
 
 const OFFSCREEN = "offscreen.html";
+const RETRY_ALARM = "sylence-save"; // wakes the worker to try saving finished calls again
+const MAX_RETRY_MS = 15 * 60_000; // the longest wait between tries to save a finished call
+const MIN_ALARM_MS = 30_000; // Chrome's shortest alarm
+const LEGACY_QUEUE = "sylence:queue"; // the one queue older versions kept
 /** The meeting's `model` when Cloud AI transcribes it, as an upload transcribed by Cloud AI says. */
 const CLOUD_SPEECH_MODEL = "Cloud AI";
 const TRANSCRIPT_LIMIT = 5_000;
 
 // ── state ────────────────────────────────────────────────────────────────────
 
-const settings = async (): Promise<Settings> => ({ ...DEFAULT_SETTINGS, ...(await read<Settings>("local", KEYS.settings)) });
+let migrated: Promise<void> | null = null;
+/** Runs the settings migrations this install hasn't had yet, once (see SETTINGS_VERSION). */
+function migrateSettings(): Promise<void> {
+  migrated ??= (async () => {
+    if (((await read<number>("local", KEYS.settingsVersion)) ?? 0) >= SETTINGS_VERSION) return;
+    // 1: the recording notice starts off for everyone, whatever was kept before.
+    const stored = await read<Settings>("local", KEYS.settings);
+    if (stored?.announceRecording) await write("local", KEYS.settings, { ...stored, announceRecording: false });
+    await write("local", KEYS.settingsVersion, SETTINGS_VERSION);
+    await log(`settings: migrated to version ${SETTINGS_VERSION}`);
+  })().catch((e: unknown) => {
+    migrated = null;
+    throw e;
+  });
+  return migrated;
+}
+
+const settings = async (): Promise<Settings> => {
+  await migrateSettings();
+  return { ...DEFAULT_SETTINGS, ...(await read<Settings>("local", KEYS.settings)) };
+};
 const auth = () => read<AuthState>("local", KEYS.auth);
 const saveAuth = (a: AuthState | null) => write("local", KEYS.auth, a);
 const status = async (): Promise<RecorderStatus> => (await read<RecorderStatus>("session", KEYS.status)) ?? IDLE;
@@ -62,10 +91,10 @@ function setStatus(change: (s: RecorderStatus) => RecorderStatus): Promise<void>
   return statusWrite;
 }
 
-const queueStore: QueueStore = {
-  load: () => read<QueueState>("local", KEYS.queue),
-  save: (s) => write("local", KEYS.queue, s),
-};
+const queueStore = (meetingId: string): QueueStore => ({
+  load: () => read<QueueState>("local", KEYS.queue + meetingId),
+  save: (s) => write("local", KEYS.queue + meetingId, s),
+});
 
 /**
  * Every call to the node, one at a time, each with the session as the last
@@ -210,7 +239,7 @@ function fallbackTier(caps: Capabilities | null): TierId {
 async function switchToLaptopSpeech(): Promise<void> {
   const s = await status();
   if ((s.phase !== "recording" && s.phase !== "loading-model") || s.engine !== "cloud") return;
-  const tier = fallbackTier(lastCaps);
+  const tier = fallbackTier(await knownCaps());
   // The laptop's lines are numbered after every piece Cloud AI may still store.
   const c = await currentCloud();
   const q = await currentQueue();
@@ -221,9 +250,14 @@ async function switchToLaptopSpeech(): Promise<void> {
   await toOffscreen({ target: "offscreen", type: "localSpeech", tier });
 }
 
+/** The queue of the meeting being recorded; a finished meeting's belongs to its saving. */
 let queue: UploadQueue | null = null;
 async function currentQueue(): Promise<UploadQueue | null> {
-  queue ??= await UploadQueue.restore(queueStore, send);
+  if (queue) return queue;
+  const s = await status();
+  const live = s.phase === "starting" || s.phase === "loading-model" || s.phase === "recording" || s.phase === "stopping";
+  if (!live || !s.meeting) return null;
+  queue = await UploadQueue.restore(queueStore(s.meeting.id), send);
   return queue;
 }
 
@@ -568,6 +602,7 @@ async function checkSession(): Promise<{ signedIn: boolean }> {
   const a = await auth();
   if (!a) return { signedIn: false };
   void currentPage();
+  void resumeSaving(true).catch((e: unknown) => log(`save: ${describe(e)}`));
   const current = await status();
   if (current.phase !== "idle" && current.phase !== "saved" && current.phase !== "error") return { signedIn: true };
   try {
@@ -624,7 +659,7 @@ async function start(tabId: number): Promise<void> {
   try {
     await ensureOffscreen();
     const caps = await toOffscreen<Capabilities>({ target: "offscreen", type: "caps" });
-    lastCaps = caps;
+    await rememberCaps(caps);
     // Cloud AI transcribes live: no speech model is needed, loaded or downloaded.
     const withCloud = transcribesWithCloud(s);
     const tier = withCloud ? null : resolveTier(s.tier, caps, s.language);
@@ -646,7 +681,7 @@ async function start(tabId: number): Promise<void> {
       }),
     );
     meetingId = id;
-    queue = await UploadQueue.start(workspace.appId, id, queueStore, send);
+    queue = await UploadQueue.start(workspace.appId, id, queueStore(id), send);
     await cloud?.clear();
     cloud = withCloud
       ? await CloudQueue.start({ appId: workspace.appId, meetingId: id, startedAt: 0, language: s.language }, cloudStore, cloudNode)
@@ -674,12 +709,18 @@ async function start(tabId: number): Promise<void> {
       throw e;
     }
     await log("tab stream id taken, capturing");
-    await toOffscreen({ target: "offscreen", type: "capture", streamId, mic: s.mic, tier, language: s.language, engine: withCloud ? "cloud" : "local" });
+    const captured = await toOffscreen<boolean>({ target: "offscreen", type: "capture", streamId, meetingId: id, mic: s.mic, tier, language: s.language, engine: withCloud ? "cloud" : "local" });
+    // The page could not record the tab: its `captureError` undoes the start (`abandon`).
+    // No speaker reader in the call tab then, and no recording notice in the call's chat.
+    if (captured === false) {
+      await log("start: the offscreen page could not record the tab");
+      return;
+    }
     const me = s.speakerNames ? await recorderName(workspace) : null;
     if (s.speakerNames && platform !== "other") await startSpeakerReader(tabId, me);
     else await saveSpeakers({ ...NO_SPEAKERS, me });
-    // A developer setting: a value stored before it moved there doesn't count.
-    if ((s.developer ?? !!s.pageOverride) && s.announceRecording && platform !== "other") void currentPage().then((page) => announceRecording(tabId, platform, page ?? a.page, { appId: workspace.appId, meetingId: id }));
+    // On every start while the setting is on, whether or not developer mode is.
+    if (s.announceRecording && platform !== "other") void currentPage().then((page) => announceRecording(tabId, platform, page ?? a.page, { appId: workspace.appId, meetingId: id }));
   } catch (e) {
     await log(`start failed: ${describe(e)}`);
     // No audio can come: drop the empty meeting rather than leave it behind.
@@ -752,6 +793,15 @@ async function keepRecording(): Promise<void> {
 let stopping: Promise<void> | null = null;
 /** What the laptop can do, as the offscreen page measured it at the last start. */
 let lastCaps: Capabilities | null = null;
+async function rememberCaps(caps: Capabilities): Promise<void> {
+  lastCaps = caps;
+  await write("session", KEYS.caps, caps);
+}
+/** The last measure, kept in the session too: Chrome may stop the worker during a long call. */
+async function knownCaps(): Promise<Capabilities | null> {
+  lastCaps ??= await read<Capabilities>("session", KEYS.caps);
+  return lastCaps;
+}
 /** The notes the offscreen page is writing (`notes` / `notesError` settle it). */
 let notesWait: { resolve: (n: Notes) => void; reject: (e: Error) => void } | null = null;
 /** The transcript the offscreen page is redoing (`improved` / `improveError` settle it). */
@@ -797,8 +847,8 @@ async function abandon(message: string): Promise<void> {
  * The action items said in the meeting (`lib/actionItems.ts`), added to it:
  * read back the saved transcript, skip what is already there, add the rest.
  */
-async function savedTranscript(meeting: { id: string; appId: string }): Promise<TranscriptLine[]> {
-  const lines: TranscriptLine[] = [];
+async function savedTranscript(meeting: { id: string; appId: string }): Promise<SegmentView[]> {
+  const lines: SegmentView[] = [];
   let from: number | null = 0;
   while (from !== null) {
     const fromSeq: number = from;
@@ -872,21 +922,6 @@ async function writeMeetingNotes(
   return { actions, wroteSummary, byModel: add.length > 0 || wroteSummary };
 }
 
-/** How many times a batch of the redone transcript is sent before giving up. */
-const IMPROVE_TRIES = 3;
-
-async function withTries<T>(work: () => Promise<T>): Promise<T> {
-  let last: unknown;
-  for (let i = 0; i < IMPROVE_TRIES; i++) {
-    try {
-      return await work();
-    } catch (e) {
-      last = e;
-    }
-  }
-  throw last;
-}
-
 /** Drops segments `fromSeq`..`beforeSeq`, batch by batch. */
 async function dropSegments(meeting: { id: string; appId: string }, fromSeq: number, beforeSeq: number): Promise<void> {
   for (let i = 0; i < 100; i++) {
@@ -898,9 +933,9 @@ async function dropSegments(meeting: { id: string; appId: string }, fromSeq: num
 /**
  * The second pass (lib/improve.ts): the offscreen page transcribes the whole
  * recording again with the best model; its lines, named from the speaker
- * timeline, are appended after the live ones, then the live ones are dropped.
- * If the upload fails halfway, what was sent is dropped and the live
- * transcript stays. Returns why it did not replace the transcript, or null.
+ * timeline, are appended after the live ones, then the live ones are dropped,
+ * unless edited on the page meanwhile. If the upload fails halfway, what was
+ * sent is dropped and the live transcript stays. Returns why it did not replace the transcript, or null.
  */
 async function improveTranscript(meeting: { id: string; appId: string }, language: string, durationMs: number): Promise<string | null> {
   await setStatus((st) => ({ ...st, phase: "improving", improve: { step: "transcribe", fraction: 0 } }));
@@ -935,42 +970,297 @@ async function improveTranscript(meeting: { id: string; appId: string }, languag
     }
   } catch (e) {
     await log(`improve: upload failed (${describe(e)}); keeping the live transcript`);
-    await dropSegments(meeting, base, 0xffffffff).catch(() => undefined);
-    return "The improved transcript couldn't be saved.";
+    await endImprove(meeting, { base, keep: "live" });
+    return "The live transcript was kept: the improved one couldn't be saved.";
   }
-  await dropSegments(meeting, 0, base);
-  return null;
+  return endImprove(meeting, { base, keep: "improved" });
+}
+
+const LIVE_EDITED = "The live transcript was kept: it was edited on the page during the second pass.";
+
+/** Drops one of the two transcripts a second pass leaves; the live one stays if it was edited. Returns why it stays, or null. */
+async function settleImprove(meeting: { id: string; appId: string }, step: NonNullable<Unsaved["improve"]>): Promise<string | null> {
+  const edited = step.keep === "improved" && (await savedTranscript(meeting)).some((l) => l.seq < step.base && l.edited);
+  if (step.keep === "improved" && !edited) {
+    await dropSegments(meeting, 0, step.base);
+    return null;
+  }
+  await dropSegments(meeting, step.base, 0xffffffff);
+  return edited ? LIVE_EDITED : null;
+}
+
+/** Settles a second pass now, or, when the node does not answer, keeps it to settle on a later try. */
+async function endImprove(meeting: { id: string; appId: string }, step: NonNullable<Unsaved["improve"]>): Promise<string | null> {
+  try {
+    return await settleImprove(meeting, step);
+  } catch (e) {
+    if (isPermanent(e)) throw e;
+    const accountId = (await auth())?.accountId ?? null;
+    const failures = 1;
+    const later = { failures, retryAt: Date.now() + backoff(failures, MAX_RETRY_MS), lastError: describe(e), improve: step };
+    await changeUnsaved(meeting.id, (u) =>
+      u ? { ...u, ...later } : { accountId, appId: meeting.appId, meetingId: meeting.id, title: "", durationMs: 0, end: false, audio: false, lines: 0, ...later },
+    );
+    await scheduleRetry();
+    await log(`improve: ${describe(e)}; settled later`);
+    return "The live transcript was kept for now: the improved one is saved, and replacing it will finish once the workspace answers.";
+  }
 }
 
 /**
- * Sends the call's recording (kept by the offscreen page) to the workspace in
+ * Sends the meeting's recording (kept by the offscreen page) to the workspace in
  * parts of at most 16 MiB (`audioPart`) and attaches them to the meeting: the page then plays it back with
- * the line being said highlighted, as for an uploaded recording.
+ * the line being said highlighted, as for an uploaded recording. Throws, keeping the recording, when it did not get there.
  */
-async function saveCallAudio(meeting: { id: string; appId: string }, durationMs: number): Promise<RecorderStatus["audio"]> {
-  try {
-    const audio = await takeCallAudio();
-    const why = unkeptCallAudio(audio);
-    if (why || !audio) return { kept: false, why: why ?? "No audio was recorded." };
-    const bytes = await callAudioBytes(audio.blob);
-    // A call's byte body is at most 16 MiB: longer recordings go up in parts, then are attached together.
-    const parts = audioParts(bytes);
-    for (let index = 0; index < parts.length; index++) {
-      const part = parts[index]!;
-      await withTries(() =>
-        onNode((client) => client.callWithBody(meeting.appId, "audioPart", { meetingId: meeting.id, index }, part), meeting.appId),
-      );
-    }
-    const ms = Math.max(1, Math.min(audio.durationMs || durationMs, 0xffffffff));
-    await onNode(
-      (_c, app) => app.attachAudio({ meetingId: meeting.id, parts: parts.length, mime: audio.mime, durationMs: ms }),
-      meeting.appId,
+async function sendCallAudio(u: Unsaved): Promise<RecorderStatus["audio"]> {
+  const meeting = { id: u.meetingId, appId: u.appId };
+  const audio = await readCallAudio(meeting.id);
+  const why = unkeptCallAudio(audio);
+  if (why || !audio) return { kept: false, why: why ?? "No audio was recorded." };
+  const bytes = await callAudioBytes(audio.blob);
+  const parts = audioParts(bytes);
+  // Neither call is safe to repeat as is: each keeps one idempotency key for all its tries (lib/retry.ts).
+  for (let index = 0; index < parts.length; index++) {
+    const part = parts[index]!;
+    await withKeyedTries((idempotencyKey) =>
+      onNode((client) => client.callWithBody(meeting.appId, "audioPart", { meetingId: meeting.id, index }, part, { idempotencyKey }), meeting.appId),
     );
-    return { kept: true };
-  } catch (e) {
-    await log(`audio: ${describe(e)}`);
-    return { kept: false, why: `The recording couldn't be saved: ${describe(e)}` };
   }
+  const ms = Math.max(1, Math.min(audio.durationMs || u.durationMs, 0xffffffff));
+  try {
+    await withKeyedTries((idempotencyKey) =>
+      onNode((_c, app) => app.attachAudio({ meetingId: meeting.id, parts: parts.length, mime: audio.mime, durationMs: ms }, { idempotencyKey }), meeting.appId),
+    );
+  } catch (e) {
+    // An attach from an earlier try (a lost answer, a restarted worker) took the parts, so this one is refused: the meeting has it.
+    if (!isPermanent(e) || isInAnotherMeeting(e) || !(await hasRecording(meeting, bytes.byteLength))) throw e;
+    await log(`save ${meeting.id}: attach refused (${detail(e)}), but the meeting already has the recording`);
+  }
+  return { kept: true };
+}
+
+/** Whether meeting `meeting` holds a recording of `size` bytes. */
+async function hasRecording(meeting: { id: string; appId: string }, size: number): Promise<boolean> {
+  const m = await withTries(() => onNode((_c, app) => app.getMeeting({ meetingId: meeting.id }), meeting.appId));
+  return !!m.audio && m.audio.size === size;
+}
+
+/** The contract's refusal of a recording another meeting already holds. */
+function isInAnotherMeeting(e: unknown): e is AppError {
+  return e instanceof AppError && e.appCode === "InAnotherMeeting";
+}
+
+/** Why a recording another meeting holds stays on this laptop, naming that meeting. */
+async function heldElsewhere(appId: string, e: AppError): Promise<string> {
+  const holder = typeof e.fields.meetingId === "string" ? e.fields.meetingId : "";
+  const title = holder ? await onNode((_c, app) => app.getMeeting({ meetingId: holder }), appId).then((m) => m.title, () => "") : "";
+  const which = title ? `“${title}”` : holder ? `another meeting (${holder})` : "another meeting";
+  return `This recording is already saved with ${which}, so it wasn't added here. A copy stays on this laptop.`;
+}
+
+/**
+ * Whether the workspace list, read again, no longer has `appId`: the node's
+ * `404` alone may be a replica that has not caught up. A list that can't be read says no.
+ */
+async function workspaceGone(appId: string): Promise<boolean> {
+  try {
+    const list = await listWorkspaces();
+    await forgetGone(list, "save");
+    return !list.some((w) => w.appId === appId);
+  } catch {
+    return false;
+  }
+}
+
+// ── saving finished calls ────────────────────────────────────────────────────
+
+let unsavedWrite: Promise<unknown> = Promise.resolve();
+/** Changes one finished call's record, one change after the other. */
+function changeUnsaved(id: string, change: (u: Unsaved | null) => Unsaved | null): Promise<Unsaved | null> {
+  const run = unsavedWrite.then(async () => {
+    const all = (await read<Record<string, Unsaved>>("local", KEYS.unsaved)) ?? {};
+    const next = change(all[id] ?? null);
+    if (next) all[id] = next;
+    else delete all[id];
+    await write("local", KEYS.unsaved, Object.keys(all).length ? all : null);
+    return next;
+  });
+  unsavedWrite = run.catch(() => undefined);
+  return run;
+}
+
+/** Shows `change` on the popup's status while it is about meeting `id`. */
+function reflect(id: string, change: Partial<RecorderStatus>): Promise<void> {
+  return setStatus((st) => (st.meeting?.id === id ? { ...st, ...change } : st));
+}
+
+const saving = new Map<string, Promise<Unsaved | null>>();
+/** One try at saving what is left of meeting `id`; one at a time per meeting. Returns what is still left. */
+function saveMeeting(id: string): Promise<Unsaved | null> {
+  let run = saving.get(id);
+  if (!run) {
+    run = trySave(id).finally(() => saving.delete(id));
+    saving.set(id, run);
+  }
+  return run;
+}
+
+/** Sends meeting `id`'s waiting lines; says how many are left, and why. */
+async function sendLines(id: string): Promise<{ left: number; error: string | null; notFound: boolean }> {
+  const q = queue?.snapshot.meetingId === id ? queue : await UploadQueue.restore(queueStore(id), send);
+  if (!q) return { left: 0, error: null, notFound: false };
+  await q.drain(3);
+  const { dropped, lastError, notFound } = q.snapshot;
+  if (dropped) await reflect(id, { uploadError: `${dropped.lines} lines couldn't be saved: ${dropped.why}` });
+  if (q.pending === 0) await q.clear();
+  return { left: q.pending, error: lastError, notFound: !!notFound && q.pending > 0 };
+}
+
+/** Meeting `id` can never be saved (deleted, or not this account's): what is left of it goes. */
+async function forget(id: string, why: string): Promise<null> {
+  await UploadQueue.restore(queueStore(id), send).then((q) => q?.clear());
+  await dropCallAudio(id);
+  await changeUnsaved(id, () => null);
+  await reflect(id, { error: why, pending: 0 });
+  await log(`save ${id}: dropped (${why})`);
+  return null;
+}
+
+/** The finished calls not saved yet that the signed-in account can save. */
+async function savable(): Promise<Unsaved[]> {
+  const a = await auth();
+  if (!a) return [];
+  const all = Object.values((await read<Record<string, Unsaved>>("local", KEYS.unsaved)) ?? {});
+  return all.filter((u) => !u.accountId || u.accountId === a.accountId);
+}
+
+/** Wakes the worker when the next finished call is due another try; a try under way is checked on too. */
+async function scheduleRetry(): Promise<void> {
+  const all = await savable();
+  if (!all.length) {
+    await chrome.alarms?.clear(RETRY_ALARM);
+    return;
+  }
+  const next = Math.min(...all.map((u) => u.retryAt));
+  await chrome.alarms?.create(RETRY_ALARM, { when: Math.max(next, Date.now() + MIN_ALARM_MS) });
+}
+
+/** Tries every finished call whose retry is due (all of them when `now`), for the signed-in account. */
+async function resumeSaving(now = false): Promise<void> {
+  await adoptLegacyQueue();
+  for (const u of await savable()) {
+    if (now || u.retryAt <= Date.now()) await saveMeeting(u.meetingId);
+  }
+  await scheduleRetry();
+}
+
+/** The single queue an older version left: it becomes its meeting's, ended and sent like any other. */
+async function adoptLegacyQueue(): Promise<void> {
+  const old = await read<QueueState>("local", LEGACY_QUEUE);
+  if (!old) return;
+  await write("local", KEYS.queue + old.meetingId, old);
+  const { appId, meetingId } = old;
+  const lines = old.pending.length;
+  await changeUnsaved(meetingId, (u) => u ?? { accountId: null, appId, meetingId, title: "", durationMs: 0, end: true, audio: false, lines, failures: 0, retryAt: 0, lastError: null });
+  await write("local", LEGACY_QUEUE, null);
+}
+
+async function trySave(id: string): Promise<Unsaved | null> {
+  let u = await changeUnsaved(id, (x) => x && { ...x, retryAt: 0 });
+  if (!u) return null;
+  const update = async (change: Partial<Unsaved>) => {
+    u = (await changeUnsaved(id, (x) => x && { ...x, ...change })) ?? u;
+  };
+  let failed: unknown = null;
+  /** The node answered `404` on the way: the workspace may be gone, or a replica is behind. */
+  let notFound = false;
+  try {
+    const a = await auth();
+    if (!a || (u.accountId && a.accountId !== u.accountId)) throw new Error("Sign in with the account that recorded it.");
+    const lines = await sendLines(id);
+    await update({ lines: lines.left });
+    notFound = lines.notFound;
+    if (lines.left) failed = new Error(lines.error ?? "Some lines are still waiting.");
+    if (u.end) {
+      try {
+        const { appId, durationMs } = u;
+        await withTries(() => onNode((_c, app) => app.endMeeting({ meetingId: id, durationMs: Math.min(durationMs, 0xffffffff) }), appId));
+        await update({ end: false });
+      } catch (e) {
+        if (isPermanent(e)) return await forget(id, `The meeting couldn't be saved: ${describe(e)}`);
+        notFound ||= mayBeGone(e);
+        failed ??= e;
+      }
+    }
+    if (u.audio) {
+      await reflect(id, { savingAudio: true });
+      try {
+        const audio = await sendCallAudio(u);
+        await dropCallAudio(id);
+        await update({ audio: false });
+        await reflect(id, { audio });
+      } catch (e) {
+        if (!isPermanent(e)) throw e;
+        await log(`save ${id}: recording refused (${detail(e)})`);
+        if (isInAnotherMeeting(e)) {
+          // Another meeting holds the same recording: the copy here stays, and the person is told which.
+          await update({ audio: false });
+          await reflect(id, { audio: { kept: false, why: await heldElsewhere(u.appId, e) } });
+        } else {
+          await dropCallAudio(id);
+          await update({ audio: false });
+          await reflect(id, { audio: { kept: false, why: `The recording couldn't be saved: ${describe(e)}` } });
+        }
+      }
+    }
+    if (u.improve) {
+      try {
+        await settleImprove({ id, appId: u.appId }, u.improve);
+      } catch (e) {
+        if (!isPermanent(e)) throw e;
+        await log(`improve: ${describe(e)}; both transcripts kept`);
+      }
+      await update({ improve: null });
+    }
+    if (failed) throw failed;
+    await changeUnsaved(id, () => null);
+    await log(`save ${id}: done`);
+    return null;
+  } catch (e) {
+    // A refusal is final; a 404 only once the workspace list no longer has the workspace.
+    if ((notFound || mayBeGone(e)) && (await workspaceGone(u.appId))) {
+      return await forget(id, "The meeting couldn't be saved: its workspace isn't available. It may have been deleted, or you may no longer have access.");
+    }
+    const failures = u.failures + 1;
+    await update({ failures, retryAt: Date.now() + backoff(failures, MAX_RETRY_MS), lastError: describe(e) });
+    await log(`save ${id}: try ${failures} failed (${detail(e)})`);
+    return u;
+  } finally {
+    await reflect(id, { savingAudio: false });
+    await scheduleRetry();
+  }
+}
+/**
+ * Keeps what is left of the call to save, by meeting, then tries once: whatever
+ * does not get there is tried again later (`resumeSaving`). Returns what is left.
+ */
+async function saveAfterCall(meeting: { id: string; appId: string; title: string }, accountId: string | null, durationMs: number): Promise<Unsaved | null> {
+  const q = queue?.snapshot.meetingId === meeting.id ? queue : null;
+  await changeUnsaved(meeting.id, () => ({
+    accountId,
+    appId: meeting.appId,
+    meetingId: meeting.id,
+    title: meeting.title,
+    durationMs,
+    end: true,
+    audio: true,
+    lines: q?.pending ?? 0,
+    failures: 0,
+    retryAt: 0,
+    lastError: null,
+  }));
+  await reflect(meeting.id, { uploadError: null, audio: null });
+  return saveMeeting(meeting.id);
 }
 
 /** Everything transcribed: send the rest, end the meeting, close the offscreen page. */
@@ -990,36 +1280,22 @@ function finish(durationMs: number): Promise<void> {
     }
     /** Cloud AI transcribed this call (or part of it): no second pass, it already used its best speech model. */
     const usedCloud = !!c || s.engine === "cloud";
-    const q = await currentQueue();
-    const all = q ? await q.drain() : true;
+    const a = await auth();
+    const meeting = s.meeting;
+    // The lines, the end and the recording first, before the slower second pass and notes.
+    const left = meeting ? await saveAfterCall(meeting, a?.accountId ?? null, durationMs) : null;
+    queue = null;
+    const all = !left;
     let link: string | null = null;
-    let error: string | null = null;
     let actions = 0;
     let wroteSummary = false;
     let notesBy: RecorderStatus["notesBy"] = null;
     let improved: RecorderStatus["improved"] = null;
-    let audio: RecorderStatus["audio"] = null;
-    const a = await auth();
-    const meeting = s.meeting;
+    const lastCaps = await knownCaps();
     if (a && meeting) {
-      try {
-        await onNode(
-          (_c, app) => app.endMeeting({ meetingId: meeting.id, durationMs: Math.min(durationMs, 0xffffffff) }),
-          meeting.appId,
-        );
-      } catch (e) {
-        error = describe(e);
-      }
       link = meetingLink((await currentPage()) ?? a.page, meeting.appId, meeting.id);
-      // The recording first, before the slower second pass and notes, so the
-      // meeting page can play it as soon as possible.
-      if (!error) {
-        await setStatus((st) => ({ ...st, savingAudio: true }));
-        audio = await saveCallAudio(meeting, durationMs);
-        await setStatus((st) => ({ ...st, savingAudio: false }));
-      }
       const s = await settings();
-      if (all && !error && s.improveAfterCall && !usedCloud) {
+      if (all && s.improveAfterCall && !usedCloud) {
         // Never downloads the big model here: it runs only where it is allowed and already on the laptop.
         if (!lastCaps || !canImproveAfterCall(lastCaps)) {
           improved = {
@@ -1043,10 +1319,16 @@ function finish(durationMs: number): Promise<void> {
       }
       // Two switches, each on its own: Find action items (phrase matching) and
       // the experimental Smart notes (a model writes the summary and action items).
-      if (all && !error && s.smartNotes && usesCloudAi(s)) {
+      if (all && s.smartNotes && usesCloudAi(s)) {
         // Cloud AI writes the summary and action items on the node; each answer is saved as it arrives.
         try {
-          const queued = await onNode((_c, app) => app.analyzeWithAi({ meetingId: meeting.id, model: CLOUD_AI_MODEL }), meeting.appId);
+          // It charges the Cloud AI allowance: tried again only when the way to the node failed, with one key, so it runs once.
+          const queued = await withKeyedTries(
+            (idempotencyKey) => onNode((_c, app) => app.analyzeWithAi({ meetingId: meeting.id, model: CLOUD_AI_MODEL }, { idempotencyKey }), meeting.appId),
+            3,
+            undefined,
+            isTransient,
+          );
           notesBy = { kind: "cloud", queued };
           await log(`notes: Cloud AI asked (${queued} requests)`);
         } catch (e) {
@@ -1059,7 +1341,7 @@ function finish(durationMs: number): Promise<void> {
             });
           }
         }
-      } else if (all && !error && (s.autoActions || s.smartNotes)) {
+      } else if (all && (s.autoActions || s.smartNotes)) {
         const wanted = s.smartNotes && lastCaps ? notesModelFor(s.notesModel, lastCaps) : null;
         // Smart notes run by themselves after every call, so they never start a
         // download nobody asked for: only a model already on the laptop runs here
@@ -1072,7 +1354,9 @@ function finish(durationMs: number): Promise<void> {
           : lastCaps && !lastCaps.webgpu
             ? "This browser doesn't offer WebGPU, which Smart notes need."
             : wanted && !onLaptop
-              ? "No summary yet: download the Smart notes model in Settings, or choose Cloud AI there (nothing to download)."
+              ? CLOUD_AI_READY
+                ? "No summary yet: download the Smart notes model in Settings, or choose Cloud AI there (nothing to download)."
+                : "No summary yet: download the Smart notes model in Settings."
               : "Smart notes didn't run.";
         notesBy = s.autoActions ? { kind: "phrases", why } : null;
         if (model) {
@@ -1099,9 +1383,8 @@ function finish(durationMs: number): Promise<void> {
         }
       }
     }
-    await log(`finish: duration=${durationMs}ms uploaded=${all} pending=${q?.pending ?? 0} actions=${actions} audio=${audio?.kept ?? "none"}${audio && !audio.kept && audio.why ? ` (${audio.why})` : ""} error=${error ?? "none"}`);
-    if (all && q) await q.clear();
-    queue = all ? null : q;
+    const audio = (await status()).audio;
+    await log(`finish: duration=${durationMs}ms saved=${all} pending=${left?.lines ?? 0} actions=${actions} audio=${audio?.kept ?? "none"}${audio && !audio.kept && audio.why ? ` (${audio.why})` : ""}`);
     recordingTab = null;
     recordingUrl = null;
     await clearCallEnded();
@@ -1116,18 +1399,15 @@ function finish(durationMs: number): Promise<void> {
       wroteSummary,
       notesBy,
       improved,
-      audio,
       improve: null,
       notes: null,
-      pending: q && !all ? q.pending : 0,
+      pending: left?.lines ?? 0,
       cloudLost,
       cloudStopped: null,
-      uploadError: all
-        ? cloudLost > 0
+      uploadError:
+        cloudLost > 0
           ? `Cloud AI couldn't transcribe ${cloudLost === 1 ? "1 stretch" : `${cloudLost} stretches`} of the call, so the transcript has gaps there.`
-          : null
-        : "Some lines are still waiting to be saved; they will be sent when you are back online.",
-      error: error ?? st.error,
+          : st.uploadError,
     }));
   })().finally(() => {
     stopping = null;
@@ -1270,11 +1550,14 @@ async function handle(req: Request): Promise<unknown> {
     case "dismiss":
       await setStatus(() => IDLE);
       return null;
+    case "retrySaving":
+      await resumeSaving(true);
+      return null;
     case "preload": {
       await ensureOffscreen();
       // A model this device must not run is never downloaded, whoever asks.
       const caps = await toOffscreen<Capabilities>({ target: "offscreen", type: "caps" });
-      lastCaps = caps;
+      await rememberCaps(caps);
       const blocked = tierBlock(req.tier, caps);
       if (blocked) throw new Error(`${TIERS[req.tier].name} isn't available on this device. ${blocked}`);
       return toOffscreen({ target: "offscreen", type: "preload", tier: req.tier });
@@ -1379,8 +1662,24 @@ chrome.notifications?.onClicked?.addListener((id) => {
   void chrome.action?.openPopup?.()?.catch?.(() => undefined);
 });
 
+// Before the popup shows a setting this version changes.
+void migrateSettings().catch((e: unknown) => log(`settings: ${describe(e)}`));
+
 // A restarted worker sends what was waiting.
 chrome.runtime.onStartup.addListener(() => {
   void flushQueue(true);
   void pumpCloud(true).catch((e: unknown) => log(`cloud: ${describe(e)}`));
+  void resumeSaving(true).catch((e: unknown) => log(`save: ${describe(e)}`));
 });
+
+chrome.alarms?.onAlarm.addListener((alarm) => {
+  if (alarm.name === RETRY_ALARM) void resumeSaving().catch((e: unknown) => log(`save: ${describe(e)}`));
+});
+
+globalThis.addEventListener?.("online", () => {
+  void flushQueue(true);
+  void resumeSaving(true).catch((e: unknown) => log(`save: ${describe(e)}`));
+});
+
+// Chrome stops an idle worker: whichever event starts it again carries on with what is due.
+void resumeSaving().catch((e: unknown) => log(`save: ${describe(e)}`));

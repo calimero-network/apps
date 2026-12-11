@@ -6,8 +6,10 @@ import { reviewRelease, useResolvedSource } from "@calimero-apps/passkey";
 import { createWorkspaceInNewOrg, inviteUrl, listOrgs, listWorkspaces, type OrgRow, type WorkspaceRow } from "./lib/orgs";
 import { canDeleteWorkspace, deleteWorkspace, deleteWorkspaceOrg, roleName } from "./lib/manage";
 import { avatarHue } from "./lib/people";
+import { CreatingWorkspace, type CreateStep } from "./CreatingWorkspace";
 import { DeleteWorkspaceDialog } from "./DeleteWorkspaceDialog";
 import { ErrorToast } from "./ErrorToast";
+import { LoadError } from "./LoadError";
 import { record, describeError as devError } from "./lib/devlog";
 import { forgetWorkspaceRecordings } from "./useRecording";
 import type { ActiveWorkspace } from "./lib/workspaceStore";
@@ -25,6 +27,9 @@ const CREATE_LABELS = {
   selfLabel: "Your name, as your team sees it",
   selfPlaceholder: "e.g. Alex",
 };
+
+/** Each account's last workspace list read here, shown while a later read fails. */
+const lastLists = new Map<string, WorkspaceRow[]>();
 
 function shortId(id: string) {
   return id.length > 16 ? `${id.slice(0, 8)}…${id.slice(-6)}` : id;
@@ -177,11 +182,13 @@ export function WorkspacePicker({
   const { client, accountId, source, passkey, after } = useSignedIn();
   const { source: release, pending: releasePending } = useResolvedSource(client, accountId, source);
   const [orgs, setOrgs] = useState<OrgRow[] | null>(null);
-  const [workspaces, setWorkspaces] = useState<WorkspaceRow[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [workspaces, setWorkspaces] = useState<WorkspaceRow[] | null>(() => lastLists.get(accountId) ?? null);
+  const [error, setError] = useState<unknown>(null);
   /** Why the last workspace creation failed: kept until dismissed, not cleared by the list reload. */
   const [createError, setCreateError] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
+  /** The workspace being made, and how far along: the picker is blocked until it opens or fails. */
+  const [creating, setCreating] = useState<{ name: string; step: CreateStep } | null>(null);
   const [link, setLink] = useState("");
   const [linkError, setLinkError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
@@ -199,29 +206,35 @@ export function WorkspacePicker({
         if (!live) return;
         setOrgs(o);
         setWorkspaces(w);
+        lastLists.set(accountId, w);
         setError(null);
       })
-      .catch((e: unknown) => live && setError(describeError(e)))
+      .catch((e: unknown) => live && setError(e))
       .finally(after);
     return () => {
       live = false;
     };
-  }, [client, source, after, tick]);
+  }, [client, source, after, accountId, tick]);
 
   /** The new organization and its name come from the shared dialog, which the node approved. */
   async function created({ orgId, name: title, selfName }: { orgId: string; name: string; selfName: string }) {
     setShowCreate(false);
     setCreateError(null);
+    setCreating({ name: title, step: "org" });
     try {
-      const made = await createWorkspaceInNewOrg(client, source, title, orgId, () => passkey());
+      const made = await createWorkspaceInNewOrg(client, source, title, orgId, () => passkey(), () =>
+        setCreating({ name: title, step: "install" }),
+      );
       // Best effort: a member without a name still works.
       await setOrgName(client, orgId, accountId, selfName).catch(() => undefined);
-      onOpen(made);
+      setCreating({ name: title, step: "open" });
+      onOpen({ ...made, name: title });
     } catch (e) {
       setCreateError(describeError(e));
       record({ kind: "error", name: "createWorkspace", ok: false, ...devError(e) });
       setTick((t) => t + 1);
     } finally {
+      setCreating(null);
       after();
     }
   }
@@ -299,6 +312,7 @@ export function WorkspacePicker({
         </div>
       )}
       {!createOnly && workspaces === null && !error && <p className="empty">Loading workspaces…</p>}
+      {!createOnly && error !== null && <LoadError stale={workspaces !== null} error={error} onRetry={() => setTick((t) => t + 1)} />}
       {!createOnly && workspaces && workspaces.length > 0 && (
         <ul className="ws-grid">
           {workspaces.map((w) => (
@@ -308,7 +322,7 @@ export function WorkspacePicker({
               orgName={orgName(w.org)}
               role={w.owner === accountId ? "owner" : (orgs?.find((o) => o.orgId === w.org)?.role ?? "member")}
               canDelete={canDeleteWorkspace(w, accountId, orgs?.find((o) => o.orgId === w.org)?.role)}
-              onOpen={() => onOpen({ appId: w.appId, org: w.org })}
+              onOpen={() => onOpen({ appId: w.appId, org: w.org, name: w.name })}
               onDelete={() => {
                 setDeleteError(null);
                 setDeleting({ appId: w.appId, name: w.name, org: w.org, busy: false });
@@ -318,7 +332,7 @@ export function WorkspacePicker({
         </ul>
       )}
 
-      <h2 className="section-title">{workspaces && workspaces.length > 0 && !createOnly ? "Or get another one" : "Get started"}</h2>
+      <h2 className="section-title">{!createOnly && (workspaces?.length || error !== null) ? "Or get another one" : "Get started"}</h2>
       <div className={createOnly ? "start-layout solo" : "start-layout"}>
       <div className="start-grid">
         <section className="start-card">
@@ -327,7 +341,13 @@ export function WorkspacePicker({
           </span>
           <h3 className="start-title">Start a new workspace</h3>
           <p className="dim">For you and your team. You&apos;re the owner, and you invite people when you&apos;re ready.</p>
-          <button type="button" className="btn primary" onClick={() => setShowCreate(true)} data-testid="start-workspace">
+          <button
+            type="button"
+            className="btn primary"
+            onClick={() => setShowCreate(true)}
+            disabled={creating !== null}
+            data-testid="start-workspace"
+          >
             Start a workspace
           </button>
         </section>
@@ -354,7 +374,7 @@ export function WorkspacePicker({
                 setLinkError(null);
               }}
             />
-            <button type="submit" className="btn" disabled={!link.trim()}>
+            <button type="submit" className="btn" disabled={!link.trim() || creating !== null}>
               Join
             </button>
           </form>
@@ -366,7 +386,6 @@ export function WorkspacePicker({
       )}
       </div>
 
-      {error && <pre className="err">{error}</pre>}
       <ErrorToast title="The workspace wasn't created" message={createError} onDismiss={() => setCreateError(null)} />
 
       <DeleteWorkspaceDialog
@@ -389,6 +408,7 @@ export function WorkspacePicker({
         onCreated={created}
         labels={CREATE_LABELS}
       />
+      <CreatingWorkspace creating={creating} />
     </div>
   );
 }

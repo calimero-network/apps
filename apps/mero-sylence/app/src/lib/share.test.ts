@@ -242,11 +242,11 @@ describe("initials", () => {
 });
 
 describe("isOutdatedWorkspace", () => {
-  it("knows an UnknownMethod answer and says to update", async () => {
+  it("knows an UnknownMethod answer and says the workspace is being updated", async () => {
     const { isOutdatedWorkspace, shareRefusal } = await import("./share");
     const e = Object.assign(new Error("UnknownMethod: shareLinkStatus"), { code: "UnknownMethod" });
     expect(isOutdatedWorkspace(e)).toBe(true);
-    expect(shareRefusal(e)).toMatch(/Update the workspace/);
+    expect(shareRefusal(e)).toBe("This workspace is being updated by Calimero Cloud. Try again in a few minutes.");
     expect(isOutdatedWorkspace(new Error("this link no longer works"))).toBe(false);
   });
 });

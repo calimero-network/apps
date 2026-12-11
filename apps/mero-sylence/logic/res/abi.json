@@ -1,7 +1,16 @@
 {
   "abiVersion": 1,
   "errors": {
+    "CloudAi": {
+      "code": "string",
+      "fatal": "bool",
+      "message": "string"
+    },
     "Forbidden": {
+      "message": "string"
+    },
+    "InAnotherMeeting": {
+      "meetingId": "string",
       "message": "string"
     },
     "Invalid": {
@@ -9,6 +18,11 @@
     },
     "NotFound": {
       "message": "string"
+    },
+    "PieceTaken": {
+      "actionId": "string",
+      "message": "string",
+      "status": "string"
     },
     "Refused": {
       "message": "string"
@@ -20,6 +34,8 @@
       "meetingId": "string"
     },
     "AiFailed": {
+      "code": "string",
+      "fatal": "bool",
       "folderId": "string",
       "meetingId": "string",
       "method": "string",
@@ -100,6 +116,20 @@
       "public": false,
       "returns": "FolderView"
     },
+    "aiAnalyzeRest": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Reads the rest of a meeting too long for one run, one part a call (`analyzePart`),\nuntil every request over its notes is sent.",
+      "kind": "action",
+      "params": [
+        [
+          "analysis",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
     "aiAnswered": {
       "allowApps": [
         "*"
@@ -118,9 +148,12 @@
       "returns": null
     },
     "aiNotes": {
+      "allowApps": [
+        "*"
+      ],
       "allowSystem": false,
       "confirm": false,
-      "doc": "One chunk of a long meeting's request to the model, for notes, handed to\nCloud AI; its answer goes to `saveAiNotes` when it lands (`aiAnswered`).",
+      "doc": "One chunk of a long meeting's request to the model, for notes, handed to\nCloud AI; its answer goes to `saveAiNotes` when it lands (`aiAnswered`). The first\nchunk runs as whoever asked; `saveAiNotes` starts the rest as the workspace's\nPrivate Inference.",
       "kind": "action",
       "params": [
         [
@@ -137,7 +170,7 @@
       ],
       "allowSystem": false,
       "confirm": false,
-      "doc": "One person's request to the model, handed to Cloud AI; its answer goes\nto `saveAiPerson` when it lands (`aiAnswered`). Over a chunked request's notes,\n`saveAiNotes` starts it as the workspace's Private Inference.",
+      "doc": "One person's request to the model, handed to Cloud AI; its answer goes\nto `saveAiPerson` when it lands (`aiAnswered`). Over a chunked request's notes,\n`saveAiNotes` starts it as the workspace's Private Inference, or as whoever asked.",
       "kind": "action",
       "params": [
         [
@@ -168,16 +201,12 @@
       ],
       "allowSystem": false,
       "confirm": false,
-      "doc": "Reads an answer from Private Inference and saves it as what its request\nwas for; a failed request or an answer that does not read is reported to\nwhoever asked (`AiFailed`). Private Inference forgets it after. Started\nby `aiAnswered`, so it runs as the workspace's Private Inference, which\nthe saving methods check.",
+      "doc": "Reads an answer from Private Inference and saves it as what its request\nwas for; a failed request or an answer that does not read is reported to\nwhoever asked (`AiFailed`). Private Inference forgets it after. Started by\n`aiAnswered` as the workspace's Private Inference, or by `trackAi` as whoever\nasked when the answer landed first; anyone else is refused (`mayReadAi`).",
       "kind": "action",
       "params": [
         [
           "requestId",
           "string"
-        ],
-        [
-          "request",
-          "AiRequest"
         ]
       ],
       "public": false,
@@ -203,7 +232,7 @@
       ],
       "allowSystem": false,
       "confirm": false,
-      "doc": "The meeting's request to the model, handed to Cloud AI; its answer goes\nto `saveAiSummary` when it lands (`aiAnswered`). Over a chunked request's notes,\n`saveAiNotes` starts it as the workspace's Private Inference.",
+      "doc": "The meeting's request to the model, handed to Cloud AI; its answer goes\nto `saveAiSummary` when it lands (`aiAnswered`). Over a chunked request's notes,\n`saveAiNotes` starts it as the workspace's Private Inference, or as whoever asked.",
       "kind": "action",
       "params": [
         [
@@ -232,10 +261,29 @@
       "public": false,
       "returns": null
     },
+    "analyzePart": {
+      "allowAction": true,
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The next part of long meeting analysis `analysis`: notes on its chunks, and on the\nlast part the requests over every part's notes. Answers whether a part is left. Only\nthe `aiAnalyzeRest` action `analyzeWithAi` started (`action`) reaches it.",
+      "kind": "call",
+      "params": [
+        [
+          "analysis",
+          "string"
+        ],
+        [
+          "action",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "bool"
+    },
     "analyzeWithAi": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Asks the model `model` on Cloud AI about the meeting: one request per\nperson for their tone, emotions, profile and key points, and one for the\nsummary and action items. Each is an action that hands the request to the\nworkspace's Private Inference; each answer is saved when it lands\n(`InsightsChanged`, `MeetingChanged`, `ActionChanged`). A request too long to\nsend whole is read in chunks first (`aiNotes`), then sent over their notes.\nAnswers how many requests it queued, chunks not counted. A request Private\nInference refuses reaches its starter as `ActionFailed`, one that fails later,\nor a chunk of it that fails, as `AiFailed`. `model` is one of the Cloud AI\nmodels. The recorder or the instance's owner.",
+      "doc": "Asks the model `model` on Cloud AI about the meeting: one request per\nperson for their tone, emotions, profile and key points, and one for the\nsummary and action items. Each is an action that hands the request to the\nworkspace's Private Inference; each answer is saved when it lands\n(`InsightsChanged`, `MeetingChanged`, `ActionChanged`). A request too long to\nsend whole is read in chunks first (`aiNotes`), then sent over their notes.\nAnswers how many requests it queued, chunks not counted. A request Private\nInference refuses reaches its starter as `ActionFailed`, one that fails later,\nor a chunk of it that fails, as `AiFailed`. `model` is one of the Cloud AI\nmodels. A meeting too long for one run is read in parts (`aiAnalyzeRest`), each\nin chunks, and the answer counts the requests of the first part only. `replace`\nnames the meeting's action items the new answer replaces: each one nobody edited\nor ticked by then is removed when the answer lands, so a failed request leaves\nthem. The recorder or the instance's owner.",
       "kind": "call",
       "params": [
         [
@@ -245,6 +293,10 @@
         [
           "model",
           "string"
+        ],
+        [
+          "replace",
+          "option<list<string>>"
         ]
       ],
       "public": false,
@@ -271,7 +323,7 @@
     "attachAudio": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Gives the meeting its recording: the `parts` parts sent with `audioPart`\n(indexes `0..parts`), played as `mime`. Replaces any earlier recording\n(whose files the node then collects). The recorder only.",
+      "doc": "Gives the meeting its recording: the `parts` parts sent with `audioPart`\n(indexes `0..parts`), played as `mime`. Replaces any earlier recording\n(whose files the node then collects). The recorder only. A recording\nanother meeting holds is refused with `InAnotherMeeting`.",
       "kind": "call",
       "params": [
         [
@@ -346,6 +398,33 @@
       "public": false,
       "returns": "list<string>"
     },
+    "claimAi": {
+      "allowAction": true,
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Takes the whole Cloud AI request the app started as action `action`, for `method` on\nthis meeting and collection by the caller. Only the app's own actions reach it.",
+      "kind": "call",
+      "params": [
+        [
+          "action",
+          "string"
+        ],
+        [
+          "method",
+          "string"
+        ],
+        [
+          "meetingId",
+          "string"
+        ],
+        [
+          "folderId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
     "clearShareLink": {
       "allowSystem": false,
       "confirm": false,
@@ -354,6 +433,15 @@
       "params": [],
       "public": false,
       "returns": "option<string>"
+    },
+    "cloudAiUsage": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The Cloud AI requests the caller started in the current 30-day window\n(see [`MAX_CLOUD_AI_REQUESTS`]).",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "CloudAiUsage"
     },
     "createFolder": {
       "allowSystem": false,
@@ -502,6 +590,10 @@
         [
           "reason",
           "string"
+        ],
+        [
+          "code",
+          "option<string>"
         ]
       ],
       "public": false,
@@ -659,6 +751,24 @@
       "public": false,
       "returns": "MeetingView"
     },
+    "mayReadAi": {
+      "allowAction": true,
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Cloud AI request `requestId`: what its answer is for. Refuses all but the workspace's\nPrivate Inference and the account that asked. Only the app's own actions read it.",
+      "kind": "view",
+      "params": [
+        [
+          "requestId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "AiRequest"
+    },
     "meetingFolders": {
       "allowSystem": false,
       "confirm": false,
@@ -672,6 +782,32 @@
       ],
       "public": false,
       "returns": "list<string>"
+    },
+    "moveAudio": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "`attachAudio` for a recording another meeting holds: that meeting loses\nit. The recorder of both meetings only.",
+      "kind": "call",
+      "params": [
+        [
+          "meetingId",
+          "string"
+        ],
+        [
+          "parts",
+          "u32"
+        ],
+        [
+          "mime",
+          "string"
+        ],
+        [
+          "durationMs",
+          "u32"
+        ]
+      ],
+      "public": false,
+      "returns": "MeetingView"
     },
     "myAccount": {
       "allowSystem": false,
@@ -706,7 +842,7 @@
       ],
       "allowSystem": false,
       "confirm": false,
-      "doc": "The node's report that an action this app started for the caller failed\nfor good, run as its starter: a piece Cloud AI refused (`aiTranscribe`) is\nmarked failed with why, for `transcribing`. Other actions reach their\nstarter as `ActionFailed` only. Any app may be told too: an action an\nanswer starts (`aiRead`) runs as the workspace's Private Inference.",
+      "doc": "The node's report that an action this app started for the caller failed\nfor good, run as its starter: a piece Cloud AI refused (`aiTranscribe`) is\nmarked failed with why, for `transcribing`, and a whole Cloud AI request\nnever claimed is dropped. Other actions reach their starter as\n`ActionFailed` only. Any app may be told too: an action an answer starts\n(`aiRead`) runs as the workspace's Private Inference.",
       "kind": "call",
       "params": [
         [
@@ -980,7 +1116,7 @@
       ],
       "allowSystem": false,
       "confirm": false,
-      "doc": "Saves the summary the model wrote and adds the action items it found\nthat the meeting does not have yet. Only the app's own actions reach\nit, with the answer to `requestId`.",
+      "doc": "Saves the summary the model wrote, removes the untouched items it replaces,\nand adds the action items it found that the meeting does not have yet.\nOnly the app's own actions reach it, with the answer to `requestId`.",
       "kind": "call",
       "params": [
         [
@@ -1064,7 +1200,7 @@
     "search": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Meetings whose title, and lines whose text, contain every word of\n`query` (any case), newest meeting first and lines in order; at most\n`limit` hits (1–100).",
+      "doc": "Meetings whose title, and lines whose text, contain every word of\n`query` (any case), newest meeting first and lines in order; at most\n`limit` hits (1–100). A search reads as many lines as one run can: when it\nstops at its limit or short of the oldest line, `next` is where to search on\nfrom (`from`).",
       "kind": "view",
       "params": [
         [
@@ -1074,6 +1210,10 @@
         [
           "limit",
           "u32"
+        ],
+        [
+          "from",
+          "option<SearchFrom>"
         ]
       ],
       "public": false,
@@ -1366,6 +1506,15 @@
       "public": false,
       "returns": null
     },
+    "storageUsage": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The recordings the caller keeps and their bytes together.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "StorageUsage"
+    },
     "trackAi": {
       "allowAction": true,
       "allowApps": [
@@ -1373,7 +1522,7 @@
       ],
       "allowSystem": false,
       "confirm": false,
-      "doc": "Records a request Private Inference took, with the job its answer is\nfor, as the account that asked. Only the app's own actions reach it.\n`chunked` names the chunked request a request over notes finishes: it is\nsent by an action of the workspace's Private Inference, for whoever asked.",
+      "doc": "Records a request Private Inference took, with the job its answer is\nfor, as the account that asked. Only the app's own actions reach it.\n`chunked` names the chunked request a request over notes finishes: it is\nsent by the action `saveAiNotes` started, as Private Inference or whoever asked.",
       "kind": "call",
       "params": [
         [
@@ -1491,8 +1640,10 @@
     "fields": {
       "accountShares": "set",
       "actions": "unorderedMap",
+      "aiActions": "unorderedMap",
       "aiLanded": "set",
       "aiRequests": "unorderedMap",
+      "analysisRuns": "unorderedMap",
       "audioOwner": "unorderedMap",
       "audioParts": "unorderedMap",
       "byTime": "set",
@@ -1522,8 +1673,10 @@
     "search": {
       "accountShares": [],
       "actions": [],
+      "aiActions": [],
       "aiLanded": [],
       "aiRequests": [],
+      "analysisRuns": [],
       "audioOwner": [],
       "audioParts": [],
       "byTime": [],
@@ -1735,6 +1888,27 @@
         [
           "criteria",
           "list<Criterion>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "CloudAiUsage": {
+      "fields": [
+        [
+          "requests",
+          "u32"
+        ],
+        [
+          "max",
+          "u32"
+        ],
+        [
+          "windowStart",
+          "u64"
+        ],
+        [
+          "windowEnd",
+          "u64"
         ]
       ],
       "kind": "record"
@@ -2184,6 +2358,14 @@
           "string"
         ],
         [
+          "code",
+          "string"
+        ],
+        [
+          "fatal",
+          "bool"
+        ],
+        [
           "lines",
           "u32"
         ],
@@ -2487,6 +2669,23 @@
       ],
       "kind": "record"
     },
+    "SearchFrom": {
+      "fields": [
+        [
+          "startedAt",
+          "u64"
+        ],
+        [
+          "meetingId",
+          "string"
+        ],
+        [
+          "seq",
+          "option<u32>"
+        ]
+      ],
+      "kind": "record"
+    },
     "SearchHit": {
       "fields": [
         [
@@ -2537,6 +2736,14 @@
         [
           "more",
           "bool"
+        ],
+        [
+          "next",
+          "option<SearchFrom>"
+        ],
+        [
+          "scanned",
+          "u32"
         ]
       ],
       "kind": "record"
@@ -2741,6 +2948,19 @@
       ],
       "kind": "record"
     },
+    "StorageUsage": {
+      "fields": [
+        [
+          "recordings",
+          "u32"
+        ],
+        [
+          "bytes",
+          "u64"
+        ]
+      ],
+      "kind": "record"
+    },
     "SummaryJob": {
       "fields": [
         [
@@ -2758,6 +2978,13 @@
         [
           "chunked",
           "string",
+          {
+            "optional": true
+          }
+        ],
+        [
+          "replace",
+          "list<string>",
           {
             "optional": true
           }

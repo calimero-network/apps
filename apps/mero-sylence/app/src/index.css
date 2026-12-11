@@ -797,6 +797,27 @@ td.mono {
   margin: 8px 0;
 }
 
+/* A read that failed: the plain message and its retry on one line, the raw error folded below. */
+.load-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin: 8px 0;
+}
+.load-error .err {
+  margin: 0;
+}
+.load-error-details {
+  flex-basis: 100%;
+  color: var(--text-2);
+  font-size: 12px;
+}
+.load-error-details summary {
+  cursor: pointer;
+  width: fit-content;
+}
+
 /* Inline callout: an icon, a short title, the explanation, and what to do. */
 .callout {
   display: flex;
@@ -1233,6 +1254,48 @@ dialog.dialog[open] {
   font-size: 13px;
   line-height: 1.55;
 }
+
+/* Creating a workspace: a blocking overlay with its steps. */
+.creating-steps {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.creating-step {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  color: var(--text-dim);
+}
+.creating-step.active {
+  color: var(--text);
+  font-weight: 600;
+}
+.creating-step.done {
+  color: var(--text-2);
+}
+.creating-mark {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+}
+.creating-step.active .creating-mark {
+  border-color: transparent;
+  color: var(--text);
+}
+.creating-step.done .creating-mark {
+  border-color: var(--text);
+  background: var(--text);
+  color: var(--surface);
+}
 .dialog-body input:not([type="checkbox"]):not([type="radio"]):not([type="file"]) {
   width: 100%;
   /* Inputs grow along a row (flex: 1 1 160px); in the dialog's column that would make them 160px tall. */
@@ -1369,6 +1432,7 @@ dialog.dialog[open] {
   color: var(--text);
   text-align: left;
   font-weight: 400;
+  line-height: 1.4;
   white-space: normal;
 }
 .meeting-row:hover:not(:disabled) {
@@ -1383,6 +1447,7 @@ dialog.dialog[open] {
 .meeting-title {
   font-weight: 500;
   font-size: 14px;
+  line-height: 1.45;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1635,7 +1700,7 @@ dialog.dialog[open] {
 }
 .segment {
   display: grid;
-  grid-template-columns: 44px minmax(56px, 128px) minmax(0, 1fr) auto;
+  grid-template-columns: 64px minmax(56px, 128px) minmax(0, 1fr) auto;
   gap: 2px 12px;
   align-items: baseline;
   padding: 6px 8px;
@@ -1658,16 +1723,7 @@ dialog.dialog[open] {
 }
 .speaker-filter {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
   margin: 0 0 12px;
-}
-.speaker-filter .chip {
-  cursor: pointer;
-  gap: 6px;
-}
-.speaker-filter .chip:hover:not(.active) {
-  background: var(--hover);
 }
 .chip-count {
   color: var(--text-dim);
@@ -1786,6 +1842,8 @@ dialog.dialog[open] {
 .action .row-tools {
   grid-column: 2;
   grid-row: 1;
+  /* Delete is always there, quieter until the row is hovered. */
+  opacity: 1;
 }
 .action-add {
   display: grid;
@@ -1797,11 +1855,37 @@ dialog.dialog[open] {
 .action-add > input:first-child {
   grid-column: 1 / -1;
 }
+/* Editing an item: a sunken card, its text across the full width, who it is
+   for under it, Cancel and Save on the right. */
+.action.editing,
+.action.editing:hover {
+  background: none;
+}
 .action-edit {
-  display: grid;
-  gap: 8px;
-  grid-template-columns: minmax(0, 1fr) 100px;
   grid-column: 1 / -1;
+  display: grid;
+  gap: 10px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--sunken);
+}
+.action-edit textarea {
+  min-height: 60px;
+  background: var(--surface);
+}
+.action-edit-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.action-edit-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-left: auto;
 }
 
 .details summary {
@@ -1873,6 +1957,32 @@ mark {
   color: var(--text);
   line-height: 1.5;
   overflow-wrap: anywhere;
+}
+.hit-group {
+  display: grid;
+  padding: 12px 0 8px;
+}
+.hit-group-head {
+  padding: 0 16px 4px;
+}
+.hit-lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.hit-lines .hit-row {
+  padding: 8px 16px;
+}
+.hit-group-more {
+  justify-self: start;
+  margin: 4px 16px 4px;
+}
+.hits-more {
+  display: flex;
+  justify-content: center;
+}
+.list-more {
+  margin: 0;
 }
 .strong-meta {
   color: var(--text-2);
@@ -2539,6 +2649,101 @@ button.text-close:hover:not(:disabled) {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+}
+
+/* ── Usage (profile) ───────────────────────────────────────────────────── */
+.usage-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+@media (max-width: 640px) {
+  .usage-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.usage-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+}
+.usage-block header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.usage-block h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+}
+.usage-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  background: var(--sunken);
+  color: var(--text);
+}
+.usage-note {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.usage-block .soon-tag {
+  margin-left: auto;
+}
+.usage-facts {
+  display: grid;
+  margin: 0;
+}
+.usage-facts > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 6px 0;
+  border-top: 1px solid var(--border);
+  font-size: 13px;
+}
+.usage-facts > div:first-child {
+  border-top: 0;
+}
+.usage-facts dt {
+  color: var(--text-dim);
+}
+.usage-facts dd {
+  margin: 0 0 0 auto;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.usage-meter {
+  width: 100%;
+  min-width: 96px;
+  height: 4px;
+  margin-top: 6px;
+  border-radius: 999px;
+  background: var(--sunken);
+  overflow: hidden;
+}
+.usage-meter > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--coral);
+}
+.usage-window,
+.usage-none {
+  margin: 0;
 }
 
 /* An error that stays until dismissed (ErrorToast): bottom of the screen, above the page. */
