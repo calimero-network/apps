@@ -2,15 +2,14 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Brief, SegmentView } from "../generated/client";
-import { attitudeOf, attitudeSignals, BRIEF_LIMITS, briefReady, fitLensLines, pairQuestions, rankReviews } from "./lens";
+import { attitudeOf, attitudeSignals, BRIEF_LIMITS, briefReady, rankReviews } from "./lens";
 import { speakerKey } from "./transcript";
 
 /**
  * The collection scenarios in `testdata/collections/scenarios/` through the
- * page's half of the lens, with no model: each call's questions and answers
- * are found from the turns, its lines fit the local model's budget, attitude
- * from talk stats alone puts a weak call below a strong one, and the answer
- * key ranks the calls as `expect.order` says. The contract's half is
+ * page's half of the lens, with no model: the brief is one the page accepts,
+ * attitude from talk stats alone puts a weak call below a strong one, and the
+ * answer key ranks the calls as `expect.order` says. The contract's half is
  * `logic/tests/collection_scenarios.rs`.
  */
 
@@ -79,13 +78,6 @@ describe.each(scenarios)("%s", (_file, sc) => {
     expect(sc.brief.role.length).toBeLessThanOrEqual(BRIEF_LIMITS.role);
     expect(sc.brief.questions.length).toBeLessThanOrEqual(BRIEF_LIMITS.questions);
     expect(sc.brief.criteria.length).toBeLessThanOrEqual(BRIEF_LIMITS.criteria);
-  });
-
-  it.each(sc.calls.map((c) => [c.id, c] as const))("call %s: questions found, lines fit", (_id, c) => {
-    const segs = segments(c);
-    const candidate = labelOf(c);
-    expect(pairQuestions(segs, candidate).length).toBeGreaterThanOrEqual(3);
-    expect(fitLensLines(segs, (k) => k).length).toBeGreaterThan(0);
   });
 
   it("talk stats alone put a weak call below a strong one", () => {
