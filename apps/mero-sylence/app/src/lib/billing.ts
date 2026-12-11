@@ -287,14 +287,15 @@ export function setBillingForTests(client: BillingClient | null | undefined): vo
 
 /**
  * Whether this account has Sylence's premium features (exporting a whole workspace).
- * For now that means a paid Cloud plan; this is the one place that says so. With billing
- * off, or a balance that can't be read, there is no plan to go on: not premium.
+ * With billing off (not configured or disabled) everyone has them. With billing on, that
+ * means a paid Cloud plan, and a balance that can't be read is not premium. This is the
+ * one place that says so.
  *
  * A product gate, not a security boundary: the person can already read everything an
  * export holds.
  */
 export async function isPremium(client: BillingClient | null = billing()): Promise<boolean> {
-  if (!client) return false;
+  if (!client) return true;
   try {
     return (await client.balance()).plan === "cloud";
   } catch {

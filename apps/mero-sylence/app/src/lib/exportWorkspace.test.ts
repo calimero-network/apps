@@ -367,8 +367,11 @@ describe("the premium gate", () => {
     expect(await isPremium(client)).toBe(true);
   });
 
-  it("is off with billing off or a balance that can't be read", async () => {
-    expect(await isPremium(null)).toBe(false);
+  it("is open to everyone with billing off", async () => {
+    expect(await isPremium(null)).toBe(true);
+  });
+
+  it("is off with billing on and a balance that can't be read", async () => {
     const broken = { balance: () => Promise.reject(new Error("down")) } as unknown as BillingClient;
     expect(await isPremium(broken)).toBe(false);
   });

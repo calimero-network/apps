@@ -50,6 +50,13 @@ describe("Export workspace", () => {
     expect(screen.queryByTestId("export-start")).toBeNull();
   });
 
+  it("works with no lock while billing is off", async () => {
+    render(<ExportWorkspace {...props} client={workspace(1)} />);
+    expect(await screen.findByTestId("export-start")).toBeTruthy();
+    expect(screen.queryByTestId("export-locked")).toBeNull();
+    expect(screen.queryByText(/Coming soon/)).toBeNull();
+  });
+
   it("exports with the Cloud plan and says what it wrote", async () => {
     const { target, written } = sinkTarget();
     render(<ExportWorkspace {...props} client={workspace(2)} premium={async () => true} target={target} />);

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { BILLING_ENABLED, CREDITS_HASH, isPremium } from "./lib/billing";
+import { CREDITS_HASH, isPremium } from "./lib/billing";
 import {
   archiveName,
   canPickFile,
@@ -45,8 +45,8 @@ const browserTarget: ExportTarget = {
 
 /**
  * "Export workspace", on the Profile page: every meeting, transcript, recording, summary,
- * action item and collection as a .zip that opens offline. Premium ({@link isPremium}):
- * without it, a lock and a short upsell. While it runs, a dialog with the meetings done,
+ * action item and collection as a .zip that opens offline. Premium ({@link isPremium}),
+ * which everyone is while billing is off: without it, a lock and a short upsell. While it runs, a dialog with the meetings done,
  * the bytes written and Cancel.
  */
 export function ExportWorkspace({
@@ -149,13 +149,9 @@ export function ExportWorkspace({
             <strong>Part of the Cloud plan.</strong>{" "}
             <span className="dim">Take your whole workspace with you, and keep a copy that works without Sylence.</span>
           </p>
-          {BILLING_ENABLED ? (
-            <a className="btn small" href={CREDITS_HASH}>
-              <Icon name="sparkle" size={12} /> See plans
-            </a>
-          ) : (
-            <span className="soon-tag">Coming soon</span>
-          )}
+          <a className="btn small" href={CREDITS_HASH}>
+            <Icon name="sparkle" size={12} /> See plans
+          </a>
         </div>
       )}
       <ExportDialog run={run} workspaceName={workspaceName} onCancel={cancel} onClose={close} />
