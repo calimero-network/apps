@@ -6,6 +6,7 @@ import type { TalkStats } from "./lib/stats";
 import { buildPeople, llmPrompt, parseLlm, toInput, type AnalyzedLine } from "./lib/insights";
 import { EMOTION_MODEL, WRITERS, pickWriter, type FromInsightsWorker, type ToInsightsWorker } from "./ai/insightsProtocol";
 import { isModelStored } from "./lib/storedModels";
+import { countLocalRun } from "./lib/usage";
 import { AI_MODEL, CLOUD_AI_READY, NO_ANSWER_CODE, NO_ANSWER_YET, aiFailureOf, codeOfError, explainAiFailure, explainError, isAiAction, type AnalyzeWith } from "./lib/analyzeWith";
 import { CLOUD_AI_DEADLINE_MS, type AiFailure } from "../../extension/src/lib/cloudAi";
 import { billing as defaultBilling, gateCloudAiRun, meetingShape, type BillingClient } from "./lib/billing";
@@ -314,6 +315,7 @@ export function useAnalyze({
         const result = await ws.act((c) => c.setInsights({ meetingId: mid, insights: toInput(people, model) }));
         if (!live()) return;
         setSaved(result);
+        countLocalRun("analyze");
         setPhase("done");
         setFraction(1);
       } catch (e) {

@@ -35,6 +35,7 @@ import { inRuns, voiceNames } from "./lib/voices";
 import type { AttachAudioArgs } from "./generated/client";
 import type { MeetingView, SegmentView } from "./sylenceApi";
 import { missingModels } from "./lib/storedModels";
+import { countLocalRun } from "./lib/usage";
 import { ModelPicker } from "./ModelPicker";
 import { Icon } from "./ui";
 import { useModelConsent, type MissingModels } from "./useModelConsent";
@@ -509,6 +510,7 @@ export function UploadRecording({
         if (!(e instanceof Cancelled)) setUnsaved({ meetingId: id, segments });
         throw e;
       }
+      countLocalRun("transcription");
       meeting.note = "The transcript is saved";
       await finish(meeting, segments, live, step);
     } catch (e) {

@@ -7,6 +7,7 @@ import { billing as defaultBilling, gateCloudAiRun, meetingShape, type BillingCl
 import { BuyCreditsLink } from "./PlanCredits";
 import { WRITERS, pickWriter } from "./ai/insightsProtocol";
 import { isModelStored } from "./lib/storedModels";
+import { countLocalRun } from "./lib/usage";
 import { writerOn, type WriterWorker } from "./lib/regenerateActions";
 import { summarizeWithCloudAi, writeSummaryWithModel } from "./lib/regenerateSummary";
 import { Callout, Icon, RefreshIcon } from "./ui";
@@ -155,6 +156,7 @@ export function RegenerateSummary({
       }
       setState({ phase: "running", step: "Saving the summary", fraction: null });
       await workspace.act((c) => c.setSummary({ meetingId, summary: text }));
+      countLocalRun("summary");
       if (!live()) return;
       setState({ phase: "done", note: `Summary written with ${ENGINE_NAME.local}.` });
     } catch (e) {

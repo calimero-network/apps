@@ -1207,6 +1207,32 @@ pub struct CloudAiSpent {
     pub requests: u32,
 }
 
+/// The caller's Cloud AI requests in the current window (`cloudAiUsage`).
+#[derive(Clone, Debug, Serialize, AbiType)]
+#[serde(rename_all = "camelCase")]
+pub struct CloudAiUsage {
+    /// Requests started in the window.
+    pub requests: u32,
+    /// [`MAX_CLOUD_AI_REQUESTS`].
+    pub max: u32,
+    /// When the window began, ms.
+    #[serde(with = "calimero_sdk::json::u64_str")]
+    pub window_start: u64,
+    /// When it ends and the count starts again, ms.
+    #[serde(with = "calimero_sdk::json::u64_str")]
+    pub window_end: u64,
+}
+
+/// The recordings the caller keeps (`storageUsage`).
+#[derive(Clone, Debug, Serialize, AbiType)]
+#[serde(rename_all = "camelCase")]
+pub struct StorageUsage {
+    pub recordings: u32,
+    /// Their bytes together.
+    #[serde(with = "calimero_sdk::json::u64_str")]
+    pub bytes: u64,
+}
+
 /// How one piece sent to Cloud AI went (`transcribing`).
 #[derive(Clone, Debug, Serialize, Deserialize, AbiType)]
 #[serde(rename_all = "camelCase")]
@@ -4236,6 +4262,47 @@ impl Sylence {
     pub fn recordings_left(&self) -> app::Result<u32> {
         let caller = me()?;
         Ok(MAX_RECORDINGS_PER_ACCOUNT.saturating_sub(self.recordings_of(&caller)?))
+    }
+
+    /// The Cloud AI requests the caller started in the current 30-day window
+    /// (see [`MAX_CLOUD_AI_REQUESTS`]).
+    #[app::view]
+    pub fn cloud_ai_usage(&self) -> app::Result<CloudAiUsage> {
+        let caller = me()?;
+        let window = env::time_now() / CLOUD_AI_WINDOW_MS;
+        let requests = self
+            .cloud_ai_spent
+            .get(&caller)?
+            .filter(|spent| spent.window == window)
+            .map_or(0, |spent| spent.requests);
+        let window_start = window * CLOUD_AI_WINDOW_MS;
+        Ok(CloudAiUsage {
+            requests,
+            max: MAX_CLOUD_AI_REQUESTS,
+            window_start,
+            window_end: window_start + CLOUD_AI_WINDOW_MS,
+        })
+    }
+
+    /// The recordings the caller keeps and their bytes together.
+    #[app::view]
+    pub fn storage_usage(&self) -> app::Result<StorageUsage> {
+        let caller = me()?;
+        let page = self.recorded.prefix(
+            &[KeyPart::Str(caller)],
+            FindOpts::default().limit(MAX_RECORDINGS_PER_ACCOUNT),
+        )?;
+        let mut usage = StorageUsage {
+            recordings: 0,
+            bytes: 0,
+        };
+        for (_, id) in page.items {
+            if let Some(audio) = self.meetings.get(&id)?.and_then(|row| row.audio) {
+                usage.recordings += 1;
+                usage.bytes += u64::from(audio.size);
+            }
+        }
+        Ok(usage)
     }
 
     /// A meeting's people insights, if any were saved.

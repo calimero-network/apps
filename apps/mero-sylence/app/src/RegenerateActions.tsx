@@ -7,6 +7,7 @@ import { billing as defaultBilling, gateCloudAiRun, meetingShape, type BillingCl
 import { BuyCreditsLink } from "./PlanCredits";
 import { WRITERS, pickWriter } from "./ai/insightsProtocol";
 import { isModelStored } from "./lib/storedModels";
+import { countLocalRun } from "./lib/usage";
 import {
   findActionsByPhrase,
   planRegenerate,
@@ -144,6 +145,7 @@ export function RegenerateActions({
       if (!live()) return;
       setState({ phase: "running", step: "Saving the action items", fraction: null });
       const added = await replaceActions(workspace.act, meetingId, replace, add);
+      countLocalRun("actions");
       if (!live()) return;
       setState({
         phase: "done",

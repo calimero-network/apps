@@ -434,6 +434,15 @@
       "public": false,
       "returns": "option<string>"
     },
+    "cloudAiUsage": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The Cloud AI requests the caller started in the current 30-day window\n(see [`MAX_CLOUD_AI_REQUESTS`]).",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "CloudAiUsage"
+    },
     "createFolder": {
       "allowSystem": false,
       "confirm": false,
@@ -1497,6 +1506,15 @@
       "public": false,
       "returns": null
     },
+    "storageUsage": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The recordings the caller keeps and their bytes together.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "StorageUsage"
+    },
     "trackAi": {
       "allowAction": true,
       "allowApps": [
@@ -1870,6 +1888,27 @@
         [
           "criteria",
           "list<Criterion>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "CloudAiUsage": {
+      "fields": [
+        [
+          "requests",
+          "u32"
+        ],
+        [
+          "max",
+          "u32"
+        ],
+        [
+          "windowStart",
+          "u64"
+        ],
+        [
+          "windowEnd",
+          "u64"
         ]
       ],
       "kind": "record"
@@ -2905,6 +2944,19 @@
         [
           "name",
           "string"
+        ]
+      ],
+      "kind": "record"
+    },
+    "StorageUsage": {
+      "fields": [
+        [
+          "recordings",
+          "u32"
+        ],
+        [
+          "bytes",
+          "u64"
         ]
       ],
       "kind": "record"
