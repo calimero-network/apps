@@ -34,6 +34,7 @@ import { talkStats } from "./lib/stats";
 import { speakerColor, speakerLanes } from "./lib/playback";
 import { AssigneePicker, useMemberNames } from "./Assignee";
 import { TellVoices } from "./TellVoices";
+import { useVoicesJob } from "./lib/voicesJobs";
 import { inPopover, Popover } from "./Popover";
 import { usePresence } from "./usePresence";
 import { assignables, type Assignable } from "./lib/assignee";
@@ -353,6 +354,7 @@ export function MeetingBody({
     setTextPick(null);
   };
 
+  const voicesJob = useVoicesJob(m.id);
   const analyze = useAnalyze({ workspace, meetingId: m.id, segments, labelOf, stats, subscribe: workspace.subscribe });
   const analyzing = analyze.phase !== "idle" && analyze.phase !== "done" && analyze.phase !== "error";
   // Cloud AI credits on: the summary is written by itself only while the balance covers it.
@@ -638,6 +640,7 @@ export function MeetingBody({
                   segments={segments}
                   canSave={recorder}
                   busy={analyzing}
+                  writing={analyzing && analyze.engine === "cloud"}
                 />
               ) : undefined
             }
@@ -792,7 +795,7 @@ export function MeetingBody({
             </p>
           )}
           {/* Stays mounted once the lines are named, to say so; it hides itself when there is nothing to do. */}
-          {recordingBlobs && !more && (recorder || isOwner) && !!m.audio && segments.some((x) => x.speaker === "others") && (
+          {recordingBlobs && !more && (recorder || isOwner) && (!!voicesJob || (!!m.audio && segments.some((x) => x.speaker === "others"))) && (
             <TellVoices workspace={{ act: workspace.act, blobs: recordingBlobs }} meeting={m} lines={segments} />
           )}
           {speakers.length > 1 && (

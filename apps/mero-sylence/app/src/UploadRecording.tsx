@@ -41,6 +41,7 @@ import { useModelConsent, type MissingModels } from "./useModelConsent";
 import { rememberRecording } from "./useRecording";
 import { audioParts, type Workspace } from "./useWorkspace";
 import { useLeaveWarning } from "./useLeaveWarning";
+import { setVoicesJob, voicesStep } from "./lib/voicesJobs";
 import "./upload.css";
 
 type StepId = "decode" | "load" | "transcribe" | "voices" | "diarize" | "save" | "actions";
@@ -168,14 +169,24 @@ function overall(run: Run, engine: AnalyzeWith): number {
 
 type Read = <T>(fn: (c: NonNullable<Workspace["client"]>) => Promise<T>) => Promise<T>;
 
-/** Names a saved meeting's lines by voice once `turns` lands; with no turns, as one speaker. */
-async function nameVoices(turns: Promise<Turn[]>, read: Read, act: Workspace["act"], meetingId: string): Promise<void> {
-  const found = await turns;
-  const lines = await allLines(read, meetingId);
-  const named = found.length
-    ? voiceNames(lines, found, "Speaker")
-    : lines.filter((l) => l.speaker === "others" && !l.name.trim()).map((l) => ({ seq: l.seq, name: "Speaker 1" }));
-  for (const names of inRuns(named)) await act((c) => c.nameSegments({ meetingId, names }));
+/** What the voice models answered: who spoke when, or why not (`null`: cancelled). */
+type VoicesResult = { turns: Turn[] } | { error: string | null };
+
+/** Names a saved meeting's lines by voice once `voices` lands (one voice found: one speaker), saying how it goes in its job. */
+async function nameVoices(voices: Promise<VoicesResult>, read: Read, act: Workspace["act"], meetingId: string): Promise<void> {
+  const result = await voices;
+  if (!("turns" in result)) return;
+  setVoicesJob(meetingId, { meetingId, step: "Saving the names", fraction: 0.95 });
+  try {
+    const lines = await allLines(read, meetingId);
+    const named = result.turns.length
+      ? voiceNames(lines, result.turns, "Speaker")
+      : lines.filter((l) => l.speaker === "others" && !l.name.trim()).map((l) => ({ seq: l.seq, name: "Speaker 1" }));
+    for (const names of inRuns(named)) await act((c) => c.nameSegments({ meetingId, names }));
+    setVoicesJob(meetingId, null);
+  } catch (e) {
+    setVoicesJob(meetingId, { meetingId, error: `The speaker names could not be saved: ${plainError(e)}` });
+  }
 }
 
 /** Every line of a meeting, a page at a time. */
@@ -709,25 +720,29 @@ export function UploadRecording({
       const allEncoded = new Promise<void>((resolve) => (encoded = resolve));
       const voices = allEncoded.then(
         () =>
-          new Promise<Turn[]>((resolve) => {
+          new Promise<VoicesResult>((resolve) => {
             if (!live()) {
-              resolve([]);
+              resolve({ error: null });
               return;
             }
             const w = createWorker();
-            // Without voices the lines are still saved, all as one speaker.
-            const end = (turns: Turn[]) => {
+            // A failure stays on the meeting's page, which offers to try again from the saved recording.
+            const end = (result: VoicesResult) => {
               w.terminate();
-              resolve(turns);
+              if ("error" in result) setVoicesJob(id, result.error ? { meetingId: id, error: result.error } : null);
+              resolve(result);
             };
-            stopVoices = () => end([]);
+            const cancel = () => end({ error: null });
+            stopVoices = cancel;
             worker.current = w;
+            setVoicesJob(id, { meetingId: id, step: "Loading the voice models", fraction: 0.1, cancel });
             w.onmessage = (e: MessageEvent<FromSpeech>) => {
               const m = e.data;
-              if (m.type === "done") end(m.turns);
-              else if (m.type === "error") end([]);
+              if (m.type === "progress") setVoicesJob(id, { meetingId: id, ...voicesStep(m), cancel });
+              else if (m.type === "done") end({ turns: m.turns });
+              else if (m.type === "error") end({ error: m.error });
             };
-            w.onerror = () => end([]);
+            w.onerror = (e) => end({ error: e.message || "the voice models stopped" });
             const msg: ToSpeech = { type: "voices", audio };
             w.postMessage(msg, [audio.buffer]);
           }),

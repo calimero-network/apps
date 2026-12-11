@@ -8,6 +8,7 @@ import type { Workspace } from "./useWorkspace";
 import { recordingBlob } from "./useRecording";
 import { Icon } from "./ui";
 import { useModelConsent, type MissingModels } from "./useModelConsent";
+import { setVoicesJob, useVoicesJob, voicesStep } from "./lib/voicesJobs";
 
 export type VoicesWorkerFactory = () => Pick<Worker, "postMessage" | "terminate" | "onmessage" | "onerror">;
 const defaultWorker: VoicesWorkerFactory = () => new Worker(new URL("./ai/speech.worker.ts", import.meta.url), { type: "module" });
@@ -23,7 +24,8 @@ type Run =
  * recording is played through the voice models on this laptop (no transcript
  * is redone), and each unnamed line is named after its voice, "Voice 1",
  * "Voice 2", for everyone in the workspace. Rename a voice afterwards in Talk
- * time. The recorder or the workspace's owner.
+ * time. The recorder or the workspace's owner. A job an upload left running in
+ * the background ({@link useVoicesJob}) shows here too, and its failure offers this.
  */
 export function TellVoices({
   workspace,
@@ -47,6 +49,7 @@ export function TellVoices({
 }) {
   const consent = useModelConsent(modelsMissing);
   const [run, setRun] = useState<Run>({ phase: "idle" });
+  const job = useVoicesJob(meeting.id);
   const [device, setDevice] = useState<DeviceInfo | null>(null);
   const worker = useRef<ReturnType<VoicesWorkerFactory> | null>(null);
   const cancelled = useRef(false);
@@ -76,6 +79,7 @@ export function TellVoices({
     // The voice models download only once approved; Cancel leaves the offer as it was.
     if (!(await consent.confirm([VOICE_MODELS.segmentation.repo, VOICE_MODELS.embedding.repo]))) return;
     cancelled.current = false;
+    setVoicesJob(meeting.id, null);
     setRun({ phase: "running", step: "Reading the recording", fraction: 0 });
     try {
       const blob = await getRecording(workspace.blobs, meeting.id, meeting.audio);
@@ -87,13 +91,8 @@ export function TellVoices({
         worker.current = w;
         w.onmessage = (e: MessageEvent<FromSpeech>) => {
           const m = e.data;
-          if (m.type === "progress") {
-            setRun({
-              phase: "running",
-              step: m.stage === "voices" ? "Loading the voice models" : "Telling voices apart",
-              fraction: m.stage === "voices" ? 0.1 + m.fraction * 0.3 : 0.4 + m.fraction * 0.5,
-            });
-          } else if (m.type === "done") resolve(m.turns);
+          if (m.type === "progress") setRun({ phase: "running", ...voicesStep(m) });
+          else if (m.type === "done") resolve(m.turns);
           else if (m.type === "error") reject(new Error(m.error));
         };
         w.onerror = (e) => reject(new Error(e.message || "the voice models stopped"));
@@ -130,23 +129,27 @@ export function TellVoices({
       </p>
     );
   }
-  // A run already under way finishes even if the lines change under it.
-  if (run.phase === "running") {
+  // A run already under way finishes even if the lines change under it; so does one an upload started.
+  const running = run.phase === "running" ? { ...run, cancel } : job && "step" in job ? job : null;
+  if (running) {
     return (
       <div className="voices-run" aria-live="polite" data-testid="voices-running">
         <span className="voices-step">
-          <span className="btn-spinner" aria-hidden="true" /> {run.step}…
+          <span className="btn-spinner" aria-hidden="true" /> {running.step}…
         </span>
-        <span className="voices-bar" role="progressbar" aria-valuenow={Math.round(run.fraction * 100)} aria-label={run.step}>
-          <span style={{ width: `${Math.max(3, run.fraction * 100)}%` }} />
+        <span className="voices-bar" role="progressbar" aria-valuenow={Math.round(running.fraction * 100)} aria-label={running.step}>
+          <span style={{ width: `${Math.max(3, running.fraction * 100)}%` }} />
         </span>
-        <button type="button" className="btn small ghost" onClick={cancel}>
-          Cancel
-        </button>
+        {running.cancel && (
+          <button type="button" className="btn small ghost" onClick={running.cancel}>
+            Cancel
+          </button>
+        )}
       </div>
     );
   }
-  if (!worth) return null;
+  const failed = run.phase === "error" ? run.error : job && "error" in job ? `Telling the voices apart failed: ${job.error}` : null;
+  if (!worth || !meeting.audio) return null;
   const blocked = plan && !plan.ok ? plan.reason : null;
   return (
     <div className="voices-offer" data-testid="tell-voices">
@@ -157,14 +160,14 @@ export function TellVoices({
         <span className="dim small">
           {blocked ?? "Tell the voices apart from the recording, on this laptop. Lines are named Voice 1, Voice 2, … for everyone."}
         </span>
-        {run.phase === "error" && (
+        {failed && (
           <span className="err small" role="alert">
-            {run.error}
+            {failed}
           </span>
         )}
       </span>
       <button type="button" className="btn small" onClick={() => void start()} disabled={!!blocked || !plan}>
-        <Icon name="users" size={14} /> Tell voices apart
+        <Icon name="users" size={14} /> {failed ? "Try again" : "Tell voices apart"}
       </button>
       {consent.dialog}
     </div>
