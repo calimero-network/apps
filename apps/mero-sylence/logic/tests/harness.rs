@@ -1967,9 +1967,9 @@ fn has_item(t: &mut TestApp, id: &str, item: &str) -> bool {
 }
 
 #[test]
-fn an_answer_asked_for_by_someone_who_may_not_edit_the_meeting_replaces_nothing() {
+fn a_summary_request_a_client_forges_is_refused_and_replaces_nothing() {
     let mut t = app();
-    let ai = common::FakeInference::install(&mut t);
+    let _ai = common::FakeInference::install(&mut t);
     let (id, item) = bobs_item(&mut t);
     call(
         &mut t,
@@ -1977,28 +1977,32 @@ fn an_answer_asked_for_by_someone_who_may_not_edit_the_meeting_replaces_nothing(
         "aiSummary",
         json!({ "job": { "meetingId": id, "model": MODEL, "text": "forged", "replace": [item] } }),
     );
-    settle(&mut t, &ai, notes_model);
+    let ran = t.run_started_actions();
+    assert_eq!(ran.len(), 1);
+    // `claimAi` refuses it: the action fails with that call's error as its message.
+    let inner = match ran.into_iter().next().unwrap().expect_err("forged") {
+        Failure::App { code, fields } if code == "ActionCall" => {
+            serde_json::from_str::<Value>(fields["message"].as_str().unwrap()).unwrap()
+        }
+        other => panic!("expected a refused call, got {other:?}"),
+    };
+    assert_eq!(inner["code"], "Forbidden");
     assert!(has_item(&mut t, &id, &item));
 }
 
 #[test]
 fn an_answer_replaces_at_most_a_meetings_worth_of_items() {
     let mut t = app();
-    let ai = common::FakeInference::install(&mut t);
+    let _ai = common::FakeInference::install(&mut t);
     let (id, item) = bobs_item(&mut t);
     let mut replace: Vec<String> = (0..500).map(|n| format!("missing-{n}")).collect();
     replace.push(item.clone());
-    call(
-        &mut t,
-        "bob",
-        "aiSummary",
-        json!({ "job": { "meetingId": id, "model": MODEL, "text": "x", "replace": replace } }),
+    let refused = t.as_("bob").call(
+        "analyzeWithAi",
+        json!({ "meetingId": id, "model": MODEL, "replace": replace }),
     );
-    settle(&mut t, &ai, notes_model);
-    assert!(
-        has_item(&mut t, &id, &item),
-        "the ids past the cap are ignored"
-    );
+    assert_eq!(code(refused), "Invalid");
+    assert!(has_item(&mut t, &id, &item));
 }
 
 #[test]
