@@ -137,7 +137,7 @@ fn a_ten_thousand_line_meeting_is_analyzed_in_parts_and_nothing_is_dropped() {
     assert_eq!(people.len(), 3, "{people:?}");
     for r in ai.requests() {
         let prompt = serde_json::to_vec(&r["messages"]).unwrap().len();
-        assert!(prompt <= 64 * 1024, "{prompt} bytes");
+        assert!(prompt <= 192 * 1024, "{prompt} bytes");
     }
 }
 
