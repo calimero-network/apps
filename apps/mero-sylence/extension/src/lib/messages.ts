@@ -45,8 +45,8 @@ export interface Settings {
   improveAfterCall: boolean;
   /**
    * When recording starts, post a short note in the call's chat saying it is
-   * recorded with Sylence. A developer setting: it takes effect only with
-   * `developer` on, whatever was stored before.
+   * recorded with Sylence. Posted on every start while on; the switch sits
+   * with the developer settings, and turning developer mode off keeps it.
    */
   announceRecording: boolean;
   /** Shows the sign-in page setting and diagnostics (off: hidden). On by itself when a page is set. */

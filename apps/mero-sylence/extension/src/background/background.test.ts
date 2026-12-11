@@ -1605,11 +1605,67 @@ describe("service worker: speaker names", () => {
     expect(node.meetings.get("m1")!.ended).toBe(true);
   });
 
-  it("ignores a stored note setting from before it became a developer setting", async () => {
+  it("posts the note with developer mode off: a setting kept from before it moved there still counts", async () => {
+    // As stored before the switch moved to the developer settings: no `developer` key.
     h.local.set("sylence:settings", { ...DEFAULT_SETTINGS, announceRecording: true });
     await request({ type: "start", tabId: 7 });
     await settle();
-    expect(h.notices).toHaveLength(0);
+    expect(h.notices).toHaveLength(1);
+    await vi.waitFor(() => expect(node.notified).toEqual(["m1"]));
+  });
+
+  it("posts the note after developer mode is turned off, or its sign-in page cleared", async () => {
+    for (const off of [{ developer: false }, { pageOverride: "" }]) {
+      await boot();
+      h.local.set("sylence:settings", { ...DEFAULT_SETTINGS, announceRecording: true, ...off });
+      await request({ type: "start", tabId: 7 });
+      await settle();
+      expect(h.notices).toHaveLength(1);
+    }
+  });
+
+  it("posts the note on every start: a second recording in the same call is announced too", async () => {
+    h.local.set("sylence:settings", { ...DEFAULT_SETTINGS, announceRecording: true });
+    for (const n of [1, 2]) {
+      await request({ type: "start", tabId: 7 });
+      await settle();
+      expect(h.notices).toHaveLength(n);
+      expect(h.notices.at(-1)!.tabId).toBe(7);
+      await request({ type: "stop" });
+      await event({ type: "drained", durationMs: 1_000 });
+      await settle(40);
+      expect(status().phase).toBe("saved");
+    }
+  });
+
+  it("posts the note after the service worker restarts", async () => {
+    h.local.set("sylence:settings", { ...DEFAULT_SETTINGS, announceRecording: true });
+    await request({ type: "start", tabId: 7 });
+    await settle();
+    await request({ type: "stop" });
+    await event({ type: "drained", durationMs: 1_000 });
+    await settle(40);
+    expect(h.notices).toHaveLength(1);
+    // A new worker over the same storage.
+    const local = new Map(h.local);
+    vi.resetModules();
+    h = installChrome();
+    for (const [k, v] of local) h.local.set(k, v);
+    await import("./index");
+    await request({ type: "start", tabId: 7 });
+    await settle();
+    expect(h.notices).toHaveLength(1);
+    expect(h.notices[0]!.tabId).toBe(7);
+  });
+
+  it("never posts the note with the setting off, developer mode or not", async () => {
+    for (const dev of [{}, { developer: false }, { developer: true }]) {
+      await boot();
+      h.local.set("sylence:settings", { ...DEFAULT_SETTINGS, ...dev });
+      await request({ type: "start", tabId: 7 });
+      await settle();
+      expect(h.notices).toHaveLength(0);
+    }
   });
 
   it("Meet: someone with the recorder's Google account name is still named; the account names only the recorder's lines", async () => {

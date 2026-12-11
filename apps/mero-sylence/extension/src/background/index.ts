@@ -691,8 +691,8 @@ async function start(tabId: number): Promise<void> {
     const me = s.speakerNames ? await recorderName(workspace) : null;
     if (s.speakerNames && platform !== "other") await startSpeakerReader(tabId, me);
     else await saveSpeakers({ ...NO_SPEAKERS, me });
-    // A developer setting: a value stored before it moved there doesn't count.
-    if ((s.developer ?? !!s.pageOverride) && s.announceRecording && platform !== "other") void currentPage().then((page) => announceRecording(tabId, platform, page ?? a.page, { appId: workspace.appId, meetingId: id }));
+    // On every start while the setting is on, whether or not developer mode is.
+    if (s.announceRecording && platform !== "other") void currentPage().then((page) => announceRecording(tabId, platform, page ?? a.page, { appId: workspace.appId, meetingId: id }));
   } catch (e) {
     await log(`start failed: ${describe(e)}`);
     // No audio can come: drop the empty meeting rather than leave it behind.
