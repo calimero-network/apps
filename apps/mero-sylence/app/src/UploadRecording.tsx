@@ -21,6 +21,7 @@ import {
   titleFromFile,
   toSegmentInputs,
   tooLargeForAudio,
+  type Turn,
 } from "./lib/upload";
 import { plainError } from "./lib/errors";
 import { formatMb } from "./lib/modelDownloads";
@@ -41,29 +42,31 @@ import "./upload.css";
 
 type StepId = "decode" | "load" | "transcribe" | "voices" | "diarize" | "save" | "actions";
 
-const STEPS: { id: StepId; label: string }[] = [
+/** `preparing`: said once a model's bytes are all in, while the runtime sets it up. */
+const STEPS: { id: StepId; label: string; preparing?: string }[] = [
   { id: "decode", label: "Reading the recording" },
-  { id: "load", label: "Loading the speech model" },
+  { id: "load", label: "Loading the speech model", preparing: "Preparing the speech model" },
   { id: "transcribe", label: "Transcribing" },
-  { id: "voices", label: "Loading the voice models" },
+  { id: "voices", label: "Loading the voice models", preparing: "Preparing the voice models" },
   { id: "diarize", label: "Telling voices apart" },
   { id: "save", label: "Saving to the workspace" },
   { id: "actions", label: "Finding action items" },
 ];
 
-/** With Cloud AI: no speech model to load; the voice models tell the voices apart while it transcribes. */
-const CLOUD_STEPS: { id: StepId; label: string }[] = [
+/** With Cloud AI: no speech model to load; the voices are told apart after the dialog closes. */
+const CLOUD_STEPS: { id: StepId; label: string; preparing?: string }[] = [
   { id: "decode", label: "Reading the recording" },
   { id: "transcribe", label: "Transcribing with Cloud AI" },
-  { id: "voices", label: "Loading the voice models" },
-  { id: "diarize", label: "Telling voices apart" },
   { id: "save", label: "Saving to the workspace" },
   { id: "actions", label: "Finding action items" },
 ];
 
 /** How much of the whole bar each step is. */
 const WEIGHT: Record<StepId, number> = { decode: 0.04, load: 0.12, transcribe: 0.52, voices: 0.04, diarize: 0.16, save: 0.1, actions: 0.02 };
-const CLOUD_WEIGHT: Record<StepId, number> = { decode: 0.04, load: 0, transcribe: 0.7, voices: 0.02, diarize: 0.08, save: 0.12, actions: 0.04 };
+const CLOUD_WEIGHT: Record<StepId, number> = { decode: 0.04, load: 0, transcribe: 0.8, voices: 0, diarize: 0, save: 0.12, actions: 0.04 };
+
+/** Said on the meeting a Cloud AI upload opens, while its voices are still being told apart. */
+export const SPEAKERS_LATER = "The speakers are being told apart on this laptop; their names appear here once that is done, if this tab stays open.";
 
 /** The speech model a meeting Cloud AI transcribed names. */
 export const CLOUD_SPEECH_MODEL = "Cloud AI";
@@ -141,6 +144,16 @@ function overall(run: Run, engine: AnalyzeWith): number {
 }
 
 type Read = <T>(fn: (c: NonNullable<Workspace["client"]>) => Promise<T>) => Promise<T>;
+
+/** Names a saved meeting's lines by voice once `turns` lands; with no turns, as one speaker. */
+async function nameVoices(turns: Promise<Turn[]>, read: Read, act: Workspace["act"], meetingId: string): Promise<void> {
+  const found = await turns;
+  const lines = await allLines(read, meetingId);
+  const named = found.length
+    ? voiceNames(lines, found, "Speaker")
+    : lines.filter((l) => l.speaker === "others" && !l.name.trim()).map((l) => ({ seq: l.seq, name: "Speaker 1" }));
+  for (const names of inRuns(named)) await act((c) => c.nameSegments({ meetingId, names }));
+}
 
 /** Every line of a meeting, a page at a time. */
 async function allLines(read: Read, meetingId: string): Promise<SegmentView[]> {
@@ -633,30 +646,30 @@ export function UploadRecording({
       const t = tracker;
       unsubscribe = workspace.subscribe?.((event) => t.onEvent(event, id));
 
-      // The voices, from the samples once every piece is made, while Cloud AI transcribes.
-      let voiceProgress: Run | null = null;
+      // The voices, from the samples once every piece is made; they outlive the dialog once the transcript is in.
       let encoded: () => void = () => undefined;
       const allEncoded = new Promise<void>((resolve) => (encoded = resolve));
       const voices = allEncoded.then(
         () =>
-          new Promise<Extract<FromSpeech, { type: "done" }>["turns"]>((resolve) => {
+          new Promise<Turn[]>((resolve) => {
             if (!live()) {
               resolve([]);
               return;
             }
-            // Without voices the lines are still saved, all as one speaker.
-            stopVoices = () => resolve([]);
             const w = createWorker();
+            // Without voices the lines are still saved, all as one speaker.
+            const end = (turns: Turn[]) => {
+              w.terminate();
+              resolve(turns);
+            };
+            stopVoices = () => end([]);
             worker.current = w;
             w.onmessage = (e: MessageEvent<FromSpeech>) => {
-              if (!live()) return;
               const m = e.data;
-              if (m.type === "progress" && (m.stage === "voices" || m.stage === "diarize")) {
-                voiceProgress = { step: m.stage, fraction: m.fraction, ...(m.bytes ? { bytes: m.bytes } : {}) };
-              } else if (m.type === "done") resolve(m.turns);
-              else if (m.type === "error") resolve([]);
+              if (m.type === "done") end(m.turns);
+              else if (m.type === "error") end([]);
             };
-            w.onerror = () => resolve([]);
+            w.onerror = () => end([]);
             const msg: ToSpeech = { type: "voices", audio };
             w.postMessage(msg, [audio.buffer]);
           }),
@@ -683,32 +696,14 @@ export function UploadRecording({
       const gaps = describeFailures(result, total());
       if (result.lines === 0) throw new Error(gaps ?? "No speech was found in this recording.");
 
-      // The voices: wait for them, showing how far they are.
-      step("voices", 0);
-      const shown = setInterval(() => live() && voiceProgress && setRun(voiceProgress), 250);
-      const turns = await voices.finally(() => clearInterval(shown));
-      worker.current?.terminate();
+      // The transcript is in: the voices name its lines whenever they land, so a slow laptop holds nothing up.
       worker.current = null;
       stopRun.current = null;
+      void nameVoices(voices, read, workspace.act, id).catch(() => undefined);
       step("save", 0.1);
       const lines = await allLines(read, id);
-      const named = turns.length
-        ? voiceNames(lines, turns, "Speaker")
-        : lines.filter((l) => l.speaker === "others" && !l.name.trim()).map((l) => ({ seq: l.seq, name: "Speaker 1" }));
-      const runs = inRuns(named);
-      for (let i = 0; i < runs.length; i++) {
-        step("save", 0.2 + (0.5 * i) / runs.length);
-        await workspace.act((c) => c.nameSegments({ meetingId: id, names: runs[i]! }));
-      }
-      const nameOf = new Map(named.map((n) => [n.seq, n.name]));
       meeting.note = "The transcript is saved";
-      await finish(
-        meeting,
-        lines.map((l) => ({ ...l, name: nameOf.get(l.seq) ?? l.name })),
-        live,
-        step,
-        gaps,
-      );
+      await finish(meeting, lines, live, step, [gaps, SPEAKERS_LATER].filter(Boolean).join(" "));
     } catch (e) {
       await fail(e, live);
     } finally {
@@ -910,15 +905,16 @@ export function UploadRecording({
               {steps.map((s, i) => {
                 const state = i < currentIndex ? "done" : i === currentIndex ? "active" : "todo";
                 const counting = state === "active" && s.id === "transcribe" && run.count;
+                const preparing = state === "active" && s.preparing && !!run.bytes?.total && run.bytes.loaded >= run.bytes.total;
                 return (
                   <li key={s.id} className={`upload-step ${state}`}>
                     <span className="upload-step-mark" aria-hidden="true">
                       {state === "done" ? <Icon name="check" size={12} /> : null}
                     </span>
                     <span data-testid={counting ? "upload-cloud-progress" : undefined}>
-                      {counting ? `Cloud AI is transcribing · ${run.count!.done} of ${run.count!.total}` : s.label}
+                      {counting ? `Cloud AI is transcribing · ${run.count!.done} of ${run.count!.total}` : preparing ? s.preparing : s.label}
                     </span>
-                    {state === "active" && !counting && (s.id === "load" || s.id === "transcribe" || s.id === "voices" || s.id === "diarize") && (
+                    {state === "active" && !counting && !preparing && (s.id === "load" || s.id === "transcribe" || s.id === "voices" || s.id === "diarize") && (
                       <span className="dim mono">{run.bytes && run.bytes.total ? formatDownload(run.bytes) : `${Math.round(run.fraction * 100)}%`}</span>
                     )}
                     {state === "active" && (

@@ -3,7 +3,7 @@ import { SealedTransportError } from "@calimero-network/mero-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FromSpeech, ToSpeech } from "./ai/speechProtocol";
 import type { DeviceInfo } from "./lib/device";
-import { CLOUD_SUMMARY, UploadRecording, type SpeechWorkerFactory } from "./UploadRecording";
+import { CLOUD_SUMMARY, SPEAKERS_LATER, UploadRecording, type SpeechWorkerFactory } from "./UploadRecording";
 import { CLOUD_AI_READY, setAnalyzeWith } from "./lib/analyzeWith";
 import type { PieceEncoder } from "./lib/cloudPieces";
 import type { PieceView, SegmentView } from "./generated/client";
@@ -41,8 +41,10 @@ if (!Blob.prototype.arrayBuffer) {
   };
 }
 
-/** A speech worker that answers a run with some progress, then `done`. */
-function fakeWorker(done: Extract<FromSpeech, { type: "done" }>): SpeechWorkerFactory & { made: number; runs: ToSpeech[] } {
+type FakeWorker = SpeechWorkerFactory & { made: number; runs: ToSpeech[]; send: (data: FromSpeech) => void };
+
+/** A speech worker that answers a run with some progress, then `done`; with `held`, only what the test `send`s. */
+function fakeWorker(done: Extract<FromSpeech, { type: "done" }>, held = false): FakeWorker {
   const factory = (() => {
     factory.made += 1;
     const w = {
@@ -52,6 +54,8 @@ function fakeWorker(done: Extract<FromSpeech, { type: "done" }>): SpeechWorkerFa
       postMessage: vi.fn((msg: ToSpeech) => {
         factory.runs.push(msg);
         const send = (data: FromSpeech) => w.onmessage?.({ data } as MessageEvent<FromSpeech>);
+        factory.send = send;
+        if (held) return;
         setTimeout(() => {
           send({ type: "progress", stage: "load", fraction: 0.5, bytes: { loaded: 5, total: 10 } });
           send({ type: "model", modelId: "whisper-base", name: "Whisper base" });
@@ -61,7 +65,7 @@ function fakeWorker(done: Extract<FromSpeech, { type: "done" }>): SpeechWorkerFa
       }),
     };
     return w as unknown as ReturnType<SpeechWorkerFactory>;
-  }) as SpeechWorkerFactory & { made: number; runs: ToSpeech[] };
+  }) as FakeWorker;
   factory.made = 0;
   factory.runs = [];
   return factory;
@@ -86,7 +90,7 @@ const probe = vi.fn(async () => 150_000 as number | null);
 
 function setup(
   handlers: Record<string, Handler> = {},
-  opts: { decode?: typeof decode; probe?: typeof probe; missing?: (repos: readonly string[]) => Promise<string[]>; device?: DeviceInfo; encoder?: PieceEncoder } = {},
+  opts: { decode?: typeof decode; probe?: typeof probe; missing?: (repos: readonly string[]) => Promise<string[]>; device?: DeviceInfo; encoder?: PieceEncoder; worker?: FakeWorker } = {},
 ) {
   const order: string[] = [];
   const track =
@@ -111,7 +115,7 @@ function setup(
     order.push("upload");
     return realUpload(meetingId, bytes, mime, durationMs);
   });
-  const worker = fakeWorker(DONE);
+  const worker = opts.worker ?? fakeWorker(DONE);
   const onDone = vi.fn();
   render(
     <UploadRecording
@@ -225,6 +229,20 @@ describe("UploadRecording", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Download and continue" }));
     await waitFor(() => expect(onDone).toHaveBeenCalledWith("m1"));
     expect(order[0]).toBe("startMeeting");
+  });
+
+  it("says the model is being prepared, not a full download count, once every byte is in", async () => {
+    const worker = fakeWorker(DONE, true);
+    setup({}, { worker });
+    choose();
+    fireEvent.click(screen.getByTestId("upload-start"));
+    await waitFor(() => expect(worker.runs).toHaveLength(1));
+    act(() => worker.send({ type: "progress", stage: "load", fraction: 0.5, bytes: { loaded: 5_000_000, total: 10_000_000 } }));
+    expect(await screen.findByText("5.0 / 10 MB")).toBeTruthy();
+    expect(screen.getByText("Loading the speech model")).toBeTruthy();
+    act(() => worker.send({ type: "progress", stage: "load", fraction: 1, bytes: { loaded: 10_000_000, total: 10_000_000 } }));
+    expect(await screen.findByText("Preparing the speech model")).toBeTruthy();
+    expect(screen.queryByText("10 / 10 MB")).toBeNull();
   });
 
   it("keeps no audio for a file too large for one blob", async () => {
@@ -544,11 +562,11 @@ describe("UploadRecording with Cloud AI", () => {
     expect(screen.getByTestId("upload-summary").textContent).toBe(CLOUD_SUMMARY);
   });
 
-  it.skipIf(!CLOUD_AI_READY)("defaults to Cloud AI when the workspace analyzes with it, downloads only the voice models, and names the lines by voice", async () => {
+  it.skipIf(!CLOUD_AI_READY)("defaults to Cloud AI when the workspace analyzes with it, saves without waiting on the voice models, and names the lines by voice after", async () => {
     setAnalyzeWith("cloud");
     let ready = false;
     const contract = cloudContract(undefined, () => ready);
-    const { sent, order, onDone, worker } = setup(contract.handlers, { missing: async (repos) => [...repos] });
+    const { sent, order, onDone, worker } = setup(contract.handlers, { missing: async (repos) => [...repos], worker: fakeWorker(DONE, true) });
     expect(screen.getByTestId("upload-engine-cloud").getAttribute("aria-checked")).toBe("true");
     expect(screen.getByTestId("upload-summary").textContent).toBe("Transcribed by Cloud AI. Only a small voice model (9 MB) downloads, to tell voices apart.");
     expect(screen.queryByTestId("upload-model")).toBeNull();
@@ -562,8 +580,11 @@ describe("UploadRecording with Cloud AI", () => {
     // Three pieces in flight while Cloud AI works on them.
     await waitFor(() => expect(screen.getByTestId("upload-cloud-progress").textContent).toMatch(/^Cloud AI is transcribing · 0 of \d+$/));
     await waitFor(() => expect(contract.pieces.size).toBe(3));
+    expect(screen.getByTestId("upload-dialog").textContent).not.toMatch(/voice models|Telling voices apart/);
     ready = true;
-    await waitFor(() => expect(onDone).toHaveBeenCalledWith("m1"));
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith("m1", SPEAKERS_LATER));
+    expect(sent.some((x) => x.method === "nameSegments")).toBe(false);
+    worker.send(DONE);
 
     const start = sent.find((x) => x.method === "startMeeting")!.args;
     expect(start).toMatchObject({ platform: "upload", model: "Cloud AI", language: "en" });
@@ -578,12 +599,27 @@ describe("UploadRecording with Cloud AI", () => {
     // The voice models ran on the samples alone (no speech model), and their labels name the lines.
     expect(worker.runs).toHaveLength(1);
     expect(worker.runs[0]!.type).toBe("voices");
+    await waitFor(() => expect(sent.some((x) => x.method === "nameSegments")).toBe(true));
     const names = sent.filter((x) => x.method === "nameSegments").flatMap((x) => x.args.names as { seq: number; name: string }[]);
     expect(names).toHaveLength(piecesSent.length);
     expect(names[0]).toEqual({ seq: 0, name: "Speaker 1" });
     expect(names.at(-1)!.name).toBe("Speaker 2");
     expect(order.indexOf("endMeeting")).toBeGreaterThan(order.indexOf("attachAudio"));
     expect(sent.find((x) => x.method === "addAction")!.args).toMatchObject({ meetingId: "m1", sourceSeq: 0 });
+  });
+
+  it.skipIf(!CLOUD_AI_READY)("names every line as one speaker when the voice models fail after the transcript is saved", async () => {
+    setAnalyzeWith("cloud");
+    const contract = cloudContract();
+    const { sent, onDone, worker } = setup(contract.handlers, { worker: fakeWorker(DONE, true) });
+    choose();
+    fireEvent.click(screen.getByTestId("upload-start"));
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith("m1", SPEAKERS_LATER));
+    worker.send({ type: "error", error: "no WebAssembly" });
+    await waitFor(() => expect(sent.some((x) => x.method === "nameSegments")).toBe(true));
+    const names = sent.filter((x) => x.method === "nameSegments").flatMap((x) => x.args.names as { seq: number; name: string }[]);
+    expect(names.length).toBe(contract.pieces.size);
+    expect(new Set(names.map((n) => n.name))).toEqual(new Set(["Speaker 1"]));
   });
 
   it.skipIf(!CLOUD_AI_READY)("sends a failed piece again twice, then saves the rest and says what is missing", async () => {
