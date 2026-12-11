@@ -356,9 +356,12 @@ describe("UploadRecording", () => {
     choose();
     fireEvent.click(screen.getByTestId("upload-start"));
     await waitFor(() => expect(slow).toHaveBeenCalledTimes(1));
-    const leaving = new Event("beforeunload", { cancelable: true });
-    window.dispatchEvent(leaving);
-    expect(leaving.defaultPrevented).toBe(true);
+    // The warning is registered in an effect, which can commit after decoding starts.
+    await waitFor(() => {
+      const leaving = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(leaving);
+      expect(leaving.defaultPrevented).toBe(true);
+    });
     await act(async () => release());
     await waitFor(() => expect(onDone).toHaveBeenCalledWith("m1"));
   });
