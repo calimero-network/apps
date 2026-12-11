@@ -11,8 +11,8 @@
 //!   the meeting's key ([`meeting_key`]); every later request for that meeting (each
 //!   person, the summary, each transcribed piece, a review) names the same key, so the
 //!   meeting costs one call. The first answer saved spends it; a fatal failure before any
-//!   answer gives it back; a hold nobody settles is given back by the member after 15
-//!   minutes. A meeting already charged is analysed again for free (`already`).
+//!   answer gives it back; a hold nobody settles is given back by the member after
+//!   [`HOLD_SECS`]. A meeting already charged is analysed again for free (`already`).
 //! - **Any other premium feature** calls [`require_entitlement`] (a plan) or
 //!   [`hold_units`] (a metered balance) in one line.
 //! - **Billing off:** until the developer has connected Stripe and offers a product
@@ -45,13 +45,24 @@ pub const TRIAL_CALLS: u32 = 2;
 /// The reason the trial is granted under: the member grants one reason once.
 pub const TRIAL_REASON: &str = "trial";
 
-/// How long Sylence trusts its own note that a meeting's call is held, without asking
-/// the member: under the member's 15 minutes, after which it gives an unsettled hold back.
-pub const HELD_FOR_MS: u64 = 10 * 60 * 1_000;
+const MINUTE_MS: u64 = 60 * 1_000;
+const DAY_MS: u64 = 24 * 60 * MINUTE_MS;
 
-/// How long Sylence trusts its own note that a meeting's call was charged: under the
-/// member's 90 days, after which a hold of the same key charges again.
-pub const CHARGED_FOR_MS: u64 = 89 * 24 * 60 * 60 * 1_000;
+/// How long the member keeps a meeting's call held before it gives an unsettled hold back
+/// (`hold`'s `ttlSecs`): long enough for a meeting's Cloud AI work to answer.
+pub const HOLD_SECS: u32 = 15 * 60;
+
+/// How long Sylence trusts its own note that a meeting's call is held, without asking
+/// the member: two thirds of [`HOLD_SECS`], well before the member gives it back.
+pub const HELD_FOR_MS: u64 = HOLD_SECS as u64 * 1_000 * 2 / 3;
+
+/// How long the member remembers a key it charged (Billing's `CHARGED_TTL_MS`): a hold
+/// of the same key within it is free.
+pub const MEMBER_CHARGED_MS: u64 = 90 * DAY_MS;
+
+/// How long Sylence trusts its own note that a meeting's call was charged: a day under
+/// [`MEMBER_CHARGED_MS`], after which a hold of the same key charges again.
+pub const CHARGED_FOR_MS: u64 = MEMBER_CHARGED_MS - DAY_MS;
 
 /// The hold key of a meeting's Cloud AI work.
 pub fn meeting_key(meeting_id: &str) -> String {
@@ -87,13 +98,16 @@ impl From<bill::HoldResult> for Held {
     }
 }
 
-/// Holds `units` of `balance` for the work `key` names, as the member answers it; its
-/// refusal unchanged. No member: [`Held::Free`].
+/// Holds `units` of `balance` for the work `key` names, for [`HOLD_SECS`], as the member
+/// answers it; its refusal unchanged. No member: [`Held::Free`].
 pub async fn try_hold(balance: &str, key: &str, units: u32) -> Result<Held, bill::Error> {
     let Some(member) = member() else {
         return Ok(Held::Free);
     };
-    member.hold(balance, key, units).await.map(Held::from)
+    member
+        .hold(balance, key, units, Some(HOLD_SECS))
+        .await
+        .map(Held::from)
 }
 
 /// Holds `units` of `balance` for the work `key` names, before a premium feature runs:
@@ -116,7 +130,7 @@ pub async fn require_entitlement(name: &str) -> app::Result<()> {
 }
 
 /// Spends what `key` holds: the work it was held for is done. Best effort: a hold not
-/// spent is given back after 15 minutes, which only makes the work free.
+/// spent is given back after [`HOLD_SECS`], which only makes the work free.
 pub async fn spend(key: &str) {
     if let Some(member) = member() {
         let _ = member.spend(key).await;
@@ -238,7 +252,9 @@ mod tests {
     fn the_trial_is_small_and_named() {
         assert_eq!(TRIAL_CALLS, 2);
         assert_eq!(TRIAL_REASON, "trial");
-        const { assert!(HELD_FOR_MS < 15 * 60 * 1_000) };
-        const { assert!(CHARGED_FOR_MS < 90 * 24 * 60 * 60 * 1_000) };
+        // Billing takes a hold of a minute to a day.
+        const { assert!(HOLD_SECS >= 60 && HOLD_SECS <= 24 * 60 * 60) };
+        const { assert!(HELD_FOR_MS < HOLD_SECS as u64 * 1_000) };
+        const { assert!(CHARGED_FOR_MS < MEMBER_CHARGED_MS) };
     }
 }

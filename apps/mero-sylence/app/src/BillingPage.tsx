@@ -1,13 +1,14 @@
 import { useMemo } from "react";
-import { BillingNotice, PlanCard, PricingList, useBilling, type Billing, type CheckoutReturn } from "@calimero-apps/billing";
+import { BillingNotice, PlanCard, PricingList, planNamesOf, useBilling, type Billing, type CheckoutReturn } from "@calimero-apps/billing";
 import "@calimero-apps/billing/billing.css";
 import { BILLING_HASH, CALLS, CALL_UNITS, billing, type BillingClient } from "./lib/billing";
 import { Icon } from "./ui";
 import "./billing.css";
 
-const PLAN_NAMES: Record<string, string> = { team: "Team" };
 /** In the price list, under the heading "Buy calls": calls. */
 const SHORT_UNITS = { one: "call", other: "calls" };
+/** Sylence sells its one-time products as packs of calls. */
+const PRICE_LABELS = { oneTime: "Packs" };
 
 /** What a return from the payment page says. */
 function ReturnBanner({ returned, billing: b }: { returned: CheckoutReturn; billing: Billing }) {
@@ -87,6 +88,8 @@ export function BillingPage({
   const canBuy = status?.canBuy === true;
   const trial = b.configured ? (status?.trialUnits ?? 0) : 0;
   const ready = useMemo(() => !b.loading && !b.loadError && status !== null, [b.loading, b.loadError, status]);
+  // Plans read as the developer's catalog names them.
+  const planNames = useMemo(() => planNamesOf(b.catalog), [b.catalog]);
 
   return (
     <div className="profile-page billing-page" data-testid="billing-page">
@@ -163,7 +166,7 @@ export function BillingPage({
               units={CALL_UNITS}
               trialUnits={trial}
               owner={where}
-              planNames={PLAN_NAMES}
+              planNames={planNames}
               fallbackTitle="Cloud AI calls"
               onManage={canBuy ? () => void b.manage() : undefined}
               managing={b.busy === "portal"}
@@ -179,7 +182,7 @@ export function BillingPage({
             <p className="dim small billing-lead">
               One meeting is one call, whatever its length. Running Cloud AI again on a meeting that used its call is free.
             </p>
-            <PricingList catalog={b.catalog} onBuy={(id) => void b.buy(id)} busy={b.busy} canBuy={canBuy} units={SHORT_UNITS} />
+            <PricingList catalog={b.catalog} onBuy={(id) => void b.buy(id)} busy={b.busy} canBuy={canBuy} units={SHORT_UNITS} labels={PRICE_LABELS} />
             {!canBuy && <p className="dim small">Only the workspace&apos;s owner and members can buy calls for it.</p>}
           </section>
 

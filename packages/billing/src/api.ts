@@ -30,15 +30,17 @@ export interface AppsClient {
 
 /** The Billing package, as an app's links name it. */
 export const BILLING_PACKAGE = "com.calimero.billing";
+/** The name an app's `uses` gives its Billing reference by convention. */
+export const BILLING_LINK = "billing";
 
 /**
- * The app id of the Billing member linked to app instance `app` (its link named `billing`,
- * or any link to {@link BILLING_PACKAGE}); `null` when it has none.
+ * The app id of the Billing member linked to app instance `app` (its link named
+ * {@link BILLING_LINK}, or any link to {@link BILLING_PACKAGE}); `null` when it has none.
  */
 export async function findBillingMember(client: AppsClient, app: string): Promise<string | null> {
   if (!client.apps.links) return null;
   const { links } = await client.apps.links({ app });
-  const link = links.find((l) => l.name === "billing" && l.app) ?? links.find((l) => l.package === BILLING_PACKAGE && l.app);
+  const link = links.find((l) => l.name === BILLING_LINK && l.app) ?? links.find((l) => l.package === BILLING_PACKAGE && l.app);
   return link?.app ?? null;
 }
 

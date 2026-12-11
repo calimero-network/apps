@@ -156,7 +156,7 @@ fn a_meeting_costs_one_call_whatever_its_requests() {
     // One hold for the meeting, before anything is sent.
     assert_eq!(
         bill.calls("hold"),
-        [json!({ "balance": "calls", "key": key(&id), "units": 1 })]
+        [json!({ "balance": "calls", "key": key(&id), "units": 1, "ttlSecs": 900 })]
     );
     assert!(bill.held(&key(&id)));
     assert_eq!(bill.balance("calls"), 4);
@@ -494,7 +494,7 @@ fn a_review_holds_its_calls_call_and_a_comparison_holds_none() {
     );
     assert_eq!(
         bill.calls("hold"),
-        [json!({ "balance": "calls", "key": key(&m), "units": 1 })]
+        [json!({ "balance": "calls", "key": key(&m), "units": 1, "ttlSecs": 900 })]
     );
     assert_eq!(bill.balance("calls"), 4);
     sent(t.run_started_actions());

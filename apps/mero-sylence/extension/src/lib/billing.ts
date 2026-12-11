@@ -20,6 +20,14 @@ export function buildFlag(name: string, e: Record<string, string | undefined> = 
 /** Whether this build has billing on. */
 export const BILLING_ENABLED = buildFlag("VITE_SYLENCE_BILLING");
 
+/** The balance Cloud AI calls are kept on (Sylence's `billing::CALLS`, as the web app's `CALLS`). */
+export const CALLS = "calls";
+
+/** `n` Cloud AI calls in words: "1 Cloud AI call", "1,250 Cloud AI calls" (as the web app's `CALL_UNITS`). */
+export function callsLabel(n: number): string {
+  return `${n.toLocaleString("en-US")} Cloud AI ${n === 1 ? "call" : "calls"}`;
+}
+
 export type Plan = "free" | "cloud";
 
 export interface AccountPlan {
@@ -33,7 +41,7 @@ export interface AccountPlan {
 /** The plan a workspace's billing makes. */
 export function planOf(status: Pick<BillingStatus, "linked" | "account" | "trialCalls">): AccountPlan {
   const configured = status.linked && status.account?.configured === true;
-  const bought = Math.max(0, Math.floor(Number(status.account?.balances?.calls ?? 0)) || 0);
+  const bought = Math.max(0, Math.floor(Number(status.account?.balances?.[CALLS] ?? 0)) || 0);
   const credits = bought + (configured ? status.trialCalls : 0);
   return { plan: configured && credits > 0 ? "cloud" : "free", credits, configured };
 }

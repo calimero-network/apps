@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { UpgradePrompt } from "@calimero-apps/billing";
+import { UpgradePrompt, unitsLabel } from "@calimero-apps/billing";
 import "@calimero-apps/billing/billing.css";
-import { BILLING_HASH, type BillingClient } from "./lib/billing";
+import { BILLING_HASH, CALL_UNITS, type BillingClient } from "./lib/billing";
 import { Icon } from "./ui";
 import "./billing.css";
 
@@ -69,7 +69,7 @@ export function CloudAiCalls({ state, pickLocal = "pick Local model" }: { state:
   const text =
     state.kind === "covered"
       ? "This meeting already used its call: running Cloud AI again is free."
-      : `Uses 1 of this workspace's ${state.left.toLocaleString("en-US")} Cloud AI ${state.left === 1 ? "call" : "calls"}.`;
+      : `Uses 1 of this workspace's ${unitsLabel(state.left, CALL_UNITS, "en-US")}.`;
   return (
     <p className="cloud-calls dim small" data-testid="cloud-ai-calls">
       <Icon name={state.kind === "covered" ? "check" : "sparkle"} size={12} /> {text}

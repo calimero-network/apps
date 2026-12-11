@@ -616,7 +616,11 @@ impl FakeBilling {
             "hold" => {
                 let (balance, key) = (s("balance"), s("key"));
                 let units = args["units"].as_i64().unwrap_or(0);
-                if key.is_empty() || key.len() > 128 || units == 0 {
+                // Billing takes a hold of a minute to a day, or its default when none.
+                let ttl_ok = args["ttlSecs"]
+                    .as_u64()
+                    .is_none_or(|t| (60..=86_400).contains(&t));
+                if key.is_empty() || key.len() > 128 || units == 0 || !ttl_ok {
                     return Err(json!({ "code": "Invalid", "fields": { "reason": "bad hold" } }));
                 }
                 if e.holds.contains_key(&key) {

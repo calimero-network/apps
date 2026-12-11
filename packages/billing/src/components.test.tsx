@@ -110,6 +110,23 @@ describe("PlanCard", () => {
     expect(screen.getByText(/plan has ended/)).toBeTruthy();
   });
 
+  it("names the plan, owner and buttons in the app's words", () => {
+    render(
+      <PlanCard
+        account={account({ hasCustomer: true, balances: { calls: 3 } })}
+        balance="calls"
+        units={calls}
+        owner="Acme"
+        onManage={vi.fn()}
+        labels={{ noPlanTitle: "Credits", manage: "Billing settings", left: "remaining" }}
+      />,
+    );
+    expect(screen.getByRole("heading", { name: "Credits" })).toBeTruthy();
+    expect(screen.getByTestId("cb-balance").textContent).toBe("3 calls remaining");
+    expect(screen.getByText(/belong to Acme/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Billing settings" })).toBeTruthy();
+  });
+
   it("shows the opening portal", () => {
     render(<PlanCard account={account({ hasCustomer: true })} balance="calls" units={calls} onManage={vi.fn()} managing />);
     expect(screen.getByRole("button", { name: "Opening…" })?.getAttribute("aria-busy")).toBe("true");
@@ -122,7 +139,7 @@ describe("PricingList", () => {
   it("lists packs paid once, then plans that renew, priced with Intl", () => {
     const onBuy = vi.fn();
     render(<PricingList catalog={catalog} onBuy={onBuy} units={calls} locale="en-US" />);
-    const packs = screen.getByRole("region", { name: "Packs" });
+    const packs = screen.getByRole("region", { name: "One-time" });
     const plans = screen.getByRole("region", { name: "Plans" });
     expect(within(packs).getAllByRole("listitem")).toHaveLength(2);
     expect(within(packs).getByText("$14")).toBeTruthy();
@@ -155,6 +172,14 @@ describe("PricingList", () => {
     render(<PricingList catalog={catalog} onBuy={vi.fn()} canBuy={false} units={calls} />);
     expect(screen.queryAllByRole("button")).toHaveLength(0);
     expect(screen.getByText("$14")).toBeTruthy();
+  });
+
+  it("takes an app's own words over the neutral defaults", () => {
+    render(<PricingList catalog={catalog} onBuy={vi.fn()} units={calls} locale="en-US" labels={{ oneTime: "Packs", buy: "Get", subscribe: "Join" }} />);
+    expect(screen.getByRole("region", { name: "Packs" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Plans" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Get 10 calls for $14" }).textContent).toContain("Get");
+    expect(screen.getByRole("button", { name: "Get Pro for $29 / month" }).textContent).toContain("Join");
   });
 
   it("says when nothing is for sale", () => {

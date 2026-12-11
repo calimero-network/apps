@@ -68,7 +68,6 @@ export function billingCodeOf(e: unknown): BillingCode | null {
   if ((appCode === "Billing" || appCode === "XcallFailed") && typeof fields.code === "string") {
     return CODES.includes(fields.code) ? (fields.code as BillingCode) : "Failed";
   }
-  if (appCode === "CloudAi" && fields.code === "no_credits") return "NoCredits";
   if (appCode === "Fetch") {
     const words = JSON.stringify(fields);
     return (["NotApproved", "AwaitingApproval", "EgressOff"] as const).find((c) => words.includes(c)) ?? "Failed";

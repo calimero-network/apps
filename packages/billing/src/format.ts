@@ -1,5 +1,6 @@
 import type { CatalogProduct, Entitlement } from "./types";
 import type { UnitNames } from "./errors";
+import { DEFAULT_LABELS, type BillingLabels } from "./labels";
 
 /** A number Billing sent as a number or a string; 0 when it doesn't read. */
 export function num(v: unknown): number {
@@ -23,11 +24,12 @@ function fractionDigits(currency: string, locale?: string): number {
 
 /**
  * An amount in the currency's smallest unit as the person reads it: 1400 USD is "$14", 1450
- * is "$14.50", 1400 JPY is "¥1,400". Whole amounts drop their zeros. `null` for no amount.
+ * is "$14.50", 1400 JPY is "¥1,400". Whole amounts drop their zeros. `null` for no amount
+ * or no currency: Billing always sends the price's own.
  */
 export function formatMoney(minor: unknown, currency: string, locale?: string): string | null {
-  if (minor === null || minor === undefined || minor === "") return null;
-  const code = (currency || "usd").toUpperCase();
+  if (minor === null || minor === undefined || minor === "" || !currency) return null;
+  const code = currency.toUpperCase();
   const digits = fractionDigits(code, locale);
   const amount = num(minor) / 10 ** digits;
   const whole = Number.isInteger(amount);
@@ -62,21 +64,24 @@ export function perUnit(p: CatalogProduct, units: UnitNames, locale?: string): s
 }
 
 /** An entitlement's status in words, and whether it is in good standing. */
-export function entitlementStatus(e: Entitlement): { label: string; tone: "ok" | "warn" | "off" } {
+export function entitlementStatus(
+  e: Entitlement,
+  words: BillingLabels["status"] = DEFAULT_LABELS.status,
+): { label: string; tone: "ok" | "warn" | "off" } {
   switch (e.status) {
     case "active":
-      return { label: "Active", tone: "ok" };
+      return { label: words.active, tone: "ok" };
     case "trialing":
-      return { label: "Trial", tone: "ok" };
+      return { label: words.trialing, tone: "ok" };
     case "past_due":
     case "unpaid":
     case "incomplete":
-      return { label: "Payment due", tone: "warn" };
+      return { label: words.paymentDue, tone: "warn" };
     case "lapsed":
-      return { label: "Renewal not confirmed", tone: "warn" };
+      return { label: words.lapsed, tone: "warn" };
     case "canceled":
     case "incomplete_expired":
-      return { label: "Ended", tone: "off" };
+      return { label: words.ended, tone: "off" };
     default:
       return { label: e.status.replace(/_/g, " "), tone: "off" };
   }
@@ -87,4 +92,16 @@ export function untilDate(until: unknown, locale?: string): string | null {
   const ms = num(until);
   if (!ms) return null;
   return new Date(ms).toLocaleDateString(locale, { year: "numeric", month: "short", day: "numeric" });
+}
+
+/**
+ * Each entitlement's name as the developer's catalog sells it: the name of the product whose
+ * price turns it on (`{ team: "Team" }`), so a plan reads as it does in the payment service.
+ */
+export function planNamesOf(catalog: readonly CatalogProduct[]): Record<string, string> {
+  const names: Record<string, string> = {};
+  for (const p of catalog) {
+    if (p.entitlement && p.productName && !(p.entitlement in names)) names[p.entitlement] = p.productName;
+  }
+  return names;
 }

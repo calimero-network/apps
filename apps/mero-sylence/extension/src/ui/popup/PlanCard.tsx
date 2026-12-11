@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { AccountPlan } from "../../lib/billing";
+import { callsLabel, type AccountPlan } from "../../lib/billing";
 import { CLOUD_AI_READY, type AuthState } from "../../lib/messages";
 import { ExternalIcon } from "../icons";
 import { ask } from "../rpc";
@@ -49,7 +49,7 @@ export function PlanCard({ plan, error, canOpen }: { plan: AccountPlan | null; e
             <span className="meta" data-testid="plan-balance">
               {plan
                 ? plan.configured && plan.credits > 0
-                  ? `${plan.credits.toLocaleString("en-US")} Cloud AI ${plan.credits === 1 ? "call" : "calls"} left in this workspace`
+                  ? `${callsLabel(plan.credits)} left in this workspace`
                   : "Local models on this computer, free and unlimited."
                 : (error ?? "Reading your plan…")}
             </span>

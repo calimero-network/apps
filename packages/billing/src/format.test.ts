@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { entitlementStatus, formatMoney, num, perInterval, perUnit, unitsLabel, untilDate } from "./format";
+import { entitlementStatus, formatMoney, num, perInterval, perUnit, planNamesOf, unitsLabel, untilDate } from "./format";
 import { pack, plan } from "./testing";
 
 const calls = { one: "call", other: "calls" };
@@ -16,6 +16,13 @@ describe("prices", () => {
 
   it("falls back for a currency Intl does not know", () => {
     expect(formatMoney(500, "zzzz", "en-US")).toMatch(/5/);
+    // No currency, no guess at one.
+    expect(formatMoney(1400, "", "en-US")).toBeNull();
+  });
+
+  it("names each plan as the catalog sells it", () => {
+    expect(planNamesOf([pack("p1", 10, 1400), plan("p2", 9900, { entitlement: "team", productName: "Team" })])).toEqual({ team: "Team" });
+    expect(planNamesOf([])).toEqual({});
   });
 
   it("says what a unit costs and how often a plan renews", () => {

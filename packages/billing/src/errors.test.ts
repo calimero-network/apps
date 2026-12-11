@@ -10,8 +10,8 @@ describe("billing refusals", () => {
     expect(billingCodeOf(appError("Billing", { code: "NotEntitled", message: "NotEntitled: pro" }))).toBe("NotEntitled");
     expect(billingCodeOf(appError("XcallFailed", { code: "Stripe" }))).toBe("Stripe");
     expect(billingCodeOf(appError("Billing", { code: "Weird" }))).toBe("Failed");
-    expect(billingCodeOf(appError("CloudAi", { code: "no_credits" }))).toBe("NoCredits");
-    expect(billingCodeOf(appError("CloudAi", { code: "busy" }))).toBeNull();
+    // An app's own refusals are its own to read: nothing app-specific is known here.
+    expect(billingCodeOf(appError("CloudAi", { code: "no_credits" }))).toBeNull();
     expect(billingCodeOf(appError("Billing", { code: "NotApproved", message: "NotApproved: x" }))).toBe("NotApproved");
     expect(billingCodeOf(appError("Fetch", { message: "AwaitingApproval: api.stripe.com" }))).toBe("AwaitingApproval");
     expect(billingCodeOf(appError("Fetch", { message: "EgressOff: off" }))).toBe("EgressOff");

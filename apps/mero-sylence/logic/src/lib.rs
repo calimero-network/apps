@@ -1506,7 +1506,7 @@ fn is_fatal(e: &AppError) -> bool {
 /// After a fatal failure of a request for meeting `meeting_id`, gives its Cloud AI call back
 /// when nothing for the meeting was saved yet (Sylence's note still says `held`): the meeting
 /// costs nothing. Best effort: a hold not given back is given back by the Billing member
-/// after 15 minutes. A failure worth a retry keeps the call held for the retry.
+/// after `billing::HOLD_SECS`. A failure worth a retry keeps the call held for the retry.
 fn release_if_fatal(ctx: &mut ActionCtx, meeting_id: &str, e: &AppError) {
     if meeting_id.is_empty() || !is_fatal(e) {
         return;

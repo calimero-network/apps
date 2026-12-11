@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { BILLING_HASH, billing, type Balance, type BillingClient } from "./lib/billing";
+import { unitsLabel } from "@calimero-apps/billing";
+import { BILLING_HASH, CALL_UNITS, billing, type Balance, type BillingClient } from "./lib/billing";
 import { CLOUD_AI_READY } from "./lib/analyzeWith";
 import { Icon } from "./ui";
 import "./billing.css";
@@ -14,7 +15,7 @@ export function BuyCreditsLink() {
   );
 }
 
-const calls = (n: number) => `${n.toLocaleString("en-US")} Cloud AI ${n === 1 ? "call" : "calls"}`;
+const calls = (n: number) => unitsLabel(n, CALL_UNITS, "en-US");
 
 /**
  * Plan, on the Profile page: the workspace's Cloud AI calls in one line and the way to the

@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { DEFAULT_UNITS, type BillingError, type UnitNames } from "./errors";
 import { entitlementStatus, formatMoney, isSubscription, num, perInterval, perUnit, unitsLabel, untilDate } from "./format";
 import { BillingIcon } from "./icons";
+import { labelsWith, type BillingLabels } from "./labels";
 import type { Account, CatalogProduct } from "./types";
 import "./billing.css";
 
@@ -15,6 +16,7 @@ export function BuyButton({
   children,
   variant = "primary",
   label,
+  labels,
 }: {
   onBuy: () => void;
   /** The checkout is opening. */
@@ -22,9 +24,11 @@ export function BuyButton({
   disabled?: boolean;
   children: ReactNode;
   variant?: "primary" | "secondary";
-  /** The accessible name, when the visible text is not enough ("Buy 10 calls for $14"). */
+  /** The accessible name, when the visible text is not enough ("Buy 1,000 credits for €10"). */
   label?: string;
+  labels?: Partial<BillingLabels>;
 }) {
+  const words = labelsWith(labels);
   return (
     <button
       type="button"
@@ -37,7 +41,7 @@ export function BuyButton({
       aria-label={label}
     >
       {busy ? <span className="cb-spinner" aria-hidden="true" /> : <BillingIcon name="card" />}
-      <span>{busy ? "Opening checkout…" : children}</span>
+      <span>{busy ? words.openingCheckout : children}</span>
     </button>
   );
 }
@@ -124,21 +128,23 @@ export function Locked({
 export interface PlanCardProps {
   /** The workspace's account; `null` while it is read. */
   account: Account | null;
-  /** The balance to show, e.g. `calls`. */
+  /** The balance to show, e.g. `credits`. */
   balance: string;
   units?: UnitNames;
   /** Free units still to come (a trial), shown with the balance. */
   trialUnits?: number;
-  /** Who the units belong to, in words ("this workspace"). */
+  /** Who the units belong to, in words; `labels.owner` by default. */
   owner?: string;
   /** Opens the customer portal; shown when the workspace bought something. */
   onManage?: () => void;
   managing?: boolean;
-  /** A plan name for each entitlement name, e.g. `{ pro: "Pro" }`. */
+  /** A plan name for each entitlement name (`planNamesOf(catalog)`); the entitlement's own name otherwise. */
   planNames?: Record<string, string>;
   locale?: string;
-  /** The heading with no plan: what the balance is. */
+  /** The heading with no plan: what the balance is; `labels.noPlanTitle` by default. */
   fallbackTitle?: string;
+  /** The words shown, an app's own on top of the defaults. */
+  labels?: Partial<BillingLabels>;
   /** Extra content under the balance (a buy button). */
   children?: ReactNode;
 }
@@ -149,14 +155,17 @@ export function PlanCard({
   balance,
   units = DEFAULT_UNITS,
   trialUnits = 0,
-  owner = "this workspace",
+  owner,
   onManage,
   managing = false,
   planNames = {},
   locale,
-  fallbackTitle = "Pay as you go",
+  fallbackTitle,
+  labels,
   children,
 }: PlanCardProps) {
+  const words = labelsWith(labels);
+  const whose = owner ?? words.owner;
   if (!account) {
     return (
       <section className="cb-plan cb-plan--loading" aria-busy="true" aria-label="Plan and balance">
@@ -169,29 +178,29 @@ export function PlanCard({
   const left = num(account.balances?.[balance]);
   const total = left + trialUnits;
   const plan = account.entitlements.find((e) => entitlementStatus(e).tone !== "off") ?? account.entitlements[0];
-  const standing = plan ? entitlementStatus(plan) : null;
+  const standing = plan ? entitlementStatus(plan, words.status) : null;
   const until = plan ? untilDate(plan.until, locale) : null;
   return (
     <section className="cb-plan" aria-labelledby="cb-plan-title">
       <div className="cb-plan-head">
-        <h3 id="cb-plan-title">{plan ? (planNames[plan.name] ?? plan.name) : fallbackTitle}</h3>
+        <h3 id="cb-plan-title">{plan ? (planNames[plan.name] ?? plan.name) : (fallbackTitle ?? words.noPlanTitle)}</h3>
         {standing && <span className={cx("cb-pill", `cb-pill--${standing.tone}`)}>{standing.label}</span>}
       </div>
       <p className="cb-plan-balance" data-testid="cb-balance">
-        <strong>{total.toLocaleString(locale)}</strong> <span>{total === 1 ? units.one : units.other} left</span>
+        <strong>{total.toLocaleString(locale)}</strong> <span>
+          {total === 1 ? units.one : units.other} {words.left}
+        </span>
       </p>
       <p className="cb-plan-sub">
-        {trialUnits > 0
-          ? `Includes ${unitsLabel(trialUnits, units, locale)} free to start. They belong to ${owner}.`
-          : `They belong to ${owner}, shared by everyone in it.`}
+        {trialUnits > 0 ? words.trialNote(unitsLabel(trialUnits, units, locale), whose) : words.ownerNote(whose)}
       </p>
       {standing?.tone === "warn" && (
         <BillingNotice
-          error={{ message: "The last payment didn't go through. Update the payment method to keep the plan." }}
+          error={{ message: words.paymentFailed }}
           action={
             onManage && (
               <button type="button" className="cb-link" onClick={onManage}>
-                Update payment
+                {words.updatePayment}
               </button>
             )
           }
@@ -199,15 +208,15 @@ export function PlanCard({
       )}
       {plan && until && standing?.tone !== "off" && (
         <p className="cb-plan-meta">
-          {plan.status === "canceled" ? "Ends" : "Renews"} {until}
+          {plan.status === "canceled" ? words.ends : words.renews} {until}
         </p>
       )}
-      {plan && standing?.tone === "off" && <p className="cb-plan-meta">Your plan has ended. Choose one below to start again.</p>}
+      {plan && standing?.tone === "off" && <p className="cb-plan-meta">{words.planEnded}</p>}
       {children}
       {account.hasCustomer && onManage && (
         <button type="button" className="cb-btn cb-btn--secondary cb-plan-manage" onClick={onManage} aria-busy={managing || undefined}>
           {managing ? <span className="cb-spinner" aria-hidden="true" /> : <BillingIcon name="external" />}
-          <span>{managing ? "Opening…" : "Manage billing"}</span>
+          <span>{managing ? words.openingPortal : words.manage}</span>
         </button>
       )}
     </section>
@@ -224,6 +233,7 @@ function PriceRow({
   canBuy,
   held,
   featured,
+  words,
 }: {
   product: CatalogProduct;
   units: UnitNames;
@@ -234,13 +244,15 @@ function PriceRow({
   /** Another checkout is opening. */
   held: boolean;
   featured: boolean;
+  words: BillingLabels;
 }) {
   const price = formatMoney(product.unitAmount, product.currency, locale);
   const count = num(product.units);
   const each = perUnit(product, units, locale);
   const interval = perInterval(product.interval);
   const what = count ? unitsLabel(count, units, locale) : product.productName;
-  const label = price ? `Buy ${product.productName} for ${price}${interval ? ` ${interval}` : ""}` : `Buy ${product.productName}`;
+  const action = isSubscription(product) ? words.subscribe : words.buy;
+  const label = price ? `${words.buy} ${product.productName} for ${price}${interval ? ` ${interval}` : ""}` : `${words.buy} ${product.productName}`;
   return (
     <li className={cx("cb-price", featured && "cb-price--featured")}>
       <div className="cb-price-main">
@@ -249,7 +261,7 @@ function PriceRow({
         <p className="cb-price-meta">
           {count > 0 && (isSubscription(product) ? `${what} ${product.period === "add" ? "added" : "every"} ${product.interval}` : what)}
           {each && <span> · {each}</span>}
-          {!isSubscription(product) && <span> · Paid once</span>}
+          {!isSubscription(product) && <span> · {words.paidOnce}</span>}
         </p>
       </div>
       <div className="cb-price-buy">
@@ -258,8 +270,8 @@ function PriceRow({
           {interval && <span> {interval}</span>}
         </p>
         {canBuy && (
-          <BuyButton onBuy={() => onBuy(product.priceId)} busy={busy} disabled={held} label={label} variant={featured ? "primary" : "secondary"}>
-            {isSubscription(product) ? "Subscribe" : "Buy"}
+          <BuyButton onBuy={() => onBuy(product.priceId)} busy={busy} disabled={held} label={label} variant={featured ? "primary" : "secondary"} labels={words}>
+            {action}
           </BuyButton>
         )}
       </div>
@@ -268,8 +280,8 @@ function PriceRow({
 }
 
 /**
- * What the developer sells, from the catalog: packs paid once, then plans that renew, each
- * with its price in the currency's own format. The first pack is featured.
+ * What the developer sells, from the catalog: products paid once, then plans that renew,
+ * each with its price in the currency's own format. The first one-time product is featured.
  */
 export function PricingList({
   catalog,
@@ -278,6 +290,7 @@ export function PricingList({
   canBuy = true,
   units = DEFAULT_UNITS,
   locale,
+  labels,
 }: {
   catalog: CatalogProduct[];
   onBuy: (priceId: string) => void;
@@ -287,11 +300,14 @@ export function PricingList({
   canBuy?: boolean;
   units?: UnitNames;
   locale?: string;
+  /** The words shown, an app's own on top of the defaults. */
+  labels?: Partial<BillingLabels>;
 }) {
+  const words = labelsWith(labels);
   const packs = catalog.filter((p) => !isSubscription(p));
   const plans = catalog.filter(isSubscription);
   if (catalog.length === 0) {
-    return <p className="cb-empty">Nothing is for sale yet.</p>;
+    return <p className="cb-empty">{words.nothingForSale}</p>;
   }
   const group = (title: string, list: CatalogProduct[], id: string) =>
     list.length > 0 && (
@@ -311,6 +327,7 @@ export function PricingList({
               canBuy={canBuy}
               held={busy !== null && busy !== p.priceId}
               featured={id === "cb-packs" && i === 0}
+              words={words}
             />
           ))}
         </ul>
@@ -318,8 +335,8 @@ export function PricingList({
     );
   return (
     <div className="cb-pricing">
-      {group("Packs", packs, "cb-packs")}
-      {group("Plans", plans, "cb-plans")}
+      {group(words.oneTime, packs, "cb-packs")}
+      {group(words.recurring, plans, "cb-plans")}
     </div>
   );
 }
