@@ -3,8 +3,12 @@
  * next number when it is queued; batches of at most 100 go out oldest first.
  * `appendSegments` skips numbers it already holds, so a batch whose answer was
  * lost is simply sent again. The queue is saved after every change, so a
- * restarted service worker carries on where it stopped.
+ * restarted service worker carries on where it stopped. A batch the node
+ * refuses for good (lib/retry.ts) is dropped and counted, never retried.
  */
+import { backoff, isPermanent } from "./retry";
+import { describe } from "./session";
+
 export type Speaker = "you" | "others";
 
 export interface QueuedSegment {
@@ -28,6 +32,8 @@ export interface QueueState {
   retryAt: number;
   lastError: string | null;
   sent: number;
+  /** Segments the node refused for good, and its last reason. */
+  dropped?: { lines: number; why: string };
 }
 
 export interface QueueStore {
@@ -38,14 +44,6 @@ export interface QueueStore {
 export type Send = (appId: string, meetingId: string, batch: QueuedSegment[]) => Promise<void>;
 
 export const BATCH = 100;
-export const BASE_DELAY_MS = 1_000;
-export const MAX_DELAY_MS = 60_000;
-
-/** The wait after `failures` failed sends in a row: 1 s, 2 s, 4 s … at most a minute. */
-export function backoff(failures: number): number {
-  if (failures <= 0) return 0;
-  return Math.min(MAX_DELAY_MS, BASE_DELAY_MS * 2 ** (failures - 1));
-}
 
 export function emptyQueue(appId: string, meetingId: string): QueueState {
   return { appId, meetingId, nextSeq: 0, pending: [], failures: 0, retryAt: 0, lastError: null, sent: 0 };
@@ -133,16 +131,22 @@ export class UploadQueue {
     try {
       await this.send(this.state.appId, this.state.meetingId, batch);
     } catch (e) {
+      if (isPermanent(e)) return this.settle(batch, { dropped: { lines: (this.state.dropped?.lines ?? 0) + batch.length, why: describe(e) } });
       const failures = this.state.failures + 1;
       this.state = {
         ...this.state,
         failures,
         retryAt: this.now() + backoff(failures),
-        lastError: e instanceof Error ? e.message : String(e),
+        lastError: describe(e),
       };
       await this.store.save(this.state);
       return false;
     }
+    return this.settle(batch, { sent: this.state.sent + batch.length });
+  }
+
+  /** Takes `batch` off the queue, sent or dropped for good. */
+  private async settle(batch: QueuedSegment[], change: Partial<QueueState>): Promise<boolean> {
     const done = new Set(batch.map((s) => s.seq));
     this.state = {
       ...this.state,
@@ -150,26 +154,25 @@ export class UploadQueue {
       failures: 0,
       retryAt: 0,
       lastError: null,
-      sent: this.state.sent + batch.length,
+      ...change,
     };
     await this.store.save(this.state);
     return this.state.pending.length === 0;
   }
 
   /**
-   * Sends everything, waiting out backoffs, for at most `attempts` failed
-   * sends. Returns whether it all went; what did not stays saved for later.
+   * Sends everything now, backing off between its own failed sends, for at
+   * most `attempts` of them. Returns whether it all went; the rest stays saved.
    */
   async drain(attempts = 6, sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms))): Promise<boolean> {
     let failed = 0;
     while (this.state.pending.length > 0) {
-      const wait = this.state.retryAt - this.now();
-      if (wait > 0) await sleep(wait);
       const before = this.state.failures;
       await this.flush(true);
       if (this.state.failures > before) {
         failed += 1;
         if (failed >= attempts) return false;
+        await sleep(backoff(failed));
       }
     }
     return true;

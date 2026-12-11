@@ -145,6 +145,34 @@ export interface RecorderStatus {
   cloudLost?: number;
 }
 
+/**
+ * A finished call not yet all in the workspace: what is left to send, and when
+ * the service worker tries again. Kept in `local` by meeting until it is done.
+ */
+export interface Unsaved {
+  /** The account that recorded it: only that account can save it. */
+  accountId: string | null;
+  appId: string;
+  meetingId: string;
+  title: string;
+  durationMs: number;
+  /** `endMeeting` is still to be sent. */
+  end: boolean;
+  /** The call's recording waits in the audio store (lib/callAudio.ts). */
+  audio: boolean;
+  /** Lines waiting in the meeting's queue. */
+  lines: number;
+  failures: number;
+  /** When it is tried again (ms since the epoch); 0 while a try runs. */
+  retryAt: number;
+  lastError: string | null;
+  /**
+   * A second pass appended from segment `base`: drop the live lines before it
+   * (`keep: "improved"`, unless they were edited) or its own from it on.
+   */
+  improve?: { base: number; keep: "improved" | "live" } | null;
+}
+
 export const IDLE: RecorderStatus = {
   phase: "idle",
   tier: null,
@@ -162,7 +190,10 @@ export const IDLE: RecorderStatus = {
 export const KEYS = {
   settings: "sylence:settings",
   auth: "sylence:auth",
-  queue: "sylence:queue",
+  /** Each meeting's transcript queue (lib/queue.ts), under this + its id. */
+  queue: "sylence:queue:",
+  /** Finished calls not yet saved, by meeting id ({@link Unsaved}). */
+  unsaved: "sylence:unsaved",
   status: "sylence:status",
   transcript: "sylence:transcript",
   micGranted: "sylence:mic-granted",
@@ -196,6 +227,8 @@ export type Request =
   | { type: "stop" }
   | { type: "keepRecording" }
   | { type: "dismiss" }
+  /** Try saving every finished call not saved yet, now. */
+  | { type: "retrySaving" }
   | { type: "preload"; tier: TierId }
   /** Cloud AI stopped for this call: transcribe the rest on this laptop. */
   | { type: "useLaptopSpeech" }
@@ -205,7 +238,7 @@ export type Reply<T = unknown> = { ok: true; value: T } | { ok: false; error: st
 
 /** Service worker → offscreen page. */
 export type OffscreenCommand =
-  | { target: "offscreen"; type: "capture"; streamId: string; mic: boolean; tier: TierId | null; language: string; engine?: "cloud" | "local" }
+  | { target: "offscreen"; type: "capture"; streamId: string; meetingId: string; mic: boolean; tier: TierId | null; language: string; engine?: "cloud" | "local" }
   /** Cloud AI stopped for the call: no more pieces; speech is held for the laptop's model, if the person wants it. */
   | { target: "offscreen"; type: "cloudStopped" }
   /** The rest of the call is transcribed by `tier` on this laptop. */
