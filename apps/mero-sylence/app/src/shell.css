@@ -1052,6 +1052,49 @@
   font-size: 15px;
   letter-spacing: -0.01em;
 }
+/* an interview review running: where it is, and the way back to it */
+.lens-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: var(--chart-track);
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: 500;
+  text-decoration: none;
+  transition: color 0.15s, background 0.15s;
+}
+.lens-pill:hover {
+  color: var(--text);
+}
+.lens-pill-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lens-pill-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--chart-pos);
+  animation: lens-pill-pulse 1.6s ease-in-out infinite;
+}
+@keyframes lens-pill-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lens-pill-dot {
+    animation: none;
+  }
+}
 .ws-bar-switch {
   flex: none;
   display: inline-flex;

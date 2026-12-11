@@ -81,7 +81,6 @@ export function FolderPage({
       {shownTab === "brief" && <BriefEditor workspace={workspace} folder={f} onSaved={() => onTab("results")} />}
       {shownTab === "results" && (
         <ResultsTab
-          workspace={workspace}
           folder={f}
           items={items.data ?? []}
           reviews={reviews.data ?? []}
@@ -762,7 +761,6 @@ export function BriefEditor({
 // ── results ───────────────────────────────────────────────────────────────────
 
 function ResultsTab({
-  workspace,
   folder,
   items,
   reviews,
@@ -770,7 +768,6 @@ function ResultsTab({
   onOpenMeeting,
   onEditBrief,
 }: {
-  workspace: FolderWorkspace;
   folder: FolderView;
   items: FolderMeeting[];
   reviews: Review[];
@@ -783,7 +780,7 @@ function ResultsTab({
   const inFolder = new Set(items.map((i) => i.meeting.id));
   const current = reviews.filter((r) => inFolder.has(r.meetingId));
   const stale = new Set(callsToRead(folder.brief, calls, current).map((c) => c.item.meeting.id));
-  const lens = useLens({ workspace: { ...workspace, client: workspace.client ?? null }, folderId: folder.id, brief: folder.brief, calls, reviews: current, memberNames });
+  const lens = useLens({ folderId: folder.id, name: folder.name, brief: folder.brief, calls, reviews: current, memberNames });
   return (
     <>
       <LensRunner
@@ -801,7 +798,7 @@ function ResultsTab({
         report={report}
         stale={stale}
         brief={folder.brief}
-        running={lens.state.phase === "running"}
+        running={lens.state.phase === "running" || lens.state.phase === "queued"}
         onReview={(id) => void lens.run(true, id)}
         onOpenMeeting={onOpenMeeting}
       />

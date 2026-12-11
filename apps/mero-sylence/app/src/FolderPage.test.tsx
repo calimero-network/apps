@@ -6,6 +6,7 @@ import type { FolderTab } from "./route";
 import { lensKey } from "./lib/lens";
 import { fakeWorkspace, meeting } from "./test/workspace";
 import { Live } from "./test/live";
+import { LensRunsProvider } from "./LensRuns";
 
 const flags = vi.hoisted(() => ({ cloud: true }));
 vi.mock("./lib/analyzeWith", async (original) => {
@@ -127,7 +128,11 @@ function setup({
   const onOpenMeeting = vi.fn();
   render(
     <Live workspace={fake.workspace}>
-      {(ws) => <FolderPage workspace={ws} folderId="f1" tab={tab} onTab={onTab} onBack={onBack} onOpenMeeting={onOpenMeeting} />}
+      {(ws) => (
+        <LensRunsProvider workspace={ws} billing={null}>
+          <FolderPage workspace={ws} folderId="f1" tab={tab} onTab={onTab} onBack={onBack} onOpenMeeting={onOpenMeeting} />
+        </LensRunsProvider>
+      )}
     </Live>,
   );
   return { fake, onTab, onBack, onOpenMeeting };

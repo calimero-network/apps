@@ -9,6 +9,8 @@ import { saveFile } from "./MeetingPage";
 import { inPopover, Popover } from "./Popover";
 import { usePresence } from "./usePresence";
 import type { useLens } from "./useLens";
+import { lensEta, type LensState } from "./LensRuns";
+import { LensLoader } from "./LensLoader";
 import { PersonName } from "./names";
 import { Callout, Icon } from "./ui";
 
@@ -26,7 +28,7 @@ export function LensRunner({
   report,
   onEditBrief,
 }: {
-  lens: Pick<Lens, "state" | "run" | "cancel" | "dialog">;
+  lens: Pick<Lens, "state" | "run" | "cancel">;
   /** The brief says enough to judge against. */
   ready: boolean;
   calls: number;
@@ -59,25 +61,23 @@ export function LensRunner({
       </section>
     );
   }
-  if (state.phase === "running") {
-    const pct = Math.round(state.fraction * 100);
+  if (state.phase === "queued") {
     return (
       <section className="card lens-runner" data-testid="lens-runner">
-        <div className="lens-progress" role="status" aria-live="polite">
+        <div className="lens-progress" role="status" aria-live="polite" data-testid="lens-queued">
           <div className="lens-progress-row">
-            <span>{state.step}</span>
+            <span>
+              <strong>Queued.</strong> Another review is running: ‘{state.behind}’. This one starts when it&apos;s done.
+            </span>
             <button type="button" className="btn small ghost" onClick={lens.cancel}>
               Cancel
             </button>
           </div>
-          <div className="lens-bar" role="progressbar" aria-label="Reviewing the calls" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
-            <span style={{ width: `${pct}%` }} />
-          </div>
         </div>
-        {lens.dialog}
       </section>
     );
   }
+  if (state.phase === "running") return <LensProgressView state={state} onCancel={lens.cancel} />;
   const upToDate = toRead === 0 && report !== null;
   return (
     <section className="card lens-runner" data-testid="lens-runner">
@@ -118,7 +118,40 @@ export function LensRunner({
           {state.message} {state.code === OUT_OF_CREDITS_CODE && <BuyCreditsLink />}
         </p>
       )}
-      {lens.dialog}
+    </section>
+  );
+}
+
+/** A review under way: the loader, the step, the bar and how long is left. */
+function LensProgressView({ state, onCancel }: { state: Extract<LensState, { phase: "running" }>; onCancel: () => void }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 5_000);
+    return () => clearInterval(t);
+  }, []);
+  const pct = Math.round(state.fraction * 100);
+  const calls = Math.max(0, state.of - 1);
+  const eta = lensEta(state, Math.max(now, state.stepAt));
+  return (
+    <section className="card lens-runner" data-testid="lens-runner">
+      <div className="lens-progress" role="status" aria-live="polite">
+        <div className="lens-progress-main">
+          <LensLoader />
+          <div className="lens-progress-text">
+            <span>{state.step}</span>
+            <span className="dim small" data-testid="lens-eta">
+              {calls > 0 && `Call ${Math.min(calls, state.done + 1)} of ${calls} · `}
+              {eta ?? "Timing the first call…"}
+            </span>
+          </div>
+          <button type="button" className="btn small ghost" onClick={onCancel}>
+            Cancel
+          </button>
+        </div>
+        <div className="lens-bar" role="progressbar" aria-label="Reviewing the calls" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
+          <span style={{ width: `${pct}%` }} />
+        </div>
+      </div>
     </section>
   );
 }
