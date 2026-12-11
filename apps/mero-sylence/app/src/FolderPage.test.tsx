@@ -171,7 +171,7 @@ describe("a plain collection", () => {
   it("says when it was deleted", async () => {
     const fake = fakeWorkspace({
       getFolder: () => {
-        throw new Error("NotFound: no such collection");
+        throw { appCode: "NotFound", fields: { message: "no such collection" } };
       },
       folderMeetings: () => [],
     });

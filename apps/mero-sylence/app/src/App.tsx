@@ -400,6 +400,7 @@ function SignedInApp({ theme, setTheme, onLogout }: { theme: Theme; setTheme: (t
       <WorkspaceView
         appId={active.appId}
         org={active.org}
+        knownName={active.name}
         theme={theme}
         setTheme={setTheme}
         onSwitchWorkspace={() => {
@@ -462,6 +463,7 @@ function Shell({
 function WorkspaceView({
   appId,
   org,
+  knownName,
   theme,
   setTheme,
   onSwitchWorkspace,
@@ -472,6 +474,8 @@ function WorkspaceView({
 }: {
   appId: string;
   org: string | null;
+  /** The name it was opened under, until the workspace list answers. */
+  knownName?: string;
   theme: Theme;
   setTheme: (t: Theme) => void;
   onSwitchWorkspace: () => void;
@@ -493,7 +497,7 @@ function WorkspaceView({
   const [route, go] = useRoute();
   const meetings = useRead(workspace.client, workspace.version, (c) => c.listMeetings(), []);
   const [owner, setOwner] = useState<string | null>(null);
-  const [name, setName] = useState<string>("");
+  const [name, setName] = useState<string>(knownName ?? "");
   const [uploading, setUploading] = useState(false);
   /** What the last upload could not keep (its audio), shown over the meeting it opened. */
   const [uploadNote, setUploadNote] = useState<{ meetingId: string; note: string } | null>(null);
@@ -614,6 +618,7 @@ function WorkspaceView({
         <MeetingsList
           meetings={meetings.data}
           error={meetings.error}
+          onRetry={meetings.retry}
           onOpen={(id, seq) => go(seq === undefined ? { page: "meeting", id } : { page: "meeting", id, seq })}
           searchTranscripts={searchTranscripts}
           onUpload={() => setUploading(true)}

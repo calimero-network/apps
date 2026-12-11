@@ -11,6 +11,8 @@ import type { ActionView, MeetingView } from "./sylenceApi";
 import { PersonName } from "./names";
 import { formatWhen } from "./lib/transcript";
 import { useRead, type Workspace } from "./useWorkspace";
+import { plainError } from "./lib/errors";
+import { LoadError } from "./LoadError";
 
 /**
  * Every open action item across the workspace's meetings, by call or by
@@ -25,7 +27,7 @@ export function OpenActions({ workspace, onOpen }: { workspace: Workspace; onOpe
   const [error, setError] = useState<string | null>(null);
   const run = (fn: () => Promise<unknown>) => {
     setError(null);
-    fn().catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+    fn().catch((e: unknown) => setError(plainError(e)));
   };
   return (
     <>
@@ -37,7 +39,11 @@ export function OpenActions({ workspace, onOpen }: { workspace: Workspace; onOpe
       <OpenActionsList
         actions={actions.list}
         meetings={meetings.data}
-        error={open.error}
+        error={open.error ?? meetings.error}
+        onRetry={() => {
+          open.retry();
+          meetings.retry();
+        }}
         onToggle={(a) =>
           run(async () => {
             actions.mark(a.id, !a.done);
@@ -111,11 +117,13 @@ export function OpenActionsList({
   actions,
   meetings,
   error,
+  onRetry,
   ...handlers
 }: {
   actions: ActionView[] | null;
   meetings: MeetingView[] | null;
-  error?: string | null;
+  error?: Error | null;
+  onRetry?: () => void;
 } & Handlers) {
   const groups = useMemo(() => {
     if (!actions) return null;
@@ -124,7 +132,7 @@ export function OpenActionsList({
     return [...byMeeting.entries()].map(([id, items]) => ({ meeting: meetings?.find((m) => m.id === id) ?? null, id, items }));
   }, [actions, meetings]);
 
-  if (error && !actions) return <pre className="err">{error}</pre>;
+  if (error && !actions) return <LoadError error={error} onRetry={onRetry} />;
   if (!groups) return <section className="card"><p className="empty">Loading…</p></section>;
   if (groups.length === 0) {
     return (
@@ -134,7 +142,12 @@ export function OpenActionsList({
       </section>
     );
   }
-  return <OpenGroups groups={groups} {...handlers} />;
+  return (
+    <>
+      {error && <LoadError stale error={error} onRetry={onRetry} />}
+      <OpenGroups groups={groups} {...handlers} />
+    </>
+  );
 }
 
 type Group = { meeting: MeetingView | null; id: string; items: ActionView[] };

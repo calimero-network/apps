@@ -8,6 +8,8 @@ import { PersonName } from "./names";
 import { Icon } from "./ui";
 import "./playback.css";
 import { MeetingsSkeleton } from "./Skeletons";
+import { LoadError } from "./LoadError";
+import { plainError } from "./lib/errors";
 
 /** How long typing pauses before the transcripts are searched. */
 export const SEARCH_DELAY_MS = 250;
@@ -20,12 +22,15 @@ export const SEARCH_DELAY_MS = 250;
 export function MeetingsList({
   meetings,
   error,
+  onRetry,
   onOpen,
   searchTranscripts,
   onUpload,
 }: {
   meetings: MeetingView[] | null;
-  error?: string | null;
+  error?: Error | null;
+  /** Reads the list again after a failed read. */
+  onRetry?: () => void;
   onOpen: (id: string, seq?: number) => void;
   searchTranscripts?: (query: string) => Promise<SearchResult>;
   /** Opens the upload dialog: a recording becomes a meeting. */
@@ -36,12 +41,13 @@ export function MeetingsList({
   const lines = useTranscriptSearch(query, searchTranscripts);
   const searching = queryWords(query).length > 0;
 
-  if (error && !meetings) return <pre className="err">{error}</pre>;
+  if (error && !meetings) return <LoadError error={error} onRetry={onRetry} />;
   if (!meetings) return <MeetingsSkeleton />;
   if (meetings.length === 0) return <GetTheExtension onUpload={onUpload} />;
 
   return (
     <section className="meetings" aria-label="Meetings">
+      {error && <LoadError stale error={error} onRetry={onRetry} />}
       <div className="meetings-toolbar">
         <div className="search">
           <Icon name="search" />
@@ -128,7 +134,7 @@ function useTranscriptSearch(query: string, search?: (q: string) => Promise<Sear
     const t = setTimeout(() => {
       search(q)
         .then((r) => live && setState({ hits: r.hits.filter((h) => h.seq !== null && h.seq !== undefined), more: r.more, loading: false, error: null }))
-        .catch((e: unknown) => live && setState({ hits: null, more: false, loading: false, error: e instanceof Error ? e.message : String(e) }));
+        .catch((e: unknown) => live && setState({ hits: null, more: false, loading: false, error: plainError(e) }));
     }, SEARCH_DELAY_MS);
     return () => {
       live = false;

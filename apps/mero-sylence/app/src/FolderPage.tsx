@@ -3,6 +3,8 @@ import { Clock, FileText, Trash } from "@calimero-network/mero-icons";
 import type { Brief, FolderMeeting, FolderView, MeetingView, Report, Review } from "./generated/client";
 import type { Workspace } from "./useWorkspace";
 import { useRead } from "./useWorkspace";
+import { LoadError } from "./LoadError";
+import { plainError } from "./lib/errors";
 import type { FolderTab } from "./route";
 import { Icon } from "./ui";
 import { PlatformMark } from "./PlatformMark";
@@ -46,9 +48,13 @@ export function FolderPage({
         <button type="button" className="btn small ghost" onClick={onBack}>
           <Icon name="left" size={14} /> All collections
         </button>
-        <p className="err" role="alert">
-          {/collection/i.test(folder.error) && /not found|no such|unknown/i.test(folder.error) ? "This collection was deleted." : folder.error}
-        </p>
+        {(folder.error as { appCode?: string }).appCode === "NotFound" ? (
+          <p className="err" role="alert">
+            This collection was deleted.
+          </p>
+        ) : (
+          <LoadError error={folder.error} onRetry={folder.retry} />
+        )}
       </section>
     );
   }
@@ -70,7 +76,7 @@ export function FolderPage({
         </nav>
       )}
       {shownTab === "calls" && (
-        <CallsTab workspace={workspace} folder={f} items={items.data} error={items.error} reviews={reviews.data ?? []} onOpenMeeting={onOpenMeeting} />
+        <CallsTab workspace={workspace} folder={f} items={items.data} error={items.error} onRetry={items.retry} reviews={reviews.data ?? []} onOpenMeeting={onOpenMeeting} />
       )}
       {shownTab === "brief" && <BriefEditor workspace={workspace} folder={f} onSaved={() => onTab("results")} />}
       {shownTab === "results" && (
@@ -112,7 +118,7 @@ function FolderHeader({ workspace, folder, onBack }: { workspace: FolderWorkspac
       await fn();
       return true;
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(plainError(e));
       return false;
     } finally {
       setBusy(false);
@@ -265,13 +271,15 @@ function CallsTab({
   folder,
   items,
   error,
+  onRetry,
   reviews,
   onOpenMeeting,
 }: {
   workspace: FolderWorkspace;
   folder: FolderView;
   items: FolderMeeting[] | null;
-  error: string | null;
+  error: Error | null;
+  onRetry: () => void;
   reviews: Review[];
   onOpenMeeting: (id: string) => void;
 }) {
@@ -289,7 +297,7 @@ function CallsTab({
     try {
       await fn();
     } catch (e) {
-      setFailure(e instanceof Error ? e.message : String(e));
+      setFailure(plainError(e));
     } finally {
       setBusy(null);
     }
@@ -301,7 +309,7 @@ function CallsTab({
         <span className="spacer" />
         <AddCalls workspace={workspace} folder={folder} inFolder={new Set(items?.map((i) => i.meeting.id))} />
       </div>
-      {error && !items && <p className="err">{error}</p>}
+      {error && <LoadError stale={items !== null} error={error} onRetry={onRetry} />}
       {failure && (
         <p className="err small" role="alert">
           {failure}
@@ -554,7 +562,7 @@ function AddCalls({ workspace, folder, inFolder }: { workspace: FolderWorkspace;
                     try {
                       await workspace.act((c) => c.addToFolder({ folderId: folder.id, meetingId: m.id }));
                     } catch (e) {
-                      setError(e instanceof Error ? e.message : String(e));
+                      setError(plainError(e));
                     } finally {
                       setBusy(null);
                     }
@@ -631,7 +639,7 @@ export function BriefEditor({
       setSaved(true);
       onSaved?.();
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(plainError(err));
     } finally {
       setBusy(false);
     }

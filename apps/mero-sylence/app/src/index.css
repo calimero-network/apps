@@ -797,6 +797,27 @@ td.mono {
   margin: 8px 0;
 }
 
+/* A read that failed: the plain message and its retry on one line, the raw error folded below. */
+.load-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin: 8px 0;
+}
+.load-error .err {
+  margin: 0;
+}
+.load-error-details {
+  flex-basis: 100%;
+  color: var(--text-2);
+  font-size: 12px;
+}
+.load-error-details summary {
+  cursor: pointer;
+  width: fit-content;
+}
+
 /* Inline callout: an icon, a short title, the explanation, and what to do. */
 .callout {
   display: flex;

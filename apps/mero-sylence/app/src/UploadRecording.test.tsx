@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { SealedTransportError } from "@calimero-network/mero-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FromSpeech, ToSpeech } from "./ai/speechProtocol";
 import type { DeviceInfo } from "./lib/device";
@@ -291,6 +292,57 @@ describe("UploadRecording", () => {
     expect(onDone).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId("upload-open"));
     expect(onDone).toHaveBeenCalledWith("m1");
+  });
+
+  it("keeps a transcript whose save failed, and saves it on retry", async () => {
+    let failing = true;
+    const { sent, onDone } = setup({
+      appendSegments: (a) => {
+        if (failing) throw new Error("the node is unreachable");
+        return { added: (a.segments as unknown[]).length, skipped: 0, nextSeq: 0 };
+      },
+    });
+    choose();
+    fireEvent.click(screen.getByTestId("upload-start"));
+    expect(await screen.findByText("the node is unreachable")).toBeTruthy();
+    failing = false;
+    fireEvent.click(screen.getByTestId("upload-resave"));
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith("m1"));
+    const resent = sent.filter((s) => s.method === "appendSegments").slice(1).flatMap((s) => s.args.segments as unknown[]);
+    expect(resent).toHaveLength(150);
+  });
+
+  it("says in plain words that the node is out of reach, when saving and when saving again", async () => {
+    const { onDone } = setup({
+      appendSegments: () => {
+        throw new SealedTransportError(503, undefined, "Sealed request refused: HTTP 503");
+      },
+    });
+    const plain = "Can't reach Sylence right now. Check your connection, then try again.";
+    choose();
+    fireEvent.click(screen.getByTestId("upload-start"));
+    expect((await screen.findByRole("alert")).textContent).toBe(plain);
+    fireEvent.click(screen.getByTestId("upload-resave"));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe(plain));
+    expect(screen.queryByText(/Sealed request refused/)).toBeNull();
+    expect(onDone).not.toHaveBeenCalled();
+  });
+
+  it("asks before the page closes while a recording is being transcribed", async () => {
+    let release: () => void = () => {};
+    const slow = vi.fn(async () => {
+      await new Promise<void>((r) => (release = r));
+      return { audio: new Float32Array(16_000 * 150), durationMs: 150_000 };
+    });
+    const { onDone } = setup({}, { decode: slow });
+    choose();
+    fireEvent.click(screen.getByTestId("upload-start"));
+    await waitFor(() => expect(slow).toHaveBeenCalledTimes(1));
+    const leaving = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(leaving);
+    expect(leaving.defaultPrevented).toBe(true);
+    await act(async () => release());
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith("m1"));
   });
 
   it("starts one meeting when cancelled and started again while decoding", async () => {

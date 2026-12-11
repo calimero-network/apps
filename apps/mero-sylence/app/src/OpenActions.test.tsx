@@ -1,8 +1,8 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ActionView } from "./sylenceApi";
-import { OpenActionsList } from "./OpenActions";
-import { meeting } from "./test/workspace";
+import { OpenActions, OpenActionsList } from "./OpenActions";
+import { fakeWorkspace, meeting } from "./test/workspace";
 
 afterEach(cleanup);
 
@@ -143,5 +143,43 @@ describe("OpenActionsList", () => {
     fireEvent.click(screen.getByRole("button", { name: "Assign Book the room" }));
     expect(await screen.findByRole("option", { name: /Eve.*in this call/ })).toBeTruthy();
     expect(loadSpeakers).not.toHaveBeenCalledWith("m2");
+  });
+});
+
+describe("OpenActions", () => {
+  it("reads the meetings again on Try again, so the groups get their titles back", async () => {
+    let down = true;
+    const { workspace } = fakeWorkspace({
+      openActions: () => {
+        if (down) throw new Error("down");
+        return [a("x1", "m1", "Send the deck")];
+      },
+      listMeetings: () => {
+        if (down) throw new Error("down");
+        return [meeting({ id: "m1", title: "Pricing review" })];
+      },
+    });
+    render(<OpenActions workspace={workspace} onOpen={() => {}} />);
+    const tryAgain = await screen.findByRole("button", { name: "Try again" });
+    down = false;
+    fireEvent.click(tryAgain);
+    expect(await screen.findByText("Send the deck")).toBeTruthy();
+    expect(await screen.findByText("Pricing review")).toBeTruthy();
+  });
+
+  it("offers Try again when only the meetings failed to read", async () => {
+    let down = true;
+    const { workspace } = fakeWorkspace({
+      openActions: () => [a("x1", "m1", "Send the deck")],
+      listMeetings: () => {
+        if (down) throw new Error("down");
+        return [meeting({ id: "m1", title: "Pricing review" })];
+      },
+    });
+    render(<OpenActions workspace={workspace} onOpen={() => {}} />);
+    const tryAgain = await screen.findByRole("button", { name: "Try again" });
+    down = false;
+    fireEvent.click(tryAgain);
+    expect(await screen.findByText("Pricing review")).toBeTruthy();
   });
 });
