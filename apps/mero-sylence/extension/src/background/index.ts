@@ -21,6 +21,7 @@ import {
   DEFAULT_SETTINGS,
   IDLE,
   KEYS,
+  SETTINGS_VERSION,
   CLOUD_AI_READY,
   transcribesWithCloud,
   usesCloudAi,
@@ -58,7 +59,27 @@ const TRANSCRIPT_LIMIT = 5_000;
 
 // ── state ────────────────────────────────────────────────────────────────────
 
-const settings = async (): Promise<Settings> => ({ ...DEFAULT_SETTINGS, ...(await read<Settings>("local", KEYS.settings)) });
+let migrated: Promise<void> | null = null;
+/** Runs the settings migrations this install hasn't had yet, once (see SETTINGS_VERSION). */
+function migrateSettings(): Promise<void> {
+  migrated ??= (async () => {
+    if (((await read<number>("local", KEYS.settingsVersion)) ?? 0) >= SETTINGS_VERSION) return;
+    // 1: the recording notice starts off for everyone, whatever was kept before.
+    const stored = await read<Settings>("local", KEYS.settings);
+    if (stored?.announceRecording) await write("local", KEYS.settings, { ...stored, announceRecording: false });
+    await write("local", KEYS.settingsVersion, SETTINGS_VERSION);
+    await log(`settings: migrated to version ${SETTINGS_VERSION}`);
+  })().catch((e: unknown) => {
+    migrated = null;
+    throw e;
+  });
+  return migrated;
+}
+
+const settings = async (): Promise<Settings> => {
+  await migrateSettings();
+  return { ...DEFAULT_SETTINGS, ...(await read<Settings>("local", KEYS.settings)) };
+};
 const auth = () => read<AuthState>("local", KEYS.auth);
 const saveAuth = (a: AuthState | null) => write("local", KEYS.auth, a);
 const status = async (): Promise<RecorderStatus> => (await read<RecorderStatus>("session", KEYS.status)) ?? IDLE;
@@ -698,8 +719,8 @@ async function start(tabId: number): Promise<void> {
     const me = s.speakerNames ? await recorderName(workspace) : null;
     if (s.speakerNames && platform !== "other") await startSpeakerReader(tabId, me);
     else await saveSpeakers({ ...NO_SPEAKERS, me });
-    // A developer setting: a value stored before it moved there doesn't count.
-    if ((s.developer ?? !!s.pageOverride) && s.announceRecording && platform !== "other") void currentPage().then((page) => announceRecording(tabId, platform, page ?? a.page, { appId: workspace.appId, meetingId: id }));
+    // On every start while the setting is on, whether or not developer mode is.
+    if (s.announceRecording && platform !== "other") void currentPage().then((page) => announceRecording(tabId, platform, page ?? a.page, { appId: workspace.appId, meetingId: id }));
   } catch (e) {
     await log(`start failed: ${describe(e)}`);
     // No audio can come: drop the empty meeting rather than leave it behind.
@@ -1640,6 +1661,9 @@ chrome.notifications?.onClicked?.addListener((id) => {
   // The notification itself: the popup asks the same question with more room.
   void chrome.action?.openPopup?.()?.catch?.(() => undefined);
 });
+
+// Before the popup shows a setting this version changes.
+void migrateSettings().catch((e: unknown) => log(`settings: ${describe(e)}`));
 
 // A restarted worker sends what was waiting.
 chrome.runtime.onStartup.addListener(() => {

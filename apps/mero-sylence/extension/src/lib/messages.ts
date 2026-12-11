@@ -45,8 +45,8 @@ export interface Settings {
   improveAfterCall: boolean;
   /**
    * When recording starts, post a short note in the call's chat saying it is
-   * recorded with Sylence. A developer setting: it takes effect only with
-   * `developer` on, whatever was stored before.
+   * recorded with Sylence. Posted on every start while on; the switch sits
+   * with the developer settings, and turning developer mode off keeps it.
    */
   announceRecording: boolean;
   /** Shows the sign-in page setting and diagnostics (off: hidden). On by itself when a page is set. */
@@ -204,9 +204,18 @@ export const KEYS = {
   /** The call's pieces on their way to Cloud AI (lib/cloudLive.ts); each piece's audio is under `cloudPiece` + its index. */
   cloud: "sylence:cloud",
   cloudPiece: "sylence:cloud-piece:",
+  /** The settings migrations this install has had ({@link SETTINGS_VERSION}). */
+  settingsVersion: "sylence:settings-version",
   /** What the laptop can do, as the offscreen page last measured it: a restarted worker still knows. */
   caps: "sylence:caps",
 } as const;
+
+/**
+ * Settings migrations, run once per install by the service worker.
+ * 1: the recording notice is turned off once for every install; after that
+ * the person's choice stands.
+ */
+export const SETTINGS_VERSION = 1;
 
 /** Popup / side panel → service worker. */
 export type Request =
