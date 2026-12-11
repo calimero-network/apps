@@ -2,6 +2,13 @@
    desktop rules of every other sheet without touching them. Nothing here may
    make the page wider than the screen: e2e/mobile.spec.ts checks 375px. */
 
+/* A view slides in from the right (shell.css view-in). Mid-slide it reaches past
+   the screen's edge, and a phone then zooms the page out to fit it and stays
+   wider after the slide ends. Clip it sideways only, so sticky still works. */
+.app-frame {
+  overflow-x: clip;
+}
+
 /* The pricing glow reaches past the page's right edge; clip it sideways only. */
 @media (max-width: 1200px) {
   .pricing-page {

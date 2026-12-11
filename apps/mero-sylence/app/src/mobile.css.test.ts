@@ -55,6 +55,10 @@ describe("mobile.css", () => {
     expect(rule(media(480), ".confirm-actions")["flex-wrap"]).toBe("wrap");
   });
 
+  it("clips the sliding view sideways, so it never widens the page", () => {
+    expect(rule(css, ".app-frame")["overflow-x"]).toBe("clip");
+  });
+
   it("hides the brand name on the narrowest screens", () => {
     expect(rule(media(400), ".brand-name").display).toBe("none");
   });
