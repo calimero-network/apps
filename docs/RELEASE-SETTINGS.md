@@ -8,8 +8,10 @@ step has a read-only verify call (expected output, and what it returned on
 by the workflow.
 
 Design: `build` (in `publish-component.yml`) runs in environment `apps-signing`
-and is the only job that reads MERO_SIGN_KEY. `publish` runs in environment
-`apps-publish` and is the only job that reads the two registry keys. Two
+and is the only job that reads MERO_SIGN_KEY. `stage` (staging key) and
+`promote` (production key) run in environment `apps-publish` and are the only
+jobs that read the registry keys; `deny-list.yml` uses the same two
+environments to sign and upload the deny-list. Two
 environments, so the publish job can never read the signing key. Both are limited
 to `main`. Until step 1 exists, the first run creates them UNPROTECTED (a missing
 environment is created on first use), which is why step 1 comes first.
@@ -58,15 +60,15 @@ Admin applies: dispatch `release.yml` for kv-store only (`scripts/component-apps
 
     gh workflow run release.yml -R calimero-network/apps --ref main -f app=kv-store
 
-**Never dispatch release.yml without `app`: an empty `app` means every app, published to both registries, and a publish cannot be undone.**
+A dispatch without `app` plans every app: it releases or promotes each app whose recorded `release-version` is not in production yet, and does nothing for the rest. A publish cannot be undone.
 
 Verify both targets published and the jobs ran in the environments:
 
     gh run list -R calimero-network/apps --workflow release.yml --branch main --limit 1 --json databaseId,conclusion
-    gh run view <databaseId> -R calimero-network/apps --json jobs --jq '[.jobs[]|select(.name|test("Build & sign|Publish"))|{name,conclusion}]'
+    gh run view <databaseId> -R calimero-network/apps --json jobs --jq '[.jobs[]|select(.name|test("Build & sign|Publish|Promote"))|{name,conclusion}]'
     gh api repos/calimero-network/apps/deployments --jq '[.[0:6][]|{environment,ref}]'
 
-Expected: conclusion `success`; every "Build & sign (...)" and "Publish (...)" job `success` for both staging and production; deployments list `apps-signing` and `apps-publish` with ref `main`. The signer and ApplicationId in the run summary must be unchanged from the previous release.
+Expected: conclusion `success`; for an app the plan releases, "Build & sign", "Publish to staging", "Fetch the staged file", "E2E on the staged file" and "Promote to production" all `success`; deployments list `apps-signing` and `apps-publish` with ref `main`. The signer and ApplicationId in the run summary must be unchanged from the previous release.
 Today: not run (the environments do not exist).
 
 ## Step 4. Narrow the org secrets; delete the repo duplicate

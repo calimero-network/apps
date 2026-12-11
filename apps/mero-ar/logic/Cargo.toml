@@ -1,9 +1,9 @@
 [package]
 name = "mero-ar"
 description = "Mero AR — collaborative spatial editing on Calimero, on the component SDK"
-# NOT the release version: the release workflow takes the next appVersion from
-# the registry and passes it to `meroctl app pack --app-version`. Cargo
-# requires the field; bundling locally without --app-version uses it.
+# NOT the release version: that is `release-version` beside this file, set by
+# a release PR (RELEASING.md) and passed to `meroctl app pack --app-version`.
+# Cargo requires the field; bundling locally without --app-version uses it.
 version = "0.0.2"
 edition = "2021"
 authors = ["Calimero Limited <info@calimero.network>"]

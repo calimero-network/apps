@@ -1,237 +1,106 @@
-# Decide which component apps to publish, then call publish-component.yml once
-# per (app, target). Every app under apps/ is a component app (calimero-sdk from
-# core's git, the 1.0 runtime; scripts/component-apps.sh).
+# Release component apps: the packages line of the release process.
 #
-# A NON-COMPONENT APP IS REFUSED, NOT PUBLISHED. A v1 app (cargo-mero, its
-# calimero-sdk inherited from the root workspace) has no staging path and no
-# e2e: publish-bundle.yml hard-codes the production registry. So `select` fails
-# with an error naming every such app the diff or the dispatch selects, rather
-# than send it to production unchecked. Port it to the component SDK (or give
-# publish-bundle.yml a staging leg and e2e) first. publish-bundle.yml is kept
-# but unreachable from here.
+# THE RELEASE PR PICKS THE VERSION. Each app records the version it releases in
+# apps/<app>/logic/release-version, changed only by a reviewed pull request
+# (RELEASING.md). Neither registry picks a number.
 #
-# Component apps on push: scripts/release-select.py picks each (app, target)
-# whose inputs changed since the last SUCCESSFUL release of main (not since the
-# push's `before`, so a failed or superseded run's apps are retried by the next
-# merge). The bundle carries the frontend the cluster serves, so the app's
-# frontend and logic, the packages it imports, and what every component app is
-# built and published with (packages/connect, the release scripts and
-# workflows) count; the committed pins and lockfiles count for production only
-# and pins/staging/ for staging only.
-# That is opt-in through the repository variable RELEASE_COMPONENTS_ON_PUSH=true;
-# without it a push reports what it would have released and cancels its own
-# run (a cancelled run is never the base the next push measures from), and a
-# release is a dispatch.
+# ONE SIGNED FILE, STAGING THEN PRODUCTION. scripts/release-plan.py compares
+# each app's recorded version with both registries and picks an action:
 #
-# The pushed ref decides the targets (scripts/release-target.py): only main
-# releases, to staging AND production; any other ref is refused. There is no
-# production branch. main's committed pins are production's; each component
-# app is built once per target (publish-component.yml applies that target's
-# pins, scripts/apply-pins.py), e2e-tested on that exact wasm, and that same
-# signed .mpk is uploaded to that target's registry: a matrix over
-# {app, target}.
+#   release   build and sign once (environment apps-signing), publish that .mpk
+#             to the staging registry, run the app's e2e on the file staging
+#             serves, then upload the same file to production.
+#   promote   the version is on staging but not in production (an earlier run
+#             stopped after staging): e2e on the file staging serves, then
+#             upload that file to production.
 #
-# The served frontend is built for the cloud cluster named by the repository
-# variable CALIMERO_CLUSTER (production; default eu-shared-1, the cluster in the
-# cloud's node directory) or CALIMERO_STAGING_CLUSTER (staging), and the
-# mero-tee release floor CALIMERO_MIN_RELEASE / CALIMERO_STAGING_MIN_RELEASE (no
-# default: it is a trust decision, and publish-component.yml refuses to build
-# without it).
+# A version already in production is left alone; a version at or below
+# production's newest, or yanked on staging (never promoted, so denied), fails
+# the plan: the release PR takes the next number. Every run is idempotent, so a
+# re-run continues where the last one stopped.
+#
+# Promotion of apps is automatic once e2e passes (release-process spec,
+# "Packages line", Apps 3). publish-component.yml does the work, one call per
+# planned app.
+#
+# Only main releases (scripts/release-target.py refuses any other ref). A push
+# release is opt-in through the repository variable RELEASE_COMPONENTS_ON_PUSH;
+# without it a push only prints the plan, and a release is a dispatch.
 
 name: Release
 
 on:
   push:
-    # No `paths:` filter: GitHub matches it against only the first 300 changed
-    # files, so a large merge into main could silently not run. The select
-    # job's own diff decides which apps changed. main only: there is no
-    # production branch (scripts/release-target.py refuses any other ref).
     branches: [main]
   workflow_dispatch:
     inputs:
       app:
-        description: Publish this app only, by its directory under apps/ (empty = every app)
-        required: false
-        type: string
-      version:
-        description: Explicit X.Y.Z. Empty lets the registry decide.
+        description: Plan this app only, by its directory under apps/ (empty = every app)
         required: false
         type: string
 
 permissions:
   contents: read
 
-# One release run per ref at a time, in the order runs are created (push
-# order), never cancelled mid-publish. Without it each (app, target) entered its
-# own group only after `select`, so an older commit whose `select` was slower
-# could publish after a newer one and become the registry's latest.
-#
-# GitHub keeps only the NEWEST pending run in a group: a third run arriving
-# while one runs and one waits cancels the waiting one. The run that does go
-# ahead selects from the last successful release, so it picks up the apps the
-# cancelled run would have released.
+# One release run per ref at a time, in push order, never cancelled
+# mid-publish.
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  select:
-    name: Select apps
+  plan:
+    name: Plan
     runs-on: ubuntu-latest
-    # Room for the self-cancel's wait while publishing on push is off.
     timeout-minutes: 10
-    # actions: write lists this workflow's earlier runs (the base) and lets a
-    # push run cancel itself while publishing on push is off.
-    permissions:
-      contents: read
-      actions: write
     outputs:
-      matrix: ${{ steps.components.outputs.matrix }}
+      matrix: ${{ steps.plan.outputs.matrix }}
     steps:
-      # The ref decides the targets (scripts/release-target.py): main builds
-      # for staging and production; any other ref (a dispatch from a feature
-      # branch) is refused before anything runs.
       - uses: actions/checkout@v4
-        with:
-          # The selection diffs against the last successful release, which
-          # can be any number of commits back.
-          fetch-depth: 0
 
-      - name: Decide the release targets from the ref
-        id: target
+      - name: Refuse any ref but main
         env:
           REF: ${{ github.ref }}
-        run: |
-          set -euo pipefail
-          # One target per line; a refused ref exits non-zero and stops here.
-          lines=$(python3 scripts/release-target.py "$REF")
-          targets=$(jq -Rnc '[inputs | select(length > 0)]' <<<"$lines")
-          jq -e 'length > 0 and all(. == "staging" or . == "production")' <<<"$targets" >/dev/null ||
-            { echo "::error::release-target.py printed no valid target for $REF: $lines"; exit 1; }
-          echo "targets=$targets" >> "$GITHUB_OUTPUT"
-          echo "::notice::$REF releases to $targets"
+        run: python3 scripts/release-target.py "$REF" > /dev/null
 
-      # The base is the newest SUCCESSFUL Release run of main pushed by a
-      # merge, not this push's `before`: the apps of a run that failed, or that
-      # the concurrency group cancelled while it waited, are still in base..HEAD
-      # and are built again. Push runs only: a successful dispatch of one app
-      # must not stand in for a push whose other apps failed.
-      - name: Find the last successful release
-        id: base
-        if: github.event_name == 'push'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          base=$(gh api "repos/$REPO/actions/workflows/release.yml/runs?branch=main&event=push&status=success&per_page=1" \
-                   --jq '.workflow_runs[0].head_sha // empty')
-          if [ -z "$base" ]; then
-            echo "::notice::no successful release of main yet: selecting every app"
-          elif ! git cat-file -e "$base^{commit}" 2>/dev/null; then
-            echo "::warning::the last successful release ($base) is not in this checkout: selecting every app"
-            base=""
-          elif ! git merge-base --is-ancestor "$base" HEAD; then
-            # A base that is not behind HEAD (this is a re-run of an older
-            # run, or main's history was rewritten) cannot bound the change.
-            echo "::notice::the last successful release ($base) is not an ancestor of $GITHUB_SHA: selecting every app"
-            base=""
-          else
-            echo "::notice::measuring from the last successful release, $base"
-          fi
-          echo "sha=$base" >> "$GITHUB_OUTPUT"
-
-      # scripts/release-select.py decides, per target, which apps base..HEAD
-      # reaches (an app's files, the shared inputs and release machinery, the
-      # committed pins and lockfiles for production, pins/staging/ for
-      # staging), and refuses a non-component app it reaches.
-      - name: Pick the (app, target) pairs to publish
-        id: components
+      - name: Plan each app from its release-version and the two registries
+        id: plan
         env:
           DISPATCH_APP: ${{ inputs.app }}
           EVENT: ${{ github.event_name }}
-          BASE: ${{ steps.base.outputs.sha }}
           ON_PUSH: ${{ vars.RELEASE_COMPONENTS_ON_PUSH }}
-          TARGETS: ${{ steps.target.outputs.targets }}
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          RUN_ID: ${{ github.run_id }}
         run: |
           set -euo pipefail
-          if [ "$EVENT" = "workflow_dispatch" ]; then
-            if [ -n "$DISPATCH_APP" ]; then
-              args=(--app "$DISPATCH_APP")
-            else
-              args=(--all)
-            fi
-          elif [ -n "$BASE" ]; then
-            args=(--base "$BASE" --head HEAD)
-          else
-            args=(--all)
-          fi
-          selected=$(python3 scripts/release-select.py "${args[@]}")
-          # Only the targets this ref releases (release-target.py).
-          matrix=$(jq -c --argjson t "$TARGETS" '[.[] | select(.target as $x | $t | index($x))]' <<<"$selected")
-
-          if [ "$EVENT" = "workflow_dispatch" ]; then
-            # A dispatch that publishes nothing at all is a mistake, not a
-            # green run.
-            if [ "$matrix" = "[]" ]; then
-              echo "::error::this dispatch selects nothing to publish"
-              exit 1
-            fi
-            echo "::notice::dispatch: publishing $matrix"
-          elif [ "$ON_PUSH" != "true" ]; then
-            # CANCEL, NOT PASS. A green push run becomes the next run's base
-            # ("Find the last successful release"), so passing here would mark
-            # these apps released when nothing was published, and once the
-            # variable is back on they would never be selected again. A
-            # cancelled run is never a base: the next push measures from the
-            # last run that really published.
-            echo "::notice::would publish $matrix; publishing on push is off (repository variable RELEASE_COMPONENTS_ON_PUSH): dispatch this workflow to release. Cancelling this run so it does not count as a release."
-            gh run cancel "$RUN_ID" --repo "$REPO"
-            # The cancel lands asynchronously; wait for it rather than finish.
-            sleep 240
-            echo "::error::this run was not cancelled; failing it so it does not count as a release"
-            exit 1
+          args=()
+          [ -n "$DISPATCH_APP" ] && args=(--app "$DISPATCH_APP")
+          matrix=$(python3 scripts/release-plan.py "${args[@]}")
+          if [ "$EVENT" = push ] && [ "$ON_PUSH" != "true" ]; then
+            echo "::notice::would run $matrix; publishing on push is off (repository variable RELEASE_COMPONENTS_ON_PUSH): dispatch this workflow to release"
+            matrix='[]'
           elif [ "$matrix" = "[]" ]; then
-            echo "::notice::no component app changed since the last successful release: nothing to publish"
+            echo "::notice::every app's recorded version is already in production: nothing to do"
           else
-            echo "::notice::publishing $matrix"
+            echo "::notice::running $matrix"
           fi
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
-  publish-components:
-    name: Publish component (${{ matrix.app }}, ${{ matrix.target }})
-    needs: select
-    # An empty selection skips this job, and the run is still green.
-    if: needs.select.outputs.matrix != '[]'
-    # Each selected (app, target): each leg builds, e2e-tests and uploads its
-    # own bundle (artifact bundle-<app>-<target>).
+  release:
+    name: ${{ matrix.action }} ${{ matrix.app }} ${{ matrix.version }}
+    needs: plan
+    if: needs.plan.outputs.matrix != '[]'
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.select.outputs.matrix) }}
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
     uses: ./.github/workflows/publish-component.yml
     with:
       app: ${{ matrix.app }}
-      version: ${{ inputs.version || '' }}
-      # staging or production: publish-component.yml applies its pins and
-      # derives the registry, its key and the served frontend's cluster and
-      # release floor from it.
-      target: ${{ matrix.target }}
-    # The three the publish needs — not `inherit`, which would forward every
-    # org secret into a job holding a production signing key.
-    #
-    # The signing job runs in environment `apps-signing` and the publish job in
-    # `apps-publish` (see docs/RELEASE-SETTINGS.md), which carry the branch
-    # policy. A publish here is irreversible (the registry rejects a duplicate
-    # version), so those environments are the gate.
-    #
-    # Keep passing MERO_SIGN_KEY even after it moves into the environment: the
-    # caller must still pass it (it then resolves empty here) and the environment
-    # secret takes precedence in the called job. GitHub docs, "Reuse workflows",
-    # "Using inputs and secrets in a reusable workflow".
+      package: ${{ matrix.package }}
+      version: ${{ matrix.version }}
+      action: ${{ matrix.action }}
+    # Named, not `inherit`: nothing else reaches a job that holds a signing
+    # key. Keep passing them once they live in the environments (GitHub
+    # requires the caller to pass them; the environment secret wins in the job).
     secrets:
       MERO_SIGN_KEY: ${{ secrets.MERO_SIGN_KEY }}
       CALIMERO_REGISTRY_API_KEY: ${{ secrets.CALIMERO_REGISTRY_API_KEY }}

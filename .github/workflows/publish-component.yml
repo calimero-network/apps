@@ -1,64 +1,36 @@
-# Build, sign and publish ONE component app (calimero-sdk, the 1.0 runtime)
-# to the Calimero App Registry.
+# Release ONE component app version: sign once, publish to staging, e2e on the
+# file staging serves, then upload that same file to production. Called by
+# release.yml, which decides the action from the app's release-version and the
+# two registries (scripts/release-plan.py).
 #
-# The 1.0 counterpart of publish-bundle.yml, which builds with cargo-mero and
-# finds its apps through `cargo metadata` of the root workspace, a component app
-# is excluded from (docs/COMPONENT-APPS.md). Called by release.yml.
+#   build     action release only. The only job holding MERO_SIGN_KEY
+#             (environment apps-signing): build the served frontend and the
+#             wasm against main's pins (production's core), sign as the
+#             recorded version, inspect; artifact bundle-<app>.
+#   stage     action release only. Staging registry key only (environment
+#             apps-publish): publish build's .mpk to the staging registry.
+#   staged    no secrets. Download the .mpk the staging registry serves for the
+#             version; it must verify, be the package and version planned,
+#             continue production's signer lineage and not be yanked, and for a
+#             release its bundleHash must be build's. Artifact staged-<app>.
+#   e2e       no secrets. The app's scenarios on `merod local`, at production's
+#             core tag, on the wasm packed in that staged file.
+#   promote   production registry key only (environment apps-publish): the same
+#             staged file, its hash checked again, uploaded to production.
 #
-# THE REGISTRY OWNS THE VERSION and PINS THE SIGNER: scripts/registry-release.sh
-# holds both rules (the same as publish-bundle.yml and mero-tag's
-# deploy-bundle.yml). A re-run mints another version unless the bundle equals
-# the registry's latest (scripts/registry-unchanged.py) and no explicit version
-# was asked for.
+# ONE BUILD. The bundle carries the frontend the cluster serves, built once for
+# production's cluster and attestation floor (CALIMERO_CLUSTER,
+# CALIMERO_MIN_RELEASE). The same file is what staging serves: a frontend must
+# read its cluster at runtime for that to be right on staging (release-process
+# spec, phase 0 item 17); until then it keys its session by production's
+# cluster name there, and the compiled floor is production's, which staging's
+# newer nodes meet.
 #
-# THE FRONTEND IS THE ONE THE CLUSTER SERVES. A Cloud node trusts passkey
-# ceremonies from the frontend it serves out of a package's bundle, on the
-# package's own origin ({label}.{apps-domain}), so the production frontend is
-# built here and packed into the .mpk (`frontend-dir`), not deployed to a static
-# host. It is a `vite build` for the cloud target: `VITE_CALIMERO_TARGET=cloud`,
-# the cluster's name and the mero-tee release floor (packages/connect). On the
-# served page `withServedNodes` takes the node list from the node's
-# `/.well-known/calimero.json`; the cluster name still keys the stored session,
-# and the floor is what every node must attest to. A build without either throws
-# `ConfigError` in the browser, so both are checked here before anything is
-# built.
-#
-# THE TARGET DECIDES THE REGISTRY (release.yml derives it from the pushed ref,
-# scripts/release-target.py): `production` is apps.calimero.network with the
-# production cluster and floor; `staging` is apps.staging.cloud.calimero.network
-# with its own (repository variables CALIMERO_STAGING_CLUSTER and
-# CALIMERO_STAGING_MIN_RELEASE, no default: either unset fails the settings
-# check). The signing key is the same for both.
-#
-# EACH TARGET BUILDS ITS OWN TREE. main's committed pins and lockfiles are
-# production's; `scripts/apply-pins.py staging` swaps pins/staging/ in. Every job
-# that checks out runs `apply-pins.py "$TARGET"` right after checkout (for
-# production it only verifies the tree is the committed state), so the core tag,
-# meroctl, lockfiles and SDK pins the job sees are its target's.
-#
-# BUILD ONCE, TEST THAT FILE, UPLOAD THAT FILE:
-#
-#   check    resolve the package and the registry's next version
-#   build    the only job holding MERO_SIGN_KEY: build, sign and inspect the
-#            .mpk; upload artifact bundle-<app>-<target> (.mpk, its wasm,
-#            inspect.json); output its bundleHash
-#   e2e      no secrets: the downloaded .mpk's bundleHash must equal build's and
-#            the wasm must be the one packed in it (scripts/check-bundle.sh),
-#            then the app's scenarios run on that wasm on `merod local` at the
-#            target's core tag (scripts/core-tag.py). An app without scenarios/
-#            passes with a notice and is named in the run summary.
-#   publish  only that target's registry key: the hash check again, skip when
-#            the registry's latest is identical, publish, summary.
-#
-# Required secrets, passed explicitly by the caller (which must keep passing
-# them even once they live in an environment: GitHub requires it, and the
-# environment secret takes precedence over the passed value):
-#   MERO_SIGN_KEY             full JSON of the signing key
-#                             ({private_key, public_key, signer_id}); read only
-#                             by `build`, from environment `apps-signing`.
-#   CALIMERO_REGISTRY_API_KEY production registry API token; read only by
-#   STAGING_REGISTRY_API_KEY  staging registry API token;    `publish`, from
-#                                                            environment `apps-publish`.
+# Secrets, passed explicitly by the caller (keep passing them once they live in
+# the environments: GitHub requires it, and the environment secret wins):
+#   MERO_SIGN_KEY             read only by `build` (environment apps-signing).
+#   STAGING_REGISTRY_API_KEY  read only by `stage`   (environment apps-publish).
+#   CALIMERO_REGISTRY_API_KEY read only by `promote` (environment apps-publish).
 
 name: Publish component
 
@@ -76,211 +48,102 @@ on:
         description: The component app's directory under apps/
         required: true
         type: string
-      version:
-        description: Explicit X.Y.Z to publish. Empty lets the registry decide.
-        required: false
+      package:
+        description: The app's registry package id (release-plan.py)
+        required: true
         type: string
-        default: ""
-      target:
-        description: staging or production. Picks the registry, its API key and the served frontend's cluster and release floor.
+      version:
+        description: The version its release PR recorded (apps/<app>/logic/release-version)
+        required: true
+        type: string
+      action:
+        description: release (sign, stage, e2e, promote) or promote (e2e, promote)
         required: true
         type: string
 
 permissions:
   contents: read
 
-# Per app and target, never cancelled: a half-finished signed publish is worse
-# than a queued one, and two runs for one registry would resolve the same next
-# version. Production keeps the group publish-bundle.yml uses, so an app is
-# never in both at once; staging has its own, so an app's two targets build side
-# by side.
-#
-# release.yml's workflow-level group (release-<ref>) already serialises whole
-# release runs in push order, and within one run every (app, target) leg is
-# unique, so this group never queues a release leg today. It is kept as the
-# guard for any other caller of this workflow; its names differ from the
-# release group's, so the two cannot wait on each other.
+# Per app, never cancelled: a half-finished signed publish is worse than a
+# queued one.
 concurrency:
-  group: publish-${{ inputs.app }}${{ inputs.target == 'staging' && '-staging' || '' }}
+  group: publish-${{ inputs.app }}
   cancel-in-progress: false
 
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
+  APP: ${{ inputs.app }}
+  PACKAGE: ${{ inputs.package }}
+  VERSION: ${{ inputs.version }}
+  ACTION: ${{ inputs.action }}
+  STAGING: https://apps.staging.cloud.calimero.network
+  PRODUCTION: https://apps.calimero.network
 
 jobs:
-  check:
-    name: Resolve the next version
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      package: ${{ steps.pkg.outputs.package }}
-      version: ${{ steps.ver.outputs.version }}
-    steps:
-      - name: Resolve the target
-        env:
-          TARGET: ${{ inputs.target }}
-          PROD_CLUSTER: ${{ vars.CALIMERO_CLUSTER || 'eu-shared-1' }}
-          PROD_MIN_RELEASE: ${{ vars.CALIMERO_MIN_RELEASE }}
-          STAGING_CLUSTER: ${{ vars.CALIMERO_STAGING_CLUSTER }}
-          STAGING_MIN_RELEASE: ${{ vars.CALIMERO_STAGING_MIN_RELEASE }}
-        run: |
-          set -euo pipefail
-          case "$TARGET" in
-            production)
-              registry=https://apps.calimero.network
-              cluster=$PROD_CLUSTER
-              min_release=$PROD_MIN_RELEASE ;;
-            staging)
-              registry=https://apps.staging.cloud.calimero.network
-              cluster=$STAGING_CLUSTER
-              min_release=$STAGING_MIN_RELEASE ;;
-            *) echo "::error::unknown target '$TARGET' (staging or production)"; exit 1 ;;
-          esac
-          {
-            echo "REGISTRY=$registry"
-            echo "CLUSTER=$cluster"
-            echo "MIN_RELEASE=$min_release"
-          } >> "$GITHUB_ENV"
-
-      - uses: actions/checkout@v4
-      - name: Apply the target's pins
-        env:
-          TARGET: ${{ inputs.target }}
-        run: python3 scripts/apply-pins.py "$TARGET"
-
-      - name: Read the package id
-        id: pkg
-        env:
-          APP: ${{ inputs.app }}
-        run: |
-          set -euo pipefail
-          # Only a component app: anything else belongs to publish-bundle.yml.
-          if ! scripts/component-apps.sh all | jq -e --arg a "$APP" 'index($a)' >/dev/null; then
-            echo "::error::'$APP' is not a component app: $(scripts/component-apps.sh all)"
-            exit 1
-          fi
-          package=$(python3 -c '
-          import sys, tomllib
-          with open(f"apps/{sys.argv[1]}/logic/Cargo.toml", "rb") as f:
-              print(tomllib.load(f)["package"]["metadata"]["calimero"]["package"])
-          ' "$APP")
-          case "$package" in
-            "" | *[!a-z0-9.-]*) echo "::error::unexpected package id '$package' for $APP"; exit 1 ;;
-          esac
-          echo "package=$package" >> "$GITHUB_OUTPUT"
-          echo "Package: $package"
-
-      - name: Resolve the next version from the registry
-        id: ver
-        env:
-          # Through the environment, never inlined: a template expression is
-          # substituted before the shell sees it.
-          INPUT_VERSION: ${{ inputs.version }}
-          PACKAGE: ${{ steps.pkg.outputs.package }}
-        run: |
-          set -euo pipefail
-          version=$(CALIMERO_REGISTRY_URL="$REGISTRY" scripts/registry-release.sh next-version "$PACKAGE" "$INPUT_VERSION")
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-
-
   build:
-    name: Build & sign (${{ inputs.target }})
-    needs: check
+    name: Build & sign
+    if: inputs.action == 'release'
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    # MERO_SIGN_KEY is readable only here, and (once an admin applies
-    # docs/RELEASE-SETTINGS.md) only from `main`. Until the admin creates the
-    # environment with its branch policy and moves the secrets into it, this job
-    # still reads them at repo/org level: a missing environment is created on
-    # first use WITHOUT protection. That is why the checklist matters. The
-    # publish job deliberately does not use this environment, so that no other
-    # job can read the signing key.
+    # MERO_SIGN_KEY is readable only here, and (docs/RELEASE-SETTINGS.md) only
+    # from `main`.
     environment: apps-signing
     outputs:
       bundle-hash: ${{ steps.verify.outputs.bundle-hash }}
-      wasm: ${{ steps.stage.outputs.wasm }}
       signer: ${{ steps.verify.outputs.signer }}
       min-runtime: ${{ steps.verify.outputs.min-runtime }}
       core-rev: ${{ steps.core.outputs.rev }}
       meroctl: ${{ steps.core.outputs.meroctl }}
       frontend: ${{ steps.frontend.outputs.dir }}
     env:
-      APP: ${{ inputs.app }}
-      TARGET: ${{ inputs.target }}
       LOGIC: apps/${{ inputs.app }}/logic
-      PACKAGE: ${{ needs.check.outputs.package }}
-      VERSION: ${{ needs.check.outputs.version }}
-      MPK: dist/${{ needs.check.outputs.package }}.mpk
-      # The builder and the app's component share one target dir, as in
-      # components.yml, so the core crates compile once.
+      MPK: dist/${{ inputs.package }}.mpk
       CARGO_TARGET_DIR: ${{ github.workspace }}/target-components
+      CLUSTER: ${{ vars.CALIMERO_CLUSTER || 'eu-shared-1' }}
+      MIN_RELEASE: ${{ vars.CALIMERO_MIN_RELEASE }}
     steps:
-      - name: Resolve the target
-        env:
-          PROD_CLUSTER: ${{ vars.CALIMERO_CLUSTER || 'eu-shared-1' }}
-          PROD_MIN_RELEASE: ${{ vars.CALIMERO_MIN_RELEASE }}
-          STAGING_CLUSTER: ${{ vars.CALIMERO_STAGING_CLUSTER }}
-          STAGING_MIN_RELEASE: ${{ vars.CALIMERO_STAGING_MIN_RELEASE }}
-        run: |
-          set -euo pipefail
-          case "$TARGET" in
-            production)
-              registry=https://apps.calimero.network
-              cluster=$PROD_CLUSTER
-              min_release=$PROD_MIN_RELEASE ;;
-            staging)
-              registry=https://apps.staging.cloud.calimero.network
-              cluster=$STAGING_CLUSTER
-              min_release=$STAGING_MIN_RELEASE ;;
-            *) echo "::error::unknown target '$TARGET' (staging or production)"; exit 1 ;;
-          esac
-          {
-            echo "REGISTRY=$registry"
-            echo "CLUSTER=$cluster"
-            echo "MIN_RELEASE=$min_release"
-          } >> "$GITHUB_ENV"
-
-      # No registry key here: build only signs. Each registry key is checked
-      # and used in the publish job, which never holds the signing key.
       - name: Check the signing key and frontend settings
         env:
           MERO_SIGN_KEY: ${{ secrets.MERO_SIGN_KEY }}
         run: |
           missing=0
           [ -n "$MERO_SIGN_KEY" ] || { echo "::error::MERO_SIGN_KEY is not set"; missing=1; }
-          # A served build without these throws ConfigError in the browser:
-          # the bundle would publish fine and sign nobody in.
-          [[ "$CLUSTER" =~ ^[a-z0-9][a-z0-9.-]*$ ]] || { echo "::error::cluster '$CLUSTER' is not a cluster name for target $TARGET (repository variable CALIMERO_CLUSTER or CALIMERO_STAGING_CLUSTER)"; missing=1; }
-          [[ "$MIN_RELEASE" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::min-release '$MIN_RELEASE' is not X.Y.Z for target $TARGET (repository variable CALIMERO_MIN_RELEASE or CALIMERO_STAGING_MIN_RELEASE)"; missing=1; }
+          [[ "$CLUSTER" =~ ^[a-z0-9][a-z0-9.-]*$ ]] || { echo "::error::cluster '$CLUSTER' is not a cluster name (repository variable CALIMERO_CLUSTER)"; missing=1; }
+          [[ "$MIN_RELEASE" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::min-release '$MIN_RELEASE' is not X.Y.Z (repository variable CALIMERO_MIN_RELEASE)"; missing=1; }
           exit $missing
 
       - uses: actions/checkout@v4
-      - name: Apply the target's pins
+
+      # main's committed pins are production's; this only verifies the tree is
+      # the committed state.
+      - name: Check the tree is main's committed pins
         run: |
           set -euo pipefail
-          python3 scripts/apply-pins.py "$TARGET"
-          # Compared after the build: see "Check the build left the pins alone".
+          python3 scripts/apply-pins.py production
           python3 scripts/pin-state.py > "$RUNNER_TEMP/pin-state"
+
+      # The plan and the build must agree on what is released.
+      - name: Check the package and the recorded version
+        run: |
+          set -euo pipefail
+          recorded=$(tr -d '[:space:]' < "$LOGIC/release-version")
+          [ "$recorded" = "$VERSION" ] || { echo "::error::$LOGIC/release-version is $recorded, the plan said $VERSION"; exit 1; }
+          package=$(python3 -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["package"]["metadata"]["calimero"]["package"])' "$LOGIC/Cargo.toml")
+          [ "$package" = "$PACKAGE" ] || { echo "::error::$LOGIC/Cargo.toml names $package, the plan said $PACKAGE"; exit 1; }
 
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-wasip2
-      # Keyed by target too: the two targets build against different lockfiles
-      # and core releases (hashFiles reads the tree after apply-pins).
       - uses: actions/cache@v4
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
             target-components
-          key: component-${{ inputs.app }}-${{ inputs.target }}-${{ runner.os }}-${{ hashFiles(format('apps/{0}/logic/Cargo.lock', inputs.app), 'scripts/install-meroctl.sh') }}
-          restore-keys: component-${{ inputs.app }}-${{ inputs.target }}-${{ runner.os }}-
+          key: component-${{ inputs.app }}-${{ runner.os }}-${{ hashFiles(format('apps/{0}/logic/Cargo.lock', inputs.app), 'scripts/install-meroctl.sh') }}
+          restore-keys: component-${{ inputs.app }}-${{ runner.os }}-
 
-      # core's released `meroctl` builds, packs, signs and inspects the bundle,
-      # at the release scripts/install-meroctl.sh pins for this target (cached
-      # by its hash). An app ahead of component-core-tag (component-core-ahead
-      # in the root Cargo.toml) builds and packs with its own release's meroctl.
       - name: Resolve the app's meroctl release
         run: echo "MEROCTL_TAG=$(scripts/core-tag.py --meroctl "$APP")" >> "$GITHUB_ENV"
       - uses: actions/cache@v4
@@ -294,25 +157,16 @@ jobs:
           scripts/install-meroctl.sh
           echo "$MEROCTL_ROOT/bin" >> "$GITHUB_PATH"
 
-      # Recorded so a signed release is never traceable only to a moving tag
-      # name: the core commit the app's SDK resolved to, and the meroctl release
-      # that built and packed it (its version, describe and commit). The two
-      # are different pins (component-core-tag and scripts/install-meroctl.sh),
-      # so they are logged side by side, not required to be equal.
       - name: Record the core revision
         id: core
         run: |
           set -euo pipefail
           app_rev=$(awk -F'#' '/^source = "git\+https:\/\/github.com\/calimero-network\/core/{print $2; exit}' "$LOGIC/Cargo.lock" | tr -d '"')
-          if [ -z "$app_rev" ]; then
-            echo "::error::could not determine which core revision $LOGIC/Cargo.lock resolved to"
-            exit 1
-          fi
+          [ -n "$app_rev" ] || { echo "::error::could not determine which core revision $LOGIC/Cargo.lock resolved to"; exit 1; }
           meroctl=$(meroctl --version | tr '\n' ' ' | sed 's/ *$//')
           [ -n "$meroctl" ] || { echo "::error::meroctl --version printed nothing"; exit 1; }
           echo "rev=$app_rev" >> "$GITHUB_OUTPUT"
           echo "meroctl=$meroctl" >> "$GITHUB_OUTPUT"
-          echo "::notice::signing a $TARGET bundle built against core $app_rev with $meroctl"
 
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
@@ -326,7 +180,6 @@ jobs:
           VITE_CALIMERO_TARGET: cloud
           VITE_CALIMERO_CLUSTER: ${{ env.CLUSTER }}
           VITE_CALIMERO_MIN_RELEASE: ${{ env.MIN_RELEASE }}
-          VITE_SYLENCE_CLOUD_AI: ${{ inputs.target == 'staging' && '1' || '' }}
         run: |
           set -euo pipefail
           dir=$(python3 scripts/frontend-dir.py "$APP")
@@ -339,16 +192,11 @@ jobs:
           rm -rf "$dir"
           pnpm --filter "./apps/$APP/app" build
           [ -f "$dir/index.html" ] || { echo "::error::the build wrote no $dir/index.html"; exit 1; }
-          # The cluster name is a literal in the bundle when the env reached
-          # Vite; without it the page would throw ConfigError at start.
           grep -rqF -- "$VITE_CALIMERO_CLUSTER" "$dir" ||
             { echo "::error::$dir does not mention cluster $VITE_CALIMERO_CLUSTER — the VITE_CALIMERO_* env did not reach the build"; exit 1; }
           echo "dir=$dir" >> "$GITHUB_OUTPUT"
 
-      # Built first and passed as `--wasm`, so the build uses CARGO_TARGET_DIR
-      # (the cache above), which `meroctl app pack DIR` does not. Its own step,
-      # before the key exists: cargo build scripts and proc-macros of every
-      # dependency run here, and must never find the signing key on disk.
+      # Before the key exists: build scripts and proc-macros run here.
       - name: Build the component
         id: wasm
         run: |
@@ -357,9 +205,6 @@ jobs:
           [ -f "$wasm" ] || { echo "::error::component-build.sh printed no wasm path ($wasm)"; exit 1; }
           echo "path=$wasm" >> "$GITHUB_OUTPUT"
 
-      # The key exists on disk only from here to "Remove signing key": the
-      # frontend and the wasm are already built, so only `meroctl app pack`
-      # runs while it is there.
       - name: Write signing key
         env:
           MERO_SIGN_KEY: ${{ secrets.MERO_SIGN_KEY }}
@@ -367,9 +212,6 @@ jobs:
           umask 077
           printf '%s' "$MERO_SIGN_KEY" > "$RUNNER_TEMP/mero-sign-key.json"
 
-      # `--app-version`: the check job already resolved it against the registry.
-      # `--out` pins the file name, so the publish can never pick up another
-      # .mpk. The frontend is `frontend-dir` from the metadata, built above.
       - name: Sign the bundle
         env:
           WASM: ${{ steps.wasm.outputs.path }}
@@ -385,9 +227,6 @@ jobs:
         if: always()
         run: rm -f "$RUNNER_TEMP/mero-sign-key.json"
 
-      # From the signed manifest itself, after its signature verifies: what is
-      # checked is exactly what is uploaded. `meroctl app inspect` verifies the
-      # signature and prints `{bundleHash, manifest}`; the manifest is `.manifest`.
       - name: Verify the bundle and its signer
         id: verify
         run: |
@@ -397,107 +236,156 @@ jobs:
             "$RUNNER_TEMP/inspect.json" >/dev/null ||
             { echo "::error::$MPK is not $PACKAGE $VERSION"; exit 1; }
           signer=$(jq -er '.manifest.signerId' "$RUNNER_TEMP/inspect.json")
-          CALIMERO_REGISTRY_URL="$REGISTRY" scripts/registry-release.sh check-signer "$PACKAGE" "$signer"
-          min_runtime=$(jq -er '.manifest.minRuntimeVersion' "$RUNNER_TEMP/inspect.json")
-          bundle_hash=$(jq -er '.bundleHash' "$RUNNER_TEMP/inspect.json")
+          # Production's lineage decides: the node derives the ApplicationId
+          # from (package, signer).
+          CALIMERO_REGISTRY_URL="$PRODUCTION" scripts/registry-release.sh check-signer "$PACKAGE" "$signer"
           {
             echo "signer=$signer"
-            echo "min-runtime=$min_runtime"
-            echo "bundle-hash=$bundle_hash"
+            echo "min-runtime=$(jq -er '.manifest.minRuntimeVersion' "$RUNNER_TEMP/inspect.json")"
+            echo "bundle-hash=$(jq -er '.bundleHash' "$RUNNER_TEMP/inspect.json")"
           } >> "$GITHUB_OUTPUT"
 
-      # A build step that rewrote a lockfile or a pin (cargo resolving, pnpm
-      # installing) would sign a bundle built from neither target's pin set.
-      # Production also re-checks against the commit (apply-pins.py).
       - name: Check the build left the pins alone
         run: |
           set -euo pipefail
           if ! python3 scripts/pin-state.py | diff "$RUNNER_TEMP/pin-state" -; then
-            echo "::error::the build changed the $TARGET pin set (lines above: < after apply-pins, > after the build)"
+            echo "::error::the build changed the pin set (lines above: < before, > after the build)"
             exit 1
           fi
-          if [ "$TARGET" = production ]; then
-            python3 scripts/apply-pins.py production
-          fi
+          python3 scripts/apply-pins.py production
 
-      # What e2e tests and publish uploads: these files, checked against the
-      # bundle-hash output above. The wasm keeps its build name.
-      - name: Stage the bundle
-        id: stage
-        env:
-          WASM: ${{ steps.wasm.outputs.path }}
-        run: |
-          set -euo pipefail
-          rm -rf release-bundle && mkdir release-bundle
-          cp "$MPK" "$WASM" "$RUNNER_TEMP/inspect.json" release-bundle/
-          echo "wasm=$(basename "$WASM")" >> "$GITHUB_OUTPUT"
-          ls -l release-bundle
       - uses: actions/upload-artifact@v4
         with:
-          name: bundle-${{ inputs.app }}-${{ inputs.target }}
-          path: release-bundle/
+          name: bundle-${{ inputs.app }}
+          path: ${{ env.MPK }}
+          if-no-files-found: error
+          retention-days: 7
+
+  stage:
+    name: Publish to staging
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: apps-publish
+    env:
+      BUNDLE_HASH: ${{ needs.build.outputs.bundle-hash }}
+      MPK: release-bundle/${{ inputs.package }}.mpk
+    steps:
+      - name: Check the staging registry key
+        env:
+          STAGING_REGISTRY_API_KEY: ${{ secrets.STAGING_REGISTRY_API_KEY }}
+        run: '[ -n "$STAGING_REGISTRY_API_KEY" ] || { echo "::error::STAGING_REGISTRY_API_KEY is not set"; exit 1; }'
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: bundle-${{ inputs.app }}
+          path: release-bundle
+      - uses: ./.github/actions/install-meroctl-for-app
+        with:
+          app: ${{ inputs.app }}
+      - name: Check the bundle is the one build signed
+        run: scripts/check-bundle.sh "$MPK" "$BUNDLE_HASH" > /dev/null
+      - name: Refuse a re-run that main has moved past
+        env:
+          ATTEMPT: ${{ github.run_attempt }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          tip=""
+          [ "$ATTEMPT" -gt 1 ] && { tip=$(git ls-remote origin refs/heads/main | cut -f1) || tip=""; }
+          scripts/release-stale-gate.sh "$ATTEMPT" "$SHA" "$tip"
+      - name: Publish to the staging App Registry
+        env:
+          CALIMERO_API_KEY: ${{ secrets.STAGING_REGISTRY_API_KEY }}
+        run: CALIMERO_REGISTRY_URL="$STAGING" bash scripts/publish-bundle.sh "$MPK"
+
+  # What staging serves is what is tested and promoted: downloaded back, never
+  # taken from build's artifact.
+  staged:
+    name: Fetch the staged file
+    needs: [build, stage]
+    if: >-
+      !cancelled() &&
+      (inputs.action == 'promote' || (needs.build.result == 'success' && needs.stage.result == 'success'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      bundle-hash: ${{ steps.check.outputs.bundle-hash }}
+      wasm: ${{ steps.check.outputs.wasm }}
+    env:
+      BUILD_HASH: ${{ needs.build.outputs.bundle-hash }}
+      MPK: staged/${{ inputs.package }}.mpk
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/install-meroctl-for-app
+        with:
+          app: ${{ inputs.app }}
+      - name: Download the version from the staging registry
+        run: |
+          set -euo pipefail
+          mkdir -p staged
+          curl -fsS --retry 5 --retry-delay 3 --retry-all-errors --max-time 300 -o "$MPK" \
+            "$STAGING/artifacts/$PACKAGE/$VERSION/$PACKAGE-$VERSION.mpk"
+      - name: Check it is the planned version, unyanked, of production's lineage
+        id: check
+        run: |
+          set -euo pipefail
+          meroctl app inspect "$MPK" > staged/inspect.json ||
+            { echo "::error::the staged $PACKAGE $VERSION does not verify"; exit 1; }
+          jq -e --arg p "$PACKAGE" --arg v "$VERSION" '.manifest.package == $p and .manifest.appVersion == $v' staged/inspect.json >/dev/null ||
+            { echo "::error::the staged file is not $PACKAGE $VERSION"; exit 1; }
+          CALIMERO_REGISTRY_URL="$PRODUCTION" scripts/registry-release.sh check-signer "$PACKAGE" "$(jq -er '.manifest.signerId' staged/inspect.json)"
+          yanked=$(curl -fsS --retry 3 --max-time 30 "$STAGING/api/bundles/$PACKAGE/$VERSION" | jq -r '.yanked // false')
+          [ "$yanked" = false ] || { echo "::error::$PACKAGE $VERSION is yanked on staging: never promote it; the release PR takes the next number"; exit 1; }
+          hash=$(jq -er '.bundleHash' staged/inspect.json)
+          if [ "$ACTION" = release ] && [ "$hash" != "$BUILD_HASH" ]; then
+            echo "::error::staging serves $PACKAGE $VERSION with bundleHash $hash, but this run signed $BUILD_HASH"
+            exit 1
+          fi
+          wasm=$(jq -er '.manifest.wasm.path' staged/inspect.json)
+          tar -xzf "$MPK" -C staged "$wasm"
+          echo "bundle-hash=$hash" >> "$GITHUB_OUTPUT"
+          echo "wasm=$wasm" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: staged-${{ inputs.app }}
+          path: staged/
           if-no-files-found: error
           retention-days: 7
 
   e2e:
-    name: E2E on merod local (${{ inputs.target }})
-    needs: [check, build]
+    name: E2E on the staged file
+    needs: staged
+    if: ${{ !cancelled() && needs.staged.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # No secrets in this job: it runs the app's code on a throwaway cluster.
     env:
-      APP: ${{ inputs.app }}
-      TARGET: ${{ inputs.target }}
-      PACKAGE: ${{ needs.check.outputs.package }}
-      BUNDLE_HASH: ${{ needs.build.outputs.bundle-hash }}
-      WASM: release-bundle/${{ needs.build.outputs.wasm }}
-      MPK: release-bundle/${{ needs.check.outputs.package }}.mpk
+      BUNDLE_HASH: ${{ needs.staged.outputs.bundle-hash }}
+      MPK: staged/${{ inputs.package }}.mpk
+      WASM: staged/${{ needs.staged.outputs.wasm }}
     steps:
       - uses: actions/checkout@v4
-      - name: Apply the target's pins
-        run: python3 scripts/apply-pins.py "$TARGET"
-
-      # The core release this app runs on for this target: component-core-tag
-      # (swapped by apply-pins), or its own under component-core-ahead.
-      - name: Resolve the app's core release
-        run: |
-          echo "TAG=$(scripts/core-tag.py "$APP")" >> "$GITHUB_ENV"
-          echo "MEROCTL_TAG=$(scripts/core-tag.py --meroctl "$APP")" >> "$GITHUB_ENV"
-
+      - name: Resolve the app's core release (production's)
+        run: echo "TAG=$(scripts/core-tag.py "$APP")" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@v4
         with:
-          name: bundle-${{ inputs.app }}-${{ inputs.target }}
-          path: release-bundle
-
-      # meroctl only to inspect the bundle (signature, every hash, bundleHash).
-      - uses: actions/cache@v4
+          name: staged-${{ inputs.app }}
+          path: staged
+      - uses: ./.github/actions/install-meroctl-for-app
         with:
-          path: ${{ runner.temp }}/meroctl
-          key: meroctl-${{ runner.os }}-${{ hashFiles('scripts/install-meroctl.sh') }}-${{ env.MEROCTL_TAG }}
-      - name: Install meroctl
-        env:
-          MEROCTL_ROOT: ${{ runner.temp }}/meroctl
-        run: |
-          scripts/install-meroctl.sh
-          echo "$MEROCTL_ROOT/bin" >> "$GITHUB_PATH"
-
-      - name: Check the bundle is build's and the wasm is the one it packs
+          app: ${{ inputs.app }}
+      - name: Check the wasm is the one the staged file packs
         run: scripts/check-bundle.sh "$MPK" "$BUNDLE_HASH" "$WASM" > /dev/null
-
       - name: Find the app's scenarios
         id: scenarios
         run: |
           if [ -d "apps/$APP/logic/scenarios" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::notice::$APP has no scenarios/ — no e2e for its $TARGET bundle"
-            echo "- \`$APP\` ($TARGET): **no e2e**, apps/$APP/logic/scenarios/ does not exist" >> "$GITHUB_STEP_SUMMARY"
+            echo "::notice::$APP has no scenarios/ — no e2e for $VERSION"
+            echo "- \`$APP\` $VERSION: **no e2e**, apps/$APP/logic/scenarios/ does not exist" >> "$GITHUB_STEP_SUMMARY"
             echo "run=false" >> "$GITHUB_OUTPUT"
           fi
-
-      # core's release binary for the target's tag, checked against the
-      # release's SHA256SUMS. A release whose binaries are not uploaded yet
-      # fails here rather than testing against something else.
       - name: Install merod ${{ env.TAG }}
         if: steps.scenarios.outputs.run == 'true'
         run: |
@@ -511,7 +399,6 @@ jobs:
           tar -xzf "$asset" merod
           ./merod --version
           echo "MEROD_BIN=$RUNNER_TEMP/merod/merod" >> "$GITHUB_ENV"
-
       - if: steps.scenarios.outputs.run == 'true'
         uses: pnpm/action-setup@v4
       - if: steps.scenarios.outputs.run == 'true'
@@ -521,178 +408,67 @@ jobs:
           cache: pnpm
       - if: steps.scenarios.outputs.run == 'true'
         run: pnpm install --frozen-lockfile
-
-      # The same invocation as components.yml, on the wasm inside this bundle.
       - name: Run the scenarios on merod local
         if: steps.scenarios.outputs.run == 'true'
         run: |
           pnpm merod-local e2e "$APP" --wasm "$WASM"
-          echo "- \`$APP\` ($TARGET): e2e passed on bundle \`$BUNDLE_HASH\`, merod $TAG" >> "$GITHUB_STEP_SUMMARY"
-
+          echo "- \`$APP\` $VERSION: e2e passed on the staged bundle \`$BUNDLE_HASH\`, merod $TAG" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload the cluster log
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: merod-local-${{ inputs.app }}-${{ inputs.target }}-${{ github.sha }}-${{ github.run_attempt }}
+          name: merod-local-${{ inputs.app }}-${{ github.sha }}-${{ github.run_attempt }}
           path: .merod-local/merod.log
           if-no-files-found: ignore
           retention-days: 7
 
-  publish:
-    name: Publish (${{ inputs.target }})
-    needs: [check, build, e2e]
+  promote:
+    name: Promote to production
+    needs: [staged, e2e]
+    if: ${{ !cancelled() && needs.staged.result == 'success' && needs.e2e.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    # The registry keys are readable only here, and (once an admin applies
-    # docs/RELEASE-SETTINGS.md) only from `main`. Until the admin creates the
-    # environment with its branch policy and moves the secrets into it, this job
-    # still reads them at repo/org level: a missing environment is created on
-    # first use WITHOUT protection. This is a separate environment from
-    # `apps-signing` so that this job can never read MERO_SIGN_KEY.
     environment: apps-publish
     env:
-      APP: ${{ inputs.app }}
-      TARGET: ${{ inputs.target }}
-      PACKAGE: ${{ needs.check.outputs.package }}
-      VERSION: ${{ needs.check.outputs.version }}
-      BUNDLE_HASH: ${{ needs.build.outputs.bundle-hash }}
-      MPK: release-bundle/${{ needs.check.outputs.package }}.mpk
+      BUNDLE_HASH: ${{ needs.staged.outputs.bundle-hash }}
+      MPK: staged/${{ inputs.package }}.mpk
     steps:
-      - name: Resolve the target
-        env:
-          PROD_CLUSTER: ${{ vars.CALIMERO_CLUSTER || 'eu-shared-1' }}
-          PROD_MIN_RELEASE: ${{ vars.CALIMERO_MIN_RELEASE }}
-          STAGING_CLUSTER: ${{ vars.CALIMERO_STAGING_CLUSTER }}
-          STAGING_MIN_RELEASE: ${{ vars.CALIMERO_STAGING_MIN_RELEASE }}
-        run: |
-          set -euo pipefail
-          case "$TARGET" in
-            production)
-              registry=https://apps.calimero.network
-              cluster=$PROD_CLUSTER
-              min_release=$PROD_MIN_RELEASE ;;
-            staging)
-              registry=https://apps.staging.cloud.calimero.network
-              cluster=$STAGING_CLUSTER
-              min_release=$STAGING_MIN_RELEASE ;;
-            *) echo "::error::unknown target '$TARGET' (staging or production)"; exit 1 ;;
-          esac
-          {
-            echo "REGISTRY=$registry"
-            echo "CLUSTER=$cluster"
-            echo "MIN_RELEASE=$min_release"
-          } >> "$GITHUB_ENV"
-
-      # Each run references only its own target's registry key, in no other
-      # step's env: a staging run never holds the production key.
       - name: Check the production registry key
-        if: inputs.target == 'production'
         env:
           CALIMERO_REGISTRY_API_KEY: ${{ secrets.CALIMERO_REGISTRY_API_KEY }}
         run: '[ -n "$CALIMERO_REGISTRY_API_KEY" ] || { echo "::error::CALIMERO_REGISTRY_API_KEY is not set"; exit 1; }'
-
-      - name: Check the staging registry key
-        if: inputs.target == 'staging'
-        env:
-          STAGING_REGISTRY_API_KEY: ${{ secrets.STAGING_REGISTRY_API_KEY }}
-        run: '[ -n "$STAGING_REGISTRY_API_KEY" ] || { echo "::error::STAGING_REGISTRY_API_KEY is not set"; exit 1; }'
-
       - uses: actions/checkout@v4
-      - name: Apply the target's pins
-        run: python3 scripts/apply-pins.py "$TARGET"
-
       - uses: actions/download-artifact@v4
         with:
-          name: bundle-${{ inputs.app }}-${{ inputs.target }}
-          path: release-bundle
-
-      # meroctl only to inspect the bundle before it is uploaded.
-      - name: Resolve the app's meroctl release
-        run: echo "MEROCTL_TAG=$(scripts/core-tag.py --meroctl "$APP")" >> "$GITHUB_ENV"
-      - uses: actions/cache@v4
+          name: staged-${{ inputs.app }}
+          path: staged
+      - uses: ./.github/actions/install-meroctl-for-app
         with:
-          path: ${{ runner.temp }}/meroctl
-          key: meroctl-${{ runner.os }}-${{ hashFiles('scripts/install-meroctl.sh') }}-${{ env.MEROCTL_TAG }}
-      - name: Install meroctl
-        env:
-          MEROCTL_ROOT: ${{ runner.temp }}/meroctl
-        run: |
-          scripts/install-meroctl.sh
-          echo "$MEROCTL_ROOT/bin" >> "$GITHUB_PATH"
-
-      - name: Check the bundle is the one build signed and e2e ran
-        run: scripts/check-bundle.sh "$MPK" "$BUNDLE_HASH" > "$RUNNER_TEMP/inspect.json"
-
-      # Every Release dispatch rebuilds every app, and a shared change (the
-      # lockfile, packages/connect) reaches all of them. Publishing a bundle whose
-      # contents equal the registry's latest only adds a version: about 14 KB of
-      # metadata in the registry's Redis each (the icon is inlined), which filled
-      # its 30 MB at ~1,600 versions. So the publish is skipped when the WHOLE
-      # signed manifest, minus what differs per publish, equals the latest's
-      # (scripts/registry-unchanged.py says which fields and why). An explicit
-      # `version` input is an operator forcing a release and is never skipped.
-      - name: Skip when the registry's latest is identical
-        id: unchanged
-        env:
-          INPUT_VERSION: ${{ inputs.version }}
-        run: |
-          set -euo pipefail
-          CALIMERO_REGISTRY_URL="$REGISTRY" python3 scripts/registry-unchanged.py \
-            "$RUNNER_TEMP/inspect.json" "$PACKAGE" "$INPUT_VERSION" >> "$GITHUB_OUTPUT"
-
-      # A re-run of an older Release run must not publish older code over a
-      # newer merge's (scripts/release-stale-gate.sh says why first attempts
-      # are safe). Read main's tip only now, right before the upload.
+          app: ${{ inputs.app }}
+      - name: Check the file is the one staging served and e2e ran
+        run: scripts/check-bundle.sh "$MPK" "$BUNDLE_HASH" > /dev/null
       - name: Refuse a re-run that main has moved past
-        if: steps.unchanged.outputs.same != 'true'
         env:
           ATTEMPT: ${{ github.run_attempt }}
           SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
           tip=""
-          if [ "$ATTEMPT" -gt 1 ]; then
-            tip=$(git ls-remote origin refs/heads/main | cut -f1) || tip=""
-          fi
+          [ "$ATTEMPT" -gt 1 ] && { tip=$(git ls-remote origin refs/heads/main | cut -f1) || tip=""; }
           scripts/release-stale-gate.sh "$ATTEMPT" "$SHA" "$tip"
-
-      - name: Publish to the production App Registry
-        if: steps.unchanged.outputs.same != 'true' && inputs.target == 'production'
+      - name: Publish the same file to the production App Registry
         env:
           CALIMERO_API_KEY: ${{ secrets.CALIMERO_REGISTRY_API_KEY }}
-        run: CALIMERO_REGISTRY_URL="$REGISTRY" bash scripts/publish-bundle.sh "$MPK"
-
-      - name: Publish to the staging App Registry
-        if: steps.unchanged.outputs.same != 'true' && inputs.target == 'staging'
-        env:
-          CALIMERO_API_KEY: ${{ secrets.STAGING_REGISTRY_API_KEY }}
-        run: CALIMERO_REGISTRY_URL="$REGISTRY" bash scripts/publish-bundle.sh "$MPK"
-
+        run: CALIMERO_REGISTRY_URL="$PRODUCTION" bash scripts/publish-bundle.sh "$MPK"
       - name: Summary
-        if: steps.unchanged.outputs.same != 'true'
-        env:
-          CORE_REV: ${{ needs.build.outputs.core-rev }}
-          MEROCTL: ${{ needs.build.outputs.meroctl }}
-          SIGNER: ${{ needs.build.outputs.signer }}
-          MIN_RUNTIME: ${{ needs.build.outputs.min-runtime }}
-          FRONTEND: ${{ needs.build.outputs.frontend }}
         run: |
           {
-            echo "### $APP published :rocket:"
+            echo "### $APP $VERSION promoted"
             echo ""
-            echo "- **Target:** \`$TARGET\` ($REGISTRY)"
             echo "- **Package:** \`$PACKAGE\`"
-            echo "- **Version:** \`$VERSION\` (component, min runtime \`$MIN_RUNTIME\`)"
-            echo "- **Bundle hash:** \`$BUNDLE_HASH\` (the bundle e2e ran)"
-            echo "- **Signer:** \`$SIGNER\`"
-            echo "- **Core revision:** \`$CORE_REV\`"
-            echo "- **Built and packed by:** \`$MEROCTL\`"
-            if [ -n "$FRONTEND" ]; then
-              echo "- **Frontend:** served by the cluster, built for cloud cluster \`$CLUSTER\`, mero-tee release >= \`$MIN_RELEASE\`"
-            else
-              echo "- **Frontend:** none"
-            fi
-            echo "- **App:** $REGISTRY/apps/$PACKAGE"
-            echo "- **Bundle:** $REGISTRY/api/bundles/$PACKAGE/$VERSION"
+            echo "- **Action:** \`$ACTION\`"
+            echo "- **Bundle hash:** \`$BUNDLE_HASH\` (signed once; the file staging served and e2e ran)"
+            echo "- **Staging:** $STAGING/api/bundles/$PACKAGE/$VERSION"
+            echo "- **Production:** $PRODUCTION/api/bundles/$PACKAGE/$VERSION"
           } >> "$GITHUB_STEP_SUMMARY"
-          echo "::notice title=Published::$PACKAGE $VERSION ($TARGET) — $REGISTRY/apps/$PACKAGE"
+          echo "::notice title=Promoted::$PACKAGE $VERSION — $PRODUCTION/apps/$PACKAGE"
