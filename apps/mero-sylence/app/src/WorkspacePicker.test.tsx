@@ -3,7 +3,7 @@
  * (`#/w/<appId>/delete`): through the node's consent page with its
  * organization, or not from here at all, never a call the node refuses.
  */
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkspaceDeletion } from "./lib/manage";
 import { UnavailableError } from "@calimero-network/mero-js";
@@ -142,8 +142,35 @@ describe("creating a workspace fails", () => {
     // The list reloads after the failure; the error is still there.
     await new Promise((r) => setTimeout(r, 300));
     expect(screen.getByTestId("error-toast")).toBeTruthy();
+    expect(screen.queryByText(/Creating ‘/)).toBeNull();
+    expect((screen.getByTestId("start-workspace") as HTMLButtonElement).disabled).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
     expect(screen.queryByTestId("error-toast")).toBeNull();
+  });
+});
+
+describe("creating a workspace", () => {
+  it("blocks the picker with its steps until the workspace opens", async () => {
+    let installing: (() => void) | undefined;
+    let finish: (v: { appId: string; org: string }) => void = () => {};
+    vi.mocked(createWorkspaceInNewOrg).mockImplementationOnce((_c, _s, _n, _o, _p, onInstall) => {
+      installing = onInstall;
+      return new Promise((r) => (finish = r));
+    });
+    const onOpen = vi.fn();
+    render(<WorkspacePicker onOpen={onOpen} />);
+    await screen.findByText("Standup");
+    fireEvent.click(screen.getByTestId("start-workspace"));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm create" }));
+    const overlay = await screen.findByTestId("creating-workspace");
+    expect(within(overlay).getByRole("heading").textContent).toBe("Creating ‘Design’…");
+    expect(within(overlay).getByText("Setting up the organization").getAttribute("aria-current")).toBe("step");
+    expect((screen.getByTestId("start-workspace") as HTMLButtonElement).disabled).toBe(true);
+    act(() => installing?.());
+    expect(within(overlay).getByText(/^Installing/).getAttribute("aria-current")).toBe("step");
+    await act(async () => finish({ appId: "a9", org: "o9" }));
+    await waitFor(() => expect(onOpen).toHaveBeenCalledWith({ appId: "a9", org: "o9", name: "Design" }));
+    expect(screen.queryByText(/Creating ‘/)).toBeNull();
   });
 });
 
