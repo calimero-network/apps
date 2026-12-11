@@ -844,6 +844,24 @@ describe("service worker: when recording goes wrong", () => {
     expect(h.offscreenOpen).toBe(false);
   });
 
+  it("starts no speaker reader and posts no notice when the offscreen page can't record the tab", async () => {
+    h.local.set("sylence:settings", { ...DEFAULT_SETTINGS, developer: true, announceRecording: true });
+    h.offscreen = async (c) => {
+      if (c.type === "caps") return { webgpu: false, deviceMemoryGb: 8, cores: 8, cached: ["light"] };
+      if (c.type !== "capture") return true;
+      // As the page does: it reports the error, then answers false.
+      h.listener!({ type: "captureError", message: "Could not record the tab: Error starting tab capture", source: "offscreen" }, {}, () => undefined);
+      return false;
+    };
+    await request({ type: "start", tabId: 7 });
+    await settle(40);
+    expect(h.injected).toEqual([]);
+    expect(h.notices).toEqual([]);
+    expect(node.deleted).toEqual(["m1"]);
+    expect(status()).toMatchObject({ phase: "error", error: "Could not record the tab: Error starting tab capture", meeting: null });
+    expect(h.offscreenOpen).toBe(false);
+  });
+
   it("deletes the empty meeting when the offscreen page is gone before capture", async () => {
     h.offscreen = async (c) => {
       if (c.type === "caps") return { webgpu: false, deviceMemoryGb: 8, cores: 8, cached: ["light"] };
@@ -1123,7 +1141,13 @@ describe("service worker: when recording goes wrong", () => {
     await request({ type: "stop" });
     await event({ type: "drained", durationMs: 20_000 });
     expect(h.toOffscreen.map((c) => c.type)).not.toContain("notes");
-    expect(status().notesBy).toMatchObject({ kind: "phrases", why: expect.stringMatching(/download the Smart notes model in Settings, or choose Cloud AI/) });
+    // Cloud AI is offered only once it can be chosen; while it is coming soon the download is the one way.
+    expect(status().notesBy).toEqual({
+      kind: "phrases",
+      why: CLOUD_AI_READY
+        ? "No summary yet: download the Smart notes model in Settings, or choose Cloud AI there (nothing to download)."
+        : "No summary yet: download the Smart notes model in Settings.",
+    });
   });
 
   describe.skipIf(!CLOUD_AI_READY)("notes written by Cloud AI", () => {
@@ -1329,6 +1353,32 @@ describe("service worker: the transcript redone after the call", () => {
     expect(st.phase).toBe("saved");
     expect(st.improved).toEqual({ done: true });
     expect(st.improve).toBeNull();
+  });
+
+  it("still runs when Chrome restarted the service worker during the call", async () => {
+    redo((c) =>
+      c.type === "improve"
+        ? ({ type: "improved", startedAt: 0, lines: [{ speaker: "others", startMs: 0, endMs: 2_000, text: "Hello there, everyone." }] } as Event)
+        : null,
+    );
+    await request({ type: "start", tabId: 7 });
+    await event({ type: "model", tier: "best", state: "ready" });
+    await event(segment("others", 0, "Hello there everyone."));
+    // A new worker over the same storage, the offscreen page still recording.
+    const { local, session, offscreen } = h;
+    vi.resetModules();
+    h = installChrome();
+    for (const [k, v] of local) h.local.set(k, v);
+    for (const [k, v] of session) h.session.set(k, v);
+    h.offscreen = offscreen;
+    h.offscreenOpen = true;
+    await import("./index");
+    await settle();
+    await request({ type: "stop" });
+    await event({ type: "drained", durationMs: 9_000 });
+    await settle(80);
+    expect(h.toOffscreen.some((c) => c.type === "improve")).toBe(true);
+    expect(status().improved).toEqual({ done: true });
   });
 
   it("keeps the live transcript when the second pass fails", async () => {

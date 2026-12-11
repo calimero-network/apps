@@ -204,6 +204,8 @@ export const KEYS = {
   /** The call's pieces on their way to Cloud AI (lib/cloudLive.ts); each piece's audio is under `cloudPiece` + its index. */
   cloud: "sylence:cloud",
   cloudPiece: "sylence:cloud-piece:",
+  /** What the laptop can do, as the offscreen page last measured it: a restarted worker still knows. */
+  caps: "sylence:caps",
 } as const;
 
 /** Popup / side panel → service worker. */

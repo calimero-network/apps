@@ -217,7 +217,7 @@ function fallbackTier(caps: Capabilities | null): TierId {
 async function switchToLaptopSpeech(): Promise<void> {
   const s = await status();
   if ((s.phase !== "recording" && s.phase !== "loading-model") || s.engine !== "cloud") return;
-  const tier = fallbackTier(lastCaps);
+  const tier = fallbackTier(await knownCaps());
   // The laptop's lines are numbered after every piece Cloud AI may still store.
   const c = await currentCloud();
   const q = await currentQueue();
@@ -637,7 +637,7 @@ async function start(tabId: number): Promise<void> {
   try {
     await ensureOffscreen();
     const caps = await toOffscreen<Capabilities>({ target: "offscreen", type: "caps" });
-    lastCaps = caps;
+    await rememberCaps(caps);
     // Cloud AI transcribes live: no speech model is needed, loaded or downloaded.
     const withCloud = transcribesWithCloud(s);
     const tier = withCloud ? null : resolveTier(s.tier, caps, s.language);
@@ -687,7 +687,13 @@ async function start(tabId: number): Promise<void> {
       throw e;
     }
     await log("tab stream id taken, capturing");
-    await toOffscreen({ target: "offscreen", type: "capture", streamId, meetingId: id, mic: s.mic, tier, language: s.language, engine: withCloud ? "cloud" : "local" });
+    const captured = await toOffscreen<boolean>({ target: "offscreen", type: "capture", streamId, meetingId: id, mic: s.mic, tier, language: s.language, engine: withCloud ? "cloud" : "local" });
+    // The page could not record the tab: its `captureError` undoes the start (`abandon`).
+    // No speaker reader in the call tab then, and no recording notice in the call's chat.
+    if (captured === false) {
+      await log("start: the offscreen page could not record the tab");
+      return;
+    }
     const me = s.speakerNames ? await recorderName(workspace) : null;
     if (s.speakerNames && platform !== "other") await startSpeakerReader(tabId, me);
     else await saveSpeakers({ ...NO_SPEAKERS, me });
@@ -765,6 +771,15 @@ async function keepRecording(): Promise<void> {
 let stopping: Promise<void> | null = null;
 /** What the laptop can do, as the offscreen page measured it at the last start. */
 let lastCaps: Capabilities | null = null;
+async function rememberCaps(caps: Capabilities): Promise<void> {
+  lastCaps = caps;
+  await write("session", KEYS.caps, caps);
+}
+/** The last measure, kept in the session too: Chrome may stop the worker during a long call. */
+async function knownCaps(): Promise<Capabilities | null> {
+  lastCaps ??= await read<Capabilities>("session", KEYS.caps);
+  return lastCaps;
+}
 /** The notes the offscreen page is writing (`notes` / `notesError` settle it). */
 let notesWait: { resolve: (n: Notes) => void; reject: (e: Error) => void } | null = null;
 /** The transcript the offscreen page is redoing (`improved` / `improveError` settle it). */
@@ -1197,6 +1212,7 @@ function finish(durationMs: number): Promise<void> {
     let wroteSummary = false;
     let notesBy: RecorderStatus["notesBy"] = null;
     let improved: RecorderStatus["improved"] = null;
+    const lastCaps = await knownCaps();
     if (a && meeting) {
       link = meetingLink((await currentPage()) ?? a.page, meeting.appId, meeting.id);
       const s = await settings();
@@ -1253,7 +1269,9 @@ function finish(durationMs: number): Promise<void> {
           : lastCaps && !lastCaps.webgpu
             ? "This browser doesn't offer WebGPU, which Smart notes need."
             : wanted && !onLaptop
-              ? "No summary yet: download the Smart notes model in Settings, or choose Cloud AI there (nothing to download)."
+              ? CLOUD_AI_READY
+                ? "No summary yet: download the Smart notes model in Settings, or choose Cloud AI there (nothing to download)."
+                : "No summary yet: download the Smart notes model in Settings."
               : "Smart notes didn't run.";
         notesBy = s.autoActions ? { kind: "phrases", why } : null;
         if (model) {
@@ -1454,7 +1472,7 @@ async function handle(req: Request): Promise<unknown> {
       await ensureOffscreen();
       // A model this device must not run is never downloaded, whoever asks.
       const caps = await toOffscreen<Capabilities>({ target: "offscreen", type: "caps" });
-      lastCaps = caps;
+      await rememberCaps(caps);
       const blocked = tierBlock(req.tier, caps);
       if (blocked) throw new Error(`${TIERS[req.tier].name} isn't available on this device. ${blocked}`);
       return toOffscreen({ target: "offscreen", type: "preload", tier: req.tier });
