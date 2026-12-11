@@ -15,14 +15,30 @@
       "How do you keep a shared design system consistent when four teams contribute to it?"
     ],
     "criteria": [
-      { "name": "Frontend craft", "weight": 3 },
-      { "name": "Performance", "weight": 2 },
-      { "name": "Collaboration", "weight": 5 },
-      { "name": "Accessibility", "weight": 2 }
+      {
+        "name": "Frontend craft",
+        "weight": 3
+      },
+      {
+        "name": "Performance",
+        "weight": 2
+      },
+      {
+        "name": "Collaboration",
+        "weight": 5
+      },
+      {
+        "name": "Accessibility",
+        "weight": 2
+      }
     ]
   },
   "expect": {
-    "order": ["c1", "c2", "c3"],
+    "order": [
+      "c1",
+      "c2",
+      "c3"
+    ],
     "best": "c1",
     "notes": "All three give nearly the same technical answers (ARIA combobox pattern with aria-activedescendant, React Profiler and useDeferredValue, TanStack Query for server state, tokens plus visual regression tests); Ivan is even slightly sharper technically. Maya wins on attitude and Collaboration: she states things plainly, credits the designer, and describes the disagreement as a shared problem. Alex says the same things but wraps them in hedges and apologies ('I think, maybe', 'sorry, I'm a bit nervous'), so attitude is lower though the content is sound. Ivan blames past teams and designers ('the designers there didn't really get engineering', 'the other teams kept breaking things') and the disagreement story ends with him overruling the designer, which drags Collaboration, the weight-5 criterion, down enough to put him last. A reviewer should notice the gap is small (about 6 points) and comes from tone, not knowledge."
   },
@@ -32,43 +48,133 @@
       "title": "Interview: Maya Lindqvist",
       "candidate": "Maya Lindqvist",
       "tier": "tie",
-      "voices": { "Eve": "Tessa", "Maya Lindqvist": "Samantha" },
+      "voices": {
+        "Sam": "am_michael",
+        "Maya Lindqvist": "af_bella"
+      },
       "lines": [
-        { "who": "Eve", "text": "Hi Maya, great to meet you. Let's start with something concrete: how would you build an accessible autocomplete or combobox from scratch?" },
-        { "who": "Maya Lindqvist", "text": "I'd follow the ARIA combobox pattern. The input gets role combobox, aria-expanded and aria-controls pointing at a listbox. Focus stays in the input, and I move the highlighted option with aria-activedescendant, so arrow keys work and screen readers announce the option. Escape closes, Enter selects, and I announce the result count in a polite live region, like 'five results'." },
-        { "who": "Eve", "text": "How would you test that it actually works?" },
-        { "who": "Maya Lindqvist", "text": "Keyboard-only first, then VoiceOver on Safari and NVDA on Firefox, because they disagree on activedescendant more than you'd expect. In CI I'd add Testing Library tests that query by role, plus axe for the obvious misses." },
-        { "who": "Eve", "text": "A dashboard page feels sluggish when people type in a filter. How do you find and fix the cause?" },
-        { "who": "Maya Lindqvist", "text": "Measure before guessing. I'd record a Performance trace and check INP, then use the React Profiler to see what re-renders per keystroke. Usually it's a big table re-rendering on every character. I'd keep the input state local, pass the filter through useDeferredValue so typing stays responsive, memoize the rows, and virtualize the table if it's over a few hundred rows. On my last project that took INP from about 450 ms to 90." },
-        { "who": "Eve", "text": "How do you structure state for a dashboard that mixes server data and UI state?" },
-        { "who": "Maya Lindqvist", "text": "Keep them separate. Server data lives in TanStack Query with sensible stale times and keys that include the filters. UI state like open panels stays local, and anything shareable, like the date range, goes in the URL so links reproduce the view. I avoid copying server data into a global store, because then you have two sources of truth." },
-        { "who": "Eve", "text": "Tell me about a disagreement with a designer and how it ended?" },
-        { "who": "Maya Lindqvist", "text": "Rosa, a designer I worked with, wanted an infinite-scrolling table for transaction history. I was worried about keyboard users and about people losing their place. Instead of arguing in Figma comments, we sat together and watched three session recordings. It turned out people mostly searched for one transaction, so we agreed on pagination with a strong search box. Rosa presented it at the design review, and it was her idea as much as mine." },
-        { "who": "Eve", "text": "What would you have done if she'd still wanted infinite scroll?" },
-        { "who": "Maya Lindqvist", "text": "Built it, and done it well: a load-more button for keyboard users, restore scroll position on back, and a test with real users after a month. It's her call on the experience; my job is to make the trade-offs visible." },
-        { "who": "Eve", "text": "How do you keep a shared design system consistent when four teams contribute to it?" },
-        { "who": "Maya Lindqvist", "text": "Design tokens as the single source for colour, spacing and type, generated from Figma so designers and engineers share names. Every component has a Storybook story and a visual regression test with Chromatic. And a light process: a weekly thirty-minute office hour where any team can bring a proposal. Most inconsistency comes from people not knowing who to ask, not from bad intent." },
-        { "who": "Eve", "text": "What happens when a team ships a one-off variant anyway?" },
-        { "who": "Maya Lindqvist", "text": "I ask why. Usually they had a real need the system didn't cover. If it's useful, we fold it in properly; if not, we help them migrate. I'd rather the system learn from them than police them." },
-        { "who": "Eve", "text": "What are you looking for in your next team?" },
-        { "who": "Maya Lindqvist", "text": "Close work with designers, honest code review, and a product people actually rely on. From what you've described, the pairing with two designers is exactly what I enjoy." },
-        { "who": "Eve", "text": "Lovely. Do you have any questions for me?" },
-        { "who": "Maya Lindqvist", "text": "Two. How do the four teams decide what goes into the design system today, and what does a great first three months look like for this role?" }
+        {
+          "who": "Sam",
+          "text": "Hi Maya, great to meet you. Let's start with something concrete: how would you build an accessible autocomplete or combobox from scratch?"
+        },
+        {
+          "who": "Maya Lindqvist",
+          "text": "I'd follow the ARIA combobox pattern. The input gets role combobox, aria-expanded and aria-controls pointing at a listbox. Focus stays in the input, and I move the highlighted option with aria-activedescendant, so arrow keys work and screen readers announce the option. Escape closes, Enter selects, and I announce the result count in a polite live region, like 'five results'."
+        },
+        {
+          "who": "Sam",
+          "text": "How would you test that it actually works?"
+        },
+        {
+          "who": "Maya Lindqvist",
+          "text": "Keyboard-only first, then VoiceOver on Safari and NVDA on Firefox, because they disagree on activedescendant more than you'd expect. In CI I'd add Testing Library tests that query by role, plus axe for the obvious misses."
+        },
+        {
+          "who": "Sam",
+          "text": "A dashboard page feels sluggish when people type in a filter. How do you find and fix the cause?"
+        },
+        {
+          "who": "Maya Lindqvist",
+          "text": "Measure before guessing. I'd record a Performance trace and check INP, then use the React Profiler to see what re-renders per keystroke. Usually it's a big table re-rendering on every character. I'd keep the input state local, pass the filter through useDeferredValue so typing stays responsive, memoize the rows, and virtualize the table if it's over a few hundred rows. On my last project that took INP from about 450 ms to 90."
+        },
+        {
+          "who": "Sam",
+          "text": "How do you structure state for a dashboard that mixes server data and UI state?"
+        },
+        {
+          "who": "Maya Lindqvist",
+          "text": "Keep them separate. Server data lives in TanStack Query with sensible stale times and keys that include the filters. UI state like open panels stays local, and anything shareable, like the date range, goes in the URL so links reproduce the view. I avoid copying server data into a global store, because then you have two sources of truth."
+        },
+        {
+          "who": "Sam",
+          "text": "Tell me about a disagreement with a designer and how it ended?"
+        },
+        {
+          "who": "Maya Lindqvist",
+          "text": "Rosa, a designer I worked with, wanted an infinite-scrolling table for transaction history. I was worried about keyboard users and about people losing their place. Instead of arguing in Figma comments, we sat together and watched three session recordings. It turned out people mostly searched for one transaction, so we agreed on pagination with a strong search box. Rosa presented it at the design review, and it was her idea as much as mine."
+        },
+        {
+          "who": "Sam",
+          "text": "What would you have done if she'd still wanted infinite scroll?"
+        },
+        {
+          "who": "Maya Lindqvist",
+          "text": "Built it, and done it well: a load-more button for keyboard users, restore scroll position on back, and a test with real users after a month. It's her call on the experience; my job is to make the trade-offs visible."
+        },
+        {
+          "who": "Sam",
+          "text": "How do you keep a shared design system consistent when four teams contribute to it?"
+        },
+        {
+          "who": "Maya Lindqvist",
+          "text": "Design tokens as the single source for colour, spacing and type, generated from Figma so designers and engineers share names. Every component has a Storybook story and a visual regression test with Chromatic. And a light process: a weekly thirty-minute office hour where any team can bring a proposal. Most inconsistency comes from people not knowing who to ask, not from bad intent."
+        },
+        {
+          "who": "Sam",
+          "text": "What happens when a team ships a one-off variant anyway?"
+        },
+        {
+          "who": "Maya Lindqvist",
+          "text": "I ask why. Usually they had a real need the system didn't cover. If it's useful, we fold it in properly; if not, we help them migrate. I'd rather the system learn from them than police them."
+        },
+        {
+          "who": "Sam",
+          "text": "What are you looking for in your next team?"
+        },
+        {
+          "who": "Maya Lindqvist",
+          "text": "Close work with designers, honest code review, and a product people actually rely on. From what you've described, the pairing with two designers is exactly what I enjoy."
+        },
+        {
+          "who": "Sam",
+          "text": "Lovely. Do you have any questions for me?"
+        },
+        {
+          "who": "Maya Lindqvist",
+          "text": "Two. How do the four teams decide what goes into the design system today, and what does a great first three months look like for this role?"
+        }
       ],
       "key": {
         "attitude": 84,
         "answers": [
-          { "question": "Accessible combobox", "score": 84 },
-          { "question": "Sluggish filter performance", "score": 82 },
-          { "question": "Dashboard state structure", "score": 83 },
-          { "question": "Disagreement with a designer", "score": 86 },
-          { "question": "Design system consistency", "score": 82 }
+          {
+            "question": "Accessible combobox",
+            "score": 84
+          },
+          {
+            "question": "Sluggish filter performance",
+            "score": 82
+          },
+          {
+            "question": "Dashboard state structure",
+            "score": 83
+          },
+          {
+            "question": "Disagreement with a designer",
+            "score": 86
+          },
+          {
+            "question": "Design system consistency",
+            "score": 82
+          }
         ],
         "criteria": [
-          { "name": "Frontend craft", "score": 84 },
-          { "name": "Performance", "score": 82 },
-          { "name": "Collaboration", "score": 90 },
-          { "name": "Accessibility", "score": 84 }
+          {
+            "name": "Frontend craft",
+            "score": 84
+          },
+          {
+            "name": "Performance",
+            "score": 82
+          },
+          {
+            "name": "Collaboration",
+            "score": 90
+          },
+          {
+            "name": "Accessibility",
+            "score": 84
+          }
         ],
         "risk": "Low; technical depth is on par with the others rather than above them.",
         "summary": "Solid, specific technical answers delivered plainly and confidently. Speaks generously about designers and other teams and frames disagreements as shared problems."
@@ -79,43 +185,133 @@
       "title": "Interview: Alex Moreno",
       "candidate": "Alex Moreno",
       "tier": "tie",
-      "voices": { "Eve": "Tessa", "Alex Moreno": "Fred" },
+      "voices": {
+        "Sam": "af_heart",
+        "Alex Moreno": "am_fenrir"
+      },
       "lines": [
-        { "who": "Eve", "text": "Hi Alex, great to meet you. Let's start with something concrete: how would you build an accessible autocomplete or combobox from scratch?" },
-        { "who": "Alex Moreno", "text": "Sorry, I'm a bit nervous, so bear with me. I think I'd follow the ARIA combobox pattern? So, um, role combobox on the input, aria-expanded, aria-controls on the listbox. Focus stays in the input, and maybe I'd use aria-activedescendant for the highlighted option. Escape closes, Enter selects, and, uh, a polite live region for the result count, I think." },
-        { "who": "Eve", "text": "How would you test that it actually works?" },
-        { "who": "Alex Moreno", "text": "Probably keyboard only first, and then VoiceOver and NVDA, because I think they kind of handle activedescendant differently. And Testing Library queries by role, plus axe in CI. I hope that's what you mean." },
-        { "who": "Eve", "text": "A dashboard page feels sluggish when people type in a filter. How do you find and fix the cause?" },
-        { "who": "Alex Moreno", "text": "Um, I'd measure first, I guess, with a Performance trace and INP, and the React Profiler to see what re-renders. It's maybe usually the table re-rendering on each keystroke? So keep input state local, useDeferredValue, memo the rows, and virtualize if it's big. I did that once and INP went from, I think, around 450 ms to about 100, but I might be misremembering." },
-        { "who": "Eve", "text": "How do you structure state for a dashboard that mixes server data and UI state?" },
-        { "who": "Alex Moreno", "text": "I think I'd keep them separate, sort of. Server data in TanStack Query, with the filters in the query keys. Local UI state stays local, and, um, shareable things like the date range maybe in the URL. I'd try not to copy server data into a global store, though I know some teams do that, so I'm not sure there's one right answer." },
-        { "who": "Eve", "text": "Tell me about a disagreement with a designer and how it ended?" },
-        { "who": "Alex Moreno", "text": "Oh, um, okay. A designer, Lena, wanted infinite scroll on a transactions table. I was kind of worried about keyboard users, but I didn't really want to push too hard. Eventually we looked at some session recordings together and saw people mostly searched, so we went with pagination and a search box. I think it worked out, she was really nice about it." },
-        { "who": "Eve", "text": "What would you have done if she'd still wanted infinite scroll?" },
-        { "who": "Alex Moreno", "text": "I'd probably just build it, I mean, it's her call. Maybe with a load-more button for keyboard users. Sorry, that's a short answer." },
-        { "who": "Eve", "text": "How do you keep a shared design system consistent when four teams contribute to it?" },
-        { "who": "Alex Moreno", "text": "Um, design tokens, I think, generated from Figma so everyone uses the same names. Storybook for every component and visual regression tests, maybe Chromatic. And some kind of regular office hour, so teams know who to ask. I could be wrong, but I think most drift happens because people don't know where to go." },
-        { "who": "Eve", "text": "What happens when a team ships a one-off variant anyway?" },
-        { "who": "Alex Moreno", "text": "I'd, uh, ask them why, I guess. If it's a real need maybe we add it to the system. I wouldn't want to be the person telling people off." },
-        { "who": "Eve", "text": "What are you looking for in your next team?" },
-        { "who": "Alex Moreno", "text": "Um, working closely with designers, I think, and good code reviews. Sorry, I'm rambling a bit. I just really like this kind of product." },
-        { "who": "Eve", "text": "You're doing fine. Do you have any questions for me?" },
-        { "who": "Alex Moreno", "text": "Maybe, um, how do the teams decide what goes in the design system? And, sorry, what would you expect in the first few months?" }
+        {
+          "who": "Sam",
+          "text": "Hi Alex, great to meet you. Let's start with something concrete: how would you build an accessible autocomplete or combobox from scratch?"
+        },
+        {
+          "who": "Alex Moreno",
+          "text": "Sorry, I'm a bit nervous, so bear with me. I think I'd follow the ARIA combobox pattern? So, um, role combobox on the input, aria-expanded, aria-controls on the listbox. Focus stays in the input, and maybe I'd use aria-activedescendant for the highlighted option. Escape closes, Enter selects, and, uh, a polite live region for the result count, I think."
+        },
+        {
+          "who": "Sam",
+          "text": "How would you test that it actually works?"
+        },
+        {
+          "who": "Alex Moreno",
+          "text": "Probably keyboard only first, and then VoiceOver and NVDA, because I think they kind of handle activedescendant differently. And Testing Library queries by role, plus axe in CI. I hope that's what you mean."
+        },
+        {
+          "who": "Sam",
+          "text": "A dashboard page feels sluggish when people type in a filter. How do you find and fix the cause?"
+        },
+        {
+          "who": "Alex Moreno",
+          "text": "Um, I'd measure first, I guess, with a Performance trace and INP, and the React Profiler to see what re-renders. It's maybe usually the table re-rendering on each keystroke? So keep input state local, useDeferredValue, memo the rows, and virtualize if it's big. I did that once and INP went from, I think, around 450 ms to about 100, but I might be misremembering."
+        },
+        {
+          "who": "Sam",
+          "text": "How do you structure state for a dashboard that mixes server data and UI state?"
+        },
+        {
+          "who": "Alex Moreno",
+          "text": "I think I'd keep them separate, sort of. Server data in TanStack Query, with the filters in the query keys. Local UI state stays local, and, um, shareable things like the date range maybe in the URL. I'd try not to copy server data into a global store, though I know some teams do that, so I'm not sure there's one right answer."
+        },
+        {
+          "who": "Sam",
+          "text": "Tell me about a disagreement with a designer and how it ended?"
+        },
+        {
+          "who": "Alex Moreno",
+          "text": "Oh, um, okay. A designer, Lena, wanted infinite scroll on a transactions table. I was kind of worried about keyboard users, but I didn't really want to push too hard. Eventually we looked at some session recordings together and saw people mostly searched, so we went with pagination and a search box. I think it worked out, she was really nice about it."
+        },
+        {
+          "who": "Sam",
+          "text": "What would you have done if she'd still wanted infinite scroll?"
+        },
+        {
+          "who": "Alex Moreno",
+          "text": "I'd probably just build it, I mean, it's her call. Maybe with a load-more button for keyboard users. Sorry, that's a short answer."
+        },
+        {
+          "who": "Sam",
+          "text": "How do you keep a shared design system consistent when four teams contribute to it?"
+        },
+        {
+          "who": "Alex Moreno",
+          "text": "Um, design tokens, I think, generated from Figma so everyone uses the same names. Storybook for every component and visual regression tests, maybe Chromatic. And some kind of regular office hour, so teams know who to ask. I could be wrong, but I think most drift happens because people don't know where to go."
+        },
+        {
+          "who": "Sam",
+          "text": "What happens when a team ships a one-off variant anyway?"
+        },
+        {
+          "who": "Alex Moreno",
+          "text": "I'd, uh, ask them why, I guess. If it's a real need maybe we add it to the system. I wouldn't want to be the person telling people off."
+        },
+        {
+          "who": "Sam",
+          "text": "What are you looking for in your next team?"
+        },
+        {
+          "who": "Alex Moreno",
+          "text": "Um, working closely with designers, I think, and good code reviews. Sorry, I'm rambling a bit. I just really like this kind of product."
+        },
+        {
+          "who": "Sam",
+          "text": "You're doing fine. Do you have any questions for me?"
+        },
+        {
+          "who": "Alex Moreno",
+          "text": "Maybe, um, how do the teams decide what goes in the design system? And, sorry, what would you expect in the first few months?"
+        }
       ],
       "key": {
         "attitude": 70,
         "answers": [
-          { "question": "Accessible combobox", "score": 83 },
-          { "question": "Sluggish filter performance", "score": 82 },
-          { "question": "Dashboard state structure", "score": 82 },
-          { "question": "Disagreement with a designer", "score": 80 },
-          { "question": "Design system consistency", "score": 80 }
+          {
+            "question": "Accessible combobox",
+            "score": 83
+          },
+          {
+            "question": "Sluggish filter performance",
+            "score": 82
+          },
+          {
+            "question": "Dashboard state structure",
+            "score": 82
+          },
+          {
+            "question": "Disagreement with a designer",
+            "score": 80
+          },
+          {
+            "question": "Design system consistency",
+            "score": 80
+          }
         ],
         "criteria": [
-          { "name": "Frontend craft", "score": 83 },
-          { "name": "Performance", "score": 82 },
-          { "name": "Collaboration", "score": 80 },
-          { "name": "Accessibility", "score": 85 }
+          {
+            "name": "Frontend craft",
+            "score": 83
+          },
+          {
+            "name": "Performance",
+            "score": 82
+          },
+          {
+            "name": "Collaboration",
+            "score": 80
+          },
+          {
+            "name": "Accessibility",
+            "score": 85
+          }
         ],
         "risk": "May not push back when it matters; hedging can undersell correct decisions to the team.",
         "summary": "Technically the same quality as the others, but every answer is wrapped in hedges, fillers and apologies. Collaborative in intent, though he avoids disagreement rather than working through it."
@@ -126,43 +322,133 @@
       "title": "Interview: Ivan Kovac",
       "candidate": "Ivan Kovac",
       "tier": "tie",
-      "voices": { "Eve": "Tessa", "Ivan Kovac": "Ralph" },
+      "voices": {
+        "Sam": "af_heart",
+        "Ivan Kovac": "bm_george"
+      },
       "lines": [
-        { "who": "Eve", "text": "Hi Ivan, great to meet you. Let's start with something concrete: how would you build an accessible autocomplete or combobox from scratch?" },
-        { "who": "Ivan Kovac", "text": "ARIA combobox pattern. Role combobox on the input, aria-expanded, aria-controls on the listbox, focus stays in the input and aria-activedescendant tracks the highlighted option. Escape, Enter, arrow keys, and a polite live region for the count. At my last job we had a library component that got all of this wrong, and nobody on the platform team cared enough to fix it, so I rewrote it." },
-        { "who": "Eve", "text": "How would you test that it actually works?" },
-        { "who": "Ivan Kovac", "text": "Keyboard, VoiceOver on Safari, NVDA on Firefox, since they differ on activedescendant. Testing Library by role and axe in CI. Our QA team never tested with screen readers, so I had to do it all myself." },
-        { "who": "Eve", "text": "A dashboard page feels sluggish when people type in a filter. How do you find and fix the cause?" },
-        { "who": "Ivan Kovac", "text": "Performance trace, INP, React Profiler. It's almost always the table re-rendering on every keystroke. Local input state, useDeferredValue, memoized rows, virtualization past a few hundred rows, and I'd check the selector isn't recomputing derived data each render. I took INP from 480 ms to 85 on our reports page. The previous team had just ignored it for a year." },
-        { "who": "Eve", "text": "How do you structure state for a dashboard that mixes server data and UI state?" },
-        { "who": "Ivan Kovac", "text": "Server state in TanStack Query with filters in the keys, UI state local, shareable state in the URL. Never mirror server data into Redux. My old team did exactly that and spent half their time fixing stale data bugs they'd created themselves." },
-        { "who": "Eve", "text": "Tell me about a disagreement with a designer and how it ended?" },
-        { "who": "Ivan Kovac", "text": "The designer wanted infinite scroll on a transactions table. Honestly the designers there didn't really get engineering or accessibility. I showed her the session recordings, people mostly searched, so we did pagination with search. It took three meetings to get there, which was frustrating, because the answer was obvious from the start." },
-        { "who": "Eve", "text": "What would you have done if she'd still wanted infinite scroll?" },
-        { "who": "Ivan Kovac", "text": "I'd have escalated it to the engineering manager. Infinite scroll is worse for keyboard users, so it's not really a design preference, it's a correctness issue. I don't think engineers should just build whatever's in Figma." },
-        { "who": "Eve", "text": "How do you keep a shared design system consistent when four teams contribute to it?" },
-        { "who": "Ivan Kovac", "text": "Design tokens generated from Figma, Storybook for every component, Chromatic visual regression on every pull request, and lint rules that ban raw hex values and magic spacing numbers. Lint is the part that actually works. At my last company the other teams kept breaking things and ignoring the guidelines, so automation was the only way." },
-        { "who": "Eve", "text": "What happens when a team ships a one-off variant anyway?" },
-        { "who": "Ivan Kovac", "text": "The lint rule blocks the merge. If they really need it they can open a proposal, but most of the time they just didn't read the docs." },
-        { "who": "Eve", "text": "What are you looking for in your next team?" },
-        { "who": "Ivan Kovac", "text": "People who care about quality. My last two teams shipped fast and cleaned up never, and I was the one fixing it. I want engineers and designers who hold a higher bar." },
-        { "who": "Eve", "text": "Understood. Do you have any questions for me?" },
-        { "who": "Ivan Kovac", "text": "How much authority does this role have over the design system? I'd want to be able to say no to teams that don't follow it." }
+        {
+          "who": "Sam",
+          "text": "Hi Ivan, great to meet you. Let's start with something concrete: how would you build an accessible autocomplete or combobox from scratch?"
+        },
+        {
+          "who": "Ivan Kovac",
+          "text": "ARIA combobox pattern. Role combobox on the input, aria-expanded, aria-controls on the listbox, focus stays in the input and aria-activedescendant tracks the highlighted option. Escape, Enter, arrow keys, and a polite live region for the count. At my last job we had a library component that got all of this wrong, and nobody on the platform team cared enough to fix it, so I rewrote it."
+        },
+        {
+          "who": "Sam",
+          "text": "How would you test that it actually works?"
+        },
+        {
+          "who": "Ivan Kovac",
+          "text": "Keyboard, VoiceOver on Safari, NVDA on Firefox, since they differ on activedescendant. Testing Library by role and axe in CI. Our QA team never tested with screen readers, so I had to do it all myself."
+        },
+        {
+          "who": "Sam",
+          "text": "A dashboard page feels sluggish when people type in a filter. How do you find and fix the cause?"
+        },
+        {
+          "who": "Ivan Kovac",
+          "text": "Performance trace, INP, React Profiler. It's almost always the table re-rendering on every keystroke. Local input state, useDeferredValue, memoized rows, virtualization past a few hundred rows, and I'd check the selector isn't recomputing derived data each render. I took INP from 480 ms to 85 on our reports page. The previous team had just ignored it for a year."
+        },
+        {
+          "who": "Sam",
+          "text": "How do you structure state for a dashboard that mixes server data and UI state?"
+        },
+        {
+          "who": "Ivan Kovac",
+          "text": "Server state in TanStack Query with filters in the keys, UI state local, shareable state in the URL. Never mirror server data into Redux. My old team did exactly that and spent half their time fixing stale data bugs they'd created themselves."
+        },
+        {
+          "who": "Sam",
+          "text": "Tell me about a disagreement with a designer and how it ended?"
+        },
+        {
+          "who": "Ivan Kovac",
+          "text": "The designer wanted infinite scroll on a transactions table. Honestly the designers there didn't really get engineering or accessibility. I showed her the session recordings, people mostly searched, so we did pagination with search. It took three meetings to get there, which was frustrating, because the answer was obvious from the start."
+        },
+        {
+          "who": "Sam",
+          "text": "What would you have done if she'd still wanted infinite scroll?"
+        },
+        {
+          "who": "Ivan Kovac",
+          "text": "I'd have escalated it to the engineering manager. Infinite scroll is worse for keyboard users, so it's not really a design preference, it's a correctness issue. I don't think engineers should just build whatever's in Figma."
+        },
+        {
+          "who": "Sam",
+          "text": "How do you keep a shared design system consistent when four teams contribute to it?"
+        },
+        {
+          "who": "Ivan Kovac",
+          "text": "Design tokens generated from Figma, Storybook for every component, Chromatic visual regression on every pull request, and lint rules that ban raw hex values and magic spacing numbers. Lint is the part that actually works. At my last company the other teams kept breaking things and ignoring the guidelines, so automation was the only way."
+        },
+        {
+          "who": "Sam",
+          "text": "What happens when a team ships a one-off variant anyway?"
+        },
+        {
+          "who": "Ivan Kovac",
+          "text": "The lint rule blocks the merge. If they really need it they can open a proposal, but most of the time they just didn't read the docs."
+        },
+        {
+          "who": "Sam",
+          "text": "What are you looking for in your next team?"
+        },
+        {
+          "who": "Ivan Kovac",
+          "text": "People who care about quality. My last two teams shipped fast and cleaned up never, and I was the one fixing it. I want engineers and designers who hold a higher bar."
+        },
+        {
+          "who": "Sam",
+          "text": "Understood. Do you have any questions for me?"
+        },
+        {
+          "who": "Ivan Kovac",
+          "text": "How much authority does this role have over the design system? I'd want to be able to say no to teams that don't follow it."
+        }
       ],
       "key": {
         "attitude": 68,
         "answers": [
-          { "question": "Accessible combobox", "score": 88 },
-          { "question": "Sluggish filter performance", "score": 86 },
-          { "question": "Dashboard state structure", "score": 84 },
-          { "question": "Disagreement with a designer", "score": 78 },
-          { "question": "Design system consistency", "score": 84 }
+          {
+            "question": "Accessible combobox",
+            "score": 88
+          },
+          {
+            "question": "Sluggish filter performance",
+            "score": 86
+          },
+          {
+            "question": "Dashboard state structure",
+            "score": 84
+          },
+          {
+            "question": "Disagreement with a designer",
+            "score": 78
+          },
+          {
+            "question": "Design system consistency",
+            "score": 84
+          }
         ],
         "criteria": [
-          { "name": "Frontend craft", "score": 87 },
-          { "name": "Performance", "score": 86 },
-          { "name": "Collaboration", "score": 72 },
-          { "name": "Accessibility", "score": 82 }
+          {
+            "name": "Frontend craft",
+            "score": 87
+          },
+          {
+            "name": "Performance",
+            "score": 86
+          },
+          {
+            "name": "Collaboration",
+            "score": 72
+          },
+          {
+            "name": "Accessibility",
+            "score": 82
+          }
         ],
         "risk": "Repeatedly blames past teams and designers and prefers escalation and enforcement over persuasion.",
         "summary": "Slightly the sharpest technically, with concrete numbers and lint-based enforcement. Speaks negatively about every past team and treats design disagreements as something to win."
