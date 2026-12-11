@@ -30,7 +30,7 @@ describe("theme tokens", () => {
   const index = read("index.css");
 
   it("define the chart and danger-text tokens in light, dark and OS-dark", () => {
-    const tokens = ["--on-danger", "--chart-grid", "--chart-track", "--chart-pace", "--chart-pos", "--chart-mid", "--chart-neg"];
+    const tokens = ["--on-danger", "--chart-grid", "--chart-track", "--chart-pace", "--chart-pos", "--chart-curious", "--chart-neg"];
     for (const block of [LIGHT, DARK, OS_DARK]) {
       const v = vars(index, block);
       for (const t of tokens) expect(v.get(t), `${t} in ${block}`).toBeTruthy();
