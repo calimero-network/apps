@@ -547,6 +547,8 @@ export function UploadRecording({
     if (!live() || e instanceof Cancelled) return;
     worker.current?.terminate();
     worker.current = null;
+    // Settles a voices job already shown, which a terminated worker would leave loading.
+    stopRun.current?.();
     stopRun.current = null;
     const meeting = started.current;
     let audioNote: string | null = null;
@@ -653,8 +655,8 @@ export function UploadRecording({
    * Cloud AI: the recording is decoded here, cut at pauses into pieces of at
    * most 240 KiB, and each sent through the contract (`transcribePiece`), a few
    * at a time; the contract stores each piece's lines when its transcript
-   * lands. Meanwhile the voice models tell the voices apart on this laptop, and
-   * their labels name the lines after.
+   * lands. Meanwhile the voice models, downloading from the start, tell the
+   * voices apart on this laptop, and their labels name the lines after.
    */
   const startCloud = async () => {
     if (!file || saved) return;
@@ -676,6 +678,9 @@ export function UploadRecording({
     };
     try {
       step("decode");
+      const w = createWorker();
+      worker.current = w;
+      w.postMessage({ type: "prepare" } satisfies ToSpeech);
       const probed = await probe(file);
       if (probed !== null && probed > MAX_DURATION_MS) throw new Error("Recordings up to 3 hours can be uploaded.");
       if (probed === null && file.size > MAX_UNPROBED_BYTES) {
@@ -718,35 +723,28 @@ export function UploadRecording({
       // The voices, from the samples once every piece is made; they outlive the dialog once the transcript is in.
       let encoded: () => void = () => undefined;
       const allEncoded = new Promise<void>((resolve) => (encoded = resolve));
-      const voices = allEncoded.then(
-        () =>
-          new Promise<VoicesResult>((resolve) => {
-            if (!live()) {
-              resolve({ error: null });
-              return;
-            }
-            const w = createWorker();
-            // A failure stays on the meeting's page, which offers to try again from the saved recording.
-            const end = (result: VoicesResult) => {
-              w.terminate();
-              if ("error" in result) setVoicesJob(id, result.error ? { meetingId: id, error: result.error } : null);
-              resolve(result);
-            };
-            const cancel = () => end({ error: null });
-            stopVoices = cancel;
-            worker.current = w;
-            setVoicesJob(id, { meetingId: id, step: "Loading the voice models", fraction: 0.1, cancel });
-            w.onmessage = (e: MessageEvent<FromSpeech>) => {
-              const m = e.data;
-              if (m.type === "progress") setVoicesJob(id, { meetingId: id, ...voicesStep(m), cancel });
-              else if (m.type === "done") end({ turns: m.turns });
-              else if (m.type === "error") end({ error: m.error });
-            };
-            w.onerror = (e) => end({ error: e.message || "the voice models stopped" });
-            const msg: ToSpeech = { type: "voices", audio };
-            w.postMessage(msg, [audio.buffer]);
-          }),
-      );
+      const voices = new Promise<VoicesResult>((resolve) => {
+        // A failure stays on the meeting's page, which offers to try again from the saved recording.
+        const end = (result: VoicesResult) => {
+          w.terminate();
+          if ("error" in result) setVoicesJob(id, result.error ? { meetingId: id, error: result.error } : null);
+          resolve(result);
+        };
+        const cancel = () => end({ error: null });
+        stopVoices = cancel;
+        setVoicesJob(id, { meetingId: id, step: "Loading the voice models", fraction: 0.1, cancel });
+        w.onmessage = (e: MessageEvent<FromSpeech>) => {
+          const m = e.data;
+          if (m.type === "progress") setVoicesJob(id, { meetingId: id, ...voicesStep(m), cancel });
+          else if (m.type === "done") end({ turns: m.turns });
+          else if (m.type === "error") end({ error: m.error });
+        };
+        w.onerror = (e) => end({ error: e.message || "the voice models stopped" });
+        void allEncoded.then(() => {
+          if (!live()) return cancel();
+          w.postMessage({ type: "voices", audio } satisfies ToSpeech, [audio.buffer]);
+        });
+      });
       const pieces = ahead(encodePieces(audio, encoder, bounds), { onEnd: encoded });
       const total = () => Math.max(bounds.length, pieces.made());
       setRun({ step: "transcribe", fraction: 0, count: { done: 0, total: total() } });
