@@ -68,7 +68,7 @@ export function AssigneeChip({
     ) : null;
   }
   return (
-    <span className="who-wrap" ref={ref}>
+    <span className={who ? "who-wrap assigned" : "who-wrap"} ref={ref}>
       <button
         ref={button}
         type="button"
@@ -85,6 +85,21 @@ export function AssigneeChip({
       >
         {body}
       </button>
+      {who && (
+        <button
+          type="button"
+          className="who-clear"
+          aria-label={`Unassign ${who}${label ? `: ${label}` : ""}`}
+          title="Unassign"
+          onClick={() => {
+            setOpen(false);
+            onAssign("");
+          }}
+          data-testid="unassign"
+        >
+          <Icon name="x" size={10} />
+        </button>
+      )}
       {presence.mounted && (
         <Popover anchor={button.current} closing={presence.closing} width={248} label="Assign to">
           <AssigneePicker
@@ -139,6 +154,12 @@ export function AssigneePicker({
         }}
         aria-label="Assignee name"
       />
+      {current && !noneLabel && (
+        <button type="button" role="option" aria-selected={false} className="who-option who-unassign" onClick={() => onPick("")}>
+          <Icon name="x" size={14} />
+          <span className="who-option-name">Unassign</span>
+        </button>
+      )}
       <div className="who-options">
         {typedIsNew && (
           <button type="button" role="option" aria-selected={false} className="who-option" onClick={() => onPick(q)}>
@@ -165,10 +186,10 @@ export function AssigneePicker({
             {sameName(p.name, current) && <Icon name="check" size={14} />}
           </button>
         ))}
-        {(current || noneLabel) && (
+        {noneLabel && (
           <button type="button" role="option" aria-selected={false} className="who-option clear" onClick={() => onPick("")}>
-            <Icon name={noneLabel ? "plus" : "x"} size={14} />
-            <span className="who-option-name">{noneLabel ?? "Unassign"}</span>
+            <Icon name="plus" size={14} />
+            <span className="who-option-name">{noneLabel}</span>
           </button>
         )}
       </div>

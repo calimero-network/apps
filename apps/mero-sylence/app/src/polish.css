@@ -219,6 +219,33 @@
   color: var(--danger);
   border-color: var(--danger-line);
 }
+/* An action item's delete: always red, at reduced strength until its row is
+   hovered or focused. Edit stays hidden until then. */
+.action .row-tools .icon-btn {
+  transition: background-color 0.15s, color 0.15s, border-color 0.15s, opacity 0.15s;
+}
+.action .row-tools .icon-btn.danger {
+  color: var(--danger);
+  opacity: 0.6;
+}
+.action .row-tools .icon-btn:not(.danger) {
+  opacity: 0;
+}
+.action:hover .row-tools .icon-btn,
+.action:focus-within .row-tools .icon-btn {
+  opacity: 1;
+}
+@media (hover: none) {
+  .action .row-tools .icon-btn.danger,
+  .action .row-tools .icon-btn:not(.danger) {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .action .row-tools .icon-btn {
+    transition: none;
+  }
+}
 
 /* The page's one column is the screen's width: a wide child (a long word, a
    table) scrolls or wraps inside its card instead of widening every card. */
