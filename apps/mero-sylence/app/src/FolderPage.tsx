@@ -795,6 +795,7 @@ function ResultsTab({
         onEditBrief={onEditBrief}
       />
       <LensResults
+        collection={folder.name}
         items={items}
         reviews={current}
         report={report}

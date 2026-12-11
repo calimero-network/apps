@@ -460,6 +460,12 @@
 }
 
 /* ── reviewing the calls ── */
+.lens-export {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
 .lens-runner .card-head {
   margin-bottom: 8px;
 }

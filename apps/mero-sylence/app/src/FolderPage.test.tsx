@@ -304,6 +304,14 @@ describe("an interview review", () => {
     expect(onOpenMeeting).toHaveBeenCalledWith("aa11", 3);
   });
 
+  it("exports the review as text, a .md file or a PDF", async () => {
+    const items = [entry("aa11", "Eve, round 1", { candidate: "Eve" })];
+    setup({ tab: "results", folder: folderView({ brief: BRIEF }), items, reviews: [review("aa11", { key: lensKey(BRIEF, "Eve", items[0]!.meeting), candidate: "Eve", name: "Eve" })] });
+    fireEvent.click(await screen.findByTestId("lens-export"));
+    const menu = await screen.findByRole("menu", { name: "Export the review" });
+    expect(within(menu).getAllByRole("menuitem").map((b) => b.textContent?.trim())).toEqual(["Copy as text", "Download .md", "Save as PDF"]);
+  });
+
   it("marks a review out of date when the brief changed", async () => {
     setup({ tab: "results", folder: folderView({ brief: BRIEF }), items: [entry("aa11", "Eve, round 1", { candidate: "Eve" })], reviews: [review("aa11", { key: "old" })] });
     const row = await screen.findByTestId("lens-row");

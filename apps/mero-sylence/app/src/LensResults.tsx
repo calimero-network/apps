@@ -1,9 +1,13 @@
+import { useEffect, useRef, useState } from "react";
 import type { Brief, FolderMeeting, Report, Review } from "./generated/client";
 import { CLOUD_AI_READY } from "./lib/analyzeWith";
 import { BILLING_ENABLED, OUT_OF_CREDITS_CODE } from "./lib/billing";
 import { BuyCreditsLink } from "./PlanCredits";
-import { formatClock, formatWhen } from "./lib/transcript";
-import { fallbackReason, rankReviews } from "./lib/lens";
+import { formatClock, formatWhen, markdownFileName } from "./lib/transcript";
+import { lensHtml, lensMarkdown, printHtml, summarizeLens } from "./lib/lensReport";
+import { saveFile } from "./MeetingPage";
+import { inPopover, Popover } from "./Popover";
+import { usePresence } from "./usePresence";
 import type { useLens } from "./useLens";
 import { PersonName } from "./names";
 import { Callout, Icon } from "./ui";
@@ -158,6 +162,7 @@ export function ScoreBar({ value, label }: { value: number | null | undefined; l
  * not reviewed yet are listed with a button to review just that one.
  */
 export function LensResults({
+  collection,
   items,
   reviews,
   report,
@@ -167,6 +172,8 @@ export function LensResults({
   onReview,
   onOpenMeeting,
 }: {
+  /** The collection's name, for the exports. */
+  collection: string;
   items: readonly FolderMeeting[];
   reviews: readonly Review[];
   report: Report | null;
@@ -178,13 +185,10 @@ export function LensResults({
   onReview: (meetingId: string) => void;
   onOpenMeeting: (id: string, seq?: number) => void;
 }) {
-  const title = new Map(items.map((i) => [i.meeting.id, i.meeting.title]));
+  const summary = summarizeLens(items, reviews, report);
+  const { ordered, best, reason, risk, title } = summary;
   const byId = new Map(reviews.map((r) => [r.meetingId, r]));
-  // The comparison's order when it covers every review, else the scores'.
-  const ordered = report && report.order.length === reviews.length && report.order.every((id) => byId.has(id)) ? report.order.map((id) => byId.get(id)!) : rankReviews(reviews);
-  const best = report?.best ? byId.get(report.best) : ordered[0];
-  const reason = report?.best && report.reason ? report.reason : fallbackReason(ordered);
-  const risk = new Map(report?.risks.map((r) => [r.meetingId, r.text]) ?? []);
+  const share = { collection, brief, summary, comparedAt: report?.updatedAt ?? "" };
   const notReviewed = items.filter((i) => !byId.has(i.meeting.id));
   const criteria = brief.criteria.map((c) => c.name);
 
@@ -219,6 +223,7 @@ export function LensResults({
                 Compared by <PersonName account={report.updatedBy} /> · {formatWhen(report.updatedAt)}
               </span>
             )}
+            <LensExportMenu name={`${collection} review`} markdown={() => lensMarkdown(share)} html={() => lensHtml(share)} />
           </div>
           <div className="lens-table-scroll">
             <table className="lens-table" data-testid="lens-ranking">
@@ -398,5 +403,78 @@ function ReviewCard({
         {r.model ? `${r.model} · ` : ""}saved by <PersonName account={r.updatedBy} /> · {formatWhen(r.updatedAt)}
       </p>
     </section>
+  );
+}
+
+/** "Export": the review as text to paste into a chat, a .md file, or a PDF from the print dialog. */
+function LensExportMenu({ name, markdown, html }: { name: string; markdown: () => string; html: () => string }) {
+  const [open, setOpen] = useState(false);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const presence = usePresence(open);
+  const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => {
+      if (!button.current?.contains(e.target as Node) && !inPopover(e.target)) setOpen(false);
+    };
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [open]);
+  useEffect(() => {
+    if (!note) return;
+    const t = setTimeout(() => setNote(null), 2_400);
+    return () => clearTimeout(t);
+  }, [note]);
+  const pick = (fn: () => void | Promise<void>) => () => {
+    setOpen(false);
+    void fn();
+  };
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(markdown());
+      setNote({ ok: true, text: "Copied" });
+    } catch {
+      setNote({ ok: false, text: "Your browser did not let the page copy. Use Download .md instead." });
+    }
+  };
+  return (
+    <span className="lens-export">
+      {note && (
+        <span className={note.ok ? "dim small" : "err small"} role="status">
+          {note.text}
+        </span>
+      )}
+      <button
+        ref={button}
+        type="button"
+        className="btn small ghost"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+        data-testid="lens-export"
+      >
+        <Icon name="form" size={14} /> Export <Icon name="down" size={12} />
+      </button>
+      {presence.mounted && (
+        <Popover anchor={button.current} closing={presence.closing} width={220} role="menu" label="Export the review">
+          <div className="menu-panel-in">
+            <button type="button" role="menuitem" className="menu-item" onClick={pick(copy)}>
+              <Icon name="copy" /> Copy as text
+            </button>
+            <button type="button" role="menuitem" className="menu-item" onClick={pick(() => saveFile(new Blob([markdown()], { type: "text/markdown" }), markdownFileName(name)))}>
+              <Icon name="form" /> Download .md
+            </button>
+            <button type="button" role="menuitem" className="menu-item" onClick={pick(() => void printHtml(html()))}>
+              <Icon name="form" /> Save as PDF
+            </button>
+          </div>
+        </Popover>
+      )}
+    </span>
   );
 }
