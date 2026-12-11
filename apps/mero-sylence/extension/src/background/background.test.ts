@@ -4,6 +4,7 @@
  * recording can go wrong on the way.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { explainCode } from "../lib/cloudAi";
 import { CLOUD_AI_READY, DEFAULT_SETTINGS, type AuthState, type OffscreenCommand, type OffscreenEvent, type RecorderStatus, type Reply, type Unsaved } from "../lib/messages";
 import type { QueuedSegment, QueueState } from "../lib/queue";
 import { AppError } from "@calimero-network/mero-js";
@@ -35,9 +36,13 @@ interface PieceArgs {
 interface Piece extends PieceArgs {
   status: "sent" | "done" | "failed";
   reason: string;
+  code: string;
+  fatal: boolean;
   lines: number;
   actionId: string;
 }
+
+const appError = (appCode: string, fields: Record<string, unknown>) => Object.assign(new Error(appCode), { appCode, fields });
 
 class FakeNode {
   meetings = new Map<string, Meeting>();
@@ -65,8 +70,8 @@ class FakeNode {
   pieces = new Map<string, Piece>();
   /** Every `transcribePiece` call that got through, in order. */
   pieceSends: PieceArgs[] = [];
-  /** `transcribePiece` refuses with this. */
-  pieceRefusal: string | null = null;
+  /** `transcribePiece` refuses with this Cloud AI code. */
+  pieceRefusal: { code: string; fatal: boolean } | null = null;
   named: Array<{ seq: number; name: string }> = [];
   /** Methods that fail with this error until taken out (`endMeeting`, `audioPart`, `attachAudio`). */
   broken = new Map<string, () => Error>();
@@ -85,10 +90,12 @@ class FakeNode {
     p.lines = texts.length;
   }
 
-  failPiece(meetingId: string, index: number, reason: string): void {
+  failPiece(meetingId: string, index: number, code: string, fatal = false): void {
     const p = this.pieces.get(`${meetingId}:${index}`)!;
     p.status = "failed";
-    p.reason = reason;
+    p.reason = `the node's own words for ${code}`;
+    p.code = code;
+    p.fatal = fatal;
   }
 
   inFlight(meetingId: string): number[] {
@@ -183,21 +190,20 @@ class FakeNode {
       },
       transcribePiece: async (a: PieceArgs) => {
         this.gate();
-        if (this.pieceRefusal) throw new Error(this.pieceRefusal);
+        if (this.pieceRefusal) throw appError("CloudAi", { ...this.pieceRefusal, message: "refused" });
         const key = `${a.meetingId}:${a.index}`;
         const old = this.pieces.get(key);
-        if (old?.status === "sent") throw new Error("Refused: this piece is being transcribed");
-        if (old?.status === "done") throw new Error("Refused: this piece is transcribed already");
+        if (old && old.status !== "failed") throw appError("PieceTaken", { status: old.status, actionId: old.actionId, message: "taken" });
         this.pieceSends.push(a);
         const actionId = `a.${++this.actionN}`;
-        this.pieces.set(key, { ...a, status: "sent", reason: "", lines: 0, actionId });
+        this.pieces.set(key, { ...a, status: "sent", reason: "", code: "", fatal: false, lines: 0, actionId });
         return actionId;
       },
       transcribing: async (a: { meetingId: string; fromIndex: number }) =>
         [...this.pieces.values()]
           .filter((p) => p.meetingId === a.meetingId && p.index >= a.fromIndex)
           .sort((x, y) => x.index - y.index)
-          .map((p) => ({ index: p.index, startMs: p.startMs, status: p.status, reason: p.reason, lines: p.lines, actionId: p.actionId })),
+          .map((p) => ({ index: p.index, startMs: p.startMs, status: p.status, reason: p.reason, code: p.code, fatal: p.fatal, lines: p.lines, actionId: p.actionId })),
       nameSegments: async (a: { meetingId: string; names: { seq: number; name: string }[] }) => {
         const m = this.meetings.get(a.meetingId)!;
         for (const n of a.names) {
@@ -1730,7 +1736,7 @@ describe.skipIf(!CLOUD_AI_READY)("service worker: live Cloud AI transcription", 
     later();
     await tick();
     expect(node.pieceSends).toHaveLength(1);
-    node.failPiece("m1", 0, "Cloud AI timed out");
+    node.failPiece("m1", 0, "timed_out");
     later();
     await tick();
     expect(node.pieceSends.map((p) => p.index)).toEqual([0, 0]);
@@ -1741,11 +1747,11 @@ describe.skipIf(!CLOUD_AI_READY)("service worker: live Cloud AI transcription", 
     await request({ type: "start", tabId: 7 });
     await event(piece("others", 0));
     await event(piece("others", 6_000));
-    node.failPiece("m1", 1, "NotApproved: the organization has not approved Sylence");
+    node.failPiece("m1", 1, "not_approved", true);
     later();
     await tick();
     const st = status();
-    expect(st.cloudStopped).toBe("Your organization hasn't approved Cloud AI for Sylence yet.");
+    expect(st.cloudStopped).toBe(explainCode("not_approved"));
     expect(st.engine).toBe("cloud");
     expect(h.toOffscreen.at(-1)).toEqual({ target: "offscreen", type: "cloudStopped" });
     const note = h.notifications.find((n) => n.id === "sylence-cloud-stopped")!;
@@ -1770,10 +1776,10 @@ describe.skipIf(!CLOUD_AI_READY)("service worker: live Cloud AI transcription", 
   });
 
   it("the notification's button takes this laptop too", async () => {
-    node.pieceRefusal = "Refused: you have used this month's 6000 Cloud AI requests";
+    node.pieceRefusal = { code: "out_of_requests", fatal: true };
     await request({ type: "start", tabId: 7 });
     await event(piece("you", 0));
-    expect(status().cloudStopped).toBe("You have used this month's Cloud AI requests.");
+    expect(status().cloudStopped).toBe(explainCode("out_of_requests"));
     for (const l of h.buttonListeners) l("sylence-cloud-stopped", 0);
     await settle();
     expect(h.toOffscreen.at(-1)).toMatchObject({ type: "localSpeech" });

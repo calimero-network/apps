@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Brief, Review, SegmentView } from "./generated/client";
 import type { Workspace } from "./useWorkspace";
-import { AI_MODEL, CLOUD_AI_READY, getAnalyzeWith, setAnalyzeWith, type AnalyzeWith } from "./lib/analyzeWith";
+import { AI_MODEL, CLOUD_AI_READY, codeOfError, explainError, getAnalyzeWith, setAnalyzeWith, type AnalyzeWith } from "./lib/analyzeWith";
 import { CLOUD_AI_WAIT_MS } from "./useAnalyze";
 import { EMOTION_MODEL, WRITERS, type FromInsightsWorker, type ToInsightsWorker } from "./ai/insightsProtocol";
 import { writerOn, type WriterWorker } from "./lib/regenerateActions";
@@ -16,7 +16,7 @@ export type LensState =
   | { phase: "idle" }
   | { phase: "running"; step: string; fraction: number }
   | { phase: "done"; outcome: LensOutcome }
-  | { phase: "error"; message: string };
+  | { phase: "error"; message: string; code?: string };
 
 const defaultWorker = (): WriterWorker => new Worker(new URL("./ai/insights.worker.ts", import.meta.url), { type: "module" });
 const hasWebGpu = () => typeof navigator !== "undefined" && "gpu" in navigator;
@@ -150,7 +150,7 @@ export function useLens({
           const paid = await gateCloudAiCalls(billingClient, todo);
           if (!live()) return;
           if (!paid.ok) {
-            setState({ phase: "error", message: paid.message });
+            setState({ phase: "error", message: paid.message, code: paid.code });
             return;
           }
           // Attitude is read here either way: the emotion model only, if it may download.
@@ -201,7 +201,7 @@ export function useLens({
       } catch (e) {
         if (e instanceof LensStopped || !live()) return;
         stopWorker();
-        setState({ phase: "error", message: e instanceof Error ? e.message : String(e) });
+        setState({ phase: "error", message: explainError(e), code: codeOfError(e) });
       }
     },
     [billingClient, consent, createWorker, engine, folderId, model, stopWorker, waitMs, webgpu],

@@ -121,7 +121,7 @@ describe("Generate and regenerate the summary", () => {
     // A person's request failing is not the summary's.
     fake.emit({ kind: "AiFailed", data: { method: "aiPerson", reason: "NotLinked" } } as never);
     expect(screen.queryByRole("alert")).toBeNull();
-    fake.emit({ kind: "AiFailed", data: { method: "aiSummary", reason: "NotLinked: no endpoint" } } as never);
+    fake.emit({ kind: "AiFailed", data: { method: "aiSummary", reason: "no endpoint", code: "not_linked", fatal: true } } as never);
     expect((await screen.findByRole("alert")).textContent).toContain("isn't connected to Cloud AI yet");
     expect(screen.getByTestId("regenerate-summary").textContent).toContain("Generate summary");
   });

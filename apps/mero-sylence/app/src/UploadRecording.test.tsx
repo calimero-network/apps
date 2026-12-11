@@ -150,7 +150,7 @@ function cloudContract(outcome: (index: number, attempt: number) => Partial<Piec
         const attempt = (pieces.get(index)?.attempt ?? 0) + 1;
         n += 1;
         const actionId = `a.${n}`;
-        pieces.set(index, { index, startMs: a.startMs as number, status: "sent", reason: "", lines: 0, actionId, attempt });
+        pieces.set(index, { index, startMs: a.startMs as number, status: "sent", reason: "", code: "", fatal: false, lines: 0, actionId, attempt });
         return actionId;
       },
       transcribing: (a: Record<string, unknown>) =>
@@ -588,7 +588,7 @@ describe("UploadRecording with Cloud AI", () => {
 
   it.skipIf(!CLOUD_AI_READY)("sends a failed piece again twice, then saves the rest and says what is missing", async () => {
     setAnalyzeWith("cloud");
-    const contract = cloudContract((index) => (index === 1 ? { status: "failed", reason: "the inference service answered 502", lines: 0 } : { status: "done", lines: 1 }));
+    const contract = cloudContract((index) => (index === 1 ? { status: "failed", reason: "the inference service answered 502", code: "provider_error", fatal: false, lines: 0 } : { status: "done", lines: 1 }));
     const { sent, onDone } = setup(contract.handlers);
     choose();
     fireEvent.click(screen.getByTestId("upload-start"));
@@ -596,12 +596,12 @@ describe("UploadRecording with Cloud AI", () => {
     expect(sent.filter((x) => x.method === "transcribePiece" && x.args.index === 1)).toHaveLength(3);
     const [id, note] = onDone.mock.calls[0]!;
     expect(id).toBe("m1");
-    expect(String(note)).toMatch(/^Cloud AI could not transcribe 1 stretch of \d+, so the transcript has gaps there\. Cloud AI did not answer: the inference service answered 502/);
+    expect(String(note)).toMatch(/^Cloud AI could not transcribe 1 stretch of \d+, so the transcript has gaps there\. Cloud AI couldn't answer this time/);
   });
 
   it.skipIf(!CLOUD_AI_READY)("stops on a refusal of the workspace's Cloud AI, says so in words, and ends the meeting", async () => {
     setAnalyzeWith("cloud");
-    const contract = cloudContract(() => ({ status: "failed", reason: "Refused: NoAccess: this workspace's Cloud AI does not let Sylence ask it", lines: 0 }));
+    const contract = cloudContract(() => ({ status: "failed", reason: "this workspace's Cloud AI does not let Sylence ask it", code: "no_access", fatal: true, lines: 0 }));
     const { sent, order, onDone, upload } = setup(contract.handlers);
     choose();
     fireEvent.click(screen.getByTestId("upload-start"));

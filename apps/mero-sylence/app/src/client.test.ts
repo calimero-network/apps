@@ -5,6 +5,9 @@ import { describe, expect, it, vi } from "vitest";
 
 import { MeroSylenceClient, type AppTransport } from "./generated/client";
 import { withRoutes } from "@calimero-apps/connect/testing";
+import { explainCode, failureOfError } from "../../extension/src/lib/cloudAi";
+import { explainError } from "./lib/analyzeWith";
+import { sylenceClient } from "./sylenceApi";
 
 /**
  * `src/generated/client.ts` is `meroctl app codegen`'s output for the
@@ -87,6 +90,24 @@ describe("the generated client covers the contract", () => {
     expect(view).toHaveBeenCalledWith("app-1", "myAccount", {});
     await expect(c.listMeetings()).rejects.toThrow("boom");
     expect(after).toHaveBeenCalledTimes(3);
+  });
+
+  it("keeps a refusal's code and fields, so a thrown Cloud AI failure is explained by its code", async () => {
+    const refusal = Object.assign(new Error("CloudAi"), {
+      appCode: "CloudAi",
+      fields: { code: "not_linked", fatal: true, message: "the node's own text" },
+    });
+    const c = sylenceClient(withRoutes({ call: vi.fn().mockRejectedValue(refusal) }), "app-1");
+    const thrown = await c.analyzeWithAi({ meetingId: "m", model: "x" }).catch((e: unknown) => e);
+    expect(failureOfError(thrown)).toEqual({ code: "not_linked", fatal: true });
+    expect(explainError(thrown)).toBe(explainCode("not_linked"));
+  });
+
+  it("puts a contract refusal's own words as a sentence", async () => {
+    const refusal = Object.assign(new Error("Refused"), { appCode: "Refused", fields: { message: "no call in this collection has been read yet" } });
+    const c = sylenceClient(withRoutes({ call: vi.fn().mockRejectedValue(refusal) }), "app-1");
+    const thrown = await c.rankWithAi({ folderId: "f", model: "x", key: "k" }).catch((e: unknown) => e);
+    expect(explainError(thrown)).toBe("No call in this collection has been read yet.");
   });
 
   it("reads the workspace's events from the app's stream", async () => {

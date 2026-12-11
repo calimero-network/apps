@@ -1,5 +1,6 @@
 /** The signed-in client: a refresh token works once, so the session the client ends with is always saved. */
 import { describe, expect, it, vi } from "vitest";
+import { explainCode } from "./cloudAi";
 import type { AuthState } from "./messages";
 
 const rotate = { next: null as null | Record<string, unknown> };
@@ -89,6 +90,9 @@ describe("errors in a sentence", () => {
       "only the meeting's recorder may change it",
     );
     expect(say(new AppError("Refused", {}))).toBe("Refused");
+    expect(say(new AppError("CloudAi", { code: "not_linked", fatal: true, message: "the node's own text" }))).toBe(
+      explainCode("not_linked"),
+    );
     expect(say(new Error("HTTP 412 CONFIRM_REQUIRED"))).toMatch(/passkey/);
     expect(say("plain")).toBe("plain");
   });

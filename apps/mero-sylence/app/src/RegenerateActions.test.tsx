@@ -131,7 +131,7 @@ describe("Regenerate action items", () => {
     expect(fake.sent[0]).toEqual({ method: "removeAction", args: { actionId: "gen" } });
   });
 
-  it.skipIf(!CLOUD_AI_READY)("shows a callout when Cloud AI isn't approved, and puts the old items back", async () => {
+  it.skipIf(!CLOUD_AI_READY)("shows a callout when Cloud AI isn't approved, and leaves the old items", async () => {
     const fake = fakeWorkspace({ removeAction: () => null, addAction: () => "back", analyzeWithAi: () => 2 });
     render(<RegenerateActions workspace={fake.workspace} meetingId="m1" actions={actions} segments={segments} writers={["bob"]} model="qwen" />);
     fireEvent.click(screen.getByTestId("regenerate-actions"));
@@ -140,9 +140,11 @@ describe("Regenerate action items", () => {
     fireEvent.click(screen.getByRole("button", { name: /Replace action items/ }));
     expect((await screen.findByTestId("regenerate-running")).textContent).toContain("Cloud AI is writing");
     await waitFor(() => expect(fake.sent.some((s) => s.method === "analyzeWithAi")).toBe(true));
-    fake.emit({ kind: "ActionFailed", data: { actionId: "x", method: "aiSummary", reason: "AwaitingApproval: the Cloud AI endpoint" } });
+    fake.emit({ kind: "ActionFailed", data: { actionId: "x", method: "aiSummary", reason: JSON.stringify({ code: "CloudAi", fields: { code: "awaiting_approval", fatal: true, message: "node words" } }) } });
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain("Cloud AI isn't on for this workspace yet");
-    expect(fake.sent.map((s) => s.method)).toEqual(["removeAction", "analyzeWithAi", "addAction"]);
+    expect(alert.textContent).toContain("Use the local model for now");
+    expect(alert.textContent).not.toMatch(/above/);
+    expect(alert.textContent).toMatch(/click Regenerate and pick Local model/);
+    expect(fake.sent.map((s) => s.method)).toEqual(["analyzeWithAi"]);
   });
 });

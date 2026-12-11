@@ -698,8 +698,8 @@ fn cloud_ai_refuses_what_it_cannot_read() {
     let ran = t.run_started_actions();
     assert_eq!(ran.len(), 1);
     for result in ran {
-        let failure = format!("{:?}", result.expect_err("refused"));
-        assert!(failure.contains("NoAccess"), "{failure}");
+        let failure = result.expect_err("refused");
+        assert_eq!(common::cloud_ai(&failure), ("no_access".to_owned(), true));
     }
     ai.accept();
 

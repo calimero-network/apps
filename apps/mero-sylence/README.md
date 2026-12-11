@@ -89,10 +89,13 @@ Inference; Sylence allows them on its endpoint with `setModelsFromUnit` when the
 and again if the endpoint refuses a model. `VITE_SYLENCE_AI_MODEL` names the model (default
 `z-ai/glm-5.3-flash`).
 
-A request Private Inference refuses (no endpoint linked, `NoAccess`, `OverMonthlyLimit`, ...)
-fails its action (`ActionFailed`); one that fails after it was taken (the provider refused it, it
-expired, the answer does not read) is told to whoever asked as `AiFailed`. Analyze shows the reason
-in words either way, and the local models keep working.
+A request Private Inference refuses (no endpoint linked, no access, over the monthly limit, ...)
+fails its action (`ActionFailed`, its reason a `CloudAi` error); one that fails after it was taken
+(the provider refused it, it expired, the answer does not read) is told to whoever asked as
+`AiFailed`. Either way the failure carries a stable `code` and whether it is `fatal` (every later
+request fails the same way until the setup changes): `FATAL_AI_CODES` in `logic/src/lib.rs` decides
+that, and `extension/src/lib/cloudAi.ts` has one sentence per code. The pages stop sending on the
+first fatal failure; the local models keep working.
 
 On a cluster, Private Inference must be installable (its package in the registry) so a new
 workspace gets its endpoint; the organization approves Private Inference's outbound host.

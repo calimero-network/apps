@@ -3,7 +3,7 @@
 [[uses]]
 name = "inference"
 package = "com.calimero.private-inference"
-version = "0.1.9"
+version = "0.1.11"
 range = ">=0.1.9, <0.2"
 mode = "create"
-abi = "sha256:8e3da1a464682ff5138829cd9677dba9170580079346410867d3884ca9e956fb"
+abi = "sha256:03ae295ad329b59ce329a4482bceabc3c30b42ed0f6da5a85c0a3be27cdb17b4"

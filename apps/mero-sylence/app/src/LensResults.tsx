@@ -1,6 +1,6 @@
 import type { Brief, FolderMeeting, Report, Review } from "./generated/client";
 import { CLOUD_AI_READY } from "./lib/analyzeWith";
-import { BILLING_ENABLED, OUT_OF_CREDITS } from "./lib/billing";
+import { BILLING_ENABLED, OUT_OF_CREDITS_CODE } from "./lib/billing";
 import { BuyCreditsLink } from "./PlanCredits";
 import { formatClock, formatWhen } from "./lib/transcript";
 import { fallbackReason, rankReviews } from "./lib/lens";
@@ -129,7 +129,7 @@ export function LensRunner({
       {state.phase === "done" && <LensOutcomeNote outcome={state.outcome} />}
       {state.phase === "error" && (
         <p className="err small" role="alert">
-          {state.message} {state.message.startsWith(OUT_OF_CREDITS) && <BuyCreditsLink />}
+          {state.message} {state.code === OUT_OF_CREDITS_CODE && <BuyCreditsLink />}
         </p>
       )}
       {lens.dialog}
@@ -150,6 +150,7 @@ function LensOutcomeNote({ outcome }: { outcome: Extract<Lens["state"], { phase:
           {outcome.failed.map((f) => `${f.title || "A call"}: ${f.reason}`).join(" · ")}
         </Callout>
       )}
+      {outcome.uncompared && <Callout title="Ranked by score only">{outcome.uncompared}</Callout>}
     </div>
   );
 }

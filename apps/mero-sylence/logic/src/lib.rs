@@ -166,6 +166,29 @@ const MAX_LINE_MS: u32 = 12_000;
 const TRANSCRIBE_ACTION: &str = "aiTranscribe";
 /// The method of this app's action that asks for notes on one chunk of a long meeting.
 const NOTES_ACTION: &str = "aiNotes";
+/// Cloud AI failure codes after which every later request fails the same way until someone
+/// changes the setup: a client stops sending on the first. Any other code is worth a retry.
+const FATAL_AI_CODES: [&str; 17] = [
+    "not_linked",
+    "no_access",
+    "over_monthly_limit",
+    "request_over_limit",
+    "model_not_allowed",
+    "model_not_offered",
+    "not_unit_admin",
+    "out_of_requests",
+    "not_set_up",
+    "not_approved",
+    "awaiting_approval",
+    "egress_off",
+    "limit_reached",
+    "host_not_allowed",
+    "not_declared",
+    "outbound_off",
+    "busy",
+];
+/// The code of a Cloud AI failure that names none (an older Private Inference, a node's own reason).
+const AI_FAILED: &str = "failed";
 /// Speaker names one meeting keeps.
 const MAX_ALIASES: usize = 50;
 /// People one insights record describes.
@@ -934,6 +957,9 @@ pub struct SummaryJob {
     /// The chunked request this one finishes, its `text` the notes on each chunk; else empty.
     #[serde(default)]
     pub chunked: String,
+    /// Action items the answer replaces: each still untouched when it lands is removed.
+    #[serde(default)]
+    pub replace: Vec<String>,
 }
 
 /// One chunk of a meeting too long for one request, for the model to take notes on (`aiNotes`).
@@ -962,6 +988,10 @@ pub struct Chunked {
     pub notes: Vec<String>,
     /// The actions it started: one per chunk, then the request over the notes.
     pub actions: Vec<String>,
+    /// The chunks after the first, started once the first one's notes land: a request
+    /// Cloud AI fails sends one chunk, not all of them.
+    #[serde(default)]
+    pub waiting: Vec<NotesJob>,
 }
 
 /// A long meeting's analysis read in parts: its chunked requests are `<analysis>/` (the
@@ -970,6 +1000,8 @@ struct AnalyzePart {
     meeting_id: String,
     model: String,
     analysis: String,
+    /// The first part's summary request carries it; later parts leave it empty.
+    replace: Vec<String>,
 }
 
 /// `aiAnalyzeRest`'s arguments.
@@ -1100,6 +1132,7 @@ struct RequestArg<'a> {
 struct FailArgs<'a> {
     request_id: &'a str,
     reason: &'a str,
+    code: &'a str,
 }
 
 /// One piece of a meeting's recording for Cloud AI to transcribe (`aiTranscribe`):
@@ -1138,6 +1171,9 @@ pub struct PieceRow {
     pub status: String,
     /// Why it failed; empty otherwise.
     pub reason: String,
+    /// Its Cloud AI code, once failed; empty otherwise.
+    #[serde(default)]
+    pub code: String,
     /// The lines it added, once done.
     pub lines: u32,
     /// The `aiTranscribe` action that sent it.
@@ -1179,6 +1215,9 @@ pub struct PieceView {
     /// `sent` (on its way), `done` or `failed`.
     pub status: String,
     pub reason: String,
+    /// Why it failed, as `CloudAi`'s `code`, and whether that stops every later piece.
+    pub code: String,
+    pub fatal: bool,
     pub lines: u32,
     /// The action that sent it, as `transcribePiece` answered it.
     pub action_id: String,
@@ -1210,15 +1249,21 @@ struct SaveTranscript<'a> {
 }
 
 /// The piece's transcript, from Private Inference's answer.
-fn transcript_of(c: pi::Completion) -> Result<pi::Transcript, String> {
+fn transcript_of(c: pi::Completion) -> app::Result<pi::Transcript> {
     match c.status.as_str() {
         "done" => c
             .transcript
-            .ok_or_else(|| "Cloud AI sent no transcript".to_owned()),
-        _ => Err(c
-            .error
-            .unwrap_or_else(|| format!("the request is {}", c.status))),
+            .ok_or_else(|| cloud_ai("bad_answer", "Cloud AI sent no transcript")),
+        _ => Err(failed_completion(c)),
     }
+}
+
+/// A request Private Inference settled as failed, with its code (none from an older release).
+fn failed_completion(c: pi::Completion) -> AppError {
+    let message = c
+        .error
+        .unwrap_or_else(|| format!("the request is {}", c.status));
+    cloud_ai(c.code.as_deref().unwrap_or(AI_FAILED), message)
 }
 
 /// The lines of a piece's transcript, placed in the recording: at most
@@ -1265,7 +1310,7 @@ fn save_transcript(
     request_id: &str,
     request: &AiRequest,
     transcript: &pi::Transcript,
-) -> Result<(), String> {
+) -> app::Result<()> {
     let saved = job_of::<PieceJob>(request).and_then(|job| {
         ctx.call::<(), _>(
             "saveAiTranscript",
@@ -1275,48 +1320,54 @@ fn save_transcript(
             },
         )
     });
-    saved.map_err(|e| match e.fields.get("message") {
-        Some(serde_json::Value::String(m)) => m.clone(),
-        _ => e.to_string(),
-    })
+    saved.map_err(|e| cloud_ai("bad_answer", message_of(&e)))
 }
 
-/// A refusal from Private Inference (or no endpoint at all), worded for the
-/// person who asked: its code first, so the page can say what to do.
+/// A refusal from Private Inference, with its code, so the page can say what to do.
 fn cloud_refusal(e: pi::Error) -> AppError {
-    refused(match e {
-        pi::Error::NoAccess => {
-            "NoAccess: this workspace's Cloud AI does not let Sylence ask it".to_owned()
-        }
-        pi::Error::ModelNotAllowed { model } => {
-            format!("ModelNotAllowed: this workspace's Cloud AI does not allow {model}")
-        }
-        pi::Error::ModelNotOffered { model } => {
-            format!("ModelNotOffered: Cloud AI does not offer {model}")
-        }
-        pi::Error::OverMonthlyLimit { .. } => {
-            "OverMonthlyLimit: this workspace used its Cloud AI allowance for the month".to_owned()
-        }
-        pi::Error::RequestOverLimit { .. } => {
-            "RequestOverLimit: the request is larger than this workspace's Cloud AI allowance"
-                .to_owned()
-        }
-        pi::Error::TooLarge { what, max } => {
-            format!("TooLarge: Cloud AI takes at most {max} for {what}")
-        }
-        pi::Error::NotUnitAdmin => "NotUnitAdmin: this workspace's Cloud AI was attached to it, \
-             not created with it, so Sylence cannot choose its models"
-            .to_owned(),
-        pi::Error::BadMessage { reason } => format!("BadMessage: {reason}"),
-        other => format!("Cloud AI refused the request: {other}"),
-    })
+    let (code, message) = match e {
+        pi::Error::NoAccess => (
+            "no_access",
+            "this workspace's Cloud AI does not let Sylence ask it".to_owned(),
+        ),
+        pi::Error::ModelNotAllowed { model } => (
+            "model_not_allowed",
+            format!("this workspace's Cloud AI does not allow {model}"),
+        ),
+        pi::Error::ModelNotOffered { model } => (
+            "model_not_offered",
+            format!("Cloud AI does not offer {model}"),
+        ),
+        pi::Error::OverMonthlyLimit { .. } => (
+            "over_monthly_limit",
+            "this workspace used its Cloud AI allowance for the month".to_owned(),
+        ),
+        pi::Error::RequestOverLimit { .. } => (
+            "request_over_limit",
+            "the request is larger than this workspace's Cloud AI allowance".to_owned(),
+        ),
+        pi::Error::TooLarge { what, max } => (
+            "request_too_large",
+            format!("Cloud AI takes at most {max} for {what}"),
+        ),
+        pi::Error::NotUnitAdmin => (
+            "not_unit_admin",
+            "this workspace's Cloud AI was attached to it, not created with it, so Sylence \
+             cannot choose its models"
+                .to_owned(),
+        ),
+        pi::Error::BadMessage { reason } => ("bad_message", reason),
+        other => ("refused", format!("Cloud AI refused the request: {other}")),
+    };
+    cloud_ai(code, message)
 }
 
 /// The workspace's Private Inference, created with it (`uses.inference`).
 fn endpoint() -> app::Result<pi::Client> {
     pi::Client::linked().ok_or_else(|| {
-        refused(
-            "NotLinked: this workspace has no Cloud AI endpoint yet; update Sylence to create one",
+        cloud_ai(
+            "not_linked",
+            "this workspace has no Cloud AI endpoint yet; update Sylence to create one",
         )
     })
 }
@@ -1399,6 +1450,7 @@ fn or_fail_chunked(ctx: &mut ActionCtx, chunked: &str, sent: app::Result<()>) ->
             &FailArgs {
                 request_id: chunked,
                 reason: &message_of(&e),
+                code: &ai_code(&e),
             },
         ),
         other => other,
@@ -1457,12 +1509,15 @@ fn job_of<T: serde::de::DeserializeOwned>(request: &AiRequest) -> app::Result<T>
 }
 
 /// What the model answered: its message's text; an answer its budget cut off does not read.
-fn answer_text(c: pi::Completion) -> Result<String, String> {
+fn answer_text(c: pi::Completion) -> app::Result<String> {
     match c.status.as_str() {
         "done" => match c.answer {
-            Some(a) if a.finish_reason == "length" => Err(format!(
-                "the model ran out of tokens: its answer was cut off at {} tokens",
-                a.usage.completion_tokens
+            Some(a) if a.finish_reason == "length" => Err(cloud_ai(
+                "cut_off",
+                format!(
+                    "the model ran out of tokens: its answer was cut off at {} tokens",
+                    a.usage.completion_tokens
+                ),
             )),
             Some(pi::Answer {
                 message:
@@ -1472,11 +1527,9 @@ fn answer_text(c: pi::Completion) -> Result<String, String> {
                     },
                 ..
             }) if !text.trim().is_empty() => Ok(text),
-            _ => Err("the model answered no text".to_owned()),
+            _ => Err(cloud_ai("bad_answer", "the model answered no text")),
         },
-        _ => Err(c
-            .error
-            .unwrap_or_else(|| format!("the request is {}", c.status))),
+        _ => Err(failed_completion(c)),
     }
 }
 
@@ -1487,8 +1540,8 @@ fn save_answer(
     request_id: &str,
     request: &AiRequest,
     text: &str,
-) -> Result<(), String> {
-    save_parsed(ctx, request_id, request, text).map_err(|e| message_of(&e))
+) -> app::Result<()> {
+    save_parsed(ctx, request_id, request, text).map_err(|e| cloud_ai("bad_answer", message_of(&e)))
 }
 
 fn save_parsed(
@@ -1704,6 +1757,20 @@ pub enum Error {
     Forbidden { message: String },
     /// The state refuses it now: a meeting full, a recording ended.
     Refused { message: String },
+    /// Cloud AI refused or failed a request: `code` a stable word, `fatal` whether every
+    /// later request fails the same way until someone changes the setup.
+    CloudAi {
+        code: String,
+        fatal: bool,
+        message: String,
+    },
+    /// `transcribePiece` of a piece already `sent`, `done`, or `failed` its every try (`status`),
+    /// by action `actionId`: `transcribing` tells how that action went.
+    PieceTaken {
+        status: String,
+        action_id: String,
+        message: String,
+    },
 }
 
 /// Emitted after the write that caused it. Carries ids, never meeting text
@@ -1740,6 +1807,9 @@ pub enum Event {
     AiFailed {
         method: String,
         reason: String,
+        /// A stable word for why (`CloudAi`'s `code`), and whether it stops every later request.
+        code: String,
+        fatal: bool,
         meeting_id: String,
         folder_id: String,
     },
@@ -1778,6 +1848,39 @@ fn refused(message: impl Into<String>) -> AppError {
         message: message.into(),
     }
     .into()
+}
+
+fn cloud_ai(code: &str, message: impl Into<String>) -> AppError {
+    Error::CloudAi {
+        code: code.to_owned(),
+        fatal: FATAL_AI_CODES.contains(&code),
+        message: message.into(),
+    }
+    .into()
+}
+
+/// The Cloud AI code of an error this app raised (`CloudAi`), else [`AI_FAILED`].
+fn ai_code(e: &AppError) -> String {
+    match (e.code.as_str(), e.fields.get("code")) {
+        ("CloudAi", Some(serde_json::Value::String(code))) => code.clone(),
+        _ => AI_FAILED.to_owned(),
+    }
+}
+
+/// The Cloud AI code in an action's failure reason as the node writes an app error
+/// (`{"code":"CloudAi","fields":{"code":...}}`); [`AI_FAILED`] for any other reason.
+fn ai_code_of_reason(reason: &str) -> String {
+    match serde_json::from_str::<serde_json::Value>(reason) {
+        Ok(v) if v["code"] == "CloudAi" => {
+            v["fields"]["code"].as_str().unwrap_or(AI_FAILED).to_owned()
+        }
+        _ => AI_FAILED.to_owned(),
+    }
+}
+
+/// Whether `account` recorded the meeting or owns the instance.
+fn may_edit(row: &MeetingRow, account: &str) -> bool {
+    row.recorder == account || env::app_owner() == account
 }
 
 /// The calling account. API keys act for their account; nobody else writes.
@@ -2415,7 +2518,7 @@ impl Sylence {
     pub fn delete_meeting(&mut self, meeting_id: String) -> app::Result<DeleteResult> {
         let caller = me()?;
         if let Some(row) = self.meetings.get(&meeting_id)? {
-            if row.recorder != caller && env::app_owner() != caller {
+            if !may_edit(&row, &caller) {
                 return Err(forbidden(
                     "only the meeting's recorder or the workspace's owner may delete it",
                 ));
@@ -2828,11 +2931,29 @@ impl Sylence {
     /// Inference refuses reaches its starter as `ActionFailed`, one that fails later,
     /// or a chunk of it that fails, as `AiFailed`. `model` is one of the Cloud AI
     /// models. A meeting too long for one run is read in parts (`aiAnalyzeRest`), each
-    /// in chunks, and the answer counts the requests of the first part only.
-    /// The recorder or the instance's owner.
-    pub fn analyze_with_ai(&mut self, meeting_id: String, model: String) -> app::Result<u32> {
+    /// in chunks, and the answer counts the requests of the first part only. `replace`
+    /// names the meeting's action items the new answer replaces: each one nobody edited
+    /// or ticked by then is removed when the answer lands, so a failed request leaves
+    /// them. The recorder or the instance's owner.
+    pub fn analyze_with_ai(
+        &mut self,
+        meeting_id: String,
+        model: String,
+        replace: Option<Vec<String>>,
+    ) -> app::Result<u32> {
         let row = self.editors(&meeting_id)?;
         let model = cloud_model(&model)?;
+        let replace = replace.unwrap_or_default();
+        if replace.len() > MAX_ACTIONS as usize {
+            return Err(invalid(format!(
+                "replace names at most {MAX_ACTIONS} items"
+            )));
+        }
+        for id in &replace {
+            if self.action(id)?.meeting_id != meeting_id {
+                return Err(invalid("replace names an action item of another meeting"));
+            }
+        }
         let (segments, next) = self.lines_within(
             &meeting_id,
             0..u32::MAX,
@@ -2848,6 +2969,7 @@ impl Sylence {
                 meeting_id,
                 model,
                 analysis: random_id(),
+                replace,
             };
             let read = segments.len();
             let requests = self.analyze_part_of(&row, &part, read, (people, turns), true, false)?;
@@ -2914,6 +3036,7 @@ impl Sylence {
                 String::new()
             },
             chunked: String::new(),
+            replace,
         };
         if whole {
             self.start_ai("aiSummary", &job, &meeting_id, "")?;
@@ -2966,6 +3089,7 @@ impl Sylence {
             meeting_id: summary.request.meeting_id,
             model: summary.request.model,
             analysis,
+            replace: Vec::new(),
         };
         let row = self.editors(&part.meeting_id)?;
         let (segments, next) = self.lines_within(
@@ -3053,9 +3177,13 @@ impl Sylence {
     }
 
     /// One chunk of a long meeting's request to the model, for notes, handed to
-    /// Cloud AI; its answer goes to `saveAiNotes` when it lands (`aiAnswered`).
+    /// Cloud AI; its answer goes to `saveAiNotes` when it lands (`aiAnswered`). The first
+    /// chunk runs as whoever asked; `saveAiNotes` starts the rest as the workspace's
+    /// Private Inference.
     #[app::action]
+    #[app::allow(app = "*")]
     pub fn ai_notes(ctx: &mut ActionCtx, job: NotesJob) -> app::Result<()> {
+        account_or_endpoint()?;
         if !acts_for(ctx, &job.chunked, Some(job.chunk))? {
             return Ok(());
         }
@@ -3065,11 +3193,12 @@ impl Sylence {
             &ai::notes_text(job.chunk + 1, job.chunks, job.max as usize, &job.text),
             ai::NOTES_TOKENS,
         );
+        let by_endpoint = if job.chunk == 0 { "" } else { &job.chunked };
         let sent = ask_cloud(
             ctx,
             NOTES_ACTION,
             (&job.meeting_id, "", &job.model),
-            "",
+            by_endpoint,
             body,
             &job,
         );
@@ -3095,6 +3224,11 @@ impl Sylence {
             .notes
             .get_mut(job.chunk as usize)
             .ok_or_else(|| invalid("no such chunk"))? = notes;
+        for rest in std::mem::take(&mut chunked.waiting) {
+            chunked
+                .actions
+                .push(env::start_action(NOTES_ACTION, &JobArg { job: &rest })?);
+        }
         if chunked.notes.iter().any(String::is_empty) {
             let _ = self.chunked.insert(&job.chunked, &chunked)?;
             return Ok(());
@@ -3183,7 +3317,10 @@ impl Sylence {
                     "only who asked, or this workspace's Cloud AI, records it",
                 ));
             }
-            let _ = self.chunked.remove(&chunked)?;
+            // A later chunk keeps the request; the request over the notes ends it.
+            if method != NOTES_ACTION {
+                let _ = self.chunked.remove(&chunked)?;
+            }
             by
         };
         let request = AiRequest {
@@ -3249,14 +3386,18 @@ impl Sylence {
                 transcript_of(c).and_then(|t| save_transcript(ctx, &request_id, &request, &t))
             }
             Ok(c) => answer_text(c).and_then(|text| save_answer(ctx, &request_id, &request, &text)),
-            Err(e) => Err(format!("Cloud AI has no answer for this request: {e}")),
+            Err(e) => Err(cloud_ai(
+                "bad_answer",
+                format!("Cloud AI has no answer for this request: {e}"),
+            )),
         };
-        if let Err(reason) = outcome {
+        if let Err(e) = outcome {
             ctx.call::<(), _>(
                 "failAi",
                 &FailArgs {
                     request_id: &request_id,
-                    reason: &reason,
+                    reason: &message_of(&e),
+                    code: &ai_code(&e),
                 },
             )?;
         }
@@ -3270,11 +3411,17 @@ impl Sylence {
     /// the whole chunked request and its notes. Only the app's own actions reach it.
     #[app::allow(action)]
     #[app::allow(app = "*")]
-    pub fn fail_ai(&mut self, request_id: String, reason: String) -> app::Result<()> {
+    pub fn fail_ai(
+        &mut self,
+        request_id: String,
+        reason: String,
+        code: Option<String>,
+    ) -> app::Result<()> {
         if self.asker(&request_id)?.is_none() {
             return Ok(());
         }
         self.reads_ai(&request_id)?;
+        let code = code.unwrap_or_else(|| AI_FAILED.to_owned());
         let request = match self.ai_requests.remove(&request_id)? {
             Some(r) if r.method == NOTES_ACTION => {
                 let job: NotesJob = job_of(&r)?;
@@ -3289,13 +3436,15 @@ impl Sylence {
         };
         if request.method == TRANSCRIBE_ACTION {
             if let Ok(job) = job_of::<PieceJob>(&request) {
-                self.fail_piece(&job.meeting_id, job.index, &reason)?;
+                self.fail_piece(&job.meeting_id, job.index, &code, &reason)?;
             }
         }
         env::emit(
             Event::AiFailed {
                 method: request.method,
                 reason: ai::cut(&reason, 1_000),
+                fatal: FATAL_AI_CODES.contains(&code.as_str()),
+                code,
                 meeting_id: request.meeting_id,
                 folder_id: request.folder_id,
             },
@@ -3356,9 +3505,9 @@ impl Sylence {
         Ok(())
     }
 
-    /// Saves the summary the model wrote and adds the action items it found
-    /// that the meeting does not have yet. Only the app's own actions reach
-    /// it, with the answer to `requestId`.
+    /// Saves the summary the model wrote, removes the untouched items it replaces,
+    /// and adds the action items it found that the meeting does not have yet.
+    /// Only the app's own actions reach it, with the answer to `requestId`.
     #[app::allow(action)]
     #[app::allow(app = "*")]
     pub fn save_ai_summary(
@@ -3368,6 +3517,7 @@ impl Sylence {
         actions: Vec<AiActionInput>,
     ) -> app::Result<()> {
         let request = self.take_ai(&request_id, "aiSummary")?;
+        let job: SummaryJob = job_of(&request)?;
         let meeting_id = request.meeting_id;
         let mut row = self.meeting(&meeting_id)?;
         let summary = clean("summary", &summary, MAX_SUMMARY, false)?;
@@ -3380,6 +3530,19 @@ impl Sylence {
                 },
                 Audience::All,
             )?;
+        }
+        // Rechecked here: aiSummary can be started directly, not only via analyzeWithAi.
+        let replace = if may_edit(&row, &request.by) {
+            job.replace
+        } else {
+            Vec::new()
+        };
+        for id in replace.into_iter().take(MAX_ACTIONS as usize) {
+            if let Some(a) = self.actions.get(&id)? {
+                if a.meeting_id == meeting_id && !a.done && a.updated_at == a.created_at {
+                    self.drop_action(id, a)?;
+                }
+            }
         }
         let have: std::collections::BTreeSet<String> = self
             .meeting_action_views(&meeting_id)?
@@ -3465,15 +3628,19 @@ impl Sylence {
         let tries = match self.pieces.get(&(meeting_id.clone(), index))? {
             None => 0,
             Some(old) if old.status == "failed" && old.tries < MAX_PIECE_TRIES => old.tries,
-            Some(old) if old.status == "failed" => {
-                return Err(refused(format!(
-                    "this piece was sent {MAX_PIECE_TRIES} times already"
-                )))
+            Some(old) => {
+                let message = match old.status.as_str() {
+                    "done" => "this piece is transcribed already".to_owned(),
+                    "failed" => format!("this piece was sent {MAX_PIECE_TRIES} times already"),
+                    _ => "this piece is being transcribed".to_owned(),
+                };
+                return Err(Error::PieceTaken {
+                    status: old.status,
+                    action_id: old.action_id,
+                    message,
+                }
+                .into());
             }
-            Some(old) if old.status == "done" => {
-                return Err(refused("this piece is transcribed already"))
-            }
-            Some(_) => return Err(refused("this piece is being transcribed")),
         };
         self.spend_cloud_ai(&by, 1)?;
         let job = PieceJob {
@@ -3501,6 +3668,7 @@ impl Sylence {
                 start_ms,
                 status: "sent".to_owned(),
                 reason: String::new(),
+                code: String::new(),
                 lines: 0,
                 action_id: action_id.clone(),
                 by,
@@ -3681,7 +3849,7 @@ impl Sylence {
         if piece.is_some_and(|p| p.by != caller) {
             return Err(forbidden("only who sent a piece hears how it went"));
         }
-        self.fail_piece(&meeting_id, index, &reason)
+        self.fail_piece(&meeting_id, index, &ai_code_of_reason(&reason), &reason)
     }
 
     /// How the pieces of the meeting's recording sent to Cloud AI went, from
@@ -3705,6 +3873,8 @@ impl Sylence {
                 start_ms: p.start_ms,
                 status: p.status,
                 reason: p.reason,
+                fatal: FATAL_AI_CODES.contains(&p.code.as_str()),
+                code: p.code,
                 lines: p.lines,
                 action_id: p.action_id,
             })
@@ -4285,23 +4455,7 @@ impl Sylence {
                 "only its author, the meeting's recorder or the workspace's owner may remove it",
             ));
         }
-        let _ = self.actions.remove(&action_id)?;
-        let _ = self.meeting_actions.remove(&(
-            row.meeting_id.clone(),
-            row.created_at,
-            action_id.clone(),
-        ))?;
-        let _ = self
-            .open_actions
-            .remove(&(row.meeting_id.clone(), action_id.clone()))?;
-        env::emit(
-            Event::ActionChanged {
-                id: action_id,
-                meeting_id: row.meeting_id,
-            },
-            Audience::All,
-        )?;
-        Ok(())
+        self.drop_action(action_id, row)
     }
 
     /// A meeting's action items, oldest first.
@@ -5195,13 +5349,20 @@ impl Sylence {
     }
 
     /// Marks piece `index` of the meeting's recording failed, with why.
-    fn fail_piece(&mut self, meeting_id: &str, index: u32, reason: &str) -> app::Result<()> {
+    fn fail_piece(
+        &mut self,
+        meeting_id: &str,
+        index: u32,
+        code: &str,
+        reason: &str,
+    ) -> app::Result<()> {
         let key = (meeting_id.to_owned(), index);
         let Some(mut piece) = self.pieces.get(&key)? else {
             return Ok(());
         };
         let _ = self.piece_actions.remove(&piece.action_id)?;
         piece.status = "failed".to_owned();
+        piece.code = code.to_owned();
         piece.reason = ai::cut(reason, 1_000);
         piece.updated_at = env::time_now();
         let _ = self.pieces.insert(&key, &piece)?;
@@ -5239,9 +5400,9 @@ impl Sylence {
     ) -> app::Result<()> {
         let count = u32::try_from(chunks.len()).unwrap_or(u32::MAX);
         let notes = vec![String::new(); chunks.len()];
-        let mut actions = Vec::with_capacity(chunks.len() + 1);
-        for (chunk, text) in (0..).zip(chunks) {
-            let job = NotesJob {
+        let mut waiting: Vec<NotesJob> = (0..)
+            .zip(chunks)
+            .map(|(chunk, text)| NotesJob {
                 chunked: id.to_owned(),
                 chunk,
                 chunks: count,
@@ -5250,13 +5411,15 @@ impl Sylence {
                 about: about.to_owned(),
                 max: u32::try_from(max).unwrap_or(u32::MAX),
                 text,
-            };
-            actions.push(env::start_action(NOTES_ACTION, &JobArg { job: &job })?);
-        }
+            })
+            .collect();
+        let first = waiting.remove(0);
+        let actions = vec![env::start_action(NOTES_ACTION, &JobArg { job: &first })?];
         let chunked = Chunked {
             request,
             notes,
             actions,
+            waiting,
         };
         let _ = self.chunked.insert(&id.to_owned(), &chunked)?;
         Ok(())
@@ -5336,6 +5499,7 @@ impl Sylence {
                 model: part.model.clone(),
                 text: ai::summary_head(&speakers),
                 chunked: summary.clone(),
+                replace: part.replace.clone(),
             };
             self.open_chunked(&summary, request("aiSummary", to_json(&job)?))?;
             opened += 1;
@@ -5394,6 +5558,7 @@ impl Sylence {
             request,
             notes: vec![String::new()],
             actions: Vec::new(),
+            waiting: Vec::new(),
         };
         let _ = self.chunked.insert(&id.to_owned(), &open)?;
         Ok(())
@@ -5485,7 +5650,8 @@ impl Sylence {
         if c.notes.is_empty() && c.actions.is_empty() {
             return Ok(None);
         }
-        if c.notes.len() > c.actions.len() {
+        // An open analysis has a note no chunk was started or held back for.
+        if c.notes.len() > c.actions.len() + c.waiting.len() {
             c.notes.clear();
             c.actions.clear();
             let _ = self.chunked.insert(&id.to_owned(), &c)?;
@@ -5539,9 +5705,12 @@ impl Sylence {
         }
         let after = spent.requests.saturating_add(requests);
         if after > MAX_CLOUD_AI_REQUESTS {
-            return Err(refused(format!(
-                "you have used this month's {MAX_CLOUD_AI_REQUESTS} Cloud AI requests; the local models still work"
-            )));
+            return Err(cloud_ai(
+                "out_of_requests",
+                format!(
+                    "you have used this month's {MAX_CLOUD_AI_REQUESTS} Cloud AI requests; the local models still work"
+                ),
+            ));
         }
         spent.requests = after;
         let _ = self.cloud_ai_spent.insert(&account.to_owned(), &spent)?;
@@ -5706,7 +5875,7 @@ impl Sylence {
     fn editors(&self, id: &str) -> app::Result<MeetingRow> {
         let caller = me()?;
         let row = self.meeting(id)?;
-        if row.recorder != caller && env::app_owner() != caller {
+        if !may_edit(&row, &caller) {
             return Err(forbidden(
                 "only the meeting's recorder or the workspace's owner may change this",
             ));
@@ -5718,6 +5887,26 @@ impl Sylence {
         self.actions
             .get(&id.to_owned())?
             .ok_or_else(|| not_found("no such action item"))
+    }
+
+    fn drop_action(&mut self, action_id: String, row: ActionRow) -> app::Result<()> {
+        let _ = self.actions.remove(&action_id)?;
+        let _ = self.meeting_actions.remove(&(
+            row.meeting_id.clone(),
+            row.created_at,
+            action_id.clone(),
+        ))?;
+        let _ = self
+            .open_actions
+            .remove(&(row.meeting_id.clone(), action_id.clone()))?;
+        env::emit(
+            Event::ActionChanged {
+                id: action_id,
+                meeting_id: row.meeting_id,
+            },
+            Audience::All,
+        )?;
+        Ok(())
     }
 
     fn save_action(&mut self, id: &str, row: &ActionRow) -> app::Result<()> {

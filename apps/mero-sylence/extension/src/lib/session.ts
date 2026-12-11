@@ -6,6 +6,7 @@
  */
 import { createClient, policyFor as connectPolicy, type Target } from "@calimero-apps/connect";
 import { AppError, CalimeroClient, LoginRequired, type NodePolicy } from "@calimero-network/mero-js";
+import { UNKNOWN_FAILURE, explainCode, failureOfError } from "./cloudAi";
 import type { AuthState } from "./messages";
 import { MeroSylenceClient } from "../generated/client";
 
@@ -68,6 +69,8 @@ export function isSignedOut(e: unknown): boolean {
 export function describe(e: unknown): string {
   if (e instanceof LoginRequired) return "Your session ended. Sign in again.";
   if (e instanceof AppError) {
+    const failure = failureOfError(e);
+    if (failure !== UNKNOWN_FAILURE) return explainCode(failure.code);
     const message = (e.fields as { message?: unknown }).message;
     return typeof message === "string" ? message : e.appCode;
   }

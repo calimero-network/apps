@@ -7,7 +7,7 @@
  *   accounts that write generated items (the recorder, whose extension writes
  *   them, and whoever regenerates).
  * - The rest (open, untouched, from those accounts) are the generated ones:
- *   they are removed and the new ones added, each once, never repeating a kept one.
+ *   they are replaced by the new ones, each once, never repeating a kept one.
  *
  * Local model: the Smart notes writer (Qwen2.5 on WebGPU, run by the insights
  * worker) reads the transcript with the extension's notes prompt
@@ -20,7 +20,8 @@ import type { Workspace } from "../useWorkspace";
 import { actionsToAdd, writeNotes, type ChatMessage } from "../../../extension/src/lib/notes";
 import { findActions } from "../../../extension/src/lib/actionItems";
 import type { FromInsightsWorker, ToInsightsWorker, WriterId } from "../ai/insightsProtocol";
-import { NO_ANSWER_YET, aiFailureOf, explainAiFailure } from "./analyzeWith";
+import { AiError, NO_ANSWER_CODE, NO_ANSWER_YET, aiErrorOf, aiFailureOf, explainAiFailure } from "./analyzeWith";
+import type { AiFailure } from "../../../extension/src/lib/cloudAi";
 
 /** An action item to add: its words, who does it, and the line it came from (if known). */
 export interface NewAction {
@@ -122,11 +123,13 @@ export function writerOn(worker: WriterWorker, model: WriterId, onLoad?: (fracti
 const isSummaryAction = (method: string) => /^ai_?summary$/i.test(method);
 
 /**
- * Cloud AI: removes the generated items, asks the contract (`analyzeWithAi`),
- * and waits for the summary request's answer: the meeting's `MeetingChanged`
- * or a new item's `ActionChanged`. When the request fails (`ActionFailed`, `AiFailed`) or
- * nothing arrives in `waitMs`, the removed items are put back and it throws
- * with the reason in words.
+ * Cloud AI: asks the contract (`analyzeWithAi`) to replace the generated items
+ * with what its summary request finds, and waits for that answer: the meeting's
+ * `MeetingChanged` or a new item's `ActionChanged`. The contract swaps them when
+ * the answer is saved, keeping any item changed meanwhile, so a failure or a late
+ * answer leaves every item as it was, ids and all. When the request fails
+ * (`ActionFailed`, `AiFailed`) or nothing arrives in `waitMs`, it throws with the
+ * reason in words.
  */
 export async function regenerateWithCloudAi({
   act,
@@ -145,49 +148,31 @@ export async function regenerateWithCloudAi({
 }): Promise<void> {
   if (!model) throw new Error("No Cloud AI model is set (VITE_SYLENCE_AI_MODEL).");
   if (!subscribe) throw new Error("This page can't hear the workspace's events, so it can't wait for Cloud AI.");
-  const removed = new Set(remove.map((a) => a.id));
+  const replaced = new Set(remove.map((a) => a.id));
   let unsubscribe: (() => void) | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const outcome = new Promise<{ how: "answered" } | { how: "failed"; reason: string } | { how: "silent" }>((resolve) => {
+  const outcome = new Promise<{ how: "answered" } | { how: "failed"; failure: AiFailure } | { how: "silent" }>((resolve) => {
     unsubscribe = subscribe((event) => {
       if (event.kind === "MeetingChanged" && event.data.id === meetingId) resolve({ how: "answered" });
-      if (event.kind === "ActionChanged" && event.data.meetingId === meetingId && !removed.has(event.data.id)) resolve({ how: "answered" });
+      if (event.kind === "ActionChanged" && event.data.meetingId === meetingId && !replaced.has(event.data.id)) resolve({ how: "answered" });
       const failed = aiFailureOf(event);
-      if (failed && isSummaryAction(failed.method)) resolve({ how: "failed", reason: failed.reason });
+      if (failed && isSummaryAction(failed.method)) resolve({ how: "failed", failure: failed.failure });
     });
   });
   try {
-    for (const a of remove) await act((c) => c.removeAction({ actionId: a.id }));
     try {
-      await act((c) => c.analyzeWithAi({ meetingId, model }));
+      await act((c) => c.analyzeWithAi({ meetingId, model, replace: [...replaced] }));
     } catch (e) {
-      await putBack(act, meetingId, remove);
-      throw e;
+      throw aiErrorOf(e);
     }
     const silent = new Promise<{ how: "silent" }>((resolve) => {
       timer = setTimeout(() => resolve({ how: "silent" }), waitMs);
     });
     const result = await Promise.race([outcome, silent]);
     if (result.how === "answered") return;
-    await putBack(act, meetingId, remove);
-    throw new Error(
-      result.how === "failed"
-        ? explainAiFailure(result.reason)
-        : NO_ANSWER_YET,
-    );
+    throw result.how === "failed" ? new AiError(explainAiFailure(result.failure), result.failure.code) : new AiError(NO_ANSWER_YET, NO_ANSWER_CODE);
   } finally {
     unsubscribe?.();
     if (timer) clearTimeout(timer);
-  }
-}
-
-/** Adds back items a failed Cloud AI run removed (best effort). */
-async function putBack(act: Workspace["act"], meetingId: string, items: readonly ActionView[]): Promise<void> {
-  for (const a of items) {
-    try {
-      await act((c) => c.addAction({ meetingId, text: a.text, assignee: a.assignee, sourceSeq: a.sourceSeq }));
-    } catch {
-      /* the error that brought us here is the one to show */
-    }
   }
 }

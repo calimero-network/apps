@@ -10,7 +10,8 @@
  * The choice is kept per cluster and account in this browser.
  */
 import { CLOUD_AI_MODEL } from "../../../extension/src/lib/notes";
-import { OUT_OF_CREDITS, buildFlag } from "./billing";
+import { UNKNOWN_FAILURE, explainCode, failureOfError, failureOfReason, type AiFailure } from "../../../extension/src/lib/cloudAi";
+import { OUT_OF_CREDITS_CODE, buildFlag } from "./billing";
 import { scopedKey } from "./workspaceStore";
 
 export type AnalyzeWith = "local" | "cloud";
@@ -52,100 +53,86 @@ export const isAiAction = (method: string) => /^ai_?(person|summary)$/i.test(met
 export const NO_ANSWER_YET =
   "No answer from Cloud AI yet. If none arrives, Cloud AI may not be set up or approved for this workspace yet.";
 
+/** The code of the failure for a Cloud AI request nothing came back from in time. */
+export const NO_ANSWER_CODE = "no_answer";
+
+/** An Analyze failure in words that keeps its code, so a page can choose its callout by it. */
+export class AiError extends Error {
+  constructor(
+    message: string,
+    readonly code: string,
+  ) {
+    super(message);
+  }
+}
+
+/** The code of a thrown error: its Cloud AI refusal's, or its own for an {@link AiError}. */
+export const codeOfError = (e: unknown): string => (e instanceof AiError ? e.code : failureOfError(e).code);
+
+/** The error a contract call's failure becomes: its words, its code kept. */
+export const aiErrorOf = (e: unknown): AiError => new AiError(explainError(e), codeOfError(e));
+
 /**
  * A Cloud AI request's failure, from a workspace event: refused when it was sent
- * (`ActionFailed`, the action's own failure) or failed after Cloud AI took it
- * (`AiFailed`, told to whoever asked). Both name the action that sent it.
+ * (`ActionFailed`, the action's own failure, its reason the node's `{ code, fields }`)
+ * or failed after Cloud AI took it (`AiFailed`, with its code). Both name the action that sent it.
  */
-export function aiFailureOf(event: { kind: string; data?: unknown }): { method: string; reason: string } | null {
+export function aiFailureOf(event: { kind: string; data?: unknown }): { method: string; failure: AiFailure } | null {
   if (event.kind !== "ActionFailed" && event.kind !== "AiFailed") return null;
-  const data = (event.data ?? {}) as { method?: unknown; reason?: unknown };
-  return { method: String(data.method ?? ""), reason: String(data.reason ?? "") };
+  const data = (event.data ?? {}) as { method?: unknown; reason?: unknown; code?: unknown; fatal?: unknown };
+  const method = String(data.method ?? "");
+  if (event.kind === "ActionFailed") return { method, failure: failureOfReason(String(data.reason ?? "")) };
+  return { method, failure: typeof data.code === "string" ? { code: data.code, fatal: data.fatal === true } : UNKNOWN_FAILURE };
+}
+
+/** What a failed Cloud AI request means, in one sentence for its code. */
+export function explainAiFailure(failure: AiFailure): string {
+  return explainCode(failure.code);
 }
 
 /**
- * What a failed Cloud AI request means, from its reason (`ActionFailed.reason` or
- * `AiFailed.reason`): the workspace's Cloud AI endpoint missing, refusing Sylence or
- * out of allowance, a missing key, an endpoint the organization has not approved,
- * outbound requests turned off, or the model's own error.
+ * A thrown error in words: a Cloud AI refusal by its code, another contract refusal
+ * (`appCode`) as a sentence of its own words, any other error (offline, signed out) as it says.
  */
-/** The start of the message for a workspace whose organization has not approved Cloud AI; {@link aiFailureNotice} knows it. */
-export const CLOUD_AI_OFF = "Cloud AI isn't turned on for this workspace";
-
-export function explainAiFailure(reason: string): string {
-  const r = reason.trim();
-  if (/\bNotLinked\b/.test(r)) {
-    return "This workspace isn't connected to Cloud AI yet, so nothing was sent. Updating the workspace to the latest Sylence connects it.";
-  }
-  if (/\bNoAccess\b/.test(r)) {
-    return "This workspace's Cloud AI doesn't let Sylence ask it, so nothing was sent. The workspace's owner can allow it.";
-  }
-  if (/\b(OverMonthlyLimit|RequestOverLimit)\b/.test(r)) {
-    return "This workspace has used its Cloud AI allowance for the month, so nothing was sent. Use the free local models meanwhile.";
-  }
-  if (/\b(ModelNotAllowed|ModelNotOffered|NotUnitAdmin)\b/.test(r)) {
-    return "This workspace's Cloud AI doesn't offer the model Sylence asked for, so nothing was sent.";
-  }
-  if (/\bTooLarge\b/.test(r)) {
-    return "This meeting is too long to send to Cloud AI in one request.";
-  }
-  if (/expired before an answer/i.test(r)) {
-    return "Cloud AI didn't answer within a day, so nothing was saved. Try again.";
-  }
-  if (/_API_KEY\b/.test(r) && /no value/i.test(r)) {
-    return "Cloud AI has no key on this deployment, so nothing was sent. Whoever runs the deployment sets it.";
-  }
-  // The contract's own monthly limit on an account's Cloud AI requests.
-  if (/Cloud AI requests/.test(r)) {
-    return "You have used this month's Cloud AI requests, so nothing was sent. The local models still work.";
-  }
-  // The server's refusal of an unpaid run.
-  if (/NoCredits:/.test(r)) {
-    return `${OUT_OF_CREDITS}: nothing was sent. Buy more calls, or use the free local models.`;
-  }
-  // The node's reasons (a request Private Inference refused) and Private Inference's own words for them.
-  if (/NotApproved:|^not approved:/i.test(r)) {
-    return `${CLOUD_AI_OFF}, so nothing was sent.`;
-  }
-  if (/AwaitingApproval:|^awaiting approval:/i.test(r)) {
-    return `${CLOUD_AI_OFF} for this version of Sylence yet, so nothing was sent.`;
-  }
-  if (/EgressOff:/.test(r)) {
-    return "Your organization turned off requests outside the workspace, so nothing was sent to Cloud AI.";
-  }
-  if (/operator has not turned on outbound/i.test(r)) {
-    return "This node does not send requests outside, so nothing was sent to Cloud AI.";
-  }
-  if (/no signed release|declares no outbound/i.test(r)) {
-    return "This copy of Sylence is not a signed release that may reach Cloud AI, so nothing was sent.";
-  }
-  const cut = r.length > 200 ? `${r.slice(0, 200)}…` : r;
-  return `Cloud AI did not answer: ${cut || "no reason given"}`;
+export function explainError(e: unknown): string {
+  const failure = failureOfError(e);
+  if (failure !== UNKNOWN_FAILURE) return explainCode(failure.code);
+  const message = e instanceof Error ? e.message : String(e);
+  if (typeof (e as { appCode?: unknown } | null)?.appCode !== "string" || !message) return message;
+  return `${message.charAt(0).toUpperCase()}${message.slice(1)}${/[.!?]$/.test(message) ? "" : "."}`;
 }
 
+/** Where a Regenerate button's model picker is: in the panel it opens. */
+export const PICK_LOCAL_ON_REGENERATE = "click Regenerate and pick Local model";
+
 /**
- * A title and what to do for an Analyze message the page shows as a callout
- * rather than a plain error line; `null` for any other message.
+ * A title and what to do for the failure `code` of an Analyze message the page shows as a
+ * callout rather than a plain error line; `null` for any other code. `pickLocal` says
+ * where the page's model picker is.
  */
-export function aiFailureNotice(message: string): { title: string; hint: string; buyCredits?: true } | null {
-  if (message.startsWith(OUT_OF_CREDITS)) {
-    return {
-      title: "Out of Cloud AI calls",
-      hint: "Nothing was sent. Buy 10 more calls, or pick Local model above: it's free and runs on this computer.",
-      buyCredits: true,
-    };
+export function aiFailureNotice(
+  code: string | null | undefined,
+  pickLocal = "pick Local model above",
+): { title: string; hint: string; buyCredits?: true } | null {
+  switch (code) {
+    case OUT_OF_CREDITS_CODE:
+      return {
+        title: "Out of Cloud AI calls",
+        hint: `Nothing was sent. Buy 10 more calls, or ${pickLocal}: it's free and runs on this computer.`,
+        buyCredits: true,
+      };
+    case NO_ANSWER_CODE:
+      return {
+        title: "No answer from Cloud AI yet",
+        hint: `Meanwhile, ${pickLocal} to analyze on this laptop.`,
+      };
+    case "not_approved":
+    case "awaiting_approval":
+      return {
+        title: "Use the local model for now",
+        hint: `Calimero turns Cloud AI on for workspaces; there is nothing to approve here. Until then, ${pickLocal} to analyze on this laptop.`,
+      };
+    default:
+      return null;
   }
-  if (/^No answer from Cloud AI/.test(message)) {
-    return {
-      title: "No answer from Cloud AI yet",
-      hint: "Meanwhile, pick Local model above to analyze on this laptop.",
-    };
-  }
-  if (message.startsWith(CLOUD_AI_OFF)) {
-    return {
-      title: "Cloud AI isn't on for this workspace yet",
-      hint: "Calimero turns Cloud AI on for workspaces; there is nothing to approve here. Until then, pick Local model above to analyze on this laptop.",
-    };
-  }
-  return null;
 }
