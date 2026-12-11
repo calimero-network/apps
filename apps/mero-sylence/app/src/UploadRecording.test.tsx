@@ -568,7 +568,7 @@ describe("UploadRecording with Cloud AI", () => {
     const contract = cloudContract(undefined, () => ready);
     const { sent, order, onDone, worker } = setup(contract.handlers, { missing: async (repos) => [...repos], worker: fakeWorker(DONE, true) });
     expect(screen.getByTestId("upload-engine-cloud").getAttribute("aria-checked")).toBe("true");
-    expect(screen.getByTestId("upload-summary").textContent).toBe("Transcribed by Cloud AI. Only a small voice model (9 MB) downloads, to tell voices apart.");
+    expect(screen.getByTestId("upload-summary").textContent).toBe("Transcribed by Cloud AI. Only the voice models (36 MB) download, once, to tell voices apart.");
     expect(screen.queryByTestId("upload-model")).toBeNull();
     choose();
     fireEvent.click(screen.getByTestId("upload-start"));

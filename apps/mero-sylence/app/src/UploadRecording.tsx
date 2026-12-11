@@ -25,6 +25,7 @@ import {
 } from "./lib/upload";
 import { plainError } from "./lib/errors";
 import { formatMb } from "./lib/modelDownloads";
+import { RUNTIME_BYTES } from "./ai/download";
 import { CLOUD_AI_READY, getAnalyzeWith, setAnalyzeWith, type AnalyzeWith } from "./lib/analyzeWith";
 import { billing as defaultBilling, CALLS_PER_PACK, canAffordRun, gateCloudAiRun, OUT_OF_CREDITS, type BillingClient } from "./lib/billing";
 import { ahead, encodePieces, pieceBounds, pieceEncoder, toBase64Url, type PieceEncoder } from "./lib/cloudPieces";
@@ -72,7 +73,10 @@ export const SPEAKERS_LATER = "The speakers are being told apart on this laptop;
 export const CLOUD_SPEECH_MODEL = "Cloud AI";
 
 /** What the dialog says about Cloud AI, and what it downloads. */
-export const CLOUD_SUMMARY = `Transcribed by Cloud AI. Only a small voice model (${formatMb(VOICE_MODELS.segmentation.sizeMb + VOICE_MODELS.embedding.sizeMb)}) downloads, to tell voices apart.`;
+/** The voice models and the ONNX runtime they run on, MB: what a first upload downloads to tell voices apart. */
+const VOICES_MB = Math.round(VOICE_MODELS.segmentation.sizeMb + VOICE_MODELS.embedding.sizeMb + RUNTIME_BYTES / 1_000_000);
+
+export const CLOUD_SUMMARY = `Transcribed by Cloud AI. Only the voice models (${formatMb(VOICES_MB)}) download, once, to tell voices apart.`;
 
 interface Run {
   step: StepId;
@@ -121,11 +125,11 @@ function rememberTier(tier: TierId) {
 
 const VOICE_REPOS = [VOICE_MODELS.segmentation.repo, VOICE_MODELS.embedding.repo];
 
-/** "Downloads Whisper base (77 MB) and the voice models (9 MB) once, then transcribes here, about …". */
+/** "Downloads Whisper base (77 MB) and the voice models (36 MB) once, then transcribes here, about …". */
 function summary(o: TierOption, voicesMissing: boolean): string {
   const downloads = [
     ...(o.cached ? [] : [`${o.name} (${formatMb(o.sizeMb)})`]),
-    ...(voicesMissing ? [`the voice models (${formatMb(VOICE_MODELS.segmentation.sizeMb + VOICE_MODELS.embedding.sizeMb)})`] : []),
+    ...(voicesMissing ? [`the voice models (${formatMb(VOICES_MB)})`] : []),
   ];
   const time = describeTime(o.minutesPerHour);
   return downloads.length
