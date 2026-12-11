@@ -171,9 +171,9 @@ export function workspaceLink(page: { origin: string; version: string | null }, 
   return app ? `${page.origin}${path}#/w/${encodeURIComponent(app)}` : `${page.origin}${path}`;
 }
 
-/** The page's Plan (`#/plan`), where Cloud AI calls are bought. */
+/** The page's Billing (`#/billing`), where the workspace's Cloud AI calls are bought. */
 export function creditsLink(page: { origin: string; version: string | null }): string {
-  return `${workspaceLink(page)}#/plan`;
+  return `${workspaceLink(page)}#/billing`;
 }
 
 /**

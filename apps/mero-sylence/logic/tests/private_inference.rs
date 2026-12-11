@@ -46,7 +46,11 @@ fn the_release_uses_private_inference_and_declares_no_provider() {
     );
     // The lock and the vendored ABI agree with the declaration.
     let refs = calimero_app_build::uses::check(&dir()).expect("calimero.lock and calimero/abi");
-    let abi = &refs[0].abi;
+    let abi = &refs
+        .iter()
+        .find(|r| r.name == "inference")
+        .expect("inference is pinned")
+        .abi;
     for m in [
         "complete",
         "transcribe",

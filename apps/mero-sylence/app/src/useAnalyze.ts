@@ -8,7 +8,7 @@ import { EMOTION_MODEL, WRITERS, pickWriter, type FromInsightsWorker, type ToIns
 import { isModelStored } from "./lib/storedModels";
 import { AI_MODEL, CLOUD_AI_READY, NO_ANSWER_CODE, NO_ANSWER_YET, aiFailureOf, codeOfError, explainAiFailure, explainError, isAiAction, type AnalyzeWith } from "./lib/analyzeWith";
 import { CLOUD_AI_DEADLINE_MS, type AiFailure } from "../../extension/src/lib/cloudAi";
-import { billing as defaultBilling, gateCloudAiRun, meetingShape, type BillingClient } from "./lib/billing";
+import { billing as defaultBilling, gateCloudAiRun, type BillingClient } from "./lib/billing";
 
 /** How long a Cloud AI run waits for an answer: until Private Inference can no longer send one. */
 export const CLOUD_AI_WAIT_MS = CLOUD_AI_DEADLINE_MS;
@@ -174,8 +174,7 @@ export function useAnalyze({
       setFraction(0);
       if (billing) {
         // For the person only: the server refuses an unpaid run itself.
-        const { segments: segs, labelOf: label } = latest.current;
-        const check = await gateCloudAiRun(billing, meetingShape(segs, label), mid);
+        const check = await gateCloudAiRun(billing, mid);
         if (!live()) return;
         if (!check.ok) {
           setPhase("error");

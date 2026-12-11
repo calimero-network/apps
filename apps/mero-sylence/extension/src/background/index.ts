@@ -1418,6 +1418,8 @@ async function handle(req: Request): Promise<unknown> {
     }
     case "checkSession":
       return checkSession();
+    case "billingStatus":
+      return onNode((_client, app) => app.billingStatus());
     case "openWebApp": {
       const page = await currentPage();
       if (!page) throw new Error("Sign in first.");

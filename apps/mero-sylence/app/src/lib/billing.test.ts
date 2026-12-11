@@ -1,45 +1,42 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  PACKS,
-  bindBillingAuth,
+  CALLS_PER_PACK,
+  CALLS_PER_RUN,
+  MOCK_CATALOG,
+  PACK_PRICE_CENTS,
+  balanceOf,
+  billing,
+  bindBillingWorkspace,
   buildFlag,
   canAffordRun,
   dollars,
   gateCloudAiCalls,
   gateCloudAiRun,
-  httpBilling,
-  meetingShape,
   mockBilling,
-  readBalance,
-  readPacks,
-  runCredits,
+  setBillingForTests,
+  sylenceBilling,
   type BillingClient,
 } from "./billing";
 import { aiFailureNotice } from "./analyzeWith";
+import type { MeroSylenceClient } from "../sylenceApi";
 
 afterEach(() => {
   localStorage.clear();
-  bindBillingAuth(null);
+  bindBillingWorkspace(null);
+  setBillingForTests(undefined);
 });
 
+/** The mock with `calls` bought. */
+function withCalls(calls: number, over: Parameters<typeof mockBilling>[1] = {}): BillingClient {
+  return mockBilling(localStorage, { ...over, start: { calls, ...over.start } });
+}
+
 describe("what Cloud AI costs", () => {
-  it("is $14 for 10 calls, and a call is one meeting whatever its length", () => {
-    expect(PACKS).toEqual([{ id: "calls-10", priceCents: 1_400, credits: 10 }]);
-    expect(runCredits({ minutes: 12, people: 2 })).toBe(1);
-    expect(runCredits({ minutes: 240, people: 40 })).toBe(1);
+  it("is $14 for 10 calls on the landing page, and a call is one meeting whatever its length", () => {
+    expect([CALLS_PER_PACK, PACK_PRICE_CENTS]).toEqual([10, 1_400]);
+    expect(CALLS_PER_RUN).toBe(1);
     expect(dollars(1_400)).toBe("$14");
     expect(dollars(1_250)).toBe("$12.50");
-  });
-
-  it("reads a meeting's length and people from its transcript", () => {
-    const segs = [
-      { startMs: 1_000, endMs: 5_000, speaker: "you", name: "" },
-      { startMs: 6_000, endMs: 30 * 60_000 + 1_000, speaker: "others", name: "Eve" },
-      { startMs: 7_000, endMs: 9_000, speaker: "others", name: "Eve " },
-    ];
-    expect(meetingShape(segs)).toEqual({ minutes: 30, people: 2 });
-    expect(meetingShape([])).toEqual({ minutes: 0, people: 0 });
-    expect(meetingShape(segs, () => "one").people).toBe(1);
   });
 });
 
@@ -67,130 +64,195 @@ describe("a build flag", () => {
 });
 
 describe("the mock (preview) client", () => {
-  it("starts on Free with no calls; buying adds 10 at once and a call takes one", async () => {
+  it("starts set up with no free calls; a checkout returns as the payment page would and adds its calls once", async () => {
     const b = mockBilling();
     expect(b.mock).toBe(true);
-    expect(await b.balance()).toEqual({ plan: "free", credits: 0, recent: [] });
-    expect(await b.checkout(PACKS[0]!)).toBe("#/plan");
-    let now = await b.balance();
-    expect(now.plan).toBe("cloud");
-    expect(now.credits).toBe(10);
-    expect(now.recent[0]).toMatchObject({ kind: "purchase", credits: 10, note: "10 calls for $14 (preview, not charged)" });
-    b.simulateRun!("abcdef0123", 1);
-    now = await b.balance();
-    expect(now.credits).toBe(9);
-    expect(now.recent[0]).toMatchObject({ kind: "run", credits: -1 });
+    expect(await b.balance()).toEqual({ configured: true, credits: 0 });
+    expect(await b.api.catalog()).toEqual(MOCK_CATALOG);
+    const { url, sessionId } = await b.api.checkout("price_mock_10", "https://sylence.example/?billing_return=1#/billing");
+    expect(url).toBe(`https://sylence.example/?billing_return=1&billing_session=${sessionId}#/billing`);
+    expect((await b.api.status()).account?.openSessions).toBe(1);
+    const confirmed = await b.api.confirm(sessionId);
+    expect(confirmed.applied).toBe(true);
+    expect(confirmed.account.balances.calls).toBe(10);
+    expect(confirmed.account.hasCustomer).toBe(true);
+    expect((await b.api.confirm(sessionId)).applied).toBe(false);
+    expect((await b.balance()).credits).toBe(10);
     // Kept in this browser.
-    expect((await mockBilling().balance()).credits).toBe(9);
+    expect((await mockBilling().balance()).credits).toBe(10);
+  });
+
+  it("sends the checkout through the page the test names, refuses an unknown price, and opens the portal only after a purchase", async () => {
+    const b = withCalls(0, { checkoutUrl: (back) => `https://checkout.stripe.com/c/pay/x?mock_return=${encodeURIComponent(back)}` });
+    const { url } = await b.api.checkout("price_mock_50", "https://a.example/#/billing");
+    expect(url).toMatch(/^https:\/\/checkout\.stripe\.com\/c\/pay\/x\?mock_return=/);
+    await expect(b.api.checkout("price_gone", "https://a.example/")).rejects.toMatchObject({ appCode: "Billing", fields: { code: "UnknownPrice" } });
+    await expect(b.api.portal("https://a.example/")).rejects.toMatchObject({ fields: { code: "NoCustomer" } });
+  });
+
+  it("opens the portal for someone who may manage billing only", async () => {
+    const member = withCalls(0, { start: { hasCustomer: true, canManage: false } });
+    expect((await member.api.status()).canManage).toBe(false);
+    await expect(member.api.portal("https://a.example/")).rejects.toMatchObject({ appCode: "Forbidden" });
+    localStorage.clear();
+    const admin = withCalls(0, { start: { hasCustomer: true, canManage: true } });
+    expect(await admin.api.portal("https://a.example/")).toEqual({ url: "https://a.example/" });
+  });
+
+  it("sells nothing and locks nothing while not set up", async () => {
+    const b = mockBilling(localStorage, { start: { configured: false } });
+    expect(await b.balance()).toEqual({ configured: false, credits: 0 });
+    expect(await b.api.catalog()).toEqual([]);
+    expect(await gateCloudAiRun(b, "m1")).toEqual({ ok: true, cost: 0, balance: null });
+    expect(await canAffordRun(b)).toBe(true);
+  });
+
+  it("has no free calls: with none bought, the first run is refused", async () => {
+    const b = mockBilling();
+    expect(await gateCloudAiRun(b, "m1")).toMatchObject({ ok: false, cost: 1, balance: 0, code: "no_credits" });
+    expect((await b.balance()).credits).toBe(0);
   });
 });
 
 describe("the check before a Cloud AI run", () => {
-  const hour = { minutes: 50, people: 3 };
-
   it("refuses when no calls are left, and takes nothing", async () => {
-    const b = mockBilling();
-    const check = await gateCloudAiRun(b, hour, "m1");
-    expect(check).toMatchObject({ ok: false, cost: 1, balance: 0 });
-    expect(!check.ok && check.message).toBe("Out of Cloud AI calls: you have none left. Buy 10 more, or use the free local models.");
-    expect((await b.balance()).recent).toEqual([]);
-    expect(await canAffordRun(b, hour)).toBe(false);
+    const b = withCalls(0);
+    const check = await gateCloudAiRun(b, "m1");
+    expect(check).toMatchObject({ ok: false, cost: 1, balance: 0, code: "no_credits" });
+    expect(!check.ok && check.message).toBe("Out of Cloud AI calls: this workspace has none left. Buy more on the Billing page, or use the free local models.");
+    expect(await b.covers("m1")).toBe(false);
+    expect(await canAffordRun(b)).toBe(false);
   });
 
-  it("lets a call start when one is left; the mock takes it as the server would", async () => {
-    const b = mockBilling();
-    await b.checkout(PACKS[0]!);
-    expect(await canAffordRun(b, hour)).toBe(true);
-    expect(await gateCloudAiRun(b, hour, "m1")).toEqual({ ok: true, cost: 1, balance: 10 });
+  it("lets a call start when one is left; the mock takes it as the backend would", async () => {
+    const b = withCalls(10);
+    expect(await canAffordRun(b)).toBe(true);
+    expect(await gateCloudAiRun(b, "m1")).toEqual({ ok: true, cost: 1, balance: 10 });
     expect((await b.balance()).credits).toBe(9);
   });
 
-  it("analyzing the same call again takes nothing", async () => {
-    const b = mockBilling();
-    await b.checkout(PACKS[0]!);
-    await gateCloudAiRun(b, hour, "m1");
-    expect(await gateCloudAiRun(b, hour, "m1")).toEqual({ ok: true, cost: 0, balance: null });
-    expect((await b.balance()).credits).toBe(9);
+  it("re-running on the same content takes nothing, even with no calls left", async () => {
+    const b = withCalls(1);
+    await gateCloudAiRun(b, "m1");
+    expect(await gateCloudAiRun(b, "m1")).toEqual({ ok: true, cost: 0, balance: 0 });
+    expect((await b.balance()).credits).toBe(0);
   });
 
-  it("lets the run go when billing is off or the balance can't be read: the server decides", async () => {
-    expect(await gateCloudAiRun(null, hour, "m1")).toEqual({ ok: true, cost: 0, balance: null });
-    const down: BillingClient = { ...mockBilling(), balance: () => Promise.reject(new Error("offline")) };
-    expect(await gateCloudAiRun(down, hour, "m1")).toMatchObject({ ok: true, balance: null });
-    expect(await canAffordRun(down, hour)).toBe(true);
+  it("lets the run go when billing is off or can't be read: the backend decides", async () => {
+    expect(await gateCloudAiRun(null, "m1")).toEqual({ ok: true, cost: 0, balance: null });
+    const down: BillingClient = { ...withCalls(0), balance: () => Promise.reject(new Error("offline")) };
+    expect(await gateCloudAiRun(down, "m1")).toMatchObject({ ok: true, balance: null });
+    expect(await canAffordRun(down)).toBe(true);
   });
 
-  it("is shown as a callout with Buy 10 calls", () => {
-    expect(aiFailureNotice("out_of_requests")).toMatchObject({
-      title: "Out of Cloud AI calls",
-      buyCredits: true,
-    });
+  it("is shown as a callout with the way to buy", () => {
+    expect(aiFailureNotice("no_credits")).toMatchObject({ title: "Out of Cloud AI calls", buyCredits: true });
   });
 });
 
 describe("an interview review with Cloud AI", () => {
-  it("uses one call per call reviewed, skips calls that already used one, and refuses up front if short", async () => {
-    const b = mockBilling();
-    const short = await gateCloudAiCalls(b, ["a", "b"]);
-    expect(short).toMatchObject({ ok: false, cost: 2, balance: 0 });
-    expect(!short.ok && short.message).toBe("Out of Cloud AI calls: this review needs 2 calls and you have none left. Buy 10 more, or review on this computer for free.");
-    await b.checkout(PACKS[0]!);
-    // "a" was already analyzed: only "b" and "c" are due.
-    await gateCloudAiRun(b, { minutes: 30, people: 2 }, "a");
-    expect(await gateCloudAiCalls(b, ["a", "b", "c", "c"])).toEqual({ ok: true, cost: 2, balance: 9 });
-    expect((await b.balance()).credits).toBe(7);
-    // Reviewing the same calls again is free.
-    expect(await gateCloudAiCalls(b, ["a", "b", "c"])).toEqual({ ok: true, cost: 0, balance: null });
-    expect(await gateCloudAiCalls(null, ["x"])).toEqual({ ok: true, cost: 0, balance: null });
+  it("uses one call per review not paid for with this brief and one to compare, and refuses up front if short", async () => {
+    const empty = withCalls(0);
+    const short = await gateCloudAiCalls(empty, "f1", ["a", "b"]);
+    expect(short).toMatchObject({ ok: false, cost: 3, balance: 0 });
+    expect(!short.ok && short.message).toBe(
+      "Out of Cloud AI calls: this review needs 3 calls and this workspace has none left. Buy more on the Billing page, or review on this computer for free.",
+    );
+    localStorage.clear();
+    const b = withCalls(10);
+    // A meeting analysed before is no review: it is due all the same.
+    await gateCloudAiRun(b, "a");
+    expect(await gateCloudAiCalls(b, "f1", ["a", "b", "c", "c"])).toEqual({ ok: true, cost: 4, balance: 9 });
+    expect((await b.balance()).credits).toBe(5);
+    // The same reviews again with the same brief are free; comparing again uses a call.
+    expect(await gateCloudAiCalls(b, "f1", ["a", "b", "c"])).toEqual({ ok: true, cost: 1, balance: 5 });
+    expect((await b.balance()).credits).toBe(4);
+    // Another collection reviews them anew.
+    expect(await gateCloudAiCalls(b, "f2", ["a"])).toEqual({ ok: true, cost: 2, balance: 4 });
+    expect(await gateCloudAiCalls(null, "f1", ["x"])).toEqual({ ok: true, cost: 0, balance: null });
+  });
+
+  it("a comparison alone needs a call left", async () => {
+    const b = withCalls(0);
+    expect(await gateCloudAiCalls(b, "f1", [])).toMatchObject({ ok: false, cost: 1, balance: 0 });
   });
 });
 
-describe("the API client", () => {
-  const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+describe("the workspace's billing through Sylence", () => {
+  /** A Sylence client answering billing from `status`. */
+  function sylence(status: Record<string, unknown>, call: Record<string, string> = {}) {
+    const asked: string[] = [];
+    const client = {
+      billingStatus: async () => (asked.push("billingStatus"), status),
+      billingCatalog: async () => (asked.push("billingCatalog"), MOCK_CATALOG),
+      billingCheckout: async (a: { priceId: string; returnUrl: string }) => (asked.push(`checkout ${a.priceId} ${a.returnUrl}`), { url: "https://pay", sessionId: "cs_1" }),
+      billingConfirm: async (a: { sessionId: string }) => (asked.push(`confirm ${a.sessionId}`), { applied: true, account: status.account }),
+      billingPortal: async (a: { returnUrl: string }) => (asked.push(`portal ${a.returnUrl}`), { url: "https://portal" }),
+      billingRefresh: async () => (asked.push("refresh"), { checked: "session", applied: true }),
+      cloudAiCall: async (a: { meetingId: string }) => call[a.meetingId] ?? "none",
+      cloudAiReviewCall: async (a: { folderId: string; meetingId: string }) => call[`${a.folderId}/${a.meetingId}`] ?? "none",
+    };
+    return { client: client as unknown as MeroSylenceClient, asked };
+  }
+  const account = (calls: number, configured = true) => ({ balances: { calls }, entitlements: [], hasCustomer: false, openSessions: 0, configured });
 
-  it("needs a signed-in session", async () => {
-    const fetcher = vi.fn();
-    await expect(httpBilling("https://billing.example", fetcher).balance()).rejects.toThrow(/Sign in/);
-    expect(fetcher).not.toHaveBeenCalled();
+  it("reads the calls left, a meeting's call and a review's call", async () => {
+    const s = sylence({ linked: true, account: account(3), canBuy: true, canManage: true, owner: true }, { m1: "charged", m2: "held", m3: "free", "f1/m1": "charged" });
+    const b = sylenceBilling(() => s.client);
+    expect(b.mock).toBe(false);
+    expect(await b.balance()).toEqual({ configured: true, credits: 3 });
+    expect(await b.coversReview("f1", "m1")).toBe(true);
+    expect(await b.coversReview("f2", "m1")).toBe(false);
+    expect(await b.covers("m1")).toBe(true);
+    expect(await b.covers("m2")).toBe(true);
+    expect(await b.covers("m3")).toBe(false);
+    expect(await b.covers("m4")).toBe(false);
+    expect(await b.api.status()).toEqual({ linked: true, account: account(3), canBuy: true, canManage: true, owner: true });
   });
 
-  it("reads the balance and packs with the session's token", async () => {
-    bindBillingAuth(() => "tok", () => "https://node.example");
-    const fetcher = vi.fn(async (url: string | URL | Request) =>
-      String(url).endsWith("/balance")
-        ? ok({ credits: 7, recent: [{ id: "r1", at: "2026-12-01T10:00:00Z", kind: "run", credits: -1, note: "Weekly" }, { bad: true }] })
-        : ok({ packs: [{ id: "p", priceCents: 1400, credits: 10 }] }),
-    );
-    const b = httpBilling("https://billing.example", fetcher as typeof fetch);
-    expect(await b.balance()).toEqual({ plan: "cloud", credits: 7, recent: [{ id: "r1", at: "2026-12-01T10:00:00Z", kind: "run", credits: -1, note: "Weekly" }] });
-    expect(await b.packs()).toEqual([{ id: "p", priceCents: 1400, credits: 10 }]);
-    const init = fetcher.mock.calls[0]![1 as never] as RequestInit;
-    expect(init.headers).toMatchObject({ Authorization: "Bearer tok", "X-Calimero-Node": "https://node.example" });
+  it("passes the page's calls on to Sylence's methods", async () => {
+    const s = sylence({ linked: true, account: account(0), canBuy: true, canManage: false, owner: false });
+    const api = sylenceBilling(() => s.client).api;
+    await api.catalog();
+    await api.checkout("price_1", "https://a/#/billing");
+    await api.confirm("cs_1");
+    await api.portal("https://a/");
+    expect(await api.refresh()).toEqual({ checked: "session", applied: true, error: null });
+    expect(s.asked).toEqual(["billingCatalog", "checkout price_1 https://a/#/billing", "confirm cs_1", "portal https://a/", "refresh"]);
   });
 
-  it("starts a checkout once per click (idempotency key) and only follows an https link", async () => {
-    bindBillingAuth(() => "tok");
-    const fetcher = vi.fn(async () => ok({ url: "https://checkout.example/s/1" }));
-    const b = httpBilling("https://billing.example", fetcher as typeof fetch);
-    expect(await b.checkout(PACKS[0]!)).toBe("https://checkout.example/s/1");
-    const [url, init] = fetcher.mock.calls[0]! as unknown as [string, RequestInit];
-    expect(url).toBe("https://billing.example/checkout");
-    expect(init.method).toBe("POST");
-    expect(JSON.parse(String(init.body))).toMatchObject({ packId: "calls-10" });
-    expect((init.headers as Record<string, string>)["Idempotency-Key"]).toBeTruthy();
-    fetcher.mockResolvedValueOnce(ok({ url: "javascript:alert(1)" }));
-    await expect(b.checkout(PACKS[0]!)).rejects.toThrow(/no checkout link/);
+  it("charges nothing for a workspace with no Billing member or billing not set up", async () => {
+    expect(balanceOf({ linked: false, account: null })).toEqual({ configured: false, credits: 0 });
+    expect(balanceOf({ linked: true, account: account(4, false) })).toEqual({ configured: false, credits: 4 });
+    const none = sylenceBilling(() => null);
+    await expect(none.balance()).rejects.toThrow(/Open a workspace/);
+    expect(await none.covers("m1")).toBe(false);
   });
 
-  it("puts the service's reason in the error", async () => {
-    bindBillingAuth(() => "tok");
-    const fetcher = vi.fn(async () => new Response(JSON.stringify({ detail: "Billing is not configured" }), { status: 503 }));
-    await expect(httpBilling("https://billing.example", fetcher as typeof fetch).balance()).rejects.toThrow("Billing is not configured");
+  it("goes through the open workspace bound by the workspace view", async () => {
+    vi.stubEnv("VITE_SYLENCE_BILLING", "1");
+    vi.resetModules();
+    try {
+      const fresh = await import("./billing");
+      const s = sylence({ linked: true, account: account(7), canBuy: true, canManage: true, owner: true });
+      fresh.bindBillingWorkspace(s.client);
+      expect((await fresh.billing()!.balance()).credits).toBe(7);
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
   });
 
-  it("checks what it reads", () => {
-    expect(readBalance({ credits: -5 })).toEqual({ plan: "free", credits: 0, recent: [] });
-    expect(readBalance(null).credits).toBe(0);
-    expect(readPacks([{ id: "x", priceCents: 0, credits: 1 }])).toEqual([...PACKS]);
+  it("is off with billing off in the build", async () => {
+    vi.stubEnv("VITE_SYLENCE_BILLING", "");
+    vi.resetModules();
+    try {
+      const fresh = await import("./billing");
+      expect(fresh.billing()).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
+    expect(typeof billing).toBe("function");
   });
 });

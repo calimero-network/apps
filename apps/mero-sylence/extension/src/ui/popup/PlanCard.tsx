@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { AccountPlan } from "../../lib/billing";
+import { callsLabel, type AccountPlan } from "../../lib/billing";
 import { CLOUD_AI_READY, type AuthState } from "../../lib/messages";
 import { ExternalIcon } from "../icons";
 import { ask } from "../rpc";
@@ -30,7 +30,7 @@ export function useAccountPlan(
   return { plan, error };
 }
 
-/** Plan in Settings: Free or Cloud AI, the calls left, and Buy calls (the web app's page). */
+/** Plan in Settings: Free or Cloud AI, the workspace's calls left, and Buy calls (the web app's Billing page). */
 export function PlanCard({ plan, error, canOpen }: { plan: AccountPlan | null; error: string | null; canOpen: boolean }) {
   if (!CLOUD_AI_READY) return <PlanSoon />;
   return (
@@ -45,17 +45,16 @@ export function PlanCard({ plan, error, canOpen }: { plan: AccountPlan | null; e
           <span className="grow">
             <span className="name" data-testid="plan-name">
               {plan ? (plan.plan === "cloud" ? "Cloud AI" : "Free") : error ? "Plan unavailable" : "Checking…"}
-              {plan?.mock && <span className="tag">Preview</span>}
             </span>
             <span className="meta" data-testid="plan-balance">
               {plan
-                ? plan.credits > 0
-                  ? `${plan.credits.toLocaleString("en-US")} Cloud AI ${plan.credits === 1 ? "call" : "calls"} left`
+                ? plan.configured && plan.credits > 0
+                  ? `${callsLabel(plan.credits)} left in this workspace`
                   : "Local models on this computer, free and unlimited."
                 : (error ?? "Reading your plan…")}
             </span>
           </span>
-          {canOpen && (
+          {canOpen && plan?.configured && (
             <button type="button" className="btn sm" onClick={() => void ask({ type: "openWebApp", action: "credits" }).catch(() => undefined)}>
               Buy calls <ExternalIcon size={12} />
             </button>

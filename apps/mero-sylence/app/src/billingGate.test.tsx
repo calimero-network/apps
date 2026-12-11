@@ -7,7 +7,10 @@ import { PlanCredits } from "./PlanCredits";
 import { useAnalyze } from "./useAnalyze";
 import { useAutoSummary } from "./lib/autoSummary";
 import { CLOUD_AI_READY, setAnalyzeWith } from "./lib/analyzeWith";
-import { PACKS, mockBilling } from "./lib/billing";
+import { mockBilling } from "./lib/billing";
+
+/** The mock with `calls` bought. */
+const withCalls = (calls: number) => mockBilling(localStorage, { start: { calls } });
 import { talkStats } from "./lib/stats";
 
 afterEach(() => {
@@ -65,7 +68,7 @@ describe("while Cloud AI is coming soon", () => {
   it.skipIf(CLOUD_AI_READY)("Plan shows Cloud AI as coming soon, with nothing to buy and no balance read", () => {
     const billing = mockBilling();
     const balance = vi.spyOn(billing, "balance");
-    const checkout = vi.spyOn(billing, "checkout");
+    const checkout = vi.spyOn(billing.api, "checkout");
     render(<PlanCredits client={billing} />);
     expect(screen.getByTestId("plan-name").textContent).toContain("Free");
     expect(screen.getByTestId("plan-cloud-soon").textContent).toContain("Coming soon");
@@ -94,19 +97,18 @@ describe.skipIf(!CLOUD_AI_READY)("Cloud AI with no calls left (billing on)", () 
     const analyzeWithAi = vi.fn(async () => 3);
     const workspace = { act: async <T,>(fn: (c: never) => Promise<T>) => fn({ analyzeWithAi } as never) };
     const { result } = renderHook(() =>
-      useAnalyze({ workspace: workspace as never, meetingId: "m1", segments, labelOf, stats, subscribe: (() => () => undefined) as never, model: "qwen", billing: mockBilling() }),
+      useAnalyze({ workspace: workspace as never, meetingId: "m1", segments, labelOf, stats, subscribe: (() => () => undefined) as never, model: "qwen", billing: withCalls(0) }),
     );
     await act(async () => {
       await result.current.run({ engine: "cloud" });
     });
     expect(result.current.phase).toBe("error");
-    expect(result.current.message).toMatch(/^Out of Cloud AI calls: you have none left/);
+    expect(result.current.message).toMatch(/^Out of Cloud AI calls: this workspace has none left/);
     expect(analyzeWithAi).not.toHaveBeenCalled();
   });
 
   it("Analyze runs once there are calls, and the run takes one", async () => {
-    const billing = mockBilling();
-    await billing.checkout(PACKS[0]!);
+    const billing = withCalls(10);
     const analyzeWithAi = vi.fn(async () => 3);
     const workspace = { act: async <T,>(fn: (c: never) => Promise<T>) => fn({ analyzeWithAi } as never) };
     const { result } = renderHook(() =>
@@ -131,19 +133,61 @@ describe.skipIf(!CLOUD_AI_READY)("Cloud AI with no calls left (billing on)", () 
     expect(analyzeWithAi).toHaveBeenCalledTimes(1);
   });
 
-  it("Regenerate shows the callout with Buy 10 calls and leaves the action items alone", async () => {
+  it("Regenerate locks Cloud AI with the way to buy and leaves the action items alone", async () => {
     const fake = fakeWorkspace({ removeAction: () => null, addAction: () => "x", analyzeWithAi: () => 2 });
     render(
-      <RegenerateActions workspace={fake.workspace} meetingId="m1" actions={[generated]} segments={segments} writers={["bob"]} model="qwen" billing={mockBilling()} />,
+      <RegenerateActions workspace={fake.workspace} meetingId="m1" actions={[generated]} segments={segments} writers={["bob"]} model="qwen" billing={withCalls(0)} />,
     );
     fireEvent.click(screen.getByTestId("regenerate-actions"));
     fireEvent.click(screen.getByRole("radio", { name: /Cloud AI/ }));
-    fireEvent.click(screen.getByRole("button", { name: /Replace action items/ }));
-    const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain("Out of Cloud AI calls");
-    expect(alert.textContent).toContain("free");
-    expect(screen.getByRole("link", { name: /Buy 10 calls/ }).getAttribute("href")).toBe("#/plan");
+    const lock = await screen.findByTestId("cloud-ai-locked");
+    expect(lock.textContent).toContain("Out of Cloud AI calls");
+    expect(lock.textContent).toContain("free");
+    expect(screen.getByRole("link", { name: /Buy calls/ }).getAttribute("href")).toBe("#/billing");
+    expect((screen.getByRole("button", { name: /Replace action items/ }) as HTMLButtonElement).disabled).toBe(true);
+    // Local stays open.
+    fireEvent.click(screen.getByRole("radio", { name: /Local model/ }));
+    expect(screen.queryByTestId("cloud-ai-locked")).toBeNull();
+    expect((screen.getByRole("button", { name: /Replace action items/ }) as HTMLButtonElement).disabled).toBe(false);
     expect(fake.sent).toEqual([]);
+  });
+
+  it("Regenerate shows the calls left, and re-running on the same content is free", async () => {
+    const billing = withCalls(3);
+    const fake = fakeWorkspace({ removeAction: () => null, addAction: () => "x", analyzeWithAi: () => 2 });
+    const { unmount } = render(
+      <RegenerateActions workspace={fake.workspace} meetingId="m1" actions={[generated]} segments={segments} writers={["bob"]} model="qwen" billing={billing} />,
+    );
+    fireEvent.click(screen.getByTestId("regenerate-actions"));
+    fireEvent.click(screen.getByRole("radio", { name: /Cloud AI/ }));
+    expect((await screen.findByTestId("cloud-ai-calls")).textContent).toContain("Uses 1 of this workspace's 3 Cloud AI calls");
+    unmount();
+    billing.simulateRun!("m1");
+    render(<RegenerateActions workspace={fake.workspace} meetingId="m1" actions={[generated]} segments={segments} writers={["bob"]} model="qwen" billing={billing} />);
+    fireEvent.click(screen.getByTestId("regenerate-actions"));
+    fireEvent.click(screen.getByRole("radio", { name: /Cloud AI/ }));
+    expect((await screen.findByTestId("cloud-ai-calls")).textContent).toContain("already used its call: re-running on the same content is free");
+  });
+
+  it("Regenerate shows nothing about calls while billing is not set up", async () => {
+    const fake = fakeWorkspace({ removeAction: () => null, addAction: () => "x", analyzeWithAi: () => 2 });
+    render(
+      <RegenerateActions
+        workspace={fake.workspace}
+        meetingId="m1"
+        actions={[generated]}
+        segments={segments}
+        writers={["bob"]}
+        model="qwen"
+        billing={mockBilling(localStorage, { start: { configured: false } })}
+      />,
+    );
+    fireEvent.click(screen.getByTestId("regenerate-actions"));
+    fireEvent.click(screen.getByRole("radio", { name: /Cloud AI/ }));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByTestId("cloud-ai-locked")).toBeNull();
+    expect(screen.queryByTestId("cloud-ai-calls")).toBeNull();
+    expect((screen.getByRole("button", { name: /Replace action items/ }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("the automatic summary waits for calls instead of failing", async () => {
@@ -162,17 +206,26 @@ describe.skipIf(!CLOUD_AI_READY)("Cloud AI with no calls left (billing on)", () 
   });
 });
 
-describe("Plan", () => {
-  it.skipIf(!CLOUD_AI_READY)("shows Free with no calls, then Cloud AI after buying 10, with the purchase in Recent", async () => {
-    render(<PlanCredits client={mockBilling()} />);
-    expect(screen.getByRole("note").textContent).toMatch(/Preview/);
-    await waitFor(() => expect(screen.getByTestId("plan-name").textContent).toContain("Free"));
-    expect(screen.getByTestId("plan-balance").textContent).toContain("0");
-    fireEvent.click(await screen.findByRole("button", { name: "Buy 10 calls for $14" }));
-    await waitFor(() => expect(screen.getByTestId("plan-name").textContent).toContain("Cloud AI"));
-    expect(screen.getByTestId("plan-balance").textContent).toContain("10");
-    expect(screen.getByTestId("plan-recent").textContent).toContain("+10");
-    expect(screen.getByTestId("plan-credits").textContent).not.toMatch(/credit/i);
+describe("Plan on the Profile page", () => {
+  it.skipIf(!CLOUD_AI_READY)("says the workspace's calls left and opens Billing", async () => {
+    render(<PlanCredits client={withCalls(4)} />);
+    await waitFor(() => expect(screen.getByTestId("plan-balance").textContent).toBe("4 Cloud AI calls left in this workspace."));
+    expect(screen.getByTestId("open-billing").getAttribute("href")).toBe("#/billing");
+  });
+
+  it.skipIf(!CLOUD_AI_READY)("says local models are free while billing is not set up", async () => {
+    render(<PlanCredits client={mockBilling(localStorage, { start: { configured: false } })} />);
+    await waitFor(() => expect(screen.getByTestId("plan-balance").textContent).toContain("Local models are free"));
+  });
+
+  it.skipIf(!CLOUD_AI_READY)("asks for a workspace when none is open, and says when billing can't be read", async () => {
+    const { unmount } = render(<PlanCredits client={withCalls(4)} hasWorkspace={false} />);
+    expect(screen.getByTestId("plan-balance").textContent).toContain("Open a workspace");
+    expect(screen.queryByTestId("open-billing")).toBeNull();
+    unmount();
+    const down = { ...withCalls(0), balance: () => Promise.reject(new Error("offline")) };
+    render(<PlanCredits client={down} />);
+    await waitFor(() => expect(screen.getByTestId("plan-balance").textContent).toContain("couldn't be read"));
   });
 
   it("is not there with billing off", () => {

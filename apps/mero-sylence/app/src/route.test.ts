@@ -1,3 +1,4 @@
+import { BILLING_ENABLED } from "./lib/billing";
 import { describe, expect, it } from "vitest";
 import { linkedWorkspace, parseRoute, routeHash } from "./route";
 
@@ -77,8 +78,10 @@ describe("routes", () => {
       expect(routeHash({ page: "doc", doc })).toBe(`#/${doc}`);
     }
     expect(parseRoute("#/cloud-ai")).toEqual({ page: "doc", doc: "pricing" });
-    expect(parseRoute("#/plan")).toEqual({ page: "profile" });
-    expect(parseRoute("#/credits")).toEqual({ page: "profile" });
+    // The Billing page with billing on; Profile, as before, with it off.
+    const plan = { page: BILLING_ENABLED ? "billing" : "profile" };
+    expect(parseRoute("#/plan")).toEqual(plan);
+    expect(parseRoute("#/credits")).toEqual(plan);
     expect(parseRoute("#/nope")).toEqual({ page: "notfound" });
     expect(parseRoute("#/w/app1/nope")).toEqual({ page: "notfound" });
     expect(routeHash({ page: "notfound" })).toBe("#/not-found");

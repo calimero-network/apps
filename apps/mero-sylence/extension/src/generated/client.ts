@@ -4,6 +4,15 @@
 
 import type { ConfirmCallback, NodeEvent } from '@calimero-network/mero-js';
 
+/** The app type `Account`. */
+export interface Account {
+  balances: { [key: string]: number };
+  entitlements: Entitlement[];
+  hasCustomer: boolean;
+  openSessions: number;
+  configured: boolean;
+}
+
 /** The app type `ActionView`. */
 export interface ActionView {
   id: string;
@@ -42,6 +51,15 @@ export interface Audio {
   durationMs: number;
 }
 
+/** The app type `BillingStatus`. */
+export interface BillingStatus {
+  linked: boolean;
+  account: Account | null;
+  canBuy: boolean;
+  canManage: boolean;
+  owner: boolean;
+}
+
 /** The app type `BlobRef`. */
 export type BlobRef = string;
 
@@ -52,6 +70,32 @@ export interface Brief {
   lookFor: string;
   questions: string[];
   criteria: Criterion[];
+}
+
+/** The app type `CatalogProduct`. */
+export interface CatalogProduct {
+  priceId: string;
+  productName: string;
+  description?: string | null;
+  unitAmount?: string | null;
+  currency: string;
+  interval?: string | null;
+  balance?: string | null;
+  units?: number | null;
+  entitlement?: string | null;
+  period?: string | null;
+}
+
+/** The app type `CheckoutResult`. */
+export interface CheckoutResult {
+  url: string;
+  sessionId: string;
+}
+
+/** The app type `ConfirmResult`. */
+export interface ConfirmResult {
+  applied: boolean;
+  account: Account;
 }
 
 /** The app type `Criterion`. */
@@ -82,6 +126,13 @@ export interface DropResult {
 export interface EmotionShare {
   label: string;
   share: number;
+}
+
+/** The app type `Entitlement`. */
+export interface Entitlement {
+  name: string;
+  status: string;
+  until?: string | null;
 }
 
 /** The app type `FolderMeeting`. */
@@ -170,11 +221,23 @@ export interface PieceView {
   actionId: string;
 }
 
+/** The app type `PortalResult`. */
+export interface PortalResult {
+  url: string;
+}
+
 /** The app type `Quote`. */
 export interface Quote {
   seq: number;
   startMs: number;
   text: string;
+}
+
+/** The app type `RefreshResult`. */
+export interface RefreshResult {
+  checked: string;
+  applied: boolean;
+  error?: string | null;
 }
 
 /** The app type `Report`. */
@@ -398,6 +461,33 @@ export interface AudioArgs {
 export interface AudioPartArgs {
   meetingId: string;
   index: number;
+}
+
+/** The arguments of `billingCheckout`. */
+export interface BillingCheckoutArgs {
+  priceId: string;
+  returnUrl: string;
+}
+
+/** The arguments of `billingConfirm`. */
+export interface BillingConfirmArgs {
+  sessionId: string;
+}
+
+/** The arguments of `billingPortal`. */
+export interface BillingPortalArgs {
+  returnUrl: string;
+}
+
+/** The arguments of `cloudAiCall`. */
+export interface CloudAiCallArgs {
+  meetingId: string;
+}
+
+/** The arguments of `cloudAiReviewCall`. */
+export interface CloudAiReviewCallArgs {
+  folderId: string;
+  meetingId: string;
 }
 
 /** The arguments of `createFolder`. */
@@ -693,6 +783,12 @@ export interface TranscriptArgs {
   limit: number;
 }
 
+/** The fields of the app error `Billing`. */
+export interface BillingError {
+  code: string;
+  message: string;
+}
+
 /** The fields of the app error `CloudAi`. */
 export interface CloudAiError {
   code: string;
@@ -734,7 +830,7 @@ export interface RefusedError {
 }
 
 /** The app's error codes: `details.code` of a `422 APP_ERROR`. */
-export type AppErrorCode = 'CloudAi' | 'Forbidden' | 'InAnotherMeeting' | 'Invalid' | 'NotFound' | 'PieceTaken' | 'Refused';
+export type AppErrorCode = 'Billing' | 'CloudAi' | 'Forbidden' | 'InAnotherMeeting' | 'Invalid' | 'NotFound' | 'PieceTaken' | 'Refused';
 
 /** The fields of the event `ActionChanged`. */
 export interface ActionChangedEvent {
@@ -944,8 +1040,26 @@ export interface MeroSylenceApi {
   audio(args: AudioArgs, options?: StreamOptions): AsyncGenerator<Uint8Array, StreamedView>;
   /** call `audioPart`; the bytes are the request's body. */
   audioPart(args: AudioPartArgs, data: Uint8Array | Blob, options?: BodyCallOptions): Promise<number>;
+  /** view `billingCatalog`. */
+  billingCatalog(options?: ViewOptions): Promise<CatalogProduct[]>;
+  /** call `billingCheckout`. */
+  billingCheckout(args: BillingCheckoutArgs, options?: CallOptions): Promise<CheckoutResult>;
+  /** call `billingConfirm`. */
+  billingConfirm(args: BillingConfirmArgs, options?: CallOptions): Promise<ConfirmResult>;
+  /** call `billingPortal`. */
+  billingPortal(args: BillingPortalArgs, options?: CallOptions): Promise<PortalResult>;
+  /** call `billingRefresh`. */
+  billingRefresh(options?: CallOptions): Promise<RefreshResult>;
+  /** call `billingRefreshCatalog`. */
+  billingRefreshCatalog(options?: CallOptions): Promise<CatalogProduct[]>;
+  /** view `billingStatus`. */
+  billingStatus(options?: ViewOptions): Promise<BillingStatus>;
   /** call `clearShareLink`. */
   clearShareLink(options?: CallOptions): Promise<string | null>;
+  /** view `cloudAiCall`. */
+  cloudAiCall(args: CloudAiCallArgs, options?: ViewOptions): Promise<string>;
+  /** view `cloudAiReviewCall`. */
+  cloudAiReviewCall(args: CloudAiReviewCallArgs, options?: ViewOptions): Promise<string>;
   /** call `createFolder`. */
   createFolder(args: CreateFolderArgs, options?: CallOptions): Promise<FolderView>;
   /** call `deleteFolder`. */
@@ -1071,8 +1185,26 @@ export interface MeroSylenceRawApi {
   appendSegments(args: AppendSegmentsArgs, options?: CallOptions): Promise<CallAnswer<AppendResult>>;
   /** call `attachAudio`. */
   attachAudio(args: AttachAudioArgs, options?: CallOptions): Promise<CallAnswer<MeetingView>>;
+  /** view `billingCatalog`. */
+  billingCatalog(options?: ViewOptions): Promise<ViewAnswer<CatalogProduct[]>>;
+  /** call `billingCheckout`. */
+  billingCheckout(args: BillingCheckoutArgs, options?: CallOptions): Promise<CallAnswer<CheckoutResult>>;
+  /** call `billingConfirm`. */
+  billingConfirm(args: BillingConfirmArgs, options?: CallOptions): Promise<CallAnswer<ConfirmResult>>;
+  /** call `billingPortal`. */
+  billingPortal(args: BillingPortalArgs, options?: CallOptions): Promise<CallAnswer<PortalResult>>;
+  /** call `billingRefresh`. */
+  billingRefresh(options?: CallOptions): Promise<CallAnswer<RefreshResult>>;
+  /** call `billingRefreshCatalog`. */
+  billingRefreshCatalog(options?: CallOptions): Promise<CallAnswer<CatalogProduct[]>>;
+  /** view `billingStatus`. */
+  billingStatus(options?: ViewOptions): Promise<ViewAnswer<BillingStatus>>;
   /** call `clearShareLink`. */
   clearShareLink(options?: CallOptions): Promise<CallAnswer<string | null>>;
+  /** view `cloudAiCall`. */
+  cloudAiCall(args: CloudAiCallArgs, options?: ViewOptions): Promise<ViewAnswer<string>>;
+  /** view `cloudAiReviewCall`. */
+  cloudAiReviewCall(args: CloudAiReviewCallArgs, options?: ViewOptions): Promise<ViewAnswer<string>>;
   /** call `createFolder`. */
   createFolder(args: CreateFolderArgs, options?: CallOptions): Promise<CallAnswer<FolderView>>;
   /** call `deleteFolder`. */
@@ -1204,7 +1336,16 @@ export class MeroSylenceClient<T extends AppCallTransport = AppTransport> implem
       analyzeWithAi: (args, options = {}) => this.#call<number>('analyzeWithAi', args, options),
       appendSegments: (args, options = {}) => this.#call<AppendResult>('appendSegments', args, options),
       attachAudio: (args, options = {}) => this.#call<MeetingView>('attachAudio', args, options),
+      billingCatalog: (options = {}) => this.#view<CatalogProduct[]>('billingCatalog', {}, options),
+      billingCheckout: (args, options = {}) => this.#call<CheckoutResult>('billingCheckout', args, options),
+      billingConfirm: (args, options = {}) => this.#call<ConfirmResult>('billingConfirm', args, options),
+      billingPortal: (args, options = {}) => this.#call<PortalResult>('billingPortal', args, options),
+      billingRefresh: (options = {}) => this.#call<RefreshResult>('billingRefresh', {}, options),
+      billingRefreshCatalog: (options = {}) => this.#call<CatalogProduct[]>('billingRefreshCatalog', {}, options),
+      billingStatus: (options = {}) => this.#view<BillingStatus>('billingStatus', {}, options),
       clearShareLink: (options = {}) => this.#call<string | null>('clearShareLink', {}, options),
+      cloudAiCall: (args, options = {}) => this.#view<string>('cloudAiCall', args, options),
+      cloudAiReviewCall: (args, options = {}) => this.#view<string>('cloudAiReviewCall', args, options),
       createFolder: (args, options = {}) => this.#call<FolderView>('createFolder', args, options),
       deleteFolder: (args, options = {}) => this.#call<null>('deleteFolder', args, options),
       deleteMeeting: (args, options = {}) => this.#call<DeleteResult>('deleteMeeting', args, options),
@@ -1353,9 +1494,54 @@ export class MeroSylenceClient<T extends AppCallTransport = AppTransport> implem
   async audioPart(this: MeroSylenceClient<AppBytesTransport>, args: AudioPartArgs, data: Uint8Array | Blob, options: BodyCallOptions = {}): Promise<number> {
     return (await this.#callBody<number>('audioPart', args, data, options)).result;
   }
+  /** view `billingCatalog`. */
+  async billingCatalog(options: ViewOptions = {}): Promise<CatalogProduct[]> {
+    return (await this.#view<CatalogProduct[]>('billingCatalog', {}, options)).result;
+  }
+
+  /** call `billingCheckout`. */
+  async billingCheckout(args: BillingCheckoutArgs, options: CallOptions = {}): Promise<CheckoutResult> {
+    return (await this.#call<CheckoutResult>('billingCheckout', args, options)).result;
+  }
+
+  /** call `billingConfirm`. */
+  async billingConfirm(args: BillingConfirmArgs, options: CallOptions = {}): Promise<ConfirmResult> {
+    return (await this.#call<ConfirmResult>('billingConfirm', args, options)).result;
+  }
+
+  /** call `billingPortal`. */
+  async billingPortal(args: BillingPortalArgs, options: CallOptions = {}): Promise<PortalResult> {
+    return (await this.#call<PortalResult>('billingPortal', args, options)).result;
+  }
+
+  /** call `billingRefresh`. */
+  async billingRefresh(options: CallOptions = {}): Promise<RefreshResult> {
+    return (await this.#call<RefreshResult>('billingRefresh', {}, options)).result;
+  }
+
+  /** call `billingRefreshCatalog`. */
+  async billingRefreshCatalog(options: CallOptions = {}): Promise<CatalogProduct[]> {
+    return (await this.#call<CatalogProduct[]>('billingRefreshCatalog', {}, options)).result;
+  }
+
+  /** view `billingStatus`. */
+  async billingStatus(options: ViewOptions = {}): Promise<BillingStatus> {
+    return (await this.#view<BillingStatus>('billingStatus', {}, options)).result;
+  }
+
   /** call `clearShareLink`. */
   async clearShareLink(options: CallOptions = {}): Promise<string | null> {
     return (await this.#call<string | null>('clearShareLink', {}, options)).result;
+  }
+
+  /** view `cloudAiCall`. */
+  async cloudAiCall(args: CloudAiCallArgs, options: ViewOptions = {}): Promise<string> {
+    return (await this.#view<string>('cloudAiCall', args, options)).result;
+  }
+
+  /** view `cloudAiReviewCall`. */
+  async cloudAiReviewCall(args: CloudAiReviewCallArgs, options: ViewOptions = {}): Promise<string> {
+    return (await this.#view<string>('cloudAiReviewCall', args, options)).result;
   }
 
   /** call `createFolder`. */

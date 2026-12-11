@@ -1,6 +1,14 @@
 # Written by `meroctl app uses update`; do not edit by hand.
 
 [[uses]]
+name = "billing"
+package = "com.calimero.billing"
+version = "0.1.0"
+range = ">=0.1.0, <0.2"
+mode = "create"
+abi = "sha256:a07e45edfdb29856a05e381ae3d112a0ddc9f8dbcd60af8fc8f5cb5eb0cfbf1c"
+
+[[uses]]
 name = "inference"
 package = "com.calimero.private-inference"
 version = "0.1.11"

@@ -9,6 +9,6 @@ declare const __ORT_RUNTIME__: { version: string; bytes: number; sha256: string 
 interface ImportMetaEnv {
   /** Cloud AI credits on ("1"/"true"); off by default (lib/billing.ts). */
   readonly VITE_SYLENCE_BILLING?: string;
-  /** Calimero Cloud's app billing API; empty: the in-browser preview (mock). */
-  readonly VITE_SYLENCE_BILLING_API?: string;
+  /** MOCK: billing kept in this browser, for tests and pages without a node (lib/billing.ts). */
+  readonly VITE_SYLENCE_BILLING_MOCK?: string;
 }

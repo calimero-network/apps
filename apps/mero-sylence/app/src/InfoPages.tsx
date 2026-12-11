@@ -139,8 +139,9 @@ const FAQ: { q: string; a: ReactNode }[] = [
     q: "What counts as a call?",
     a: (
       <p>
-        One meeting analyzed by Cloud AI, whatever its length. Analyzing the same meeting again, or regenerating its
-        notes, doesn&apos;t use another call. If Cloud AI can&apos;t finish a call, the call goes back to your balance.
+        One meeting analyzed by Cloud AI, whatever its length; one interview review; or one comparison of candidates.
+        Re-running on the same content is free; once a transcript or a brief changes, the next run uses a call. If Cloud
+        AI can&apos;t finish, the call goes back to your balance.
       </p>
     ),
   },
@@ -377,7 +378,8 @@ function Terms() {
         <p>
           The free plan runs on your own computer and has no charge. The Cloud AI plan is sold in packs of {PACK} for{" "}
           {PRICE}, plus any tax that applies where you live. A call is one meeting transcribed and analyzed by Cloud AI,
-          whatever its length; analyzing the same meeting again doesn&apos;t use another call.
+          whatever its length, one interview review or one comparison of candidates; re-running on the same content is
+          free.
         </p>
         <h2 id="tax">Who sells Sylence, prices and tax</h2>
         <p>

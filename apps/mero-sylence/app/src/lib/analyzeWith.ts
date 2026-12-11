@@ -118,7 +118,7 @@ export function aiFailureNotice(
     case OUT_OF_CREDITS_CODE:
       return {
         title: "Out of Cloud AI calls",
-        hint: `Nothing was sent. Buy 10 more calls, or ${pickLocal}: it's free and runs on this computer.`,
+        hint: `Nothing was sent. Buy calls for this workspace, or ${pickLocal}: it's free and runs on this computer.`,
         buyCredits: true,
       };
     case NO_ANSWER_CODE:

@@ -216,6 +216,8 @@ export type Request =
     }
   | { type: "signOut" }
   | { type: "listWorkspaces" }
+  /** The workspace's Cloud AI calls (Sylence's `billingStatus`). */
+  | { type: "billingStatus" }
   | { type: "checkSession" }
   | { type: "chooseWorkspace"; workspace: Workspace }
   /**

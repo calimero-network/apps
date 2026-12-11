@@ -1,6 +1,10 @@
 {
   "abiVersion": 1,
   "errors": {
+    "Billing": {
+      "code": "string",
+      "message": "string"
+    },
     "CloudAi": {
       "code": "string",
       "fatal": "bool",
@@ -283,7 +287,7 @@
     "analyzeWithAi": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Asks the model `model` on Cloud AI about the meeting: one request per\nperson for their tone, emotions, profile and key points, and one for the\nsummary and action items. Each is an action that hands the request to the\nworkspace's Private Inference; each answer is saved when it lands\n(`InsightsChanged`, `MeetingChanged`, `ActionChanged`). A request too long to\nsend whole is read in chunks first (`aiNotes`), then sent over their notes.\nAnswers how many requests it queued, chunks not counted. A request Private\nInference refuses reaches its starter as `ActionFailed`, one that fails later,\nor a chunk of it that fails, as `AiFailed`. `model` is one of the Cloud AI\nmodels. A meeting too long for one run is read in parts (`aiAnalyzeRest`), each\nin chunks, and the answer counts the requests of the first part only. `replace`\nnames the meeting's action items the new answer replaces: each one nobody edited\nor ticked by then is removed when the answer lands, so a failed request leaves\nthem. The recorder or the instance's owner.",
+      "doc": "Asks the model `model` on Cloud AI about the meeting: one request per\nperson for their tone, emotions, profile and key points, and one for the\nsummary and action items. Each is an action that hands the request to the\nworkspace's Private Inference; each answer is saved when it lands\n(`InsightsChanged`, `MeetingChanged`, `ActionChanged`). A request too long to\nsend whole is read in chunks first (`aiNotes`), then sent over their notes.\nAnswers how many requests it queued, chunks not counted. A request Private\nInference refuses reaches its starter as `ActionFailed`, one that fails later,\nor a chunk of it that fails, as `AiFailed`. `model` is one of the Cloud AI\nmodels. A meeting too long for one run is read in parts (`aiAnalyzeRest`), each\nin chunks, and the answer counts the requests of the first part only. `replace`\nnames the meeting's action items the new answer replaces: each one nobody edited\nor ticked by then is removed when the answer lands, so a failed request leaves\nthem. The meeting's Cloud AI call is held first, for this version of its transcript\n([`billing`]): a workspace out of calls is refused `CloudAi` `no_credits`, and the\nsame transcript charged before is free. The recorder or the instance's owner.",
       "kind": "call",
       "params": [
         [
@@ -380,6 +384,106 @@
       "public": false,
       "returns": "u32"
     },
+    "billedCall": {
+      "allowAction": true,
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "What Sylence noted about the Cloud AI call held under `key`: `held`, `charged`,\n`free` or `none`. Only the app's own actions read it, as whoever asked or the\nworkspace's Private Inference (its answers' `aiRead`).",
+      "kind": "view",
+      "params": [
+        [
+          "key",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "billingCatalog": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "What the developer sells: one-time packs first, then plans, each by price. Empty\nwhile billing is not set up. Anyone who reaches the app.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<CatalogProduct>"
+    },
+    "billingCheckout": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Starts a checkout of `priceId`; open `url`. The buyer comes back to `returnUrl` with\n`billing_session=<sessionId>` added, for `billingConfirm`. The workspace's owner and\nits organization's members.",
+      "kind": "call",
+      "params": [
+        [
+          "priceId",
+          "string"
+        ],
+        [
+          "returnUrl",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "CheckoutResult"
+    },
+    "billingConfirm": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Credits paid checkout `sessionId` to the workspace, once; what it has after. The\nworkspace's owner and its organization's members.",
+      "kind": "call",
+      "params": [
+        [
+          "sessionId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "ConfirmResult"
+    },
+    "billingPortal": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The payment service's customer portal for the workspace (invoices, payment method,\ncancelling a plan); open `url`. Refused `NoCustomer` before the first purchase. The\nworkspace's owner and its organization's admins; anyone else is refused `Forbidden`.",
+      "kind": "call",
+      "params": [
+        [
+          "returnUrl",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "PortalResult"
+    },
+    "billingRefresh": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Asks the payment service about one thing that may have changed (a checkout not\nconfirmed, a plan's next period). The workspace's owner and its organization's members.",
+      "kind": "call",
+      "params": [],
+      "public": false,
+      "returns": "RefreshResult"
+    },
+    "billingRefreshCatalog": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Reads what the developer sells again. The workspace's owner and its organization's members.",
+      "kind": "call",
+      "params": [],
+      "public": false,
+      "returns": "list<CatalogProduct>"
+    },
+    "billingStatus": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The workspace's billing: its Cloud AI calls and plans, whether billing is set up,\nand what the caller may do. Anyone who reaches the app.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "BillingStatus"
+    },
     "chunkActions": {
       "allowAction": true,
       "allowApps": [
@@ -434,6 +538,38 @@
       "public": false,
       "returns": "option<string>"
     },
+    "cloudAiCall": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "What Sylence noted about the Cloud AI call of the meeting's current transcript:\n`held`, `charged` (running Cloud AI on the same transcript again is free), `free`\n(billing is off) or `none` (the next run uses a call). Anyone who reaches the app.",
+      "kind": "view",
+      "params": [
+        [
+          "meetingId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "cloudAiReviewCall": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "What Sylence noted about the Cloud AI call of a review of the meeting for the\ncollection against its current brief: `held`, `charged` (reviewing again with the same\nbrief is free), `free` (billing is off) or `none` (the next review uses a call).\nAnyone who reaches the app.",
+      "kind": "view",
+      "params": [
+        [
+          "folderId",
+          "string"
+        ],
+        [
+          "meetingId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
     "createFolder": {
       "allowSystem": false,
       "confirm": false,
@@ -479,6 +615,24 @@
       ],
       "public": false,
       "returns": "DeleteResult"
+    },
+    "dropHeldCall": {
+      "allowAction": true,
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Forgets that the Cloud AI call under `key` is held, after a fatal failure; whether it\nwas, so the action gives it back to the Billing member. Only the app's own actions\nreach it.",
+      "kind": "call",
+      "params": [
+        [
+          "key",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "bool"
     },
     "dropSegments": {
       "allowSystem": false,
@@ -864,7 +1018,7 @@
     "rankWithAi": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Asks the model `model` on Cloud AI which reviewed candidate fits the\nbrief best, and why; the order is the reviews' scores. Saved as the\ncollection's comparison (`LensChanged` with no meeting). Anyone who reaches the app.",
+      "doc": "Asks the model `model` on Cloud AI which reviewed candidate fits the\nbrief best, and why; the order is the reviews' scores. Saved as the\ncollection's comparison (`LensChanged` with no meeting). Every run holds a Cloud AI\ncall of its own before anything is sent ([`billing`]): out of calls, refused\n`CloudAi` `no_credits`. Anyone who reaches the app.",
       "kind": "call",
       "params": [
         [
@@ -977,7 +1131,7 @@
     "reviewWithAi": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Asks the model `model` on Cloud AI to review one call of the\ncollection: speaker `candidate`, shown as `name`, the questions they\nanswered and the criteria graded against the brief. `attitude` is the\npage's own score (emotion model and talk stats), saved as is. The\nanswer is saved as the call's review (`LensChanged`); a refused request\nreaches its starter as `ActionFailed`, one that fails later as\n`AiFailed`. `key` is the page's cache key for the review. Anyone who\nreaches the app.",
+      "doc": "Asks the model `model` on Cloud AI to review one call of the\ncollection: speaker `candidate`, shown as `name`, the questions they\nanswered and the criteria graded against the brief. `attitude` is the\npage's own score (emotion model and talk stats), saved as is. The\nanswer is saved as the call's review (`LensChanged`); a refused request\nreaches its starter as `ActionFailed`, one that fails later as\n`AiFailed`. `key` is the page's cache key for the review. One Cloud AI call is held\nfirst per meeting, collection and brief ([`billing`]): reviewing again with the same\nbrief is free, after the brief changed it costs again. Anyone who reaches the app.",
       "kind": "call",
       "params": [
         [
@@ -1504,7 +1658,7 @@
       ],
       "allowSystem": false,
       "confirm": false,
-      "doc": "Records a request Private Inference took, with the job its answer is\nfor, as the account that asked. Only the app's own actions reach it.\n`chunked` names the chunked request a request over notes finishes: it is\nsent by the action `saveAiNotes` started, as Private Inference or whoever asked.",
+      "doc": "Records a request Private Inference took, with the job its answer is\nfor, as the account that asked. Only the app's own actions reach it.\n`chunked` names the chunked request a request over notes finishes: it is\nsent by the action `saveAiNotes` started, as Private Inference or whoever asked.\n`call` is the key its Cloud AI call is held under.",
       "kind": "call",
       "params": [
         [
@@ -1534,6 +1688,10 @@
         [
           "chunked",
           "string"
+        ],
+        [
+          "call",
+          "option<string>"
         ]
       ],
       "public": false,
@@ -1542,7 +1700,7 @@
     "transcribePiece": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Sends piece `index` of the meeting's recording to Cloud AI to transcribe:\n`audio` (1 B to 240 KiB, base64url) as `mime` (`audio/ogg`, `audio/webm`,\n`audio/wav`, `audio/mpeg` or `audio/mp4`), starting `startMs` into the\nrecording; `language` is a 2- or 3-letter code, or empty to detect it. An\naction hands it to the workspace's Private Inference; when the transcript\nlands its lines are stored at their place in the recording, numbered from\n`index * 100`, as `speaker` (`you` or `others`; none for `others`) with no\nname (`TranscriptChanged`, then `PieceDone`). Sending an index again sends it again. Answers the action's\nid: a refusal reaches the caller as `ActionFailed`, a failure after as\n`AiFailed`, and `transcribing` shows either. The recorder only.",
+      "doc": "Sends piece `index` of the meeting's recording to Cloud AI to transcribe:\n`audio` (1 B to 240 KiB, base64url) as `mime` (`audio/ogg`, `audio/webm`,\n`audio/wav`, `audio/mpeg` or `audio/mp4`), starting `startMs` into the\nrecording; `language` is a 2- or 3-letter code, or empty to detect it. An\naction hands it to the workspace's Private Inference; when the transcript\nlands its lines are stored at their place in the recording, numbered from\n`index * 100`, as `speaker` (`you` or `others`; none for `others`) with no\nname (`TranscriptChanged`, then `PieceDone`). Sending an index again sends it again. Answers the action's\nid: a refusal reaches the caller as `ActionFailed`, a failure after as\n`AiFailed`, and `transcribing` shows either. Every piece names the meeting's one\nCloud AI call for its transcript's version ([`billing`]), which Cloud AI's own lines\ndo not change: out of calls, refused `CloudAi` `no_credits`. The recorder only.",
       "kind": "call",
       "params": [
         [
@@ -1628,6 +1786,7 @@
       "analysisRuns": "unorderedMap",
       "audioOwner": "unorderedMap",
       "audioParts": "unorderedMap",
+      "billingMarks": "unorderedMap",
       "byTime": "set",
       "chunked": "unorderedMap",
       "cloudAiSpent": "unorderedMap",
@@ -1661,6 +1820,7 @@
       "analysisRuns": [],
       "audioOwner": [],
       "audioParts": [],
+      "billingMarks": [],
       "byTime": [],
       "chunked": [],
       "cloudAiSpent": [],
@@ -1688,6 +1848,31 @@
     "version": 1
   },
   "types": {
+    "Account": {
+      "fields": [
+        [
+          "balances",
+          "BTreeMap<string,i64_number>"
+        ],
+        [
+          "entitlements",
+          "list<Entitlement>"
+        ],
+        [
+          "hasCustomer",
+          "bool"
+        ],
+        [
+          "openSessions",
+          "u32"
+        ],
+        [
+          "configured",
+          "bool"
+        ]
+      ],
+      "kind": "record"
+    },
     "ActionView": {
       "fields": [
         [
@@ -1771,6 +1956,13 @@
         [
           "sentAt",
           "u64"
+        ],
+        [
+          "call",
+          "string",
+          {
+            "optional": true
+          }
         ]
       ],
       "kind": "record"
@@ -1845,6 +2037,31 @@
       ],
       "kind": "record"
     },
+    "BillingStatus": {
+      "fields": [
+        [
+          "linked",
+          "bool"
+        ],
+        [
+          "account",
+          "option<Account>"
+        ],
+        [
+          "canBuy",
+          "bool"
+        ],
+        [
+          "canManage",
+          "bool"
+        ],
+        [
+          "owner",
+          "bool"
+        ]
+      ],
+      "kind": "record"
+    },
     "BlobRef": {
       "kind": "newtype",
       "type": "string"
@@ -1874,6 +2091,85 @@
       ],
       "kind": "record"
     },
+    "CatalogProduct": {
+      "fields": [
+        [
+          "priceId",
+          "string"
+        ],
+        [
+          "productName",
+          "string"
+        ],
+        [
+          "description",
+          "option<string>",
+          {
+            "optional": true
+          }
+        ],
+        [
+          "unitAmount",
+          "option<i64>",
+          {
+            "optional": true
+          }
+        ],
+        [
+          "currency",
+          "string"
+        ],
+        [
+          "interval",
+          "option<string>",
+          {
+            "optional": true
+          }
+        ],
+        [
+          "balance",
+          "option<string>",
+          {
+            "optional": true
+          }
+        ],
+        [
+          "units",
+          "option<u32>",
+          {
+            "optional": true
+          }
+        ],
+        [
+          "entitlement",
+          "option<string>",
+          {
+            "optional": true
+          }
+        ],
+        [
+          "period",
+          "option<string>",
+          {
+            "optional": true
+          }
+        ]
+      ],
+      "kind": "record"
+    },
+    "CheckoutResult": {
+      "fields": [
+        [
+          "url",
+          "string"
+        ],
+        [
+          "sessionId",
+          "string"
+        ]
+      ],
+      "kind": "record"
+    },
     "CloudLine": {
       "fields": [
         [
@@ -1887,6 +2183,19 @@
         [
           "text",
           "string"
+        ]
+      ],
+      "kind": "record"
+    },
+    "ConfirmResult": {
+      "fields": [
+        [
+          "applied",
+          "bool"
+        ],
+        [
+          "account",
+          "Account"
         ]
       ],
       "kind": "record"
@@ -1952,6 +2261,26 @@
         [
           "share",
           "u32"
+        ]
+      ],
+      "kind": "record"
+    },
+    "Entitlement": {
+      "fields": [
+        [
+          "name",
+          "string"
+        ],
+        [
+          "status",
+          "string"
+        ],
+        [
+          "until",
+          "option<u64>",
+          {
+            "optional": true
+          }
         ]
       ],
       "kind": "record"
@@ -2207,6 +2536,13 @@
         [
           "text",
           "string"
+        ],
+        [
+          "call",
+          "string",
+          {
+            "optional": true
+          }
         ]
       ],
       "kind": "record"
@@ -2264,6 +2600,13 @@
           {
             "optional": true
           }
+        ],
+        [
+          "call",
+          "string",
+          {
+            "optional": true
+          }
         ]
       ],
       "kind": "record"
@@ -2293,6 +2636,13 @@
         [
           "speaker",
           "option<string>",
+          {
+            "optional": true
+          }
+        ],
+        [
+          "call",
+          "string",
           {
             "optional": true
           }
@@ -2332,6 +2682,15 @@
         ],
         [
           "actionId",
+          "string"
+        ]
+      ],
+      "kind": "record"
+    },
+    "PortalResult": {
+      "fields": [
+        [
+          "url",
           "string"
         ]
       ],
@@ -2387,6 +2746,33 @@
         [
           "text",
           "string"
+        ],
+        [
+          "call",
+          "string",
+          {
+            "optional": true
+          }
+        ]
+      ],
+      "kind": "record"
+    },
+    "RefreshResult": {
+      "fields": [
+        [
+          "checked",
+          "string"
+        ],
+        [
+          "applied",
+          "bool"
+        ],
+        [
+          "error",
+          "option<string>",
+          {
+            "optional": true
+          }
         ]
       ],
       "kind": "record"
@@ -2600,6 +2986,13 @@
         [
           "lines",
           "list<LineRef>"
+        ],
+        [
+          "call",
+          "string",
+          {
+            "optional": true
+          }
         ]
       ],
       "kind": "record"
@@ -2933,6 +3326,13 @@
         [
           "replace",
           "list<string>",
+          {
+            "optional": true
+          }
+        ],
+        [
+          "call",
+          "string",
           {
             "optional": true
           }

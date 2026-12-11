@@ -2,7 +2,7 @@
   "name": "mero-sylence",
   "private": true,
   "version": "0.1.0",
-  "description": "Sylence — meeting transcripts and action items from a browser extension, on Calimero (component SDK, CalimeroClient)",
+  "description": "Sylence \u2014 meeting transcripts and action items from a browser extension, on Calimero (component SDK, CalimeroClient)",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -17,6 +17,7 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
+    "@calimero-apps/billing": "workspace:*",
     "@calimero-apps/connect": "workspace:*",
     "@calimero-apps/glass": "workspace:*",
     "@calimero-apps/names": "workspace:*",

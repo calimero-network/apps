@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CLOUD_AI_READY } from "./lib/analyzeWith";
-import { BILLING_ENABLED, CALLS_PER_PACK, CREDITS_HASH, PACK_PRICE_CENTS, dollars } from "./lib/billing";
+import { BILLING_ENABLED, BILLING_HASH, CALLS_PER_PACK, PACK_PRICE_CENTS, dollars } from "./lib/billing";
 import { EMOTION_MODEL, WRITERS } from "./ai/insightsProtocol";
 import { VOICE_MODELS } from "./ai/speechProtocol";
 import { TIERS as SPEECH } from "../../extension/src/lib/tiers";
@@ -142,7 +142,7 @@ const TIERS: Tier[] = [
       { icon: "sparkle", text: "Every call analyzed by Cloud AI" },
       { icon: "users", text: "Interview reviews: Cloud AI compares candidates across calls" },
       { icon: "laptop", text: "Any laptop or desktop, old or new" },
-      { icon: "refresh", text: "Analyze a call again at no extra cost" },
+      { icon: "refresh", text: "Re-running on the same content is free" },
       { icon: "receipt", text: "Paid once, never renews" },
       { icon: "plus", text: `Buy ${CALLS_PER_PACK} more whenever you need them` },
     ],
@@ -178,7 +178,7 @@ export function PricingTiers({ onStart, startLabel = "Start free" }: { onStart?:
       );
     }
     return CLOUD_AI_READY && BILLING_ENABLED ? (
-      <a className="tier-cta primary" href={CREDITS_HASH}>
+      <a className="tier-cta primary" href={BILLING_HASH}>
         Get {PACK}
       </a>
     ) : (
@@ -364,8 +364,8 @@ const GROUPS: Group[] = [
       { name: "Action items", free: true, cloud: true },
       { name: "People insights", free: true, cloud: true },
       { name: "Written by", free: "Models on your computer", cloud: "Cloud AI" },
-      { name: "Analyze a call again", free: "Free", cloud: "Free, no extra call" },
-      { name: "Interview reviews of a collection", free: "On your computer", cloud: "Cloud AI, one call per call reviewed" },
+      { name: "Re-run on the same content", free: "Free", cloud: "Free, no extra call" },
+      { name: "Interview reviews of a collection", free: "On your computer", cloud: "One call per review and one per comparison" },
     ],
   },
   {
@@ -559,8 +559,9 @@ const QA: { q: string; a: ReactNode }[] = [
     q: "What counts as a call?",
     a: (
       <p>
-        One meeting Cloud AI transcribes and analyzes, whatever its length. Analyzing it again, or regenerating its notes,
-        doesn&apos;t use another call. If Cloud AI can&apos;t finish a call, the call goes back to your balance.
+        One meeting Cloud AI transcribes and analyzes, whatever its length; one interview review; or one comparison of
+        candidates. Re-running on the same content is free; once a transcript or a brief changes, the next run uses a call.
+        If Cloud AI can&apos;t finish, the call goes back to your balance.
       </p>
     ),
   },

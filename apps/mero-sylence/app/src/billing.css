@@ -1,3 +1,19 @@
+/* The shared billing components (@calimero-apps/billing) in Sylence's own tokens, light and dark. */
+:root {
+  --cb-accent: var(--ink);
+  --cb-on-accent: var(--on-ink);
+  --cb-surface: var(--surface);
+  --cb-sunken: var(--sunken);
+  --cb-line: var(--border);
+  --cb-line-strong: var(--border-strong);
+  --cb-ink: var(--text);
+  --cb-ink-2: var(--text-2);
+  --cb-muted: var(--text-dim);
+  --cb-bad-bg: var(--danger-soft);
+  --cb-bad-ink: var(--danger);
+  --cb-warn: var(--warn);
+}
+
 /* Plan (Profile page), behind VITE_SYLENCE_BILLING. */
 .plan-preview {
   margin: 4px 0 12px;
@@ -139,4 +155,98 @@
 .buy-credits-link {
   margin-left: 4px;
   vertical-align: middle;
+}
+
+/* Billing page (#/billing), behind VITE_SYLENCE_BILLING. */
+.billing-page .billing-section {
+  display: grid;
+  gap: 12px;
+}
+.billing-h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+}
+.billing-lead {
+  margin: -4px 0 0;
+  max-width: 68ch;
+}
+.billing-return {
+  margin-bottom: 8px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+}
+.billing-return > p {
+  margin: 0;
+}
+.billing-return-icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--sunken);
+  color: var(--text);
+}
+.billing-return.success {
+  border-color: color-mix(in srgb, var(--chart-pos) 40%, var(--border));
+}
+.billing-return.success .billing-return-icon {
+  background: color-mix(in srgb, var(--chart-pos) 14%, var(--surface));
+  color: var(--chart-pos);
+}
+.billing-return-body p {
+  margin: 0;
+}
+.billing-return-title {
+  font-weight: 600;
+}
+.billing-return-text {
+  color: var(--text-2);
+  font-size: 13.5px;
+}
+.billing-quiet-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+.billing-free {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.billing-free p {
+  margin: 0;
+}
+.billing-free-title {
+  font-weight: 600;
+}
+.plan-summary .plan-head {
+  align-items: center;
+}
+.plan-summary p {
+  margin: 8px 0 0;
+}
+.cloud-calls {
+  margin: 8px 0 0;
+}
+p.cloud-calls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.billing-page .billing-section + .billing-section,
+.billing-page .cb-notice + .billing-section {
+  margin-top: 16px;
+}
+.billing-page .billing-section + .billing-free {
+  margin-top: 16px;
 }

@@ -3,8 +3,9 @@ import type { SegmentView } from "./sylenceApi";
 import type { Workspace } from "./useWorkspace";
 import { AI_MODEL, aiFailureNotice, codeOfError, CLOUD_AI_READY, getAnalyzeWith, PICK_LOCAL_ON_REGENERATE, setAnalyzeWith, type AnalyzeWith } from "./lib/analyzeWith";
 import { CLOUD_AI_WAIT_MS } from "./useAnalyze";
-import { billing as defaultBilling, gateCloudAiRun, meetingShape, type BillingClient } from "./lib/billing";
+import { billing as defaultBilling, gateCloudAiRun, type BillingClient } from "./lib/billing";
 import { BuyCreditsLink } from "./PlanCredits";
+import { CloudAiCalls, useCloudAiCalls } from "./CloudAiCalls";
 import { WRITERS, pickWriter } from "./ai/insightsProtocol";
 import { isModelStored } from "./lib/storedModels";
 import { writerOn, type WriterWorker } from "./lib/regenerateActions";
@@ -67,6 +68,9 @@ export function RegenerateSummary({
   const consent = useModelConsent(modelsMissing);
   const [state, setState] = useState<State>({ phase: "idle" });
   const [engine, setEngine] = useState<AnalyzeWith>(getAnalyzeWith);
+  // The workspace's Cloud AI calls, read while Cloud AI is picked here.
+  const calls = useCloudAiCalls(billing, meetingId, state.phase === "confirm" && engine === "cloud" && CLOUD_AI_READY);
+  const locked = engine === "cloud" && calls.kind === "out";
   const worker = useRef<WriterWorker | null>(null);
   const runId = useRef(0);
   useEffect(
@@ -102,7 +106,7 @@ export function RegenerateSummary({
       if (using === "cloud" && CLOUD_AI_READY) {
         if (billing) {
           // For the person only: the server refuses an unpaid run itself.
-          const check = await gateCloudAiRun(billing, meetingShape(segments), meetingId);
+          const check = await gateCloudAiRun(billing, meetingId);
           if (!live()) return;
           if (!check.ok) {
             setState({ phase: "error", message: check.message, code: check.code });
@@ -278,11 +282,12 @@ export function RegenerateSummary({
       {engine === "cloud" && (
         <p className="dim small regen-text">The transcript is sent to Cloud AI. It also writes the people notes again and adds action items it finds.</p>
       )}
+      {engine === "cloud" && CLOUD_AI_READY && <CloudAiCalls state={calls} pickLocal="pick Local model above" />}
       <div className="regen-actions">
         <button type="button" className="btn small ghost" onClick={() => setState({ phase: "idle" })}>
           Cancel
         </button>
-        <button type="button" className="btn small primary" onClick={() => void start(engine)}>
+        <button type="button" className="btn small primary" onClick={() => void start(engine)} disabled={locked}>
           {has ? <RefreshIcon /> : <Icon name="sparkle" size={14} />} {has ? "Replace summary" : "Write summary"}
         </button>
       </div>
