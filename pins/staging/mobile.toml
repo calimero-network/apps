@@ -1,0 +1,5 @@
+# The core release the native apps (Swift and Kotlin SDK pins) take next: the
+# candidate staging tests. core's fleet-bump writes it on a cut; main's native
+# pins move to it only at promotion (bump-fleet.sh --mode promotion --surface
+# mobile), so a store build never takes a candidate.
+version = "1.0.0-rc.46"
