@@ -16,6 +16,8 @@ import {
   PROMPT_BLOCKED_MESSAGE,
   SIGN_UP_CLOSED,
   SIGN_UP_INVITE_ONLY,
+  SessionStore,
+  resolveTarget,
   type KeyValueStorage,
 } from "@calimero-apps/connect";
 
@@ -68,6 +70,26 @@ function deps(client: ReturnType<typeof fakeClient>): SessionDeps {
 }
 
 describe("usePasskeySession", () => {
+  it("drops a stored session the node refuses to refresh, and lands signed out", async () => {
+    const client = fakeClient({
+      me: vi.fn(async () => {
+        throw new LoginRequired("unknown refresh token");
+      }),
+      transport: { signOut: vi.fn() },
+    });
+    client.useSession = vi.fn((s) => void (client.session = s));
+    const d = deps(client);
+    new SessionStore("test-app", resolveTarget(d.env), d.storage).save({
+      accountId: "acct-dead",
+      sessionToken: "s",
+      refreshToken: "r",
+      expiresAt: 9e12,
+    });
+    const { result } = renderHook(() => usePasskeySession("test-app", d));
+    await waitFor(() => expect(result.current.session.status).toBe("signed-out"));
+    expect(d.storage?.getItem(new SessionStore("test-app", resolveTarget(d.env), d.storage).key)).toBeNull();
+  });
+
   it("connects signed out, signs up without a name, and signs out", async () => {
     const client = fakeClient();
     const d = deps(client);

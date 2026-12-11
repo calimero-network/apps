@@ -133,6 +133,28 @@ export class SessionStore {
     client.useSession(session);
     return true;
   }
+
+  /**
+   * {@link restore}, then one signed-in call: a session the node refuses to
+   * refresh (`LoginRequired`) is dropped here and on the client, so a dead
+   * copy is not restored on every load. Any other failure (node unreachable)
+   * keeps it. `true` when the client is signed in.
+   */
+  async restoreVerified(
+    client: Pick<CalimeroClient, "useSession" | "session" | "auth" | "transport">,
+  ): Promise<boolean> {
+    if (!this.restore(client)) return false;
+    try {
+      await client.auth.me();
+      this.sync(client);
+    } catch (e) {
+      if (!(e instanceof LoginRequired)) return true;
+      this.clear();
+      client.transport.signOut();
+      return false;
+    }
+    return true;
+  }
 }
 
 /**

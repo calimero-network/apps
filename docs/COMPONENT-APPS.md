@@ -193,7 +193,7 @@ import { MyAppClient } from "./generated/client";      // see "The app's typed c
 const target = await connectTarget(import.meta.env, { app: "my-app" });
 const client = await createClient(target);              // CalimeroClient
 const sessions = new SessionStore("my-app", target);    // per app and per target
-sessions.restore(client);
+await sessions.restoreVerified(client);              // drops a session the node refuses
 
 await client.signUp(browserPasskey(), name);            // or signIn(browserPasskey())
 sessions.sync(client);

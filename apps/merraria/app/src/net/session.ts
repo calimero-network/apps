@@ -145,7 +145,7 @@ export async function connect(deps: ConnectDeps = defaultDeps): Promise<Connecti
   // The page keeps the shield for its life, signed in or out, so nothing unbinds it.
   bindNodeShield(client, describeTarget(target), target.kind === "local");
   const sessions = new SessionStore(APP, target, deps.storage);
-  sessions.restore(client);
+  await sessions.restoreVerified(client);
   return new Connection(client, target, sessions, deps.passkey, deps.storage);
 }
 

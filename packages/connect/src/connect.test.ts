@@ -5,6 +5,7 @@ import {
   ConfirmCancelled,
   ConfirmPromptBlocked,
   LoginRequired,
+  UnavailableError,
   type FrontendManifest,
   type CalimeroSession,
 } from "@calimero-network/mero-js";
@@ -333,6 +334,47 @@ describe("SessionStore", () => {
     expect(useSession).toHaveBeenCalledWith(SESSION);
     store.clear();
     expect(store.load()).toBeNull();
+  });
+
+  describe("restoreVerified", () => {
+    function setup(me: () => Promise<unknown>) {
+      const storage = new MemoryStorage();
+      const store = new SessionStore("kv-store", LOCAL, storage);
+      const client = { useSession: vi.fn(), session: SESSION, auth: { me: vi.fn(me) }, transport: { signOut: vi.fn() } };
+      return { storage, store, client: client as unknown as Parameters<SessionStore["restoreVerified"]>[0], raw: client };
+    }
+    const refused = () => Promise.reject(new LoginRequired("unknown refresh token"));
+
+    it("drops a stored session the node refuses to refresh", async () => {
+      const { storage, store, client, raw } = setup(refused);
+      store.save(SESSION);
+      expect(await store.restoreVerified(client)).toBe(false);
+      expect(storage.items.has(store.key)).toBe(false);
+      expect(raw.transport.signOut).toHaveBeenCalledOnce();
+    });
+
+    it("keeps a stored session the node accepts", async () => {
+      const { storage, store, client } = setup(async () => ({}));
+      store.save(SESSION);
+      expect(await store.restoreVerified(client)).toBe(true);
+      expect(storage.items.has(store.key)).toBe(true);
+    });
+
+    it("keeps the session when the node cannot be asked", async () => {
+      for (const failure of [new TypeError("fetch failed"), new UnavailableError("UNAVAILABLE", "503")]) {
+        const { storage, store, client, raw } = setup(() => Promise.reject(failure));
+        store.save(SESSION);
+        expect(await store.restoreVerified(client)).toBe(true);
+        expect(storage.items.has(store.key)).toBe(true);
+        expect(raw.transport.signOut).not.toHaveBeenCalled();
+      }
+    });
+
+    it("asks nothing when no session is stored", async () => {
+      const { store, client, raw } = setup(async () => ({}));
+      expect(await store.restoreVerified(client)).toBe(false);
+      expect(raw.auth.me).not.toHaveBeenCalled();
+    });
   });
 });
 
