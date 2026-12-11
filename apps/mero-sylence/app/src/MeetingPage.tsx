@@ -362,7 +362,7 @@ export function MeetingBody({
     const client = billing();
     return client ? () => canAffordRun(client, meetingShape(segments, labelOf)) : undefined;
   }, [segments, labelOf]);
-  // No summary yet and Cloud AI chosen: write it without being asked (nothing to download).
+  // No summary yet and Cloud AI the summary's choice: write it without being asked (nothing to download).
   useAutoSummary({
     meetingId: m.id,
     live: m.live,
