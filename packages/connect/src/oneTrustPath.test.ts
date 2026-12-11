@@ -16,8 +16,17 @@ import { describe, expect, it } from "vitest";
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 
-/** Where a client may be made: this package, and merod local's dev cluster (mock quotes only). */
-const ALLOWED = ["packages/connect/src/client.ts", "packages/merod-local/src/cluster.ts"];
+/**
+ * Where a client may be made: this package; merod local's dev cluster (mock
+ * quotes only); and its staging e2e target, a Node harness that never ships in
+ * a frontend and trusts staging's debug profiles as `policyFor` does for a
+ * staging target, reading the signed release from GitHub (Node has no CORS).
+ */
+const ALLOWED = [
+  "packages/connect/src/client.ts",
+  "packages/merod-local/src/cluster.ts",
+  "packages/merod-local/src/staging.ts",
+];
 
 const MAKES_A_CLIENT = /new\s+CalimeroClient\s*\(|CalimeroClient\s*\.\s*(connect|connectHere)\s*\(/;
 
