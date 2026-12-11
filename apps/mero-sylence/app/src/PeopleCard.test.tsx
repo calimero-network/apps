@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ActionView, Insights, SegmentView } from "./generated/client";
 import { PeopleCard } from "./PeopleCard";
+import { describedBy } from "./test/a11y";
 import { talkStats } from "./lib/stats";
 import { useAnalyze, type Analyze, type WorkerFactory } from "./useAnalyze";
 import { CLOUD_AI_READY, explainAiFailure, getAnalyzeWith, setAnalyzeWith } from "./lib/analyzeWith";
@@ -120,7 +121,7 @@ describe("PeopleCard", () => {
     render(<PeopleCard insights={null} stats={stats} actions={[]} displayName={names} canAnalyze analyze={a} modelsMissing={async () => []} />);
     const cloud = screen.getByRole("radio", { name: /Cloud AI/ }) as HTMLButtonElement;
     expect(cloud.disabled).toBe(true);
-    expect(cloud.textContent).toMatch(/Coming soon/);
+    expect(describedBy(cloud)).toBe("Coming soon");
     expect(screen.getByRole("radio", { name: /Local model/ }).getAttribute("aria-checked")).toBe("true");
     fireEvent.click(screen.getByRole("button", { name: /Analyze/ }));
     await waitFor(() => expect(a.run).toHaveBeenCalledWith(expect.objectContaining({ engine: "local" })));
@@ -136,14 +137,16 @@ describe("PeopleCard", () => {
     expect(screen.queryByLabelText(/Smart notes/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Analyze/ }));
     expect(a.run).toHaveBeenCalledWith({ useLlm: false, engine: "cloud" });
-    expect(getAnalyzeWith()).toBe("cloud");
+    expect(getAnalyzeWith("analyze")).toBe("cloud");
+    // Analyze's choice is its own: the summary's and the action items' stay.
+    expect(getAnalyzeWith("summary")).toBe("local");
 
     first.unmount();
     render(<PeopleCard insights={null} stats={stats} actions={[]} displayName={names} canAnalyze analyze={a} />);
     expect(screen.getByRole("radio", { name: /Cloud AI/ }).getAttribute("aria-checked")).toBe("true");
     fireEvent.click(screen.getByRole("radio", { name: /Local model/ }));
     expect(screen.getByLabelText(/Write profiles with Smart notes model/)).toBeTruthy();
-    expect(getAnalyzeWith()).toBe("local");
+    expect(getAnalyzeWith("analyze")).toBe("local");
   });
 
   it("shows Cloud AI's progress without a percentage", () => {
@@ -220,7 +223,7 @@ describe("PeopleCard", () => {
     const onSeek = vi.fn();
     render(<PeopleCard insights={null} stats={stats} actions={[]} displayName={names} canAnalyze={false} analyze={analyze()} onSeek={onSeek} />);
     fireEvent.click(screen.getAllByRole("tab")[1]!);
-    fireEvent.click(screen.getByRole("button", { name: /First spoke at/ }));
+    fireEvent.click(screen.getByRole("button", { name: /first spoke at/i }));
     expect(onSeek).toHaveBeenCalledWith(6_000);
   });
 });

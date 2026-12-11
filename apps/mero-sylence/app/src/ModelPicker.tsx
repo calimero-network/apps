@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import type { TierId } from "../../extension/src/lib/tiers";
 import type { Speed, TierOption } from "./lib/device";
 import { formatMb } from "./lib/modelDownloads";
@@ -139,7 +139,7 @@ export function ModelPicker({
           className="model-picker-list"
           onKeyDown={onListKey}
         >
-          {options.map((o) => (
+          {options.map((o, i) => (
             <li
               key={o.id}
               id={`${id}-${o.id}`}
@@ -147,6 +147,8 @@ export function ModelPicker({
               aria-selected={o.id === value}
               aria-disabled={o.blocked ? true : undefined}
               className={`model-option${o.id === active ? " active" : ""}${o.blocked ? " blocked" : ""}`}
+              // Each option rises a beat after the one above it.
+              style={{ "--i": i } as CSSProperties}
               onPointerMove={() => setActive(o.id)}
               onClick={() => pick(o)}
               data-testid={`upload-model-${o.id}`}

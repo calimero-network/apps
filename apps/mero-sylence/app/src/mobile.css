@@ -1,0 +1,142 @@
+/* Phones. Imported last (boot.tsx, after index.css), so these win over the
+   desktop rules of every other sheet without touching them. Nothing here may
+   make the page wider than the screen: e2e/mobile.spec.ts checks 375px. */
+
+/* A view slides in from the right (shell.css view-in). Mid-slide it reaches past
+   the screen's edge, and a phone then zooms the page out to fit it and stays
+   wider after the slide ends. Clip it sideways only, so sticky still works. */
+.app-frame {
+  overflow-x: clip;
+}
+
+/* The pricing glow reaches past the page's right edge; clip it sideways only. */
+@media (max-width: 1200px) {
+  .pricing-page {
+    overflow-x: clip;
+  }
+}
+
+@media (max-width: 560px) {
+  /* ── tap targets: every icon-only button is at least 40px ── */
+  :root .icon-btn {
+    min-width: 40px;
+    min-height: 40px;
+  }
+  :root .menu-button {
+    width: 40px;
+    min-width: 40px;
+    height: 40px;
+  }
+  :root .mero-cw-x {
+    width: 40px;
+    height: 40px;
+  }
+  /* The copy button beside a fact sits in its line: keep the line's height. */
+  :root .info-copy {
+    margin: -8px 0;
+  }
+  .ws-bar-switch {
+    height: 36px;
+  }
+
+  /* ── collection header: the kind switch takes its own row ── */
+  .folders-head {
+    flex-wrap: wrap;
+  }
+  .folder-head-main > .folder-kind {
+    flex: 1 1 100%;
+  }
+  .folder-kind > button {
+    flex: 1;
+  }
+
+  /* ── Results: the model switch and the run button full width under the title ── */
+  .lens-runner .card-head .segmented {
+    flex: 1 1 100%;
+    margin-left: 0;
+  }
+  .lens-runner .card-head .segmented > button {
+    flex: 1;
+  }
+  .lens-actions > .btn {
+    flex: 1 1 100%;
+  }
+
+  /* ── review progress: the step on one line, Cancel beside it or under it ── */
+  .lens-progress-row {
+    flex-wrap: wrap;
+  }
+  .lens-progress-row > span {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* ── workspace picker ── */
+  .ws-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
+  }
+
+  /* ── Open action items: the count on its own row, then Group by and Expand all ── */
+  .open-actions-head {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+  .open-actions-head > .dim {
+    flex: 1 1 100%;
+  }
+  .open-actions-head .oa-view {
+    margin-left: 0;
+  }
+  .open-actions-head > .btn {
+    margin-left: auto;
+  }
+
+  /* ── People: a long member id never widens the row ── */
+  .member-id {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* ── Profile: a stored model's name, size and Remove wrap ── */
+  .stored-list li {
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 480px) {
+  /* ── dialogs: actions wrap instead of running past the edge ── */
+  .confirm-actions {
+    flex-wrap: wrap;
+  }
+
+  /* ── the model download dialog ── */
+  .model-dl-dialog .dialog-body {
+    padding: 20px 16px;
+    gap: 14px;
+  }
+  .model-dl-item {
+    flex-wrap: wrap;
+    gap: 4px 12px;
+  }
+  .model-dl-link {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .model-dl-dialog .confirm-actions {
+    flex-direction: column-reverse;
+  }
+  .confirm-dialog.model-dl-dialog .dialog-body > .confirm-actions > button {
+    width: 100%;
+  }
+}
+
+@media (max-width: 400px) {
+  /* ── top bar: the mark alone, so the account menu always fits ── */
+  .brand-name {
+    display: none;
+  }
+}

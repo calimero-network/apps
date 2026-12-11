@@ -138,7 +138,7 @@ describe.skipIf(!CLOUD_AI_READY)("Cloud AI with no calls left (billing on)", () 
     );
     fireEvent.click(screen.getByTestId("regenerate-actions"));
     fireEvent.click(screen.getByRole("radio", { name: /Cloud AI/ }));
-    fireEvent.click(screen.getByRole("button", { name: /Replace action items/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Write action items/ }));
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("Out of Cloud AI calls");
     expect(alert.textContent).toContain("free");

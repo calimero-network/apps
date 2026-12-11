@@ -210,7 +210,8 @@ export function markdownFileName(title: string): string {
   return `${fileSlug(title)}.md`;
 }
 
-function fileSlug(title: string): string {
+/** A title as a file name stem: lowercase words joined by `-`, at most 60 characters, `meeting` when nothing is left. */
+export function fileSlug(title: string): string {
   const slug = title
     .toLowerCase()
     .normalize("NFKD")
@@ -236,9 +237,14 @@ const EXT_BY_MIME: Record<string, string> = {
   "video/webm": "webm",
 };
 
+/** The extension a recording of type `mime` is saved with (`audio` for a type not known). */
+export function recordingExtension(mime: string): string {
+  return EXT_BY_MIME[mime.split(";")[0]!.trim().toLowerCase()] ?? "audio";
+}
+
 /** A downloaded recording's file name: the meeting's title and the extension of its type. */
 export function recordingFileName(title: string, mime: string): string {
-  return `${fileSlug(title)}.${EXT_BY_MIME[mime.split(";")[0]!.trim().toLowerCase()] ?? "audio"}`;
+  return `${fileSlug(title)}.${recordingExtension(mime)}`;
 }
 
 /** Segments one transcript read asks for. */

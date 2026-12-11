@@ -4,9 +4,10 @@
  * `appendSegments` skips numbers it already holds, so a batch whose answer was
  * lost is simply sent again. The queue is saved after every change, so a
  * restarted service worker carries on where it stopped. A batch the node
- * refuses for good (lib/retry.ts) is dropped and counted, never retried.
+ * refuses for good (lib/retry.ts) is dropped and counted, never retried; a
+ * `404` keeps it, marked `notFound` for the caller to check the workspace list.
  */
-import { backoff, isPermanent } from "./retry";
+import { backoff, isPermanent, mayBeGone } from "./retry";
 import { describe } from "./session";
 
 export type Speaker = "you" | "others";
@@ -31,6 +32,8 @@ export interface QueueState {
   /** No send before this time, ms. */
   retryAt: number;
   lastError: string | null;
+  /** The last failed send was the node's `404`: the workspace may be gone, or a replica is behind. */
+  notFound?: boolean;
   sent: number;
   /** Segments the node refused for good, and its last reason. */
   dropped?: { lines: number; why: string };
@@ -138,6 +141,7 @@ export class UploadQueue {
         failures,
         retryAt: this.now() + backoff(failures),
         lastError: describe(e),
+        notFound: mayBeGone(e),
       };
       await this.store.save(this.state);
       return false;
@@ -154,6 +158,7 @@ export class UploadQueue {
       failures: 0,
       retryAt: 0,
       lastError: null,
+      notFound: false,
       ...change,
     };
     await this.store.save(this.state);

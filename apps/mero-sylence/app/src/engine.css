@@ -1,0 +1,365 @@
+/* Local model or Cloud AI: the toggle (EngineToggle) and the choice dialog (EngineChoiceDialog).
+   Tokens from index.css, so both follow light and dark. */
+
+/* ── the toggle ── */
+.engine-toggle {
+  --engine-pad: 2px;
+  position: relative;
+  display: inline-grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--engine-pad);
+  padding: var(--engine-pad);
+  background: var(--sunken);
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  isolation: isolate;
+}
+.card-head .engine-toggle {
+  margin-left: auto;
+}
+.engine-toggle-thumb {
+  position: absolute;
+  z-index: 0;
+  top: var(--engine-pad);
+  bottom: var(--engine-pad);
+  left: var(--engine-pad);
+  width: calc(50% - var(--engine-pad) * 1.5);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.08),
+    0 0 0 1px color-mix(in srgb, var(--coral) 26%, var(--border)),
+    0 0 10px -2px color-mix(in srgb, var(--coral) 32%, transparent);
+  transition:
+    transform 220ms var(--ease-out),
+    box-shadow 220ms var(--ease-out);
+}
+.engine-toggle[data-value="cloud"] .engine-toggle-thumb {
+  transform: translateX(calc(100% + var(--engine-pad)));
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.08),
+    0 0 0 1px color-mix(in srgb, var(--coral) 40%, var(--border)),
+    0 0 14px -2px color-mix(in srgb, var(--coral) 42%, transparent);
+}
+.engine-toggle-item {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  min-width: 0;
+}
+.engine-toggle-option {
+  position: relative;
+  flex: 1 1 auto;
+  justify-content: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--text-dim);
+  font-size: 12px;
+  font-weight: 500;
+  overflow: hidden;
+  transition: color 220ms var(--ease-out);
+}
+.engine-toggle-option:hover:not(:disabled) {
+  background: none;
+  color: var(--text);
+}
+.engine-toggle-option.active {
+  color: var(--text);
+}
+.engine-toggle-option:disabled {
+  opacity: 1;
+  color: var(--faint);
+  cursor: not-allowed;
+}
+.engine-toggle-option .icon {
+  flex: none;
+  transition: transform 220ms var(--ease-out);
+}
+/* Cloud AI shimmers: a soft light sweeps across it now and then, and its sparkle turns a little on hover. */
+.engine-toggle-option.cloud:not(:disabled)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    105deg,
+    transparent 30%,
+    color-mix(in srgb, var(--coral) 16%, transparent) 46%,
+    color-mix(in srgb, var(--surface) 55%, transparent) 50%,
+    color-mix(in srgb, var(--coral) 16%, transparent) 54%,
+    transparent 70%
+  );
+  transform: translateX(-120%);
+  animation: engine-shimmer 4.2s var(--ease-out) 1.2s infinite;
+}
+.engine-toggle-option.cloud:not(:disabled) .icon {
+  color: var(--coral);
+}
+.engine-toggle-option.cloud:hover:not(:disabled) .icon,
+.engine-toggle-option.cloud.active .icon {
+  transform: rotate(18deg) scale(1.12);
+}
+@keyframes engine-shimmer {
+  0% {
+    transform: translateX(-120%);
+  }
+  35%,
+  100% {
+    transform: translateX(120%);
+  }
+}
+/* "Coming soon": a tooltip under the option it explains. */
+.engine-toggle-tip {
+  position: absolute;
+  z-index: 6;
+  top: calc(100% + 8px);
+  left: 50%;
+  padding: 4px 8px;
+  border-radius: var(--r-sm);
+  background: var(--ink);
+  color: var(--on-ink);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.3;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, -3px);
+  transition:
+    opacity 150ms var(--ease-out),
+    transform 150ms var(--ease-out);
+}
+.engine-toggle-tip::before {
+  content: "";
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  margin-left: -4px;
+  border: 4px solid transparent;
+  border-bottom-color: var(--ink);
+}
+.engine-toggle-item.off:hover .engine-toggle-tip {
+  opacity: 1;
+  transform: translate(-50%, 0);
+  transition-delay: 120ms;
+}
+
+/* ── the choice dialog ── */
+.engine-dialog {
+  width: min(520px, calc(100vw - 32px));
+}
+.engine-dialog .dialog-body {
+  gap: 14px;
+}
+.engine-dialog-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--coral) 8%, var(--sunken));
+  color: var(--text);
+  border: 1px solid color-mix(in srgb, var(--coral) 22%, var(--border));
+}
+.engine-cards {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.dialog-body .engine-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 8px;
+  width: 100%;
+  height: auto;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  white-space: normal;
+  line-height: 1.4;
+  overflow: hidden;
+  animation: engine-card-in 260ms var(--ease-out) both;
+  transition:
+    border-color 180ms var(--ease-out),
+    box-shadow 180ms var(--ease-out),
+    transform 180ms var(--ease-out),
+    background 180ms var(--ease-out);
+}
+.dialog-body .engine-card.cloud {
+  animation-delay: 50ms;
+}
+.dialog-body .engine-card:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  background: var(--surface);
+  transform: translateY(-1px);
+}
+.dialog-body .engine-card.active {
+  border-color: color-mix(in srgb, var(--coral) 55%, var(--border));
+  background: color-mix(in srgb, var(--coral) 4%, var(--surface));
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--coral) 14%, transparent),
+    0 4px 16px -6px color-mix(in srgb, var(--coral) 35%, transparent);
+}
+.dialog-body .engine-card:disabled {
+  opacity: 1;
+  cursor: not-allowed;
+  background: var(--sunken);
+}
+.engine-card:disabled .engine-card-title,
+.engine-card:disabled .engine-card-points {
+  color: var(--faint);
+}
+.engine-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+.engine-card-glyph {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: var(--sunken);
+  border: 1px solid var(--border);
+  color: var(--text);
+  flex: none;
+}
+.engine-card.cloud:not(:disabled) .engine-card-glyph {
+  color: var(--coral);
+  background: color-mix(in srgb, var(--coral) 8%, var(--surface));
+  border-color: color-mix(in srgb, var(--coral) 24%, var(--border));
+}
+.engine-card-title {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+/* The radio dot, top right: fills in with a check when picked. */
+.engine-card-mark {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-left: auto;
+  border-radius: 50%;
+  border: 1.5px solid var(--border-strong);
+  color: var(--on-ink);
+  flex: none;
+  transition:
+    background 180ms var(--ease-out),
+    border-color 180ms var(--ease-out);
+}
+.engine-card-mark .icon {
+  opacity: 0;
+  transform: scale(0.4);
+  transition:
+    opacity 160ms var(--ease-out),
+    transform 220ms var(--ease-out);
+}
+.engine-card.active .engine-card-mark {
+  background: var(--ink);
+  border-color: var(--ink);
+}
+.engine-card.active .engine-card-mark .icon {
+  opacity: 1;
+  transform: scale(1);
+}
+.engine-card-points {
+  display: grid;
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12.5px;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+.engine-card-points li {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+.engine-card-points .icon {
+  flex: none;
+  margin-top: 2px;
+}
+.engine-card .soon-tag {
+  margin: 0;
+}
+.engine-card.cloud:not(:disabled)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(105deg, transparent 35%, color-mix(in srgb, var(--coral) 9%, transparent) 50%, transparent 65%);
+  transform: translateX(-120%);
+  animation: engine-shimmer 5s var(--ease-out) 0.8s infinite;
+}
+.engine-dialog-note {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.engine-dialog-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--r);
+  background: var(--warn-soft);
+  border: 1px solid var(--warn-line);
+  color: var(--warn);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.engine-dialog-warning .icon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--warn-icon);
+}
+@keyframes engine-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@media (max-width: 480px) {
+  .engine-cards {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .engine-toggle-thumb,
+  .engine-toggle-option,
+  .engine-toggle-option .icon,
+  .engine-toggle-tip,
+  .dialog-body .engine-card,
+  .engine-card-mark,
+  .engine-card-mark .icon {
+    transition: none;
+  }
+  .engine-toggle-option.cloud::after,
+  .engine-card.cloud::after,
+  .dialog-body .engine-card {
+    animation: none;
+  }
+  .engine-toggle-option.cloud:hover .icon,
+  .engine-toggle-option.cloud.active .icon,
+  .dialog-body .engine-card:hover:not(:disabled) {
+    transform: none;
+  }
+}

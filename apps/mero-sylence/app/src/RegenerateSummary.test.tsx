@@ -5,8 +5,9 @@ import type { FromInsightsWorker, ToInsightsWorker } from "./ai/insightsProtocol
 import type { WriterWorker } from "./lib/regenerateActions";
 import { fakeWorkspace, meeting } from "./test/workspace";
 import { RegenerateSummary } from "./RegenerateSummary";
-import { CLOUD_AI_READY, getAnalyzeWith, setAnalyzeWith } from "./lib/analyzeWith";
+import { CLOUD_AI_READY, getAnalyzeWith, setAnalyzeWith, storedAnalyzeWith } from "./lib/analyzeWith";
 import type { BillingClient } from "./lib/billing";
+import { wasTried } from "./lib/autoSummary";
 
 afterEach(() => {
   cleanup();
@@ -19,13 +20,13 @@ const segments: SegmentView[] = [
   { seq: 2, name: "", speaker: "you", text: "Great, then we book the venue next week.", startMs: 3_100, endMs: 5_000, edited: false },
 ];
 
-function notesWorker(answer: string): () => WriterWorker {
+function notesWorker(answer: string, delayMs = 0): () => WriterWorker {
   return () => {
     const listeners = new Set<(e: Event) => void>();
     return {
       postMessage: (m: ToInsightsWorker) => {
         if (m.type !== "generate") return;
-        setTimeout(() => listeners.forEach((fn) => fn({ data: { type: "text", id: m.id, text: answer } satisfies FromInsightsWorker } as MessageEvent)), 0);
+        setTimeout(() => listeners.forEach((fn) => fn({ data: { type: "text", id: m.id, text: answer } satisfies FromInsightsWorker } as MessageEvent)), delayMs);
       },
       terminate: vi.fn(),
       addEventListener: ((_: string, fn: (e: Event) => void) => listeners.add(fn)) as never,
@@ -34,7 +35,7 @@ function notesWorker(answer: string): () => WriterWorker {
   };
 }
 
-/** Generate summary, then Write summary in the panel that asks which model. */
+/** Generate summary, then Write summary in the dialog that asks which model. */
 function generate() {
   fireEvent.click(screen.getByTestId("regenerate-summary"));
   fireEvent.click(screen.getByRole("button", { name: /Write summary/ }));
@@ -63,7 +64,7 @@ describe("Generate and regenerate the summary", () => {
     expect(button.textContent).toContain("Generate summary");
     fireEvent.click(button);
     expect(screen.getByTestId("regenerate-summary-confirm").textContent).toContain("Write a summary?");
-    expect(screen.getByRole("radio", { name: /Local model/ }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("radio", { name: /On this laptop/ }).getAttribute("aria-checked")).toBe("true");
     fireEvent.click(screen.getByRole("button", { name: /Write summary/ }));
     const dialog = await screen.findByRole("dialog", { name: "Download a model to this browser?" });
     expect(createWorker).not.toHaveBeenCalled();
@@ -72,7 +73,7 @@ describe("Generate and regenerate the summary", () => {
     expect(fake.sent.map((s) => [s.method, s.args])).toEqual([["setSummary", { meetingId: "m1", summary: "Pricing deck due Friday." }]]);
   });
 
-  it("asks before replacing a summary: Cancel keeps it, Replace summary writes a new one", async () => {
+  it("asks before replacing a summary: Cancel keeps it, Write summary writes a new one", async () => {
     const fake = fakeWorkspace({ setSummary: (a) => meeting({ summary: String(a.summary) }) });
     render(
       <RegenerateSummary
@@ -96,9 +97,40 @@ describe("Generate and regenerate the summary", () => {
     expect(fake.sent).toEqual([]);
 
     fireEvent.click(screen.getByTestId("regenerate-summary"));
-    fireEvent.click(screen.getByRole("button", { name: /Replace summary/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Write summary/ }));
     expect(await screen.findByText(/Summary written with the Smart notes model/)).toBeTruthy();
     expect(fake.sent.map((s) => s.method)).toEqual(["setSummary"]);
+  });
+
+  it("asks in a dialog that Esc cancels, and remembers the model picked only once it writes", async () => {
+    const fake = fakeWorkspace({ setSummary: (a) => meeting({ summary: String(a.summary) }) });
+    render(
+      <RegenerateSummary
+        workspace={fake.workspace}
+        meetingId="m1"
+        summary="Edited by hand."
+        segments={segments}
+        canSave
+        webgpu={() => true}
+        createWorker={notesWorker(answer)}
+        modelsMissing={async () => []}
+        billing={null}
+      />,
+    );
+    fireEvent.click(screen.getByTestId("regenerate-summary"));
+    const dialog = screen.getByRole("dialog", { name: "Replace the current summary?" });
+    expect(screen.getByTestId("regenerate-summary-confirm-warning").textContent).toContain("changes made to the current one by hand are lost");
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(Object.keys(localStorage).filter((k) => k.includes("analyze-with"))).toEqual([]);
+    expect(fake.sent).toEqual([]);
+
+    fireEvent.click(screen.getByTestId("regenerate-summary"));
+    fireEvent.click(screen.getByRole("button", { name: /Write summary/ }));
+    expect(await screen.findByText(/Summary written with the Smart notes model/)).toBeTruthy();
+    // Kept for the summary alone.
+    expect(Object.keys(localStorage).filter((k) => k.includes("analyze-with"))).toEqual([expect.stringContaining("analyze-with:summary")]);
+    expect(storedAnalyzeWith("summary")).toBe("local");
   });
 
   it("says Cloud AI is writing the summary in the button's place while it does", () => {
@@ -175,10 +207,94 @@ describe("Generate and regenerate the summary", () => {
     );
     fireEvent.click(screen.getByTestId("regenerate-summary"));
     expect(screen.getByRole("radio", { name: /Cloud AI/ }).getAttribute("aria-checked")).toBe("true");
-    fireEvent.click(screen.getByRole("radio", { name: /Local model/ }));
+    fireEvent.click(screen.getByRole("radio", { name: /On this laptop/ }));
     fireEvent.click(screen.getByRole("button", { name: /Write summary/ }));
     expect(await screen.findByText(/Summary written with the Smart notes model/)).toBeTruthy();
     expect(fake.sent.map((s) => s.method)).toEqual(["setSummary"]);
-    expect(getAnalyzeWith()).toBe("local");
+    expect(getAnalyzeWith("summary")).toBe("local");
+    // Only the summary's choice changed: Analyze still starts on Cloud AI.
+    expect(getAnalyzeWith("analyze")).toBe("cloud");
+  });
+});
+
+describe("the summary written by itself on this laptop after the call", () => {
+  const settle = () => new Promise((r) => setTimeout(r, 30));
+  const props = (over: Partial<Parameters<typeof RegenerateSummary>[0]> = {}) => {
+    const fake = fakeWorkspace({ setSummary: (a) => meeting({ summary: String(a.summary) }) });
+    const createWorker = vi.fn(notesWorker(answer));
+    return {
+      fake,
+      createWorker,
+      props: {
+        workspace: fake.workspace,
+        meetingId: "m1",
+        summary: "",
+        segments,
+        canSave: true,
+        webgpu: () => true,
+        createWorker,
+        modelsMissing: async () => [],
+        billing: null,
+        auto: true,
+        ...over,
+      } as Parameters<typeof RegenerateSummary>[0],
+    };
+  };
+
+  it("writes it once with the downloaded notes model, with no dialog", async () => {
+    const { fake, createWorker, props: p } = props();
+    const first = render(<RegenerateSummary {...p} />);
+    expect(await screen.findByText(/Summary written with the Smart notes model/)).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(fake.sent.map((s) => [s.method, s.args])).toEqual([["setSummary", { meetingId: "m1", summary: "Pricing deck due Friday." }]]);
+    expect(wasTried("m1")).toBe(true);
+    // Once per meeting: opened again, it waits for the button.
+    first.unmount();
+    render(<RegenerateSummary {...p} />);
+    await settle();
+    expect(createWorker).toHaveBeenCalledTimes(1);
+    // The remembered choice is the person's: a run by itself doesn't keep one.
+    expect(Object.keys(localStorage).some((k) => k.includes("analyze-with"))).toBe(false);
+  });
+
+  it("leaves it to the button when the notes model isn't downloaded: no download, no prompt", async () => {
+    const { fake, createWorker, props: p } = props({ modelsMissing: async (repos) => [...repos] });
+    render(<RegenerateSummary {...p} />);
+    await settle();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(createWorker).not.toHaveBeenCalled();
+    expect(fake.sent).toEqual([]);
+    expect(wasTried("m1")).toBe(false);
+    expect(screen.getByTestId("regenerate-summary").textContent).toContain("Generate summary");
+  });
+
+  it("does nothing without WebGPU, for someone who can't save it, with a summary already, or without auto", async () => {
+    for (const over of [{ webgpu: () => false }, { canSave: false }, { summary: "Written by hand." }, { auto: false }]) {
+      const { fake, createWorker, props: p } = props(over);
+      const view = render(<RegenerateSummary {...p} />);
+      await settle();
+      expect(createWorker).not.toHaveBeenCalled();
+      expect(fake.sent).toEqual([]);
+      view.unmount();
+    }
+  });
+
+  it("keeps a summary someone wrote while it was writing", async () => {
+    const { fake, props: p } = props({ createWorker: notesWorker(answer, 60) });
+    const view = render(<RegenerateSummary {...p} />);
+    await screen.findByTestId("regenerate-summary-running");
+    view.rerender(<RegenerateSummary {...p} summary="Mine." />);
+    await new Promise((r) => setTimeout(r, 120));
+    expect(fake.sent).toEqual([]);
+    expect(screen.queryByTestId("regenerate-summary-running")).toBeNull();
+  });
+
+  it.skipIf(!CLOUD_AI_READY)("leaves Cloud AI's choice to Cloud AI: nothing runs on this laptop", async () => {
+    setAnalyzeWith("cloud", "summary");
+    const { fake, createWorker, props: p } = props();
+    render(<RegenerateSummary {...p} />);
+    await settle();
+    expect(createWorker).not.toHaveBeenCalled();
+    expect(fake.sent).toEqual([]);
   });
 });

@@ -1,18 +1,42 @@
-import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Brief, FolderMeeting, Review, SegmentView } from "./generated/client";
+import { createElement, type ReactNode } from "react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { FolderMeeting, SegmentView } from "./generated/client";
 import type { FromInsightsWorker, ToInsightsWorker } from "./ai/insightsProtocol";
 import type { WriterWorker } from "./lib/regenerateActions";
-import { CLOUD_AI_READY, setAnalyzeWith } from "./lib/analyzeWith";
+import { runLensWithCloudAi, type LensOutcome, type LensProgress } from "./lib/lens";
 import { fakeWorkspace, meeting } from "./test/workspace";
 import { classifierOn, readWholeTranscript, useLens } from "./useLens";
+import { LensRunPill, LensRunsProvider, lensEta, readPerCallMs, recordPerCallMs } from "./LensRuns";
+import { LENS_SHAPES, LensLoader } from "./LensLoader";
+import { LensRunner } from "./LensResults";
+
+const flags = vi.hoisted(() => ({ cloud: true }));
+vi.mock("./lib/analyzeWith", async (original) => {
+  const real = await original<typeof import("./lib/analyzeWith")>();
+  return {
+    ...real,
+    get CLOUD_AI_READY() {
+      return flags.cloud;
+    },
+  };
+});
+vi.mock("./lib/lens", async (original) => ({ ...(await original<typeof import("./lib/lens")>()), runLensWithCloudAi: vi.fn() }));
+
+const cloudRun = vi.mocked(runLensWithCloudAi);
+const DONE: LensOutcome = { read: 1, cached: 0, failed: [], compared: true };
+
+beforeEach(() => {
+  flags.cloud = true;
+  cloudRun.mockReset();
+  cloudRun.mockResolvedValue(DONE);
+});
 
 afterEach(() => {
   cleanup();
   localStorage.clear();
+  vi.unstubAllGlobals();
 });
-
-const brief: Brief = { role: "Backend engineer", needs: "Distributed systems", lookFor: "", questions: [], criteria: [] };
 
 const seg = (seq: number, speaker: string, name: string, text: string): SegmentView => ({ seq, speaker, name, text, startMs: seq * 1_000, endMs: seq * 1_000 + 500, edited: false });
 const interview = [seg(0, "you", "", "How would you design leader election?"), seg(1, "others", "Eve", "I would use Raft with randomized timeouts so two nodes rarely collide.")];
@@ -27,24 +51,7 @@ const item = (id: string): FolderMeeting => ({
   rolesAt: "0",
 });
 
-const review = (meetingId: string): Review => ({
-  meetingId,
-  key: "k",
-  candidate: "Eve",
-  name: "Eve",
-  model: "local",
-  overall: 80,
-  attitude: null,
-  knowledge: 80,
-  answers: [],
-  criteria: [],
-  risk: "",
-  summary: "",
-  updatedBy: "bob",
-  updatedAt: "1",
-});
-
-/** The insights worker: emotion scores, and the writer's answers by what each prompt asks. */
+/** The insights worker: emotion scores for whatever it is asked. */
 function lensWorker() {
   const made: { posted: ToInsightsWorker[]; terminate: ReturnType<typeof vi.fn> }[] = [];
   const create = (): WriterWorker => {
@@ -57,15 +64,6 @@ function lensWorker() {
       postMessage: (m: ToInsightsWorker) => {
         posted.push(m);
         if (m.type === "classify") reply({ type: "scores", id: m.id, scores: m.texts.map(() => ({ joy: 0.9 })) });
-        if (m.type === "generate") {
-          const system = m.messages[0]!.content;
-          const text = system.includes("List every real question")
-            ? '{"pairs": [{"question": "Leader election", "q": 0, "a": [1]}]}'
-            : system.includes("grade one interview answer")
-              ? '{"score": 4, "line": 1, "evidence": "Raft", "reason": "Correct"}'
-              : '{"best": "C1", "reason": "Only one."}';
-          reply({ type: "text", id: m.id, text });
-        }
       },
       terminate,
       addEventListener: ((_: string, fn: (e: Event) => void) => listeners.add(fn)) as never,
@@ -75,100 +73,239 @@ function lensWorker() {
   return { create, made };
 }
 
-function setup({ webgpu = true, missing = [] as string[], calls = [item("aa11")] } = {}) {
-  const fake = fakeWorkspace({
-    transcript: () => ({ segments: interview, next: null }),
-    saveReview: (args) => ({ ...review(args.meetingId as string), key: (args.review as { key: string }).key }),
-    saveReport: (args) => ({ ...(args.report as object), order: ["aa11"], updatedBy: "bob", updatedAt: "1" }),
-  });
+type Lens = ReturnType<typeof useLens>;
+
+/** The provider with a page per folder that can come and go, as navigation does. */
+function setup({ missing = [] as string[], folders = ["f1"] } = {}) {
+  const fake = fakeWorkspace({});
   const worker = lensWorker();
   const modelsMissing = vi.fn(async (repos: readonly string[]) => repos.filter((r) => missing.includes(r)));
-  const hook = renderHook(() =>
-    useLens({
-      workspace: fake.workspace,
-      folderId: "f1",
-      brief,
-      calls: calls.map((i) => ({ item: i, candidate: null })),
+  const lenses: Record<string, Lens> = {};
+  function Page({ folderId }: { folderId: string }) {
+    lenses[folderId] = useLens({
+      folderId,
+      name: folderId === "f1" ? "Backend" : "Design",
+      brief: { role: "Backend engineer", needs: "", lookFor: "", questions: [], criteria: [] },
+      calls: [{ item: item(`${folderId}-aa11`), candidate: null }],
       reviews: [],
       memberNames: [],
-      createWorker: worker.create,
-      webgpu: () => webgpu,
-      modelsMissing,
-    }),
+    });
+    return null;
+  }
+  const tree = (shown: readonly string[]): ReactNode =>
+    createElement(
+      LensRunsProvider,
+      {
+        workspace: fake.workspace,
+        createWorker: worker.create,
+        modelsMissing,
+        billing: null,
+        waitMs: 1_000,
+        children: [
+          ...shown.map((f) => createElement(Page, { key: f, folderId: f })),
+          createElement(LensRunPill, { key: "pill" }),
+        ],
+      },
+    );
+  const view = render(tree(folders));
+  const show = (shown: readonly string[]) => view.rerender(tree(shown));
+  return { fake, worker, lenses, modelsMissing, show, view };
+}
+
+/** A Cloud AI run that waits until the test lets it finish. */
+function heldRuns() {
+  const release: Record<string, (o: LensOutcome) => void> = {};
+  const progress: Record<string, (p: LensProgress) => void> = {};
+  cloudRun.mockImplementation(
+    (deps) =>
+      new Promise<LensOutcome>((resolve) => {
+        release[deps.folderId] = resolve;
+        progress[deps.folderId] = (p) => deps.onProgress?.(p);
+      }),
   );
-  return { fake, worker, hook, modelsMissing };
+  return { release, progress };
 }
 
 describe("useLens", () => {
-  it("reviews on this laptop: asks about the models, grades the calls, saves the reviews and the comparison", async () => {
-    const { fake, worker, hook, modelsMissing } = setup();
-    expect(hook.result.current.engine).toBe("local");
-    await act(() => hook.result.current.run());
-    await waitFor(() => expect(hook.result.current.state.phase).toBe("done"));
-    const state = hook.result.current.state;
-    expect(state.phase === "done" && state.outcome).toEqual({ read: 1, cached: 0, failed: [], compared: true });
-    expect(modelsMissing).toHaveBeenCalledWith(["SamLowe/roberta-base-go_emotions-onnx", "onnx-community/Qwen2.5-1.5B-Instruct"]);
-    expect(fake.sent.map((s) => s.method)).toEqual(["transcript", "saveReview", "saveReport"]);
-    const saved = fake.sent[1]!.args.review as { model: string; answers: { confidence: number }[] };
-    expect(saved.model).toBe("qwen2.5-1.5b + go-emotions");
-    expect(saved.answers[0]!.confidence).toBe(100);
-    // The writer loads once, and the worker goes when the run is over.
-    expect(worker.made[0]!.posted.filter((m) => m.type === "loadWriter")).toEqual([{ type: "loadWriter", model: "better" }]);
+  it("reviews with Cloud AI, reading tone with the emotion model on this laptop", async () => {
+    const { worker, lenses, modelsMissing } = setup();
+    await act(() => lenses.f1!.run());
+    await waitFor(() => expect(lenses.f1!.state.phase).toBe("done"));
+    const state = lenses.f1!.state;
+    expect(state.phase === "done" && state.outcome).toEqual(DONE);
+    // Only the emotion model is ever asked about: no grading model downloads.
+    expect(modelsMissing).toHaveBeenCalledWith(["SamLowe/roberta-base-go_emotions-onnx"]);
+    expect(cloudRun).toHaveBeenCalledTimes(1);
+    expect(cloudRun.mock.calls[0]![0]).toMatchObject({ folderId: "f1", force: false });
+    expect(cloudRun.mock.calls[0]![0].classify).toBeTypeOf("function");
+    expect(worker.made[0]!.posted.some((m) => m.type === "loadWriter" || m.type === "generate")).toBe(false);
     expect(worker.made[0]!.terminate).toHaveBeenCalled();
   });
 
-  it("reviews only the call asked for, current or not", async () => {
-    const { fake, hook } = setup({ calls: [item("aa11"), item("bb22")] });
-    await act(() => hook.result.current.run(true, "bb22"));
-    await waitFor(() => expect(hook.result.current.state.phase).toBe("done"));
-    expect(fake.sent.filter((s) => s.method === "saveReview").map((s) => s.args.meetingId)).toEqual(["bb22"]);
+  it("passes on the call asked for and a forced run", async () => {
+    const { lenses } = setup();
+    await act(() => lenses.f1!.run(true, "f1-aa11"));
+    await waitFor(() => expect(lenses.f1!.state.phase).toBe("done"));
+    expect(cloudRun.mock.calls[0]![0]).toMatchObject({ force: true, only: "f1-aa11" });
   });
 
-  it("says what is missing without WebGPU, and starts no worker", async () => {
-    const { worker, hook } = setup({ webgpu: false });
-    await act(() => hook.result.current.run());
-    const state = hook.result.current.state;
-    expect(state.phase).toBe("error");
-    if (state.phase === "error") {
-      expect(state.message).toMatch(/no WebGPU/);
-      if (!CLOUD_AI_READY) expect(state.message).not.toMatch(/Cloud AI/);
-    }
-    expect(worker.made).toHaveLength(0);
-  });
-
-  it("starts nothing while the download is not approved, nor once the page goes", async () => {
-    const { worker, hook, fake } = setup({ missing: ["onnx-community/Qwen2.5-1.5B-Instruct"] });
-    let running: Promise<void> | undefined;
-    act(() => {
-      running = hook.result.current.run();
-    });
-    // The download is asked about; leaving the page answers no.
-    await waitFor(() => expect(hook.result.current.dialog).toBeTruthy());
-    hook.unmount();
-    await running;
+  it("says it is coming soon and starts nothing while Cloud AI is off", async () => {
+    flags.cloud = false;
+    const { worker, lenses, modelsMissing, fake } = setup();
+    await act(() => lenses.f1!.run());
+    const state = lenses.f1!.state;
+    expect(state.phase === "error" && state.message).toMatch(/needs Cloud AI/);
+    expect(cloudRun).not.toHaveBeenCalled();
+    expect(modelsMissing).not.toHaveBeenCalled();
     expect(worker.made).toHaveLength(0);
     expect(fake.sent).toHaveLength(0);
   });
 
-  it.skipIf(CLOUD_AI_READY)("keeps to the local model while Cloud AI is coming soon, even where Cloud AI was kept", () => {
-    setAnalyzeWith("cloud");
-    const { hook } = setup();
-    expect(hook.result.current.engine).toBe("local");
-    act(() => hook.result.current.setEngine("cloud"));
-    expect(hook.result.current.engine).toBe("local");
+  it("asks about the emotion model in one dialog for the workspace, and starts nothing on Cancel", async () => {
+    const { worker, lenses } = setup({ missing: ["SamLowe/roberta-base-go_emotions-onnx"] });
+    await act(() => lenses.f1!.run());
+    const dialog = await screen.findByRole("dialog");
+    act(() => (dialog.querySelector("button") as HTMLButtonElement).click());
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await act(async () => undefined);
+    expect(worker.made).toHaveLength(0);
   });
 
   it("cancels a run: back to idle, the worker stopped", async () => {
-    const { worker, hook } = setup();
-    let running: Promise<void> | undefined;
-    act(() => {
-      running = hook.result.current.run();
-    });
-    await waitFor(() => expect(worker.made).toHaveLength(1));
-    act(() => hook.result.current.cancel());
-    await running;
-    expect(hook.result.current.state.phase).toBe("idle");
+    heldRuns();
+    const { worker, lenses } = setup();
+    await act(() => lenses.f1!.run());
+    await waitFor(() => expect(cloudRun).toHaveBeenCalled());
+    act(() => lenses.f1!.cancel());
+    expect(lenses.f1!.state.phase).toBe("idle");
     expect(worker.made[0]!.terminate).toHaveBeenCalled();
+    expect(cloudRun.mock.calls[0]![0].live!()).toBe(false);
+  });
+});
+
+describe("a review that outlives its page", () => {
+  it("keeps running when the page goes, and shows its result when it comes back", async () => {
+    const { release } = heldRuns();
+    const { lenses, show, worker } = setup();
+    await act(() => lenses.f1!.run());
+    await waitFor(() => expect(cloudRun).toHaveBeenCalled());
+    const live = cloudRun.mock.calls[0]![0].live!;
+    // Off to the Calls tab, a meeting, anywhere.
+    show([]);
+    expect(live()).toBe(true);
+    expect(worker.made[0]!.terminate).not.toHaveBeenCalled();
+    await act(async () => release.f1!(DONE));
+    show(["f1"]);
+    await waitFor(() => expect(lenses.f1!.state.phase).toBe("done"));
+  });
+
+  it("shows where it is in the workspace bar, linking back to the collection", async () => {
+    const { progress, release } = heldRuns();
+    const { lenses, show } = setup();
+    await act(() => lenses.f1!.run());
+    await waitFor(() => expect(cloudRun).toHaveBeenCalled());
+    act(() => progress.f1!({ done: 1, of: 6, step: "x" }));
+    show([]);
+    const pill = screen.getByTestId("lens-pill");
+    expect(pill.textContent).toBe("Reviewing ‘Backend’ · 2/5");
+    expect(pill.getAttribute("href")).toBe("#/f/f1/results");
+    await act(async () => release.f1!(DONE));
+    await waitFor(() => expect(screen.queryByTestId("lens-pill")).toBeNull());
+  });
+});
+
+describe("one review at a time", () => {
+  it("queues a second collection behind the first, then runs it in order", async () => {
+    const { release } = heldRuns();
+    const { lenses } = setup({ folders: ["f1", "f2"] });
+    await act(() => lenses.f1!.run());
+    await waitFor(() => expect(cloudRun).toHaveBeenCalledTimes(1));
+    await act(() => lenses.f2!.run());
+    expect(lenses.f2!.state).toEqual({ phase: "queued", behind: "Backend" });
+    expect(cloudRun).toHaveBeenCalledTimes(1);
+    await act(async () => release.f1!(DONE));
+    await waitFor(() => expect(cloudRun).toHaveBeenCalledTimes(2));
+    expect(cloudRun.mock.calls.map((c) => c[0].folderId)).toEqual(["f1", "f2"]);
+    expect(lenses.f1!.state.phase).toBe("done");
+    expect(lenses.f2!.state.phase).toBe("running");
+    await act(async () => release.f2!(DONE));
+    await waitFor(() => expect(lenses.f2!.state.phase).toBe("done"));
+  });
+
+  it("takes a queued review out on Cancel; the running one goes on", async () => {
+    const { release } = heldRuns();
+    const { lenses } = setup({ folders: ["f1", "f2"] });
+    await act(() => lenses.f1!.run());
+    await waitFor(() => expect(cloudRun).toHaveBeenCalledTimes(1));
+    await act(() => lenses.f2!.run());
+    act(() => lenses.f2!.cancel());
+    expect(lenses.f2!.state.phase).toBe("idle");
+    await act(async () => release.f1!(DONE));
+    await waitFor(() => expect(lenses.f1!.state.phase).toBe("done"));
+    expect(cloudRun).toHaveBeenCalledTimes(1);
+  });
+
+  it("won't start while another tab holds the review lock", async () => {
+    const request = vi.fn(async (_name: string, _opts: unknown, fn: (lock: unknown) => unknown) => fn(null));
+    vi.stubGlobal("navigator", { ...navigator, locks: { request } });
+    const { lenses } = setup();
+    await act(() => lenses.f1!.run());
+    await waitFor(() => expect(lenses.f1!.state.phase).toBe("error"));
+    const state = lenses.f1!.state;
+    expect(state.phase === "error" && state.message).toMatch(/Another tab is reviewing/);
+    expect(request).toHaveBeenCalledWith("sylence-lens", { ifAvailable: true }, expect.any(Function));
+    expect(cloudRun).not.toHaveBeenCalled();
+  });
+});
+
+describe("how long a review takes", () => {
+  it("starts with the last runs' average and times each call", async () => {
+    localStorage.setItem("sylence.lens.perCallMs", "20000");
+    const { progress, release } = heldRuns();
+    const { lenses } = setup();
+    await act(() => lenses.f1!.run());
+    await waitFor(() => expect(cloudRun).toHaveBeenCalled());
+    const first = lenses.f1!.state;
+    expect(first).toMatchObject({ phase: "running", done: 0, of: 2, perCallMs: 20_000, startedAt: expect.any(Number) });
+    act(() => progress.f1!({ done: 1, of: 2, step: "Cloud AI is comparing the candidates" }));
+    expect(readPerCallMs()).not.toBe(20_000);
+    await act(async () => release.f1!(DONE));
+  });
+
+  it("says the time left and per call", () => {
+    const base = { phase: "running" as const, step: "", fraction: 0, startedAt: 0, stepAt: 0 };
+    expect(lensEta({ ...base, done: 1, of: 6, perCallMs: 25_000 }, 0)).toBe("About 2 min left · ~25 s per call");
+    expect(lensEta({ ...base, done: 4, of: 5, perCallMs: 25_000 }, 10_000)).toBe("Less than a minute left · ~25 s per call");
+    expect(lensEta({ ...base, done: 0, of: 3, perCallMs: null }, 0)).toBeNull();
+  });
+
+  it("shows the loader, the call and the time left while running; the collection ahead while queued", () => {
+    const lens = { run: vi.fn(), cancel: vi.fn() };
+    const props = { ready: true, calls: 5, toRead: 5, report: null, onEditBrief: () => undefined };
+    const running = { phase: "running" as const, step: "“Call 2”: reading the tone", fraction: 0.2, done: 1, of: 6, startedAt: 0, stepAt: Date.now(), perCallMs: 25_000 };
+    const view = render(createElement(LensRunner, { ...props, lens: { ...lens, state: running } }));
+    expect(screen.getByTestId("lens-loader")).toBeTruthy();
+    expect(screen.getByTestId("lens-eta").textContent).toBe("Call 2 of 5 · About 2 min left · ~25 s per call");
+    view.rerender(createElement(LensRunner, { ...props, lens: { ...lens, state: { phase: "queued", behind: "Backend" } } }));
+    expect(screen.getByTestId("lens-queued").textContent).toMatch(/Queued\. Another review is running: ‘Backend’/);
+  });
+
+  it("keeps a rolling average across runs", () => {
+    expect(readPerCallMs()).toBeNull();
+    expect(recordPerCallMs(20_000)).toBe(20_000);
+    expect(recordPerCallMs(30_000)).toBe(23_000);
+    expect(readPerCallMs()).toBe(23_000);
+  });
+
+  it("morphs between shapes with the same points, and holds still under reduced motion", () => {
+    const counts = LENS_SHAPES.map((d) => d.split("L").length);
+    expect(new Set(counts)).toEqual(new Set([10]));
+    const { container, unmount } = render(createElement(LensLoader));
+    expect(container.querySelector("animate")).toBeTruthy();
+    unmount();
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("reduce"), addEventListener() {}, removeEventListener() {} }));
+    const still = render(createElement(LensLoader));
+    expect(still.container.querySelector("animate")).toBeNull();
   });
 });
 

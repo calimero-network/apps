@@ -159,6 +159,12 @@ const paths: Record<string, ReactNode> = {
       <path d="M8 7.2v4M8 4.9h0" />
     </>
   ),
+  lock: (
+    <>
+      <rect x="3" y="7" width="10" height="7" rx="1.5" />
+      <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" />
+    </>
+  ),
   alert: (
     <>
       <path d="M7.1 2.6a1 1 0 0 1 1.8 0l5.4 9.8a1 1 0 0 1-.9 1.5H2.6a1 1 0 0 1-.9-1.5l5.4-9.8Z" />
