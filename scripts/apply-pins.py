@@ -7,7 +7,8 @@
                                          committed (production) state
   apply-pins.py --check <set> [--root DIR]
                                          the set's lockfiles agree with its pins and
-                                         manifests, checked in a scratch copy
+                                         manifests, checked in a scratch copy; for
+                                         staging, every npm pin is one exact version
   apply-pins.py --check-promotion --base SHA [--root DIR]
                                          committed pins move only to staged values
                                          (see check_promotion)
@@ -43,6 +44,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -193,9 +195,31 @@ def _problem(which: str, lock: str, out: str) -> str:
     )
 
 
+# One version, nothing a resolver could move: 1.0.0-rc.43, 10.3.0. Not ^1.0.0-rc.43,
+# which a regenerated lock reads as "any later 1.0.0-rc.N", abandoned candidates included.
+EXACT = re.compile(r"^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$")
+
+
+def inexact(root: Path) -> list[str]:
+    """Every staging npm pin that is a range rather than one version.
+
+    The staging set names what a staging build runs; the lockfile only records
+    it. A range there lets the next `pnpm install` (a cut's lock refresh, a hand
+    fix) pick a different version than the one the set claims, and core's cut
+    moves only pins it can read as a version."""
+    values = tomllib.loads((root / STAGING / "pins.toml").read_text())
+    return [
+        f"pins/staging/pins.toml: {k} = {v!r} is a range; staging pins name one exact version (the one pins/staging/pnpm-lock.yaml resolves)"
+        for k, v in values.items()
+        if k.startswith(pins.WORKSPACE + ":") and not EXACT.match(v)
+    ]
+
+
 def check(which: str, root: Path) -> list[str]:
     root = root.resolve()
     problems: list[str] = completeness(root) if which == "staging" else []
+    if which == "staging" and not problems:
+        problems = inexact(root)
     if problems:
         return problems
     with tempfile.TemporaryDirectory(prefix="apply-pins-check-") as tmp:
