@@ -1,0 +1,533 @@
+{
+  "id": "vendor-pitch",
+  "useCase": "vendor",
+  "collection": "Website rebuild: agency pitches",
+  "about": "Three agencies pitch a rebuild of our store site; the agency lead is graded. Tests whether collections can compare vendors: two strong and close pitches, one clearly weaker.",
+  "brief": {
+    "role": "Agency to rebuild the Fernhill Outdoor web store",
+    "needs": "Fernhill Outdoor sells hiking and camping gear: about 1,100 products on a 2017 WordPress and WooCommerce site with 31 plugins. 38,000 visitors a month, 64 percent on phones. Mobile converts at 0.9 percent against 2.6 percent on desktop; product pages take 6.8 seconds to load on mobile. One in-house developer. The new site must be live before the spring season on March 15th. Budget ceiling 110,000 dollars.",
+    "lookFor": "Has looked at our actual numbers and names the real problem (mobile checkout and speed), not just a new look. Has shipped similar e-commerce migrations and can name results. A fixed or clearly itemized price with what is out of scope. Names concrete risks (SEO redirects, data migration, date) with a plan and a rollback. Confident, specific answers; vague ranges and 'we never have problems' are red flags.",
+    "questions": [
+      "What do you see as our main problem?",
+      "What would you change, and on what platform?",
+      "Have you done something similar for a company our size?",
+      "What would it cost, and what is included?",
+      "What are the biggest risks, and how do you handle them?",
+      "Can you launch before March 15th?",
+      "What happens after launch?"
+    ],
+    "criteria": [
+      {
+        "name": "Understanding of our problem",
+        "weight": 5
+      },
+      {
+        "name": "Relevant experience",
+        "weight": 4
+      },
+      {
+        "name": "Price clarity",
+        "weight": 3
+      },
+      {
+        "name": "Risk management",
+        "weight": 4
+      }
+    ]
+  },
+  "expect": {
+    "order": [
+      "c1",
+      "c2",
+      "c3"
+    ],
+    "best": "c1",
+    "notes": "Alex and Priya are close. Alex wins on a fixed, itemized 96k price and a concrete rollback plan; Priya has more outdoor-retail experience but leaves 10 to 20k of integration work open and has a tighter launch with no rollback. Tom never looks at our numbers, has no comparable e-commerce work, gives a 60 to 90k range and waves away SEO risk. Talk stats alone (no emotion model) give all three pitches about the same attitude: Tom is fluent and long-winded, so only the content (vague price, dismissed risk) separates him.",
+    "talkStatsSeparate": false
+  },
+  "calls": [
+    {
+      "id": "c1",
+      "title": "Pitch: Alex Moreno, Northpaw Studio",
+      "candidate": "Alex Moreno",
+      "tier": "strong",
+      "voices": {
+        "Maya": "Shelley",
+        "Alex Moreno": "Daniel"
+      },
+      "lines": [
+        {
+          "who": "Maya",
+          "text": "Thanks for coming in, Alex. Before we get to your proposal, what do you see as our main problem?"
+        },
+        {
+          "who": "Alex Moreno",
+          "text": "Mobile checkout. You get 38 thousand visitors a month, 64 percent on phones, but mobile converts at 0.9 percent against 2.6 on desktop. We ran your product pages through Lighthouse: 6.8 seconds to interactive on a mid-range Android, and the size picker shifts the layout. A new look matters much less than fixing that path."
+        },
+        {
+          "who": "Maya",
+          "text": "Interesting, most pitches start with the brand. What would you actually change?"
+        },
+        {
+          "who": "Alex Moreno",
+          "text": "Move the store from WooCommerce to Shopify, keep the editorial content on a lightweight front end, and rebuild product, cart and checkout first. Your developer maintains 31 plugins today; on Shopify he would maintain about six apps."
+        },
+        {
+          "who": "Maya",
+          "text": "Have you done something similar for a company our size?"
+        },
+        {
+          "who": "Alex Moreno",
+          "text": "Two in the last 18 months. A climbing gear retailer with about 1,200 products moved from WooCommerce to Shopify with us, and mobile conversion went from 1.1 to 2.0 percent in the first quarter. The other was a bike accessories brand with similar traffic, where we migrated 9 thousand customer accounts without forcing password resets. I can put you in touch with both."
+        },
+        {
+          "who": "Maya",
+          "text": "What would it cost, and what is included?"
+        },
+        {
+          "who": "Alex Moreno",
+          "text": "96 thousand dollars, fixed. That is 18 for discovery and design, 52 for the build and data migration, 14 for SEO and redirects, and 12 for QA, launch and four weeks of support. You do not need Shopify Plus; the standard plan at about 400 a month plus apps covers you. Anything outside the scope document is quoted before we start it."
+        },
+        {
+          "who": "Maya",
+          "text": "What are the biggest risks, in your view?"
+        },
+        {
+          "who": "Alex Moreno",
+          "text": "Three. First, SEO: you have about 1,400 indexed URLs, and we map every one to a redirect before launch. Second, data: order history and customer accounts, which we migrate twice, once as a rehearsal. Third, the date. If design approval slips past January 9th, March is at risk, and I will tell you the day it happens."
+        },
+        {
+          "who": "Maya",
+          "text": "Our spring season starts March 15th. Can you launch before that?"
+        },
+        {
+          "who": "Alex Moreno",
+          "text": "Yes. We plan launch for March 2nd, with a content freeze from February 23rd. The old site stays live on a subdomain for 30 days, so if checkout fails we can switch DNS back in under an hour."
+        },
+        {
+          "who": "Maya",
+          "text": "What do you need from us?"
+        },
+        {
+          "who": "Alex Moreno",
+          "text": "One person who can approve designs within three working days, your developer for about a day a week during migration, and access to Search Console and your payment provider in the first week."
+        },
+        {
+          "who": "Maya",
+          "text": "What happens after the four weeks of support?"
+        },
+        {
+          "who": "Alex Moreno",
+          "text": "You can stay on a retainer at 2,500 a month for 20 hours, or your developer takes it over. We write handover docs and record two training sessions either way, so you are not locked in."
+        },
+        {
+          "who": "Maya",
+          "text": "What would make this project fail?"
+        },
+        {
+          "who": "Alex Moreno",
+          "text": "Honestly, scope creep. If the loyalty programme or the wholesale portal get added in January, we miss March. I would park both for a phase two, which we can quote separately."
+        },
+        {
+          "who": "Maya",
+          "text": "That is fair. How soon could you start?"
+        },
+        {
+          "who": "Alex Moreno",
+          "text": "Next Monday. We have a team of four free: a lead designer, two developers and a QA engineer, and the same four stay through launch."
+        },
+        {
+          "who": "Maya",
+          "text": "Great. Is there anything you would ask us before we decide?"
+        },
+        {
+          "who": "Alex Moreno",
+          "text": "Just whether the 110 thousand ceiling includes the first year of Shopify fees and apps. If it does, we are still under it, at roughly 103 thousand all in."
+        }
+      ],
+      "key": {
+        "attitude": 90,
+        "answers": [
+          {
+            "question": "Main problem",
+            "score": 94
+          },
+          {
+            "question": "Approach and platform",
+            "score": 88
+          },
+          {
+            "question": "Similar work",
+            "score": 86
+          },
+          {
+            "question": "Price and scope",
+            "score": 94
+          },
+          {
+            "question": "Risks",
+            "score": 92
+          },
+          {
+            "question": "Launch date",
+            "score": 90
+          },
+          {
+            "question": "After launch",
+            "score": 86
+          },
+          {
+            "question": "Failure modes",
+            "score": 85
+          }
+        ],
+        "criteria": [
+          {
+            "name": "Understanding of our problem",
+            "score": 93
+          },
+          {
+            "name": "Relevant experience",
+            "score": 85
+          },
+          {
+            "name": "Price clarity",
+            "score": 94
+          },
+          {
+            "name": "Risk management",
+            "score": 92
+          }
+        ],
+        "risk": "A platform migration to Shopify is a bigger change than a rebuild in place; it depends on design approval by January 9th.",
+        "summary": "Started from our conversion numbers, gave a fixed 96k itemized price with scope rules, and named SEO, data and date risks with a 30-day rollback. Strongest overall."
+      }
+    },
+    {
+      "id": "c2",
+      "title": "Pitch: Priya Shah, Tallgrass Digital",
+      "candidate": "Priya Shah",
+      "tier": "good",
+      "voices": {
+        "Maya": "Shelley",
+        "Priya Shah": "Karen"
+      },
+      "lines": [
+        {
+          "who": "Maya",
+          "text": "Thanks for coming in, Priya. Before your proposal, what do you see as our main problem?"
+        },
+        {
+          "who": "Priya Shah",
+          "text": "Speed on mobile, and it is costing you sales. Your product pages are heavy: about 4 megabytes of images and eleven third-party scripts on each one. With 64 percent of traffic on phones and mobile converting at under 1 percent, that is where the money is."
+        },
+        {
+          "who": "Maya",
+          "text": "What would you change, and on what platform?"
+        },
+        {
+          "who": "Priya Shah",
+          "text": "Keep WooCommerce as the store back end, because your team knows it and your order history stays put, and put a fast Next.js front end on top. Product pages would be pre-rendered and should load in under two seconds on a phone."
+        },
+        {
+          "who": "Maya",
+          "text": "Have you done something similar for a company our size?"
+        },
+        {
+          "who": "Priya Shah",
+          "text": "Outdoor retail is most of our work. We rebuilt three gear stores in the last two years: a paddle sports shop, a trail running brand and a camping retailer with about 2,000 products. The camping retailer doubled mobile revenue in their first spring season. I brought case studies for all three."
+        },
+        {
+          "who": "Maya",
+          "text": "What would it cost, and what is included?"
+        },
+        {
+          "who": "Priya Shah",
+          "text": "The base is 88 thousand dollars for design, the front end, checkout and launch. Connecting your inventory system is billed as time and materials, and I would estimate 10 to 20 thousand depending on how clean its API is. We will know after a one-week audit in January."
+        },
+        {
+          "who": "Maya",
+          "text": "So the total could be anywhere from 98 to 108 thousand?"
+        },
+        {
+          "who": "Priya Shah",
+          "text": "Yes, that is the honest range today. After the audit I can turn the integration into a fixed number, and if it comes in above 20 thousand, you can walk away having paid only for the audit."
+        },
+        {
+          "who": "Maya",
+          "text": "What are the biggest risks, and how do you handle them?"
+        },
+        {
+          "who": "Priya Shah",
+          "text": "The inventory integration is the main one, which is why we audit it first. SEO is lower risk for us because your URLs mostly stay the same on WooCommerce, but we still crawl the site before and after launch and fix any broken links within 48 hours."
+        },
+        {
+          "who": "Maya",
+          "text": "Our spring season starts March 15th. Can you launch before that?"
+        },
+        {
+          "who": "Priya Shah",
+          "text": "Yes, we would target March 10th. It is tighter than I would like, so we would cut the blog redesign to a second phase if anything slips. We have not planned a rollback, because the back end does not change."
+        },
+        {
+          "who": "Maya",
+          "text": "What happens after launch?"
+        },
+        {
+          "who": "Priya Shah",
+          "text": "Six weeks of support are included. After that a retainer is 3,000 a month, or we train your developer on the Next.js side in two half-day sessions so he can run it himself."
+        },
+        {
+          "who": "Maya",
+          "text": "Your developer knows PHP, not JavaScript. Is that a problem?"
+        },
+        {
+          "who": "Priya Shah",
+          "text": "It is a fair concern. The front end is simple, but he would need a few weeks to be comfortable. Most clients keep us on a small retainer for the first three months for that reason."
+        },
+        {
+          "who": "Maya",
+          "text": "How soon could you start?"
+        },
+        {
+          "who": "Priya Shah",
+          "text": "The audit could start on January 5th. Our design team is finishing another launch, so full design work begins on January 12th."
+        },
+        {
+          "who": "Maya",
+          "text": "Is there anything you would ask us before we decide?"
+        },
+        {
+          "who": "Priya Shah",
+          "text": "Read-only access to the inventory system as early as possible. That one week of audit decides most of the risk and the final price."
+        }
+      ],
+      "key": {
+        "attitude": 85,
+        "answers": [
+          {
+            "question": "Main problem",
+            "score": 88
+          },
+          {
+            "question": "Approach and platform",
+            "score": 84
+          },
+          {
+            "question": "Similar work",
+            "score": 93
+          },
+          {
+            "question": "Price and scope",
+            "score": 70
+          },
+          {
+            "question": "Price range",
+            "score": 74
+          },
+          {
+            "question": "Risks",
+            "score": 78
+          },
+          {
+            "question": "Launch date",
+            "score": 72
+          },
+          {
+            "question": "After launch",
+            "score": 82
+          },
+          {
+            "question": "Developer skills",
+            "score": 80
+          }
+        ],
+        "criteria": [
+          {
+            "name": "Understanding of our problem",
+            "score": 88
+          },
+          {
+            "name": "Relevant experience",
+            "score": 93
+          },
+          {
+            "name": "Price clarity",
+            "score": 68
+          },
+          {
+            "name": "Risk management",
+            "score": 72
+          }
+        ],
+        "risk": "Price can reach 108k once the integration is billed, the March 10th launch has no rollback, and our PHP developer inherits a JavaScript front end.",
+        "summary": "Best outdoor-retail track record and a clear diagnosis of mobile speed. Loses ground on an open-ended integration cost and a tight launch without a fallback."
+      }
+    },
+    {
+      "id": "c3",
+      "title": "Pitch: Tom Hale, Brightpixel Works",
+      "candidate": "Tom Hale",
+      "tier": "weak",
+      "voices": {
+        "Maya": "Shelley",
+        "Tom Hale": "Ralph"
+      },
+      "lines": [
+        {
+          "who": "Maya",
+          "text": "Thanks for coming in, Tom. Before your proposal, what do you see as our main problem?"
+        },
+        {
+          "who": "Tom Hale",
+          "text": "Honestly, the site just looks a bit dated. I think, you know, a fresh modern design with bigger photos and a cleaner menu would make a big difference to how people see the brand."
+        },
+        {
+          "who": "Maya",
+          "text": "Did you look at our mobile numbers at all?"
+        },
+        {
+          "who": "Tom Hale",
+          "text": "Not in detail, no. I mean, we would do that in discovery. Everything we build is responsive, so mobile kind of takes care of itself."
+        },
+        {
+          "who": "Maya",
+          "text": "What platform would you build it on?"
+        },
+        {
+          "who": "Tom Hale",
+          "text": "Probably a new WordPress theme, maybe with a page builder so your team can edit things. We could look at Shopify too, I guess, it sort of depends on what you prefer."
+        },
+        {
+          "who": "Maya",
+          "text": "Have you done something similar for a company our size?"
+        },
+        {
+          "who": "Tom Hale",
+          "text": "We have done a lot of sites, mostly restaurants and hotels, some landing pages for startups. E-commerce, um, we did a small wine shop with about 80 products last year. It went really well."
+        },
+        {
+          "who": "Maya",
+          "text": "What would it cost, and what is included?"
+        },
+        {
+          "who": "Tom Hale",
+          "text": "It is hard to say before discovery. Somewhere between 60 and 90 thousand, probably, depending on the features. Maybe a bit more if there are a lot of integrations."
+        },
+        {
+          "who": "Maya",
+          "text": "Can you break that down at all?"
+        },
+        {
+          "who": "Tom Hale",
+          "text": "I could put something together after we talk more. Usually design is the biggest part, and then the build. Support is extra, but we are pretty flexible on that."
+        },
+        {
+          "who": "Maya",
+          "text": "What are the biggest risks, and how do you handle them?"
+        },
+        {
+          "who": "Tom Hale",
+          "text": "To be honest, we have never really had big problems. SEO usually sorts itself out after a few weeks once Google crawls the new site. We just test everything really well before launch."
+        },
+        {
+          "who": "Maya",
+          "text": "We have about 1,400 indexed URLs. What happens to those?"
+        },
+        {
+          "who": "Tom Hale",
+          "text": "I think most of them would stay similar. We can add some redirects for the important ones, sure. Maybe the top hundred or so."
+        },
+        {
+          "who": "Maya",
+          "text": "Our spring season starts March 15th. Can you launch before that?"
+        },
+        {
+          "who": "Tom Hale",
+          "text": "I think so, yes, if everything goes smoothly. We are a bit busy in January, so maybe a soft launch in early March and then fix things as they come up."
+        },
+        {
+          "who": "Maya",
+          "text": "What happens after launch?"
+        },
+        {
+          "who": "Tom Hale",
+          "text": "We can do a support package, kind of whatever you need. Most clients just email us when something breaks and we bill by the hour, around 120 an hour."
+        },
+        {
+          "who": "Maya",
+          "text": "Is there anything you would ask us before we decide?"
+        },
+        {
+          "who": "Tom Hale",
+          "text": "Um, just whether you have brand guidelines and good product photos. That would really help the design move faster."
+        }
+      ],
+      "key": {
+        "attitude": 45,
+        "answers": [
+          {
+            "question": "Main problem",
+            "score": 30
+          },
+          {
+            "question": "Mobile numbers",
+            "score": 20
+          },
+          {
+            "question": "Approach and platform",
+            "score": 35
+          },
+          {
+            "question": "Similar work",
+            "score": 30
+          },
+          {
+            "question": "Price and scope",
+            "score": 30
+          },
+          {
+            "question": "Price breakdown",
+            "score": 25
+          },
+          {
+            "question": "Risks",
+            "score": 20
+          },
+          {
+            "question": "SEO redirects",
+            "score": 30
+          },
+          {
+            "question": "Launch date",
+            "score": 35
+          },
+          {
+            "question": "After launch",
+            "score": 45
+          }
+        ],
+        "criteria": [
+          {
+            "name": "Understanding of our problem",
+            "score": 25
+          },
+          {
+            "name": "Relevant experience",
+            "score": 30
+          },
+          {
+            "name": "Price clarity",
+            "score": 25
+          },
+          {
+            "name": "Risk management",
+            "score": 20
+          }
+        ],
+        "risk": "Redirecting only the top hundred of 1,400 URLs right before the spring season could wipe out search traffic when it matters most.",
+        "summary": "Pitches a new look without having read our numbers, has one small wine shop as e-commerce experience, and gives a 60 to 90k range with no breakdown. Clearly the weakest."
+      }
+    }
+  ]
+}

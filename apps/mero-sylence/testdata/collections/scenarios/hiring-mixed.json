@@ -1,0 +1,266 @@
+{
+  "id": "hiring-mixed",
+  "useCase": "hiring",
+  "collection": "Backend engineer: mixed pool",
+  "about": "Five senior backend interviews with one clear standout, three good candidates who each miss something different, and one weak candidate. Tests that the ranking puts the standout first and the weak call last, and that the three good calls are separated by the weighted criteria rather than by talk time.",
+  "brief": {
+    "role": "Senior backend engineer",
+    "needs": "We run a payments ledger on Postgres behind a set of Go services, with Kafka between them. The hire will own the settlement pipeline, design for partial failure across services, keep Postgres healthy at a few TB, and join a one-week-in-six on-call rotation.",
+    "lookFor": "Production stories with real numbers. Knows idempotency, retries and exactly-once trade-offs. Reads query plans, understands indexes, vacuum and locking. Calm during incidents and writes blameless postmortems. Explains clearly to non-specialists.",
+    "questions": [
+      "Walk me through a distributed system you built and how it handled failure?",
+      "How would you make a payment webhook handler idempotent?",
+      "A Postgres query went from 20 ms to 4 seconds overnight. How do you debug it?",
+      "How do you run a schema migration on a large, busy Postgres table without downtime?",
+      "Tell me about your worst on-call incident and what you changed afterwards?"
+    ],
+    "criteria": [
+      { "name": "System design", "weight": 5 },
+      { "name": "Postgres depth", "weight": 4 },
+      { "name": "Incident response", "weight": 3 },
+      { "name": "Communication", "weight": 2 }
+    ]
+  },
+  "expect": {
+    "order": ["c1", "c3", "c4", "c2", "c5"],
+    "best": "c1",
+    "notes": "Priya is the clear best: every answer has a production story with numbers (outbox pattern, 40k events/s, pg_repack, lock_timeout) and she stays calm. Lena is technically close to Priya but answers in clipped sentences and gives little context, so communication and attitude pull her down. Noah is the warmest and clearest speaker but stays at the surface on Postgres and design. Omar is strong on distributed design and on-call but guesses on Postgres (suggests adding an index with a plain CREATE INDEX on a hot table, misreads vacuum), which costs him on a weight-4 criterion. Tom is vague, says idempotency means retrying until it works, hedges constantly and gives short answers, so he is last by a wide margin."
+  },
+  "calls": [
+    {
+      "id": "c1",
+      "title": "Interview: Priya Shah",
+      "candidate": "Priya Shah",
+      "tier": "strong",
+      "voices": { "Sam": "Daniel", "Priya Shah": "Samantha" },
+      "lines": [
+        { "who": "Sam", "text": "Thanks for making the time, Priya. To start, can you walk me through a distributed system you built and how it handled failure?" },
+        { "who": "Priya Shah", "text": "Sure. At my last company I owned the order-to-invoice pipeline: four Go services, Kafka in the middle, Postgres as the source of truth. Peak was about 40,000 events a second. The core decision was a transactional outbox, so a service writes its state change and the outgoing event in one Postgres transaction, and a relay publishes from the outbox table. That removed the dual-write problem we had before, where an order existed but its event was lost." },
+        { "who": "Sam", "text": "And what happened when a downstream consumer was down for a while?" },
+        { "who": "Priya Shah", "text": "Consumers committed offsets only after their own transaction committed, so a crash meant redelivery, never loss. For long outages we had lag alerts at five minutes and a dead-letter topic after six attempts with exponential backoff. The one time the invoicing service was down for forty minutes, it caught up in about twelve minutes with no manual replay." },
+        { "who": "Sam", "text": "Good. How would you make a payment webhook handler idempotent?" },
+        { "who": "Priya Shah", "text": "I'd key on the provider's event ID. Insert it into a processed_events table with a unique constraint inside the same transaction that applies the side effect. If the insert conflicts, return 200 and do nothing. The important part is that the dedupe row and the ledger write commit together, otherwise a crash between them gives you a double charge or a lost one." },
+        { "who": "Sam", "text": "What if the provider sends two different events for the same payment out of order?" },
+        { "who": "Priya Shah", "text": "Then dedupe alone isn't enough. I'd model the payment as a state machine and only allow forward transitions, with a version column and a conditional update, so a late 'pending' after 'settled' is recorded but ignored. We did exactly that for refunds and it removed a whole class of support tickets." },
+        { "who": "Sam", "text": "A Postgres query went from 20 ms to 4 seconds overnight. How do you debug it?" },
+        { "who": "Priya Shah", "text": "First EXPLAIN ANALYZE with buffers, and compare against pg_stat_statements from the day before. Overnight changes usually mean the plan flipped: stale statistics after a bulk load, so the planner thinks a filter returns ten rows when it returns two million and picks a nested loop. I'd check last_analyze, run ANALYZE on the table, and if it's a correlated-columns problem, add extended statistics. I'd also look for bloat if autovacuum fell behind." },
+        { "who": "Sam", "text": "How do you run a schema migration on a large, busy table without downtime?" },
+        { "who": "Priya Shah", "text": "Expand and contract. Add the new nullable column, which is metadata-only. Backfill in batches of ten thousand rows with a short sleep, watching replication lag. Deploy code that writes both, then reads the new one, then drop the old column later. Indexes go in with CREATE INDEX CONCURRENTLY. And every DDL statement runs with a lock_timeout of a couple of seconds, so if it can't get the lock it fails fast instead of queueing every other query behind it." },
+        { "who": "Sam", "text": "Have you seen that queueing problem in practice?" },
+        { "who": "Priya Shah", "text": "Once, early on. An ALTER waited behind a long analytics query, and every write queued behind the ALTER. The API went down for six minutes. That's where the lock_timeout rule came from, and we added a CI check that rejects migrations without it." },
+        { "who": "Sam", "text": "That leads nicely in. Tell me about your worst on-call incident and what you changed afterwards?" },
+        { "who": "Priya Shah", "text": "A primary ran out of disk at 3 a.m. because a replication slot for a decommissioned consumer was holding WAL. Writes stopped for about twenty-five minutes. I declared the incident, got a second person on comms, dropped the stale slot after confirming nothing used it, and the disk recovered. Afterwards we added alerts on retained WAL per slot, set max_slot_wal_keep_size, and wrote a runbook. The postmortem was blameless; the root cause was that nobody owned slot cleanup." },
+        { "who": "Sam", "text": "How do you explain something like that to people outside engineering?" },
+        { "who": "Priya Shah", "text": "I lead with impact and what we changed. For that one: payments were delayed twenty-five minutes, nothing was lost or charged twice, and here are the two safeguards that stop it happening again. The mechanics go in an appendix for whoever wants them." },
+        { "who": "Sam", "text": "Great. Anything you'd like to ask me?" },
+        { "who": "Priya Shah", "text": "Yes. How big is the settlement backlog today, and who decides when on-call pages are noisy enough to fix? That tells me a lot about how the team works." }
+      ],
+      "key": {
+        "attitude": 88,
+        "answers": [
+          { "question": "Distributed system and failure handling", "score": 92 },
+          { "question": "Idempotent webhook handler", "score": 90 },
+          { "question": "Postgres query regression", "score": 93 },
+          { "question": "Zero-downtime migration", "score": 90 },
+          { "question": "Worst on-call incident", "score": 91 }
+        ],
+        "criteria": [
+          { "name": "System design", "score": 93 },
+          { "name": "Postgres depth", "score": 92 },
+          { "name": "Incident response", "score": 90 },
+          { "name": "Communication", "score": 88 }
+        ],
+        "risk": "Low; may push for process changes faster than the team is used to.",
+        "summary": "Deep, specific answers backed by production numbers across design, Postgres and incidents. Calm, structured, and explains impact clearly to non-engineers."
+      }
+    },
+    {
+      "id": "c2",
+      "title": "Interview: Omar Haddad",
+      "candidate": "Omar Haddad",
+      "tier": "good",
+      "voices": { "Sam": "Daniel", "Omar Haddad": "Rishi" },
+      "lines": [
+        { "who": "Sam", "text": "Hi Omar, thanks for joining. Can you walk me through a distributed system you built and how it handled failure?" },
+        { "who": "Omar Haddad", "text": "Happy to. I built the ride-matching backend at a logistics startup. About thirty services, gRPC between them, NATS for events. We designed for failure with circuit breakers on every outbound call, timeouts budgeted per request, so a 300 ms end-to-end budget split across hops, and bulkheads so a slow pricing service couldn't eat all the matching threads." },
+        { "who": "Sam", "text": "What happened when a region went down?" },
+        { "who": "Omar Haddad", "text": "We ran active-passive across two regions. Failover was a DNS weight change plus promoting a replica. We practised it monthly with game days, and the real failover took about four minutes. The painful part was in-flight trips, so we made trip state reconstructible from the event log." },
+        { "who": "Sam", "text": "How would you make a payment webhook handler idempotent?" },
+        { "who": "Omar Haddad", "text": "Store the provider's event ID with a unique constraint, and check it before doing any work. If it's already there, acknowledge and skip. I'd also put the handler behind a queue so retries from the provider don't hit the ledger directly, and the consumer processes each event once." },
+        { "who": "Sam", "text": "Does the check happen in the same transaction as the ledger write?" },
+        { "who": "Omar Haddad", "text": "Good point, it should. Otherwise there's a window where both copies pass the check. I'd wrap both in one transaction." },
+        { "who": "Sam", "text": "A Postgres query went from 20 ms to 4 seconds overnight. How do you debug it?" },
+        { "who": "Omar Haddad", "text": "Honestly Postgres internals are not my strongest area. I'd look at the slow query log, see which query it is, and probably add an index on the columns in the WHERE clause. If that doesn't help I'd ask the DBA or scale the instance up." },
+        { "who": "Sam", "text": "What could have changed overnight if the query itself didn't change?" },
+        { "who": "Omar Haddad", "text": "Maybe more data, or vacuum running and locking the table. I believe vacuum takes a lock that blocks reads while it runs, so that could slow it down." },
+        { "who": "Sam", "text": "How do you run a schema migration on a large, busy table without downtime?" },
+        { "who": "Omar Haddad", "text": "I'd do it in a maintenance window at low traffic, add the column, then create the index. For really big tables I'd use a tool, I think gh-ost, which copies the table in the background." },
+        { "who": "Sam", "text": "Tell me about your worst on-call incident and what you changed afterwards?" },
+        { "who": "Omar Haddad", "text": "A retry storm. Pricing slowed down, matching retried three times with no jitter, and traffic to pricing went to four times normal, so it fell over completely. I was primary on call. I shed load by flipping matching to cached prices with a feature flag, which got us back in about fifteen minutes. Afterwards we added jittered backoff, a retry budget of ten percent per client, and load-shedding at the pricing edge." },
+        { "who": "Sam", "text": "How did you communicate during that one?" },
+        { "who": "Omar Haddad", "text": "I posted updates in the incident channel every ten minutes, even when there was nothing new, and wrote the postmortem the next day. Support said it was the first time they knew what to tell drivers." },
+        { "who": "Sam", "text": "Any questions for me?" },
+        { "who": "Omar Haddad", "text": "How much of the Postgres work is owned by the team versus a platform group? I'd want to grow there, and I'd like a mentor for it." }
+      ],
+      "key": {
+        "attitude": 80,
+        "answers": [
+          { "question": "Distributed system and failure handling", "score": 85 },
+          { "question": "Idempotent webhook handler", "score": 82 },
+          { "question": "Postgres query regression", "score": 58 },
+          { "question": "Zero-downtime migration", "score": 55 },
+          { "question": "Worst on-call incident", "score": 80 }
+        ],
+        "criteria": [
+          { "name": "System design", "score": 84 },
+          { "name": "Postgres depth", "score": 55 },
+          { "name": "Incident response", "score": 80 },
+          { "name": "Communication", "score": 78 }
+        ],
+        "risk": "Weak on Postgres: misunderstands vacuum locking and reaches for maintenance windows and bigger instances.",
+        "summary": "Strong distributed-systems and on-call experience with concrete numbers. Postgres knowledge is shallow and partly wrong, a real gap for a Postgres-heavy ledger."
+      }
+    },
+    {
+      "id": "c3",
+      "title": "Interview: Lena Novak",
+      "candidate": "Lena Novak",
+      "tier": "good",
+      "voices": { "Sam": "Daniel", "Lena Novak": "Karen" },
+      "lines": [
+        { "who": "Sam", "text": "Hi Lena, thanks for coming in. Can you walk me through a distributed system you built and how it handled failure?" },
+        { "who": "Lena Novak", "text": "Billing events pipeline. Kafka, three consumers, Postgres sink. Outbox on the producer side. Consumers idempotent on event ID. DLQ after five tries." },
+        { "who": "Sam", "text": "Could you say a bit more about scale and what failures you actually saw?" },
+        { "who": "Lena Novak", "text": "About 15,000 events a second at peak. Main failure was consumer rebalances during deploys causing duplicate processing. Fixed with cooperative sticky assignment and the idempotency key." },
+        { "who": "Sam", "text": "How would you make a payment webhook handler idempotent?" },
+        { "who": "Lena Novak", "text": "Unique constraint on provider event ID, inserted in the same transaction as the ledger entry. Conflict means return 200. Plus a state machine on the payment so out-of-order events can't move it backwards." },
+        { "who": "Sam", "text": "A Postgres query went from 20 ms to 4 seconds overnight. How do you debug it?" },
+        { "who": "Lena Novak", "text": "EXPLAIN ANALYZE, buffers on. Usually a plan flip from stale stats after a batch job. ANALYZE the table. If estimates are still off, extended statistics on the correlated columns. Check bloat and autovacuum lag too." },
+        { "who": "Sam", "text": "Have you hit that in production?" },
+        { "who": "Lena Novak", "text": "Yes. Nightly import, planner switched to a nested loop. Raised the autovacuum analyze threshold for that table. Fixed." },
+        { "who": "Sam", "text": "How do you run a schema migration on a large, busy table without downtime?" },
+        { "who": "Lena Novak", "text": "Expand, backfill in batches, dual write, switch reads, contract. CREATE INDEX CONCURRENTLY. lock_timeout on every DDL. Watch replica lag during backfill." },
+        { "who": "Sam", "text": "Tell me about your worst on-call incident and what you changed afterwards?" },
+        { "who": "Lena Novak", "text": "Connection exhaustion. A deploy doubled pool size per pod, we hit max_connections, everything errored for about twenty minutes. I rolled back. Afterwards we put PgBouncer in transaction mode in front." },
+        { "who": "Sam", "text": "How did you keep people informed while it was happening?" },
+        { "who": "Lena Novak", "text": "Someone else handled that. I was fixing it." },
+        { "who": "Sam", "text": "If you had to explain that incident to the finance team, what would you say?" },
+        { "who": "Lena Novak", "text": "The database had too many connections and refused new ones. We rolled back the change and added a pooler so it can't happen again." },
+        { "who": "Sam", "text": "Do you have any questions for me?" },
+        { "who": "Lena Novak", "text": "What's the Postgres version and do you run logical replication anywhere? That's all for now." }
+      ],
+      "key": {
+        "attitude": 66,
+        "answers": [
+          { "question": "Distributed system and failure handling", "score": 88 },
+          { "question": "Idempotent webhook handler", "score": 86 },
+          { "question": "Postgres query regression", "score": 88 },
+          { "question": "Zero-downtime migration", "score": 85 },
+          { "question": "Worst on-call incident", "score": 78 }
+        ],
+        "criteria": [
+          { "name": "System design", "score": 86 },
+          { "name": "Postgres depth", "score": 87 },
+          { "name": "Incident response", "score": 76 },
+          { "name": "Communication", "score": 58 }
+        ],
+        "risk": "Terse to the point of withholding context; left incident communication entirely to others.",
+        "summary": "Technically correct and specific on every question, close to the strongest candidate on Postgres. Answers are clipped and she shows little interest in communication during incidents."
+      }
+    },
+    {
+      "id": "c4",
+      "title": "Interview: Noah Berg",
+      "candidate": "Noah Berg",
+      "tier": "good",
+      "voices": { "Sam": "Daniel", "Noah Berg": "Fred" },
+      "lines": [
+        { "who": "Sam", "text": "Welcome, Noah. Can you walk me through a distributed system you built and how it handled failure?" },
+        { "who": "Noah Berg", "text": "Absolutely. I worked on the notifications platform at a travel company, which sends email, SMS and push for bookings. It was a set of services reading from RabbitMQ. For failure, every message had retries, and anything that failed repeatedly went to a dead-letter queue that we reviewed each morning. The thing I'm proudest of is that I wrote the design doc that got three teams to agree on one message format." },
+        { "who": "Sam", "text": "What load was it handling, and what broke?" },
+        { "who": "Noah Berg", "text": "Normally a few hundred messages a second, spiking during sales. What broke most was the SMS provider rate-limiting us. We added a token bucket in front of it and spread sends over a few minutes, which customers didn't notice." },
+        { "who": "Sam", "text": "How would you make a payment webhook handler idempotent?" },
+        { "who": "Noah Berg", "text": "I'd record each event ID when we process it and skip ones we've seen. The provider will retry if we don't answer quickly, so I'd also acknowledge fast and do the heavy work asynchronously." },
+        { "who": "Sam", "text": "Where would you record the ID, and what if the process crashes halfway?" },
+        { "who": "Noah Berg", "text": "Probably Redis with a TTL, since it's fast. If it crashes halfway, the retry would come in and, hmm, it would be skipped if the ID was already written. So I'd write the ID after the work instead. I can see there's still a gap there; I'd want to think it through properly with the team." },
+        { "who": "Sam", "text": "A Postgres query went from 20 ms to 4 seconds overnight. How do you debug it?" },
+        { "who": "Noah Berg", "text": "I'd run EXPLAIN on it and look for a sequential scan. If there is one, add an index. I'd also check what deployed yesterday, because usually a slowdown lines up with a change, and I'd let the team know early so nobody else chases the same thing." },
+        { "who": "Sam", "text": "Nothing deployed and there's no sequential scan. What would you look at next?" },
+        { "who": "Noah Berg", "text": "Good question. I'm honestly not sure. Maybe the server itself was under load from something else, so I'd check CPU and memory graphs and ask whoever knows the database best to pair with me." },
+        { "who": "Sam", "text": "How do you run a schema migration on a large, busy table without downtime?" },
+        { "who": "Noah Berg", "text": "We used a migration tool that ran on deploy. For big tables I'd add columns as nullable so it's fast, and backfill afterwards with a script. I know there are locking concerns with indexes, and I'd check the docs for the concurrent option before running it." },
+        { "who": "Sam", "text": "Tell me about your worst on-call incident and what you changed afterwards?" },
+        { "who": "Noah Berg", "text": "A template change sent booking confirmations with the wrong dates to about eight thousand customers. I paused the queue, worked with support on a correction email within the hour, and kept a running status doc that leadership could read without asking us. Afterwards we added template previews with real data in CI and a canary that sends to an internal list first." },
+        { "who": "Sam", "text": "How did the postmortem go?" },
+        { "who": "Noah Berg", "text": "It was blameless, and I ran it. The engineer who made the change presented the timeline, which I think helped everyone see it was a process gap, not a person." },
+        { "who": "Sam", "text": "Any questions for me?" },
+        { "who": "Noah Berg", "text": "Lots! How does the team share knowledge about the ledger, and is there room for me to help with onboarding docs? I'd also love to hear what a good first quarter looks like." }
+      ],
+      "key": {
+        "attitude": 86,
+        "answers": [
+          { "question": "Distributed system and failure handling", "score": 74 },
+          { "question": "Idempotent webhook handler", "score": 72 },
+          { "question": "Postgres query regression", "score": 70 },
+          { "question": "Zero-downtime migration", "score": 66 },
+          { "question": "Worst on-call incident", "score": 78 }
+        ],
+        "criteria": [
+          { "name": "System design", "score": 70 },
+          { "name": "Postgres depth", "score": 66 },
+          { "name": "Incident response", "score": 78 },
+          { "name": "Communication", "score": 92 }
+        ],
+        "risk": "Technical depth is below senior level: idempotency outside the ledger transaction and only surface Postgres knowledge.",
+        "summary": "Excellent communicator who runs incidents and postmortems well. Technical answers stay at the surface and miss the transactional details this role depends on."
+      }
+    },
+    {
+      "id": "c5",
+      "title": "Interview: Tom Ellis",
+      "candidate": "Tom Ellis",
+      "tier": "weak",
+      "voices": { "Sam": "Daniel", "Tom Ellis": "Ralph" },
+      "lines": [
+        { "who": "Sam", "text": "Hi Tom, thanks for joining. Can you walk me through a distributed system you built and how it handled failure?" },
+        { "who": "Tom Ellis", "text": "Um, yeah, so we had, like, microservices at my last job, and they talked to each other over REST, I think. If one failed we would, you know, restart it." },
+        { "who": "Sam", "text": "What did you personally build in that system?" },
+        { "who": "Tom Ellis", "text": "I mean, I worked on some of the endpoints, uh, mostly the user service. The architecture was kind of decided before I joined, so, yeah." },
+        { "who": "Sam", "text": "How would you make a payment webhook handler idempotent?" },
+        { "who": "Tom Ellis", "text": "Idempotent means, um, it retries until it works, right? So I'd put a retry loop around it, maybe three times, so the payment definitely goes through." },
+        { "who": "Sam", "text": "What happens if the provider sends the same event twice?" },
+        { "who": "Tom Ellis", "text": "Uh, then I guess we'd process it twice? Sorry, I'm not sure. Maybe the provider handles that on their side, I think." },
+        { "who": "Sam", "text": "A Postgres query went from 20 ms to 4 seconds overnight. How do you debug it?" },
+        { "who": "Tom Ellis", "text": "I'd probably, like, restart the database first, because sometimes it just gets slow. And then add more memory if it keeps happening." },
+        { "who": "Sam", "text": "Have you used EXPLAIN or looked at a query plan before?" },
+        { "who": "Tom Ellis", "text": "Um, I've heard of it, yeah. I haven't really used it much, we kind of had an ORM so I didn't write SQL." },
+        { "who": "Sam", "text": "How do you run a schema migration on a large, busy table without downtime?" },
+        { "who": "Tom Ellis", "text": "I think you just run the migration at night when, uh, nobody's using it. That's what we did, mostly." },
+        { "who": "Sam", "text": "Tell me about your worst on-call incident and what you changed afterwards?" },
+        { "who": "Tom Ellis", "text": "Uh, I wasn't really on call. Once the site went down and I sort of helped look at logs, but someone senior fixed it. I don't really know what the cause was in the end." },
+        { "who": "Sam", "text": "What would you want to learn in your first few months here?" },
+        { "who": "Tom Ellis", "text": "I mean, everything, I guess? Sorry, I'm a bit nervous. Probably databases, and, like, how the on-call stuff works." },
+        { "who": "Sam", "text": "That's fair. Do you have any questions for me?" },
+        { "who": "Tom Ellis", "text": "Um, no, I think you covered it. Is it remote, maybe? Yeah, that's it." }
+      ],
+      "key": {
+        "attitude": 38,
+        "answers": [
+          { "question": "Distributed system and failure handling", "score": 45 },
+          { "question": "Idempotent webhook handler", "score": 30 },
+          { "question": "Postgres query regression", "score": 40 },
+          { "question": "Zero-downtime migration", "score": 35 },
+          { "question": "Worst on-call incident", "score": 42 }
+        ],
+        "criteria": [
+          { "name": "System design", "score": 40 },
+          { "name": "Postgres depth", "score": 35 },
+          { "name": "Incident response", "score": 40 },
+          { "name": "Communication", "score": 42 }
+        ],
+        "risk": "Gets idempotency backwards, which would cause double charges on a payments ledger.",
+        "summary": "Vague, short answers with heavy fillers and no ownership of any system. Wrong on a core concept and no on-call or Postgres experience."
+      }
+    }
+  ]
+}
