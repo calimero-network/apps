@@ -4,14 +4,15 @@
  * - **Free**: everything runs with models on this computer (speech, notes, insights).
  *   The models download once. Unlimited.
  * - **Cloud AI**: calls transcribed, saved and analyzed by Cloud AI, with nothing to
- *   download. One meeting is one call, whatever its length and however often it is run
- *   again. Calls belong to the workspace, not to one person: everyone in it uses them.
+ *   download. One call per meeting (whatever its length), per review and per comparison;
+ *   re-running on the same content is free, a changed transcript or brief costs again.
+ *   Calls belong to the workspace, not to one person: everyone in it uses them.
  *
  * The calls are kept by the workspace's Billing member (Calimero's Billing, created with
  * each workspace) and sold through the developer's own payment account. The page reaches
  * it through Sylence's own methods (`billingStatus`, `billingCheckout`, ...): a session
- * opened on Sylence's frontend reaches Sylence only. Sylence's backend holds a meeting's
- * call before it sends anything to Cloud AI and refuses a workspace out of calls
+ * opened on Sylence's frontend reaches Sylence only. Sylence's backend holds the
+ * work's call before it sends anything to Cloud AI and refuses a workspace out of calls
  * (`CloudAi` `no_credits`), whatever this page does; the checks here only spare the person
  * a run that would be refused. Until the developer has set billing up (`configured`),
  * nothing is charged and nothing is locked.
@@ -44,10 +45,8 @@ export const CALLS_PER_RUN = 1;
 export interface Balance {
   /** Whether the developer has set billing up: until then nothing is charged or locked. */
   configured: boolean;
-  /** Calls left: bought ones and the trial still to come. */
+  /** Calls left. */
   credits: number;
-  /** The trial's calls not granted yet (in {@link Balance.credits}). */
-  trial: number;
 }
 
 /** Billing, as the page uses it. */
@@ -57,10 +56,12 @@ export interface BillingClient {
   /** The billing page's calls. */
   readonly api: BillingApi;
   balance(): Promise<Balance>;
-  /** Whether meeting `meetingId` already used its call (or holds it): running Cloud AI on it again is free. */
+  /** Whether meeting `meetingId`'s transcript already used its call (or holds it): re-running Cloud AI on the same content is free. */
   covers(meetingId: string): Promise<boolean>;
-  /** MOCK ONLY: take a run's call, as Sylence's backend does when a run starts. */
-  simulateRun?(meetingId: string): void;
+  /** Whether a review of meeting `meetingId` for collection `folderId` against its current brief already used its call: reviewing again with the same brief is free. */
+  coversReview(folderId: string, meetingId: string): Promise<boolean>;
+  /** MOCK ONLY: take the call of the work `key` names (a meeting id, a review or a comparison), as Sylence's backend does when it starts. */
+  simulateRun?(key: string): void;
 }
 
 /** Whether the build turned flag `name` on: 1, true, on or yes. */
@@ -75,12 +76,11 @@ export const BILLING_ENABLED = buildFlag("VITE_SYLENCE_BILLING");
 export const BILLING_MOCK = buildFlag("VITE_SYLENCE_BILLING_MOCK");
 
 /** A balance from what the workspace has. */
-export function balanceOf(status: Pick<BillingStatus, "linked" | "account" | "trialUnits">): Balance {
+export function balanceOf(status: Pick<BillingStatus, "linked" | "account">): Balance {
   const account = status.account;
   const configured = status.linked && account?.configured === true;
-  const bought = Math.max(0, Math.floor(Number(account?.balances?.[CALLS] ?? 0)) || 0);
-  const trial = configured ? status.trialUnits : 0;
-  return { configured, credits: bought + trial, trial };
+  const credits = Math.max(0, Math.floor(Number(account?.balances?.[CALLS] ?? 0)) || 0);
+  return { configured, credits };
 }
 
 /** Sylence's pass-through methods as the billing components' {@link BillingApi}. */
@@ -93,7 +93,7 @@ export function sylenceBillingApi(client: () => MeroSylenceClient | null): Billi
   return {
     status: async () => {
       const s = await c().billingStatus();
-      return { linked: s.linked, account: s.account, trialUnits: s.trialCalls, canBuy: s.canBuy, owner: s.owner };
+      return { linked: s.linked, account: s.account, canBuy: s.canBuy, canManage: s.canManage, owner: s.owner };
     },
     catalog: async () => (await c().billingCatalog()) as CatalogProduct[],
     checkout: (priceId, returnUrl) => c().billingCheckout({ priceId, returnUrl }),
@@ -119,6 +119,12 @@ export function sylenceBilling(client: () => MeroSylenceClient | null): BillingC
       const call = await bound.cloudAiCall({ meetingId });
       return call === "held" || call === "charged";
     },
+    coversReview: async (folderId, meetingId) => {
+      const bound = client();
+      if (!bound) return false;
+      const call = await bound.cloudAiReviewCall({ folderId, meetingId });
+      return call === "held" || call === "charged";
+    },
   };
 }
 
@@ -130,16 +136,15 @@ const MOCK_KEY = "mero-sylence:billing-mock";
 export interface MockLedger {
   configured: boolean;
   calls: number;
-  /** The trial's calls not granted yet. */
-  trial: number;
   hasCustomer: boolean;
   entitlements: Account["entitlements"];
-  /** Meetings whose call was used. */
+  /** The work whose call was used: meeting ids, `review:<folder>:<meeting>` and comparisons. */
   charged: string[];
   /** Checkouts started, by session id, with the calls each adds. */
   open: Record<string, number>;
   owner: boolean;
   canBuy: boolean;
+  canManage: boolean;
 }
 
 /** MOCK: the catalog the preview sells, priced as the landing page says. */
@@ -185,13 +190,13 @@ export const MOCK_CATALOG: CatalogProduct[] = [
 const MOCK_START: MockLedger = {
   configured: true,
   calls: 0,
-  trial: 2,
   hasCustomer: false,
   entitlements: [],
   charged: [],
   open: {},
   owner: true,
   canBuy: true,
+  canManage: true,
 };
 
 /**
@@ -231,8 +236,8 @@ export function mockBilling(
   const status = (l: MockLedger): BillingStatus => ({
     linked: true,
     account: account(l),
-    trialUnits: l.configured ? l.trial : 0,
     canBuy: l.canBuy,
+    canManage: l.canManage,
     owner: l.owner,
   });
   let sessions = 0;
@@ -260,6 +265,7 @@ export function mockBilling(
       return { applied: true, account: account(next) };
     },
     portal: async (returnUrl) => {
+      if (!load().canManage) throw Object.assign(new Error("Forbidden"), { appCode: "Forbidden" });
       if (!load().hasCustomer) throw Object.assign(new Error("NoCustomer"), { appCode: "Billing", fields: { code: "NoCustomer" } });
       return { url: returnUrl };
     },
@@ -270,16 +276,17 @@ export function mockBilling(
     api,
     balance: async () => balanceOf(status(load())),
     covers: async (meetingId) => load().charged.includes(meetingId),
-    simulateRun: (meetingId) => {
+    coversReview: async (folderId, meetingId) => load().charged.includes(reviewKey(folderId, meetingId)),
+    simulateRun: (key) => {
       const l = load();
-      if (!l.configured || l.charged.includes(meetingId)) return;
-      // Out of bought calls, the trial is granted first, as Sylence's backend does.
-      const calls = l.calls > 0 ? l.calls - 1 : Math.max(0, l.trial - 1);
-      const trial = l.calls > 0 ? l.trial : 0;
-      save({ ...l, calls, trial, charged: [meetingId, ...l.charged].slice(0, 500) });
+      if (!l.configured || l.charged.includes(key)) return;
+      save({ ...l, calls: Math.max(0, l.calls - 1), charged: [key, ...l.charged].slice(0, 500) });
     },
   };
 }
+
+/** MOCK: the key the mock notes a review's call under. */
+const reviewKey = (folderId: string, meetingId: string) => `review:${folderId}:${meetingId}`;
 
 function safeLocalStorage(): Storage | null {
   try {
@@ -359,11 +366,12 @@ export async function gateCloudAiRun(client: BillingClient | null, meetingId: st
 }
 
 /**
- * Whether Cloud AI may work on the calls `meetingIds` together (an interview review of a
- * collection): each call that hasn't used one yet takes one, and they must all be covered
- * before anything starts. With the mock, an allowed review takes its calls here.
+ * Whether Cloud AI may review the calls `meetingIds` of collection `folderId` and then
+ * compare the candidates: each review not already paid for with the current brief takes
+ * one call, and the comparison one more; they must all be covered before anything starts.
+ * With the mock, an allowed run takes its calls here.
  */
-export async function gateCloudAiCalls(client: BillingClient | null, meetingIds: readonly string[]): Promise<CreditCheck> {
+export async function gateCloudAiCalls(client: BillingClient | null, folderId: string, meetingIds: readonly string[]): Promise<CreditCheck> {
   if (!client) return { ok: true, cost: 0, balance: null };
   let balance: Balance;
   try {
@@ -373,10 +381,10 @@ export async function gateCloudAiCalls(client: BillingClient | null, meetingIds:
   }
   if (!balance.configured) return { ok: true, cost: 0, balance: null };
   const ids = [...new Set(meetingIds)];
-  const covered = await Promise.all(ids.map((id) => client.covers(id).catch(() => false)));
+  const covered = await Promise.all(ids.map((id) => client.coversReview(folderId, id).catch(() => false)));
   const due = ids.filter((_, i) => !covered[i]);
-  if (!due.length) return { ok: true, cost: 0, balance: balance.credits };
-  const cost = due.length * CALLS_PER_RUN;
+  // The comparison after the reviews always uses a call of its own.
+  const cost = (due.length + 1) * CALLS_PER_RUN;
   const left = balance.credits;
   if (left < cost) {
     const need = cost === 1 ? "1 call" : `${cost} calls`;
@@ -389,7 +397,8 @@ export async function gateCloudAiCalls(client: BillingClient | null, meetingIds:
       message: `${OUT_OF_CREDITS}: this review needs ${need} and ${have}. Buy more on the Billing page, or review on this computer for free.`,
     };
   }
-  for (const id of due) client.simulateRun?.(id);
+  for (const id of due) client.simulateRun?.(reviewKey(folderId, id));
+  client.simulateRun?.(`rank:${folderId}:${Date.now().toString(36)}:${Math.random().toString(36).slice(2)}`);
   return { ok: true, cost, balance: left };
 }
 

@@ -144,7 +144,7 @@ describe("Generate and regenerate the summary", () => {
   it.skipIf(!CLOUD_AI_READY)("locks Cloud AI when the workspace's calls are used up", async () => {
     setAnalyzeWith("cloud");
     const fake = fakeWorkspace({ analyzeWithAi: () => 2 });
-    const billing = mockBilling(localStorage, { start: { calls: 0, trial: 0 } });
+    const billing = mockBilling(localStorage, { start: { calls: 0 } });
     render(<RegenerateSummary workspace={fake.workspace} meetingId="m1" summary="" segments={segments} canSave model="qwen" billing={billing} />);
     fireEvent.click(screen.getByTestId("regenerate-summary"));
     expect((await screen.findByTestId("cloud-ai-locked")).textContent).toContain("Out of Cloud AI calls");
@@ -159,8 +159,9 @@ describe("Generate and regenerate the summary", () => {
     const billing: BillingClient = {
       mock: true,
       api: mockBilling().api,
-      balance: async () => ({ configured: true, credits, trial: 0 }),
+      balance: async () => ({ configured: true, credits }),
       covers: async () => false,
+      coversReview: async () => false,
     };
     render(<RegenerateSummary workspace={fake.workspace} meetingId="m1" summary="" segments={segments} canSave model="qwen" billing={billing} />);
     fireEvent.click(screen.getByTestId("regenerate-summary"));

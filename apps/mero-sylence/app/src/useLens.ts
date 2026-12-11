@@ -145,9 +145,9 @@ export function useLens({
       try {
         let outcome: LensOutcome;
         if (engine === "cloud" && CLOUD_AI_READY) {
-          // Each call Cloud AI reviews uses one of the account's calls (free if it already used one).
+          // Each review uses one of the workspace's calls (free again with the same brief), and the comparison one more.
           const todo = callsForRun(b, cs, rs, force, only).map((c) => c.item.meeting.id);
-          const paid = await gateCloudAiCalls(billingClient, todo);
+          const paid = await gateCloudAiCalls(billingClient, folderId, todo);
           if (!live()) return;
           if (!paid.ok) {
             setState({ phase: "error", message: paid.message, code: paid.code });

@@ -106,7 +106,7 @@ export function LensRunner({
         {engine === "cloud" && BILLING_ENABLED && (
           <>
             {" "}
-            Each call Cloud AI reviews uses one of your calls, unless it already used one.
+            Cloud AI uses one call for each call it reviews and one to compare the candidates. Re-running a review on the same content is free.
           </>
         )}
       </p>
@@ -123,6 +123,7 @@ export function LensRunner({
         ) : (
           <button type="button" className="btn small primary" onClick={() => void lens.run()} data-testid="run-lens">
             <Icon name="wave" size={14} /> {toRead === 0 ? "Compare the candidates" : `Review ${toRead} ${toRead === 1 ? "call" : "calls"}`}
+            {engine === "cloud" && BILLING_ENABLED && toRead === 0 && <span className="dim small"> · uses 1 call</span>}
           </button>
         )}
       </div>

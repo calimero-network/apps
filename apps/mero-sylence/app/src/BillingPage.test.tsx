@@ -18,7 +18,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const ledger = (start: Partial<MockLedger>) => mockBilling(localStorage, { start: { trial: 0, ...start } });
+const ledger = (start: Partial<MockLedger>) => mockBilling(localStorage, { start });
 
 function show(client: BillingClient | null, name: string | null = "Launch team") {
   return render(<BillingPage workspaceName={name} client={client} onBack={() => undefined} />);
@@ -55,10 +55,14 @@ describe("the Billing page", () => {
     expect(screen.getByRole("note").textContent).toContain("Preview");
   });
 
-  it("with calls and the trial still to come", async () => {
-    show(ledger({ calls: 8, trial: 2 }));
-    expect((await screen.findByTestId("cb-balance")).textContent).toBe("10 Cloud AI calls left");
-    expect(screen.getByText(/Includes 2 Cloud AI calls free to start/)).toBeTruthy();
+  it("starts with no free calls, and says what uses one", async () => {
+    show(ledger({}));
+    expect((await screen.findByTestId("cb-balance")).textContent).toBe("0 Cloud AI calls left");
+    expect(screen.queryByText(/free to start/)).toBeNull();
+    expect(screen.queryByTestId("billing-trial-to-come")).toBeNull();
+    expect(
+      screen.getByText("Local models are free. Cloud AI uses one call per meeting, review or comparison. Re-running on the same content is free."),
+    ).toBeTruthy();
   });
 
   it("with a plan active, and Manage billing", async () => {
@@ -67,12 +71,32 @@ describe("the Billing page", () => {
     expect(screen.getByText("Active")).toBeTruthy();
     expect(screen.getByText(/Renews/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Manage billing" })).toBeTruthy();
+    expect(screen.queryByTestId("cb-ask-admin")).toBeNull();
+  });
+
+  it("a member sees the calls and buys, and is asked to ask an admin in place of Manage billing", async () => {
+    show(ledger({ calls: 4, hasCustomer: true, owner: false, canBuy: true, canManage: false }));
+    expect((await screen.findByTestId("cb-balance")).textContent).toBe("4 Cloud AI calls left");
+    expect(screen.queryByRole("button", { name: "Manage billing" })).toBeNull();
+    expect(screen.getByTestId("cb-ask-admin").textContent).toBe("Ask an admin to manage billing.");
+    expect(screen.getByRole("button", { name: "Buy 10 Cloud AI calls for $14" })).toBeTruthy();
+  });
+
+  it("an admin who is not the owner manages billing", async () => {
+    const client = ledger({ calls: 4, hasCustomer: true, owner: false, canManage: true });
+    const portal = vi.spyOn(client.api, "portal");
+    const assign = vi.fn();
+    vi.spyOn(window, "location", "get").mockReturnValue({ ...window.location, href: PAGE, assign } as Location);
+    show(client);
+    fireEvent.click(await screen.findByRole("button", { name: "Manage billing" }));
+    await waitFor(() => expect(portal).toHaveBeenCalled());
   });
 
   it("with a plan past due: asks to update the payment", async () => {
     show(ledger({ calls: 0, hasCustomer: true, entitlements: [{ name: "team", status: "past_due", until: "1798761600000" }] }));
     expect(await screen.findByText("Payment due")).toBeTruthy();
     expect(screen.getByRole("alert").textContent).toContain("last payment didn't go through");
+    expect(screen.getByRole("button", { name: "Update payment" })).toBeTruthy();
   });
 
   it("buys a pack: leaves for the checkout with a return to this page", async () => {
@@ -178,7 +202,7 @@ describe("the Billing page", () => {
 
   it("says when the workspace has no Billing member yet", async () => {
     const client = ledger({ calls: 0 });
-    vi.spyOn(client.api, "status").mockResolvedValue({ linked: false, account: null, trialUnits: 0, canBuy: true, owner: true });
+    vi.spyOn(client.api, "status").mockResolvedValue({ linked: false, account: null, canBuy: true, canManage: true, owner: true });
     show(client);
     expect((await screen.findByTestId("billing-not-linked")).textContent).toContain("Update it to the latest Sylence");
   });

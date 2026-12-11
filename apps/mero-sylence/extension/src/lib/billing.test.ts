@@ -24,15 +24,15 @@ describe("plan and Cloud AI credits", () => {
     }
   });
 
-  it("reads the workspace's calls through the background, the trial still to come included", async () => {
+  it("reads the workspace's calls through the background: only calls bought, none free", async () => {
     const account = (calls: number, configured = true) => ({ balances: { calls }, entitlements: [], hasCustomer: false, openSessions: 0, configured });
-    const ask = vi.fn(async () => ({ linked: true, account: account(3), trialCalls: 2, canBuy: true, owner: false }));
-    expect(await accountPlan(ask)).toEqual({ plan: "cloud", credits: 5, configured: true });
+    const ask = vi.fn(async () => ({ linked: true, account: account(3), canBuy: true, canManage: false, owner: false }));
+    expect(await accountPlan(ask)).toEqual({ plan: "cloud", credits: 3, configured: true });
     expect(ask).toHaveBeenCalledWith({ type: "billingStatus" });
-    expect(planOf({ linked: true, account: account(0), trialCalls: 0 })).toEqual({ plan: "free", credits: 0, configured: true });
-    // Not set up, or no Billing member: nothing charged, the trial not counted.
-    expect(planOf({ linked: true, account: account(0, false), trialCalls: 2 })).toEqual({ plan: "free", credits: 0, configured: false });
-    expect(planOf({ linked: false, account: null, trialCalls: 0 })).toEqual({ plan: "free", credits: 0, configured: false });
+    expect(planOf({ linked: true, account: account(0) })).toEqual({ plan: "free", credits: 0, configured: true });
+    // Not set up, or no Billing member: nothing charged.
+    expect(planOf({ linked: true, account: account(0, false) })).toEqual({ plan: "free", credits: 0, configured: false });
+    expect(planOf({ linked: false, account: null })).toEqual({ plan: "free", credits: 0, configured: false });
   });
 
   it("opens the web app's Billing page to buy calls", () => {

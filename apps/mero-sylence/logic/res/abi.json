@@ -287,7 +287,7 @@
     "analyzeWithAi": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Asks the model `model` on Cloud AI about the meeting: one request per\nperson for their tone, emotions, profile and key points, and one for the\nsummary and action items. Each is an action that hands the request to the\nworkspace's Private Inference; each answer is saved when it lands\n(`InsightsChanged`, `MeetingChanged`, `ActionChanged`). A request too long to\nsend whole is read in chunks first (`aiNotes`), then sent over their notes.\nAnswers how many requests it queued, chunks not counted. A request Private\nInference refuses reaches its starter as `ActionFailed`, one that fails later,\nor a chunk of it that fails, as `AiFailed`. `model` is one of the Cloud AI\nmodels. A meeting too long for one run is read in parts (`aiAnalyzeRest`), each\nin chunks, and the answer counts the requests of the first part only. `replace`\nnames the meeting's action items the new answer replaces: each one nobody edited\nor ticked by then is removed when the answer lands, so a failed request leaves\nthem. The meeting's Cloud AI call is held first ([`billing`]): a workspace out of\ncalls is refused `CloudAi` `no_credits`, and a meeting charged before is free. The\nrecorder or the instance's owner.",
+      "doc": "Asks the model `model` on Cloud AI about the meeting: one request per\nperson for their tone, emotions, profile and key points, and one for the\nsummary and action items. Each is an action that hands the request to the\nworkspace's Private Inference; each answer is saved when it lands\n(`InsightsChanged`, `MeetingChanged`, `ActionChanged`). A request too long to\nsend whole is read in chunks first (`aiNotes`), then sent over their notes.\nAnswers how many requests it queued, chunks not counted. A request Private\nInference refuses reaches its starter as `ActionFailed`, one that fails later,\nor a chunk of it that fails, as `AiFailed`. `model` is one of the Cloud AI\nmodels. A meeting too long for one run is read in parts (`aiAnalyzeRest`), each\nin chunks, and the answer counts the requests of the first part only. `replace`\nnames the meeting's action items the new answer replaces: each one nobody edited\nor ticked by then is removed when the answer lands, so a failed request leaves\nthem. The meeting's Cloud AI call is held first, for this version of its transcript\n([`billing`]): a workspace out of calls is refused `CloudAi` `no_credits`, and the\nsame transcript charged before is free. The recorder or the instance's owner.",
       "kind": "call",
       "params": [
         [
@@ -384,6 +384,24 @@
       "public": false,
       "returns": "u32"
     },
+    "billedCall": {
+      "allowAction": true,
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "What Sylence noted about the Cloud AI call held under `key`: `held`, `charged`,\n`free` or `none`. Only the app's own actions read it, as whoever asked or the\nworkspace's Private Inference (its answers' `aiRead`).",
+      "kind": "view",
+      "params": [
+        [
+          "key",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
     "billingCatalog": {
       "allowSystem": false,
       "confirm": false,
@@ -428,7 +446,7 @@
     "billingPortal": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "The payment service's customer portal for the workspace (invoices, payment method,\ncancelling a plan); open `url`. Refused `NoCustomer` before the first purchase. The\nworkspace's owner and its organization's members.",
+      "doc": "The payment service's customer portal for the workspace (invoices, payment method,\ncancelling a plan); open `url`. Refused `NoCustomer` before the first purchase. The\nworkspace's owner and its organization's admins; anyone else is refused `Forbidden`.",
       "kind": "call",
       "params": [
         [
@@ -460,7 +478,7 @@
     "billingStatus": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "The workspace's billing: its Cloud AI calls and plans, whether billing is set up,\nthe trial still to come, and what the caller may do. Anyone who reaches the app.",
+      "doc": "The workspace's billing: its Cloud AI calls and plans, whether billing is set up,\nand what the caller may do. Anyone who reaches the app.",
       "kind": "view",
       "params": [],
       "public": false,
@@ -521,14 +539,29 @@
       "returns": "option<string>"
     },
     "cloudAiCall": {
-      "allowApps": [
-        "*"
-      ],
       "allowSystem": false,
       "confirm": false,
-      "doc": "What Sylence noted about the meeting's Cloud AI call: `held`, `charged` (running\nCloud AI on it again is free), `free` (billing is off) or `none`. Anyone who\nreaches the app, and the workspace's Private Inference (its answers' `aiRead`).",
+      "doc": "What Sylence noted about the Cloud AI call of the meeting's current transcript:\n`held`, `charged` (running Cloud AI on the same transcript again is free), `free`\n(billing is off) or `none` (the next run uses a call). Anyone who reaches the app.",
       "kind": "view",
       "params": [
+        [
+          "meetingId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "cloudAiReviewCall": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "What Sylence noted about the Cloud AI call of a review of the meeting for the\ncollection against its current brief: `held`, `charged` (reviewing again with the same\nbrief is free), `free` (billing is off) or `none` (the next review uses a call).\nAnyone who reaches the app.",
+      "kind": "view",
+      "params": [
+        [
+          "folderId",
+          "string"
+        ],
         [
           "meetingId",
           "string"
@@ -590,11 +623,11 @@
       ],
       "allowSystem": false,
       "confirm": false,
-      "doc": "Forgets that the meeting's Cloud AI call is held, after a fatal failure; whether it\nwas, so the action gives it back to the Billing member. Only the app's own actions\nreach it.",
+      "doc": "Forgets that the Cloud AI call under `key` is held, after a fatal failure; whether it\nwas, so the action gives it back to the Billing member. Only the app's own actions\nreach it.",
       "kind": "call",
       "params": [
         [
-          "meetingId",
+          "key",
           "string"
         ]
       ],
@@ -985,7 +1018,7 @@
     "rankWithAi": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Asks the model `model` on Cloud AI which reviewed candidate fits the\nbrief best, and why; the order is the reviews' scores. Saved as the\ncollection's comparison (`LensChanged` with no meeting). It reads the reviews, each\nof which held its call's Cloud AI call, so it holds none of its own. Anyone who\nreaches the app.",
+      "doc": "Asks the model `model` on Cloud AI which reviewed candidate fits the\nbrief best, and why; the order is the reviews' scores. Saved as the\ncollection's comparison (`LensChanged` with no meeting). Every run holds a Cloud AI\ncall of its own before anything is sent ([`billing`]): out of calls, refused\n`CloudAi` `no_credits`. Anyone who reaches the app.",
       "kind": "call",
       "params": [
         [
@@ -1098,7 +1131,7 @@
     "reviewWithAi": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Asks the model `model` on Cloud AI to review one call of the\ncollection: speaker `candidate`, shown as `name`, the questions they\nanswered and the criteria graded against the brief. `attitude` is the\npage's own score (emotion model and talk stats), saved as is. The\nanswer is saved as the call's review (`LensChanged`); a refused request\nreaches its starter as `ActionFailed`, one that fails later as\n`AiFailed`. `key` is the page's cache key for the review. The call's one\nCloud AI call is held first ([`billing`]). Anyone who reaches the app.",
+      "doc": "Asks the model `model` on Cloud AI to review one call of the\ncollection: speaker `candidate`, shown as `name`, the questions they\nanswered and the criteria graded against the brief. `attitude` is the\npage's own score (emotion model and talk stats), saved as is. The\nanswer is saved as the call's review (`LensChanged`); a refused request\nreaches its starter as `ActionFailed`, one that fails later as\n`AiFailed`. `key` is the page's cache key for the review. One Cloud AI call is held\nfirst per meeting, collection and brief ([`billing`]): reviewing again with the same\nbrief is free, after the brief changed it costs again. Anyone who reaches the app.",
       "kind": "call",
       "params": [
         [
@@ -1625,7 +1658,7 @@
       ],
       "allowSystem": false,
       "confirm": false,
-      "doc": "Records a request Private Inference took, with the job its answer is\nfor, as the account that asked. Only the app's own actions reach it.\n`chunked` names the chunked request a request over notes finishes: it is\nsent by the action `saveAiNotes` started, as Private Inference or whoever asked.",
+      "doc": "Records a request Private Inference took, with the job its answer is\nfor, as the account that asked. Only the app's own actions reach it.\n`chunked` names the chunked request a request over notes finishes: it is\nsent by the action `saveAiNotes` started, as Private Inference or whoever asked.\n`call` is the key its Cloud AI call is held under.",
       "kind": "call",
       "params": [
         [
@@ -1655,6 +1688,10 @@
         [
           "chunked",
           "string"
+        ],
+        [
+          "call",
+          "option<string>"
         ]
       ],
       "public": false,
@@ -1663,7 +1700,7 @@
     "transcribePiece": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Sends piece `index` of the meeting's recording to Cloud AI to transcribe:\n`audio` (1 B to 240 KiB, base64url) as `mime` (`audio/ogg`, `audio/webm`,\n`audio/wav`, `audio/mpeg` or `audio/mp4`), starting `startMs` into the\nrecording; `language` is a 2- or 3-letter code, or empty to detect it. An\naction hands it to the workspace's Private Inference; when the transcript\nlands its lines are stored at their place in the recording, numbered from\n`index * 100`, as `speaker` (`you` or `others`; none for `others`) with no\nname (`TranscriptChanged`, then `PieceDone`). Sending an index again sends it again. Answers the action's\nid: a refusal reaches the caller as `ActionFailed`, a failure after as\n`AiFailed`, and `transcribing` shows either. Every piece names the meeting's one\nCloud AI call ([`billing`]): out of calls, refused `CloudAi` `no_credits`. The\nrecorder only.",
+      "doc": "Sends piece `index` of the meeting's recording to Cloud AI to transcribe:\n`audio` (1 B to 240 KiB, base64url) as `mime` (`audio/ogg`, `audio/webm`,\n`audio/wav`, `audio/mpeg` or `audio/mp4`), starting `startMs` into the\nrecording; `language` is a 2- or 3-letter code, or empty to detect it. An\naction hands it to the workspace's Private Inference; when the transcript\nlands its lines are stored at their place in the recording, numbered from\n`index * 100`, as `speaker` (`you` or `others`; none for `others`) with no\nname (`TranscriptChanged`, then `PieceDone`). Sending an index again sends it again. Answers the action's\nid: a refusal reaches the caller as `ActionFailed`, a failure after as\n`AiFailed`, and `transcribing` shows either. Every piece names the meeting's one\nCloud AI call for its transcript's version ([`billing`]), which Cloud AI's own lines\ndo not change: out of calls, refused `CloudAi` `no_credits`. The recorder only.",
       "kind": "call",
       "params": [
         [
@@ -1919,6 +1956,13 @@
         [
           "sentAt",
           "u64"
+        ],
+        [
+          "call",
+          "string",
+          {
+            "optional": true
+          }
         ]
       ],
       "kind": "record"
@@ -2004,11 +2048,11 @@
           "option<Account>"
         ],
         [
-          "trialCalls",
-          "u32"
+          "canBuy",
+          "bool"
         ],
         [
-          "canBuy",
+          "canManage",
           "bool"
         ],
         [
@@ -2492,6 +2536,13 @@
         [
           "text",
           "string"
+        ],
+        [
+          "call",
+          "string",
+          {
+            "optional": true
+          }
         ]
       ],
       "kind": "record"
@@ -2549,6 +2600,13 @@
           {
             "optional": true
           }
+        ],
+        [
+          "call",
+          "string",
+          {
+            "optional": true
+          }
         ]
       ],
       "kind": "record"
@@ -2578,6 +2636,13 @@
         [
           "speaker",
           "option<string>",
+          {
+            "optional": true
+          }
+        ],
+        [
+          "call",
+          "string",
           {
             "optional": true
           }
@@ -2681,6 +2746,13 @@
         [
           "text",
           "string"
+        ],
+        [
+          "call",
+          "string",
+          {
+            "optional": true
+          }
         ]
       ],
       "kind": "record"
@@ -2914,6 +2986,13 @@
         [
           "lines",
           "list<LineRef>"
+        ],
+        [
+          "call",
+          "string",
+          {
+            "optional": true
+          }
         ]
       ],
       "kind": "record"
@@ -3247,6 +3326,13 @@
         [
           "replace",
           "list<string>",
+          {
+            "optional": true
+          }
+        ],
+        [
+          "call",
+          "string",
           {
             "optional": true
           }

@@ -55,8 +55,8 @@ export interface Audio {
 export interface BillingStatus {
   linked: boolean;
   account: Account | null;
-  trialCalls: number;
   canBuy: boolean;
+  canManage: boolean;
   owner: boolean;
 }
 
@@ -481,6 +481,12 @@ export interface BillingPortalArgs {
 
 /** The arguments of `cloudAiCall`. */
 export interface CloudAiCallArgs {
+  meetingId: string;
+}
+
+/** The arguments of `cloudAiReviewCall`. */
+export interface CloudAiReviewCallArgs {
+  folderId: string;
   meetingId: string;
 }
 
@@ -1052,6 +1058,8 @@ export interface MeroSylenceApi {
   clearShareLink(options?: CallOptions): Promise<string | null>;
   /** view `cloudAiCall`. */
   cloudAiCall(args: CloudAiCallArgs, options?: ViewOptions): Promise<string>;
+  /** view `cloudAiReviewCall`. */
+  cloudAiReviewCall(args: CloudAiReviewCallArgs, options?: ViewOptions): Promise<string>;
   /** call `createFolder`. */
   createFolder(args: CreateFolderArgs, options?: CallOptions): Promise<FolderView>;
   /** call `deleteFolder`. */
@@ -1195,6 +1203,8 @@ export interface MeroSylenceRawApi {
   clearShareLink(options?: CallOptions): Promise<CallAnswer<string | null>>;
   /** view `cloudAiCall`. */
   cloudAiCall(args: CloudAiCallArgs, options?: ViewOptions): Promise<ViewAnswer<string>>;
+  /** view `cloudAiReviewCall`. */
+  cloudAiReviewCall(args: CloudAiReviewCallArgs, options?: ViewOptions): Promise<ViewAnswer<string>>;
   /** call `createFolder`. */
   createFolder(args: CreateFolderArgs, options?: CallOptions): Promise<CallAnswer<FolderView>>;
   /** call `deleteFolder`. */
@@ -1335,6 +1345,7 @@ export class MeroSylenceClient<T extends AppCallTransport = AppTransport> implem
       billingStatus: (options = {}) => this.#view<BillingStatus>('billingStatus', {}, options),
       clearShareLink: (options = {}) => this.#call<string | null>('clearShareLink', {}, options),
       cloudAiCall: (args, options = {}) => this.#view<string>('cloudAiCall', args, options),
+      cloudAiReviewCall: (args, options = {}) => this.#view<string>('cloudAiReviewCall', args, options),
       createFolder: (args, options = {}) => this.#call<FolderView>('createFolder', args, options),
       deleteFolder: (args, options = {}) => this.#call<null>('deleteFolder', args, options),
       deleteMeeting: (args, options = {}) => this.#call<DeleteResult>('deleteMeeting', args, options),
@@ -1526,6 +1537,11 @@ export class MeroSylenceClient<T extends AppCallTransport = AppTransport> implem
   /** view `cloudAiCall`. */
   async cloudAiCall(args: CloudAiCallArgs, options: ViewOptions = {}): Promise<string> {
     return (await this.#view<string>('cloudAiCall', args, options)).result;
+  }
+
+  /** view `cloudAiReviewCall`. */
+  async cloudAiReviewCall(args: CloudAiReviewCallArgs, options: ViewOptions = {}): Promise<string> {
+    return (await this.#view<string>('cloudAiReviewCall', args, options)).result;
   }
 
   /** call `createFolder`. */

@@ -86,7 +86,7 @@ export function BillingPage({
   const status = b.status;
   const where = workspaceName ? workspaceName : "this workspace";
   const canBuy = status?.canBuy === true;
-  const trial = b.configured ? (status?.trialUnits ?? 0) : 0;
+  const canManage = status?.canManage === true;
   const ready = useMemo(() => !b.loading && !b.loadError && status !== null, [b.loading, b.loadError, status]);
   // Plans read as the developer's catalog names them.
   const planNames = useMemo(() => planNamesOf(b.catalog), [b.catalog]);
@@ -164,11 +164,11 @@ export function BillingPage({
               account={status.account}
               balance={CALLS}
               units={CALL_UNITS}
-              trialUnits={trial}
               owner={where}
               planNames={planNames}
               fallbackTitle="Cloud AI calls"
-              onManage={canBuy ? () => void b.manage() : undefined}
+              onManage={canManage ? () => void b.manage() : undefined}
+              canManage={canManage}
               managing={b.busy === "portal"}
             />
           </section>
@@ -180,7 +180,7 @@ export function BillingPage({
               Buy calls
             </h2>
             <p className="dim small billing-lead">
-              One meeting is one call, whatever its length. Running Cloud AI again on a meeting that used its call is free.
+              Local models are free. Cloud AI uses one call per meeting, review or comparison. Re-running on the same content is free.
             </p>
             <PricingList catalog={b.catalog} onBuy={(id) => void b.buy(id)} busy={b.busy} canBuy={canBuy} units={SHORT_UNITS} labels={PRICE_LABELS} />
             {!canBuy && <p className="dim small">Only the workspace&apos;s owner and members can buy calls for it.</p>}

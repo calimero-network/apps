@@ -32,17 +32,16 @@ export type Plan = "free" | "cloud";
 
 export interface AccountPlan {
   plan: Plan;
-  /** Calls left, the trial still to come included. */
+  /** Calls left. */
   credits: number;
   /** Whether billing is set up: until then nothing is charged or locked. */
   configured: boolean;
 }
 
 /** The plan a workspace's billing makes. */
-export function planOf(status: Pick<BillingStatus, "linked" | "account" | "trialCalls">): AccountPlan {
+export function planOf(status: Pick<BillingStatus, "linked" | "account">): AccountPlan {
   const configured = status.linked && status.account?.configured === true;
-  const bought = Math.max(0, Math.floor(Number(status.account?.balances?.[CALLS] ?? 0)) || 0);
-  const credits = bought + (configured ? status.trialCalls : 0);
+  const credits = Math.max(0, Math.floor(Number(status.account?.balances?.[CALLS] ?? 0)) || 0);
   return { plan: configured && credits > 0 ? "cloud" : "free", credits, configured };
 }
 

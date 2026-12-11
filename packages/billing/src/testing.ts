@@ -32,7 +32,7 @@ export function plan(priceId: string, amount: number, over: Partial<CatalogProdu
 export function fakeApi(start: { status?: Partial<BillingStatus>; catalog?: CatalogProduct[] } = {}) {
   const asked: { method: string; args: unknown[] }[] = [];
   const state = {
-    status: { linked: true, account: account(), trialUnits: 0, canBuy: true, owner: false, ...start.status } as BillingStatus,
+    status: { linked: true, account: account(), canBuy: true, canManage: false, owner: false, ...start.status } as BillingStatus,
     catalog: start.catalog ?? [],
     fail: {} as Partial<Record<keyof BillingApi, unknown>>,
     confirmApplied: true,

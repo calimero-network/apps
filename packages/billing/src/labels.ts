@@ -12,6 +12,8 @@ export interface BillingLabels {
   /** The manage button while the customer portal opens. */
   openingPortal: string;
   manage: string;
+  /** In place of the manage button, for someone who may not manage billing. */
+  askAdmin: string;
   updatePayment: string;
   paymentFailed: string;
   /** The heading of products paid once, and of those that renew. */
@@ -27,8 +29,6 @@ export interface BillingLabels {
   renews: string;
   ends: string;
   planEnded: string;
-  /** "Includes 2 credits free to start. They belong to this workspace." */
-  trialNote: (free: string, owner: string) => string;
   /** "They belong to this workspace, shared by everyone in it." */
   ownerNote: (owner: string) => string;
   /** An entitlement's standing, by status. */
@@ -47,6 +47,7 @@ export const DEFAULT_LABELS: BillingLabels = {
   openingCheckout: "Opening checkout…",
   openingPortal: "Opening…",
   manage: "Manage billing",
+  askAdmin: "Ask an admin to manage billing.",
   updatePayment: "Update payment",
   paymentFailed: "The last payment didn't go through. Update the payment method to keep the plan.",
   oneTime: "One-time",
@@ -59,7 +60,6 @@ export const DEFAULT_LABELS: BillingLabels = {
   renews: "Renews",
   ends: "Ends",
   planEnded: "Your plan has ended. Choose one below to start again.",
-  trialNote: (free, owner) => `Includes ${free} free to start. They belong to ${owner}.`,
   ownerNote: (owner) => `They belong to ${owner}, shared by everyone in it.`,
   status: {
     active: "Active",

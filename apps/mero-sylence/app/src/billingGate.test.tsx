@@ -9,8 +9,8 @@ import { useAutoSummary } from "./lib/autoSummary";
 import { CLOUD_AI_READY, setAnalyzeWith } from "./lib/analyzeWith";
 import { mockBilling } from "./lib/billing";
 
-/** The mock with `calls` bought and no trial. */
-const withCalls = (calls: number) => mockBilling(localStorage, { start: { calls, trial: 0 } });
+/** The mock with `calls` bought. */
+const withCalls = (calls: number) => mockBilling(localStorage, { start: { calls } });
 import { talkStats } from "./lib/stats";
 
 afterEach(() => {
@@ -152,7 +152,7 @@ describe.skipIf(!CLOUD_AI_READY)("Cloud AI with no calls left (billing on)", () 
     expect(fake.sent).toEqual([]);
   });
 
-  it("Regenerate shows the calls left, and a meeting that used its call runs free", async () => {
+  it("Regenerate shows the calls left, and re-running on the same content is free", async () => {
     const billing = withCalls(3);
     const fake = fakeWorkspace({ removeAction: () => null, addAction: () => "x", analyzeWithAi: () => 2 });
     const { unmount } = render(
@@ -166,7 +166,7 @@ describe.skipIf(!CLOUD_AI_READY)("Cloud AI with no calls left (billing on)", () 
     render(<RegenerateActions workspace={fake.workspace} meetingId="m1" actions={[generated]} segments={segments} writers={["bob"]} model="qwen" billing={billing} />);
     fireEvent.click(screen.getByTestId("regenerate-actions"));
     fireEvent.click(screen.getByRole("radio", { name: /Cloud AI/ }));
-    expect((await screen.findByTestId("cloud-ai-calls")).textContent).toContain("already used its call");
+    expect((await screen.findByTestId("cloud-ai-calls")).textContent).toContain("already used its call: re-running on the same content is free");
   });
 
   it("Regenerate shows nothing about calls while billing is not set up", async () => {

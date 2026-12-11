@@ -55,12 +55,12 @@ describe("PlanCard", () => {
     expect(screen.queryByRole("button", { name: /Manage/ })).toBeNull();
   });
 
-  it("counts one unit in the singular and a trial still to come", () => {
+  it("counts one unit in the singular, and only what is left: nothing free to start", () => {
     const { rerender } = render(<PlanCard account={account({ balances: { calls: 1 } })} balance="calls" units={calls} />);
     expect(screen.getByTestId("cb-balance").textContent).toBe("1 call left");
-    rerender(<PlanCard account={account()} balance="calls" units={calls} trialUnits={2} />);
-    expect(screen.getByTestId("cb-balance").textContent).toBe("2 calls left");
-    expect(screen.getByText(/Includes 2 calls free to start/)).toBeTruthy();
+    rerender(<PlanCard account={account()} balance="calls" units={calls} />);
+    expect(screen.getByTestId("cb-balance").textContent).toBe("0 calls left");
+    expect(screen.queryByText(/free/i)).toBeNull();
   });
 
   it("shows no units left", () => {
@@ -102,6 +102,27 @@ describe("PlanCard", () => {
     expect(alert.textContent).toMatch(/last payment didn't go through/);
     fireEvent.click(within(alert).getByRole("button", { name: "Update payment" }));
     expect(onManage).toHaveBeenCalled();
+  });
+
+  it("asks someone who may not manage billing to ask an admin, in place of the button", () => {
+    const onManage = vi.fn();
+    render(
+      <PlanCard
+        account={account({ hasCustomer: true, entitlements: [{ name: "pro", status: "past_due", until: "1767225600000" }] })}
+        balance="calls"
+        units={calls}
+        onManage={onManage}
+        canManage={false}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Manage billing" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Update payment" })).toBeNull();
+    expect(screen.getByTestId("cb-ask-admin").textContent).toBe("Ask an admin to manage billing.");
+  });
+
+  it("asks nothing before the workspace bought anything", () => {
+    render(<PlanCard account={account()} balance="calls" units={calls} canManage={false} />);
+    expect(screen.queryByTestId("cb-ask-admin")).toBeNull();
   });
 
   it("says when a plan ended", () => {

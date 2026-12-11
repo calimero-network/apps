@@ -131,12 +131,12 @@ export interface PlanCardProps {
   /** The balance to show, e.g. `credits`. */
   balance: string;
   units?: UnitNames;
-  /** Free units still to come (a trial), shown with the balance. */
-  trialUnits?: number;
   /** Who the units belong to, in words; `labels.owner` by default. */
   owner?: string;
-  /** Opens the customer portal; shown when the workspace bought something. */
+  /** Opens the customer portal; shown when the workspace bought something and the person may manage billing. */
   onManage?: () => void;
+  /** Whether the person may manage billing; without it, a line asks them to ask an admin. `true` by default. */
+  canManage?: boolean;
   managing?: boolean;
   /** A plan name for each entitlement name (`planNamesOf(catalog)`); the entitlement's own name otherwise. */
   planNames?: Record<string, string>;
@@ -154,9 +154,9 @@ export function PlanCard({
   account,
   balance,
   units = DEFAULT_UNITS,
-  trialUnits = 0,
   owner,
   onManage,
+  canManage = true,
   managing = false,
   planNames = {},
   locale,
@@ -175,8 +175,7 @@ export function PlanCard({
       </section>
     );
   }
-  const left = num(account.balances?.[balance]);
-  const total = left + trialUnits;
+  const total = num(account.balances?.[balance]);
   const plan = account.entitlements.find((e) => entitlementStatus(e).tone !== "off") ?? account.entitlements[0];
   const standing = plan ? entitlementStatus(plan, words.status) : null;
   const until = plan ? untilDate(plan.until, locale) : null;
@@ -192,12 +191,13 @@ export function PlanCard({
         </span>
       </p>
       <p className="cb-plan-sub">
-        {trialUnits > 0 ? words.trialNote(unitsLabel(trialUnits, units, locale), whose) : words.ownerNote(whose)}
+        {words.ownerNote(whose)}
       </p>
       {standing?.tone === "warn" && (
         <BillingNotice
           error={{ message: words.paymentFailed }}
           action={
+            canManage &&
             onManage && (
               <button type="button" className="cb-link" onClick={onManage}>
                 {words.updatePayment}
@@ -213,7 +213,12 @@ export function PlanCard({
       )}
       {plan && standing?.tone === "off" && <p className="cb-plan-meta">{words.planEnded}</p>}
       {children}
-      {account.hasCustomer && onManage && (
+      {account.hasCustomer && !canManage && (
+        <p className="cb-plan-meta" data-testid="cb-ask-admin">
+          {words.askAdmin}
+        </p>
+      )}
+      {account.hasCustomer && canManage && onManage && (
         <button type="button" className="cb-btn cb-btn--secondary cb-plan-manage" onClick={onManage} aria-busy={managing || undefined}>
           {managing ? <span className="cb-spinner" aria-hidden="true" /> : <BillingIcon name="external" />}
           <span>{managing ? words.openingPortal : words.manage}</span>

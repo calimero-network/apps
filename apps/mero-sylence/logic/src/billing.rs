@@ -1,36 +1,37 @@
 //! Cloud AI calls and premium features, sold through the workspace's Billing member
 //! (`uses.billing` in Cargo.toml: Calimero's Billing, created with each workspace).
 //!
-//! Sylence is the member's admin: only Sylence holds, spends and releases its units and
-//! grants the trial, always as itself. The developer sells through their own Stripe; the
-//! member keeps the workspace's balances and entitlements, and Sylence asks it before
-//! premium work:
+//! Sylence is the member's admin: only Sylence holds, spends and releases its units,
+//! always as itself. The developer sells through their own Stripe; the member keeps the
+//! workspace's balances and entitlements, and Sylence asks it before premium work. Local
+//! models are free; there is no free Cloud AI.
 //!
-//! - **Cloud AI** costs one call per meeting, from the `calls` balance
-//!   ([`CALLS`]). Before the first Cloud AI request for a meeting the call is held under
-//!   the meeting's key ([`meeting_key`]); every later request for that meeting (each
-//!   person, the summary, each transcribed piece, a review) names the same key, so the
-//!   meeting costs one call. The first answer saved spends it (or charges it anew if it was
-//!   given back meanwhile); a fatal failure before any answer gives it back; a hold nobody
-//!   settles is given back by the member after [`HOLD_SECS`]. A meeting already charged is
-//!   analysed again for free (`already`).
+//! - **Cloud AI** costs one call from the `calls` balance ([`CALLS`]) per piece of work,
+//!   each held under its own key before anything is sent:
+//!   - a meeting's analysis and transcription ([`meeting_key`]): the meeting's content
+//!     version is in the key, so running Cloud AI again on the same transcript is free, and
+//!     once the transcript changed it costs again;
+//!   - a review of one meeting for a collection ([`review_key`]): the brief's hash is in the
+//!     key, so reviewing again with the same brief is free, and after a brief edit it costs;
+//!   - a comparison of a collection's candidates ([`rank_key`]): one call per run.
+//!
+//!   Every request of one piece of work (each person, the summary, each transcribed piece)
+//!   names the same key. The first answer saved spends the call (or charges it anew if it
+//!   was given back meanwhile); a fatal failure before any answer gives it back; a hold
+//!   nobody settles is given back by the member after [`HOLD_SECS`]. A key already charged
+//!   runs free (`already`).
 //! - **Any other premium feature** calls [`require_entitlement`] (a plan) or
 //!   [`hold_units`] (a metered balance) in one line.
 //! - **Billing off:** until the developer has connected Stripe and offers a product
 //!   (`configured: false`), the member lets every hold and requirement through. A
 //!   workspace with no Billing member (one created before this release, until it is
 //!   updated) is the same: nothing is charged.
-//! - **Trial:** a workspace gets [`TRIAL_CALLS`] free calls once billing is set up. The
-//!   member is created with the workspace but learns the developer's catalog only later
-//!   (its timer), so at create time billing is never set up yet: the trial is granted the
-//!   first time the workspace runs out while billing is set up (`hold` refused
-//!   `NoCredits`), once per workspace (`grant` keeps one grant per reason).
 //!
 //! The page cannot call the member itself: a session opened on Sylence's frontend reaches
 //! Sylence's own instances only, and the member is another package's instance. So the
 //! page's billing calls (`billingStatus`, `billingCatalog`, `billingCheckout`,
 //! `billingConfirm`, `billingPortal`, `billingRefresh`) are thin pass-throughs on
-//! Sylence, which checks who may buy and forwards them unchanged.
+//! Sylence, which checks who may buy or manage billing and forwards them unchanged.
 
 use calimero_sdk::prelude::*;
 
@@ -40,20 +41,14 @@ use crate::Error;
 /// The balance Cloud AI calls are kept on.
 pub const CALLS: &str = "calls";
 
-/// The free Cloud AI calls a workspace gets once its developer has set billing up.
-pub const TRIAL_CALLS: u32 = 2;
-
-/// The reason the trial is granted under: the member grants one reason once.
-pub const TRIAL_REASON: &str = "trial";
-
 const MINUTE_MS: u64 = 60 * 1_000;
 const DAY_MS: u64 = 24 * 60 * MINUTE_MS;
 
-/// How long the member keeps a meeting's call held before it gives an unsettled hold back
+/// How long the member keeps a call held before it gives an unsettled hold back
 /// (`hold`'s `ttlSecs`): long enough for a meeting's Cloud AI work to answer.
 pub const HOLD_SECS: u32 = 15 * 60;
 
-/// How long Sylence trusts its own note that a meeting's call is held, without asking
+/// How long Sylence trusts its own note that a call is held, without asking
 /// the member: two thirds of [`HOLD_SECS`], well before the member gives it back.
 pub const HELD_FOR_MS: u64 = HOLD_SECS as u64 * 1_000 * 2 / 3;
 
@@ -61,13 +56,32 @@ pub const HELD_FOR_MS: u64 = HOLD_SECS as u64 * 1_000 * 2 / 3;
 /// of the same key within it is free.
 pub const MEMBER_CHARGED_MS: u64 = 90 * DAY_MS;
 
-/// How long Sylence trusts its own note that a meeting's call was charged: a day under
+/// How long Sylence trusts its own note that a call was charged: a day under
 /// [`MEMBER_CHARGED_MS`], after which a hold of the same key charges again.
 pub const CHARGED_FOR_MS: u64 = MEMBER_CHARGED_MS - DAY_MS;
 
-/// The hold key of a meeting's Cloud AI work.
-pub fn meeting_key(meeting_id: &str) -> String {
-    format!("meeting:{meeting_id}")
+/// The hold key of a meeting's Cloud AI work (analysis and transcription) on version
+/// `content` of its transcript: a changed transcript is new work.
+pub fn meeting_key(meeting_id: &str, content: u32) -> String {
+    format!("meeting:{meeting_id}:{content}")
+}
+
+/// The hold key of a review of meeting `meeting_id` for collection `folder_id` against a
+/// brief that hashes to `brief` ([`stable_hash`]): an edited brief is a new review.
+pub fn review_key(meeting_id: &str, folder_id: &str, brief: u64) -> String {
+    format!("review:{meeting_id}:{folder_id}:{brief:016x}")
+}
+
+/// The hold key of one comparison run (`run`, unique per run): every run costs a call.
+pub fn rank_key(run: &str) -> String {
+    format!("rank:{run}")
+}
+
+/// A hash of `bytes` that stays the same across builds and nodes (64-bit FNV-1a).
+pub fn stable_hash(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, b| {
+        (h ^ u64::from(*b)).wrapping_mul(0x0000_0100_0000_01b3)
+    })
 }
 
 /// The workspace's Billing member, or none for a workspace created before Sylence used it.
@@ -113,7 +127,7 @@ pub async fn try_hold(balance: &str, key: &str, units: u32) -> Result<Held, bill
 
 /// Holds `units` of `balance` for the work `key` names, before a premium feature runs:
 /// one line for any metered feature. Refused as [`Error::Billing`] (`NoCredits`).
-/// Cloud AI uses [`try_hold`] to grant the trial first; nothing else is metered yet.
+/// Cloud AI uses [`try_hold`] to tell its own refusal; nothing else is metered yet.
 // Unused until a premium feature locks on it; the unit tests below exercise it.
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) async fn hold_units(balance: &str, key: &str, units: u32) -> app::Result<Held> {
@@ -153,18 +167,6 @@ pub async fn release(key: &str) {
     if let Some(member) = member() {
         let _ = member.release(key).await;
     }
-}
-
-/// Grants the trial's [`TRIAL_CALLS`] calls, once per workspace; whether this call added them.
-pub async fn grant_trial() -> app::Result<bool> {
-    let Some(member) = member() else {
-        return Ok(false);
-    };
-    member
-        .grant(CALLS, TRIAL_CALLS, TRIAL_REASON)
-        .await
-        .map(|g| g.granted)
-        .map_err(refusal)
 }
 
 /// A refusal of the member as Sylence's [`Error::Billing`]: its code, and a sentence that
@@ -252,26 +254,40 @@ mod tests {
     }
 
     #[test]
-    fn a_meeting_key_is_one_printable_word_under_the_members_limit() {
-        let key = meeting_key(&"a".repeat(64));
-        assert!(key.len() <= 128);
-        assert!(key.bytes().all(|b| b.is_ascii_graphic()));
-        assert_eq!(meeting_key("ab12"), "meeting:ab12");
+    fn every_key_is_one_printable_word_under_the_members_limit() {
+        // Sylence's ids are 16 hex characters (`random_id`); twice that still fits.
+        let id = "a".repeat(32);
+        for key in [
+            meeting_key(&id, u32::MAX),
+            review_key(&id, &id, u64::MAX),
+            rank_key(&id),
+        ] {
+            assert!(key.len() <= 128, "{key}");
+            assert!(key.bytes().all(|b| b.is_ascii_graphic()), "{key}");
+        }
+        assert_eq!(meeting_key("ab12", 3), "meeting:ab12:3");
+        assert_eq!(review_key("m1", "f1", 255), "review:m1:f1:00000000000000ff");
+        assert_eq!(rank_key("r1"), "rank:r1");
+    }
+
+    #[test]
+    fn the_stable_hash_is_fnv_1a() {
+        assert_eq!(stable_hash(b""), 0xcbf2_9ce4_8422_2325);
+        assert_eq!(stable_hash(b"a"), 0xaf63_dc4c_8601_ec8c);
+        assert_ne!(stable_hash(b"brief one"), stable_hash(b"brief two"));
     }
 
     #[test]
     fn without_a_member_the_one_line_locks_let_everything_through() {
         assert_eq!(
-            app::block_on(hold_units(CALLS, &meeting_key("m1"), 1)).unwrap(),
+            app::block_on(hold_units(CALLS, &meeting_key("m1", 0), 1)).unwrap(),
             Held::Free
         );
         app::block_on(require_entitlement("team")).unwrap();
     }
 
     #[test]
-    fn the_trial_is_small_and_named() {
-        assert_eq!(TRIAL_CALLS, 2);
-        assert_eq!(TRIAL_REASON, "trial");
+    fn holds_and_notes_last_as_billing_allows() {
         // Billing takes a hold of a minute to a day.
         const { assert!(HOLD_SECS >= 60 && HOLD_SECS <= 24 * 60 * 60) };
         const { assert!(HELD_FOR_MS < HOLD_SECS as u64 * 1_000) };

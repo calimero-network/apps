@@ -76,10 +76,10 @@ export interface BillingStatus {
   /** Whether the workspace has a Billing member. */
   linked: boolean;
   account: Account | null;
-  /** Free units the workspace still gets when it first runs out (an app's trial); 0 when none. */
-  trialUnits: number;
-  /** Whether the person may buy and manage billing (the workspace's owner and members). */
+  /** Whether the person may buy (the workspace's owner and members). */
   canBuy: boolean;
+  /** Whether the person may manage billing in the customer portal (the workspace's owner and admins). */
+  canManage: boolean;
   /** Whether the person owns the workspace. */
   owner: boolean;
 }

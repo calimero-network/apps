@@ -10,7 +10,7 @@ export type CallsState =
   /** Billing off, not set up, or unreadable: nothing to show, nothing locked. */
   | { kind: "off" }
   | { kind: "loading" }
-  /** The meeting used its call already: running Cloud AI again is free. */
+  /** The meeting's transcript used its call already: re-running on the same content is free. */
   | { kind: "covered" }
   | { kind: "has"; left: number }
   /** No call left and the meeting has none: Cloud AI is locked. */
@@ -68,7 +68,7 @@ export function CloudAiCalls({ state, pickLocal = "pick Local model" }: { state:
   }
   const text =
     state.kind === "covered"
-      ? "This meeting already used its call: running Cloud AI again is free."
+      ? "This meeting already used its call: re-running on the same content is free."
       : `Uses 1 of this workspace's ${unitsLabel(state.left, CALL_UNITS, "en-US")}.`;
   return (
     <p className="cloud-calls dim small" data-testid="cloud-ai-calls">

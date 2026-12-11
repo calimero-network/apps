@@ -693,7 +693,7 @@ export function UploadRecording({
       const { audio, durationMs } = await decode(file);
       if (durationMs > MAX_DURATION_MS) throw new Error("Recordings up to 3 hours can be uploaded.");
       if (durationMs < 1_000) throw new Error("This recording is shorter than a second.");
-      // One call per recording, whatever its length; a later Cloud AI run on it is covered.
+      // One call per recording, whatever its length; a later Cloud AI run on the same transcript is covered.
       if (billing && !(await canAffordRun(billing))) {
         throw new Error(`${OUT_OF_CREDITS}: this workspace has none left. Buy more on the Billing page, or transcribe on this laptop for free.`);
       }
