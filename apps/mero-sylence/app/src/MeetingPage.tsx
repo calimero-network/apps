@@ -641,6 +641,7 @@ export function MeetingBody({
                   canSave={recorder}
                   busy={analyzing}
                   writing={analyzing && analyze.engine === "cloud"}
+                  auto
                 />
               ) : undefined
             }

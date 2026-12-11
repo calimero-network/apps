@@ -28,7 +28,8 @@ export function shouldAutoSummarize(m: {
   return !m.live && !m.summary.trim() && m.canEdit && m.complete && m.lines >= AUTO_SUMMARY_MIN_LINES && m.engine === "cloud" && !m.busy && !m.tried;
 }
 
-function wasTried(meetingId: string): boolean {
+/** Whether this browser wrote (or asked for) this meeting's summary by itself before: it does so once. */
+export function wasTried(meetingId: string): boolean {
   try {
     return localStorage.getItem(triedKey(meetingId)) === "1";
   } catch {
@@ -36,7 +37,7 @@ function wasTried(meetingId: string): boolean {
   }
 }
 
-function markTried(meetingId: string): void {
+export function markTried(meetingId: string): void {
   try {
     localStorage.setItem(triedKey(meetingId), "1");
   } catch {
