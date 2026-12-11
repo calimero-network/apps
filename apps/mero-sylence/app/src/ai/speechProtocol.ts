@@ -16,6 +16,10 @@ export type ToSpeech =
       tier: TierId;
     }
   | {
+      /** Start downloading the voice models before the audio is decoded; a later `voices` uses them. Answers only progress. */
+      type: "prepare";
+    }
+  | {
       /** Only tell the voices apart (no transcript): the lines are there already. Answers `done` with no chunks. */
       type: "voices";
       /** 16 kHz mono. */

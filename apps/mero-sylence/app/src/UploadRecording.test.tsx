@@ -56,7 +56,7 @@ function fakeWorker(done: Extract<FromSpeech, { type: "done" }>, held = false): 
         factory.runs.push(msg);
         const send = (data: FromSpeech) => w.onmessage?.({ data } as MessageEvent<FromSpeech>);
         factory.send = send;
-        if (held) return;
+        if (held || msg.type === "prepare") return;
         setTimeout(() => {
           send({ type: "progress", stage: "load", fraction: 0.5, bytes: { loaded: 5, total: 10 } });
           send({ type: "model", modelId: "whisper-base", name: "Whisper base" });
@@ -678,8 +678,7 @@ describe("UploadRecording with Cloud AI", () => {
     expect(starts.at(-1)!).toBeLessThan(150_000);
     expect(order).not.toContain("appendSegments");
     // The voice models ran on the samples alone (no speech model), and their labels name the lines.
-    expect(worker.runs).toHaveLength(1);
-    expect(worker.runs[0]!.type).toBe("voices");
+    expect(worker.runs.map((r) => r.type)).toEqual(["prepare", "voices"]);
     await waitFor(() => expect(sent.some((x) => x.method === "nameSegments")).toBe(true));
     const names = sent.filter((x) => x.method === "nameSegments").flatMap((x) => x.args.names as { seq: number; name: string }[]);
     expect(names).toHaveLength(piecesSent.length);
@@ -729,6 +728,8 @@ describe("UploadRecording with Cloud AI", () => {
     expect(await screen.findByText(/This workspace's Cloud AI doesn't let Sylence ask it/)).toBeTruthy();
     expect(onDone).not.toHaveBeenCalled();
     expect(order).toContain("endMeeting");
+    // The voice models started with the upload; the failed run leaves no voices job loading on the meeting.
+    expect(renderHook(() => useVoicesJob("m1")).result.current).toBeNull();
     // Every piece failed, yet the recording is kept for playback.
     expect(upload).toHaveBeenCalledTimes(1);
     expect(sent.find((x) => x.method === "attachAudio")!.args).toMatchObject({ meetingId: "m1", mime: "audio/mpeg", durationMs: 150_000 });
