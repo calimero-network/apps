@@ -17,15 +17,22 @@ import {
   shareUrl,
   type ShareInclude,
   type SourceLine,
+  WORKSPACE_UPDATING,
 } from "./lib/share";
-import { coreShareLinks, type CoreShareLinks } from "./lib/shareLinks";
+import {
+  applyShareConsent,
+  coreShareLinks,
+  openConsentWindow,
+  type ConsentPopup,
+  type CoreShareLinks,
+  type ShareConsentIntent,
+} from "./lib/shareLinks";
 import { formatWhen, toMillis } from "./lib/transcript";
 import { useSpaceNames } from "./names";
 import { BASE } from "./route";
 import { useMaybeSignedIn } from "./sessionContext";
 import { useApprovesOnPage } from "./useShareConsent";
 import { ExcerptCard } from "./SharedExcerpt";
-import { WorkspaceUpdate } from "./WorkspaceUpdate";
 import type { MeroSylenceClient } from "./sylenceApi";
 import { Icon } from "./ui";
 import "./polish.css";
@@ -49,8 +56,9 @@ type Busy = "share" | "on" | "off" | `stop:${string}` | null;
  *
  * With public sharing off, the workspace's owner turns it on here: a passkey
  * step, or, on a session opened on Sylence's own frontend (Cloud), an
- * approval on the node's consent page, finished when the person comes back
- * (`useShareConsentReturn`). Anyone else is told the owner has to.
+ * approval on the node's consent page: in a small window while this dialog
+ * waits with the node's code, or, with the pop-up blocked, by leaving and
+ * coming back (`useShareConsentReturn`). Anyone else is told the owner has to.
  *
  * Esc, ✕, Close or a click outside close; focus stays inside and goes back
  * where it was.
@@ -107,6 +115,9 @@ export function ShareDialog({
   const onPage = useApprovesOnPage();
   /** Sent to the node's consent page: this page is unloading. */
   const [leaving, setLeaving] = useState(false);
+  /** Waiting for the approval window: the node's code, once it answers. */
+  const [approving, setApproving] = useState<{ code: string | null } | null>(null);
+  const approval = useRef<{ win: Window; url: string | null; stop: AbortController } | null>(null);
   const [cooling, setCooling] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
   const linkInput = useRef<HTMLInputElement | null>(null);
@@ -155,6 +166,7 @@ export function ShareDialog({
     setDays(SHARE_LIFETIMES[0].days);
     setMade(null);
     setLeaving(false);
+    setApproving(null);
     setCopied(null);
     setError(null);
     setStatus(null);
@@ -164,6 +176,12 @@ export function ShareDialog({
       setError(shareRefusal(e));
     });
   }, [open, reload]);
+
+  // Closing the dialog stops waiting for the approval window (and closes it).
+  useEffect(() => {
+    if (!open) return;
+    return () => approval.current?.stop.abort();
+  }, [open]);
 
   useEffect(() => {
     if (!copied) return;
@@ -183,7 +201,7 @@ export function ShareDialog({
     try {
       await fn();
     } catch (e) {
-      if (isOutdatedWorkspace(e)) setOutdated(true);
+      setOutdated(isOutdatedWorkspace(e));
       setError(shareRefusal(e));
     } finally {
       setBusy(null);
@@ -250,38 +268,99 @@ export function ShareDialog({
     }
   };
 
-  const turnOn = () =>
-    run("on", async () => {
-      if (!core) throw new Error("Sign in again to turn on public sharing.");
-      const link = await besideHandoff(() => core.create(appId));
-      if (link === "stayed") return;
-      // On the node's consent page now; the workspace records the link on return.
-      if (link === "consent") return setLeaving(true);
-      try {
-        await workspace.act((c) => c.setShareLink({ link: link.link, token: link.token, expiresAt: "0" }));
-      } catch (e) {
-        // Not recorded, not kept: take it back rather than leave one that answers nothing.
-        await core.revoke(appId, link.link).catch(() => undefined);
-        throw e;
-      }
-      await reload();
-    });
+  /**
+   * The node's approval window, opened by this click before any await (the
+   * browser blocks a pop-up opened later). None when approvals happen here
+   * with a passkey, or when the pop-up was blocked: the consent page then
+   * opens in this tab.
+   */
+  const approvalWindow = (): ConsentPopup | undefined => {
+    if (!onPage || !core) return undefined;
+    const win = openConsentWindow();
+    if (!win) return undefined;
+    const stop = new AbortController();
+    approval.current = { win, url: null, stop };
+    setApproving({ code: null });
+    return {
+      win,
+      signal: stop.signal,
+      onStarted: (code, url) => {
+        if (approval.current?.win === win) approval.current.url = url;
+        setApproving({ code });
+      },
+    };
+  };
+  const approvalDone = (popup: ConsentPopup | undefined) => {
+    if (!popup) return;
+    if (!popup.win.closed) popup.win.close();
+    if (approval.current?.win === popup.win) approval.current = null;
+    setApproving(null);
+  };
+  const reopenApproval = () => {
+    const a = approval.current;
+    if (!a || a.win.closed) return;
+    if (a.url) a.win.location.href = a.url;
+    a.win.focus();
+  };
+  const cancelApproval = () => approval.current?.stop.abort();
 
-  const turnOff = () =>
-    run("off", async () => {
-      if (core && status?.token && (await core.viaConsentPage())) {
-        // Revoked on the node's consent page (its own dialog says what stops); the workspace clears its link on return.
-        const key = await publicLinkKey(status.token);
-        const went = await besideHandoff(() => core.revokeOnConsentPage(appId, key));
-        if (went === "consent") setLeaving(true);
-        return;
+  /** Applies the decision made in the approval window; says why when nothing changed. */
+  const applyDecision = async (kind: ShareConsentIntent["kind"], decided: Parameters<typeof applyShareConsent>[1]) => {
+    const r = await applyShareConsent(kind, decided, workspace.act);
+    if (!r.done) setError(r.message);
+    await reload();
+  };
+
+  const turnOn = () => {
+    const popup = approvalWindow();
+    return run("on", async () => {
+      try {
+        if (!core) throw new Error("Sign in again to turn on public sharing.");
+        const link = popup ? await core.create(appId, popup) : await besideHandoff(() => core.create(appId));
+        if (link === "stayed") return;
+        // On the node's consent page now; the workspace records the link on return.
+        if (link === "consent") return setLeaving(true);
+        if ("decided" in link) return await applyDecision("createPublicLink", link.decided);
+        try {
+          await workspace.act((c) => c.setShareLink({ link: link.link, token: link.token, expiresAt: "0" }));
+        } catch (e) {
+          // Not recorded, not kept: take it back rather than leave one that answers nothing.
+          await core.revoke(appId, link.link).catch(() => undefined);
+          throw e;
+        }
+        await reload();
+      } finally {
+        approvalDone(popup);
       }
-      if (!window.confirm("Turn off public sharing? Every shared excerpt in this workspace stops opening.")) return;
-      const gone = await workspace.act((c) => c.clearShareLink());
-      setMade(null);
-      if (gone && core) await core.revoke(appId, gone).catch(() => undefined);
-      await reload();
     });
+  };
+
+  const turnOff = () => {
+    const popup = status?.token ? approvalWindow() : undefined;
+    return run("off", async () => {
+      try {
+        if (core && status?.token && (popup || (await core.viaConsentPage()))) {
+          // Revoked on the node's consent page (its own dialog says what stops): in the approval
+          // window, applied here, or by leaving, and the workspace clears its link on return.
+          const key = await publicLinkKey(status.token);
+          const went = popup ? await core.revokeOnConsentPage(appId, key, popup) : await besideHandoff(() => core.revokeOnConsentPage(appId, key));
+          if (went === "consent") setLeaving(true);
+          else if (went !== "stayed") {
+            setMade(null);
+            await applyDecision("revokePublicLink", went.decided);
+          }
+          return;
+        }
+        if (!window.confirm("Turn off public sharing? Every shared excerpt in this workspace stops opening.")) return;
+        const gone = await workspace.act((c) => c.clearShareLink());
+        setMade(null);
+        if (gone && core) await core.revoke(appId, gone).catch(() => undefined);
+        await reload();
+      } finally {
+        approvalDone(popup);
+      }
+    });
+  };
 
   const stop = (id: string) =>
     run(`stop:${id}`, async () => {
@@ -388,11 +467,17 @@ export function ShareDialog({
                       <p className="share-off-text">
                         A one-time step for this workspace that makes its public link. After that anyone in the workspace can
                         share lines, each share with its own address, and you can turn it off here at any time.{" "}
-                        {onPage ? "You approve it on your Calimero node's page, then come back here." : "You confirm it with your passkey."}
+                        {onPage ? "You approve it on your Calimero node's page." : "You confirm it with your passkey."}
                       </p>
                       <button type="button" className="btn primary" onClick={() => void turnOn()} disabled={blocked} data-autofocus="">
                         <Icon name="key" size={14} />{" "}
-                        {leaving ? "Opening the approval page…" : busy === "on" ? "Turning on…" : "Turn on public sharing"}
+                        {leaving
+                          ? "Opening the approval page…"
+                          : approving && busy === "on"
+                            ? "Waiting for approval…"
+                            : busy === "on"
+                              ? "Turning on…"
+                              : "Turn on public sharing"}
                       </button>
                     </>
                   ) : (
@@ -403,6 +488,25 @@ export function ShareDialog({
                   )}
                 </div>
               ) : null}
+
+              {approving && (
+                <div className="share-approving" role="status" data-testid="share-approving">
+                  <p className="share-off-text">
+                    Approve in the window that opened · code{" "}
+                    <span className="share-approving-code" data-testid="consent-code">
+                      {approving.code ?? "…"}
+                    </span>
+                  </p>
+                  <div className="row">
+                    <button type="button" className="btn small ghost" onClick={reopenApproval}>
+                      Open again
+                    </button>
+                    <button type="button" className="btn small ghost" onClick={cancelApproval}>
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {enabled && !made && (
                 <>
@@ -437,12 +541,17 @@ export function ShareDialog({
                   A share holds at most {MAX_LINES} lines; {n.toLocaleString()} are selected. Select fewer lines.
                 </p>
               ) : null}
-              {error && (
-                <p className="share-status too-long" role="alert" data-testid="share-error">
-                  {error}
+              {outdated ? (
+                <p className="share-status too-long" role="alert" data-testid="share-outdated">
+                  {WORKSPACE_UPDATING}
                 </p>
+              ) : (
+                error && (
+                  <p className="share-status too-long" role="alert" data-testid="share-error">
+                    {error}
+                  </p>
+                )
               )}
-              {outdated && <WorkspaceUpdate appId={appId} compact />}
 
               {made && (
                 <div className="share-link">
@@ -504,7 +613,13 @@ export function ShareDialog({
             )}
             {isOwner && enabled && (
               <button type="button" className="btn ghost danger-text" onClick={() => void turnOff()} disabled={blocked}>
-                {leaving ? "Opening the approval page…" : busy === "off" ? "Turning off…" : "Turn off public sharing"}
+                {leaving
+                  ? "Opening the approval page…"
+                  : approving && busy === "off"
+                    ? "Waiting for approval…"
+                    : busy === "off"
+                      ? "Turning off…"
+                      : "Turn off public sharing"}
               </button>
             )}
             <span className="spacer" />

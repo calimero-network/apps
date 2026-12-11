@@ -16,13 +16,17 @@
  *   itself, with a passkey step;
  * - a session opened on Sylence's own frontend (Cloud) is refused that route
  *   (`403`, "an app's frontend"), so it asks the node's consent page
- *   (`createPublicLink`, `revokePublicLink`, core#5848). The page is a
- *   full-page redirect: what was asked is kept in `sessionStorage`, and on
- *   return {@link finishShareConsent} reads the node's decision. The new
+ *   (`createPublicLink`, `revokePublicLink`, core#5848). It opens in a small
+ *   window the click opened ({@link ConsentPopup}), and this page waits for
+ *   the node's decision there, as mero-react's create-workspace flow does.
+ *   With no window (a blocked pop-up), the page is a full-page redirect: what
+ *   was asked is kept in `sessionStorage`, and on return
+ *   {@link finishShareConsent} reads the node's decision. Either way the new
  *   link's token comes from the node's sealed `/consent/{id}/result`, never
- *   from the return URL.
+ *   from a URL.
  */
 import {
+  confirmationCode,
   passkeyConfirm,
   type CalimeroClient,
   type ConsentStarted,
@@ -30,6 +34,7 @@ import {
 } from "@calimero-network/mero-js";
 import { isFrontendBound, refusedOnFrontend, type MaybeMe } from "@calimero-apps/connect";
 import { confirmConsentHandoff } from "@calimero-apps/passkey";
+import { CONSENT_RETURN_MESSAGE } from "@calimero-network/mero-react";
 
 import { PRODUCT } from "../session";
 import type { MeroSylenceClient } from "../sylenceApi";
@@ -48,15 +53,65 @@ export interface MadeLink {
  */
 export type OnConsentPage = "consent" | "stayed";
 
+/** The node's decision on a share-link request (`/consent/{id}/result`). */
+export interface ShareConsentDecision {
+  kind?: string;
+  status?: string;
+  outcome?: Record<string, unknown>;
+}
+
+/** Decided in the approval window: apply it with {@link applyShareConsent}. */
+export interface DecidedInPopup {
+  decided: ShareConsentDecision;
+}
+
+/**
+ * A small window the click opened (blank, before any await, so the browser
+ * lets it open): the node's consent page loads in it while this page stays.
+ */
+export interface ConsentPopup {
+  win: Window;
+  /** The node answered: the code its page shows, and the page's address (to open it again). */
+  onStarted?: (code: string, url: string) => void;
+  /** Cancel: stop waiting; nothing changes here. */
+  signal?: AbortSignal;
+}
+
+/** The approval window's size, as mero-react's consent flow opens it. */
+export const CONSENT_POPUP_FEATURES = "popup,width=480,height=720";
+/** At or below this width the window would be a new tab: leave for the page instead. */
+const NARROW_PX = 640;
+
+/**
+ * Opens the blank approval window. Call it in the click handler before any
+ * await; `null` when the browser blocked it or the screen is too narrow (the
+ * consent page then opens in this tab).
+ */
+export function openConsentWindow(): Window | null {
+  try {
+    if (window.innerWidth <= NARROW_PX) return null;
+    return window.open("", "mero-consent", CONSENT_POPUP_FEATURES);
+  } catch {
+    return null;
+  }
+}
+
 export interface CoreShareLinks {
   /** Whether making and revoking go through the node's consent page (a session bound to Sylence's frontend). */
   viaConsentPage(): Promise<boolean>;
-  /** Makes the share link: its key and token, or where the person went to approve it. */
-  create(app: string): Promise<MadeLink | OnConsentPage>;
+  /**
+   * Makes the share link: its key and token, the decision from the approval
+   * window (`popup`), or where the person went to approve it.
+   */
+  create(app: string, popup?: ConsentPopup): Promise<MadeLink | OnConsentPage | DecidedInPopup>;
   /** Revokes a link at core here (a passkey step); one already gone is fine. Never leaves the page. */
   revoke(app: string, link: string): Promise<void>;
-  /** Asks the consent page to revoke `link`; on return the workspace stops sharing ({@link finishShareConsent}). */
-  revokeOnConsentPage(app: string, link: string): Promise<OnConsentPage>;
+  /**
+   * Asks the consent page to revoke `link`: in the approval window (`popup`),
+   * answering its decision, else by leaving, and on return the workspace stops
+   * sharing ({@link finishShareConsent}).
+   */
+  revokeOnConsentPage(app: string, link: string, popup?: ConsentPopup): Promise<OnConsentPage | DecidedInPopup>;
 }
 
 /**
@@ -195,7 +250,10 @@ export function resumeShareConsentRoute(
 const handoff: ConsentConfirm = (started, action) => confirmConsentHandoff({ code: started.code ?? "", appName: PRODUCT, action });
 
 /** A client that makes public links, may say it is bound, and opens the consent page. */
-export type ShareLinkClient = Pick<CalimeroClient, "apps" | "openConsentPage"> & MaybeMe;
+export type ShareLinkClient = Pick<CalimeroClient, "apps" | "openConsentPage" | "waitForConsent" | "consent"> & MaybeMe;
+
+const CLOSED_POLL_MS = 400;
+const WAIT_POLL_MS = 1500;
 
 /** Core's public links through the signed-in client. */
 export function coreShareLinks(
@@ -210,7 +268,78 @@ export function coreShareLinks(
 
   const bound = () => isFrontendBound(client).catch(() => false);
 
-  async function onConsentPage(intent: ShareConsentIntent, request: ShareConsentRequest, action: string): Promise<OnConsentPage> {
+  /** The consent page in the approval window: waits for the node's decision while this page stays put. */
+  async function inPopup(popup: ConsentPopup, request: ShareConsentRequest): Promise<"stayed" | DecidedInPopup> {
+    const { win, signal } = popup;
+    let cause: "closed" | "returned" | "cancelled" | null = null;
+    const ctrl = new AbortController();
+    const end = (why: NonNullable<typeof cause>) => {
+      cause ??= why;
+      ctrl.abort();
+    };
+    let cancelled = () => {};
+    const onCancel = new Promise<"stayed">((resolve) => (cancelled = () => resolve("stayed")));
+    const onAbort = () => {
+      end("cancelled");
+      cancelled();
+    };
+    if (signal?.aborted) onAbort();
+    signal?.addEventListener("abort", onAbort);
+    const timer = setInterval(() => win.closed && end("closed"), CLOSED_POLL_MS);
+    const onMessage = (e: MessageEvent) => {
+      const data = e.data as { type?: unknown } | null;
+      if (e.origin === window.location.origin && e.source === win && data?.type === CONSENT_RETURN_MESSAGE) end("returned");
+    };
+    window.addEventListener("message", onMessage);
+    const decide = async (): Promise<DecidedInPopup | "stayed"> => {
+      const started = await client.openConsentPage(request as never, {
+        navigate: (url) => {
+          if (!win.closed) win.location.href = url;
+        },
+        confirm: async (s) => {
+          popup.onStarted?.(s.code ?? (await confirmationCode(s.requestId)), s.url);
+          return !signal?.aborted;
+        },
+      });
+      if (signal?.aborted) return "stayed";
+      let result = (await client.waitForConsent(started.requestId, {
+        intervalMs: WAIT_POLL_MS,
+        signal: ctrl.signal,
+        ...(typeof started.expiresAt === "number" ? { expiresAt: started.expiresAt } : {}),
+      })) as ShareConsentDecision;
+      if (signal?.aborted) return "stayed";
+      // Closed or back: the decision may have landed after the last poll.
+      if (result.status === "pending" && cause) {
+        result = (await client.consent.pageResult({ request: started.requestId })) as ShareConsentDecision;
+      }
+      return { decided: result };
+    };
+    try {
+      return await Promise.race([decide(), onCancel]);
+    } finally {
+      clearInterval(timer);
+      window.removeEventListener("message", onMessage);
+      signal?.removeEventListener("abort", onAbort);
+      if (!win.closed) win.close();
+    }
+  }
+
+  async function onConsentPage(
+    intent: ShareConsentIntent,
+    request: ShareConsentRequest,
+    action: string,
+    popup?: ConsentPopup,
+  ): Promise<OnConsentPage | DecidedInPopup> {
+    if (popup && !popup.win.closed) {
+      try {
+        return await inPopup(popup, request);
+      } catch (e) {
+        if (unknownConsentKind(e, request.kind)) throw new ConsentKindMissing(request.kind);
+        throw e;
+      } finally {
+        after();
+      }
+    }
     const storage = o.storage ?? session();
     const route = currentRoute();
     keep(route ? { ...intent, route } : intent, storage);
@@ -233,23 +362,25 @@ export function coreShareLinks(
     return "consent";
   }
 
-  const createOnPage = (app: string) =>
+  const createOnPage = (app: string, popup?: ConsentPopup) =>
     onConsentPage(
       { kind: "createPublicLink", app },
       { kind: "createPublicLink", subject: { app, label: SHARE_LINK_LABEL, ratePerMinute: SHARE_LINK_RATE }, returnTo: returnTo() },
       "Turn on public sharing for this workspace",
+      popup,
     );
-  const revokeOnPage = (app: string, link: string) =>
+  const revokeOnPage = (app: string, link: string, popup?: ConsentPopup) =>
     onConsentPage(
       { kind: "revokePublicLink", app, link },
       { kind: "revokePublicLink", subject: { app, link }, returnTo: returnTo() },
       "Turn off public sharing for this workspace",
+      popup,
     );
 
   return {
     viaConsentPage: bound,
-    async create(app) {
-      if (await bound()) return createOnPage(app);
+    async create(app, popup) {
+      if (await bound()) return createOnPage(app, popup);
       let made: { link?: string; token?: string } | undefined;
       try {
         made = await client.apps.publicLinkCreate(
@@ -257,7 +388,7 @@ export function coreShareLinks(
           { confirm: passkeyConfirm(passkey()) },
         );
       } catch (e) {
-        if (refusedOnFrontend(e)) return createOnPage(app);
+        if (refusedOnFrontend(e)) return createOnPage(app, popup);
         throw e;
       } finally {
         after();
@@ -291,16 +422,48 @@ export interface ShareConsentReturn {
 /** The contract methods a return finishes with. */
 export type ShareLinkContract = Pick<MeroSylenceClient, "setShareLink" | "clearShareLink">;
 
+/**
+ * Applies the node's decision on a share-link request: an approved
+ * `createPublicLink` records the new link and its token in the workspace
+ * (`setShareLink`), as the passkey path does; an approved `revokePublicLink`
+ * clears the workspace's link (`clearShareLink`). Anything else (declined,
+ * still pending because the window was closed, expired) changes nothing.
+ */
+export async function applyShareConsent(
+  kind: ShareConsentIntent["kind"],
+  result: ShareConsentDecision,
+  act: <T>(fn: (c: ShareLinkContract) => Promise<T>) => Promise<T>,
+): Promise<ShareConsentReturn> {
+  const on = kind === "createPublicLink";
+  if (result.status !== "approved") {
+    return { kind, done: false, message: on ? "Not approved. Public sharing stays off." : "Not approved. Public sharing stays on." };
+  }
+  if (on) {
+    const link = typeof result.outcome?.link === "string" ? result.outcome.link : "";
+    const token = typeof result.outcome?.token === "string" ? result.outcome.token : "";
+    if (!link || !token) return { kind, done: false, message: "The node approved it but sent no link back. Nothing was shared; try again." };
+    try {
+      await act((c) => c.setShareLink({ link, token, expiresAt: "0" }));
+    } catch (e) {
+      return { kind, done: false, message: `The public link was made, but this workspace could not record it. ${shareRefusal(e)}` };
+    }
+    return { kind, done: true, message: "Public sharing is on. Select lines in a meeting and press Share to make a link." };
+  }
+  try {
+    await act((c) => c.clearShareLink());
+  } catch (e) {
+    return { kind, done: false, message: `The link was revoked, but this workspace could not record it. ${shareRefusal(e)}` };
+  }
+  return { kind, done: true, message: "Public sharing is off. Every shared excerpt in this workspace stopped opening." };
+}
+
 const finishing = new WeakMap<object, Map<string, Promise<ShareConsentReturn | null>>>();
 
 /**
  * On load, after the consent page: the node's decision on the share-link
  * request this tab sent for workspace `app`, read from the node
- * (`resumeConsent`), never from the URL. An approved `createPublicLink`
- * records the new link and its token in the workspace (`setShareLink`), as
- * the passkey path does; an approved `revokePublicLink` clears the
- * workspace's link (`clearShareLink`). A declined one changes nothing.
- * `null` when this tab waits for no such approval for `app`. Asked once per
+ * (`resumeConsent`), never from the URL, applied with
+ * {@link applyShareConsent}. `null` when this tab waits for no such approval for `app`. Asked once per
  * client and workspace.
  */
 export function finishShareConsent(
@@ -317,8 +480,7 @@ export function finishShareConsent(
     const intent = shareConsentIntent(storage);
     if (!intent || intent.app !== app) return null;
     const kind = intent.kind;
-    const on = kind === "createPublicLink";
-    let result: { kind?: string; status?: string; outcome?: Record<string, unknown> } | null;
+    let result: ShareConsentDecision | null;
     try {
       result = (await client.resumeConsent()) as typeof result;
     } catch {
@@ -328,26 +490,7 @@ export function finishShareConsent(
     forget(storage);
     if (!result) return null;
     if (result.kind !== kind) return null;
-    if (result.status !== "approved") {
-      return { kind, done: false, message: on ? "Not approved. Public sharing stays off." : "Not approved. Public sharing stays on." };
-    }
-    if (on) {
-      const link = typeof result.outcome?.link === "string" ? result.outcome.link : "";
-      const token = typeof result.outcome?.token === "string" ? result.outcome.token : "";
-      if (!link || !token) return { kind, done: false, message: "The node approved it but sent no link back. Nothing was shared; try again." };
-      try {
-        await act((c) => c.setShareLink({ link, token, expiresAt: "0" }));
-      } catch (e) {
-        return { kind, done: false, message: `The public link was made, but this workspace could not record it. ${shareRefusal(e)}` };
-      }
-      return { kind, done: true, message: "Public sharing is on. Select lines in a meeting and press Share to make a link." };
-    }
-    try {
-      await act((c) => c.clearShareLink());
-    } catch (e) {
-      return { kind, done: false, message: `The link was revoked, but this workspace could not record it. ${shareRefusal(e)}` };
-    }
-    return { kind, done: true, message: "Public sharing is off. Every shared excerpt in this workspace stopped opening." };
+    return applyShareConsent(kind, result, act);
   })();
   byApp.set(app, run);
   return run;

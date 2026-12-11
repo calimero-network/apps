@@ -663,6 +663,20 @@
   line-height: 1.5;
   color: var(--text-dim);
 }
+.share-approving {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--sunken);
+}
+.share-approving-code {
+  color: var(--text);
+  font: 600 13px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: 0.08em;
+  font-variant-numeric: tabular-nums;
+}
 .share-list h3 {
   margin: 0 0 6px;
   font-size: 12px;
@@ -971,26 +985,6 @@
   z-index: 4;
   box-shadow: var(--shadow-float);
   white-space: nowrap;
-}
-
-/* "Sylence X is available for this workspace" (People page, share dialog). */
-.ws-update {
-  display: grid;
-  gap: 8px;
-  justify-items: start;
-}
-.ws-update p {
-  margin: 0;
-}
-.ws-update.compact {
-  margin-top: 10px;
-  padding: 12px 14px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-lg, 12px);
-  background: var(--surface-2, var(--surface));
-}
-.ws-update-sub {
-  font-size: 13px;
 }
 
 /* Under the select bar: what has to happen once before lines can be shared. */

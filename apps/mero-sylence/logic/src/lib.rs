@@ -500,9 +500,10 @@ pub struct SearchHit {
 #[serde(rename_all = "camelCase")]
 pub struct SearchResult {
     pub hits: Vec<SearchHit>,
-    /// The search stopped at its limit: there may be more.
+    /// The search stopped at its limit: there may be more, from `next`.
     pub more: bool,
-    /// The search read all one run can before the oldest line: where to search on from.
+    /// Where to search on from: past the last hit when the search stopped at its limit,
+    /// or where it stopped when it read all one run can before the oldest line.
     pub next: Option<SearchFrom>,
     /// The lines it read.
     pub scanned: u32,
@@ -4370,7 +4371,8 @@ impl Sylence {
     /// Meetings whose title, and lines whose text, contain every word of
     /// `query` (any case), newest meeting first and lines in order; at most
     /// `limit` hits (1–100). A search reads as many lines as one run can: when it
-    /// stops short, `next` is where to search on from (`from`).
+    /// stops at its limit or short of the oldest line, `next` is where to search on
+    /// from (`from`).
     #[app::view]
     pub fn search(
         &self,
@@ -4442,7 +4444,13 @@ impl Sylence {
                 if seq.is_none() && matches(&row.title) {
                     found.hits.push(hit(None, None));
                     if found.hits.len() >= limit {
+                        // Go on with this meeting's lines, past its title.
                         found.more = true;
+                        found.next = Some(SearchFrom {
+                            started_at,
+                            meeting_id: id.clone(),
+                            seq: Some(0),
+                        });
                         return Ok(found);
                     }
                 }
@@ -4470,7 +4478,13 @@ impl Sylence {
                         if matches(&line.text) {
                             found.hits.push(hit(Some(seq), Some(&line)));
                             if found.hits.len() >= limit {
+                                // Go on right after this line.
                                 found.more = true;
+                                found.next = Some(SearchFrom {
+                                    started_at,
+                                    meeting_id: id.clone(),
+                                    seq: Some(seq.saturating_add(1)),
+                                });
                                 return Ok(found);
                             }
                         }

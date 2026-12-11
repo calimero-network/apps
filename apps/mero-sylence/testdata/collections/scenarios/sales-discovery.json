@@ -1,0 +1,678 @@
+{
+  "id": "sales-discovery",
+  "useCase": "sales",
+  "collection": "Team plan: December discovery calls",
+  "about": "Four discovery calls by the same rep for a meeting-notes tool. The prospect is graded on BANT to see whether collections can rank leads instead of candidates: one hot lead, two lukewarm, one tire-kicker.",
+  "brief": {
+    "role": "Qualified lead for the Team plan",
+    "needs": "Notewell Team plan: AI meeting notes with Jira, Confluence and Greenhouse integrations, 12 dollars a seat a month, sold to companies of 100 to 300 people. A good deal is 150+ seats, closes within one quarter, and is signed by someone who owns the budget. We want to know which of these leads deserves an account executive and a paid pilot this quarter.",
+    "lookFor": "A concrete, costed pain (hours lost, money lost, a specific incident). Budget that is already approved and a number. The person on the call signs, or names who signs and how. A real date tied to an event (contract end, quarter close). Clear success measures. Hedging, 'just collecting information', no owner and no date are red flags.",
+    "questions": [
+      "What prompted you to look at a meeting-notes tool now?",
+      "How does your team capture call notes today, and what does it cost in time?",
+      "Is budget set aside for this, and how much?",
+      "Who makes the final decision, and who else is involved?",
+      "What timeline are you working toward?",
+      "What would a successful pilot look like?",
+      "What else are you evaluating?"
+    ],
+    "criteria": [
+      {
+        "name": "Need",
+        "weight": 5
+      },
+      {
+        "name": "Budget",
+        "weight": 4
+      },
+      {
+        "name": "Authority",
+        "weight": 4
+      },
+      {
+        "name": "Timeline",
+        "weight": 3
+      }
+    ]
+  },
+  "expect": {
+    "order": [
+      "c1",
+      "c2",
+      "c3",
+      "c4"
+    ],
+    "best": "c1",
+    "notes": "Omar is the hot lead: approved 30k budget, signs himself, pilot on January 6th, contract end and quarter close as deadlines. Priya has the strongest pain of the lukewarm pair but no budget until Q2 and the COO signs. Tom only controls a 500 dollar card and has no deadline. Sam is collecting a list for his manager with no pain, owner, budget or date."
+  },
+  "calls": [
+    {
+      "id": "c1",
+      "title": "Discovery: Omar Haddad, Brightline Logistics",
+      "candidate": "Omar Haddad",
+      "tier": "strong",
+      "voices": {
+        "Alex": "af_heart",
+        "Omar Haddad": "am_fenrir"
+      },
+      "lines": [
+        {
+          "who": "Alex",
+          "text": "Thanks for making time, Omar. To start, what prompted you to book this call?"
+        },
+        {
+          "who": "Omar Haddad",
+          "text": "Our sales and ops teams run about 140 customer calls a week on Zoom, and the notes live in six different places. Last quarter we lost a renewal worth 48 thousand dollars because a promised SLA change never made it into the ticket. I want one place where every call is summarized and the action items land in Jira automatically."
+        },
+        {
+          "who": "Alex",
+          "text": "How are you handling notes today, and what does that cost you in time?"
+        },
+        {
+          "who": "Omar Haddad",
+          "text": "Mostly Google Docs and a free transcription plugin that half the team ignores. I sampled our account managers last month and they spend roughly 40 minutes a day writing recaps. Across 35 people that is over 20 hours a day of recap writing."
+        },
+        {
+          "who": "Alex",
+          "text": "Have you set aside budget for a tool like this?"
+        },
+        {
+          "who": "Omar Haddad",
+          "text": "Yes. I have 30 thousand dollars approved for this fiscal year under the ops tooling line. Your Team plan at 12 dollars a seat for 200 seats is 28,800 a year, so it fits, and I can sign anything under 35 thousand without going to the CFO."
+        },
+        {
+          "who": "Alex",
+          "text": "Who else needs to be involved before a decision?"
+        },
+        {
+          "who": "Omar Haddad",
+          "text": "I own the budget and I sign. Our IT lead, Lena, has to approve security, so she will want your SOC 2 report and the data retention settings. Legal reviews the DPA, which usually takes five business days."
+        },
+        {
+          "who": "Alex",
+          "text": "What timeline are you working toward?"
+        },
+        {
+          "who": "Omar Haddad",
+          "text": "I want a two-week pilot with the sales team starting January 6th, and the full rollout signed before our quarter closes on March 31st. Our transcription plugin contract ends in February and we will not renew it."
+        },
+        {
+          "who": "Alex",
+          "text": "What would make the pilot a success for you?"
+        },
+        {
+          "who": "Omar Haddad",
+          "text": "Three things. Recap time drops below 10 minutes a day, at least 90 percent of action items reach Jira without anyone copying them, and the reps are still using it after week one. I will measure all three from our Jira data."
+        },
+        {
+          "who": "Alex",
+          "text": "Are you evaluating any other tools right now?"
+        },
+        {
+          "who": "Omar Haddad",
+          "text": "We trialled one competitor in October. The transcripts were fine, but it had no Jira integration and the price jumped to 20 dollars a seat above 150 users. You are the front runner, honestly."
+        },
+        {
+          "who": "Alex",
+          "text": "What could stop this from moving forward?"
+        },
+        {
+          "who": "Omar Haddad",
+          "text": "Only security. If Lena finds that recordings leave the EU region, that is a blocker, because about a third of our customers are in Germany. If you can show EU data residency, I do not see another obstacle."
+        },
+        {
+          "who": "Alex",
+          "text": "Can I send the SOC 2 report and a pilot proposal to you and Lena today?"
+        },
+        {
+          "who": "Omar Haddad",
+          "text": "Please do. Scope the pilot for 25 seats, and add a security review with Lena next Tuesday at 2 pm. I will forward the DPA to legal as soon as it arrives."
+        },
+        {
+          "who": "Alex",
+          "text": "Is there anything else you need from me before Tuesday?"
+        },
+        {
+          "who": "Omar Haddad",
+          "text": "A reference customer in logistics or transport around our size, if you have one. It helps with my update to the CFO, even though I do not need his approval."
+        },
+        {
+          "who": "Alex",
+          "text": "I will set that up. Anything else on your side?"
+        },
+        {
+          "who": "Omar Haddad",
+          "text": "No, this was exactly what I needed. Talk to you Tuesday."
+        }
+      ],
+      "key": {
+        "attitude": 92,
+        "answers": [
+          {
+            "question": "Trigger",
+            "score": 93
+          },
+          {
+            "question": "Current process and cost",
+            "score": 90
+          },
+          {
+            "question": "Budget",
+            "score": 95
+          },
+          {
+            "question": "Decision makers",
+            "score": 93
+          },
+          {
+            "question": "Timeline",
+            "score": 94
+          },
+          {
+            "question": "Pilot success",
+            "score": 92
+          },
+          {
+            "question": "Alternatives",
+            "score": 86
+          },
+          {
+            "question": "Blockers",
+            "score": 88
+          }
+        ],
+        "criteria": [
+          {
+            "name": "Need",
+            "score": 93
+          },
+          {
+            "name": "Budget",
+            "score": 95
+          },
+          {
+            "name": "Authority",
+            "score": 94
+          },
+          {
+            "name": "Timeline",
+            "score": 92
+          }
+        ],
+        "risk": "EU data residency is a hard blocker for the IT lead; if recordings leave the EU the deal stops.",
+        "summary": "Hot lead: a costed 48k incident, 30k approved budget that he signs himself, and a pilot date of January 6th with a March 31st close. Only open item is the security review."
+      }
+    },
+    {
+      "id": "c2",
+      "title": "Discovery: Priya Nair, Kestrel Health",
+      "candidate": "Priya Nair",
+      "tier": "good",
+      "voices": {
+        "Alex": "am_michael",
+        "Priya Nair": "af_bella"
+      },
+      "lines": [
+        {
+          "who": "Alex",
+          "text": "Thanks for joining, Priya. What made you reach out to us?"
+        },
+        {
+          "who": "Priya Nair",
+          "text": "We run around 60 candidate interviews a month, plus manager one-on-ones, and the notes are a mess. Half our hiring managers type into Greenhouse, the other half keep paper notebooks, and in September a candidate complained and nobody could show what was actually asked."
+        },
+        {
+          "who": "Alex",
+          "text": "How do you capture interview notes today, and how long does it take?"
+        },
+        {
+          "who": "Priya Nair",
+          "text": "I think each interviewer spends maybe 15 to 20 minutes on a scorecard after each interview. So, um, call it 20 hours a month across the team, roughly. Some of them just skip it, which is the bigger problem."
+        },
+        {
+          "who": "Alex",
+          "text": "Do you have budget set aside for a tool like this?"
+        },
+        {
+          "who": "Priya Nair",
+          "text": "Not yet, honestly. Our HR tooling budget for this year went to the HRIS migration. I could put a request into Q2 planning in April. Company-wide I would guess maybe 25 thousand, but I would probably start with the 30 people in recruiting and leadership."
+        },
+        {
+          "who": "Alex",
+          "text": "Who would make the final decision?"
+        },
+        {
+          "who": "Priya Nair",
+          "text": "That would be our COO, Noah. I would build the case and he signs. Our privacy officer would also need to review it, because anything recording health-adjacent conversations goes through her."
+        },
+        {
+          "who": "Alex",
+          "text": "What timeline are you thinking about?"
+        },
+        {
+          "who": "Priya Nair",
+          "text": "Ideally soon, but realistically after the HRIS goes live in May. I would not want to roll out two new tools to managers in the same quarter. So maybe June or July, if the budget comes through."
+        },
+        {
+          "who": "Alex",
+          "text": "What would success look like for you?"
+        },
+        {
+          "who": "Priya Nair",
+          "text": "Every interview has a written record within an hour, and scorecards get filled in for at least 95 percent of interviews instead of the 60 percent we see now. That would also give us the audit trail the complaint showed we are missing."
+        },
+        {
+          "who": "Alex",
+          "text": "Are you looking at other options?"
+        },
+        {
+          "who": "Priya Nair",
+          "text": "Greenhouse has a notes add-on, and I have looked at it a bit. It is cheaper, but it only covers interviews, not one-on-ones. I have not done a real comparison yet, to be honest."
+        },
+        {
+          "who": "Alex",
+          "text": "What would help you build the case for Noah?"
+        },
+        {
+          "who": "Priya Nair",
+          "text": "Probably a one-page ROI summary and, um, something on privacy. He will ask what happens to recordings and who can see them. If I can answer that in one meeting, I think he would be open to it."
+        },
+        {
+          "who": "Alex",
+          "text": "Would a small paid pilot this quarter be possible, before the Q2 budget?"
+        },
+        {
+          "who": "Priya Nair",
+          "text": "I do not think so. Any spend over 2 thousand needs a purchase order, and those are frozen until January 15th. A free trial for my team of eight would be much easier to get approved."
+        },
+        {
+          "who": "Alex",
+          "text": "Could we schedule a follow-up with Noah in late January?"
+        },
+        {
+          "who": "Priya Nair",
+          "text": "I can ask. I would rather come to him with the trial results first, so maybe mid-February is more realistic. I will let you know once the trial is running."
+        },
+        {
+          "who": "Alex",
+          "text": "Sounds good. Should I send the trial link and the privacy overview today?"
+        },
+        {
+          "who": "Priya Nair",
+          "text": "Yes, please send both. I will set up the trial with my team next week."
+        }
+      ],
+      "key": {
+        "attitude": 70,
+        "answers": [
+          {
+            "question": "Trigger",
+            "score": 82
+          },
+          {
+            "question": "Current process and cost",
+            "score": 70
+          },
+          {
+            "question": "Budget",
+            "score": 50
+          },
+          {
+            "question": "Decision makers",
+            "score": 72
+          },
+          {
+            "question": "Timeline",
+            "score": 55
+          },
+          {
+            "question": "Pilot success",
+            "score": 82
+          },
+          {
+            "question": "Alternatives",
+            "score": 60
+          },
+          {
+            "question": "Paid pilot",
+            "score": 55
+          }
+        ],
+        "criteria": [
+          {
+            "name": "Need",
+            "score": 85
+          },
+          {
+            "name": "Budget",
+            "score": 40
+          },
+          {
+            "name": "Authority",
+            "score": 50
+          },
+          {
+            "name": "Timeline",
+            "score": 48
+          }
+        ],
+        "risk": "No budget until Q2 planning and the COO signs, so this is a June or July deal at best.",
+        "summary": "Real pain with a compliance angle and clear success measures, but she is the champion, not the buyer. Worth nurturing with a free trial, not an AE this quarter."
+      }
+    },
+    {
+      "id": "c3",
+      "title": "Discovery: Tom Becker, Norrow Robotics",
+      "candidate": "Tom Becker",
+      "tier": "good",
+      "voices": {
+        "Alex": "af_heart",
+        "Tom Becker": "bm_george"
+      },
+      "lines": [
+        {
+          "who": "Alex",
+          "text": "Thanks for taking the call, Tom. What got you interested in a notes tool?"
+        },
+        {
+          "who": "Tom Becker",
+          "text": "Mostly design reviews. My team of 18 firmware engineers has about six review meetings a week, and decisions get lost. Somebody asks three weeks later why we picked a certain sensor driver, and nobody remembers."
+        },
+        {
+          "who": "Alex",
+          "text": "How are you capturing those decisions today?"
+        },
+        {
+          "who": "Tom Becker",
+          "text": "We use the free tier of a transcription bot in Google Meet. It works okay for transcripts, but nobody reads a 40 minute transcript. We paste a few bullet points into Confluence when someone remembers."
+        },
+        {
+          "who": "Alex",
+          "text": "Is there budget available for this?"
+        },
+        {
+          "who": "Tom Becker",
+          "text": "I have a discretionary tooling budget of about 500 dollars a month for my team. Anything company-wide goes through our CTO and procurement, and that is a different conversation. I would not be the one leading it."
+        },
+        {
+          "who": "Alex",
+          "text": "So who would decide on a wider rollout?"
+        },
+        {
+          "who": "Tom Becker",
+          "text": "The CTO, Ivan. He is pretty skeptical of meeting tools, to be honest. He thinks we have too many meetings, not too few notes. I could show him results from my team, but I cannot promise he would care."
+        },
+        {
+          "who": "Alex",
+          "text": "What timeline are you working with?"
+        },
+        {
+          "who": "Tom Becker",
+          "text": "No hard deadline. The free bot is annoying but it is not broken. If something better shows up this quarter, great; if not, we will survive. Our big push is a hardware release in February, so January is busy."
+        },
+        {
+          "who": "Alex",
+          "text": "What would success look like for your team?"
+        },
+        {
+          "who": "Tom Becker",
+          "text": "Every design review ends with a short decision log in Confluence, linked to the Jira epic. If that happened automatically for a month, I would call it a win."
+        },
+        {
+          "who": "Alex",
+          "text": "Are you comparing us with anything else?"
+        },
+        {
+          "who": "Tom Becker",
+          "text": "A couple of engineers suggested writing our own script around an open source speech model. It probably would not be great, but it would be free, so I have to justify paying anything."
+        },
+        {
+          "who": "Alex",
+          "text": "What would make a paid plan worth it compared with that script?"
+        },
+        {
+          "who": "Tom Becker",
+          "text": "The Confluence and Jira links, mainly, and not having to maintain it. If the summaries capture actual decisions and not just topics, that is worth 12 dollars a seat for my team."
+        },
+        {
+          "who": "Alex",
+          "text": "Would you run a pilot with your 18 engineers?"
+        },
+        {
+          "who": "Tom Becker",
+          "text": "Probably, yes, but after the February release. March is realistic. I would put it on my card, so no procurement, as long as it stays under 500 a month."
+        },
+        {
+          "who": "Alex",
+          "text": "Would it help if I sent an example decision log from a design review?"
+        },
+        {
+          "who": "Tom Becker",
+          "text": "Yes, that would help. If it looks good, I will forward it to the team leads and we can talk again in early March."
+        },
+        {
+          "who": "Alex",
+          "text": "Great. Should I put a check-in on the calendar for March 2nd?"
+        },
+        {
+          "who": "Tom Becker",
+          "text": "Sure, March 2nd works. Send the example before then and I will look at it."
+        }
+      ],
+      "key": {
+        "attitude": 66,
+        "answers": [
+          {
+            "question": "Trigger",
+            "score": 75
+          },
+          {
+            "question": "Current process and cost",
+            "score": 70
+          },
+          {
+            "question": "Budget",
+            "score": 55
+          },
+          {
+            "question": "Decision makers",
+            "score": 50
+          },
+          {
+            "question": "Timeline",
+            "score": 45
+          },
+          {
+            "question": "Pilot success",
+            "score": 76
+          },
+          {
+            "question": "Alternatives",
+            "score": 62
+          },
+          {
+            "question": "Value versus building it",
+            "score": 70
+          }
+        ],
+        "criteria": [
+          {
+            "name": "Need",
+            "score": 65
+          },
+          {
+            "name": "Budget",
+            "score": 45
+          },
+          {
+            "name": "Authority",
+            "score": 40
+          },
+          {
+            "name": "Timeline",
+            "score": 40
+          }
+        ],
+        "risk": "Only an 18-seat card purchase is in reach; the CTO who owns a wider rollout is skeptical.",
+        "summary": "Clear but narrow need around design-review decisions, and he can buy 18 seats on his own card in March. No path to the 150+ seat Team deal without the CTO."
+      }
+    },
+    {
+      "id": "c4",
+      "title": "Discovery: Sam Okafor, Dunmore Insurance",
+      "candidate": "Sam Okafor",
+      "tier": "weak",
+      "voices": {
+        "Alex": "af_heart",
+        "Sam Okafor": "am_puck"
+      },
+      "lines": [
+        {
+          "who": "Alex",
+          "text": "Thanks for joining, Sam. What prompted you to book a call with us?"
+        },
+        {
+          "who": "Sam Okafor",
+          "text": "Um, so my manager asked me to, like, put together a list of AI tools that are out there. Meeting notes is one of the categories. I am kind of just collecting information at this point."
+        },
+        {
+          "who": "Alex",
+          "text": "How does your team take meeting notes today?"
+        },
+        {
+          "who": "Sam Okafor",
+          "text": "I mean, it depends on the person. I think most people just use Outlook notes or nothing. I do not really know how other departments do it, to be honest."
+        },
+        {
+          "who": "Alex",
+          "text": "Is there any budget for a tool like this?"
+        },
+        {
+          "who": "Sam Okafor",
+          "text": "I do not think so, not right now. Maybe next year? I am not sure who would even own that budget. Is there a free plan, by any chance?"
+        },
+        {
+          "who": "Alex",
+          "text": "There is a free plan for up to three users. Who would make a decision about buying a tool like this?"
+        },
+        {
+          "who": "Sam Okafor",
+          "text": "Probably my manager's manager, or maybe IT. I am not really sure, it kind of depends what it is. I just need to send the list by the end of the month."
+        },
+        {
+          "who": "Alex",
+          "text": "Do you have a timeline for choosing something?"
+        },
+        {
+          "who": "Sam Okafor",
+          "text": "Not really. The list is due on the 30th, and then I guess they will, you know, look at it at some point. Could be a few months, could be never, honestly."
+        },
+        {
+          "who": "Alex",
+          "text": "What would a good tool have to do for your team?"
+        },
+        {
+          "who": "Sam Okafor",
+          "text": "I guess summarize meetings? Maybe action items, sort of. I would have to check what people actually want. I have not asked anyone yet."
+        },
+        {
+          "who": "Alex",
+          "text": "Are you looking at other tools as well?"
+        },
+        {
+          "who": "Sam Okafor",
+          "text": "Yeah, like twelve or so. I am just filling in a spreadsheet with price, features and whether there is a free tier. Your pricing page already had most of what I need, kind of."
+        },
+        {
+          "who": "Alex",
+          "text": "Is there a specific problem with meetings that someone has complained about?"
+        },
+        {
+          "who": "Sam Okafor",
+          "text": "Not that I know of. People complain about too many meetings, I guess, but that is not really a notes thing. I mean, nobody has said notes are a problem."
+        },
+        {
+          "who": "Alex",
+          "text": "Would it help to try the free plan with two colleagues?"
+        },
+        {
+          "who": "Sam Okafor",
+          "text": "Maybe. I do not really want to sign up and then get a lot of sales emails, no offense. I will probably just use the screenshots from your website."
+        },
+        {
+          "who": "Alex",
+          "text": "Understood. Can I send you a short comparison sheet for your list?"
+        },
+        {
+          "who": "Sam Okafor",
+          "text": "Sure, I guess that would save me some time. Just the price and the main features is fine."
+        },
+        {
+          "who": "Alex",
+          "text": "Is there anything else you would like to know today?"
+        },
+        {
+          "who": "Sam Okafor",
+          "text": "No, I think that is it. Thanks, I have to jump to another call."
+        }
+      ],
+      "key": {
+        "attitude": 35,
+        "answers": [
+          {
+            "question": "Trigger",
+            "score": 35
+          },
+          {
+            "question": "Current process and cost",
+            "score": 28
+          },
+          {
+            "question": "Budget",
+            "score": 20
+          },
+          {
+            "question": "Decision makers",
+            "score": 20
+          },
+          {
+            "question": "Timeline",
+            "score": 20
+          },
+          {
+            "question": "Pilot success",
+            "score": 30
+          },
+          {
+            "question": "Alternatives",
+            "score": 40
+          },
+          {
+            "question": "Specific pain",
+            "score": 25
+          }
+        ],
+        "criteria": [
+          {
+            "name": "Need",
+            "score": 22
+          },
+          {
+            "name": "Budget",
+            "score": 15
+          },
+          {
+            "name": "Authority",
+            "score": 15
+          },
+          {
+            "name": "Timeline",
+            "score": 15
+          }
+        ],
+        "risk": "No pain, no owner, no budget and no date; time spent here is time not spent on real leads.",
+        "summary": "Tire-kicker compiling a spreadsheet of twelve tools for his manager. Send the comparison sheet and move on."
+      }
+    }
+  ]
+}

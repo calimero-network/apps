@@ -1,4 +1,4 @@
-import { AppError } from "@calimero-network/mero-js";
+import { AppError, NotFound } from "@calimero-network/mero-js";
 import { describe, expect, it } from "vitest";
 import { BATCH, UploadQueue, type QueueState, type QueueStore, type QueuedSegment } from "./queue";
 
@@ -110,6 +110,26 @@ describe("upload queue", () => {
     expect(q.due()).toBe(true);
     expect(await q.flush()).toBe(true);
     expect([...n.stored.keys()]).toEqual([...Array(50).keys()].map((i) => i + 100));
+  });
+
+  it("keeps a batch the node answers 404 for, marked for the workspace check, and sends it later", async () => {
+    let missing = 1;
+    const n = node();
+    const send = async (app: string, meeting: string, batch: QueuedSegment[]) => {
+      if (missing-- > 0) throw new NotFound("no such app");
+      return n.send(app, meeting, batch);
+    };
+    let now = 0;
+    const q = await UploadQueue.start("app", "m1", memoryStore(), send, () => now);
+    await q.add(seg(0));
+    expect(await q.flush()).toBe(false);
+    expect(q.pending).toBe(1);
+    expect(q.snapshot.dropped).toBeUndefined();
+    expect(q.snapshot).toMatchObject({ failures: 1, notFound: true });
+    now = q.snapshot.retryAt;
+    expect(await q.flush()).toBe(true);
+    expect(q.snapshot.notFound).toBe(false);
+    expect([...n.stored.keys()]).toEqual([0]);
   });
 
   it("resends a batch whose answer was lost; the node keeps one copy", async () => {

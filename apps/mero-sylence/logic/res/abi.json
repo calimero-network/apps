@@ -1200,7 +1200,7 @@
     "search": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Meetings whose title, and lines whose text, contain every word of\n`query` (any case), newest meeting first and lines in order; at most\n`limit` hits (1–100). A search reads as many lines as one run can: when it\nstops short, `next` is where to search on from (`from`).",
+      "doc": "Meetings whose title, and lines whose text, contain every word of\n`query` (any case), newest meeting first and lines in order; at most\n`limit` hits (1–100). A search reads as many lines as one run can: when it\nstops at its limit or short of the oldest line, `next` is where to search on\nfrom (`from`).",
       "kind": "view",
       "params": [
         [

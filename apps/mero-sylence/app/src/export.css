@@ -1,0 +1,80 @@
+/* Export workspace (Profile page) and its progress dialog. */
+.export-head {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  margin-bottom: 14px;
+}
+.export-head h2 {
+  margin: 0 0 4px;
+}
+.export-head p {
+  margin: 0;
+}
+.export-icon {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--r);
+  background: var(--sunken);
+  color: var(--text-2);
+  display: grid;
+  place-items: center;
+}
+.export-upsell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 12px 14px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--r);
+  background: var(--sunken);
+}
+.export-upsell p {
+  margin: 0;
+  font-size: 13.5px;
+}
+.export-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 4px 0 8px;
+}
+.export-stats {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+}
+.export-current {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.export-missing {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  color: var(--warn);
+  background: var(--warn-soft);
+  border: 1px solid var(--warn-line);
+  border-radius: var(--r);
+  padding: 8px 10px;
+}
+.export-bar {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--sunken);
+  overflow: hidden;
+}
+.export-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--ink);
+  transition: width 300ms var(--ease-out);
+}

@@ -13,6 +13,10 @@ import { plainError } from "./lib/errors";
 
 /** How long typing pauses before the transcripts are searched. */
 export const SEARCH_DELAY_MS = 250;
+/** Title matches shown before "Show all". */
+export const TITLE_HITS_SHOWN = 20;
+/** Matching lines shown per meeting before "+N more in this meeting". */
+export const LINES_PER_MEETING = 3;
 
 /**
  * Every meeting in the workspace, newest first. The search box filters the
@@ -37,9 +41,13 @@ export function MeetingsList({
   onUpload?: () => void;
 }) {
   const [query, setQuery] = useState("");
-  const shown = useMemo(() => (meetings ? searchMeetings(meetings, query) : null), [meetings, query]);
+  const [allTitles, setAllTitles] = useState(false);
+  const matched = useMemo(() => (meetings ? searchMeetings(meetings, query) : null), [meetings, query]);
   const lines = useTranscriptSearch(query, searchTranscripts);
   const searching = queryWords(query).length > 0;
+  // A common word matches many titles: show the first few until asked for all.
+  const capped = searching && !allTitles && !!matched && matched.length > TITLE_HITS_SHOWN;
+  const shown = capped ? matched.slice(0, TITLE_HITS_SHOWN) : matched;
 
   if (error && !meetings) return <LoadError error={error} onRetry={onRetry} />;
   if (!meetings) return <MeetingsSkeleton />;
@@ -56,7 +64,10 @@ export function MeetingsList({
             aria-label="Search meetings"
             placeholder="Search meetings"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setAllTitles(false);
+            }}
           />
         </div>
         {onUpload && (
@@ -108,8 +119,16 @@ export function MeetingsList({
           ))}
         </ul>
       )}
+      {capped && (
+        <p className="dim list-more">
+          Showing {TITLE_HITS_SHOWN} of {matched.length.toLocaleString()} meetings.{" "}
+          <button type="button" className="link" onClick={() => setAllTitles(true)}>
+            Show all {matched.length.toLocaleString()}
+          </button>
+        </p>
+      )}
       {searching && searchTranscripts && (
-        <TranscriptHits query={query} state={lines} onOpen={onOpen} onOlder={lines.older} />
+        <TranscriptHits key={query.trim()} query={query} state={lines} onOpen={onOpen} onOlder={lines.older} />
       )}
     </section>
   );
@@ -117,8 +136,9 @@ export function MeetingsList({
 
 interface SearchState {
   hits: SearchHit[] | null;
+  /** The search stopped at its limit: `next` reads on past its last hit. */
   more: boolean;
-  /** Where the search stopped short of the oldest line, and the lines it read so far. */
+  /** Where to search on from (at the limit, or short of the oldest line), and the lines it read so far. */
   next: SearchFrom | null;
   scanned: number;
   loading: boolean;
@@ -170,6 +190,17 @@ function useTranscriptSearch(
   return { ...state, older: () => setFrom(state.next) };
 }
 
+/** Hits by meeting, in the order each meeting first appears; a later page's lines join their meeting. */
+function groupByMeeting(hits: readonly SearchHit[]): { meeting: SearchHit; hits: SearchHit[] }[] {
+  const groups = new Map<string, { meeting: SearchHit; hits: SearchHit[] }>();
+  for (const h of hits) {
+    const group = groups.get(h.meetingId);
+    if (group) group.hits.push(h);
+    else groups.set(h.meetingId, { meeting: h, hits: [h] });
+  }
+  return [...groups.values()];
+}
+
 function TranscriptHits({
   query,
   state,
@@ -182,6 +213,8 @@ function TranscriptHits({
   onOlder: () => void;
 }) {
   const words = queryWords(query);
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const groups = useMemo(() => groupByMeeting(state.hits ?? []), [state.hits]);
   return (
     <section className="hits" aria-label="Matching lines" aria-busy={state.loading}>
       <h3 className="list-label">
@@ -190,31 +223,53 @@ function TranscriptHits({
       </h3>
       {state.error && <p className="err">{state.error}</p>}
       {state.hits && state.hits.length === 0 && !state.loading && !state.next && <p className="empty">No transcript line matches.</p>}
-      {state.hits && state.hits.length > 0 && (
+      {groups.length > 0 && (
         <ul className="meeting-list">
-          {state.hits.map((h) => (
-            <li key={`${h.meetingId}-${h.seq}`}>
-              <button className="meeting-row hit-row" data-testid="search-hit" onClick={() => onOpen(h.meetingId, h.seq ?? undefined)}>
-                <span className="meeting-main">
-                  <span className="hit-text">
-                    {highlightParts(h.text ?? "", words).map((p, i) => (p.hit ? <mark key={i}>{p.text}</mark> : <span key={i}>{p.text}</span>))}
-                  </span>
-                  <span className="meeting-meta">
-                    <span className="strong-meta">{h.title}</span>
-                    <span className="dot" aria-hidden="true" />
-                    <span>{formatWhen(h.startedAt)}</span>
-                    <span className="dot" aria-hidden="true" />
-                    <span className="mono">{formatClock(h.startMs ?? 0)}</span>
-                    <span className="dot" aria-hidden="true" />
-                    <span>{speakerLabel(h.speaker ?? "", "Recorder", h.name ?? "")}</span>
-                  </span>
-                </span>
-              </button>
-            </li>
-          ))}
+          {groups.map(({ meeting, hits }) => {
+            const all = open.has(meeting.meetingId);
+            const hidden = all ? 0 : Math.max(0, hits.length - LINES_PER_MEETING);
+            return (
+              <li key={meeting.meetingId} className="hit-group" data-testid="hit-group">
+                <div className="hit-group-head meeting-meta">
+                  <span className="strong-meta">{meeting.title}</span>
+                  <span className="dot" aria-hidden="true" />
+                  <span>{formatWhen(meeting.startedAt)}</span>
+                </div>
+                <ul className="hit-lines">
+                  {(hidden ? hits.slice(0, LINES_PER_MEETING) : hits).map((h) => (
+                    <li key={h.seq}>
+                      <button className="meeting-row hit-row" data-testid="search-hit" onClick={() => onOpen(h.meetingId, h.seq ?? undefined)}>
+                        <span className="meeting-main">
+                          <span className="hit-text">
+                            {highlightParts(h.text ?? "", words).map((p, i) => (p.hit ? <mark key={i}>{p.text}</mark> : <span key={i}>{p.text}</span>))}
+                          </span>
+                          <span className="meeting-meta">
+                            <span className="mono">{formatClock(h.startMs ?? 0)}</span>
+                            <span className="dot" aria-hidden="true" />
+                            <span>{speakerLabel(h.speaker ?? "", "Recorder", h.name ?? "")}</span>
+                          </span>
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                {hidden > 0 && (
+                  <button type="button" className="link quiet hit-group-more" onClick={() => setOpen((s) => new Set(s).add(meeting.meetingId))}>
+                    +{hidden.toLocaleString()} more in this meeting
+                  </button>
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
-      {state.more && <p className="dim">Showing the first {state.hits?.length ?? 0} lines. Add a word to narrow it down.</p>}
+      {state.more && state.next && (
+        <div className="hits-more">
+          <button type="button" className="btn small" onClick={onOlder} disabled={state.loading}>
+            {state.loading ? "Loading…" : "Load more results"}
+          </button>
+        </div>
+      )}
       {state.next && !state.more && !state.loading && (
         <p className="dim">
           <span data-testid="search-stopped">Searched the newest {state.scanned.toLocaleString()} lines.</span>{" "}

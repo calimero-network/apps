@@ -4,9 +4,10 @@ import { createPortal } from "react-dom";
 /**
  * A dropdown drawn over the page, beside `anchor`: never clipped by the card
  * it opens from. Below the anchor, or above it when there is no room; lined
- * up with its left edge, or its right edge near the screen's right. It
- * follows the anchor on scroll and resize. Clicks inside it count as inside
- * for whoever closes it on an outside click (`[data-popover]`).
+ * up with its left edge, or its right edge near the screen's right; never
+ * wider than the screen less 8px a side. It follows the anchor on scroll and
+ * resize. Clicks inside it count as inside for whoever closes it on an
+ * outside click (`[data-popover]`).
  */
 export function Popover({
   anchor,
@@ -25,7 +26,7 @@ export function Popover({
   label?: string;
   role?: string;
 }) {
-  const [pos, setPos] = useState<{ top: number; left: number; up: boolean } | null>(null);
+  const [pos, setPos] = useState<{ top: number; left: number; up: boolean; width: number } | null>(null);
   useLayoutEffect(() => {
     if (!anchor) return;
     const place = () => {
@@ -34,8 +35,9 @@ export function Popover({
       const vh = window.innerHeight;
       const room = vh - r.bottom;
       const up = room < 280 && r.top > room;
-      const left = Math.max(8, Math.min(r.left, vw - width - 8));
-      setPos({ top: up ? r.top - 6 : r.bottom + 6, left, up });
+      const w = Math.min(width, vw - 16);
+      const left = Math.max(8, Math.min(r.left, vw - w - 8));
+      setPos({ top: up ? r.top - 6 : r.bottom + 6, left, up, width: w });
     };
     place();
     window.addEventListener("scroll", place, true);
@@ -52,7 +54,7 @@ export function Popover({
       role={role}
       aria-label={label}
       className={`popover ${pos.up ? "up" : "down"}${closing ? " closing" : ""} ${className}`}
-      style={{ position: "fixed", top: pos.top, left: pos.left, width, transform: pos.up ? "translateY(-100%)" : undefined }}
+      style={{ position: "fixed", top: pos.top, left: pos.left, width: pos.width, transform: pos.up ? "translateY(-100%)" : undefined }}
     >
       {children}
     </div>,

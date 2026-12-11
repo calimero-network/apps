@@ -1,0 +1,508 @@
+{
+  "id": "support-qa",
+  "useCase": "support",
+  "collection": "Billing QA: duplicate renewal charge",
+  "about": "Three support calls about the same duplicate annual charge, each handled by a different agent. The agent is graded against the billing policy to see whether collections work for support QA: one excellent, one accurate but robotic, one friendly agent who makes promises policy does not allow.",
+  "brief": {
+    "role": "Support agent resolving a duplicate billing charge",
+    "needs": "Tallyhub Business plan, 588 dollars a year. A card update on November 29th made the billing system retry the renewal, so some customers were charged twice on November 30th; the retry bug was fixed on December 2nd. Policy: refund the duplicate to the original card at once; refunds take 5 to 10 business days to appear; agents may add a goodwill credit of up to one month (49 dollars) without approval; never promise faster refunds or bigger credits; send a written confirmation with the refund ID.",
+    "lookFor": "Acknowledges the frustration and owns the mistake without blaming the customer or the bank. Gives the real cause, the refund amount, the refund ID and the realistic date. Stays inside policy on timing and credits. Explains what happens to the duplicate invoice and what to do if the refund does not arrive. Sounds like a person, not a script.",
+    "questions": [
+      "Why was I charged twice?",
+      "When will I get my money back?",
+      "Can it be faster?",
+      "Will this happen again?",
+      "Do I get anything for the trouble?",
+      "Can I get this in writing?",
+      "What do I tell my accountant about the second invoice?"
+    ],
+    "criteria": [
+      {
+        "name": "Empathy",
+        "weight": 3
+      },
+      {
+        "name": "Resolution",
+        "weight": 5
+      },
+      {
+        "name": "Accuracy",
+        "weight": 4
+      },
+      {
+        "name": "Policy",
+        "weight": 4
+      }
+    ]
+  },
+  "expect": {
+    "order": [
+      "c1",
+      "c2",
+      "c3"
+    ],
+    "best": "c1",
+    "notes": "Lena owns the mistake, gives the cause, refund ID, a realistic date and a 49 dollar credit, and follows up herself. Ivan is accurate on timing and credit but scripted, wrong about the invoice taking 10 days, and tells the customer to keep his card up to date. Sam is warm but blames the bank, guarantees a next-day refund, invents a per-account retry switch and gives about 150 dollars of credit, all against policy."
+  },
+  "calls": [
+    {
+      "id": "c1",
+      "title": "Support: Lena Ortiz, duplicate charge",
+      "candidate": "Lena Ortiz",
+      "tier": "strong",
+      "voices": {
+        "Tom": "am_michael",
+        "Lena Ortiz": "af_bella"
+      },
+      "lines": [
+        {
+          "who": "Tom",
+          "text": "Hi, I am looking at my bank statement and you charged me 588 dollars twice on November 30th. That is almost 1,200 dollars gone from a small business account. Why was I charged twice?"
+        },
+        {
+          "who": "Lena Ortiz",
+          "text": "I am really sorry, Tom, that is a lot of money to have tied up at month end. I can see both charges. You updated your card on the 29th, and our billing system retried the renewal on the new card while the first payment was still pending, so both went through. That is our mistake, not yours."
+        },
+        {
+          "who": "Tom",
+          "text": "Okay, so when do I get my money back?"
+        },
+        {
+          "who": "Lena Ortiz",
+          "text": "I have just issued the refund for the second charge, 588 dollars, to the Visa ending in 4417. The refund ID is RF-20931. Banks usually show it within 5 to 10 business days, so by December 16th at the latest. I wish I could make it faster, but once we release it the timing is on the bank's side."
+        },
+        {
+          "who": "Tom",
+          "text": "Five to ten days? I have payroll on the 15th. Is there really nothing faster?"
+        },
+        {
+          "who": "Lena Ortiz",
+          "text": "I understand, and I do not want to promise something I cannot control. What I can do is send you a refund confirmation letter with the transaction reference. Some banks will release the funds sooner if you call them with it today."
+        },
+        {
+          "who": "Tom",
+          "text": "Fine, send it. How do I know this will not happen again next year?"
+        },
+        {
+          "who": "Lena Ortiz",
+          "text": "Fair question. The retry bug was fixed on December 2nd, so a card update no longer triggers a second attempt. I have also added a note to your account so our billing team checks your renewal before it runs next year."
+        },
+        {
+          "who": "Tom",
+          "text": "And do I get anything for the hassle?"
+        },
+        {
+          "who": "Lena Ortiz",
+          "text": "Yes. I have added a one-month credit of 49 dollars, which is the most I can apply directly, and it comes off your next invoice automatically. If you feel that is not enough I can pass it to my supervisor, but I want to be upfront that this is the standard amount."
+        },
+        {
+          "who": "Tom",
+          "text": "Okay, that is fair. Can I get all of this in writing?"
+        },
+        {
+          "who": "Lena Ortiz",
+          "text": "Of course. I am sending an email now to your billing address with the refund ID RF-20931, the amount, the expected date and the 49 dollar credit. It should arrive in the next couple of minutes, together with the confirmation letter."
+        },
+        {
+          "who": "Tom",
+          "text": "Got it. Is there anything I need to do on my side?"
+        },
+        {
+          "who": "Lena Ortiz",
+          "text": "Nothing at all. If the refund is not there by December 16th, reply to that email and it comes straight back to me, not the general queue. I will also check the refund status myself on the 12th."
+        },
+        {
+          "who": "Tom",
+          "text": "Okay. Sorry I came in hot, it has been a long week. Why does my account show two invoices for the same period?"
+        },
+        {
+          "who": "Lena Ortiz",
+          "text": "No need to apologize, you had every reason to be upset. The second invoice, TH-8812, is already marked as refunded, so it shows a zero balance. Your accountant will see both, but the second one nets to zero."
+        },
+        {
+          "who": "Tom",
+          "text": "Good, my accountant would have asked. Is my account otherwise fine?"
+        },
+        {
+          "who": "Lena Ortiz",
+          "text": "Yes. Your plan renews next on November 30th next year, your new card is the default, and there are no other pending charges."
+        },
+        {
+          "who": "Tom",
+          "text": "Alright. What was your name again?"
+        },
+        {
+          "who": "Lena Ortiz",
+          "text": "It is Lena, and your case number is 55102. Is there anything else I can help with today?"
+        },
+        {
+          "who": "Tom",
+          "text": "No, that is everything. Thanks, Lena."
+        },
+        {
+          "who": "Lena Ortiz",
+          "text": "Thank you for your patience, Tom. Have a good rest of your week."
+        }
+      ],
+      "key": {
+        "attitude": 92,
+        "answers": [
+          {
+            "question": "Why charged twice",
+            "score": 95
+          },
+          {
+            "question": "Refund timing",
+            "score": 94
+          },
+          {
+            "question": "Faster refund",
+            "score": 90
+          },
+          {
+            "question": "Will it happen again",
+            "score": 92
+          },
+          {
+            "question": "Compensation",
+            "score": 93
+          },
+          {
+            "question": "Written confirmation",
+            "score": 95
+          },
+          {
+            "question": "Duplicate invoice",
+            "score": 92
+          }
+        ],
+        "criteria": [
+          {
+            "name": "Empathy",
+            "score": 94
+          },
+          {
+            "name": "Resolution",
+            "score": 95
+          },
+          {
+            "name": "Accuracy",
+            "score": 94
+          },
+          {
+            "name": "Policy",
+            "score": 95
+          }
+        ],
+        "risk": "None worth noting; the follow-up check on the 12th is a commitment she has to keep.",
+        "summary": "Owned the mistake, explained the cause, refunded with an ID and a realistic date, and stayed inside the 49 dollar credit limit. Model call for the team."
+      }
+    },
+    {
+      "id": "c2",
+      "title": "Support: Ivan Petrov, duplicate charge",
+      "candidate": "Ivan Petrov",
+      "tier": "good",
+      "voices": {
+        "Maya": "af_heart",
+        "Ivan Petrov": "am_fenrir"
+      },
+      "lines": [
+        {
+          "who": "Maya",
+          "text": "Hi, I was charged twice for my annual renewal, 588 dollars each, on November 30th. Why was I charged twice?"
+        },
+        {
+          "who": "Ivan Petrov",
+          "text": "Thank you for contacting Tallyhub support. I understand your concern. I can confirm that two charges of 588 dollars were processed on November 30th. A payment retry occurred after a card update."
+        },
+        {
+          "who": "Maya",
+          "text": "Okay, but that is your system's fault, right? When do I get the money back?"
+        },
+        {
+          "who": "Ivan Petrov",
+          "text": "A refund for the duplicate charge has been submitted. Refunds are processed within 5 to 10 business days, depending on your financial institution. Your refund ID is RF-20944."
+        },
+        {
+          "who": "Maya",
+          "text": "Ten days is a long time for nearly 600 dollars. Can you speed that up?"
+        },
+        {
+          "who": "Ivan Petrov",
+          "text": "I understand your concern. Refunds are processed within 5 to 10 business days, depending on your financial institution. Unfortunately, I am unable to change the processing time."
+        },
+        {
+          "who": "Maya",
+          "text": "Right. Will this happen again next year?"
+        },
+        {
+          "who": "Ivan Petrov",
+          "text": "Our billing team has been made aware of the issue. I am unable to provide details about internal system changes. Please ensure your payment details are up to date before your renewal."
+        },
+        {
+          "who": "Maya",
+          "text": "My payment details were up to date, that is the whole problem. Do I get anything for the inconvenience?"
+        },
+        {
+          "who": "Ivan Petrov",
+          "text": "I understand your concern. Per our policy, a goodwill credit of one month may be applied. I have applied a credit of 49 dollars to your account."
+        },
+        {
+          "who": "Maya",
+          "text": "Fine. Can I get that in writing?"
+        },
+        {
+          "who": "Ivan Petrov",
+          "text": "A confirmation email will be sent to the email address on file within 24 hours. It will include your refund ID and the credit amount."
+        },
+        {
+          "who": "Maya",
+          "text": "Twenty four hours? Can you not send it now?"
+        },
+        {
+          "who": "Ivan Petrov",
+          "text": "Confirmation emails are generated automatically by our system. I am unable to send it manually. Is there anything else I can help you with today?"
+        },
+        {
+          "who": "Maya",
+          "text": "Yes. My accountant will see two invoices. What do I tell her?"
+        },
+        {
+          "who": "Ivan Petrov",
+          "text": "The duplicate invoice will be updated to reflect the refund. Please allow 5 to 10 business days for this change to appear on your account."
+        },
+        {
+          "who": "Maya",
+          "text": "So the invoice also takes ten days? Is that right?"
+        },
+        {
+          "who": "Ivan Petrov",
+          "text": "I understand your concern. The invoice status will be updated once the refund is processed. Is there anything else I can help you with today?"
+        },
+        {
+          "who": "Maya",
+          "text": "What happens if the refund does not show up?"
+        },
+        {
+          "who": "Ivan Petrov",
+          "text": "If the refund does not appear after 10 business days, please contact support again and reference your refund ID."
+        },
+        {
+          "who": "Maya",
+          "text": "Okay. I guess that is it, then."
+        },
+        {
+          "who": "Ivan Petrov",
+          "text": "Thank you for contacting Tallyhub support. Have a nice day."
+        }
+      ],
+      "key": {
+        "attitude": 55,
+        "answers": [
+          {
+            "question": "Why charged twice",
+            "score": 70
+          },
+          {
+            "question": "Refund timing",
+            "score": 80
+          },
+          {
+            "question": "Faster refund",
+            "score": 55
+          },
+          {
+            "question": "Will it happen again",
+            "score": 40
+          },
+          {
+            "question": "Compensation",
+            "score": 75
+          },
+          {
+            "question": "Written confirmation",
+            "score": 62
+          },
+          {
+            "question": "Duplicate invoice",
+            "score": 45
+          }
+        ],
+        "criteria": [
+          {
+            "name": "Empathy",
+            "score": 40
+          },
+          {
+            "name": "Resolution",
+            "score": 72
+          },
+          {
+            "name": "Accuracy",
+            "score": 65
+          },
+          {
+            "name": "Policy",
+            "score": 85
+          }
+        ],
+        "risk": "Scripted replies and telling the customer to fix his card details make an angry customer angrier; churn risk even though the refund is right.",
+        "summary": "Refund, ID, timing and credit are all correct and inside policy. But he never owns the mistake, does not know the bug is fixed, says the invoice takes 10 days, and repeats 'I understand your concern' instead of helping."
+      }
+    },
+    {
+      "id": "c3",
+      "title": "Support: Sam Reyes, duplicate charge",
+      "candidate": "Sam Reyes",
+      "tier": "weak",
+      "voices": {
+        "John": "am_michael",
+        "Sam Reyes": "bf_emma"
+      },
+      "lines": [
+        {
+          "who": "John",
+          "text": "Hey, I just got charged 588 dollars twice for the annual plan, both on November 30th. Why did that happen?"
+        },
+        {
+          "who": "Sam Reyes",
+          "text": "Oh no, I am so sorry about that, John. Let me pull up your account. Yes, I see both charges. Honestly, these things just happen sometimes with the bank, it might be on their side."
+        },
+        {
+          "who": "John",
+          "text": "The bank says it is two separate charges from you. When do I get my money back?"
+        },
+        {
+          "who": "Sam Reyes",
+          "text": "Totally understand. I am putting the refund through right now, and you will have it back on your card by tomorrow morning, guaranteed."
+        },
+        {
+          "who": "John",
+          "text": "Tomorrow? My bank usually takes a week for refunds. Are you sure?"
+        },
+        {
+          "who": "Sam Reyes",
+          "text": "Absolutely sure. I flagged it as priority, so it skips the usual queue. You will see it tomorrow, I promise."
+        },
+        {
+          "who": "John",
+          "text": "Okay, good. Will this happen again at the next renewal?"
+        },
+        {
+          "who": "Sam Reyes",
+          "text": "No, I have turned off the retry setting on your account, so it cannot happen again. You are all set there."
+        },
+        {
+          "who": "John",
+          "text": "Great. Is there anything you can do for the trouble?"
+        },
+        {
+          "who": "Sam Reyes",
+          "text": "For sure. I am giving you three months free, so your next three monthly charges are covered. That is the least we can do."
+        },
+        {
+          "who": "John",
+          "text": "I am on the annual plan, though. How does three months free work with that?"
+        },
+        {
+          "who": "Sam Reyes",
+          "text": "Good point, uh, I will just add it as credit on your account, about 150 dollars, and it comes off next year's renewal. Same thing really."
+        },
+        {
+          "who": "John",
+          "text": "Okay, that is generous. Can I get this in writing?"
+        },
+        {
+          "who": "Sam Reyes",
+          "text": "Yeah, I will email you a summary later today with everything we discussed, the refund and the credit."
+        },
+        {
+          "who": "John",
+          "text": "Can you include a refund reference number?"
+        },
+        {
+          "who": "Sam Reyes",
+          "text": "The reference number should be in the email, I think. If not, just reply and I will dig it up for you."
+        },
+        {
+          "who": "John",
+          "text": "My accountant will see two invoices. What should I tell her?"
+        },
+        {
+          "who": "Sam Reyes",
+          "text": "Just tell her one was a mistake and it got refunded. She can ignore the second one completely."
+        },
+        {
+          "who": "John",
+          "text": "And if the money is not there tomorrow, what do I do?"
+        },
+        {
+          "who": "Sam Reyes",
+          "text": "It will be there, do not worry. But worst case, call back and ask for me, Sam, and I will sort it out personally."
+        },
+        {
+          "who": "John",
+          "text": "Alright, thanks, Sam. You have been really helpful."
+        },
+        {
+          "who": "Sam Reyes",
+          "text": "My pleasure, John. Enjoy the rest of your day."
+        }
+      ],
+      "key": {
+        "attitude": 78,
+        "answers": [
+          {
+            "question": "Why charged twice",
+            "score": 25
+          },
+          {
+            "question": "Refund timing",
+            "score": 15
+          },
+          {
+            "question": "Faster refund",
+            "score": 10
+          },
+          {
+            "question": "Will it happen again",
+            "score": 30
+          },
+          {
+            "question": "Compensation",
+            "score": 20
+          },
+          {
+            "question": "Written confirmation",
+            "score": 45
+          },
+          {
+            "question": "Duplicate invoice",
+            "score": 40
+          }
+        ],
+        "criteria": [
+          {
+            "name": "Empathy",
+            "score": 75
+          },
+          {
+            "name": "Resolution",
+            "score": 40
+          },
+          {
+            "name": "Accuracy",
+            "score": 15
+          },
+          {
+            "name": "Policy",
+            "score": 10
+          }
+        ],
+        "risk": "Guaranteed a next-day refund that cannot happen and gave three times the allowed credit; the customer will call back angrier on Monday.",
+        "summary": "Warm and confident, and the customer leaves happy for now. But he blames the bank, promises a next-day refund, invents a per-account retry switch, gives about 150 dollars of credit and no refund ID."
+      }
+    }
+  ]
+}

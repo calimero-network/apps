@@ -1,23 +1,25 @@
+import { useEffect, useRef, useState } from "react";
 import type { Brief, FolderMeeting, Report, Review } from "./generated/client";
-import { EngineToggle } from "./EngineToggle";
+import { CLOUD_AI_READY } from "./lib/analyzeWith";
 import { BILLING_ENABLED, OUT_OF_CREDITS_CODE } from "./lib/billing";
 import { BuyCreditsLink } from "./PlanCredits";
-import { formatClock, formatWhen } from "./lib/transcript";
-import { fallbackReason, rankReviews } from "./lib/lens";
-import { EMOTION_MODEL, WRITERS } from "./ai/insightsProtocol";
-import { LENS_WRITER, type useLens } from "./useLens";
+import { formatClock, formatWhen, markdownFileName } from "./lib/transcript";
+import { lensHtml, lensMarkdown, printHtml, summarizeLens } from "./lib/lensReport";
+import { saveFile } from "./MeetingPage";
+import { inPopover, Popover } from "./Popover";
+import { usePresence } from "./usePresence";
+import type { useLens } from "./useLens";
+import { lensEta, type LensState } from "./LensRuns";
+import { LensLoader } from "./LensLoader";
 import { PersonName } from "./names";
 import { Callout, Icon } from "./ui";
 
 type Lens = ReturnType<typeof useLens>;
 
-/** What each engine does with the calls, under the picker. */
-export const LENS_ENGINE_NOTE = {
-  local: `On this laptop: an emotion model (${EMOTION_MODEL.sizeMb} MB) reads the candidate's tone and Qwen2.5 1.5B (${WRITERS[LENS_WRITER].sizeMb.toLocaleString("en")} MB) grades each answer against the brief. Both download once. The transcripts stay in this browser; the reviews are saved to the workspace.`,
-  cloud: "Cloud AI grades each call against the brief; the transcripts are sent there. Tone is still read on this laptop.",
-} as const;
+/** What a review does with the calls, under the heading. */
+const LENS_NOTE = "Cloud AI grades each call against the brief; the transcripts are sent there. Tone is still read on this laptop.";
 
-/** "Review the calls": the model picker, the run button, its progress and what came of it. */
+/** "Review the calls": the run button, its progress and what came of it. */
 export function LensRunner({
   lens,
   ready,
@@ -26,7 +28,7 @@ export function LensRunner({
   report,
   onEditBrief,
 }: {
-  lens: Pick<Lens, "state" | "engine" | "setEngine" | "run" | "cancel" | "dialog">;
+  lens: Pick<Lens, "state" | "run" | "cancel">;
   /** The brief says enough to judge against. */
   ready: boolean;
   calls: number;
@@ -35,7 +37,7 @@ export function LensRunner({
   report: Report | null;
   onEditBrief: () => void;
 }) {
-  const { state, engine } = lens;
+  const { state } = lens;
   if (!ready) {
     return (
       <section className="card lens-runner" data-testid="lens-runner">
@@ -59,64 +61,97 @@ export function LensRunner({
       </section>
     );
   }
-  if (state.phase === "running") {
-    const pct = Math.round(state.fraction * 100);
+  if (state.phase === "queued") {
     return (
       <section className="card lens-runner" data-testid="lens-runner">
-        <div className="lens-progress" role="status" aria-live="polite">
+        <div className="lens-progress" role="status" aria-live="polite" data-testid="lens-queued">
           <div className="lens-progress-row">
-            <span>{state.step}</span>
+            <span>
+              <strong>Queued.</strong> Another review is running: ‘{state.behind}’. This one starts when it&apos;s done.
+            </span>
             <button type="button" className="btn small ghost" onClick={lens.cancel}>
               Cancel
             </button>
           </div>
-          <div className="lens-bar" role="progressbar" aria-label="Reviewing the calls" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
-            <span style={{ width: `${pct}%` }} />
-          </div>
         </div>
-        {lens.dialog}
       </section>
     );
   }
+  if (state.phase === "running") return <LensProgressView state={state} onCancel={lens.cancel} />;
   const upToDate = toRead === 0 && report !== null;
   return (
     <section className="card lens-runner" data-testid="lens-runner">
       <div className="card-head">
         <h2>Review the calls</h2>
-        <EngineToggle value={engine} onChange={(v) => lens.setEngine(v)} label="Model" />
+        {!CLOUD_AI_READY && <span className="soon-tag">Coming soon</span>}
       </div>
       <p className="dim lens-note" data-testid="lens-note">
-        {LENS_ENGINE_NOTE[engine]}
-        {engine === "cloud" && BILLING_ENABLED && (
+        {CLOUD_AI_READY ? LENS_NOTE : "Reviewing interviews needs Cloud AI: grading answers against a brief takes a stronger model than a laptop runs."}
+        {CLOUD_AI_READY && BILLING_ENABLED && (
           <>
             {" "}
             Each call Cloud AI reviews uses one of your calls, unless it already used one.
           </>
         )}
       </p>
-      <div className="lens-actions">
-        {upToDate ? (
-          <>
-            <span className="dim small" role="status">
-              <Icon name="check" size={14} /> Every call is reviewed against the current brief.
-            </span>
-            <button type="button" className="btn small ghost" onClick={() => void lens.run(true)} data-testid="run-lens">
-              <Icon name="back" size={14} /> Review all again
+      {CLOUD_AI_READY && (
+        <div className="lens-actions">
+          {upToDate ? (
+            <>
+              <span className="dim small" role="status">
+                <Icon name="check" size={14} /> Every call is reviewed against the current brief.
+              </span>
+              <button type="button" className="btn small ghost" onClick={() => void lens.run(true)} data-testid="run-lens">
+                <Icon name="back" size={14} /> Review all again
+              </button>
+            </>
+          ) : (
+            <button type="button" className="btn small primary" onClick={() => void lens.run()} data-testid="run-lens">
+              <Icon name="wave" size={14} /> {toRead === 0 ? "Compare the candidates" : `Review ${toRead} ${toRead === 1 ? "call" : "calls"}`}
             </button>
-          </>
-        ) : (
-          <button type="button" className="btn small primary" onClick={() => void lens.run()} data-testid="run-lens">
-            <Icon name="wave" size={14} /> {toRead === 0 ? "Compare the candidates" : `Review ${toRead} ${toRead === 1 ? "call" : "calls"}`}
-          </button>
-        )}
-      </div>
+          )}
+        </div>
+      )}
       {state.phase === "done" && <LensOutcomeNote outcome={state.outcome} />}
       {state.phase === "error" && (
         <p className="err small" role="alert">
           {state.message} {state.code === OUT_OF_CREDITS_CODE && <BuyCreditsLink />}
         </p>
       )}
-      {lens.dialog}
+    </section>
+  );
+}
+
+/** A review under way: the loader, the step, the bar and how long is left. */
+function LensProgressView({ state, onCancel }: { state: Extract<LensState, { phase: "running" }>; onCancel: () => void }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 5_000);
+    return () => clearInterval(t);
+  }, []);
+  const pct = Math.round(state.fraction * 100);
+  const calls = Math.max(0, state.of - 1);
+  const eta = lensEta(state, Math.max(now, state.stepAt));
+  return (
+    <section className="card lens-runner" data-testid="lens-runner">
+      <div className="lens-progress" role="status" aria-live="polite">
+        <div className="lens-progress-main">
+          <LensLoader />
+          <div className="lens-progress-text">
+            <span>{state.step}</span>
+            <span className="dim small" data-testid="lens-eta">
+              {calls > 0 && `Call ${Math.min(calls, state.done + 1)} of ${calls} · `}
+              {eta ?? "Timing the first call…"}
+            </span>
+          </div>
+          <button type="button" className="btn small ghost" onClick={onCancel}>
+            Cancel
+          </button>
+        </div>
+        <div className="lens-bar" role="progressbar" aria-label="Reviewing the calls" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
+          <span style={{ width: `${pct}%` }} />
+        </div>
+      </div>
     </section>
   );
 }
@@ -160,6 +195,7 @@ export function ScoreBar({ value, label }: { value: number | null | undefined; l
  * not reviewed yet are listed with a button to review just that one.
  */
 export function LensResults({
+  collection,
   items,
   reviews,
   report,
@@ -169,6 +205,8 @@ export function LensResults({
   onReview,
   onOpenMeeting,
 }: {
+  /** The collection's name, for the exports. */
+  collection: string;
   items: readonly FolderMeeting[];
   reviews: readonly Review[];
   report: Report | null;
@@ -180,13 +218,10 @@ export function LensResults({
   onReview: (meetingId: string) => void;
   onOpenMeeting: (id: string, seq?: number) => void;
 }) {
-  const title = new Map(items.map((i) => [i.meeting.id, i.meeting.title]));
+  const summary = summarizeLens(items, reviews, report);
+  const { ordered, best, reason, risk, title } = summary;
   const byId = new Map(reviews.map((r) => [r.meetingId, r]));
-  // The comparison's order when it covers every review, else the scores'.
-  const ordered = report && report.order.length === reviews.length && report.order.every((id) => byId.has(id)) ? report.order.map((id) => byId.get(id)!) : rankReviews(reviews);
-  const best = report?.best ? byId.get(report.best) : ordered[0];
-  const reason = report?.best && report.reason ? report.reason : fallbackReason(ordered);
-  const risk = new Map(report?.risks.map((r) => [r.meetingId, r.text]) ?? []);
+  const share = { collection, brief, summary, comparedAt: report?.updatedAt ?? "" };
   const notReviewed = items.filter((i) => !byId.has(i.meeting.id));
   const criteria = brief.criteria.map((c) => c.name);
 
@@ -221,6 +256,7 @@ export function LensResults({
                 Compared by <PersonName account={report.updatedBy} /> · {formatWhen(report.updatedAt)}
               </span>
             )}
+            <LensExportMenu name={`${collection} review`} markdown={() => lensMarkdown(share)} html={() => lensHtml(share)} />
           </div>
           <div className="lens-table-scroll">
             <table className="lens-table" data-testid="lens-ranking">
@@ -293,9 +329,11 @@ export function LensResults({
                 <span className="lens-todo-title">{m.title}</span>
                 <span className="dim small">{formatWhen(m.startedAt)}</span>
                 <span className="spacer" />
-                <button type="button" className="btn small" disabled={running} onClick={() => onReview(m.id)} data-testid="review-call">
-                  Review this call
-                </button>
+                {CLOUD_AI_READY && (
+                  <button type="button" className="btn small" disabled={running} onClick={() => onReview(m.id)} data-testid="review-call">
+                    Review this call
+                  </button>
+                )}
               </li>
             ))}
           </ul>
@@ -332,9 +370,11 @@ function ReviewCard({
         <button type="button" className="btn small ghost" onClick={() => onOpenMeeting(r.meetingId)}>
           Open call
         </button>
-        <button type="button" className="btn small ghost" disabled={running} onClick={onReview} data-testid="review-call">
-          <Icon name="back" size={14} /> Review again
-        </button>
+        {CLOUD_AI_READY && (
+          <button type="button" className="btn small ghost" disabled={running} onClick={onReview} data-testid="review-call">
+            <Icon name="back" size={14} /> Review again
+          </button>
+        )}
       </div>
       <div className="lens-scores">
         <div>
@@ -396,5 +436,78 @@ function ReviewCard({
         {r.model ? `${r.model} · ` : ""}saved by <PersonName account={r.updatedBy} /> · {formatWhen(r.updatedAt)}
       </p>
     </section>
+  );
+}
+
+/** "Export": the review as text to paste into a chat, a .md file, or a PDF from the print dialog. */
+function LensExportMenu({ name, markdown, html }: { name: string; markdown: () => string; html: () => string }) {
+  const [open, setOpen] = useState(false);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const presence = usePresence(open);
+  const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => {
+      if (!button.current?.contains(e.target as Node) && !inPopover(e.target)) setOpen(false);
+    };
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [open]);
+  useEffect(() => {
+    if (!note) return;
+    const t = setTimeout(() => setNote(null), 2_400);
+    return () => clearTimeout(t);
+  }, [note]);
+  const pick = (fn: () => void | Promise<void>) => () => {
+    setOpen(false);
+    void fn();
+  };
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(markdown());
+      setNote({ ok: true, text: "Copied" });
+    } catch {
+      setNote({ ok: false, text: "Your browser did not let the page copy. Use Download .md instead." });
+    }
+  };
+  return (
+    <span className="lens-export">
+      {note && (
+        <span className={note.ok ? "dim small" : "err small"} role="status">
+          {note.text}
+        </span>
+      )}
+      <button
+        ref={button}
+        type="button"
+        className="btn small ghost"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+        data-testid="lens-export"
+      >
+        <Icon name="form" size={14} /> Export <Icon name="down" size={12} />
+      </button>
+      {presence.mounted && (
+        <Popover anchor={button.current} closing={presence.closing} width={220} role="menu" label="Export the review">
+          <div className="menu-panel-in">
+            <button type="button" role="menuitem" className="menu-item" onClick={pick(copy)}>
+              <Icon name="copy" /> Copy as text
+            </button>
+            <button type="button" role="menuitem" className="menu-item" onClick={pick(() => saveFile(new Blob([markdown()], { type: "text/markdown" }), markdownFileName(name)))}>
+              <Icon name="form" /> Download .md
+            </button>
+            <button type="button" role="menuitem" className="menu-item" onClick={pick(() => void printHtml(html()))}>
+              <Icon name="form" /> Save as PDF
+            </button>
+          </div>
+        </Popover>
+      )}
+    </span>
   );
 }
