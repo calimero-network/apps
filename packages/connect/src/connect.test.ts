@@ -28,6 +28,7 @@ import {
   pageOffer,
   policyFor,
   resolveTarget,
+  servedCluster,
   servedNodes,
   targetKey,
   withServedNodes,
@@ -412,7 +413,7 @@ describe("served frontends", () => {
 
   it("puts the served nodes on a cloud target and uses them instead of the directory", async () => {
     const cloud = resolveTarget({ ...CLOUD });
-    const served = await withServedNodes(cloud, async () => ["https://n1.example", "https://n2.example"]);
+    const served = await withServedNodes(cloud, async () => ["https://n1.example", "https://n2.example"], "abc.apps.example", () => "eu-shared-1");
     expect(served).toEqual({ ...cloud, nodes: ["https://n1.example", "https://n2.example"] });
     expect(await withServedNodes(cloud, async () => null)).toEqual(cloud);
     expect(await withServedNodes(LOCAL, async () => ["https://n"])).toEqual(LOCAL);
@@ -463,10 +464,9 @@ describe("connectTarget", () => {
     const none = async () => null;
     expect(await connectTarget({ DEV: true }, { servedNodes: none })).toEqual(LOCAL);
     expect(await connectTarget({ ...CLOUD }, { servedNodes: none })).toEqual(resolveTarget({ ...CLOUD }));
-    expect(await connectTarget({ ...CLOUD }, { servedNodes: async () => SERVED, host: HOST })).toEqual({
-      ...resolveTarget({ ...CLOUD }),
-      nodes: SERVED,
-    });
+    expect(
+      await connectTarget({ ...CLOUD }, { servedNodes: async () => SERVED, host: HOST, servedCluster: () => "eu-shared-1" }),
+    ).toEqual({ ...resolveTarget({ ...CLOUD }), nodes: SERVED });
     await expect(connectTarget({ VITE_CALIMERO_TARGET: "moon" }, { servedNodes: none })).rejects.toThrow(
       /VITE_CALIMERO_TARGET/,
     );
@@ -474,6 +474,82 @@ describe("connectTarget", () => {
     const find = vi.fn(async () => SERVED);
     await connectTarget({ DEV: true }, { servedNodes: find });
     expect(find).not.toHaveBeenCalled();
+  });
+});
+
+describe("the cluster a served page connects to, read at runtime", () => {
+  // One signed bundle, built with production's cluster and floor, is staged and
+  // then promoted: on staging it must be staging's cluster, by what serves it.
+  const PROD_BUILD = { VITE_CALIMERO_CLUSTER: "eu-shared-1", VITE_CALIMERO_MIN_RELEASE: "2.3.137" };
+  const STAGING_HOST = "abc.apps.relay.staging.cloud.calimero.network";
+  const PROD_HOST = "abc.apps.calimero.network";
+  const SERVED = ["https://n1.example"];
+
+  it("names the cluster that serves the page, not the build's", async () => {
+    const staging = await connectTarget(PROD_BUILD, {
+      servedNodes: async () => SERVED,
+      host: STAGING_HOST,
+      servedCluster: () => "eu-shared-staging-1",
+    });
+    expect(staging).toEqual({
+      kind: "cloud",
+      cluster: "eu-shared-staging-1",
+      nodes: SERVED,
+      minReleaseVersion: "2.3.137",
+      environment: "staging",
+    });
+    expect(targetKey(staging)).toBe("cloud:eu-shared-staging-1");
+
+    // On production the same file keys its sessions as before: merod's --cluster is the directory's name.
+    const prod = await connectTarget(PROD_BUILD, {
+      servedNodes: async () => SERVED,
+      host: PROD_HOST,
+      servedCluster: () => "eu-shared-1",
+    });
+    expect(targetKey(prod)).toBe(targetKey(resolveTarget(PROD_BUILD)));
+  });
+
+  it("falls back to the page's host when the node does not name its cluster", async () => {
+    const target = await connectTarget(PROD_BUILD, { servedNodes: async () => SERVED, host: STAGING_HOST, servedCluster: () => null });
+    expect(target.kind === "cloud" && target.cluster).toBe(STAGING_HOST);
+  });
+
+  it("keeps the build's cluster for a page no cluster serves", async () => {
+    const target = await connectTarget(PROD_BUILD, { servedNodes: async () => null, host: STAGING_HOST, servedCluster: () => "eu-shared-staging-1" });
+    expect(target).toEqual(resolveTarget(PROD_BUILD));
+  });
+
+  it("never takes the floor or the trust profile from what serves the page", async () => {
+    for (const host of [PROD_HOST, "kv.example.com"]) {
+      const target = await connectTarget(PROD_BUILD, {
+        servedNodes: async () => SERVED,
+        host,
+        servedCluster: () => "eu-shared-staging-1",
+      });
+      // A manifest naming a staging cluster widens nothing: production's page trusts locked-read-only only.
+      expect(policyFor(target), host).toEqual({ release: { minReleaseVersion: "2.3.137" } });
+    }
+  });
+
+  it("reads the cluster from the served manifest, as a name only", () => {
+    const manifest = (cluster: unknown) => ({ package: "p", versions: [], deployments: [], api: [], cluster }) as unknown as FrontendManifest;
+    expect(servedCluster(manifest("eu-shared-staging-1"))).toBe("eu-shared-staging-1");
+    expect(servedCluster(manifest(" eu-shared-1 "))).toBe("eu-shared-1");
+    for (const bad of [undefined, null, "", "a/b", "https://x", 7]) expect(servedCluster(manifest(bad)), String(bad)).toBeNull();
+    expect(servedCluster(null)).toBeNull();
+  });
+
+  it("reads the manifest servedNodes fetched", async () => {
+    const fetcher = (async () =>
+      new Response(JSON.stringify({ package: "p", cluster: "eu-shared-staging-1", versions: [], deployments: [], api: SERVED }), {
+        status: 200,
+      })) as typeof fetch;
+    expect(await servedNodes("https://" + STAGING_HOST, fetcher)).toEqual(SERVED);
+    expect(servedCluster()).toBe("eu-shared-staging-1");
+    expect(await withServedNodes(resolveTarget(PROD_BUILD), async () => SERVED, STAGING_HOST)).toMatchObject({
+      cluster: "eu-shared-staging-1",
+      environment: "staging",
+    });
   });
 });
 

@@ -38,8 +38,13 @@ own), `connectTarget` takes the cluster's API URLs from
 does not allow. That frontend is built once and served by every cluster it is
 deployed to, so it needs no `VITE_CALIMERO_CLUSTER`: on a served page a build
 without one connects to the nodes that serve it, keyed by the page's host
-(`{label}.{apps_domain}`, one per package and cluster). `VITE_CALIMERO_MIN_RELEASE`
-is required everywhere: it is the attestation floor. Off a served page, a build
+(`{label}.{apps_domain}`, one per package and cluster). A build that does name
+one (`VITE_CALIMERO_CLUSTER`) uses it only off a served page: on a served page
+the cluster is the one the manifest names (`cluster`, merod's `--cluster`;
+`servedCluster()`), else the page's host, so one signed bundle staged and then
+promoted to production keys its sessions and finds Home on whichever cluster
+serves it. Only *where* is read at runtime: `VITE_CALIMERO_MIN_RELEASE`
+is required everywhere and compiled in: it is the attestation floor. Off a served page, a build
 without a cluster asks the directory where the app's package runs
 (`GET {VITE_CALIMERO_DIRECTORY or mero-js's DEFAULT_DIRECTORY}/package/{package}`,
 the package from `VITE_CALIMERO_PACKAGE` or `connectTarget`'s `package` option)

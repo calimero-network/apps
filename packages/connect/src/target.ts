@@ -373,17 +373,43 @@ function manifestOf(body: Partial<FrontendManifest> | null): FrontendManifest | 
   return { ...body, deployment: typeof body.deployment === "string" ? body.deployment : null, deployments } as FrontendManifest;
 }
 
-/** `target` with the served node list when it is a cloud target on a served page. */
+/** A cluster's name as merod's `--cluster` and the node directory spell it (`eu-shared-1`). */
+const CLUSTER_NAME = /^[a-z0-9][a-z0-9.-]*$/i;
+
+/**
+ * The cluster that serves this page, as its `/.well-known/calimero.json` names
+ * it (merod's `--cluster`, the node directory's name for it): the manifest
+ * {@link servedNodes} last read. `null` off a served page, or from a node that
+ * does not say. A name only, for keying what is stored per cluster and for
+ * finding Calimero Home beside the page: never for trust.
+ */
+export function servedCluster(manifest: FrontendManifest | null = servedManifest): string | null {
+  const name = text(manifest?.cluster);
+  return name && CLUSTER_NAME.test(name) ? name : null;
+}
+
+/**
+ * `target` with the served node list when it is a cloud target on a served page.
+ *
+ * On a served page the cluster is the one serving it, read at runtime: the
+ * manifest's cluster ({@link servedCluster}), else the page's host. The build's
+ * `VITE_CALIMERO_CLUSTER` is only where a page no cluster serves connects, so
+ * one signed bundle promoted from staging to production keys its sessions and
+ * finds Home on whichever cluster serves it. Only *where* changes: the floor
+ * (`VITE_CALIMERO_MIN_RELEASE`) stays the build's, and the trust profile is
+ * decided by the page's hostname alone.
+ */
 export async function withServedNodes(
   target: Target,
   find: () => Promise<string[] | null> = () => servedNodes(),
   host: string | undefined = globalThis.location?.host,
+  cluster: () => string | null = () => servedCluster(),
 ): Promise<Target> {
   if (target.kind !== "cloud" || target.nodes) return target;
   const nodes = await find();
   if (!nodes) return target;
   // A served page trusts by its own hostname alone: the build's VITE_CALIMERO_ENV never widens it.
-  const served: Target = { ...target, nodes };
+  const served: Target = { ...target, cluster: cluster() ?? text(host) ?? target.cluster, nodes };
   delete served.environment;
   return servedEnvironment(host) ? { ...served, environment: "staging" } : served;
 }
@@ -420,6 +446,8 @@ export interface ConnectOptions {
   host?: string;
   /** Fetch for the directory's package lookup (tests). */
   fetch?: typeof fetch;
+  /** The cluster the served manifest names ({@link servedCluster}; fakes in tests). */
+  servedCluster?: () => string | null;
 }
 
 /** A node of a cluster in the directory's package answer. */
@@ -484,7 +512,12 @@ async function packageCluster(
 export async function connectTarget(env: ConnectEnv, options: ConnectOptions = {}): Promise<Target> {
   const find = options.servedNodes ?? (() => servedNodes());
   if (targetKind(env) !== "cloud" || text(env.VITE_CALIMERO_CLUSTER)) {
-    return withServedNodes(resolveTarget(env), find, options.host ?? globalThis.location?.host);
+    return withServedNodes(
+      resolveTarget(env),
+      find,
+      options.host ?? globalThis.location?.host,
+      options.servedCluster ?? (() => servedCluster()),
+    );
   }
   const served = await find();
   if (served) {
