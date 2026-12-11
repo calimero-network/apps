@@ -1809,6 +1809,8 @@ dialog.dialog[open] {
 .action .row-tools {
   grid-column: 2;
   grid-row: 1;
+  /* Delete is always there, quieter until the row is hovered. */
+  opacity: 1;
 }
 .action-add {
   display: grid;
@@ -1820,11 +1822,37 @@ dialog.dialog[open] {
 .action-add > input:first-child {
   grid-column: 1 / -1;
 }
+/* Editing an item: a sunken card, its text across the full width, who it is
+   for under it, Cancel and Save on the right. */
+.action.editing,
+.action.editing:hover {
+  background: none;
+}
 .action-edit {
-  display: grid;
-  gap: 8px;
-  grid-template-columns: minmax(0, 1fr) 100px;
   grid-column: 1 / -1;
+  display: grid;
+  gap: 10px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--sunken);
+}
+.action-edit textarea {
+  min-height: 60px;
+  background: var(--surface);
+}
+.action-edit-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.action-edit-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-left: auto;
 }
 
 .details summary {

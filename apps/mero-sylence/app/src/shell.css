@@ -1199,6 +1199,15 @@
   margin: 0;
   font-size: 17px;
 }
+.confirm-quote {
+  margin: 0;
+  padding: 8px 12px;
+  border-left: 3px solid var(--danger-line);
+  border-radius: var(--r-sm);
+  background: var(--sunken);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
 .confirm-label {
   display: grid;
   gap: 6px;
@@ -1566,11 +1575,47 @@ button.who-chip.empty:hover:not(:disabled) {
 .who-source {
   font-size: 11px;
 }
-.who-option.clear {
+/* "Unassign" or "Add without assigning": pinned under the search, above the
+   list that scrolls. */
+.who-option.who-pinned {
+  margin-bottom: 4px;
   color: var(--text-dim);
-  border-top: 1px solid var(--border);
-  border-radius: 0;
-  margin-top: 4px;
+}
+.who-option.who-unassign {
+  color: var(--danger);
+}
+.who-option.who-unassign:hover:not(:disabled) {
+  background: var(--danger-soft);
+}
+/* The x on an assigned chip: unassign in one click. */
+.who-wrap.assigned > .who-chip {
+  padding-right: 24px;
+}
+.who-clear {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--text-dim);
+  transform: translateY(-50%);
+  transition: background-color 0.15s, color 0.15s;
+}
+.who-clear:hover:not(:disabled),
+.who-clear:focus-visible {
+  background: var(--hover);
+  color: var(--text);
+}
+@media (prefers-reduced-motion: reduce) {
+  .who-clear {
+    transition: none;
+  }
 }
 
 /* An on/off switch: coral when on. */

@@ -1,4 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
+import { ActionEditCard, RemoveActionDialog } from "./ActionEdit";
 import { AssigneeChip, useMemberNames } from "./Assignee";
 import { assignables, type Assignable } from "./lib/assignee";
 import { Trash } from "@calimero-network/mero-icons";
@@ -180,34 +181,19 @@ function ActionRow({
   onEdit: (text: string, assignee: string) => Promise<unknown>;
   onRemove: () => void;
 }) {
-  const [draft, setDraft] = useState<{ text: string } | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [confirming, setConfirming] = useState(false);
 
-  if (draft) {
+  if (editing) {
     return (
       <li className="action editing">
-        <form
-          className="action-edit"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!draft.text.trim()) return;
-            void onEdit(draft.text.trim(), action.assignee).then(() => setDraft(null));
-          }}
-        >
-          <input
-            aria-label="Action item text"
-            autoFocus
-            maxLength={500}
-            value={draft.text}
-            onChange={(e) => setDraft({ ...draft, text: e.target.value })}
-            onKeyDown={(e) => e.key === "Escape" && setDraft(null)}
-          />
-          <button type="submit" className="btn small primary">
-            Save
-          </button>
-          <button type="button" className="btn small ghost" onClick={() => setDraft(null)}>
-            Cancel
-          </button>
-        </form>
+        <ActionEditCard
+          text={action.text}
+          assignee={action.assignee}
+          people={people}
+          onSave={(text, who) => void onEdit(text, who).then(() => setEditing(false))}
+          onCancel={() => setEditing(false)}
+        />
       </li>
     );
   }
@@ -230,16 +216,26 @@ function ActionRow({
           type="button"
           className="icon-btn"
           aria-label={`Edit ${action.text}`}
-          onClick={() => setDraft({ text: action.text })}
+          onClick={() => setEditing(true)}
         >
           <Icon name="pen" size={14} />
         </button>
         {canRemove && (
-          <button type="button" className="icon-btn danger" aria-label={`Remove ${action.text}`} onClick={onRemove}>
+          <button type="button" className="icon-btn danger" aria-label={`Remove ${action.text}`} onClick={() => setConfirming(true)}>
             <Trash size={14} aria-hidden="true" />
           </button>
         )}
       </span>
+      {confirming && (
+        <RemoveActionDialog
+          text={action.text}
+          onCancel={() => setConfirming(false)}
+          onConfirm={() => {
+            setConfirming(false);
+            onRemove();
+          }}
+        />
+      )}
     </li>
   );
 }

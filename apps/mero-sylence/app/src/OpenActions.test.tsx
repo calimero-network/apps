@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ActionView } from "./sylenceApi";
 import { OpenActions, OpenActionsList } from "./OpenActions";
@@ -100,13 +100,66 @@ describe("OpenActionsList", () => {
     fireEvent.click(screen.getByRole("button", { name: "Edit Book the room" }));
     fireEvent.change(screen.getByRole("textbox", { name: "Action item text" }), { target: { value: "Book room 4" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ id: "2" }), "Book room 4");
+    expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ id: "2" }), "Book room 4", "");
+    // Removing asks first; Cancel keeps the item.
     fireEvent.click(screen.getByRole("button", { name: "Remove Send the deck" }));
+    const dialog = screen.getByTestId("remove-action-dialog");
+    expect(within(dialog).getByText("Send the deck")).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(onRemove).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("remove-action-dialog")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Remove Send the deck" }));
+    fireEvent.click(within(screen.getByTestId("remove-action-dialog")).getByRole("button", { name: "Delete" }));
     expect(onRemove).toHaveBeenCalledWith(expect.objectContaining({ id: "1" }));
     fireEvent.click(screen.getByRole("button", { name: "Assign Book the room" }));
     fireEvent.change(screen.getByRole("textbox", { name: "Assignee name" }), { target: { value: "Sam" } });
     fireEvent.click(screen.getByRole("option", { name: /Assign to “Sam”/ }));
     expect(onAssign).toHaveBeenCalledWith(expect.objectContaining({ id: "2" }), "Sam");
+  });
+
+  it("edits the text and who it is for in one card, and cancels on Escape", () => {
+    const onEdit = vi.fn();
+    render(
+      <OpenActionsList
+        actions={[{ ...a("1", "m1", "Send the deck"), assignee: "Eve" }]}
+        meetings={[meeting({ id: "m1", title: "Weekly sync" })]}
+        onToggle={() => {}}
+        onEdit={onEdit}
+        onOpen={() => {}}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Edit Send the deck" }));
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Action item text" }), { key: "Escape" });
+    expect(screen.queryByRole("textbox", { name: "Action item text" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Edit Send the deck" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Action item text" }), { target: { value: "Send the new deck" } });
+    fireEvent.click(screen.getByRole("button", { name: /Assigned to Eve: this action item/ }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Assignee name" }), { target: { value: "Alex" } });
+    fireEvent.click(screen.getByRole("option", { name: /Assign to “Alex”/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ id: "1" }), "Send the new deck", "Alex");
+  });
+
+  it("unassigns from the chip's x and from the top of the picker, done items too", () => {
+    const onAssign = vi.fn();
+    render(
+      <OpenActionsList
+        actions={[{ ...a("1", "m1", "Send the deck"), assignee: "Eve", done: true }, { ...a("2", "m1", "Book the room"), assignee: "Sam" }]}
+        meetings={[meeting({ id: "m1", title: "Weekly sync" })]}
+        onToggle={() => {}}
+        onAssign={onAssign}
+        onOpen={() => {}}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Unassign Eve: Send the deck" }));
+    expect(onAssign).toHaveBeenCalledWith(expect.objectContaining({ id: "1" }), "");
+    fireEvent.click(screen.getByRole("button", { name: /Assigned to Sam: Book the room/ }));
+    const options = screen.getAllByRole("option");
+    // Pinned first, outside the list that scrolls.
+    expect(options[0]!.textContent).toBe("Unassign");
+    expect(options[0]!.closest(".who-options")).toBeNull();
+    fireEvent.click(options[0]!);
+    expect(onAssign).toHaveBeenCalledWith(expect.objectContaining({ id: "2" }), "");
   });
 
   it("offers the call's speakers for a meeting that keeps no list, read from its lines once, when the picker opens", async () => {
