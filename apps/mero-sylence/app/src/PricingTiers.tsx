@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CLOUD_AI_READY } from "./lib/analyzeWith";
-import { BILLING_ENABLED, CALLS_PER_PACK, CREDITS_HASH, PACK_PRICE_CENTS, dollars } from "./lib/billing";
+import { BILLING_ENABLED, BILLING_HASH, CALLS_PER_PACK, PACK_PRICE_CENTS, dollars } from "./lib/billing";
 import { EMOTION_MODEL, WRITERS } from "./ai/insightsProtocol";
 import { VOICE_MODELS } from "./ai/speechProtocol";
 import { TIERS as SPEECH } from "../../extension/src/lib/tiers";
@@ -178,7 +178,7 @@ export function PricingTiers({ onStart, startLabel = "Start free" }: { onStart?:
       );
     }
     return CLOUD_AI_READY && BILLING_ENABLED ? (
-      <a className="tier-cta primary" href={CREDITS_HASH}>
+      <a className="tier-cta primary" href={BILLING_HASH}>
         Get {PACK}
       </a>
     ) : (

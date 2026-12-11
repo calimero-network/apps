@@ -15,7 +15,7 @@ import { ask } from "../rpc";
 import type { BillingStatus } from "../../generated/client";
 
 /** The workspace's plan, read by the background with the session. */
-const loadPlanFromBackground = (a: AuthState) => accountPlan(a, (req) => ask<BillingStatus>(req));
+const loadPlanFromBackground = () => accountPlan((req) => ask<BillingStatus>(req));
 
 /** Sylence's page on the Calimero App Registry (the registry's per-package page, as the publish workflow links it). */
 export const REGISTRY_URL = `https://apps.calimero.network/apps/${PACKAGE}`;

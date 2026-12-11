@@ -3,7 +3,7 @@ import type { SegmentView } from "./sylenceApi";
 import type { Workspace } from "./useWorkspace";
 import { AI_MODEL, aiFailureNotice, codeOfError, CLOUD_AI_READY, getAnalyzeWith, PICK_LOCAL_ON_REGENERATE, setAnalyzeWith, type AnalyzeWith } from "./lib/analyzeWith";
 import { CLOUD_AI_WAIT_MS } from "./useAnalyze";
-import { billing as defaultBilling, gateCloudAiRun, meetingShape, type BillingClient } from "./lib/billing";
+import { billing as defaultBilling, gateCloudAiRun, type BillingClient } from "./lib/billing";
 import { BuyCreditsLink } from "./PlanCredits";
 import { CloudAiCalls, useCloudAiCalls } from "./CloudAiCalls";
 import { WRITERS, pickWriter } from "./ai/insightsProtocol";
@@ -106,7 +106,7 @@ export function RegenerateSummary({
       if (using === "cloud" && CLOUD_AI_READY) {
         if (billing) {
           // For the person only: the server refuses an unpaid run itself.
-          const check = await gateCloudAiRun(billing, meetingShape(segments), meetingId);
+          const check = await gateCloudAiRun(billing, meetingId);
           if (!live()) return;
           if (!check.ok) {
             setState({ phase: "error", message: check.message, code: check.code });

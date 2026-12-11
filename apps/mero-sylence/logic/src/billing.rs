@@ -12,7 +12,8 @@
 //!   person, the summary, each transcribed piece, a review) names the same key, so the
 //!   meeting costs one call. The first answer saved spends it (or charges it anew if it was
 //!   given back meanwhile); a fatal failure before any answer gives it back; a hold nobody
-//!   settles is given back by the member after [`HOLD_SECS`]. A meeting already charged is analysed again for free (`already`).
+//!   settles is given back by the member after [`HOLD_SECS`]. A meeting already charged is
+//!   analysed again for free (`already`).
 //! - **Any other premium feature** calls [`require_entitlement`] (a plan) or
 //!   [`hold_units`] (a metered balance) in one line.
 //! - **Billing off:** until the developer has connected Stripe and offers a product
@@ -113,16 +114,18 @@ pub async fn try_hold(balance: &str, key: &str, units: u32) -> Result<Held, bill
 /// Holds `units` of `balance` for the work `key` names, before a premium feature runs:
 /// one line for any metered feature. Refused as [`Error::Billing`] (`NoCredits`).
 /// Cloud AI uses [`try_hold`] to grant the trial first; nothing else is metered yet.
-#[allow(dead_code)]
-pub async fn hold_units(balance: &str, key: &str, units: u32) -> app::Result<Held> {
+// Unused until a premium feature locks on it; the unit tests below exercise it.
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) async fn hold_units(balance: &str, key: &str, units: u32) -> app::Result<Held> {
     try_hold(balance, key, units).await.map_err(refusal)
 }
 
 /// Refuses unless the workspace has entitlement `name` (a plan): one line for any
 /// feature a plan unlocks. Billing off lets it through. Refused as [`Error::Billing`]
 /// (`NotEntitled`). No feature needs a plan yet.
-#[allow(dead_code)]
-pub async fn require_entitlement(name: &str) -> app::Result<()> {
+// Unused until a premium feature locks on it; the unit tests below exercise it.
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) async fn require_entitlement(name: &str) -> app::Result<()> {
     let Some(member) = member() else {
         return Ok(());
     };
@@ -254,6 +257,15 @@ mod tests {
         assert!(key.len() <= 128);
         assert!(key.bytes().all(|b| b.is_ascii_graphic()));
         assert_eq!(meeting_key("ab12"), "meeting:ab12");
+    }
+
+    #[test]
+    fn without_a_member_the_one_line_locks_let_everything_through() {
+        assert_eq!(
+            app::block_on(hold_units(CALLS, &meeting_key("m1"), 1)).unwrap(),
+            Held::Free
+        );
+        app::block_on(require_entitlement("team")).unwrap();
     }
 
     #[test]

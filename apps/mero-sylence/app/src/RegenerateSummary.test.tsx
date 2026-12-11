@@ -161,7 +161,6 @@ describe("Generate and regenerate the summary", () => {
       api: mockBilling().api,
       balance: async () => ({ configured: true, credits, trial: 0 }),
       covers: async () => false,
-      estimate: () => 1,
     };
     render(<RegenerateSummary workspace={fake.workspace} meetingId="m1" summary="" segments={segments} canSave model="qwen" billing={billing} />);
     fireEvent.click(screen.getByTestId("regenerate-summary"));

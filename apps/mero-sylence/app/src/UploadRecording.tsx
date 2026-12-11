@@ -694,8 +694,7 @@ export function UploadRecording({
       if (durationMs > MAX_DURATION_MS) throw new Error("Recordings up to 3 hours can be uploaded.");
       if (durationMs < 1_000) throw new Error("This recording is shorter than a second.");
       // One call per recording, whatever its length; a later Cloud AI run on it is covered.
-      const shape = { minutes: durationMs / 60_000, people: 0 };
-      if (billing && !(await canAffordRun(billing, shape))) {
+      if (billing && !(await canAffordRun(billing))) {
         throw new Error(`${OUT_OF_CREDITS}: this workspace has none left. Buy more on the Billing page, or transcribe on this laptop for free.`);
       }
       step("decode", 0.6);
@@ -713,7 +712,7 @@ export function UploadRecording({
       }
       started.current = meeting;
       if (billing) {
-        const check = await gateCloudAiRun(billing, shape, id);
+        const check = await gateCloudAiRun(billing, id);
         if (!check.ok) throw new Error(check.message);
       }
       // Reads go straight to the client: through `act` each poll would re-read the whole page.

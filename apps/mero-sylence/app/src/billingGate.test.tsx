@@ -162,7 +162,7 @@ describe.skipIf(!CLOUD_AI_READY)("Cloud AI with no calls left (billing on)", () 
     fireEvent.click(screen.getByRole("radio", { name: /Cloud AI/ }));
     expect((await screen.findByTestId("cloud-ai-calls")).textContent).toContain("Uses 1 of this workspace's 3 Cloud AI calls");
     unmount();
-    billing.simulateRun!("m1", 1);
+    billing.simulateRun!("m1");
     render(<RegenerateActions workspace={fake.workspace} meetingId="m1" actions={[generated]} segments={segments} writers={["bob"]} model="qwen" billing={billing} />);
     fireEvent.click(screen.getByTestId("regenerate-actions"));
     fireEvent.click(screen.getByRole("radio", { name: /Cloud AI/ }));

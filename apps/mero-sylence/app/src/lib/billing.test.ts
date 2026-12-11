@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   CALLS_PER_PACK,
+  CALLS_PER_RUN,
   MOCK_CATALOG,
   PACK_PRICE_CENTS,
   balanceOf,
@@ -11,9 +12,7 @@ import {
   dollars,
   gateCloudAiCalls,
   gateCloudAiRun,
-  meetingShape,
   mockBilling,
-  runCredits,
   setBillingForTests,
   sylenceBilling,
   type BillingClient,
@@ -35,21 +34,9 @@ function withCalls(calls: number, over: Parameters<typeof mockBilling>[1] = {}):
 describe("what Cloud AI costs", () => {
   it("is $14 for 10 calls on the landing page, and a call is one meeting whatever its length", () => {
     expect([CALLS_PER_PACK, PACK_PRICE_CENTS]).toEqual([10, 1_400]);
-    expect(runCredits({ minutes: 12, people: 2 })).toBe(1);
-    expect(runCredits({ minutes: 240, people: 40 })).toBe(1);
+    expect(CALLS_PER_RUN).toBe(1);
     expect(dollars(1_400)).toBe("$14");
     expect(dollars(1_250)).toBe("$12.50");
-  });
-
-  it("reads a meeting's length and people from its transcript", () => {
-    const segs = [
-      { startMs: 1_000, endMs: 5_000, speaker: "you", name: "" },
-      { startMs: 6_000, endMs: 30 * 60_000 + 1_000, speaker: "others", name: "Eve" },
-      { startMs: 7_000, endMs: 9_000, speaker: "others", name: "Eve " },
-    ];
-    expect(meetingShape(segs)).toEqual({ minutes: 30, people: 2 });
-    expect(meetingShape([])).toEqual({ minutes: 0, people: 0 });
-    expect(meetingShape(segs, () => "one").people).toBe(1);
   });
 });
 
@@ -107,50 +94,48 @@ describe("the mock (preview) client", () => {
     const b = mockBilling(localStorage, { start: { configured: false } });
     expect(await b.balance()).toEqual({ configured: false, credits: 0, trial: 0 });
     expect(await b.api.catalog()).toEqual([]);
-    expect(await gateCloudAiRun(b, { minutes: 5, people: 2 }, "m1")).toEqual({ ok: true, cost: 0, balance: null });
-    expect(await canAffordRun(b, { minutes: 5, people: 2 })).toBe(true);
+    expect(await gateCloudAiRun(b, "m1")).toEqual({ ok: true, cost: 0, balance: null });
+    expect(await canAffordRun(b)).toBe(true);
   });
 
   it("uses the trial first when no call was bought, as the backend grants it", async () => {
     const b = mockBilling();
-    await gateCloudAiRun(b, { minutes: 5, people: 2 }, "m1");
+    await gateCloudAiRun(b, "m1");
     expect(await b.balance()).toEqual({ configured: true, credits: 1, trial: 0 });
-    await gateCloudAiRun(b, { minutes: 5, people: 2 }, "m2");
+    await gateCloudAiRun(b, "m2");
     expect((await b.balance()).credits).toBe(0);
   });
 });
 
 describe("the check before a Cloud AI run", () => {
-  const hour = { minutes: 50, people: 3 };
-
   it("refuses when no calls are left, and takes nothing", async () => {
     const b = withCalls(0);
-    const check = await gateCloudAiRun(b, hour, "m1");
+    const check = await gateCloudAiRun(b, "m1");
     expect(check).toMatchObject({ ok: false, cost: 1, balance: 0, code: "no_credits" });
     expect(!check.ok && check.message).toBe("Out of Cloud AI calls: this workspace has none left. Buy more on the Billing page, or use the free local models.");
     expect(await b.covers("m1")).toBe(false);
-    expect(await canAffordRun(b, hour)).toBe(false);
+    expect(await canAffordRun(b)).toBe(false);
   });
 
   it("lets a call start when one is left; the mock takes it as the backend would", async () => {
     const b = withCalls(10);
-    expect(await canAffordRun(b, hour)).toBe(true);
-    expect(await gateCloudAiRun(b, hour, "m1")).toEqual({ ok: true, cost: 1, balance: 10 });
+    expect(await canAffordRun(b)).toBe(true);
+    expect(await gateCloudAiRun(b, "m1")).toEqual({ ok: true, cost: 1, balance: 10 });
     expect((await b.balance()).credits).toBe(9);
   });
 
   it("analyzing the same call again takes nothing, even with no calls left", async () => {
     const b = withCalls(1);
-    await gateCloudAiRun(b, hour, "m1");
-    expect(await gateCloudAiRun(b, hour, "m1")).toEqual({ ok: true, cost: 0, balance: 0 });
+    await gateCloudAiRun(b, "m1");
+    expect(await gateCloudAiRun(b, "m1")).toEqual({ ok: true, cost: 0, balance: 0 });
     expect((await b.balance()).credits).toBe(0);
   });
 
   it("lets the run go when billing is off or can't be read: the backend decides", async () => {
-    expect(await gateCloudAiRun(null, hour, "m1")).toEqual({ ok: true, cost: 0, balance: null });
+    expect(await gateCloudAiRun(null, "m1")).toEqual({ ok: true, cost: 0, balance: null });
     const down: BillingClient = { ...withCalls(0), balance: () => Promise.reject(new Error("offline")) };
-    expect(await gateCloudAiRun(down, hour, "m1")).toMatchObject({ ok: true, balance: null });
-    expect(await canAffordRun(down, hour)).toBe(true);
+    expect(await gateCloudAiRun(down, "m1")).toMatchObject({ ok: true, balance: null });
+    expect(await canAffordRun(down)).toBe(true);
   });
 
   it("is shown as a callout with the way to buy", () => {
@@ -169,7 +154,7 @@ describe("an interview review with Cloud AI", () => {
     localStorage.clear();
     const b = withCalls(10);
     // "a" was already analyzed: only "b" and "c" are due.
-    await gateCloudAiRun(b, { minutes: 30, people: 2 }, "a");
+    await gateCloudAiRun(b, "a");
     expect(await gateCloudAiCalls(b, ["a", "b", "c", "c"])).toEqual({ ok: true, cost: 2, balance: 9 });
     expect((await b.balance()).credits).toBe(7);
     // Reviewing the same calls again is free.

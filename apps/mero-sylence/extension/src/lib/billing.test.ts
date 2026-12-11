@@ -2,8 +2,6 @@ import { describe, expect, it, vi } from "vitest";
 import { accountPlan, buildFlag, planOf } from "./billing";
 import { creditsLink } from "./appHost";
 
-const auth = { session: { accountId: "a", sessionToken: "tok", refreshToken: "r", expiresAt: 2e12 }, nodeUrl: "https://node.example" };
-
 describe("plan and Cloud AI credits", () => {
   it("is off unless the build turns it on", () => {
     expect(buildFlag("VITE_SYLENCE_BILLING", {})).toBe(false);
@@ -29,7 +27,7 @@ describe("plan and Cloud AI credits", () => {
   it("reads the workspace's calls through the background, the trial still to come included", async () => {
     const account = (calls: number, configured = true) => ({ balances: { calls }, entitlements: [], hasCustomer: false, openSessions: 0, configured });
     const ask = vi.fn(async () => ({ linked: true, account: account(3), trialCalls: 2, canBuy: true, owner: false }));
-    expect(await accountPlan(auth, ask)).toEqual({ plan: "cloud", credits: 5, configured: true });
+    expect(await accountPlan(ask)).toEqual({ plan: "cloud", credits: 5, configured: true });
     expect(ask).toHaveBeenCalledWith({ type: "billingStatus" });
     expect(planOf({ linked: true, account: account(0), trialCalls: 0 })).toEqual({ plan: "free", credits: 0, configured: true });
     // Not set up, or no Billing member: nothing charged, the trial not counted.

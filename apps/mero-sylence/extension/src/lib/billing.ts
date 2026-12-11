@@ -47,6 +47,6 @@ export function planOf(status: Pick<BillingStatus, "linked" | "account" | "trial
 }
 
 /** The workspace's plan, through the background (`billingStatus`). */
-export async function accountPlan(_auth: unknown, ask: (req: { type: "billingStatus" }) => Promise<BillingStatus>): Promise<AccountPlan> {
+export async function accountPlan(ask: (req: { type: "billingStatus" }) => Promise<BillingStatus>): Promise<AccountPlan> {
   return planOf(await ask({ type: "billingStatus" }));
 }

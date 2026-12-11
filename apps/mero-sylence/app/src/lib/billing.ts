@@ -37,38 +37,8 @@ export const CALL_UNITS: UnitNames = { one: "Cloud AI call", other: "Cloud AI ca
 
 /** The billing page. */
 export const BILLING_HASH = "#/billing";
-/** Where a "Buy calls" link goes: the billing page. */
-export const CREDITS_HASH = BILLING_HASH;
-
-/** What a meeting is, for a Cloud AI run of it. */
-export interface RunShape {
-  /** The transcript's length in minutes. */
-  minutes: number;
-  /** How many people spoke. */
-  people: number;
-}
-
 /** What one Cloud AI run of a call takes: one call, whatever its length. */
-export function runCredits(_shape?: RunShape): number {
-  return 1;
-}
-
-/** A meeting's shape from its transcript: first line to last, and who spoke. */
-export function meetingShape<S extends { startMs: number; endMs: number; speaker: string; name?: string }>(
-  segments: readonly S[],
-  labelOf: (s: S) => string = (s) => s.name?.trim() || s.speaker,
-): RunShape {
-  if (!segments.length) return { minutes: 0, people: 0 };
-  let start = Infinity;
-  let end = 0;
-  const people = new Set<string>();
-  for (const s of segments) {
-    start = Math.min(start, s.startMs);
-    end = Math.max(end, s.endMs);
-    people.add(labelOf(s));
-  }
-  return { minutes: Math.max(0, end - start) / 60_000, people: people.size };
-}
+export const CALLS_PER_RUN = 1;
 
 /** The workspace's Cloud AI calls, as the gates read them. */
 export interface Balance {
@@ -87,12 +57,10 @@ export interface BillingClient {
   /** The billing page's calls. */
   readonly api: BillingApi;
   balance(): Promise<Balance>;
-  /** What one Cloud AI run of `shape` takes, in calls. */
-  estimate(shape: RunShape): number;
   /** Whether meeting `meetingId` already used its call (or holds it): running Cloud AI on it again is free. */
   covers(meetingId: string): Promise<boolean>;
   /** MOCK ONLY: take a run's call, as Sylence's backend does when a run starts. */
-  simulateRun?(meetingId: string, credits: number): void;
+  simulateRun?(meetingId: string): void;
 }
 
 /** Whether the build turned flag `name` on: 1, true, on or yes. */
@@ -145,7 +113,6 @@ export function sylenceBilling(client: () => MeroSylenceClient | null): BillingC
     mock: false,
     api,
     balance: async () => balanceOf(await api.status()),
-    estimate: runCredits,
     covers: async (meetingId) => {
       const bound = client();
       if (!bound) return false;
@@ -302,7 +269,6 @@ export function mockBilling(
     mock: true,
     api,
     balance: async () => balanceOf(status(load())),
-    estimate: runCredits,
     covers: async (meetingId) => load().charged.includes(meetingId),
     simulateRun: (meetingId) => {
       const l = load();
@@ -368,17 +334,17 @@ export type CreditCheck = { ok: true; cost: number; balance: number | null } | {
  * (Sylence's backend decides; this check is for the person only). With the mock, an
  * allowed run takes its call here, as the backend would.
  */
-export async function gateCloudAiRun(client: BillingClient | null, shape: RunShape, meetingId: string): Promise<CreditCheck> {
+export async function gateCloudAiRun(client: BillingClient | null, meetingId: string): Promise<CreditCheck> {
   if (!client) return { ok: true, cost: 0, balance: null };
   let balance: Balance;
   try {
     balance = await client.balance();
   } catch {
-    return { ok: true, cost: client.estimate(shape), balance: null };
+    return { ok: true, cost: CALLS_PER_RUN, balance: null };
   }
   if (!balance.configured) return { ok: true, cost: 0, balance: null };
   if (await client.covers(meetingId).catch(() => false)) return { ok: true, cost: 0, balance: balance.credits };
-  const cost = client.estimate(shape);
+  const cost = CALLS_PER_RUN;
   if (balance.credits < cost) {
     return {
       ok: false,
@@ -388,7 +354,7 @@ export async function gateCloudAiRun(client: BillingClient | null, shape: RunSha
       message: `${OUT_OF_CREDITS}: this workspace has none left. Buy more on the Billing page, or use the free local models.`,
     };
   }
-  client.simulateRun?.(meetingId, cost);
+  client.simulateRun?.(meetingId);
   return { ok: true, cost, balance: balance.credits };
 }
 
@@ -410,8 +376,7 @@ export async function gateCloudAiCalls(client: BillingClient | null, meetingIds:
   const covered = await Promise.all(ids.map((id) => client.covers(id).catch(() => false)));
   const due = ids.filter((_, i) => !covered[i]);
   if (!due.length) return { ok: true, cost: 0, balance: balance.credits };
-  const each = client.estimate({ minutes: 0, people: 0 });
-  const cost = due.length * each;
+  const cost = due.length * CALLS_PER_RUN;
   const left = balance.credits;
   if (left < cost) {
     const need = cost === 1 ? "1 call" : `${cost} calls`;
@@ -424,16 +389,16 @@ export async function gateCloudAiCalls(client: BillingClient | null, meetingIds:
       message: `${OUT_OF_CREDITS}: this review needs ${need} and ${have}. Buy more on the Billing page, or review on this computer for free.`,
     };
   }
-  for (const id of due) client.simulateRun?.(id, each);
+  for (const id of due) client.simulateRun?.(id);
   return { ok: true, cost, balance: left };
 }
 
 /** Whether the balance covers a run of `shape`, without starting one; `true` with billing off, not set up, or no balance to read. */
-export async function canAffordRun(client: BillingClient | null, shape: RunShape): Promise<boolean> {
+export async function canAffordRun(client: BillingClient | null): Promise<boolean> {
   if (!client) return true;
   try {
     const b = await client.balance();
-    return !b.configured || b.credits >= client.estimate(shape);
+    return !b.configured || b.credits >= CALLS_PER_RUN;
   } catch {
     return true;
   }
