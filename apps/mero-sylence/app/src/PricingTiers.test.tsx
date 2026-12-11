@@ -23,6 +23,18 @@ describe("the pricing page", () => {
   });
 });
 
+describe("interview reviews on the pricing page", () => {
+  it("are Cloud AI only: not in Free, not run on this computer", () => {
+    render(<PricingPage />);
+    expect(screen.getByTestId("tier-free").textContent).not.toMatch(/interview review/i);
+    const compare = screen.getByRole("region", { name: "Compare plans" });
+    const row = within(compare).getByRole("row", { name: /Interview reviews of a collection/ });
+    expect(row.textContent).toContain("Cloud AI");
+    expect(row.textContent).not.toMatch(/your computer/i);
+    expect(within(row).getByLabelText("Not included")).toBeTruthy();
+  });
+});
+
 describe.skipIf(CLOUD_AI_READY)("the pricing page while Cloud AI is coming soon", () => {
   it("marks Cloud AI as coming soon and offers nothing to buy", () => {
     render(<PricingPage />);

@@ -238,10 +238,10 @@ test("an interview review: made, a call added, who's who and the brief set, read
   await page.getByRole("textbox", { name: "Criterion 1" }).fill("Systems");
   await page.getByTestId("save-brief").click();
   await expect(page).toHaveURL(/\/results$/);
-  await expect(page.getByTestId("run-lens")).toHaveText(/Review 1 call/);
-  // Cloud AI is coming soon: it can't be picked for the review yet.
-  await expect(page.getByRole("radio", { name: /Cloud AI/ })).toBeDisabled();
-  await expect(page.getByRole("radio", { name: /Cloud AI/ })).toHaveAccessibleDescription("Coming soon");
+  // Reviews run on Cloud AI only, and Cloud AI is coming soon: nothing to run yet.
+  await expect(page.getByTestId("lens-runner")).toContainText("Coming soon");
+  await expect(page.getByTestId("lens-note")).toContainText("needs Cloud AI");
+  await expect(page.getByTestId("run-lens")).toHaveCount(0);
 
   // The call's own Collections menu shows it in the review.
   await page.getByRole("tab", { name: /Calls/ }).click();

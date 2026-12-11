@@ -3,15 +3,26 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Brief, FolderMeeting, FolderView, Report, Review } from "./generated/client";
 import { FolderPage, speakerOptions } from "./FolderPage";
 import type { FolderTab } from "./route";
-import { CLOUD_AI_READY } from "./lib/analyzeWith";
 import { lensKey } from "./lib/lens";
 import { fakeWorkspace, meeting } from "./test/workspace";
 import { Live } from "./test/live";
-import { describedBy } from "./test/a11y";
+import { LensRunsProvider } from "./LensRuns";
+
+const flags = vi.hoisted(() => ({ cloud: true }));
+vi.mock("./lib/analyzeWith", async (original) => {
+  const real = await original<typeof import("./lib/analyzeWith")>();
+  return {
+    ...real,
+    get CLOUD_AI_READY() {
+      return flags.cloud;
+    },
+  };
+});
 
 afterEach(() => {
   cleanup();
   localStorage.clear();
+  flags.cloud = true;
 });
 
 const EMPTY: Brief = { role: "", needs: "", lookFor: "", questions: [], criteria: [] };
@@ -117,7 +128,11 @@ function setup({
   const onOpenMeeting = vi.fn();
   render(
     <Live workspace={fake.workspace}>
-      {(ws) => <FolderPage workspace={ws} folderId="f1" tab={tab} onTab={onTab} onBack={onBack} onOpenMeeting={onOpenMeeting} />}
+      {(ws) => (
+        <LensRunsProvider workspace={ws} billing={null}>
+          <FolderPage workspace={ws} folderId="f1" tab={tab} onTab={onTab} onBack={onBack} onOpenMeeting={onOpenMeeting} />
+        </LensRunsProvider>
+      )}
     </Live>,
   );
   return { fake, onTab, onBack, onOpenMeeting };
@@ -244,19 +259,24 @@ describe("an interview review", () => {
     expect(screen.queryByTestId("run-lens")).toBeNull();
   });
 
-  it("reviews with the local model; Cloud AI shows as coming soon", async () => {
+  it("reviews with Cloud AI, with no model to pick", async () => {
     setup({ tab: "results", folder: folderView({ brief: BRIEF }) });
     const run = await screen.findByTestId("run-lens");
     expect(run.textContent).toMatch(/Review 2 calls/);
-    expect(screen.getByRole("radio", { name: /Local model/ }).getAttribute("aria-checked")).toBe("true");
-    const cloud = screen.getByRole("radio", { name: /Cloud AI/ });
-    if (!CLOUD_AI_READY) {
-      expect(cloud).toHaveProperty("disabled", true);
-      expect(describedBy(cloud)).toBe("Coming soon");
-    }
-    expect(screen.getByTestId("lens-note").textContent).toMatch(/On this laptop/);
+    expect(within(screen.getByTestId("lens-runner")).queryByRole("radio")).toBeNull();
+    expect(screen.getByTestId("lens-note").textContent).toMatch(/Cloud AI grades each call/);
     // Both calls wait for a review, each with its own button.
     expect(screen.getAllByTestId("review-call")).toHaveLength(2);
+  });
+
+  it("says reviews are coming soon, with nothing to start, while Cloud AI is off", async () => {
+    flags.cloud = false;
+    setup({ tab: "results", folder: folderView({ brief: BRIEF }) });
+    const note = await screen.findByTestId("lens-note");
+    expect(note.textContent).toMatch(/needs Cloud AI/);
+    expect(screen.getByTestId("lens-runner").textContent).toMatch(/Coming soon/);
+    expect(screen.queryByTestId("run-lens")).toBeNull();
+    expect(screen.queryByTestId("review-call")).toBeNull();
   });
 
   it("ranks the reviewed calls, names the best fit, and opens a quote at its line", async () => {
@@ -287,6 +307,14 @@ describe("an interview review", () => {
     const eve = screen.getByRole("region", { name: "Review of Eve" });
     fireEvent.click(within(eve).getByRole("button", { name: /Raft with randomized timeouts/ }));
     expect(onOpenMeeting).toHaveBeenCalledWith("aa11", 3);
+  });
+
+  it("exports the review as text, a .md file or a PDF", async () => {
+    const items = [entry("aa11", "Eve, round 1", { candidate: "Eve" })];
+    setup({ tab: "results", folder: folderView({ brief: BRIEF }), items, reviews: [review("aa11", { key: lensKey(BRIEF, "Eve", items[0]!.meeting), candidate: "Eve", name: "Eve" })] });
+    fireEvent.click(await screen.findByTestId("lens-export"));
+    const menu = await screen.findByRole("menu", { name: "Export the review" });
+    expect(within(menu).getAllByRole("menuitem").map((b) => b.textContent?.trim())).toEqual(["Copy as text", "Download .md", "Save as PDF"]);
   });
 
   it("marks a review out of date when the brief changed", async () => {

@@ -18,6 +18,7 @@ import { forgetWorkspaceRecordings, pruneRecordings } from "./useRecording";
 import { OpenActions } from "./OpenActions";
 import { FoldersPage } from "./Folders";
 import { FolderPage } from "./FolderPage";
+import { LensRunPill, LensRunsProvider } from "./LensRuns";
 import { PeoplePage } from "./PeoplePage";
 import { ProfilePage } from "./ProfilePage";
 import { InvitationHost, SignInModal, SignInPanel } from "./SignIn";
@@ -540,7 +541,8 @@ function WorkspaceView({
     [searchClient, after],
   );
 
-  return (
+  // Interview reviews belong to the workspace, not a page: leaving a collection keeps them going.
+  const view = (
     <Shell
       right={
         <Menu
@@ -572,6 +574,7 @@ function WorkspaceView({
         <span className="ws-bar-name" data-testid="workspace-switcher" title={name}>
           {name || "Workspace"}
         </span>
+        <LensRunPill />
         <button type="button" className="ws-bar-switch" onClick={onSwitchWorkspace}>
           <Icon name="list" size={14} /> Switch workspace
         </button>
@@ -671,6 +674,7 @@ function WorkspaceView({
       )}
     </Shell>
   );
+  return <LensRunsProvider workspace={workspace}>{view}</LensRunsProvider>;
 }
 
 const THEMES = ["system", "light", "dark"] as const;
