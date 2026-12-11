@@ -4,20 +4,16 @@ import { BILLING_ENABLED, OUT_OF_CREDITS_CODE } from "./lib/billing";
 import { BuyCreditsLink } from "./PlanCredits";
 import { formatClock, formatWhen } from "./lib/transcript";
 import { fallbackReason, rankReviews } from "./lib/lens";
-import { EMOTION_MODEL, WRITERS } from "./ai/insightsProtocol";
-import { LENS_WRITER, type useLens } from "./useLens";
+import type { useLens } from "./useLens";
 import { PersonName } from "./names";
 import { Callout, Icon } from "./ui";
 
 type Lens = ReturnType<typeof useLens>;
 
-/** What each engine does with the calls, under the picker. */
-export const LENS_ENGINE_NOTE = {
-  local: `On this laptop: an emotion model (${EMOTION_MODEL.sizeMb} MB) reads the candidate's tone and Qwen2.5 1.5B (${WRITERS[LENS_WRITER].sizeMb.toLocaleString("en")} MB) grades each answer against the brief. Both download once. The transcripts stay in this browser; the reviews are saved to the workspace.`,
-  cloud: "Cloud AI grades each call against the brief; the transcripts are sent there. Tone is still read on this laptop.",
-} as const;
+/** What a review does with the calls, under the heading. */
+const LENS_NOTE = "Cloud AI grades each call against the brief; the transcripts are sent there. Tone is still read on this laptop.";
 
-/** "Review the calls": the model picker, the run button, its progress and what came of it. */
+/** "Review the calls": the run button, its progress and what came of it. */
 export function LensRunner({
   lens,
   ready,
@@ -26,7 +22,7 @@ export function LensRunner({
   report,
   onEditBrief,
 }: {
-  lens: Pick<Lens, "state" | "engine" | "setEngine" | "run" | "cancel" | "dialog">;
+  lens: Pick<Lens, "state" | "run" | "cancel" | "dialog">;
   /** The brief says enough to judge against. */
   ready: boolean;
   calls: number;
@@ -35,7 +31,7 @@ export function LensRunner({
   report: Report | null;
   onEditBrief: () => void;
 }) {
-  const { state, engine } = lens;
+  const { state } = lens;
   if (!ready) {
     return (
       <section className="card lens-runner" data-testid="lens-runner">
@@ -83,49 +79,35 @@ export function LensRunner({
     <section className="card lens-runner" data-testid="lens-runner">
       <div className="card-head">
         <h2>Review the calls</h2>
-        <div className="segmented" role="radiogroup" aria-label="Model">
-          {(["local", "cloud"] as const).map((v) => (
-            <button
-              key={v}
-              type="button"
-              role="radio"
-              aria-checked={engine === v}
-              className={engine === v ? "active" : ""}
-              disabled={v === "cloud" && !CLOUD_AI_READY}
-              title={v === "cloud" && !CLOUD_AI_READY ? "Cloud AI is coming soon" : undefined}
-              onClick={() => lens.setEngine(v)}
-            >
-              <Icon name={v === "local" ? "monitor" : "sparkle"} size={12} /> {v === "local" ? "Local model" : "Cloud AI"}
-              {v === "cloud" && !CLOUD_AI_READY && <span className="soon-tag">Coming soon</span>}
-            </button>
-          ))}
-        </div>
+        {!CLOUD_AI_READY && <span className="soon-tag">Coming soon</span>}
       </div>
       <p className="dim lens-note" data-testid="lens-note">
-        {LENS_ENGINE_NOTE[engine]}
-        {engine === "cloud" && BILLING_ENABLED && (
+        {CLOUD_AI_READY ? LENS_NOTE : "Reviewing interviews needs Cloud AI: grading answers against a brief takes a stronger model than a laptop runs."}
+        {CLOUD_AI_READY && BILLING_ENABLED && (
           <>
             {" "}
             Each call Cloud AI reviews uses one of your calls, unless it already used one.
           </>
         )}
       </p>
-      <div className="lens-actions">
-        {upToDate ? (
-          <>
-            <span className="dim small" role="status">
-              <Icon name="check" size={14} /> Every call is reviewed against the current brief.
-            </span>
-            <button type="button" className="btn small ghost" onClick={() => void lens.run(true)} data-testid="run-lens">
-              <Icon name="back" size={14} /> Review all again
+      {CLOUD_AI_READY && (
+        <div className="lens-actions">
+          {upToDate ? (
+            <>
+              <span className="dim small" role="status">
+                <Icon name="check" size={14} /> Every call is reviewed against the current brief.
+              </span>
+              <button type="button" className="btn small ghost" onClick={() => void lens.run(true)} data-testid="run-lens">
+                <Icon name="back" size={14} /> Review all again
+              </button>
+            </>
+          ) : (
+            <button type="button" className="btn small primary" onClick={() => void lens.run()} data-testid="run-lens">
+              <Icon name="wave" size={14} /> {toRead === 0 ? "Compare the candidates" : `Review ${toRead} ${toRead === 1 ? "call" : "calls"}`}
             </button>
-          </>
-        ) : (
-          <button type="button" className="btn small primary" onClick={() => void lens.run()} data-testid="run-lens">
-            <Icon name="wave" size={14} /> {toRead === 0 ? "Compare the candidates" : `Review ${toRead} ${toRead === 1 ? "call" : "calls"}`}
-          </button>
-        )}
-      </div>
+          )}
+        </div>
+      )}
       {state.phase === "done" && <LensOutcomeNote outcome={state.outcome} />}
       {state.phase === "error" && (
         <p className="err small" role="alert">
@@ -309,9 +291,11 @@ export function LensResults({
                 <span className="lens-todo-title">{m.title}</span>
                 <span className="dim small">{formatWhen(m.startedAt)}</span>
                 <span className="spacer" />
-                <button type="button" className="btn small" disabled={running} onClick={() => onReview(m.id)} data-testid="review-call">
-                  Review this call
-                </button>
+                {CLOUD_AI_READY && (
+                  <button type="button" className="btn small" disabled={running} onClick={() => onReview(m.id)} data-testid="review-call">
+                    Review this call
+                  </button>
+                )}
               </li>
             ))}
           </ul>
@@ -348,9 +332,11 @@ function ReviewCard({
         <button type="button" className="btn small ghost" onClick={() => onOpenMeeting(r.meetingId)}>
           Open call
         </button>
-        <button type="button" className="btn small ghost" disabled={running} onClick={onReview} data-testid="review-call">
-          <Icon name="back" size={14} /> Review again
-        </button>
+        {CLOUD_AI_READY && (
+          <button type="button" className="btn small ghost" disabled={running} onClick={onReview} data-testid="review-call">
+            <Icon name="back" size={14} /> Review again
+          </button>
+        )}
       </div>
       <div className="lens-scores">
         <div>
