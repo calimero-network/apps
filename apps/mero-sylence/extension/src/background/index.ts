@@ -8,6 +8,7 @@
  * workspace's contract from here (lib/cloudLive.ts), kept the same way.
  */
 import { pickWorkspaces, type AppRow } from "../lib/workspaces";
+import { AppError } from "@calimero-network/mero-js";
 import { audioParts, callAudioBytes, dropCallAudio, readCallAudio, unkeptCallAudio } from "../lib/callAudio";
 import { APPS_DOMAIN, PACKAGE, creditsLink, deleteWorkspaceLink, latestVersion, meetingLink, servedPage, isLocalPage, workspaceLink } from "../lib/appHost";
 import { leftCall } from "../lib/callEnded";
@@ -37,8 +38,8 @@ import {
 } from "../lib/messages";
 import { detectPlatform, meetingTitle, meetingUrl, type Platform } from "../lib/platform";
 import { UploadQueue, type QueueState, type QueueStore, type QueuedSegment } from "../lib/queue";
-import { describe, isSignedOut, withClient } from "../lib/session";
-import { backoff, isPermanent, withTries } from "../lib/retry";
+import { describe, detail, isSignedOut, withClient } from "../lib/session";
+import { backoff, isPermanent, isTransient, mayBeGone, withKeyedTries, withTries } from "../lib/retry";
 import { read, write } from "../lib/storage";
 import { log } from "../lib/diagnostics";
 import { resolveTier, TIERS, TIER_ORDER, type Capabilities, type TierId, canImproveAfterCall, tierBlock } from "../lib/tiers";
@@ -997,15 +998,57 @@ async function sendCallAudio(u: Unsaved): Promise<RecorderStatus["audio"]> {
   if (why || !audio) return { kept: false, why: why ?? "No audio was recorded." };
   const bytes = await callAudioBytes(audio.blob);
   const parts = audioParts(bytes);
+  // Neither call is safe to repeat as is: each keeps one idempotency key for all its tries (lib/retry.ts).
   for (let index = 0; index < parts.length; index++) {
     const part = parts[index]!;
-    await withTries(() => onNode((client) => client.callWithBody(meeting.appId, "audioPart", { meetingId: meeting.id, index }, part), meeting.appId));
+    await withKeyedTries((idempotencyKey) =>
+      onNode((client) => client.callWithBody(meeting.appId, "audioPart", { meetingId: meeting.id, index }, part, { idempotencyKey }), meeting.appId),
+    );
   }
   const ms = Math.max(1, Math.min(audio.durationMs || u.durationMs, 0xffffffff));
-  await withTries(() =>
-    onNode((_c, app) => app.attachAudio({ meetingId: meeting.id, parts: parts.length, mime: audio.mime, durationMs: ms }), meeting.appId),
-  );
+  try {
+    await withKeyedTries((idempotencyKey) =>
+      onNode((_c, app) => app.attachAudio({ meetingId: meeting.id, parts: parts.length, mime: audio.mime, durationMs: ms }, { idempotencyKey }), meeting.appId),
+    );
+  } catch (e) {
+    // An attach from an earlier try (a lost answer, a restarted worker) took the parts, so this one is refused: the meeting has it.
+    if (!isPermanent(e) || isInAnotherMeeting(e) || !(await hasRecording(meeting, bytes.byteLength))) throw e;
+    await log(`save ${meeting.id}: attach refused (${detail(e)}), but the meeting already has the recording`);
+  }
   return { kept: true };
+}
+
+/** Whether meeting `meeting` holds a recording of `size` bytes. */
+async function hasRecording(meeting: { id: string; appId: string }, size: number): Promise<boolean> {
+  const m = await withTries(() => onNode((_c, app) => app.getMeeting({ meetingId: meeting.id }), meeting.appId));
+  return !!m.audio && m.audio.size === size;
+}
+
+/** The contract's refusal of a recording another meeting already holds. */
+function isInAnotherMeeting(e: unknown): e is AppError {
+  return e instanceof AppError && e.appCode === "InAnotherMeeting";
+}
+
+/** Why a recording another meeting holds stays on this laptop, naming that meeting. */
+async function heldElsewhere(appId: string, e: AppError): Promise<string> {
+  const holder = typeof e.fields.meetingId === "string" ? e.fields.meetingId : "";
+  const title = holder ? await onNode((_c, app) => app.getMeeting({ meetingId: holder }), appId).then((m) => m.title, () => "") : "";
+  const which = title ? `“${title}”` : holder ? `another meeting (${holder})` : "another meeting";
+  return `This recording is already saved with ${which}, so it wasn't added here. A copy stays on this laptop.`;
+}
+
+/**
+ * Whether the workspace list, read again, no longer has `appId`: the node's
+ * `404` alone may be a replica that has not caught up. A list that can't be read says no.
+ */
+async function workspaceGone(appId: string): Promise<boolean> {
+  try {
+    const list = await listWorkspaces();
+    await forgetGone(list, "save");
+    return !list.some((w) => w.appId === appId);
+  } catch {
+    return false;
+  }
 }
 
 // ── saving finished calls ────────────────────────────────────────────────────
@@ -1042,14 +1085,14 @@ function saveMeeting(id: string): Promise<Unsaved | null> {
 }
 
 /** Sends meeting `id`'s waiting lines; says how many are left, and why. */
-async function sendLines(id: string): Promise<{ left: number; error: string | null }> {
+async function sendLines(id: string): Promise<{ left: number; error: string | null; notFound: boolean }> {
   const q = queue?.snapshot.meetingId === id ? queue : await UploadQueue.restore(queueStore(id), send);
-  if (!q) return { left: 0, error: null };
+  if (!q) return { left: 0, error: null, notFound: false };
   await q.drain(3);
-  const { dropped, lastError } = q.snapshot;
+  const { dropped, lastError, notFound } = q.snapshot;
   if (dropped) await reflect(id, { uploadError: `${dropped.lines} lines couldn't be saved: ${dropped.why}` });
   if (q.pending === 0) await q.clear();
-  return { left: q.pending, error: lastError };
+  return { left: q.pending, error: lastError, notFound: !!notFound && q.pending > 0 };
 }
 
 /** Meeting `id` can never be saved (deleted, or not this account's): what is left of it goes. */
@@ -1108,11 +1151,14 @@ async function trySave(id: string): Promise<Unsaved | null> {
     u = (await changeUnsaved(id, (x) => x && { ...x, ...change })) ?? u;
   };
   let failed: unknown = null;
+  /** The node answered `404` on the way: the workspace may be gone, or a replica is behind. */
+  let notFound = false;
   try {
     const a = await auth();
     if (!a || (u.accountId && a.accountId !== u.accountId)) throw new Error("Sign in with the account that recorded it.");
     const lines = await sendLines(id);
     await update({ lines: lines.left });
+    notFound = lines.notFound;
     if (lines.left) failed = new Error(lines.error ?? "Some lines are still waiting.");
     if (u.end) {
       try {
@@ -1121,6 +1167,7 @@ async function trySave(id: string): Promise<Unsaved | null> {
         await update({ end: false });
       } catch (e) {
         if (isPermanent(e)) return await forget(id, `The meeting couldn't be saved: ${describe(e)}`);
+        notFound ||= mayBeGone(e);
         failed ??= e;
       }
     }
@@ -1133,9 +1180,16 @@ async function trySave(id: string): Promise<Unsaved | null> {
         await reflect(id, { audio });
       } catch (e) {
         if (!isPermanent(e)) throw e;
-        await dropCallAudio(id);
-        await update({ audio: false });
-        await reflect(id, { audio: { kept: false, why: `The recording couldn't be saved: ${describe(e)}` } });
+        await log(`save ${id}: recording refused (${detail(e)})`);
+        if (isInAnotherMeeting(e)) {
+          // Another meeting holds the same recording: the copy here stays, and the person is told which.
+          await update({ audio: false });
+          await reflect(id, { audio: { kept: false, why: await heldElsewhere(u.appId, e) } });
+        } else {
+          await dropCallAudio(id);
+          await update({ audio: false });
+          await reflect(id, { audio: { kept: false, why: `The recording couldn't be saved: ${describe(e)}` } });
+        }
       }
     }
     if (u.improve) {
@@ -1152,9 +1206,13 @@ async function trySave(id: string): Promise<Unsaved | null> {
     await log(`save ${id}: done`);
     return null;
   } catch (e) {
+    // A refusal is final; a 404 only once the workspace list no longer has the workspace.
+    if ((notFound || mayBeGone(e)) && (await workspaceGone(u.appId))) {
+      return await forget(id, "The meeting couldn't be saved: its workspace isn't available. It may have been deleted, or you may no longer have access.");
+    }
     const failures = u.failures + 1;
     await update({ failures, retryAt: Date.now() + backoff(failures, MAX_RETRY_MS), lastError: describe(e) });
-    await log(`save ${id}: try ${failures} failed (${describe(e)})`);
+    await log(`save ${id}: try ${failures} failed (${detail(e)})`);
     return u;
   } finally {
     await reflect(id, { savingAudio: false });
@@ -1243,7 +1301,13 @@ function finish(durationMs: number): Promise<void> {
       if (all && s.smartNotes && usesCloudAi(s)) {
         // Cloud AI writes the summary and action items on the node; each answer is saved as it arrives.
         try {
-          const queued = await onNode((_c, app) => app.analyzeWithAi({ meetingId: meeting.id, model: CLOUD_AI_MODEL }), meeting.appId);
+          // It charges the Cloud AI allowance: tried again only when the way to the node failed, with one key, so it runs once.
+          const queued = await withKeyedTries(
+            (idempotencyKey) => onNode((_c, app) => app.analyzeWithAi({ meetingId: meeting.id, model: CLOUD_AI_MODEL }, { idempotencyKey }), meeting.appId),
+            3,
+            undefined,
+            isTransient,
+          );
           notesBy = { kind: "cloud", queued };
           await log(`notes: Cloud AI asked (${queued} requests)`);
         } catch (e) {
