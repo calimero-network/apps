@@ -354,7 +354,7 @@ export async function gateCloudAiCalls(client: BillingClient | null, meetingIds:
       cost,
       balance: left,
       code: OUT_OF_CREDITS_CODE,
-      message: `${OUT_OF_CREDITS}: this review needs ${need} and ${have}. Buy ${CALLS_PER_PACK} more, or review on this computer for free.`,
+      message: `${OUT_OF_CREDITS}: this review needs ${need} and ${have}. Interview reviews use Cloud AI: buy ${CALLS_PER_PACK} more to run this one.`,
     };
   }
   for (const id of due) client.simulateRun?.(id, client.estimate({ minutes: 0, people: 0 }));
