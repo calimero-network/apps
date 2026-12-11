@@ -198,6 +198,56 @@ describe("a Cloud AI run", () => {
     expect(asked).toMatchObject({ folderId: "f1", meetingId: "aa11", candidate: "Eve", model: "z-ai/glm-5.3-flash" });
   });
 
+  it("sends one call at a time: the next only after the last one's answer or failure", async () => {
+    let inFlight = 0;
+    let most = 0;
+    const order: string[] = [];
+    const fake = fakeWorkspace({
+      reviewWithAi: (args) => {
+        const id = args.meetingId as string;
+        order.push(`ask ${id}`);
+        inFlight += 1;
+        most = Math.max(most, inFlight);
+        setTimeout(() => {
+          inFlight -= 1;
+          order.push(`answer ${id}`);
+          if (id === "bb22") fake.emit({ kind: "AiFailed", data: { method: "aiReview", reason: "x", code: "not_approved", fatal: true, meetingId: id, folderId: "f1" } } as AppEvent);
+          else fake.emit({ kind: "LensChanged", data: { folderId: "f1", meetingId: id } } as AppEvent);
+        }, 5);
+        return null;
+      },
+      lensReviews: () => [review("aa11"), review("cc33")],
+      rankWithAi: () => {
+        setTimeout(() => fake.emit({ kind: "LensChanged", data: { folderId: "f1", meetingId: "" } } as AppEvent), 0);
+        return null;
+      },
+    });
+    const progress: number[] = [];
+    const outcome = await runLensWithCloudAi({
+      folderId: "f1",
+      brief,
+      calls: [
+        { item: item("aa11", "Eve"), candidate: "Eve" },
+        { item: item("bb22", "Eve"), candidate: "Eve" },
+        { item: item("cc33", "Eve"), candidate: "Eve" },
+      ],
+      reviews: [],
+      readTranscript: async () => interview,
+      act: fake.workspace.act,
+      subscribe: fake.workspace.subscribe,
+      model: "m",
+      waitMs: 1_000,
+      onProgress: (p) => progress.push(p.done),
+    });
+    expect(most).toBe(1);
+    expect(order).toEqual(["ask aa11", "answer aa11", "ask bb22", "answer bb22", "ask cc33", "answer cc33"]);
+    expect(outcome.read).toBe(2);
+    expect(outcome.failed).toEqual([{ meetingId: "bb22", title: expect.any(String), reason: expect.stringMatching(/isn't turned on for this workspace/) }]);
+    // Whole calls only: the bar never goes back.
+    expect(progress).toEqual([...progress].sort((a, b) => a - b));
+    expect(progress.every((d) => Number.isInteger(d))).toBe(true);
+  });
+
   it("tells a failed comparison apart from the calls, and keeps the scores' order", async () => {
     const fake = fakeWorkspace({
       reviewWithAi: (args) => {

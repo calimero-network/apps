@@ -370,10 +370,11 @@ const isReviewAction = (method: string) => /^ai_?review$/i.test(method);
 const isRankAction = (method: string) => /^ai_?rank$/i.test(method);
 
 /**
- * Reads every call with Cloud AI: attitude on this page as for a local run,
- * then the contract asks the model once per call (`reviewWithAi`), each
- * answer saved as it arrives (`LensChanged`), then once to compare
- * (`rankWithAi`). Waits up to `waitMs` for each stage; a refused request
+ * Reads every call with Cloud AI, one at a time: attitude on this page, then
+ * the contract asks the model about that call (`reviewWithAi`) and the run
+ * waits for its answer (`LensChanged`) or its failure before it sends the
+ * next, so only one request is ever in flight. Then once to compare
+ * (`rankWithAi`). Waits up to `waitMs` for each answer; a refused request
  * (`ActionFailed`, or `AiFailed` after Cloud AI took it) is reported with its reason in words.
  */
 export async function runLensWithCloudAi(
@@ -388,71 +389,48 @@ export async function runLensWithCloudAi(
   const todo = callsForRun(brief, calls, reviews, force, only);
   const outcome: LensOutcome = { read: 0, cached: calls.length - todo.length, failed: [], compared: false };
   const of = todo.length + 1;
-  const waiting = new Set<string>();
-  const title = new Map(calls.map((c) => [c.item.meeting.id, c.item.meeting.title]));
-  const reasons: AiFailure[] = [];
-  let failedCount = 0;
-  let reviewsDone: () => void = () => undefined;
+  /** The one call Cloud AI is reading now: its answer, or why it failed. */
+  let current: { id: string; answer: (result: true | AiFailure) => void } | null = null;
   let compared: (ok: boolean | AiFailure) => void = () => undefined;
-  let started = false;
-  // Failures carry no meeting id: once as many have failed as calls are still awaited, nothing more is coming.
-  const settle = () => {
-    if (started && waiting.size <= failedCount) reviewsDone();
-  };
   const unsubscribe = subscribe((event) => {
     if (event.kind === "LensChanged" && event.data.folderId === folderId) {
       if (event.data.meetingId === "") compared(true);
-      else if (waiting.delete(event.data.meetingId)) {
-        outcome.read += 1;
-        onProgress?.({ done: outcome.read, of, step: "Cloud AI is reading the calls" });
-        settle();
-      }
+      else if (current && event.data.meetingId === current.id) current.answer(true);
     }
     const failed = aiFailureOf(event);
-    if (failed && isReviewAction(failed.method)) {
-      reasons.push(failed.failure);
-      failedCount += 1;
-      settle();
-    }
+    // One request in flight: a review's failure is the current call's.
+    if (failed && isReviewAction(failed.method)) current?.answer(failed.failure);
     if (failed && isRankAction(failed.method)) compared(failed.failure);
   });
   const within = <T,>(p: Promise<T>, fallback: T) => Promise.race([p, new Promise<T>((resolve) => setTimeout(() => resolve(fallback), waitMs))]);
   try {
-    if (todo.length) {
-      const allIn = new Promise<void>((resolve) => {
-        reviewsDone = resolve;
-      });
-      for (let i = 0; i < todo.length; i++) {
-        const c = todo[i]!;
-        const m = c.item.meeting;
-        onProgress?.({ done: i * 0.5, of, step: `“${m.title}”: reading the tone` });
-        try {
-          const segments = await readTranscript(m.id);
-          check();
-          const who = candidateOf(c, segments, memberNames);
-          const attitude = await attitudeFor(segments, who.label, classify);
-          check();
-          waiting.add(m.id);
-          await act((x) => x.reviewWithAi({ folderId, meetingId: m.id, candidate: who.label, name: who.name, attitude, model, key: lensKey(brief, who.label, m) }));
-        } catch (e) {
-          if (e instanceof LensStopped) throw e;
-          waiting.delete(m.id);
-          outcome.failed.push({ meetingId: m.id, title: m.title, reason: explainError(e) });
-        }
+    for (let i = 0; i < todo.length; i++) {
+      const c = todo[i]!;
+      const m = c.item.meeting;
+      onProgress?.({ done: i, of, step: `“${m.title}”: reading the tone` });
+      try {
+        const segments = await readTranscript(m.id);
         check();
-      }
-      started = true;
-      onProgress?.({ done: outcome.read, of, step: "Cloud AI is reading the calls" });
-      settle();
-      if (waiting.size) await within(allIn, undefined);
-      check();
-      for (const id of waiting) {
-        outcome.failed.push({
-          meetingId: id,
-          title: title.get(id) ?? "",
-          reason: reasons.length ? explainAiFailure(reasons[0]!) : "No answer from Cloud AI yet for this call.",
+        const who = candidateOf(c, segments, memberNames);
+        const attitude = await attitudeFor(segments, who.label, classify);
+        check();
+        const answered = new Promise<true | AiFailure>((resolve) => {
+          current = { id: m.id, answer: resolve };
         });
+        await act((x) => x.reviewWithAi({ folderId, meetingId: m.id, candidate: who.label, name: who.name, attitude, model, key: lensKey(brief, who.label, m) }));
+        check();
+        onProgress?.({ done: i, of, step: `“${m.title}”: Cloud AI is reading the call` });
+        const result = await within<true | AiFailure | null>(answered, null);
+        check();
+        if (result === true) outcome.read += 1;
+        else outcome.failed.push({ meetingId: m.id, title: m.title, reason: result ? explainAiFailure(result) : "No answer from Cloud AI yet for this call." });
+      } catch (e) {
+        if (e instanceof LensStopped) throw e;
+        outcome.failed.push({ meetingId: m.id, title: m.title, reason: explainError(e) });
+      } finally {
+        current = null;
       }
+      check();
     }
     if (outcome.read + outcome.cached > 0) {
       onProgress?.({ done: todo.length, of, step: "Cloud AI is comparing the candidates" });
