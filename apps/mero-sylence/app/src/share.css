@@ -663,6 +663,20 @@
   line-height: 1.5;
   color: var(--text-dim);
 }
+.share-approving {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--sunken);
+}
+.share-approving-code {
+  color: var(--text);
+  font: 600 13px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: 0.08em;
+  font-variant-numeric: tabular-nums;
+}
 .share-list h3 {
   margin: 0 0 6px;
   font-size: 12px;
