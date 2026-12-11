@@ -153,6 +153,21 @@ assert _ap._problem("production", "apps/a/logic/Cargo.lock", _out).startswith("a
 
 # a cold cache: offline fails, the online retry passes -> the check passes (every fresh CI runner)
 _calls = []
+# --check staging refuses a range among the staging npm pins, before installing anything
+with tempfile.TemporaryDirectory() as t:
+    root = make(pathlib.Path(t) / "x")
+    (root / "pnpm-workspace.yaml").write_text('catalog:\n  "@calimero-network/mero-icons": ^1.0.0-rc.44\n  "@calimero-network/mero-platform": 0.1.0\n')
+    with open(root / "pins/staging/pins.toml", "a") as f:
+        f.write('"pnpm-workspace.yaml:catalog.@calimero-network/mero-icons" = "^1.0.0-rc.43"\n')
+        f.write('"pnpm-workspace.yaml:catalog.@calimero-network/mero-platform" = "0.1.0"\n')
+    r = apply(root, "--check", "staging")
+    assert r.returncode == 1 and "mero-icons = '^1.0.0-rc.43' is a range" in r.stderr and "mero-platform" not in r.stderr, r
+    assert [p for p in _ap.inexact(root) if "mero-icons" in p] and len(_ap.inexact(root)) == 1
+for v in ("1.0.0-rc.43", "10.3.0", "2.4.0", "0.0.0-bootstrap.0"):
+    assert _ap.EXACT.match(v), v
+for v in ("^1.0.0-rc.43", "~5.8.3", ">=1.0.0", "1.x", "*", "latest", "1.0.0 || 2.0.0", "catalog:"):
+    assert not _ap.EXACT.match(v), v
+
 _real_run = _ap._run
 _ap._run = lambda cmd, cwd: (_calls.append(cmd) or ("--offline" not in cmd), "offline miss" if "--offline" in cmd else "online ok")
 assert _ap._try(["cargo", "metadata"], pathlib.Path("."), "--offline") == (True, "online ok"), _calls

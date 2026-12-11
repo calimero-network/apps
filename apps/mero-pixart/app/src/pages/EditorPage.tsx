@@ -50,6 +50,7 @@ import StatusBar from "../components/StatusBar";
 import CursorsOverlay from "../components/CursorsOverlay";
 import TeamInviteDialog from "../components/TeamInviteDialog";
 import SettingsModal from "../components/SettingsModal";
+import SnapshotShareDialog from "../components/SnapshotShareDialog";
 import ShowcasePicker from "../components/ShowcasePicker";
 import UsernameModal from "../components/UsernameModal";
 import styles from "./EditorPage.module.css";
@@ -131,6 +132,7 @@ export default function EditorPage() {
   const [onProject, setOnProject] = useState<boolean | null>(null);
   const [showInvite, setShowInvite] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [showShare, setShowShare] = useState(false);
   const [showShowcase, setShowShowcase] = useState(false);
   /** id of the showcase currently being written to the node ("" = none) */
   const [loadingShowcase, setLoadingShowcase] = useState("");
@@ -278,7 +280,14 @@ export default function EditorPage() {
       }
 
       const ls = await (pix.getLayers() as Promise<Layer[]>).catch(() => [] as Layer[]);
-      if (!cancelled && Array.isArray(ls)) { setLayers(ls); loadBlobs(ls); if (ls[0]) selectLayer(ls[ls.length - 1].id); }
+      if (!cancelled && Array.isArray(ls)) {
+        setLayers(ls); loadBlobs(ls); if (ls[0]) selectLayer(ls[ls.length - 1].id);
+        // Earlier states stay undoable after a reload.
+        void mapLimit(ls.filter((l) => l.kind === "raster"), DOWNLOAD_CONCURRENCY, async (l) => {
+          const ids = await pix.getHistory({ id: l.id }).catch(() => [] as string[]);
+          if (!cancelled) useEditorStore.getState().seedStoredStates(l.id, ids);
+        });
+      }
 
       const role = await (pix.myRole() as Promise<Role>).catch(() => "viewer" as Role);
       if (!cancelled) setRole(role);
@@ -436,6 +445,28 @@ export default function EditorPage() {
       showToast(errMsg(e), "error");
     } finally { setSaving(false); }
   }, [ctxId, upsertLayer, showToast, adminUploadBlob, pix]);
+
+  // Undo past the in-memory stack: the document names a stored file as the
+  // layer's current one (it refuses a released file), then its pixels are shown.
+  useEffect(() => {
+    const restore = async (layerId: string, blobId: string) => {
+      try {
+        const img = await bytesToImage(await adminGetBlob(blobId, ctxId));
+        await pix.updateLayerContent({
+          id: layerId, blobId, width: img.width, height: img.height, updatedAt: i64(ts()),
+        });
+        const c = createCanvas(img.width, img.height);
+        ctx2d(c).drawImage(img, 0, 0);
+        loadedBlobs.current.add(blobId);
+        return c.toDataURL("image/png");
+      } catch {
+        return null;
+      }
+    };
+    const exhausted = () => showToast("No earlier state is left to undo.", "info");
+    useEditorStore.getState().setStoredBackend({ restore, exhausted });
+    return () => useEditorStore.getState().setStoredBackend(null);
+  }, [ctxId, pix, adminGetBlob, showToast]);
 
   // ── Metadata commit (transform / props) ───────────────────────────────────
   const commitMeta = useCallback(async (layerId: string, patch: Partial<Layer>) => {
@@ -1410,6 +1441,7 @@ export default function EditorPage() {
         onImportImage={onImportImage}
         onImportSvg={onImportSvg}
         onExport={onExport}
+        onShareSnapshot={() => setShowShare(true)}
         onApplyFilter={onApplyFilter}
         onSelectAll={onSelectAll}
         onDeselect={onDeselect}
@@ -1535,6 +1567,13 @@ export default function EditorPage() {
       )}
       {needName && <UsernameModal onSubmit={(n) => void handleTeamName(n)} initialValue={nameSuggestion} />}
       {teamId && <TeamInviteDialog teamId={teamId} open={showInvite} onClose={() => setShowInvite(false)} />}
+      {showShare && doc && (
+        <SnapshotShareDialog
+          ctxId={ctxId}
+          render={() => composite(useEditorStore.getState().layers, doc.width, doc.height, { background: doc.background })}
+          onClose={() => setShowShare(false)}
+        />
+      )}
       {showSettings && (
         <SettingsModal
           type="project"

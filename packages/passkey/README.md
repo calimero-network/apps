@@ -194,7 +194,9 @@ account, nothing to install, no permissions to grant.
   offers Reload. "Still runs Y" is said only when the report shows the
   instance on an older release than the one approved. A frontend-only release
   (the same WASM) is offered like any other: the report lists it in
-  `availableVersions`. "Not now" is remembered
+  `availableVersions`. An instance from a deployment is offered only the
+  release its deployment offers, as the node's `GET /apps/{app}/update` says.
+  "Not now" is remembered
   per instance and version. `{ upgradePrompt: false }` turns it off;
   `appName` names the app (default: the page title's first part). An app not
   on the hook (the launchers, mero-chat's store) calls

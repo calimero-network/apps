@@ -91,6 +91,11 @@ pub const MAX_UNREAD_SCAN: u64 = 500;
 /// taken in.
 pub const MAX_PAGE: u32 = 1_000;
 
+/// Candidates one write examines for release; bounds its reads.
+const SWEEP_BATCH: u32 = 100;
+/// How long an unused file stays a candidate, so a new message can still name it.
+const RELEASE_GRACE_MS: u64 = 24 * 60 * 60 * 1000;
+
 /// Emoji containing it are refused (v1 used it to join key parts; kept so the
 /// same emoji are accepted as before).
 const KEY_SEP: char = '\u{1f}';
@@ -172,6 +177,9 @@ pub struct StoredMessage {
     /// The files counted in `sender_refs` at send; `None` for a message from before counting.
     #[serde(default)]
     pub counted: Option<Vec<String>>,
+    /// The files counted in `file_uses` at send; empty for a message from before release.
+    #[serde(default)]
+    pub held: Vec<String>,
 }
 
 /// Where a message lives.
@@ -416,6 +424,12 @@ pub struct MeroChat {
     uploaders: Set<(String, String)>,
     /// `(file, minter)` → bumps that withdraw one member's links of a file.
     minter_epochs: UnorderedMap<(String, String), u64>,
+    /// File id -> live messages and profiles naming it; only files uploaded since release was added have one.
+    file_uses: UnorderedMap<String, u64>,
+    /// File id -> when it last had no message; released after `RELEASE_GRACE_MS` if still unused.
+    releasing: UnorderedMap<String, u64>,
+    /// Where the next sweep of `releasing` resumes; empty = the start.
+    release_from: Cell<String>,
 }
 
 #[app::logic]
@@ -582,12 +596,20 @@ impl MeroChat {
             }
             self.mark_attached(blob)?;
         }
-        let profile = match self.profiles.get(&me)? {
-            Some(existing) => Profile {
-                username: existing.username,
-                avatar: avatar.or(existing.avatar),
-            },
-            None => Profile { username, avatar },
+        let existing = self.profiles.get(&me)?;
+        let kept = existing.as_ref().and_then(|p| p.avatar.clone());
+        let next = avatar.or_else(|| kept.clone());
+        if next != kept {
+            if let Some(new) = &next {
+                let _ = self.hold(new)?;
+            }
+            if let Some(old) = &kept {
+                self.unhold(old)?;
+            }
+        }
+        let profile = Profile {
+            username: existing.map_or(username, |p| p.username),
+            avatar: next,
         };
         let _ = self.profiles.insert(&me, &profile)?;
         env::emit(Event::ProfileUpdated { account: me }, Audience::All)?;
@@ -803,10 +825,17 @@ impl MeroChat {
             edited_on: None,
             deleted: false,
             counted: Some(Vec::new()),
+            held: Vec::new(),
         };
         let carried: Vec<String> = blobs_of(&msg).into_iter().cloned().collect();
         for blob in carried {
-            if self.mark_attached(&blob)? && self.is_uploader(&blob, &msg.sender)? {
+            if !self.mark_attached(&blob)? {
+                continue;
+            }
+            if self.hold(&blob)? {
+                msg.held.push(blob.clone());
+            }
+            if self.is_uploader(&blob, &msg.sender)? {
                 self.add_ref(&blob, &msg.sender)?;
                 msg.counted.get_or_insert_with(Vec::new).push(blob);
             }
@@ -882,8 +911,11 @@ impl MeroChat {
                     reuploaded: false,
                 };
                 let _ = self.uploads.insert(&blob_id, &upload)?;
+                let _ = self.file_uses.insert(&blob_id, &0)?;
             }
         }
+        self.mark_idle(&blob_id)?;
+        self.sweep()?;
         Ok(UploadResult { blob_id, size })
     }
 
@@ -1458,6 +1490,9 @@ impl MeroChat {
         if gone {
             return Ok(()); // already released when it was blanked; only the bar is new
         }
+        for blob in &message.held {
+            self.unhold(blob)?;
+        }
         for blob in message.counted.iter().flatten() {
             let key = (blob.clone(), who.clone());
             let left = self.refs_of(blob, who)?.saturating_sub(1);
@@ -1468,6 +1503,70 @@ impl MeroChat {
             let _ = self.sender_refs.remove(&key)?;
             if !staff {
                 self.bump_minter_epoch(blob, who)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// A message now names `blob_id`; false for a file from before release, which is never released.
+    fn hold(&mut self, blob_id: &str) -> app::Result<bool> {
+        let key = blob_id.to_owned();
+        let Some(uses) = self.file_uses.get(&key)? else {
+            return Ok(false);
+        };
+        let _ = self.file_uses.insert(&key, &(uses + 1))?;
+        let _ = self.releasing.remove(&key)?;
+        Ok(true)
+    }
+
+    fn unhold(&mut self, blob_id: &str) -> app::Result<()> {
+        let key = blob_id.to_owned();
+        let Some(uses) = self.file_uses.get(&key)? else {
+            return Ok(());
+        };
+        let left = uses.saturating_sub(1);
+        let _ = self.file_uses.insert(&key, &left)?;
+        if left == 0 {
+            let _ = self.releasing.insert(&key, &env::time_now())?;
+        }
+        Ok(())
+    }
+
+    /// Starts the grace clock of a tracked file no message names; `sweep` re-checks before dropping.
+    fn mark_idle(&mut self, blob_id: &str) -> app::Result<()> {
+        let key = blob_id.to_owned();
+        if self.file_uses.get(&key)? == Some(0) {
+            let _ = self.releasing.insert(&key, &env::time_now())?;
+        }
+        Ok(())
+    }
+
+    /// Looks at up to `SWEEP_BATCH` candidates: one in use again stops being one, one unused for
+    /// `RELEASE_GRACE_MS` is dropped from `uploads`. Share epochs and bars stay, so a returning
+    /// file revives no old link and a barred sender stays barred.
+    fn sweep(&mut self) -> app::Result<()> {
+        let from = self.release_from.get()?.unwrap_or_default();
+        let mut opts = FindOpts::default().limit(SWEEP_BATCH);
+        if !from.is_empty() {
+            opts = opts.cursor(from);
+        }
+        let page = self.releasing.page(opts)?;
+        self.release_from.set(&page.next.unwrap_or_default())?;
+        let now = env::time_now();
+        let aged: Vec<String> = page
+            .items
+            .into_iter()
+            .filter(|(_, at)| now.saturating_sub(*at) >= RELEASE_GRACE_MS)
+            .map(|(id, _)| id)
+            .collect();
+        if aged.is_empty() {
+            return Ok(());
+        }
+        for id in aged {
+            let _ = self.releasing.remove(&id)?;
+            if self.file_uses.get(&id)? == Some(0) {
+                let _ = self.uploads.remove(&id)?;
+                let _ = self.file_uses.remove(&id)?;
             }
         }
         Ok(())

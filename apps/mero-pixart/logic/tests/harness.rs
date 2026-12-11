@@ -9,6 +9,7 @@ mod common;
 
 use calimero_sdk::testing::{Failure, Org, TestApp};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 
 /// The owner, an org admin, two members and a guest.
 fn app() -> TestApp {
@@ -1104,6 +1105,73 @@ fn clear_releases_every_file() {
     }
 }
 
+fn history(t: &mut TestApp, layer: &str) -> Vec<String> {
+    let v = view(t, "bob", "getHistory", json!({ "id": layer }));
+    serde_json::from_value(v).expect("a list of ids")
+}
+
+#[test]
+fn history_lists_a_layers_earlier_states_oldest_first() {
+    let mut t = app();
+    let ids = layer_with_states(&mut t, 3);
+    assert_eq!(
+        history(&mut t, "l1"),
+        ids[..3].to_vec(),
+        "the current one is not history"
+    );
+    assert!(history(&mut t, "missing").is_empty());
+}
+
+#[test]
+fn history_is_kept_per_layer() {
+    let mut t = app();
+    let ids = layer_with_states(&mut t, 2);
+    let other = upload(&mut t, 80);
+    add(&mut t, with(layer("l2"), "blobId", json!(other)));
+    let next = upload(&mut t, 81);
+    commit(&mut t, "l2", &next);
+    assert_eq!(history(&mut t, "l1"), ids[..2].to_vec());
+    assert_eq!(history(&mut t, "l2"), vec![other]);
+}
+
+#[test]
+fn history_stops_at_the_retention_limit() {
+    let mut t = app();
+    let ids = layer_with_states(&mut t, 25);
+    assert_eq!(
+        history(&mut t, "l1"),
+        ids[5..25].to_vec(),
+        "the 20 newest earlier states"
+    );
+}
+
+#[test]
+fn history_leaves_out_mask_states() {
+    let mut t = app();
+    let ids = layer_with_states(&mut t, 1);
+    let m = upload(&mut t, 90);
+    commit_mask(&mut t, "l1", json!(m));
+    commit_mask(&mut t, "l1", Value::Null);
+    let id = upload(&mut t, 2);
+    commit(&mut t, "l1", &id);
+    assert_eq!(history(&mut t, "l1"), vec![ids[0].clone(), ids[1].clone()]);
+}
+
+#[test]
+fn history_is_gone_with_a_deleted_layer_and_after_clear() {
+    let mut t = app();
+    layer_with_states(&mut t, 2);
+    let _ = call(&mut t, "owner", "deleteLayer", json!({ "id": "l1" }));
+    assert!(history(&mut t, "l1").is_empty());
+    let first = upload(&mut t, 70);
+    add(&mut t, with(layer("l3"), "blobId", json!(first)));
+    let next = upload(&mut t, 71);
+    commit(&mut t, "l3", &next);
+    assert_eq!(history(&mut t, "l3").len(), 1);
+    let _ = call(&mut t, "owner", "clearLayers", json!({}));
+    assert!(history(&mut t, "l3").is_empty());
+}
+
 #[test]
 fn a_write_sweeps_unreferenced_files_after_the_grace_and_spares_new_ones() {
     let mut t = app();
@@ -1189,4 +1257,301 @@ fn naming_a_file_the_document_does_not_hold_is_refused() {
         );
     }
     assert_eq!(get_layer(&mut t, "l1")["blobId"], json!(ids[0]));
+}
+
+// ── snapshot shares ──────────────────────────────────────────────────────────
+
+const MAC_KEY: [u8; 32] = [7; 32]; // the harness's app key
+const APP_ID: &str = "test-app"; // the harness's app id
+const NOW: u64 = common::T0 / 1000;
+const WEEK: u64 = 7 * 24 * 60 * 60; // seconds; `SHARE_TTL_SECS` in the logic
+const MAX_SHARES: usize = 100; // `MAX_SHARES` in the logic
+
+/// HMAC-SHA256 under the harness's app key: what `env::sign` answers there.
+fn mac(data: &[u8]) -> Vec<u8> {
+    let mut ipad = [0x36u8; 64];
+    let mut opad = [0x5cu8; 64];
+    for (i, k) in MAC_KEY.iter().enumerate() {
+        ipad[i] ^= k;
+        opad[i] ^= k;
+    }
+    let inner = Sha256::new()
+        .chain_update(ipad)
+        .chain_update(data)
+        .finalize();
+    Sha256::new()
+        .chain_update(opad)
+        .chain_update(inner)
+        .finalize()
+        .to_vec()
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// A correctly tagged token for `payload`, as `shareSnapshot` would mint it.
+fn forged(payload: &Value) -> String {
+    let bytes = serde_json::to_vec(payload).unwrap();
+    format!("{}.{}", hex(&bytes), hex(&mac(&bytes)))
+}
+
+fn payload(purpose: &str, share: &str, app: &str, expiry: u64) -> Value {
+    json!({ "purpose": purpose, "shareId": share, "by": "owner", "expiry": expiry, "epoch": 0, "appId": app })
+}
+
+fn share(t: &mut TestApp, who: &str, file: &str) -> Result<Value, Failure> {
+    t.as_(who).call("shareSnapshot", json!({ "file": file }))
+}
+
+fn shared(t: &mut TestApp, who: &str, file: &str) -> Value {
+    share(t, who, file).unwrap_or_else(|e| panic!("{who} shareSnapshot: {e:?}"))
+}
+
+fn token_of(link: &Value) -> String {
+    link["token"].as_str().expect("a token").to_owned()
+}
+
+fn id_of(link: &Value) -> String {
+    link["shareId"].as_str().expect("a share id").to_owned()
+}
+
+/// What the anonymous caller gets for `token`, with bytes egress on.
+fn get_shared(t: &mut TestApp, token: &str) -> Result<Value, Failure> {
+    t.set_bytes_egress(true);
+    t.anonymous().view("getShared", json!({ "token": token }))
+}
+
+fn message(result: Result<Value, Failure>) -> String {
+    match result {
+        Err(Failure::App { fields, .. }) => {
+            fields["message"].as_str().unwrap_or_default().to_owned()
+        }
+        other => panic!("expected an app error, got {other:?}"),
+    }
+}
+
+/// Keeps `bytes` as a file of the document and answers its id.
+fn upload_bytes(t: &mut TestApp, bytes: &[u8]) -> String {
+    let id = t
+        .as_("owner")
+        .call_with_body("uploadBlob", json!({}), bytes)
+        .expect("kept");
+    id.as_str().expect("an id").to_owned()
+}
+
+#[test]
+fn a_snapshot_link_streams_the_file_to_anyone() {
+    let mut t = app();
+    let f = upload_bytes(&mut t, b"snapshot png");
+    let link = shared(&mut t, "owner", &f);
+    assert_eq!(link["expiresAt"], json!((NOW + WEEK).to_string()));
+    get_shared(&mut t, &token_of(&link)).unwrap();
+    assert_eq!(t.last_stream_bytes(), Some(b"snapshot png".to_vec()));
+    // With the deployer's egress off the route is a 404, whatever the token.
+    t.set_bytes_egress(false);
+    let off = t
+        .anonymous()
+        .view("getShared", json!({ "token": token_of(&link) }));
+    assert!(matches!(off, Err(Failure::Refused { status: 404, .. })));
+}
+
+#[test]
+fn only_an_editor_makes_a_link_and_only_for_a_file_the_document_holds() {
+    let mut t = app();
+    let f = upload_bytes(&mut t, b"png");
+    assert_eq!(code(share(&mut t, "bob", &f)), "ViewOnly");
+    assert_eq!(code(share(&mut t, "gus", &f)), "ViewOnly");
+    assert!(t
+        .anonymous()
+        .call("shareSnapshot", json!({ "file": f }))
+        .is_err());
+    assert_eq!(code(share(&mut t, "owner", &"0f".repeat(32))), "Invalid");
+    call(&mut t, "owner", "grantEditor", json!({ "member": "bob" }));
+    shared(&mut t, "bob", &f);
+}
+
+#[test]
+fn an_expired_link_is_refused() {
+    let mut t = app();
+    let f = upload_bytes(&mut t, b"png");
+    let token = token_of(&shared(&mut t, "owner", &f));
+    t.advance((WEEK - 1) * 1000);
+    sweep(&mut t); // a view reads the newest log entry's time
+    get_shared(&mut t, &token).unwrap();
+    t.advance(2_000);
+    sweep(&mut t);
+    assert_eq!(code(get_shared(&mut t, &token)), "Forbidden");
+    assert_eq!(message(get_shared(&mut t, &token)), "This link has expired");
+}
+
+fn split(token: &str) -> (String, String) {
+    let (body, tag) = token.split_once('.').expect("body.tag");
+    (body.to_owned(), tag.to_owned())
+}
+
+#[test]
+fn a_forged_or_foreign_token_is_refused() {
+    let mut t = app();
+    let f = upload_bytes(&mut t, b"png");
+    let link = shared(&mut t, "owner", &f);
+    let (body, tag) = split(&token_of(&link));
+    let id = id_of(&link);
+    let good = forged(&payload("share", &id, APP_ID, NOW + 60));
+    get_shared(&mut t, &good).unwrap();
+    let other_app = forged(&payload("share", &id, "another-app", NOW + 60));
+    let other_purpose = forged(&payload("avatar", &id, APP_ID, NOW + 60));
+    let (longer, _) = split(&forged(&payload("share", &id, APP_ID, NOW + 99 * WEEK)));
+    for bad in [
+        other_app,
+        other_purpose,
+        format!("{longer}.{tag}"),
+        format!("{body}.{}", "00".repeat(32)),
+        body,
+        String::new(),
+    ] {
+        assert_eq!(
+            message(get_shared(&mut t, &bad)),
+            "This link is not valid",
+            "{bad}"
+        );
+    }
+}
+
+#[test]
+fn revoking_a_share_kills_only_that_link() {
+    let mut t = app();
+    let (f, g) = (upload_bytes(&mut t, b"one"), upload_bytes(&mut t, b"two"));
+    let (a, b) = (shared(&mut t, "owner", &f), shared(&mut t, "owner", &g));
+    call(
+        &mut t,
+        "owner",
+        "revokeShares",
+        json!({ "shareId": id_of(&a) }),
+    );
+    assert_eq!(code(get_shared(&mut t, &token_of(&a))), "Forbidden");
+    assert_eq!(
+        message(get_shared(&mut t, &token_of(&a))),
+        "This link has been revoked"
+    );
+    get_shared(&mut t, &token_of(&b)).unwrap();
+}
+
+#[test]
+fn revoking_all_withdraws_only_the_callers_links() {
+    let mut t = app();
+    call(&mut t, "owner", "grantEditor", json!({ "member": "bob" }));
+    let f = upload_bytes(&mut t, b"png");
+    let (mine, mine2) = (shared(&mut t, "owner", &f), shared(&mut t, "owner", &f));
+    let theirs = shared(&mut t, "bob", &f);
+    call(&mut t, "owner", "revokeShares", json!({}));
+    for link in [&mine, &mine2] {
+        assert_eq!(code(get_shared(&mut t, &token_of(link))), "Forbidden");
+    }
+    get_shared(&mut t, &token_of(&theirs)).unwrap();
+    // Nobody revokes another's link by id, and an unknown id is no share.
+    for who in ["owner", "ada"] {
+        let r = t
+            .as_(who)
+            .call("revokeShares", json!({ "shareId": id_of(&theirs) }));
+        assert_eq!(code(r), "Invalid", "{who}");
+    }
+    let r = t
+        .as_("owner")
+        .call("revokeShares", json!({ "shareId": "nope" }));
+    assert_eq!(code(r), "Invalid");
+    get_shared(&mut t, &token_of(&theirs)).unwrap();
+}
+
+#[test]
+fn a_link_dies_with_its_minters_editor_role() {
+    let mut t = app();
+    call(&mut t, "owner", "grantEditor", json!({ "member": "bob" }));
+    let f = upload_bytes(&mut t, b"png");
+    let token = token_of(&shared(&mut t, "bob", &f));
+    get_shared(&mut t, &token).unwrap();
+    call(&mut t, "owner", "revokeEditor", json!({ "member": "bob" }));
+    assert_eq!(
+        message(get_shared(&mut t, &token)),
+        "This link has been revoked"
+    );
+}
+
+#[test]
+fn a_link_whose_file_is_gone_is_refused() {
+    let mut t = app();
+    let f = upload_bytes(&mut t, b"png");
+    let link = shared(&mut t, "owner", &f);
+    call(&mut t, "owner", "revokeShares", json!({}));
+    lapse(&mut t);
+    assert_eq!(t.blob_refs(&f), 0);
+    assert_eq!(code(get_shared(&mut t, &token_of(&link))), "Forbidden");
+}
+
+#[test]
+fn a_file_a_share_names_is_not_released() {
+    let mut t = app();
+    let f = upload_bytes(&mut t, b"png");
+    shared(&mut t, "owner", &f);
+    // A layer comes and goes; the share still names the file.
+    add(&mut t, with(layer("a"), "blobId", json!(f)));
+    call(&mut t, "owner", "deleteLayer", json!({ "id": "a" }));
+    lapse(&mut t);
+    assert_eq!(t.blob_refs(&f), 1);
+}
+
+#[test]
+fn revoking_the_last_share_releases_the_file_after_the_grace() {
+    let mut t = app();
+    let f = upload_bytes(&mut t, b"png");
+    call(&mut t, "owner", "grantEditor", json!({ "member": "bob" }));
+    shared(&mut t, "owner", &f);
+    shared(&mut t, "bob", &f);
+    call(&mut t, "owner", "revokeShares", json!({}));
+    lapse(&mut t);
+    assert_eq!(t.blob_refs(&f), 1, "bob's share still names it");
+    call(&mut t, "bob", "revokeShares", json!({}));
+    t.advance(RELEASE_GRACE_MS - 1);
+    sweep(&mut t);
+    assert_eq!(t.blob_refs(&f), 1, "one tick short of the grace");
+    t.advance(1);
+    sweep(&mut t);
+    assert_eq!(t.blob_refs(&f), 0);
+}
+
+#[test]
+fn a_file_a_layer_names_survives_the_last_revoke() {
+    let mut t = app();
+    let f = upload_bytes(&mut t, b"png");
+    add(&mut t, with(layer("a"), "blobId", json!(f)));
+    shared(&mut t, "owner", &f);
+    call(&mut t, "owner", "revokeShares", json!({}));
+    lapse(&mut t);
+    assert_eq!(t.blob_refs(&f), 1);
+}
+
+#[test]
+fn an_expired_share_no_longer_holds_its_file() {
+    let mut t = app();
+    let f = upload_bytes(&mut t, b"png");
+    shared(&mut t, "owner", &f);
+    t.advance(WEEK * 1000);
+    // A new share drops the expired one and starts its file's grace.
+    let g = upload_bytes(&mut t, b"other png");
+    shared(&mut t, "owner", &g);
+    lapse(&mut t);
+    assert_eq!(t.blob_refs(&f), 0);
+    assert_eq!(t.blob_refs(&g), 1);
+}
+
+#[test]
+fn document_keeps_a_bounded_number_of_live_links() {
+    let mut t = app();
+    let f = upload_bytes(&mut t, b"png");
+    for _ in 0..MAX_SHARES {
+        shared(&mut t, "owner", &f);
+    }
+    assert_eq!(code(share(&mut t, "owner", &f)), "Invalid");
+    call(&mut t, "owner", "revokeShares", json!({}));
+    shared(&mut t, "owner", &f);
 }

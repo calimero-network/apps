@@ -43,6 +43,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use calimero_sdk::env::{Caller, OrgRole};
 use calimero_sdk::files;
 use calimero_sdk::prelude::*;
+use calimero_share_token::{self as share_token, SharePayload, SHARE_PURPOSE};
 use serde::{Deserialize, Serialize};
 
 /// Largest batch any `*Elements` method accepts.
@@ -58,6 +59,9 @@ const BATCH: u32 = 1000;
 const SWEEP_BATCH: u32 = 100;
 /// How long an unused file stays a candidate, so undo can bring it back.
 const RELEASE_GRACE_MS: u64 = 24 * 60 * 60 * 1000;
+
+const MAX_SHARES: usize = 100; // live snapshot links a board keeps
+const SHARE_TTL_SECS: u64 = 7 * 24 * 60 * 60; // how long a snapshot link opens
 
 const ROLE_ADMIN: &str = "admin";
 const ROLE_EDITOR: &str = "editor";
@@ -347,6 +351,34 @@ pub struct ElementPage {
     pub next_cursor: Option<String>,
 }
 
+/// What `shareSnapshot` answers.
+#[derive(Serialize, Clone, Debug, AbiType)]
+#[serde(rename_all = "camelCase")]
+pub struct SnapshotLink {
+    /// Opaque; the argument of `getShared`.
+    pub token: String,
+    /// Names this link for `revokeShares`.
+    pub share_id: String,
+    /// Seconds; a decimal string on the wire.
+    #[serde(with = "calimero_sdk::json::u64_str")]
+    pub expires_at: u64,
+}
+
+/// A snapshot link: the file it opens, who made it, and when it stops opening.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+struct Share {
+    file: String,
+    by: String,
+    expires_at: u64, // seconds
+}
+
+/// What a share token grants beyond the common fields: one share.
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SharedSnapshot {
+    share_id: String,
+}
+
 // ── state ────────────────────────────────────────────────────────────────────
 
 /// The board.
@@ -382,6 +414,9 @@ pub struct MeroDesign {
     releasing: UnorderedMap<String, u64>,
     /// Where the next sweep of `releasing` resumes; empty = the start.
     release_from: Cell<String>,
+    /// Snapshot links by share id: a share names its file, so the file stays
+    /// while the share lives. Revoking removes the record.
+    shares: UnorderedMap<String, Share>,
 }
 
 #[app::logic]
@@ -844,6 +879,104 @@ impl MeroDesign {
         Ok(id)
     }
 
+    /// A link anyone holding it can read board file `file` (one `uploadBlob` kept,
+    /// typically a rendered export) through for a week, while the deployer allows
+    /// public file links. Editors only. `Invalid` for a file the board does not
+    /// hold or when the board already keeps 100 live links.
+    pub fn share_snapshot(&mut self, file: String) -> app::Result<SnapshotLink> {
+        let me = self.require_editor()?;
+        if !self.files.contains(&file)? {
+            return Err(invalid("the board holds no such file"));
+        }
+        self.drop_expired_shares()?;
+        if self.shares.len()? as usize >= MAX_SHARES {
+            return Err(invalid(
+                "the board keeps at most 100 links; revoke some first",
+            ));
+        }
+        let share_id = hex(&env::random_bytes(16));
+        let expires_at = env::time_now() / 1000 + SHARE_TTL_SECS;
+        let _ = self.releasing.remove(&file)?;
+        let _ = self.shares.insert(
+            &share_id,
+            &Share {
+                file,
+                by: me.clone(),
+                expires_at,
+            },
+        )?;
+        let payload = SharePayload {
+            purpose: SHARE_PURPOSE.to_owned(),
+            by: me,
+            expiry: expires_at,
+            epoch: 0, // revoking removes the share, so there is no epoch to compare
+            app_id: env::app_id(),
+            subject: SharedSnapshot {
+                share_id: share_id.clone(),
+            },
+        };
+        let token = share_token::mint(&payload, |bytes| {
+            env::sign(bytes).map_err(|e| e.to_string())
+        })
+        .map_err(share_error)?;
+        Ok(SnapshotLink {
+            token,
+            share_id,
+            expires_at,
+        })
+    }
+
+    /// Withdraws the caller's snapshot link `shareId`, or every one of theirs when
+    /// it is null; a file no link names any more is released after the grace.
+    /// `Invalid` for a link that is not the caller's.
+    pub fn revoke_shares(&mut self, share_id: Option<String>) -> app::Result<()> {
+        let me = caller()?;
+        let mut keys = Vec::new();
+        for entry in self.shares.iter() {
+            let (id, share) = entry?;
+            if share.by == me && share_id.as_ref().is_none_or(|s| *s == id) {
+                keys.push((id, share.file));
+            }
+        }
+        if share_id.is_some() && keys.is_empty() {
+            return Err(invalid("you have no such link"));
+        }
+        for (id, _) in &keys {
+            let _ = self.shares.remove(id)?;
+        }
+        self.release_unused_files(&keys.into_iter().map(|(_, file)| file).collect())
+    }
+
+    /// The bytes behind a `shareSnapshot` token, as a stream, for anyone who
+    /// holds it. Public: the token is the credential, so it is checked here.
+    /// `Invalid` for a forged or foreign token, `Forbidden` once expired or
+    /// revoked or when its maker can no longer edit the board. A view reads the
+    /// newest log entry's time, so an idle board expires a link a little late.
+    #[app::view]
+    #[app::public_view]
+    #[app::answers_stream]
+    pub fn get_shared(&self, token: String) -> app::Result<()> {
+        let payload: SharePayload<SharedSnapshot> = share_token::open(
+            &token,
+            &env::app_id(),
+            env::time_now() / 1000,
+            |body, tag| env::verify(body, tag).map_err(|e| e.to_string()),
+        )
+        .map_err(share_error)?;
+        let revoked = || forbidden("This link has been revoked");
+        let share = self
+            .shares
+            .get(&payload.subject.share_id)?
+            .ok_or_else(revoked)?;
+        if !self.is_editor(&share.by)? {
+            return Err(revoked());
+        }
+        let Some(file) = self.files.get(&share.file)? else {
+            return Err(revoked());
+        };
+        app::stream(&[app::StreamPart { file, range: None }])
+    }
+
     /// The bytes of the board's file `id` (an element's `blobId`), as a stream.
     #[app::view]
     #[app::answers_stream]
@@ -1141,6 +1274,25 @@ impl MeroDesign {
         Ok(file_of(&old).map(str::to_owned))
     }
 
+    /// Removes the shares that have expired and marks their files as release candidates;
+    /// runs when a link is made.
+    fn drop_expired_shares(&mut self) -> app::Result<()> {
+        let now = env::time_now() / 1000;
+        let mut gone = BTreeSet::new();
+        let mut keys = Vec::new();
+        for entry in self.shares.iter() {
+            let (id, share) = entry?;
+            if share.expires_at <= now {
+                gone.insert(share.file);
+                keys.push(id);
+            }
+        }
+        for id in keys {
+            let _ = self.shares.remove(&id)?;
+        }
+        self.release_unused_files(&gone)
+    }
+
     /// Marks each of `ids` as a release candidate, then sweeps. A scan in
     /// `sweep` keeps any an element still names.
     fn release_unused_files(&mut self, ids: &BTreeSet<String>) -> app::Result<()> {
@@ -1176,6 +1328,12 @@ impl MeroDesign {
                 if pending.remove(file).is_some() {
                     let _ = self.releasing.remove(&file.to_owned())?;
                 }
+            }
+        }
+        for entry in self.shares.iter() {
+            let (_, share) = entry?;
+            if pending.remove(&share.file).is_some() {
+                let _ = self.releasing.remove(&share.file)?;
             }
         }
         for (id, aged) in pending {
@@ -1448,6 +1606,18 @@ fn require_batch(len: usize) -> app::Result<()> {
 
 fn count(n: u64) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn share_error(e: share_token::ShareError) -> AppError {
+    match e {
+        share_token::ShareError::Expired => forbidden("This link has expired"),
+        share_token::ShareError::Host(message) => invalid(message),
+        _ => invalid("This link is not valid"),
+    }
 }
 
 fn forbidden(message: impl Into<String>) -> AppError {

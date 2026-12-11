@@ -15,6 +15,7 @@ interface Props {
   onImportImage: (file: File) => void;
   onImportSvg: (file: File) => void;
   onExport: (format: "png" | "jpeg" | "svg") => void;
+  onShareSnapshot: () => void;
   onApplyFilter: (kind: FilterKind) => void;
   onSelectAll: () => void;
   onDeselect: () => void;
@@ -50,14 +51,14 @@ function check(on: boolean): string {
 }
 
 export default function TopBar({
-  docName, members, role, onBack, onImportImage, onImportSvg, onExport,
+  docName, members, role, onBack, onImportImage, onImportSvg, onExport, onShareSnapshot,
   onApplyFilter, onSelectAll, onDeselect, onAddLayer, onDuplicateLayer,
   onDeleteLayer, onGroupSelected, onUngroup, onOpenShowcase, onToggleMask,
   onRasterize, onMergeDown, onMergeVisible, onFlatten, onOpenInvite,
   onOpenSettings, saving,
 }: Props) {
   const {
-    zoom, setZoom, setPan, undo, redo, undoStack, redoStack, selection,
+    zoom, setZoom, setPan, undo, redo, undoStack, hasStored, redoStack, selection,
     layers, selectedLayerId, selectedLayerIds, doc, showRulers, toggleRulers, setTool,
     view, setView, guides, clearGuides, panels, togglePanel, setSelection,
     setTransformMode, setAllGroupsCollapsed, panelCollapsed, togglePanelCollapsed,
@@ -68,6 +69,7 @@ export default function TopBar({
     undo: s.undo,
     redo: s.redo,
     undoStack: s.undoStack,
+    hasStored: (s.storedStates[s.selectedLayerId ?? ""]?.length ?? 0) > 0,
     redoStack: s.redoStack,
     selection: s.selection,
     layers: s.layers,
@@ -94,7 +96,7 @@ export default function TopBar({
   const [menu, setMenu] = useState<MenuId>(null);
 
   const zoomPct = Math.round(zoom * 100);
-  const canUndo = undoStack.length > 0;
+  const canUndo = undoStack.length > 0 || hasStored;
   const canRedo = redoStack.length > 0;
   const sel = layers.find((l) => l.id === selectedLayerId);
   const hasSel = !!sel;
@@ -135,6 +137,9 @@ export default function TopBar({
             <button onClick={() => { onExport("png"); close(); }}>Export as PNG<kbd>⌘E</kbd></button>
             <button onClick={() => { onExport("jpeg"); close(); }}>Export as JPG</button>
             <button onClick={() => { onExport("svg"); close(); }}>Export as SVG</button>
+            {role !== "viewer" && (
+              <button data-testid="menu-share-snapshot" onClick={() => { onShareSnapshot(); close(); }}>Share snapshot…</button>
+            )}
             <hr />
             <button onClick={() => { onBack(); close(); }}>Close Project</button>
           </Menu>

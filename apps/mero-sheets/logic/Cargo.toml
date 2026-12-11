@@ -54,11 +54,6 @@ frontend    = "https://mero-sheets.vercel.app"
 # The built frontend the bundle carries. Build it first: `pnpm -F mero-sheets build`.
 frontend-dir = "../app/dist"
 
-# The `attachment` view streams files to the app's own page. Cloud refuses that stream unless
-# the release declares bytes egress.
-[package.metadata.calimero.bytes]
-egress = true
-
 # Standalone: excluded from the root workspace (root Cargo.toml), its own
 # Cargo.lock. The formula engine and the shared types are members, built for
 # the host (tests) and wasm32-wasip2 (the component) with the contract.

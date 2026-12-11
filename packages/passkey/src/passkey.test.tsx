@@ -16,6 +16,8 @@ import {
   PROMPT_BLOCKED_MESSAGE,
   SIGN_UP_CLOSED,
   SIGN_UP_INVITE_ONLY,
+  SessionStore,
+  resolveTarget,
   type KeyValueStorage,
 } from "@calimero-apps/connect";
 
@@ -201,6 +203,61 @@ describe("usePasskeySession", () => {
     expect(make).toHaveBeenCalledWith(
       expect.objectContaining({ kind: "cloud", nodes: ["https://n1.example"], minReleaseVersion: "2.3.136" }),
     );
+  });
+});
+
+describe("restoring a stored session", () => {
+  const STORED = { accountId: "acct-stored", sessionToken: "s", refreshToken: "r", expiresAt: 9e12 };
+
+  /** A stored session for `test-app` on the dev target, and a client whose `/auth/me` is `me`. */
+  function restoring(me: () => Promise<unknown>) {
+    const storage = memoryStorage();
+    const store = new SessionStore("test-app", resolveTarget({ DEV: true }), storage);
+    store.save(STORED);
+    const probe = vi.fn(me);
+    const client = fakeClient({ me: probe });
+    client.useSession = vi.fn((s) => {
+      (client as { session: unknown }).session = s;
+    });
+    const fresh = fakeClient();
+    const makeClient = vi.fn(async () => client as unknown as CalimeroClient);
+    makeClient.mockResolvedValueOnce(client as unknown as CalimeroClient);
+    makeClient.mockResolvedValueOnce(fresh as unknown as CalimeroClient);
+    const d: SessionDeps = { env: { DEV: true }, makeClient, passkey: () => ({}) as PasskeyProvider, storage };
+    return { d, probe, fresh, store };
+  }
+
+  it("signs out, with a fresh client, when the cluster no longer knows the session", async () => {
+    const { d, probe, fresh, store } = restoring(async () => {
+      throw new LoginRequired("401 UNAUTHENTICATED: unknown refresh token");
+    });
+    const { result } = renderHook(() => usePasskeySession("test-app", d));
+    await waitFor(() => expect(result.current.session.status).toBe("signed-out"));
+    expect(probe).toHaveBeenCalledTimes(1);
+    expect(store.load()).toBeNull();
+    expect(result.current.session).toMatchObject({ client: fresh });
+  });
+
+  it("stays signed in when the node cannot be reached", async () => {
+    const { d, store } = restoring(async () => {
+      throw new TypeError("Failed to fetch");
+    });
+    const { result } = renderHook(() => usePasskeySession("test-app", d));
+    await waitFor(() => expect(result.current.session.status).toBe("signed-in"));
+    expect(result.current.session).toMatchObject({ accountId: "acct-stored" });
+    expect(store.load()).toEqual(STORED);
+  });
+
+  it("is signed in once the node confirms the session", async () => {
+    let answer!: () => void;
+    const { d, probe, store } = restoring(() => new Promise<unknown>((r) => (answer = () => r({}))));
+    const { result } = renderHook(() => usePasskeySession("test-app", d));
+    await waitFor(() => expect(probe).toHaveBeenCalledTimes(1));
+    // No screen sees "signed-in" before the node said the session is good.
+    expect(result.current.session.status).toBe("connecting");
+    await act(async () => answer());
+    await waitFor(() => expect(result.current.session).toMatchObject({ status: "signed-in", accountId: "acct-stored" }));
+    expect(store.load()).toEqual(STORED);
   });
 });
 

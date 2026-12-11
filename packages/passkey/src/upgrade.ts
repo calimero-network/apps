@@ -19,6 +19,10 @@
  *   publisher), and who holds its upgrades (`upgradesHeldBy`): `operator` where the
  *   cluster's governance gives app upgrades to the operator, else what the
  *   package's signed manifest declares, `owner` or `publisher`.
+ * - Whether the node itself offers the move, `GET /apps/{app}/update`: an
+ *   instance from a deployment moves only to the release its deployment
+ *   offers, which the report does not know. A node without the route keeps
+ *   the report's offer.
  * - Who may upgrade an owner-held instance (core's `SystemState::may_upgrade`):
  *   its owner, or for an organization's app a member holding
  *   `MANAGE_APPLICATION` on its team or org-wide (the owner, admins, a team's
@@ -52,8 +56,10 @@
  * newest, as before.
  */
 import {
+  CalimeroError,
   compareVersions,
   confirmationCode,
+  routePath,
   consentReturn,
   upgradeConsent,
   ORG_CAPABILITIES,
@@ -236,6 +242,49 @@ async function mayUpgrade(
 }
 
 /**
+ * `GET /apps/{app}/update` through the client.
+ *
+ * TODO(core#5192): `client.apps.update({ app })` once the published mero-js
+ * generates it; until then the route is sent through the client's own
+ * transport (the attested, sealed channel and the session every generated
+ * method uses), the one place in the apps that names this path.
+ */
+export async function fetchAppUpdate(client: UpgradeClient & Partial<Pick<CalimeroClient, "transport">>, app: string): Promise<unknown> {
+  const generated = (client.apps as { update?: (args: { app: string }) => Promise<unknown> } | undefined)?.update;
+  if (typeof generated === "function") return generated.call(client.apps, { app });
+  if (!client.transport) throw new Error("this client cannot read whether an update is available");
+  return client.transport.json("GET", routePath("apps/{app}/update", { app }));
+}
+
+/**
+ * `offer` as the node's own answer has it: an instance from a deployment moves
+ * only to the release its deployment offers, which the version report does not
+ * know. `null` when the node offers nothing; the report's offer as is when the
+ * node cannot say (a node without the route, or a failed read).
+ */
+async function asNodeOffers<T extends Omit<UpgradeOffer, "canUpgrade">>(client: UpgradeClient, offer: T): Promise<T | null> {
+  let answer: unknown;
+  try {
+    answer = await fetchAppUpdate(client, offer.app);
+  } catch {
+    return offer;
+  }
+  const version = str(rec(rec(answer).available).version);
+  if (!version || compareVersions(version, offer.current) <= 0) return null;
+  return { ...offer, latest: version, reachable: true, blocked: null };
+}
+
+/** Why the node would not start an update, in plain words, for the refusals that have them; `null` for any other. */
+export function updateRefusal(error: unknown): string | null {
+  if (!(error instanceof CalimeroError)) return null;
+  if (error.code === "OUTSIDE_DEPLOYMENT") {
+    return "This workspace was created from a deployment and moves only to the release the deployment offers. Check again for its current offer.";
+  }
+  if (error.code === "RELEASE_DEADLINE") return `This update cannot be approved now: ${describeError(error)}`;
+  return null;
+}
+
+/**
  * The newer release `appId` may move to, or `null` when there is none (up to
  * date, a development bundle, or no report that names it). `canUpgrade` says
  * whether this account may approve it.
@@ -250,7 +299,8 @@ export async function upgradeOffer(
     const app = rec(await client.apps.get({ app: appId }));
     const report = await client.appsReportAll(str(app.org));
     const entry = report.apps.find((a) => a.app === appId);
-    const offer = entry ? offerIn(entry, report) : null;
+    const reported = entry ? offerIn(entry, report) : null;
+    const offer = reported && (await asNodeOffers(client, reported));
     if (!entry || !offer) return null;
     const canUpgrade = offer.heldBy === "owner" && account !== null && (await mayUpgrade(client, entry, account, new Map()));
     return { ...offer, canUpgrade };
@@ -282,7 +332,8 @@ export async function upgradeOffers(
   for (const report of reports) {
     for (const entry of report?.apps ?? []) {
       if (entry.package?.package !== options.package) continue;
-      const offer = offerIn(entry, report!);
+      const reported = offerIn(entry, report!);
+      const offer = reported && (await asNodeOffers(client, reported));
       if (!offer) continue;
       const role = entry.scope.kind === "org" ? roles.get(entry.scope.org) : null;
       const canUpgrade =
@@ -704,7 +755,7 @@ export function watchUpgrades(options: WatchUpgradesOptions): () => void {
         }).catch((e: unknown) => {
           update.disabled = false;
           update.textContent = "Update";
-          const error = el("p", "cp-upgrade__error", `Could not start the update: ${describeError(e)}`, "upgrade-error");
+          const error = el("p", "cp-upgrade__error", updateRefusal(e) ?? `Could not start the update: ${describeError(e)}`, "upgrade-error");
           error.setAttribute("role", "alert");
           prompt.append(error);
         });
