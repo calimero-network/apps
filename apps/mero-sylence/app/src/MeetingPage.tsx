@@ -776,8 +776,8 @@ export function MeetingBody({
               <span>
                 {shareState === "old" ? (
                   <>
-                    <b>This workspace runs an older Sylence.</b> Update it once under People → Updates (or from the Share dialog) before lines
-                    can be shared.
+                    <b>This workspace is being updated by Calimero Cloud.</b> Lines can be shared once it&apos;s done; try again in a few
+                    minutes.
                   </>
                 ) : isOwner ? (
                   <>

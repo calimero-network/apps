@@ -17,6 +17,7 @@ import {
   shareUrl,
   type ShareInclude,
   type SourceLine,
+  WORKSPACE_UPDATING,
 } from "./lib/share";
 import { coreShareLinks, type CoreShareLinks } from "./lib/shareLinks";
 import { formatWhen, toMillis } from "./lib/transcript";
@@ -25,7 +26,6 @@ import { BASE } from "./route";
 import { useMaybeSignedIn } from "./sessionContext";
 import { useApprovesOnPage } from "./useShareConsent";
 import { ExcerptCard } from "./SharedExcerpt";
-import { WorkspaceUpdate } from "./WorkspaceUpdate";
 import type { MeroSylenceClient } from "./sylenceApi";
 import { Icon } from "./ui";
 import "./polish.css";
@@ -183,7 +183,7 @@ export function ShareDialog({
     try {
       await fn();
     } catch (e) {
-      if (isOutdatedWorkspace(e)) setOutdated(true);
+      setOutdated(isOutdatedWorkspace(e));
       setError(shareRefusal(e));
     } finally {
       setBusy(null);
@@ -437,12 +437,17 @@ export function ShareDialog({
                   A share holds at most {MAX_LINES} lines; {n.toLocaleString()} are selected. Select fewer lines.
                 </p>
               ) : null}
-              {error && (
-                <p className="share-status too-long" role="alert" data-testid="share-error">
-                  {error}
+              {outdated ? (
+                <p className="share-status too-long" role="alert" data-testid="share-outdated">
+                  {WORKSPACE_UPDATING}
                 </p>
+              ) : (
+                error && (
+                  <p className="share-status too-long" role="alert" data-testid="share-error">
+                    {error}
+                  </p>
+                )
               )}
-              {outdated && <WorkspaceUpdate appId={appId} compact />}
 
               {made && (
                 <div className="share-link">
