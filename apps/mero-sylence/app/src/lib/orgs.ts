@@ -107,7 +107,10 @@ export async function createWorkspace(
   return { appId, org };
 }
 
-/** A workspace in an org the node just approved: the org gets this app's open team first (`finishAppOrg`). */
+/**
+ * A workspace in an org the node just approved: the org gets this app's open team first (`finishAppOrg`).
+ * `onInstall` fires once the org is ready and the workspace itself is being made.
+ */
 export async function createWorkspaceInNewOrg(
   client: Pick<CalimeroClient, "session"> &
     ClientRoutes<{ orgs: "get" | "metadata" | "capabilities" | "appTeamsScope"; apps: "create" }>,
@@ -115,8 +118,10 @@ export async function createWorkspaceInNewOrg(
   name: string,
   org: string,
   passkey: () => PasskeyProvider,
+  onInstall?: () => void,
 ): Promise<{ appId: string; org: string }> {
   await finishAppOrg(client, org, source, passkey, { mark: false });
+  onInstall?.();
   return createWorkspace(client, source, name, org, passkey);
 }
 

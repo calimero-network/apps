@@ -80,17 +80,17 @@
   margin: 0;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
+  gap: 16px;
 }
 .folder-card {
   width: 100%;
   height: auto;
-  min-height: 68px;
+  min-height: 96px;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 12px;
-  padding: 14px 16px;
+  padding: 18px 20px;
   border-radius: var(--r-lg);
   border: 1px solid var(--border);
   background: var(--surface);
@@ -98,6 +98,7 @@
   color: var(--text);
   text-align: left;
   font-weight: 400;
+  line-height: 1.4;
   white-space: normal;
   transition:
     border-color 0.15s var(--ease-out),
@@ -110,6 +111,7 @@
 .folder-card > .icon {
   color: var(--faint);
   flex: none;
+  margin-top: 2px;
 }
 .folder-card.skeleton {
   background: var(--sunken);
@@ -117,16 +119,20 @@
 }
 .folder-card-main {
   display: grid;
-  gap: 2px;
+  gap: 4px;
   min-width: 0;
   flex: 1;
 }
 .folder-card-name {
-  font-weight: 550;
-  font-size: 14px;
+  font-weight: 600;
+  font-size: 15px;
+  line-height: 1.4;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
 }
 .folder-card-meta {
   display: flex;
@@ -460,6 +466,12 @@
 }
 
 /* ── reviewing the calls ── */
+.lens-export {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
 .lens-runner .card-head {
   margin-bottom: 8px;
 }
@@ -512,6 +524,45 @@
   justify-content: space-between;
   gap: 12px;
   font-size: 13.5px;
+}
+.lens-progress-main {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 13.5px;
+}
+.lens-progress-text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.lens-loader {
+  flex: none;
+}
+.lens-loader-shape {
+  fill: var(--ink);
+  animation: lens-loader-tint 6s ease-in-out infinite;
+}
+@keyframes lens-loader-tint {
+  0%,
+  100% {
+    fill: var(--ink);
+  }
+  25% {
+    fill: var(--chart-pos);
+  }
+  50% {
+    fill: var(--chart-neg);
+  }
+  75% {
+    fill: var(--chart-pace);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lens-loader-shape {
+    animation: none;
+  }
 }
 .lens-bar {
   height: 6px;

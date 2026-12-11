@@ -124,7 +124,7 @@ const TIERS: Tier[] = [
       { icon: "infinity", text: "Unlimited calls" },
       { icon: "doc", text: "Transcripts made on your computer" },
       { icon: "sparkle", text: "Summaries, action items and people insights" },
-      { icon: "users", text: "Interview reviews on your computer" },
+      { icon: "users", text: "Collections to keep related calls together" },
       { icon: "download", text: `Models download once (${gb(FULL_MB)}), then run offline` },
       { icon: "lock", text: "Nothing leaves your computer and workspace" },
     ],
@@ -365,7 +365,7 @@ const GROUPS: Group[] = [
       { name: "People insights", free: true, cloud: true },
       { name: "Written by", free: "Models on your computer", cloud: "Cloud AI" },
       { name: "Analyze a call again", free: "Free", cloud: "Free, no extra call" },
-      { name: "Interview reviews of a collection", free: "On your computer", cloud: "Cloud AI, one call per call reviewed" },
+      { name: "Interview reviews of a collection", free: false, cloud: "Cloud AI, one call per call reviewed" },
     ],
   },
   {
@@ -378,7 +378,7 @@ const GROUPS: Group[] = [
       { name: "Search every transcript", free: true, cloud: true },
       { name: "Playback with the line highlighted", free: true, cloud: true },
       { name: "Share excerpts by link", free: true, cloud: true },
-      { name: "Collections and interview reviews", free: true, cloud: true },
+      { name: "Collections", free: true, cloud: true },
     ],
   },
   {

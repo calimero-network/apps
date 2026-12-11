@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { explainCode } from "../lib/cloudAi";
 import { CLOUD_AI_READY, DEFAULT_SETTINGS, type AuthState, type OffscreenCommand, type OffscreenEvent, type RecorderStatus, type Reply, type Unsaved } from "../lib/messages";
 import type { QueuedSegment, QueueState } from "../lib/queue";
-import { AppError } from "@calimero-network/mero-js";
+import { AppError, NotFound, UnavailableError } from "@calimero-network/mero-js";
 
 // ── a fake node ──────────────────────────────────────────────────────────────
 
@@ -64,6 +64,18 @@ class FakeNode {
   /** The recording parts sent as call bodies. */
   blobs: Array<{ app: string; method: string; meetingId: string; index: number; size: number }> = [];
   attached: Array<{ meetingId: string; parts: number; mime: string; durationMs: number }> = [];
+  /** The idempotency key of every call that reached the node, by method, in order. */
+  keys = new Map<string, Array<string | undefined>>();
+  /** Answers to lose, by method: the call runs (or is answered from its key), then the answer never arrives. */
+  lose = new Map<string, number>();
+  /** The node no longer knows the keys it was sent: a repeat runs again. */
+  keysExpire = false;
+  /** What each idempotency key's call answered: the same key is answered again, not run again. */
+  private spent = new Map<string, unknown>();
+  /** The parts sent for each meeting's recording and not attached yet: an attach takes them. */
+  private parts = new Map<string, Map<number, number>>();
+  /** The recording each meeting holds. */
+  audio = new Map<string, { size: number; mime: string; durationMs: number }>();
   /** Meetings marked as told: the call's chat got the recording notice. */
   notified: string[] = [];
   /** Cloud AI pieces, by meeting and index, as `transcribing` shows them. */
@@ -100,6 +112,29 @@ class FakeNode {
 
   inFlight(meetingId: string): number[] {
     return [...this.pieces.values()].filter((p) => p.meetingId === meetingId && p.status === "sent").map((p) => p.index);
+  }
+
+  /**
+   * Runs `work` once per idempotency key, as the node does: a key seen before
+   * is answered with what it answered. Loses the answer while `lose` says so.
+   */
+  async once<T>(method: string, key: string | undefined, work: () => Promise<T>): Promise<T> {
+    this.keys.set(method, [...(this.keys.get(method) ?? []), key]);
+    const r = key !== undefined && !this.keysExpire && this.spent.has(key) ? (this.spent.get(key) as T) : await work();
+    if (key !== undefined) this.spent.set(key, r);
+    const lost = this.lose.get(method) ?? 0;
+    if (lost > 0) {
+      this.lose.set(method, lost - 1);
+      throw new UnavailableError("TIMEOUT", "the answer was lost");
+    }
+    return r;
+  }
+
+  /** Keeps part `index` of `meetingId`'s recording. */
+  keepPart(meetingId: string, index: number, size: number): void {
+    const parts = this.parts.get(meetingId) ?? new Map<number, number>();
+    parts.set(index, size);
+    this.parts.set(meetingId, parts);
   }
 
   /** Throws while `method` is broken. */
@@ -154,7 +189,7 @@ class FakeNode {
       getMeeting: async (a: { meetingId: string }) => {
         const m = this.meetings.get(a.meetingId);
         const seqs = [...(m?.segments.keys() ?? [])];
-        return { summary: m?.summary ?? "", nextSeq: seqs.length ? Math.max(...seqs) + 1 : 0 };
+        return { title: m?.title ?? "", summary: m?.summary ?? "", nextSeq: seqs.length ? Math.max(...seqs) + 1 : 0, audio: this.audio.get(a.meetingId) ?? null };
       },
       dropSegments: async (a: { meetingId: string; fromSeq: number; beforeSeq: number }) => {
         this.dropCalls.push([a.fromSeq, a.beforeSeq]);
@@ -174,7 +209,9 @@ class FakeNode {
         return {};
       },
       listActions: async (a: { meetingId: string }) => this.actions.filter((x) => x.meetingId === a.meetingId),
-      analyzeWithAi: async (a: { meetingId: string; model: string }) => {
+      analyzeWithAi: async (a: { meetingId: string; model: string }, o: { idempotencyKey?: string } = {}) => {
+        this.keys.set("analyzeWithAi", [...(this.keys.get("analyzeWithAi") ?? []), o.idempotencyKey]);
+        this.check("analyzeWithAi");
         if (this.aiRefused) throw new Error(this.aiRefused);
         this.aiAsked.push(a);
         return 3;
@@ -183,10 +220,22 @@ class FakeNode {
         this.actions.push(a);
         return `a${this.actions.length}`;
       },
-      attachAudio: async (a: { meetingId: string; parts: number; mime: string; durationMs: number }) => {
+      attachAudio: async (a: { meetingId: string; parts: number; mime: string; durationMs: number }, o: { idempotencyKey?: string } = {}) => {
         this.check("attachAudio");
-        this.attached.push(a);
-        return {};
+        return this.once("attachAudio", o.idempotencyKey, async () => {
+          // As the contract: the parts must be there, and attaching takes them.
+          const parts = this.parts.get(a.meetingId);
+          let size = 0;
+          for (let i = 0; i < a.parts; i++) {
+            const part = parts?.get(i);
+            if (part === undefined) throw new AppError("refused", { code: "NotFound", fields: { message: `part ${i} of the recording was not sent` } });
+            size += part;
+          }
+          this.parts.delete(a.meetingId);
+          this.attached.push(a);
+          this.audio.set(a.meetingId, { size, mime: a.mime, durationMs: a.durationMs });
+          return {};
+        });
       },
       transcribePiece: async (a: PieceArgs) => {
         this.gate();
@@ -251,10 +300,13 @@ vi.mock("../lib/session", () => ({
           return { appId: a.app, deleted: true };
         },
       },
-      callWithBody: async (app: string, method: string, args: { meetingId: string; index: number }, body: Uint8Array) => {
+      callWithBody: async (app: string, method: string, args: { meetingId: string; index: number }, body: Uint8Array, o: { idempotencyKey?: string } = {}) => {
         node.check(method);
-        node.blobs.push({ app, method, meetingId: args.meetingId, index: args.index, size: body.byteLength });
-        return { result: args.index };
+        return node.once(method, o.idempotencyKey, async () => {
+          node.blobs.push({ app, method, meetingId: args.meetingId, index: args.index, size: body.byteLength });
+          node.keepPart(args.meetingId, args.index, body.byteLength);
+          return { result: args.index };
+        });
       },
       orgs: { get: async () => ({ memberMetadata: node.names }) },
     };
@@ -262,6 +314,7 @@ vi.mock("../lib/session", () => ({
   },
   isSignedOut: (e: unknown) => e instanceof LoginRequired,
   describe: (e: unknown) => (e instanceof AppError ? String(e.fields.message) : e instanceof Error ? e.message : String(e)),
+  detail: (e: unknown) => (e instanceof Error ? e.message : String(e)),
 }));
 
 /** The calls' recordings the offscreen page kept, by meeting, as the audio store holds them. */
@@ -816,6 +869,86 @@ describe("service worker: saving after the call", () => {
     expect(node.attached).toHaveLength(1);
     expect(unsaved()).toEqual({});
   });
+
+  it("sends a part and the attach again with the same key when an answer is lost, and counts it saved", async () => {
+    node.lose.set("audioPart", 1);
+    node.lose.set("attachAudio", 1);
+    await recordAndStop();
+    const parts = node.keys.get("audioPart")!;
+    const attaches = node.keys.get("attachAudio")!;
+    expect(parts).toHaveLength(2);
+    expect(parts[0]).toBeTruthy();
+    expect(parts[1]).toBe(parts[0]);
+    expect(attaches).toHaveLength(2);
+    expect(attaches[0]).toBeTruthy();
+    expect(attaches[1]).toBe(attaches[0]);
+    expect(node.attached).toHaveLength(1);
+    expect(status().audio).toEqual({ kept: true });
+    expect(callAudio.has("m1")).toBe(false);
+    expect(unsaved()).toEqual({});
+  });
+
+  it("counts the recording saved when a repeated attach is refused because the lost one attached it", async () => {
+    // The first attach runs but its answer is lost, and the node no longer knows its key:
+    // the repeat runs again, finds the parts taken, and is refused.
+    node.lose.set("attachAudio", 1);
+    node.keysExpire = true;
+    await recordAndStop();
+    expect(node.keys.get("attachAudio")).toHaveLength(2);
+    expect(node.attached).toHaveLength(1);
+    expect(status().audio).toEqual({ kept: true });
+    expect(callAudio.has("m1")).toBe(false);
+    expect(unsaved()).toEqual({});
+  });
+
+  it("still drops a recording the workspace refuses and does not have", async () => {
+    node.broken.set("attachAudio", () => new AppError("refused", { code: "Refused", fields: { message: "an account keeps at most 500 recordings" } }));
+    await recordAndStop();
+    expect(node.attached).toEqual([]);
+    expect(callAudio.has("m1")).toBe(false);
+    expect(status().audio).toEqual({ kept: false, why: "The recording couldn't be saved: an account keeps at most 500 recordings" });
+    expect(unsaved()).toEqual({});
+  });
+
+  it("keeps everything and tries again when the node answers 404 but the workspace is still listed", async () => {
+    node.broken.set("endMeeting", () => new NotFound("no such app"));
+    node.broken.set("audioPart", () => new NotFound("no such app"));
+    await recordAndStop();
+    expect(unsaved().m1).toMatchObject({ end: true, audio: true, failures: 1 });
+    expect(callAudio.has("m1")).toBe(true);
+    expect(status().error ?? null).toBeNull();
+    expect(h.alarms.has("sylence-save")).toBe(true);
+    expect((h.local.get("sylence:auth") as AuthState).workspace).toEqual(AUTH.workspace);
+
+    node.broken.clear();
+    await ringAlarm();
+    expect(node.meetings.get("m1")!.ended).toBe(true);
+    expect(node.attached).toHaveLength(1);
+    expect(unsaved()).toEqual({});
+  });
+
+  it("forgets the call when the node answers 404 and the workspace is no longer listed", async () => {
+    node.broken.set("endMeeting", () => new NotFound("no such app"));
+    node.broken.set("audioPart", () => new NotFound("no such app"));
+    node.apps = [];
+    await recordAndStop();
+    expect(unsaved()).toEqual({});
+    expect(callAudio.has("m1")).toBe(false);
+    expect(h.alarms.has("sylence-save")).toBe(false);
+    expect(status().error).toMatch(/workspace isn't available/);
+    expect((h.local.get("sylence:auth") as AuthState).workspace).toBeNull();
+  });
+
+  it("keeps the recording, and names the meeting holding it, when another meeting already has it", async () => {
+    node.meetings.set("m0", { id: "m0", appId: "app1", title: "Planning", platform: "meet", model: "light", ended: true, durationMs: 1, segments: new Map() });
+    node.broken.set("attachAudio", () => new AppError("refused", { code: "InAnotherMeeting", fields: { message: "that recording belongs to another meeting", meetingId: "m0" } }));
+    // The first meeting the fake makes is m1 still: m0 was put in by hand.
+    await recordAndStop();
+    expect(node.attached).toEqual([]);
+    expect(callAudio.has("m1")).toBe(true);
+    expect(status().audio).toMatchObject({ kept: false, why: expect.stringContaining("“Planning”") });
+    expect(unsaved()).toEqual({});
+  });
 });
 
 describe("service worker: when recording goes wrong", () => {
@@ -843,6 +976,24 @@ describe("service worker: when recording goes wrong", () => {
     expect(st.error).toBe("Could not record the tab: Error starting tab capture");
     expect(st.meeting).toBeNull();
     expect(savedQueue()).toBeUndefined();
+    expect(h.offscreenOpen).toBe(false);
+  });
+
+  it("starts no speaker reader and posts no notice when the offscreen page can't record the tab", async () => {
+    h.local.set("sylence:settings", { ...DEFAULT_SETTINGS, developer: true, announceRecording: true });
+    h.offscreen = async (c) => {
+      if (c.type === "caps") return { webgpu: false, deviceMemoryGb: 8, cores: 8, cached: ["light"] };
+      if (c.type !== "capture") return true;
+      // As the page does: it reports the error, then answers false.
+      h.listener!({ type: "captureError", message: "Could not record the tab: Error starting tab capture", source: "offscreen" }, {}, () => undefined);
+      return false;
+    };
+    await request({ type: "start", tabId: 7 });
+    await settle(40);
+    expect(h.injected).toEqual([]);
+    expect(h.notices).toEqual([]);
+    expect(node.deleted).toEqual(["m1"]);
+    expect(status()).toMatchObject({ phase: "error", error: "Could not record the tab: Error starting tab capture", meeting: null });
     expect(h.offscreenOpen).toBe(false);
   });
 
@@ -1125,7 +1276,13 @@ describe("service worker: when recording goes wrong", () => {
     await request({ type: "stop" });
     await event({ type: "drained", durationMs: 20_000 });
     expect(h.toOffscreen.map((c) => c.type)).not.toContain("notes");
-    expect(status().notesBy).toMatchObject({ kind: "phrases", why: expect.stringMatching(/download the Smart notes model in Settings, or choose Cloud AI/) });
+    // Cloud AI is offered only once it can be chosen; while it is coming soon the download is the one way.
+    expect(status().notesBy).toEqual({
+      kind: "phrases",
+      why: CLOUD_AI_READY
+        ? "No summary yet: download the Smart notes model in Settings, or choose Cloud AI there (nothing to download)."
+        : "No summary yet: download the Smart notes model in Settings.",
+    });
   });
 
   describe.skipIf(!CLOUD_AI_READY)("notes written by Cloud AI", () => {
@@ -1146,6 +1303,34 @@ describe("service worker: when recording goes wrong", () => {
       expect(h.toOffscreen.map((c) => c.type)).not.toContain("notes");
       expect(status().notesBy).toEqual({ kind: "cloud", queued: 3 });
       expect(node.actions).toEqual([]);
+    });
+
+    it("asks again with the same key when the node is briefly unavailable, so it is charged once", async () => {
+      node.broken.set("analyzeWithAi", () => {
+        node.broken.delete("analyzeWithAi");
+        return new UnavailableError("UNAVAILABLE", "rolling out");
+      });
+      await request({ type: "start", tabId: 7 });
+      await event({ type: "model", tier: "light", state: "ready" });
+      await event(segment("others", 0, "Eve, can you send the deck by Friday?"));
+      await request({ type: "stop" });
+      // The wait before asking again runs on fake time.
+      h.listener!({ type: "drained", durationMs: 20_000, source: "offscreen" }, {}, () => undefined);
+      await untilSaved();
+      const keys = node.keys.get("analyzeWithAi")!;
+      expect(keys).toHaveLength(2);
+      expect(keys[0]).toBeTruthy();
+      expect(keys[1]).toBe(keys[0]);
+      expect(node.aiAsked).toHaveLength(1);
+      expect(status().notesBy).toEqual({ kind: "cloud", queued: 3 });
+    });
+
+    it("does not ask again after a refusal", async () => {
+      node.broken.set("analyzeWithAi", () => new AppError("refused", { code: "CloudAi", fields: { code: "NoCredits", fatal: true, message: "no credits" } }));
+      await recordAndStop();
+      expect(node.keys.get("analyzeWithAi")).toHaveLength(1);
+      expect(node.aiAsked).toEqual([]);
+      expect(status().notesBy).toMatchObject({ kind: "phrases" });
     });
 
     it("falls back to phrase matching when the node refuses", async () => {
@@ -1331,6 +1516,32 @@ describe("service worker: the transcript redone after the call", () => {
     expect(st.phase).toBe("saved");
     expect(st.improved).toEqual({ done: true });
     expect(st.improve).toBeNull();
+  });
+
+  it("still runs when Chrome restarted the service worker during the call", async () => {
+    redo((c) =>
+      c.type === "improve"
+        ? ({ type: "improved", startedAt: 0, lines: [{ speaker: "others", startMs: 0, endMs: 2_000, text: "Hello there, everyone." }] } as Event)
+        : null,
+    );
+    await request({ type: "start", tabId: 7 });
+    await event({ type: "model", tier: "best", state: "ready" });
+    await event(segment("others", 0, "Hello there everyone."));
+    // A new worker over the same storage, the offscreen page still recording.
+    const { local, session, offscreen } = h;
+    vi.resetModules();
+    h = installChrome();
+    for (const [k, v] of local) h.local.set(k, v);
+    for (const [k, v] of session) h.session.set(k, v);
+    h.offscreen = offscreen;
+    h.offscreenOpen = true;
+    await import("./index");
+    await settle();
+    await request({ type: "stop" });
+    await event({ type: "drained", durationMs: 9_000 });
+    await settle(80);
+    expect(h.toOffscreen.some((c) => c.type === "improve")).toBe(true);
+    expect(status().improved).toEqual({ done: true });
   });
 
   it("keeps the live transcript when the second pass fails", async () => {

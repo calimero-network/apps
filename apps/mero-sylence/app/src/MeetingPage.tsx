@@ -37,11 +37,14 @@ import { TellVoices } from "./TellVoices";
 import { useVoicesJob } from "./lib/voicesJobs";
 import { inPopover, Popover } from "./Popover";
 import { usePresence } from "./usePresence";
+import { SpeakerFilter } from "./SpeakerFilter";
+import { narrows, type FilterSpeaker } from "./lib/speakerFilter";
 import { assignables, type Assignable } from "./lib/assignee";
 import { Player } from "./Player";
 import { usePlayer, usePlayingIndex } from "./usePlayer";
 import { SpeakersCard } from "./SpeakersCard";
 import { forgetRecording, recordingBlob, useRecording } from "./useRecording";
+import { saveFile } from "./lib/saveFile";
 import { PeopleCard } from "./PeopleCard";
 import { useAnalyze } from "./useAnalyze";
 import { MeetingSkeleton, TranscriptSkeleton } from "./Skeletons";
@@ -135,19 +138,6 @@ export function MeetingPage({
   );
 }
 
-/** Hands `blob` to the browser as a download named `name`. */
-export function saveFile(blob: Blob, name: string): void {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = name;
-  document.body.append(a);
-  a.click();
-  a.remove();
-  // Long enough for the browser to start reading it.
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
-}
-
 /** Whichever insights were saved last: a run here, or the latest read. */
 function newer(a: Insights | null, b: Insights | null): Insights | null {
   if (!a || !b) return a ?? b;
@@ -206,8 +196,8 @@ export function MeetingBody({
   const deferredFind = useDeferredValue(find);
   const findWords = useMemo(() => queryWords(deferredFind), [deferredFind]);
   const mark = useMemo(() => highlighter(findWords), [findWords]);
-  /** The speaker key the transcript is narrowed to, or null for everyone. */
-  const [who, setWho] = useState<string | null>(null);
+  /** The speaker keys the transcript is narrowed to; empty is everyone. */
+  const [who, setWho] = useState<ReadonlySet<string>>(() => new Set());
   // Names given to speakers ("Speaker 1" → "Eve"), by stable key; a re-read with the same names keeps the memo.
   const aliasesJson = JSON.stringify(m.speakerNames ?? []);
   const aliases = useMemo(
@@ -234,14 +224,32 @@ export function MeetingBody({
     () => speakers.filter((s) => s.label !== "others").map((s) => ({ name: nameOf(s.label), color: colorOf(s.label) })),
     [speakers, nameOf, colorOf],
   );
+  /**
+   * Who the transcript can be narrowed to: everyone in the lines loaded, and,
+   * while some are still to load, everyone the meeting says spoke.
+   */
+  const filterSpeakers = useMemo<FilterSpeaker[]>(() => {
+    const list = speakers.map((s) => ({ label: s.label, name: nameOf(s.label), color: colorOf(s.label), lines: s.lines }));
+    if (more) {
+      const seen = new Set(list.map((s) => s.label));
+      for (const sp of m.speakers ?? []) {
+        const label = speakerKey(sp.speaker, sp.name);
+        if (seen.has(label)) continue;
+        seen.add(label);
+        list.push({ label, name: nameOf(label), color: colorOf(label), lines: 0 });
+      }
+    }
+    return list;
+  }, [speakers, more, m.speakers, nameOf, colorOf]);
+  const narrowed = narrows(who, filterSpeakers);
   const memberNames = useMemberNames();
   const actionPeople = useMemo(() => assignables(actionSpeakers, memberNames), [actionSpeakers, memberNames]);
   const shownSegments = useMemo(
     () =>
       segments.filter(
-        (s) => (!findWords.length || matchesAll(s.text, findWords)) && (who === null || labelOf(s) === who),
+        (s) => (!findWords.length || matchesAll(s.text, findWords)) && (!narrowed || who.has(labelOf(s))),
       ),
-    [segments, findWords, who, labelOf],
+    [segments, findWords, narrowed, who, labelOf],
   );
 
   // ── select lines to share ──
@@ -362,7 +370,7 @@ export function MeetingBody({
     const client = billing();
     return client ? () => canAffordRun(client, meetingShape(segments, labelOf)) : undefined;
   }, [segments, labelOf]);
-  // No summary yet and Cloud AI chosen: write it without being asked (nothing to download).
+  // No summary yet and Cloud AI the summary's choice: write it without being asked (nothing to download).
   useAutoSummary({
     meetingId: m.id,
     live: m.live,
@@ -641,6 +649,7 @@ export function MeetingBody({
                   canSave={recorder}
                   busy={analyzing}
                   writing={analyzing && analyze.engine === "cloud"}
+                  auto
                 />
               ) : undefined
             }
@@ -712,7 +721,7 @@ export function MeetingBody({
             </span>
             <h2 id="transcript-title">Transcript</h2>
             <span className="dim" data-testid="line-count">
-              {findWords.length || who !== null
+              {findWords.length || narrowed
                 ? `${shownSegments.length.toLocaleString()} of ${m.segments.toLocaleString()} lines`
                 : `${m.segments.toLocaleString()} lines`}
             </span>
@@ -776,8 +785,8 @@ export function MeetingBody({
               <span>
                 {shareState === "old" ? (
                   <>
-                    <b>This workspace runs an older Sylence.</b> Update it once under People → Updates (or from the Share dialog) before lines
-                    can be shared.
+                    <b>This workspace is being updated by Calimero Cloud.</b> Lines can be shared once it&apos;s done; try again in a few
+                    minutes.
                   </>
                 ) : isOwner ? (
                   <>
@@ -798,27 +807,7 @@ export function MeetingBody({
           {recordingBlobs && !more && (recorder || isOwner) && (!!voicesJob || (!!m.audio && segments.some((x) => x.speaker === "others"))) && (
             <TellVoices workspace={{ act: workspace.act, blobs: recordingBlobs }} meeting={m} lines={segments} />
           )}
-          {speakers.length > 1 && (
-            <div className="speaker-filter" role="group" aria-label="Speakers">
-              <button type="button" className={`chip${who === null ? " active" : ""}`} aria-pressed={who === null} onClick={() => setWho(null)}>
-                Everyone
-              </button>
-              {speakers.map((sp) => (
-                <button
-                  type="button"
-                  key={sp.label}
-                  className={`chip${who === sp.label ? " active" : ""}`}
-                  aria-pressed={who === sp.label}
-                  onClick={() => setWho(who === sp.label ? null : sp.label)}
-                  style={{ "--spk": colorOf(sp.label) } as CSSProperties}
-                >
-                  <span className="spk-dot" aria-hidden="true" />
-                  {nameOf(sp.label)}
-                  <span className="chip-count">{sp.lines.toLocaleString()}</span>
-                </button>
-              ))}
-            </div>
-          )}
+          {filterSpeakers.length > 1 && <SpeakerFilter speakers={filterSpeakers} who={who} onChange={setWho} />}
           {findWords.length > 0 && shownSegments.length === 0 && !loadingMore && (
             <p className="empty">No line contains &ldquo;{find.trim()}&rdquo;.</p>
           )}
@@ -1117,6 +1106,7 @@ const SegmentRow = memo(function SegmentRow({
       )}
       {onSeek ? (
         <button type="button" className="segment-time seekable mono" onClick={() => onSeek(segment.startMs)} aria-label={`Play from ${formatClock(segment.startMs)}`}>
+          <Icon name="play" size={10} />
           {formatClock(segment.startMs)}
         </button>
       ) : (

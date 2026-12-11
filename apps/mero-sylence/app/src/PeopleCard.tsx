@@ -4,13 +4,15 @@ import type { Analyze } from "./useAnalyze";
 import { formatShare, type SpeakerStats, type TalkStats } from "./lib/stats";
 import { assignedTo, TONE_GROUPS, type Tone } from "./lib/insights";
 import { EMOTION_MODEL, WRITERS, pickWriter } from "./ai/insightsProtocol";
-import { formatClock, formatWhen } from "./lib/transcript";
+import { formatWhen } from "./lib/transcript";
 import { speakerColor } from "./lib/playback";
-import { aiFailureNotice, CLOUD_AI_READY, getAnalyzeWith, setAnalyzeWith, type AnalyzeWith } from "./lib/analyzeWith";
+import { aiFailureNotice, getAnalyzeWith, setAnalyzeWith, type AnalyzeWith } from "./lib/analyzeWith";
 import { BuyCreditsLink } from "./PlanCredits";
 import { Callout, Icon } from "./ui";
+import { PlayFirst } from "./PlayFirst";
 import { useModelConsent, type MissingModels } from "./useModelConsent";
 import "./people.css";
+import { EngineToggle } from "./EngineToggle";
 
 const TONE_NAMES: Record<Tone, string> = {
   enthusiastic: "Enthusiastic",
@@ -79,10 +81,10 @@ export function PeopleCard({
 
   const busy = analyze.phase !== "idle" && analyze.phase !== "done" && analyze.phase !== "error";
   // Which model Analyze uses, kept per account in this browser.
-  const [engine, setEngine] = useState<AnalyzeWith>(getAnalyzeWith);
+  const [engine, setEngine] = useState<AnalyzeWith>(() => getAnalyzeWith("analyze"));
   const choose = (next: AnalyzeWith) => {
     setEngine(next);
-    setAnalyzeWith(next);
+    setAnalyzeWith(next, "analyze");
   };
 
   if (!people.length && !canAnalyze) return null;
@@ -280,23 +282,7 @@ function AnalyzeControls({
         <span className="dim" id="analyze-with-label">
           Model
         </span>
-        <div className="segmented" role="radiogroup" aria-labelledby="analyze-with-label">
-          {(["local", "cloud"] as const).map((v) => (
-            <button
-              key={v}
-              type="button"
-              role="radio"
-              aria-checked={engine === v}
-              className={engine === v ? "active" : ""}
-              disabled={v === "cloud" && !CLOUD_AI_READY}
-              title={v === "cloud" && !CLOUD_AI_READY ? "Cloud AI is coming soon" : undefined}
-              onClick={() => onEngine(v)}
-            >
-              <Icon name={v === "local" ? "monitor" : "sparkle"} size={12} /> {v === "local" ? "Local model" : "Cloud AI"}
-              {v === "cloud" && !CLOUD_AI_READY && <span className="soon-tag">Coming soon</span>}
-            </button>
-          ))}
-        </div>
+        <EngineToggle value={engine} onChange={onEngine} labelledBy="analyze-with-label" />
       </div>
       <p className="dim analyze-note" data-testid="analyze-note">
         {ENGINE_NOTE[engine]}
@@ -437,9 +423,7 @@ function Person({
       </div>
 
       {stats && onSeek && (
-        <button type="button" className="btn small ghost person-jump" onClick={() => onSeek(stats.firstMs)}>
-          <Icon name="right" size={14} /> First spoke at {formatClock(stats.firstMs)}
-        </button>
+        <PlayFirst ms={stats.firstMs} onSeek={onSeek} />
       )}
     </li>
   );

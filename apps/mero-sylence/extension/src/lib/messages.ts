@@ -206,6 +206,8 @@ export const KEYS = {
   cloudPiece: "sylence:cloud-piece:",
   /** The settings migrations this install has had ({@link SETTINGS_VERSION}). */
   settingsVersion: "sylence:settings-version",
+  /** What the laptop can do, as the offscreen page last measured it: a restarted worker still knows. */
+  caps: "sylence:caps",
 } as const;
 
 /**

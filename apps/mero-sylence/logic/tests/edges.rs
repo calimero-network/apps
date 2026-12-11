@@ -816,6 +816,19 @@ fn search_stops_at_its_limit_and_says_there_is_more() {
     );
     assert_eq!(r["hits"].as_array().unwrap().len(), 10);
     assert_eq!(r["more"], true);
+    assert_eq!(r["next"]["meetingId"], id.as_str());
+    assert_eq!(r["next"]["seq"], 10);
+    // Going on from there finds the rest, starting with the next line.
+    let rest = view(
+        &mut t,
+        "bob",
+        "search",
+        json!({ "query": "budget", "limit": 100, "from": r["next"] }),
+    );
+    assert_eq!(rest["hits"].as_array().unwrap().len(), 20);
+    assert_eq!(rest["hits"][0]["seq"], 10);
+    assert_eq!(rest["more"], false);
+    assert!(rest["next"].is_null());
     // The limit is clamped to 1–100.
     let r = view(
         &mut t,
@@ -824,6 +837,85 @@ fn search_stops_at_its_limit_and_says_there_is_more() {
         json!({ "query": "budget", "limit": 0 }),
     );
     assert_eq!(r["hits"].as_array().unwrap().len(), 1);
+}
+
+/// `(meetingId, seq)` of each hit, in order.
+fn hit_keys(hits: &[Value]) -> Vec<(String, Option<u64>)> {
+    hits.iter()
+        .map(|h| {
+            (
+                h["meetingId"].as_str().unwrap().to_owned(),
+                h["seq"].as_u64(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_search_at_its_limit_goes_on_right_after_its_last_hit() {
+    let mut t = app();
+    // Three meetings whose titles and some lines match, oldest first.
+    for (i, title) in ["Budget kickoff", "Budget sync", "Budget review"]
+        .into_iter()
+        .enumerate()
+    {
+        if i > 0 {
+            t.advance(1_000);
+        }
+        let id = start(&mut t, "bob", title);
+        append(
+            &mut t,
+            "bob",
+            &id,
+            (0..7)
+                .map(|s| {
+                    let text = if s % 3 == 2 {
+                        format!("Nothing to see in line {s}.")
+                    } else {
+                        format!("The budget for item {s} of {title}.")
+                    };
+                    seg(s, "others", &text)
+                })
+                .collect(),
+        );
+    }
+    let all = view(
+        &mut t,
+        "bob",
+        "search",
+        json!({ "query": "budget", "limit": 100 }),
+    );
+    assert_eq!(all["more"], false);
+    let want = hit_keys(all["hits"].as_array().unwrap());
+    // A title and five lines in each meeting.
+    assert_eq!(want.len(), 18, "{want:?}");
+
+    // Every page size: pages end on a title, mid-meeting and on a meeting's last line.
+    for limit in 1..=7u64 {
+        let (mut from, mut got, mut pages) = (Value::Null, Vec::new(), 0);
+        loop {
+            let r = view(
+                &mut t,
+                "bob",
+                "search",
+                json!({ "query": "budget", "limit": limit, "from": from }),
+            );
+            let hits = r["hits"].as_array().unwrap();
+            assert!(hits.len() as u64 <= limit);
+            got.extend(hit_keys(hits));
+            pages += 1;
+            if r["more"] == true {
+                assert_eq!(hits.len() as u64, limit);
+                assert!(!r["next"].is_null(), "more always says where: {r}");
+            }
+            from = r["next"].clone();
+            if from.is_null() {
+                break;
+            }
+            assert!(pages < 50, "the search never finished");
+        }
+        assert_eq!(got, want, "limit {limit}: no hit twice, none skipped");
+    }
 }
 
 #[test]

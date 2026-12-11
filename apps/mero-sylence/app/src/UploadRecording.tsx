@@ -37,17 +37,16 @@ import type { MeetingView, SegmentView } from "./sylenceApi";
 import { missingModels } from "./lib/storedModels";
 import { ModelPicker } from "./ModelPicker";
 import { Icon } from "./ui";
+import { UploadProgress, type Run, type Step, type StepId } from "./UploadProgress";
 import { useModelConsent, type MissingModels } from "./useModelConsent";
 import { rememberRecording } from "./useRecording";
 import { audioParts, type Workspace } from "./useWorkspace";
 import { useLeaveWarning } from "./useLeaveWarning";
 import { setVoicesJob, voicesStep } from "./lib/voicesJobs";
 import "./upload.css";
+import { EngineToggle } from "./EngineToggle";
 
-type StepId = "decode" | "load" | "transcribe" | "voices" | "diarize" | "save" | "actions";
-
-/** `preparing`: said once a model's bytes are all in, while the runtime sets it up. */
-const STEPS: { id: StepId; label: string; preparing?: string }[] = [
+const STEPS: Step[] = [
   { id: "decode", label: "Reading the recording" },
   { id: "load", label: "Loading the speech model", preparing: "Preparing the speech model" },
   { id: "transcribe", label: "Transcribing" },
@@ -58,7 +57,7 @@ const STEPS: { id: StepId; label: string; preparing?: string }[] = [
 ];
 
 /** With Cloud AI: no speech model to load; the voices are told apart after the dialog closes. */
-const CLOUD_STEPS: { id: StepId; label: string; preparing?: string }[] = [
+const CLOUD_STEPS: Step[] = [
   { id: "decode", label: "Reading the recording" },
   { id: "transcribe", label: "Transcribing with Cloud AI" },
   { id: "save", label: "Saving to the workspace" },
@@ -80,21 +79,6 @@ export const CLOUD_SPEECH_MODEL = "Cloud AI";
 const VOICES_MB = Math.round(VOICE_MODELS.segmentation.sizeMb + VOICE_MODELS.embedding.sizeMb + RUNTIME_BYTES / 1_000_000);
 
 export const CLOUD_SUMMARY = `Transcribed by Cloud AI. Only the voice models (${formatMb(VOICES_MB)}) download, once, to tell voices apart.`;
-
-interface Run {
-  step: StepId;
-  fraction: number;
-  /** A download's bytes so far and in all. */
-  bytes?: { loaded: number; total: number };
-  /** Cloud AI: pieces transcribed so far, and in all. */
-  count?: { done: number; total: number };
-}
-
-/** `12.3 / 30.1 MB`. */
-function formatDownload({ loaded, total }: { loaded: number; total: number }): string {
-  const mb = (n: number) => (n / 1_000_000).toFixed(n < 10_000_000 ? 1 : 0);
-  return `${mb(loaded)} / ${mb(total)} MB`;
-}
 
 class Cancelled extends Error {}
 
@@ -725,15 +709,24 @@ export function UploadRecording({
       const allEncoded = new Promise<void>((resolve) => (encoded = resolve));
       const voices = new Promise<VoicesResult>((resolve) => {
         // A failure stays on the meeting's page, which offers to try again from the saved recording.
+        // Once over, a message the worker had already sent can't bring the job back.
+        let over = false;
         const end = (result: VoicesResult) => {
+          if (over) return;
+          over = true;
           w.terminate();
           if ("error" in result) setVoicesJob(id, result.error ? { meetingId: id, error: result.error } : null);
           resolve(result);
         };
-        const cancel = () => end({ error: null });
+        // A run given up before the transcript is in names no voices: its job goes, even where the voices were done.
+        const cancel = () => {
+          end({ error: null });
+          setVoicesJob(id, null);
+        };
         stopVoices = cancel;
         setVoicesJob(id, { meetingId: id, step: "Loading the voice models", fraction: 0.1, cancel });
         w.onmessage = (e: MessageEvent<FromSpeech>) => {
+          if (over) return;
           const m = e.data;
           if (m.type === "progress") setVoicesJob(id, { meetingId: id, ...voicesStep(m), cancel });
           else if (m.type === "done") end({ turns: m.turns });
@@ -741,6 +734,7 @@ export function UploadRecording({
         };
         w.onerror = (e) => end({ error: e.message || "the voice models stopped" });
         void allEncoded.then(() => {
+          if (over) return;
           if (!live()) return cancel();
           w.postMessage({ type: "voices", audio } satisfies ToSpeech, [audio.buffer]);
         });
@@ -784,7 +778,6 @@ export function UploadRecording({
   };
 
   const steps = cloud ? CLOUD_STEPS : STEPS;
-  const currentIndex = run ? steps.findIndex((s) => s.id === run.step) : -1;
 
   return (
     <dialog
@@ -859,24 +852,14 @@ export function UploadRecording({
                   <span className="upload-field-label" id="upload-engine-label">
                     Engine
                   </span>
-                  <div className="segmented upload-engine" role="radiogroup" aria-labelledby="upload-engine-label" data-testid="upload-engine">
-                    {(["local", "cloud"] as const).map((v) => (
-                      <button
-                        key={v}
-                        type="button"
-                        role="radio"
-                        aria-checked={(v === "cloud") === cloud}
-                        className={(v === "cloud") === cloud ? "active" : ""}
-                        disabled={v === "cloud" && !CLOUD_AI_READY}
-                        title={v === "cloud" && !CLOUD_AI_READY ? "Cloud AI is coming soon" : undefined}
-                        onClick={() => setEngine(v)}
-                        data-testid={`upload-engine-${v}`}
-                      >
-                        <Icon name={v === "local" ? "monitor" : "sparkle"} size={12} /> {v === "local" ? "This laptop" : "Cloud AI"}
-                        {v === "cloud" && !CLOUD_AI_READY && <span className="soon-tag">Coming soon</span>}
-                      </button>
-                    ))}
-                  </div>
+                  <EngineToggle
+                    value={cloud ? "cloud" : "local"}
+                    onChange={setEngine}
+                    localLabel="This laptop"
+                    labelledBy="upload-engine-label"
+                    className="upload-engine"
+                    testId="upload-engine"
+                  />
                 </div>
                 <div className="upload-field">
                   <label className="upload-field-label" htmlFor="upload-language">
@@ -962,55 +945,7 @@ export function UploadRecording({
           </>
         )}
 
-        {busy && run && (
-          <div className="upload-progress" aria-live="polite">
-            <div
-              className="upload-bar"
-              role="progressbar"
-              aria-label="Upload progress"
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={Math.round(overall(run, cloud ? "cloud" : "local") * 100)}
-            >
-              <span style={{ width: `${Math.max(2, overall(run, cloud ? "cloud" : "local") * 100)}%` }} />
-            </div>
-            <ol className="upload-steps">
-              {steps.map((s, i) => {
-                const state = i < currentIndex ? "done" : i === currentIndex ? "active" : "todo";
-                const counting = state === "active" && s.id === "transcribe" && run.count;
-                const preparing = state === "active" && s.preparing && !!run.bytes?.total && run.bytes.loaded >= run.bytes.total;
-                return (
-                  <li key={s.id} className={`upload-step ${state}`}>
-                    <span className="upload-step-mark" aria-hidden="true">
-                      {state === "done" ? <Icon name="check" size={12} /> : null}
-                    </span>
-                    <span data-testid={counting ? "upload-cloud-progress" : undefined}>
-                      {counting ? `Cloud AI is transcribing · ${run.count!.done} of ${run.count!.total}` : preparing ? s.preparing : s.label}
-                    </span>
-                    {state === "active" && !counting && !preparing && (s.id === "load" || s.id === "transcribe" || s.id === "voices" || s.id === "diarize") && (
-                      <span className="dim mono">{run.bytes && run.bytes.total ? formatDownload(run.bytes) : `${Math.round(run.fraction * 100)}%`}</span>
-                    )}
-                    {state === "active" && (
-                      <span
-                        className="upload-step-bar"
-                        role="progressbar"
-                        aria-label={s.label}
-                        aria-valuemin={0}
-                        aria-valuemax={100}
-                        aria-valuenow={Math.round(run.fraction * 100)}
-                      >
-                        <span style={{ width: `${Math.max(2, run.fraction * 100)}%` }} />
-                      </span>
-                    )}
-                  </li>
-                );
-              })}
-            </ol>
-            {(run.step === "load" || run.step === "voices") && (
-              <p className="dim upload-note">The first upload downloads the models once; later uploads start at once.</p>
-            )}
-          </div>
-        )}
+        {busy && run && <UploadProgress steps={steps} run={run} overall={overall(run, cloud ? "cloud" : "local")} />}
 
         {error && (
           <p className="err" role="alert">

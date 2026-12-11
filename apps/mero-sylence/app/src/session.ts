@@ -62,6 +62,7 @@ export function takeJoinedAtSignUp(): { workspace: ActiveWorkspace | null } | nu
 export function useSession(d: SessionDeps = defaultDeps): SessionApi {
   return usePasskeySession(APP, d, {
     package: APP_PACKAGE,
+    upgradePrompt: false,
     invites,
     appName: PRODUCT,
     onJoinedAtSignUp: ({ org }, pending) => {

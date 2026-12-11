@@ -133,7 +133,7 @@ describe("an interview review with Cloud AI", () => {
     const b = mockBilling();
     const short = await gateCloudAiCalls(b, ["a", "b"]);
     expect(short).toMatchObject({ ok: false, cost: 2, balance: 0 });
-    expect(!short.ok && short.message).toBe("Out of Cloud AI calls: this review needs 2 calls and you have none left. Buy 10 more, or review on this computer for free.");
+    expect(!short.ok && short.message).toBe("Out of Cloud AI calls: this review needs 2 calls and you have none left. Interview reviews use Cloud AI: buy 10 more to run this one.");
     await b.checkout(PACKS[0]!);
     // "a" was already analyzed: only "b" and "c" are due.
     await gateCloudAiRun(b, { minutes: 30, people: 2 }, "a");

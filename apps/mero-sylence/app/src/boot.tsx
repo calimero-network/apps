@@ -15,6 +15,7 @@ import { BASE } from "./route";
 import { applyStoredTheme } from "./ui";
 import { watchPageErrors } from "./lib/devlog";
 import "./index.css";
+import "./mobile.css";
 
 // Earlier builds installed as an app with a service worker that cached the page.
 // That is gone: drop any worker and cache an earlier visit left behind.
