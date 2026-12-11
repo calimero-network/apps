@@ -256,7 +256,8 @@ describe("MeetingPage", () => {
     const lines = await screen.findAllByTestId("segment");
     fireEvent.click(within(lines[1]!).getByRole("button", { name: "Make action item" }));
     // The picker offers the call's people; the item goes to the one picked.
-    const option = (await screen.findAllByRole("option"))[0]!;
+    await screen.findAllByRole("option");
+    const option = document.querySelector(".who-options [role=option]") as HTMLElement;
     const picked = option.querySelector(".who-option-name")!.textContent!;
     expect(picked).not.toBe("Others");
     fireEvent.click(option);
@@ -284,7 +285,11 @@ describe("MeetingPage", () => {
     const { sent } = setup({ me: "cy" });
     const lines = await screen.findAllByTestId("segment");
     fireEvent.click(within(lines[1]!).getByRole("button", { name: "Make action item" }));
-    fireEvent.click(await screen.findByRole("option", { name: /Add without assigning/ }));
+    const none = await screen.findByRole("option", { name: /Add without assigning/ });
+    // Pinned first, outside the list that scrolls.
+    expect(screen.getAllByRole("option")[0]).toBe(none);
+    expect(none.closest(".who-options")).toBeNull();
+    fireEvent.click(none);
     await waitFor(() => expect(sent.some((s) => s.method === "addAction")).toBe(true));
     expect(sent.find((s) => s.method === "addAction")!.args).toMatchObject({ assignee: "", sourceSeq: 1 });
   });

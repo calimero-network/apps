@@ -1571,16 +1571,14 @@ button.who-chip.empty:hover:not(:disabled) {
 .who-source {
   font-size: 11px;
 }
-.who-option.clear {
+/* "Unassign" or "Add without assigning": pinned under the search, above the
+   list that scrolls. */
+.who-option.who-pinned {
+  margin-bottom: 4px;
   color: var(--text-dim);
-  border-top: 1px solid var(--border);
-  border-radius: 0;
-  margin-top: 4px;
 }
-/* "Unassign": pinned under the search, above the list that scrolls. */
 .who-option.who-unassign {
   color: var(--danger);
-  margin-bottom: 4px;
 }
 .who-option.who-unassign:hover:not(:disabled) {
   background: var(--danger-soft);

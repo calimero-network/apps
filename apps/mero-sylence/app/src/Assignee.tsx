@@ -154,11 +154,18 @@ export function AssigneePicker({
         }}
         aria-label="Assignee name"
       />
-      {current && !noneLabel && (
-        <button type="button" role="option" aria-selected={false} className="who-option who-unassign" onClick={() => onPick("")}>
-          <Icon name="x" size={14} />
-          <span className="who-option-name">Unassign</span>
+      {noneLabel ? (
+        <button type="button" role="option" aria-selected={false} className="who-option who-pinned" onClick={() => onPick("")}>
+          <Icon name="plus" size={14} />
+          <span className="who-option-name">{noneLabel}</span>
         </button>
+      ) : (
+        current && (
+          <button type="button" role="option" aria-selected={false} className="who-option who-pinned who-unassign" onClick={() => onPick("")}>
+            <Icon name="x" size={14} />
+            <span className="who-option-name">Unassign</span>
+          </button>
+        )
       )}
       <div className="who-options">
         {typedIsNew && (
@@ -186,12 +193,6 @@ export function AssigneePicker({
             {sameName(p.name, current) && <Icon name="check" size={14} />}
           </button>
         ))}
-        {noneLabel && (
-          <button type="button" role="option" aria-selected={false} className="who-option clear" onClick={() => onPick("")}>
-            <Icon name="plus" size={14} />
-            <span className="who-option-name">{noneLabel}</span>
-          </button>
-        )}
       </div>
     </div>
   );

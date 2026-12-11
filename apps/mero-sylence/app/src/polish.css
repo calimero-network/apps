@@ -219,25 +219,21 @@
   color: var(--danger);
   border-color: var(--danger-line);
 }
-/* An action item's delete: always red, at reduced strength until its row is
-   hovered or focused. Edit stays hidden until then. */
+/* An action item's edit and delete: always there (delete always red), at
+   reduced strength until the row is hovered or focused. */
 .action .row-tools .icon-btn {
+  opacity: 0.6;
   transition: background-color 0.15s, color 0.15s, border-color 0.15s, opacity 0.15s;
 }
 .action .row-tools .icon-btn.danger {
   color: var(--danger);
-  opacity: 0.6;
-}
-.action .row-tools .icon-btn:not(.danger) {
-  opacity: 0;
 }
 .action:hover .row-tools .icon-btn,
 .action:focus-within .row-tools .icon-btn {
   opacity: 1;
 }
 @media (hover: none) {
-  .action .row-tools .icon-btn.danger,
-  .action .row-tools .icon-btn:not(.danger) {
+  .action .row-tools .icon-btn {
     opacity: 1;
   }
 }
