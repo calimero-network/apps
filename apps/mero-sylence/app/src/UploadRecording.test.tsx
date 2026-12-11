@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { SealedTransportError } from "@calimero-network/mero-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FromSpeech, ToSpeech } from "./ai/speechProtocol";
@@ -8,6 +8,7 @@ import { CLOUD_AI_READY, getAnalyzeWith, setAnalyzeWith } from "./lib/analyzeWit
 import type { PieceEncoder } from "./lib/cloudPieces";
 import type { PieceView, SegmentView } from "./generated/client";
 import { MAX_AUDIO_BYTES } from "./lib/upload";
+import { setVoicesJob, useVoicesJob } from "./lib/voicesJobs";
 import { fakeWorkspace, meeting, type Handler } from "./test/workspace";
 import type { Workspace } from "./useWorkspace";
 
@@ -688,7 +689,7 @@ describe("UploadRecording with Cloud AI", () => {
     expect(sent.find((x) => x.method === "addAction")!.args).toMatchObject({ meetingId: "m1", sourceSeq: 0 });
   });
 
-  it.skipIf(!CLOUD_AI_READY)("remembers Cloud AI once picked, and names every line as one speaker when the voice models fail", async () => {
+  it.skipIf(!CLOUD_AI_READY)("remembers Cloud AI once picked; the voices' progress and failure stay for the meeting's page, naming nothing", async () => {
     const contract = cloudContract();
     const { sent, onDone, worker } = setup(contract.handlers, { worker: fakeWorker(DONE, true) });
     fireEvent.click(screen.getByTestId("upload-engine-cloud"));
@@ -696,11 +697,14 @@ describe("UploadRecording with Cloud AI", () => {
     fireEvent.click(screen.getByTestId("upload-start"));
     await waitFor(() => expect(onDone).toHaveBeenCalledWith("m1", SPEAKERS_LATER));
     expect(getAnalyzeWith()).toBe("cloud");
-    worker.send({ type: "error", error: "no WebAssembly" });
-    await waitFor(() => expect(sent.some((x) => x.method === "nameSegments")).toBe(true));
-    const names = sent.filter((x) => x.method === "nameSegments").flatMap((x) => x.args.names as { seq: number; name: string }[]);
-    expect(names.length).toBe(contract.pieces.size);
-    expect(new Set(names.map((n) => n.name))).toEqual(new Set(["Speaker 1"]));
+    const job = renderHook(() => useVoicesJob("m1"));
+    expect(job.result.current).toMatchObject({ step: "Loading the voice models" });
+    act(() => worker.send({ type: "progress", stage: "voices", fraction: 1, bytes: { loaded: 10, total: 10 } }));
+    expect(job.result.current).toMatchObject({ step: "Preparing the voice models", fraction: 0.4 });
+    act(() => worker.send({ type: "error", error: "no WebAssembly" }));
+    expect(job.result.current).toEqual({ meetingId: "m1", error: "no WebAssembly" });
+    expect(sent.some((x) => x.method === "nameSegments")).toBe(false);
+    act(() => setVoicesJob("m1", null));
   });
 
   it.skipIf(!CLOUD_AI_READY)("sends a failed piece again twice, then saves the rest and says what is missing", async () => {

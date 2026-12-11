@@ -101,6 +101,13 @@ describe("Generate and regenerate the summary", () => {
     expect(fake.sent.map((s) => s.method)).toEqual(["setSummary"]);
   });
 
+  it("says Cloud AI is writing the summary in the button's place while it does", () => {
+    const fake = fakeWorkspace({});
+    render(<RegenerateSummary workspace={fake.workspace} meetingId="m1" summary="" segments={segments} canSave busy writing billing={null} />);
+    expect(screen.getByTestId("summary-writing").textContent).toContain("Cloud AI is writing the summary");
+    expect(screen.queryByTestId("regenerate-summary")).toBeNull();
+  });
+
   it("says why when there is no WebGPU for the local model", async () => {
     const fake = fakeWorkspace({});
     render(<RegenerateSummary workspace={fake.workspace} meetingId="m1" summary="" segments={segments} canSave webgpu={() => false} billing={null} />);
