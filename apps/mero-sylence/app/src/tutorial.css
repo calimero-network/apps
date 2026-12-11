@@ -87,6 +87,130 @@
   text-transform: uppercase;
   color: var(--coral);
 }
+.tutorial-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* The plan a step is on: Free, Cloud AI (uses calls), or Coming soon. */
+.tutorial-tier {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  white-space: nowrap;
+  color: var(--text);
+}
+.tutorial-tier.free {
+  background: color-mix(in srgb, var(--t-green) 14%, transparent);
+}
+.tutorial-tier.cloud {
+  background: color-mix(in srgb, var(--coral) 14%, transparent);
+}
+.tutorial-tier.soon {
+  background: var(--sunken);
+  border-color: var(--border);
+  color: var(--text-dim);
+}
+
+/* The overview: every step at once, to jump to any of them. */
+.tutorial-all {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 2;
+  background: color-mix(in srgb, var(--surface) 80%, transparent);
+}
+.tutorial-all.on {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+.tutorial-overview {
+  padding: 18px 20px 4px;
+  animation: t-fade 0.3s var(--ease-out);
+}
+.tutorial-overview h2 {
+  margin: 4px 0 14px;
+  text-align: center;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.tutorial-overview ol {
+  list-style: none;
+  margin: 0;
+  padding: 2px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  max-height: min(420px, 58dvh);
+  overflow-y: auto;
+}
+.tutorial-overview li {
+  animation: t-rise 0.35s var(--ease-out) both;
+  animation-delay: calc(var(--i, 0) * 25ms);
+}
+.tutorial-overview button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: 10px;
+  row-gap: 4px;
+  width: 100%;
+  min-height: 56px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  transition: border-color 0.2s, background-color 0.2s;
+}
+.tutorial-overview button:hover {
+  background: var(--hover);
+}
+.tutorial-overview button[aria-current] {
+  border-color: var(--ink);
+}
+.tutorial-overview button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+.tutorial-overview-n {
+  grid-row: span 2;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--sunken);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+button[aria-current] .tutorial-overview-n {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+.tutorial-overview-t {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.tutorial-overview .tutorial-tier {
+  justify-self: start;
+  font-size: 10.5px;
+  line-height: 16px;
+}
 .tutorial-copy h2 {
   margin: 6px 0 8px;
   font-size: 20px;
@@ -694,6 +818,512 @@
   animation: t-pop 3.2s var(--ease-out) infinite;
 }
 
+/* ── shared by the later scenes ── */
+.ts .amber {
+  --c: var(--t-amber);
+}
+.ts .blue {
+  --c: var(--t-blue);
+}
+.ts .green {
+  --c: var(--t-green);
+}
+/* Rise in one after another (`--i` from the scene), once, as the step opens. */
+.ts-rise {
+  animation: t-rise 0.5s var(--ease-out) both;
+  animation-delay: calc(0.15s + var(--i, 0) * 0.12s);
+}
+@keyframes t-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+.ts-card {
+  display: grid;
+  gap: 7px;
+  width: 280px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
+}
+.ts-card-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+}
+.ts-text-line {
+  display: block;
+  height: 7px;
+  border-radius: 4px;
+  background: var(--border-strong);
+}
+.ts-meter {
+  display: block;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--sunken);
+  overflow: hidden;
+}
+.ts-meter i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--c);
+  transform-origin: left;
+  animation: t-grow 4s var(--ease-out) infinite;
+}
+
+/* upload · a file drops in and turns into a transcript */
+.ts-up {
+  place-content: center;
+  gap: 10px;
+}
+.ts-file {
+  justify-self: center;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
+  animation: t-drop 3.6s var(--ease-out) infinite;
+}
+@keyframes t-drop {
+  0% {
+    opacity: 0;
+    transform: translateY(-24px);
+  }
+  20%,
+  85% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+.ts-drop {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  width: 250px;
+  padding: 16px;
+  border-radius: 14px;
+  border: 1.5px dashed var(--border-strong);
+  color: var(--text-dim);
+}
+.ts-fill {
+  width: 100%;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--border);
+  overflow: hidden;
+}
+.ts-fill i {
+  display: block;
+  height: 100%;
+  width: 70%;
+  background: var(--coral);
+  animation: t-fill 3.6s var(--ease-out) infinite;
+}
+@keyframes t-fill {
+  0%,
+  20% {
+    width: 0;
+  }
+  85%,
+  100% {
+    width: 100%;
+  }
+}
+.ts-drop-label {
+  font-size: 11px;
+}
+
+/* summary · the notes write themselves, the to-dos follow */
+.ts-sum .ts-card-head:not(:first-child) {
+  margin-top: 4px;
+}
+
+/* action items · each open item gets someone */
+.ts-acts {
+  place-content: center;
+  justify-items: start;
+  gap: 8px;
+  width: 280px;
+  justify-self: center;
+}
+.ts-acts .ts-todos {
+  width: 100%;
+}
+.ts-assignee {
+  margin-left: auto;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--c) 18%, transparent);
+  font-size: 11px;
+  font-weight: 600;
+  animation: t-assign 4s var(--ease-out) infinite;
+}
+@keyframes t-assign {
+  0%,
+  10% {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  20%,
+  90% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* search · a word types itself, matches line up */
+.ts-find {
+  place-content: center;
+  gap: 10px;
+}
+.ts-search {
+  gap: 6px;
+  width: 280px;
+  background: var(--surface);
+  color: var(--text-dim);
+}
+.ts-search .ts-typed {
+  color: var(--text);
+}
+.ts-typed-7 {
+  animation-name: t-type7;
+  animation-timing-function: steps(7);
+}
+@keyframes t-type7 {
+  0%,
+  15% {
+    width: 0;
+  }
+  40%,
+  100% {
+    width: 7ch;
+  }
+}
+.ts-results {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 5px;
+  width: 280px;
+}
+.ts-result {
+  display: grid;
+  gap: 2px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--text-dim);
+  animation: t-result 4s var(--ease-out) infinite;
+  animation-delay: calc(var(--i, 0) * 0.15s);
+}
+.ts-result > b {
+  color: var(--text);
+  font-size: 12px;
+}
+@keyframes t-result {
+  0%,
+  40% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  52%,
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+.ts-result mark {
+  padding: 0 2px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--coral) 22%, transparent);
+  color: var(--text);
+}
+
+/* collection · Cloud AI ranks the candidates, then the review exports */
+.ts-cloud {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--coral) 14%, transparent);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 18px;
+}
+.ts-rank {
+  display: grid;
+  grid-template-columns: 18px 44px 1fr;
+  align-items: center;
+  gap: 6px;
+}
+.ts-rank > b {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--sunken);
+  font-size: 10.5px;
+}
+.ts-export {
+  justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 2px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--on-ink);
+  font-weight: 600;
+  animation: t-press 4s ease-in-out infinite;
+  animation-delay: 1.6s;
+}
+
+/* excerpt · two lines get picked, a link comes out */
+.ts-excerpt {
+  place-content: center;
+  justify-items: center;
+  gap: 10px;
+}
+.ts-excerpt .ts-lines li {
+  animation: none;
+}
+.ts-excerpt .ts-lines li.ts-picked {
+  animation: t-pick 4s infinite;
+}
+.ts-excerpt .ts-lines li.ts-picked + li.ts-picked {
+  animation-delay: 0.25s;
+}
+@keyframes t-pick {
+  0%,
+  15% {
+    background: transparent;
+    color: var(--text-dim);
+  }
+  25%,
+  90% {
+    background: color-mix(in srgb, var(--t-blue) 14%, transparent);
+    color: var(--text);
+  }
+  100% {
+    background: transparent;
+  }
+}
+.ts-linkchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--on-ink);
+  font-weight: 600;
+  animation: t-chip 4s var(--ease-out) infinite;
+}
+@keyframes t-chip {
+  0%,
+  35% {
+    opacity: 0;
+    transform: translateY(6px) scale(0.9);
+  }
+  45%,
+  90% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* people · talk share and tone, per person */
+.ts-ppl {
+  place-content: center;
+  gap: 8px;
+}
+.ts-person {
+  display: grid;
+  grid-template-columns: 28px 1fr auto;
+  align-items: center;
+  gap: 10px;
+  width: 280px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.ts-face {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--c);
+  color: #fff;
+  font-weight: 700;
+  font-size: 11px;
+}
+.ts-person-main {
+  display: grid;
+  gap: 4px;
+}
+.ts-tone {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--sunken);
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+/* engines · the switch slides between this computer and Cloud AI */
+.ts-eng {
+  place-content: center;
+  justify-items: center;
+  gap: 14px;
+}
+.ts-switch {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  width: 270px;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  isolation: isolate;
+}
+.ts-knob {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 4px;
+  width: calc(50% - 4px);
+  border-radius: 999px;
+  background: var(--ink);
+  animation: t-slide 5s var(--ease-out) infinite;
+}
+@keyframes t-slide {
+  0%,
+  40% {
+    transform: translateX(0);
+  }
+  50%,
+  90% {
+    transform: translateX(100%);
+  }
+  100% {
+    transform: translateX(0);
+  }
+}
+.ts-opt {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 0;
+  font-weight: 600;
+  mix-blend-mode: difference;
+  color: #fff;
+}
+.ts-eng-notes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  width: 270px;
+}
+.ts-eng-notes span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+/* plan · unlimited on this computer, calls used one by one with Cloud AI */
+.ts-plan {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+}
+.ts-plan-card {
+  display: grid;
+  min-height: 104px;
+  align-content: start;
+  gap: 8px;
+  width: 140px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--text-dim);
+}
+.ts-plan-card b {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text);
+  font-size: 13px;
+}
+.ts-plan-card span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.ts-plan-card.cloud {
+  border-color: color-mix(in srgb, var(--coral) 45%, var(--border));
+}
+.ts-calls {
+  flex-wrap: wrap;
+  gap: 4px !important;
+}
+.ts-calls i {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  background: var(--coral);
+  animation: t-use 4s infinite;
+}
+@keyframes t-use {
+  0%,
+  10% {
+    background: var(--coral);
+  }
+  20%,
+  100% {
+    background: var(--border);
+  }
+}
+
 /* ── phones: a sheet from the bottom ── */
 @media (max-width: 560px) {
   .tutorial {
@@ -731,6 +1361,24 @@
   .tutorial-nav .btn {
     min-width: 0;
   }
+  /* Too many dots for a phone: the overview jumps instead. */
+  .tutorial-dots {
+    display: none;
+  }
+  .tutorial-overview {
+    padding: 16px 16px 4px;
+  }
+  .tutorial-overview ol {
+    grid-template-columns: minmax(0, 1fr);
+    max-height: 56dvh;
+  }
+  .tutorial-overview button {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    min-height: 48px;
+  }
+  .tutorial-overview-n {
+    grid-row: auto;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -743,5 +1391,12 @@
   }
   .ts-track i {
     width: 40%;
+  }
+  .ts-typed-7 {
+    width: 7ch;
+  }
+  .ts-excerpt .ts-lines li.ts-picked {
+    background: color-mix(in srgb, var(--t-blue) 14%, transparent);
+    color: var(--text);
   }
 }

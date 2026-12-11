@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CLOUD_AI_READY } from "./lib/analyzeWith";
+import { FEATURES, onCloud, onFree, type FeatureId } from "./lib/features";
 import { BILLING_ENABLED, CALLS_PER_PACK, CREDITS_HASH, PACK_PRICE_CENTS, dollars } from "./lib/billing";
 import { EMOTION_MODEL, WRITERS } from "./ai/insightsProtocol";
 import { VOICE_MODELS } from "./ai/speechProtocol";
@@ -124,7 +125,7 @@ const TIERS: Tier[] = [
       { icon: "infinity", text: "Unlimited calls" },
       { icon: "doc", text: "Transcripts made on your computer" },
       { icon: "sparkle", text: "Summaries, action items and people insights" },
-      { icon: "users", text: "Interview reviews on your computer" },
+      { icon: "users", text: "Collections to keep related calls together" },
       { icon: "download", text: `Models download once (${gb(FULL_MB)}), then run offline` },
       { icon: "lock", text: "Nothing leaves your computer and workspace" },
     ],
@@ -340,6 +341,12 @@ interface Group {
   rows: { name: string; free: Cell; cloud: Cell }[];
 }
 
+/** A row for one of the shared features: its name, and a tick (or `free`/`cloud`) where its plan has it. */
+const row = (id: FeatureId, free: Cell = true, cloud: Cell = true) => {
+  const f = FEATURES[id];
+  return { name: f.name, free: onFree(f.plan) && free, cloud: onCloud(f.plan) && cloud };
+};
+
 const GROUPS: Group[] = [
   {
     icon: "mic",
@@ -347,8 +354,8 @@ const GROUPS: Group[] = [
     title: "Recording and transcripts",
     blurb: "Calls from your browser tab, turned into text.",
     rows: [
-      { name: "Meet, Zoom and Teams in the browser", free: true, cloud: true },
-      { name: "Upload a recording", free: true, cloud: true },
+      row("record"),
+      row("upload"),
       { name: "Where speech becomes text", free: "Your computer", cloud: "The cloud" },
       { name: "Model download", free: "Once", cloud: "None" },
       { name: "Speaker names and colours", free: true, cloud: true },
@@ -360,12 +367,12 @@ const GROUPS: Group[] = [
     title: "Notes and insights",
     blurb: "What was said, decided and owed.",
     rows: [
-      { name: "Summary and key points", free: true, cloud: true },
-      { name: "Action items", free: true, cloud: true },
-      { name: "People insights", free: true, cloud: true },
+      row("summary"),
+      row("actionItems"),
+      row("people"),
       { name: "Written by", free: "Models on your computer", cloud: "Cloud AI" },
       { name: "Analyze a call again", free: "Free", cloud: "Free, no extra call" },
-      { name: "Interview reviews of a collection", free: "On your computer", cloud: "Cloud AI, one call per call reviewed" },
+      row("interviewReview", true, "Cloud AI, one call per call reviewed"),
     ],
   },
   {
@@ -374,11 +381,11 @@ const GROUPS: Group[] = [
     title: "Workspace",
     blurb: "Your team's meetings, kept together and private.",
     rows: [
-      { name: "Sealed workspace for your team", free: true, cloud: true },
-      { name: "Search every transcript", free: true, cloud: true },
-      { name: "Playback with the line highlighted", free: true, cloud: true },
-      { name: "Share excerpts by link", free: true, cloud: true },
-      { name: "Collections and interview reviews", free: true, cloud: true },
+      row("workspace"),
+      row("search"),
+      row("playback"),
+      row("share"),
+      row("collections"),
     ],
   },
   {

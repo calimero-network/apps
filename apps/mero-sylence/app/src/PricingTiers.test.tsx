@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { NotFound } from "./InfoPages";
 import { PricingPage } from "./PricingTiers";
 import { CLOUD_AI_READY } from "./lib/analyzeWith";
+import { FEATURES, type Plan } from "./lib/features";
 
 afterEach(cleanup);
 
@@ -41,5 +42,18 @@ describe("the 404 page", () => {
     render(<NotFound />);
     expect(screen.getByRole("heading", { name: "This page doesn't exist" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Go to Sylence" }).getAttribute("href")).toBe("#/");
+  });
+});
+
+describe("the comparison's shared features", () => {
+  it("lists each one, ticked only on the plans that have it", () => {
+    render(<PricingPage />);
+    const compare = screen.getByRole("region", { name: "Compare plans" });
+    for (const f of Object.values(FEATURES) as { name: string; plan: Plan }[]) {
+      const row = within(compare).getByRole("row", { name: new RegExp(`^${f.name}`) });
+      const [free, cloud] = within(row).getAllByRole("cell");
+      expect(free!.querySelector("[aria-label='Not included']") !== null).toBe(f.plan === "cloud");
+      expect(cloud!.querySelector("[aria-label='Not included']") !== null).toBe(f.plan === "free");
+    }
   });
 });
