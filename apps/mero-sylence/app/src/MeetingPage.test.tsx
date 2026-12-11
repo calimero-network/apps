@@ -145,26 +145,72 @@ describe("MeetingPage", () => {
     expect(screen.getByRole("heading", { level: 1 }).textContent).toContain("Weekly sync");
   });
 
-  it("names each line after who said it, and narrows the transcript to one speaker", async () => {
+  it("names each line after who said it, and narrows the transcript to some speakers", async () => {
     setup({
       me: "cy",
-      pages: [[seg(0, "Morning all", "you", "Bob Smith"), seg(1, "Hi Bob", "others", "Eve"), seg(2, "Hello", "others", "John"), seg(3, "Agenda?", "others", "Eve")]],
+      pages: [
+        [
+          seg(0, "Morning all", "you", "Alex"),
+          seg(1, "Hi Alex", "others", "Eve"),
+          seg(2, "Hello", "others", "John"),
+          seg(3, "Agenda?", "others", "Eve"),
+          seg(4, "Yes", "others", "Sam"),
+        ],
+      ],
+      segments: 5,
     });
     const lines = await screen.findAllByTestId("segment");
-    expect(lines.map((l) => l.querySelector(".speaker-chip")!.textContent)).toEqual(["Bob Smith", "Eve", "John", "Eve"]);
-    const filter = screen.getByRole("group", { name: "Speakers" });
-    expect(within(filter).getAllByRole("button").map((b) => b.textContent)).toEqual(["Everyone", "Bob Smith1", "Eve2", "John1"]);
-    fireEvent.click(within(filter).getByRole("button", { name: /^Eve(?!ryone)/ }));
-    expect(screen.getAllByTestId("segment").map((l) => l.querySelector(".segment-text")?.textContent ?? l.textContent)).toHaveLength(2);
-    expect(screen.getByTestId("line-count").textContent).toMatch(/^2 of/);
-    fireEvent.click(within(filter).getByRole("button", { name: "Everyone" }));
+    expect(lines.map((l) => l.querySelector(".speaker-chip")!.textContent)).toEqual(["Alex", "Eve", "John", "Eve", "Sam"]);
+    const trigger = screen.getByTestId("speaker-filter");
+    expect(trigger.textContent).toBe("Everyone");
+    fireEvent.click(trigger);
+    const list = await screen.findByRole("listbox", { name: "Speakers" });
+    expect(within(list).getAllByRole("option").map((o) => o.textContent)).toEqual(["Alex1", "Eve2", "John1", "Sam1"]);
+    fireEvent.click(within(list).getByRole("option", { name: /^Eve/ }));
+    fireEvent.click(within(list).getByRole("option", { name: /^Sam/ }));
+    expect(trigger.textContent).toBe("Eve, Sam");
+    expect(screen.getAllByTestId("segment")).toHaveLength(3);
+    expect(screen.getByTestId("line-count").textContent).toBe("3 of 5 lines");
+    fireEvent.click(within(list).getByRole("option", { name: /^John/ }));
+    expect(trigger.textContent).toBe("3 people");
     expect(screen.getAllByTestId("segment")).toHaveLength(4);
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    expect(trigger.textContent).toBe("Everyone");
+    expect(screen.getAllByTestId("segment")).toHaveLength(5);
+    expect(screen.getByTestId("line-count").textContent).toBe("5 lines");
+  });
+
+  it("lists the meeting's speakers whose lines are still to load", async () => {
+    let calls = 0;
+    const fake = fakeWorkspace({
+      getMeeting: () =>
+        meeting({
+          live: true,
+          segments: 3,
+          speakers: [
+            { speaker: "others", name: "Eve" },
+            { speaker: "others", name: "John" },
+            { speaker: "others", name: "Sam" },
+          ],
+        }),
+      listActions: () => [],
+      transcript: () => {
+        calls += 1;
+        return { segments: [seg(0, "Hi", "others", "Eve"), seg(1, "Hello", "others", "John")], next: 2 };
+      },
+    });
+    render(<MeetingPage workspace={fake.workspace} meetingId="aa11" me="cy" isOwner={false} onBack={() => {}} />);
+    await screen.findAllByTestId("segment");
+    expect(calls).toBe(1);
+    fireEvent.click(screen.getByTestId("speaker-filter"));
+    const list = await screen.findByRole("listbox", { name: "Speakers" });
+    expect(within(list).getAllByRole("option").map((o) => o.textContent)).toEqual(["Eve1", "John1", "Sam"]);
   });
 
   it("shows no speaker filter with one speaker", async () => {
     setup({ me: "cy", pages: [[seg(0, "a"), seg(1, "b")]] });
     await screen.findAllByTestId("segment");
-    expect(screen.queryByRole("group", { name: "Speakers" })).toBeNull();
+    expect(screen.queryByTestId("speaker-filter")).toBeNull();
   });
 
   it("gives the recorder the edit controls and nobody else", async () => {
@@ -590,7 +636,9 @@ describe("sharing selected lines", () => {
   it("selects all lines in view, honouring the speaker filter, and Cancel leaves select mode", async () => {
     setup({ pages: four });
     await screen.findByText("Then demos");
-    fireEvent.click(within(screen.getByRole("group", { name: "Speakers" })).getByRole("button", { name: /^Eve(?!ryone)/ }));
+    fireEvent.click(screen.getByTestId("speaker-filter"));
+    fireEvent.click(within(await screen.findByRole("listbox", { name: "Speakers" })).getByRole("option", { name: /^Eve/ }));
+    fireEvent.keyDown(document, { key: "Escape" });
     fireEvent.click(screen.getByTestId("select-lines"));
     fireEvent.click(screen.getByRole("button", { name: "Select all in view" }));
     expect(screen.getByTestId("selected-count").textContent).toMatch(/^1 selected/);

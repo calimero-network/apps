@@ -1681,16 +1681,7 @@ dialog.dialog[open] {
 }
 .speaker-filter {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
   margin: 0 0 12px;
-}
-.speaker-filter .chip {
-  cursor: pointer;
-  gap: 6px;
-}
-.speaker-filter .chip:hover:not(.active) {
-  background: var(--hover);
 }
 .chip-count {
   color: var(--text-dim);
