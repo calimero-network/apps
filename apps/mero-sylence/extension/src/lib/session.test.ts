@@ -28,7 +28,7 @@ vi.mock("@calimero-network/mero-js", async (importOriginal) => {
   return { ...(await importOriginal<object>()), CalimeroClient, LoginRequired, AppError };
 });
 
-const { withClient, makeClient, isSignedOut, describe: say } = await import("./session");
+const { withClient, makeClient, isSignedOut, describe: say, detail } = await import("./session");
 const { LoginRequired, AppError } = (await import("@calimero-network/mero-js")) as unknown as {
   LoginRequired: new (m: string) => Error;
   AppError: new (code: string, fields: Record<string, unknown>) => Error;
@@ -95,5 +95,18 @@ describe("errors in a sentence", () => {
     );
     expect(say(new Error("HTTP 412 CONFIRM_REQUIRED"))).toMatch(/passkey/);
     expect(say("plain")).toBe("plain");
+  });
+
+  it("says a failed way to the node and a 404 in plain words; the logs keep the node's own text", async () => {
+    const { CalimeroError, NotFound, SealedTransportError, UnavailableError } = await import("@calimero-network/mero-js");
+    const unreachable = "Can't reach Sylence right now. Check your connection, then try again.";
+    const unavailable = new UnavailableError("UNAVAILABLE", "503 upstream connect error");
+    expect(say(unavailable)).toBe(unreachable);
+    expect(say(new CalimeroError(502, "BAD_GATEWAY", "<html>502</html>"))).toBe(unreachable);
+    expect(say(new SealedTransportError(504, undefined, "gateway timeout"))).toBe(unreachable);
+    expect(say(new NotFound("app 7f3a not found"))).toBe("This workspace isn't available. It may have been deleted, or you may no longer have access.");
+    expect(detail(unavailable)).toMatch(/UNAVAILABLE.*503 upstream connect error/);
+    expect(detail(new NotFound("app 7f3a not found"))).toMatch(/404 .*app 7f3a not found/);
+    expect(detail(new Error("Failed to fetch"))).toBe("Failed to fetch");
   });
 });
