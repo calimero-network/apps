@@ -162,10 +162,10 @@ pub fn informative(line: &str) -> u32 {
         return 0;
     }
     let mut score = u32::try_from(words.len().min(40)).unwrap_or(40) * 5;
-    if DECISION_WORDS.iter().any(|w| lower.contains(w)) {
+    if mentions(&lower, &DECISION_WORDS) {
         score += 100;
     }
-    if lower.chars().any(|c| c.is_ascii_digit()) || DATE_WORDS.iter().any(|w| lower.contains(w)) {
+    if lower.chars().any(|c| c.is_ascii_digit()) || mentions(&lower, &DATE_WORDS) {
         score += 50;
     }
     if text.trim_end().ends_with('?') {
@@ -174,8 +174,21 @@ pub fn informative(line: &str) -> u32 {
     score
 }
 
+/// Whether `text` contains any of `words`, in one pass: a place is tried only for the
+/// words that start with its byte, as a long transcript is scored line by line.
+fn mentions(text: &str, words: &[&str]) -> bool {
+    let mut first = [false; 256];
+    for w in words {
+        first[usize::from(w.as_bytes()[0])] = true;
+    }
+    let bytes = text.as_bytes();
+    (0..bytes.len()).any(|i| {
+        first[usize::from(bytes[i])] && words.iter().any(|w| bytes[i..].starts_with(w.as_bytes()))
+    })
+}
+
 /// How many stretches of the meeting a shortened transcript keeps lines from.
-const STRETCHES: usize = 24;
+pub const STRETCHES: usize = 24;
 
 /// `lines` joined with newlines, at most `max` bytes. When they do not all fit,
 /// the meeting is cut into equal stretches and each keeps its most informative
@@ -334,19 +347,33 @@ fn split(lines: &[String], room: usize) -> Vec<String> {
 
 /// A request too long to send whole: `lines` in chunks a notes request on `about` carries,
 /// and the most bytes each chunk's notes may take for the request over all of them
-/// (`instructions`, the notes after `head`) to fit.
+/// (`instructions`, the notes after `head`) to fit, were there `parts` times as many chunks.
 #[must_use]
 pub fn chunks(
     lines: &[String],
     about: &str,
     instructions: &str,
     head: &str,
+    parts: usize,
 ) -> (Vec<String>, usize) {
     let around = notes_text(u32::MAX, u32::MAX, usize::MAX, "");
     let chunks = split(lines, room(&notes_instructions(about), &around));
-    let empty = vec![String::new(); chunks.len()];
-    let max = room(instructions, &notes_joined(head, &empty)) / chunks.len().max(1);
+    let count = (chunks.len() * parts).max(1);
+    let empty = vec![String::new(); count];
+    let max = room(instructions, &notes_joined(head, &empty)) / count;
     (chunks, max)
+}
+
+/// [`notes_joined`], each note cut to an equal share of what fits a request of `instructions`.
+#[must_use]
+pub fn notes_fitting(instructions: &str, head: &str, notes: &[String]) -> String {
+    let empty = vec![String::new(); notes.len()];
+    let share = room(instructions, &notes_joined(head, &empty)) / notes.len().max(1);
+    let cut: Vec<String> = notes
+        .iter()
+        .map(|n| cut_json(n, share).to_owned())
+        .collect();
+    notes_joined(head, &cut)
 }
 
 /// A chat-completions request, as Private Inference's `complete` takes it: the
@@ -1016,6 +1043,45 @@ pub fn cloud_lines(offset_ms: u32, stretches: &[Timed], max_line_ms: u32) -> Vec
 mod tests {
     use super::*;
 
+    #[test]
+    fn mentions_finds_what_contains_finds() {
+        let texts = [
+            "",
+            "d",
+            "due",
+            "residue",
+            "we'll ship it monday",
+            "next  step",
+            "no match here",
+            "the deadline is due",
+            "Quarter",
+            "a quarter",
+            "hmm i'll",
+            "it costs too much",
+        ];
+        for text in texts {
+            let lower = text.to_lowercase();
+            for words in [&DECISION_WORDS[..], &DATE_WORDS[..]] {
+                let naive = words.iter().any(|w| lower.contains(w));
+                assert_eq!(mentions(&lower, words), naive, "{text:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn notes_over_the_room_are_cut_to_fit_one_request() {
+        let instructions = summary_instructions();
+        let short = vec!["- Priya sends the contract.".to_owned(); 3];
+        assert_eq!(
+            notes_fitting(&instructions, "head", &short),
+            notes_joined("head", &short)
+        );
+        let long = vec!["- point\n".repeat(2_000); 12];
+        let text = notes_fitting(&instructions, "head", &long);
+        assert!(text.starts_with("head\n\nPart 1 of 12:\n- point"));
+        assert!(prompt_bytes(&instructions, &text) <= MAX_PROMPT_BYTES);
+    }
+
     fn timed(start: f64, end: f64, text: &str) -> Timed {
         Timed {
             start,
@@ -1210,7 +1276,7 @@ mod tests {
             .collect();
         let instructions = summary_instructions();
         let head = summary_head(&speakers_of(lines.iter().map(String::as_str)));
-        let (chunks, max) = chunks(&lines, "", &instructions, &head);
+        let (chunks, max) = chunks(&lines, "", &instructions, &head, 1);
         assert!(chunks.len() >= 5, "{}", chunks.len());
         let around = notes_text(chunks.len() as u32, chunks.len() as u32, max, "");
         for c in &chunks {

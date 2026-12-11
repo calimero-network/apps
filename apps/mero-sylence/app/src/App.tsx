@@ -10,6 +10,7 @@ import { InstallPage } from "./InstallPage";
 import { Landing, LandingPage } from "./Landing";
 import { screenKey, useScrollReset } from "./lib/scrollReset";
 import { MeetingPage } from "./MeetingPage";
+import type { SearchFrom } from "./generated/client";
 import { MeetingsList } from "./MeetingsList";
 import { SharedExcerptPage } from "./SharedExcerpt";
 import { UploadRecording } from "./UploadRecording";
@@ -528,10 +529,10 @@ function WorkspaceView({
   }, [appId, keptAudio]);
   const searchClient = workspace.client;
   const searchTranscripts = useCallback(
-    async (query: string) => {
-      if (!searchClient) return { hits: [], more: false };
+    async (query: string, from?: SearchFrom | null) => {
+      if (!searchClient) return { hits: [], more: false, next: null, scanned: 0 };
       try {
-        return await searchClient.search({ query, limit: 30 });
+        return await searchClient.search({ query, limit: 30, from });
       } finally {
         after();
       }

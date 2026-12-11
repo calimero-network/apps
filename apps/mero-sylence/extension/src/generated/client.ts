@@ -239,6 +239,13 @@ export interface Score {
   note: string;
 }
 
+/** The app type `SearchFrom`. */
+export interface SearchFrom {
+  startedAt: string;
+  meetingId: string;
+  seq: number | null;
+}
+
 /** The app type `SearchHit`. */
 export interface SearchHit {
   meetingId: string;
@@ -256,6 +263,8 @@ export interface SearchHit {
 export interface SearchResult {
   hits: SearchHit[];
   more: boolean;
+  next: SearchFrom | null;
+  scanned: number;
 }
 
 /** The app type `SegmentInput`. */
@@ -557,6 +566,7 @@ export interface SaveReviewArgs {
 export interface SearchArgs {
   query: string;
   limit: number;
+  from?: SearchFrom | null;
 }
 
 /** The arguments of `setActionDone`. */

@@ -95,8 +95,21 @@ const MAX_ACTIONS: u32 = 500;
 const MAX_PAGE: u32 = 500;
 /// At most this many hits per search.
 const MAX_HITS: u32 = 100;
-/// Lines a search reads before it stops and says there may be more.
-const SEARCH_SCAN: usize = 50_000;
+/// Fuel one run may burn (core's `DEFAULT_FUEL`); reading lines stops at half of it.
+const RUN_FUEL: u64 = 200_000_000;
+const LINES_FUEL: u64 = RUN_FUEL / 2;
+/// Bytes one run may write (core's `MAX_RUN_BYTES`).
+const MAX_RUN_BYTES: usize = 1024 * 1024;
+/// Measured fuel per line read, and per byte of its text: `(line, byte)`.
+const SEARCH_FUEL: (u64, u64) = (14_000, 55);
+const ANALYZE_FUEL: (u64, u64) = (10_000, 220);
+const REVIEW_FUEL: (u64, u64) = (22_000, 120);
+/// Measured fuel per meeting a search visits, and per byte of its title.
+const SEARCH_MEETING_FUEL: (u64, u64) = (48_000, 55);
+/// Text one analysis run reads: its started requests carry it about three times over.
+const ANALYZE_RUN_BYTES: usize = MAX_RUN_BYTES / 4;
+/// Rows a budgeted read takes from storage at a time.
+const READ_ROWS: u32 = 100;
 /// Segments one `deleteMeeting` call removes; the client calls again while some remain.
 const DELETE_BATCH: u32 = 1_000;
 /// The largest recording a meeting may name, all its parts together.
@@ -353,6 +366,9 @@ pub struct SegmentRow {
     pub edited: bool,
 }
 
+/// A meeting's lines by number, in order.
+type Lines = Vec<(u32, SegmentRow)>;
+
 /// An action item as it is stored.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -460,8 +476,23 @@ pub struct SearchHit {
 #[serde(rename_all = "camelCase")]
 pub struct SearchResult {
     pub hits: Vec<SearchHit>,
-    /// The search stopped at its limit or its scan budget: there may be more.
+    /// The search stopped at its limit: there may be more.
     pub more: bool,
+    /// The search read all one run can before the oldest line: where to search on from.
+    pub next: Option<SearchFrom>,
+    /// The lines it read.
+    pub scanned: u32,
+}
+
+/// Where a search goes on from: line `seq` of a meeting (none: its title), then the
+/// meetings older than it.
+#[derive(Clone, Debug, Serialize, Deserialize, AbiType)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchFrom {
+    #[serde(with = "calimero_sdk::json::u64_str")]
+    pub started_at: u64,
+    pub meeting_id: String,
+    pub seq: Option<u32>,
 }
 
 #[derive(Clone, Debug, Serialize, AbiType)]
@@ -931,6 +962,27 @@ pub struct Chunked {
     pub notes: Vec<String>,
     /// The actions it started: one per chunk, then the request over the notes.
     pub actions: Vec<String>,
+}
+
+/// A long meeting's analysis read in parts: its chunked requests are `<analysis>/` (the
+/// summary) and `<analysis>/<speaker key>`.
+struct AnalyzePart {
+    meeting_id: String,
+    model: String,
+    analysis: String,
+}
+
+/// `aiAnalyzeRest`'s arguments.
+#[derive(Serialize)]
+struct RestArg<'a> {
+    analysis: &'a str,
+}
+
+/// `analyzePart`'s arguments: the analysis, and the key of the action reading it.
+#[derive(Serialize)]
+struct PartArg<'a> {
+    analysis: &'a str,
+    action: &'a str,
 }
 
 /// An action's arguments by parameter name: `aiPerson(job)`, `aiSummary(job)`.
@@ -1631,6 +1683,9 @@ pub struct Sylence {
     pieces: UnorderedMap<(String, u32), PieceRow>,
     /// The piece each `aiTranscribe` action sends, by action id, until it is done or failed.
     piece_actions: UnorderedMap<String, (String, u32)>,
+    /// Long meetings' analyses read in parts, by id: the `aiAnalyzeRest` action reading
+    /// them and the line the next part starts at, until the last part is read.
+    analysis_runs: UnorderedMap<String, (String, u32)>,
     /// The Cloud AI requests each account started in the current 30-day window.
     cloud_ai_spent: UnorderedMap<String, CloudAiSpent>,
     /// Requests read in chunks, by id, until the request over every chunk's notes is sent.
@@ -1804,6 +1859,37 @@ fn speaker_key(speaker: &str, name: &str) -> String {
     } else {
         "others".to_owned()
     }
+}
+
+/// A meeting's people (their lines by speaker key) and turns (`Name: text`) in `segments`.
+fn people_and_turns(row: &MeetingRow, segments: &[(u32, SegmentRow)]) -> (ai::People, Vec<String>) {
+    let mut people = ai::People::default();
+    let mut turns = Vec::with_capacity(segments.len());
+    for (_, seg) in segments {
+        let key = ai::speaker_key(&seg.speaker, &seg.name);
+        let shown = alias_of(&row.aliases, &key).unwrap_or_else(|| key.clone());
+        people.push(&key, &seg.text);
+        let text = seg.text.trim();
+        if !text.is_empty() {
+            turns.push(format!("{shown}: {text}"));
+        }
+    }
+    (people, turns)
+}
+
+/// Who a person request says it describes: their name, or what `you` and `others` are.
+fn person_name(row: &MeetingRow, key: &str) -> String {
+    match alias_of(&row.aliases, key) {
+        Some(alias) => alias,
+        None if key == "you" => "the person who recorded the meeting".to_owned(),
+        None if key == "others" => "the other participants, together".to_owned(),
+        None => key.to_owned(),
+    }
+}
+
+/// The fuel reading `text` costs at `(per line, per byte)`.
+fn line_fuel(text: &str, (line, byte): (u64, u64)) -> u64 {
+    line + byte * text.len() as u64
 }
 
 fn random_id() -> String {
@@ -2741,23 +2827,34 @@ impl Sylence {
     /// Answers how many requests it queued, chunks not counted. A request Private
     /// Inference refuses reaches its starter as `ActionFailed`, one that fails later,
     /// or a chunk of it that fails, as `AiFailed`. `model` is one of the Cloud AI
-    /// models. The recorder or the instance's owner.
+    /// models. A meeting too long for one run is read in parts (`aiAnalyzeRest`), each
+    /// in chunks, and the answer counts the requests of the first part only.
+    /// The recorder or the instance's owner.
     pub fn analyze_with_ai(&mut self, meeting_id: String, model: String) -> app::Result<u32> {
         let row = self.editors(&meeting_id)?;
         let model = cloud_model(&model)?;
-        let mut people = ai::People::default();
-        let mut turns = Vec::new();
-        for (_, seg) in self.meeting_segments(&meeting_id)? {
-            let key = ai::speaker_key(&seg.speaker, &seg.name);
-            let shown = alias_of(&row.aliases, &key).unwrap_or_else(|| key.clone());
-            people.push(&key, &seg.text);
-            let text = seg.text.trim();
-            if !text.is_empty() {
-                turns.push(format!("{shown}: {text}"));
-            }
-        }
+        let (segments, next) = self.lines_within(
+            &meeting_id,
+            0..u32::MAX,
+            (LINES_FUEL, ANALYZE_FUEL),
+            ANALYZE_RUN_BYTES,
+        )?;
+        let (people, turns) = people_and_turns(&row, &segments);
         if turns.is_empty() {
             return Err(refused("the meeting has no transcript to analyze"));
+        }
+        if let Some(seq) = next {
+            let part = AnalyzePart {
+                meeting_id,
+                model,
+                analysis: random_id(),
+            };
+            let read = segments.len();
+            let requests = self.analyze_part_of(&row, &part, read, (people, turns), true, false)?;
+            let analysis = &part.analysis;
+            let action = env::start_action("aiAnalyzeRest", &RestArg { analysis })?;
+            let _ = self.analysis_runs.insert(analysis, &(action, seq))?;
+            return Ok(requests);
         }
         // One request per person (at most `MAX_PEOPLE`) and one for the summary, chunks free.
         let requests = u32::try_from(people.order.len().min(MAX_PEOPLE)).unwrap_or(u32::MAX) + 1;
@@ -2774,12 +2871,7 @@ impl Sylence {
         };
         for key in people.order.iter().take(MAX_PEOPLE) {
             let lines = &people.lines[key];
-            let name = match alias_of(&row.aliases, key) {
-                Some(alias) => alias,
-                None if key == "you" => "the person who recorded the meeting".to_owned(),
-                None if key == "others" => "the other participants, together".to_owned(),
-                None => key.clone(),
-            };
+            let name = person_name(&row, key);
             let instructions = ai::person_instructions(&name);
             let whole = ai::lines_fit(&instructions, &ai::person_text(&name, ""), lines);
             let mut job = PersonJob {
@@ -2799,7 +2891,7 @@ impl Sylence {
                 continue;
             }
             let head = ai::person_head(&job.name);
-            let chunks = ai::chunks(lines, &job.name, &instructions, &head);
+            let chunks = ai::chunks(lines, &job.name, &instructions, &head, 1);
             job.text = head;
             job.chunked = random_id();
             let about = job.name.clone();
@@ -2827,7 +2919,7 @@ impl Sylence {
             self.start_ai("aiSummary", &job, &meeting_id, "")?;
         } else {
             let head = ai::summary_head(&speakers);
-            let chunks = ai::chunks(&turns, "", &instructions, &head);
+            let chunks = ai::chunks(&turns, "", &instructions, &head, 1);
             job.text = head;
             job.chunked = random_id();
             self.ask_in_chunks(
@@ -2838,6 +2930,58 @@ impl Sylence {
             )?;
         }
         Ok(requests)
+    }
+
+    /// Reads the rest of a meeting too long for one run, one part a call (`analyzePart`),
+    /// until every request over its notes is sent.
+    #[app::action]
+    pub fn ai_analyze_rest(ctx: &mut ActionCtx, analysis: String) -> app::Result<()> {
+        let action = ctx.key();
+        let part = PartArg {
+            analysis: &analysis,
+            action: &action,
+        };
+        while ctx.call::<bool, _>("analyzePart", &part)? {}
+        Ok(())
+    }
+
+    /// The next part of long meeting analysis `analysis`: notes on its chunks, and on the
+    /// last part the requests over every part's notes. Answers whether a part is left. Only
+    /// the `aiAnalyzeRest` action `analyzeWithAi` started (`action`) reaches it.
+    #[app::allow(action)]
+    pub fn analyze_part(&mut self, analysis: String, action: String) -> app::Result<bool> {
+        let seq = match self.analysis_runs.get(&analysis)? {
+            Some((started, seq)) if started == action => seq,
+            _ => {
+                return Err(forbidden(
+                    "only the run analyzeWithAi started reads the rest of a meeting",
+                ))
+            }
+        };
+        let summary = self
+            .chunked
+            .get(&format!("{analysis}/"))?
+            .ok_or_else(|| not_found("no such analysis"))?;
+        let part = AnalyzePart {
+            meeting_id: summary.request.meeting_id,
+            model: summary.request.model,
+            analysis,
+        };
+        let row = self.editors(&part.meeting_id)?;
+        let (segments, next) = self.lines_within(
+            &part.meeting_id,
+            seq..u32::MAX,
+            (LINES_FUEL, ANALYZE_FUEL),
+            ANALYZE_RUN_BYTES,
+        )?;
+        let lines = people_and_turns(&row, &segments);
+        self.analyze_part_of(&row, &part, segments.len(), lines, false, next.is_none())?;
+        if let Some(seq) = next {
+            let _ = self.analysis_runs.insert(&part.analysis, &(action, seq))?;
+        } else {
+            let _ = self.analysis_runs.remove(&part.analysis)?;
+        }
+        Ok(next.is_some())
     }
 
     /// One person's request to the model, handed to Cloud AI; its answer goes
@@ -2944,6 +3088,9 @@ impl Sylence {
         let Some(mut chunked) = self.chunked.get(&job.chunked)? else {
             return Ok(());
         };
+        if chunked.notes.is_empty() {
+            return Ok(());
+        }
         *chunked
             .notes
             .get_mut(job.chunk as usize)
@@ -2952,16 +3099,7 @@ impl Sylence {
             let _ = self.chunked.insert(&job.chunked, &chunked)?;
             return Ok(());
         }
-        let mut whole: serde_json::Value = serde_json::from_str(&chunked.request.job)
-            .map_err(|e| invalid(format!("the job does not read: {e}")))?;
-        let head = whole["text"].as_str().unwrap_or_default().to_owned();
-        whole["text"] = ai::notes_joined(&head, &chunked.notes).into();
-        // The request keeps who asked until `trackAi` records it; the notes go now.
-        chunked.notes.clear();
-        let last = env::start_action(&chunked.request.method, &JobArg { job: &whole })?;
-        chunked.actions.push(last);
-        let _ = self.chunked.insert(&job.chunked, &chunked)?;
-        Ok(())
+        self.send_over_notes(&job.chunked, chunked)
     }
 
     /// Takes the whole Cloud AI request the app started as action `action`, for `method` on
@@ -3140,10 +3278,10 @@ impl Sylence {
         let request = match self.ai_requests.remove(&request_id)? {
             Some(r) if r.method == NOTES_ACTION => {
                 let job: NotesJob = job_of(&r)?;
-                self.chunked.remove(&job.chunked)?.map(|c| c.request)
+                self.end_chunked(&job.chunked)?
             }
             Some(r) => Some(r),
-            None => self.chunked.remove(&request_id)?.map(|c| c.request),
+            None => self.end_chunked(&request_id)?,
         };
         // A chunked request is told failed once, by its first chunk that fails.
         let Some(request) = request else {
@@ -3960,80 +4098,122 @@ impl Sylence {
 
     /// Meetings whose title, and lines whose text, contain every word of
     /// `query` (any case), newest meeting first and lines in order; at most
-    /// `limit` hits (1–100).
+    /// `limit` hits (1–100). A search reads as many lines as one run can: when it
+    /// stops short, `next` is where to search on from (`from`).
     #[app::view]
-    pub fn search(&self, query: String, limit: u32) -> app::Result<SearchResult> {
+    pub fn search(
+        &self,
+        query: String,
+        limit: u32,
+        from: Option<SearchFrom>,
+    ) -> app::Result<SearchResult> {
         let _ = me()?;
         let words: Vec<String> = query
             .to_lowercase()
             .split_whitespace()
             .map(str::to_owned)
             .collect();
+        let mut found = SearchResult {
+            hits: Vec::new(),
+            more: false,
+            next: None,
+            scanned: 0,
+        };
         if words.is_empty() {
-            return Ok(SearchResult {
-                hits: Vec::new(),
-                more: false,
-            });
+            return Ok(found);
         }
         let limit = limit.clamp(1, MAX_HITS) as usize;
         let matches = |text: &str| {
             let text = text.to_lowercase();
             words.iter().all(|w| text.contains(w.as_str()))
         };
-        let mut hits = Vec::new();
-        let mut scanned = 0usize;
-        let meetings = self
-            .by_time
-            .page(FindOpts::default().limit(ROWS).reverse())?;
-        for (_, id) in meetings.items {
-            let Some(row) = self.meetings.get(&id)? else {
-                continue;
-            };
-            let hit = |seq: Option<u32>, line: Option<&SegmentRow>| SearchHit {
-                meeting_id: id.clone(),
-                title: row.title.clone(),
-                platform: row.platform.clone(),
-                started_at: row.started_at,
-                seq,
-                start_ms: line.map(|l| l.start_ms),
-                speaker: line.map(|l| l.speaker.clone()),
-                name: line.map(|l| l.name.clone()),
-                text: line.map(|l| l.text.clone()),
-            };
-            if matches(&row.title) {
-                hits.push(hit(None, None));
-                if hits.len() >= limit {
-                    return Ok(SearchResult { hits, more: true });
+        let (mut fuel, mut titles) = (0u64, 0u32);
+        let mut opts = FindOpts::default().limit(ROWS).reverse();
+        // Where a search stopped: that meeting's lines from there on, then older meetings.
+        let mut resume = None;
+        if let Some(f) = from {
+            opts = opts.to(vec![
+                KeyPart::Int(i128::from(f.started_at)),
+                KeyPart::Str(f.meeting_id.clone()),
+            ]);
+            resume = Some((f.started_at, f.meeting_id, f.seq));
+        }
+        loop {
+            let meetings = self.by_time.page(opts)?;
+            let older = meetings.items.into_iter().map(|(at, id)| (at, id, None));
+            for (started_at, id, seq) in resume.take().into_iter().chain(older) {
+                let Some(row) = self.meetings.get(&id)? else {
+                    continue;
+                };
+                fuel += line_fuel(&row.title, SEARCH_MEETING_FUEL);
+                if seq.is_none() {
+                    if fuel > LINES_FUEL && found.scanned + titles > 0 {
+                        found.next = Some(SearchFrom {
+                            started_at,
+                            meeting_id: id,
+                            seq: None,
+                        });
+                        return Ok(found);
+                    }
+                    titles += 1;
                 }
-            }
-            let mut from = 0u32;
-            loop {
-                let page = self.segments.prefix(
-                    &[KeyPart::Str(id.clone())],
-                    FindOpts::default()
-                        .limit(MAX_PAGE)
-                        .from(vec![KeyPart::Int(i128::from(from))]),
-                )?;
-                let count = page.items.len();
-                for ((_, seq), line) in page.items {
-                    scanned += 1;
-                    from = seq.saturating_add(1);
-                    if matches(&line.text) {
-                        hits.push(hit(Some(seq), Some(&line)));
-                        if hits.len() >= limit {
-                            return Ok(SearchResult { hits, more: true });
+                let hit = |seq: Option<u32>, line: Option<&SegmentRow>| SearchHit {
+                    meeting_id: id.clone(),
+                    title: row.title.clone(),
+                    platform: row.platform.clone(),
+                    started_at,
+                    seq,
+                    start_ms: line.map(|l| l.start_ms),
+                    speaker: line.map(|l| l.speaker.clone()),
+                    name: line.map(|l| l.name.clone()),
+                    text: line.map(|l| l.text.clone()),
+                };
+                if seq.is_none() && matches(&row.title) {
+                    found.hits.push(hit(None, None));
+                    if found.hits.len() >= limit {
+                        found.more = true;
+                        return Ok(found);
+                    }
+                }
+                let mut from = seq.unwrap_or(0);
+                loop {
+                    let page = self.segments.prefix(
+                        &[KeyPart::Str(id.clone())],
+                        FindOpts::default()
+                            .limit(READ_ROWS)
+                            .from(vec![KeyPart::Int(i128::from(from))]),
+                    )?;
+                    let count = page.items.len();
+                    for ((_, seq), line) in page.items {
+                        fuel += line_fuel(&line.text, SEARCH_FUEL);
+                        if fuel > LINES_FUEL && found.scanned + titles > 0 {
+                            found.next = Some(SearchFrom {
+                                started_at,
+                                meeting_id: id.clone(),
+                                seq: Some(seq),
+                            });
+                            return Ok(found);
+                        }
+                        found.scanned += 1;
+                        from = seq.saturating_add(1);
+                        if matches(&line.text) {
+                            found.hits.push(hit(Some(seq), Some(&line)));
+                            if found.hits.len() >= limit {
+                                found.more = true;
+                                return Ok(found);
+                            }
                         }
                     }
-                    if scanned >= SEARCH_SCAN {
-                        return Ok(SearchResult { hits, more: true });
+                    if count < READ_ROWS as usize || from == u32::MAX {
+                        break;
                     }
                 }
-                if count < MAX_PAGE as usize || from == u32::MAX {
-                    break;
-                }
+            }
+            match meetings.next {
+                Some(next) => opts = FindOpts::default().limit(ROWS).reverse().cursor(next),
+                None => return Ok(found),
             }
         }
-        Ok(SearchResult { hits, more: false })
     }
 
     /// The calling account.
@@ -4495,7 +4675,7 @@ impl Sylence {
         let key = clean("key", &key, MAX_LENS_KEY, true)?;
         let candidate = clean("candidate", &candidate, MAX_ASSIGNEE, true)?;
         let name = clean("name", &name, MAX_ASSIGNEE, false)?;
-        let segments = self.meeting_segments(&meeting_id)?;
+        let segments = self.spread_lines(&meeting_id, meeting.next_seq)?;
         // Every line labelled with its role, never the raw speaker label.
         let mut lines = Vec::new();
         for (seq, seg) in &segments {
@@ -4520,15 +4700,14 @@ impl Sylence {
             }
         }
         let text = ai::fit_lines(&lines, lens::MAX_LENS_TEXT);
-        let starts: std::collections::BTreeMap<u32, u32> =
-            segments.iter().map(|(seq, s)| (*seq, s.start_ms)).collect();
         // The candidate's lines the model is shown: the only ones a quote may come from.
         let refs: Vec<LineRef> = lens::candidate_lines(&text)
             .into_iter()
             .filter_map(|(seq, _)| {
+                let at = segments.binary_search_by_key(&seq, |(s, _)| *s).ok()?;
                 Some(LineRef {
                     seq,
-                    start_ms: *starts.get(&seq)?,
+                    start_ms: segments[at].1.start_ms,
                 })
             })
             .collect();
@@ -5083,18 +5262,258 @@ impl Sylence {
         Ok(())
     }
 
-    /// Every line of the meeting, in order: one storage read returns at most [`ROWS`].
-    fn meeting_segments(&self, id: &str) -> app::Result<Vec<(u32, SegmentRow)>> {
-        let mut out = Vec::new();
-        let mut opts = FindOpts::default().limit(ROWS);
+    /// The meeting's lines numbered in `seqs`, in order, as many as `fuel` pays for at `cost`
+    /// a line and `max_bytes` of text allow (at least one); and the number of the first left.
+    fn lines_within(
+        &self,
+        id: &str,
+        seqs: std::ops::Range<u32>,
+        (fuel, cost): (u64, (u64, u64)),
+        max_bytes: usize,
+    ) -> app::Result<(Lines, Option<u32>)> {
+        let (mut out, mut spent, mut bytes) = (Vec::new(), 0u64, 0usize);
+        let mut from = seqs.start;
         loop {
-            let page = self.segments.prefix(&[KeyPart::Str(id.to_owned())], opts)?;
-            out.extend(page.items.into_iter().map(|((_, seq), s)| (seq, s)));
-            match page.next {
-                Some(next) => opts = FindOpts::default().limit(ROWS).cursor(next),
-                None => return Ok(out),
+            let page = self.segments.prefix(
+                &[KeyPart::Str(id.to_owned())],
+                FindOpts::default()
+                    .limit(READ_ROWS)
+                    .from(vec![KeyPart::Int(i128::from(from))])
+                    .to(vec![KeyPart::Int(i128::from(seqs.end))]),
+            )?;
+            let full = page.items.len() == READ_ROWS as usize;
+            for ((_, seq), line) in page.items {
+                spent += line_fuel(&line.text, cost);
+                bytes += line.text.len();
+                if !out.is_empty() && (spent > fuel || bytes > max_bytes) {
+                    return Ok((out, Some(seq)));
+                }
+                from = seq.saturating_add(1);
+                out.push((seq, line));
+            }
+            if !full || from >= seqs.end {
+                return Ok((out, None));
             }
         }
+    }
+
+    /// Starts notes on `read` lines of a long meeting under analysis `part.analysis`: one
+    /// chunked request for the summary and one per person (`first` opens them, spending
+    /// one Cloud AI request each); `last` sends each once its notes are in. Answers the
+    /// requests it opened.
+    fn analyze_part_of(
+        &mut self,
+        row: &MeetingRow,
+        part: &AnalyzePart,
+        read: usize,
+        (people, turns): (ai::People, Vec<String>),
+        first: bool,
+        last: bool,
+    ) -> app::Result<u32> {
+        let by = me()?;
+        let summary = format!("{}/", part.analysis);
+        let request = |method: &str, job: String| AiRequest {
+            method: method.to_owned(),
+            meeting_id: part.meeting_id.clone(),
+            folder_id: String::new(),
+            model: part.model.clone(),
+            by: by.clone(),
+            job,
+            sent_at: env::time_now(),
+        };
+        let mut opened = 0u32;
+        if first {
+            let mut speakers = ai::speakers_of(turns.iter().map(String::as_str));
+            for s in &row.speakers {
+                let key = ai::speaker_key(&s.speaker, &s.name);
+                let shown = alias_of(&row.aliases, &key).unwrap_or(key);
+                if !speakers.contains(&shown) {
+                    speakers.push(shown);
+                }
+            }
+            let job = SummaryJob {
+                meeting_id: part.meeting_id.clone(),
+                model: part.model.clone(),
+                text: ai::summary_head(&speakers),
+                chunked: summary.clone(),
+            };
+            self.open_chunked(&summary, request("aiSummary", to_json(&job)?))?;
+            opened += 1;
+        }
+        let known: Vec<String> = self
+            .chunked
+            .starts_with(
+                &[KeyPart::Str(summary.clone())],
+                FindOpts::default().limit(ROWS),
+            )?
+            .items
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect();
+        match self.chunked.get(&summary)? {
+            Some(c) if c.request.by == by && c.request.meeting_id == part.meeting_id => {}
+            _ => return Err(not_found("no such analysis")),
+        }
+        // The parts the meeting is likely read in, so each chunk's notes leave room for the rest.
+        let parts = (row.segments as usize).div_ceil(read.max(1)).max(1);
+        self.add_notes(&summary, &turns, "", &ai::summary_instructions(), parts)?;
+        let mut people_known = known.len() - 1;
+        for key in &people.order {
+            let id = format!("{summary}{key}");
+            let name = person_name(row, key);
+            if !known.contains(&id) {
+                if people_known >= MAX_PEOPLE {
+                    continue;
+                }
+                let job = PersonJob {
+                    meeting_id: part.meeting_id.clone(),
+                    key: key.clone(),
+                    name: name.clone(),
+                    model: part.model.clone(),
+                    text: ai::person_head(&name),
+                    chunked: id.clone(),
+                };
+                self.open_chunked(&id, request("aiPerson", to_json(&job)?))?;
+                people_known += 1;
+                opened += 1;
+            }
+            let instructions = ai::person_instructions(&name);
+            self.add_notes(&id, &people.lines[key], &name, &instructions, parts)?;
+        }
+        if last {
+            self.send_analysis(&summary)?;
+        }
+        self.spend_cloud_ai(&by, opened)?;
+        Ok(opened)
+    }
+
+    /// A chunked request an analysis adds parts to: its last note stays empty, so the
+    /// request is not sent, until the analysis has read the whole meeting.
+    fn open_chunked(&mut self, id: &str, request: AiRequest) -> app::Result<()> {
+        let open = Chunked {
+            request,
+            notes: vec![String::new()],
+            actions: Vec::new(),
+        };
+        let _ = self.chunked.insert(&id.to_owned(), &open)?;
+        Ok(())
+    }
+
+    /// Asks for notes on `lines` in chunks, for chunked request `id` still open, its notes
+    /// sized for about `parts` times as many chunks.
+    fn add_notes(
+        &mut self,
+        id: &str,
+        lines: &[String],
+        about: &str,
+        instructions: &str,
+        parts: usize,
+    ) -> app::Result<()> {
+        let Some(mut c) = self.chunked.get(&id.to_owned())? else {
+            return Ok(());
+        };
+        if c.notes.is_empty() || lines.is_empty() {
+            return Ok(());
+        }
+        let whole: serde_json::Value = job_of(&c.request)?;
+        let head = whole["text"].as_str().unwrap_or_default();
+        let (chunks, max) = ai::chunks(lines, about, instructions, head, parts);
+        let had = c.notes.len() - 1;
+        let total = (had + chunks.len()).max(parts * chunks.len());
+        for text in chunks {
+            let chunk = c.notes.len() - 1;
+            let job = NotesJob {
+                chunked: id.to_owned(),
+                chunk: u32::try_from(chunk).unwrap_or(u32::MAX),
+                chunks: u32::try_from(total).unwrap_or(u32::MAX),
+                meeting_id: c.request.meeting_id.clone(),
+                model: c.request.model.clone(),
+                about: about.to_owned(),
+                max: u32::try_from(max).unwrap_or(u32::MAX),
+                text,
+            };
+            c.actions
+                .push(env::start_action(NOTES_ACTION, &JobArg { job: &job })?);
+            c.notes.insert(chunk, String::new());
+        }
+        let _ = self.chunked.insert(&id.to_owned(), &c)?;
+        Ok(())
+    }
+
+    /// Closes analysis `prefix`'s chunked requests: each is sent once its notes are in.
+    fn send_analysis(&mut self, prefix: &str) -> app::Result<()> {
+        let open = self.chunked.starts_with(
+            &[KeyPart::Str(prefix.to_owned())],
+            FindOpts::default().limit(ROWS),
+        )?;
+        for (id, mut c) in open.items {
+            // Ended by a failed chunk, or never given one.
+            if c.notes.pop().is_none() || c.notes.is_empty() {
+                let _ = self.chunked.remove(&id)?;
+            } else if c.notes.iter().any(String::is_empty) {
+                let _ = self.chunked.insert(&id, &c)?;
+            } else {
+                self.send_over_notes(&id, c)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Starts chunked request `id`'s request over its notes, each cut to fit.
+    fn send_over_notes(&mut self, id: &str, mut chunked: Chunked) -> app::Result<()> {
+        let mut whole: serde_json::Value = job_of(&chunked.request)?;
+        let head = whole["text"].as_str().unwrap_or_default().to_owned();
+        let instructions = match chunked.request.method.as_str() {
+            "aiPerson" => ai::person_instructions(whole["name"].as_str().unwrap_or_default()),
+            _ => ai::summary_instructions(),
+        };
+        whole["text"] = ai::notes_fitting(&instructions, &head, &chunked.notes).into();
+        // The request keeps who asked until `trackAi` records it; the notes go now.
+        chunked.notes.clear();
+        let last = env::start_action(&chunked.request.method, &JobArg { job: &whole })?;
+        chunked.actions.push(last);
+        let _ = self.chunked.insert(&id.to_owned(), &chunked)?;
+        Ok(())
+    }
+
+    /// Ends chunked request `id` after a failure; its request, unless it had ended already.
+    /// One an analysis is still adding parts to stays, empty, so they skip it.
+    fn end_chunked(&mut self, id: &str) -> app::Result<Option<AiRequest>> {
+        let Some(mut c) = self.chunked.get(&id.to_owned())? else {
+            return Ok(None);
+        };
+        if c.notes.is_empty() && c.actions.is_empty() {
+            return Ok(None);
+        }
+        if c.notes.len() > c.actions.len() {
+            c.notes.clear();
+            c.actions.clear();
+            let _ = self.chunked.insert(&id.to_owned(), &c)?;
+            return Ok(Some(c.request));
+        }
+        let _ = self.chunked.remove(&id.to_owned())?;
+        Ok(Some(c.request))
+    }
+
+    /// The meeting's lines numbered below `end`, read in [`ai::STRETCHES`] stretches of
+    /// numbers: all of them when the fuel allows, else as many from each stretch as it pays for.
+    fn spread_lines(&self, id: &str, end: u32) -> app::Result<Lines> {
+        let stretches = ai::STRETCHES as u32;
+        let mut out = Vec::new();
+        let mut left = LINES_FUEL;
+        for i in 0..stretches {
+            let from = (u64::from(end) * u64::from(i) / u64::from(stretches)) as u32;
+            let to = (u64::from(end) * u64::from(i + 1) / u64::from(stretches)) as u32;
+            let share = left / u64::from(stretches - i);
+            let (lines, _) = self.lines_within(id, from..to, (share, REVIEW_FUEL), usize::MAX)?;
+            left -= lines
+                .iter()
+                .map(|(_, l)| line_fuel(&l.text, REVIEW_FUEL))
+                .sum::<u64>()
+                .min(left);
+            out.extend(lines);
+        }
+        Ok(out)
     }
 
     fn meeting(&self, id: &str) -> app::Result<MeetingRow> {
