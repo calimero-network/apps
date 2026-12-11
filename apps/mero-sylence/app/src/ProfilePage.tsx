@@ -8,9 +8,11 @@ import { saveNameToWorkspaces, type SavedName } from "./lib/orgs";
 import { MAX_NAME_LENGTH, nameProblem } from "./lib/people";
 import { useOrg, useSpaceNames } from "./names";
 import { useSessionApi, useSignedIn } from "./sessionContext";
+import { ExportWorkspace } from "./ExportWorkspace";
 import { PlanCredits } from "./PlanCredits";
 import { StoredModels } from "./StoredModels";
 import { Avatar, Icon } from "./ui";
+import type { Workspace } from "./useWorkspace";
 
 /** Where this session's node is, in words. */
 function whereSignedIn(session: ReturnType<typeof useSessionApi>["api"]["session"]): { label: string; detail: string } {
@@ -171,9 +173,12 @@ export function ProfilePage({
   onBack,
   onSwitchWorkspace,
   onLogout,
+  workspace,
 }: {
   /** `null` when no workspace is open. */
   workspaceName: string | null;
+  /** The open workspace, for "Export workspace". */
+  workspace?: Pick<Workspace, "client" | "blobs">;
   /** Back to the open workspace, or to the workspace picker when none is open. */
   onBack?: () => void;
   onSwitchWorkspace?: () => void;
@@ -182,6 +187,7 @@ export function ProfilePage({
   const { accountId } = useSignedIn();
   const { api } = useSessionApi();
   const { members } = useOrg();
+  const { nameOf } = useSpaceNames();
   const [copied, setCopied] = useState(false);
   const where = whereSignedIn(api.session);
 
@@ -240,6 +246,10 @@ export function ProfilePage({
       </section>
 
       <PlanCredits />
+
+      {workspace && workspaceName !== null && (
+        <ExportWorkspace client={workspace.client} blobs={workspace.blobs} workspaceName={workspaceName} me={accountId} nameOf={nameOf} />
+      )}
 
       <StoredModels />
 
