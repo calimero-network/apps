@@ -107,7 +107,7 @@ describe("shareSegments", () => {
 });
 
 describe("toneMix", () => {
-  it("collapses emotions into positive, neutral and concerned shares, in speaker order", () => {
+  it("collapses emotions into positive, curious and concerned shares besides neutral, in speaker order", () => {
     const mix = toneMix(
       [
         {
@@ -137,8 +137,30 @@ describe("toneMix", () => {
       ["A", "B"],
     );
     expect(mix).toEqual([
-      { label: "A", positive: 0.5, neutral: 0.25, concerned: 0.25 },
-      { label: "B", positive: 0, neutral: 0.25, concerned: 0.75 },
+      { label: "A", positive: 0.5, curious: 0.25, concerned: 0.25, neutral: 0 },
+      { label: "B", positive: 0, curious: 0, concerned: 1, neutral: 0.25 },
+    ]);
+  });
+
+  it("reads Cloud AI tone labels", () => {
+    const mix = toneMix([
+      {
+        label: "John",
+        tone: "concerned",
+        profile: "",
+        keyPoints: [],
+        emotions: [
+          { label: "neutral", share: 500 },
+          { label: "concerned", share: 300 },
+          { label: "curious", share: 100 },
+          { label: "enthusiastic", share: 100 },
+        ],
+      },
+      { label: "Eve", tone: "neutral", profile: "", keyPoints: [], emotions: [{ label: "neutral", share: 1000 }] },
+    ]);
+    expect(mix).toEqual([
+      { label: "John", positive: 0.2, curious: 0.2, concerned: 0.6, neutral: 0.5 },
+      { label: "Eve", positive: 0, curious: 0, concerned: 0, neutral: 1 },
     ]);
   });
 });

@@ -3,7 +3,7 @@ import type { SegmentView } from "./sylenceApi";
 import type { Insights } from "./generated/client";
 import type { Workspace } from "./useWorkspace";
 import type { TalkStats } from "./lib/stats";
-import { buildPeople, llmPrompt, parseLlm, toInput, type AnalyzedLine } from "./lib/insights";
+import { buildPeople, emotionSentences, llmPrompt, parseLlm, toInput, type AnalyzedLine } from "./lib/insights";
 import { EMOTION_MODEL, WRITERS, pickWriter, type FromInsightsWorker, type ToInsightsWorker } from "./ai/insightsProtocol";
 import { isModelStored } from "./lib/storedModels";
 import { AI_MODEL, CLOUD_AI_READY, NO_ANSWER_CODE, NO_ANSWER_YET, aiFailureOf, codeOfError, explainAiFailure, explainError, isAiAction, type AnalyzeWith } from "./lib/analyzeWith";
@@ -261,16 +261,19 @@ export function useAnalyze({
           setPhase("model");
         }
         setFraction(0);
-        const texts = segs.map((s) => s.text);
+        // The model reads sentences, not whole lines; filler and very short sentences are left out.
+        const units = segs.map((s) => emotionSentences(s.text));
+        const texts = units.flat();
         const scores = await ask({ type: "classify", id, texts }, (m) => (m.type === "scores" && m.id === id ? m.scores : undefined));
         modelLoaded.current = true;
         if (!live()) return;
+        let at = 0;
         const lines: AnalyzedLine[] = segs.map((s, i) => ({
           label: label(s),
           startMs: s.startMs,
           text: s.text,
           words: s.text.split(/\s+/).filter(Boolean).length,
-          scores: scores[i] ?? {},
+          sentences: units[i]!.map(() => ({ scores: scores[at++] ?? {} })),
         }));
         const people = buildPeople(lines, st);
         let model: string = EMOTION_MODEL.name;

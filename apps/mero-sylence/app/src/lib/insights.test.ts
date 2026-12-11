@@ -3,7 +3,15 @@ import {
   aggregateEmotions,
   assignedTo,
   buildInsights,
+  DEFAULT_THRESHOLD,
+  EMOTION_THRESHOLDS,
+  emotionProfile,
+  emotionSentences,
+  expressivenessLevel,
   keyPoints,
+  MIN_LINES_TO_COMPARE,
+  standsOut,
+  thresholdOf,
   llmPrompt,
   PERSON_INSIGHTS_SKILL,
   personLines,
@@ -11,6 +19,7 @@ import {
   profileFor,
   sentencesOf,
   TONE_GROUPS,
+  toneOf,
   type AnalyzedLine,
 } from "./insights";
 import { talkStats } from "./stats";
@@ -25,36 +34,181 @@ describe("TONE_GROUPS", () => {
   });
 });
 
+describe("toneOf", () => {
+  it("maps tone names and GoEmotions labels, anything else to neutral", () => {
+    expect(toneOf("concerned")).toBe("concerned");
+    expect(toneOf("enthusiastic")).toBe("enthusiastic");
+    expect(toneOf("fear")).toBe("concerned");
+    expect(toneOf("curiosity")).toBe("curious");
+    expect(toneOf("toString")).toBe("neutral");
+    expect(toneOf("")).toBe("neutral");
+  });
+});
+
+describe("EMOTION_THRESHOLDS", () => {
+  it("has a threshold for each of the 28 GoEmotions labels and a default for the rest", () => {
+    expect(Object.keys(EMOTION_THRESHOLDS).sort()).toEqual(Object.keys(TONE_GROUPS).sort());
+    expect(thresholdOf("curiosity")).toBe(0.25);
+    expect(thresholdOf("confusion")).toBe(0.55);
+    expect(thresholdOf("unknown")).toBe(DEFAULT_THRESHOLD);
+    expect(thresholdOf("toString")).toBe(DEFAULT_THRESHOLD);
+  });
+});
+
 describe("aggregateEmotions", () => {
+  const s = (scores: Record<string, number>) => ({ scores });
+
   it("is neutral with no scores", () => {
     expect(aggregateEmotions([])).toEqual({ tone: "neutral", emotions: [] });
+    expect(aggregateEmotions([s({})])).toEqual({ tone: "neutral", emotions: [] });
   });
 
-  it("reads a mostly neutral person who is excited at times as enthusiastic", () => {
-    const lines: { words: number; scores: Record<string, number> }[] = [
-      { words: 10, scores: { neutral: 0.9, excitement: 0.05 } },
-      { words: 10, scores: { neutral: 0.9, approval: 0.05 } },
-      { words: 10, scores: { excitement: 0.8, joy: 0.3, neutral: 0.1 } },
-    ];
-    const r = aggregateEmotions(lines);
-    expect(r.tone).toBe("enthusiastic");
-    expect(r.emotions.reduce((n, e) => n + e.share, 0)).toBeLessThanOrEqual(1000);
-    expect(r.emotions.length).toBeLessThanOrEqual(6);
-  });
-
-  it("stays neutral when the emotional mass is small", () => {
-    const r = aggregateEmotions([{ words: 20, scores: { neutral: 0.97, annoyance: 0.02 } }]);
-    expect(r.tone).toBe("neutral");
-    expect(r.emotions[0]!.label).toBe("neutral");
-  });
-
-  it("weights by words", () => {
+  it("stores the mean neutral probability and shares the rest by sentences over each label's threshold", () => {
     const r = aggregateEmotions([
-      { words: 40, scores: { anger: 0.9 } },
-      { words: 2, scores: { joy: 0.9 } },
+      s({ neutral: 0.8, curiosity: 0.3, approval: 0.1 }),
+      s({ neutral: 0.7, curiosity: 0.26, approval: 0.31 }),
+      s({ neutral: 0.9, curiosity: 0.2, confusion: 0.5 }),
+      s({ neutral: 0.6, curiosity: 0.4 }),
     ]);
-    expect(r.tone).toBe("frustrated");
-    expect(r.emotions[0]).toMatchObject({ label: "anger" });
+    // Mean neutral 0.75; curiosity passes 0.25 three times, approval 0.3 once, confusion never reaches 0.55.
+    expect(r.emotions).toEqual([
+      { label: "neutral", share: 750 },
+      { label: "curiosity", share: 187 },
+      { label: "approval", share: 62 },
+    ]);
+    expect(r.tone).toBe("curious");
+  });
+
+  it("counts sentences rather than summing probabilities", () => {
+    // Joy is strong once; approval passes its threshold three times.
+    const r = aggregateEmotions([s({ joy: 0.95 }), s({ approval: 0.35 }), s({ approval: 0.32 }), s({ approval: 0.31 })]);
+    expect(r.emotions[0]!.label).toBe("approval");
+    expect(r.tone).toBe("positive");
+  });
+
+  it("falls back to the probabilities when no sentence reaches a threshold, and keeps a neutral tone", () => {
+    const r = aggregateEmotions([s({ neutral: 0.97, annoyance: 0.02, curiosity: 0.01 })]);
+    expect(r.tone).toBe("neutral");
+    expect(r.emotions).toEqual([
+      { label: "neutral", share: 970 },
+      { label: "annoyance", share: 20 },
+      { label: "curiosity", share: 10 },
+    ]);
+  });
+
+  it("reads as neutral when few sentences carry an emotion", () => {
+    const calm = Array.from({ length: 9 }, () => s({ neutral: 0.95, curiosity: 0.1 }));
+    expect(aggregateEmotions([...calm, s({ neutral: 0.3, curiosity: 0.6 })]).tone).toBe("neutral");
+    expect(aggregateEmotions([...calm.slice(0, 4), s({ neutral: 0.3, curiosity: 0.6 })]).tone).toBe("curious");
+  });
+
+  it("keeps at most six emotions, neutral included, within 1000", () => {
+    const labels = ["joy", "anger", "fear", "love", "pride", "relief", "grief"];
+    const r = aggregateEmotions(labels.map((l) => s({ neutral: 0.5, [l]: 0.9 })));
+    expect(r.emotions).toHaveLength(6);
+    expect(r.emotions.reduce((n, e) => n + e.share, 0)).toBeLessThanOrEqual(1000);
+    expect(r.emotions.map((e) => e.label)).toContain("neutral");
+  });
+});
+
+describe("emotionSentences", () => {
+  it("splits a line into sentences and skips filler and sentences under four words", () => {
+    expect(emotionSentences("Yeah, okay, right. We ship on Friday. Is the copy ready yet? Sure thing. Yeah yeah okay okay right.")).toEqual([
+      "We ship on Friday.",
+      "Is the copy ready yet?",
+    ]);
+    expect(emotionSentences("Okay.")).toEqual([]);
+  });
+});
+
+describe("emotionProfile", () => {
+  it("reads on-device labels as expressiveness and a non-neutral mix", () => {
+    const p = emotionProfile([
+      { label: "neutral", share: 750 },
+      { label: "curiosity", share: 150 },
+      { label: "approval", share: 100 },
+    ]);
+    expect(p.expressiveness).toBeCloseTo(0.25);
+    expect(p.mix).toEqual([
+      { label: "curiosity", share: 0.6 },
+      { label: "approval", share: 0.4 },
+    ]);
+    expect(p.tones.curious).toBeCloseTo(0.15);
+    expect(p.tones.positive).toBeCloseTo(0.1);
+  });
+
+  it("reads Cloud AI's tone groups the same way, whatever they sum to", () => {
+    const p = emotionProfile([
+      { label: "curious", share: 300 },
+      { label: "neutral", share: 400 },
+      { label: "concerned", share: 100 },
+    ]);
+    expect(p.expressiveness).toBeCloseTo(0.5);
+    expect(p.mix.map((m) => [m.label, m.share])).toEqual([
+      ["curious", 0.75],
+      ["concerned", 0.25],
+    ]);
+    expect(p.tones.curious).toBeCloseTo(0.375);
+  });
+
+  it("has no expressiveness without emotions, and none above zero when all is neutral", () => {
+    expect(emotionProfile([])).toEqual({ expressiveness: null, mix: [], tones: {} });
+    expect(emotionProfile([{ label: "neutral", share: 900 }]).expressiveness).toBe(0);
+  });
+
+  it("names the level", () => {
+    expect(expressivenessLevel(0.1)).toBe("low");
+    expect(expressivenessLevel(0.25)).toBe("medium");
+    expect(expressivenessLevel(0.55)).toBe("high");
+  });
+});
+
+describe("standsOut", () => {
+  const person = (label: string, emotions: { label: string; share: number }[], lines = 10) => ({ label, emotions, lines });
+
+  it("picks the tone where each person is furthest above the others", () => {
+    const r = standsOut([
+      person("John", [
+        { label: "neutral", share: 700 },
+        { label: "curiosity", share: 250 },
+        { label: "approval", share: 50 },
+      ]),
+      person("Eve", [
+        { label: "neutral", share: 700 },
+        { label: "approval", share: 200 },
+        { label: "curiosity", share: 100 },
+      ]),
+      person("Sam", [
+        { label: "neutral", share: 800 },
+        { label: "approval", share: 100 },
+        { label: "curiosity", share: 100 },
+      ]),
+    ]);
+    expect(r.get("John")).toBe("curious");
+    expect(r.get("Eve")).toBe("positive");
+    // Sam is not clearly above the others in anything.
+    expect(r.has("Sam")).toBe(false);
+  });
+
+  it("compares Cloud AI's tone groups with on-device labels", () => {
+    const r = standsOut([
+      person("John", [
+        { label: "concerned", share: 400 },
+        { label: "neutral", share: 600 },
+      ]),
+      person("Eve", [
+        { label: "neutral", share: 900 },
+        { label: "nervousness", share: 100 },
+      ]),
+    ]);
+    expect(r.get("John")).toBe("concerned");
+  });
+
+  it("needs two people with enough lines", () => {
+    const john = person("John", [{ label: "curiosity", share: 500 }]);
+    expect(standsOut([john]).size).toBe(0);
+    expect(standsOut([john, person("Eve", [{ label: "neutral", share: 900 }], MIN_LINES_TO_COMPARE - 1)]).size).toBe(0);
+    expect(standsOut([john, person("Eve", [], 20)]).size).toBe(0);
   });
 });
 
@@ -111,7 +265,7 @@ describe("buildInsights", () => {
       startMs: i * 5_000,
       text,
       words: text.split(/\s+/).length,
-      scores,
+      sentences: [{ scores }],
     });
     const lines = [
       line("Speaker 1", 0, "We will ship the new dashboard on Friday after the review.", { excitement: 0.7, neutral: 0.2 }),

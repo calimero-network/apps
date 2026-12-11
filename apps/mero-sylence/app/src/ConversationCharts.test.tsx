@@ -94,7 +94,8 @@ describe("ConversationCharts", () => {
     expect(screen.getAllByTestId("tone-row")).toHaveLength(2);
     const table = screen.getByRole("table", { name: "Tone by person" });
     const eve = within(table).getByRole("rowheader", { name: "Eve" }).closest("tr")!;
-    expect([...eve.querySelectorAll("td")].map((td) => td.textContent)).toEqual(["60%", "40%", "0%"]);
+    expect([...eve.querySelectorAll("td")].map((td) => td.textContent)).toEqual(["100%", "0%", "0%", "40%"]);
+    expect(within(screen.getByTestId("chart-tone")).getAllByText("40% neutral")).toHaveLength(1);
   });
 
   it("renders nothing without lines", () => {
