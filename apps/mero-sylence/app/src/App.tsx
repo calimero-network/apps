@@ -10,6 +10,7 @@ import { InstallPage } from "./InstallPage";
 import { Landing, LandingPage } from "./Landing";
 import { screenKey, useScrollReset } from "./lib/scrollReset";
 import { MeetingPage } from "./MeetingPage";
+import type { SearchFrom } from "./generated/client";
 import { MeetingsList } from "./MeetingsList";
 import { SharedExcerptPage } from "./SharedExcerpt";
 import { UploadRecording } from "./UploadRecording";
@@ -17,6 +18,7 @@ import { forgetWorkspaceRecordings, pruneRecordings } from "./useRecording";
 import { OpenActions } from "./OpenActions";
 import { FoldersPage } from "./Folders";
 import { FolderPage } from "./FolderPage";
+import { LensRunPill, LensRunsProvider } from "./LensRuns";
 import { PeoplePage } from "./PeoplePage";
 import { ProfilePage } from "./ProfilePage";
 import { InvitationHost, SignInModal, SignInPanel } from "./SignIn";
@@ -400,6 +402,7 @@ function SignedInApp({ theme, setTheme, onLogout }: { theme: Theme; setTheme: (t
       <WorkspaceView
         appId={active.appId}
         org={active.org}
+        knownName={active.name}
         theme={theme}
         setTheme={setTheme}
         onSwitchWorkspace={() => {
@@ -462,6 +465,7 @@ function Shell({
 function WorkspaceView({
   appId,
   org,
+  knownName,
   theme,
   setTheme,
   onSwitchWorkspace,
@@ -472,6 +476,8 @@ function WorkspaceView({
 }: {
   appId: string;
   org: string | null;
+  /** The name it was opened under, until the workspace list answers. */
+  knownName?: string;
   theme: Theme;
   setTheme: (t: Theme) => void;
   onSwitchWorkspace: () => void;
@@ -493,7 +499,7 @@ function WorkspaceView({
   const [route, go] = useRoute();
   const meetings = useRead(workspace.client, workspace.version, (c) => c.listMeetings(), []);
   const [owner, setOwner] = useState<string | null>(null);
-  const [name, setName] = useState<string>("");
+  const [name, setName] = useState<string>(knownName ?? "");
   const [uploading, setUploading] = useState(false);
   /** What the last upload could not keep (its audio), shown over the meeting it opened. */
   const [uploadNote, setUploadNote] = useState<{ meetingId: string; note: string } | null>(null);
@@ -524,10 +530,10 @@ function WorkspaceView({
   }, [appId, keptAudio]);
   const searchClient = workspace.client;
   const searchTranscripts = useCallback(
-    async (query: string) => {
-      if (!searchClient) return { hits: [], more: false };
+    async (query: string, from?: SearchFrom | null) => {
+      if (!searchClient) return { hits: [], more: false, next: null, scanned: 0 };
       try {
-        return await searchClient.search({ query, limit: 30 });
+        return await searchClient.search({ query, limit: 30, from });
       } finally {
         after();
       }
@@ -535,7 +541,8 @@ function WorkspaceView({
     [searchClient, after],
   );
 
-  return (
+  // Interview reviews belong to the workspace, not a page: leaving a collection keeps them going.
+  const view = (
     <Shell
       right={
         <Menu
@@ -567,6 +574,7 @@ function WorkspaceView({
         <span className="ws-bar-name" data-testid="workspace-switcher" title={name}>
           {name || "Workspace"}
         </span>
+        <LensRunPill />
         <button type="button" className="ws-bar-switch" onClick={onSwitchWorkspace}>
           <Icon name="list" size={14} /> Switch workspace
         </button>
@@ -609,11 +617,12 @@ function WorkspaceView({
         </nav>
       )}
       {route.page === "people" && <PeoplePage appId={appId} workspaceName={name} onLeft={onSwitchWorkspace} />}
-      {route.page === "profile" && <ProfilePage workspaceName={name} onBack={() => go({ page: "meetings" })} onSwitchWorkspace={onSwitchWorkspace} onLogout={onLogout} />}
+      {route.page === "profile" && <ProfilePage workspaceName={name} workspace={workspace} onBack={() => go({ page: "meetings" })} onSwitchWorkspace={onSwitchWorkspace} onLogout={onLogout} usageClient={workspace.client} />}
       {route.page === "meetings" && (
         <MeetingsList
           meetings={meetings.data}
           error={meetings.error}
+          onRetry={meetings.retry}
           onOpen={(id, seq) => go(seq === undefined ? { page: "meeting", id } : { page: "meeting", id, seq })}
           searchTranscripts={searchTranscripts}
           onUpload={() => setUploading(true)}
@@ -665,6 +674,7 @@ function WorkspaceView({
       )}
     </Shell>
   );
+  return <LensRunsProvider workspace={workspace}>{view}</LensRunsProvider>;
 }
 
 const THEMES = ["system", "light", "dark"] as const;

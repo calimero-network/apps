@@ -5,8 +5,10 @@
  * `SessionStore.sync` does on the page.
  */
 import { createClient, policyFor as connectPolicy, type Target } from "@calimero-apps/connect";
-import { AppError, CalimeroClient, LoginRequired, type NodePolicy } from "@calimero-network/mero-js";
+import { AppError, CalimeroClient, CalimeroError, LoginRequired, NotFound, type NodePolicy } from "@calimero-network/mero-js";
+import { UNKNOWN_FAILURE, explainCode, failureOfError } from "./cloudAi";
 import type { AuthState } from "./messages";
+import { isTransient } from "./retry";
 import { MeroSylenceClient } from "../generated/client";
 
 /** The lowest mero-tee release a Cloud node may run (VITE_CALIMERO_MIN_RELEASE at build). */
@@ -64,10 +66,19 @@ export function isSignedOut(e: unknown): boolean {
   return e instanceof LoginRequired;
 }
 
-/** A short sentence for an error, for the popup. */
+/** The way to the node failed (a 503, a gateway's 502/504, no node answered), in plain words. */
+export const UNREACHABLE = "Can't reach Sylence right now. Check your connection, then try again.";
+/** The node's 404 for the workspace, in plain words. */
+export const NOT_AVAILABLE = "This workspace isn't available. It may have been deleted, or you may no longer have access.";
+
+/** A short sentence for an error, for the popup: the node's own text is for the logs ({@link detail}). */
 export function describe(e: unknown): string {
+  if (isTransient(e)) return UNREACHABLE;
   if (e instanceof LoginRequired) return "Your session ended. Sign in again.";
+  if (e instanceof NotFound) return NOT_AVAILABLE;
   if (e instanceof AppError) {
+    const failure = failureOfError(e);
+    if (failure !== UNKNOWN_FAILURE) return explainCode(failure.code);
     const message = (e.fields as { message?: unknown }).message;
     return typeof message === "string" ? message : e.appCode;
   }
@@ -75,5 +86,13 @@ export function describe(e: unknown): string {
     if (/412|CONFIRM_REQUIRED/.test(e.message)) return "This needs your passkey: do it on the Sylence page.";
     return e.message;
   }
+  return String(e);
+}
+
+/** An error as the node or the browser worded it, for the logs. */
+export function detail(e: unknown): string {
+  if (e instanceof AppError) return `${e.appCode}: ${e.message}`;
+  if (e instanceof CalimeroError) return e.message.includes(e.code) ? e.message : `${e.status} ${e.code}: ${e.message}`;
+  if (e instanceof Error) return e.message;
   return String(e);
 }

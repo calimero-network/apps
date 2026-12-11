@@ -149,30 +149,29 @@ describe("regenerating action items", () => {
   });
 
   describe("with Cloud AI", () => {
-    it("removes the old items, asks the contract and ends on the new answer", async () => {
+    it("asks the contract to replace the old items and ends on the new answer, removing nothing itself", async () => {
       const { act, calls } = contract({ analyzeWithAi: () => 3 });
       const ev = events();
       const done = regenerateWithCloudAi({ act, subscribe: ev.subscribe, meetingId: "m1", model: "qwen", remove: [action({ id: "old" })], waitMs: 5_000 });
       await vi.waitFor(() => expect(calls.some((c) => c.method === "analyzeWithAi")).toBe(true));
-      // The removal's own event is not the answer.
+      // The replaced item's own event is not the answer.
       ev.emit({ kind: "ActionChanged", data: { id: "old", meetingId: "m1" } });
       ev.emit({ kind: "ActionChanged", data: { id: "new1", meetingId: "m1" } });
       await done;
-      expect(calls.map((c) => c.method)).toEqual(["removeAction", "analyzeWithAi"]);
-      expect(calls[1]!.args).toEqual({ meetingId: "m1", model: "qwen" });
+      expect(calls).toEqual([{ method: "analyzeWithAi", args: { meetingId: "m1", model: "qwen", replace: ["old"] } }]);
       expect(ev.listeners.size).toBe(0);
     });
 
-    it("puts the old items back and says why when the request fails", async () => {
+    it("leaves the old items as they were, ids and all, and says why when the request fails", async () => {
       const { act, calls } = contract({ analyzeWithAi: () => 2 });
       const ev = events();
       const old = action({ id: "old", text: "Send the deck", assignee: "Eve", sourceSeq: 4 });
       const done = regenerateWithCloudAi({ act, subscribe: ev.subscribe, meetingId: "m1", model: "qwen", remove: [old], waitMs: 5_000 });
       await vi.waitFor(() => expect(calls.some((c) => c.method === "analyzeWithAi")).toBe(true));
       ev.emit({ kind: "ActionFailed", data: { actionId: "x", method: "aiPerson", reason: "ignored" } });
-      ev.emit({ kind: "ActionFailed", data: { actionId: "y", method: "aiSummary", reason: "NotApproved: the Cloud AI endpoint" } });
+      ev.emit({ kind: "ActionFailed", data: { actionId: "y", method: "aiSummary", reason: JSON.stringify({ code: "CloudAi", fields: { code: "not_approved", fatal: true, message: "node words" } }) } });
       await expect(done).rejects.toThrow(/isn't turned on for this workspace/);
-      expect(calls.at(-1)).toEqual({ method: "addAction", args: { meetingId: "m1", text: "Send the deck", assignee: "Eve", sourceSeq: 4 } });
+      expect(calls.map((c) => c.method)).toEqual(["analyzeWithAi"]);
     });
 
     it("says why when the request fails after Cloud AI took it", async () => {
@@ -180,18 +179,18 @@ describe("regenerating action items", () => {
       const ev = events();
       const done = regenerateWithCloudAi({ act, subscribe: ev.subscribe, meetingId: "m1", model: "qwen", remove: [action({ id: "old" })], waitMs: 5_000 });
       await vi.waitFor(() => expect(calls.some((c) => c.method === "analyzeWithAi")).toBe(true));
-      ev.emit({ kind: "AiFailed", data: { method: "aiSummary", reason: "OverMonthlyLimit: used", meetingId: "m1", folderId: "" } });
+      ev.emit({ kind: "AiFailed", data: { method: "aiSummary", reason: "used", code: "over_monthly_limit", fatal: true, meetingId: "m1", folderId: "" } });
       await expect(done).rejects.toThrow(/allowance for the month/);
-      expect(calls.at(-1)!.method).toBe("addAction");
+      expect(calls.map((c) => c.method)).toEqual(["analyzeWithAi"]);
     });
 
-    it("puts the old items back when nothing answers in time", async () => {
+    it("touches no item when nothing answers in time, so a late answer cannot duplicate them", async () => {
       const { act, calls } = contract({ analyzeWithAi: () => 2 });
       const ev = events();
       await expect(
         regenerateWithCloudAi({ act, subscribe: ev.subscribe, meetingId: "m1", model: "qwen", remove: [action({ id: "old" })], waitMs: 5 }),
       ).rejects.toThrow(/^No answer from Cloud AI/);
-      expect(calls.map((c) => c.method)).toEqual(["removeAction", "analyzeWithAi", "addAction"]);
+      expect(calls.map((c) => c.method)).toEqual(["analyzeWithAi"]);
     });
   });
 });

@@ -5,6 +5,7 @@ import { countRender } from "../utils/renderCount";
 import { useShallow } from "zustand/react/shallow";
 import { useCanvasStore, type Background } from "../store/canvasStore";
 import { fileToDataUrl } from "../utils/export";
+import SnapshotShare from "./SnapshotShare";
 import { getImageDimensions } from "../utils/image";
 import { getKeepOriginal, setKeepOriginal } from "../utils/boardImage";
 import { useOptionalShell } from "./shell/shellContext";
@@ -173,6 +174,8 @@ interface Props {
   contextId: string;
   onExportPng: () => void;
   onExportSvg: () => void;
+  /** The board as PNG bytes, for a shared snapshot; editors only. */
+  renderSnapshot?: () => Uint8Array;
   onPreview: () => void;
   /** Starts presentation mode over the board's screens. */
   onPresent?: () => void;
@@ -199,7 +202,7 @@ interface Props {
 
 export default function Toolbar({
   contextId,
-  onExportPng, onExportSvg,
+  onExportPng, onExportSvg, renderSnapshot,
   onPreview,
   onPresent,
   onImageUpload,
@@ -449,6 +452,15 @@ export default function Toolbar({
             <p className={styles.optionsGroupLabel}>Export</p>
             <button className={styles.optionsItem} onClick={() => { onExportPng(); setOptionsOpen(false); }} data-testid="export-png">Export PNG</button>
             <button className={styles.optionsItem} onClick={() => { onExportSvg(); setOptionsOpen(false); }} data-testid="export-svg">Export SVG</button>
+            {!readOnly && renderSnapshot && (
+              <>
+                <div className={styles.optionsDivider} />
+                <p className={styles.optionsGroupLabel}>Share snapshot</p>
+                <div className={styles.optionsShare} data-testid="snapshot-share">
+                  <SnapshotShare contextId={contextId} renderPng={renderSnapshot} />
+                </div>
+              </>
+            )}
             {onSaveProject && (
               <>
                 <div className={styles.optionsDivider} />

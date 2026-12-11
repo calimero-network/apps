@@ -4,8 +4,8 @@
  * MP4, ~32 kbit/s: an hour is ~14 MB; Opus in WebM where the browser has no AAC). Messages between extension pages carry
  * JSON, not a file, so it waits here, in the extension's own IndexedDB, until
  * the service worker uploads it as a blob of the workspace and attaches it to
- * the meeting, as an uploaded recording is. One at a time: a new call replaces
- * one never sent.
+ * the meeting, as an uploaded recording is. Kept by meeting until attached, so
+ * a failed upload is tried again and a new call never replaces an older one.
  */
 
 export interface CallAudio {
@@ -41,7 +41,6 @@ export function recorderFormat(supported: (type: string) => boolean): { mimeType
 
 const DB = "sylence-call-audio";
 const STORE = "audio";
-const KEY = "last";
 
 function open(idb: IDBFactory = indexedDB): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -70,16 +69,20 @@ function run<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<
   );
 }
 
-/** Keeps the call's recording for the service worker to send. */
-export async function keepCallAudio(audio: CallAudio, idb?: IDBFactory): Promise<void> {
-  await run("readwrite", (s) => s.put(audio, KEY), idb);
+/** Keeps the meeting's recording for the service worker to send. */
+export async function keepCallAudio(audio: CallAudio, meetingId: string, idb?: IDBFactory): Promise<void> {
+  await run("readwrite", (s) => s.put(audio, meetingId), idb);
 }
 
-/** Takes the kept recording (and forgets it), or `null` when there is none. */
-export async function takeCallAudio(idb?: IDBFactory): Promise<CallAudio | null> {
-  const audio = (await run<CallAudio | undefined>("readonly", (s) => s.get(KEY) as IDBRequest<CallAudio | undefined>, idb)) ?? null;
-  await run("readwrite", (s) => s.delete(KEY), idb);
+/** The meeting's kept recording, or `null` when there is none. It stays kept until {@link dropCallAudio}. */
+export async function readCallAudio(meetingId: string, idb?: IDBFactory): Promise<CallAudio | null> {
+  const audio = (await run<CallAudio | undefined>("readonly", (s) => s.get(meetingId) as IDBRequest<CallAudio | undefined>, idb)) ?? null;
   return audio && audio.blob ? audio : null;
+}
+
+/** Forgets the meeting's recording: it is attached, or can never be. */
+export async function dropCallAudio(meetingId: string, idb?: IDBFactory): Promise<void> {
+  await run("readwrite", (s) => s.delete(meetingId), idb);
 }
 
 /** The recorder's type, as the contract keeps it: "audio/webm;codecs=opus" → "audio/webm". */

@@ -54,6 +54,14 @@ export interface Brief {
   criteria: Criterion[];
 }
 
+/** The app type `CloudAiUsage`. */
+export interface CloudAiUsage {
+  requests: number;
+  max: number;
+  windowStart: string;
+  windowEnd: string;
+}
+
 /** The app type `Criterion`. */
 export interface Criterion {
   name: string;
@@ -164,6 +172,8 @@ export interface PieceView {
   startMs: number;
   status: string;
   reason: string;
+  code: string;
+  fatal: boolean;
   lines: number;
   actionId: string;
 }
@@ -239,6 +249,13 @@ export interface Score {
   note: string;
 }
 
+/** The app type `SearchFrom`. */
+export interface SearchFrom {
+  startedAt: string;
+  meetingId: string;
+  seq: number | null;
+}
+
 /** The app type `SearchHit`. */
 export interface SearchHit {
   meetingId: string;
@@ -256,6 +273,8 @@ export interface SearchHit {
 export interface SearchResult {
   hits: SearchHit[];
   more: boolean;
+  next: SearchFrom | null;
+  scanned: number;
 }
 
 /** The app type `SegmentInput`. */
@@ -332,6 +351,12 @@ export interface SpeakerName {
   name: string;
 }
 
+/** The app type `StorageUsage`. */
+export interface StorageUsage {
+  recordings: number;
+  bytes: string;
+}
+
 /** The app type `TranscriptPage`. */
 export interface TranscriptPage {
   segments: SegmentView[];
@@ -361,6 +386,7 @@ export interface AiAnsweredArgs {
 export interface AnalyzeWithAiArgs {
   meetingId: string;
   model: string;
+  replace?: string[] | null;
 }
 
 /** The arguments of `appendSegments`. */
@@ -481,6 +507,14 @@ export interface MeetingFoldersArgs {
   meetingId: string;
 }
 
+/** The arguments of `moveAudio`. */
+export interface MoveAudioArgs {
+  meetingId: string;
+  parts: number;
+  mime: string;
+  durationMs: number;
+}
+
 /** The arguments of `nameSegments`. */
 export interface NameSegmentsArgs {
   meetingId: string;
@@ -557,6 +591,7 @@ export interface SaveReviewArgs {
 export interface SearchArgs {
   query: string;
   limit: number;
+  from?: SearchFrom | null;
 }
 
 /** The arguments of `setActionDone`. */
@@ -672,8 +707,21 @@ export interface TranscriptArgs {
   limit: number;
 }
 
+/** The fields of the app error `CloudAi`. */
+export interface CloudAiError {
+  code: string;
+  fatal: boolean;
+  message: string;
+}
+
 /** The fields of the app error `Forbidden`. */
 export interface ForbiddenError {
+  message: string;
+}
+
+/** The fields of the app error `InAnotherMeeting`. */
+export interface InAnotherMeetingError {
+  meetingId: string;
   message: string;
 }
 
@@ -687,13 +735,20 @@ export interface NotFoundError {
   message: string;
 }
 
+/** The fields of the app error `PieceTaken`. */
+export interface PieceTakenError {
+  actionId: string;
+  message: string;
+  status: string;
+}
+
 /** The fields of the app error `Refused`. */
 export interface RefusedError {
   message: string;
 }
 
 /** The app's error codes: `details.code` of a `422 APP_ERROR`. */
-export type AppErrorCode = 'Forbidden' | 'Invalid' | 'NotFound' | 'Refused';
+export type AppErrorCode = 'CloudAi' | 'Forbidden' | 'InAnotherMeeting' | 'Invalid' | 'NotFound' | 'PieceTaken' | 'Refused';
 
 /** The fields of the event `ActionChanged`. */
 export interface ActionChangedEvent {
@@ -710,6 +765,8 @@ export interface ActionFailedEvent {
 
 /** The fields of the event `AiFailed`. */
 export interface AiFailedEvent {
+  code: string;
+  fatal: boolean;
   folderId: string;
   meetingId: string;
   method: string;
@@ -903,6 +960,8 @@ export interface MeroSylenceApi {
   audioPart(args: AudioPartArgs, data: Uint8Array | Blob, options?: BodyCallOptions): Promise<number>;
   /** call `clearShareLink`. */
   clearShareLink(options?: CallOptions): Promise<string | null>;
+  /** view `cloudAiUsage`. */
+  cloudAiUsage(options?: ViewOptions): Promise<CloudAiUsage>;
   /** call `createFolder`. */
   createFolder(args: CreateFolderArgs, options?: CallOptions): Promise<FolderView>;
   /** call `deleteFolder`. */
@@ -941,6 +1000,8 @@ export interface MeroSylenceApi {
   markNotified(args: MarkNotifiedArgs, options?: CallOptions): Promise<MeetingView>;
   /** view `meetingFolders`. */
   meetingFolders(args: MeetingFoldersArgs, options?: ViewOptions): Promise<string[]>;
+  /** call `moveAudio`. */
+  moveAudio(args: MoveAudioArgs, options?: CallOptions): Promise<MeetingView>;
   /** view `myAccount`. */
   myAccount(options?: ViewOptions): Promise<string>;
   /** call `nameSegments`. */
@@ -999,6 +1060,8 @@ export interface MeroSylenceApi {
   startMeeting(args: StartMeetingArgs, options?: CallOptions): Promise<string>;
   /** call `stopSharing`. */
   stopSharing(args: StopSharingArgs, options?: CallOptions): Promise<null>;
+  /** view `storageUsage`. */
+  storageUsage(options?: ViewOptions): Promise<StorageUsage>;
   /** call `transcribePiece`. */
   transcribePiece(args: TranscribePieceArgs, options?: CallOptions): Promise<string>;
   /** view `transcribing`. */
@@ -1028,6 +1091,8 @@ export interface MeroSylenceRawApi {
   attachAudio(args: AttachAudioArgs, options?: CallOptions): Promise<CallAnswer<MeetingView>>;
   /** call `clearShareLink`. */
   clearShareLink(options?: CallOptions): Promise<CallAnswer<string | null>>;
+  /** view `cloudAiUsage`. */
+  cloudAiUsage(options?: ViewOptions): Promise<ViewAnswer<CloudAiUsage>>;
   /** call `createFolder`. */
   createFolder(args: CreateFolderArgs, options?: CallOptions): Promise<CallAnswer<FolderView>>;
   /** call `deleteFolder`. */
@@ -1066,6 +1131,8 @@ export interface MeroSylenceRawApi {
   markNotified(args: MarkNotifiedArgs, options?: CallOptions): Promise<CallAnswer<MeetingView>>;
   /** view `meetingFolders`. */
   meetingFolders(args: MeetingFoldersArgs, options?: ViewOptions): Promise<ViewAnswer<string[]>>;
+  /** call `moveAudio`. */
+  moveAudio(args: MoveAudioArgs, options?: CallOptions): Promise<CallAnswer<MeetingView>>;
   /** view `myAccount`. */
   myAccount(options?: ViewOptions): Promise<ViewAnswer<string>>;
   /** call `nameSegments`. */
@@ -1124,6 +1191,8 @@ export interface MeroSylenceRawApi {
   startMeeting(args: StartMeetingArgs, options?: CallOptions): Promise<CallAnswer<string>>;
   /** call `stopSharing`. */
   stopSharing(args: StopSharingArgs, options?: CallOptions): Promise<CallAnswer<null>>;
+  /** view `storageUsage`. */
+  storageUsage(options?: ViewOptions): Promise<ViewAnswer<StorageUsage>>;
   /** call `transcribePiece`. */
   transcribePiece(args: TranscribePieceArgs, options?: CallOptions): Promise<CallAnswer<string>>;
   /** view `transcribing`. */
@@ -1158,6 +1227,7 @@ export class MeroSylenceClient<T extends AppCallTransport = AppTransport> implem
       appendSegments: (args, options = {}) => this.#call<AppendResult>('appendSegments', args, options),
       attachAudio: (args, options = {}) => this.#call<MeetingView>('attachAudio', args, options),
       clearShareLink: (options = {}) => this.#call<string | null>('clearShareLink', {}, options),
+      cloudAiUsage: (options = {}) => this.#view<CloudAiUsage>('cloudAiUsage', {}, options),
       createFolder: (args, options = {}) => this.#call<FolderView>('createFolder', args, options),
       deleteFolder: (args, options = {}) => this.#call<null>('deleteFolder', args, options),
       deleteMeeting: (args, options = {}) => this.#call<DeleteResult>('deleteMeeting', args, options),
@@ -1177,6 +1247,7 @@ export class MeroSylenceClient<T extends AppCallTransport = AppTransport> implem
       listShares: (args, options = {}) => this.#view<ShareView[]>('listShares', args, options),
       markNotified: (args, options = {}) => this.#call<MeetingView>('markNotified', args, options),
       meetingFolders: (args, options = {}) => this.#view<string[]>('meetingFolders', args, options),
+      moveAudio: (args, options = {}) => this.#call<MeetingView>('moveAudio', args, options),
       myAccount: (options = {}) => this.#view<string>('myAccount', {}, options),
       nameSegments: (args, options = {}) => this.#call<number>('nameSegments', args, options),
       onActionFailed: (args, options = {}) => this.#call<null>('onActionFailed', args, options),
@@ -1206,6 +1277,7 @@ export class MeroSylenceClient<T extends AppCallTransport = AppTransport> implem
       sharedLines: (args, options = {}) => this.#view<SharedLine[]>('sharedLines', args, options),
       startMeeting: (args, options = {}) => this.#call<string>('startMeeting', args, options),
       stopSharing: (args, options = {}) => this.#call<null>('stopSharing', args, options),
+      storageUsage: (options = {}) => this.#view<StorageUsage>('storageUsage', {}, options),
       transcribePiece: (args, options = {}) => this.#call<string>('transcribePiece', args, options),
       transcribing: (args, options = {}) => this.#view<PieceView[]>('transcribing', args, options),
       transcript: (args, options = {}) => this.#view<TranscriptPage>('transcript', args, options),
@@ -1310,6 +1382,11 @@ export class MeroSylenceClient<T extends AppCallTransport = AppTransport> implem
     return (await this.#call<string | null>('clearShareLink', {}, options)).result;
   }
 
+  /** view `cloudAiUsage`. */
+  async cloudAiUsage(options: ViewOptions = {}): Promise<CloudAiUsage> {
+    return (await this.#view<CloudAiUsage>('cloudAiUsage', {}, options)).result;
+  }
+
   /** call `createFolder`. */
   async createFolder(args: CreateFolderArgs, options: CallOptions = {}): Promise<FolderView> {
     return (await this.#call<FolderView>('createFolder', args, options)).result;
@@ -1403,6 +1480,11 @@ export class MeroSylenceClient<T extends AppCallTransport = AppTransport> implem
   /** view `meetingFolders`. */
   async meetingFolders(args: MeetingFoldersArgs, options: ViewOptions = {}): Promise<string[]> {
     return (await this.#view<string[]>('meetingFolders', args, options)).result;
+  }
+
+  /** call `moveAudio`. */
+  async moveAudio(args: MoveAudioArgs, options: CallOptions = {}): Promise<MeetingView> {
+    return (await this.#call<MeetingView>('moveAudio', args, options)).result;
   }
 
   /** view `myAccount`. */
@@ -1548,6 +1630,11 @@ export class MeroSylenceClient<T extends AppCallTransport = AppTransport> implem
   /** call `stopSharing`. */
   async stopSharing(args: StopSharingArgs, options: CallOptions = {}): Promise<null> {
     return (await this.#call<null>('stopSharing', args, options)).result;
+  }
+
+  /** view `storageUsage`. */
+  async storageUsage(options: ViewOptions = {}): Promise<StorageUsage> {
+    return (await this.#view<StorageUsage>('storageUsage', {}, options)).result;
   }
 
   /** call `transcribePiece`. */

@@ -3,20 +3,18 @@ import { entries, type DevEntry } from "./devlog";
 
 export type CheckStatus = "ok" | "warn" | "fail";
 
-export interface CallCheck {
+export type CallCheck = {
   id: string;
   label: string;
-  status: CheckStatus;
   /** What it found, in plain words (no private data). */
   note: string;
-}
+} & ({ status: Exclude<CheckStatus, "fail"> } | { status: "fail"; /** What failed, as the page's banner says it. */ problem: string });
 
 /** What the page knows about the call's recording. */
 export interface RecordingView {
   url: string | null;
   loading: boolean;
   error: string | null;
-  playbackOff?: boolean;
 }
 
 /**
@@ -37,7 +35,13 @@ export function checkCall(
       : { id: "ended", label: "Call ended", status: "ok", note: "The workspace has it as ended." },
   );
   if (m.segments === 0) {
-    out.push({ id: "transcript", label: "Transcript saved", status: "fail", note: "The workspace holds no transcript lines for this call." });
+    out.push({
+      id: "transcript",
+      label: "Transcript saved",
+      status: "fail",
+      note: "The workspace holds no transcript lines for this call.",
+      problem: "no transcript lines were saved",
+    });
   } else if (loadedLines < m.segments) {
     out.push({
       id: "transcript",
@@ -56,7 +60,7 @@ export function checkCall(
     out.push(
       a.size > 0
         ? { id: "audio", label: "Recording attached", status: "ok", note: `${(a.size / 1_000_000).toFixed(1)} MB in ${parts} ${parts === 1 ? "part" : "parts"}, ${a.mime || "no type"}.` }
-        : { id: "audio", label: "Recording attached", status: "fail", note: "The recording is attached but empty." },
+        : { id: "audio", label: "Recording attached", status: "fail", note: "The recording is attached but empty.", problem: "the recording was saved empty" },
     );
     if (m.durationMs > 0 && a.durationMs > 0) {
       const off = Math.abs(a.durationMs - m.durationMs) / m.durationMs;
@@ -75,18 +79,23 @@ export function checkCall(
       out.push(
         recording.url
           ? { id: "plays", label: "Recording plays", status: "ok", note: "It streamed back to this page." }
-          : recording.playbackOff
-            ? { id: "plays", label: "Recording plays", status: "warn", note: "The node won't stream it to this page: playback is off in this workspace." }
-            : recording.error
-              ? { id: "plays", label: "Recording plays", status: "fail", note: "It couldn't be streamed back; see the log below." }
-              : { id: "plays", label: "Recording plays", status: "warn", note: recording.loading ? "Still loading." : "Not loaded yet." },
+          : recording.error
+            ? { id: "plays", label: "Recording plays", status: "fail", note: "It couldn't be streamed back; see the log below.", problem: "the recording does not play back" }
+            : { id: "plays", label: "Recording plays", status: "warn", note: recording.loading ? "Still loading." : "Not loaded yet." },
       );
     }
   }
-  const failed = log.filter((e) => e.meeting === m.id && !e.ok);
+  // A `check` entry is this page's own earlier verdict, not a request.
+  const failed = log.filter((e) => e.meeting === m.id && !e.ok && e.kind !== "check");
   out.push(
     failed.length
-      ? { id: "requests", label: "Requests for this call", status: "fail", note: `${failed.length} failed; see the log below.` }
+      ? {
+          id: "requests",
+          label: "Requests for this call",
+          status: "fail",
+          note: `${failed.length} failed; see the log below.`,
+          problem: `${failed.length === 1 ? "a request" : `${failed.length} requests`} failed: see Get developer logs`,
+        }
       : { id: "requests", label: "Requests for this call", status: "ok", note: "None failed in this browser." },
   );
   return out;

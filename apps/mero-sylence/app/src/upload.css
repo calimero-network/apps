@@ -119,11 +119,6 @@
 .upload-engine {
   justify-self: start;
 }
-.upload-engine button {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
 .upload-field select {
   width: 100%;
   height: 36px;
@@ -276,6 +271,12 @@
   gap: 6px;
 }
 
+/* Three choices do not fit one row of the dialog: stack them as the phone layout does, the main one first. */
+.upload-actions.upload-choices {
+  flex-direction: column-reverse;
+  align-items: stretch;
+}
+
 @media (max-width: 480px) {
   .upload-actions {
     flex-direction: column-reverse;
@@ -304,6 +305,124 @@
   background: var(--coral);
   border-radius: inherit;
   transition: width 200ms var(--ease-out);
+}
+
+/* The time so far, and the time left once transcribing has a pace. */
+.upload-time {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-top: -6px;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+/* A bar that has sat still for a while shimmers (the meeting page's `regen-sweep`), so a slow piece does not look frozen. */
+.upload-bar {
+  position: relative;
+}
+.upload-bar.stalled::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 34%;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--coral) 45%, transparent), transparent);
+  animation: regen-sweep 1.4s ease-in-out infinite;
+  pointer-events: none;
+}
+
+/* The panel comes in, each step slides in as it starts, and its mark pops when done. */
+.upload-progress {
+  animation: upload-in 220ms var(--ease-out) both;
+}
+.upload-step.active > :not(.upload-step-mark, .upload-step-bar, .upload-pieces) {
+  animation: upload-in 220ms var(--ease-out) both;
+}
+.upload-step.done .upload-step-mark {
+  animation: upload-pop 260ms var(--ease-out) both;
+}
+@keyframes upload-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+@keyframes upload-pop {
+  0% {
+    transform: scale(0.6);
+  }
+  60% {
+    transform: scale(1.15);
+  }
+}
+
+/* Cloud AI: one cell per piece, filled as each is transcribed; the cloud pulses while pieces are out. */
+.upload-pieces {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  flex: 1 0 calc(100% - 28px);
+  max-width: calc(100% - 28px);
+  margin-left: 28px;
+  font-weight: 400;
+}
+.upload-pieces-cloud {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--r-sm);
+  background: var(--sunken);
+  color: var(--text-2);
+}
+.upload-pieces-cloud.busy {
+  color: var(--coral);
+  animation: upload-cloud 1.6s ease-in-out infinite;
+}
+@keyframes upload-cloud {
+  50% {
+    opacity: 0.45;
+    transform: translateY(-1px);
+  }
+}
+.upload-pieces-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8px, 1fr));
+  gap: 3px;
+  flex: 1;
+  min-width: 0;
+  padding-top: 7px;
+}
+.upload-piece {
+  height: 8px;
+  border-radius: 2px;
+  background: var(--sunken);
+  box-shadow: inset 0 0 0 1px var(--border);
+  transition: background-color 200ms var(--ease-out);
+}
+.upload-piece.done {
+  background: var(--coral);
+  box-shadow: none;
+}
+.upload-piece.current {
+  box-shadow: inset 0 0 0 1px var(--coral);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .upload-bar.stalled::after {
+    display: none;
+  }
+  .upload-progress,
+  .upload-step.active > *,
+  .upload-step.done .upload-step-mark,
+  .upload-pieces-cloud.busy {
+    animation: none;
+  }
+  .upload-piece {
+    transition: none;
+  }
 }
 
 /* What this run will do: a warning where the model may struggle, the downloads and rough time, the device. */
@@ -398,9 +517,16 @@
   flex: none;
   margin-left: auto;
   color: var(--text-dim);
-  transition: transform 150ms var(--ease-out);
+  transition:
+    transform 260ms cubic-bezier(0.34, 1.4, 0.64, 1),
+    color 150ms var(--ease-out);
+}
+.model-picker-button:hover > .icon {
+  color: var(--text);
+  transform: translateY(1px);
 }
 .model-picker.open .model-picker-button > .icon {
+  color: var(--text);
   transform: rotate(180deg);
 }
 .model-picker-value,
@@ -495,6 +621,16 @@
   padding: 8px;
   border-radius: var(--r);
   cursor: pointer;
+  transition: background 120ms var(--ease-out);
+  /* Staggered: each option rises 30ms after the one above it. */
+  animation: model-option-in 220ms var(--ease-out) both;
+  animation-delay: calc(var(--i, 0) * 30ms);
+}
+@keyframes model-option-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
 }
 .model-option.active {
   background: var(--hover);
@@ -514,6 +650,25 @@
   height: 18px;
   color: var(--coral);
 }
+/* The check draws itself in, with a small pop. */
+.model-option-check .icon {
+  animation: model-check-pop 260ms cubic-bezier(0.34, 1.4, 0.64, 1) 80ms both;
+}
+.model-option-check .icon path {
+  stroke-dasharray: 16;
+  stroke-dashoffset: 16;
+  animation: model-check-draw 240ms var(--ease-out) 120ms forwards;
+}
+@keyframes model-check-pop {
+  from {
+    transform: scale(0.6);
+  }
+}
+@keyframes model-check-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
 .model-option-note {
   display: flex;
   align-items: flex-start;
@@ -529,10 +684,24 @@
   margin-top: 2px;
 }
 @media (prefers-reduced-motion: reduce) {
-  .model-picker-list {
+  .model-picker-list,
+  .model-option,
+  .model-option-check .icon {
     animation: none;
+  }
+  .model-option-check .icon path {
+    animation: none;
+    stroke-dashoffset: 0;
   }
   .model-picker-button > .icon {
     transition: none;
   }
+  .model-picker-button:hover > .icon {
+    transform: none;
+  }
+}
+
+/* Its question and buttons take the dialog's own spacing. */
+.upload-elsewhere {
+  display: contents;
 }

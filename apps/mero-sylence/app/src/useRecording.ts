@@ -266,17 +266,6 @@ export interface RecordingState {
   error: string | null;
   /** The recording is being played from a WAV copy (the browser refused its own format). */
   converted?: boolean;
-  /**
-   * The node would not stream it to this page: on Sylence's own page (as Cloud serves it) a
-   * recording plays only while the workspace's bytes egress is on.
-   */
-  playbackOff?: boolean;
-}
-
-/** Whether `e` is the node refusing a stream because bytes egress is off (`404`, "no such stream"). */
-export function isPlaybackOff(e: unknown): boolean {
-  const x = e as { status?: unknown; message?: unknown } | null;
-  return !!x && x.status === 404 && typeof x.message === "string" && /no such stream/i.test(x.message);
 }
 
 /**
@@ -314,10 +303,6 @@ export function useRecording(
         setState({ url, loading: false, error: null, converted: wav });
       } catch (e) {
         if (!live) return;
-        if (isPlaybackOff(e)) {
-          setState({ url: null, loading: false, error: null, playbackOff: true });
-          return;
-        }
         const why = e instanceof Error ? e.message : String(e);
         setState({ url: null, loading: false, error: wav ? `this browser cannot play this recording (${why})` : why });
       }
