@@ -5,7 +5,7 @@ import { BILLING_ENABLED, OUT_OF_CREDITS_CODE } from "./lib/billing";
 import { BuyCreditsLink } from "./PlanCredits";
 import { formatClock, formatWhen, markdownFileName } from "./lib/transcript";
 import { lensHtml, lensMarkdown, printHtml, summarizeLens } from "./lib/lensReport";
-import { saveFile } from "./MeetingPage";
+import { saveFile } from "./lib/saveFile";
 import { inPopover, Popover } from "./Popover";
 import { usePresence } from "./usePresence";
 import type { useLens } from "./useLens";
