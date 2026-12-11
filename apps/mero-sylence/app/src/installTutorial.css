@@ -62,7 +62,16 @@
 }
 
 /* ── the player frame ── */
+/* The player always fits the screen: its width follows the height left once
+   the controls (~80px) are taken off, so the 16:10 picture plus controls
+   never pass the viewport's height. Everything in the picture is sized in
+   `cqw`/`em` and shrinks with it. */
 .itut-player {
+  --itut-chrome: 96px;
+  width: min(100%, 780px, calc((100vh - var(--itut-chrome)) * 1.6));
+  width: min(100%, 780px, calc((100dvh - var(--itut-chrome)) * 1.6));
+  justify-self: center;
+  margin-inline: auto;
   border: 1px solid var(--border);
   border-radius: 16px;
   background: var(--surface);
@@ -91,6 +100,15 @@
   line-height: 1.25;
   color: var(--text);
   transition: transform 0.7s var(--ease-out);
+}
+.itut-screen .itut-sylence {
+  flex: none;
+  width: 1.3em;
+  height: 1.3em;
+}
+.itut-card .itut-sylence {
+  width: 2.2em;
+  height: 2.2em;
 }
 .itut-screen .icon {
   width: 1.3em;
@@ -220,7 +238,7 @@
   border-radius: 50%;
   color: var(--text-2);
 }
-.itut-tool img {
+.itut-tool .itut-sylence {
   width: 1.4em;
   height: 1.4em;
 }
@@ -336,14 +354,14 @@
   border-radius: 0.3em 0.3em 0 0;
   background: #6aa8f7;
 }
-.itut-folder.small {
+.itut-folder.itut-sm {
   display: inline-block;
   width: 1.6em;
   height: 1.2em;
   vertical-align: middle;
   margin-right: 0.4em;
 }
-.itut-folder.small::before {
+.itut-folder.itut-sm::before {
   top: -0.25em;
   height: 0.4em;
 }
@@ -698,7 +716,7 @@
   gap: 0.5em;
   margin-bottom: 0.4em;
 }
-.itut-popup-head img {
+.itut-popup-head .itut-sylence {
   width: 1.4em;
   height: 1.4em;
 }
@@ -951,6 +969,10 @@
 
 /* On a phone the caption sits under the picture, so it hides nothing. */
 @media (max-width: 560px) {
+  .itut-player {
+    /* the caption's two lines sit under the picture here */
+    --itut-chrome: 150px;
+  }
   .itut-cc {
     position: static;
     transform: none;

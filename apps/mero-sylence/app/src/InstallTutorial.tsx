@@ -138,7 +138,7 @@ function Toolbar({
         )}
         {pinned && (
           <span className="itut-tool itut-pinned" style={at(SPOT.pinned.x, 50)}>
-            <img src="./favicon.svg" alt="" width={12} height={12} />
+            <SylenceIcon size={12} />
           </span>
         )}
         <span className="itut-tool" style={at(SPOT.puzzle.x, 50)}>
@@ -175,12 +175,12 @@ function ExtensionsPage({ devMode, devBar, loaded }: { devMode: boolean; devBar:
       )}
       {loaded && (
         <div className="itut-card">
-          <img src="./favicon.svg" alt="" width={18} height={18} />
+          <SylenceIcon size={18} />
           <span>
             <strong>Sylence — meeting transcripts</strong>
             <span className="itut-dim">Meeting transcripts and action items</span>
           </span>
-          <span className="itut-switch on small" />
+          <span className="itut-switch on" />
         </div>
       )}
     </>
@@ -291,7 +291,7 @@ function SceneDrawing({ scene, browser, p }: { scene: Scene; browser: TutorialBr
             <div className="itut-dialog">
               <strong>Select the extension directory</strong>
               <span className={`itut-row${p >= 0.48 ? " sel" : ""}`} style={{ top: "38%" }}>
-                <span className="itut-folder small" /> sylence
+                <span className="itut-folder itut-sm" /> sylence
               </span>
               <span className="itut-row dim" style={{ top: "54%" }}>
                 <span className="itut-file">ZIP</span> sylence-extension.zip
@@ -316,7 +316,7 @@ function SceneDrawing({ scene, browser, p }: { scene: Scene; browser: TutorialBr
             <div className="itut-pop itut-menu">
               <strong>Extensions</strong>
               <span className="itut-menu-row" style={{ top: "47%" }}>
-                <img src="./favicon.svg" alt="" width={12} height={12} />
+                <SylenceIcon size={12} />
                 Sylence — meeting transcripts
                 <span className={`itut-pin${pinned ? " on" : ""}`}>
                   <PinGlyph filled={pinned} />
@@ -345,7 +345,7 @@ function SceneDrawing({ scene, browser, p }: { scene: Scene; browser: TutorialBr
           {open && (
             <div className="itut-pop itut-popup">
               <span className="itut-popup-head">
-                <img src="./favicon.svg" alt="" width={14} height={14} />
+                <SylenceIcon size={14} />
                 <strong>Sylence</strong>
               </span>
               <span className="itut-dim">Google Meet · 4 people</span>
@@ -364,6 +364,20 @@ function SceneDrawing({ scene, browser, p }: { scene: Scene; browser: TutorialBr
       );
     }
   }
+}
+
+/** The extension's icon (public/favicon.svg), inline so it draws on any page that serves the app. */
+function SylenceIcon({ size }: { size: number }) {
+  return (
+    <svg className="itut-sylence" width={size} height={size} viewBox="0 0 64 64" aria-hidden="true">
+      <rect width="64" height="64" rx="16" fill="#18181b" />
+      <rect x="13" y="26" width="5" height="12" rx="2.5" fill="#71717a" />
+      <rect x="21.5" y="19" width="5" height="26" rx="2.5" fill="#fafafa" />
+      <rect x="30" y="13" width="5" height="38" rx="2.5" fill="#fafafa" />
+      <rect x="38.5" y="21" width="5" height="22" rx="2.5" fill="#fafafa" />
+      <rect x="47" y="27" width="5" height="10" rx="2.5" fill="#71717a" />
+    </svg>
+  );
 }
 
 function PinGlyph({ filled }: { filled: boolean }) {
