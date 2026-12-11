@@ -25,7 +25,7 @@ import {
 } from "./lib/upload";
 import { plainError } from "./lib/errors";
 import { formatMb } from "./lib/modelDownloads";
-import { CLOUD_AI_READY, getAnalyzeWith, type AnalyzeWith } from "./lib/analyzeWith";
+import { CLOUD_AI_READY, getAnalyzeWith, setAnalyzeWith, type AnalyzeWith } from "./lib/analyzeWith";
 import { billing as defaultBilling, CALLS_PER_PACK, canAffordRun, gateCloudAiRun, OUT_OF_CREDITS, type BillingClient } from "./lib/billing";
 import { ahead, encodePieces, pieceBounds, pieceEncoder, toBase64Url, type PieceEncoder } from "./lib/cloudPieces";
 import { describeFailures, PieceTracker, sendPieces } from "./lib/cloudTranscribe";
@@ -354,6 +354,8 @@ export function UploadRecording({
    */
   const transcribe = async () => {
     if (!file || saved) return;
+    // The engine picked here is the one later summaries and notes start from.
+    if (CLOUD_AI_READY) setAnalyzeWith(engine);
     if (cloud) {
       // Cloud AI transcribes: only the voice models download.
       if (!(await consent.confirm(VOICE_REPOS))) return;

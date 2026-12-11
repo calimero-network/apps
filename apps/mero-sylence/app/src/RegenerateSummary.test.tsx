@@ -5,7 +5,7 @@ import type { FromInsightsWorker, ToInsightsWorker } from "./ai/insightsProtocol
 import type { WriterWorker } from "./lib/regenerateActions";
 import { fakeWorkspace, meeting } from "./test/workspace";
 import { RegenerateSummary } from "./RegenerateSummary";
-import { CLOUD_AI_READY, setAnalyzeWith } from "./lib/analyzeWith";
+import { CLOUD_AI_READY, getAnalyzeWith, setAnalyzeWith } from "./lib/analyzeWith";
 import type { BillingClient } from "./lib/billing";
 
 afterEach(() => {
@@ -34,6 +34,12 @@ function notesWorker(answer: string): () => WriterWorker {
   };
 }
 
+/** Generate summary, then Write summary in the panel that asks which model. */
+function generate() {
+  fireEvent.click(screen.getByTestId("regenerate-summary"));
+  fireEvent.click(screen.getByRole("button", { name: /Write summary/ }));
+}
+
 const answer = "SUMMARY:\nPricing deck due Friday.\nACTION ITEMS:\n- Send the deck | Eve | Friday";
 
 describe("Generate and regenerate the summary", () => {
@@ -56,7 +62,9 @@ describe("Generate and regenerate the summary", () => {
     const button = screen.getByTestId("regenerate-summary");
     expect(button.textContent).toContain("Generate summary");
     fireEvent.click(button);
-    expect(screen.queryByTestId("regenerate-summary-confirm")).toBeNull();
+    expect(screen.getByTestId("regenerate-summary-confirm").textContent).toContain("Write a summary?");
+    expect(screen.getByRole("radio", { name: /Local model/ }).getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: /Write summary/ }));
     const dialog = await screen.findByRole("dialog", { name: "Download a model to this browser?" });
     expect(createWorker).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole("button", { name: "Download and continue" }));
@@ -96,7 +104,7 @@ describe("Generate and regenerate the summary", () => {
   it("says why when there is no WebGPU for the local model", async () => {
     const fake = fakeWorkspace({});
     render(<RegenerateSummary workspace={fake.workspace} meetingId="m1" summary="" segments={segments} canSave webgpu={() => false} billing={null} />);
-    fireEvent.click(screen.getByTestId("regenerate-summary"));
+    generate();
     expect((await screen.findByRole("alert")).textContent).toMatch(/no WebGPU.*Pick Cloud AI/);
     expect(fake.sent).toEqual([]);
   });
@@ -105,7 +113,7 @@ describe("Generate and regenerate the summary", () => {
     setAnalyzeWith("cloud");
     const fake = fakeWorkspace({ analyzeWithAi: () => 2 });
     render(<RegenerateSummary workspace={fake.workspace} meetingId="m1" summary="" segments={segments} canSave={false} model="qwen" billing={null} />);
-    fireEvent.click(screen.getByTestId("regenerate-summary"));
+    generate();
     expect((await screen.findByTestId("regenerate-summary-running")).textContent).toContain("Cloud AI is writing the summary");
     await waitFor(() => expect(fake.sent.map((s) => s.method)).toEqual(["analyzeWithAi"]));
     fake.emit({ kind: "MeetingChanged", data: { id: "m1" } });
@@ -116,7 +124,7 @@ describe("Generate and regenerate the summary", () => {
     setAnalyzeWith("cloud");
     const fake = fakeWorkspace({ analyzeWithAi: () => 2 });
     render(<RegenerateSummary workspace={fake.workspace} meetingId="m1" summary="" segments={segments} canSave model="qwen" billing={null} />);
-    fireEvent.click(screen.getByTestId("regenerate-summary"));
+    generate();
     await waitFor(() => expect(fake.sent.some((s) => s.method === "analyzeWithAi")).toBe(true));
     // A person's request failing is not the summary's.
     fake.emit({ kind: "AiFailed", data: { method: "aiPerson", reason: "NotLinked" } } as never);
@@ -137,8 +145,33 @@ describe("Generate and regenerate the summary", () => {
       estimate: () => 1,
     };
     render(<RegenerateSummary workspace={fake.workspace} meetingId="m1" summary="" segments={segments} canSave model="qwen" billing={billing} />);
-    fireEvent.click(screen.getByTestId("regenerate-summary"));
+    generate();
     expect((await screen.findByRole("alert")).textContent).toContain("Out of Cloud AI calls");
     expect(fake.sent).toEqual([]);
+  });
+
+  it.skipIf(!CLOUD_AI_READY)("offers the remembered model for a first summary, and the local one instead when picked", async () => {
+    setAnalyzeWith("cloud");
+    const fake = fakeWorkspace({ setSummary: (a) => meeting({ summary: String(a.summary) }) });
+    render(
+      <RegenerateSummary
+        workspace={fake.workspace}
+        meetingId="m1"
+        summary=""
+        segments={segments}
+        canSave
+        webgpu={() => true}
+        createWorker={notesWorker(answer)}
+        modelsMissing={async () => []}
+        billing={null}
+      />,
+    );
+    fireEvent.click(screen.getByTestId("regenerate-summary"));
+    expect(screen.getByRole("radio", { name: /Cloud AI/ }).getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(screen.getByRole("radio", { name: /Local model/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Write summary/ }));
+    expect(await screen.findByText(/Summary written with the Smart notes model/)).toBeTruthy();
+    expect(fake.sent.map((s) => s.method)).toEqual(["setSummary"]);
+    expect(getAnalyzeWith()).toBe("local");
   });
 });

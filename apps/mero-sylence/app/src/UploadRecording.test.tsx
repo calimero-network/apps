@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FromSpeech, ToSpeech } from "./ai/speechProtocol";
 import type { DeviceInfo } from "./lib/device";
 import { CLOUD_SUMMARY, SPEAKERS_LATER, UploadRecording, type SpeechWorkerFactory } from "./UploadRecording";
-import { CLOUD_AI_READY, setAnalyzeWith } from "./lib/analyzeWith";
+import { CLOUD_AI_READY, getAnalyzeWith, setAnalyzeWith } from "./lib/analyzeWith";
 import type { PieceEncoder } from "./lib/cloudPieces";
 import type { PieceView, SegmentView } from "./generated/client";
 import { MAX_AUDIO_BYTES } from "./lib/upload";
@@ -608,13 +608,14 @@ describe("UploadRecording with Cloud AI", () => {
     expect(sent.find((x) => x.method === "addAction")!.args).toMatchObject({ meetingId: "m1", sourceSeq: 0 });
   });
 
-  it.skipIf(!CLOUD_AI_READY)("names every line as one speaker when the voice models fail after the transcript is saved", async () => {
-    setAnalyzeWith("cloud");
+  it.skipIf(!CLOUD_AI_READY)("remembers Cloud AI once picked, and names every line as one speaker when the voice models fail", async () => {
     const contract = cloudContract();
     const { sent, onDone, worker } = setup(contract.handlers, { worker: fakeWorker(DONE, true) });
+    fireEvent.click(screen.getByTestId("upload-engine-cloud"));
     choose();
     fireEvent.click(screen.getByTestId("upload-start"));
     await waitFor(() => expect(onDone).toHaveBeenCalledWith("m1", SPEAKERS_LATER));
+    expect(getAnalyzeWith()).toBe("cloud");
     worker.send({ type: "error", error: "no WebAssembly" });
     await waitFor(() => expect(sent.some((x) => x.method === "nameSegments")).toBe(true));
     const names = sent.filter((x) => x.method === "nameSegments").flatMap((x) => x.args.names as { seq: number; name: string }[]);
@@ -661,6 +662,7 @@ describe("UploadRecording with Cloud AI", () => {
     choose();
     fireEvent.click(screen.getByTestId("upload-start"));
     await waitFor(() => expect(onDone).toHaveBeenCalledWith("m1"));
+    expect(getAnalyzeWith()).toBe("local");
     expect(order).toContain("appendSegments");
     expect(order).not.toContain("transcribePiece");
     expect(worker.runs[0]!.type).toBe("run");
