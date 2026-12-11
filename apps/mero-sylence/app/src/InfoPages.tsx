@@ -337,7 +337,8 @@ function Privacy() {
         <h2>Third parties</h2>
         <p>
           On the free plan the models download from Hugging Face (huggingface.co), which sees your IP address and which
-          file was downloaded, never audio or transcripts. Cloud AI and payments are described above. Sylence has no ads
+          file was downloaded, never audio or transcripts. The model runtime downloads from jsDelivr (cdn.jsdelivr.net),
+          which sees the same. Cloud AI and payments are described above. Sylence has no ads
           and no analytics, and does not sell data.
         </p>
         <h2>Deleting data</h2>

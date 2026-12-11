@@ -256,4 +256,18 @@ describe("settings: telling the call it's recorded", () => {
     fireEvent.click(toggle);
     await waitFor(() => expect((chrome.areas.local.get(KEYS.settings) as { announceRecording: boolean }).announceRecording).toBe(true));
   });
+
+  it("stays in sight while on with developer mode off, and turning developer mode off keeps it on", async () => {
+    const on = { ...DEFAULT_SETTINGS, developer: true, announceRecording: true };
+    const { unmount } = render(<SettingsView auth={AUTH} settings={on} onBack={() => undefined} />);
+    fireEvent.click(screen.getByRole("switch", { name: "Developer mode" }));
+    await waitFor(() => expect(chrome.areas.local.get(KEYS.settings)).toMatchObject({ developer: false, announceRecording: true }));
+    unmount();
+    render(<SettingsView auth={AUTH} settings={{ ...on, developer: false }} onBack={() => undefined} />);
+    expect(screen.queryByTestId("developer")).toBeNull();
+    const toggle = screen.getByRole("switch", { name: "Tell the call it’s recorded" });
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(toggle);
+    await waitFor(() => expect((chrome.areas.local.get(KEYS.settings) as { announceRecording: boolean }).announceRecording).toBe(false));
+  });
 });

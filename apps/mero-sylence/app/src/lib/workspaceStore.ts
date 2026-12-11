@@ -11,6 +11,8 @@
 export interface ActiveWorkspace {
   appId: string;
   org: string | null;
+  /** Its name when it was opened, shown until the workspace list is read again. */
+  name?: string;
 }
 
 let scope = "signed-out";
@@ -31,7 +33,9 @@ export function getActive(): ActiveWorkspace | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<ActiveWorkspace>;
     if (typeof parsed.appId !== "string" || !parsed.appId) return null;
-    return { appId: parsed.appId, org: typeof parsed.org === "string" ? parsed.org : null };
+    const active: ActiveWorkspace = { appId: parsed.appId, org: typeof parsed.org === "string" ? parsed.org : null };
+    if (typeof parsed.name === "string" && parsed.name) active.name = parsed.name;
+    return active;
   } catch {
     return null;
   }

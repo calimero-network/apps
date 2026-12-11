@@ -14,15 +14,14 @@ type Raw = Record<string, unknown>;
 
 /**
  * A contract refusal (`appCode` + `fields.message`) as a plain `Error` with
- * the contract's message, which is what the screens show; `appCode` stays on it.
+ * the contract's message, which is what the screens show; `appCode` and `fields` stay on it.
  */
 export function asError(e: unknown): unknown {
   const appCode = (e as { appCode?: unknown } | null)?.appCode;
   if (typeof appCode !== "string") return e;
-  const message = (e as { fields?: Raw }).fields?.message;
-  const err = new Error(typeof message === "string" && message ? message : appCode);
-  (err as Error & { appCode?: string }).appCode = appCode;
-  return err;
+  const fields = (e as { fields?: Raw }).fields;
+  const message = fields?.message;
+  return Object.assign(new Error(typeof message === "string" && message ? message : appCode), { appCode, fields });
 }
 
 const rethrow = (e: unknown): never => {

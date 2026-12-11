@@ -3,8 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CalimeroError } from "@calimero-network/mero-js";
 import { ShareDialog } from "./ShareDialog";
 import { MAX_LINES, noteShare, resetShareCount, SHARES_PER_HOUR, type SourceLine } from "./lib/share";
-import { ConsentKindMissing, type CoreShareLinks } from "./lib/shareLinks";
+import { ConsentKindMissing, type ConsentPopup, type CoreShareLinks } from "./lib/shareLinks";
 import { fakeWorkspace, type Handler } from "./test/workspace";
+
+/** Whether approvals go through the node's page (a session bound to Sylence's frontend). */
+const bound = vi.hoisted(() => ({ onPage: false }));
+vi.mock("./useShareConsent", () => ({ useApprovesOnPage: () => bound.onPage }));
 
 const APP = "app-sylence-1";
 const TOKEN = "pl_" + "T".repeat(43);
@@ -30,6 +34,8 @@ beforeEach(() => resetShareCount());
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  vi.restoreAllMocks();
+  bound.onPage = false;
 });
 
 function setup({
@@ -314,5 +320,95 @@ describe("turning public sharing on", () => {
     expect(sent.some((s) => s.method === "clearShareLink")).toBe(false);
     expect(core.revoke).not.toHaveBeenCalled();
     confirm.mockRestore();
+  });
+});
+
+describe("approving on the node's page in a small window", () => {
+  const URL = "https://node.example.com/consent/r1";
+  function popupWindow() {
+    const win = { closed: false, location: { href: "" }, close: vi.fn(() => void (win.closed = true)), focus: vi.fn() };
+    return win;
+  }
+
+  it("opens the window from the click, shows the code while waiting, then records the approved link with no reload", async () => {
+    bound.onPage = true;
+    const win = popupWindow();
+    const open = vi.spyOn(window, "open").mockReturnValue(win as unknown as Window);
+    let decide: (d: unknown) => void = () => {};
+    const create = vi.fn(async (_app: string, popup?: ConsentPopup) => {
+      popup?.onStarted?.("ABC-123", URL);
+      return new Promise<never>((resolve) => (decide = resolve as never));
+    });
+    const { sent } = setup({ enabled: false, isOwner: true, core: fakeCore({ create }) });
+    fireEvent.click(await screen.findByRole("button", { name: /Turn on public sharing/ }));
+    expect(open).toHaveBeenCalledWith("", "mero-consent", "popup,width=480,height=720");
+    expect(create).toHaveBeenCalledWith(APP, expect.objectContaining({ win }));
+    const waiting = await screen.findByTestId("share-approving");
+    expect(waiting.textContent).toMatch(/Approve in the window that opened · code ABC-123/);
+    fireEvent.click(within(waiting).getByRole("button", { name: "Open again" }));
+    expect(win.location.href).toBe(URL);
+    expect(win.focus).toHaveBeenCalled();
+
+    await act(async () => decide({ decided: { kind: "createPublicLink", status: "approved", outcome: { link: "11".repeat(32), token: TOKEN } } }));
+    expect(await shareButton()).toBeTruthy();
+    expect(sent.find((s) => s.method === "setShareLink")?.args).toEqual({ link: "11".repeat(32), token: TOKEN, expiresAt: "0" });
+    expect(screen.queryByTestId("share-approving")).toBeNull();
+    expect(win.close).toHaveBeenCalled();
+  });
+
+  it("says it was not approved when the window is closed first", async () => {
+    bound.onPage = true;
+    vi.spyOn(window, "open").mockReturnValue(popupWindow() as unknown as Window);
+    const core = fakeCore({ create: vi.fn(async () => ({ decided: { kind: "createPublicLink", status: "pending" } })) });
+    const { sent } = setup({ enabled: false, isOwner: true, core });
+    fireEvent.click(await screen.findByRole("button", { name: /Turn on public sharing/ }));
+    expect((await screen.findByTestId("share-error")).textContent).toBe("Not approved. Public sharing stays off.");
+    expect(sent.some((s) => s.method === "setShareLink")).toBe(false);
+    expect(screen.getByTestId("share-off")).toBeTruthy();
+    expect(screen.queryByTestId("share-approving")).toBeNull();
+  });
+
+  it("cancels the wait from the dialog", async () => {
+    bound.onPage = true;
+    vi.spyOn(window, "open").mockReturnValue(popupWindow() as unknown as Window);
+    const create = vi.fn(
+      (_app: string, popup?: ConsentPopup) =>
+        new Promise<"stayed">((resolve) => popup?.signal?.addEventListener("abort", () => resolve("stayed"))),
+    );
+    setup({ enabled: false, isOwner: true, core: fakeCore({ create }) });
+    fireEvent.click(await screen.findByRole("button", { name: /Turn on public sharing/ }));
+    fireEvent.click(within(await screen.findByTestId("share-approving")).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByTestId("share-approving")).toBeNull());
+    expect(screen.queryByTestId("share-error")).toBeNull();
+  });
+
+  it("falls back to leaving for the consent page when the pop-up is blocked", async () => {
+    bound.onPage = true;
+    vi.spyOn(window, "open").mockReturnValue(null);
+    const core = fakeCore({ create: vi.fn(async () => "consent" as const) });
+    setup({ enabled: false, isOwner: true, core });
+    fireEvent.click(await screen.findByRole("button", { name: /Turn on public sharing/ }));
+    expect(await screen.findByRole("button", { name: /Opening the approval page/ })).toBeTruthy();
+    expect(core.create).toHaveBeenCalledWith(APP);
+    expect(screen.queryByTestId("share-approving")).toBeNull();
+  });
+
+  it("turns it off in the window and clears the workspace's link", async () => {
+    bound.onPage = true;
+    vi.spyOn(window, "open").mockReturnValue(popupWindow() as unknown as Window);
+    const core = fakeCore({
+      revokeOnConsentPage: vi.fn(async () => ({ decided: { kind: "revokePublicLink", status: "approved" } })),
+    });
+    const { sent } = setup({ isOwner: true, core });
+    fireEvent.click(await screen.findByRole("button", { name: "Turn off public sharing" }));
+    expect(await screen.findByTestId("share-off")).toBeTruthy();
+    expect(core.revokeOnConsentPage).toHaveBeenCalledWith(
+      APP,
+      expect.stringMatching(/^[0-9a-f]{64}$/),
+      expect.objectContaining({ win: expect.anything() }),
+    );
+    expect(core.viaConsentPage).not.toHaveBeenCalled();
+    expect(sent.some((s) => s.method === "clearShareLink")).toBe(true);
+    expect(core.revoke).not.toHaveBeenCalled();
   });
 });

@@ -236,14 +236,17 @@ export function readerRefusal(e: unknown): ReaderRefusal {
   return { kind: "other", message: "This excerpt could not be opened right now." };
 }
 
-/** What a member is told when sharing, or turning it on, is refused. */
 /** The workspace's code is older than this page: the method is not in it yet (`UnknownMethod`). */
 export function isOutdatedWorkspace(e: unknown): boolean {
   return /unknown ?method/i.test(codeOf(e)) || /unknown ?method/i.test(messageOf(e));
 }
 
+/** Shown while a workspace still runs an older Sylence: Calimero Cloud updates it. */
+export const WORKSPACE_UPDATING = "This workspace is being updated by Calimero Cloud. Try again in a few minutes.";
+
+/** What a member is told when sharing, or turning it on, is refused. */
 export function shareRefusal(e: unknown): string {
-  if (isOutdatedWorkspace(e)) return "This workspace runs an older version of Sylence that can't share lines yet. Update the workspace, then share.";
+  if (isOutdatedWorkspace(e)) return WORKSPACE_UPDATING;
   const status = statusOf(e);
   const code = codeOf(e);
   const why = messageOf(e);

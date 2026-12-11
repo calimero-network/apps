@@ -257,24 +257,50 @@
   background: var(--playing-bg);
   box-shadow: inset 2px 0 0 var(--playing-line);
 }
+/* A time that plays from there: a small play pill, coral on hover and on
+   the line that is playing. */
 .segment-time.seekable {
-  border: 0;
-  background: none;
-  padding: 0;
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: auto;
+  padding: 2px 7px 2px 6px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--sunken);
   font: inherit;
   font-size: 12px;
-  color: var(--faint);
+  line-height: 1.4;
+  color: var(--text-dim);
   cursor: pointer;
-  text-align: left;
-  border-radius: 4px;
+  transition:
+    background-color 120ms ease-out,
+    border-color 120ms ease-out,
+    color 120ms ease-out;
 }
-.segment-time.seekable:hover {
-  color: var(--text);
-  text-decoration: underline;
+.segment-time.seekable svg {
+  flex: none;
+  opacity: 0.7;
+}
+.segment-time.seekable:hover:not(:disabled),
+.segment.playing .segment-time.seekable {
+  background: color-mix(in srgb, var(--coral) 14%, var(--surface));
+  border-color: color-mix(in srgb, var(--coral) 30%, transparent);
+  color: color-mix(in srgb, var(--coral) 70%, var(--text));
+}
+.segment-time.seekable:hover svg,
+.segment.playing .segment-time.seekable svg {
+  opacity: 1;
 }
 .segment-time.seekable:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 1px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .segment-time.seekable {
+    transition: none;
+  }
 }
 .speaker-chip .spk-dot {
   width: 6px;
@@ -429,23 +455,52 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.talk-first {
+/* "▶ Play · first spoke at 03:12": a pill in the speaker's colour (`--spk`). */
+.play-first {
+  --tint: var(--spk, var(--coral));
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   margin: 10px 0 0;
-  padding: 0;
+  padding: 3px 12px 3px 3px;
   height: auto;
-  border: 0;
-  background: none;
+  border: 1px solid color-mix(in srgb, var(--tint) 30%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--tint) 7%, var(--surface));
   font: inherit;
   font-size: 12.5px;
+  font-weight: 400;
   color: var(--text-dim);
   cursor: pointer;
+  transition:
+    background-color 120ms ease-out,
+    border-color 120ms ease-out,
+    color 120ms ease-out;
 }
-.talk-first:hover:not(:disabled) {
-  background: none;
+.play-first-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px 4px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--tint) 20%, var(--surface));
+  color: color-mix(in srgb, var(--tint) 65%, var(--text));
+  font-weight: 600;
+  transition: background-color 120ms ease-out;
+}
+.play-first:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--tint) 12%, var(--surface));
+  border-color: color-mix(in srgb, var(--tint) 50%, transparent);
   color: var(--text);
+}
+.play-first:hover:not(:disabled) .play-first-btn {
+  background: color-mix(in srgb, var(--tint) 30%, var(--surface));
+}
+@media (prefers-reduced-motion: reduce) {
+  .play-first,
+  .play-first-btn {
+    transition: none;
+  }
 }
 @media (prefers-reduced-motion: no-preference) {
   .talk-bar button {
@@ -573,39 +628,4 @@
   .audio-pending-spin {
     animation: none;
   }
-}
-
-/* The recording is saved but this page may not stream it: bytes egress is off (Cloud). */
-.playback-off {
-  display: flex;
-  gap: 12px;
-  align-items: flex-start;
-  flex-wrap: wrap;
-  padding: 12px 14px;
-  margin: 0 0 12px;
-  border: 1px solid color-mix(in srgb, var(--coral) 25%, var(--border));
-  border-radius: var(--r-lg);
-  background: color-mix(in srgb, var(--coral) 6%, var(--surface));
-  color: var(--text-2);
-}
-.playback-off > .icon {
-  flex: none;
-  margin-top: 2px;
-  color: var(--coral);
-}
-.playback-off-text {
-  flex: 1 1 260px;
-  min-width: 0;
-}
-.playback-off-text p {
-  margin: 0 0 4px;
-  line-height: 1.45;
-}
-.playback-off-title {
-  font-weight: 600;
-  color: var(--text);
-}
-.playback-off .btn {
-  flex: none;
-  align-self: center;
 }

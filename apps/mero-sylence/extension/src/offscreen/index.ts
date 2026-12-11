@@ -56,6 +56,8 @@ const MAX_PIECE_BYTES = 240 * 1024;
 const WAV_PIECE_MS = 7_000;
 
 interface Recording {
+  /** The meeting this recording is saved to: its audio is kept under it. */
+  meetingId: string;
   ctx: AudioContext;
   streams: MediaStream[];
   startedAt: number;
@@ -176,7 +178,7 @@ async function stopRecorder(r: Recording): Promise<void> {
   const blob = new Blob(r.recorded, { type: recorder.mimeType });
   r.recorded = [];
   try {
-    await keepCallAudio({ blob, mime: plainMime(recorder.mimeType), durationMs: Date.now() - r.startedAt });
+    await keepCallAudio({ blob, mime: plainMime(recorder.mimeType), durationMs: Date.now() - r.startedAt }, r.meetingId);
     void emit({ type: "log", message: `recorder: kept ${blob.size} bytes of ${recorder.mimeType}` });
   } catch (e) {
     void emit({ type: "log", message: `recorder: not kept (${e instanceof Error ? e.message : String(e)})` });
@@ -258,6 +260,7 @@ async function capture(c: Extract<OffscreenCommand, { type: "capture" }>): Promi
   // Cloud AI takes longer stretches than the laptop's models (a piece stays well under its cap).
   const stretch = cloud ? { maxMs: CLOUD_MAX_STRETCH_MS } : {};
   rec = {
+    meetingId: c.meetingId,
     ctx,
     streams: [tab],
     startedAt: Date.now(),

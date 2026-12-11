@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
-import { CLOUD_AI_READY, DEFAULT_SETTINGS, IDLE, KEYS, type AuthState, type RecorderStatus } from "../../lib/messages";
+import { CLOUD_AI_READY, DEFAULT_SETTINGS, IDLE, KEYS, type AuthState, type RecorderStatus, type Unsaved } from "../../lib/messages";
 import { installFakeChrome, type FakeChrome } from "../../test/fakeChrome";
 import { App } from "./App";
 import { tierFiles } from "../../lib/caps";
@@ -301,10 +301,108 @@ describe("popup", () => {
       meeting: { id: "m1", appId: "app-1", title: "Roadmap review", platform: "meet", startedAt: 0 },
     });
     render(<App />);
+    expect(await screen.findByRole("heading", { name: "Meeting saved" })).toBeTruthy();
     fireEvent.click(await screen.findByRole("button", { name: /Open in Sylence/ }));
     expect(chrome.created).toEqual(["https://sylence.example/0.1.0/#/w/app-1/m/m1"]);
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     await waitFor(() => expect(types()).toContain("dismiss"));
+  });
+
+  describe("a call not saved yet", () => {
+    const SAVED: RecorderStatus = {
+      ...IDLE,
+      phase: "saved",
+      link: "https://sylence.example/0.1.0/#/w/app-1/m/m1",
+      meeting: { id: "m1", appId: "app-1", title: "Roadmap review", platform: "meet", startedAt: 0 },
+    };
+    const left = (change: Partial<Unsaved> = {}): Unsaved => ({
+      accountId: "acc-1",
+      appId: "app-1",
+      meetingId: "m1",
+      title: "Roadmap review",
+      durationMs: 60_000,
+      end: false,
+      audio: true,
+      lines: 3,
+      failures: 2,
+      retryAt: new Date(2030, 0, 1, 14, 5).getTime(),
+      lastError: "503 Service Unavailable",
+      ...change,
+    });
+
+    it("says what is left, when it is tried again, and tries now on request", async () => {
+      chrome.areas.local.set(KEYS.auth, AUTH);
+      chrome.areas.session.set(KEYS.status, SAVED);
+      chrome.areas.local.set(KEYS.unsaved, { m1: left() });
+      render(<App />);
+      expect(await screen.findByRole("heading", { name: "Not saved yet" })).toBeTruthy();
+      const banner = screen.getByTestId("unsaved-m1");
+      expect(banner.textContent).toContain("3 lines and the recording are kept on this laptop");
+      expect(banner.textContent).toMatch(/tries again at (14:05|2:05\sPM)/);
+      expect(banner.textContent).toContain("503 Service Unavailable");
+      fireEvent.click(within(banner).getByRole("button", { name: "Try now" }));
+      await waitFor(() => expect(types()).toContain("retrySaving"));
+    });
+
+    it("says it is saving while a try runs, and saved once it is done", async () => {
+      chrome.areas.local.set(KEYS.auth, AUTH);
+      chrome.areas.session.set(KEYS.status, SAVED);
+      chrome.areas.local.set(KEYS.unsaved, { m1: left({ retryAt: 0 }) });
+      render(<App />);
+      expect(await screen.findByRole("heading", { name: "Saving…" })).toBeTruthy();
+      expect(screen.getByTestId("unsaved-m1").textContent).toContain("Saving “Roadmap review”…");
+      expect(within(screen.getByTestId("unsaved-m1")).queryByRole("button")).toBeNull();
+      await act(async () => {
+        const real = globalThis as unknown as { chrome: { storage: { local: { remove(key: string): Promise<void> } } } };
+        await real.chrome.storage.local.remove(KEYS.unsaved);
+      });
+      expect(await screen.findByRole("heading", { name: "Meeting saved" })).toBeTruthy();
+      expect(screen.queryByTestId("unsaved-m1")).toBeNull();
+    });
+
+    it("does not claim the meeting saved when it failed to save", async () => {
+      chrome.areas.local.set(KEYS.auth, AUTH);
+      chrome.areas.session.set(KEYS.status, { ...SAVED, error: "The meeting couldn't be saved: no such meeting" });
+      render(<App />);
+      expect(await screen.findByRole("heading", { name: "Not saved" })).toBeTruthy();
+      expect(screen.queryByRole("heading", { name: "Meeting saved" })).toBeNull();
+    });
+
+    it("says not everything saved when lines were dropped, in a warning banner", async () => {
+      chrome.areas.local.set(KEYS.auth, AUTH);
+      chrome.areas.session.set(KEYS.status, { ...SAVED, uploadError: "100 lines couldn't be saved: too large" });
+      render(<App />);
+      expect(await screen.findByRole("heading", { name: "Not fully saved" })).toBeTruthy();
+      expect(screen.getByText("100 lines couldn't be saved: too large").closest(".banner")?.classList.contains("bad")).toBe(true);
+    });
+
+    it("reads the second pass's reason once", async () => {
+      chrome.areas.local.set(KEYS.auth, AUTH);
+      const why = "The live transcript was kept: it was edited on the page during the second pass.";
+      chrome.areas.session.set(KEYS.status, { ...SAVED, improved: { done: false, why } });
+      render(<App />);
+      expect((await screen.findByTestId("improved")).textContent).toBe(why);
+    });
+
+    it("shows a spinner, not the warning icon, in the header while saving", async () => {
+      chrome.areas.local.set(KEYS.auth, AUTH);
+      chrome.areas.session.set(KEYS.status, SAVED);
+      chrome.areas.local.set(KEYS.unsaved, { m1: left({ retryAt: 0 }) });
+      render(<App />);
+      const heading = await screen.findByRole("heading", { name: "Saving…" });
+      expect(heading.closest(".hero")?.querySelector(".tile .spin")).toBeTruthy();
+    });
+
+    it("lists an earlier call not saved yet when ready to record", async () => {
+      chrome.areas.local.set(KEYS.auth, AUTH);
+      chrome.areas.local.set(KEYS.unsaved, { m0: left({ meetingId: "m0", title: "", lines: 0, end: true, audio: false }) });
+      render(<App />);
+      const banner = await screen.findByTestId("unsaved-m0");
+      expect(banner.textContent).toContain("An earlier meeting isn't saved yet: its end is kept on this laptop");
+      const record = screen.getByRole("button", { name: "Record meeting" });
+      expect(banner.compareDocumentPosition(record) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(within(banner).getByRole("button", { name: "Try now" })).toBeTruthy();
+    });
   });
 
   it("settings: signs out and checks the development page", async () => {

@@ -16,6 +16,7 @@
  * restarted service worker carries on with what was waiting. Pinned by
  * `cloudLive.test.ts`.
  */
+import { explainCode, failureOfError, pieceTaken, type AiFailure } from "./cloudAi";
 import type { Speaker } from "./queue";
 
 /** Pieces out with Cloud AI at once. */
@@ -79,6 +80,8 @@ export interface PieceView {
   index: number;
   status: string;
   reason: string;
+  code: string;
+  fatal: boolean;
   lines: number;
   actionId: string;
 }
@@ -101,38 +104,6 @@ export interface CloudNode {
   read(state: Readonly<CloudState>, fromIndex: number): Promise<PieceView[]>;
   /** A piece's lines are stored: name them, show them. A throw tries again at the next pump. */
   landed(state: Readonly<CloudState>, piece: Readonly<LivePiece>): Promise<void>;
-}
-
-/** Refusals no retry fixes: the workspace's Cloud AI is missing, refuses Sylence, or is out of allowance. */
-const FATAL = /\b(NotLinked|NoAccess|OverMonthlyLimit|RequestOverLimit|NotUnitAdmin|NoCredits|NotApproved|AwaitingApproval|EgressOff)\b/;
-
-/** Whether a refusal stops Cloud AI for the rest of the call. */
-export function isFatal(reason: string): boolean {
-  return (
-    FATAL.test(reason) ||
-    /^(not approved|awaiting approval):/i.test(reason.trim()) ||
-    // An account's monthly limit on Cloud AI requests, checked on the node.
-    /Cloud AI requests/.test(reason) ||
-    // Cloud AI isn't turned on for the workspace at all.
-    /no Private Inference|not (linked|connected) to Cloud AI/i.test(reason)
-  );
-}
-
-/** A refusal that stops Cloud AI, in words for the person. */
-export function explainRefusal(reason: string): string {
-  const r = reason.trim();
-  if (/\bNotLinked\b|no Private Inference|not (linked|connected) to Cloud AI/i.test(r)) {
-    return "This workspace isn't connected to Cloud AI yet.";
-  }
-  if (/\b(NotApproved|AwaitingApproval)\b|^(not approved|awaiting approval):/i.test(r)) {
-    return "Your organization hasn't approved Cloud AI for Sylence yet.";
-  }
-  if (/\bNoAccess\b/.test(r)) return "This workspace's Cloud AI doesn't let Sylence ask it.";
-  if (/\b(OverMonthlyLimit|RequestOverLimit)\b/.test(r)) return "This workspace has used its Cloud AI allowance for the month.";
-  if (/Cloud AI requests/.test(r)) return "You have used this month's Cloud AI requests.";
-  if (/\bNoCredits\b/.test(r)) return "No Cloud AI calls left.";
-  if (/\bEgressOff\b/.test(r)) return "This workspace's Cloud AI is turned off.";
-  return "Cloud AI refused to transcribe this call.";
 }
 
 /** The wait after `failures` sends in a row went unanswered: 1 s, 2 s, 4 s … at most a minute. */
@@ -298,21 +269,21 @@ export class CloudQueue {
         await this.update(p.index, { status: "done", lines: v.lines, actionId: v.actionId });
         await this.save({ lines: this.state.lines + v.lines });
       } else if (v.status === "failed") {
-        await this.failed(p, v.reason || "Cloud AI could not transcribe it");
+        await this.failed(p, { code: v.code || "failed", fatal: v.fatal });
       }
     }
   }
 
   /** A piece failed: sent again while it may be, else lost; a refusal no retry fixes stops Cloud AI. */
-  private async failed(p: LivePiece, reason: string): Promise<void> {
-    if (isFatal(reason) || this.state.stopped) {
+  private async failed(p: LivePiece, failure: AiFailure): Promise<void> {
+    if (failure.fatal || this.state.stopped) {
       await this.remove(p.index, true);
-      await this.stop(reason);
+      await this.stop(failure);
       return;
     }
     if (p.tries < MAX_TRIES) await this.update(p.index, { status: "waiting", actionId: "" });
     else await this.remove(p.index, true);
-    await this.save({ lastError: reason });
+    await this.save({ lastError: failure.code });
   }
 
   private async sendWaiting(): Promise<void> {
@@ -339,35 +310,33 @@ export class CloudQueue {
         await this.update(p.index, { status: "sent", actionId });
         await this.save({ failures: 0, retryAt: 0, lastError: null });
       } catch (e) {
-        const reason = e instanceof Error ? e.message : String(e);
-        if (isFatal(reason)) {
+        // Out or done already: the next read says how that action went. Out of tries: lost.
+        const taken = pieceTaken(e);
+        if (taken?.status === "failed") await this.remove(p.index, true);
+        else if (taken) await this.update(p.index, { status: "sent", actionId: taken.actionId });
+        if (taken) continue;
+        const failure = failureOfError(e);
+        if (failure.fatal) {
           await this.remove(p.index, true);
-          await this.stop(reason);
+          await this.stop(failure);
           return;
         }
-        if (/sent \d+ times already/.test(reason)) {
-          await this.remove(p.index, true);
-          continue;
-        }
-        // In flight or done already ("being transcribed", "transcribed already") stays `check`:
-        // the next read says which. Anything else (offline) is read too, after a backoff.
-        if (!/being transcribed|transcribed already/.test(reason)) {
-          const failures = this.state.failures + 1;
-          await this.save({ failures, retryAt: this.now() + backoff(failures), lastError: reason });
-          return;
-        }
+        // Anything else (offline) stays `check`, read again after a backoff.
+        const failures = this.state.failures + 1;
+        await this.save({ failures, retryAt: this.now() + backoff(failures), lastError: e instanceof Error ? e.message : String(e) });
+        return;
       }
     }
   }
 
-  /** Stops Cloud AI for the call when `reason` is a refusal no retry fixes: what waits is dropped; pieces out may still land. */
-  async stop(reason: string): Promise<void> {
-    if (this.state.stopped || !isFatal(reason)) return;
+  /** Stops Cloud AI for the call on a fatal failure: what waits is dropped; pieces out may still land. */
+  async stop(failure: AiFailure): Promise<void> {
+    if (this.state.stopped || !failure.fatal) return;
     const waiting = this.state.pieces.filter((p) => p.status === "waiting");
     for (const p of waiting) await this.store.dropAudio(p.index);
     await this.save({
-      stopped: explainRefusal(reason),
-      lastError: reason,
+      stopped: explainCode(failure.code),
+      lastError: failure.code,
       pieces: this.state.pieces.filter((p) => p.status !== "waiting"),
       lost: this.state.lost + waiting.length,
     });

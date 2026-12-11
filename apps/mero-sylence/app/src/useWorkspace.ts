@@ -1,16 +1,24 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { NotFound } from "@calimero-network/mero-js";
+import { NotFound, newIdempotencyKey } from "@calimero-network/mero-js";
 import type { AppEvent, Audio } from "./generated/client";
 import { sylenceClient, type MeroSylenceClient } from "./sylenceApi";
 import { useSignedIn } from "./sessionContext";
 import { visibleInterval } from "./lib/visibleInterval";
 import { describeError, meetingOf, record, track } from "./lib/devlog";
+import { listWorkspaces } from "./lib/orgs";
+import { backoffMs, sleep, withRetry } from "./lib/retry";
 
 /** Re-read on a timer too: a dropped stream must not leave the workspace stale. */
 const POLL_MS = 30_000;
 
 /** After a write of yours, how long the event stream has to deliver it before a re-read anyway. */
 export const SETTLE_MS = 1_500;
+
+/** How long after a 404 the workspace list is read to confirm the workspace is gone. */
+const CONFIRM_LOST_MS = 2_000;
+
+/** The longest pause before the event stream is opened again. */
+const STREAM_MAX_DELAY_MS = 30_000;
 
 export type EventListener = (event: AppEvent) => void;
 
@@ -20,16 +28,32 @@ export type EventListener = (event: AppEvent) => void;
  * events as they arrive: a meeting page re-reads only the transcript range a
  * `TranscriptChanged` names instead of the whole meeting.
  *
- * The stream starts at the log's head. The safety-net poll skips ticks while
- * the tab is hidden. `onLost` runs once the node no longer admits this account.
+ * The stream starts at the log's head, and opens again (from the head, after
+ * a re-read) whenever it closes. The safety-net poll skips ticks while
+ * the tab is hidden. `onLost` runs once the node no longer admits this account:
+ * a 404 alone may be a node that does not have the workspace yet, so it is
+ * believed only when the account's workspace list, read again, agrees.
  */
 export function useWorkspace(appId: string, onLost?: () => void) {
-  const { client: calimero, after } = useSignedIn();
+  const { client: calimero, after, source } = useSignedIn();
   const lost = useRef(onLost);
-  lost.current = onLost;
+  useEffect(() => {
+    lost.current = onLost;
+    return () => {
+      lost.current = undefined;
+    };
+  }, [onLost]);
+  const suspectLost = useMemo(
+    () =>
+      confirmLost(
+        () => listWorkspaces(calimero, source).then((rows) => rows.some((w) => w.appId === appId)).finally(after),
+        () => lost.current?.(),
+      ),
+    [calimero, source, appId, after],
+  );
   const client = useMemo(
-    () => sylenceClient(admitted(calimero, () => lost.current?.()), appId, after),
-    [calimero, appId, after],
+    () => sylenceClient(admitted(calimero, suspectLost), appId, after),
+    [calimero, appId, after, suspectLost],
   );
 
   const [version, setVersion] = useState(0);
@@ -50,34 +74,39 @@ export function useWorkspace(appId: string, onLost?: () => void) {
   useEffect(() => {
     const abort = new AbortController();
     void (async () => {
-      let ended = false;
-      try {
-        const from = (await client.raw.myAccount()).index + 1;
-        streaming.current = true;
-        for await (const event of client.events(from, abort.signal)) {
-          for (const fn of listeners.current) fn(event);
-          if (settle.current) clearTimeout(settle.current);
-          settle.current = null;
-          if (pending.current) clearTimeout(pending.current);
-          pending.current = setTimeout(() => {
-            pending.current = null;
-            bump();
-          }, 250);
+      for (let drops = 0; ; drops++) {
+        try {
+          const from = (await client.raw.myAccount()).index + 1;
+          streaming.current = true;
+          for await (const event of client.events(from, abort.signal)) {
+            drops = 0;
+            for (const fn of listeners.current) fn(event);
+            if (settle.current) clearTimeout(settle.current);
+            settle.current = null;
+            if (pending.current) clearTimeout(pending.current);
+            pending.current = setTimeout(() => {
+              pending.current = null;
+              bump();
+            }, 250);
+          }
+        } catch (e) {
+          if (!abort.signal.aborted && e instanceof NotFound) suspectLost();
+        } finally {
+          streaming.current = false;
         }
-        ended = true;
-      } catch (e) {
-        if (!abort.signal.aborted && e instanceof NotFound) lost.current?.();
-      } finally {
-        streaming.current = false;
+        if (abort.signal.aborted) return;
+        // Closed or failed (a node restarting): re-read what it missed, then open it again.
+        bump();
+        await sleep(backoffMs(drops, Math.random, STREAM_MAX_DELAY_MS));
+        if (abort.signal.aborted) return;
       }
-      if (ended && !abort.signal.aborted) bump();
     })();
     return () => {
       abort.abort();
       if (pending.current) clearTimeout(pending.current);
       if (settle.current) clearTimeout(settle.current);
     };
-  }, [client, bump]);
+  }, [client, bump, suspectLost]);
 
   /** Run one contract call; its event re-reads, or a re-read follows if none comes. */
   const act = useCallback(
@@ -123,7 +152,7 @@ export interface WorkspaceBlobs {
 }
 
 interface BlobClient {
-  callWithBody(app: string, method: string, args: unknown, data: Uint8Array): Promise<unknown>;
+  callWithBody(app: string, method: string, args: unknown, data: Uint8Array, options?: { idempotencyKey?: string }): Promise<unknown>;
   viewStream(app: string, method: string, args: unknown): AsyncGenerator<Uint8Array, unknown>;
 }
 
@@ -150,10 +179,13 @@ export function workspaceBlobs(
       try {
         for (let index = 0; index < parts.length; index++) {
           const part = parts[index]!;
-          await track("upload", "audioPart", meetingId, () => c.callWithBody(appId, "audioPart", { meetingId, index }, part), {
-            index,
-            bytes: part.byteLength,
-          });
+          const key = newIdempotencyKey();
+          await withRetry(() =>
+            track("upload", "audioPart", meetingId, () => c.callWithBody(appId, "audioPart", { meetingId, index }, part, { idempotencyKey: key }), {
+              index,
+              bytes: part.byteLength,
+            }),
+          );
         }
       } finally {
         after();
@@ -166,7 +198,7 @@ export function workspaceBlobs(
       const started = now();
       let got = 0;
       try {
-        const out = await readAll(meetingId, (n) => (got = n));
+        const out = await withRetry(() => readAll(meetingId, (n) => (got = n)));
         record({ kind: "stream", name: "audio", meeting: meetingId, ok: true, ms: Math.round(now() - started), detail: { bytes: got } });
         return out;
       } catch (e) {
@@ -205,36 +237,68 @@ export type Workspace = ReturnType<typeof useWorkspace>;
 
 type Transport = Parameters<typeof sylenceClient>[0];
 
-/** `client` with `onLost` run when the node refuses a call because the app is not there for this account any more. */
-function admitted(client: Transport, onLost: () => void): Transport {
+/**
+ * A check, after {@link CONFIRM_LOST_MS}, of whether the workspace is still
+ * listed; `onLost` only on a definite no. One check at a time.
+ */
+function confirmLost(stillListed: () => Promise<boolean>, onLost: () => void): () => void {
+  let checking = false;
+  return () => {
+    if (checking) return;
+    checking = true;
+    void sleep(CONFIRM_LOST_MS)
+      .then(stillListed)
+      .then((listed) => {
+        if (!listed) onLost();
+      })
+      // A list that could not be read says nothing either way.
+      .catch(() => undefined)
+      .finally(() => {
+        checking = false;
+      });
+  };
+}
+
+/**
+ * `client` with transient failures retried, and `onNotFound` run when the node
+ * answers that the app is not there for this account.
+ */
+export function admitted(client: Transport, onNotFound: () => void): Transport {
   const check = (e: unknown): never => {
-    if (e instanceof NotFound && typeof (e as { appCode?: unknown }).appCode !== "string") onLost();
+    if (e instanceof NotFound && typeof (e as { appCode?: unknown }).appCode !== "string") onNotFound();
     throw e;
   };
   return {
     ...client,
     apps: {
       // Every call and view goes in the developer logs: method, call id, time, how it went.
-      call: (args, options) => track("call", args.method, meetingOf(args.args), () => client.apps.call(args, options)).catch(check),
-      view: (args, options) => track("view", args.method, meetingOf(args.args), () => client.apps.view(args, options)).catch(check),
+      call: (args, options) => {
+        // One key for every try: the node runs the call once, however often it arrives.
+        const keyed = { ...args, idempotencyKey: args.idempotencyKey ?? newIdempotencyKey() };
+        return withRetry(() => track("call", args.method, meetingOf(args.args), () => client.apps.call(keyed, options)), options?.signal).catch(check);
+      },
+      view: (args, options) =>
+        withRetry(() => track("view", args.method, meetingOf(args.args), () => client.apps.view(args, options)), options?.signal).catch(check),
     },
     events: client.events?.bind(client),
   };
 }
 
 /**
- * Read `load` whenever `version` (or anything in `deps`) moves. Keeps the last
- * good value while re-reading, and reports a failed read without dropping it.
+ * Read `load` whenever `version` (or anything in `deps`) moves, or on `retry`.
+ * Keeps the last good value while re-reading, and reports a failed read without dropping it.
  */
 export function useRead<T>(
   client: MeroSylenceClient | null,
   version: number,
   load: (c: MeroSylenceClient) => Promise<T>,
   deps: unknown[],
-): { data: T | null; error: string | null; loading: boolean } {
+): { data: T | null; error: Error | null; loading: boolean; retry: () => void } {
   const [data, setData] = useState<T | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Error | null>(null);
   const [loading, setLoading] = useState(true);
+  const [tries, setTries] = useState(0);
+  const retry = useCallback(() => setTries((n) => n + 1), []);
   const loadRef = useRef(load);
   loadRef.current = load;
 
@@ -250,7 +314,7 @@ export function useRead<T>(
         setError(null);
       })
       .catch((e: unknown) => {
-        if (live) setError(e instanceof Error ? e.message : String(e));
+        if (live) setError(e instanceof Error ? e : new Error(String(e)));
       })
       .finally(() => {
         if (live) setLoading(false);
@@ -259,7 +323,7 @@ export function useRead<T>(
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [client, version, ...deps]);
+  }, [client, version, tries, ...deps]);
 
-  return { data, error, loading };
+  return { data, error, loading, retry };
 }

@@ -1,8 +1,9 @@
 import { useState, type CSSProperties } from "react";
 import { formatShare, type TalkStats } from "./lib/stats";
 import { speakerColor } from "./lib/playback";
-import { formatClock, formatDuration } from "./lib/transcript";
+import { formatDuration } from "./lib/transcript";
 import { Icon } from "./ui";
+import { PlayFirst } from "./PlayFirst";
 import "./playback.css";
 
 /**
@@ -140,9 +141,7 @@ export function SpeakersCard({
           ))}
         </dl>
         {onSeek && (
-          <button type="button" className="talk-first" onClick={() => onSeek(s.firstMs)}>
-            <Icon name="play" size={10} /> First spoke at <span className="mono">{formatClock(s.firstMs)}</span>
-          </button>
+          <PlayFirst ms={s.firstMs} onSeek={onSeek} />
         )}
       </div>
     </section>

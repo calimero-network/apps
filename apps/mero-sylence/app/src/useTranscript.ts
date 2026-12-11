@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { SegmentView } from "./sylenceApi";
 import { mergeSegments, PAGE, rangeToRead } from "./lib/transcript";
 import type { Workspace } from "./useWorkspace";
+import { plainError } from "./lib/errors";
 
 /**
  * A meeting's transcript, read a page at a time (`transcript`'s `fromSeq` and
@@ -30,7 +31,7 @@ export function useTranscript(workspace: Pick<Workspace, "client" | "subscribe">
       setNext(page.next);
       setError(null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(plainError(e));
     } finally {
       busy.current = false;
       setLoading(false);

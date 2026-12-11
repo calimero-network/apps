@@ -1,14 +1,17 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
+import { SealedTransportError } from "@calimero-network/mero-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FromSpeech, ToSpeech } from "./ai/speechProtocol";
 import type { DeviceInfo } from "./lib/device";
-import { CLOUD_SUMMARY, UploadRecording, type SpeechWorkerFactory } from "./UploadRecording";
-import { CLOUD_AI_READY, setAnalyzeWith } from "./lib/analyzeWith";
+import { CLOUD_SUMMARY, SPEAKERS_LATER, UploadRecording, type SpeechWorkerFactory } from "./UploadRecording";
+import { CLOUD_AI_READY, getAnalyzeWith, setAnalyzeWith } from "./lib/analyzeWith";
 import type { PieceEncoder } from "./lib/cloudPieces";
 import type { PieceView, SegmentView } from "./generated/client";
 import { MAX_AUDIO_BYTES } from "./lib/upload";
+import { setVoicesJob, useVoicesJob } from "./lib/voicesJobs";
 import { fakeWorkspace, meeting, type Handler } from "./test/workspace";
 import type { Workspace } from "./useWorkspace";
+import { describedBy } from "./test/a11y";
 
 afterEach(() => {
   cleanup();
@@ -40,8 +43,10 @@ if (!Blob.prototype.arrayBuffer) {
   };
 }
 
-/** A speech worker that answers a run with some progress, then `done`. */
-function fakeWorker(done: Extract<FromSpeech, { type: "done" }>): SpeechWorkerFactory & { made: number; runs: ToSpeech[] } {
+type FakeWorker = SpeechWorkerFactory & { made: number; runs: ToSpeech[]; send: (data: FromSpeech) => void };
+
+/** A speech worker that answers a run with some progress, then `done`; with `held`, only what the test `send`s. */
+function fakeWorker(done: Extract<FromSpeech, { type: "done" }>, held = false): FakeWorker {
   const factory = (() => {
     factory.made += 1;
     const w = {
@@ -51,6 +56,8 @@ function fakeWorker(done: Extract<FromSpeech, { type: "done" }>): SpeechWorkerFa
       postMessage: vi.fn((msg: ToSpeech) => {
         factory.runs.push(msg);
         const send = (data: FromSpeech) => w.onmessage?.({ data } as MessageEvent<FromSpeech>);
+        factory.send = send;
+        if (held || msg.type === "prepare") return;
         setTimeout(() => {
           send({ type: "progress", stage: "load", fraction: 0.5, bytes: { loaded: 5, total: 10 } });
           send({ type: "model", modelId: "whisper-base", name: "Whisper base" });
@@ -60,7 +67,7 @@ function fakeWorker(done: Extract<FromSpeech, { type: "done" }>): SpeechWorkerFa
       }),
     };
     return w as unknown as ReturnType<SpeechWorkerFactory>;
-  }) as SpeechWorkerFactory & { made: number; runs: ToSpeech[] };
+  }) as FakeWorker;
   factory.made = 0;
   factory.runs = [];
   return factory;
@@ -85,7 +92,7 @@ const probe = vi.fn(async () => 150_000 as number | null);
 
 function setup(
   handlers: Record<string, Handler> = {},
-  opts: { decode?: typeof decode; probe?: typeof probe; missing?: (repos: readonly string[]) => Promise<string[]>; device?: DeviceInfo; encoder?: PieceEncoder } = {},
+  opts: { decode?: typeof decode; probe?: typeof probe; missing?: (repos: readonly string[]) => Promise<string[]>; device?: DeviceInfo; encoder?: PieceEncoder; worker?: FakeWorker } = {},
 ) {
   const order: string[] = [];
   const track =
@@ -110,7 +117,7 @@ function setup(
     order.push("upload");
     return realUpload(meetingId, bytes, mime, durationMs);
   });
-  const worker = fakeWorker(DONE);
+  const worker = opts.worker ?? fakeWorker(DONE);
   const onDone = vi.fn();
   render(
     <UploadRecording
@@ -149,7 +156,7 @@ function cloudContract(outcome: (index: number, attempt: number) => Partial<Piec
         const attempt = (pieces.get(index)?.attempt ?? 0) + 1;
         n += 1;
         const actionId = `a.${n}`;
-        pieces.set(index, { index, startMs: a.startMs as number, status: "sent", reason: "", lines: 0, actionId, attempt });
+        pieces.set(index, { index, startMs: a.startMs as number, status: "sent", reason: "", code: "", fatal: false, lines: 0, actionId, attempt });
         return actionId;
       },
       transcribing: (a: Record<string, unknown>) =>
@@ -226,6 +233,20 @@ describe("UploadRecording", () => {
     expect(order[0]).toBe("startMeeting");
   });
 
+  it("says the model is being prepared, not a full download count, once every byte is in", async () => {
+    const worker = fakeWorker(DONE, true);
+    setup({}, { worker });
+    choose();
+    fireEvent.click(screen.getByTestId("upload-start"));
+    await waitFor(() => expect(worker.runs).toHaveLength(1));
+    act(() => worker.send({ type: "progress", stage: "load", fraction: 0.5, bytes: { loaded: 5_000_000, total: 10_000_000 } }));
+    expect(await screen.findByText("5.0 / 10 MB")).toBeTruthy();
+    expect(screen.getByText("Loading the speech model")).toBeTruthy();
+    act(() => worker.send({ type: "progress", stage: "load", fraction: 1, bytes: { loaded: 10_000_000, total: 10_000_000 } }));
+    expect(await screen.findByText("Preparing the speech model")).toBeTruthy();
+    expect(screen.queryByText("10 / 10 MB")).toBeNull();
+  });
+
   it("keeps no audio for a file too large for one blob", async () => {
     const { order, onDone, upload } = setup();
     choose(MAX_AUDIO_BYTES + 1);
@@ -293,6 +314,60 @@ describe("UploadRecording", () => {
     expect(onDone).toHaveBeenCalledWith("m1");
   });
 
+  it("keeps a transcript whose save failed, and saves it on retry", async () => {
+    let failing = true;
+    const { sent, onDone } = setup({
+      appendSegments: (a) => {
+        if (failing) throw new Error("the node is unreachable");
+        return { added: (a.segments as unknown[]).length, skipped: 0, nextSeq: 0 };
+      },
+    });
+    choose();
+    fireEvent.click(screen.getByTestId("upload-start"));
+    expect(await screen.findByText("the node is unreachable")).toBeTruthy();
+    failing = false;
+    fireEvent.click(screen.getByTestId("upload-resave"));
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith("m1"));
+    const resent = sent.filter((s) => s.method === "appendSegments").slice(1).flatMap((s) => s.args.segments as unknown[]);
+    expect(resent).toHaveLength(150);
+  });
+
+  it("says in plain words that the node is out of reach, when saving and when saving again", async () => {
+    const { onDone } = setup({
+      appendSegments: () => {
+        throw new SealedTransportError(503, undefined, "Sealed request refused: HTTP 503");
+      },
+    });
+    const plain = "Can't reach Sylence right now. Check your connection, then try again.";
+    choose();
+    fireEvent.click(screen.getByTestId("upload-start"));
+    expect((await screen.findByRole("alert")).textContent).toBe(plain);
+    fireEvent.click(screen.getByTestId("upload-resave"));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe(plain));
+    expect(screen.queryByText(/Sealed request refused/)).toBeNull();
+    expect(onDone).not.toHaveBeenCalled();
+  });
+
+  it("asks before the page closes while a recording is being transcribed", async () => {
+    let release: () => void = () => {};
+    const slow = vi.fn(async () => {
+      await new Promise<void>((r) => (release = r));
+      return { audio: new Float32Array(16_000 * 150), durationMs: 150_000 };
+    });
+    const { onDone } = setup({}, { decode: slow });
+    choose();
+    fireEvent.click(screen.getByTestId("upload-start"));
+    await waitFor(() => expect(slow).toHaveBeenCalledTimes(1));
+    // The warning is registered in an effect, which can commit after decoding starts.
+    await waitFor(() => {
+      const leaving = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(leaving);
+      expect(leaving.defaultPrevented).toBe(true);
+    });
+    await act(async () => release());
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith("m1"));
+  });
+
   it("starts one meeting when cancelled and started again while decoding", async () => {
     let first = true;
     let releaseFirst: () => void = () => {};
@@ -330,6 +405,83 @@ describe("UploadRecording", () => {
     expect(order).toContain("endMeeting");
     expect(order).toContain("addAction");
     expect(order.filter((m) => m === "startMeeting")).toHaveLength(1);
+  });
+
+  describe("a recording another meeting holds", () => {
+    /** `attachAudio` refused as the contract refuses a file meeting `m0` holds. */
+    const heldBy = (over: Partial<ReturnType<typeof meeting>> | null, handlers: Record<string, Handler> = {}) =>
+      setup({
+        attachAudio: () => {
+          throw Object.assign(new Error("app error"), {
+            appCode: "InAnotherMeeting",
+            fields: { message: "that recording belongs to another meeting", meetingId: "m0" },
+          });
+        },
+        getMeeting: () => {
+          if (!over) throw Object.assign(new Error("app error"), { appCode: "NotFound", fields: { message: "no such meeting" } });
+          return meeting({ id: "m0", title: "Board review", recorder: "bob", ...over });
+        },
+        myAccount: () => "bob",
+        ...handlers,
+      });
+
+    it("moves it to this meeting when asked, then says it is saved", async () => {
+      const { sent, order, onDone } = heldBy({}, { moveAudio: () => meeting({ id: "m1" }) });
+      choose();
+      fireEvent.click(screen.getByTestId("upload-start"));
+      const choice = await screen.findByTestId("upload-elsewhere");
+      expect(choice.textContent).toMatch(/^This recording is already attached to "Board review" \(.*2026.*\)\./);
+      expect(screen.queryByText(/Transcribed on this laptop/)).toBeNull();
+      // The transcript is done before the question: the meeting ended, its action items added.
+      expect(order).toContain("endMeeting");
+      expect(order).toContain("addAction");
+      expect(onDone).not.toHaveBeenCalled();
+      expect(screen.queryByRole("alert")).toBeNull();
+      fireEvent.click(within(choice).getByRole("button", { name: "Move it to this meeting" }));
+      expect(await screen.findByText("The transcript and the audio are saved; the recording moved to this meeting.")).toBeTruthy();
+      expect(screen.queryByTestId("upload-elsewhere")).toBeNull();
+      expect(sent.find((s) => s.method === "moveAudio")!.args).toEqual({ meetingId: "m1", parts: 1, mime: "audio/mpeg", durationMs: 150_000 });
+      fireEvent.click(screen.getByTestId("upload-open"));
+      expect(onDone).toHaveBeenCalledWith("m1");
+    });
+
+    it("says why a move failed and still offers the choice", async () => {
+      heldBy(
+        {},
+        {
+          moveAudio: () => {
+            throw Object.assign(new Error("app error"), { appCode: "Forbidden", fields: { message: "only the meeting's recorder may change it" } });
+          },
+        },
+      );
+      choose();
+      fireEvent.click(screen.getByTestId("upload-start"));
+      fireEvent.click(within(await screen.findByTestId("upload-elsewhere")).getByRole("button", { name: "Move it to this meeting" }));
+      expect((await screen.findByRole("alert")).textContent).toBe("only the meeting's recorder may change it");
+      expect(screen.getByTestId("upload-elsewhere")).toBeTruthy();
+    });
+
+    it("opens that meeting, and offers no move of a meeting someone else recorded", async () => {
+      const { onDone } = heldBy({ recorder: "cy" });
+      choose();
+      fireEvent.click(screen.getByTestId("upload-start"));
+      const choice = await screen.findByTestId("upload-elsewhere");
+      expect(choice.textContent).toContain('"Board review"');
+      expect(within(choice).queryByRole("button", { name: "Move it to this meeting" })).toBeNull();
+      fireEvent.click(within(choice).getByRole("button", { name: "Open that meeting" }));
+      expect(onDone).toHaveBeenCalledWith("m0");
+    });
+
+    it("keeps the transcript only, with no word about the audio, when that meeting cannot be read", async () => {
+      const { onDone } = heldBy(null);
+      choose();
+      fireEvent.click(screen.getByTestId("upload-start"));
+      const choice = await screen.findByTestId("upload-elsewhere");
+      expect(choice.textContent).toMatch(/^This recording is already attached to another meeting\./);
+      expect(within(choice).queryByRole("button", { name: "Open that meeting" })).toBeNull();
+      fireEvent.click(within(choice).getByRole("button", { name: "Keep transcript only" }));
+      expect(onDone.mock.calls).toEqual([["m1"]]);
+    });
   });
 
   it("keeps no audio of a type the workspace does not keep, and still saves the transcript", async () => {
@@ -468,8 +620,7 @@ describe("UploadRecording with Cloud AI", () => {
     const { order, onDone, worker } = setup();
     const cloud = screen.getByTestId("upload-engine-cloud");
     expect(cloud.hasAttribute("disabled")).toBe(true);
-    expect(cloud.getAttribute("title")).toBe("Cloud AI is coming soon");
-    expect(cloud.textContent).toContain("Coming soon");
+    expect(describedBy(cloud)).toBe("Coming soon");
     expect(screen.getByTestId("upload-engine-local").getAttribute("aria-checked")).toBe("true");
     fireEvent.click(cloud);
     expect(screen.queryByTestId("upload-cloud")).toBeNull();
@@ -492,13 +643,13 @@ describe("UploadRecording with Cloud AI", () => {
     expect(screen.getByTestId("upload-summary").textContent).toBe(CLOUD_SUMMARY);
   });
 
-  it.skipIf(!CLOUD_AI_READY)("defaults to Cloud AI when the workspace analyzes with it, downloads only the voice models, and names the lines by voice", async () => {
+  it.skipIf(!CLOUD_AI_READY)("defaults to Cloud AI when the workspace analyzes with it, saves without waiting on the voice models, and names the lines by voice after", async () => {
     setAnalyzeWith("cloud");
     let ready = false;
     const contract = cloudContract(undefined, () => ready);
-    const { sent, order, onDone, worker } = setup(contract.handlers, { missing: async (repos) => [...repos] });
+    const { sent, order, onDone, worker } = setup(contract.handlers, { missing: async (repos) => [...repos], worker: fakeWorker(DONE, true) });
     expect(screen.getByTestId("upload-engine-cloud").getAttribute("aria-checked")).toBe("true");
-    expect(screen.getByTestId("upload-summary").textContent).toBe("Transcribed by Cloud AI. Only a small voice model (9 MB) downloads, to tell voices apart.");
+    expect(screen.getByTestId("upload-summary").textContent).toBe("Transcribed by Cloud AI. Only the voice models (36 MB) download, once, to tell voices apart.");
     expect(screen.queryByTestId("upload-model")).toBeNull();
     choose();
     fireEvent.click(screen.getByTestId("upload-start"));
@@ -510,8 +661,11 @@ describe("UploadRecording with Cloud AI", () => {
     // Three pieces in flight while Cloud AI works on them.
     await waitFor(() => expect(screen.getByTestId("upload-cloud-progress").textContent).toMatch(/^Cloud AI is transcribing · 0 of \d+$/));
     await waitFor(() => expect(contract.pieces.size).toBe(3));
+    expect(screen.getByTestId("upload-dialog").textContent).not.toMatch(/voice models|Telling voices apart/);
     ready = true;
-    await waitFor(() => expect(onDone).toHaveBeenCalledWith("m1"));
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith("m1", SPEAKERS_LATER));
+    expect(sent.some((x) => x.method === "nameSegments")).toBe(false);
+    worker.send(DONE);
 
     const start = sent.find((x) => x.method === "startMeeting")!.args;
     expect(start).toMatchObject({ platform: "upload", model: "Cloud AI", language: "en" });
@@ -524,8 +678,8 @@ describe("UploadRecording with Cloud AI", () => {
     expect(starts.at(-1)!).toBeLessThan(150_000);
     expect(order).not.toContain("appendSegments");
     // The voice models ran on the samples alone (no speech model), and their labels name the lines.
-    expect(worker.runs).toHaveLength(1);
-    expect(worker.runs[0]!.type).toBe("voices");
+    expect(worker.runs.map((r) => r.type)).toEqual(["prepare", "voices"]);
+    await waitFor(() => expect(sent.some((x) => x.method === "nameSegments")).toBe(true));
     const names = sent.filter((x) => x.method === "nameSegments").flatMap((x) => x.args.names as { seq: number; name: string }[]);
     expect(names).toHaveLength(piecesSent.length);
     expect(names[0]).toEqual({ seq: 0, name: "Speaker 1" });
@@ -534,9 +688,27 @@ describe("UploadRecording with Cloud AI", () => {
     expect(sent.find((x) => x.method === "addAction")!.args).toMatchObject({ meetingId: "m1", sourceSeq: 0 });
   });
 
+  it.skipIf(!CLOUD_AI_READY)("remembers Cloud AI once picked; the voices' progress and failure stay for the meeting's page, naming nothing", async () => {
+    const contract = cloudContract();
+    const { sent, onDone, worker } = setup(contract.handlers, { worker: fakeWorker(DONE, true) });
+    fireEvent.click(screen.getByTestId("upload-engine-cloud"));
+    choose();
+    fireEvent.click(screen.getByTestId("upload-start"));
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith("m1", SPEAKERS_LATER));
+    expect(getAnalyzeWith()).toBe("cloud");
+    const job = renderHook(() => useVoicesJob("m1"));
+    expect(job.result.current).toMatchObject({ step: "Loading the voice models" });
+    act(() => worker.send({ type: "progress", stage: "voices", fraction: 1, bytes: { loaded: 10, total: 10 } }));
+    expect(job.result.current).toMatchObject({ step: "Preparing the voice models", fraction: 0.4 });
+    act(() => worker.send({ type: "error", error: "no WebAssembly" }));
+    expect(job.result.current).toEqual({ meetingId: "m1", error: "no WebAssembly" });
+    expect(sent.some((x) => x.method === "nameSegments")).toBe(false);
+    act(() => setVoicesJob("m1", null));
+  });
+
   it.skipIf(!CLOUD_AI_READY)("sends a failed piece again twice, then saves the rest and says what is missing", async () => {
     setAnalyzeWith("cloud");
-    const contract = cloudContract((index) => (index === 1 ? { status: "failed", reason: "the inference service answered 502", lines: 0 } : { status: "done", lines: 1 }));
+    const contract = cloudContract((index) => (index === 1 ? { status: "failed", reason: "the inference service answered 502", code: "provider_error", fatal: false, lines: 0 } : { status: "done", lines: 1 }));
     const { sent, onDone } = setup(contract.handlers);
     choose();
     fireEvent.click(screen.getByTestId("upload-start"));
@@ -544,18 +716,20 @@ describe("UploadRecording with Cloud AI", () => {
     expect(sent.filter((x) => x.method === "transcribePiece" && x.args.index === 1)).toHaveLength(3);
     const [id, note] = onDone.mock.calls[0]!;
     expect(id).toBe("m1");
-    expect(String(note)).toMatch(/^Cloud AI could not transcribe 1 stretch of \d+, so the transcript has gaps there\. Cloud AI did not answer: the inference service answered 502/);
+    expect(String(note)).toMatch(/^Cloud AI could not transcribe 1 stretch of \d+, so the transcript has gaps there\. Cloud AI couldn't answer this time/);
   });
 
   it.skipIf(!CLOUD_AI_READY)("stops on a refusal of the workspace's Cloud AI, says so in words, and ends the meeting", async () => {
     setAnalyzeWith("cloud");
-    const contract = cloudContract(() => ({ status: "failed", reason: "Refused: NoAccess: this workspace's Cloud AI does not let Sylence ask it", lines: 0 }));
+    const contract = cloudContract(() => ({ status: "failed", reason: "this workspace's Cloud AI does not let Sylence ask it", code: "no_access", fatal: true, lines: 0 }));
     const { sent, order, onDone, upload } = setup(contract.handlers);
     choose();
     fireEvent.click(screen.getByTestId("upload-start"));
     expect(await screen.findByText(/This workspace's Cloud AI doesn't let Sylence ask it/)).toBeTruthy();
     expect(onDone).not.toHaveBeenCalled();
     expect(order).toContain("endMeeting");
+    // The voice models started with the upload; the failed run leaves no voices job loading on the meeting.
+    expect(renderHook(() => useVoicesJob("m1")).result.current).toBeNull();
     // Every piece failed, yet the recording is kept for playback.
     expect(upload).toHaveBeenCalledTimes(1);
     expect(sent.find((x) => x.method === "attachAudio")!.args).toMatchObject({ meetingId: "m1", mime: "audio/mpeg", durationMs: 150_000 });
@@ -573,6 +747,7 @@ describe("UploadRecording with Cloud AI", () => {
     choose();
     fireEvent.click(screen.getByTestId("upload-start"));
     await waitFor(() => expect(onDone).toHaveBeenCalledWith("m1"));
+    expect(getAnalyzeWith()).toBe("local");
     expect(order).toContain("appendSegments");
     expect(order).not.toContain("transcribePiece");
     expect(worker.runs[0]!.type).toBe("run");
