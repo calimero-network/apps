@@ -1,7 +1,7 @@
 /**
  * An uploaded recording to timed sentences and voices, in the browser with
  * transformers.js. The model files come from Hugging Face once and stay in
- * the browser's cache; the ONNX runtime is bundled with the page. The audio
+ * the browser's cache; the ONNX runtime is bundled with the page (runtime.ts). The audio
  * never leaves this worker.
  *
  * 1. The speech model the person picked (lib/device.ts): Whisper over ~30 s
@@ -20,24 +20,17 @@ import {
   type AutomaticSpeechRecognitionPipeline,
   type Tensor,
 } from "@huggingface/transformers";
-import ortMjs from "/ort-dist/ort-wasm-simd-threaded.asyncify.mjs?url";
-import ortWasm from "/ort-dist/ort-wasm-simd-threaded.asyncify.wasm?url";
 import { TIERS, whisperLanguage, type TierId } from "../../../extension/src/lib/tiers";
 import { clusterVoices, cutPoints, RATE, type TimedChunk, type Turn } from "../lib/upload";
 import { VOICE_MODELS, type FromSpeech, type SpeechStage, type ToSpeech } from "./speechProtocol";
 import { pinnedFetch, revisionOf } from "./models";
+import { afterRuntime, loadRuntime } from "./runtime";
 
 env.allowLocalModels = false;
 env.useBrowserCache = true;
 env.useWasmCache = false;
 // Every Hugging Face request, the library's own config probes included, reads the pinned commit.
-env.fetch = pinnedFetch(self.fetch.bind(self));
-if (env.backends.onnx.wasm) {
-  env.backends.onnx.wasm.wasmPaths = {
-    mjs: new URL(ortMjs, self.location.href).href,
-    wasm: new URL(ortWasm, self.location.href).href,
-  };
-}
+env.fetch = afterRuntime(pinnedFetch(self.fetch.bind(self)));
 
 const SEGMENTATION = VOICE_MODELS.segmentation.repo;
 const EMBEDDING = VOICE_MODELS.embedding.repo;
@@ -69,6 +62,9 @@ function downloads(stage: "load" | "voices") {
 }
 
 async function loadAsr(tier: TierId, onProgress: ReturnType<typeof downloads>) {
+  const ready = loadRuntime(onProgress);
+  // Awaited after a model loads; a model that fails first reports its own error.
+  ready.catch(() => undefined);
   // The page chose the model (lib/device.ts); turbo falls back to base if it cannot load.
   const order: TierId[] = tier === "best" ? ["best", "balanced"] : [tier];
   let last: unknown;
@@ -81,6 +77,7 @@ async function loadAsr(tier: TierId, onProgress: ReturnType<typeof downloads>) {
         revision: revisionOf(t.repo),
         progress_callback: onProgress,
       })) as AutomaticSpeechRecognitionPipeline;
+      await ready;
       post({ type: "model", modelId: t.modelId, name: t.name });
       return { asr, whisper: id === "best" || id === "balanced" };
     } catch (e) {
@@ -129,11 +126,13 @@ type Processor = Awaited<ReturnType<typeof AutoProcessor.from_pretrained>> & {
 };
 
 async function diarize(audio: Float32Array, onProgress: ReturnType<typeof downloads>): Promise<Turn[]> {
+  const ready = loadRuntime(onProgress);
   const [segProc, segModel, embProc, embModel] = await Promise.all([
     AutoProcessor.from_pretrained(SEGMENTATION, { revision: revisionOf(SEGMENTATION), progress_callback: onProgress }) as Promise<Processor>,
     AutoModelForAudioFrameClassification.from_pretrained(SEGMENTATION, { dtype: "q8" as never, revision: revisionOf(SEGMENTATION), progress_callback: onProgress }),
     AutoProcessor.from_pretrained(EMBEDDING, { revision: revisionOf(EMBEDDING), progress_callback: onProgress }),
     AutoModel.from_pretrained(EMBEDDING, { dtype: "q8" as never, revision: revisionOf(EMBEDDING), progress_callback: onProgress }),
+    ready,
   ]);
   progress("diarize", 0);
   const win = DIARIZE_S * RATE;

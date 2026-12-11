@@ -170,7 +170,6 @@ export function RegenerateSummary({
           type="button"
           className="btn small ghost summary-regenerate"
           onClick={() => {
-            if (!has) return void start(picked);
             setEngine(picked);
             setState({ phase: "confirm" });
           }}
@@ -241,9 +240,13 @@ export function RegenerateSummary({
 
   // confirm
   return (
-    <div className="regen-panel" role="group" aria-label="Regenerate summary" data-testid="regenerate-summary-confirm">
-      <p className="regen-title">Replace the current summary?</p>
-      <p className="dim regen-text">A new summary is written from the transcript. Any changes made to the current one by hand are lost.</p>
+    <div className="regen-panel" role="group" aria-label={has ? "Regenerate summary" : "Generate summary"} data-testid="regenerate-summary-confirm">
+      <p className="regen-title">{has ? "Replace the current summary?" : "Write a summary?"}</p>
+      <p className="dim regen-text">
+        {has
+          ? "A new summary is written from the transcript. Any changes made to the current one by hand are lost."
+          : "A summary is written from the transcript, with the model picked below."}
+      </p>
       <div className="segmented regen-engine" role="radiogroup" aria-label="Model">
         {(["local", "cloud"] as const).map((v) => (
           <button
@@ -269,7 +272,7 @@ export function RegenerateSummary({
           Cancel
         </button>
         <button type="button" className="btn small primary" onClick={() => void start(engine)}>
-          <RefreshIcon /> Replace summary
+          {has ? <RefreshIcon /> : <Icon name="sparkle" size={14} />} {has ? "Replace summary" : "Write summary"}
         </button>
       </div>
       {consent.dialog}
