@@ -26,20 +26,24 @@ import {
 import { plainError } from "./lib/errors";
 import { formatMb } from "./lib/modelDownloads";
 import { RUNTIME_BYTES } from "./ai/download";
+import { formatWhen } from "./lib/transcript";
 import { CLOUD_AI_READY, getAnalyzeWith, setAnalyzeWith, type AnalyzeWith } from "./lib/analyzeWith";
 import { billing as defaultBilling, CALLS_PER_PACK, canAffordRun, gateCloudAiRun, OUT_OF_CREDITS, type BillingClient } from "./lib/billing";
 import { ahead, encodePieces, pieceBounds, pieceEncoder, toBase64Url, type PieceEncoder } from "./lib/cloudPieces";
 import { describeFailures, PieceTracker, sendPieces } from "./lib/cloudTranscribe";
 import { inRuns, voiceNames } from "./lib/voices";
-import type { SegmentView } from "./sylenceApi";
+import type { AttachAudioArgs } from "./generated/client";
+import type { MeetingView, SegmentView } from "./sylenceApi";
 import { missingModels } from "./lib/storedModels";
 import { ModelPicker } from "./ModelPicker";
 import { Icon } from "./ui";
 import { useModelConsent, type MissingModels } from "./useModelConsent";
 import { rememberRecording } from "./useRecording";
-import type { Workspace } from "./useWorkspace";
+import { audioParts, type Workspace } from "./useWorkspace";
 import { useLeaveWarning } from "./useLeaveWarning";
+import { setVoicesJob, voicesStep } from "./lib/voicesJobs";
 import "./upload.css";
+import { EngineToggle } from "./EngineToggle";
 
 type StepId = "decode" | "load" | "transcribe" | "voices" | "diarize" | "save" | "actions";
 
@@ -101,6 +105,23 @@ interface StartedMeeting {
   note: string;
   durationMs: number;
   kept?: boolean;
+  /** Its recording was refused because meeting `other` holds the same file; `move` moves it here. */
+  elsewhere?: { other: string; move: AttachAudioArgs };
+}
+
+/** The recording another meeting holds: that meeting, when it can be read, and whether the caller may move it. */
+interface Elsewhere {
+  meetingId: string;
+  other: string;
+  holder: MeetingView | null;
+  mine: boolean;
+  move: AttachAudioArgs;
+}
+
+/** The meeting holding the same file, from `attachAudio`'s `InAnotherMeeting` refusal. */
+function heldBy(e: unknown): string | null {
+  const { appCode, fields } = (e ?? {}) as { appCode?: unknown; fields?: { meetingId?: unknown } };
+  return appCode === "InAnotherMeeting" && typeof fields?.meetingId === "string" ? fields.meetingId : null;
 }
 
 /** The speech model last picked for an upload, kept for the next one. */
@@ -149,14 +170,24 @@ function overall(run: Run, engine: AnalyzeWith): number {
 
 type Read = <T>(fn: (c: NonNullable<Workspace["client"]>) => Promise<T>) => Promise<T>;
 
-/** Names a saved meeting's lines by voice once `turns` lands; with no turns, as one speaker. */
-async function nameVoices(turns: Promise<Turn[]>, read: Read, act: Workspace["act"], meetingId: string): Promise<void> {
-  const found = await turns;
-  const lines = await allLines(read, meetingId);
-  const named = found.length
-    ? voiceNames(lines, found, "Speaker")
-    : lines.filter((l) => l.speaker === "others" && !l.name.trim()).map((l) => ({ seq: l.seq, name: "Speaker 1" }));
-  for (const names of inRuns(named)) await act((c) => c.nameSegments({ meetingId, names }));
+/** What the voice models answered: who spoke when, or why not (`null`: cancelled). */
+type VoicesResult = { turns: Turn[] } | { error: string | null };
+
+/** Names a saved meeting's lines by voice once `voices` lands (one voice found: one speaker), saying how it goes in its job. */
+async function nameVoices(voices: Promise<VoicesResult>, read: Read, act: Workspace["act"], meetingId: string): Promise<void> {
+  const result = await voices;
+  if (!("turns" in result)) return;
+  setVoicesJob(meetingId, { meetingId, step: "Saving the names", fraction: 0.95 });
+  try {
+    const lines = await allLines(read, meetingId);
+    const named = result.turns.length
+      ? voiceNames(lines, result.turns, "Speaker")
+      : lines.filter((l) => l.speaker === "others" && !l.name.trim()).map((l) => ({ seq: l.seq, name: "Speaker 1" }));
+    for (const names of inRuns(named)) await act((c) => c.nameSegments({ meetingId, names }));
+    setVoicesJob(meetingId, null);
+  } catch (e) {
+    setVoicesJob(meetingId, { meetingId, error: `The speaker names could not be saved: ${plainError(e)}` });
+  }
 }
 
 /** Every line of a meeting, a page at a time. */
@@ -272,6 +303,8 @@ export function UploadRecording({
   const [saved, setSaved] = useState<{ meetingId: string; note: string } | null>(null);
   /** A transcript whose save failed, kept so it can be sent again. */
   const [unsaved, setUnsaved] = useState<{ meetingId: string; segments: ReturnType<typeof toSegmentInputs> } | null>(null);
+  const [elsewhere, setElsewhere] = useState<Elsewhere | null>(null);
+  const [moving, setMoving] = useState(false);
   const worker = useRef<ReturnType<SpeechWorkerFactory> | null>(null);
   /** Rejects the model run in flight, so a cancel ends `start`. */
   const stopRun = useRef<(() => void) | null>(null);
@@ -349,6 +382,21 @@ export function UploadRecording({
       setError(null);
     } else {
       setError("Cancelled. Nothing was saved.");
+    }
+  };
+
+  const moveHere = async (to: Elsewhere) => {
+    setMoving(true);
+    setError(null);
+    try {
+      const m = await workspace.act((c) => c.moveAudio(to.move));
+      if (m.audio && file) void rememberRecording(workspace.blobs.appId, m.audio.blob, file.slice(0, file.size, to.move.mime));
+      setElsewhere(null);
+      setSaved({ meetingId: to.meetingId, note: "The transcript and the audio are saved; the recording moved to this meeting." });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setMoving(false);
     }
   };
 
@@ -500,6 +548,8 @@ export function UploadRecording({
     if (!live() || e instanceof Cancelled) return;
     worker.current?.terminate();
     worker.current = null;
+    // Settles a voices job already shown, which a terminated worker would leave loading.
+    stopRun.current?.();
     stopRun.current = null;
     const meeting = started.current;
     let audioNote: string | null = null;
@@ -530,11 +580,13 @@ export function UploadRecording({
     const mime = file ? audioMime(file) : null;
     if (!file || !keepAudio || audioRefusal || !mime) return null;
     progress(0.75);
+    let move: AttachAudioArgs | null = null;
     try {
       // At the account's cap the upload would be refused after sending it all: ask first.
       const left = await workspace.act((c) => c.recordingsLeft());
       if (left === 0) throw new Error("you keep 100 recordings already; remove one to keep this one");
       const bytes = new Uint8Array(await file.arrayBuffer());
+      move = { meetingId: meeting.id, parts: audioParts(bytes).length, mime, durationMs: meeting.durationMs };
       progress(0.8);
       const audio = await workspace.blobs.upload(meeting.id, bytes, mime, meeting.durationMs);
       meeting.kept = true;
@@ -547,6 +599,8 @@ export function UploadRecording({
       return null;
     } catch (e) {
       if (e instanceof Cancelled || !live()) throw e;
+      const other = heldBy(e);
+      if (other && move) meeting.elsewhere = { other, move };
       // The transcript is the point; a recording that could not be kept is noted, and the run goes on.
       return `The audio could not be kept: ${plainError(e)}`;
     }
@@ -579,6 +633,18 @@ export function UploadRecording({
       await workspace.act((c) => c.addAction({ meetingId: id, text: a.text, assignee: a.assignee, sourceSeq: a.sourceSeq }));
     }
     if (!live()) return;
+    if (meeting.elsewhere) {
+      const { other, move } = meeting.elsewhere;
+      const [holder, me] = await Promise.all([
+        workspace.act((c) => c.getMeeting({ meetingId: other })).catch(() => null),
+        workspace.act((c) => c.myAccount()).catch(() => null),
+      ]);
+      if (!live()) return;
+      started.current = null;
+      setRun(null);
+      setElsewhere({ meetingId: id, other, holder, mine: !!holder && holder.recorder === me, move });
+      return;
+    }
     started.current = null;
     setRun(null);
     const notes = [note, audioNote].filter(Boolean).join(" ");
@@ -590,8 +656,8 @@ export function UploadRecording({
    * Cloud AI: the recording is decoded here, cut at pauses into pieces of at
    * most 240 KiB, and each sent through the contract (`transcribePiece`), a few
    * at a time; the contract stores each piece's lines when its transcript
-   * lands. Meanwhile the voice models tell the voices apart on this laptop, and
-   * their labels name the lines after.
+   * lands. Meanwhile the voice models, downloading from the start, tell the
+   * voices apart on this laptop, and their labels name the lines after.
    */
   const startCloud = async () => {
     if (!file || saved) return;
@@ -613,6 +679,9 @@ export function UploadRecording({
     };
     try {
       step("decode");
+      const w = createWorker();
+      worker.current = w;
+      w.postMessage({ type: "prepare" } satisfies ToSpeech);
       const probed = await probe(file);
       if (probed !== null && probed > MAX_DURATION_MS) throw new Error("Recordings up to 3 hours can be uploaded.");
       if (probed === null && file.size > MAX_UNPROBED_BYTES) {
@@ -655,31 +724,38 @@ export function UploadRecording({
       // The voices, from the samples once every piece is made; they outlive the dialog once the transcript is in.
       let encoded: () => void = () => undefined;
       const allEncoded = new Promise<void>((resolve) => (encoded = resolve));
-      const voices = allEncoded.then(
-        () =>
-          new Promise<Turn[]>((resolve) => {
-            if (!live()) {
-              resolve([]);
-              return;
-            }
-            const w = createWorker();
-            // Without voices the lines are still saved, all as one speaker.
-            const end = (turns: Turn[]) => {
-              w.terminate();
-              resolve(turns);
-            };
-            stopVoices = () => end([]);
-            worker.current = w;
-            w.onmessage = (e: MessageEvent<FromSpeech>) => {
-              const m = e.data;
-              if (m.type === "done") end(m.turns);
-              else if (m.type === "error") end([]);
-            };
-            w.onerror = () => end([]);
-            const msg: ToSpeech = { type: "voices", audio };
-            w.postMessage(msg, [audio.buffer]);
-          }),
-      );
+      const voices = new Promise<VoicesResult>((resolve) => {
+        // A failure stays on the meeting's page, which offers to try again from the saved recording.
+        // Once over, a message the worker had already sent can't bring the job back.
+        let over = false;
+        const end = (result: VoicesResult) => {
+          if (over) return;
+          over = true;
+          w.terminate();
+          if ("error" in result) setVoicesJob(id, result.error ? { meetingId: id, error: result.error } : null);
+          resolve(result);
+        };
+        // A run given up before the transcript is in names no voices: its job goes, even where the voices were done.
+        const cancel = () => {
+          end({ error: null });
+          setVoicesJob(id, null);
+        };
+        stopVoices = cancel;
+        setVoicesJob(id, { meetingId: id, step: "Loading the voice models", fraction: 0.1, cancel });
+        w.onmessage = (e: MessageEvent<FromSpeech>) => {
+          if (over) return;
+          const m = e.data;
+          if (m.type === "progress") setVoicesJob(id, { meetingId: id, ...voicesStep(m), cancel });
+          else if (m.type === "done") end({ turns: m.turns });
+          else if (m.type === "error") end({ error: m.error });
+        };
+        w.onerror = (e) => end({ error: e.message || "the voice models stopped" });
+        void allEncoded.then(() => {
+          if (over) return;
+          if (!live()) return cancel();
+          w.postMessage({ type: "voices", audio } satisfies ToSpeech, [audio.buffer]);
+        });
+      });
       const pieces = ahead(encodePieces(audio, encoder, bounds), { onEnd: encoded });
       const total = () => Math.max(bounds.length, pieces.made());
       setRun({ step: "transcribe", fraction: 0, count: { done: 0, total: total() } });
@@ -739,13 +815,15 @@ export function UploadRecording({
             <Icon name="x" />
           </button>
         </div>
-        <p className="empty upload-lede">
-          {cloud
-            ? "Transcribed by Cloud AI, with the voices told apart on this laptop."
-            : "Transcribed on this laptop, with the voices told apart. The models download once and stay in the browser."}
-        </p>
+        {!elsewhere && (
+          <p className="empty upload-lede">
+            {cloud
+              ? "Transcribed by Cloud AI, with the voices told apart on this laptop."
+              : "Transcribed on this laptop, with the voices told apart. The models download once and stay in the browser."}
+          </p>
+        )}
 
-        {!busy && (
+        {!busy && !elsewhere && (
           <>
             <label
               className={`upload-drop${dragging ? " dragging" : ""}${file ? " has-file" : ""}`}
@@ -792,24 +870,14 @@ export function UploadRecording({
                   <span className="upload-field-label" id="upload-engine-label">
                     Engine
                   </span>
-                  <div className="segmented upload-engine" role="radiogroup" aria-labelledby="upload-engine-label" data-testid="upload-engine">
-                    {(["local", "cloud"] as const).map((v) => (
-                      <button
-                        key={v}
-                        type="button"
-                        role="radio"
-                        aria-checked={(v === "cloud") === cloud}
-                        className={(v === "cloud") === cloud ? "active" : ""}
-                        disabled={v === "cloud" && !CLOUD_AI_READY}
-                        title={v === "cloud" && !CLOUD_AI_READY ? "Cloud AI is coming soon" : undefined}
-                        onClick={() => setEngine(v)}
-                        data-testid={`upload-engine-${v}`}
-                      >
-                        <Icon name={v === "local" ? "monitor" : "sparkle"} size={12} /> {v === "local" ? "This laptop" : "Cloud AI"}
-                        {v === "cloud" && !CLOUD_AI_READY && <span className="soon-tag">Coming soon</span>}
-                      </button>
-                    ))}
-                  </div>
+                  <EngineToggle
+                    value={cloud ? "cloud" : "local"}
+                    onChange={setEngine}
+                    localLabel="This laptop"
+                    labelledBy="upload-engine-label"
+                    className="upload-engine"
+                    testId="upload-engine"
+                  />
                 </div>
                 <div className="upload-field">
                   <label className="upload-field-label" htmlFor="upload-language">
@@ -956,6 +1024,30 @@ export function UploadRecording({
           </p>
         )}
 
+        {elsewhere ? (
+          <div className="upload-elsewhere" data-testid="upload-elsewhere">
+            <p className="upload-saved" role="status">
+              {elsewhere.holder
+                ? `This recording is already attached to "${elsewhere.holder.title}" (${formatWhen(elsewhere.holder.startedAt)}).`
+                : "This recording is already attached to another meeting."}
+            </p>
+            <div className="row end upload-actions upload-choices">
+              <button type="button" className="btn ghost" disabled={moving} onClick={() => onDone(elsewhere.meetingId)}>
+                Keep transcript only
+              </button>
+              {elsewhere.holder && (
+                <button type="button" className="btn" disabled={moving} onClick={() => onDone(elsewhere.other)}>
+                  Open that meeting
+                </button>
+              )}
+              {elsewhere.mine && (
+                <button type="button" className="btn primary" disabled={moving} onClick={() => void moveHere(elsewhere)}>
+                  Move it to this meeting
+                </button>
+              )}
+            </div>
+          </div>
+        ) : (
         <div className="row end upload-actions">
           {busy ? (
             <button type="button" className="btn ghost" onClick={cancel}>
@@ -990,6 +1082,7 @@ export function UploadRecording({
             </>
           )}
         </div>
+        )}
       </div>
       {/* The model download question opens over this dialog. */}
       {consent.dialog}

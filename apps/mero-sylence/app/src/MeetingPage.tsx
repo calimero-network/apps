@@ -34,8 +34,11 @@ import { talkStats } from "./lib/stats";
 import { speakerColor, speakerLanes } from "./lib/playback";
 import { AssigneePicker, useMemberNames } from "./Assignee";
 import { TellVoices } from "./TellVoices";
+import { useVoicesJob } from "./lib/voicesJobs";
 import { inPopover, Popover } from "./Popover";
 import { usePresence } from "./usePresence";
+import { SpeakerFilter } from "./SpeakerFilter";
+import { narrows, type FilterSpeaker } from "./lib/speakerFilter";
 import { assignables, type Assignable } from "./lib/assignee";
 import { Player } from "./Player";
 import { usePlayer, usePlayingIndex } from "./usePlayer";
@@ -205,8 +208,8 @@ export function MeetingBody({
   const deferredFind = useDeferredValue(find);
   const findWords = useMemo(() => queryWords(deferredFind), [deferredFind]);
   const mark = useMemo(() => highlighter(findWords), [findWords]);
-  /** The speaker key the transcript is narrowed to, or null for everyone. */
-  const [who, setWho] = useState<string | null>(null);
+  /** The speaker keys the transcript is narrowed to; empty is everyone. */
+  const [who, setWho] = useState<ReadonlySet<string>>(() => new Set());
   // Names given to speakers ("Speaker 1" → "Eve"), by stable key; a re-read with the same names keeps the memo.
   const aliasesJson = JSON.stringify(m.speakerNames ?? []);
   const aliases = useMemo(
@@ -233,14 +236,32 @@ export function MeetingBody({
     () => speakers.filter((s) => s.label !== "others").map((s) => ({ name: nameOf(s.label), color: colorOf(s.label) })),
     [speakers, nameOf, colorOf],
   );
+  /**
+   * Who the transcript can be narrowed to: everyone in the lines loaded, and,
+   * while some are still to load, everyone the meeting says spoke.
+   */
+  const filterSpeakers = useMemo<FilterSpeaker[]>(() => {
+    const list = speakers.map((s) => ({ label: s.label, name: nameOf(s.label), color: colorOf(s.label), lines: s.lines }));
+    if (more) {
+      const seen = new Set(list.map((s) => s.label));
+      for (const sp of m.speakers ?? []) {
+        const label = speakerKey(sp.speaker, sp.name);
+        if (seen.has(label)) continue;
+        seen.add(label);
+        list.push({ label, name: nameOf(label), color: colorOf(label), lines: 0 });
+      }
+    }
+    return list;
+  }, [speakers, more, m.speakers, nameOf, colorOf]);
+  const narrowed = narrows(who, filterSpeakers);
   const memberNames = useMemberNames();
   const actionPeople = useMemo(() => assignables(actionSpeakers, memberNames), [actionSpeakers, memberNames]);
   const shownSegments = useMemo(
     () =>
       segments.filter(
-        (s) => (!findWords.length || matchesAll(s.text, findWords)) && (who === null || labelOf(s) === who),
+        (s) => (!findWords.length || matchesAll(s.text, findWords)) && (!narrowed || who.has(labelOf(s))),
       ),
-    [segments, findWords, who, labelOf],
+    [segments, findWords, narrowed, who, labelOf],
   );
 
   // ── select lines to share ──
@@ -353,6 +374,7 @@ export function MeetingBody({
     setTextPick(null);
   };
 
+  const voicesJob = useVoicesJob(m.id);
   const analyze = useAnalyze({ workspace, meetingId: m.id, segments, labelOf, stats, subscribe: workspace.subscribe });
   const analyzing = analyze.phase !== "idle" && analyze.phase !== "done" && analyze.phase !== "error";
   // Cloud AI credits on: the summary is written by itself only while the balance covers it.
@@ -360,7 +382,7 @@ export function MeetingBody({
     const client = billing();
     return client ? () => canAffordRun(client, meetingShape(segments, labelOf)) : undefined;
   }, [segments, labelOf]);
-  // No summary yet and Cloud AI chosen: write it without being asked (nothing to download).
+  // No summary yet and Cloud AI the summary's choice: write it without being asked (nothing to download).
   useAutoSummary({
     meetingId: m.id,
     live: m.live,
@@ -600,7 +622,7 @@ export function MeetingBody({
       {saveFailed.length > 0 && (
         <p className="notice save-check" role="status" data-testid="save-check">
           <span>
-            <b>Part of this call may not have saved:</b> {saveFailed.map((c) => c.label.toLowerCase()).join(", ")}.
+            <b>Part of this call may not have saved:</b> {saveFailed.map((c) => c.problem).join("; ")}.
           </span>
           <button type="button" className="btn small" onClick={() => setDevLogs(true)}>
             Get developer logs
@@ -638,6 +660,8 @@ export function MeetingBody({
                   segments={segments}
                   canSave={recorder}
                   busy={analyzing}
+                  writing={analyzing && analyze.engine === "cloud"}
+                  auto
                 />
               ) : undefined
             }
@@ -709,7 +733,7 @@ export function MeetingBody({
             </span>
             <h2 id="transcript-title">Transcript</h2>
             <span className="dim" data-testid="line-count">
-              {findWords.length || who !== null
+              {findWords.length || narrowed
                 ? `${shownSegments.length.toLocaleString()} of ${m.segments.toLocaleString()} lines`
                 : `${m.segments.toLocaleString()} lines`}
             </span>
@@ -792,30 +816,10 @@ export function MeetingBody({
             </p>
           )}
           {/* Stays mounted once the lines are named, to say so; it hides itself when there is nothing to do. */}
-          {recordingBlobs && !more && (recorder || isOwner) && !!m.audio && segments.some((x) => x.speaker === "others") && (
+          {recordingBlobs && !more && (recorder || isOwner) && (!!voicesJob || (!!m.audio && segments.some((x) => x.speaker === "others"))) && (
             <TellVoices workspace={{ act: workspace.act, blobs: recordingBlobs }} meeting={m} lines={segments} />
           )}
-          {speakers.length > 1 && (
-            <div className="speaker-filter" role="group" aria-label="Speakers">
-              <button type="button" className={`chip${who === null ? " active" : ""}`} aria-pressed={who === null} onClick={() => setWho(null)}>
-                Everyone
-              </button>
-              {speakers.map((sp) => (
-                <button
-                  type="button"
-                  key={sp.label}
-                  className={`chip${who === sp.label ? " active" : ""}`}
-                  aria-pressed={who === sp.label}
-                  onClick={() => setWho(who === sp.label ? null : sp.label)}
-                  style={{ "--spk": colorOf(sp.label) } as CSSProperties}
-                >
-                  <span className="spk-dot" aria-hidden="true" />
-                  {nameOf(sp.label)}
-                  <span className="chip-count">{sp.lines.toLocaleString()}</span>
-                </button>
-              ))}
-            </div>
-          )}
+          {filterSpeakers.length > 1 && <SpeakerFilter speakers={filterSpeakers} who={who} onChange={setWho} />}
           {findWords.length > 0 && shownSegments.length === 0 && !loadingMore && (
             <p className="empty">No line contains &ldquo;{find.trim()}&rdquo;.</p>
           )}
@@ -1114,6 +1118,7 @@ const SegmentRow = memo(function SegmentRow({
       )}
       {onSeek ? (
         <button type="button" className="segment-time seekable mono" onClick={() => onSeek(segment.startMs)} aria-label={`Play from ${formatClock(segment.startMs)}`}>
+          <Icon name="play" size={10} />
           {formatClock(segment.startMs)}
         </button>
       ) : (

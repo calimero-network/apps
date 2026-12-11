@@ -34,6 +34,7 @@
 //! | send a piece of its recording to Cloud AI to transcribe (`transcribePiece`) | the meeting's recorder |
 //! | delete a meeting | its recorder or the instance's owner |
 //! | attach or remove a meeting's audio | the meeting's recorder |
+//! | move a recording from one meeting to another (`moveAudio`) | the recorder of both |
 //! | name a speaker, save the people insights | the meeting's recorder or the instance's owner |
 //! | add an action item, tick it off, edit it | any account that reaches the app |
 //! | remove an action item | its author, the meeting's recorder or the instance's owner |
@@ -1771,6 +1772,8 @@ pub enum Error {
         action_id: String,
         message: String,
     },
+    /// The recording sent is meeting `meeting_id`'s already; `moveAudio` moves it.
+    InAnotherMeeting { message: String, meeting_id: String },
 }
 
 /// Emitted after the write that caused it. Carries ids, never meeting text
@@ -2633,13 +2636,37 @@ impl Sylence {
 
     /// Gives the meeting its recording: the `parts` parts sent with `audioPart`
     /// (indexes `0..parts`), played as `mime`. Replaces any earlier recording
-    /// (whose files the node then collects). The recorder only.
+    /// (whose files the node then collects). The recorder only. A recording
+    /// another meeting holds is refused with `InAnotherMeeting`.
     pub fn attach_audio(
         &mut self,
         meeting_id: String,
         parts: u32,
         mime: String,
         duration_ms: u32,
+    ) -> app::Result<MeetingView> {
+        self.attach(meeting_id, parts, mime, duration_ms, false)
+    }
+
+    /// `attachAudio` for a recording another meeting holds: that meeting loses
+    /// it. The recorder of both meetings only.
+    pub fn move_audio(
+        &mut self,
+        meeting_id: String,
+        parts: u32,
+        mime: String,
+        duration_ms: u32,
+    ) -> app::Result<MeetingView> {
+        self.attach(meeting_id, parts, mime, duration_ms, true)
+    }
+
+    fn attach(
+        &mut self,
+        meeting_id: String,
+        parts: u32,
+        mime: String,
+        duration_ms: u32,
+        take: bool,
     ) -> app::Result<MeetingView> {
         // Any meeting: an uploaded recording, or a call recorded by the extension.
         let mut row = self.recorders(&meeting_id)?;
@@ -2697,7 +2724,14 @@ impl Sylence {
         let blob_id = files_in_order[0].id();
         if let Some(owner) = self.audio_owner.get(&blob_id)? {
             if owner != meeting_id {
-                return Err(refused("that recording belongs to another meeting"));
+                if !take {
+                    return Err(Error::InAnotherMeeting {
+                        message: "that recording belongs to another meeting".to_owned(),
+                        meeting_id: owner,
+                    }
+                    .into());
+                }
+                self.take_audio_from(&owner)?;
             }
         }
         let key = (row.recorder.clone(), meeting_id.clone());
@@ -5724,6 +5758,18 @@ impl Sylence {
             return Err(forbidden("only the meeting's recorder may change it"));
         }
         Ok(row)
+    }
+
+    /// Clears the recording of the caller's meeting `id`, freeing its place, for another meeting to take.
+    fn take_audio_from(&mut self, id: &str) -> app::Result<()> {
+        let mut row = self.recorders(id)?;
+        row.audio = None;
+        let _ = self
+            .recorded
+            .remove(&(row.recorder.clone(), id.to_owned()))?;
+        let _ = self.meetings.insert(&id.to_owned(), &row)?;
+        env::emit(Event::MeetingChanged { id: id.to_owned() }, Audience::All)?;
+        Ok(())
     }
 
     /// Recordings `account` keeps, counted up to the cap plus one.

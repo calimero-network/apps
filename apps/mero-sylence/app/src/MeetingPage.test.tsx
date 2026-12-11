@@ -106,7 +106,7 @@ describe("MeetingPage", () => {
   it("says when part of a call didn't save, and leads to the developer logs", async () => {
     setup({ pages: [[]], segments: 0 });
     const notice = await screen.findByTestId("save-check");
-    expect(notice.textContent).toContain("transcript saved");
+    expect(notice.textContent).toContain("Part of this call may not have saved: no transcript lines were saved.");
     fireEvent.click(within(notice).getByRole("button", { name: "Get developer logs" }));
     expect(within(await screen.findByTestId("devlogs")).getByTestId("check-transcript").textContent).toContain("no transcript lines");
   });
@@ -145,26 +145,72 @@ describe("MeetingPage", () => {
     expect(screen.getByRole("heading", { level: 1 }).textContent).toContain("Weekly sync");
   });
 
-  it("names each line after who said it, and narrows the transcript to one speaker", async () => {
+  it("names each line after who said it, and narrows the transcript to some speakers", async () => {
     setup({
       me: "cy",
-      pages: [[seg(0, "Morning all", "you", "Bob Smith"), seg(1, "Hi Bob", "others", "Eve"), seg(2, "Hello", "others", "John"), seg(3, "Agenda?", "others", "Eve")]],
+      pages: [
+        [
+          seg(0, "Morning all", "you", "Alex"),
+          seg(1, "Hi Alex", "others", "Eve"),
+          seg(2, "Hello", "others", "John"),
+          seg(3, "Agenda?", "others", "Eve"),
+          seg(4, "Yes", "others", "Sam"),
+        ],
+      ],
+      segments: 5,
     });
     const lines = await screen.findAllByTestId("segment");
-    expect(lines.map((l) => l.querySelector(".speaker-chip")!.textContent)).toEqual(["Bob Smith", "Eve", "John", "Eve"]);
-    const filter = screen.getByRole("group", { name: "Speakers" });
-    expect(within(filter).getAllByRole("button").map((b) => b.textContent)).toEqual(["Everyone", "Bob Smith1", "Eve2", "John1"]);
-    fireEvent.click(within(filter).getByRole("button", { name: /^Eve(?!ryone)/ }));
-    expect(screen.getAllByTestId("segment").map((l) => l.querySelector(".segment-text")?.textContent ?? l.textContent)).toHaveLength(2);
-    expect(screen.getByTestId("line-count").textContent).toMatch(/^2 of/);
-    fireEvent.click(within(filter).getByRole("button", { name: "Everyone" }));
+    expect(lines.map((l) => l.querySelector(".speaker-chip")!.textContent)).toEqual(["Alex", "Eve", "John", "Eve", "Sam"]);
+    const trigger = screen.getByTestId("speaker-filter");
+    expect(trigger.textContent).toBe("Everyone");
+    fireEvent.click(trigger);
+    const list = await screen.findByRole("listbox", { name: "Speakers" });
+    expect(within(list).getAllByRole("option").map((o) => o.textContent)).toEqual(["Alex1", "Eve2", "John1", "Sam1"]);
+    fireEvent.click(within(list).getByRole("option", { name: /^Eve/ }));
+    fireEvent.click(within(list).getByRole("option", { name: /^Sam/ }));
+    expect(trigger.textContent).toBe("Eve, Sam");
+    expect(screen.getAllByTestId("segment")).toHaveLength(3);
+    expect(screen.getByTestId("line-count").textContent).toBe("3 of 5 lines");
+    fireEvent.click(within(list).getByRole("option", { name: /^John/ }));
+    expect(trigger.textContent).toBe("3 people");
     expect(screen.getAllByTestId("segment")).toHaveLength(4);
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    expect(trigger.textContent).toBe("Everyone");
+    expect(screen.getAllByTestId("segment")).toHaveLength(5);
+    expect(screen.getByTestId("line-count").textContent).toBe("5 lines");
+  });
+
+  it("lists the meeting's speakers whose lines are still to load", async () => {
+    let calls = 0;
+    const fake = fakeWorkspace({
+      getMeeting: () =>
+        meeting({
+          live: true,
+          segments: 3,
+          speakers: [
+            { speaker: "others", name: "Eve" },
+            { speaker: "others", name: "John" },
+            { speaker: "others", name: "Sam" },
+          ],
+        }),
+      listActions: () => [],
+      transcript: () => {
+        calls += 1;
+        return { segments: [seg(0, "Hi", "others", "Eve"), seg(1, "Hello", "others", "John")], next: 2 };
+      },
+    });
+    render(<MeetingPage workspace={fake.workspace} meetingId="aa11" me="cy" isOwner={false} onBack={() => {}} />);
+    await screen.findAllByTestId("segment");
+    expect(calls).toBe(1);
+    fireEvent.click(screen.getByTestId("speaker-filter"));
+    const list = await screen.findByRole("listbox", { name: "Speakers" });
+    expect(within(list).getAllByRole("option").map((o) => o.textContent)).toEqual(["Eve1", "John1", "Sam"]);
   });
 
   it("shows no speaker filter with one speaker", async () => {
     setup({ me: "cy", pages: [[seg(0, "a"), seg(1, "b")]] });
     await screen.findAllByTestId("segment");
-    expect(screen.queryByRole("group", { name: "Speakers" })).toBeNull();
+    expect(screen.queryByTestId("speaker-filter")).toBeNull();
   });
 
   it("gives the recorder the edit controls and nobody else", async () => {
@@ -234,12 +280,30 @@ describe("MeetingPage", () => {
     expect(speaker.textContent).toContain(args.assignee);
   });
 
+  it("asks before deleting an action item, and unassigns from the chip's x", async () => {
+    const { sent } = setup({ me: "cy" });
+    const [first] = await screen.findAllByTestId("action-item");
+    fireEvent.click(within(first!).getByRole("button", { name: "Remove Send the deck" }));
+    const dialog = screen.getByTestId("remove-action-dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(sent.some((s) => s.method === "removeAction")).toBe(false);
+    fireEvent.click(within(first!).getByRole("button", { name: "Remove Send the deck" }));
+    fireEvent.click(within(screen.getByTestId("remove-action-dialog")).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(sent.some((s) => s.method === "removeAction")).toBe(true));
+    expect(sent.find((s) => s.method === "removeAction")!.args).toEqual({ actionId: "act1" });
+
+    fireEvent.click(within(first!).getByRole("button", { name: "Unassign Cy: Send the deck" }));
+    await waitFor(() => expect(sent.some((s) => s.method === "editAction")).toBe(true));
+    expect(sent.find((s) => s.method === "editAction")!.args).toEqual({ actionId: "act1", text: "Send the deck", assignee: "" });
+  });
+
   it("makes an action item from a line of the transcript", async () => {
     const { sent } = setup({ me: "cy" });
     const lines = await screen.findAllByTestId("segment");
     fireEvent.click(within(lines[1]!).getByRole("button", { name: "Make action item" }));
     // The picker offers the call's people; the item goes to the one picked.
-    const option = (await screen.findAllByRole("option"))[0]!;
+    await screen.findAllByRole("option");
+    const option = document.querySelector(".who-options [role=option]") as HTMLElement;
     const picked = option.querySelector(".who-option-name")!.textContent!;
     expect(picked).not.toBe("Others");
     fireEvent.click(option);
@@ -267,7 +331,11 @@ describe("MeetingPage", () => {
     const { sent } = setup({ me: "cy" });
     const lines = await screen.findAllByTestId("segment");
     fireEvent.click(within(lines[1]!).getByRole("button", { name: "Make action item" }));
-    fireEvent.click(await screen.findByRole("option", { name: /Add without assigning/ }));
+    const none = await screen.findByRole("option", { name: /Add without assigning/ });
+    // Pinned first, outside the list that scrolls.
+    expect(screen.getAllByRole("option")[0]).toBe(none);
+    expect(none.closest(".who-options")).toBeNull();
+    fireEvent.click(none);
     await waitFor(() => expect(sent.some((s) => s.method === "addAction")).toBe(true));
     expect(sent.find((s) => s.method === "addAction")!.args).toMatchObject({ assignee: "", sourceSeq: 1 });
   });
@@ -376,6 +444,9 @@ describe("talk time and playback", () => {
     expect(await screen.findByRole("region", { name: "Recording" })).toBeTruthy();
     await waitFor(() => expect(document.querySelector("audio")?.getAttribute("src")).toBe("blob:recording"));
     const play = await screen.findByRole("button", { name: "Play from 1:05" });
+    // A play pill: the play icon before the time.
+    expect(play.querySelector("svg")).toBeTruthy();
+    expect(play.textContent).toBe("1:05");
     act(() => fireEvent.click(play));
     expect(screen.getByRole("slider", { name: "Seek" }).getAttribute("aria-valuetext")).toBe("1:05");
     // Not the recorder: no rename.
@@ -565,7 +636,9 @@ describe("sharing selected lines", () => {
   it("selects all lines in view, honouring the speaker filter, and Cancel leaves select mode", async () => {
     setup({ pages: four });
     await screen.findByText("Then demos");
-    fireEvent.click(within(screen.getByRole("group", { name: "Speakers" })).getByRole("button", { name: /^Eve(?!ryone)/ }));
+    fireEvent.click(screen.getByTestId("speaker-filter"));
+    fireEvent.click(within(await screen.findByRole("listbox", { name: "Speakers" })).getByRole("option", { name: /^Eve/ }));
+    fireEvent.keyDown(document, { key: "Escape" });
     fireEvent.click(screen.getByTestId("select-lines"));
     fireEvent.click(screen.getByRole("button", { name: "Select all in view" }));
     expect(screen.getByTestId("selected-count").textContent).toMatch(/^1 selected/);

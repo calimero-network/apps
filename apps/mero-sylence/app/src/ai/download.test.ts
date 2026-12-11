@@ -1,8 +1,8 @@
 import { realpathSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
-import { describe, expect, it } from "vitest";
-import { endingAfter, readBody, RUNTIME_BYTES } from "./download";
+import { describe, expect, it, vi } from "vitest";
+import { endingAfter, readBody, RUNTIME_BYTES, verifiedOr } from "./download";
 
 const chunked = (...parts: number[][]) =>
   new Response(
@@ -46,6 +46,33 @@ describe("endingAfter", () => {
 
   it("fails the body when ready fails", async () => {
     await expect(endingAfter(chunked([1]), Promise.reject(new Error("no runtime"))).arrayBuffer()).rejects.toThrow("no runtime");
+  });
+});
+
+describe("verifiedOr", () => {
+  const bytes = (s: string) => new TextEncoder().encode(s).buffer as ArrayBuffer;
+  const sha = async (s: string) =>
+    Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes(s))), (b) => b.toString(16).padStart(2, "0")).join("");
+
+  it("uses the mirror's body when it hashes to the pin", async () => {
+    const fetchBody = vi.fn(async (url: string) => bytes(url === "cdn" ? "runtime" : "local"));
+    const body = await verifiedOr(fetchBody, "cdn", await sha("runtime"), "local");
+    expect(new TextDecoder().decode(body)).toBe("runtime");
+    expect(fetchBody).toHaveBeenCalledTimes(1);
+  });
+
+  it("falls back when the mirror's bytes differ", async () => {
+    const fetchBody = vi.fn(async (url: string) => bytes(url === "cdn" ? "tampered" : "local"));
+    const body = await verifiedOr(fetchBody, "cdn", await sha("runtime"), "local");
+    expect(new TextDecoder().decode(body)).toBe("local");
+  });
+
+  it("falls back when the mirror fails", async () => {
+    const fetchBody = vi.fn(async (url: string) => {
+      if (url === "cdn") throw new TypeError("blocked");
+      return bytes("local");
+    });
+    expect(new TextDecoder().decode(await verifiedOr(fetchBody, "cdn", "0".repeat(64), "local"))).toBe("local");
   });
 });
 
