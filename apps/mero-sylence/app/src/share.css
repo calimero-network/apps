@@ -743,7 +743,7 @@
   color: var(--text-dim);
 }
 .segment.selectable {
-  grid-template-columns: 22px 44px minmax(56px, 128px) minmax(0, 1fr);
+  grid-template-columns: 22px 64px minmax(56px, 128px) minmax(0, 1fr);
   cursor: pointer;
   /* Shift-click picks a range of lines, not a run of text. */
   user-select: none;

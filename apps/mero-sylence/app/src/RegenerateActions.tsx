@@ -4,6 +4,7 @@ import type { Workspace } from "./useWorkspace";
 import { AI_MODEL, aiFailureNotice, codeOfError, CLOUD_AI_READY, getAnalyzeWith, PICK_LOCAL_ON_REGENERATE, setAnalyzeWith, type AnalyzeWith } from "./lib/analyzeWith";
 import { CLOUD_AI_WAIT_MS } from "./useAnalyze";
 import { billing as defaultBilling, gateCloudAiRun, meetingShape, type BillingClient } from "./lib/billing";
+import { EngineChoiceDialog } from "./EngineChoiceDialog";
 import { BuyCreditsLink } from "./PlanCredits";
 import { WRITERS, pickWriter } from "./ai/insightsProtocol";
 import { isModelStored } from "./lib/storedModels";
@@ -26,14 +27,16 @@ const hasWebGpu = () => typeof navigator !== "undefined" && "gpu" in navigator;
 type State =
   | { phase: "idle" }
   | { phase: "confirm" }
+  | { phase: "preparing" }
   | { phase: "running"; step: string; fraction: number | null }
   | { phase: "done"; note: string }
   | { phase: "error"; message: string; code?: string };
 
 /**
- * The "Regenerate" control in the action items' header: asks first, then
- * writes the action items again from the transcript with the model picked for
- * Analyze (Local model or Cloud AI), keeping the ones people worked on.
+ * The "Regenerate" control in the action items' header: opens a dialog to pick
+ * the model (on this laptop or Cloud AI, the last one picked first) that also
+ * says what is replaced, then writes the action items again from the
+ * transcript, keeping the ones people worked on.
  */
 export function RegenerateActions({
   workspace,
@@ -65,7 +68,7 @@ export function RegenerateActions({
 }) {
   const consent = useModelConsent(modelsMissing);
   const [state, setState] = useState<State>({ phase: "idle" });
-  const [engine, setEngine] = useState<AnalyzeWith>(getAnalyzeWith);
+  const [engine, setEngine] = useState<AnalyzeWith>(() => getAnalyzeWith("actions"));
   const worker = useRef<WriterWorker | null>(null);
   const runId = useRef(0);
   useEffect(
@@ -76,11 +79,6 @@ export function RegenerateActions({
     [],
   );
   const plan = planRegenerate(actions, writers);
-
-  const choose = (next: AnalyzeWith) => {
-    setEngine(next);
-    setAnalyzeWith(next);
-  };
 
   const stopWorker = () => {
     worker.current?.terminate();
@@ -98,6 +96,8 @@ export function RegenerateActions({
     const live = () => id === runId.current;
     const { keep, replace } = plan;
     const kept = keep.map((a) => a.text);
+    setAnalyzeWith(engine, "actions");
+    setState({ phase: "preparing" });
     try {
       if (engine === "cloud" && CLOUD_AI_READY) {
         if (billing) {
@@ -158,15 +158,21 @@ export function RegenerateActions({
     }
   };
 
-  if (state.phase === "idle" || state.phase === "done" || state.phase === "error") {
+  if (state.phase !== "running") {
     const notice = state.phase === "error" ? aiFailureNotice(state.code, PICK_LOCAL_ON_REGENERATE) : null;
+    const { keep, replace } = plan;
+    const writer = WRITERS[pickWriter((navigator as { deviceMemory?: number }).deviceMemory)];
     return (
       <>
         <button
           type="button"
           className="btn small ghost actions-regenerate"
-          onClick={() => setState({ phase: "confirm" })}
-          disabled={!segments.length}
+          onClick={() => {
+            setEngine(getAnalyzeWith("actions"));
+            setState({ phase: "confirm" });
+          }}
+          disabled={!segments.length || state.phase === "preparing"}
+          aria-haspopup="dialog"
           title="Write the action items again from the transcript"
           data-testid="regenerate-actions"
         >
@@ -197,82 +203,60 @@ export function RegenerateActions({
               {state.message}
             </p>
           ))}
+        {state.phase === "confirm" && (
+          <EngineChoiceDialog
+            title="Write the action items again?"
+            warning={
+              <>
+                {replace.length
+                  ? `${replace.length} open ${replace.length === 1 ? "item" : "items"} written earlier will be replaced.`
+                  : "Nothing written earlier to replace; new items are added."}{" "}
+                {keep.length ? `${keep.length} ${keep.length === 1 ? "item" : "items"} people ticked off, edited or added stay.` : ""}
+              </>
+            }
+            confirmLabel="Write action items"
+            value={engine}
+            onChange={setEngine}
+            onCancel={() => setState({ phase: "idle" })}
+            onConfirm={() => void start()}
+            cloudNote="The transcript is sent to Cloud AI. It also writes the summary and people notes again."
+            localModel={writer}
+            modelsMissing={modelsMissing}
+            billing={billing}
+            cloudCost={billing?.estimate(meetingShape(segments)) ?? 1}
+            testId="regenerate-confirm"
+          />
+        )}
         {consent.dialog}
       </>
     );
   }
 
-  if (state.phase === "running") {
-    const pct = state.fraction === null ? null : Math.round(state.fraction * 100);
-    return (
-      <div className="regen-panel" role="status" aria-live="polite" data-testid="regenerate-running">
-        <div className="regen-progress-row">
-          <span className="regen-step">
-            <span className="btn-spinner" aria-hidden="true" /> {state.step}
-            {pct !== null ? ` · ${pct}%` : "…"}
-          </span>
-          {engine === "local" && pct !== null && (
-            <button type="button" className="btn small ghost" onClick={cancel}>
-              Cancel
-            </button>
-          )}
-        </div>
-        <div
-          className={`analyze-bar${pct === null ? " indeterminate" : ""}`}
-          role="progressbar"
-          aria-label={state.step}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={pct ?? undefined}
-        >
-          <span style={{ width: `${pct ?? 35}%` }} />
-        </div>
-      </div>
-    );
-  }
-
-  // confirm
-  const { keep, replace } = plan;
+  // running
+  const pct = state.fraction === null ? null : Math.round(state.fraction * 100);
   return (
-    <div className="regen-panel" role="group" aria-label="Regenerate action items" data-testid="regenerate-confirm">
-      <p className="regen-title">Write the action items again?</p>
-      <p className="dim regen-text">
-        {replace.length
-          ? `${replace.length} open ${replace.length === 1 ? "item" : "items"} written earlier will be replaced.`
-          : "Nothing written earlier to replace; new items are added."}{" "}
-        {keep.length
-          ? `${keep.length} ${keep.length === 1 ? "item" : "items"} people ticked off, edited or added stay.`
-          : ""}
-      </p>
-      <div className="segmented regen-engine" role="radiogroup" aria-label="Model">
-        {(["local", "cloud"] as const).map((v) => (
-          <button
-            key={v}
-            type="button"
-            role="radio"
-            aria-checked={engine === v}
-            className={engine === v ? "active" : ""}
-            disabled={v === "cloud" && !CLOUD_AI_READY}
-            title={v === "cloud" && !CLOUD_AI_READY ? "Cloud AI is coming soon" : undefined}
-            onClick={() => choose(v)}
-          >
-            <Icon name={v === "local" ? "monitor" : "sparkle"} size={12} /> {v === "local" ? "Local model" : "Cloud AI"}
-            {v === "cloud" && !CLOUD_AI_READY && <span className="soon-tag">Coming soon</span>}
+    <div className="regen-panel" role="status" aria-live="polite" data-testid="regenerate-running">
+      <div className="regen-progress-row">
+        <span className="regen-step">
+          <span className="btn-spinner" aria-hidden="true" /> {state.step}
+          {pct !== null ? ` · ${pct}%` : "…"}
+        </span>
+        {engine === "local" && pct !== null && (
+          <button type="button" className="btn small ghost" onClick={cancel}>
+            Cancel
           </button>
-        ))}
+        )}
       </div>
-      {engine === "cloud" && (
-        <p className="dim small regen-text">The transcript is sent to Cloud AI. It also writes the summary and people notes again.</p>
-      )}
-      <div className="regen-actions">
-        <button type="button" className="btn small ghost" onClick={() => setState({ phase: "idle" })}>
-          Cancel
-        </button>
-        <button type="button" className="btn small primary" onClick={() => void start()}>
-          <RefreshIcon /> Replace action items
-        </button>
+      <div
+        className={`analyze-bar${pct === null ? " indeterminate" : ""}`}
+        role="progressbar"
+        aria-label={state.step}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={pct ?? undefined}
+      >
+        <span style={{ width: `${pct ?? 35}%` }} />
       </div>
-      {consent.dialog}
     </div>
   );
 }

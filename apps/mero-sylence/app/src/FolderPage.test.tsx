@@ -7,6 +7,7 @@ import { CLOUD_AI_READY } from "./lib/analyzeWith";
 import { lensKey } from "./lib/lens";
 import { fakeWorkspace, meeting } from "./test/workspace";
 import { Live } from "./test/live";
+import { describedBy } from "./test/a11y";
 
 afterEach(() => {
   cleanup();
@@ -251,7 +252,7 @@ describe("an interview review", () => {
     const cloud = screen.getByRole("radio", { name: /Cloud AI/ });
     if (!CLOUD_AI_READY) {
       expect(cloud).toHaveProperty("disabled", true);
-      expect(cloud.textContent).toMatch(/Coming soon/);
+      expect(describedBy(cloud)).toBe("Coming soon");
     }
     expect(screen.getByTestId("lens-note").textContent).toMatch(/On this laptop/);
     // Both calls wait for a review, each with its own button.

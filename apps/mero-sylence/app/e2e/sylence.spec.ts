@@ -240,7 +240,7 @@ test("an interview review: made, a call added, who's who and the brief set, read
   await expect(page.getByTestId("run-lens")).toHaveText(/Review 1 call/);
   // Cloud AI is coming soon: it can't be picked for the review yet.
   await expect(page.getByRole("radio", { name: /Cloud AI/ })).toBeDisabled();
-  await expect(page.getByRole("radio", { name: /Cloud AI/ })).toContainText("Coming soon");
+  await expect(page.getByRole("radio", { name: /Cloud AI/ })).toHaveAccessibleDescription("Coming soon");
 
   // The call's own Collections menu shows it in the review.
   await page.getByRole("tab", { name: /Calls/ }).click();

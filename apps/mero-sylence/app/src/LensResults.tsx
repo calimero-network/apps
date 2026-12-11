@@ -1,5 +1,5 @@
 import type { Brief, FolderMeeting, Report, Review } from "./generated/client";
-import { CLOUD_AI_READY } from "./lib/analyzeWith";
+import { EngineToggle } from "./EngineToggle";
 import { BILLING_ENABLED, OUT_OF_CREDITS_CODE } from "./lib/billing";
 import { BuyCreditsLink } from "./PlanCredits";
 import { formatClock, formatWhen } from "./lib/transcript";
@@ -83,23 +83,7 @@ export function LensRunner({
     <section className="card lens-runner" data-testid="lens-runner">
       <div className="card-head">
         <h2>Review the calls</h2>
-        <div className="segmented" role="radiogroup" aria-label="Model">
-          {(["local", "cloud"] as const).map((v) => (
-            <button
-              key={v}
-              type="button"
-              role="radio"
-              aria-checked={engine === v}
-              className={engine === v ? "active" : ""}
-              disabled={v === "cloud" && !CLOUD_AI_READY}
-              title={v === "cloud" && !CLOUD_AI_READY ? "Cloud AI is coming soon" : undefined}
-              onClick={() => lens.setEngine(v)}
-            >
-              <Icon name={v === "local" ? "monitor" : "sparkle"} size={12} /> {v === "local" ? "Local model" : "Cloud AI"}
-              {v === "cloud" && !CLOUD_AI_READY && <span className="soon-tag">Coming soon</span>}
-            </button>
-          ))}
-        </div>
+        <EngineToggle value={engine} onChange={(v) => lens.setEngine(v)} label="Model" />
       </div>
       <p className="dim lens-note" data-testid="lens-note">
         {LENS_ENGINE_NOTE[engine]}

@@ -232,7 +232,9 @@ export function FoldersPage({
               <button type="button" className="folder-card" onClick={() => onOpen(f.id)} data-testid="folder-card">
                 <FolderMark kind={f.kind} size={18} />
                 <span className="folder-card-main">
-                  <span className="folder-card-name">{f.name}</span>
+                  <span className="folder-card-name" title={f.name}>
+                    {f.name}
+                  </span>
                   <span className="folder-card-meta">
                     {f.meetings} {f.meetings === 1 ? "call" : "calls"}
                     {f.kind === "interview" && (
