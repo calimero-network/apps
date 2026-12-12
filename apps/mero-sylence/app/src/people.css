@@ -407,11 +407,3 @@
     grid-template-columns: 80px 1fr 34px;
   }
 }
-
-/* People page: the one-line "newer version available · Update" for owners and admins. */
-.ws-update-notice {
-  margin: 6px 0 0;
-}
-.ws-update-notice button.link {
-  font-size: inherit;
-}
