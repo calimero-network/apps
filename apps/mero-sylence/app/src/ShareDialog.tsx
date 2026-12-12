@@ -28,6 +28,7 @@ import {
   type ShareConsentIntent,
 } from "./lib/shareLinks";
 import { formatWhen, toMillis } from "./lib/transcript";
+import { besideTopLayer } from "./topLayer";
 import { useSpaceNames } from "./names";
 import { BASE } from "./route";
 import { useMaybeSignedIn } from "./sessionContext";
@@ -246,27 +247,7 @@ export function ShareDialog({
    * everything else, and the node's handoff (its code, then Continue) has to
    * show above it. Modal again afterwards, if still open.
    */
-  const besideHandoff = async <T,>(fn: () => Promise<T>): Promise<T> => {
-    const el = ref.current;
-    let modal = false;
-    try {
-      modal = !!el?.open && typeof el.show === "function" && el.matches(":modal");
-    } catch {
-      /* no :modal (an older engine): leave it as it is */
-    }
-    if (modal) {
-      el!.close();
-      el!.show();
-    }
-    try {
-      return await fn();
-    } finally {
-      if (modal && el!.open) {
-        el!.close();
-        el!.showModal();
-      }
-    }
-  };
+  const besideHandoff = <T,>(fn: () => Promise<T>): Promise<T> => besideTopLayer(fn, ref.current ? [ref.current] : []);
 
   /**
    * The node's approval window, opened by this click before any await (the
