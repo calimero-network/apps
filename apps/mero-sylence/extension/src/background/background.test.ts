@@ -2200,15 +2200,15 @@ describe("service worker: one engine for the whole call", () => {
     await recordAndStop();
     expect(status().engine).toBe("local");
     expect(sent()).toContain("improve");
-    expect(h.toOffscreen.find((c) => c.type === "notes")).toMatchObject({ model: "better" });
+    expect(h.toOffscreen.find((c) => c.type === "notes")).toMatchObject({ model: "small" });
     expect(node.keys.get("analyzeWithAi")).toBeUndefined();
     expect(node.aiAsked).toEqual([]);
-    expect(status()).toMatchObject({ phase: "saved", improved: { done: true }, notesBy: { kind: "model", model: "better" } });
+    expect(status()).toMatchObject({ phase: "saved", improved: { done: true }, notesBy: { kind: "model", model: "small" } });
   });
 
   it.skipIf(!CLOUD_AI_READY)("Cloud AI: the notes are asked of Cloud AI; no notes model or second pass runs here, though both are downloaded", async () => {
     laptop();
-    h.local.set("sylence:settings", { ...DEFAULT_SETTINGS, engine: "cloud", smartNotes: true, improveAfterCall: true, notesModel: "better" });
+    h.local.set("sylence:settings", { ...DEFAULT_SETTINGS, engine: "cloud", smartNotes: true, improveAfterCall: true });
     await recordAndStop();
     expect(h.toOffscreen.find((c) => c.type === "capture")).toMatchObject({ engine: "cloud", tier: null });
     expect(sent()).not.toContain("improve");

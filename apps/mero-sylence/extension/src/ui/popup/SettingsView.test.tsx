@@ -97,30 +97,31 @@ describe("settings: smart notes card", () => {
     expect(screen.queryByRole("radiogroup", { name: "Smart notes model" })).toBeNull();
   });
 
-  it("Cloud AI: shown as coming soon until it is ready, and a kept Cloud AI choice writes notes on this laptop", () => {
-    if (CLOUD_AI_READY) return;
+  it("has no engine choice of its own: Where AI runs decides who writes the notes", async () => {
     strongLaptop();
-    const settings = { ...DEFAULT_SETTINGS, smartNotes: true, notesModel: "auto" as const, notesEngine: "cloud" as const };
-    render(<SettingsView auth={AUTH} settings={settings} onBack={() => undefined} />);
+    render(<SettingsView auth={AUTH} settings={{ ...DEFAULT_SETTINGS, smartNotes: true }} onBack={() => undefined} />);
     const card = within(screen.getByTestId("notes-card"));
     fireEvent.click(card.getByRole("button", { name: /^Model/ }));
-    const cloud = card.getByRole("radio", { name: /Cloud AI/ }) as HTMLButtonElement;
-    expect(cloud.disabled).toBe(true);
-    expect(cloud.textContent).toMatch(/Coming soon/);
-    expect(card.getByRole("radio", { name: "This laptop" }).getAttribute("aria-checked")).toBe("true");
-    expect(screen.getByTestId("notes-summary").textContent).not.toMatch(/Cloud AI/);
+    expect(card.queryByRole("radio", { name: /Cloud AI/ })).toBeNull();
+    expect(card.queryByRole("radio", { name: "This laptop" })).toBeNull();
+    expect(screen.getByTestId("notes-meta").textContent).toMatch(/on this laptop/);
+    // The one Cloud AI choice in the whole view.
+    expect(screen.getAllByRole("radio", { name: /Cloud AI/ })).toHaveLength(1);
+  });
+
+  it.skipIf(CLOUD_AI_READY)("a kept Cloud AI choice writes the notes on this laptop while Cloud AI is coming soon", async () => {
+    strongLaptop();
+    render(<SettingsView auth={AUTH} settings={{ ...DEFAULT_SETTINGS, smartNotes: true, engine: "cloud" }} onBack={() => undefined} />);
+    await waitFor(() => expect(screen.getByTestId("notes-summary").textContent).toBe("Automatic · Qwen2.5 0.5B on this laptop"));
     expect(screen.queryByTestId("notes-cloud")).toBeNull();
   });
 
-  it.skipIf(!CLOUD_AI_READY)("Cloud AI: chosen in the card, nothing to download, says what is sent where", async () => {
+  it.skipIf(!CLOUD_AI_READY)("Cloud AI: the notes are written by Cloud AI, with no model to choose or download", () => {
     strongLaptop();
-    const settings = { ...DEFAULT_SETTINGS, smartNotes: true, notesModel: "auto" as const };
-    const { rerender } = render(<SettingsView auth={AUTH} settings={settings} onBack={() => undefined} />);
+    render(<SettingsView auth={AUTH} settings={{ ...DEFAULT_SETTINGS, smartNotes: true, engine: "cloud" }} onBack={() => undefined} />);
     fireEvent.click(within(screen.getByTestId("notes-card")).getByRole("button", { name: /^Model/ }));
-    fireEvent.click(within(screen.getByTestId("notes-card")).getByRole("radio", { name: "Cloud AI" }));
-    await waitFor(() => expect((chrome.areas.local.get(KEYS.settings) as { notesEngine: string }).notesEngine).toBe("cloud"));
-    rerender(<SettingsView auth={AUTH} settings={{ ...settings, notesEngine: "cloud" }} onBack={() => undefined} />);
     expect(screen.getByTestId("notes-summary").textContent).toBe("Cloud AI · nothing to download");
+    expect(screen.getByTestId("notes-meta").textContent).toMatch(/Cloud AI writes/);
     expect(screen.getByTestId("notes-cloud").textContent).toMatch(/Cloud AI/);
     expect(screen.queryByRole("radiogroup", { name: "Smart notes model" })).toBeNull();
     expect(screen.queryByTestId("notes-download")).toBeNull();
@@ -146,11 +147,28 @@ describe("settings: smart notes card", () => {
   });
 });
 
-describe("settings: transcription", () => {
-  const radio = (name: string) => within(screen.getByTestId("transcription")).getByRole("radio", { name: name === "Cloud AI" ? /^Cloud AI/ : name });
+describe("settings: where AI runs", () => {
+  const radio = (name: "This laptop" | "Cloud AI") => within(screen.getByTestId("engine")).getByRole("radio", { name: new RegExp(`^${name}`) });
+  const LOCAL = "Transcription, the cleanup pass and notes all run on this laptop. Nothing leaves it.";
+  const CLOUD = "Transcription, the cleanup pass and notes all run with Cloud AI. Nothing to download.";
 
-  it.skipIf(CLOUD_AI_READY)("Cloud AI is coming soon: cannot be picked, and a kept Cloud AI choice transcribes on this laptop", () => {
-    render(<SettingsView auth={AUTH} settings={{ ...DEFAULT_SETTINGS, notesEngine: "cloud", transcription: "cloud" }} onBack={() => undefined} />);
+  it("one choice for every step, each option saying what runs where", () => {
+    render(<SettingsView auth={AUTH} settings={DEFAULT_SETTINGS} onBack={() => undefined} />);
+    expect(screen.getByRole("radiogroup", { name: "Where AI runs" })).toBe(screen.getByTestId("engine"));
+    expect(radio("This laptop").textContent).toContain(LOCAL);
+    expect(radio("Cloud AI").textContent).toContain(CLOUD);
+    expect(radio("This laptop").getAttribute("aria-checked")).toBe("true");
+    expect(radio("Cloud AI").getAttribute("aria-checked")).toBe("false");
+    // No second engine choice anywhere (transcription or notes).
+    expect(screen.queryByTestId("transcription")).toBeNull();
+    expect(screen.getAllByRole("radiogroup").filter((g) => within(g).queryByRole("radio", { name: /Cloud AI/ }))).toHaveLength(1);
+    // This laptop: its model sizes and the cleanup pass are set here.
+    expect(screen.getByLabelText("Speech model")).toBeTruthy();
+    expect(screen.getByRole("switch", { name: "Improve the transcript after the call" })).toBeTruthy();
+  });
+
+  it.skipIf(CLOUD_AI_READY)("Cloud AI is coming soon: only this laptop can be picked, also where Cloud AI was kept", () => {
+    render(<SettingsView auth={AUTH} settings={{ ...DEFAULT_SETTINGS, engine: "cloud" }} onBack={() => undefined} />);
     const cloud = radio("Cloud AI") as HTMLButtonElement;
     expect(cloud.disabled).toBe(true);
     expect(cloud.title).toBe("Cloud AI is coming soon");
@@ -158,38 +176,32 @@ describe("settings: transcription", () => {
     expect(cloud.getAttribute("aria-checked")).toBe("false");
     expect(radio("This laptop").getAttribute("aria-checked")).toBe("true");
     expect(screen.getByLabelText("Speech model")).toBeTruthy();
-    expect(screen.getByTestId("transcription-note").textContent).toMatch(/on this laptop/);
   });
 
-  it("on this laptop by default with notes on this laptop: the speech model is chosen here", () => {
-    render(<SettingsView auth={AUTH} settings={DEFAULT_SETTINGS} onBack={() => undefined} />);
-    expect(radio("This laptop").getAttribute("aria-checked")).toBe("true");
-    expect(radio("Cloud AI").getAttribute("aria-checked")).toBe("false");
-    expect(screen.getByLabelText("Speech model")).toBeTruthy();
-    expect(screen.getByTestId("transcription-note").textContent).toMatch(/on this laptop/);
-  });
-
-  it.skipIf(!CLOUD_AI_READY)("Cloud AI by default when Cloud AI writes the notes: nothing downloads, no speech model, no second pass", () => {
-    render(<SettingsView auth={AUTH} settings={{ ...DEFAULT_SETTINGS, notesEngine: "cloud" }} onBack={() => undefined} />);
+  it.skipIf(!CLOUD_AI_READY)("Cloud AI: no speech model, no cleanup pass and no notes model on this laptop", () => {
+    render(<SettingsView auth={AUTH} settings={{ ...DEFAULT_SETTINGS, engine: "cloud", smartNotes: true }} onBack={() => undefined} />);
     expect(radio("Cloud AI").getAttribute("aria-checked")).toBe("true");
-    expect(screen.getByTestId("transcription-note").textContent).toBe("Transcribed live by Cloud AI. Nothing downloads.");
     expect(screen.queryByLabelText("Speech model")).toBeNull();
-    const improve = screen.getByRole("switch", { name: "Improve the transcript after the call" }) as HTMLButtonElement;
-    expect(improve.disabled).toBe(true);
-    expect(improve.getAttribute("aria-checked")).toBe("false");
+    expect(screen.queryByRole("switch", { name: "Improve the transcript after the call" })).toBeNull();
+    expect(screen.getByTestId("notes-summary").textContent).toBe("Cloud AI · nothing to download");
     // Action items need no speech model on the laptop with Cloud AI.
     expect((screen.getByRole("switch", { name: "Find action items" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
-  it.skipIf(!CLOUD_AI_READY)("toggles between this laptop and Cloud AI, whatever writes the notes", async () => {
+  it.skipIf(!CLOUD_AI_READY)("reads an earlier version's choice: Cloud AI where calls were transcribed by it", () => {
+    render(<SettingsView auth={AUTH} settings={{ ...DEFAULT_SETTINGS, transcription: "cloud", notesEngine: "local" }} onBack={() => undefined} />);
+    expect(radio("Cloud AI").getAttribute("aria-checked")).toBe("true");
+  });
+
+  it.skipIf(!CLOUD_AI_READY)("switches every step between this laptop and Cloud AI", async () => {
     const { rerender } = render(<SettingsView auth={AUTH} settings={DEFAULT_SETTINGS} onBack={() => undefined} />);
     fireEvent.click(radio("Cloud AI"));
-    await waitFor(() => expect((chrome.areas.local.get(KEYS.settings) as { transcription: string }).transcription).toBe("cloud"));
-    rerender(<SettingsView auth={AUTH} settings={{ ...DEFAULT_SETTINGS, transcription: "cloud" }} onBack={() => undefined} />);
-    expect(screen.getByTestId("transcription-note").textContent).toBe("Transcribed live by Cloud AI. Nothing downloads.");
+    await waitFor(() => expect((chrome.areas.local.get(KEYS.settings) as { engine: string }).engine).toBe("cloud"));
+    rerender(<SettingsView auth={AUTH} settings={{ ...DEFAULT_SETTINGS, engine: "cloud" }} onBack={() => undefined} />);
+    expect(screen.queryByLabelText("Speech model")).toBeNull();
     fireEvent.click(radio("This laptop"));
-    await waitFor(() => expect((chrome.areas.local.get(KEYS.settings) as { transcription: string }).transcription).toBe("local"));
-    rerender(<SettingsView auth={AUTH} settings={{ ...DEFAULT_SETTINGS, notesEngine: "cloud", transcription: "local" }} onBack={() => undefined} />);
+    await waitFor(() => expect((chrome.areas.local.get(KEYS.settings) as { engine: string }).engine).toBe("local"));
+    rerender(<SettingsView auth={AUTH} settings={{ ...DEFAULT_SETTINGS, engine: "local" }} onBack={() => undefined} />);
     expect(radio("This laptop").getAttribute("aria-checked")).toBe("true");
     expect(screen.getByLabelText("Speech model")).toBeTruthy();
   });
@@ -211,18 +223,16 @@ describe("settings: plan and Cloud AI calls (billing on)", () => {
     expect(loadPlan).toHaveBeenCalledWith(AUTH);
     fireEvent.click(screen.getByRole("button", { name: /Buy calls/ }));
     await waitFor(() => expect(chrome.sent).toContainEqual({ type: "openWebApp", action: "credits" }));
-    fireEvent.click(within(screen.getByTestId("notes-card")).getByRole("button", { name: /^Model/ }));
-    expect((within(screen.getByTestId("notes-card")).getByRole("radio", { name: "Cloud AI" }) as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByTestId("notes-no-credits").textContent).toMatch(/No Cloud AI calls left/);
+    expect((within(screen.getByTestId("engine")).getByRole("radio", { name: /^Cloud AI/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByTestId("engine-no-credits").textContent).toMatch(/No Cloud AI calls left/);
   });
 
   it.skipIf(!CLOUD_AI_READY)("shows Cloud AI and the calls left; Cloud AI can be picked", async () => {
     render(<SettingsView auth={AUTH} settings={settings} onBack={() => undefined} billing loadPlan={async () => ({ plan: "cloud", credits: 1234, mock: false })} />);
     await waitFor(() => expect(screen.getByTestId("plan-name").textContent).toBe("Cloud AI"));
     expect(screen.getByTestId("plan-balance").textContent).toBe("1,234 Cloud AI calls left");
-    fireEvent.click(within(screen.getByTestId("notes-card")).getByRole("button", { name: /^Model/ }));
-    expect((within(screen.getByTestId("notes-card")).getByRole("radio", { name: "Cloud AI" }) as HTMLButtonElement).disabled).toBe(false);
-    expect(screen.queryByTestId("notes-no-credits")).toBeNull();
+    expect((within(screen.getByTestId("engine")).getByRole("radio", { name: /^Cloud AI/ }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.queryByTestId("engine-no-credits")).toBeNull();
   });
 
   it.skipIf(CLOUD_AI_READY)("Cloud AI is coming soon: Free, Cloud AI marked coming soon, nothing to buy and no plan read", () => {
@@ -232,7 +242,7 @@ describe("settings: plan and Cloud AI calls (billing on)", () => {
     expect(screen.getByTestId("plan-cloud-soon").textContent).toContain("Coming soon");
     expect(screen.queryByRole("button", { name: /Buy calls/ })).toBeNull();
     expect(loadPlan).not.toHaveBeenCalled();
-    expect(screen.queryByTestId("notes-no-credits")).toBeNull();
+    expect(screen.queryByTestId("engine-no-credits")).toBeNull();
   });
 
   it("billing off: no plan card, Cloud AI as before", () => {
