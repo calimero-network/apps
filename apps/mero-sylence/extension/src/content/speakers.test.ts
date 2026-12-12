@@ -110,11 +110,11 @@ describe("speaker reader in the call tab", () => {
   it("Meet: says the recorder's name in the call, not the \"You\" on their tile", async () => {
     await reader(
       "https://meet.google.com/abc-defg-hij",
-      `<div data-participant-id="me"><div class="zWGUib">You</div><div data-self-name="You">Fran Domovic</div></div>
+      `<div data-participant-id="me"><div class="zWGUib">You</div><div data-self-name="You">Sam Taylor</div></div>
        <div data-participant-id="j"><div class="zWGUib">John</div></div>
-       <div role="listitem" data-participant-id="me" aria-label="Fran Domovic"><span>Fran Domovic</span><span>(You)</span></div>`,
+       <div role="listitem" data-participant-id="me" aria-label="Sam Taylor"><span>Sam Taylor</span><span>(You)</span></div>`,
     );
-    expect(sent.at(-1)!.self).toBe("Fran Domovic");
+    expect(sent.at(-1)!.self).toBe("Sam Taylor");
   });
 
   it("any other site: names nobody, sends nothing that names anyone", async () => {
@@ -122,7 +122,7 @@ describe("speaker reader in the call tab", () => {
     for (const e of sent) expect(e.speaking).toEqual([]);
   });
 
-  describe("Meet while Fran presents (John and Milton in the call)", () => {
+  describe("Meet while Nora presents (John and Milton in the call)", () => {
     const URL_ = "https://meet.google.com/abc-defg-hij";
     const tile = (id: string, name: string, extra = "") =>
       `<div data-participant-id="${id}"><div class="zWGUib">${name}</div>${extra}<div class="bars" id="bars-${id}"></div></div>`;
@@ -145,17 +145,17 @@ describe("speaker reader in the call tab", () => {
     const spoke = () => sent.filter((e) => e.speaking.length).at(-1)?.speaking;
 
     it("before presenting: the talking tile names John", async () => {
-      await reader(URL_, tile("f", "Fran", "<span>(You)</span>") + tile("j", "John") + tile("m", "Milton"));
+      await reader(URL_, tile("f", "Nora", "<span>(You)</span>") + tile("j", "John") + tile("m", "Milton"));
       await talk("j");
       expect(spoke()).toEqual(["John"]);
-      expect(sent.at(-1)!.participants).toEqual(["Fran", "John", "Milton"]);
+      expect(sent.at(-1)!.participants).toEqual(["Nora", "John", "Milton"]);
     });
 
     it("the screen's tile, flickering, is never a speaker, and John and Milton are still named", async () => {
       await reader(
         URL_,
-        tile("f", "Fran", "<span>(You)</span>") +
-          tile("spaces/x/devices/f-presentation", "Fran (Presentation)") +
+        tile("f", "Nora", "<span>(You)</span>") +
+          tile("spaces/x/devices/f-presentation", "Nora (Presentation)") +
           tile("j", "John") +
           tile("m", "Milton"),
       );
@@ -165,7 +165,7 @@ describe("speaker reader in the call tab", () => {
       expect(spoke()).toEqual(["John"]);
       await talk("m");
       expect(spoke()).toEqual(["Milton"]);
-      for (const e of sent) expect(e.participants).not.toContain("Fran (Presentation)");
+      for (const e of sent) expect(e.participants).not.toContain("Nora (Presentation)");
     });
 
     it("the strip of people inside the presentation's tile: each person is their own tile", async () => {
@@ -183,7 +183,7 @@ describe("speaker reader in the call tab", () => {
     });
 
     it("the Meet tab in the background (timers slowed to a crawl): the page's changes still read who talks", async () => {
-      await reader(URL_, tile("f", "Fran", "<span>(You)</span>") + tile("j", "John") + tile("m", "Milton"));
+      await reader(URL_, tile("f", "Nora", "<span>(You)</span>") + tile("j", "John") + tile("m", "Milton"));
       Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
       try {
         // No timer fires: only the page changing, as in a throttled background tab.

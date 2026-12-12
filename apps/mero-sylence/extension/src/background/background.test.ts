@@ -1713,19 +1713,19 @@ describe("service worker: speaker names", () => {
   });
 
   it("presenting: the call tab's other frames, saying nothing, don't cut off who is talking", async () => {
-    // Fran records a call with John and Milton, then presents: Meet adds frames
+    // Nora records a call with John and Milton, then presents: Meet adds frames
     // that see no participants, and the call tab goes to the background.
     await request({ type: "start", tabId: 7 });
     await event({ type: "model", tier: "light", state: "ready" });
-    const people = { participants: ["Fran", "John", "Milton"], self: "Fran" };
+    const people = { participants: ["Nora", "John", "Milton"], self: "Nora" };
     await speakers(T0, ["John"], people);
     await event(segment("others", 0, "Before the share", T0));
     // John keeps talking (the main frame sends nothing new); the empty frames do.
     await speakers(T0 + 500, [], { frame: 3, hidden: true });
-    await event(segment("others", 3_200, "John while Fran presents", T0));
+    await event(segment("others", 3_200, "John while Nora presents", T0));
     await speakers(T0 + 6_000, ["Milton"], { ...people, hidden: true });
     await speakers(T0 + 6_300, [], { frame: 5 });
-    await event(segment("others", 9_000, "Milton while Fran presents", T0));
+    await event(segment("others", 9_000, "Milton while Nora presents", T0));
     await speakers(T0 + 12_000, ["John"], people);
     await event(segment("others", 12_100, "After the share", T0));
     const lines = [...node.meetings.get("m1")!.segments.values()].sort((a, b) => a.seq - b.seq);
@@ -1735,11 +1735,11 @@ describe("service worker: speaker names", () => {
   it("presenting: a frame that does see the call adds its people to the main frame's", async () => {
     await request({ type: "start", tabId: 7 });
     await event({ type: "model", tier: "light", state: "ready" });
-    await speakers(T0, [], { participants: ["Fran", "John"], self: "Fran" });
+    await speakers(T0, [], { participants: ["Nora", "John"], self: "Nora" });
     await speakers(T0 + 1_000, ["Milton"], { participants: ["Milton"], frame: 2 });
     await event(segment("others", 1_100, "From the other frame", T0));
     expect([...node.meetings.get("m1")!.segments.values()][0]!.name).toBe("Milton");
-    expect(status().speakers).toMatchObject({ participants: 3, self: "Fran" });
+    expect(status().speakers).toMatchObject({ participants: 3, self: "Nora" });
   });
 
   it("tells the call it's recorded: one note in the call's chat when recording starts (developer setting)", async () => {
@@ -1928,7 +1928,7 @@ describe("service worker: speaker names", () => {
     await event({ type: "model", tier: "light", state: "ready" });
     // The recorder's own tile says "You" (no name); the other person goes by the same name.
     h.listener!(
-      { source: "speakers", type: "speakers", at: T0, platform: "meet", speaking: [], participants: ["Fran"], self: null, account: "Fran", via: null },
+      { source: "speakers", type: "speakers", at: T0, platform: "meet", speaking: [], participants: ["Nora"], self: null, account: "Nora", via: null },
       { tab: { id: 7 }, frameId: 0 },
       () => undefined,
     );
@@ -1936,21 +1936,21 @@ describe("service worker: speaker names", () => {
     await event(segment("others", 0, "Can you hear me?", T0));
     await event(segment("you", 3_000, "Yes", T0));
     const lines = [...node.meetings.get("m1")!.segments.values()].sort((a, b) => a.seq - b.seq);
-    expect(lines.map((l) => l.name)).toEqual(["Fran", "Fran"]);
+    expect(lines.map((l) => l.name)).toEqual(["Nora", "Nora"]);
   });
 
   it("Meet: the recorder's lines carry their name in the call, not their profile name or \"You\"", async () => {
-    // Fran's Sylence profile name is "fran"; in Meet he is "Fran Domovic", his own tile says "You".
+    // The recorder's Sylence profile name is "sam"; in Meet they are "Sam Taylor", his own tile says "You".
     node.apps = [{ appId: "app1", name: "Team", package: "com.calimero.sylence", org: "org1" } as never];
-    node.names = { [AUTH.accountId]: { name: "fran" } };
+    node.names = { [AUTH.accountId]: { name: "sam" } };
     await request({ type: "start", tabId: 7 });
     await event({ type: "model", tier: "light", state: "ready" });
     const { newReaderState, readSpeakers } = await import("../lib/speakers");
     const doc = new DOMParser().parseFromString(
       `<body>
-        <div data-participant-id="me"><div class="zWGUib">You</div><div data-self-name="You">Fran Domovic</div></div>
+        <div data-participant-id="me"><div class="zWGUib">You</div><div data-self-name="You">Sam Taylor</div></div>
         <div data-participant-id="j"><div class="zWGUib">John</div></div>
-        <div role="listitem" data-participant-id="me" aria-label="Fran Domovic"><span>Fran Domovic</span><span>(You)</span></div>
+        <div role="listitem" data-participant-id="me" aria-label="Sam Taylor"><span>Sam Taylor</span><span>(You)</span></div>
       </body>`,
       "text/html",
     );
@@ -1960,11 +1960,11 @@ describe("service worker: speaker names", () => {
     await event(segment("others", 0, "Can you hear me?", T0));
     await event(segment("you", 3_000, "Yes, loud and clear", T0));
     const lines = [...node.meetings.get("m1")!.segments.values()].sort((a, b) => a.seq - b.seq);
-    expect(lines.map((l) => l.name)).toEqual(["John", "Fran Domovic"]);
-    expect(status().lines.map((l) => l.name)).toEqual(["John", "Fran Domovic"]);
+    expect(lines.map((l) => l.name)).toEqual(["John", "Sam Taylor"]);
+    expect(status().lines.map((l) => l.name)).toEqual(["John", "Sam Taylor"]);
     // The notes prompt speaks of him by that name too.
     const { condense } = await import("../lib/notes");
-    expect(condense(lines)).toEqual(["John: Can you hear me?", "Fran Domovic: Yes, loud and clear"]);
+    expect(condense(lines)).toEqual(["John: Can you hear me?", "Sam Taylor: Yes, loud and clear"]);
   });
 
   it("ignores a reader in another tab, and leaves lines unnamed without one", async () => {

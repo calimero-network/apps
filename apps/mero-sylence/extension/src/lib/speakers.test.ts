@@ -196,39 +196,39 @@ describe("Meet: who the recorder is", () => {
     expect(nameFor([], 0, 2_000, { exclude: [s.self], participants: ["Eve"] })).toBe("Eve");
   });
 
-  /** Fran's call: his own tile labelled "You", its name element and the People panel saying "Fran Domovic". */
-  const FRAN_IN_MEET = `
+  /** The recorder's call: their own tile labelled "You", its name element and the People panel saying "Sam Taylor". */
+  const SELF_IN_MEET = `
     <div data-participant-id="spaces/s/devices/1">
       <div class="zWGUib">You</div>
-      <div class="dwSJ2e" data-self-name="You">Fran Domovic</div>
+      <div class="dwSJ2e" data-self-name="You">Sam Taylor</div>
     </div>
     <div data-participant-id="spaces/s/devices/2"><div class="zWGUib">John</div></div>
     <div role="list" aria-label="Participants">
-      <div role="listitem" data-participant-id="spaces/s/devices/1" aria-label="Fran Domovic"><span class="zWGUib">Fran Domovic</span><span>(You)</span></div>
+      <div role="listitem" data-participant-id="spaces/s/devices/1" aria-label="Sam Taylor"><span class="zWGUib">Sam Taylor</span><span>(You)</span></div>
       <div role="listitem" data-participant-id="spaces/s/devices/2" aria-label="John"><span class="zWGUib">John</span></div>
     </div>`;
 
   it("names the recorder as the call shows them, never the literal \"You\", with the People panel open", () => {
-    const s = readSpeakers(page(FRAN_IN_MEET), "meet", newReaderState(), 1_000);
-    expect(s.self).toBe("Fran Domovic");
-    expect(s.participants).toEqual(["Fran Domovic", "John"]);
+    const s = readSpeakers(page(SELF_IN_MEET), "meet", newReaderState(), 1_000);
+    expect(s.self).toBe("Sam Taylor");
+    expect(s.participants).toEqual(["Sam Taylor", "John"]);
   });
 
   it("the recorder's tile in the grid and in the self view: one person, one name", () => {
     const doc = page(`
-      <div data-participant-id="me"><div class="zWGUib">You</div><div data-self-name="You">Fran Domovic</div></div>
+      <div data-participant-id="me"><div class="zWGUib">You</div><div data-self-name="You">Sam Taylor</div></div>
       <div data-participant-id="j"><div class="zWGUib">John</div></div>
-      <div class="self-view"><div data-participant-id="me"><div data-self-name="You">Fran Domovic</div></div></div>`);
-    expect(readSpeakers(doc, "meet", newReaderState(), 1_000).self).toBe("Fran Domovic");
+      <div class="self-view"><div data-participant-id="me"><div data-self-name="You">Sam Taylor</div></div></div>`);
+    expect(readSpeakers(doc, "meet", newReaderState(), 1_000).self).toBe("Sam Taylor");
   });
 
   it("a tile that only says \"You\": the People panel's entry marked (You) names the recorder", () => {
     const doc = page(`
       <div data-participant-id="me"><div class="zWGUib">You</div></div>
       <div data-participant-id="j"><div class="zWGUib">John</div></div>
-      <div role="list"><div role="listitem" aria-label="Fran Domovic"><span>Fran Domovic</span><span>(You)</span></div></div>`);
+      <div role="list"><div role="listitem" aria-label="Sam Taylor"><span>Sam Taylor</span><span>(You)</span></div></div>`);
     const s = readSpeakers(doc, "meet", newReaderState(), 1_000);
-    expect(s.self).toBe("Fran Domovic");
+    expect(s.self).toBe("Sam Taylor");
     expect(s.participants).not.toContain("You");
   });
 
@@ -241,16 +241,16 @@ describe("Meet: who the recorder is", () => {
 describe("Zoom and Teams: who the recorder is", () => {
   it("Zoom: the participants list's entry marked (Me)", () => {
     const doc = page(`
-      <div class="participants-item__item-layout"><span class="participants-item__display-name">Fran Domovic</span><span class="participants-item__name-label">(Host, me)</span></div>
+      <div class="participants-item__item-layout"><span class="participants-item__display-name">Sam Taylor</span><span class="participants-item__name-label">(Host, me)</span></div>
       <div class="participants-item__item-layout"><span class="participants-item__display-name">John</span></div>`);
-    expect(readSpeakers(doc, "zoom", newReaderState(), 1_000).self).toBe("Fran Domovic");
+    expect(readSpeakers(doc, "zoom", newReaderState(), 1_000).self).toBe("Sam Taylor");
   });
 
   it("Teams: the roster's entry marked (You)", () => {
     const doc = page(`
-      <div role="treeitem"><span data-tid="participant-name">Fran Domovic</span><span>(You)</span></div>
+      <div role="treeitem"><span data-tid="participant-name">Sam Taylor</span><span>(You)</span></div>
       <div role="treeitem"><span data-tid="participant-name">John</span></div>`);
-    expect(readSpeakers(doc, "teams", newReaderState(), 1_000).self).toBe("Fran Domovic");
+    expect(readSpeakers(doc, "teams", newReaderState(), 1_000).self).toBe("Sam Taylor");
   });
 
   it("no marked entry: no name", () => {
