@@ -6,9 +6,14 @@ export const EMOTION_MODEL = { repo: "SamLowe/roberta-base-go_emotions-onnx", dt
 /** The writing models: the extension's Smart notes models (Qwen2.5 Instruct, WebGPU; extension/src/lib/notes.ts). */
 export type WriterId = "small" | "better";
 
-export const WRITERS: Record<WriterId, { name: string; repo: string; dtype: string; sizeMb: number }> = {
-  small: { name: "qwen2.5-0.5b", repo: "onnx-community/Qwen2.5-0.5B-Instruct", dtype: "q4f16", sizeMb: 483 },
-  better: { name: "qwen2.5-1.5b", repo: "onnx-community/Qwen2.5-1.5B-Instruct", dtype: "q4f16", sizeMb: 1221 },
+/**
+ * At the extension's dtype, `q4`: the `q4f16` weights overflow on WebGPU and
+ * answer "!!!!…" or nonsense. `weights` is the file that dtype loads, so a
+ * browser holding only the old `q4f16` file counts as not having the model.
+ */
+export const WRITERS: Record<WriterId, { name: string; repo: string; dtype: string; weights: string; sizeMb: number }> = {
+  small: { name: "qwen2.5-0.5b", repo: "onnx-community/Qwen2.5-0.5B-Instruct", dtype: "q4", weights: "onnx/model_q4.onnx", sizeMb: 786 },
+  better: { name: "qwen2.5-1.5b", repo: "onnx-community/Qwen2.5-1.5B-Instruct", dtype: "q4", weights: "onnx/model_q4.onnx", sizeMb: 1788 },
 };
 
 /** "better" with 8 GB of memory or more (or unknown above 4), else "small". */

@@ -249,7 +249,7 @@ describe("popup", () => {
       configurable: true,
       value: {
         open: async () => ({
-          keys: async () => [{ url: "https://huggingface.co/onnx-community/Qwen2.5-0.5B-Instruct/resolve/main/onnx/model_q4f16.onnx" }],
+          keys: async () => [{ url: "https://huggingface.co/onnx-community/Qwen2.5-0.5B-Instruct/resolve/main/onnx/model_q4.onnx" }],
         }),
       },
     });
@@ -258,7 +258,7 @@ describe("popup", () => {
     render(<App />);
     expect(await screen.findByText("Loading the notes model…")).toBeTruthy();
     expect(screen.queryByText(/Downloading/)).toBeNull();
-    expect(screen.queryByText(/of 483 MB, once/)).toBeNull();
+    expect(screen.queryByText(/of 786 MB, once/)).toBeNull();
   });
 
   it("recording: asks whether to stop once the call seems to have ended", async () => {

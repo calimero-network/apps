@@ -51,7 +51,7 @@ describe("model file names", () => {
     expect(onnxFile("encoder_model", "fp32")).toBe("onnx/encoder_model.onnx");
     expect(tierFiles("best")).toEqual(["onnx/encoder_model_fp16.onnx", "onnx/decoder_model_merged_q4f16.onnx"]);
     expect(tierFiles("balanced")).toEqual(["onnx/encoder_model_quantized.onnx", "onnx/decoder_model_merged_quantized.onnx"]);
-    expect(notesFiles("small")).toEqual(["onnx/model_q4f16.onnx"]);
+    expect(notesFiles("small")).toEqual(["onnx/model_q4.onnx"]);
   });
 
   it("reads the repository from a Hugging Face URL", () => {
@@ -103,11 +103,11 @@ describe("cachedTiers", () => {
 });
 
 describe("cachedNotes", () => {
-  it("needs the WebGPU (q4f16) weights", async () => {
-    const q4 = fakeStore({ [hf("onnx-community/Qwen2.5-0.5B-Instruct", "onnx/model_q4.onnx")]: 1 }).store;
-    expect(await cachedNotes(q4)).toEqual([]);
-    const q4f16 = fakeStore({ [hf("onnx-community/Qwen2.5-1.5B-Instruct", "onnx/model_q4f16.onnx")]: 1 }).store;
-    expect(await cachedNotes(q4f16)).toEqual(["better"]);
+  it("needs the q4 weights: the q4f16 ones answer only \"!!!!\" on WebGPU, so they don't count", async () => {
+    const q4f16 = fakeStore({ [hf("onnx-community/Qwen2.5-0.5B-Instruct", "onnx/model_q4f16.onnx")]: 1 }).store;
+    expect(await cachedNotes(q4f16)).toEqual([]);
+    const q4 = fakeStore({ [hf("onnx-community/Qwen2.5-1.5B-Instruct", "onnx/model_q4.onnx")]: 1 }).store;
+    expect(await cachedNotes(q4)).toEqual(["better"]);
   });
 });
 
@@ -148,7 +148,7 @@ describe("removing models", () => {
   });
 
   it("removeRepo forgets the remembered read", async () => {
-    const f = fakeStore({ [hf("onnx-community/Qwen2.5-0.5B-Instruct", "onnx/model_q4f16.onnx")]: 1 });
+    const f = fakeStore({ [hf("onnx-community/Qwen2.5-0.5B-Instruct", "onnx/model_q4.onnx")]: 1 });
     expect(await cachedNotes(f.store)).toEqual(["small"]);
     await cachedUrls(f.store, false);
     await removeRepo("onnx-community/Qwen2.5-0.5B-Instruct", f.store);
@@ -163,7 +163,7 @@ describe("storedModels", () => {
       [hf("onnx-community/whisper-base", "onnx/encoder_model_quantized.onnx")]: 20_000_000,
       [hf("onnx-community/whisper-base", "onnx/decoder_model_merged_quantized.onnx")]: 50_000_000,
       [hf("onnx-community/whisper-base", "config.json")]: null,
-      [hf("onnx-community/Qwen2.5-0.5B-Instruct", "onnx/model_q4f16.onnx")]: 480_000_000,
+      [hf("onnx-community/Qwen2.5-0.5B-Instruct", "onnx/model_q4.onnx")]: 780_000_000,
       [hf("onnx-community/moonshine-tiny-ONNX", "onnx/encoder_model_quantized.onnx")]: 8_000_000,
       [hf("someone/else", "onnx/model.onnx")]: 9,
     });
@@ -171,7 +171,7 @@ describe("storedModels", () => {
     expect(list).toEqual([
       { kind: "speech", id: "balanced", name: "Whisper base", repo: "onnx-community/whisper-base", complete: true, bytes: 70_000_003 },
       { kind: "speech", id: "ultralight", name: "Moonshine tiny", repo: "onnx-community/moonshine-tiny-ONNX", complete: false, bytes: 8_000_000 },
-      { kind: "notes", id: "small", name: "Qwen2.5 0.5B", repo: "onnx-community/Qwen2.5-0.5B-Instruct", complete: true, bytes: 480_000_000 },
+      { kind: "notes", id: "small", name: "Qwen2.5 0.5B", repo: "onnx-community/Qwen2.5-0.5B-Instruct", complete: true, bytes: 780_000_000 },
     ]);
   });
 

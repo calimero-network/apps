@@ -4,8 +4,19 @@
  * free the space. They are not files in a folder the page could open: only
  * this site can read them, and the browser drops them when its data is cleared.
  */
+import { WRITERS } from "../ai/insightsProtocol";
 
 const CACHE = "transformers-cache";
+
+/** Repos whose weights are one file at the page's dtype: only that file counts as the model being here. */
+const WEIGHTS: ReadonlyMap<string, string> = new Map(Object.values(WRITERS).map((w) => [w.repo, w.weights]));
+
+/** Whether `url` is a weights file of `repo` that the page loads. */
+function isWeights(url: string, repo: string): boolean {
+  const path = new URL(url).pathname;
+  const file = WEIGHTS.get(repo);
+  return file ? path.endsWith(`/${file}`) : /\.onnx(_data)?$/.test(path);
+}
 
 /** What each pinned model is for, as a person reads it. */
 export const MODEL_NAMES: Readonly<Record<string, string>> = {
@@ -71,15 +82,15 @@ export function sizeOf(bytes: number): string {
 }
 
 /**
- * Whether `repo`'s weights are already in this browser (any of its `.onnx`
- * files cached), so loading it reads the disk instead of downloading.
+ * Whether `repo`'s weights are already in this browser (its `.onnx` files,
+ * or a writer's file at the page's dtype), so loading it reads the disk instead of downloading.
  * False where Cache Storage is unavailable.
  */
 export async function isModelStored(repo: string, store: CacheStorage | undefined = globalThis.caches): Promise<boolean> {
   if (!store) return false;
   try {
     const cache = await store.open(CACHE);
-    return (await cache.keys()).some((r) => repoOf(r.url) === repo && /\.onnx(_data)?$/.test(new URL(r.url).pathname));
+    return (await cache.keys()).some((r) => repoOf(r.url) === repo && isWeights(r.url, repo));
   } catch {
     return false;
   }
@@ -98,7 +109,7 @@ export async function missingModels(repos: readonly string[], store: CacheStorag
     const stored = new Set<string>();
     for (const r of await cache.keys()) {
       const repo = repoOf(r.url);
-      if (repo && /\.onnx(_data)?$/.test(new URL(r.url).pathname)) stored.add(repo);
+      if (repo && isWeights(r.url, repo)) stored.add(repo);
     }
     return wanted.filter((repo) => !stored.has(repo));
   } catch {

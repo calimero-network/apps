@@ -54,11 +54,11 @@ describe("useModelConsent", () => {
     const items = within(d).getAllByTestId("model-download-item");
     expect(items).toHaveLength(2);
     expect(items[0]!.textContent).toContain("Profiles and notes · Qwen2.5 0.5B");
-    expect(items[0]!.textContent).toContain("483 MB");
+    expect(items[0]!.textContent).toContain("786 MB");
     expect(items[1]!.textContent).toContain("Telling voices apart · pyannote");
     expect(items[1]!.textContent).toContain("2 MB");
     expect(d.textContent).toContain("In all");
-    expect(d.textContent).toContain("485 MB");
+    expect(d.textContent).toContain("788 MB");
     const link = within(items[0]!).getByRole("link");
     expect(link.getAttribute("href")).toBe(`https://huggingface.co/${WRITERS.small.repo}/tree/${MODEL_REVISIONS[WRITERS.small.repo]}`);
     expect(link.getAttribute("target")).toBe("_blank");

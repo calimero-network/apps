@@ -31,20 +31,25 @@ export interface NotesModel {
   blurb: string;
 }
 
+/**
+ * 4-bit weights with full-precision math (`q4`), on WebGPU too. The
+ * half-precision `q4f16` weights overflow on WebGPU: the 1.5B answers only
+ * "!!!!…" and the 0.5B words without sense, so no notes came back at all.
+ */
 export const NOTES_MODELS: Record<NotesModelId, NotesModel> = {
   small: {
     name: "Qwen2.5 0.5B",
     repo: "onnx-community/Qwen2.5-0.5B-Instruct",
-    dtype: "q4f16",
-    sizeMb: 483,
+    dtype: "q4",
+    sizeMb: 786,
     minMemoryGb: 4,
     blurb: "For laptops with less memory. Shorter, rougher notes.",
   },
   better: {
     name: "Qwen2.5 1.5B",
     repo: "onnx-community/Qwen2.5-1.5B-Instruct",
-    dtype: "q4f16",
-    sizeMb: 1221,
+    dtype: "q4",
+    sizeMb: 1788,
     minMemoryGb: 8,
     blurb: "Good summaries and owners. Needs 8 GB of memory.",
   },
@@ -292,6 +297,10 @@ const NOBODY_IN_PARTICULAR = /^(me|i|myself|you|others|other|everyone|all|team|t
 const VAGUE = /^(think about|consider|maybe|possibly|perhaps|try to think|keep in mind|look into whether|discuss whether)\b/i;
 const BULLET = /^([-*•]|\d+[.)])\s+/;
 const HEADER = /^[\s*#_>]*(summary|tl;?dr|action items?|tasks)[\s*_]*(?::|$)[\s*_]*(.*)$/i;
+/** A section label a model adds on its own line: "**Bullets:**", "- **Next Steps**:", "Decision/Next Step:". */
+const LABEL_ONLY = /^[\p{L} /&-]{1,40}:$/u;
+/** A bold label before a point: "**Main Outcome:** The team…" → "The team…". */
+const BOLD_LABEL = /^\*\*[\p{L} /&-]{1,40}:\*\*\s*(?=\S)/u;
 
 function clean(field: string | undefined): string {
   const v = (field ?? "")
@@ -320,6 +329,8 @@ function tidySummary(s: string): string {
 export function readSummary(block: string): string {
   const lead: string[] = [];
   const bullets: string[] = [];
+  // After a label on its own ("- **Next Steps**:"), the next line is a point of its own.
+  let afterLabel = false;
   for (const raw of block.replace(/\r/g, "").split("\n")) {
     const line = raw.trim();
     if (!line || /^```/.test(line) || HEADER.test(line)) {
@@ -327,9 +338,16 @@ export function readSummary(block: string): string {
       if (head?.[2] && /summary|tl;?dr/i.test(head[1]!)) lead.push(head[2]);
       continue;
     }
-    if (BULLET.test(line)) bullets.push(tidySummary(line.replace(BULLET, "")));
-    else if (bullets.length > 0) bullets[bullets.length - 1] += ` ${tidySummary(line)}`;
-    else lead.push(line);
+    const bullet = BULLET.test(line);
+    const text = (bullet ? line.replace(BULLET, "") : line).replace(BOLD_LABEL, "");
+    if (LABEL_ONLY.test(text.replace(/[*_]/g, "").trim())) {
+      afterLabel = true;
+      continue;
+    }
+    if (bullet || (afterLabel && (bullets.length > 0 || lead.length > 0))) bullets.push(tidySummary(text));
+    else if (bullets.length > 0) bullets[bullets.length - 1] += ` ${tidySummary(text)}`;
+    else lead.push(text);
+    afterLabel = false;
   }
   const first = tidySummary(lead.join(" "));
   const seen = new Set<string>();
