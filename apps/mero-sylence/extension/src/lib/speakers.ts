@@ -75,7 +75,7 @@ export function cleanName(raw: string | null | undefined): string | null {
   n = n.replace(/^(presentation|screen) (from|by)\s+/i, "").replace(/\s+is presenting$/i, "").trim();
   if (n.length < 1 || n.length > 60) return null;
   if (NOT_A_NAME.test(n) || SELF_WORDS.has(n.toLowerCase())) return null;
-  // The screen being shared, not a person: "You are presenting", "Sam (Presentation)", "Stop presenting".
+  // The screen being shared, not a person: "You are presenting", "Nora (Presentation)", "Stop presenting".
   if (PRESENTING.test(n)) return null;
   // Icon ligatures and ids: lowercase_with_underscores, or no letters at all.
   if (/^[a-z0-9_]+$/.test(n) && n.includes("_")) return null;

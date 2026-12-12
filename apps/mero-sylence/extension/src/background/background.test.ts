@@ -5,7 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { explainCode } from "../lib/cloudAi";
-import { CLOUD_AI_READY, DEFAULT_SETTINGS, type AuthState, type OffscreenCommand, type OffscreenEvent, type RecorderStatus, type Reply, type Unsaved } from "../lib/messages";
+import { CLOUD_AI_READY, DEFAULT_SETTINGS, SETTINGS_VERSION, type AuthState, type OffscreenCommand, type OffscreenEvent, type RecorderStatus, type Reply, type Unsaved } from "../lib/messages";
 import type { QueuedSegment, QueueState } from "../lib/queue";
 import { AppError, NotFound, UnavailableError } from "@calimero-network/mero-js";
 
@@ -554,7 +554,7 @@ async function boot(): Promise<void> {
   h = installChrome();
   h.local.set("sylence:auth", AUTH);
   // An install that has had this version's settings migrations.
-  h.local.set("sylence:settings-version", 1);
+  h.local.set("sylence:settings-version", SETTINGS_VERSION);
   await import("./index");
 }
 
@@ -1287,7 +1287,7 @@ describe("service worker: when recording goes wrong", () => {
 
   describe.skipIf(!CLOUD_AI_READY)("notes written by Cloud AI", () => {
     beforeEach(() => {
-      h.local.set("sylence:settings", { tier: "auto", language: "en", mic: true, pageOverride: "", autoActions: true, smartNotes: true, notesModel: "auto", notesEngine: "cloud", improveAfterCall: false });
+      h.local.set("sylence:settings", { tier: "auto", language: "en", mic: true, pageOverride: "", autoActions: true, smartNotes: true, notesModel: "auto", engine: "cloud", improveAfterCall: false });
     });
     const recordAndStop = async () => {
       await request({ type: "start", tabId: 7 });
@@ -1343,7 +1343,7 @@ describe("service worker: when recording goes wrong", () => {
 
   describe.skipIf(CLOUD_AI_READY)("while Cloud AI is coming soon", () => {
     it("a kept Cloud AI choice records, transcribes and writes notes on this laptop, and never asks Cloud AI", async () => {
-      h.local.set("sylence:settings", { tier: "auto", language: "en", mic: true, pageOverride: "", autoActions: true, smartNotes: true, notesModel: "auto", notesEngine: "cloud", transcription: "cloud", improveAfterCall: false });
+      h.local.set("sylence:settings", { tier: "auto", language: "en", mic: true, pageOverride: "", autoActions: true, smartNotes: true, notesModel: "auto", engine: "cloud", improveAfterCall: false });
       await request({ type: "start", tabId: 7 });
       expect(status().engine).toBe("local");
       expect(h.toOffscreen.find((c) => c.type === "capture")).toMatchObject({ engine: "local" });
@@ -1713,19 +1713,19 @@ describe("service worker: speaker names", () => {
   });
 
   it("presenting: the call tab's other frames, saying nothing, don't cut off who is talking", async () => {
-    // Fran records a call with John and Milton, then presents: Meet adds frames
+    // Nora records a call with John and Milton, then presents: Meet adds frames
     // that see no participants, and the call tab goes to the background.
     await request({ type: "start", tabId: 7 });
     await event({ type: "model", tier: "light", state: "ready" });
-    const people = { participants: ["Fran", "John", "Milton"], self: "Fran" };
+    const people = { participants: ["Nora", "John", "Milton"], self: "Nora" };
     await speakers(T0, ["John"], people);
     await event(segment("others", 0, "Before the share", T0));
     // John keeps talking (the main frame sends nothing new); the empty frames do.
     await speakers(T0 + 500, [], { frame: 3, hidden: true });
-    await event(segment("others", 3_200, "John while Fran presents", T0));
+    await event(segment("others", 3_200, "John while Nora presents", T0));
     await speakers(T0 + 6_000, ["Milton"], { ...people, hidden: true });
     await speakers(T0 + 6_300, [], { frame: 5 });
-    await event(segment("others", 9_000, "Milton while Fran presents", T0));
+    await event(segment("others", 9_000, "Milton while Nora presents", T0));
     await speakers(T0 + 12_000, ["John"], people);
     await event(segment("others", 12_100, "After the share", T0));
     const lines = [...node.meetings.get("m1")!.segments.values()].sort((a, b) => a.seq - b.seq);
@@ -1735,11 +1735,11 @@ describe("service worker: speaker names", () => {
   it("presenting: a frame that does see the call adds its people to the main frame's", async () => {
     await request({ type: "start", tabId: 7 });
     await event({ type: "model", tier: "light", state: "ready" });
-    await speakers(T0, [], { participants: ["Fran", "John"], self: "Fran" });
+    await speakers(T0, [], { participants: ["Nora", "John"], self: "Nora" });
     await speakers(T0 + 1_000, ["Milton"], { participants: ["Milton"], frame: 2 });
     await event(segment("others", 1_100, "From the other frame", T0));
     expect([...node.meetings.get("m1")!.segments.values()][0]!.name).toBe("Milton");
-    expect(status().speakers).toMatchObject({ participants: 3, self: "Fran" });
+    expect(status().speakers).toMatchObject({ participants: 3, self: "Nora" });
   });
 
   it("tells the call it's recorded: one note in the call's chat when recording starts (developer setting)", async () => {
@@ -1883,7 +1883,7 @@ describe("service worker: speaker names", () => {
     // Left by an earlier version: the notice on, no migration yet.
     await workerOver(new Map<string, unknown>([["sylence:auth", AUTH], ["sylence:settings", { ...DEFAULT_SETTINGS, developer: true, announceRecording: true }]]));
     expect(h.local.get("sylence:settings")).toMatchObject({ developer: true, announceRecording: false });
-    expect(h.local.get("sylence:settings-version")).toBe(1);
+    expect(h.local.get("sylence:settings-version")).toBe(SETTINGS_VERSION);
     await request({ type: "start", tabId: 7 });
     await settle();
     expect(h.notices).toHaveLength(0);
@@ -1906,7 +1906,7 @@ describe("service worker: speaker names", () => {
 
   it("a new install starts with the note off and is marked migrated", async () => {
     await workerOver(new Map<string, unknown>([["sylence:auth", AUTH]]));
-    expect(h.local.get("sylence:settings-version")).toBe(1);
+    expect(h.local.get("sylence:settings-version")).toBe(SETTINGS_VERSION);
     expect(h.local.get("sylence:settings")).toBeUndefined();
     await request({ type: "start", tabId: 7 });
     await settle();
@@ -1928,7 +1928,7 @@ describe("service worker: speaker names", () => {
     await event({ type: "model", tier: "light", state: "ready" });
     // The recorder's own tile says "You" (no name); the other person goes by the same name.
     h.listener!(
-      { source: "speakers", type: "speakers", at: T0, platform: "meet", speaking: [], participants: ["Fran"], self: null, account: "Fran", via: null },
+      { source: "speakers", type: "speakers", at: T0, platform: "meet", speaking: [], participants: ["Nora"], self: null, account: "Nora", via: null },
       { tab: { id: 7 }, frameId: 0 },
       () => undefined,
     );
@@ -1936,21 +1936,21 @@ describe("service worker: speaker names", () => {
     await event(segment("others", 0, "Can you hear me?", T0));
     await event(segment("you", 3_000, "Yes", T0));
     const lines = [...node.meetings.get("m1")!.segments.values()].sort((a, b) => a.seq - b.seq);
-    expect(lines.map((l) => l.name)).toEqual(["Fran", "Fran"]);
+    expect(lines.map((l) => l.name)).toEqual(["Nora", "Nora"]);
   });
 
   it("Meet: the recorder's lines carry their name in the call, not their profile name or \"You\"", async () => {
-    // Fran's Sylence profile name is "fran"; in Meet he is "Fran Domovic", his own tile says "You".
+    // The recorder's Sylence profile name is "sam"; in Meet they are "Sam Taylor", his own tile says "You".
     node.apps = [{ appId: "app1", name: "Team", package: "com.calimero.sylence", org: "org1" } as never];
-    node.names = { [AUTH.accountId]: { name: "fran" } };
+    node.names = { [AUTH.accountId]: { name: "sam" } };
     await request({ type: "start", tabId: 7 });
     await event({ type: "model", tier: "light", state: "ready" });
     const { newReaderState, readSpeakers } = await import("../lib/speakers");
     const doc = new DOMParser().parseFromString(
       `<body>
-        <div data-participant-id="me"><div class="zWGUib">You</div><div data-self-name="You">Fran Domovic</div></div>
+        <div data-participant-id="me"><div class="zWGUib">You</div><div data-self-name="You">Sam Taylor</div></div>
         <div data-participant-id="j"><div class="zWGUib">John</div></div>
-        <div role="listitem" data-participant-id="me" aria-label="Fran Domovic"><span>Fran Domovic</span><span>(You)</span></div>
+        <div role="listitem" data-participant-id="me" aria-label="Sam Taylor"><span>Sam Taylor</span><span>(You)</span></div>
       </body>`,
       "text/html",
     );
@@ -1960,11 +1960,11 @@ describe("service worker: speaker names", () => {
     await event(segment("others", 0, "Can you hear me?", T0));
     await event(segment("you", 3_000, "Yes, loud and clear", T0));
     const lines = [...node.meetings.get("m1")!.segments.values()].sort((a, b) => a.seq - b.seq);
-    expect(lines.map((l) => l.name)).toEqual(["John", "Fran Domovic"]);
-    expect(status().lines.map((l) => l.name)).toEqual(["John", "Fran Domovic"]);
+    expect(lines.map((l) => l.name)).toEqual(["John", "Sam Taylor"]);
+    expect(status().lines.map((l) => l.name)).toEqual(["John", "Sam Taylor"]);
     // The notes prompt speaks of him by that name too.
     const { condense } = await import("../lib/notes");
-    expect(condense(lines)).toEqual(["John: Can you hear me?", "Fran Domovic: Yes, loud and clear"]);
+    expect(condense(lines)).toEqual(["John: Can you hear me?", "Sam Taylor: Yes, loud and clear"]);
   });
 
   it("Meet: the Google account seen before the call names the recorder's lines when recording again in that tab", async () => {
@@ -2044,7 +2044,7 @@ describe.skipIf(!CLOUD_AI_READY)("service worker: live Cloud AI transcription", 
 
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["Date"] });
-    h.local.set("sylence:settings", { ...DEFAULT_SETTINGS, transcription: "cloud" });
+    h.local.set("sylence:settings", { ...DEFAULT_SETTINGS, engine: "cloud" });
   });
 
   it("records with no speech model at all: nothing is checked, loaded or downloaded", async () => {
@@ -2199,7 +2199,7 @@ describe.skipIf(!CLOUD_AI_READY)("service worker: live Cloud AI transcription", 
 
   it("at the end waits for the pieces out, and runs no second pass", async () => {
     h.offscreen = async (c) => (c.type === "caps" ? { webgpu: true, deviceMemoryGb: 8, cores: 8, cached: ["best"] } : true);
-    h.local.set("sylence:settings", { ...DEFAULT_SETTINGS, transcription: "cloud", improveAfterCall: true });
+    h.local.set("sylence:settings", { ...DEFAULT_SETTINGS, engine: "cloud", improveAfterCall: true });
     await request({ type: "start", tabId: 7 });
     await event(piece("others", 0));
     await request({ type: "stop" });
@@ -2213,5 +2213,114 @@ describe.skipIf(!CLOUD_AI_READY)("service worker: live Cloud AI transcription", 
     expect(node.meetings.get("m1")!.ended).toBe(true);
     expect(node.texts("m1")).toEqual(["Last words"]);
     expect(h.local.get("sylence:cloud")).toBeUndefined();
+  });
+});
+
+describe("service worker: one engine for the whole call", () => {
+  /** A laptop with every model downloaded: whatever runs here could run. */
+  const laptop = () => {
+    h.offscreen = async (c) => {
+      if (c.type === "caps") return { webgpu: true, deviceMemoryGb: 8, cores: 8, cached: ["best", "light"], cachedNotes: ["small", "better"] };
+      if (c.type === "improve") {
+        setTimeout(() => void event({ type: "improved", startedAt: 0, lines: [{ speaker: "others", startMs: 0, endMs: 2_000, text: "Eve, can you send the deck by Friday?" }] }), 0);
+      }
+      if (c.type === "notes") {
+        setTimeout(() => void event({ type: "notes", notes: { summary: "Eve sends the deck to the design team by Friday after the review.", actions: [] } }), 0);
+      }
+      return true;
+    };
+  };
+  const recordAndStop = async (midCall?: () => void) => {
+    await request({ type: "start", tabId: 7 });
+    await event({ type: "model", tier: "best", state: "ready" });
+    await event(segment("others", 0, "Eve, can you send the deck by Friday?"));
+    midCall?.();
+    await request({ type: "stop" });
+    await event({ type: "drained", durationMs: 9_000 });
+    await settle(80);
+  };
+  const sent = () => h.toOffscreen.map((c) => c.type);
+
+  it("this laptop: the cleanup pass and the notes run here, and Cloud AI is never asked, even where notes were kept on Cloud AI", async () => {
+    laptop();
+    // What an earlier version kept: transcription here, Smart notes by Cloud AI (a mixed setup).
+    h.local.set("sylence:settings", { ...DEFAULT_SETTINGS, transcription: "local", notesEngine: "cloud", smartNotes: true, improveAfterCall: true });
+    await recordAndStop();
+    expect(status().engine).toBe("local");
+    expect(sent()).toContain("improve");
+    expect(h.toOffscreen.find((c) => c.type === "notes")).toMatchObject({ model: "small" });
+    expect(node.keys.get("analyzeWithAi")).toBeUndefined();
+    expect(node.aiAsked).toEqual([]);
+    expect(status()).toMatchObject({ phase: "saved", improved: { done: true }, notesBy: { kind: "model", model: "small" } });
+  });
+
+  it.skipIf(!CLOUD_AI_READY)("Cloud AI: the notes are asked of Cloud AI; no notes model or second pass runs here, though both are downloaded", async () => {
+    laptop();
+    h.local.set("sylence:settings", { ...DEFAULT_SETTINGS, engine: "cloud", smartNotes: true, improveAfterCall: true });
+    await recordAndStop();
+    expect(h.toOffscreen.find((c) => c.type === "capture")).toMatchObject({ engine: "cloud", tier: null });
+    expect(sent()).not.toContain("improve");
+    expect(sent()).not.toContain("notes");
+    expect(sent()).not.toContain("preloadNotes");
+    expect(sent()).not.toContain("preload");
+    expect(node.aiAsked).toEqual([{ meetingId: "m1", model: "z-ai/glm-5.3-flash" }]);
+    expect(status()).toMatchObject({ phase: "saved", notesBy: { kind: "cloud", queued: 3 } });
+    expect(status().improved ?? null).toBeNull();
+  });
+
+  it.skipIf(!CLOUD_AI_READY)("the engine the call started with decides: choosing this laptop mid-call leaves that call's notes with Cloud AI", async () => {
+    laptop();
+    h.local.set("sylence:settings", { ...DEFAULT_SETTINGS, engine: "cloud", smartNotes: true, improveAfterCall: true });
+    await recordAndStop(() => h.local.set("sylence:settings", { ...DEFAULT_SETTINGS, engine: "local", smartNotes: true, improveAfterCall: true }));
+    expect(node.aiAsked).toHaveLength(1);
+    expect(sent()).not.toContain("notes");
+    expect(sent()).not.toContain("improve");
+  });
+
+  it.skipIf(!CLOUD_AI_READY)("…and choosing Cloud AI mid-call leaves a laptop call's notes and cleanup pass on the laptop", async () => {
+    laptop();
+    h.local.set("sylence:settings", { ...DEFAULT_SETTINGS, engine: "local", smartNotes: true, improveAfterCall: true });
+    await recordAndStop(() => h.local.set("sylence:settings", { ...DEFAULT_SETTINGS, engine: "cloud", smartNotes: true, improveAfterCall: true }));
+    expect(node.aiAsked).toEqual([]);
+    expect(sent()).toContain("notes");
+    expect(sent()).toContain("improve");
+  });
+
+  describe("settings migration", () => {
+    async function workerOver(local: Map<string, unknown>): Promise<void> {
+      vi.resetModules();
+      h = installChrome();
+      for (const [k, v] of local) h.local.set(k, v);
+      await import("./index");
+      await settle();
+    }
+    const kept = (settings: object, version = 1) =>
+      workerOver(new Map<string, unknown>([["sylence:auth", AUTH], ["sylence:settings-version", version], ["sylence:settings", { ...DEFAULT_SETTINGS, ...settings }]]));
+
+    it.each([
+      ["Cloud AI transcribed", { transcription: "cloud", notesEngine: "local" }, "cloud"],
+      ["Cloud AI wrote the notes and transcription followed it", { notesEngine: "cloud" }, "cloud"],
+      ["an older version's Cloud AI notes", { notesEngine: "nearai" }, "cloud"],
+      ["transcribed here, notes by Cloud AI", { transcription: "local", notesEngine: "cloud" }, "local"],
+      ["everything here", { notesEngine: "local" }, "local"],
+      ["nothing chosen", {}, "local"],
+    ])("%s → %s, keeping the local model sizes", async (_what, before, engine) => {
+      await kept({ ...before, tier: "light", notesModel: "small" });
+      const after = h.local.get("sylence:settings") as Record<string, unknown>;
+      expect(after).toMatchObject({ engine, tier: "light", notesModel: "small" });
+      expect(after).not.toHaveProperty("transcription");
+      expect(after).not.toHaveProperty("notesEngine");
+      expect(h.local.get("sylence:settings-version")).toBe(SETTINGS_VERSION);
+    });
+
+    it("runs every step an install hasn't had: the recording notice off, and one engine", async () => {
+      await kept({ announceRecording: true, transcription: "cloud" }, 0);
+      expect(h.local.get("sylence:settings")).toMatchObject({ announceRecording: false, engine: "cloud" });
+    });
+
+    it("leaves a migrated install's choices alone", async () => {
+      await kept({ engine: "local", announceRecording: true }, SETTINGS_VERSION);
+      expect(h.local.get("sylence:settings")).toMatchObject({ engine: "local", announceRecording: true });
+    });
   });
 });
