@@ -7,9 +7,8 @@ import { billing as defaultBilling, gateCloudAiRun, meetingShape, type BillingCl
 import { EngineChoiceDialog } from "./EngineChoiceDialog";
 import { BuyCreditsLink } from "./PlanCredits";
 import { WRITERS, pickWriter } from "./ai/insightsProtocol";
-import { isModelStored, missingModels } from "./lib/storedModels";
+import { isModelStored } from "./lib/storedModels";
 import { countLocalRun } from "./lib/usage";
-import { AUTO_SUMMARY_MIN_LINES, markTried, wasTried } from "./lib/autoSummary";
 import { writerOn, type WriterWorker } from "./lib/regenerateActions";
 import { summarizeWithCloudAi, writeSummaryWithModel } from "./lib/regenerateSummary";
 import { Callout, Icon, RefreshIcon } from "./ui";
@@ -33,11 +32,7 @@ type State =
  * summary's header: opens a dialog to pick the model (on this laptop or
  * Cloud AI, the last one picked first), which also warns before a summary
  * people may have edited is replaced, then writes it from the transcript.
- *
- * With `auto`, an ended call with no summary gets one by itself once, when the
- * summary's remembered model is this laptop's, the notes model is downloaded
- * already and WebGPU is here: no download and no prompt. Otherwise the button
- * waits for the person. Cloud AI's automatic summary is `useAutoSummary`'s.
+ * Nothing is written by itself: the summary waits for the person to ask.
  */
 export function RegenerateSummary({
   workspace,
@@ -53,7 +48,6 @@ export function RegenerateSummary({
   waitMs = CLOUD_AI_WAIT_MS,
   modelsMissing,
   billing = defaultBilling(),
-  auto = false,
 }: {
   workspace: Pick<Workspace, "act"> & Partial<Pick<Workspace, "subscribe">>;
   meetingId: string;
@@ -61,7 +55,7 @@ export function RegenerateSummary({
   segments: readonly SegmentView[];
   /** The signed-in account may save a summary itself (`setSummary`: the recorder); Cloud AI saves its own. */
   canSave: boolean;
-  /** Something else is writing the summary already (Analyze, the automatic summary). */
+  /** Something else is writing the summary already (Analyze on a workspace whose contract predates `only`). */
   busy?: boolean;
   /** That is Cloud AI writing this summary now: say so in the button's place. */
   writing?: boolean;
@@ -73,8 +67,6 @@ export function RegenerateSummary({
   modelsMissing?: MissingModels;
   /** Cloud AI credits (`VITE_SYLENCE_BILLING`); `null` when billing is off: no check. */
   billing?: BillingClient | null;
-  /** The call has ended with its whole transcript: write a missing summary on this laptop by itself (see above). */
-  auto?: boolean;
 }) {
   const consent = useModelConsent(modelsMissing);
   const [state, setState] = useState<State>({ phase: "idle" });
@@ -89,10 +81,6 @@ export function RegenerateSummary({
     [],
   );
   const has = !!summary.trim();
-  // The summary as it is now, for a run that started before someone wrote one.
-  const current = useRef(summary);
-  current.current = summary;
-  const missing = modelsMissing ?? missingModels;
 
   const stopWorker = () => {
     worker.current?.terminate();
@@ -105,11 +93,11 @@ export function RegenerateSummary({
     setState({ phase: "idle" });
   };
 
-  const start = async (using: AnalyzeWith, byItself = false) => {
+  const start = async (using: AnalyzeWith) => {
     const id = ++runId.current;
     const live = () => id === runId.current;
     setEngine(using);
-    if (!byItself) setAnalyzeWith(using, "summary");
+    setAnalyzeWith(using, "summary");
     setState({ phase: "preparing" });
     try {
       if (using === "cloud" && CLOUD_AI_READY) {
@@ -144,10 +132,7 @@ export function RegenerateSummary({
       }
       const writer = pickWriter();
       // The notes model downloads only once approved; Cancel leaves the summary as it is.
-      // By itself it never asks: a model that isn't here leaves it to the button.
-      const approved = byItself
-        ? (await missing([WRITERS[writer].repo]).catch(() => [WRITERS[writer].repo])).length === 0
-        : await consent.confirm([WRITERS[writer].repo]);
+      const approved = await consent.confirm([WRITERS[writer].repo]);
       if (!live()) return;
       if (!approved) {
         setState({ phase: "idle" });
@@ -169,11 +154,6 @@ export function RegenerateSummary({
         setState({ phase: "error", message: "The notes model didn't write a summary for this transcript. Try again, or write one yourself." });
         return;
       }
-      // Written by itself while someone wrote one: theirs stays.
-      if (byItself && current.current.trim()) {
-        setState({ phase: "idle" });
-        return;
-      }
       setState({ phase: "running", step: "Saving the summary", fraction: null });
       await workspace.act((c) => c.setSummary({ meetingId, summary: text }));
       countLocalRun("summary");
@@ -185,27 +165,6 @@ export function RegenerateSummary({
       setState({ phase: "error", message: e instanceof Error ? e.message : String(e), code: codeOfError(e) });
     }
   };
-
-  // After the call, once: on this laptop, only with the notes model here already.
-  const autoLocal =
-    auto && !has && canSave && !busy && !writing && segments.length >= AUTO_SUMMARY_MIN_LINES && state.phase === "idle" && getAnalyzeWith("summary") === "local";
-  useEffect(() => {
-    if (!autoLocal || wasTried(meetingId) || !webgpu()) return;
-    let cancelled = false;
-    const repo = WRITERS[pickWriter()].repo;
-    void missing([repo])
-      .catch(() => [repo])
-      .then((need) => {
-        if (cancelled || need.length || wasTried(meetingId)) return;
-        markTried(meetingId);
-        void start("local", true);
-      });
-    return () => {
-      cancelled = true;
-    };
-    // `start` is this render's; the run checks the summary again before it saves.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoLocal, meetingId]);
 
   if (writing && state.phase !== "running" && state.phase !== "confirm" && state.phase !== "preparing") {
     return (

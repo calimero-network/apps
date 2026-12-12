@@ -3,7 +3,7 @@ import { Cloud } from "@calimero-network/mero-icons";
 import { Icon } from "./ui";
 
 export type StepId =
-  "decode" | "load" | "transcribe" | "voices" | "diarize" | "save" | "actions";
+  "decode" | "load" | "transcribe" | "voices" | "diarize" | "save";
 
 /** `preparing`: said once a model's bytes are all in, while the runtime sets it up. */
 export interface Step {

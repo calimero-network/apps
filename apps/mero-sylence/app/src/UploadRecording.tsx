@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { chosenTier, describeDevice, describeTime, detectDevice, uploadPlan, type DeviceInfo, type TierOption } from "./lib/device";
 import { Upload } from "@calimero-network/mero-icons";
 import { LANGUAGES, TIERS, type TierId } from "../../extension/src/lib/tiers";
-import { findActions } from "../../extension/src/lib/actionItems";
 import { VOICE_MODELS, type FromSpeech, type SpeechStage, type ToSpeech } from "./ai/speechProtocol";
 import {
   ACCEPT,
@@ -54,7 +53,6 @@ const STEPS: Step[] = [
   { id: "voices", label: "Loading the voice models", preparing: "Preparing the voice models" },
   { id: "diarize", label: "Telling voices apart" },
   { id: "save", label: "Saving to the workspace" },
-  { id: "actions", label: "Finding action items" },
 ];
 
 /** With Cloud AI: no speech model to load; the voices are told apart after the dialog closes. */
@@ -62,12 +60,11 @@ const CLOUD_STEPS: Step[] = [
   { id: "decode", label: "Reading the recording" },
   { id: "transcribe", label: "Transcribing with Cloud AI" },
   { id: "save", label: "Saving to the workspace" },
-  { id: "actions", label: "Finding action items" },
 ];
 
 /** How much of the whole bar each step is. */
-const WEIGHT: Record<StepId, number> = { decode: 0.04, load: 0.12, transcribe: 0.52, voices: 0.04, diarize: 0.16, save: 0.1, actions: 0.02 };
-const CLOUD_WEIGHT: Record<StepId, number> = { decode: 0.04, load: 0, transcribe: 0.8, voices: 0, diarize: 0, save: 0.12, actions: 0.04 };
+const WEIGHT: Record<StepId, number> = { decode: 0.04, load: 0.12, transcribe: 0.52, voices: 0.04, diarize: 0.16, save: 0.12 };
+const CLOUD_WEIGHT: Record<StepId, number> = { decode: 0.04, load: 0, transcribe: 0.8, voices: 0, diarize: 0, save: 0.16 };
 
 /** Said on the meeting a Cloud AI upload opens, while its voices are still being told apart. */
 export const SPEAKERS_LATER = "The speakers are being told apart on this laptop; their names appear here once that is done, if this tab stays open.";
@@ -496,7 +493,7 @@ export function UploadRecording({
       }
       countLocalRun("transcription");
       meeting.note = "The transcript is saved";
-      await finish(meeting, segments, live, step);
+      await finish(meeting, live, step);
     } catch (e) {
       await fail(e, live);
     }
@@ -593,12 +590,12 @@ export function UploadRecording({
 
   /**
    * With the transcript saved: the audio kept (when asked and it fits), the
-   * meeting ended, its action items found, and the dialog done. `note` says
+   * meeting ended, and the dialog done. Nothing else runs by itself: the summary,
+   * people and action items wait for their buttons on the meeting's page. `note` says
    * what did not go as asked.
    */
   const finish = async (
     meeting: StartedMeeting,
-    lines: readonly { seq: number; speaker: string; name?: string; text: string }[],
     live: () => boolean,
     step: (id: StepId, fraction?: number) => void,
     note: string | null = null,
@@ -610,13 +607,6 @@ export function UploadRecording({
     step("save", 0.95);
     await workspace.act((c) => c.endMeeting({ meetingId: id, durationMs }));
 
-    step("actions");
-    const found = findActions(lines.map((s) => ({ seq: s.seq, speaker: s.speaker, name: s.name ?? "", text: s.text })));
-    for (let i = 0; i < found.length; i++) {
-      step("actions", i / found.length);
-      const a = found[i]!;
-      await workspace.act((c) => c.addAction({ meetingId: id, text: a.text, assignee: a.assignee, sourceSeq: a.sourceSeq }));
-    }
     if (!live()) return;
     if (meeting.elsewhere) {
       const { other, move } = meeting.elsewhere;
@@ -768,9 +758,8 @@ export function UploadRecording({
       stopRun.current = null;
       void nameVoices(voices, read, workspace.act, id).catch(() => undefined);
       step("save", 0.1);
-      const lines = await allLines(read, id);
       meeting.note = "The transcript is saved";
-      await finish(meeting, lines, live, step, [gaps, SPEAKERS_LATER].filter(Boolean).join(" "));
+      await finish(meeting, live, step, [gaps, SPEAKERS_LATER].filter(Boolean).join(" "));
     } catch (e) {
       await fail(e, live);
     } finally {

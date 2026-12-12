@@ -5,8 +5,7 @@ import { fakeWorkspace } from "./test/workspace";
 import { RegenerateActions } from "./RegenerateActions";
 import { PlanCredits } from "./PlanCredits";
 import { useAnalyze } from "./useAnalyze";
-import { useAutoSummary } from "./lib/autoSummary";
-import { CLOUD_AI_READY, setAnalyzeWith } from "./lib/analyzeWith";
+import { CLOUD_AI_READY } from "./lib/analyzeWith";
 import { PACKS, mockBilling } from "./lib/billing";
 import { talkStats } from "./lib/stats";
 
@@ -50,16 +49,6 @@ describe("while Cloud AI is coming soon", () => {
     expect(result.current.engine).toBe("local");
     expect(analyzeWithAi).not.toHaveBeenCalled();
     expect(balance).not.toHaveBeenCalled();
-  });
-
-  it.skipIf(CLOUD_AI_READY)("no automatic summary, even where Cloud AI was kept", async () => {
-    setAnalyzeWith("cloud");
-    const run = vi.fn(async () => undefined);
-    const canAfford = vi.fn(async () => true);
-    renderHook(() => useAutoSummary({ meetingId: "m1", live: false, summary: "", canEdit: true, lines: 12, complete: true, busy: false, run, canAfford }));
-    await new Promise((r) => setTimeout(r, 20));
-    expect(canAfford).not.toHaveBeenCalled();
-    expect(run).not.toHaveBeenCalled();
   });
 
   it.skipIf(CLOUD_AI_READY)("Plan shows Cloud AI as coming soon, with nothing to buy and no balance read", () => {
@@ -144,21 +133,6 @@ describe.skipIf(!CLOUD_AI_READY)("Cloud AI with no calls left (billing on)", () 
     expect(alert.textContent).toContain("free");
     expect(screen.getByRole("link", { name: /Buy 10 calls/ }).getAttribute("href")).toBe("#/plan");
     expect(fake.sent).toEqual([]);
-  });
-
-  it("the automatic summary waits for calls instead of failing", async () => {
-    setAnalyzeWith("cloud");
-    const run = vi.fn(async () => undefined);
-    let afford = false;
-    const canAfford = vi.fn(async () => afford);
-    const opts = { meetingId: "m1", live: false, summary: "", canEdit: true, lines: 12, complete: true, busy: false, run, canAfford };
-    const { rerender } = renderHook((o: typeof opts) => useAutoSummary(o), { initialProps: opts });
-    await waitFor(() => expect(canAfford).toHaveBeenCalled());
-    expect(run).not.toHaveBeenCalled();
-    // Topped up: the next look writes it.
-    afford = true;
-    rerender({ ...opts, canAfford: vi.fn(async () => afford) });
-    await waitFor(() => expect(run).toHaveBeenCalledWith({ engine: "cloud" }));
   });
 });
 

@@ -11,7 +11,6 @@ import { MeetingPage } from "./MeetingPage";
 import { RegenerateActions } from "./RegenerateActions";
 import { fakeWorkspace, meeting } from "./test/workspace";
 import { AI_MODEL, CLOUD_AI_READY, setAnalyzeWith } from "./lib/analyzeWith";
-import { markTried } from "./lib/autoSummary";
 
 afterEach(() => {
   cleanup();
@@ -43,9 +42,9 @@ const generated: ActionView = {
 };
 
 /** An ended meeting with no summary yet, opened by its recorder. */
-function setup() {
+function setup(model?: string) {
   const fake = fakeWorkspace({
-    getMeeting: () => meeting({ segments: lines.length }),
+    getMeeting: () => meeting({ segments: lines.length, ...(model === undefined ? {} : { model, platform: "upload" }) }),
     listActions: () => [generated],
     transcript: () => ({ segments: lines, next: null }),
     insights: () => null,
@@ -68,7 +67,6 @@ describe("a button runs only its own section", () => {
 
   it("Analyze on Cloud AI asks for the people only, and the summary stays as it is", async () => {
     setAnalyzeWith("cloud", "analyze");
-    markTried("aa11");
     const page = setup();
     await screen.findByText("Then demos");
     fireEvent.click(within(page.peopleCard()).getByRole("button", { name: /^Analyze$/ }));
@@ -83,7 +81,6 @@ describe("a button runs only its own section", () => {
 
   it("Generate summary on Cloud AI asks for the summary only, and People stays as it is", async () => {
     setAnalyzeWith("cloud", "summary");
-    markTried("aa11");
     const page = setup();
     await screen.findByText("Then demos");
     fireEvent.click(within(page.summaryCard()).getByTestId("regenerate-summary"));
@@ -99,7 +96,6 @@ describe("a button runs only its own section", () => {
 
   it("Regenerate action items on Cloud AI asks for the action items only, and the summary and People stay as they are", async () => {
     setAnalyzeWith("cloud", "actions");
-    markTried("aa11");
     const page = setup();
     await screen.findByText("Then demos");
     fireEvent.click(await screen.findByTestId("regenerate-actions"));
@@ -115,11 +111,43 @@ describe("a button runs only its own section", () => {
     expect(within(page.peopleCard()).queryByRole("status")).toBeNull();
   });
 
-  it("right after the call, the automatic Cloud AI run still writes every section", async () => {
+  it("opening a meeting with no summary runs nothing by itself, whatever each button remembers", async () => {
+    setAnalyzeWith("cloud");
     setAnalyzeWith("cloud", "summary");
-    const page = setup();
-    await waitFor(() => expect(page.asked()).toEqual([{ meetingId: "aa11", model: AI_MODEL }]));
-    expect(await within(page.summaryCard()).findByTestId("summary-writing")).toBeTruthy();
+    setAnalyzeWith("cloud", "analyze");
+    setAnalyzeWith("cloud", "actions");
+    // Uploaded on this laptop, uploaded with Cloud AI, and recorded by the extension.
+    for (const model of ["onnx-community/whisper-base", "Cloud AI", undefined]) {
+      const page = setup(model);
+      await screen.findByText("Then demos");
+      await new Promise((r) => setTimeout(r, 50));
+      expect(page.asked()).toEqual([]);
+      expect(page.sent.filter((s) => /^(setSummary|setInsights|addAction|analyzeWithAi)$/.test(s.method))).toEqual([]);
+      expect(within(page.summaryCard()).queryByTestId("summary-writing")).toBeNull();
+      expect(within(page.summaryCard()).queryByTestId("regenerate-summary-running")).toBeNull();
+      expect(within(page.peopleCard()).queryByRole("status")).toBeNull();
+      // The summary waits for its button, which still starts on the summary's own choice.
+      expect(within(page.summaryCard()).getByTestId("regenerate-summary").textContent).toContain("Generate summary");
+      cleanup();
+    }
+  });
+
+  it("an extension recording keeps the summary the extension wrote, and nothing runs over it", async () => {
+    setAnalyzeWith("cloud", "summary");
+    const fake = fakeWorkspace({
+      getMeeting: () => meeting({ segments: lines.length, summary: "Eve sends the deck Friday." }),
+      listActions: () => [generated],
+      transcript: () => ({ segments: lines, next: null }),
+      insights: () => null,
+      analyzeWithAi: () => 2,
+      shareLinkStatus: () => ({ enabled: false, token: "" }),
+      listShares: () => [],
+    });
+    render(<MeetingPage workspace={fake.workspace} meetingId="aa11" me="bob" isOwner={false} onBack={vi.fn()} />);
+    expect(await screen.findByText("Eve sends the deck Friday.")).toBeTruthy();
+    expect(await screen.findByText("Old guess")).toBeTruthy();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(fake.sent.filter((s) => /^(setSummary|setInsights|addAction|analyzeWithAi)$/.test(s.method))).toEqual([]);
   });
 
   it("Regenerate action items on Cloud AI asks for the action items only", async () => {

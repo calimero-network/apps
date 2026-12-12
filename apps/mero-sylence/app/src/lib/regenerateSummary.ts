@@ -15,6 +15,9 @@ import { writeNotes, type ChatMessage } from "../../../extension/src/lib/notes";
 import { AiError, NO_ANSWER_CODE, NO_ANSWER_YET, aiErrorOf, aiFailureOf, explainAiFailure } from "./analyzeWith";
 import type { AiFailure } from "../../../extension/src/lib/cloudAi";
 
+/** Lines a call needs before "Generate summary" is offered for it. */
+export const SUMMARY_MIN_LINES = 3;
+
 const lineOf = (s: Pick<SegmentView, "seq" | "speaker" | "name" | "text" | "startMs" | "endMs">) => ({
   seq: s.seq,
   speaker: s.speaker,
