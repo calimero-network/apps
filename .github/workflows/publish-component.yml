@@ -326,7 +326,8 @@ jobs:
           VITE_CALIMERO_TARGET: cloud
           VITE_CALIMERO_CLUSTER: ${{ env.CLUSTER }}
           VITE_CALIMERO_MIN_RELEASE: ${{ env.MIN_RELEASE }}
-          VITE_SYLENCE_CLOUD_AI: ${{ inputs.target == 'staging' && '1' || '' }}
+          VITE_CALIMERO_ENV: ${{ inputs.target }}
+          VITE_SYLENCE_CLOUD_AI: "1"
         run: |
           set -euo pipefail
           dir=$(python3 scripts/frontend-dir.py "$APP")
