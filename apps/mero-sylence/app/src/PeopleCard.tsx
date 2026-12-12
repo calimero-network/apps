@@ -236,7 +236,7 @@ function AnalyzeControls({
     const opts = { useLlm: engine === "local" && useLlm, engine, only: "people" as const };
     if (engine === "local") {
       const repos: string[] = [EMOTION_MODEL.repo];
-      if (opts.useLlm && analyze.canWrite) repos.push(WRITERS[pickWriter((navigator as { deviceMemory?: number }).deviceMemory)].repo);
+      if (opts.useLlm && analyze.canWrite) repos.push(WRITERS[pickWriter()].repo);
       if (!(await consent.confirm(repos))) return;
     }
     void analyze.run(opts);

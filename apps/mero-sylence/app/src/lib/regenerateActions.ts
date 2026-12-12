@@ -18,6 +18,7 @@
  */
 import type { ActionView, SegmentView } from "../sylenceApi";
 import type { Workspace } from "../useWorkspace";
+import { analyzeSection } from "./scopedAnalyze";
 import { actionsToAdd, writeNotes, type ChatMessage } from "../../../extension/src/lib/notes";
 import { findActions } from "../../../extension/src/lib/actionItems";
 import type { FromInsightsWorker, ToInsightsWorker, WriterId } from "../ai/insightsProtocol";
@@ -131,7 +132,8 @@ const isSummaryAction = (method: string) => /^ai_?summary$/i.test(method);
  * the answer is saved, keeping any item changed meanwhile, so a failure or a late
  * answer leaves every item as it was, ids and all. When the request fails
  * (`ActionFailed`, `AiFailed`) or nothing arrives in `waitMs`, it throws with the
- * reason in words.
+ * reason in words. A workspace still on a contract from before `only` runs every
+ * section (`analyzeSection`); its answer is the meeting's `MeetingChanged`, as before.
  */
 export async function regenerateWithCloudAi({
   act,
@@ -153,16 +155,28 @@ export async function regenerateWithCloudAi({
   const replaced = new Set(remove.map((a) => a.id));
   let unsubscribe: (() => void) | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  // Set once the contract says it ran every section (no `only`); a `MeetingChanged` before that is kept.
+  let everySection = false;
+  let meetingSaved = false;
+  let answered: () => void = () => undefined;
   const outcome = new Promise<{ how: "answered" } | { how: "failed"; failure: AiFailure } | { how: "silent" }>((resolve) => {
+    answered = () => resolve({ how: "answered" });
     unsubscribe = subscribe((event) => {
       if (event.kind === "ActionChanged" && event.data.meetingId === meetingId && !replaced.has(event.data.id)) resolve({ how: "answered" });
+      // An older contract (no `only`) tells no empty `ActionChanged`: its summary request's answer is the meeting's `MeetingChanged`.
+      if (event.kind === "MeetingChanged" && event.data.id === meetingId) {
+        if (everySection) resolve({ how: "answered" });
+        else meetingSaved = true;
+      }
       const failed = aiFailureOf(event);
       if (failed && isSummaryAction(failed.method)) resolve({ how: "failed", failure: failed.failure });
     });
   });
   try {
     try {
-      await act((c) => c.analyzeWithAi({ meetingId, model, replace: [...replaced], only: "actions" }));
+      const { scoped } = await analyzeSection(act, { meetingId, model, replace: [...replaced], only: "actions" });
+      everySection = !scoped;
+      if (everySection && meetingSaved) answered();
     } catch (e) {
       throw aiErrorOf(e);
     }

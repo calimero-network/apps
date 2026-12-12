@@ -118,7 +118,7 @@ export function RegenerateActions({
       let add;
       let how = "the Smart notes model";
       if (webgpu()) {
-        const writer = pickWriter((navigator as { deviceMemory?: number }).deviceMemory);
+        const writer = pickWriter();
         // The notes model downloads only once approved; Cancel leaves the action items as they are.
         const approved = await consent.confirm([WRITERS[writer].repo]);
         if (!live()) return;
@@ -161,7 +161,7 @@ export function RegenerateActions({
   if (state.phase !== "running") {
     const notice = state.phase === "error" ? aiFailureNotice(state.code, PICK_LOCAL_ON_REGENERATE) : null;
     const { keep, replace } = plan;
-    const writer = WRITERS[pickWriter((navigator as { deviceMemory?: number }).deviceMemory)];
+    const writer = WRITERS[pickWriter()];
     return (
       <>
         <button

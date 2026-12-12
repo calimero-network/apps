@@ -16,6 +16,7 @@ import {
 } from "./lib/manage";
 import { forgetWorkspaceRecordings } from "./useRecording";
 import { DeleteWorkspaceDialog } from "./DeleteWorkspaceDialog";
+import { WorkspaceUpdateNotice } from "./WorkspaceUpdateNotice";
 import { PersonName, useOrg, useSpaceNames } from "./names";
 import { PRODUCT } from "./session";
 import { useSessionApi, useSignedIn } from "./sessionContext";
@@ -97,6 +98,8 @@ export function PeoplePage({ appId, workspaceName, onLeft }: { appId: string; wo
           <p className="dim">
             Everyone here can read the meetings in {workspaceName || "this workspace"}.
           </p>
+          {/* Owners and admins: an existing workspace gets new contract code only when updated. */}
+          {manager && <WorkspaceUpdateNotice client={client} appId={appId} />}
         </div>
         {manager ? (
           <button type="button" className="btn primary" onClick={() => setInviting(true)} data-testid="invite-people">

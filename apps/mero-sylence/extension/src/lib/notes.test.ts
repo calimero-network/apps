@@ -12,6 +12,7 @@ import {
   actionsToAdd,
   chunkTranscript,
   dueWords,
+  modelLoadError,
   notesModelFor,
   notesPrompt,
   parseNotes,
@@ -118,9 +119,17 @@ describe("notes", () => {
     expect(parts.at(-1)).toBe(1);
   });
 
-  it("picks the model the laptop can run, or none without WebGPU", () => {
-    expect(notesModelFor("auto", { webgpu: true, deviceMemoryGb: 8 })).toBe("better");
+  it("says a model that ran out of memory loading in words, and leaves other errors as they are", () => {
+    const words = "This laptop ran out of memory loading the notes model. Close other tabs and try again, or use Cloud AI.";
+    expect(modelLoadError(new Error("Can't create a session. ERROR_CODE: 6, ERROR_MESSAGE: std::bad_alloc"))).toBe(words);
+    expect(modelLoadError("std::bad_alloc")).toBe(words);
+    expect(modelLoadError(new Error("WebGPU device lost"))).toBe("WebGPU device lost");
+  });
+
+  it("picks the 0.5B on every laptop with WebGPU (the 1.5B can't load in a browser), or none without WebGPU", () => {
+    expect(notesModelFor("auto", { webgpu: true, deviceMemoryGb: 8 })).toBe("small");
     expect(notesModelFor("auto", { webgpu: true, deviceMemoryGb: 4 })).toBe("small");
+    expect(notesModelFor("better", { webgpu: true, deviceMemoryGb: 16 })).toBe("small");
     expect(notesModelFor("better", { webgpu: true, deviceMemoryGb: 2 })).toBe("small");
     expect(notesModelFor("small", { webgpu: true, deviceMemoryGb: 16 })).toBe("small");
     expect(notesModelFor("auto", { webgpu: false, deviceMemoryGb: 16 })).toBeNull();

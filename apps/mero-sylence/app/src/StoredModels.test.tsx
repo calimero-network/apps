@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { WRITERS } from "./ai/insightsProtocol";
+import { WRITERS, pickWriter } from "./ai/insightsProtocol";
 import { cacheDiskPath, isModelStored, listStoredModels, missingModels, removeStoredModel, repoOf, siteSettingsUrl, sizeOf } from "./lib/storedModels";
 import { StoredModels } from "./StoredModels";
 
@@ -49,6 +49,14 @@ describe("stored models", () => {
     const now = fakeStore({ [hf(qwen, "onnx/model_q4.onnx")]: 1 }).store;
     expect(await isModelStored(qwen, now)).toBe(true);
     expect(await missingModels([qwen], now)).toEqual([]);
+  });
+
+  it("does not count the 1.5B a browser downloaded earlier as the notes model the page runs now (the 0.5B)", async () => {
+    const page = WRITERS[pickWriter()].repo;
+    expect(page).toBe("onnx-community/Qwen2.5-0.5B-Instruct");
+    const big = fakeStore({ [hf(WRITERS.better.repo, "onnx/model_q4.onnx")]: 1 }).store;
+    expect(await isModelStored(page, big)).toBe(false);
+    expect(await missingModels([page], big)).toEqual([page]);
   });
 
   it("removes only that model's files", async () => {
