@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkspaceDeletion } from "./lib/manage";
 import { UnavailableError } from "@calimero-network/mero-js";
 import { createWorkspaceInNewOrg } from "./lib/orgs";
+import { approvalAboveDialog } from "./test/deleteApproval";
 
 vi.mock("@calimero-network/mero-react", () => ({
   CreateWorkspaceDialog: ({ open, onCreated }: { open: boolean; onCreated: (v: { orgId: string; name: string; selfName: string }) => void }) =>
@@ -45,19 +46,19 @@ const WORKSPACES = [
 const listWorkspaces = vi.fn(async () => WORKSPACES);
 const deletion = { plan: null as WorkspaceDeletion | null, homeUrl: null as string | null, error: null as string | null };
 const asked: unknown[] = [];
-vi.mock("./useWorkspaceDeletion", () => ({
+vi.mock("./useWorkspaceDeletion", async (orig) => ({
+  ...(await orig<typeof import("./useWorkspaceDeletion")>()),
   useWorkspaceDeletion: (w: unknown) => {
     asked.push(w);
     return w ? deletion : { plan: null, homeUrl: null, error: null };
   },
-  deleteConsentOptions: () => ({ returnTo: "https://sylence.example/" }),
 }));
 const deleteWorkspace = vi.fn(async () => undefined);
-const deleteWorkspaceOrg = vi.fn(async () => undefined);
+const deleteWorkspaceOrg = vi.fn(async (..._a: unknown[]): Promise<void> => undefined);
 vi.mock("./lib/manage", async (orig) => ({
   ...(await orig<typeof import("./lib/manage")>()),
   deleteWorkspace: (...a: unknown[]) => deleteWorkspace(...(a as [])),
-  deleteWorkspaceOrg: (...a: unknown[]) => deleteWorkspaceOrg(...(a as [])),
+  deleteWorkspaceOrg: (...a: unknown[]) => deleteWorkspaceOrg(...a),
 }));
 vi.mock("./useRecording", () => ({ forgetWorkspaceRecordings: vi.fn(async () => undefined) }));
 
@@ -92,7 +93,7 @@ describe("deleting a workspace from the picker", () => {
       CLIENT,
       { appId: "a1", name: "Standup" },
       deletion.plan,
-      { returnTo: "https://sylence.example/" },
+      expect.objectContaining({ confirm: expect.any(Function) }),
     ]);
     expect(deleteWorkspace).not.toHaveBeenCalled();
   });
@@ -125,6 +126,28 @@ describe("deleting a workspace from the picker", () => {
   it("a link to a workspace not in the list says so", async () => {
     render(<WorkspacePicker onOpen={() => {}} deleteAppId="gone" />);
     expect((await screen.findByTestId("delete-missing")).textContent).toMatch(/deleted already/);
+  });
+});
+
+describe("deleting a workspace that needs the node's approval, from the picker", () => {
+  async function openFromMenu() {
+    deletion.plan = { how: "org", org: "o1", orgName: "Product team" };
+    const real = await vi.importActual<typeof import("./lib/manage")>("./lib/manage");
+    deleteWorkspaceOrg.mockImplementationOnce((...a: unknown[]) => real.deleteWorkspaceOrg(...(a as Parameters<typeof real.deleteWorkspaceOrg>)));
+    render(<WorkspacePicker onOpen={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "More for Standup" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Delete workspace/ }));
+    expect(await screen.findByRole("heading", { name: "Delete Standup?" })).toBeTruthy();
+    typeName("Standup");
+  }
+
+  approvalAboveDialog({
+    client: CLIENT,
+    open: openFromMenu,
+    kept: () => {
+      expect(deleteWorkspace).not.toHaveBeenCalled();
+      expect(screen.getByRole("button", { name: "More for Standup" })).toBeTruthy();
+    },
   });
 });
 

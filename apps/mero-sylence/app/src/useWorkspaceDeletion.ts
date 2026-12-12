@@ -6,21 +6,25 @@ import { workspaceDeletion, type WorkspaceDeletion } from "./lib/manage";
 import { BASE } from "./route";
 import { PRODUCT } from "./session";
 import { useSessionApi, useSignedIn } from "./sessionContext";
+import { besideTopLayer } from "./topLayer";
 
 /**
  * The consent page's options for deleting `name` with its organization: back
  * to Sylence's root on this origin, after the handoff dialog that shows the
- * code the node's page shows too.
+ * code the node's page shows too. The delete dialog is modal, so it steps out
+ * of the top layer while the handoff shows: on top, it takes the clicks.
  */
 export function deleteConsentOptions(name: string, orgName: string): ConsentOptions {
   return {
     returnTo: `${window.location.origin}${BASE}`,
     confirm: (started) =>
-      confirmConsentHandoff({
-        code: started.code ?? "",
-        appName: PRODUCT,
-        action: `Delete “${name || "this workspace"}” and its organization “${orgName}”`,
-      }),
+      besideTopLayer(() =>
+        confirmConsentHandoff({
+          code: started.code ?? "",
+          appName: PRODUCT,
+          action: `Delete “${name || "this workspace"}” and its organization “${orgName}”`,
+        }),
+      ),
   };
 }
 
