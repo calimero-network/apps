@@ -287,6 +287,8 @@
 /* ── a collection's page ── */
 .folder-page {
   display: grid;
+  /* One column no wider than the page: a wide ranking table scrolls inside its card. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 0;
 }
 .skeleton-block {
@@ -470,7 +472,17 @@
   margin-left: auto;
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 8px;
+  min-width: 0;
+}
+.lens-results {
+  min-width: 0;
+}
+.lens-results h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .lens-runner .card-head {
   margin-bottom: 8px;
@@ -516,6 +528,7 @@
 }
 .lens-progress {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
 }
 .lens-progress-row {
@@ -524,6 +537,10 @@
   justify-content: space-between;
   gap: 12px;
   font-size: 13.5px;
+}
+.lens-progress-row > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .lens-progress-main {
   display: flex;
@@ -536,6 +553,7 @@
   min-width: 0;
   display: grid;
   gap: 2px;
+  overflow-wrap: anywhere;
 }
 .lens-loader {
   flex: none;
@@ -632,6 +650,7 @@
 .lens-best-body {
   flex: 1;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 .lens-best-body h2 {
   font-size: 17px;
@@ -690,8 +709,14 @@
 }
 .lens-table tbody th {
   font-weight: 400;
+  font-size: 13.5px;
+  color: var(--text);
+  text-transform: none;
+  letter-spacing: normal;
   white-space: normal;
   min-width: 160px;
+  max-width: 280px;
+  overflow-wrap: anywhere;
 }
 .lens-rank {
   width: 24px;
@@ -713,6 +738,7 @@
 
 .lens-review {
   scroll-margin-top: 16px;
+  overflow-wrap: anywhere;
 }
 .lens-review .card-head {
   margin-bottom: 12px;
@@ -737,6 +763,7 @@
 }
 .lens-risk {
   display: flex;
+  min-width: 0;
   align-items: flex-start;
   gap: 8px;
   margin: 0 0 8px;
@@ -789,14 +816,21 @@
   gap: 12px;
 }
 .lens-question {
+  min-width: 0;
   font-weight: 550;
   font-size: 13.5px;
+}
+.lens-answer-head > .score {
+  flex: none;
 }
 .lens-unsure {
   color: var(--warn);
 }
 .lens-quote {
+  display: block;
   justify-self: start;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   height: auto;
   padding: 4px 8px;
   border: 0;
@@ -815,6 +849,7 @@
 }
 .lens-quote-at {
   font-style: normal;
+  white-space: nowrap;
   font-family: var(--mono);
   font-size: 11.5px;
   color: var(--text-dim);
@@ -830,7 +865,7 @@
 }
 .lens-criteria li {
   display: grid;
-  grid-template-columns: minmax(120px, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 4px 12px;
   font-size: 13.5px;
@@ -850,6 +885,7 @@
 .lens-todo li {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 10px;
   padding: 10px 0;
   border-top: 1px solid var(--border);
@@ -858,7 +894,9 @@
   border-top: 0;
 }
 .lens-todo-title {
+  min-width: 0;
   font-weight: 500;
+  overflow-wrap: anywhere;
 }
 
 @media (max-width: 640px) {
