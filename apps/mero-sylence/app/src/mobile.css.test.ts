@@ -50,9 +50,31 @@ describe("mobile.css", () => {
     const phone = media(560);
     expect(rule(phone, ".open-actions-head")["flex-wrap"]).toBe("wrap");
     expect(rule(phone, ".lens-progress-row")["flex-wrap"]).toBe("wrap");
-    expect(rule(phone, ".lens-progress-row > span")["text-overflow"]).toBe("ellipsis");
+    expect(rule(phone, ".lens-progress-row > span")["overflow-wrap"]).toBe("anywhere");
+    expect(rule(phone, ".lens-progress-main")["flex-wrap"]).toBe("wrap");
     expect(rule(phone, ".ws-grid")["grid-template-columns"]).toContain("minmax(min(280px, 100%), 1fr)");
     expect(rule(media(480), ".confirm-actions")["flex-wrap"]).toBe("wrap");
+  });
+
+  it("keeps a collection's Results inside a phone", () => {
+    const phone = media(560);
+    // Export and each review's actions take their own full-width row.
+    expect(rule(phone, ".lens-export")).toMatchObject({ flex: "1 1 100%", "margin-left": "0" });
+    expect(rule(phone, ".lens-review .card-head > .spacer")["flex"]).toBe("1 1 100%");
+    expect(rule(phone, ".lens-progress-main > .btn,\n  .lens-runner-empty > .btn")["flex"]).toBe("1 1 100%");
+    expect(rule(phone, ".lens-results .score-track").width).toBe("40px");
+
+    // The collection's page is one column no wider than the screen, so the
+    // ranking table scrolls inside its card instead of widening (and, under the
+    // frame's sideways clip, cutting off) every card.
+    const folders = readFileSync(resolve(__dirname, "folders.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    expect(rule(folders, ".folder-page")["grid-template-columns"]).toBe("minmax(0, 1fr)");
+    expect(rule(folders, ".lens-progress")["grid-template-columns"]).toBe("minmax(0, 1fr)");
+    expect(rule(folders, ".lens-table-scroll")["overflow-x"]).toBe("auto");
+    expect(rule(folders, ".lens-criteria li")["grid-template-columns"]).toBe("minmax(0, 1fr) auto");
+    for (const sel of [".lens-results h2", ".lens-review", ".lens-best-body", ".lens-quote", ".lens-table tbody th"]) {
+      expect(rule(folders, sel)["overflow-wrap"], sel).toBe("anywhere");
+    }
   });
 
   it("clips the sliding view sideways, so it never widens the page", () => {

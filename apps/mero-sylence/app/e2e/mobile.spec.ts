@@ -7,7 +7,7 @@
  */
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 
-import { seedMeetings, withPasskey, type Seeded } from "./sylence.ts";
+import { seedMeetings, withContract, withPasskey, type Seeded } from "./sylence.ts";
 
 const WIDTH = 375;
 
@@ -48,6 +48,31 @@ async function fitsThePhone(where: string): Promise<void> {
       .map((r: { label: string; width: number; height: number }) => `${r.label} ${Math.round(r.width)}x${Math.round(r.height)}`),
   );
   expect(small, `${where}: icon buttons under 40px`).toEqual([]);
+}
+
+/**
+ * Nothing in `root` reaches past the screen's right edge. The app frame clips
+ * sideways, so a too-wide child is cut off without widening the page: the
+ * page width alone does not see it. A child of a sideways scroller that fits
+ * scrolls instead, and counts as fitting.
+ */
+async function nothingClipped(where: string, root: string): Promise<void> {
+  const clipped = await page.evaluate(
+    ([sel, width]) =>
+      Array.from(document.querySelectorAll<HTMLElement>(`${sel}, ${sel} *`))
+        .filter((el) => {
+          const r = el.getBoundingClientRect();
+          if (r.width === 0 || r.right <= width + 0.5) return false;
+          for (let p = el.parentElement; p; p = p.parentElement) {
+            const x = getComputedStyle(p).overflowX;
+            if ((x === "auto" || x === "scroll") && p.getBoundingClientRect().right <= width + 0.5) return false;
+          }
+          return true;
+        })
+        .map((el) => `${el.tagName.toLowerCase()}.${String(el.className)} ${Math.round(el.getBoundingClientRect().right)}`),
+    [root, WIDTH] as const,
+  );
+  expect(clipped, `${where}: cut off at the right edge`).toEqual([]);
 }
 
 test("signs up and makes a workspace at phone size", async () => {
@@ -129,6 +154,51 @@ test("collections and a collection's results", async () => {
   await page.goto(`${folderUrl}/results`);
   await expect(page.getByTestId("lens-runner")).toBeVisible();
   await fitsThePhone("a collection's results");
+  await nothingClipped("a collection's results", '[data-testid="folder-page"]');
+});
+
+test("a collection's results with a review, the ranking and the export menu", async () => {
+  const folderId = folderUrl.match(/#\/f\/([0-9a-f]+)/)![1]!;
+  const criteria = ["Distributed systems and data modelling", "Communication with stakeholders"];
+  await withContract(page, async (call) => {
+    await call("setBrief", {
+      folderId,
+      brief: { role: "Senior backend engineer", needs: "Distributed systems", lookFor: "Ownership", questions: [], criteria: criteria.map((name) => ({ name, weight: 3 })) },
+    });
+    await call("saveReview", {
+      folderId,
+      meetingId: seeded.ids["Design sync"],
+      review: {
+        key: "e2e",
+        candidate: "Alexandria Konstantinopoulou-Whitfield",
+        name: "Alexandria Konstantinopoulou-Whitfield",
+        model: "e2e",
+        attitude: { score: 72, note: "Calm and curious throughout." },
+        answers: [
+          {
+            question: "How would you shard a write-heavy table that keeps growing past a single primary's capacity?",
+            score: 80,
+            note: "Covered resharding.",
+            confidence: 90,
+            quotes: [{ seq: 0, startMs: 0, text: "https://internal.example.com/runbooks/resharding-a-very-long-unbroken-url-that-should-wrap" }],
+          },
+        ],
+        criteria: criteria.map((name, i) => ({ name, score: 70 - i * 10, note: "" })),
+        risk: "",
+        summary: "A strong systems thinker who explains trade-offs clearly.",
+      },
+    });
+  });
+  await page.goto(`${folderUrl}/results`);
+  await expect(page.getByTestId("lens-ranking")).toBeVisible();
+  await expect(page.getByTestId("lens-review")).toBeVisible();
+  await fitsThePhone("a collection's results, reviewed");
+  await nothingClipped("a collection's results, reviewed", '[data-testid="folder-page"]');
+  await page.getByTestId("lens-export").click();
+  await expect(page.getByRole("menuitem", { name: "Copy as text" })).toBeVisible();
+  await fitsThePhone("a collection's results, export menu open");
+  await nothingClipped("the export menu", '[role="menu"]');
+  await page.keyboard.press("Escape");
 });
 
 test("people", async () => {
