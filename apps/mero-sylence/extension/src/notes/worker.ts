@@ -7,7 +7,7 @@
 import { env, pipeline, type TextGenerationPipeline } from "@huggingface/transformers";
 import ortMjs from "@ort/ort-wasm-simd-threaded.asyncify.mjs?url";
 import ortWasm from "@ort/ort-wasm-simd-threaded.asyncify.wasm?url";
-import { GENERATION, NOTES_MODELS, MAX_NEW_TOKENS, type NotesModelId } from "../lib/notes";
+import { GENERATION, NOTES_MODELS, MAX_NEW_TOKENS, modelLoadError, type NotesModelId } from "../lib/notes";
 import { aggregateProgress } from "../lib/text";
 import type { FromNotesWorker, ToNotesWorker } from "./protocol";
 
@@ -51,7 +51,7 @@ async function load(model: NotesModelId, device: "webgpu" | "wasm"): Promise<voi
     loaded = { model, gen };
     post({ type: "ready", model });
   } catch (e) {
-    post({ type: "loadError", model, error: e instanceof Error ? e.message : String(e) });
+    post({ type: "loadError", model, error: modelLoadError(e) });
   }
 }
 
@@ -70,7 +70,7 @@ async function generate(id: number, messages: { role: string; content: string }[
     const text = Array.isArray(g) ? (g.at(-1)?.content ?? "") : (g ?? "");
     post({ type: "text", id, text });
   } catch (e) {
-    post({ type: "generateError", id, error: e instanceof Error ? e.message : String(e) });
+    post({ type: "generateError", id, error: modelLoadError(e) });
   }
 }
 

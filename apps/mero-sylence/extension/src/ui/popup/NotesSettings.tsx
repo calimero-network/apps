@@ -29,12 +29,7 @@ const CHOICES: {
         : "The best model this laptop runs";
     },
   },
-  {
-    id: "better",
-    name: NOTES_MODELS.better.name,
-    meta: () => NOTES_MODELS.better.blurb,
-    size: NOTES_MODELS.better.sizeMb,
-  },
+  // No 1.5B: its weights can't load in a browser (`notesModelFor`).
   {
     id: "small",
     name: NOTES_MODELS.small.name,
@@ -43,7 +38,7 @@ const CHOICES: {
   },
 ];
 
-/** The current choice in one line: "Automatic · Qwen2.5 1.5B on this laptop", "Qwen2.5 0.5B · 483 MB". */
+/** The current choice in one line: "Automatic · Qwen2.5 0.5B on this laptop", "Qwen2.5 0.5B · 786 MB". */
 function choiceSummary(
   setting: NotesSetting,
   caps: Capabilities | null,

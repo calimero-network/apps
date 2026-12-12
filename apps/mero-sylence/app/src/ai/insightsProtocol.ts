@@ -9,16 +9,23 @@ export type WriterId = "small" | "better";
 /**
  * At the extension's dtype, `q4`: the `q4f16` weights overflow on WebGPU and
  * answer "!!!!…" or nonsense. `weights` is the file that dtype loads, so a
- * browser holding only the old `q4f16` file counts as not having the model.
+ * browser holding only the old `q4f16` file counts as not having the model. The page
+ * runs `small` only (`pickWriter`); `better` stays listed so its files can be found and removed.
  */
 export const WRITERS: Record<WriterId, { name: string; repo: string; dtype: string; weights: string; sizeMb: number }> = {
   small: { name: "qwen2.5-0.5b", repo: "onnx-community/Qwen2.5-0.5B-Instruct", dtype: "q4", weights: "onnx/model_q4.onnx", sizeMb: 786 },
   better: { name: "qwen2.5-1.5b", repo: "onnx-community/Qwen2.5-1.5B-Instruct", dtype: "q4", weights: "onnx/model_q4.onnx", sizeMb: 1788 },
 };
 
-/** "better" with 8 GB of memory or more (or unknown above 4), else "small". */
-export function pickWriter(deviceMemoryGb: number | undefined): WriterId {
-  return (deviceMemoryGb ?? 4) >= 8 ? "better" : "small";
+/**
+ * The writer the page runs: "small" (Qwen2.5 0.5B, 786 MB) on every laptop. The 1.5B's
+ * `q4` weights are one 1.8 GB file with no external data, which onnxruntime-web must
+ * hold in its 4 GB wasm heap while it creates the session: that fails with
+ * `std::bad_alloc` even on laptops with plenty of memory. Its other files are no
+ * better (`q4f16` answers "!!!!" on WebGPU; fp16 is 3.1 GB of external data).
+ */
+export function pickWriter(): WriterId {
+  return "small";
 }
 
 /** Page → insights worker. */

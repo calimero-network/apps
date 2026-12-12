@@ -474,7 +474,6 @@ describe("popup", () => {
     const group = await screen.findByRole("radiogroup", { name: "Smart notes model" });
     expect(within(group).getAllByRole("radio").map((r) => r.querySelector(".name")!.textContent)).toEqual([
       "Automatic",
-      "Qwen2.5 1.5B",
       "Qwen2.5 0.5B",
     ]);
     // jsdom has no WebGPU: the models can't run here and it says so.

@@ -95,4 +95,23 @@ describe("usage", () => {
     expect(row("storage", "Browser storage for this site").textContent).toBe("—");
     expect(within(block("local")).getByText("Nothing run on this device yet.")).toBeTruthy();
   });
+
+  it("on a workspace whose contract has no usage views yet, shows — for them and the rest as usual", async () => {
+    const unknown = () => Promise.reject(Object.assign(new Error("UnknownMethod"), { appCode: "UnknownMethod", fields: {} }));
+    render(
+      <Usage
+        client={fakeClient({ storageUsage: unknown, cloudAiUsage: unknown })}
+        billingClient={null}
+        cloudReady
+        estimate={estimate}
+        localRuns={runs}
+      />,
+    );
+    await waitFor(() => expect(row("activity", "Meetings").textContent).toBe("2"));
+    expect(row("storage", "Recordings kept").textContent).toBe("—");
+    expect(row("storage", "Recording size").textContent).toBe("—");
+    expect(row("cloud", "Requests this period").textContent).toBe("—");
+    expect(screen.queryByTestId("usage-window")).toBeNull();
+    expect(screen.queryByText(/UnknownMethod/)).toBeNull();
+  });
 });
