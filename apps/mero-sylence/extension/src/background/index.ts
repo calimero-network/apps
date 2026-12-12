@@ -12,7 +12,7 @@ import { AppError } from "@calimero-network/mero-js";
 import { audioParts, callAudioBytes, dropCallAudio, readCallAudio, unkeptCallAudio } from "../lib/callAudio";
 import { APPS_DOMAIN, PACKAGE, creditsLink, deleteWorkspaceLink, latestVersion, meetingLink, servedPage, isLocalPage, workspaceLink } from "../lib/appHost";
 import { leftCall } from "../lib/callEnded";
-import { callNoticeText, postCallNotice, type NoticeResult } from "../lib/callNotice";
+import { callNoticeText, postCallNotice, type NoticeReport } from "../lib/callNotice";
 import { findActions, type TranscriptLine } from "../lib/actionItems";
 import { CLOUD_AI_MODEL, actionsToAdd, notesModelFor, type Notes, type NotesModelId } from "../lib/notes";
 import { CREATE_SIGNED_IN_WINDOW, CREATE_WINDOW, openAuthWindow, focusAuthWindow } from "../lib/authWindow";
@@ -401,13 +401,16 @@ async function announceRecording(
   // Only the public page goes in the chat, never a development address.
   const link = page && new URL(page.origin).hostname.endsWith(`.${APPS_DOMAIN}`) ? workspaceLink(page) : null;
   try {
+    // Developer mode: a note that isn't posted comes back with what the page showed (labels, never chat text).
+    const diagnose = await developerMode();
     const [result] = await chrome.scripting.executeScript({
       target: { tabId },
       func: postCallNotice,
-      args: [platform, callNoticeText(link)],
+      args: [platform, callNoticeText(link), 8_000, diagnose],
     });
-    const outcome = (result?.result as NoticeResult | undefined) ?? "no answer";
-    await log(`notice: ${outcome}`);
+    const report = result?.result as NoticeReport | undefined;
+    const outcome = report?.result ?? "no answer";
+    await log(`notice: ${outcome}${diagnose && report?.probe ? ` (${report.probe.slice(0, 1_000)})` : ""}`);
     // The meeting says so on the page, for everyone in the workspace.
     if (outcome === "posted") await onNode((_c, app) => app.markNotified({ meetingId: meeting.meetingId }), meeting.appId);
   } catch (e) {

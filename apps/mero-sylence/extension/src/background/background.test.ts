@@ -360,6 +360,8 @@ interface Harness {
   injected: number[];
   /** Recording notices posted in a call's chat: the tab and the function's arguments. */
   notices: { tabId: number; args: unknown[] }[];
+  /** What the call tab answers for a notice. */
+  noticeReport: { result: string; probe?: string };
   /** Tabs opened, by address. */
   created: string[];
   tabMessages: { tabId: number; message: unknown }[];
@@ -393,6 +395,7 @@ function installChrome(): Harness {
     tab: { url: "https://meet.google.com/abc-defg-hij", title: "Meet - Weekly sync" },
     injected: [],
     notices: [],
+    noticeReport: { result: "posted" },
     created: [],
     tabMessages: [],
   };
@@ -477,7 +480,7 @@ function installChrome(): Harness {
       executeScript: async ({ target, func, args }: { target: { tabId: number }; func?: unknown; args?: unknown[] }) => {
         if (func) {
           h.notices.push({ tabId: target.tabId, args: args ?? [] });
-          return [{ result: "posted" }];
+          return [{ result: h.noticeReport }];
         }
         h.injected.push(target.tabId);
         return [];
@@ -1787,6 +1790,25 @@ describe("service worker: speaker names", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it("developer mode: a note that isn't posted logs what the call page showed; otherwise only the outcome", async () => {
+    const probe = 'toggle=attr button[data-panel-id="2"] panel=none input=none send=none boxes=none';
+    h.noticeReport = { result: "no-chat-box", probe };
+    h.local.set("sylence:settings", { ...DEFAULT_SETTINGS, developer: true, announceRecording: true });
+    await request({ type: "start", tabId: 7 });
+    await vi.waitFor(() => expect(logLines().some((l) => l.includes(`notice: no-chat-box (${probe})`))).toBe(true));
+    expect(h.notices[0]!.args[3]).toBe(true);
+    expect(node.notified).toEqual([]);
+  });
+
+  it("out of developer mode the notice log is only the outcome, and the tab is not asked for more", async () => {
+    h.noticeReport = { result: "no-chat-box", probe: "toggle=none" };
+    h.local.set("sylence:settings", { ...DEFAULT_SETTINGS, developer: false, announceRecording: true });
+    await request({ type: "start", tabId: 7 });
+    await vi.waitFor(() => expect(logLines().some((l) => l.endsWith("notice: no-chat-box"))).toBe(true));
+    expect(h.notices[0]!.args[3]).toBe(false);
+    expect(logLines().some((l) => l.includes("toggle="))).toBe(false);
   });
 
   it("posts no note with the setting off", async () => {
