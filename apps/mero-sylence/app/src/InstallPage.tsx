@@ -2,11 +2,10 @@ import { useEffect } from "react";
 import { InstallTutorial } from "./InstallTutorial";
 import { BraveMark, ChromeMark } from "./Landing";
 import { Icon } from "./ui";
+import { EXTENSION_ZIP, EXTENSION_ZIP_NAME } from "./extensionZip";
 
 export const INSTALL_TITLE = "Install Sylence for Chrome and Brave";
 
-/** Beside the page (`extensionDownload.ts`), or the public listing's copy on a Cloud node's page. */
-export const EXTENSION_ZIP = typeof __EXTENSION_ZIP__ === "string" ? __EXTENSION_ZIP__ : "./sylence-extension.zip";
 export const EXTENSION_VERSION = typeof __EXTENSION_VERSION__ === "string" ? __EXTENSION_VERSION__ : "";
 
 /** Which browser this is, for the extensions page address. Brave says so only through `navigator.brave`. */
@@ -68,7 +67,7 @@ export function InstallPage({
           <a
             className="btn primary large"
             href={EXTENSION_ZIP}
-            download="sylence-extension.zip"
+            download={EXTENSION_ZIP_NAME}
             data-testid="download-extension"
           >
             <Icon name="download" /> Download the extension

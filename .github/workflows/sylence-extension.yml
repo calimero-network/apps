@@ -1,8 +1,11 @@
 # The Sylence extension download for the page a Cloud node serves. A node
 # serves no `.zip` (core's bundle frontend types), so the served page's
-# install link is this release's asset:
-#   https://github.com/calimero-network/apps/releases/download/sylence-extension/sylence-extension.zip
-# Rebuilt when the extension changes on main, or on demand.
+# install link is this release's asset, one per Calimero Cloud
+# (`VITE_CALIMERO_ENV`, apps/mero-sylence/extension/src/lib/cloud.ts):
+#   production: https://github.com/calimero-network/apps/releases/download/sylence-extension/sylence-extension.zip
+#   staging:    https://github.com/calimero-network/apps/releases/download/sylence-extension/sylence-extension-staging.zip
+# Both are built with Cloud AI on (VITE_SYLENCE_CLOUD_AI). Rebuilt when the
+# extension changes on main, or on demand.
 name: Sylence extension download
 
 on:
@@ -33,14 +36,35 @@ jobs:
         with:
           node-version: 20
           cache: pnpm
-      - name: Build the extension
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Build the production extension
+        env:
+          VITE_CALIMERO_ENV: production
+          VITE_SYLENCE_CLOUD_AI: "1"
         run: |
           set -euo pipefail
-          pnpm install --frozen-lockfile
           pnpm -F mero-sylence-extension build
+          dist=apps/mero-sylence/extension/dist
+          # The extension's own addresses are production's (mero-js's table of both Clouds aside).
+          ! grep -rqF -e "manager.staging.cloud.calimero.network/api/directory/package" -e "https://apps.staging.cloud.calimero.network" "$dist" ||
+            { echo "::error::the production build carries staging's addresses"; exit 1; }
           node apps/mero-sylence/app/scripts/extension-zip.mjs "$RUNNER_TEMP/sylence-extension.zip"
-          version=$(jq -r .version apps/mero-sylence/extension/dist/manifest.json)
+          version=$(jq -r .version "$dist/manifest.json")
           echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: Build the staging extension
+        env:
+          VITE_CALIMERO_ENV: staging
+          VITE_SYLENCE_CLOUD_AI: "1"
+        run: |
+          set -euo pipefail
+          pnpm -F mero-sylence-extension build
+          dist=apps/mero-sylence/extension/dist
+          [ "$(jq -r .name "$dist/manifest.json")" = "Sylence (staging)" ] ||
+            { echo "::error::the staging build is not named Sylence (staging)"; exit 1; }
+          ! grep -rqF -e "manager.cloud.calimero.network/api/directory/package" -e "https://apps.calimero.network" "$dist" ||
+            { echo "::error::the staging build carries production's addresses"; exit 1; }
+          node apps/mero-sylence/app/scripts/extension-zip.mjs "$RUNNER_TEMP/sylence-extension-staging.zip"
       - name: Attach it to the sylence-extension release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -50,5 +74,5 @@ jobs:
             gh release create sylence-extension --title "Sylence extension" --latest=false \
               --notes "The Sylence browser extension for Chrome and Brave (Load unpacked). Rebuilt from main."
           fi
-          gh release upload sylence-extension "$RUNNER_TEMP/sylence-extension.zip" --clobber
-          gh release edit sylence-extension --notes "The Sylence browser extension for Chrome and Brave (Load unpacked), version $VERSION, built from ${GITHUB_SHA::9}."
+          gh release upload sylence-extension "$RUNNER_TEMP/sylence-extension.zip" "$RUNNER_TEMP/sylence-extension-staging.zip" --clobber
+          gh release edit sylence-extension --notes "The Sylence browser extension for Chrome and Brave (Load unpacked), version $VERSION, built from ${GITHUB_SHA::9}. sylence-extension.zip signs in to Calimero Cloud; sylence-extension-staging.zip, named Sylence (staging), signs in to the staging Cloud. Both have the same extension id, so a browser profile holds one of them at a time."

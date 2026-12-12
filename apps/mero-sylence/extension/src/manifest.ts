@@ -31,11 +31,16 @@ export const DEV_HOSTS = ["http://localhost/*", "http://127.0.0.1/*"];
  */
 export const CALL_HOSTS = ["https://meet.google.com/*", "https://*.zoom.us/*", "https://teams.microsoft.com/*", "https://teams.live.com/*"];
 
-export function buildManifest(options: { key: string; version: string; store?: boolean; e2e?: boolean }): chrome.runtime.ManifestV3 {
+/**
+ * `staging`: the build for Calimero Cloud's staging (`VITE_CALIMERO_ENV=staging`), named so
+ * it can be told apart. Same key, so the same extension id: a browser profile holds one
+ * of the two at a time.
+ */
+export function buildManifest(options: { key: string; version: string; store?: boolean; e2e?: boolean; staging?: boolean }): chrome.runtime.ManifestV3 {
   const icons = Object.fromEntries(ICON_SIZES.map((s) => [String(s), `icons/icon-${s}.png`]));
   return {
     manifest_version: 3,
-    name: "Sylence — meeting transcripts",
+    name: options.staging ? "Sylence (staging)" : "Sylence — meeting transcripts",
     short_name: "Sylence",
     version: options.version,
     description:

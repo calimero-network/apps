@@ -31,4 +31,15 @@ describe("the Cloud node's page", () => {
     expect(servedByNode({})).toBe(false);
     expect(RELEASE_ZIP_URL).toBe(`https://github.com/calimero-network/apps/releases/download/sylence-extension/${ZIP_NAME}`);
   });
+
+  it("links the production zip on production and the staging zip on staging (VITE_CALIMERO_ENV)", async () => {
+    const { extensionZipUrl } = await import("../extensionDownload");
+    const release = "https://github.com/calimero-network/apps/releases/download/sylence-extension";
+    expect(extensionZipUrl({ VITE_CALIMERO_TARGET: "cloud" })).toBe(`${release}/sylence-extension.zip`);
+    expect(extensionZipUrl({ VITE_CALIMERO_TARGET: "cloud", VITE_CALIMERO_ENV: "production" })).toBe(`${release}/sylence-extension.zip`);
+    expect(extensionZipUrl({ VITE_CALIMERO_TARGET: "cloud", VITE_CALIMERO_ENV: "staging" })).toBe(`${release}/sylence-extension-staging.zip`);
+    // Not on a node: the zip built beside the page, whichever Cloud.
+    expect(extensionZipUrl({ VITE_CALIMERO_ENV: "staging" })).toBe("./sylence-extension.zip");
+    expect(extensionZipUrl({})).toBe("./sylence-extension.zip");
+  });
 });

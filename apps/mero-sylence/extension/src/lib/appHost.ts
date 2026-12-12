@@ -1,10 +1,13 @@
 /**
- * Where Calimero Cloud serves Sylence' page: `https://{label}.apps.calimero.network/{version}/`.
+ * Where Calimero Cloud serves Sylence' page: `https://{label}.{APPS_DOMAIN}/{version}/`
+ * (`apps.calimero.network`, or staging's in a staging build: ./cloud.ts).
  * `label` is the unpadded lowercase base32 of SHA-256("calimero.app-host.v1\0" + package),
  * as core's `app_host::label` and packages/connect `appLabel` (checked against it in tests).
  */
+import { APPS_DOMAIN, DIRECTORY } from "./cloud";
+
+export { APPS_DOMAIN, DIRECTORY };
 export const PACKAGE = "com.calimero.sylence";
-export const APPS_DOMAIN = "apps.calimero.network";
 
 const BASE32 = "abcdefghijklmnopqrstuvwxyz234567";
 
@@ -95,12 +98,9 @@ export function isLocalPage(page: string | null | undefined): boolean {
   }
 }
 
-/** Calimero Cloud's public directory: which cluster hosts serve a package. */
-export const DIRECTORY = "https://manager.cloud.calimero.network/api/directory/package";
-
 /**
  * The host the Cloud console opens Sylence on: its primary cluster's own
- * `https://{cluster label}.apps.calimero.network`, from the public directory.
+ * `https://{cluster label}.{APPS_DOMAIN}`, from the public directory.
  * The page keeps its sign-in per address, so opening the package's address
  * instead would show a second, separate session. `null` when the directory
  * can't be read or lists no such host.

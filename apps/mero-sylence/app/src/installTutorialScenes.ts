@@ -4,6 +4,7 @@
  * drawings live in `InstallTutorial.tsx`; positions here are percentages of
  * the stage (x across, y down), matching where the drawing puts its controls.
  */
+import { EXTENSION_ZIP_NAME } from "./extensionZip";
 
 export type TutorialBrowser = "chrome" | "brave";
 
@@ -58,7 +59,7 @@ export function scenes(browser: TutorialBrowser): Scene[] {
     {
       id: "download",
       title: "Download the extension",
-      caption: "Click Download the extension to get sylence-extension.zip.",
+      caption: `Click Download the extension to get ${EXTENSION_ZIP_NAME}.`,
       cursor: [
         { t: 0, x: 78, y: 88 },
         { t: 0.38, ...SPOT.download, click: true },

@@ -10,11 +10,12 @@ import { PlanCard, useAccountPlan } from "./PlanCard";
 import { BILLING_ENABLED, accountPlan, type AccountPlan } from "../../lib/billing";
 import { StoredModels } from "./StoredModels";
 import { PACKAGE } from "../../lib/appHost";
+import { REGISTRY } from "../../lib/cloud";
 import { BackIcon, ExternalIcon, Mark, SignOutIcon } from "../icons";
 import { ask } from "../rpc";
 
-/** Sylence's page on the Calimero App Registry (the registry's per-package page, as the publish workflow links it). */
-export const REGISTRY_URL = `https://apps.calimero.network/apps/${PACKAGE}`;
+/** Sylence's page on the build's Calimero App Registry (the registry's per-package page, as the publish workflow links it). */
+export const REGISTRY_URL = `${REGISTRY}/apps/${PACKAGE}`;
 
 export function SettingsView({
   auth,
