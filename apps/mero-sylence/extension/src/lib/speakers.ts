@@ -232,6 +232,41 @@ export function meetAccountName(doc: Document): string | null {
   return null;
 }
 
+/** "(You)", "(Me)", "(Host, me)": the mark a participants list puts after the recorder's own name. */
+const SELF_MARK = /\((?:[^()]*,\s*)?(you|me)\)/i;
+
+/** The one name in `names`, or null when there are none or they disagree. */
+function onlyOne(names: (string | null | undefined)[]): string | null {
+  const all = unique(names);
+  return all.length === 1 ? all[0]! : null;
+}
+
+/**
+ * The recorder's name in a participants list: the entry the page marks
+ * "(You)" / "(Me)". Null when no entry, or more than one name, carries it.
+ */
+function markedInList(doc: Document, items: string, nameOf: (item: Element) => string | null): string | null {
+  const marked = Array.from(doc.querySelectorAll(items)).filter((item) => SELF_MARK.test(item.textContent ?? ""));
+  return onlyOne(marked.map(nameOf));
+}
+
+/**
+ * Meet: the recorder's name as the call shows it. Meet labels the recorder's
+ * own tile "You", so that label is never the name: the tile's name element
+ * (`data-self-name`, whose text is the display name) is, or the People panel's
+ * entry marked "(You)". The recorder shows in more than one place (the grid,
+ * the self view, the People panel), all with the same name; marks on tiles
+ * naming different people say nothing about who records.
+ */
+export function meetSelfName(doc: Document, tiles: { name: string; tile: Element; self: boolean }[]): string | null {
+  const mine = tiles.filter((t) => t.self);
+  if (mine.length) return onlyOne(mine.map((t) => cleanName(ownAll(t.tile, "[data-self-name]")[0]?.textContent) ?? t.name));
+  return (
+    onlyOne(Array.from(doc.querySelectorAll("[data-self-name]")).map((el) => cleanName(el.textContent))) ??
+    markedInList(doc, '[role="listitem"]', (item) => cleanName(item.getAttribute("aria-label")) ?? nameIn(item))
+  );
+}
+
 /** Meet: participant tiles, and the recorder's own. */
 export function meetTiles(doc: Document): { name: string; tile: Element; self: boolean }[] {
   const out: { name: string; tile: Element; self: boolean }[] = [];
@@ -275,6 +310,18 @@ export function zoomParticipants(doc: Document): string[] {
     Array.from(doc.querySelectorAll(".video-avatar__avatar-name, [class*='avatar-name'], .participants-item__display-name")).map((e) =>
       cleanName(e.textContent),
     ),
+  );
+}
+
+/** Zoom web client: the recorder's name, from the participants list's entry marked "(Me)". */
+export function zoomSelfName(doc: Document): string | null {
+  return markedInList(doc, ".participants-item__item-layout", (item) => cleanName(item.querySelector(".participants-item__display-name")?.textContent));
+}
+
+/** Teams: the recorder's name, from the roster's entry marked "(You)". */
+export function teamsSelfName(doc: Document): string | null {
+  return markedInList(doc, '[role="treeitem"], [role="listitem"]', (item) =>
+    cleanName(item.querySelector('[data-tid="participant-name"], [data-tid="roster-participant-name"]')?.textContent),
   );
 }
 
@@ -355,8 +402,7 @@ export function readSpeakers(doc: Document, platform: Platform, state: ReaderSta
     const tiles = meetTiles(doc);
     // One tile is the recorder's. When the page marks several, the mark is not
     // telling who the recorder is: naming none beats leaving a person out.
-    const mine = tiles.filter((t) => t.self);
-    const self = mine.length === 1 ? mine[0]!.name : null;
+    const self = meetSelfName(doc, tiles);
     const account = meetAccountName(doc);
     const participants = unique(tiles.map((t) => t.name));
     const fromCaptions = state.captions.update(meetCaptions(doc), now);
@@ -368,13 +414,14 @@ export function readSpeakers(doc: Document, platform: Platform, state: ReaderSta
   if (platform === "teams") {
     const participants = teamsParticipants(doc);
     const fromCaptions = state.captions.update(teamsCaptions(doc), now);
-    if (fromCaptions.length) return { speaking: fromCaptions, participants, self: null, via: "teams-captions" };
+    const self = teamsSelfName(doc);
+    if (fromCaptions.length) return { speaking: fromCaptions, participants, self, via: "teams-captions" };
     const speaking = teamsSpeaking(doc);
-    return { speaking, participants, self: null, via: speaking.length ? "teams-tiles" : null };
+    return { speaking, participants, self, via: speaking.length ? "teams-tiles" : null };
   }
   if (platform === "zoom") {
     const speaking = zoomSpeaking(doc);
-    return { speaking, participants: zoomParticipants(doc), self: null, via: speaking.length ? "zoom-active" : null };
+    return { speaking, participants: zoomParticipants(doc), self: zoomSelfName(doc), via: speaking.length ? "zoom-active" : null };
   }
   return { speaking: [], participants: [], self: null, via: null };
 }

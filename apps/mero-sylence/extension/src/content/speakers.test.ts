@@ -107,6 +107,16 @@ describe("speaker reader in the call tab", () => {
     expect(sent.at(-1)!.self).toBe("Alex");
   });
 
+  it("Meet: says the recorder's name in the call, not the \"You\" on their tile", async () => {
+    await reader(
+      "https://meet.google.com/abc-defg-hij",
+      `<div data-participant-id="me"><div class="zWGUib">You</div><div data-self-name="You">Fran Domovic</div></div>
+       <div data-participant-id="j"><div class="zWGUib">John</div></div>
+       <div role="listitem" data-participant-id="me" aria-label="Fran Domovic"><span>Fran Domovic</span><span>(You)</span></div>`,
+    );
+    expect(sent.at(-1)!.self).toBe("Fran Domovic");
+  });
+
   it("any other site: names nobody, sends nothing that names anyone", async () => {
     await reader("https://meet.jit.si/SylenceStandup", `<div class="displayname">Eve</div>`);
     for (const e of sent) expect(e.speaking).toEqual([]);
