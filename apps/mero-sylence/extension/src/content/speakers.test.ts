@@ -231,3 +231,40 @@ describe("the call ends", () => {
     expect(document.getElementById("sylence-call-ended")).toBeNull();
   });
 });
+
+describe("Meet: the recorder's own name", () => {
+  const URL_ = "https://meet.google.com/abc-defg-hij";
+
+  it("Record on the Ready to join? screen: the Google account is kept once the call hides it", async () => {
+    await reader(
+      URL_,
+      `<a href="https://accounts.google.com/SignOutOptions?hl=en" aria-label="Google Account: Sam Taylor
+(sam@example.com)"></a><h1>Ready to join?</h1>`,
+    );
+    expect(sent.at(-1)!.account).toBe("Sam Taylor");
+    // Joined: the account bar is gone, nothing marks the recorder's tile.
+    document.body.innerHTML = `<div data-participant-id="spaces/s/devices/2"><span class="notranslate">John</span></div>`;
+    await vi.advanceTimersByTimeAsync(11_000);
+    expect(sent.at(-1)!.participants).toEqual(["John"]);
+    expect(sent.at(-1)!.account).toBe("Sam Taylor");
+    // Named by the account, so no diagnostic is needed.
+    expect(sent.some((m) => (m as { type?: string }).type === "selfProbe")).toBe(false);
+  });
+
+  it("nothing names the recorder: one small diagnostic, names and markers only", async () => {
+    await reader(
+      URL_,
+      `<div data-participant-id="spaces/s/devices/1" data-self-name="You"><span class="notranslate">Eve</span></div>
+       <div data-participant-id="spaces/s/devices/2" data-self-name="You"><span class="notranslate">John</span></div>
+       <div role="region" aria-label="Captions"><div><div class="KcIKyf">John</div><div>numbers for the board</div></div></div>`,
+    );
+    await vi.advanceTimersByTimeAsync(9_000);
+    const probes = sent.filter((m) => (m as { type?: string }).type === "selfProbe") as unknown as { probe: string }[];
+    expect(probes).toHaveLength(1);
+    expect(probes[0]!.probe).toContain("tiles=2");
+    expect(probes[0]!.probe).toContain('self-name="You"');
+    expect(probes[0]!.probe).not.toContain("board");
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(sent.filter((m) => (m as { type?: string }).type === "selfProbe")).toHaveLength(1);
+  });
+});

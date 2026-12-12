@@ -1967,6 +1967,54 @@ describe("service worker: speaker names", () => {
     expect(condense(lines)).toEqual(["John: Can you hear me?", "Sam Taylor: Yes, loud and clear"]);
   });
 
+  it("Meet: the Google account seen before the call names the recorder's lines when recording again in that tab", async () => {
+    node.apps = [{ appId: "app1", name: "Team", package: "com.calimero.sylence", org: "org1" } as never];
+    node.names = { [AUTH.accountId]: { name: "sam" } };
+    await request({ type: "start", tabId: 7 });
+    h.listener!(
+      { source: "speakers", type: "speakers", at: T0, platform: "meet", speaking: [], participants: [], self: null, account: "Sam Taylor", via: null },
+      { tab: { id: 7 }, frameId: 0 },
+      () => undefined,
+    );
+    await settle();
+    await request({ type: "stop" });
+    await event({ type: "drained", durationMs: 1_000 });
+    await settle(40);
+    // In the call now: the account button is gone, the page names no one.
+    await request({ type: "start", tabId: 7 });
+    await event({ type: "model", tier: "light", state: "ready" });
+    await speakers(T0, [], { participants: ["John"] });
+    await event(segment("you", 0, "Hello", T0));
+    const id = [...node.meetings.keys()].at(-1)!;
+    expect([...node.meetings.get(id)!.segments.values()].map((l) => l.name)).toEqual(["Sam Taylor"]);
+  });
+
+  it("developer mode: the log says which source named the recorder, or what the page showed when none did", async () => {
+    h.local.set("sylence:settings", { ...DEFAULT_SETTINGS, developer: true });
+    await request({ type: "start", tabId: 7 });
+    h.listener!(
+      { source: "speakers", type: "speakers", at: T0, platform: "meet", speaking: [], participants: ["Sam Taylor"], self: "Sam Taylor", selfVia: "self-tile-controls", via: null },
+      { tab: { id: 7 }, frameId: 0 },
+      () => undefined,
+    );
+    h.listener!({ source: "speakers", type: "selfProbe", at: T0, platform: "meet", probe: "tiles=2 data-self-name=0" }, { tab: { id: 7 }, frameId: 0 }, () => undefined);
+    await settle();
+    expect(logLines().some((l) => l.includes('recorder "Sam Taylor" from self-tile-controls'))).toBe(true);
+    expect(logLines().some((l) => l.includes("no name for the recorder on the page") && l.includes("tiles=2 data-self-name=0"))).toBe(true);
+  });
+
+  it("out of developer mode the log keeps no names", async () => {
+    await request({ type: "start", tabId: 7 });
+    h.listener!(
+      { source: "speakers", type: "speakers", at: T0, platform: "meet", speaking: [], participants: ["Sam Taylor"], self: "Sam Taylor", selfVia: "self-tile-controls", via: null },
+      { tab: { id: 7 }, frameId: 0 },
+      () => undefined,
+    );
+    h.listener!({ source: "speakers", type: "selfProbe", at: T0, platform: "meet", probe: "tiles=2 John" }, { tab: { id: 7 }, frameId: 0 }, () => undefined);
+    await settle();
+    expect(logLines().some((l) => l.includes("Sam Taylor") || l.includes("tiles=2"))).toBe(false);
+  });
+
   it("ignores a reader in another tab, and leaves lines unnamed without one", async () => {
     await request({ type: "start", tabId: 7 });
     await event({ type: "model", tier: "light", state: "ready" });

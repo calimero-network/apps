@@ -307,8 +307,19 @@ export interface SpeakersEvent {
   /** Meet: the signed-in Google account's name (names the recorder's own lines only). */
   account?: string | null;
   via: string | null;
+  /** Meet: which source named the recorder (`self`), for the developer log. */
+  selfVia?: string | null;
   /** The call tab is in the background (the person is presenting another tab or window). */
   hidden?: boolean;
+}
+
+/** Meet: nothing on the page named the recorder; what the reader saw, for the developer log (lib/speakers: meetSelfProbe). */
+export interface SelfProbeEvent {
+  source: "speakers";
+  type: "selfProbe";
+  at: number;
+  platform: Platform;
+  probe: string;
 }
 
 /**

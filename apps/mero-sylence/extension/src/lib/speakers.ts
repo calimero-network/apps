@@ -30,6 +30,8 @@ export interface SpeakerSample {
   account?: string | null;
   /** Which reader found the speaker: for diagnostics. */
   via: string | null;
+  /** Meet: where `self` came from ("self-tile-controls", "people-you", …): for diagnostics. */
+  selfVia?: string | null;
 }
 
 export interface SpeakerChange {
@@ -43,6 +45,22 @@ export interface SpeakerChange {
 const NOT_A_NAME =
   /^(you|me|pin|unpin|more|more options|more_vert|mic|mic_off|videocam|videocam_off|keep|keep_off|present_to_all|presentation|presenting|host|co-host|guest|external|muted|unmuted|speaking|raise hand|frame_person|visual_effects|close|\(you\)|\(host\)|\(guest\))$/i;
 
+/**
+ * How call pages address the viewer, in the languages Meet ships: Meet's
+ * `data-self-name` holds the localized word ("You"), not a name (the chat
+ * lookup `[data-self-name="You"]` in steveseguin/social_stream, sources/meets.js;
+ * the word list in Vexa-ai/vexa, gmeet-chat.ts). Never a name.
+ */
+// A filter only, never a source: the recorder is found by structure (the
+// self-only controls, Google's account button), in any language. Words that
+// are also people's names ("Sen", "Io") are left out on purpose.
+const SELF_WORDS = new Set([
+  "you", "me", "du", "sie", "ich", "vous", "moi", "tú", "tu", "yo", "vi", "ti", "ty", "jij", "você", "voi",
+  "bạn", "вы", "ви", "ты", "ти", "я", "あなた", "您", "你", "당신",
+]);
+/** "Sam Taylor (Vi)": a self word after a name, in any of those languages. */
+const SELF_TAIL = new RegExp(`\\s*\\((${[...SELF_WORDS].join("|")})\\)\\s*$`, "iu");
+
 /** Text Meet, Zoom and Teams put on a shared screen's tile. */
 const PRESENTING = /\bpresent(ing|ation)\b|\bscreen ?shar(e|ing)\b|\bsharing (your|their|the) screen\b/i;
 
@@ -53,9 +71,10 @@ export function cleanName(raw: string | null | undefined): string | null {
   // Meet renders a tile's name twice (shown + for screen readers): "Eve ParkerEve Parker".
   n = n.replace(/^(.{2,}?)\s*\1$/u, "$1");
   n = n.replace(/\s*\((you|host|co-host|guest|external|me|presenting|organi[sz]er)\)\s*$/i, "").trim();
+  n = n.replace(SELF_TAIL, "").trim();
   n = n.replace(/^(presentation|screen) (from|by)\s+/i, "").replace(/\s+is presenting$/i, "").trim();
   if (n.length < 1 || n.length > 60) return null;
-  if (NOT_A_NAME.test(n)) return null;
+  if (NOT_A_NAME.test(n) || SELF_WORDS.has(n.toLowerCase())) return null;
   // The screen being shared, not a person: "You are presenting", "Nora (Presentation)", "Stop presenting".
   if (PRESENTING.test(n)) return null;
   // Icon ligatures and ids: lowercase_with_underscores, or no letters at all.
@@ -169,9 +188,18 @@ function tileOf(el: Element): Element | null {
   return el.closest(MEET_TILE);
 }
 
+/**
+ * `el` (inside `tile`) is the tile's own, not a nested tile's. Meet nests a
+ * tile in another with the same id for the same person, so those are one.
+ */
+function belongs(el: Element, tile: Element): boolean {
+  const inner = tileOf(el);
+  return inner === tile || (!!inner && inner.getAttribute("data-participant-id") === tile.getAttribute("data-participant-id"));
+}
+
 /** Elements under `tile` matching `selector` that belong to it, not to a tile nested inside it. */
 function ownAll(tile: Element, selector: string): Element[] {
-  return Array.from(tile.querySelectorAll(selector)).filter((el) => tileOf(el) === tile);
+  return Array.from(tile.querySelectorAll(selector)).filter((el) => belongs(el, tile));
 }
 
 /** The text `tile` shows itself, without the tiles nested in it. */
@@ -179,7 +207,7 @@ function tileText(tile: Element): string {
   let t = "";
   const walker = tile.ownerDocument.createTreeWalker(tile, 4 /* SHOW_TEXT */);
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-    if (n.parentElement && tileOf(n.parentElement) === tile) t += ` ${n.textContent ?? ""}`;
+    if (n.parentElement && belongs(n.parentElement, tile)) t += ` ${n.textContent ?? ""}`;
   }
   return t.replace(/\s+/g, " ").trim();
 }
@@ -200,16 +228,25 @@ function isPresentation(tile: Element): boolean {
   return PRESENTING.test(label) || /^(you are|you're) presenting/i.test(tileText(tile));
 }
 
-/** The first name-like text in `tile` that is its own (not a nested tile's). */
+/** Material icon ligatures: their text is the icon's name ("mic", "devices"), never a person's. */
+const ICON = "i, .google-material-icons, .google-symbols, .material-icons-extended, .material-symbols-outlined";
+
+/**
+ * The first name-like text in `tile` that is its own (not a nested tile's).
+ * Meet's name overlay is a text-only `span.notranslate` (seen live by
+ * tomelliot/all-ears, browser/lib/identity/meet.ts); icon ligatures carry
+ * `notranslate` too, so a span that is or holds an icon is skipped.
+ */
 function tileName(tile: Element): string | null {
-  for (const el of ownAll(tile, ".zWGUib, .XEazBc, [data-self-name]")) {
+  for (const el of ownAll(tile, ".zWGUib, .XEazBc, span.notranslate")) {
+    if (el.matches(ICON) || el.querySelector(ICON)) continue;
     const name = cleanName(el.textContent);
     if (name) return name;
   }
   const walker = tile.ownerDocument.createTreeWalker(tile, 1 /* SHOW_ELEMENT */);
   for (let el = walker.currentNode as Element | null; el; el = walker.nextNode() as Element | null) {
-    if (tileOf(el) !== tile) continue;
-    if (el.closest("button, [role=button], [aria-hidden=true], i, svg, style, script")) continue;
+    if (!belongs(el, tile)) continue;
+    if (el.closest(`button, [role=button], [aria-hidden=true], svg, style, script, ${ICON}`)) continue;
     const name = cleanName(ownText(el));
     if (name) return name;
   }
@@ -217,23 +254,44 @@ function tileName(tile: Element): string | null {
 }
 
 /**
- * Meet: the signed-in Google account's name, from the account button Meet
- * shows on its pages (`aria-label` "Google Account: Eve Parker (eve@…)", the
- * label's first words in the page's language). Meet labels the recorder's own
- * tile "You", so this names the recorder's own lines (`account`).
+ * The account's name in a Google account button's label: "Google Account:
+ * Eve Parker (eve@example.com)", the words before the colon in the page's
+ * language, the address often on its own line. Null for any other label.
  */
-export function meetAccountName(doc: Document): string | null {
-  for (const el of Array.from(doc.querySelectorAll("a[href*='accounts.google.com/SignOutOptions']"))) {
-    const label = (el.getAttribute("aria-label") ?? "").replace(/\s+/g, " ").trim();
-    const m = /^[^:]{1,40}:\s*(.+?)\s*\(?[^\s()]+@[^\s()]+\)?\s*$/.exec(label);
-    const name = cleanName(m?.[1]);
-    if (name) return name;
-  }
-  return null;
+export function accountLabelName(label: string | null | undefined): string | null {
+  const l = (label ?? "").replace(/\s+/g, " ").trim();
+  const withEmail = /^[^:：]{1,40}[:：]\s*(.+?)\s*[(（]?\s*[^\s()@]+@[^\s()（）]+?\s*[)）]?$/u.exec(l);
+  if (withEmail) return cleanName(withEmail[1]);
+  const english = /^Google Account:\s*(.+)$/i.exec(l);
+  return english ? cleanName(english[1]) : null;
 }
 
-/** "(You)", "(Me)", "(Host, me)": the mark a participants list puts after the recorder's own name. */
-const SELF_MARK = /\((?:[^()]*,\s*)?(you|me)\)/i;
+/**
+ * Google's account button: Meet's own pages (the start page and the "Ready to
+ * join?" screen) carry Google's bar, whose account button links to
+ * accounts.google.com/SignOutOptions and is labelled "Google Account: Name
+ * (email)". It is gone once the call starts. Read the same way by
+ * synapsetron/online-meeting-agent-assistant (src/shared/meet-user.ts).
+ */
+const ACCOUNT_BUTTONS = [
+  'a[href*="accounts.google.com/SignOutOptions"]',
+  'a[aria-label^="Google Account" i]',
+  '[aria-label*="Google Account:" i]',
+  'a[aria-label*="@"]',
+  '[role="button"][aria-label*="@"]',
+].join(", ");
+
+/**
+ * Meet: the signed-in Google account's name, from Google's account button.
+ * Meet shows it before the call, not in it, so the reader keeps what it saw
+ * (`ReaderState.account`). Null when no button, or buttons naming different people.
+ */
+export function meetAccountName(doc: Document): string | null {
+  return onlyOne(Array.from(doc.querySelectorAll(ACCOUNT_BUTTONS)).map((el) => accountLabelName(el.getAttribute("aria-label"))));
+}
+
+/** "(You)", "(Me)", "(Host, me)", "(Vi)": the mark a participants list puts after the recorder's own name. */
+const SELF_MARK = new RegExp(`\\((?:[^()]*,\\s*)?(${[...SELF_WORDS].join("|")})\\)`, "iu");
 
 /** The one name in `names`, or null when there are none or they disagree. */
 function onlyOne(names: (string | null | undefined)[]): string | null {
@@ -246,30 +304,78 @@ function onlyOne(names: (string | null | undefined)[]): string | null {
  * "(You)" / "(Me)". Null when no entry, or more than one name, carries it.
  */
 function markedInList(doc: Document, items: string, nameOf: (item: Element) => string | null): string | null {
-  const marked = Array.from(doc.querySelectorAll(items)).filter((item) => SELF_MARK.test(item.textContent ?? ""));
-  return onlyOne(marked.map(nameOf));
+  return onlyOne(markedNames(doc, items, nameOf));
+}
+
+function markedNames(doc: Document, items: string, nameOf: (item: Element) => string | null): (string | null)[] {
+  return Array.from(doc.querySelectorAll(items))
+    .filter((item) => SELF_MARK.test(item.textContent ?? ""))
+    .map(nameOf);
 }
 
 /**
- * Meet: the recorder's name as the call shows it. Meet labels the recorder's
- * own tile "You", so that label is never the name: the tile's name element
- * (`data-self-name`, whose text is the display name) is, or the People panel's
- * entry marked "(You)". The recorder shows in more than one place (the grid,
- * the self view, the People panel), all with the same name; marks on tiles
- * naming different people say nothing about who records.
+ * Controls Meet puts only on the recorder's own tile: Reframe (`frame_person`)
+ * and Backgrounds and effects (`visual_effects`). Icon names read the same in
+ * every language. Seen live on a two-person call by tomelliot/all-ears
+ * (browser/lib/identity/meet.ts, SELF_TILE_ICON_NAMES).
  */
-export function meetSelfName(doc: Document, tiles: { name: string; tile: Element; self: boolean }[]): string | null {
-  const mine = tiles.filter((t) => t.self);
-  if (mine.length) return onlyOne(mine.map((t) => cleanName(ownAll(t.tile, "[data-self-name]")[0]?.textContent) ?? t.name));
-  return (
-    onlyOne(Array.from(doc.querySelectorAll("[data-self-name]")).map((el) => cleanName(el.textContent))) ??
-    markedInList(doc, '[role="listitem"]', (item) => cleanName(item.getAttribute("aria-label")) ?? nameIn(item))
-  );
+const SELF_CONTROLS = new Set(["frame_person", "visual_effects", "background_replace"]);
+
+export interface MeetTile {
+  name: string;
+  tile: Element;
+  /** The tile has the controls only the recorder's own tile has. */
+  controls: boolean;
+  /** The tile's text marks it "(You)" (the People panel's rows are tiles too). */
+  you: boolean;
+  /** The tile carries `data-self-name` (some builds: every tile does, so it is a mark only when some tiles don't). */
+  marked: boolean;
 }
 
-/** Meet: participant tiles, and the recorder's own. */
-export function meetTiles(doc: Document): { name: string; tile: Element; self: boolean }[] {
-  const out: { name: string; tile: Element; self: boolean }[] = [];
+/** The recorder's name and the source that gave it (for diagnostics). */
+export interface SelfName {
+  name: string | null;
+  via: string | null;
+}
+
+/**
+ * Meet: the recorder's name as the call shows it, from every source the page
+ * may have, in order:
+ * 1. `self-tile-controls`: the tile with the self-only controls (`SELF_CONTROLS`);
+ * 2. `tile-you`, `people-you`: the tile or People panel row marked "(You)"
+ *    (present while the panel is mounted);
+ * 3. `self-name-value`: a `data-self-name` value that is a name (older reports),
+ *    never the word "You" it holds on today's Meet;
+ * 4. `self-name-tile`: the one person whose tiles carry `data-self-name`, when
+ *    others' don't.
+ * A source naming different people says nothing; sources naming different
+ * people name no one: a wrong name is worse than none.
+ */
+export function meetSelf(doc: Document, tiles: MeetTile[]): SelfName {
+  const ids = (list: MeetTile[]) => new Set(list.map((t) => t.tile.getAttribute("data-participant-id")));
+  const marked = tiles.filter((t) => t.marked);
+  const markMeansSelf = marked.length > 0 && (ids(marked).size < ids(tiles).size || ids(tiles).size === 1);
+  const sources: [string, (string | null)[]][] = [
+    ["self-tile-controls", tiles.filter((t) => t.controls).map((t) => t.name)],
+    ["tile-you", tiles.filter((t) => t.you).map((t) => t.name)],
+    ["people-you", markedNames(doc, '[role="listitem"]', (item) => cleanName(item.getAttribute("aria-label")) ?? nameIn(item))],
+    ["self-name-value", Array.from(doc.querySelectorAll("[data-self-name]")).map((el) => cleanName(el.getAttribute("data-self-name")))],
+    ["self-name-tile", markMeansSelf ? marked.map((t) => t.name) : []],
+  ];
+  const found = sources.map(([via, names]) => [via, onlyOne(names)] as const).filter((f): f is readonly [string, string] => !!f[1]);
+  const name = onlyOne(found.map(([, n]) => n));
+  if (!found.length) return { name: null, via: null };
+  return name ? { name, via: found.map(([via]) => via).join("+") } : { name: null, via: "disagree" };
+}
+
+/** Meet: the recorder's name as the call shows it (`meetSelf`). */
+export function meetSelfName(doc: Document, tiles: MeetTile[]): string | null {
+  return meetSelf(doc, tiles).name;
+}
+
+/** Meet: participant tiles, and the marks that may say which is the recorder's. */
+export function meetTiles(doc: Document): MeetTile[] {
+  const out: MeetTile[] = [];
   for (const tile of Array.from(doc.querySelectorAll(MEET_TILE))) {
     // A tile inside a tile with the same id is the same person (Meet nests them).
     const outer = tile.parentElement ? tileOf(tile.parentElement) : null;
@@ -277,10 +383,51 @@ export function meetTiles(doc: Document): { name: string; tile: Element; self: b
     if (isPresentation(tile)) continue;
     const name = tileName(tile);
     if (!name) continue;
-    const self = ownAll(tile, "[data-self-name]").length > 0 || /\(you\)/i.test(tileText(tile));
-    out.push({ name, tile, self });
+    out.push({
+      name,
+      tile,
+      controls: ownAll(tile, ICON).some((i) => SELF_CONTROLS.has((i.textContent ?? "").trim())),
+      you: SELF_MARK.test(tileText(tile)),
+      marked: tile.hasAttribute("data-self-name") || ownAll(tile, "[data-self-name]").length > 0,
+    });
   }
   return out;
+}
+
+const cut = (s: string | null | undefined, n: number) => {
+  const t = (s ?? "").replace(/\s+/g, " ").trim().replace(/[^\s()<>"]+@[^\s()<>"]+/g, "<email>");
+  return t.length > n ? `${t.slice(0, n)}…` : t;
+};
+
+/**
+ * Meet, for diagnostics when no source names the recorder: what the reader
+ * looked at, small and without anything said in the call. Per tile: the end
+ * of its id, its `data-self-name` value, aria-label, icon names and name-like
+ * spans (names); the People rows marked as the recorder; the account buttons'
+ * labels (addresses masked).
+ */
+export function meetSelfProbe(doc: Document): string {
+  const all = Array.from(doc.querySelectorAll(MEET_TILE));
+  const parts = [`tiles=${all.length}`, `data-self-name=${doc.querySelectorAll("[data-self-name]").length}`];
+  for (const tile of all.slice(0, 8)) {
+    const id = (tile.getAttribute("data-participant-id") ?? "").slice(-6);
+    const attrs = Array.from(tile.attributes)
+      .map((a) => a.name)
+      .filter((n) => n.startsWith("data-") || n === "role")
+      .join(",");
+    const icons = unique(ownAll(tile, ICON).map((i) => cut(i.textContent, 20))).slice(0, 8).join(",");
+    const spans = unique(ownAll(tile, "span.notranslate, .zWGUib, .XEazBc").filter((s) => !s.querySelector(ICON)).map((s) => cut(s.textContent, 30))).slice(0, 3);
+    const selfAttr = tile.querySelector("[data-self-name]")?.getAttribute("data-self-name") ?? tile.getAttribute("data-self-name");
+    parts.push(
+      `[${tile.tagName.toLowerCase()} …${id} attrs=${attrs} self-name=${selfAttr === null || selfAttr === undefined ? "-" : JSON.stringify(cut(selfAttr, 20))} aria=${JSON.stringify(cut(tile.getAttribute("aria-label"), 40))} icons=${icons} names=${JSON.stringify(spans)} you=${SELF_MARK.test(tileText(tile))}]`,
+    );
+  }
+  const rows = Array.from(doc.querySelectorAll('[role="listitem"]'));
+  const mine = rows.filter((r) => SELF_MARK.test(r.textContent ?? "")).map((r) => cut(r.getAttribute("aria-label"), 40));
+  parts.push(`listitems=${rows.length} marked=${JSON.stringify(mine.slice(0, 3))}`);
+  const buttons = Array.from(doc.querySelectorAll(ACCOUNT_BUTTONS)).map((b) => `${b.tagName.toLowerCase()}:${cut(b.getAttribute("aria-label"), 50)}`);
+  parts.push(`account-buttons=${JSON.stringify(buttons.slice(0, 3))}`);
+  return parts.join(" ").slice(0, 2_000);
 }
 
 /** The named tile a busy element belongs to: itself, else the innermost named tile around it. */
@@ -390,10 +537,15 @@ export class ActivityTracker {
 export interface ReaderState {
   captions: CaptionTracker;
   activity: ActivityTracker;
+  /**
+   * Meet: the Google account's name, kept from the first page that showed it:
+   * the account button is on the "Ready to join?" screen, not in the call.
+   */
+  account: string | null;
 }
 
 export function newReaderState(): ReaderState {
-  return { captions: new CaptionTracker(), activity: new ActivityTracker() };
+  return { captions: new CaptionTracker(), activity: new ActivityTracker(), account: null };
 }
 
 /** Who is talking on `doc` now, by the first reader that knows. */
@@ -402,14 +554,15 @@ export function readSpeakers(doc: Document, platform: Platform, state: ReaderSta
     const tiles = meetTiles(doc);
     // One tile is the recorder's. When the page marks several, the mark is not
     // telling who the recorder is: naming none beats leaving a person out.
-    const self = meetSelfName(doc, tiles);
-    const account = meetAccountName(doc);
+    const { name: self, via: selfVia } = meetSelf(doc, tiles);
+    state.account = meetAccountName(doc) ?? state.account;
+    const account = state.account;
     const participants = unique(tiles.map((t) => t.name));
     const fromCaptions = state.captions.update(meetCaptions(doc), now);
-    if (fromCaptions.length) return { speaking: fromCaptions, participants, self, account, via: "meet-captions" };
+    if (fromCaptions.length) return { speaking: fromCaptions, participants, self, account, selfVia, via: "meet-captions" };
     const busy = state.activity.busiest(now);
     const speaking = unique(busy.map((b) => namedTile(tiles, b)?.name)).slice(0, 2);
-    return { speaking, participants, self, account, via: speaking.length ? "meet-tiles" : null };
+    return { speaking, participants, self, account, selfVia, via: speaking.length ? "meet-tiles" : null };
   }
   if (platform === "teams") {
     const participants = teamsParticipants(doc);
