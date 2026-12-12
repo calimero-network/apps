@@ -1939,6 +1939,34 @@ describe("service worker: speaker names", () => {
     expect(lines.map((l) => l.name)).toEqual(["Fran", "Fran"]);
   });
 
+  it("Meet: the recorder's lines carry their name in the call, not their profile name or \"You\"", async () => {
+    // Fran's Sylence profile name is "fran"; in Meet he is "Fran Domovic", his own tile says "You".
+    node.apps = [{ appId: "app1", name: "Team", package: "com.calimero.sylence", org: "org1" } as never];
+    node.names = { [AUTH.accountId]: { name: "fran" } };
+    await request({ type: "start", tabId: 7 });
+    await event({ type: "model", tier: "light", state: "ready" });
+    const { newReaderState, readSpeakers } = await import("../lib/speakers");
+    const doc = new DOMParser().parseFromString(
+      `<body>
+        <div data-participant-id="me"><div class="zWGUib">You</div><div data-self-name="You">Fran Domovic</div></div>
+        <div data-participant-id="j"><div class="zWGUib">John</div></div>
+        <div role="listitem" data-participant-id="me" aria-label="Fran Domovic"><span>Fran Domovic</span><span>(You)</span></div>
+      </body>`,
+      "text/html",
+    );
+    const sample = readSpeakers(doc, "meet", newReaderState(), T0);
+    h.listener!({ source: "speakers", type: "speakers", at: T0, platform: "meet", ...sample }, { tab: { id: 7 }, frameId: 0 }, () => undefined);
+    await settle();
+    await event(segment("others", 0, "Can you hear me?", T0));
+    await event(segment("you", 3_000, "Yes, loud and clear", T0));
+    const lines = [...node.meetings.get("m1")!.segments.values()].sort((a, b) => a.seq - b.seq);
+    expect(lines.map((l) => l.name)).toEqual(["John", "Fran Domovic"]);
+    expect(status().lines.map((l) => l.name)).toEqual(["John", "Fran Domovic"]);
+    // The notes prompt speaks of him by that name too.
+    const { condense } = await import("../lib/notes");
+    expect(condense(lines)).toEqual(["John: Can you hear me?", "Fran Domovic: Yes, loud and clear"]);
+  });
+
   it("ignores a reader in another tab, and leaves lines unnamed without one", async () => {
     await request({ type: "start", tabId: 7 });
     await event({ type: "model", tier: "light", state: "ready" });

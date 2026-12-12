@@ -66,7 +66,7 @@ export function start(href: string = location.href): { stop: () => void } {
     } catch {
       return;
     }
-    const key = JSON.stringify([sample.speaking, sample.participants, sample.self, document.hidden]);
+    const key = JSON.stringify([sample.speaking, sample.participants, sample.self, sample.account ?? null, document.hidden]);
     if (key !== last || now - lastSent >= HEARTBEAT_MS) {
       last = key;
       lastSent = now;
