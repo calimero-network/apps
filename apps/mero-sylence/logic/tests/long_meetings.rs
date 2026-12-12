@@ -178,6 +178,57 @@ fn a_meeting_analyzed_in_parts_replaces_the_items_it_names() {
     assert_eq!(texts, ["Send the contract (by March 3)"]);
 }
 
+/// Runs a long meeting's analysis to the end; every request Cloud AI was sent.
+fn analyze_to_end(t: &mut TestApp, ai: &common::FakeInference, args: Value) -> Vec<Value> {
+    call(t, "bob", "analyzeWithAi", args);
+    for _ in 0..20 {
+        sent(t.run_started_actions());
+        if ai.queued() == 0 {
+            break;
+        }
+        sent(ai.land(t, notes_model));
+    }
+    assert_eq!(ai.queued(), 0, "Cloud AI still has requests");
+    assert!(common::ai_failures(t, "bob").is_empty());
+    ai.requests()
+}
+
+#[test]
+fn a_long_meeting_asked_for_one_section_writes_only_that_section() {
+    let mut t = app();
+    let ai = common::FakeInference::install(&mut t);
+    let id = start(&mut t, "All day offsite");
+    fill(&mut t, &id, LINES, ("Priya", LATE_COMMITMENT));
+    let person = |r: &Value| common::instructions(r).contains("one participant");
+    let notes = |r: &Value| common::instructions(r).contains("You take notes");
+
+    let asked = analyze_to_end(
+        &mut t,
+        &ai,
+        json!({ "meetingId": id, "model": MODEL, "only": "people" }),
+    );
+    assert!(
+        asked.iter().filter(|r| !notes(r)).all(person),
+        "a summary request was sent"
+    );
+    let insights = view(&mut t, "bob", "insights", json!({ "meetingId": id }));
+    assert_eq!(insights["people"].as_array().map(Vec::len), Some(3));
+    let meeting = view(&mut t, "bob", "getMeeting", json!({ "meetingId": id }));
+    assert_eq!(meeting["summary"], "");
+
+    let before = asked.len();
+    let asked = analyze_to_end(
+        &mut t,
+        &ai,
+        json!({ "meetingId": id, "model": MODEL, "only": "summary" }),
+    );
+    let mine: Vec<&Value> = asked[before..].iter().filter(|r| !notes(r)).collect();
+    assert_eq!(mine.len(), 1, "one summary request");
+    assert!(!person(mine[0]), "a person request was sent");
+    let meeting = view(&mut t, "bob", "getMeeting", json!({ "meetingId": id }));
+    assert_eq!(meeting["summary"], "Priya takes the contract.");
+}
+
 #[test]
 fn a_ten_thousand_line_call_is_reviewed_from_across_the_whole_call() {
     let mut t = app();

@@ -1626,6 +1626,87 @@ fn a_model_analyzes_a_meeting_through_private_inference_and_its_answers_are_save
 }
 
 #[test]
+fn a_model_asked_for_one_section_writes_only_that_section() {
+    let mut t = app();
+    let ai = common::FakeInference::install(&mut t);
+    let id = start(&mut t, "bob", "Launch sync");
+    let mut eve = seg(0, "others", "When do we launch?");
+    eve["name"] = json!("Eve Parker");
+    let mut john = seg(1, "others", "Friday. Eve, can you send the deck?");
+    john["name"] = json!("John");
+    append(&mut t, "bob", &id, vec![eve, john]);
+    let kinds = |requests: &[Value]| -> Vec<&'static str> {
+        requests
+            .iter()
+            .map(|r| {
+                if common::instructions(r).contains("one participant") {
+                    "person"
+                } else {
+                    "summary"
+                }
+            })
+            .collect()
+    };
+
+    // The summary alone: one request, no people insights.
+    let queued = call(
+        &mut t,
+        "bob",
+        "analyzeWithAi",
+        json!({ "meetingId": id, "model": MODEL, "only": "summary" }),
+    );
+    assert_eq!(queued, json!(1));
+    sent(t.run_started_actions());
+    assert_eq!(kinds(&ai.requests()), ["summary"]);
+    sent(ai.land(&mut t, model_answer));
+    let meeting = view(&mut t, "bob", "getMeeting", json!({ "meetingId": id }));
+    assert_eq!(meeting["summary"], "The team agreed to launch on Friday.");
+    let insights = view(&mut t, "bob", "insights", json!({ "meetingId": id }));
+    assert_eq!(insights, Value::Null);
+
+    // The people alone: one request each, the summary left as it is.
+    call(
+        &mut t,
+        "bob",
+        "setSummary",
+        json!({ "meetingId": id, "summary": "Written by hand." }),
+    );
+    let queued = call(
+        &mut t,
+        "bob",
+        "analyzeWithAi",
+        json!({ "meetingId": id, "model": MODEL, "only": "people" }),
+    );
+    assert_eq!(queued, json!(2));
+    sent(t.run_started_actions());
+    assert_eq!(
+        kinds(&ai.requests()[1..]),
+        ["person", "person"],
+        "no summary request"
+    );
+    sent(ai.land(&mut t, model_answer));
+    let insights = view(&mut t, "bob", "insights", json!({ "meetingId": id }));
+    assert_eq!(insights["people"].as_array().map(Vec::len), Some(2));
+    let meeting = view(&mut t, "bob", "getMeeting", json!({ "meetingId": id }));
+    assert_eq!(meeting["summary"], "Written by hand.");
+
+    // Anything else is refused, and so is replacing items without the summary.
+    let unknown = t.as_("bob").call(
+        "analyzeWithAi",
+        json!({ "meetingId": id, "model": MODEL, "only": "actions" }),
+    );
+    assert_eq!(code(unknown), "Invalid");
+    let items = view(&mut t, "bob", "listActions", json!({ "meetingId": id }));
+    let item = items[0]["id"].clone();
+    let replace = t.as_("bob").call(
+        "analyzeWithAi",
+        json!({ "meetingId": id, "model": MODEL, "only": "people", "replace": [item] }),
+    );
+    assert_eq!(code(replace), "Invalid");
+    assert!(common::ai_failures(&t, "bob").is_empty());
+}
+
+#[test]
 fn private_inference_refusals_reach_the_starter_and_save_nothing() {
     let mut t = app();
     let id = start(&mut t, "bob", "Launch sync");

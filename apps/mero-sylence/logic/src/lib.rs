@@ -996,11 +996,67 @@ pub struct Chunked {
     pub waiting: Vec<NotesJob>,
 }
 
+/// What one `analyzeWithAi` run asks for: every section, or one (`only`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Sections {
+    /// The summary and action items, and each person's insights.
+    All,
+    /// The summary and action items only.
+    Summary,
+    /// Each person's insights only.
+    People,
+}
+
+impl Sections {
+    /// `analyzeWithAi`'s `only`: none for every section, `summary` or `people` for one.
+    fn of_only(only: Option<&str>) -> app::Result<Self> {
+        match only.map(str::trim) {
+            None | Some("") => Ok(Self::All),
+            Some("summary") => Ok(Self::Summary),
+            Some("people") => Ok(Self::People),
+            Some(other) => Err(invalid(format!(
+                "only must be summary or people, not {other}"
+            ))),
+        }
+    }
+
+    /// The end of a long meeting analysis' id that keeps which sections it asks for.
+    fn suffix(self) -> &'static str {
+        match self {
+            Self::All => "",
+            Self::Summary => "-summary",
+            Self::People => "-people",
+        }
+    }
+
+    /// The sections long meeting analysis `analysis` asks for, from its id's end.
+    fn of_analysis(analysis: &str) -> Self {
+        if analysis.ends_with(Self::Summary.suffix()) {
+            Self::Summary
+        } else if analysis.ends_with(Self::People.suffix()) {
+            Self::People
+        } else {
+            Self::All
+        }
+    }
+
+    fn summary(self) -> bool {
+        self != Self::People
+    }
+
+    fn people(self) -> bool {
+        self != Self::Summary
+    }
+}
+
 /// A long meeting's analysis read in parts: its chunked requests are `<analysis>/` (the
-/// summary) and `<analysis>/<speaker key>`.
+/// summary) and `<analysis>/<speaker key>`. The id ends with what it asks for
+/// ([`Sections::suffix`]); one for the people only keeps `<analysis>/` open, with no notes,
+/// as the analysis' own record, and never sends it.
 struct AnalyzePart {
     meeting_id: String,
     model: String,
+    /// The analysis' id: hex, then [`Sections::suffix`].
     analysis: String,
     /// The first part's summary request carries it; later parts leave it empty.
     replace: Vec<String>,
@@ -2995,16 +3051,25 @@ impl Sylence {
     /// in chunks, and the answer counts the requests of the first part only. `replace`
     /// names the meeting's action items the new answer replaces: each one nobody edited
     /// or ticked by then is removed when the answer lands, so a failed request leaves
-    /// them. The recorder or the instance's owner.
+    /// them. `only` asks for one section: `summary` (the summary and action items) or
+    /// `people` (each person's insights); without it, every section. The recorder or the
+    /// instance's owner.
     pub fn analyze_with_ai(
         &mut self,
         meeting_id: String,
         model: String,
         replace: Option<Vec<String>>,
+        only: Option<String>,
     ) -> app::Result<u32> {
         let row = self.editors(&meeting_id)?;
         let model = cloud_model(&model)?;
+        let sections = Sections::of_only(only.as_deref())?;
         let replace = replace.unwrap_or_default();
+        if !sections.summary() && !replace.is_empty() {
+            return Err(invalid(
+                "replace needs the summary, which finds the action items",
+            ));
+        }
         if replace.len() > MAX_ACTIONS as usize {
             return Err(invalid(format!(
                 "replace names at most {MAX_ACTIONS} items"
@@ -3029,7 +3094,7 @@ impl Sylence {
             let part = AnalyzePart {
                 meeting_id,
                 model,
-                analysis: random_id(),
+                analysis: format!("{}{}", random_id(), sections.suffix()),
                 replace,
             };
             let read = segments.len();
@@ -3040,7 +3105,12 @@ impl Sylence {
             return Ok(requests);
         }
         // One request per person (at most `MAX_PEOPLE`) and one for the summary, chunks free.
-        let requests = u32::try_from(people.order.len().min(MAX_PEOPLE)).unwrap_or(u32::MAX) + 1;
+        let persons = if sections.people() {
+            people.order.len().min(MAX_PEOPLE)
+        } else {
+            0
+        };
+        let requests = u32::try_from(persons).unwrap_or(u32::MAX) + u32::from(sections.summary());
         let by = me()?;
         self.spend_cloud_ai(&by, requests)?;
         let request = |method: &str, job: String| AiRequest {
@@ -3052,7 +3122,7 @@ impl Sylence {
             job,
             sent_at: env::time_now(),
         };
-        for key in people.order.iter().take(MAX_PEOPLE) {
+        for key in people.order.iter().take(persons) {
             let lines = &people.lines[key];
             let name = person_name(&row, key);
             let instructions = ai::person_instructions(&name);
@@ -3084,6 +3154,9 @@ impl Sylence {
                 chunks,
                 &about,
             )?;
+        }
+        if !sections.summary() {
+            return Ok(requests);
         }
         let instructions = ai::summary_instructions();
         let speakers = ai::speakers_of(turns.iter().map(String::as_str));
@@ -5589,6 +5662,7 @@ impl Sylence {
         last: bool,
     ) -> app::Result<u32> {
         let by = me()?;
+        let sections = Sections::of_analysis(&part.analysis);
         let summary = format!("{}/", part.analysis);
         let request = |method: &str, job: String| AiRequest {
             method: method.to_owned(),
@@ -5617,7 +5691,8 @@ impl Sylence {
                 replace: part.replace.clone(),
             };
             self.open_chunked(&summary, request("aiSummary", to_json(&job)?))?;
-            opened += 1;
+            // For the people only it stays the analysis' record, never sent.
+            opened += u32::from(sections.summary());
         }
         let known: Vec<String> = self
             .chunked
@@ -5635,9 +5710,11 @@ impl Sylence {
         }
         // The parts the meeting is likely read in, so each chunk's notes leave room for the rest.
         let parts = (row.segments as usize).div_ceil(read.max(1)).max(1);
-        self.add_notes(&summary, &turns, "", &ai::summary_instructions(), parts)?;
+        if sections.summary() {
+            self.add_notes(&summary, &turns, "", &ai::summary_instructions(), parts)?;
+        }
         let mut people_known = known.len() - 1;
-        for key in &people.order {
+        for key in people.order.iter().filter(|_| sections.people()) {
             let id = format!("{summary}{key}");
             let name = person_name(row, key);
             if !known.contains(&id) {

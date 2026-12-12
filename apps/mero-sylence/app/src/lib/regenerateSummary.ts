@@ -37,7 +37,7 @@ export async function writeSummaryWithModel(
 const isSummaryAction = (method: string) => /^ai_?summary$/i.test(method);
 
 /**
- * Cloud AI: asks the contract (`analyzeWithAi`) and waits for the summary
+ * Cloud AI: asks the contract (`analyzeWithAi`, the summary only) and waits for the summary
  * request's answer, the meeting's `MeetingChanged`. When the request fails
  * (`ActionFailed`, `AiFailed`) or nothing arrives in `waitMs`, it throws with
  * the reason in words.
@@ -68,7 +68,7 @@ export async function summarizeWithCloudAi({
   });
   try {
     try {
-      await act((c) => c.analyzeWithAi({ meetingId, model }));
+      await act((c) => c.analyzeWithAi({ meetingId, model, only: "summary" }));
     } catch (e) {
       throw aiErrorOf(e);
     }

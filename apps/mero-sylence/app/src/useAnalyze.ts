@@ -7,7 +7,7 @@ import { buildPeople, llmPrompt, parseLlm, toInput, type AnalyzedLine } from "./
 import { EMOTION_MODEL, WRITERS, pickWriter, type FromInsightsWorker, type ToInsightsWorker } from "./ai/insightsProtocol";
 import { isModelStored } from "./lib/storedModels";
 import { countLocalRun } from "./lib/usage";
-import { AI_MODEL, CLOUD_AI_READY, NO_ANSWER_CODE, NO_ANSWER_YET, aiFailureOf, codeOfError, explainAiFailure, explainError, isAiAction, type AnalyzeWith } from "./lib/analyzeWith";
+import { AI_MODEL, CLOUD_AI_READY, NO_ANSWER_CODE, NO_ANSWER_YET, aiFailureOf, codeOfError, explainAiFailure, explainError, isAiAction, isPersonAction, type AnalyzeWith } from "./lib/analyzeWith";
 import { CLOUD_AI_DEADLINE_MS, type AiFailure } from "../../extension/src/lib/cloudAi";
 import { billing as defaultBilling, gateCloudAiRun, meetingShape, type BillingClient } from "./lib/billing";
 
@@ -15,6 +15,12 @@ import { billing as defaultBilling, gateCloudAiRun, meetingShape, type BillingCl
 export const CLOUD_AI_WAIT_MS = CLOUD_AI_DEADLINE_MS;
 
 export type AnalyzePhase = "idle" | "model" | "classifying" | "writing" | "saving" | "done" | "error";
+
+/**
+ * What a run writes: `people`, each person's insights (Analyze); `all`, also the
+ * summary and action items (Cloud AI's first run after a call, `useAutoSummary`).
+ */
+export type AnalyzeSections = "all" | "people";
 
 export interface Analyze {
   phase: AnalyzePhase;
@@ -30,9 +36,12 @@ export interface Analyze {
   canWrite: boolean;
   /** Who the last run asked: models on this laptop or Cloud AI. */
   engine: AnalyzeWith;
+  /** What the last run writes: only a run of `all` on Cloud AI writes the summary too. */
+  sections: AnalyzeSections;
   /** The emotion model was already in this browser: the "model" phase is loading it from disk, not downloading. */
   modelCached?: boolean;
-  run: (opts?: { useLlm?: boolean; engine?: AnalyzeWith }) => Promise<void>;
+  /** `only: "people"` (Analyze) asks Cloud AI for the people alone; without it Cloud AI writes every section. */
+  run: (opts?: { useLlm?: boolean; engine?: AnalyzeWith; only?: "people" }) => Promise<void>;
   cancel: () => void;
 }
 
@@ -88,6 +97,7 @@ export function useAnalyze({
   const [code, setCode] = useState<string | null>(null);
   const [saved, setSaved] = useState<Insights | null>(null);
   const [engine, setEngine] = useState<AnalyzeWith>("local");
+  const [sections, setSections] = useState<AnalyzeSections>("people");
   /** The emotion model's weights were already in this browser when the run started: loading, not downloading. */
   const [modelCached, setModelCached] = useState(false);
   /** The worker holds the emotion model loaded: the next run skips loading it. */
@@ -159,13 +169,13 @@ export function useAnalyze({
   );
 
   /**
-   * Cloud AI: the contract asks the model (`analyzeWithAi`), one request per person and one
-   * for the summary and action items; each answer is saved as it arrives. The run ends on
+   * Cloud AI: the contract asks the model (`analyzeWithAi`), one request per person and, unless
+   * `only` is `people`, one for the summary and action items; each answer is saved as it arrives. The run ends on
    * the meeting's first `InsightsChanged`; or, when every request failed (`ActionFailed`, `AiFailed`),
    * with the node's reason in words; or says it heard nothing after `waitMs`.
    */
   const runWithCloudAi = useCallback(
-    async (live: () => boolean, ws: Pick<Workspace, "act">, mid: string) => {
+    async (live: () => boolean, ws: Pick<Workspace, "act">, mid: string, only: "people" | undefined) => {
       if (!model) {
         setPhase("error");
         setMessage("No Cloud AI model is set (VITE_SYLENCE_AI_MODEL).");
@@ -196,7 +206,7 @@ export function useAnalyze({
           unsubscribe = subscribe?.((event) => {
             if (event.kind === "InsightsChanged" && event.data.meetingId === mid) resolve("answered");
             const failed = aiFailureOf(event);
-            if (failed && isAiAction(failed.method)) {
+            if (failed && (only ? isPersonAction(failed.method) : isAiAction(failed.method))) {
               failures.push(failed.failure);
               if (queued !== null && failures.length >= queued) resolve("failed");
             }
@@ -205,7 +215,7 @@ export function useAnalyze({
         });
         // Cancel stops waiting.
         reject.current = () => settle("silent");
-        queued = await ws.act((c) => c.analyzeWithAi({ meetingId: mid, model }));
+        queued = await ws.act((c) => c.analyzeWithAi(only ? { meetingId: mid, model, only } : { meetingId: mid, model }));
         if (!live()) return;
         if (failures.length >= queued) settle("failed");
         setMessage(`Cloud AI is reading the meeting (${queued} requests). Each answer is saved as it arrives.`);
@@ -235,7 +245,7 @@ export function useAnalyze({
   );
 
   const run = useCallback(
-    async (opts: { useLlm?: boolean; engine?: AnalyzeWith } = {}) => {
+    async (opts: { useLlm?: boolean; engine?: AnalyzeWith; only?: "people" } = {}) => {
       const id = ++runId.current;
       const live = () => id === runId.current;
       const { workspace: ws, meetingId: mid, segments: segs, labelOf: label, stats: st } = latest.current;
@@ -244,13 +254,15 @@ export function useAnalyze({
       // While Cloud AI is coming soon, every run is on this laptop.
       const using: AnalyzeWith = CLOUD_AI_READY && opts.engine === "cloud" ? "cloud" : "local";
       setEngine(using);
+      // On this laptop a run writes the people only.
+      setSections(using === "cloud" && !opts.only ? "all" : "people");
       if (!segs.length || !st.speakers.length) {
         setPhase("error");
         setMessage("There is no transcript to analyze yet.");
         return;
       }
       if (using === "cloud") {
-        await runWithCloudAi(live, ws, mid);
+        await runWithCloudAi(live, ws, mid, opts.only);
         return;
       }
       try {
@@ -334,5 +346,5 @@ export function useAnalyze({
     [ask, createWorker, runWithCloudAi],
   );
 
-  return { phase, fraction, message, code, saved, canWrite: hasWebGpu(), engine, modelCached, run, cancel };
+  return { phase, fraction, message, code, saved, canWrite: hasWebGpu(), engine, sections, modelCached, run, cancel };
 }

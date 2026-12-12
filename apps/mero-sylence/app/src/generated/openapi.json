@@ -673,6 +673,16 @@
           "model": {
             "type": "string"
           },
+          "only": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "replace": {
             "anyOf": [
               {
@@ -6980,7 +6990,7 @@
           "kind": "call",
           "public": false
         },
-        "x-calimero-publisher-description": "Asks the model `model` on Cloud AI about the meeting: one request per\nperson for their tone, emotions, profile and key points, and one for the\nsummary and action items. Each is an action that hands the request to the\nworkspace's Private Inference; each answer is saved when it lands\n(`InsightsChanged`, `MeetingChanged`, `ActionChanged`). A request too long to\nsend whole is read in chunks first (`aiNotes`), then sent over their notes.\nAnswers how many requests it queued, chunks not counted. A request Private\nInference refuses reaches its starter as `ActionFailed`, one that fails later,\nor a chunk of it that fails, as `AiFailed`. `model` is one of the Cloud AI\nmodels. A meeting too long for one run is read in parts (`aiAnalyzeRest`), each\nin chunks, and the answer counts the requests of the first part only. `replace`\nnames the meeting's action items the new answer replaces: each one nobody edited\nor ticked by then is removed when the answer lands, so a failed request leaves\nthem. The recorder or the instance's owner."
+        "x-calimero-publisher-description": "Asks the model `model` on Cloud AI about the meeting: one request per\nperson for their tone, emotions, profile and key points, and one for the\nsummary and action items. Each is an action that hands the request to the\nworkspace's Private Inference; each answer is saved when it lands\n(`InsightsChanged`, `MeetingChanged`, `ActionChanged`). A request too long to\nsend whole is read in chunks first (`aiNotes`), then sent over their notes.\nAnswers how many requests it queued, chunks not counted. A request Private\nInference refuses reaches its starter as `ActionFailed`, one that fails later,\nor a chunk of it that fails, as `AiFailed`. `model` is one of the Cloud AI\nmodels. A meeting too long for one run is read in parts (`aiAnalyzeRest`), each\nin chunks, and the answer counts the requests of the first part only. `replace`\nnames the meeting's action items the new answer replaces: each one nobody edited\nor ticked by then is removed when the answer lands, so a failed request leaves\nthem. `only` asks for one section: `summary` (the summary and action items) or\n`people` (each person's insights); without it, every section. The recorder or the\ninstance's owner."
       }
     },
     "/apps/{app}/methods/appendSegments": {

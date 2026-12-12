@@ -158,7 +158,7 @@ describe("regenerating action items", () => {
       ev.emit({ kind: "ActionChanged", data: { id: "old", meetingId: "m1" } });
       ev.emit({ kind: "ActionChanged", data: { id: "new1", meetingId: "m1" } });
       await done;
-      expect(calls).toEqual([{ method: "analyzeWithAi", args: { meetingId: "m1", model: "qwen", replace: ["old"] } }]);
+      expect(calls).toEqual([{ method: "analyzeWithAi", args: { meetingId: "m1", model: "qwen", replace: ["old"], only: "summary" } }]);
       expect(ev.listeners.size).toBe(0);
     });
 

@@ -30,6 +30,7 @@ const analyze = (over: Partial<Analyze> = {}): Analyze => ({
   saved: null,
   canWrite: false,
   engine: "local",
+  sections: "people",
   run: vi.fn(async () => {}),
   cancel: vi.fn(),
   ...over,
@@ -77,7 +78,7 @@ describe("PeopleCard", () => {
     expect(screen.getByTestId("analyze-note").textContent).toMatch(/Runs on this laptop/);
     expect(screen.getAllByTestId("person")).toHaveLength(2);
     fireEvent.click(screen.getByRole("button", { name: /Analyze/ }));
-    await waitFor(() => expect(a.run).toHaveBeenCalledWith({ useLlm: false, engine: "local" }));
+    await waitFor(() => expect(a.run).toHaveBeenCalledWith({ useLlm: false, engine: "local", only: "people" }));
     expect(screen.queryByTestId("model-download-dialog")?.hasAttribute("open") ?? false).toBe(false);
     expect(screen.queryByLabelText(/Smart notes/)).toBeNull();
   });
@@ -99,7 +100,7 @@ describe("PeopleCard", () => {
     fireEvent.click(screen.getByRole("button", { name: /Analyze/ }));
     dialog = await screen.findByRole("dialog", { name: "Download a model to this browser?" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Download and continue" }));
-    await waitFor(() => expect(a.run).toHaveBeenCalledWith({ useLlm: true, engine: "local" }));
+    await waitFor(() => expect(a.run).toHaveBeenCalledWith({ useLlm: true, engine: "local", only: "people" }));
   });
 
   it.skipIf(!CLOUD_AI_READY)("asks nothing before Cloud AI: no model is downloaded", async () => {
@@ -108,7 +109,7 @@ describe("PeopleCard", () => {
     render(<PeopleCard insights={null} stats={stats} actions={[]} displayName={names} canAnalyze analyze={a} modelsMissing={missing} />);
     fireEvent.click(screen.getByRole("radio", { name: /Cloud AI/ }));
     fireEvent.click(screen.getByRole("button", { name: /Analyze/ }));
-    await waitFor(() => expect(a.run).toHaveBeenCalledWith({ useLlm: false, engine: "cloud" }));
+    await waitFor(() => expect(a.run).toHaveBeenCalledWith({ useLlm: false, engine: "cloud", only: "people" }));
     expect(missing).not.toHaveBeenCalled();
     expect(screen.queryByRole("dialog")).toBeNull();
   });
@@ -136,7 +137,7 @@ describe("PeopleCard", () => {
     // Smart notes are the local model's: not offered with Cloud AI.
     expect(screen.queryByLabelText(/Smart notes/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Analyze/ }));
-    expect(a.run).toHaveBeenCalledWith({ useLlm: false, engine: "cloud" });
+    expect(a.run).toHaveBeenCalledWith({ useLlm: false, engine: "cloud", only: "people" });
     expect(getAnalyzeWith("analyze")).toBe("cloud");
     // Analyze's choice is its own: the summary's and the action items' stay.
     expect(getAnalyzeWith("summary")).toBe("local");
@@ -159,7 +160,7 @@ describe("PeopleCard", () => {
     render(<PeopleCard insights={null} stats={stats} actions={[]} displayName={names} canAnalyze analyze={a} modelsMissing={async () => []} />);
     fireEvent.click(screen.getByLabelText(/Write profiles with Smart notes model/));
     fireEvent.click(screen.getByRole("button", { name: /Analyze/ }));
-    await waitFor(() => expect(a.run).toHaveBeenCalledWith({ useLlm: true, engine: "local" }));
+    await waitFor(() => expect(a.run).toHaveBeenCalledWith({ useLlm: true, engine: "local", only: "people" }));
   });
 
   it("shows progress and cancels", () => {

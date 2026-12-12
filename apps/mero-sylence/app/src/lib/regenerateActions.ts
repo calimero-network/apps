@@ -123,7 +123,7 @@ export function writerOn(worker: WriterWorker, model: WriterId, onLoad?: (fracti
 const isSummaryAction = (method: string) => /^ai_?summary$/i.test(method);
 
 /**
- * Cloud AI: asks the contract (`analyzeWithAi`) to replace the generated items
+ * Cloud AI: asks the contract (`analyzeWithAi`, the summary only) to replace the generated items
  * with what its summary request finds, and waits for that answer: the meeting's
  * `MeetingChanged` or a new item's `ActionChanged`. The contract swaps them when
  * the answer is saved, keeping any item changed meanwhile, so a failure or a late
@@ -161,7 +161,7 @@ export async function regenerateWithCloudAi({
   });
   try {
     try {
-      await act((c) => c.analyzeWithAi({ meetingId, model, replace: [...replaced] }));
+      await act((c) => c.analyzeWithAi({ meetingId, model, replace: [...replaced], only: "summary" }));
     } catch (e) {
       throw aiErrorOf(e);
     }
