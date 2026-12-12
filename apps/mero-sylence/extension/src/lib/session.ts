@@ -10,19 +10,28 @@ import { UNKNOWN_FAILURE, explainCode, failureOfError } from "./cloudAi";
 import type { AuthState } from "./messages";
 import { isTransient } from "./retry";
 import { MeroSylenceClient } from "../generated/client";
+import { STAGING } from "./cloud";
 
 /** The lowest mero-tee release a Cloud node may run (VITE_CALIMERO_MIN_RELEASE at build). */
 export const MIN_RELEASE: string = (import.meta.env.VITE_CALIMERO_MIN_RELEASE as string | undefined) || "0.0.0";
 
 /**
  * Where the session's nodes are: a development cluster (`merod local`, mock
- * TEEs) or Cloud nodes reached by URL (signed releases).
+ * TEEs) or Cloud nodes reached by URL (signed releases; on staging, whose
+ * clusters run debug images too, any of staging's image profiles).
  */
 export function targetFor(nodeUrl: string, nodes: string[] = []): Target {
   const host = new URL(nodeUrl).hostname;
   const all = [nodeUrl, ...nodes];
   if (host === "localhost" || host === "127.0.0.1" || host === "[::1]") return { kind: "local", nodes: all };
-  return { kind: "cloud", cluster: host, direct: true, nodes: all, minReleaseVersion: MIN_RELEASE };
+  return {
+    kind: "cloud",
+    cluster: host,
+    direct: true,
+    nodes: all,
+    minReleaseVersion: MIN_RELEASE,
+    ...(STAGING ? { environment: "staging" as const } : {}),
+  };
 }
 
 /** The trust policy for a node, decided by @calimero-apps/connect. */

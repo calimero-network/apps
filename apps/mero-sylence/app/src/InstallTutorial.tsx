@@ -9,6 +9,7 @@ import {
 } from "react";
 import { BraveMark, ChromeMark } from "./Landing";
 import { Icon } from "./ui";
+import { EXTENSION_ZIP_NAME } from "./extensionZip";
 import {
   SCENE_MS,
   SPOT,
@@ -205,7 +206,7 @@ function SceneDrawing({ scene, browser, p }: { scene: Scene; browser: TutorialBr
             <div className="itut-pop itut-dl" style={at(80, 34)}>
               <span className="itut-file">ZIP</span>
               <span>
-                <strong>sylence-extension.zip</strong>
+                <strong>{EXTENSION_ZIP_NAME}</strong>
                 <span className="itut-bar">
                   <i style={{ width: `${Math.min(100, ((p - 0.44) / 0.16) * 100)}%` }} />
                 </span>
@@ -232,7 +233,7 @@ function SceneDrawing({ scene, browser, p }: { scene: Scene; browser: TutorialBr
           </div>
           <span className={`itut-a itut-icon${p >= 0.3 && p < 0.5 ? " sel" : ""}`} style={at(SPOT.zip.x, SPOT.zip.y)}>
             <span className="itut-file big">ZIP</span>
-            sylence-extension.zip
+            {EXTENSION_ZIP_NAME}
           </span>
           {p >= 0.45 && (
             <span className="itut-a itut-icon itut-pop-in" style={at(64, SPOT.zip.y)}>
@@ -294,7 +295,7 @@ function SceneDrawing({ scene, browser, p }: { scene: Scene; browser: TutorialBr
                 <span className="itut-folder itut-sm" /> sylence
               </span>
               <span className="itut-row dim" style={{ top: "54%" }}>
-                <span className="itut-file">ZIP</span> sylence-extension.zip
+                <span className="itut-file">ZIP</span> {EXTENSION_ZIP_NAME}
               </span>
               <span className="itut-dialog-btns">
                 <span className="itut-chip-btn">Cancel</span>
@@ -588,7 +589,7 @@ function Steps({ browser }: { browser: TutorialBrowser }) {
       title: "Download the extension.",
       body: (
         <>
-          You get <code>sylence-extension.zip</code>, usually in your Downloads folder.
+          You get <code>{EXTENSION_ZIP_NAME}</code>, usually in your Downloads folder.
         </>
       ),
     },

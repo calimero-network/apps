@@ -20,16 +20,28 @@ function ortDir(): string {
   return dirname(fromTransformers.resolve("onnxruntime-web"));
 }
 
+/** The Calimero Cloud the build signs in to (`VITE_CALIMERO_ENV`, src/lib/cloud.ts): production unless it says staging. */
+function cloudEnv(): "production" | "staging" {
+  const asked = process.env.VITE_CALIMERO_ENV?.trim() || "production";
+  if (asked !== "production" && asked !== "staging") {
+    throw new Error(`VITE_CALIMERO_ENV is ${JSON.stringify(asked)}; use "production" or "staging"`);
+  }
+  return asked;
+}
+
 function extension(): Plugin {
   return {
     name: "sylence-extension",
     apply: "build",
+    buildStart() {
+      cloudEnv();
+    },
     generateBundle() {
       const key = readFileSync(join(root, "manifest-key.txt"), "utf8").trim();
       this.emitFile({
         type: "asset",
         fileName: "manifest.json",
-        source: `${JSON.stringify(buildManifest({ key, version: pkg.version, store: process.env.SYLENCE_STORE === "1", e2e: process.env.SYLENCE_E2E === "1" }), null, 2)}\n`,
+        source: `${JSON.stringify(buildManifest({ key, version: pkg.version, store: process.env.SYLENCE_STORE === "1", e2e: process.env.SYLENCE_E2E === "1", staging: cloudEnv() === "staging" }), null, 2)}\n`,
       });
     },
   };

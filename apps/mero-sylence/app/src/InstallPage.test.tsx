@@ -26,6 +26,7 @@ describe("install page", () => {
     const link = screen.getByTestId("download-extension") as HTMLAnchorElement;
     expect(link.getAttribute("href")).toBe("./sylence-extension.zip");
     expect(link.getAttribute("download")).toBe("sylence-extension.zip");
+    expect(screen.queryByText(/sylence-extension-staging/)).toBeNull();
     expect(screen.getByText(/Version \d+\.\d+\.\d+/)).toBeTruthy();
     expect(screen.getByText(/Load unpacked/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Copy/ }));
