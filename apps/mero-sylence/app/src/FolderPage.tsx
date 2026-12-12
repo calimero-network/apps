@@ -790,6 +790,7 @@ function ResultsTab({
         toRead={stale.size}
         report={report}
         onEditBrief={onEditBrief}
+        seed={folder.id}
       />
       <LensResults
         collection={folder.name}

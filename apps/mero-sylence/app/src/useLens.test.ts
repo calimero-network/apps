@@ -8,7 +8,6 @@ import { runLensWithCloudAi, type LensOutcome, type LensProgress } from "./lib/l
 import { fakeWorkspace, meeting } from "./test/workspace";
 import { classifierOn, readWholeTranscript, useLens } from "./useLens";
 import { LensRunPill, LensRunsProvider, lensEta, readPerCallMs, recordPerCallMs } from "./LensRuns";
-import { LENS_SHAPES, LensLoader } from "./LensLoader";
 import { LensRunner } from "./LensResults";
 
 const flags = vi.hoisted(() => ({ cloud: true }));
@@ -295,17 +294,6 @@ describe("how long a review takes", () => {
     expect(recordPerCallMs(20_000)).toBe(20_000);
     expect(recordPerCallMs(30_000)).toBe(23_000);
     expect(readPerCallMs()).toBe(23_000);
-  });
-
-  it("morphs between shapes with the same points, and holds still under reduced motion", () => {
-    const counts = LENS_SHAPES.map((d) => d.split("L").length);
-    expect(new Set(counts)).toEqual(new Set([10]));
-    const { container, unmount } = render(createElement(LensLoader));
-    expect(container.querySelector("animate")).toBeTruthy();
-    unmount();
-    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("reduce"), addEventListener() {}, removeEventListener() {} }));
-    const still = render(createElement(LensLoader));
-    expect(still.container.querySelector("animate")).toBeNull();
   });
 });
 

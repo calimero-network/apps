@@ -27,6 +27,7 @@ export function LensRunner({
   toRead,
   report,
   onEditBrief,
+  seed,
 }: {
   lens: Pick<Lens, "state" | "run" | "cancel">;
   /** The brief says enough to judge against. */
@@ -36,6 +37,8 @@ export function LensRunner({
   toRead: number;
   report: Report | null;
   onEditBrief: () => void;
+  /** Picks the loader's details (the collection's id). */
+  seed?: string;
 }) {
   const { state } = lens;
   if (!ready) {
@@ -77,7 +80,7 @@ export function LensRunner({
       </section>
     );
   }
-  if (state.phase === "running") return <LensProgressView state={state} onCancel={lens.cancel} />;
+  if (state.phase === "running") return <LensProgressView state={state} onCancel={lens.cancel} seed={seed} />;
   const upToDate = toRead === 0 && report !== null;
   return (
     <section className="card lens-runner" data-testid="lens-runner">
@@ -123,7 +126,7 @@ export function LensRunner({
 }
 
 /** A review under way: the loader, the step, the bar and how long is left. */
-function LensProgressView({ state, onCancel }: { state: Extract<LensState, { phase: "running" }>; onCancel: () => void }) {
+function LensProgressView({ state, onCancel, seed }: { state: Extract<LensState, { phase: "running" }>; onCancel: () => void; seed?: string }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 5_000);
@@ -136,7 +139,7 @@ function LensProgressView({ state, onCancel }: { state: Extract<LensState, { pha
     <section className="card lens-runner" data-testid="lens-runner">
       <div className="lens-progress" role="status" aria-live="polite">
         <div className="lens-progress-main">
-          <LensLoader />
+          <LensLoader seed={seed} />
           <div className="lens-progress-text">
             <span>{state.step}</span>
             <span className="dim small" data-testid="lens-eta">

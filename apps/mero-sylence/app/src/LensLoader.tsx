@@ -1,74 +1,97 @@
+import { useEffect, useMemo, useRef } from "react";
 import { prefersReducedMotion } from "./usePresence";
+import { drawLens, drawLensStill, lensParams, type LensColors } from "./lib/lensLoaderDraw";
 
-/** Ten points on a circle of radius `r`, from the top, clockwise. */
-function ring(r: (i: number) => number): string {
-  const pts = Array.from({ length: 10 }, (_, i) => {
-    const a = -Math.PI / 2 + (i * Math.PI) / 5;
-    return `${(24 + r(i) * Math.cos(a)).toFixed(2)},${(24 + r(i) * Math.sin(a)).toFixed(2)}`;
-  });
-  return `M${pts.join("L")}Z`;
+const FALLBACK: LensColors = { ink: "#111113", accent: "#ff5b35", line: "#e6e3dc" };
+
+/**
+ * The app's colours as the canvas can use them: a hidden probe takes each
+ * variable as its `color`, so `var()` and `light-dark()` come back resolved.
+ */
+function readColors(host: Element): LensColors {
+  if (typeof getComputedStyle !== "function") return FALLBACK;
+  const probe = document.createElement("span");
+  probe.style.cssText = "position:absolute;visibility:hidden;pointer-events:none";
+  host.appendChild(probe);
+  const read = (v: string, fallback: string) => {
+    probe.style.color = "";
+    probe.style.color = `var(${v})`;
+    return getComputedStyle(probe).color || fallback;
+  };
+  const colors = { ink: read("--ink", FALLBACK.ink), accent: read("--coral", FALLBACK.accent), line: read("--border", FALLBACK.line) };
+  probe.remove();
+  return colors;
 }
 
-/** A point on segment a→b, `t` of the way. */
-const lerp = (a: [number, number], b: [number, number], t: number) => `${(a[0] + (b[0] - a[0]) * t).toFixed(2)},${(a[1] + (b[1] - a[1]) * t).toFixed(2)}`;
+/**
+ * A review under way: a voice ring, a waveform, tokens and a scan, played one
+ * after another on a canvas. `seed` (the collection) picks the details; under
+ * reduced motion it holds one still voice ring.
+ */
+export function LensLoader({ size = 40, seed = "sylence" }: { size?: number; seed?: string }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const params = useMemo(() => lensParams(seed), [seed]);
 
-/** Ten points along a polygon's edges, spread evenly per edge, so every shape morphs into the next. */
-function polygon(corners: [number, number][]): string {
-  const per = 10 / corners.length;
-  const pts: string[] = [];
-  for (let i = 0; i < 10; i++) {
-    const edge = Math.floor(i / per);
-    const t = (i - edge * per) / per;
-    pts.push(lerp(corners[edge]!, corners[(edge + 1) % corners.length]!, t));
-  }
-  return `M${pts.join("L")}Z`;
-}
+  useEffect(() => {
+    const canvas = ref.current;
+    const ctx = canvas?.getContext("2d");
+    if (!canvas || !ctx) return;
+    const still = prefersReducedMotion();
+    let colors = readColors(canvas.parentElement ?? document.body);
+    let w = size;
+    let h = size;
+    let frame = 0;
+    const start = performance.now();
 
-const CIRCLE = ring(() => 16);
-const STAR = ring((i) => (i % 2 ? 8 : 18));
-const TRIANGLE = polygon([
-  [24, 6],
-  [41, 37],
-  [7, 37],
-]);
-const SQUARE = polygon([
-  [10, 10],
-  [38, 10],
-  [38, 38],
-  [10, 38],
-]);
+    const draw = (now: number) => {
+      if (still) drawLensStill(ctx, w, h, params, colors);
+      else drawLens(ctx, w, h, (now - start) / 1000, params, colors);
+    };
+    const tick = (now: number) => {
+      draw(now);
+      frame = requestAnimationFrame(tick);
+    };
+    const play = () => {
+      if (still || frame || document.hidden) return;
+      frame = requestAnimationFrame(tick);
+    };
+    const stop = () => {
+      if (frame) cancelAnimationFrame(frame);
+      frame = 0;
+    };
+    const resize = () => {
+      const box = canvas.getBoundingClientRect();
+      w = box.width || size;
+      h = box.height || size;
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      draw(performance.now());
+    };
+    const retheme = () => {
+      colors = readColors(canvas.parentElement ?? document.body);
+      draw(performance.now());
+    };
+    const onVisibility = () => (document.hidden ? stop() : play());
 
-/** The shapes in order, back to the first: circle, star, triangle, square. */
-export const LENS_SHAPES = [CIRCLE, STAR, TRIANGLE, SQUARE] as const;
+    resize();
+    play();
+    const observer = typeof ResizeObserver === "function" ? new ResizeObserver(resize) : null;
+    observer?.observe(canvas);
+    const themes = typeof MutationObserver === "function" ? new MutationObserver(retheme) : null;
+    themes?.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "class", "style"] });
+    const scheme = typeof window.matchMedia === "function" ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+    scheme?.addEventListener?.("change", retheme);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      stop();
+      observer?.disconnect();
+      themes?.disconnect();
+      scheme?.removeEventListener?.("change", retheme);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [params, size]);
 
-/** A shape morphing circle → star → triangle → square while a review runs; still under reduced motion. */
-export function LensLoader({ size = 40 }: { size?: number }) {
-  const still = prefersReducedMotion();
-  const values = [...LENS_SHAPES, CIRCLE].join(";");
-  return (
-    <svg className="lens-loader" width={size} height={size} viewBox="0 0 48 48" aria-hidden="true" data-testid="lens-loader" data-still={still || undefined}>
-      <path d={CIRCLE} className="lens-loader-shape">
-        {!still && (
-          <>
-            <animate
-              attributeName="d"
-              dur="6s"
-              repeatCount="indefinite"
-              values={values}
-              calcMode="spline"
-              keyTimes="0;0.25;0.5;0.75;1"
-              keySplines="0.65 0 0.35 1;0.65 0 0.35 1;0.65 0 0.35 1;0.65 0 0.35 1"
-            />
-            <animateTransform
-              attributeName="transform"
-              type="rotate"
-              dur="6s"
-              repeatCount="indefinite"
-              values="0 24 24;90 24 24;180 24 24;270 24 24;360 24 24"
-            />
-          </>
-        )}
-      </path>
-    </svg>
-  );
+  return <canvas ref={ref} className="lens-loader" style={{ width: size, height: size }} role="img" aria-label="Reviewing calls" data-testid="lens-loader" />;
 }
