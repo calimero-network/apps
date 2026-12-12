@@ -5,7 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { explainCode } from "../lib/cloudAi";
-import { CLOUD_AI_READY, DEFAULT_SETTINGS, type AuthState, type OffscreenCommand, type OffscreenEvent, type RecorderStatus, type Reply, type Unsaved } from "../lib/messages";
+import { CLOUD_AI_READY, DEFAULT_SETTINGS, SETTINGS_VERSION, type AuthState, type OffscreenCommand, type OffscreenEvent, type RecorderStatus, type Reply, type Unsaved } from "../lib/messages";
 import type { QueuedSegment, QueueState } from "../lib/queue";
 import { AppError, NotFound, UnavailableError } from "@calimero-network/mero-js";
 
@@ -554,7 +554,7 @@ async function boot(): Promise<void> {
   h = installChrome();
   h.local.set("sylence:auth", AUTH);
   // An install that has had this version's settings migrations.
-  h.local.set("sylence:settings-version", 1);
+  h.local.set("sylence:settings-version", SETTINGS_VERSION);
   await import("./index");
 }
 
@@ -1287,7 +1287,7 @@ describe("service worker: when recording goes wrong", () => {
 
   describe.skipIf(!CLOUD_AI_READY)("notes written by Cloud AI", () => {
     beforeEach(() => {
-      h.local.set("sylence:settings", { tier: "auto", language: "en", mic: true, pageOverride: "", autoActions: true, smartNotes: true, notesModel: "auto", notesEngine: "cloud", improveAfterCall: false });
+      h.local.set("sylence:settings", { tier: "auto", language: "en", mic: true, pageOverride: "", autoActions: true, smartNotes: true, notesModel: "auto", engine: "cloud", improveAfterCall: false });
     });
     const recordAndStop = async () => {
       await request({ type: "start", tabId: 7 });
@@ -1343,7 +1343,7 @@ describe("service worker: when recording goes wrong", () => {
 
   describe.skipIf(CLOUD_AI_READY)("while Cloud AI is coming soon", () => {
     it("a kept Cloud AI choice records, transcribes and writes notes on this laptop, and never asks Cloud AI", async () => {
-      h.local.set("sylence:settings", { tier: "auto", language: "en", mic: true, pageOverride: "", autoActions: true, smartNotes: true, notesModel: "auto", notesEngine: "cloud", transcription: "cloud", improveAfterCall: false });
+      h.local.set("sylence:settings", { tier: "auto", language: "en", mic: true, pageOverride: "", autoActions: true, smartNotes: true, notesModel: "auto", engine: "cloud", improveAfterCall: false });
       await request({ type: "start", tabId: 7 });
       expect(status().engine).toBe("local");
       expect(h.toOffscreen.find((c) => c.type === "capture")).toMatchObject({ engine: "local" });
@@ -1883,7 +1883,7 @@ describe("service worker: speaker names", () => {
     // Left by an earlier version: the notice on, no migration yet.
     await workerOver(new Map<string, unknown>([["sylence:auth", AUTH], ["sylence:settings", { ...DEFAULT_SETTINGS, developer: true, announceRecording: true }]]));
     expect(h.local.get("sylence:settings")).toMatchObject({ developer: true, announceRecording: false });
-    expect(h.local.get("sylence:settings-version")).toBe(1);
+    expect(h.local.get("sylence:settings-version")).toBe(SETTINGS_VERSION);
     await request({ type: "start", tabId: 7 });
     await settle();
     expect(h.notices).toHaveLength(0);
@@ -1906,7 +1906,7 @@ describe("service worker: speaker names", () => {
 
   it("a new install starts with the note off and is marked migrated", async () => {
     await workerOver(new Map<string, unknown>([["sylence:auth", AUTH]]));
-    expect(h.local.get("sylence:settings-version")).toBe(1);
+    expect(h.local.get("sylence:settings-version")).toBe(SETTINGS_VERSION);
     expect(h.local.get("sylence:settings")).toBeUndefined();
     await request({ type: "start", tabId: 7 });
     await settle();
@@ -1996,7 +1996,7 @@ describe.skipIf(!CLOUD_AI_READY)("service worker: live Cloud AI transcription", 
 
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["Date"] });
-    h.local.set("sylence:settings", { ...DEFAULT_SETTINGS, transcription: "cloud" });
+    h.local.set("sylence:settings", { ...DEFAULT_SETTINGS, engine: "cloud" });
   });
 
   it("records with no speech model at all: nothing is checked, loaded or downloaded", async () => {
@@ -2151,7 +2151,7 @@ describe.skipIf(!CLOUD_AI_READY)("service worker: live Cloud AI transcription", 
 
   it("at the end waits for the pieces out, and runs no second pass", async () => {
     h.offscreen = async (c) => (c.type === "caps" ? { webgpu: true, deviceMemoryGb: 8, cores: 8, cached: ["best"] } : true);
-    h.local.set("sylence:settings", { ...DEFAULT_SETTINGS, transcription: "cloud", improveAfterCall: true });
+    h.local.set("sylence:settings", { ...DEFAULT_SETTINGS, engine: "cloud", improveAfterCall: true });
     await request({ type: "start", tabId: 7 });
     await event(piece("others", 0));
     await request({ type: "stop" });
@@ -2165,5 +2165,114 @@ describe.skipIf(!CLOUD_AI_READY)("service worker: live Cloud AI transcription", 
     expect(node.meetings.get("m1")!.ended).toBe(true);
     expect(node.texts("m1")).toEqual(["Last words"]);
     expect(h.local.get("sylence:cloud")).toBeUndefined();
+  });
+});
+
+describe("service worker: one engine for the whole call", () => {
+  /** A laptop with every model downloaded: whatever runs here could run. */
+  const laptop = () => {
+    h.offscreen = async (c) => {
+      if (c.type === "caps") return { webgpu: true, deviceMemoryGb: 8, cores: 8, cached: ["best", "light"], cachedNotes: ["small", "better"] };
+      if (c.type === "improve") {
+        setTimeout(() => void event({ type: "improved", startedAt: 0, lines: [{ speaker: "others", startMs: 0, endMs: 2_000, text: "Eve, can you send the deck by Friday?" }] }), 0);
+      }
+      if (c.type === "notes") {
+        setTimeout(() => void event({ type: "notes", notes: { summary: "Eve sends the deck to the design team by Friday after the review.", actions: [] } }), 0);
+      }
+      return true;
+    };
+  };
+  const recordAndStop = async (midCall?: () => void) => {
+    await request({ type: "start", tabId: 7 });
+    await event({ type: "model", tier: "best", state: "ready" });
+    await event(segment("others", 0, "Eve, can you send the deck by Friday?"));
+    midCall?.();
+    await request({ type: "stop" });
+    await event({ type: "drained", durationMs: 9_000 });
+    await settle(80);
+  };
+  const sent = () => h.toOffscreen.map((c) => c.type);
+
+  it("this laptop: the cleanup pass and the notes run here, and Cloud AI is never asked, even where notes were kept on Cloud AI", async () => {
+    laptop();
+    // What an earlier version kept: transcription here, Smart notes by Cloud AI (a mixed setup).
+    h.local.set("sylence:settings", { ...DEFAULT_SETTINGS, transcription: "local", notesEngine: "cloud", smartNotes: true, improveAfterCall: true });
+    await recordAndStop();
+    expect(status().engine).toBe("local");
+    expect(sent()).toContain("improve");
+    expect(h.toOffscreen.find((c) => c.type === "notes")).toMatchObject({ model: "better" });
+    expect(node.keys.get("analyzeWithAi")).toBeUndefined();
+    expect(node.aiAsked).toEqual([]);
+    expect(status()).toMatchObject({ phase: "saved", improved: { done: true }, notesBy: { kind: "model", model: "better" } });
+  });
+
+  it.skipIf(!CLOUD_AI_READY)("Cloud AI: the notes are asked of Cloud AI; no notes model or second pass runs here, though both are downloaded", async () => {
+    laptop();
+    h.local.set("sylence:settings", { ...DEFAULT_SETTINGS, engine: "cloud", smartNotes: true, improveAfterCall: true, notesModel: "better" });
+    await recordAndStop();
+    expect(h.toOffscreen.find((c) => c.type === "capture")).toMatchObject({ engine: "cloud", tier: null });
+    expect(sent()).not.toContain("improve");
+    expect(sent()).not.toContain("notes");
+    expect(sent()).not.toContain("preloadNotes");
+    expect(sent()).not.toContain("preload");
+    expect(node.aiAsked).toEqual([{ meetingId: "m1", model: "z-ai/glm-5.3-flash" }]);
+    expect(status()).toMatchObject({ phase: "saved", notesBy: { kind: "cloud", queued: 3 } });
+    expect(status().improved ?? null).toBeNull();
+  });
+
+  it.skipIf(!CLOUD_AI_READY)("the engine the call started with decides: choosing this laptop mid-call leaves that call's notes with Cloud AI", async () => {
+    laptop();
+    h.local.set("sylence:settings", { ...DEFAULT_SETTINGS, engine: "cloud", smartNotes: true, improveAfterCall: true });
+    await recordAndStop(() => h.local.set("sylence:settings", { ...DEFAULT_SETTINGS, engine: "local", smartNotes: true, improveAfterCall: true }));
+    expect(node.aiAsked).toHaveLength(1);
+    expect(sent()).not.toContain("notes");
+    expect(sent()).not.toContain("improve");
+  });
+
+  it.skipIf(!CLOUD_AI_READY)("…and choosing Cloud AI mid-call leaves a laptop call's notes and cleanup pass on the laptop", async () => {
+    laptop();
+    h.local.set("sylence:settings", { ...DEFAULT_SETTINGS, engine: "local", smartNotes: true, improveAfterCall: true });
+    await recordAndStop(() => h.local.set("sylence:settings", { ...DEFAULT_SETTINGS, engine: "cloud", smartNotes: true, improveAfterCall: true }));
+    expect(node.aiAsked).toEqual([]);
+    expect(sent()).toContain("notes");
+    expect(sent()).toContain("improve");
+  });
+
+  describe("settings migration", () => {
+    async function workerOver(local: Map<string, unknown>): Promise<void> {
+      vi.resetModules();
+      h = installChrome();
+      for (const [k, v] of local) h.local.set(k, v);
+      await import("./index");
+      await settle();
+    }
+    const kept = (settings: object, version = 1) =>
+      workerOver(new Map<string, unknown>([["sylence:auth", AUTH], ["sylence:settings-version", version], ["sylence:settings", { ...DEFAULT_SETTINGS, ...settings }]]));
+
+    it.each([
+      ["Cloud AI transcribed", { transcription: "cloud", notesEngine: "local" }, "cloud"],
+      ["Cloud AI wrote the notes and transcription followed it", { notesEngine: "cloud" }, "cloud"],
+      ["an older version's Cloud AI notes", { notesEngine: "nearai" }, "cloud"],
+      ["transcribed here, notes by Cloud AI", { transcription: "local", notesEngine: "cloud" }, "local"],
+      ["everything here", { notesEngine: "local" }, "local"],
+      ["nothing chosen", {}, "local"],
+    ])("%s → %s, keeping the local model sizes", async (_what, before, engine) => {
+      await kept({ ...before, tier: "light", notesModel: "small" });
+      const after = h.local.get("sylence:settings") as Record<string, unknown>;
+      expect(after).toMatchObject({ engine, tier: "light", notesModel: "small" });
+      expect(after).not.toHaveProperty("transcription");
+      expect(after).not.toHaveProperty("notesEngine");
+      expect(h.local.get("sylence:settings-version")).toBe(SETTINGS_VERSION);
+    });
+
+    it("runs every step an install hasn't had: the recording notice off, and one engine", async () => {
+      await kept({ announceRecording: true, transcription: "cloud" }, 0);
+      expect(h.local.get("sylence:settings")).toMatchObject({ announceRecording: false, engine: "cloud" });
+    });
+
+    it("leaves a migrated install's choices alone", async () => {
+      await kept({ engine: "local", announceRecording: true }, SETTINGS_VERSION);
+      expect(h.local.get("sylence:settings")).toMatchObject({ engine: "local", announceRecording: true });
+    });
   });
 });

@@ -5,6 +5,9 @@ import type { Speaker } from "./queue";
 import type { Capabilities, TierId } from "./tiers";
 import type { Notes, NotesModelId, NotesSetting } from "./notes";
 
+/** Where AI runs for a call: this laptop, or Cloud AI. */
+export type AiEngine = "local" | "cloud";
+
 export interface Settings {
   tier: TierId | "auto";
   /** BCP 47 code, or "" to detect. */
@@ -15,26 +18,25 @@ export interface Settings {
   /** Add the action items found in the transcript when a meeting ends. */
   autoActions: boolean;
   /**
-   * Experimental: a small model on this laptop (WebGPU) writes a summary and the
-   * action items. Off by default; off, or with no GPU, action items come from
-   * phrase matching and there is no summary.
+   * Experimental: after the call a model writes a summary and the action items,
+   * where `engine` says (this laptop's notes model, or Cloud AI). Off, or
+   * with no way to run, action items come from phrase matching and there is no summary.
    */
   smartNotes: boolean;
-  /** Which model Smart notes use (when on). */
+  /** Which notes model Smart notes use on this laptop (when on and `engine` is this laptop). */
   notesModel: NotesSetting;
   /**
-   * Who writes Smart notes: `local`, a model on this laptop (`notesModel`), or
-   * `cloud`, Cloud AI through the workspace's contract (`analyzeWithAi`):
-   * nothing to download, the transcript is sent to Cloud AI. Needs the
-   * organization to have approved Cloud AI for Sylence.
+   * Where AI runs, for every step of a call: `local`, this laptop (the speech
+   * model `tier` transcribes, the second pass redoes the transcript, the notes
+   * model `notesModel` writes Smart notes), or `cloud`, Cloud AI through the
+   * workspace's contract (`transcribePiece` live, `analyzeWithAi` for the
+   * notes): nothing downloads and no second pass runs. Unset, it is read from
+   * what earlier versions kept ({@link keptEngine}).
    */
+  engine?: AiEngine;
+  /** Earlier versions' choice of who writes Smart notes ("nearai" is Cloud AI): read only to migrate to `engine`. */
   notesEngine?: "local" | "cloud" | "nearai";
-  /**
-   * Who transcribes the call: `local`, the speech model on this laptop (`tier`),
-   * or `cloud`, Cloud AI live through the workspace's contract
-   * (`transcribePiece`), with nothing to download. Unset, it follows
-   * `notesEngine` (Cloud AI when the notes are written by Cloud AI).
-   */
+  /** Earlier versions' choice of who transcribes (unset, it followed `notesEngine`): read only to migrate to `engine`. */
   transcription?: "local" | "cloud";
   /** Name each line after who was talking, read from the call page. */
   speakerNames: boolean;
@@ -61,7 +63,6 @@ export const DEFAULT_SETTINGS: Settings = {
   autoActions: true,
   smartNotes: true,
   notesModel: "auto",
-  notesEngine: "local",
   speakerNames: true,
   improveAfterCall: true,
   announceRecording: false,
@@ -214,8 +215,11 @@ export const KEYS = {
  * Settings migrations, run once per install by the service worker.
  * 1: the recording notice is turned off once for every install; after that
  * the person's choice stands.
+ * 2: the separate engines for transcription and Smart notes become one
+ * `engine`: Cloud AI where calls were transcribed by Cloud AI, else this
+ * laptop. The local model sizes (`tier`, `notesModel`) are kept.
  */
-export const SETTINGS_VERSION = 1;
+export const SETTINGS_VERSION = 2;
 
 /** Popup / side panel → service worker. */
 export type Request =
@@ -308,16 +312,27 @@ export interface SpeakersEvent {
 }
 
 /**
- * Whether Cloud AI can be chosen for Smart notes and transcription: the build's
- * `VITE_SYLENCE_CLOUD_AI`. Off by default: both run on this laptop (also where `cloud`
- * was kept), and Settings shows Cloud AI as coming soon.
+ * Whether Cloud AI can be chosen: the build's `VITE_SYLENCE_CLOUD_AI`. Off,
+ * every call runs on this laptop (also where `cloud` was kept), and Settings
+ * shows Cloud AI as coming soon.
  */
 export const CLOUD_AI_READY = buildFlag("VITE_SYLENCE_CLOUD_AI");
 
-/** Whether Smart notes go to Cloud AI ("nearai" is what earlier versions kept for it). */
-export const usesCloudAi = (s: Pick<Settings, "notesEngine">): boolean =>
-  CLOUD_AI_READY && (s.notesEngine === "cloud" || s.notesEngine === "nearai");
+type EngineSettings = Pick<Settings, "engine" | "notesEngine" | "transcription">;
 
-/** Whether calls are transcribed live by Cloud AI: the setting, else Cloud AI when it writes the notes. */
-export const transcribesWithCloud = (s: Pick<Settings, "notesEngine" | "transcription">): boolean =>
-  CLOUD_AI_READY && (s.transcription ?? (usesCloudAi(s) ? "cloud" : "local")) === "cloud";
+/**
+ * The engine kept in settings, whatever the build offers: `engine`, else what
+ * earlier versions kept: Cloud AI where calls were transcribed by Cloud AI
+ * (`transcription`, which followed `notesEngine` when unset), else this laptop.
+ */
+export function keptEngine(s: EngineSettings): AiEngine {
+  if (s.engine) return s.engine;
+  if (s.transcription) return s.transcription;
+  return s.notesEngine === "cloud" || s.notesEngine === "nearai" ? "cloud" : "local";
+}
+
+/** Where AI runs for the next call: Cloud AI only when chosen and the build offers it. */
+export const aiEngine = (s: EngineSettings): AiEngine => (CLOUD_AI_READY && keptEngine(s) === "cloud" ? "cloud" : "local");
+
+/** Whether Cloud AI runs the next call: transcription, then the notes; no second pass, nothing downloads. */
+export const usesCloudAi = (s: EngineSettings): boolean => aiEngine(s) === "cloud";

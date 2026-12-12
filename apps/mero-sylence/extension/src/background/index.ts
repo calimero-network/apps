@@ -23,7 +23,7 @@ import {
   KEYS,
   SETTINGS_VERSION,
   CLOUD_AI_READY,
-  transcribesWithCloud,
+  keptEngine,
   usesCloudAi,
   type AuthState,
   type Line,
@@ -63,10 +63,21 @@ let migrated: Promise<void> | null = null;
 /** Runs the settings migrations this install hasn't had yet, once (see SETTINGS_VERSION). */
 function migrateSettings(): Promise<void> {
   migrated ??= (async () => {
-    if (((await read<number>("local", KEYS.settingsVersion)) ?? 0) >= SETTINGS_VERSION) return;
-    // 1: the recording notice starts off for everyone, whatever was kept before.
+    const version = (await read<number>("local", KEYS.settingsVersion)) ?? 0;
+    if (version >= SETTINGS_VERSION) return;
     const stored = await read<Settings>("local", KEYS.settings);
-    if (stored?.announceRecording) await write("local", KEYS.settings, { ...stored, announceRecording: false });
+    if (stored) {
+      const next: Settings = { ...stored };
+      // 1: the recording notice starts off for everyone, whatever was kept before.
+      if (version < 1) next.announceRecording = false;
+      // 2: one engine for the whole call, from the one that transcribed; the local model sizes stay.
+      if (version < 2) {
+        next.engine = keptEngine(stored);
+        delete next.notesEngine;
+        delete next.transcription;
+      }
+      await write("local", KEYS.settings, next);
+    }
     await write("local", KEYS.settingsVersion, SETTINGS_VERSION);
     await log(`settings: migrated to version ${SETTINGS_VERSION}`);
   })().catch((e: unknown) => {
@@ -661,7 +672,8 @@ async function start(tabId: number): Promise<void> {
     const caps = await toOffscreen<Capabilities>({ target: "offscreen", type: "caps" });
     await rememberCaps(caps);
     // Cloud AI transcribes live: no speech model is needed, loaded or downloaded.
-    const withCloud = transcribesWithCloud(s);
+    // The engine chosen here runs the whole call: its notes too, and no second pass with Cloud AI.
+    const withCloud = usesCloudAi(s);
     const tier = withCloud ? null : resolveTier(s.tier, caps, s.language);
     // Never record into a model that is not on the laptop: downloading it mid-call
     // is what overwhelms a small machine, and the call would go untranscribed.
@@ -1278,7 +1290,11 @@ function finish(durationMs: number): Promise<void> {
       await c.clear();
       cloud = null;
     }
-    /** Cloud AI transcribed this call (or part of it): no second pass, it already used its best speech model. */
+    /**
+     * The call was started with Cloud AI (even if this laptop took over part of
+     * it): Cloud AI writes its notes, and no second pass runs (Cloud AI already
+     * used its best speech model). Otherwise every step runs on this laptop.
+     */
     const usedCloud = !!c || s.engine === "cloud";
     const a = await auth();
     const meeting = s.meeting;
@@ -1319,7 +1335,8 @@ function finish(durationMs: number): Promise<void> {
       }
       // Two switches, each on its own: Find action items (phrase matching) and
       // the experimental Smart notes (a model writes the summary and action items).
-      if (all && s.smartNotes && usesCloudAi(s)) {
+      // The engine the call ran on writes its notes, whatever Settings says now.
+      if (all && s.smartNotes && usedCloud) {
         // Cloud AI writes the summary and action items on the node; each answer is saved as it arrives.
         try {
           // It charges the Cloud AI allowance: tried again only when the way to the node failed, with one key, so it runs once.
@@ -1342,7 +1359,8 @@ function finish(durationMs: number): Promise<void> {
           }
         }
       } else if (all && (s.autoActions || s.smartNotes)) {
-        const wanted = s.smartNotes && lastCaps ? notesModelFor(s.notesModel, lastCaps) : null;
+        // A Cloud AI call never runs a model on this laptop: phrase matching only.
+        const wanted = s.smartNotes && !usedCloud && lastCaps ? notesModelFor(s.notesModel, lastCaps) : null;
         // Smart notes run by themselves after every call, so they never start a
         // download nobody asked for: only a model already on the laptop runs here
         // (Settings downloads it, or Cloud AI needs none).

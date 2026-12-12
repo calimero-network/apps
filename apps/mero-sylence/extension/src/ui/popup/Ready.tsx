@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { KEYS, transcribesWithCloud, type AuthState, type RecorderStatus, type Settings } from "../../lib/messages";
+import { KEYS, usesCloudAi, type AuthState, type RecorderStatus, type Settings } from "../../lib/messages";
 import { PLATFORM_NAMES, detectPlatform, isInCall, meetingTitle } from "../../lib/platform";
 import { write } from "../../lib/storage";
 import { TIERS, resolveTier } from "../../lib/tiers";
@@ -37,7 +37,7 @@ export function Ready({
   const inCall = isInCall(tab?.url);
   const recordable = !!tab && /^https?:/.test(tab.url);
   /** Cloud AI transcribes the call live: no speech model, nothing to download. */
-  const cloudSpeech = transcribesWithCloud(settings);
+  const cloudSpeech = usesCloudAi(settings);
   const tier = caps && !cloudSpeech ? resolveTier(settings.tier, caps, settings.language) : null;
   /** The model this recording would use is on the laptop: nothing is downloaded mid-call. */
   const modelReady = cloudSpeech || (!!tier && !!caps?.cached?.includes(tier));
