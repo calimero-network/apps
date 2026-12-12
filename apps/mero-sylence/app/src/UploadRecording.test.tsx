@@ -193,15 +193,17 @@ function choose(size = 3, name = "standup.mp3", type = "audio/mpeg") {
 }
 
 describe("UploadRecording", () => {
-  it("saves the transcript, then the audio, ends the meeting and adds the action items", async () => {
+  it("saves the transcript, then the audio, ends the meeting, and runs nothing else by itself", async () => {
+    setAnalyzeWith("cloud", "summary");
+    setAnalyzeWith("cloud", "analyze");
+    setAnalyzeWith("cloud", "actions");
     const { order, sent, onDone, upload } = setup();
     choose();
     fireEvent.click(screen.getByTestId("upload-start"));
     await waitFor(() => expect(onDone).toHaveBeenCalledWith("m1"));
-    const firstAction = order.indexOf("addAction");
-    // The parts go up inside `upload`, which then attaches them.
-    expect(order.slice(0, firstAction)).toEqual(["startMeeting", "appendSegments", "appendSegments", "upload", "attachAudio", "endMeeting"]);
-    expect(firstAction).toBeGreaterThan(0);
+    // The parts go up inside `upload`, which then attaches them. No action items, summary or people: those are buttons.
+    expect(order).toEqual(["startMeeting", "appendSegments", "appendSegments", "upload", "attachAudio", "endMeeting"]);
+    expect(screen.queryByText(/Finding action items/)).toBeNull();
     const start = sent.find((s) => s.method === "startMeeting")!.args;
     expect(start).toMatchObject({ title: "standup", platform: "upload", url: "", model: "whisper-base", language: "en" });
     const batches = sent.filter((s) => s.method === "appendSegments").map((s) => (s.args.segments as unknown[]).length);
@@ -391,7 +393,7 @@ describe("UploadRecording", () => {
     expect(order.filter((m) => m === "startMeeting")).toHaveLength(1);
   });
 
-  it("goes on without the audio when attaching it fails: ends the meeting, adds the action items, says why", async () => {
+  it("goes on without the audio when attaching it fails: ends the meeting, says why", async () => {
     const { order, onDone } = setup({
       attachAudio: () => {
         order.push("attachAudio");
@@ -403,7 +405,7 @@ describe("UploadRecording", () => {
     await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
     expect(onDone.mock.calls[0]).toEqual(["m1", "The audio could not be kept: the node refused the recording"]);
     expect(order).toContain("endMeeting");
-    expect(order).toContain("addAction");
+    expect(order).not.toContain("addAction");
     expect(order.filter((m) => m === "startMeeting")).toHaveLength(1);
   });
 
@@ -432,9 +434,9 @@ describe("UploadRecording", () => {
       const choice = await screen.findByTestId("upload-elsewhere");
       expect(choice.textContent).toMatch(/^This recording is already attached to "Board review" \(.*2026.*\)\./);
       expect(screen.queryByText(/Transcribed on this laptop/)).toBeNull();
-      // The transcript is done before the question: the meeting ended, its action items added.
+      // The transcript is done before the question: the meeting ended, nothing else run.
       expect(order).toContain("endMeeting");
-      expect(order).toContain("addAction");
+      expect(order).not.toContain("addAction");
       expect(onDone).not.toHaveBeenCalled();
       expect(screen.queryByRole("alert")).toBeNull();
       fireEvent.click(within(choice).getByRole("button", { name: "Move it to this meeting" }));
@@ -685,7 +687,8 @@ describe("UploadRecording with Cloud AI", () => {
     expect(names[0]).toEqual({ seq: 0, name: "Speaker 1" });
     expect(names.at(-1)!.name).toBe("Speaker 2");
     expect(order.indexOf("endMeeting")).toBeGreaterThan(order.indexOf("attachAudio"));
-    expect(sent.find((x) => x.method === "addAction")!.args).toMatchObject({ meetingId: "m1", sourceSeq: 0 });
+    // Cloud AI transcribed it, and that is all it did: no action items, summary or people by themselves.
+    expect(sent.filter((x) => /^(addAction|analyzeWithAi|setSummary|setInsights)$/.test(x.method))).toEqual([]);
   });
 
   it.skipIf(!CLOUD_AI_READY)("remembers Cloud AI once picked; the voices' progress and failure stay for the meeting's page, naming nothing", async () => {

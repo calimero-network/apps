@@ -11,7 +11,6 @@ import { MeetingPage } from "./MeetingPage";
 import { RegenerateActions } from "./RegenerateActions";
 import { fakeWorkspace, meeting } from "./test/workspace";
 import { AI_MODEL, setAnalyzeWith } from "./lib/analyzeWith";
-import { markTried } from "./lib/autoSummary";
 import { analyzeSection, refusesOnly } from "./lib/scopedAnalyze";
 import { regenerateWithCloudAi } from "./lib/regenerateActions";
 import { summarizeWithCloudAi } from "./lib/regenerateSummary";
@@ -202,7 +201,6 @@ describe("on a workspace whose contract predates `only`", () => {
 
   it("Analyze (people) runs every section and shows no error", async () => {
     setAnalyzeWith("cloud", "analyze");
-    markTried("aa11");
     const p = page();
     await screen.findByText("Then demos");
     fireEvent.click(within(p.card("People")).getByRole("button", { name: /^Analyze$/ }));
@@ -223,7 +221,6 @@ describe("on a workspace whose contract predates `only`", () => {
 
   it("Write summary asks again without `only` and shows no error", async () => {
     setAnalyzeWith("cloud", "summary");
-    markTried("aa11");
     const p = page();
     await screen.findByText("Then demos");
     fireEvent.click(within(p.card("Summary")).getByTestId("regenerate-summary"));

@@ -19,7 +19,7 @@ export type AnalyzePhase = "idle" | "model" | "classifying" | "writing" | "savin
 
 /**
  * What a run writes: `people`, each person's insights (Analyze); `all`, also the
- * summary and action items (Cloud AI's first run after a call, `useAutoSummary`).
+ * summary and action items (Cloud AI on a workspace whose contract predates `only`).
  */
 export type AnalyzeSections = "all" | "people";
 

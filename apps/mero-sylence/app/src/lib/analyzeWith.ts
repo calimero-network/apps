@@ -50,7 +50,7 @@ export function storedAnalyzeWith(task?: EngineTask): AnalyzeWith {
 
 /**
  * The model `task` starts on (no task: the shared choice, for uploads, reviews
- * and the automatic summary). Only a default: every picker still offers the other.
+ * and the buttons with no choice of their own). Only a default: every picker still offers the other.
  */
 export function getAnalyzeWith(task?: EngineTask): AnalyzeWith {
   return CLOUD_AI_READY ? storedAnalyzeWith(task) : "local";

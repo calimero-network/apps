@@ -24,8 +24,7 @@ import {
 } from "./lib/transcript";
 import { useTranscript } from "./useTranscript";
 import { audioPending } from "./lib/recordingState";
-import { AUTO_SUMMARY_MIN_LINES, useAutoSummary } from "./lib/autoSummary";
-import { billing, canAffordRun, meetingShape } from "./lib/billing";
+import { SUMMARY_MIN_LINES } from "./lib/regenerateSummary";
 import type { Highlighter } from "./lib/transcript";
 import { useRead, type Workspace } from "./useWorkspace";
 import { LoadError } from "./LoadError";
@@ -365,25 +364,9 @@ export function MeetingBody({
   const voicesJob = useVoicesJob(m.id);
   const analyze = useAnalyze({ workspace, meetingId: m.id, segments, labelOf, stats, subscribe: workspace.subscribe });
   const analyzing = analyze.phase !== "idle" && analyze.phase !== "done" && analyze.phase !== "error";
-  // Only Cloud AI's run of every section (the automatic one) writes the summary; Analyze writes the people alone.
+  // Analyze writes the people alone; only a workspace whose contract predates `only` runs every
+  // section on Cloud AI, the summary too. Nothing runs by itself: every run is a button's.
   const analyzeWritesSummary = analyzing && analyze.engine === "cloud" && analyze.sections === "all";
-  // Cloud AI credits on: the summary is written by itself only while the balance covers it.
-  const canAfford = useMemo(() => {
-    const client = billing();
-    return client ? () => canAffordRun(client, meetingShape(segments, labelOf)) : undefined;
-  }, [segments, labelOf]);
-  // No summary yet and Cloud AI the summary's choice: write it without being asked (nothing to download).
-  useAutoSummary({
-    meetingId: m.id,
-    live: m.live,
-    summary: m.summary,
-    canEdit,
-    lines: segments.length,
-    complete: !more,
-    busy: analyzing,
-    run: analyze.run,
-    canAfford,
-  });
 
   // ── playback ──
   const noBlobs = useMemo(() => ({ appId: "", upload: () => Promise.reject(new Error("no workspace")), download: () => Promise.reject(new Error("no workspace")) }), []);
@@ -642,7 +625,7 @@ export function MeetingBody({
             editable={recorder}
             onSave={(summary) => run(() => workspace.act((c) => c.setSummary({ meetingId: m.id, summary })))}
             regenerate={
-              canEdit && !m.live && !more && (m.summary.trim() ? segments.length > 0 : segments.length >= AUTO_SUMMARY_MIN_LINES) ? (
+              canEdit && !m.live && !more && (m.summary.trim() ? segments.length > 0 : segments.length >= SUMMARY_MIN_LINES) ? (
                 <RegenerateSummary
                   workspace={workspace}
                   meetingId={m.id}
@@ -651,7 +634,6 @@ export function MeetingBody({
                   canSave={recorder}
                   busy={analyzeWritesSummary}
                   writing={analyzeWritesSummary}
-                  auto
                 />
               ) : undefined
             }
