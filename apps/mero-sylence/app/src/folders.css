@@ -557,30 +557,9 @@
 }
 .lens-loader {
   flex: none;
-}
-.lens-loader-shape {
-  fill: var(--ink);
-  animation: lens-loader-tint 6s ease-in-out infinite;
-}
-@keyframes lens-loader-tint {
-  0%,
-  100% {
-    fill: var(--ink);
-  }
-  25% {
-    fill: var(--chart-pos);
-  }
-  50% {
-    fill: var(--chart-neg);
-  }
-  75% {
-    fill: var(--chart-pace);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .lens-loader-shape {
-    animation: none;
-  }
+  display: block;
+  border-radius: 10px;
+  background: var(--sunken);
 }
 .lens-bar {
   height: 6px;
