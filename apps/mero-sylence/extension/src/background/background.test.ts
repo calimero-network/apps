@@ -1421,8 +1421,8 @@ describe("service worker: when recording goes wrong", () => {
       });
       await record(["Let's go through the launch.", "Eve will write the notes by Thursday and John tests Brave today."]);
       const notesCmd = h.toOffscreen.find((c) => c.type === "notes") as Extract<OffscreenCommand, { type: "notes" }>;
-      // Automatic picks the 1.5B model on an 8 GB laptop with WebGPU.
-      expect(notesCmd.model).toBe("better");
+      // Automatic picks the 0.5B even on an 8 GB laptop: the 1.5B can't load in a browser.
+      expect(notesCmd.model).toBe("small");
       expect(asked.map((l) => l.text)).toHaveLength(2);
       expect(node.actions.map((a) => [a.text, a.assignee])).toEqual([
         ["Write the release notes (by Thursday)", "Eve"],
@@ -1433,7 +1433,7 @@ describe("service worker: when recording goes wrong", () => {
       expect(st.phase).toBe("saved");
       expect(st.actions).toBe(2);
       expect(st.wroteSummary).toBe(true);
-      expect(st.notesBy).toEqual({ kind: "model", model: "better" });
+      expect(st.notesBy).toEqual({ kind: "model", model: "small" });
       expect(st.notes).toBeNull();
       expect(h.offscreenOpen).toBe(false);
     });

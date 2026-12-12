@@ -9,6 +9,7 @@ import { isModelStored } from "./lib/storedModels";
 import { countLocalRun } from "./lib/usage";
 import { AI_MODEL, CLOUD_AI_READY, NO_ANSWER_CODE, NO_ANSWER_YET, aiFailureOf, codeOfError, explainAiFailure, explainError, isAiAction, isPersonAction, type AnalyzeWith } from "./lib/analyzeWith";
 import { CLOUD_AI_DEADLINE_MS, type AiFailure } from "../../extension/src/lib/cloudAi";
+import { analyzeSection } from "./lib/scopedAnalyze";
 import { billing as defaultBilling, gateCloudAiRun, meetingShape, type BillingClient } from "./lib/billing";
 
 /** How long a Cloud AI run waits for an answer: until Private Inference can no longer send one. */
@@ -200,13 +201,15 @@ export function useAnalyze({
       try {
         const failures: AiFailure[] = [];
         let queued: number | null = null;
+        // `people` alone, unless the workspace's contract predates `only` and ran every section.
+        let peopleOnly = !!only;
         let settle: (outcome: "answered" | "failed" | "silent") => void = () => undefined;
         const outcome = new Promise<"answered" | "failed" | "silent">((resolve) => {
           settle = resolve;
           unsubscribe = subscribe?.((event) => {
             if (event.kind === "InsightsChanged" && event.data.meetingId === mid) resolve("answered");
             const failed = aiFailureOf(event);
-            if (failed && (only ? isPersonAction(failed.method) : isAiAction(failed.method))) {
+            if (failed && (peopleOnly ? isPersonAction(failed.method) : isAiAction(failed.method))) {
               failures.push(failed.failure);
               if (queued !== null && failures.length >= queued) resolve("failed");
             }
@@ -215,7 +218,15 @@ export function useAnalyze({
         });
         // Cancel stops waiting.
         reject.current = () => settle("silent");
-        queued = await ws.act((c) => c.analyzeWithAi(only ? { meetingId: mid, model, only } : { meetingId: mid, model }));
+        if (only) {
+          const ran = await analyzeSection(ws.act, { meetingId: mid, model, only });
+          queued = ran.queued;
+          peopleOnly = ran.scoped;
+          // An older contract wrote the summary and action items too: say so on their cards.
+          if (!ran.scoped && live()) setSections("all");
+        } else {
+          queued = await ws.act((c) => c.analyzeWithAi({ meetingId: mid, model }));
+        }
         if (!live()) return;
         if (failures.length >= queued) settle("failed");
         setMessage(`Cloud AI is reading the meeting (${queued} requests). Each answer is saved as it arrives.`);
@@ -289,7 +300,7 @@ export function useAnalyze({
         let model: string = EMOTION_MODEL.name;
 
         if (opts.useLlm && hasWebGpu()) {
-          const writerId = pickWriter((navigator as { deviceMemory?: number }).deviceMemory);
+          const writerId = pickWriter();
           setPhase("writing");
           setFraction(0);
           try {

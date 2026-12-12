@@ -43,7 +43,7 @@ export const NOTES_MODELS: Record<NotesModelId, NotesModel> = {
     dtype: "q4",
     sizeMb: 786,
     minMemoryGb: 4,
-    blurb: "For laptops with less memory. Shorter, rougher notes.",
+    blurb: "Runs on this laptop with WebGPU. Check its notes on the meeting page.",
   },
   better: {
     name: "Qwen2.5 1.5B",
@@ -499,14 +499,28 @@ export function actionsToAdd(found: readonly NoteAction[], existing: readonly st
   return out;
 }
 
-/** Which model a laptop runs, or null: the setting, WebGPU (no GPU, no notes), and enough memory. */
+/**
+ * Which model a laptop runs, or null: the setting and WebGPU (no GPU, no notes). Always
+ * the 0.5B: the 1.5B's `q4` weights are one 1.8 GB file onnxruntime-web must hold in its
+ * 4 GB wasm heap while it creates the session, which fails (`std::bad_alloc`) whatever
+ * the laptop's memory. A stored "better" runs the 0.5B too.
+ */
 export function notesModelFor(setting: NotesSetting, caps: { webgpu: boolean; deviceMemoryGb: number }): NotesModelId | null {
   if (setting === "off" || !caps.webgpu) return null;
-  const memory = caps.deviceMemoryGb || 4;
-  const roomy = memory >= NOTES_MODELS.better.minMemoryGb;
-  if (setting === "auto") return roomy ? "better" : "small";
-  if (setting === "better" && !roomy) return "small";
-  return setting;
+  return "small";
+}
+
+/**
+ * A notes model that failed to load or run, in words: onnxruntime-web's session errors
+ * (`std::bad_alloc`, "Can't create a session", an out-of-memory WebGPU buffer) become
+ * what a person can act on; anything else stays as it is.
+ */
+export function modelLoadError(e: unknown): string {
+  const raw = e instanceof Error ? e.message : String(e);
+  if (/bad_alloc|can'?t create a session|out of memory|ERROR_CODE: 6\b|allocation failed|RangeError: Array buffer allocation/i.test(raw)) {
+    return "This laptop ran out of memory loading the notes model. Close other tabs and try again, or use Cloud AI.";
+  }
+  return raw;
 }
 
 /** What `writeNotes` needs from the model: load it, then answer prompts. */

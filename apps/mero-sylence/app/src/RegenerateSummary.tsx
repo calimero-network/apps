@@ -142,7 +142,7 @@ export function RegenerateSummary({
         });
         return;
       }
-      const writer = pickWriter((navigator as { deviceMemory?: number }).deviceMemory);
+      const writer = pickWriter();
       // The notes model downloads only once approved; Cancel leaves the summary as it is.
       // By itself it never asks: a model that isn't here leaves it to the button.
       const approved = byItself
@@ -192,7 +192,7 @@ export function RegenerateSummary({
   useEffect(() => {
     if (!autoLocal || wasTried(meetingId) || !webgpu()) return;
     let cancelled = false;
-    const repo = WRITERS[pickWriter((navigator as { deviceMemory?: number }).deviceMemory)].repo;
+    const repo = WRITERS[pickWriter()].repo;
     void missing([repo])
       .catch(() => [repo])
       .then((need) => {
@@ -218,7 +218,7 @@ export function RegenerateSummary({
   if (state.phase !== "running") {
     const notice = state.phase === "error" ? aiFailureNotice(state.code, PICK_LOCAL_ON_REGENERATE) : null;
     const picked = getAnalyzeWith("summary");
-    const writer = WRITERS[pickWriter((navigator as { deviceMemory?: number }).deviceMemory)];
+    const writer = WRITERS[pickWriter()];
     return (
       <>
         <button

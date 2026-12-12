@@ -67,7 +67,7 @@ describe("settings: smart notes card", () => {
     const settings = { ...DEFAULT_SETTINGS, smartNotes: true, notesModel: "auto" as const };
     render(<SettingsView auth={AUTH} settings={settings} onBack={() => undefined} />);
     const card = screen.getByTestId("notes-card");
-    await waitFor(() => expect(screen.getByTestId("notes-summary").textContent).toBe("Automatic · Qwen2.5 1.5B on this laptop"));
+    await waitFor(() => expect(screen.getByTestId("notes-summary").textContent).toBe("Automatic · Qwen2.5 0.5B on this laptop"));
     const disclosure = within(card).getByRole("button", { name: /^Model/ });
     expect(disclosure.textContent).toContain("Not downloaded");
     // Collapsed by default.
@@ -80,15 +80,16 @@ describe("settings: smart notes card", () => {
     const panel = document.getElementById(disclosure.getAttribute("aria-controls")!)!;
     expect(card.contains(panel)).toBe(true);
     const group = within(panel).getByRole("radiogroup", { name: "Smart notes model" });
-    expect(within(group).getAllByRole("radio")).toHaveLength(3);
+    // No 1.5B: its weights can't load in a browser.
+    expect(within(group).getAllByRole("radio")).toHaveLength(2);
     expect(within(group).getByRole("radio", { name: /Automatic/ }).getAttribute("aria-checked")).toBe("true");
-    expect(within(group).getByText("1.8 GB")).toBeTruthy();
+    expect(within(group).queryByText("1.8 GB")).toBeNull();
     expect(within(group).getByText("786 MB")).toBeTruthy();
     const download = within(panel).getByTestId("notes-download");
-    fireEvent.click(within(download).getByRole("button", { name: /1.8 GB/ }));
-    await waitFor(() => expect(chrome.sent).toContainEqual({ type: "preloadNotes", model: "better" }));
+    fireEvent.click(within(download).getByRole("button", { name: /786 MB/ }));
+    await waitFor(() => expect(chrome.sent).toContainEqual({ type: "preloadNotes", model: "small" }));
 
-    fireEvent.click(within(group).getByRole("radio", { name: /Qwen2.5 0.5B/ }));
+    fireEvent.click(within(group).getByRole("radio", { name: /^Qwen2.5 0.5B/ }));
     await waitFor(() => expect((chrome.areas.local.get(KEYS.settings) as { notesModel: string }).notesModel).toBe("small"));
 
     fireEvent.click(disclosure);
