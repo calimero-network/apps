@@ -2,13 +2,13 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CLOUD_AI_READY } from "./lib/analyzeWith";
 import { FEATURES, onCloud, onFree, type FeatureId } from "./lib/features";
 import { BILLING_ENABLED, CALLS_PER_PACK, CREDITS_HASH, PACK_PRICE_CENTS, dollars } from "./lib/billing";
-import { EMOTION_MODEL, WRITERS } from "./ai/insightsProtocol";
+import { EMOTION_MODEL, WRITERS, pickWriter } from "./ai/insightsProtocol";
 import { VOICE_MODELS } from "./ai/speechProtocol";
 import { TIERS as SPEECH } from "../../extension/src/lib/tiers";
 import "./tiers.css";
 
 /** What the free plan downloads: the best speech and notes models, tone and voices. */
-const FULL_MB = SPEECH.best.sizeMb + WRITERS.better.sizeMb + EMOTION_MODEL.sizeMb + VOICE_MODELS.segmentation.sizeMb + VOICE_MODELS.embedding.sizeMb;
+const FULL_MB = SPEECH.best.sizeMb + WRITERS[pickWriter()].sizeMb + EMOTION_MODEL.sizeMb + VOICE_MODELS.segmentation.sizeMb + VOICE_MODELS.embedding.sizeMb;
 /** The lightest set, for a computer without a strong graphics chip. */
 const LIGHT_MB = SPEECH.balanced.sizeMb + WRITERS.small.sizeMb + EMOTION_MODEL.sizeMb;
 const gb = (mb: number) => `${(mb / 1000).toFixed(1)} GB`;
@@ -488,7 +488,7 @@ export function ComputerNeeds() {
               <TierIcon name="download" size={16} />
               <span>
                 <b>{gb(FULL_MB)} free storage</b> for the models (speech {gb(SPEECH.best.sizeMb)}, notes{" "}
-                {gb(WRITERS.better.sizeMb)}, tone and voices). The lightest set is {gb(LIGHT_MB)}, less accurate.
+                {gb(WRITERS[pickWriter()].sizeMb)}, tone and voices). The lightest set is {gb(LIGHT_MB)}, less accurate.
               </span>
             </li>
             <li>

@@ -10,6 +10,7 @@
  */
 import type { SegmentView } from "../sylenceApi";
 import type { Workspace } from "../useWorkspace";
+import { analyzeSection } from "./scopedAnalyze";
 import { writeNotes, type ChatMessage } from "../../../extension/src/lib/notes";
 import { AiError, NO_ANSWER_CODE, NO_ANSWER_YET, aiErrorOf, aiFailureOf, explainAiFailure } from "./analyzeWith";
 import type { AiFailure } from "../../../extension/src/lib/cloudAi";
@@ -68,7 +69,8 @@ export async function summarizeWithCloudAi({
   });
   try {
     try {
-      await act((c) => c.analyzeWithAi({ meetingId, model, only: "summary" }));
+      // An older contract writes every section; its summary still ends on `MeetingChanged`.
+      await analyzeSection(act, { meetingId, model, only: "summary" });
     } catch (e) {
       throw aiErrorOf(e);
     }

@@ -8,7 +8,7 @@ import { env, pipeline, type TextClassificationPipeline, type TextGenerationPipe
 import { EMOTION_MODEL, WRITERS, type FromInsightsWorker, type ToInsightsWorker, type WriterId } from "./insightsProtocol";
 import { pinnedFetch, revisionOf } from "./models";
 import { afterRuntime, loadRuntime } from "./runtime";
-import { GENERATION, MAX_NEW_TOKENS } from "../../../extension/src/lib/notes";
+import { GENERATION, MAX_NEW_TOKENS, modelLoadError } from "../../../extension/src/lib/notes";
 
 env.allowLocalModels = false;
 env.useBrowserCache = true;
@@ -109,7 +109,7 @@ function loadWriter(model: WriterId): Promise<TextGenerationPipeline> {
     () => post({ type: "writerReady", model }),
     (e: unknown) => {
       if (writer?.gen === gen) writer = null;
-      post({ type: "error", error: e instanceof Error ? e.message : String(e) });
+      post({ type: "error", error: modelLoadError(e) });
     },
   );
   return gen;
@@ -129,7 +129,7 @@ async function generate(id: number, messages: { role: string; content: string }[
     const g = out[0]?.generated_text;
     post({ type: "text", id, text: Array.isArray(g) ? (g.at(-1)?.content ?? "") : (g ?? "") });
   } catch (e) {
-    post({ type: "error", id, error: e instanceof Error ? e.message : String(e) });
+    post({ type: "error", id, error: modelLoadError(e) });
   }
 }
 

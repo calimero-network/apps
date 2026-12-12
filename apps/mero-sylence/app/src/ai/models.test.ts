@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { MODEL_REVISIONS, MODEL_UNREACHABLE, pinnedFetch, pinnedUrl } from "./models";
-import { WRITERS } from "./insightsProtocol";
+import { WRITERS, pickWriter } from "./insightsProtocol";
 import { NOTES_MODELS } from "../../../extension/src/lib/notes";
 
 const SHA = MODEL_REVISIONS["onnx-community/whisper-base"]!;
@@ -58,5 +58,12 @@ describe("WRITERS", () => {
       expect(WRITERS[id]).toMatchObject({ repo, dtype, sizeMb, weights: `onnx/model_${dtype}.onnx` });
       expect(MODEL_REVISIONS[repo]).toBeTruthy();
     }
+  });
+});
+
+describe("pickWriter", () => {
+  it("runs the 0.5B (786 MB) on every laptop: the 1.5B's single 1.8 GB q4 file overflows onnxruntime-web's wasm heap", () => {
+    expect(pickWriter()).toBe("small");
+    expect(WRITERS[pickWriter()]).toMatchObject({ repo: "onnx-community/Qwen2.5-0.5B-Instruct", weights: "onnx/model_q4.onnx", sizeMb: 786 });
   });
 });
