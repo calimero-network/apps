@@ -46,7 +46,7 @@ const generated: ActionView = {
 function setup() {
   const fake = fakeWorkspace({
     getMeeting: () => meeting({ segments: lines.length }),
-    listActions: () => [],
+    listActions: () => [generated],
     transcript: () => ({ segments: lines, next: null }),
     insights: () => null,
     analyzeWithAi: () => 2,
@@ -57,7 +57,8 @@ function setup() {
   const asked = () => fake.sent.filter((s) => s.method === "analyzeWithAi").map((s) => s.args);
   const summaryCard = () => screen.getByRole("heading", { name: "Summary" }).closest("section")!;
   const peopleCard = () => screen.getByRole("heading", { name: "People" }).closest("section")!;
-  return { ...fake, asked, summaryCard, peopleCard };
+  const actionsCard = () => screen.getByRole("heading", { name: "Action items" }).closest("section")!;
+  return { ...fake, asked, summaryCard, peopleCard, actionsCard };
 }
 
 describe("a button runs only its own section", () => {
@@ -77,6 +78,7 @@ describe("a button runs only its own section", () => {
     // The summary card neither says it is being written nor locks its button.
     expect(within(page.summaryCard()).queryByTestId("summary-writing")).toBeNull();
     expect((within(page.summaryCard()).getByTestId("regenerate-summary") as HTMLButtonElement).disabled).toBe(false);
+    expect(within(page.actionsCard()).queryByTestId("regenerate-running")).toBeNull();
   });
 
   it("Generate summary on Cloud AI asks for the summary only, and People stays as it is", async () => {
@@ -91,6 +93,26 @@ describe("a button runs only its own section", () => {
     expect(await within(page.summaryCard()).findByTestId("regenerate-summary-running")).toBeTruthy();
     expect(within(page.peopleCard()).queryByRole("status")).toBeNull();
     expect(within(page.peopleCard()).getByRole("button", { name: /^Analyze$/ })).toBeTruthy();
+    expect(within(page.actionsCard()).queryByTestId("regenerate-running")).toBeNull();
+    expect(within(page.actionsCard()).getByText("Old guess")).toBeTruthy();
+  });
+
+  it("Regenerate action items on Cloud AI asks for the action items only, and the summary and People stay as they are", async () => {
+    setAnalyzeWith("cloud", "actions");
+    markTried("aa11");
+    const page = setup();
+    await screen.findByText("Then demos");
+    fireEvent.click(await screen.findByTestId("regenerate-actions"));
+    const dialog = screen.getByTestId("regenerate-confirm");
+    fireEvent.click(within(dialog).getByRole("radio", { name: /Cloud AI/ }));
+    fireEvent.click(within(dialog).getByRole("button", { name: /Write action items/ }));
+
+    await waitFor(() => expect(page.asked()).toEqual([{ meetingId: "aa11", model: AI_MODEL, replace: ["gen"], only: "actions" }]));
+    expect(await within(page.actionsCard()).findByTestId("regenerate-running")).toBeTruthy();
+    expect(within(page.summaryCard()).queryByTestId("regenerate-summary-running")).toBeNull();
+    expect(within(page.summaryCard()).queryByTestId("summary-writing")).toBeNull();
+    expect((within(page.summaryCard()).getByTestId("regenerate-summary") as HTMLButtonElement).disabled).toBe(false);
+    expect(within(page.peopleCard()).queryByRole("status")).toBeNull();
   });
 
   it("right after the call, the automatic Cloud AI run still writes every section", async () => {
@@ -100,7 +122,7 @@ describe("a button runs only its own section", () => {
     expect(await within(page.summaryCard()).findByTestId("summary-writing")).toBeTruthy();
   });
 
-  it("Regenerate action items on Cloud AI asks for the summary request only", async () => {
+  it("Regenerate action items on Cloud AI asks for the action items only", async () => {
     setAnalyzeWith("cloud", "actions");
     const fake = fakeWorkspace({ analyzeWithAi: () => 2 });
     render(<RegenerateActions workspace={fake.workspace} meetingId="aa11" actions={[generated]} segments={lines} writers={["bob"]} model="qwen" />);
@@ -109,7 +131,7 @@ describe("a button runs only its own section", () => {
     fireEvent.click(screen.getByRole("button", { name: /Write action items/ }));
     await waitFor(() =>
       expect(fake.sent.filter((s) => s.method === "analyzeWithAi").map((s) => s.args)).toEqual([
-        { meetingId: "aa11", model: "qwen", replace: ["gen"], only: "summary" },
+        { meetingId: "aa11", model: "qwen", replace: ["gen"], only: "actions" },
       ]),
     );
   });

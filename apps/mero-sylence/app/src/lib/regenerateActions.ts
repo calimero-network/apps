@@ -12,8 +12,9 @@
  * Local model: the Smart notes writer (Qwen2.5 on WebGPU, run by the insights
  * worker) reads the transcript with the extension's notes prompt
  * (`extension/src/lib/notes.ts`); without WebGPU, phrase matching
- * (`findActions`) does. Cloud AI: the contract's `analyzeWithAi`, whose summary
- * request adds the action items it finds that the meeting doesn't have.
+ * (`findActions`) does. Cloud AI: the contract's `analyzeWithAi` for the action
+ * items alone, which adds the ones it finds that the meeting doesn't have and
+ * leaves the summary as it is.
  */
 import type { ActionView, SegmentView } from "../sylenceApi";
 import type { Workspace } from "../useWorkspace";
@@ -119,13 +120,14 @@ export function writerOn(worker: WriterWorker, model: WriterId, onLoad?: (fracti
   return generate;
 }
 
-/** The Cloud AI request that writes the summary and action items (`aiSummary`). */
+/** The Cloud AI request that finds the action items (`aiSummary`). */
 const isSummaryAction = (method: string) => /^ai_?summary$/i.test(method);
 
 /**
- * Cloud AI: asks the contract (`analyzeWithAi`, the summary only) to replace the generated items
- * with what its summary request finds, and waits for that answer: the meeting's
- * `MeetingChanged` or a new item's `ActionChanged`. The contract swaps them when
+ * Cloud AI: asks the contract (`analyzeWithAi`, the action items only: the summary stays)
+ * to replace the generated items with what its request finds, and waits for that answer:
+ * an `ActionChanged` of an item it doesn't replace (the contract tells one with an empty
+ * id when the answer changed nothing). The contract swaps them when
  * the answer is saved, keeping any item changed meanwhile, so a failure or a late
  * answer leaves every item as it was, ids and all. When the request fails
  * (`ActionFailed`, `AiFailed`) or nothing arrives in `waitMs`, it throws with the
@@ -153,7 +155,6 @@ export async function regenerateWithCloudAi({
   let timer: ReturnType<typeof setTimeout> | undefined;
   const outcome = new Promise<{ how: "answered" } | { how: "failed"; failure: AiFailure } | { how: "silent" }>((resolve) => {
     unsubscribe = subscribe((event) => {
-      if (event.kind === "MeetingChanged" && event.data.id === meetingId) resolve({ how: "answered" });
       if (event.kind === "ActionChanged" && event.data.meetingId === meetingId && !replaced.has(event.data.id)) resolve({ how: "answered" });
       const failed = aiFailureOf(event);
       if (failed && isSummaryAction(failed.method)) resolve({ how: "failed", failure: failed.failure });
@@ -161,7 +162,7 @@ export async function regenerateWithCloudAi({
   });
   try {
     try {
-      await act((c) => c.analyzeWithAi({ meetingId, model, replace: [...replaced], only: "summary" }));
+      await act((c) => c.analyzeWithAi({ meetingId, model, replace: [...replaced], only: "actions" }));
     } catch (e) {
       throw aiErrorOf(e);
     }

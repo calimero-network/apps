@@ -200,6 +200,14 @@ fn a_long_meeting_asked_for_one_section_writes_only_that_section() {
     let id = start(&mut t, "All day offsite");
     fill(&mut t, &id, LINES, ("Priya", LATE_COMMITMENT));
     let person = |r: &Value| common::instructions(r).contains("one participant");
+    let texts = |t: &mut TestApp| -> Vec<String> {
+        let list = view(t, "bob", "listActions", json!({ "meetingId": id }));
+        list.as_array()
+            .expect("actions")
+            .iter()
+            .filter_map(|a| a["text"].as_str().map(str::to_owned))
+            .collect()
+    };
     let notes = |r: &Value| common::instructions(r).contains("You take notes");
 
     let asked = analyze_to_end(
@@ -227,6 +235,28 @@ fn a_long_meeting_asked_for_one_section_writes_only_that_section() {
     assert!(!person(mine[0]), "a person request was sent");
     let meeting = view(&mut t, "bob", "getMeeting", json!({ "meetingId": id }));
     assert_eq!(meeting["summary"], "Priya takes the contract.");
+    // The summary alone adds no action item, though the model found one.
+    assert_eq!(texts(&mut t), [] as [&str; 0]);
+
+    // The action items alone: the summary someone wrote stays.
+    call(
+        &mut t,
+        "bob",
+        "setSummary",
+        json!({ "meetingId": id, "summary": "Written by hand." }),
+    );
+    let before = asked.len();
+    let asked = analyze_to_end(
+        &mut t,
+        &ai,
+        json!({ "meetingId": id, "model": MODEL, "only": "actions" }),
+    );
+    let mine: Vec<&Value> = asked[before..].iter().filter(|r| !notes(r)).collect();
+    assert_eq!(mine.len(), 1, "one request for the items");
+    assert!(!person(mine[0]), "a person request was sent");
+    let meeting = view(&mut t, "bob", "getMeeting", json!({ "meetingId": id }));
+    assert_eq!(meeting["summary"], "Written by hand.");
+    assert_eq!(texts(&mut t), ["Send the contract (by March 3)"]);
 }
 
 #[test]

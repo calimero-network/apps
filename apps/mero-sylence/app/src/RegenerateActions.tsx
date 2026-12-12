@@ -219,7 +219,7 @@ export function RegenerateActions({
             onChange={setEngine}
             onCancel={() => setState({ phase: "idle" })}
             onConfirm={() => void start()}
-            cloudNote="The transcript is sent to Cloud AI. It also writes the summary again."
+            cloudNote="The transcript is sent to Cloud AI."
             localModel={writer}
             modelsMissing={modelsMissing}
             billing={billing}

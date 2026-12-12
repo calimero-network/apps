@@ -1648,7 +1648,40 @@ fn a_model_asked_for_one_section_writes_only_that_section() {
             .collect()
     };
 
-    // The summary alone: one request, no people insights.
+    // An item nobody touched since it was added, and one someone edited.
+    let untouched = call(
+        &mut t,
+        "bob",
+        "addAction",
+        json!({ "meetingId": id, "text": "Book the room", "assignee": "" }),
+    );
+    let edited = call(
+        &mut t,
+        "bob",
+        "addAction",
+        json!({ "meetingId": id, "text": "Draft notes", "assignee": "" }),
+    );
+    t.advance(1_000);
+    call(
+        &mut t,
+        "bob",
+        "editAction",
+        json!({ "actionId": edited, "text": "Draft the notes", "assignee": "John" }),
+    );
+    let texts = |t: &mut TestApp| -> Vec<String> {
+        let list = view(t, "bob", "listActions", json!({ "meetingId": id }));
+        let mut texts: Vec<String> = list
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| a["text"].as_str().unwrap().to_owned())
+            .collect();
+        texts.sort_unstable();
+        texts
+    };
+    let before = texts(&mut t);
+
+    // The summary alone: one request, no people insights, every action item as it was.
     let queued = call(
         &mut t,
         "bob",
@@ -1661,10 +1694,11 @@ fn a_model_asked_for_one_section_writes_only_that_section() {
     sent(ai.land(&mut t, model_answer));
     let meeting = view(&mut t, "bob", "getMeeting", json!({ "meetingId": id }));
     assert_eq!(meeting["summary"], "The team agreed to launch on Friday.");
+    assert_eq!(texts(&mut t), before, "the summary alone added an item");
     let insights = view(&mut t, "bob", "insights", json!({ "meetingId": id }));
     assert_eq!(insights, Value::Null);
 
-    // The people alone: one request each, the summary left as it is.
+    // The action items alone: one request, the summary someone wrote left as it is.
     call(
         &mut t,
         "bob",
@@ -1675,12 +1709,51 @@ fn a_model_asked_for_one_section_writes_only_that_section() {
         &mut t,
         "bob",
         "analyzeWithAi",
+        json!({ "meetingId": id, "model": MODEL, "only": "actions",
+                "replace": [untouched, edited] }),
+    );
+    assert_eq!(queued, json!(1));
+    sent(t.run_started_actions());
+    assert_eq!(kinds(&ai.requests()[1..]), ["summary"]);
+    sent(ai.land(&mut t, model_answer));
+    let meeting = view(&mut t, "bob", "getMeeting", json!({ "meetingId": id }));
+    assert_eq!(meeting["summary"], "Written by hand.");
+    // The untouched item is replaced; the edited one stays.
+    assert_eq!(texts(&mut t), ["Draft the notes", "Send the deck"]);
+    assert!(common::ai_failures(&t, "bob").is_empty());
+    // Read again with nothing new, it still says the items were read.
+    let told = |t: &TestApp| {
+        t.events_for("bob")
+            .iter()
+            .filter(|(n, d)| n == "ActionChanged" && d["id"] == "")
+            .count()
+    };
+    let heard = told(&t);
+    call(
+        &mut t,
+        "bob",
+        "analyzeWithAi",
+        json!({ "meetingId": id, "model": MODEL, "only": "actions" }),
+    );
+    sent(t.run_started_actions());
+    sent(ai.land(&mut t, model_answer));
+    assert_eq!(texts(&mut t), ["Draft the notes", "Send the deck"]);
+    assert_eq!(told(&t), heard + 1);
+    let meeting = view(&mut t, "bob", "getMeeting", json!({ "meetingId": id }));
+    assert_eq!(meeting["summary"], "Written by hand.");
+
+    // The people alone: one request each, the summary and items left as they are.
+    let asked = ai.requests().len();
+    let queued = call(
+        &mut t,
+        "bob",
+        "analyzeWithAi",
         json!({ "meetingId": id, "model": MODEL, "only": "people" }),
     );
     assert_eq!(queued, json!(2));
     sent(t.run_started_actions());
     assert_eq!(
-        kinds(&ai.requests()[1..]),
+        kinds(&ai.requests()[asked..]),
         ["person", "person"],
         "no summary request"
     );
@@ -1689,20 +1762,21 @@ fn a_model_asked_for_one_section_writes_only_that_section() {
     assert_eq!(insights["people"].as_array().map(Vec::len), Some(2));
     let meeting = view(&mut t, "bob", "getMeeting", json!({ "meetingId": id }));
     assert_eq!(meeting["summary"], "Written by hand.");
+    assert_eq!(texts(&mut t), ["Draft the notes", "Send the deck"]);
 
-    // Anything else is refused, and so is replacing items without the summary.
+    // Anything else is refused, and so is replacing items without the action items.
     let unknown = t.as_("bob").call(
         "analyzeWithAi",
-        json!({ "meetingId": id, "model": MODEL, "only": "actions" }),
+        json!({ "meetingId": id, "model": MODEL, "only": "everything" }),
     );
     assert_eq!(code(unknown), "Invalid");
-    let items = view(&mut t, "bob", "listActions", json!({ "meetingId": id }));
-    let item = items[0]["id"].clone();
-    let replace = t.as_("bob").call(
-        "analyzeWithAi",
-        json!({ "meetingId": id, "model": MODEL, "only": "people", "replace": [item] }),
-    );
-    assert_eq!(code(replace), "Invalid");
+    for only in ["summary", "people"] {
+        let replace = t.as_("bob").call(
+            "analyzeWithAi",
+            json!({ "meetingId": id, "model": MODEL, "only": only, "replace": [edited] }),
+        );
+        assert_eq!(code(replace), "Invalid", "{only}");
+    }
     assert!(common::ai_failures(&t, "bob").is_empty());
 }
 

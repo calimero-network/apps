@@ -962,6 +962,10 @@ pub struct SummaryJob {
     /// Action items the answer replaces: each still untouched when it lands is removed.
     #[serde(default)]
     pub replace: Vec<String>,
+    /// What the answer saves: `summary` (the summary alone), `actions` (the action items
+    /// alone), or empty for both.
+    #[serde(default)]
+    pub parts: String,
 }
 
 /// One chunk of a meeting too long for one request, for the model to take notes on (`aiNotes`).
@@ -1001,21 +1005,24 @@ pub struct Chunked {
 enum Sections {
     /// The summary and action items, and each person's insights.
     All,
-    /// The summary and action items only.
+    /// The summary only.
     Summary,
+    /// The action items only.
+    Actions,
     /// Each person's insights only.
     People,
 }
 
 impl Sections {
-    /// `analyzeWithAi`'s `only`: none for every section, `summary` or `people` for one.
+    /// `analyzeWithAi`'s `only`: none for every section, `summary`, `actions` or `people` for one.
     fn of_only(only: Option<&str>) -> app::Result<Self> {
         match only.map(str::trim) {
             None | Some("") => Ok(Self::All),
             Some("summary") => Ok(Self::Summary),
+            Some("actions") => Ok(Self::Actions),
             Some("people") => Ok(Self::People),
             Some(other) => Err(invalid(format!(
-                "only must be summary or people, not {other}"
+                "only must be summary, actions or people, not {other}"
             ))),
         }
     }
@@ -1025,6 +1032,7 @@ impl Sections {
         match self {
             Self::All => "",
             Self::Summary => "-summary",
+            Self::Actions => "-actions",
             Self::People => "-people",
         }
     }
@@ -1033,6 +1041,8 @@ impl Sections {
     fn of_analysis(analysis: &str) -> Self {
         if analysis.ends_with(Self::Summary.suffix()) {
             Self::Summary
+        } else if analysis.ends_with(Self::Actions.suffix()) {
+            Self::Actions
         } else if analysis.ends_with(Self::People.suffix()) {
             Self::People
         } else {
@@ -1040,12 +1050,29 @@ impl Sections {
         }
     }
 
+    /// Whether it sends the meeting's request (`aiSummary`), which writes the summary and
+    /// finds the action items.
     fn summary(self) -> bool {
         self != Self::People
     }
 
+    /// Whether it saves the action items the meeting's request finds.
+    fn actions(self) -> bool {
+        matches!(self, Self::All | Self::Actions)
+    }
+
     fn people(self) -> bool {
-        self != Self::Summary
+        matches!(self, Self::All | Self::People)
+    }
+
+    /// What the meeting's request saves: [`SummaryJob::parts`].
+    fn parts(self) -> String {
+        match self {
+            Self::Summary => "summary",
+            Self::Actions => "actions",
+            Self::All | Self::People => "",
+        }
+        .to_owned()
     }
 }
 
@@ -3051,9 +3078,10 @@ impl Sylence {
     /// in chunks, and the answer counts the requests of the first part only. `replace`
     /// names the meeting's action items the new answer replaces: each one nobody edited
     /// or ticked by then is removed when the answer lands, so a failed request leaves
-    /// them. `only` asks for one section: `summary` (the summary and action items) or
-    /// `people` (each person's insights); without it, every section. The recorder or the
-    /// instance's owner.
+    /// them. `only` asks for one section: `summary` (the summary alone), `actions` (the
+    /// action items alone; an answer that changes none still tells `ActionChanged` with an
+    /// empty id) or `people` (each person's insights); without it, every section. The
+    /// recorder or the instance's owner.
     pub fn analyze_with_ai(
         &mut self,
         meeting_id: String,
@@ -3065,10 +3093,8 @@ impl Sylence {
         let model = cloud_model(&model)?;
         let sections = Sections::of_only(only.as_deref())?;
         let replace = replace.unwrap_or_default();
-        if !sections.summary() && !replace.is_empty() {
-            return Err(invalid(
-                "replace needs the summary, which finds the action items",
-            ));
+        if !sections.actions() && !replace.is_empty() {
+            return Err(invalid("replace needs the action items"));
         }
         if replace.len() > MAX_ACTIONS as usize {
             return Err(invalid(format!(
@@ -3171,6 +3197,7 @@ impl Sylence {
             },
             chunked: String::new(),
             replace,
+            parts: sections.parts(),
         };
         if whole {
             self.start_ai("aiSummary", &job, &meeting_id, "")?;
@@ -3655,7 +3682,7 @@ impl Sylence {
         let meeting_id = request.meeting_id;
         let mut row = self.meeting(&meeting_id)?;
         let summary = clean("summary", &summary, MAX_SUMMARY, false)?;
-        if !summary.is_empty() {
+        if !summary.is_empty() && job.parts != "actions" {
             row.summary = summary;
             let _ = self.meetings.insert(&meeting_id, &row)?;
             env::emit(
@@ -3664,6 +3691,10 @@ impl Sylence {
                 },
                 Audience::All,
             )?;
+        }
+        // The summary alone: every action item stays as it is.
+        if job.parts == "summary" {
+            return Ok(());
         }
         // Rechecked here: aiSummary can be started directly, not only via analyzeWithAi.
         let replace = if may_edit(&row, &request.by) {
@@ -3693,6 +3724,16 @@ impl Sylence {
                 &a.assignee,
                 None,
                 request.by.clone(),
+            )?;
+        }
+        if job.parts == "actions" {
+            // The items were read again, changed or not: whoever asked stops waiting.
+            env::emit(
+                Event::ActionChanged {
+                    id: String::new(),
+                    meeting_id,
+                },
+                Audience::All,
             )?;
         }
         Ok(())
@@ -5689,6 +5730,7 @@ impl Sylence {
                 text: ai::summary_head(&speakers),
                 chunked: summary.clone(),
                 replace: part.replace.clone(),
+                parts: sections.parts(),
             };
             self.open_chunked(&summary, request("aiSummary", to_json(&job)?))?;
             // For the people only it stays the analysis' record, never sent.
