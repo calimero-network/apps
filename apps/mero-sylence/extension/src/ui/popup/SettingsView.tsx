@@ -1,7 +1,7 @@
 import { useState, type CSSProperties } from "react";
 import { readLog } from "../../lib/diagnostics";
 import { validOverride } from "../../lib/format";
-import { CLOUD_AI_READY, KEYS, transcribesWithCloud, type AuthState, type Settings } from "../../lib/messages";
+import { CLOUD_AI_READY, KEYS, usesCloudAi, type AiEngine, type AuthState, type Settings } from "../../lib/messages";
 import { write } from "../../lib/storage";
 import { LANGUAGES, TIERS, TIER_ORDER, canImproveAfterCall, tierBlock, type TierId } from "../../lib/tiers";
 import { useCaps } from "../hooks";
@@ -11,7 +11,7 @@ import { BILLING_ENABLED, accountPlan, type AccountPlan } from "../../lib/billin
 import { StoredModels } from "./StoredModels";
 import { PACKAGE } from "../../lib/appHost";
 import { REGISTRY } from "../../lib/cloud";
-import { BackIcon, ExternalIcon, Mark, SignOutIcon } from "../icons";
+import { BackIcon, CheckIcon, ExternalIcon, Mark, SignOutIcon } from "../icons";
 import { ask } from "../rpc";
 
 /** Sylence's page on the build's Calimero App Registry (the registry's per-package page, as the publish workflow links it). */
@@ -46,8 +46,8 @@ export function SettingsView({
     : tierBlock("best", caps)
       ? `Off on this laptop. ${tierBlock("best", caps)}`
       : "Unlocks once Whisper large-v3 turbo is downloaded (Speech model, on the record screen).";
-  /** Calls are transcribed live by Cloud AI: no speech model on this laptop. */
-  const cloudSpeech = transcribesWithCloud(settings);
+  /** Cloud AI runs the calls (transcription, notes): no model on this laptop. */
+  const cloudSpeech = usesCloudAi(settings);
   // Action items come from the transcript, so a speech model must be on the laptop (or Cloud AI transcribes).
   const actionsOk = cloudSpeech || !!caps?.cached?.length;
   // Nothing to read or buy while Cloud AI is coming soon.
@@ -89,35 +89,9 @@ export function SettingsView({
         </div>
       </div>
 
+      <EngineChoice cloud={cloudSpeech} noCredits={noCredits} onChange={(engine) => void save({ engine })} />
+
       <div className="list">
-        <div className="row transcription-row" style={{ cursor: "default" }} data-testid="transcription">
-          <span className="grow">
-            <span className="name" id="transcription-label">
-              Transcription
-            </span>
-            <span className="meta" data-testid="transcription-note">
-              {cloudSpeech
-                ? "Transcribed live by Cloud AI. Nothing downloads."
-                : "A speech model on this laptop. Audio never leaves it."}
-            </span>
-          </span>
-          <div className="segmented" role="radiogroup" aria-labelledby="transcription-label">
-            <button type="button" role="radio" aria-checked={!cloudSpeech} onClick={() => void save({ transcription: "local" })}>
-              This laptop
-            </button>
-            <button
-              type="button"
-              role="radio"
-              aria-checked={cloudSpeech}
-              disabled={!CLOUD_AI_READY || (noCredits && !cloudSpeech)}
-              title={CLOUD_AI_READY ? undefined : "Cloud AI is coming soon"}
-              onClick={() => void save({ transcription: "cloud" })}
-            >
-              Cloud AI
-              {!CLOUD_AI_READY && <span className="soon-tag">Coming soon</span>}
-            </button>
-          </div>
-        </div>
         {!cloudSpeech && (
           <div className="row" style={{ cursor: "default" }}>
             <label className="grow strong" htmlFor="model">
@@ -185,26 +159,27 @@ export function SettingsView({
         </div>
         {/* Out of developer mode it stays in sight while on: it still posts on every start. */}
         {!developer && settings.announceRecording && <AnnounceSwitch on onToggle={toggleAnnounce} />}
-        <div className="row" style={{ cursor: "default" }}>
-          <span className="grow">
-            <span className="name">Improve the transcript after the call</span>
-            <span className="meta">
-              {cloudSpeech
-                ? "Not needed with Cloud AI: it already transcribes with its most accurate speech model."
-                : improveOk
+        {/* The cleanup pass runs on this laptop: Cloud AI's transcript is already final. */}
+        {!cloudSpeech && (
+          <div className="row" style={{ cursor: "default" }}>
+            <span className="grow">
+              <span className="name">Improve the transcript after the call</span>
+              <span className="meta">
+                {improveOk
                   ? "When you stop, Whisper large-v3 turbo goes over the whole recording again and replaces the live lines. The audio stays on this laptop and is deleted after."
                   : improveWhy}
+              </span>
             </span>
-          </span>
-          <button
-            className="switch"
-            role="switch"
-            aria-checked={!cloudSpeech && improveOk && settings.improveAfterCall}
-            aria-label="Improve the transcript after the call"
-            disabled={cloudSpeech || !improveOk}
-            onClick={() => void save({ improveAfterCall: !settings.improveAfterCall })}
-          />
-        </div>
+            <button
+              className="switch"
+              role="switch"
+              aria-checked={improveOk && settings.improveAfterCall}
+              aria-label="Improve the transcript after the call"
+              disabled={!improveOk}
+              onClick={() => void save({ improveAfterCall: !settings.improveAfterCall })}
+            />
+          </div>
+        )}
         <div className="row" style={{ cursor: "default" }}>
           <span className="grow">
             <span className="name">Find action items</span>
@@ -227,7 +202,7 @@ export function SettingsView({
 
       {billing && auth && <PlanCard plan={plan.plan} error={plan.error} canOpen={!!auth.page} />}
 
-      <NotesSettings settings={settings} caps={caps} noCredits={noCredits} />
+      <NotesSettings settings={settings} caps={caps} />
 
       <StoredModels onChanged={() => setRemoved((n) => n + 1)} />
 
@@ -275,6 +250,69 @@ export function SettingsView({
         />
       </label>
     </main>
+  );
+}
+
+const ENGINES: { id: AiEngine; name: string; meta: string }[] = [
+  {
+    id: "local",
+    name: "This laptop",
+    meta: "Transcription, the cleanup pass and notes all run on this laptop. Nothing leaves it.",
+  },
+  {
+    id: "cloud",
+    name: "Cloud AI",
+    meta: "Transcription, the cleanup pass and notes all run with Cloud AI. Nothing to download.",
+  },
+];
+
+/**
+ * Where AI runs: one choice for every step of a call (transcription, the
+ * cleanup pass, Smart notes). Cloud AI is greyed and says "Coming soon" while
+ * the build doesn't offer it, and can't be picked with no Cloud AI calls left.
+ */
+function EngineChoice({ cloud, noCredits, onChange }: { cloud: boolean; noCredits: boolean; onChange: (engine: AiEngine) => void }) {
+  return (
+    <section className="stack" aria-labelledby="engine-title" style={{ gap: 8 }}>
+      <div className="section-head">
+        <h2 id="engine-title" className="label">
+          Where AI runs
+        </h2>
+      </div>
+      <div className="list" role="radiogroup" aria-labelledby="engine-title" data-testid="engine">
+        {ENGINES.map((e) => {
+          const checked = (e.id === "cloud") === cloud;
+          const off = e.id === "cloud" && (!CLOUD_AI_READY || (noCredits && !cloud));
+          return (
+            <button
+              key={e.id}
+              type="button"
+              className="row tier"
+              role="radio"
+              aria-checked={checked}
+              aria-disabled={off}
+              disabled={off}
+              title={e.id === "cloud" && !CLOUD_AI_READY ? "Cloud AI is coming soon" : undefined}
+              data-testid={`engine-${e.id}`}
+              onClick={() => onChange(e.id)}
+            >
+              <span className="grow">
+                <span className="name">
+                  {e.name} {e.id === "cloud" && !CLOUD_AI_READY && <span className="soon-tag">Coming soon</span>}
+                </span>
+                <span className="meta">{e.meta}</span>
+              </span>
+              <span className="tick">{checked ? <CheckIcon size={16} /> : null}</span>
+            </button>
+          );
+        })}
+      </div>
+      {noCredits && (
+        <p className="small muted" data-testid="engine-no-credits">
+          No Cloud AI calls left, so Cloud AI doesn't run. Buy more under Plan below, or use This laptop: it's free.
+        </p>
+      )}
+    </section>
   );
 }
 

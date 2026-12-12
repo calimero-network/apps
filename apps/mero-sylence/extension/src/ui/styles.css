@@ -1064,44 +1064,9 @@ body.panel {
   flex: none;
 }
 
-/* Two choices side by side (Smart notes: This laptop / Cloud AI). */
-.segmented {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 2px;
-  padding: 2px;
-  margin: 8px 12px;
-  border-radius: var(--r);
-  background: var(--sunken);
-  border: 1px solid var(--line);
-}
-.segmented button {
-  border: 0;
-  border-radius: var(--r-sm);
-  background: transparent;
-  color: var(--muted);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 500;
-  padding: 6px 8px;
-  cursor: pointer;
-}
-.segmented button[aria-checked="true"] {
-  background: var(--surface);
-  color: var(--ink);
-  box-shadow: var(--shadow);
-}
-.segmented button:disabled {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 2px 6px;
+/* Where AI runs: an engine that can't be picked. */
+[data-testid="engine"] .row:disabled {
   cursor: not-allowed;
-  color: var(--faint);
-}
-.seg-label {
-  white-space: nowrap;
 }
 /* An option that is not available yet (Cloud AI). */
 .soon-tag {
@@ -1115,23 +1080,9 @@ body.panel {
   line-height: 16px;
   white-space: nowrap;
 }
-.segmented button:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 1px;
-}
 [data-testid="notes-cloud"] {
-  margin: 0 12px 10px;
+  margin: 10px 12px;
   line-height: 1.45;
-}
-
-/* Transcription: the choice sits beside its label, no margin of its own. */
-.transcription-row .segmented {
-  flex: none;
-  width: 168px;
-  margin: 0;
-}
-.transcription-row .segmented button {
-  white-space: nowrap;
 }
 
 /* Cloud AI stopped for the call: the offer of the laptop's model. */

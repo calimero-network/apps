@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { sizeLabel } from "../../lib/format";
-import { CLOUD_AI_READY, KEYS, usesCloudAi, type RecorderStatus, type Settings } from "../../lib/messages";
+import { KEYS, usesCloudAi, type RecorderStatus, type Settings } from "../../lib/messages";
 import {
   NOTES_MODELS,
   notesModelFor,
@@ -57,12 +57,9 @@ function choiceSummary(
 export function NotesSettings({
   settings,
   caps,
-  noCredits = false,
 }: {
   settings: Settings;
   caps: Capabilities | null;
-  /** Cloud AI credits on and none left: Cloud AI can't be picked. */
-  noCredits?: boolean;
 }) {
   const status = useStored<RecorderStatus>("session", KEYS.status);
   const save = (s: Partial<Settings>) =>
@@ -108,10 +105,11 @@ export function NotesSettings({
             <span className="name">
               Smart notes and summary <span className="tag">Beta</span>
             </span>
-            <span className="meta">
-              After each meeting an AI model on this laptop writes a summary
-              and the action items. It can get things wrong; check them on the
-              meeting page.
+            <span className="meta" data-testid="notes-meta">
+              {cloudAi
+                ? "After each meeting Cloud AI writes a summary and the action items."
+                : "After each meeting an AI model on this laptop writes a summary and the action items."}{" "}
+              It can get things wrong; check them on the meeting page.
             </span>
           </span>
           <button
@@ -167,44 +165,14 @@ export function NotesSettings({
 
         {on && open && (
           <div id={panelId} className="notes-panel">
-            <div
-              className="segmented"
-              role="radiogroup"
-              aria-label="Who writes Smart notes"
-            >
-              <button
-                type="button"
-                role="radio"
-                aria-checked={!cloudAi}
-                onClick={() => void save({ notesEngine: "local" })}
-              >
-                This laptop
-              </button>
-              <button
-                type="button"
-                role="radio"
-                aria-checked={cloudAi}
-                disabled={!CLOUD_AI_READY || (noCredits && !cloudAi)}
-                title={CLOUD_AI_READY ? undefined : "Cloud AI is coming soon"}
-                aria-describedby={noCredits ? `${panelId}-credits` : undefined}
-                onClick={() => void save({ notesEngine: "cloud" })}
-              >
-                <span className="seg-label">Cloud AI</span>
-                {!CLOUD_AI_READY && <span className="soon-tag">Coming soon</span>}
-              </button>
-            </div>
-            {noCredits && (
-              <p className="small muted" id={`${panelId}-credits`} data-testid="notes-no-credits">
-                No Cloud AI calls left, so Cloud AI doesn't run. Buy more
-                under Plan above, or use This laptop: it's free.
-              </p>
-            )}
             {cloudAi ? (
               <p className="small muted" data-testid="notes-cloud">
                 After Stop, your workspace sends the transcript to Cloud AI,
                 which writes the summary and action items. Nothing is
                 downloaded to this laptop. Your organization's owner must
-                approve Cloud AI for the workspace in Calimero Cloud.
+                approve Cloud AI for the workspace in Calimero Cloud. To
+                write them on this laptop, choose This laptop under Where AI
+                runs.
               </p>
             ) : (
               <>

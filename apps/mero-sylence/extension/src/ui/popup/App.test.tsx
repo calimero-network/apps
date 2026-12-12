@@ -574,7 +574,7 @@ describe("popup", () => {
   it.skipIf(!CLOUD_AI_READY)("Cloud AI transcription: records with no speech model on the laptop, and never offers a download", async () => {
     modelsCached([]);
     chrome.areas.local.set(KEYS.auth, AUTH);
-    chrome.areas.local.set(KEYS.settings, { ...DEFAULT_SETTINGS, transcription: "cloud" });
+    chrome.areas.local.set(KEYS.settings, { ...DEFAULT_SETTINGS, engine: "cloud" });
     render(<App />);
     const record = await screen.findByRole("button", { name: "Record meeting" });
     await waitFor(() => expect(record).toHaveProperty("disabled", false));
