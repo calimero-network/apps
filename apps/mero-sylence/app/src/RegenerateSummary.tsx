@@ -269,7 +269,7 @@ export function RegenerateSummary({
             onChange={setEngine}
             onCancel={() => setState({ phase: "idle" })}
             onConfirm={() => void start(engine)}
-            cloudNote="The transcript is sent to Cloud AI. It also writes the people notes again and adds action items it finds."
+            cloudNote="The transcript is sent to Cloud AI."
             localModel={writer}
             modelsMissing={modelsMissing}
             billing={billing}

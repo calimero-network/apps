@@ -39,7 +39,7 @@ const PHASE_TEXT: Record<Analyze["phase"], string> = {
 const ENGINE_NOTE: Record<AnalyzeWith, string> = {
   local: `Runs on this laptop: an emotion model of about ${EMOTION_MODEL.sizeMb} MB is downloaded once, and the transcript stays here.`,
   cloud:
-    "The meeting's transcript is sent to Cloud AI, where a model writes each person's insights, the summary and the action items. The results are saved in this workspace.",
+    "The meeting's transcript is sent to Cloud AI, where a model writes each person's insights. The results are saved in this workspace.",
 };
 
 /**
@@ -232,7 +232,8 @@ function AnalyzeControls({
   const consent = useModelConsent(modelsMissing);
   /** On this laptop, the models a run downloads are approved first; Cloud AI downloads nothing. */
   const start = async () => {
-    const opts = { useLlm: engine === "local" && useLlm, engine };
+    // Analyze writes the people only: the summary keeps its own button.
+    const opts = { useLlm: engine === "local" && useLlm, engine, only: "people" as const };
     if (engine === "local") {
       const repos: string[] = [EMOTION_MODEL.repo];
       if (opts.useLlm && analyze.canWrite) repos.push(WRITERS[pickWriter((navigator as { deviceMemory?: number }).deviceMemory)].repo);

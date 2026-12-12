@@ -387,6 +387,7 @@ export interface AnalyzeWithAiArgs {
   meetingId: string;
   model: string;
   replace?: string[] | null;
+  only?: string | null;
 }
 
 /** The arguments of `appendSegments`. */

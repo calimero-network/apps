@@ -365,6 +365,8 @@ export function MeetingBody({
   const voicesJob = useVoicesJob(m.id);
   const analyze = useAnalyze({ workspace, meetingId: m.id, segments, labelOf, stats, subscribe: workspace.subscribe });
   const analyzing = analyze.phase !== "idle" && analyze.phase !== "done" && analyze.phase !== "error";
+  // Only Cloud AI's run of every section (the automatic one) writes the summary; Analyze writes the people alone.
+  const analyzeWritesSummary = analyzing && analyze.engine === "cloud" && analyze.sections === "all";
   // Cloud AI credits on: the summary is written by itself only while the balance covers it.
   const canAfford = useMemo(() => {
     const client = billing();
@@ -647,8 +649,8 @@ export function MeetingBody({
                   summary={m.summary}
                   segments={segments}
                   canSave={recorder}
-                  busy={analyzing}
-                  writing={analyzing && analyze.engine === "cloud"}
+                  busy={analyzeWritesSummary}
+                  writing={analyzeWritesSummary}
                   auto
                 />
               ) : undefined

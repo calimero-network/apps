@@ -68,6 +68,9 @@ export function setAnalyzeWith(value: AnalyzeWith, task?: EngineTask): void {
 /** The actions `analyzeWithAi` starts; their failures are the ones Analyze reports. */
 export const isAiAction = (method: string) => /^ai_?(person|summary)$/i.test(method);
 
+/** The actions `analyzeWithAi` starts for the people (`only: "people"`). */
+export const isPersonAction = (method: string) => /^ai_?person$/i.test(method);
+
 /** The text "No answer from Cloud AI yet" pages show when nothing arrived in time. */
 export const NO_ANSWER_YET =
   "No answer from Cloud AI yet. If none arrives, Cloud AI may not be set up or approved for this workspace yet.";

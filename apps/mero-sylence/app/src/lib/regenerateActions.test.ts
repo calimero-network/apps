@@ -158,8 +158,25 @@ describe("regenerating action items", () => {
       ev.emit({ kind: "ActionChanged", data: { id: "old", meetingId: "m1" } });
       ev.emit({ kind: "ActionChanged", data: { id: "new1", meetingId: "m1" } });
       await done;
-      expect(calls).toEqual([{ method: "analyzeWithAi", args: { meetingId: "m1", model: "qwen", replace: ["old"] } }]);
+      expect(calls).toEqual([{ method: "analyzeWithAi", args: { meetingId: "m1", model: "qwen", replace: ["old"], only: "actions" } }]);
       expect(ev.listeners.size).toBe(0);
+    });
+
+    it("ends on the contract's word that the items were read, not on a summary saved meanwhile", async () => {
+      const { act } = contract({ analyzeWithAi: () => 1 });
+      const ev = events();
+      let ended = false;
+      const done = regenerateWithCloudAi({ act, subscribe: ev.subscribe, meetingId: "m1", model: "qwen", remove: [], waitMs: 5_000 }).then(() => {
+        ended = true;
+      });
+      await vi.waitFor(() => expect(ev.listeners.size).toBe(1));
+      ev.emit({ kind: "MeetingChanged", data: { id: "m1" } });
+      await new Promise((r) => setTimeout(r, 10));
+      expect(ended).toBe(false);
+      // Nothing new found: an empty id.
+      ev.emit({ kind: "ActionChanged", data: { id: "", meetingId: "m1" } });
+      await done;
+      expect(ended).toBe(true);
     });
 
     it("leaves the old items as they were, ids and all, and says why when the request fails", async () => {
