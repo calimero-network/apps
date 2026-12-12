@@ -33,6 +33,7 @@ import {
   type Reply,
   type Request,
   type Settings,
+  type SelfProbeEvent,
   type SpeakersEvent,
   type Unsaved,
   type Workspace,
@@ -307,6 +308,8 @@ interface SpeakerState {
   self: string | null;
   /** Meet: the signed-in Google account's name. Names the recorder's own lines, never leaves a participant out. */
   account?: string | null;
+  /** Which source on the page named the recorder (`self`): for the developer log. */
+  selfVia?: string | null;
   /** The recorder's name in the workspace's organization: names their lines when the call page doesn't say who they are. */
   me?: string | null;
   /** The last reading of each frame of the call tab that has shown the call (by frame id). */
@@ -360,7 +363,11 @@ async function recorderName(workspace: Workspace): Promise<string | null> {
 
 /** Starts the reader in the recorded tab. Without it (another site, a refused injection) lines stay You / Others. */
 async function startSpeakerReader(tabId: number, me: string | null): Promise<void> {
-  await saveSpeakers({ ...NO_SPEAKERS, tab: tabId, me });
+  // The Google account seen in this tab before (the "Ready to join?" screen
+  // shows it, the call doesn't) still names the recorder when recording again.
+  const before = await speakers();
+  const account = before.tab === tabId ? (before.account ?? null) : null;
+  await saveSpeakers({ ...NO_SPEAKERS, tab: tabId, me, account });
   try {
     await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, files: ["speakers.js"] });
     await log("speakers: reader started");
@@ -421,14 +428,18 @@ async function onSpeakers(e: SpeakersEvent, tabId: number | undefined, frameId =
   const names = [...new Set(readings.flatMap((f) => f.speaking))].sort();
   const seen = [...new Set(readings.flatMap((f) => f.participants))];
   const self = readings.find((f) => f.self)?.self ?? st.self;
+  const selfVia = e.self ? (e.selfVia ?? null) : (st.selfVia ?? null);
   const account = readings.find((f) => f.account)?.account ?? st.account ?? null;
+  if ((self !== st.self || account !== (st.account ?? null)) && (await developerMode())) {
+    await log(`speakers: recorder ${self ? `"${self}" from ${selfVia ?? "?"}` : "not on the page"}; Google account ${account ? `"${account}"` : "not seen"}`);
+  }
   const participants = seen.length ? seen : st.participants;
   const hidden = !!e.hidden;
   const timeline = pushChange(st.timeline, { at: e.at, names }, TIMELINE_LIMIT);
   if (hidden !== !!st.hidden) {
     await log(hidden ? "speakers: the call tab went to the background (presenting?)" : "speakers: the call tab is shown again");
   }
-  await saveSpeakers({ ...st, timeline, self, account, participants, frames, hidden });
+  await saveSpeakers({ ...st, timeline, self, selfVia, account, participants, frames, hidden });
   const via = e.via;
   await setStatus((s) =>
     s.phase === "recording" || s.phase === "loading-model"
@@ -440,7 +451,24 @@ async function onSpeakers(e: SpeakersEvent, tabId: number | undefined, frameId =
   );
 }
 
-/** The name for a line: the recorder's own name for the microphone, whoever the page showed talking for the call. */
+/** Developer mode is on (Settings), so the log may carry the reader's findings: names, never what is said. */
+async function developerMode(): Promise<boolean> {
+  const s = await settings();
+  return s.developer ?? !!s.pageOverride;
+}
+
+/** Meet: no source on the call page named the recorder; logs what the reader saw, in developer mode. */
+async function onSelfProbe(e: SelfProbeEvent, tabId: number | undefined): Promise<void> {
+  const st = await speakers();
+  if (st.tab === null || tabId !== st.tab || !(await developerMode())) return;
+  await log(`speakers: no name for the recorder on the page (${st.me ? "profile name used" : "lines say You"}): ${String(e.probe).slice(0, 2_000)}`);
+}
+
+/**
+ * The name for a line: the recorder's own name for the microphone (as the
+ * call shows it, else the Google account's, else their profile name), whoever
+ * the page showed talking for the call.
+ */
 async function lineName(speaker: "you" | "others", startedAt: number | undefined, startMs: number, endMs: number): Promise<string> {
   if (!(await settings()).speakerNames) return "";
   const st = await speakers();
@@ -1587,6 +1615,11 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, respond) => {
       const tab = recordingTab ?? ((await chrome.storage.session.get("sylence:tab"))["sylence:tab"] as number | undefined);
       if (tab !== undefined && tab === sender.tab?.id) await onCallEnded("the call page shows its ended screen");
     })().catch((err: unknown) => log(`call ended failed: ${describe(err)}`));
+    return false;
+  }
+  if ((m.source as string | undefined) === "speakers" && (m.type as string | undefined) === "selfProbe") {
+    const e = message as SelfProbeEvent;
+    offscreenEvents = offscreenEvents.then(() => onSelfProbe(e, sender.tab?.id)).catch((err: unknown) => log(`speakers failed: ${describe(err)}`));
     return false;
   }
   if ((m.source as string | undefined) === "speakers") {

@@ -7,7 +7,7 @@
 import { detectPlatform } from "../lib/platform";
 import { EndWatch, callEnded } from "../lib/callEnded";
 import { hideEndedBanner, showEndedBanner } from "./endedBanner";
-import { newReaderState, readSpeakers, type SpeakerSample } from "../lib/speakers";
+import { meetSelfProbe, newReaderState, readSpeakers, type SpeakerSample } from "../lib/speakers";
 
 declare global {
   interface Window {
@@ -17,6 +17,8 @@ declare global {
 
 const SAMPLE_MS = 250;
 const HEARTBEAT_MS = 10_000;
+/** How long the reader looks for the recorder's name before logging what it saw instead. */
+const PROBE_AFTER_MS = 8_000;
 
 /** Starts reading; `href` is the call's address (tests pass one, the page uses its own). */
 export function start(href: string = location.href): { stop: () => void } {
@@ -56,6 +58,8 @@ export function start(href: string = location.href): { stop: () => void } {
     ended = over;
   };
 
+  const startedAt = Date.now();
+  let probed = false;
   const tick = () => {
     const now = Date.now();
     lastRead = now;
@@ -66,11 +70,23 @@ export function start(href: string = location.href): { stop: () => void } {
     } catch {
       return;
     }
-    const key = JSON.stringify([sample.speaking, sample.participants, sample.self, sample.account ?? null, document.hidden]);
+    const key = JSON.stringify([sample.speaking, sample.participants, sample.self, sample.account ?? null, sample.selfVia ?? null, document.hidden]);
     if (key !== last || now - lastSent >= HEARTBEAT_MS) {
       last = key;
       lastSent = now;
       void send(sample, now);
+    }
+    // Nothing on the page names the recorder: say once what the reader saw,
+    // for the developer log (names and markers only, never what is said).
+    if (platform === "meet" && window === window.top && !sample.self && !sample.account && !probed && now - startedAt >= PROBE_AFTER_MS) {
+      probed = true;
+      let probe: string;
+      try {
+        probe = meetSelfProbe(document);
+      } catch (e) {
+        probe = `probe failed: ${String(e).slice(0, 100)}`;
+      }
+      void chrome.runtime.sendMessage({ source: "speakers", type: "selfProbe", at: now, platform, probe }).catch(() => undefined);
     }
   };
 
@@ -91,6 +107,9 @@ export function start(href: string = location.href): { stop: () => void } {
   });
 
   const timer = window.setInterval(tick, SAMPLE_MS);
+  // Read at once: on the "Ready to join?" screen, Google's account button is
+  // there now and gone when the call starts.
+  tick();
   const onVisibility = () => tick();
   document.addEventListener("visibilitychange", onVisibility);
 

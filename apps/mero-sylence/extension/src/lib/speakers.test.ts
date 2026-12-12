@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  accountLabelName,
   ActivityTracker,
   CaptionTracker,
   cleanName,
   meetCaptions,
+  meetSelfProbe,
   nameFor,
   newReaderState,
   pushChange,
@@ -259,3 +261,149 @@ describe("Zoom and Teams: who the recorder is", () => {
   });
 });
 
+
+/**
+ * The recorder's own name on today's Meet. What the live page exposes, from
+ * open-source readers that inspect it:
+ * - `data-self-name` is gone on current builds, or holds the localized word
+ *   "You" on every tile, never the name (tomelliot/all-ears,
+ *   browser/lib/identity/meet.ts, live 2026; `[data-self-name="You"]` in
+ *   steveseguin/social_stream, sources/meets.js; on every tile's label in
+ *   PaperCutSoftware/talk-o-meter);
+ * - the name is a text-only `span.notranslate` in the tile; icon ligatures
+ *   are `notranslate` too (all-ears);
+ * - only the recorder's tile has Reframe (`frame_person`) and Backgrounds and
+ *   effects (`visual_effects`), icon names that read the same in every
+ *   language (all-ears, SELF_TILE_ICON_NAMES);
+ * - Google's account button ("Google Account: Name (email)", a link to
+ *   accounts.google.com/SignOutOptions, the words before the colon in the
+ *   page's language) is on the "Ready to join?" screen, not in the call.
+ */
+describe("Meet: the recorder's name on the live page", () => {
+  const icon = (name: string) => `<i class="google-material-icons notranslate" aria-hidden="true">${name}</i>`;
+  /** A call as Meet renders it today; `me` is the recorder's name, `label` what Meet calls them in the page's language. */
+  const liveCall = (me: string, other: string, more = "") => `
+    <div class="oZRSLe" data-participant-id="spaces/AbC/devices/101" data-requested-participant-id="spaces/AbC/devices/101">
+      <div class="LBDzPb"><img src="avatar.png" alt=""></div>
+      <div class="dwSJ2e"><span class="notranslate">${me}</span></div>
+      <span class="notranslate">${icon("mic_off")}</span>
+      <button aria-label="Reframe">${icon("frame_person")}</button>
+      <button aria-label="Backgrounds and effects">${icon("visual_effects")}</button>
+      <button aria-label="More options">${icon("more_vert")}</button>${more}
+    </div>
+    <div class="oZRSLe" data-participant-id="spaces/AbC/devices/102" data-requested-participant-id="spaces/AbC/devices/102">
+      <div class="dwSJ2e"><span class="notranslate">${other}</span></div>
+      <span class="notranslate">${icon("mic_off")}</span>
+      <button aria-label="More options">${icon("more_vert")}</button>
+    </div>`;
+
+  it("in the call, no data-self-name: the tile with the self-only controls names the recorder", () => {
+    const s = readSpeakers(page(liveCall("Alex Kim", "John")), "meet", newReaderState(), 1_000);
+    expect(s.self).toBe("Alex Kim");
+    expect(s.selfVia).toBe("self-tile-controls");
+    expect(s.participants).toEqual(["Alex Kim", "John"]);
+  });
+
+  it("any name: one word, another script, diacritics, an emoji", () => {
+    for (const me of ["Sam", "山田太郎", "Алексей Иванов", "Zoë Ångström-Łukasz", "Eve 🌿", "محمد"]) {
+      expect(readSpeakers(page(liveCall(me, "John")), "meet", newReaderState(), 1_000).self).toBe(me);
+    }
+  });
+
+  it("German Meet: the tile and People panel say Du, the name still comes from the self-only controls", () => {
+    const doc = page(`${liveCall("Jürgen Groß", "Eve", '<div class="zWGUib">Du</div>')}
+      <div role="list" aria-label="Teilnehmer">
+        <div role="listitem" data-participant-id="spaces/AbC/devices/101" aria-label="Jürgen Groß"><span>Jürgen Groß</span><span>(Du)</span></div>
+        <div role="listitem" data-participant-id="spaces/AbC/devices/102" aria-label="Eve"><span>Eve</span></div>
+      </div>`);
+    const s = readSpeakers(doc, "meet", newReaderState(), 1_000);
+    expect(s.self).toBe("Jürgen Groß");
+    expect(s.participants).toEqual(["Jürgen Groß", "Eve"]);
+  });
+
+  it("Spanish Meet: data-self-name=\"Tú\" on every tile is no name and no mark", () => {
+    const doc = page(`
+      <div data-participant-id="a"><div data-self-name="Tú"><span class="notranslate">Sam</span></div><button>${icon("frame_person")}</button></div>
+      <div data-participant-id="b"><div data-self-name="Tú"><span class="notranslate">Eve</span></div></div>`);
+    const s = readSpeakers(doc, "meet", newReaderState(), 1_000);
+    expect(s.self).toBe("Sam");
+    expect(s.participants).toEqual(["Sam", "Eve"]);
+  });
+
+  it('data-self-name="You" on every tile is no name and no mark; the self-only controls are', () => {
+    const doc = page(`
+      <div data-participant-id="a"><div data-self-name="You"><div role="tooltip">Alex</div><span class="notranslate">Alex</span></div>
+        <button>${icon("frame_person")}</button></div>
+      <div data-participant-id="b"><div data-self-name="You"><span class="notranslate">John</span></div></div>`);
+    const s = readSpeakers(doc, "meet", newReaderState(), 1_000);
+    expect(s.self).toBe("Alex");
+    expect(s.participants).toEqual(["Alex", "John"]);
+  });
+
+  it("the same person's tile nested in another with the same id: its controls still count", () => {
+    const doc = page(`
+      <div data-participant-id="spaces/AbC/devices/101">
+        <div data-participant-id="spaces/AbC/devices/101"><div class="dwSJ2e"><span class="notranslate">Alex</span></div></div>
+        <button aria-label="Reframe">${icon("frame_person")}</button>
+      </div>
+      <div data-participant-id="spaces/AbC/devices/102"><span class="notranslate">John</span></div>`);
+    expect(readSpeakers(doc, "meet", newReaderState(), 1_000).self).toBe("Alex");
+  });
+
+  it("Ready to join? then the call: the Google account seen before the call still names the recorder", () => {
+    const state = newReaderState();
+    const preJoin = page(`
+      <header><a class="gb_A" role="button" href="https://accounts.google.com/SignOutOptions?hl=de&amp;continue=https://meet.google.com/abc-defg-hij"
+        aria-label="Google-Konto: Alex Kim
+(alex@example.com)"><img src="avatar.png" alt=""></a></header>
+      <main><h1>Bereit zum Beitreten?</h1><button>Jetzt teilnehmen</button></main>`);
+    expect(readSpeakers(preJoin, "meet", state, 1_000).account).toBe("Alex Kim");
+    // In the call the bar is gone and nothing marks the recorder's tile.
+    const inCall = page(`
+      <div data-participant-id="spaces/AbC/devices/101"><span class="notranslate">John</span></div>
+      <div data-participant-id="spaces/AbC/devices/102"><span class="notranslate">Eve</span></div>`);
+    const s = readSpeakers(inCall, "meet", state, 2_000);
+    expect(s.self).toBeNull();
+    expect(s.account).toBe("Alex Kim");
+    expect(s.participants).toEqual(["John", "Eve"]);
+  });
+
+  it("reads Google's account button label in any language, and nothing else", () => {
+    expect(accountLabelName("Google Account: Eve Parker\n(eve@example.com)")).toBe("Eve Parker");
+    expect(accountLabelName("Google račun: Šime Ćorić (sime@example.com)")).toBe("Šime Ćorić");
+    expect(accountLabelName("Google アカウント: 山田太郎 (yamada@example.com)")).toBe("山田太郎");
+    expect(accountLabelName("Cuenta de Google: Sam\n(sam@example.com)")).toBe("Sam");
+    expect(accountLabelName("Google Account: Eve Parker")).toBe("Eve Parker");
+    expect(accountLabelName("More options for John")).toBeNull();
+    expect(accountLabelName("Google Account: You (you@example.com)")).toBeNull();
+  });
+
+  it("never a self word for a name, in any language", () => {
+    for (const w of ["You", "Ty", "Vi", "Du", "Tú", "Вы", "(You)"]) expect(cleanName(w)).toBeNull();
+    expect(cleanName("Sam (Du)")).toBe("Sam");
+    expect(cleanName("Sen")).toBe("Sen");
+  });
+
+  it("sources naming different people name no one", () => {
+    const doc = page(`${liveCall("Alex", "John")}
+      <div role="list"><div role="listitem" aria-label="John"><span>John</span><span>(You)</span></div></div>`);
+    const s = readSpeakers(doc, "meet", newReaderState(), 1_000);
+    expect(s.self).toBeNull();
+    expect(s.selfVia).toBe("disagree");
+  });
+
+  it("the diagnostic dump: markers and names, never what is said or an address", () => {
+    const doc = page(`
+      <a href="https://accounts.google.com/SignOutOptions" aria-label="Google Account: Eve Parker (eve@example.com)"></a>
+      <div data-participant-id="spaces/AbC/devices/101" data-self-name="You"><span class="notranslate">John</span>${icon("more_vert")}</div>
+      <div role="region" aria-label="Captions"><div><div class="KcIKyf">John</div><div>the secret launch date is Friday</div></div></div>`);
+    const probe = meetSelfProbe(doc);
+    expect(probe).toContain("tiles=1");
+    expect(probe).toContain('self-name="You"');
+    expect(probe).toContain("more_vert");
+    expect(probe).toContain("John");
+    expect(probe).toContain("Google Account: Eve Parker (<email>)");
+    expect(probe).not.toContain("secret");
+    expect(probe).not.toContain("eve@example.com");
+  });
+});
