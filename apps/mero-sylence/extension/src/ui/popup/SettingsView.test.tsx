@@ -82,10 +82,10 @@ describe("settings: smart notes card", () => {
     const group = within(panel).getByRole("radiogroup", { name: "Smart notes model" });
     expect(within(group).getAllByRole("radio")).toHaveLength(3);
     expect(within(group).getByRole("radio", { name: /Automatic/ }).getAttribute("aria-checked")).toBe("true");
-    expect(within(group).getByText("1.2 GB")).toBeTruthy();
-    expect(within(group).getByText("483 MB")).toBeTruthy();
+    expect(within(group).getByText("1.8 GB")).toBeTruthy();
+    expect(within(group).getByText("786 MB")).toBeTruthy();
     const download = within(panel).getByTestId("notes-download");
-    fireEvent.click(within(download).getByRole("button", { name: /1.2 GB/ }));
+    fireEvent.click(within(download).getByRole("button", { name: /1.8 GB/ }));
     await waitFor(() => expect(chrome.sent).toContainEqual({ type: "preloadNotes", model: "better" }));
 
     fireEvent.click(within(group).getByRole("radio", { name: /Qwen2.5 0.5B/ }));
@@ -131,17 +131,17 @@ describe("settings: smart notes card", () => {
       configurable: true,
       value: {
         open: async () => ({
-          keys: async () => [{ url: "https://huggingface.co/onnx-community/Qwen2.5-0.5B-Instruct/resolve/main/onnx/model_q4f16.onnx" }],
+          keys: async () => [{ url: "https://huggingface.co/onnx-community/Qwen2.5-0.5B-Instruct/resolve/main/onnx/model_q4.onnx" }],
         }),
       },
     });
     const settings = { ...DEFAULT_SETTINGS, smartNotes: true, notesModel: "small" as const };
     render(<SettingsView auth={AUTH} settings={settings} onBack={() => undefined} />);
-    await waitFor(() => expect(screen.getByTestId("notes-summary").textContent).toBe("Qwen2.5 0.5B · 483 MB"));
+    await waitFor(() => expect(screen.getByTestId("notes-summary").textContent).toBe("Qwen2.5 0.5B · 786 MB"));
     const disclosure = screen.getByRole("button", { name: /^Model/ });
     await waitFor(() => expect(disclosure.textContent).toContain("Downloaded"));
     fireEvent.click(disclosure);
-    expect(screen.getByTestId("notes-download").textContent).toBe("Qwen2.5 0.5B is downloaded (483 MB)");
+    expect(screen.getByTestId("notes-download").textContent).toBe("Qwen2.5 0.5B is downloaded (786 MB)");
   });
 });
 

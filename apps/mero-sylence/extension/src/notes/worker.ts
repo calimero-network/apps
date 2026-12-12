@@ -40,8 +40,8 @@ async function load(model: NotesModelId, device: "webgpu" | "wasm"): Promise<voi
     await previous?.gen.dispose();
     const gen = (await pipeline("text-generation", m.repo, {
       device,
-      // WebGPU runs the half-precision 4-bit weights; the CPU fallback (tests) the plain 4-bit ones.
-      dtype: (device === "webgpu" ? m.dtype : "q4") as never,
+      // 4-bit weights, full-precision math: the half-precision ones answer "!!!!…" on WebGPU.
+      dtype: m.dtype as never,
       progress_callback: (p: { status: string; file?: string; loaded?: number; total?: number }) => {
         if (p.status !== "progress" || !p.file || !p.total) return;
         files.set(p.file, { loaded: p.loaded ?? 0, total: p.total });

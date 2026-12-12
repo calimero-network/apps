@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { cacheDiskPath, isModelStored, listStoredModels, removeStoredModel, repoOf, siteSettingsUrl, sizeOf } from "./lib/storedModels";
+import { WRITERS } from "./ai/insightsProtocol";
+import { cacheDiskPath, isModelStored, listStoredModels, missingModels, removeStoredModel, repoOf, siteSettingsUrl, sizeOf } from "./lib/storedModels";
 import { StoredModels } from "./StoredModels";
 
 afterEach(cleanup);
@@ -38,6 +39,16 @@ describe("stored models", () => {
     expect(await isModelStored(emotion, fakeStore({ [hf(emotion, "config.json")]: 1 }).store)).toBe(false);
     expect(await isModelStored(emotion, fakeStore({ [hf("onnx-community/whisper-base", "onnx/encoder_model.onnx")]: 1 }).store)).toBe(false);
     expect(await isModelStored(emotion, undefined)).toBe(false);
+  });
+
+  it("counts a notes model as stored only with the q4 weights it loads, not the old q4f16 ones", async () => {
+    const qwen = WRITERS.better.repo;
+    const old = fakeStore({ [hf(qwen, "onnx/model_q4f16.onnx")]: 1 }).store;
+    expect(await isModelStored(qwen, old)).toBe(false);
+    expect(await missingModels([qwen], old)).toEqual([qwen]);
+    const now = fakeStore({ [hf(qwen, "onnx/model_q4.onnx")]: 1 }).store;
+    expect(await isModelStored(qwen, now)).toBe(true);
+    expect(await missingModels([qwen], now)).toEqual([]);
   });
 
   it("removes only that model's files", async () => {

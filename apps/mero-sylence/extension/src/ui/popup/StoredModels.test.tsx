@@ -21,7 +21,7 @@ function store(files: Record<string, number>) {
 const FILES = {
   [hf("onnx-community/whisper-base", "onnx/encoder_model_quantized.onnx")]: 25_000_000,
   [hf("onnx-community/whisper-base", "onnx/decoder_model_merged_quantized.onnx")]: 52_000_000,
-  [hf("onnx-community/Qwen2.5-1.5B-Instruct", "onnx/model_q4f16.onnx")]: 1_221_000_000,
+  [hf("onnx-community/Qwen2.5-1.5B-Instruct", "onnx/model_q4.onnx")]: 1_788_000_000,
 };
 
 let fake: ReturnType<typeof installFakeChrome>;
@@ -46,8 +46,8 @@ describe("settings: models on this laptop", () => {
     const speech = await screen.findByTestId("stored-speech-balanced");
     expect(speech.textContent).toContain("Whisper base");
     expect(speech.textContent).toContain("77 MB");
-    expect(screen.getByTestId("stored-notes-better").textContent).toContain("1.2 GB");
-    expect(screen.getByTestId("stored-total").textContent).toBe("1.3 GB in all");
+    expect(screen.getByTestId("stored-notes-better").textContent).toContain("1.8 GB");
+    expect(screen.getByTestId("stored-total").textContent).toBe("1.9 GB in all");
     const where = screen.getByTestId("stored-where");
     expect(where.textContent).toMatch(/Chrome.s own storage for the Sylence extension/);
     expect(where.textContent).toContain("~/Library/Application Support/Google/Chrome/<Profile>/Service Worker/CacheStorage");

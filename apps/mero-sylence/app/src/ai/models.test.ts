@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { MODEL_REVISIONS, MODEL_UNREACHABLE, pinnedFetch, pinnedUrl } from "./models";
+import { WRITERS } from "./insightsProtocol";
+import { NOTES_MODELS } from "../../../extension/src/lib/notes";
 
 const SHA = MODEL_REVISIONS["onnx-community/whisper-base"]!;
 
@@ -46,5 +48,15 @@ describe("pinnedFetch", () => {
     await expect(
       pinnedFetch(base as unknown as typeof fetch)("https://huggingface.co/onnx-community/whisper-base/resolve/main/config.json"),
     ).rejects.toBe(abort);
+  });
+});
+
+describe("WRITERS", () => {
+  it('run the extension\'s notes models at its dtype (q4: q4f16 answers only "!!!!" on WebGPU), and load that file', () => {
+    for (const id of ["small", "better"] as const) {
+      const { repo, dtype, sizeMb } = NOTES_MODELS[id];
+      expect(WRITERS[id]).toMatchObject({ repo, dtype, sizeMb, weights: `onnx/model_${dtype}.onnx` });
+      expect(MODEL_REVISIONS[repo]).toBeTruthy();
+    }
   });
 });
