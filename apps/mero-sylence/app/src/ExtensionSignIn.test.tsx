@@ -46,7 +46,7 @@ vi.mock("./CreateNamedWorkspace", () => ({
 }));
 
 import { ExtensionSignIn } from "./App";
-import { NATIVE_CALLBACK, captureSignInIntent } from "./native";
+import { DEV_EXTENSION_ID, captureSignInIntent, nativeCallback } from "./native";
 
 afterEach(() => {
   cleanup();
@@ -93,7 +93,7 @@ describe("ExtensionSignIn", () => {
     await screen.findByText("You are signed in");
     expect(screen.getByText(/You can close this tab/)).toBeTruthy();
     expect(finish).toHaveBeenCalledTimes(1);
-    expect(finish.mock.calls[0]![0]).toMatchObject({ client: { id: "client" }, callback: NATIVE_CALLBACK });
+    expect(finish.mock.calls[0]![0]).toMatchObject({ client: { id: "client" }, callback: nativeCallback(DEV_EXTENSION_ID) });
     await waitFor(() => expect(clear).toHaveBeenCalled());
   });
 
