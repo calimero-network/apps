@@ -11,17 +11,76 @@ import type { KeyValueStorage } from "@calimero-apps/connect";
  * the extension's key and navigates to the callback below; Chrome hands that
  * URL, fragment and all, back to the extension and closes the window.
  *
- * The callbacks are constants, never read from the URL, so a link cannot send
- * a session anywhere but this extension. The id is pinned by the `key` in the
- * extension's manifest (`apps/mero-sylence/extension`).
+ * The callbacks go only to the extension ids below, never to an address read
+ * from the URL, so a link cannot send a session anywhere but a Sylence build.
+ * The unpacked build's id is pinned by the `key` in the extension's manifest
+ * (`apps/mero-sylence/extension`); a Chrome Web Store listing gets its own id.
  */
-export const EXTENSION_ID = "ljpjgindjakdpmbpjdcpadihhnaemocf";
+
+/** The unpacked build, pinned by the manifest `key`. */
+export const DEV_EXTENSION_ID = "ljpjgindjakdpmbpjdcpadihhnaemocf";
+
+/** Every Sylence build the page hands a session to: the Store listing, then the unpacked build. */
+export const EXTENSION_IDS: readonly string[] = ["kbcdaamhachiaddmfnmhegpaiinonaho", DEV_EXTENSION_ID];
 
 /** Where the extension receives its sealed session. */
-export const NATIVE_CALLBACK = `https://${EXTENSION_ID}.chromiumapp.org/signed-in`;
+export function nativeCallback(id: string): string {
+  return `https://${id}.chromiumapp.org/signed-in`;
+}
 
 /** Where the extension receives a passkey approval (`#native-approve`). */
-export const NATIVE_APPROVE_CALLBACK = `https://${EXTENSION_ID}.chromiumapp.org/approved`;
+export function nativeApproveCallback(id: string): string {
+  return `https://${id}.chromiumapp.org/approved`;
+}
+
+const EXT_KEY = "sylence:native-ext";
+
+type Probe = (id: string) => Promise<boolean>;
+
+/**
+ * The extension that opened this window: the id it gave (`&ext=…`, kept by
+ * `captureSignInIntent`), else the first listed build installed in this
+ * browser, else the unpacked build.
+ */
+export async function extensionId(
+  storage: Pick<Storage, "getItem"> = sessionStorage,
+  probe: Probe | null = extensionProbe(),
+): Promise<string> {
+  try {
+    const given = storage.getItem(EXT_KEY);
+    if (given && EXTENSION_IDS.includes(given)) return given;
+  } catch {
+    // no storage: probe instead
+  }
+  if (probe) {
+    for (const id of EXTENSION_IDS) if (await probe(id)) return id;
+  }
+  return DEV_EXTENSION_ID;
+}
+
+/**
+ * Whether a build is installed: a message to a missing extension fails with
+ * "Receiving end does not exist"; an installed one that does not answer the
+ * ping closes the port instead.
+ */
+function extensionProbe(): Probe | null {
+  type Rt = { sendMessage?: (id: string, m: unknown, cb: (r: unknown) => void) => void; lastError?: { message?: string } };
+  const rt = (globalThis as { chrome?: { runtime?: Rt } }).chrome?.runtime;
+  if (!rt?.sendMessage) return null;
+  return (id) =>
+    new Promise<boolean>((resolve) => {
+      const timer = setTimeout(() => resolve(false), 1_500);
+      try {
+        rt.sendMessage!(id, { type: "ping" }, () => {
+          clearTimeout(timer);
+          resolve(!/receiving end does not exist|could not establish connection/i.test(rt.lastError?.message ?? ""));
+        });
+      } catch {
+        clearTimeout(timer);
+        resolve(false);
+      }
+    });
+}
 
 /**
  * A storage that forgets everything when the page goes: while the extension's
@@ -56,11 +115,12 @@ const LEND_KEY = "sylence:native-lend";
 export async function borrowExtensionSession(
   state: string,
   send: ((id: string, m: unknown) => Promise<unknown>) | null = extensionSend(),
+  id: Promise<string> = extensionId(),
 ): Promise<boolean> {
   if (!send) return false;
   try {
     const answer = (await Promise.race([
-      send(EXTENSION_ID, { type: "lendSession", state }),
+      send(await id, { type: "lendSession", state }),
       new Promise((r) => setTimeout(() => r(null), 3_000)),
     ])) as { ok?: boolean; session?: typeof lent } | null;
     if (!answer?.ok || !answer.session?.sessionToken) return false;
@@ -102,6 +162,9 @@ export function captureSignInIntent(
   const parts = location.hash.replace(/^#/, "").split("&");
   if (parts[0] !== "native-sign-in") return;
   const params = new URLSearchParams(parts.slice(1).join("&"));
+  const ext = params.get("ext");
+  if (ext && EXTENSION_IDS.includes(ext)) storage.setItem(EXT_KEY, ext);
+  else storage.removeItem(EXT_KEY);
   const intent = params.get("intent");
   const state = params.get("state");
   if (intent === "create" && params.get("lend") === "1" && state) storage.setItem(LEND_KEY, state);

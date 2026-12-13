@@ -551,7 +551,8 @@ async function openSignIn(intent?: SignInIntent, workspace?: NewWorkspace, accou
   const home = await Promise.resolve()
     .then(() => chrome.windows.getLastFocused())
     .catch(() => undefined);
-  const url = signInUrl(page.origin, page.version, request, intent, workspace, account);
+  // The page sends the session only to the extension id it is given here, if it knows it.
+  const url = `${signInUrl(page.origin, page.version, request, intent, workspace, account)}&ext=${chrome.runtime.id}`;
   // Signed in already: the page may borrow this session for the create.
   lending = intent === "create" && workspace?.name.trim() && (await auth()) ? { origin: page.origin, state: request.state } : null;
   const answer = await openAuthWindow(

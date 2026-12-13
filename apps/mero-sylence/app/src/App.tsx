@@ -26,7 +26,7 @@ import { WorkspacePicker } from "./WorkspacePicker";
 import { listWorkspaces } from "./lib/orgs";
 import { useShareConsentReturn } from "./useShareConsent";
 import { finishWorkspaceDeletion, pendingWorkspaceDeletion, type DeletionReturn } from "./lib/manage";
-import { NATIVE_APPROVE_CALLBACK, NATIVE_CALLBACK, newAccountRequest, newWorkspaceRequest, signInIntent } from "./native";
+import { extensionId, nativeApproveCallback, nativeCallback, newAccountRequest, newWorkspaceRequest, signInIntent } from "./native";
 import { CreateNamedWorkspace } from "./CreateNamedWorkspace";
 import { TeamNamespace, useSpaceNames } from "./names";
 import { linkedWorkspace, useRoute } from "./route";
@@ -53,7 +53,7 @@ function Root() {
   if (pendingNativeApproval()) {
     return (
       <Centered>
-        <NativeApproval appName={`the ${PRODUCT} extension`} callback={NATIVE_APPROVE_CALLBACK} />
+        <ExtensionApproval />
       </Centered>
     );
   }
@@ -74,6 +74,16 @@ function Root() {
  * extension, sealed to its key, and is forgotten here; Chrome closes the window
  * as the callback loads.
  */
+/** A passkey approval for the extension, answered to the build that asked for it. */
+function ExtensionApproval() {
+  const [id, setId] = useState<string | null>(null);
+  useEffect(() => {
+    void extensionId().then(setId);
+  }, []);
+  if (!id) return null;
+  return <NativeApproval appName={`the ${PRODUCT} extension`} callback={nativeApproveCallback(id)} />;
+}
+
 export function ExtensionSignIn() {
   const { api } = useSessionApi();
   const session = api.session;
@@ -99,11 +109,14 @@ export function ExtensionSignIn() {
   useEffect(() => {
     if (session.status !== "signed-in" || needsWorkspace !== false || started.current) return;
     started.current = true;
-    finishNativeSignIn({
-      client: session.client,
-      callback: NATIVE_CALLBACK,
-      forgetHere: () => api.store?.clear(),
-    })
+    extensionId()
+      .then((id) =>
+        finishNativeSignIn({
+          client: session.client,
+          callback: nativeCallback(id),
+          forgetHere: () => api.store?.clear(),
+        }),
+      )
       .then((done) => setHanded(done))
       .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
   }, [session, api.store, needsWorkspace]);
