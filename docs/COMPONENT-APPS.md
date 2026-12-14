@@ -241,7 +241,13 @@ await my.set({ key: "a", value: "1" });
 - **On a served page** the node publishes the cluster's API URLs at
   `/.well-known/calimero.json`, and the page's CSP (`connect-src`) allows
   those origins only. `connectTarget` reads that list and the client uses it
-  directly; the node directory is used everywhere else.
+  directly; the node directory is used everywhere else. The same file also
+  names the serving cluster (merod's `--cluster`), and a served page takes its
+  cluster from it at runtime (else from its own host), never from the build's
+  `VITE_CALIMERO_CLUSTER`: one signed bundle staged and then promoted keys its
+  sessions and finds Home on whichever cluster serves it. What it trusts stays
+  compiled in: the floor is the build's `VITE_CALIMERO_MIN_RELEASE`, and the
+  trust profile comes from the page's hostname alone.
 - **Sessions** are stored per app and per target (`calimero-session:<app>:<target>`),
   so a dev session never reaches a cloud cluster. The client swaps the
   single-use refresh token on a `401`; `SessionStore.sync(client)` after a

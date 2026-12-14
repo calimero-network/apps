@@ -180,6 +180,9 @@ jobs:
           VITE_CALIMERO_TARGET: cloud
           VITE_CALIMERO_CLUSTER: ${{ env.CLUSTER }}
           VITE_CALIMERO_MIN_RELEASE: ${{ env.MIN_RELEASE }}
+          # One build serves both registries, so it is production's (see the top of this file).
+          VITE_CALIMERO_ENV: production
+          VITE_SYLENCE_CLOUD_AI: "1"
         run: |
           set -euo pipefail
           dir=$(python3 scripts/frontend-dir.py "$APP")
