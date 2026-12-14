@@ -499,4 +499,5 @@ checking on any future one: merobox scenarios landing at a path CI never globs
 
 ## License
 
-Each app carries the license of the repository it was migrated from. New shared code is MIT.
+Each app carries the license of the repository it was migrated from, in its own `LICENSE` file.
+Everything else is dual-licensed under MIT OR Apache-2.0: see [LICENSE-MIT](LICENSE-MIT) and [LICENSE-APACHE](LICENSE-APACHE).
