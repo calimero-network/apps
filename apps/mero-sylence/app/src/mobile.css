@@ -9,6 +9,13 @@
   overflow-x: clip;
 }
 
+/* A phone turned sideways enlarges the text by itself; keep it at the size
+   the layout was drawn for. Desktop browsers ignore this. */
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
 /* The pricing glow reaches past the page's right edge; clip it sideways only. */
 @media (max-width: 1200px) {
   .pricing-page {
