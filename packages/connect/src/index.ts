@@ -9,6 +9,7 @@ export {
   pageOffer,
   policyFor,
   resolveTarget,
+  servedCluster,
   servedNodes,
   targetKey,
   withServedNodes,

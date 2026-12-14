@@ -219,8 +219,13 @@ describe("popup", () => {
     expect(await screen.findByText("Shall we start?")).toBeTruthy();
     expect(screen.getByText("1:05")).toBeTruthy();
     expect(screen.getByText(/Moonshine base · on this laptop/)).toBeTruthy();
-    act(() => chrome.broadcast({ source: "offscreen", type: "levels", you: 0.05, others: 0 }));
-    await waitFor(() => expect(screen.getByRole("meter", { name: "You" }).getAttribute("aria-valuenow")).not.toBe("0"));
+    // The levels listener registers in a passive effect, which can run after the
+    // text above is on screen: a single broadcast can reach no listener. The
+    // offscreen document sends levels continuously, so send them until one lands.
+    await waitFor(() => {
+      act(() => chrome.broadcast({ source: "offscreen", type: "levels", you: 0.05, others: 0 }));
+      expect(screen.getByRole("meter", { name: "You" }).getAttribute("aria-valuenow")).not.toBe("0");
+    });
     fireEvent.click(screen.getByRole("button", { name: /Live transcript/ }));
     expect(chrome.panels).toEqual([7]);
     fireEvent.click(screen.getByRole("button", { name: /Stop/ }));
