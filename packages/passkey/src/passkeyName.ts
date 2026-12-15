@@ -5,11 +5,11 @@
  * the name is the only thing that tells a person's passkeys apart.
  *
  * The node names the passkey (`user.name` and `user.displayName` in its
- * registration options) after the account's name: `Calimero user · Sylence
+ * registration options) after the account's name: `Calimero user · Chat
  * (eu-shared-1 · 3f2a)`, or `Calimero user · eu-shared-1 · 3f2a` when the page
  * is not one of a package's frontends, and an older node only `Calimero user`.
- * {@link labelledPasskey} replaces that with `Work laptop · Sylence
- * (eu-shared-1 · 3f2a)`, or `Sylence (eu-shared-1 · 3f2a)` without a label.
+ * {@link labelledPasskey} replaces that with `Work laptop · Chat
+ * (eu-shared-1 · 3f2a)`, or `Chat (eu-shared-1 · 3f2a)` without a label.
  * The label never reaches the node: the account's name (which an app may show
  * as the person's name) stays what the sign-up sent.
  */
@@ -40,7 +40,7 @@ export function passkeyCluster(target: Target, policy?: Pick<SignUpPolicy, "clus
 }
 
 /**
- * `Work laptop · Sylence (eu-shared-1 · 3f2a)`; without a label `Sylence
+ * `Work laptop · Chat (eu-shared-1 · 3f2a)`; without a label `Chat
  * (eu-shared-1 · 3f2a)`; without an app `Work laptop · eu-shared-1 · 3f2a`.
  */
 export function passkeyName(label: string, cluster: string, app?: string | null): string {

@@ -123,7 +123,7 @@ export interface SessionApi {
   passkeyUnknown?: boolean;
   /**
    * The name a passkey made at sign-up with `label` is listed under in a
-   * password manager (`Work laptop · Sylence (eu-shared-1 · 3f2a)`, `Sylence
+   * password manager (`Work laptop · Chat (eu-shared-1 · 3f2a)`, `Chat
    * (eu-shared-1 · 3f2a)` without one), `null` before the cluster is known.
    */
   passkeyName?(label: string): string | null;

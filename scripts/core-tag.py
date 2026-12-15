@@ -6,7 +6,7 @@
 core ahead of the rest), whose tag wins. CI and release use it for the app's
 `meroctl` (MEROCTL_TAG for scripts/install-meroctl.sh) and `merod`.
 
-  scripts/core-tag.py mero-sylence      # 1.0.0-rc.41
+  scripts/core-tag.py mero-chat         # its ahead tag, if listed there
   scripts/core-tag.py kv-store          # component-core-tag
   scripts/core-tag.py --meroctl APP     # the meroctl release: the app's tag if ahead, else install-meroctl.sh's own
   scripts/core-tag.py --ahead           # the apps ahead, one per line
