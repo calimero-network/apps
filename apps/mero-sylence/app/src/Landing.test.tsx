@@ -42,7 +42,7 @@ describe("pricing", () => {
     }
     expect(plans.getByTestId("tier-cloud").textContent).toContain("Paid once, never renews");
     expect(plans.getByTestId("tier-free").textContent).toContain("Unlimited calls");
-    expect(plans.getByTestId("tax-note").textContent).toContain("Calimero Limited, a company registered in the United Kingdom");
+    expect(plans.getByTestId("tax-note").textContent).toContain("Calimero Trading Limited, a company registered in the United Kingdom");
     expect(plans.getByRole("heading", { name: /^Pay per call, nothing renews/ })).toBeTruthy();
     expect(section.textContent).not.toMatch(/credit|token|stripe|bitcoin/i);
     expect(plans.getByRole("link", { name: "Refund policy" }).getAttribute("href")).toBe("#/refunds");

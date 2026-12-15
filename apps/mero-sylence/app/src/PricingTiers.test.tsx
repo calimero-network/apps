@@ -13,7 +13,7 @@ describe("the pricing page", () => {
     const page = screen.getByTestId("info-pricing");
     expect(screen.getByRole("heading", { level: 1 }).textContent).toContain(CLOUD_AI_READY ? "Pay only for Cloud AI." : "Cloud AI is coming soon.");
     expect(screen.getByLabelText("$14 per 10 calls")).toBeTruthy();
-    expect(screen.getByTestId("tax-note").textContent).toContain("Calimero Limited");
+    expect(screen.getByTestId("tax-note").textContent).toContain("Calimero Trading Limited");
     const compare = screen.getByRole("region", { name: "Compare plans" });
     for (const g of ["Recording and transcripts", "Notes and insights", "Workspace", "Buying"]) {
       expect(within(compare).getByRole("heading", { name: g })).toBeTruthy();

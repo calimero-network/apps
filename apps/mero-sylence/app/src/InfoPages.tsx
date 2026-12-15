@@ -367,8 +367,8 @@ function Terms() {
       <div className="prose">
         <h2>The service</h2>
         <p>
-          Sylence is a browser extension and web page by Calimero Limited (&ldquo;Calimero&rdquo;), a company registered
-          in the United Kingdom, that turns calls you record into transcripts, notes and action items, saved to a
+          Sylence is a browser extension and web page by Calimero Trading Limited (&ldquo;Calimero&rdquo;), a company registered
+          in England and Wales (company number 14219383, registered office 6th Floor, 9 Appold Street, London EC2A 2AP), that turns calls you record into transcripts, notes and action items, saved to a
           workspace on Calimero. By installing the extension, using the page or buying
           calls, you agree to these terms, the <a href="#/privacy">privacy policy</a> and the{" "}
           <a href="#/refunds">refund policy</a>.
@@ -381,7 +381,7 @@ function Terms() {
         </p>
         <h2 id="tax">Who sells Sylence, prices and tax</h2>
         <p>
-          Sylence and Cloud AI calls are sold by Calimero Limited, a company registered in the United Kingdom. Prices are
+          Sylence and Cloud AI calls are sold by Calimero Trading Limited, a company registered in the United Kingdom. Prices are
           shown in US dollars and don&apos;t include VAT or other sales taxes. Any tax that applies is worked out from
           your billing address and added at checkout, where you see the full amount before you pay. If you buy for a
           business, you can add your VAT or tax number at checkout, and your receipt shows the tax charged.

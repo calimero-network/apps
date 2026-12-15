@@ -233,7 +233,7 @@ export function PricingTiers({ onStart, startLabel = "Start free" }: { onStart?:
 export function TaxNote() {
   return (
     <p className="tax-note" data-testid="tax-note">
-      Prices are in US dollars and don&apos;t include VAT or other sales taxes. Sylence is sold by Calimero Limited, a
+      Prices are in US dollars and don&apos;t include VAT or other sales taxes. Sylence is sold by Calimero Trading Limited, a
       company registered in the United Kingdom; any tax that applies is worked out from your billing address and added at
       checkout. <a href="#/terms">How tax works</a>.
     </p>
@@ -579,7 +579,7 @@ const QA: { q: string; a: ReactNode }[] = [
     q: "Do prices include tax?",
     a: (
       <p>
-        No. Prices are in US dollars before tax. Sylence is sold by Calimero Limited, registered in the United Kingdom, and
+        No. Prices are in US dollars before tax. Sylence is sold by Calimero Trading Limited, registered in the United Kingdom, and
         any VAT or sales tax that applies is worked out from your billing address and shown at checkout before you pay.
       </p>
     ),
