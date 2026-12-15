@@ -17,7 +17,7 @@ const MAX_MESSAGE_LEN: usize = 20_000;
 const MAX_SEARCH_BYTES: usize = 1 << 20;
 const MAC_KEY: [u8; 32] = [7; 32]; // the harness's app key
 /// The commit before upload counting.
-const LEGACY_REV: &str = "6f1c81f93";
+const LEGACY_REV: &str = "f8b41bc4c";
 const APP_ID: &str = "test-app"; // the harness's app id
 const MAX_TOKEN_LEN: usize = 2_048; // `MAX_SHARE_TOKEN_LEN` in the logic
 const MAX_DELETE_WRITES: u32 = 200; // a 20-file staff delete measures 182
