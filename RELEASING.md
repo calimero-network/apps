@@ -124,8 +124,8 @@ If a core release is cut between steps 1 and 4, it opens an old-shape `chore/cor
 **The selection base across the switch.** `select` measures from the last *successful push* run of
 `release.yml` on `main`. A push run with the variable not `true` cancels itself, and a cancelled
 run never becomes a base; a dispatch is not a push run and never becomes one either. So steps 4
-and 5 leave the base where it was (the last green push release before this change: on 2026-12-09 that was e010b1981, the #1118
-merge, or 7282a333a once the #1117 run goes green), and
+and 5 leave the base where it was (the last green push release before this change: on 2026-12-09 that was e29f3e480, the #1118
+merge, or 003a19d99 once the #1117 run goes green), and
 the first push after step 6 selects every app for both targets, because the release machinery is
 itself an input of every app. Every later push measures from that run once it is fully green.
 
