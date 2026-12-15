@@ -45,9 +45,17 @@ refuses any other ref).
      verify, be the planned package and version, continue production's signer, not be yanked,
      and for a release have the bundleHash build signed.
    - **e2e** (no secrets): the app's scenarios on `merod local`, at production's core tag, on the
-     wasm packed in that staged file.
+     wasm packed in that staged file. A fast pre-check.
+   - **e2e-staging** (secret `STAGING_E2E_IDENTITY` only): the same scenarios on the staging
+     cluster, `eu-shared-staging-1`. Each scenario's owner, the stored staging identity (a
+     staging account with a deployer grant there), installs the version on the cluster from the
+     staging registry; the cluster must run the staged wasm (its sha256), and the scenario's app
+     is created from that release. The other accounts sign up fresh. Staging's nodes run the
+     `debug` TEE image, trusted only under the debug profiles (meroctl's
+     `--tee-profiles debug --allow-debug-profiles`) at the release the cluster runs now. Each
+     scenario's app and organization are deleted afterwards.
    - **promote** (environment `apps-publish`, production key only): the same staged file, its
-     hash checked again, uploaded to production. Promotion is automatic once e2e passes.
+     hash checked again, uploaded to production. Promotion is automatic once both e2e jobs pass.
 3. Runs are serialised per ref and never cancelled mid-publish. A run is idempotent: re-running
    it continues where the last one stopped (a version already on staging is promoted, not
    rebuilt).
@@ -62,7 +70,7 @@ The environments, secrets and variables are an admin's settings:
 
 ## A version that is never promoted
 
-If e2e fails after a version reached staging, that version is never promoted. Add it to the signed
+If either e2e fails after a version reached staging, that version is never promoted. Add it to the signed
 deny-list, `release/deny-list.json` (see `release/README.md`): on the merge it is signed and
 uploaded to both registries, which yank it and refuse it, and nodes check the same list. Then open
 a release PR with the next number. Until it is denied, a re-run of the Release workflow would try

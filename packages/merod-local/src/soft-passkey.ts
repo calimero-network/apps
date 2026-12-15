@@ -72,17 +72,50 @@ function toB64(bytes: Uint8Array): string {
 }
 
 export class SoftPasskey implements PasskeyProvider {
-  private keys: CryptoKeyPair | undefined;
+  private keys: { privateKey: CryptoKey } | undefined;
   private userHandle: Uint8Array | undefined;
-  private readonly credentialId = crypto.getRandomValues(new Uint8Array(16));
+  private credentialId = crypto.getRandomValues(new Uint8Array(16));
   private counter = 0;
   private readonly rpId: string;
   private readonly origin: string;
+  private readonly zeroCounter: boolean;
 
-  /** `rpId` and `origin` must be what the node trusts: one of `merod local --origins`. */
-  constructor(rpId: string, origin: string) {
+  /**
+   * `rpId` and `origin` must be what the node trusts: one of `merod local --origins`.
+   * `zeroCounter` keeps the signature counter at 0 on every assertion, as
+   * authenticators without a counter do (WebAuthn allows it; core accepts a
+   * counter that stays 0 on both sides): a stored passkey that several CI runs
+   * use at once then never sends a counter the node has already seen.
+   */
+  constructor(rpId: string, origin: string, { zeroCounter = false }: { zeroCounter?: boolean } = {}) {
     this.rpId = rpId;
     this.origin = origin;
+    this.zeroCounter = zeroCounter;
+  }
+
+  /**
+   * A passkey from {@link toBrowser}'s form, answering for `origin`: the
+   * stored identity a CI job signs in with. Its counter stays 0, so it must
+   * have been made with `zeroCounter` ({@link BrowserCredential.signCount} 0).
+   */
+  static async fromBrowser(credential: BrowserCredential, origin: string): Promise<SoftPasskey> {
+    if (credential.signCount !== 0) {
+      throw new Error("a stored passkey must keep its counter at 0 (made with zeroCounter); this one is at " + credential.signCount);
+    }
+    const passkey = new SoftPasskey(credential.rpId, origin, { zeroCounter: true });
+    const fromB64 = (text: string) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+    const privateKey = await crypto.subtle.importKey(
+      "pkcs8",
+      fromB64(credential.privateKey),
+      { name: "ECDSA", namedCurve: "P-256" },
+      true,
+      ["sign"],
+    );
+    // Only signing is needed; the public half is the node's to keep.
+    passkey.keys = { privateKey };
+    passkey.credentialId = fromB64(credential.credentialId);
+    passkey.userHandle = fromB64(credential.userHandle);
+    return passkey;
   }
 
   get id(): string {
@@ -100,10 +133,11 @@ export class SoftPasskey implements PasskeyProvider {
 
   async create(options: Record<string, unknown>): Promise<RegistrationJSON> {
     // Extractable for {@link toBrowser}; this passkey is for development and tests only.
-    this.keys = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+    const keys = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+    this.keys = keys;
     const user = (options as { user?: { id?: unknown } }).user?.id;
     this.userHandle = typeof user === "string" ? fromB64url(user) : undefined;
-    const raw = new Uint8Array(await crypto.subtle.exportKey("raw", this.keys.publicKey));
+    const raw = new Uint8Array(await crypto.subtle.exportKey("raw", keys.publicKey));
     const cose = new Uint8Array(cbor([[1, 2], [3, -7], [-1, 1], [-2, raw.slice(1, 33)], [-3, raw.slice(33, 65)]]));
     const attested = new Uint8Array([...new Uint8Array(16), 0, this.credentialId.length, ...this.credentialId, ...cose]);
     const authData = await this.authData(0x01 | 0x04 | 0x40, attested);
@@ -114,7 +148,7 @@ export class SoftPasskey implements PasskeyProvider {
 
   async get(challenge: Uint8Array): Promise<AssertionJSON> {
     if (!this.keys) throw new Error("this passkey has not been registered yet");
-    this.counter += 1;
+    if (!this.zeroCounter) this.counter += 1;
     const clientData = this.clientData("webauthn.get", challenge);
     const authData = await this.authData(0x01 | 0x04);
     const message = new Uint8Array([...authData, ...(await sha256(clientData))]);
