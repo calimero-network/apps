@@ -303,15 +303,15 @@ describe("PasskeySignIn", () => {
   });
 
   it("sends the label for the passkey only, and shows what it is saved as", () => {
-    const a = api({ passkeyName: (l) => (l.trim() ? `${l.trim()} · ` : "") + "Chat (local · fa1d)" });
+    const a = api({ passkeyName: (l) => (l.trim() ? `${l.trim()} · ` : "") + "Sylence (local · fa1d)" });
     render(<PasskeySignIn api={a} />);
     fireEvent.click(screen.getByTestId("signup-passkey"));
     expect(screen.getByTestId("signup-passkey-name").textContent).toBe(
-      "Saved in your password manager as: Chat (local · fa1d)",
+      "Saved in your password manager as: Sylence (local · fa1d)",
     );
     fireEvent.change(screen.getByTestId("signup-label"), { target: { value: "  Work laptop " } });
     expect(screen.getByTestId("signup-passkey-name").textContent).toBe(
-      "Saved in your password manager as: Work laptop · Chat (local · fa1d)",
+      "Saved in your password manager as: Work laptop · Sylence (local · fa1d)",
     );
     fireEvent.click(screen.getByTestId("signup-create"));
     expect(a.signUp).toHaveBeenCalledWith("", { passkeyLabel: "Work laptop" });

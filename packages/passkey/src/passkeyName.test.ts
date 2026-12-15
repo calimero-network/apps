@@ -26,41 +26,41 @@ describe("passkey names", () => {
     expect(passkeyCluster(CLOUD, POLICY)).toBe(CLUSTER);
     expect(passkeyCluster(CLOUD)).toBe("eu-shared-1");
     expect(passkeyCluster(LOCAL)).toBe("local");
-    expect(passkeyName("Work laptop", CLUSTER, "Chat")).toBe("Work laptop · Chat (eu-shared-1 · 3f2a)");
-    expect(passkeyName("", "local · fa1d", "Chat")).toBe("Chat (local · fa1d)");
+    expect(passkeyName("Work laptop", CLUSTER, "Sylence")).toBe("Work laptop · Sylence (eu-shared-1 · 3f2a)");
+    expect(passkeyName("", "local · fa1d", "Sylence")).toBe("Sylence (local · fa1d)");
     expect(passkeyName(" ", "local", null)).toBe("local");
     expect(passkeyName("A".repeat(40), "local", null)).toBe(`${"A".repeat(31)}… · local`);
   });
 
   it("never says Calimero user, and keeps the node's app and cluster", () => {
-    const naming = { person: "", label: "", cluster: CLUSTER, app: "Chat" };
+    const naming = { person: "", label: "", cluster: CLUSTER, app: "Sylence" };
     // The node's name on a package's frontend.
-    expect(labelledName("Calimero user · Chat (eu-shared-1 · 3f2a)", naming)).toBe("Chat (eu-shared-1 · 3f2a)");
-    expect(labelledName("Calimero user · Chat (eu-shared-1 · 3f2a)", { ...naming, label: "Work laptop", app: "Other" })).toBe(
-      "Work laptop · Chat (eu-shared-1 · 3f2a)",
+    expect(labelledName("Calimero user · Sylence (eu-shared-1 · 3f2a)", naming)).toBe("Sylence (eu-shared-1 · 3f2a)");
+    expect(labelledName("Calimero user · Sylence (eu-shared-1 · 3f2a)", { ...naming, label: "Work laptop", app: "Other" })).toBe(
+      "Work laptop · Sylence (eu-shared-1 · 3f2a)",
     );
     // A page that is not a package's frontend: the app goes in.
-    expect(labelledName("Calimero user · eu-shared-1 · 3f2a", naming)).toBe("Chat (eu-shared-1 · 3f2a)");
+    expect(labelledName("Calimero user · eu-shared-1 · 3f2a", naming)).toBe("Sylence (eu-shared-1 · 3f2a)");
     // A node before passkey names.
-    expect(labelledName("Calimero user", { ...naming, label: "Phone" })).toBe("Phone · Chat (eu-shared-1 · 3f2a)");
+    expect(labelledName("Calimero user", { ...naming, label: "Phone" })).toBe("Phone · Sylence (eu-shared-1 · 3f2a)");
     // An app that sends the account's name: it leads where there is no label.
-    expect(labelledName("Alex · Chat (eu-shared-1 · 3f2a)", { ...naming, person: "Alex" })).toBe(
-      "Alex · Chat (eu-shared-1 · 3f2a)",
+    expect(labelledName("Alex · Sylence (eu-shared-1 · 3f2a)", { ...naming, person: "Alex" })).toBe(
+      "Alex · Sylence (eu-shared-1 · 3f2a)",
     );
-    expect(labelledName("Alex · Chat (eu-shared-1 · 3f2a)", { ...naming, person: "Alex", label: "Phone" })).toBe(
-      "Phone · Chat (eu-shared-1 · 3f2a)",
+    expect(labelledName("Alex · Sylence (eu-shared-1 · 3f2a)", { ...naming, person: "Alex", label: "Phone" })).toBe(
+      "Phone · Sylence (eu-shared-1 · 3f2a)",
     );
   });
 
   it("renames only the shown name, never the user id, and passes the prompt's signal on", async () => {
     const { passkey, create } = recording();
-    const named = labelledPasskey(passkey, { person: "", label: "Work laptop", cluster: CLUSTER, app: "Chat" });
+    const named = labelledPasskey(passkey, { person: "", label: "Work laptop", cluster: CLUSTER, app: "Sylence" });
     const signal = new AbortController().signal;
     await named.create({ user: { id: "dXNlcg", name: "Calimero user", displayName: "Calimero user" } }, { signal });
     expect(userOf(create)).toEqual({
       id: "dXNlcg",
-      name: "Work laptop · Chat (eu-shared-1 · 3f2a)",
-      displayName: "Work laptop · Chat (eu-shared-1 · 3f2a)",
+      name: "Work laptop · Sylence (eu-shared-1 · 3f2a)",
+      displayName: "Work laptop · Sylence (eu-shared-1 · 3f2a)",
     });
     expect(create.mock.calls[0]?.[1]).toEqual({ signal });
   });
@@ -68,9 +68,9 @@ describe("passkey names", () => {
   it("takes the app's name from the page title by default", () => {
     const doc = globalThis.document;
     const title = doc.title;
-    doc.title = "Chat — Team messages";
+    doc.title = "Sylence — Private meeting notes";
     try {
-      expect(passkeyAppName()).toBe("Chat");
+      expect(passkeyAppName()).toBe("Sylence");
       expect(passkeyAppName("Notes")).toBe("Notes");
       expect(passkeyAppName(null)).toBeNull();
     } finally {
@@ -82,7 +82,7 @@ describe("passkey names", () => {
     const { passkey, create } = recording();
     const client = {
       signUp: vi.fn(async (p: PasskeyProvider, name: string) => {
-        const shown = `${name || "Calimero user"} · Chat (eu-shared-1 · 3f2a)`;
+        const shown = `${name || "Calimero user"} · Sylence (eu-shared-1 · 3f2a)`;
         await p.create({ user: { id: "dXNlcg", name: shown, displayName: shown } });
         return { accountId: "acct-1" };
       }),
@@ -90,9 +90,9 @@ describe("passkey names", () => {
     await signUpHere(client, CLOUD, passkey, {
       passkeyLabel: " Work laptop ",
       policy: { policy: "open", orgInvites: true, signUpInvites: true, inviteRequired: false, ...POLICY },
-      appName: "Chat",
+      appName: "Sylence",
     });
-    expect(userOf(create).name).toBe("Work laptop · Chat (eu-shared-1 · 3f2a)");
+    expect(userOf(create).name).toBe("Work laptop · Sylence (eu-shared-1 · 3f2a)");
     expect(vi.mocked(client.signUp).mock.calls[0]?.[1]).toBe("");
   });
 });

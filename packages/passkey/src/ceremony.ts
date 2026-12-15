@@ -199,7 +199,7 @@ export interface SignUpHereOptions extends CeremonySignal {
    */
   passkeyLabel?: string;
   /**
-   * The app's name in the new passkey's name (`Work laptop · Chat
+   * The app's name in the new passkey's name (`Work laptop · Sylence
    * (eu-shared-1 · 3f2a)`), where the node leaves it out; by default the page
    * title's first part, `null` for none.
    */
