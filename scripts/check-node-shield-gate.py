@@ -53,7 +53,7 @@ def check(root=ROOT, not_gated=None, scope=None, run=run_vitest):
     not_gated = NOT_GATED if not_gated is None else not_gated
     errors = []
     apps_dir = os.path.join(root, "apps")
-    apps = sorted(d for d in os.listdir(apps_dir) if os.path.isdir(os.path.join(apps_dir, d)))
+    apps = sorted(d for d in os.listdir(apps_dir) if os.path.isdir(os.path.join(apps_dir, d, "app")))  # frontends only
     for listed in sorted(set(not_gated) - set(apps)):
         errors.append(f"{listed}: listed in check-node-shield-gate.py but there is no apps/{listed}")
     for app in apps if scope is None else [a for a in apps if a in scope]:

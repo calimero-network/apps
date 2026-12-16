@@ -50,6 +50,10 @@ expect("an entry for an app whose gate passes", errors_for({"a": passing("a")}, 
 expect("an entry for an app that does not exist", errors_for({"a": passing("a")}, {"gone": "removed"}), ["gone: listed"])
 expect("an entry with no reason", errors_for({"rig": None}, {"rig": " "}), ["rig: NOT_GATED needs a reason"])
 
+with tempfile.TemporaryDirectory(prefix="node-shield-gate-") as root:
+    os.makedirs(os.path.join(root, "apps", "c", "contract"))
+    expect("an app with no frontend is not run", chk.check(root, {}, run=lambda d: os.listdir(d)), [])
+
 if failures:
     print("check-node-shield-gate.py does not behave as documented:\n")
     for f in failures:
