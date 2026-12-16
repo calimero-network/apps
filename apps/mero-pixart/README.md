@@ -187,4 +187,4 @@ desktop SSO, the join-sync gate and the subgroup walk.
 
 ## License
 
-[MIT](./LICENSE) © Calimero Network
+[Apache-2.0](./LICENSE) © Calimero Trading Limited

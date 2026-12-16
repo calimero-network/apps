@@ -10,7 +10,7 @@ description = "Hyperfeed Docs: a document workspace of folders and rich-text doc
 version = "11.0.0"
 edition = "2021"
 authors = ["Calimero Limited <info@calimero.network>"]
-license = "MIT OR Apache-2.0"
+license = "Apache-2.0"
 repository = "https://github.com/calimero-network/apps"
 publish = false
 
@@ -41,7 +41,7 @@ name = "Hyperfeed Docs"
 description = "A document workspace organized by folders: rich-text documents your organization edits together."
 author = "Calimero"
 slug = "com.calimero.mero-drive-docs"
-license = "MIT"
+license = "Apache-2.0"
 category = "productivity"
 tags = ["productivity", "documents", "collaboration"]
 github = "https://github.com/calimero-network/apps"

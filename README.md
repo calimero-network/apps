@@ -499,7 +499,6 @@ checking on any future one: merobox scenarios landing at a path CI never globs
 
 ## License
 
-Each app carries the license of the repository it was migrated from, in its own `LICENSE` file.
-Everything else is dual-licensed under MIT OR Apache-2.0: see [LICENSE-MIT](LICENSE-MIT) and [LICENSE-APACHE](LICENSE-APACHE).
+Licensed under the Apache License, Version 2.0 ([LICENSE](LICENSE)).
 
-Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in the work by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.
+Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in the work by you, as defined in the Apache-2.0 license, shall be licensed as above, without any additional terms or conditions.

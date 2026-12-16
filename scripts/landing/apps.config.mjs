@@ -407,7 +407,7 @@ export const APPS = {
         ],
       },
       openSource: {
-        license: 'MIT or Apache-2.0',
+        license: 'Apache-2.0',
         commands: [
           '# fork calimero-network/apps on GitHub, then',
           'git clone https://github.com/<you>/apps',
@@ -515,12 +515,12 @@ export const APPS = {
             label: 'Open-source communities',
             title: 'A design space the community owns',
             body: 'No seats and no vendor terms that can change under you. If the tool is missing something, fork it and add it.',
-            uses: ['Free for everyone', 'MIT licensed', 'Fork and customise'],
+            uses: ['Free for everyone', 'Apache-2.0 licensed', 'Fork and customise'],
           },
         ],
       },
       openSource: {
-        license: 'MIT',
+        license: 'Apache-2.0',
         // `pnpm dev:local` is the whole stack: merod local, the contract, the app.
         commands: [
           '# fork calimero-network/apps on GitHub, then',
@@ -809,14 +809,14 @@ export const APPS = {
             label: 'Open-source communities',
             title: 'An image editor the community owns',
             body: 'No seats and no terms that can change under you. If a tool is missing, fork it and add it.',
-            uses: ['Free for everyone', 'MIT or Apache-2.0', 'Fork and customise'],
+            uses: ['Free for everyone', 'Apache-2.0', 'Fork and customise'],
           },
         ],
       },
       openSource: {
         // logic/Cargo.toml's licence. `pnpm dev:local` starts merod local,
         // deploys the contract and serves the app on :5173.
-        license: 'MIT or Apache-2.0',
+        license: 'Apache-2.0',
         commands: [
           '# fork calimero-network/apps on GitHub, then',
           'git clone https://github.com/<you>/apps',
@@ -930,7 +930,7 @@ export const APPS = {
         // The licence logic/Cargo.toml declares. A component app: the
         // contract builds with core's meroctl (scripts/component-build.sh), and `pnpm dev:local`
         // runs merod local, the contract and the app on :5173.
-        license: 'MIT or Apache-2.0',
+        license: 'Apache-2.0',
         commands: [
           '# fork calimero-network/apps on GitHub, then',
           'git clone https://github.com/<you>/apps',
