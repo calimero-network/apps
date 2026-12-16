@@ -49,4 +49,4 @@ WASM hash.
 
 ## License
 
-Apache-2.0. © Calimero Trading Limited.
+MIT OR Apache-2.0. © Calimero Trading Limited.
