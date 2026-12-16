@@ -42,6 +42,7 @@ const noPasskey = (): PasskeyProvider => {
 
 import { MeroSignClient } from '../generated/client';
 import type { Transport } from './meroSign';
+import { readOrg } from "@calimero-apps/connect";
 
 export type StatusFn = (message: string) => void;
 const noop: StatusFn = () => {};
@@ -164,7 +165,7 @@ export async function readMembers(
   org: string,
   source: AppSource | null = null,
 ): Promise<OrgMembers> {
-  const o = (await client.orgs.get({ org })) as Record<string, unknown>;
+  const o = (await readOrg(client, org)) as Record<string, unknown>;
   const pkg = sourcePackage(source);
   const members = (o.members ?? {}) as Record<string, string>;
   const meta = (o.memberMetadata ?? {}) as Record<string, unknown>;

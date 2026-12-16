@@ -13,6 +13,7 @@ import '@calimero-apps/passkey/passkey.css';
 import { ONBOARDING, takeJoinedLanding } from '../session';
 import { Page, Card, TextLink } from './modalKit';
 import AliasGate from './AliasGate';
+import { readOrg } from "@calimero-apps/connect";
 
 /** Joined, and the workspace has no name for you yet: asked before opening it. */
 type Naming = { org: string; route: string };
@@ -99,7 +100,7 @@ export default function InvitationHost({ children }: { children: ReactNode }): R
     invites.drop();
     // Your name in the workspace: asked now, once, unless it already has one
     // (a rejoin). Unknown (the read failed): asked too; the gate prefills it.
-    const o = (await client.orgs.get({ org }).catch(() => null)) as {
+    const o = (await readOrg(client, org).catch(() => null)) as {
       memberMetadata?: Record<string, unknown>;
     } | null;
     api.store?.sync(client);

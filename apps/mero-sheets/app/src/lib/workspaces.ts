@@ -38,6 +38,7 @@ import { setOrgName } from '@calimero-apps/names';
 import { nodeBasename } from '@calimero-apps/node-served';
 
 import { APP_DISPLAY_NAME, APP_NAME } from '../config';
+import { readOrg } from "@calimero-apps/connect";
 
 export type StatusFn = (message: string) => void;
 const noop: StatusFn = () => {};
@@ -167,7 +168,7 @@ async function sheetsTeam(
 ): Promise<{ view: AppOrgView; team: string | null } | null> {
   const pkg = sourcePackage(source);
   if (!pkg) return null;
-  const view = (await client.orgs.get({ org })) as AppOrgView;
+  const view = (await readOrg(client, org)) as AppOrgView;
   return { view, team: appTeamIdIn(view, pkg) };
 }
 
@@ -248,7 +249,7 @@ export async function readMembers(
   org: string,
   source: AppSource | null = null,
 ): Promise<OrgMembers> {
-  const o = (await client.orgs.get({ org })) as Record<string, unknown>;
+  const o = (await readOrg(client, org)) as Record<string, unknown>;
   const pkg = sourcePackage(source);
   const members = (o.members ?? {}) as Record<string, string>;
   const meta = (o.memberMetadata ?? {}) as Record<string, unknown>;

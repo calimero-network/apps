@@ -38,6 +38,7 @@ import { joinedOrg, type OrgAccessView, type OrgTeamView } from "./invite";
 import { markOrgFor } from "./orgs";
 import type { AppSource } from "./target";
 import type { ClientRoutes } from "./routes";
+import { readOrg } from "./coreLists";
 
 /** A passkey provider, or what makes one per prompt (`passkey()` in most apps). */
 export type PasskeyLike = PasskeyProvider | (() => PasskeyProvider);
@@ -149,7 +150,7 @@ export async function adoptAppTeam(
 ): Promise<string | null> {
   const pkg = sourcePackage(source);
   if (!pkg) return null;
-  const view = (await client.orgs.get({ org })) as AppOrgView;
+  const view = (await readOrg(client, org)) as AppOrgView;
   const made = await createAppTeam(client, org, pkg, provider(passkey), { shared: orgModeOf(view) === "shared" });
   return made.teamId;
 }
@@ -292,7 +293,7 @@ export async function orgWideAccess(
 ): Promise<OrgWideAccess> {
   const pkg = sourcePackage(source);
   if (!pkg) return { kind: "org" };
-  const view = (await client.orgs.get({ org })) as AppOrgView;
+  const view = (await readOrg(client, org)) as AppOrgView;
   const team = appTeamIdIn(view, pkg);
   if (team) return { kind: "team", team };
   if (!moded(orgModeOf(view))) return { kind: "org" };
@@ -453,7 +454,7 @@ export async function removeFromApp(
   options: RemoveFromAppOptions = {},
 ): Promise<"app" | "org"> {
   const pkg = sourcePackage(source);
-  const view = pkg ? ((await client.orgs.get({ org })) as AppOrgView) : null;
+  const view = pkg ? ((await readOrg(client, org)) as AppOrgView) : null;
   const team = view && isAppOnly(view, pkg) ? appTeamIdIn(view, pkg) : null;
   if (!view || !team) {
     if (await isFrontendBound(client, options.bound)) {
@@ -494,7 +495,7 @@ export async function removeFromPrivateTeam(
   account: string,
   passkey: PasskeyLike,
 ): Promise<void> {
-  const view = (await client.orgs.get({ org })) as AppOrgView;
+  const view = (await readOrg(client, org)) as AppOrgView;
   const meta = view.teams?.[team]?.metadata as { app?: { package?: unknown } } | null | undefined;
   if (!view.teams?.[team]?.parent && meta?.app?.package) {
     throw new Error("an app's team is left through removeFromApp, which knows the organization's mode");
@@ -517,7 +518,7 @@ export async function removeFromAppTeam(
   account: string,
   passkey: PasskeyLike,
 ): Promise<void> {
-  const view = (await client.orgs.get({ org })) as AppOrgView;
+  const view = (await readOrg(client, org)) as AppOrgView;
   const team = appTeamIdIn(view, sourcePackage(source));
   if (!team) throw new Error("this app has no team in the organization");
   // Also without a row of their own: in an open team someone is in through the

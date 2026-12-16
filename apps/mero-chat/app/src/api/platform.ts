@@ -67,6 +67,7 @@ import {
   type OrgWideAccess,
   type OtherOrg,
   type ReadGrant,
+  readOrg,
 } from "@calimero-apps/connect";
 
 import { setOrgName as setOwnOrgName } from "@calimero-apps/names";
@@ -171,7 +172,7 @@ export function getAppRecord(app: string): Promise<AppRecord> {
 
 export function getOrgRecord(org: string): Promise<OrgRecord> {
   return cached(`org:${org}`, async () => {
-    const raw = (await run((c) => c.orgs.get({ org }))) as unknown as Record<string, unknown>;
+    const raw = (await run((c) => readOrg(c, org))) as unknown as Record<string, unknown>;
     const obj = (v: unknown) => (v && typeof v === "object" ? (v as Record<string, unknown>) : {});
     return {
       orgId: String(raw.orgId ?? org),

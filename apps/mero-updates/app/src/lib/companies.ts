@@ -29,6 +29,7 @@ import {
   type LeftApp,
   type MaybeMe,
   type PendingInvite as SharedPendingInvite,
+  readOrg,
 } from "@calimero-apps/connect";
 import { setOrgName } from "@calimero-apps/names";
 import { nodeBasename } from "@calimero-apps/node-served";
@@ -97,7 +98,7 @@ export async function listCompanies(
   const apps = await allAudiences(client, source);
   const rows = await Promise.all(
     orgs.map(async (o) => {
-      const org = await client.orgs.get({ org: o.orgId }).catch(() => null);
+      const org = await readOrg(client, o.orgId).catch(() => null);
       return {
         namespaceId: o.orgId,
         name: o.name,
@@ -179,7 +180,7 @@ async function updatesTeam(
 ): Promise<{ view: AppOrgView; team: string | null } | null> {
   const pkg = sourcePackage(source);
   if (!pkg) return null;
-  const view = (await client.orgs.get({ org })) as AppOrgView;
+  const view = (await readOrg(client, org)) as AppOrgView;
   return { view, team: appTeamIdIn(view, pkg) };
 }
 
@@ -280,7 +281,7 @@ export async function readCompany(
   org: string,
   source: AppSource | null = null,
 ): Promise<CompanyInfo> {
-  const o = (await client.orgs.get({ org })) as Record<string, unknown>;
+  const o = (await readOrg(client, org)) as Record<string, unknown>;
   const pkg = sourcePackage(source);
   const members = (o.members ?? {}) as Record<string, string>;
   const meta = (o.memberMetadata ?? {}) as Record<string, unknown>;

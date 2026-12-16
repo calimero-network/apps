@@ -570,6 +570,9 @@ const ROUTES: Array<[string, string, string, (a: Args, o: Opts) => unknown[], ((
   ["orgs", "inviteList", "listInvites", (a) => [a.org], (invites) => ({ invites })],
   ["orgs", "inviteRevoke", "revokeInvite", (a, o) => [a.org, a.key, o]],
   ["orgs", "appTeamList", "listAppTeams", (a) => [a.org]],
+  // A scope's apps report, one page: `appsReportAll(org)`, `null` for the account's own.
+  ["orgs", "apps", "appsReportAll", (a) => [a.org]],
+  ["auth", "accountApps", "appsReportAll", () => [null]],
   ["orgs", "appTeamsScope", "scopeApps", ({ org, ...body }, o) => [org, o, body]],
 ];
 
@@ -623,4 +626,22 @@ export function withRoutes<T extends object>(fake: T): T & CalimeroClient {
     });
   }
   return fake as T & CalimeroClient;
+}
+
+/**
+ * `fake` with the generated report methods (`auth.accountApps`, `orgs.apps`)
+ * added to its groups, each answering a scope's whole report from the fake's
+ * own `appsReportAll(scope)` (`null`: the account's own) as it is when called,
+ * for a fake not built by {@link withRoutes}.
+ */
+export function withReportRoutes<T extends object>(fake: T): T {
+  const own = fake as Record<string, unknown>;
+  const report = (scope: string | null) => (own.appsReportAll as (scope: string | null) => unknown)(scope);
+  const group = (name: string) => {
+    if (typeof own[name] !== "object" || own[name] === null) own[name] = {};
+    return own[name] as Record<string, unknown>;
+  };
+  group("auth").accountApps = async () => report(null);
+  group("orgs").apps = async ({ org }: { org: string }) => report(org);
+  return fake;
 }

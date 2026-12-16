@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { passkeyConfirm, type CalimeroClient, type PasskeyProvider } from "@calimero-network/mero-js";
-import { describeError, type ClientRoutes, type MyOrg } from "@calimero-apps/connect";
+import { passkeyConfirm, type PasskeyProvider } from "@calimero-network/mero-js";
+import { describeError, type AppsReportClient, type ClientRoutes, type MyOrg } from "@calimero-apps/connect";
 
 import { displayName, roleLabel, type OrgView } from "../homeOrg";
 import {
@@ -14,7 +14,7 @@ import {
 } from "../move";
 
 export interface MergeOrgsProps {
-  client: Pick<CalimeroClient, "appsReportAll"> & ClientRoutes<{ apps: "move"; orgs: "get" | "inviteList" | "delete" }>;
+  client: AppsReportClient & ClientRoutes<{ apps: "move"; orgs: "get" | "inviteList" | "delete" }>;
   /** The organization everything moves into. */
   view: OrgView;
   /** The caller's organizations. */

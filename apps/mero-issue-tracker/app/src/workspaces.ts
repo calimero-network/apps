@@ -29,6 +29,7 @@ import { nodeBasename } from '@calimero-apps/node-served';
 import { APP_NAME, APP_ROUTE, PRODUCT_NAME } from './config';
 import { MeroIssueTrackerClient } from './generated/client';
 import { consentOptions } from './orgConsent';
+import { readOrg } from "@calimero-apps/connect";
 
 /**
  * v1 → Calimero 1.0, for this app:
@@ -181,7 +182,7 @@ export async function readMembers(
   org: string,
   source: AppSource | null = null,
 ): Promise<OrgMembers> {
-  const o = (await client.orgs.get({ org })) as Record<string, unknown>;
+  const o = (await readOrg(client, org)) as Record<string, unknown>;
   const view = o as AppOrgView;
   const pkg = sourcePackage(source);
   const members = (o.members ?? {}) as Record<string, string>;
@@ -219,7 +220,7 @@ export async function removeFromWorkspace(
   account: string,
   passkey: () => PasskeyProvider,
 ): Promise<'app' | 'org'> {
-  const view = (await client.orgs.get({ org })) as AppOrgView;
+  const view = (await readOrg(client, org)) as AppOrgView;
   if (appTeamIdIn(view, sourcePackage(source))) {
     await removeFromAppTeam(client, org, source, account, passkey);
     return 'app';
@@ -246,7 +247,7 @@ export async function leaveWorkspace(
   self: string | undefined = client.session?.accountId,
 ): Promise<LeftApp> {
   if (!self) throw new Error('Sign in to leave.');
-  const view = (await client.orgs.get({ org })) as AppOrgView;
+  const view = (await readOrg(client, org)) as AppOrgView;
   const pkg = sourcePackage(source);
   if (appTeamIdIn(view, pkg) && !isAppOnly(view, pkg)) {
     await removeFromAppTeam(client, org, source, self, passkey);

@@ -14,6 +14,7 @@ import { setOrgName } from '@calimero-apps/names';
 import { nodeBasename } from '@calimero-apps/node-served';
 
 import { APP } from './session';
+import { readOrg } from "@calimero-apps/connect";
 
 /**
  * A lobby is an app instance (v1's lobby context) in an organization of its
@@ -54,7 +55,7 @@ const ROLE: Record<string, string> = { owner: 'Admin', admin: 'Admin', member: '
  * `@calimero-apps/names`.
  */
 export async function orgMembers(client: ClientRoutes<{ orgs: 'get' }>, org: string): Promise<LobbyMember[]> {
-  const info = await client.orgs.get({ org });
+  const info = await readOrg(client, org);
   const members = (info.members ?? {}) as Record<string, string>;
   const metadata = (info.memberMetadata ?? {}) as Record<string, unknown>;
   return Object.entries(members)
