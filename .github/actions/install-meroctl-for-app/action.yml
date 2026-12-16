@@ -1,0 +1,30 @@
+name: Install meroctl for an app
+description: >
+  Install the meroctl release an app builds and inspects with
+  (scripts/core-tag.py --meroctl), from cache when possible, and put it on PATH.
+  Used by the jobs of publish-component.yml that only inspect a bundle.
+
+inputs:
+  app:
+    description: The component app's directory under apps/
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Resolve the app's meroctl release
+      shell: bash
+      env:
+        APP: ${{ inputs.app }}
+      run: echo "MEROCTL_TAG=$(scripts/core-tag.py --meroctl "$APP")" >> "$GITHUB_ENV"
+    - uses: actions/cache@v4
+      with:
+        path: ${{ runner.temp }}/meroctl
+        key: meroctl-${{ runner.os }}-${{ hashFiles('scripts/install-meroctl.sh') }}-${{ env.MEROCTL_TAG }}
+    - name: Install meroctl
+      shell: bash
+      env:
+        MEROCTL_ROOT: ${{ runner.temp }}/meroctl
+      run: |
+        scripts/install-meroctl.sh
+        echo "$MEROCTL_ROOT/bin" >> "$GITHUB_PATH"
