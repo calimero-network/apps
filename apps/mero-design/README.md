@@ -294,4 +294,4 @@ with `VITE_CALIMERO_CLUSTER` and `VITE_CALIMERO_MIN_RELEASE` set (see
 
 ## License
 
-MIT OR Apache-2.0
+Apache-2.0

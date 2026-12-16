@@ -83,7 +83,7 @@ exclude = [
 [workspace.package]
 edition    = "2021"
 authors    = ["Calimero Limited <info@calimero.network>"]
-license    = "MIT OR Apache-2.0"
+license    = "Apache-2.0"
 repository = "https://github.com/calimero-network/apps"
 
 # ── the single pin the whole fleet moves on ──────────────────────────────────

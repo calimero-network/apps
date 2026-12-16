@@ -115,7 +115,7 @@ export const CONFIG: LandingConfig = {
       ],
     },
     openSource: {
-      license: "MIT or Apache-2.0",
+      license: "Apache-2.0",
       commands: [
         "# fork calimero-network/apps on GitHub, then",
         "git clone https://github.com/<you>/apps",

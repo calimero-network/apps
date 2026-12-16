@@ -175,4 +175,4 @@ meroctl app pack apps/mero-calendar/logic --key <production key> --app-version <
 
 ## License
 
-MIT © Calimero Network
+Apache-2.0 © Calimero Trading Limited

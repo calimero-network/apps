@@ -7,7 +7,7 @@ description = "Calimero Scaffolding E2E — the SDK test bench, on the component
 version = "0.0.2"
 edition = "2021"
 authors = ["Calimero Limited <info@calimero.network>"]
-license = "MIT OR Apache-2.0"
+license = "Apache-2.0"
 repository = "https://github.com/calimero-network/apps"
 publish = false
 
@@ -39,7 +39,7 @@ package = "com.calimero.scaffolding-e2e"
 name = "Scaffolding E2E"
 description = "Calimero full-stack scaffold — KV, collections, per-user, frozen and shared storage, roles and a workspace directory, with an interactive test suite."
 author = "Calimero"
-license = "MIT OR Apache-2.0"
+license = "Apache-2.0"
 # The slug IS the package id: deep links resolve by `Application.package`.
 slug = "com.calimero.scaffolding-e2e"
 # The frontend's own favicon rasterized to 512x512 (`logic/gen-icon.sh`).

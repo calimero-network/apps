@@ -14,7 +14,7 @@
  * once, scale to any square, and look the same everywhere.
  *
  * ⚠️ LICENCE: Apache-2.0, taken from the author's own repository. It is
- * permissive and compatible with this repo's MIT-OR-Apache-2.0, and it asks for
+ * permissive and compatible with this repo's Apache-2.0, and it asks for
  * three things, all done: keep the copyright notice (the `/*!` legal comment
  * above, which the minifier keeps so it ships in the bundle — do not make it an
  * ordinary comment), ship a copy of the licence (public/licenses/), and say

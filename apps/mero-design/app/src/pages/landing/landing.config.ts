@@ -108,11 +108,11 @@ export const CONFIG: LandingConfig = {
         { label: "Product teams", title: "Design the roadmap without handing it to a vendor", body: "Unreleased screens and flows stay with your team until the day you ship them.", uses: ["UI screens", "Design systems", "HTML handoff"] },
         { label: "Agencies & freelancers", title: "Client work that stays between you and the client", body: "Invite the client straight into the board: no extra seat to pay for, and nothing on a third party’s cloud.", uses: ["Client reviews", "Sticky-note feedback", "Presenting from the board"] },
         { label: "Regulated & public sector", title: "Live collaboration on infrastructure you already control", body: "For finance, health and government work that cannot leave your own servers, without giving up working together in real time.", uses: ["Self-hosted clusters", "Owner, editor and viewer roles", "Passkey sign-in"] },
-        { label: "Open-source communities", title: "A design space the community owns", body: "No seats and no vendor terms that can change under you. If the tool is missing something, fork it and add it.", uses: ["Free for everyone", "MIT licensed", "Fork and customise"] },
+        { label: "Open-source communities", title: "A design space the community owns", body: "No seats and no vendor terms that can change under you. If the tool is missing something, fork it and add it.", uses: ["Free for everyone", "Apache-2.0 licensed", "Fork and customise"] },
       ],
     },
     openSource: {
-      license: "MIT",
+      license: "Apache-2.0",
       commands: [
         "# fork calimero-network/apps on GitHub, then",
         "git clone https://github.com/<you>/apps",

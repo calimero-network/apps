@@ -110,11 +110,11 @@ export const CONFIG: LandingConfig = {
         { label: "Design & marketing teams", title: "Campaign artwork that stays off a vendor’s cloud until launch day", body: "Posters, ads and social assets built in layers and folders by the whole team, reachable by nobody else.", uses: ["Layer folders", "Blend modes", "PNG and JPEG export"] },
         { label: "Photographers & retouchers", title: "Non-destructive edits you can revisit a week later", body: "Curves, exposure and masks are stored as settings, so a client’s change of mind is a slider, not a redo.", uses: ["Curves", "Paintable masks", "Adjustments"] },
         { label: "Agencies & freelancers", title: "Client work shared with the client, and nobody else", body: "Invite the client as a viewer to watch the image take shape, or as an editor to work on it with you.", uses: ["Owner, editor and viewer roles", "Live cursors", "Invite links"] },
-        { label: "Open-source communities", title: "An image editor the community owns", body: "No seats and no terms that can change under you. If a tool is missing, fork it and add it.", uses: ["Free for everyone", "MIT or Apache-2.0", "Fork and customise"] },
+        { label: "Open-source communities", title: "An image editor the community owns", body: "No seats and no terms that can change under you. If a tool is missing, fork it and add it.", uses: ["Free for everyone", "Apache-2.0", "Fork and customise"] },
       ],
     },
     openSource: {
-      license: "MIT or Apache-2.0",
+      license: "Apache-2.0",
       commands: [
         "# fork calimero-network/apps on GitHub, then",
         "git clone https://github.com/<you>/apps",

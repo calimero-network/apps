@@ -51,7 +51,7 @@
     "secrets",
     "vault"
   ],
-  "license": "MIT",
+  "license": "Apache-2.0",
   "author": "Calimero Ltd",
   "repository": {
     "type": "git",

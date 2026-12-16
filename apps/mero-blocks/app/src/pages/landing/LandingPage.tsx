@@ -621,7 +621,7 @@ export default function LandingPage({
           <div className="cal-lp-footerbase">
             <span>{CONFIG.packageId}</span>
             <span className="cal-lp-trustdot" />
-            <span>Open source, {CONFIG.overview?.openSource?.license ?? 'MIT'}</span>
+            <span>Open source, {CONFIG.overview?.openSource?.license ?? 'Apache-2.0'}</span>
             <span className="cal-lp-trustdot" />
             <span>Built on Calimero</span>
             {/* The theme switch lives here, not in the header. The header's job
