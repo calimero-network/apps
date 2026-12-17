@@ -18,7 +18,7 @@ The apps talk to nodes of a Calimero 1.0 cluster over the sealed channel
 (`calimero/sealed-http/v2`, after the node's TDX attestation is verified) and sign in with a
 passkey. `MeroAppSession` builds the SDK's `CalimeroAppBackend`; the words map one to one:
 
-| The app | `MeroAppBackend` | Calimero 1.0 |
+| The app | `MeroInstanceBackend` | Calimero 1.0 |
 | --- | --- | --- |
 | lobby | namespace | organization |
 | the lobby's game | context | one app instance of `com.calimero.battleships` in the org (`POST /apps {package, org}`) |
@@ -108,10 +108,11 @@ that nothing but the commitment is sent before the reveal.
 
 Links carry Calimero 1.0's org invite token in the SDK's shape (`OrgInvitation`):
 `https://links.calimero.network/com.calimero.battleships/join?invitation=<base58(deflate(json))>`
-with `{"invitation": "inv_…", "namespaceId", "name", "__lobbyName", "__inviterKey"}`. Pre-1.0
+with `{"invitation": "inv_…", "orgId", "name", "__lobbyName", "__inviterKey"}`. Pre-1.0
 signed invitations are not read (a 1.0 cluster cannot redeem them).
 `calimero://com.calimero.battleships/join?…` and pasted links open the same join sheet. (The web
 app's own links are `?invite=<token>&lobby=<app>` on its origin.)
+Links made with the old `namespaceId` and `contextId` keys no longer open.
 
 ## Build and test
 

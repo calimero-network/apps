@@ -50,8 +50,9 @@ Bumping is one line per platform (iOS: both `exactVersion` / `exact:` values; An
   `POST /invites/{token}/redeem`). The link is
   `https://links.calimero.network/com.calimero.mero-kombat/join?invitation=…` (plus `calimero://`);
   its payload is the SDKs' `OrgInvitation`,
-  `{"invitation": "inv_…", "namespaceId": "…", "contextId": "…"}`, the same on iOS, Android and the
+  `{"invitation": "inv_…", "orgId": "…", "instanceId": "…"}`, the same on iOS, Android and the
   web. Pre-1.0 links are refused.
+  Links made with the old `namespaceId` and `contextId` keys no longer open.
 - **Approvals**: when a node release or an app upgrade waits for the account (or an organization it
   owns), the arenas list shows it under "Needs your approval". "Review" asks the node, **shows the
   confirmation code first**, then opens the **node's consent page in the system browser** (Custom
@@ -116,7 +117,7 @@ confirmed transaction count and the last round trip.
 `android/app/src/main/kotlin/network/calimero/kombat/generated/`) is generated from
 `../logic/res/abi.json` by core's `meroctl app codegen`: after an ABI change, run
 `scripts/mobile-codegen.sh` at the repo root and commit (CI's `Mobile clients` workflow fails on a
-stale client). The apps build it over the SDKs' `MeroAppBackend` (`KombatClient(backend, appId)`).
+stale client). The apps build it over the SDKs' `MeroInstanceBackend` (`KombatClient(backend, appId)`).
 Until the logic derives `AbiType`, the ABI names `ArenaView` and `MatchSummary` without their
 shape, so the client answers their JSON; `Contract/KombatContract.swift` and
 `contract/KombatContract.kt` keep those types, the method lists and the refusal sentences.
@@ -134,7 +135,7 @@ cd ../android
 ./gradlew ktlintCheck detekt testDebugUnitTest lint assembleDebug
 ```
 
-View-model tests run against the SDKs' fakes (`InMemoryAppBackend`, `RecordingContextContract`).
+View-model tests run against the SDKs' fakes (`InMemoryAppBackend`, `RecordingInstanceContract`).
 
 ## Callbacks
 

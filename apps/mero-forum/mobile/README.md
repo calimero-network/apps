@@ -15,7 +15,7 @@ The pins are SDK releases. To bump them, change `exactVersion` / `exact:` in
 
 ## Calimero 1.0
 
-Both apps talk to a Calimero 1.0 cluster through the SDKs' `MeroAppSession` / `MeroAppBackend`,
+Both apps talk to a Calimero 1.0 cluster through the SDKs' `MeroAppSession` / `MeroInstanceBackend`,
 over the sealed channel to an attested node:
 
 - **Sign-in**: Calimero Cloud, by cluster name (`eu-shared-1`, its nodes read from the Cloud
@@ -36,14 +36,15 @@ over the sealed channel to an attested node:
   `ForumContract.swift` / `contract/ForumContract.kt` keep them, with the method lists
   `ContractTests` checks against the committed ABI.
 - **Invitations** are org invite links: the SDK's payload
-  (`{invitation: "inv_…", namespaceId, contextId?, name, kind, forumId, forumName}`, in
+  (`{invitation: "inv_…", orgId, instanceId?, name, kind, forumId, forumName}`, in
   `https://links.calimero.network/com.calimero.mero-forum/join?invitation=…` or `calimero://`),
   redeemed with `POST /invites/{token}/redeem`. The web app's 1.0 link (`?invite=inv_…&forum=<app>`)
   opens too. Pre-1.0 links are refused.
+  Links made with the old `namespaceId` and `contextId` keys no longer open.
 - **Approvals**: newer Hyperfeed Forum releases and node releases that wait for the person show on
   Spaces. "Review" first shows the node's confirmation code, then opens the consent page in the
   system browser (Custom Tab on Android), which returns to `mero-forum://consent`.
-- **Live updates** from `MeroAppBackend.events(contextId)`, with a 10-second poll when the stream
+- **Live updates** from `MeroInstanceBackend.events(instanceId)`, with a 10-second poll when the stream
   is down.
 
 ## Screens
@@ -79,7 +80,7 @@ moderators).
 Left out, and why:
 
 - **Deleting or leaving a space or forum, member roles, member counts per forum, TEE badges.**
-  `MeroAppBackend` has no group-member, role or delete operations yet; the web does these through
+  `MeroInstanceBackend` has no group-member, role or delete operations yet; the web does these through
   the node admin API.
 - **Space-wide member names** (`@calimero-apps/names`): needs group metadata reads the backend does
   not expose; names come from each forum's contract instead.
@@ -107,7 +108,7 @@ cd android
 ```
 
 The view-model tests on both platforms run against the SDKs' fakes (`InMemoryAppBackend`,
-`RecordingContextContract`) and mirror each other test for test.
+`RecordingInstanceContract`) and mirror each other test for test.
 
 ## Configuration
 

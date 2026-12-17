@@ -17,15 +17,15 @@ runs over the SDK's `CalimeroAppBackend`:
 | --- | --- | --- |
 | Sign in / create account | `MeroClient.connect(cluster:)` (a cluster name, nodes from the node directory) or `connect(nodeURL:allowMock:)`, then `signIn()` / `signUp(name:)` (a dev node: `signInOrSignUp`) | `/auth/passkey/{login,register}/{begin,finish}` |
 | Session | `KeychainCloudSessionStore(service: "network.calimero.chat")`, `MeroClient.restore()` | session + refresh token in the Keychain, `/auth/refresh` |
-| Read a view (`getMessages`, `getInfo`, `getProfiles`, `getUnreadCount`) | `ContextContract.query` through `ComponentChatContract` | a view on `/apps/{app}` |
-| Write (`sendMessage`, `editMessage`, `deleteMessage`, `updateReaction`, `setProfile`, `markAsRead`) | `ContextContract.execute` through `ComponentChatContract` | a call on `/apps/{app}` |
-| List workspaces / channels | `listNamespaces` / `listContextEntries(org)` + `listSubgroups` | the account's **orgs** running chat (`GET /auth/me`), the org's own app instances and its **teams** (`GET /orgs/{org}`) |
-| Create a workspace | `foundNamespace` (+ `#general`) | `POST /orgs` + org metadata `{name, package}` |
-| Create a channel | `createContext` (open), `createSubgroup` + `createContext` (private) | `POST /apps {package, org, access: org}`; private: `POST /orgs/{org}/teams {join: invite}` + `access: team` |
-| Join an open channel | `joinContext` | open teams inherit org membership; `GET /apps/{app}` checks it |
+| Read a view (`getMessages`, `getInfo`, `getProfiles`, `getUnreadCount`) | `InstanceContract.query` through `ComponentChatContract` | a view on `/apps/{app}` |
+| Write (`sendMessage`, `editMessage`, `deleteMessage`, `updateReaction`, `setProfile`, `markAsRead`) | `InstanceContract.execute` through `ComponentChatContract` | a call on `/apps/{app}` |
+| List workspaces / channels | `listOrganizations` / `listInstanceEntries(org)` + `listTeams` | the account's **orgs** running chat (`GET /auth/me`), the org's own app instances and its **teams** (`GET /orgs/{org}`) |
+| Create a workspace | `foundOrganization` (+ `#general`) | `POST /orgs` + org metadata `{name, package}` |
+| Create a channel | `createInstance` (open), `createTeam` + `createInstance` (private) | `POST /apps {package, org, access: org}`; private: `POST /orgs/{org}/teams {join: invite}` + `access: team` |
+| Join an open channel | `joinInstance` | open teams inherit org membership; `GET /apps/{app}` checks it |
 | Invite | `createInvitation` | `POST /orgs/{org}/invites` → an invite token |
-| Join from an invitation | `joinNamespace` | `POST /invites/{token}/redeem` |
-| Live updates | `events(contextId:)` | `GET /apps/{app}/events` (sealed SSE); polling every 5 s once the stream ends |
+| Join from an invitation | `joinOrganization` | `POST /invites/{token}/redeem` |
+| Live updates | `events(instanceId:)` | `GET /apps/{app}/events` (sealed SSE); polling every 5 s once the stream ends |
 | Attachments and avatars | `CalimeroClient.callWithBody` / `viewStream` (`uploadFile` / `downloadFile`) | `/apps/{app}/methods/uploadFile`, `/apps/{app}/views` |
 | Approvals (an update of Mero Chat, a node release) | `CalimeroClient.pendingApprovals(org:)` + `MeroClient.requestConsent(_:callback:confirm:)` (`ApprovalsModel`) | `POST /consent/requests` → the confirmation code on screen → the node's consent page in the system browser → `GET /consent/{id}/result` |
 
@@ -68,12 +68,13 @@ stable `index`, with `get_messages_from(start)` filling any gap after a burst.
 
 `https://links.calimero.network/com.calimero.chat/join?invitation=<token>`, the
 token being `base58(deflate(json))` of
-`{"invitation":"inv_…","namespaceId":"…","name":"…"}` (the SDK's
+`{"invitation":"inv_…","orgId":"…","name":"…"}` (the SDK's
 `OrgInvitation`, the same payload mero-kotlin writes). The invite token
 is a bearer secret: anyone with the link can join until it expires. The web
 app's own link (`https://<its origin>/?invite=inv_…`) and a bare `inv_…` token
 open too: the node names the org when the token is redeemed. Pre-1.0 links
 (signed group invitations) are refused.
+Links made with the old `namespaceId` and `contextId` keys no longer open.
 
 ### Approvals
 
@@ -253,7 +254,7 @@ the owner approves on the consent page (see Approvals).
   built.
 - **Presence** (typing, online dots): 1.0 has `/apps/{app}/presence`; not used yet.
 - **Workspace admin** (workspace roles, capabilities, remove members),
-  **deleting a channel**, **leaving or deleting a workspace**: `MeroAppBackend`
+  **deleting a channel**, **leaving or deleting a workspace**: `MeroInstanceBackend`
   has the calls on 1.0, but the app doesn't offer them yet.
 - **Notifications and push**: none while the app is closed.
 - **More than one cluster**: the app signs in to one cluster at a time.

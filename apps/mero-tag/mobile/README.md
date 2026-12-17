@@ -14,7 +14,7 @@ The pin is an SDK release; core's fleet bump moves both values (`exactVersion` /
 - `ios/TagCore/` — the non-UI layer, a SwiftPM package tested with `swift test` on macOS (no simulator):
   - `Generated/TagClient.swift`, the typed contract client `meroctl app codegen` writes from
     `../logic/res/abi.json` (`scripts/mobile-codegen.sh` at the repository root; CI's `Mobile clients`
-    workflow fails on a stale one). Every call goes through it, over the SDK's `ContextContract`.
+    workflow fails on a stale one). Every call goes through it, over the SDK's `InstanceContract`.
   - `MeroService` reads the client's answers into the app models (the ABI names the records without their
     shape), `TrackerStore` keeps a space's trackers, members and presence live from the event stream, and
     `SpaceInvite` encodes the SDK's `InviteLink`.

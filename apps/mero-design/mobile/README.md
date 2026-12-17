@@ -73,7 +73,7 @@ platform's sans, serif or monospace face for the web's font families.
 
 The phone holds no node. It signs in to a Calimero 1.0 cluster with a passkey and talks to it
 over the sealed channel (`calimero/sealed-http/v2`, opened only after the node's attestation is
-verified). `MeroAppSession` gives a `MeroAppBackend` (the SDK's `CalimeroAppBackend`):
+verified). `MeroAppSession` gives a `MeroInstanceBackend` (the SDK's `CalimeroAppBackend`):
 
 | What | Wire |
 | --- | --- |

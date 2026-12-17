@@ -337,12 +337,12 @@ admin keeps their apps apart in Calimero Home: a team made here passes
 `shared: false`, or `shared: true` only in an org that is shared already.
 
 ```ts
-import { appInvite, appPeople, createAppOrg, leaveApp, orgInstanceOptions, removeFromApp } from "@calimero-apps/connect";
+import { appInvite, appPeople, createAppOrg, getOrgAll, leaveApp, orgInstanceOptions, removeFromApp } from "@calimero-apps/connect";
 
 const { orgId } = await createAppOrg(client, "Acme", source, passkey, { capabilities: MEMBER_DEFAULTS });
 await client.createApp("Main", source, await orgInstanceOptions(client, orgId, source, passkey, "Mero CRM"));
 const { token, appOnly } = await appInvite(client, orgId, source, passkey); // appOnly: show appOnlyInviteNote()
-const people = appPeople(await client.getOrg(orgId), PACKAGE);
+const people = appPeople(await getOrgAll(client, orgId), PACKAGE); // getOrg is paged: getOrgAll follows `next`
 await removeFromApp(client, orgId, source, account, passkey); // "app" in a shared org, else "org"
 const { left, lastApp } = await leaveApp(client, orgId, source, passkey); // lastApp: offer leaveOrg()
 ```
@@ -353,6 +353,7 @@ const { left, lastApp } = await leaveApp(client, orgId, source, passkey); // las
 | `orgWideAccess` / `orgInstanceOptions(client, org, source, passkey, appName)` | The one grant of a new org-wide instance, which is also how the app is added to an existing org: its team; in an org whose apps have teams but none for this one, the team is made first in the org's mode (owners and admins; anyone else gets `AppTeamAdminError`); organization access in a legacy org. `orgInstanceOptions` is `{ org, grants: [team] }`, or `{ org }` alone for organization access (core's default), as before. |
 | `adoptAppTeam(client, org, source, passkey)` | The app's team in the org's mode, `shared` always passed. |
 | `appInvite(client, org, source, passkey, { teams })` | `inviteToApp` with `appOnly` (a shared org); org-wide in a legacy org. |
+| `getOrgAll(client, org)` | `getOrg` with every page of its people merged (the node pages `members`, `capabilities`, `memberMetadata` and `allApps` by `next`). Read the view the helpers below take from it. |
 | `appPeople(view, pkg)`, `isAppOnly`, `appTeamIdIn`, `orgModeOf` | Who has the app, from `getOrg`: its team, else the org (no guest once it has app teams). |
 | `removeFromApp(client, org, source, account, passkey, { privateTeams })` | Shared org: off the app's team (and the private teams named), never out of the org. Elsewhere `removeMember`. |
 | `removeFromPrivateTeam(client, org, team, account, passkey)` | Off a private list's team (a folder, a vault); refuses an app team. |

@@ -180,7 +180,7 @@ account, nothing to install, no permissions to grant.
   available (you run Y). Update / Not now", for one instance of the package
   this account may upgrade. Who may, as core's `may_upgrade` judges an
   owner-held instance: its owner, or in an organization the owner, an admin,
-  a team's lead or a member holding `MANAGE_APPLICATION` there (read from
+  a team's lead or a member holding `MANAGE_PACKAGE` there (read from
   `GET /auth/me` and `GET /orgs/{org}`; unreadable means hidden). Nothing
   for anyone else, nor when `upgradesHeldBy` is `publisher` (the publisher
   upgrades from the developer console) or `operator` (the cluster's

@@ -19,9 +19,9 @@ The pins are SDK releases; bump them together in
 **Both apps run on Calimero 1.0.** Each app talks to a node of a Calimero Cloud cluster over the sealed
 channel (`calimero/sealed-http/v2`, after the node's TDX attestation is verified) and signs in with
 a passkey; it runs no node. `MeroAppSession` builds the SDK's `CloudAppBackend`, and the view
-models keep their `MeroAppBackend` calls, each of which maps one to one:
+models keep their `MeroInstanceBackend` calls, each of which maps one to one:
 
-| The app | `MeroAppBackend` | Calimero 1.0 |
+| The app | `MeroInstanceBackend` | Calimero 1.0 |
 | --- | --- | --- |
 | workspace | namespace | organization (metadata `package = com.calimero.mero-sheets`) |
 | spreadsheet | context | org-wide app instance (`/apps/{app}/views`, `/intents`, `/events`) |
@@ -50,15 +50,16 @@ available.
 
 The model is the web app's (`app/src/lib/workspaces.ts`):
 
-- a **workspace** is a namespace (`foundNamespace`, `listNamespaces`);
+- a **workspace** is a namespace (`foundOrganization`, `listOrganizations`);
 - a **spreadsheet** is one context bound directly to the namespace root, so a workspace invitation
-  covers every spreadsheet in it. Creating one is `createContext`, then `init_project(name)` and a
+  covers every spreadsheet in it. Creating one is `createInstance`, then `init_project(name)` and a
   first tab, `Sheet 1`, as on the web. Its name is the workbook's own (`get_project`);
 - **invitations** are links,
   `https://links.calimero.network/com.calimero.mero-sheets/join?invitation=<base58(deflate(payload))>`.
-  The payload is the SDK's 1.0 `OrgInvitation` JSON, `{"invitation": "inv_…", "namespaceId",
-  "name"?, "contextId"?}`, plus `projectName` / `roomName`; pre-1.0 signed invitations are refused. The spreadsheet open when Invite was pressed rides along and is
+  The payload is the SDK's 1.0 `OrgInvitation` JSON, `{"invitation": "inv_…", "orgId",
+  "name"?, "instanceId"?}`, plus `projectName` / `roomName`; pre-1.0 signed invitations are refused. The spreadsheet open when Invite was pressed rides along and is
   opened after joining; `calimero://` links work too.
+  Links made with the old `namespaceId` and `contextId` keys no longer open.
 
 ### Where values come from (no recalculation on the phone)
 
@@ -133,10 +134,10 @@ Left out, and why:
 
 - **Spreadsheet names** come from the contract (`get_project`), which every member can read; a name
   this device gave is used until the workbook answers. No metadata call is needed.
-- **Generated client.** It takes the SDK's `ContextContractCalling`, so
-  `contract.bound(to: contextId)` goes straight in, no adapter.
-- **One service.** The sheets bundle has one service, so `createContext` (the package's default
-  service) is the right call; no `createServiceContext`.
+- **Generated client.** It takes the SDK's `InstanceContractCalling`, so
+  `contract.bound(to: instanceId)` goes straight in, no adapter.
+- **One service.** The sheets bundle has one service, so `createInstance` (the package's default
+  service) is the right call; no `createServiceInstance`.
 
 ## The contract clients
 

@@ -32,10 +32,11 @@ equal); on Android, `meroSdk` in `android/gradle/libs.versions.toml`.
   **teams**, holding one **app instance** of `com.calimero.mero-pixart`.
 - **Invitations** are org invite tokens (`POST /orgs/{org}/invites`, redeemed with
   `POST /invites/{token}/redeem`). The link keeps its URL; its payload is MeroKit's
-  `OrgInvitation`, `{"invitation": "inv_…", "namespaceId": "<team>", "name": "<team name>"}`, the
+  `OrgInvitation`, `{"invitation": "inv_…", "orgId": "<team>", "name": "<team name>"}`, the
   shape every 1.0 client of the package reads (iOS, Android and the ported web app). Pre-1.0 signed
   invitations are refused. Minting one is a passkey step-up (on Android the Activity's
   `PlatformPasskey`).
+  Links made with the old `namespaceId` and `contextId` keys no longer open.
 - **Approvals**: when a node release or an app upgrade waits for the account (or an organization it
   owns), the teams list shows it under "Needs your approval". "Review" opens the **node's consent page in
   the system browser** (a Custom Tab on Android) after showing the request's **confirmation code**,
@@ -98,9 +99,9 @@ Known gaps: curves are not applied (the web bakes them into the pixels, so a sto
 shows them); a layer that has both a blur and a warp is drawn blurred but unwarped; text uses the
 platform's faces for the web's font families.
 
-## Through `MeroAppBackend`
+## Through `MeroInstanceBackend`
 
-Neither app runs a node. `MeroAppSession` signs in and gives a `MeroAppBackend`: teams, projects,
+Neither app runs a node. `MeroAppSession` signs in and gives a `MeroInstanceBackend`: teams, projects,
 membership, invitations and events go through it. That is the SDKs' `CalimeroAppBackend` over the 1.0
 `CalimeroClient` (contract reads are `/apps/{app}/views`, writes `/apps/{app}/intents`, layer
 pixels the contract's `blob` stream view, `CalimeroClient.viewStream`). Blobs are decoded

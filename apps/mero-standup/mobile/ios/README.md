@@ -23,11 +23,11 @@ verified). MeroKit's `CalimeroAppBackend` maps the app layer onto the 1.0 API:
 | What | SDK | Wire |
 | --- | --- | --- |
 | Sign in / create account / restore / sign out | `MeroAppSession.connect(nodeURL:allowMock:)`, `signIn()` / `signUp(name:)` / `restore()` / `signOut()` | `/auth/passkey/{login,register}/{begin,finish}`, `/auth/refresh`; session in the Keychain (`network.calimero.standup`) |
-| Teams | `listNamespaces()` + `listContexts(groupId:)` | the account's **orgs** running Hyperfeed Standup, and their **app instances** (one per team) |
-| Start a team | `foundNamespace(name:)` + `createContext(…)` | `POST /orgs` + org metadata, then `POST /apps {package, org}` |
-| Invite / join | `createInvitation` / `joinNamespace` | `POST /orgs/{org}/invites` → invite token; `POST /invites/{token}/redeem` |
+| Teams | `listOrganizations()` + `listInstances(groupId:)` | the account's **orgs** running Hyperfeed Standup, and their **app instances** (one per team) |
+| Start a team | `foundOrganization(name:)` + `createInstance(…)` | `POST /orgs` + org metadata, then `POST /apps {package, org}` |
+| Invite / join | `createInvitation` / `joinOrganization` | `POST /orgs/{org}/invites` → invite token; `POST /invites/{token}/redeem` |
 | Read / write | `StandupClient` (component ABI: camelCase, u64 as decimal strings) over `contract.bound(to:)` | `POST /apps/{app}/views` / `POST /apps/{app}/intents` |
-| Live updates | `events(contextId:)`, polling as a fallback | `GET /apps/{app}/events` (sealed SSE) |
+| Live updates | `events(instanceId:)`, polling as a fallback | `GET /apps/{app}/events` (sealed SSE) |
 | Approvals (an update of Hyperfeed Standup, a node release) | `session.pendingApprovals(org:)` + `session.requestConsent(_:)` (`ApprovalsModel`) | `POST /consent/requests` → the node's consent page in the system browser → `GET /consent/{id}/result` |
 
 ### Sign-in
@@ -44,10 +44,11 @@ verified). MeroKit's `CalimeroAppBackend` maps the app layer onto the 1.0 API:
 
 A link is `https://links.calimero.network/com.calimero.mero-standup/join?invitation=<token>`, the
 token being `base58(deflate(json))` of
-`{"invitation":"inv_…","namespaceId":"<org>","contextId":"<team app instance>","name":"<team name>"}`,
+`{"invitation":"inv_…","orgId":"<org>","instanceId":"<team app instance>","name":"<team name>"}`,
 which is the SDK's `OrgInvitation` (`name` is optional, a legacy `teamName` is read too, and
 extra fields are ignored). The invite token is a bearer secret. Pre-1.0 links (signed group
 invitations) are refused.
+Links made with the old `namespaceId` and `contextId` keys no longer open.
 
 ### Approvals
 
