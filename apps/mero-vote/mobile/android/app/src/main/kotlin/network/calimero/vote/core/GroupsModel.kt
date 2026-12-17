@@ -1,7 +1,7 @@
 package network.calimero.vote.core
 
-import com.calimero.mero.app.AppNamespace
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
+import com.calimero.mero.app.Organization
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -22,7 +22,7 @@ data class GroupRow(
 
 /** A workspace (namespace) and the voting groups (contexts) directly in it. */
 data class WorkspaceSection(
-    val namespace: AppNamespace,
+    val namespace: Organization,
     val groups: List<GroupRow>,
 ) {
     val name: String get() = GroupsModel.nameOf(namespace)
@@ -33,7 +33,7 @@ data class WorkspaceSection(
  * either. (Swift `GroupsModel`; the web's `ContextPicker`.)
  */
 class GroupsModel(
-    val backend: MeroAppBackend,
+    val backend: MeroInstanceBackend,
     val applicationId: String,
 ) {
     private val _sections = MutableStateFlow<List<WorkspaceSection>>(emptyList())
@@ -48,8 +48,8 @@ class GroupsModel(
     suspend fun load() {
         if (_sections.value.isEmpty()) _phase.value = LoadPhase.Loading
         attempt {
-            backend.listNamespaces().map { ns ->
-                val contexts = attempt { backend.listContexts(ns.id) }.getOrDefault(emptyList())
+            backend.listOrganizations().map { ns ->
+                val contexts = attempt { backend.listInstances(ns.id) }.getOrDefault(emptyList())
                 WorkspaceSection(ns, contexts.map { summary(GroupRef(ns.id, nameOf(ns), it)) })
             }
         }.onSuccess { next ->
@@ -71,19 +71,19 @@ class GroupsModel(
         if (trimmed.isEmpty()) throw VoteModelException("Give the workspace a name.")
         _isCreating.value = true
         try {
-            val founded = worded { backend.foundNamespace(trimmed) }
+            val founded = worded { backend.foundOrganization(trimmed) }
             var app = applicationId
             if (app.isEmpty()) {
                 app =
-                    attempt { backend.listNamespaces() }
+                    attempt { backend.listOrganizations() }
                         .getOrNull()
-                        ?.firstOrNull { it.id == founded.namespaceId }
+                        ?.firstOrNull { it.id == founded.orgId }
                         ?.applicationId
                         .orEmpty()
             }
-            val contextId = createContext(founded.namespaceId, trimmed, app)
+            val contextId = createInstance(founded.orgId, trimmed, app)
             load()
-            return GroupRef(founded.namespaceId, trimmed, contextId)
+            return GroupRef(founded.orgId, trimmed, contextId)
         } finally {
             _isCreating.value = false
         }
@@ -94,7 +94,7 @@ class GroupsModel(
         _isCreating.value = true
         try {
             val app = applicationId.ifEmpty { section.namespace.applicationId }
-            val contextId = createContext(section.namespace.id, section.name, app)
+            val contextId = createInstance(section.namespace.id, section.name, app)
             load()
             return GroupRef(section.namespace.id, section.name, contextId)
         } finally {
@@ -106,16 +106,16 @@ class GroupsModel(
      * Directly in the namespace, not in a subgroup: the web does the same, so a context's group IS
      * its namespace and one invitation covers both.
      */
-    private suspend fun createContext(
+    private suspend fun createInstance(
         namespaceId: String,
         name: String,
         applicationId: String,
     ): String {
         if (applicationId.isEmpty()) throw VoteModelException("Still connecting to Calimero. Try again in a moment.")
-        return worded { backend.createContext(namespaceId, applicationId, name, JsonObject(emptyMap())) }
+        return worded { backend.createInstance(namespaceId, applicationId, name, JsonObject(emptyMap())) }
     }
 
     companion object {
-        fun nameOf(space: AppNamespace): String = space.name?.nullIfBlank() ?: "Workspace ${space.id.take(6)}"
+        fun nameOf(space: Organization): String = space.name?.nullIfBlank() ?: "Workspace ${space.id.take(6)}"
     }
 }

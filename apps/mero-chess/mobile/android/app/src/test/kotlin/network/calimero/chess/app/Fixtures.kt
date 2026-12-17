@@ -1,6 +1,6 @@
 package network.calimero.chess.app
 
-import com.calimero.mero.testkit.RecordingContextContract
+import com.calimero.mero.testkit.RecordingInstanceContract
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -79,7 +79,7 @@ class TableScript(
         synchronized(refusals) { refusals[method] = message }
     }
 
-    fun install(recording: RecordingContextContract) {
+    fun install(recording: RecordingInstanceContract) {
         recording.handler = { call ->
             synchronized(refusals) { refusals[call.method] }?.let { throw IllegalStateException(it) }
             when (call.method) {

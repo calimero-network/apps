@@ -98,7 +98,7 @@ class FakeSheets(
 
         fun s(key: String): String = (args[key] as? JsonPrimitive)?.contentOrNull.orEmpty()
 
-        val ctx = call.contextId
+        val ctx = call.instanceId
         if (call.path == RecordedContractCall.Path.EXECUTE) failWrites?.let { throw it }
 
         fun same(c: Cell) = c.sheetId == s("sheetId") && c.rowId == s("rowId") && c.colId == s("colId")

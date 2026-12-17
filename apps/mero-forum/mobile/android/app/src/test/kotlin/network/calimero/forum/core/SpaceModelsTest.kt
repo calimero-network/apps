@@ -1,6 +1,6 @@
 package network.calimero.forum.core
 
-import com.calimero.mero.app.AppNamespace
+import com.calimero.mero.app.Organization
 import com.calimero.mero.testkit.InMemoryAppBackend
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
@@ -17,7 +17,7 @@ class SpacesModelTest {
     fun `loads spaces by name`() =
         runTest {
             val (backend, _) = makeBackend()
-            backend.namespaces = listOf(AppNamespace("2", "zeta", "app"), AppNamespace("1", "Alpha", "app"))
+            backend.organizations = listOf(Organization("2", "zeta", "app"), Organization("1", "Alpha", "app"))
             val model = SpacesModel(backend)
             model.load()
             assertEquals(LoadPhase.Loaded, model.phase.value)
@@ -25,13 +25,13 @@ class SpacesModelTest {
         }
 
     @Test
-    fun `create founds a namespace`() =
+    fun `create founds a org`() =
         runTest {
             val (backend, _) = makeBackend()
             val model = SpacesModel(backend)
             val space = model.create("  Design  ")
             assertEquals("Design", space.name)
-            assertTrue("foundNamespace Design" in backend.log)
+            assertTrue("foundOrganization Design" in backend.log)
             assertEquals(1, model.spaces.value.size)
         }
 
@@ -66,8 +66,8 @@ class ForumsModelTest {
     fun `lists the app instances in the space`() =
         runTest {
             val (backend, _) = makeBackend()
-            backend.rootContexts = mapOf(NS to listOf("c2", "c1", "c3"))
-            backend.contextNames = mapOf("c1" to "General", "c2" to "Random")
+            backend.rootInstances = mapOf(NS to listOf("c2", "c1", "c3"))
+            backend.instanceNames = mapOf("c1" to "General", "c2" to "Random")
             val forums = model(backend)
             forums.load()
             assertEquals(listOf("Forum c3", "General", "Random"), forums.forums.value.map { it.name })
@@ -88,8 +88,8 @@ class ForumsModelTest {
             val ref = forums.create("General")
             assertEquals("General", ref.forumName)
             assertEquals("a forum is its app instance", ref.contextId, ref.forumId)
-            assertEquals("directly in the org", listOf(ref.contextId), backend.rootContexts[NS])
-            assertTrue(backend.publicSubgroups.isEmpty())
+            assertEquals("directly in the org", listOf(ref.contextId), backend.rootInstances[NS])
+            assertTrue(backend.publicTeams.isEmpty())
             assertEquals(JsonObject(emptyMap()), backend.initArgs[ref.contextId])
         }
 
@@ -98,7 +98,7 @@ class ForumsModelTest {
         val (backend, _) = makeBackend()
         val ref = model(backend).enter(ForumRow("c1", "General", "c1", joined = true))
         assertEquals("c1", ref.contextId)
-        assertFalse(backend.log.any { it.startsWith("joinContext") })
+        assertFalse(backend.log.any { it.startsWith("joinInstance") })
     }
 
     @Test
@@ -111,8 +111,8 @@ class ForumsModelTest {
             assertEquals("Design", space.spaceName)
             val forum = ForumInvitation.parse(forums.forumInvite(ForumRow("g1", "General", "c1", joined = true)))!!
             assertEquals(ForumInvitation.Kind.FORUM, forum.kind)
-            assertEquals("c1", forum.contextId)
-            assertEquals(NS, forum.namespaceId)
+            assertEquals("c1", forum.instanceId)
+            assertEquals(NS, forum.orgId)
         }
 }
 
@@ -151,7 +151,7 @@ class InvitationModelTest {
             model.accept(backend = { backend }, didJoin = {})
             val stage = model.stage.value as InvitationModel.Stage.Joined
             assertEquals("c1", stage.destination.forum?.contextId)
-            assertTrue("joinContext c1" in backend.log)
+            assertTrue("joinInstance c1" in backend.log)
         }
 
     @Test

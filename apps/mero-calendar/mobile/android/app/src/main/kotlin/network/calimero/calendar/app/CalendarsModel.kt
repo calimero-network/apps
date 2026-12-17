@@ -1,6 +1,6 @@
 package network.calimero.calendar.app
 
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -10,7 +10,7 @@ import kotlinx.serialization.json.JsonObject
 import network.calimero.calendar.data.ErrorText
 import network.calimero.calendar.data.LocalNames
 
-/** One calendar: a context, in its own subgroup or directly in the team. */
+/** One calendar: a context, in its own team or directly in the team. */
 data class CalendarRef(
     val contextId: String,
     val groupId: String,
@@ -26,11 +26,11 @@ data class CalendarsState(
 )
 
 /**
- * A team's calendars (the web app's `TeamCalendarsPage`): one open subgroup per calendar with
+ * A team's calendars (the web app's `TeamCalendarsPage`): one open team per calendar with
  * one context in it, plus any context made straight in the team.
  */
 class CalendarsModel(
-    private val backend: MeroAppBackend,
+    private val backend: MeroInstanceBackend,
     val team: Team,
     private val names: LocalNames,
     val justJoined: Boolean = false,
@@ -44,13 +44,13 @@ class CalendarsModel(
         _state.update { it.copy(loading = it.calendars.isEmpty(), error = null) }
         try {
             val found = linkedMapOf<String, CalendarRef>()
-            for (sg in backend.listSubgroups(team.id)) {
-                for (ctx in sg.contextIds) {
+            for (sg in backend.listTeams(team.id)) {
+                for (ctx in sg.instanceIds) {
                     val name = sg.name?.trim()?.ifEmpty { null } ?: names.calendar(ctx) ?: placeholder(ctx)
                     found.putIfAbsent(ctx, CalendarRef(ctx, sg.groupId, name))
                 }
             }
-            runCatching { backend.listContexts(team.id) }.getOrDefault(emptyList()).forEach { ctx ->
+            runCatching { backend.listInstances(team.id) }.getOrDefault(emptyList()).forEach { ctx ->
                 found.putIfAbsent(ctx, CalendarRef(ctx, team.id, names.calendar(ctx) ?: placeholder(ctx)))
             }
             _state.update { it.copy(loading = false, calendars = found.values.toList()) }
@@ -59,11 +59,11 @@ class CalendarsModel(
         }
     }
 
-    /** Create a calendar: an open subgroup, then the contract's context in it. */
+    /** Create a calendar: an open team, then the contract's context in it. */
     suspend fun create(name: String): CalendarRef {
         val calendarName = name.trim().ifEmpty { team.name }.take(TeamsModel.MAX_NAME)
-        val group = backend.createSubgroup(team.id, calendarName, isPublic = true)
-        val context = backend.createContext(group, team.applicationId, calendarName, JsonObject(emptyMap()))
+        val group = backend.createTeam(team.id, calendarName, isPublic = true)
+        val context = backend.createInstance(group, team.applicationId, calendarName, JsonObject(emptyMap()))
         names.setCalendar(context, calendarName)
         val ref = CalendarRef(context, group, calendarName)
         _state.update { s -> s.copy(calendars = s.calendars.filter { it.contextId != context } + ref) }
@@ -88,7 +88,7 @@ class CalendarsModel(
     private suspend fun joinWithRetry(contextId: String) {
         val deadline = clock() + if (justJoined) JUST_JOINED_WINDOW_MS else SETTLE_WINDOW_MS
         while (true) {
-            val failure = runCatching { backend.joinContext(contextId) }.exceptionOrNull() ?: return
+            val failure = runCatching { backend.joinInstance(contextId) }.exceptionOrNull() ?: return
             if (clock() >= deadline) throw failure
             sleep(RETRY_MS)
         }

@@ -1,6 +1,6 @@
 package network.calimero.vote.core
 
-import com.calimero.mero.app.AppNamespace
+import com.calimero.mero.app.Organization
 import com.calimero.mero.invite.InviteCodec
 import com.calimero.mero.invite.InviteLink
 import kotlinx.coroutines.test.runTest
@@ -24,8 +24,8 @@ class GroupsModelTest {
     fun `lists workspaces with their groups and poll counts`() =
         runTest {
             val (backend, script) = makeBackend()
-            backend.namespaces = listOf(AppNamespace(NS, "Team", backend.applicationId))
-            backend.rootContexts = mapOf(NS to listOf(CTX))
+            backend.organizations = listOf(Organization(NS, "Team", backend.applicationId))
+            backend.rootInstances = mapOf(NS to listOf(CTX))
             script.on("listPolls") { listOf(summary("p1", Phase.Voting, 1uL), summary("p2", Phase.Closed, 5uL, "Newest")) }
             val model = GroupsModel(backend, backend.applicationId)
             model.load()
@@ -49,9 +49,9 @@ class GroupsModelTest {
             val model = GroupsModel(backend, backend.applicationId)
             val ref = model.createWorkspace("  Board ")
             assertEquals("Board", ref.workspaceName)
-            assertTrue(backend.log.contains("foundNamespace Board"))
+            assertTrue(backend.log.contains("foundOrganization Board"))
             assertEquals(JsonObject(emptyMap()), backend.initArgs[ref.contextId])
-            assertEquals(listOf(ref.contextId), backend.rootContexts[ref.namespaceId])
+            assertEquals(listOf(ref.contextId), backend.rootInstances[ref.namespaceId])
             try {
                 model.createWorkspace(" ")
                 fail("a blank name is refused")
@@ -64,12 +64,12 @@ class GroupsModelTest {
     fun `another group goes into the same workspace`() =
         runTest {
             val (backend, _) = makeBackend()
-            backend.namespaces = listOf(AppNamespace(NS, "Team", backend.applicationId))
+            backend.organizations = listOf(Organization(NS, "Team", backend.applicationId))
             val model = GroupsModel(backend, "")
             model.load()
             val ref = model.createGroup(model.sections.value.single())
             assertEquals(NS, ref.namespaceId)
-            assertEquals(listOf(ref.contextId), backend.rootContexts[NS])
+            assertEquals(listOf(ref.contextId), backend.rootInstances[NS])
         }
 }
 
@@ -93,7 +93,7 @@ class GroupModelTest {
                 backend.recording
                     .calls("whoami")
                     .single()
-                    .contextId,
+                    .instanceId,
             )
         }
 
@@ -208,9 +208,9 @@ class InvitationModelTest {
 
     @Test
     fun `refuses pre-1_0 signed invitations`() {
-        val pre10 = """{"invitation":{"invitation":{"group_id":[1]},"inviter_signature":"ff"},"namespaceId":"ab","contextId":"cd"}"""
+        val pre10 = """{"invitation":{"invitation":{"group_id":[1]},"inviter_signature":"ff"},"orgId":"ab","instanceId":"cd"}"""
         assertNull(VoteInvitation.parse(pre10))
-        val orgOnly = VoteInvitation.parse("""{"invitation":"inv_x","namespaceId":"ab"}""")
+        val orgOnly = VoteInvitation.parse("""{"invitation":"inv_x","orgId":"ab"}""")
         assertNotNull(orgOnly)
         assertNull(orgOnly!!.contextId)
     }
@@ -228,8 +228,8 @@ class InvitationModelTest {
     @Test
     fun `reads the web's payload`() {
         val json = InviteCodec.decode(token())!!
-        assertTrue(json.contains("\"namespaceId\""))
-        assertTrue(json.contains("\"contextId\""))
+        assertTrue(json.contains("\"orgId\""))
+        assertTrue(json.contains("\"instanceId\""))
         assertEquals(CTX, VoteInvitation.parseJson(json)!!.contextId)
     }
 
@@ -246,7 +246,7 @@ class InvitationModelTest {
             val stage = model.stage.value as InvitationModel.Stage.Joined
             assertEquals(GroupRef(NS, "Workspace", CTX), stage.group)
             val log = backend.log
-            assertTrue(log.indexOf("joinNamespace $NS") < log.indexOf("joinContext $CTX"))
+            assertTrue(log.indexOf("joinOrganization $NS") < log.indexOf("joinInstance $CTX"))
             assertTrue(CTX in backend.members)
         }
 

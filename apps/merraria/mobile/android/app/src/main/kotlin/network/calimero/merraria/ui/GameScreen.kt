@@ -86,7 +86,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.webkit.WebViewAssetLoader
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import kotlinx.coroutines.launch
 import network.calimero.merraria.app.GameButton
 import network.calimero.merraria.app.GameModel
@@ -108,7 +108,7 @@ private const val GAME_URL = "https://appassets.androidplatform.net/assets/www/i
  */
 @Composable
 fun GameScreen(
-    backend: MeroAppBackend,
+    backend: MeroInstanceBackend,
     ref: WorldRef,
     settings: PlayerSettings,
     onShare: (String) -> Unit,
@@ -459,7 +459,7 @@ private fun FailedCover(
 private fun PauseMenu(
     model: GameModel,
     state: GameState,
-    backend: MeroAppBackend,
+    backend: MeroInstanceBackend,
     onShare: (String) -> Unit,
 ) {
     val scope = rememberCoroutineScope()

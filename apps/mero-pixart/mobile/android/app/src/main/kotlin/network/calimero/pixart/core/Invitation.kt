@@ -1,6 +1,6 @@
 package network.calimero.pixart.core
 
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import com.calimero.mero.app.OrgInvitation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -11,7 +11,7 @@ import kotlin.coroutines.cancellation.CancellationException
  * A team invitation: mero-kotlin's [OrgInvitation], the link payload every Calimero 1.0 app
  * shares, with the team's name to show as its `name`:
  *
- * - payload: `{"invitation": "inv_…", "namespaceId": "<team>", "name"?: "<team name>"}`
+ * - payload: `{"invitation": "inv_…", "orgId": "<team>", "name"?: "<team name>"}`
  * - token: `base58(deflate(payload))` ([com.calimero.mero.invite.InviteCodec])
  * - link: `https://links.calimero.network/com.calimero.mero-pixart/join?invitation=<token>`
  *
@@ -22,7 +22,7 @@ data class PixartInvitation(
     val invitation: OrgInvitation,
 ) {
     /** The team (organization) it admits to: the one the node minted the token for. */
-    val namespaceId: String get() = invitation.namespaceId
+    val namespaceId: String get() = invitation.orgId
     val teamName: String? get() = invitation.name?.trim()?.ifEmpty { null }
 
     val title: String get() = teamName ?: "a team"
@@ -93,7 +93,7 @@ class InvitationModel {
 
     /** Join the team: redeem the invite token on the node. [didJoin] re-reads what the account sees. */
     suspend fun accept(
-        backend: () -> MeroAppBackend?,
+        backend: () -> MeroInstanceBackend?,
         didJoin: suspend () -> Unit,
     ) {
         val invitation = invitation
@@ -104,7 +104,7 @@ class InvitationModel {
         }
         _stage.value = Stage.Joining(invitation.title)
         try {
-            current.joinNamespace(invitation.namespaceId, invitation.invitation)
+            current.joinOrganization(invitation.namespaceId, invitation.invitation)
         } catch (e: CancellationException) {
             throw e
         } catch (

@@ -12,7 +12,7 @@ import kotlinx.serialization.json.contentOrNull
  * A workspace invitation: Calimero 1.0's org invite token in the SDK's link shape
  * ([OrgInvitation]), the workspace's name as its `name`:
  *
- * - payload: `{"invitation": "inv_…", "namespaceId": "<org>", "name": "<workspace>"}`
+ * - payload: `{"invitation": "inv_…", "orgId": "<org>", "name": "<workspace>"}`
  * - token: `base58(deflate(payload))` ([InviteCodec])
  * - link: `https://links.calimero.network/com.calimero.mero-crm/join?invitation=<token>`
  *
@@ -26,7 +26,7 @@ class CrmInvitation(
     val workspaceName: String?,
 ) {
     /** The org (workspace) it admits to. */
-    val namespaceId: String get() = invitation.namespaceId
+    val orgId: String get() = invitation.orgId
 
     /** The shareable token. */
     fun token(): String = invitation.copy(name = workspaceName?.trim()?.ifEmpty { null }).encoded()

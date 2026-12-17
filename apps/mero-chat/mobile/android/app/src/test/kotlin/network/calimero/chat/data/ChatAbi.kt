@@ -1,10 +1,10 @@
 package network.calimero.chat.data
 
-import com.calimero.mero.app.AppContextEntry
-import com.calimero.mero.app.AppNamespace
-import com.calimero.mero.app.AppSubgroup
-import com.calimero.mero.app.ContextContractCalling
+import com.calimero.mero.app.AppInstanceEntry
+import com.calimero.mero.app.InstanceContractCalling
 import com.calimero.mero.app.OrgInvitation
+import com.calimero.mero.app.Organization
+import com.calimero.mero.app.Team
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
@@ -16,14 +16,14 @@ import network.calimero.chat.generated.client.ChatClient
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
- * The test side of the generated [ChatClient]'s seam: a [ContextContractCalling] double that records
+ * The test side of the generated [ChatClient]'s seam: a [InstanceContractCalling] double that records
  * each view and call in the ABI's names (`getMessages`, `messageId`, `u64`s as decimal strings) and
  * answers with what [answer] returns, and the app's models written as the contract writes them.
  */
 class RecordingChatContract(
     /** The answer to a method and its arguments, as the contract writes it. */
     var answer: suspend (method: String, args: JsonObject) -> JsonElement = { _, _ -> JsonPrimitive("ok") },
-) : ContextContractCalling {
+) : InstanceContractCalling {
     /** One view or call as the client sent it. */
     data class Call(
         val method: String,
@@ -114,23 +114,23 @@ class TestChatBackend(
 ) : ChatBackend {
     override fun chat(contextId: String): ChatClient = contract.client
 
-    override suspend fun listWorkspaces(): List<AppNamespace> = emptyList()
+    override suspend fun listWorkspaces(): List<Organization> = emptyList()
 
-    override suspend fun listSubgroups(namespaceId: String): List<AppSubgroup> = emptyList()
+    override suspend fun listTeams(orgId: String): List<Team> = emptyList()
 
-    override suspend fun listGroupContexts(groupId: String): List<AppContextEntry> = emptyList()
+    override suspend fun listGroupContexts(groupId: String): List<AppInstanceEntry> = emptyList()
 
     override suspend fun isMember(contextId: String): Boolean = true
 
     override suspend fun joinChannel(contextId: String) = Unit
 
-    override suspend fun createSubgroup(
-        namespaceId: String,
+    override suspend fun createTeam(
+        orgId: String,
         name: String,
         public: Boolean,
     ): String = error("unused")
 
-    override suspend fun createContext(
+    override suspend fun createInstance(
         groupId: String,
         name: String,
         initArgs: JsonObject,
@@ -138,10 +138,10 @@ class TestChatBackend(
 
     override suspend fun foundWorkspace(name: String): FoundWorkspace = error("unused")
 
-    override suspend fun createInvitation(namespaceId: String): OrgInvitation = error("unused")
+    override suspend fun createInvitation(orgId: String): OrgInvitation = error("unused")
 
     override suspend fun joinWorkspace(
-        namespaceId: String,
+        orgId: String,
         invitation: OrgInvitation,
     ): JoinedWorkspace = error("unused")
 

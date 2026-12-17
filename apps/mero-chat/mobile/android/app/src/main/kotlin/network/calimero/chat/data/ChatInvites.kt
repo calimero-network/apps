@@ -12,7 +12,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 /** A workspace invitation, read from a link or a pasted code. */
 data class ChatInvitation(
     /** The org (workspace) it admits to; `""` for the web app's link, which carries the token only. */
-    val namespaceId: String,
+    val orgId: String,
     /** The org invite token and what the link says about it. */
     val invitation: OrgInvitation,
     /** The workspace's name, when the inviter put it in the payload (unsigned: a hint only). */
@@ -23,7 +23,7 @@ data class ChatInvitation(
  * Workspace invitations on Calimero 1.0: an org invite token (`POST /orgs/{org}/invites`, a passkey
  * step-up to mint), redeemed with `POST /invites/{token}/redeem`. (Swift `ChatInvitation`.)
  *
- * - payload: mero-kotlin's [OrgInvitation], `{"invitation": "inv_…", "namespaceId": "<org>",
+ * - payload: mero-kotlin's [OrgInvitation], `{"invitation": "inv_…", "orgId": "<org>",
  * "name"?: "<workspace>"}`
  *   (a `{data: …}` wrapper and the web's `groupName` / `groupAlias` name keys are read too),
  * - token: `base58(deflate(payload))` ([InviteCodec]),
@@ -52,7 +52,7 @@ object ChatInvites {
         val inner = root["data"] as? JsonObject ?: root
         val invitation = OrgInvitation.decodeJson(inner.toString()) ?: return null
         val name = (listOf(invitation.name) + NAME_KEYS.map { inner.string(it) }).firstNotNullOfOrNull { it?.trim()?.ifEmpty { null } }
-        return ChatInvitation(invitation.namespaceId, invitation.copy(name = name), name)
+        return ChatInvitation(invitation.orgId, invitation.copy(name = name), name)
     }
 
     /** The token of the web app's link (`?invite=inv_…`), or a bare `inv_…` token. */

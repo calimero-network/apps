@@ -1,6 +1,6 @@
 package network.calimero.kombat.app
 
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -95,7 +95,7 @@ data class ArenaState(
  */
 @Suppress("TooManyFunctions")
 class ArenaModel(
-    private val backend: MeroAppBackend,
+    private val backend: MeroInstanceBackend,
     val ref: ArenaRef,
     private val store: PlayerStore,
     private val presence: PresenceChannel?,
@@ -296,9 +296,9 @@ class ArenaModel(
 
     suspend fun sit(seat: String) {
         val name = displayName
-        ref.namespaceId?.let { namespaceId ->
-            // The web app's `names.publish(name)`: the namespace-wide name, best-effort.
-            runCatching { backend.setMemberName(namespaceId, name) }
+        ref.orgId?.let { orgId ->
+            // The web app's `names.publish(name)`: the org-wide name, best-effort.
+            runCatching { backend.setMemberName(orgId, name) }
         }
         val fighter = _state.value.fighter
         call { it.sit(seat, name, fighter, nowMillis()) }
@@ -343,8 +343,8 @@ class ArenaModel(
     // ---- inviting ------------------------------------------------------------------------------
 
     suspend fun inviteLink(): String {
-        val namespaceId = ref.namespaceId ?: throw KombatException(KombatException.Kind.NO_NAMESPACE)
-        return KombatInvitation.of(backend.createInvitation(namespaceId), contextId).link()
+        val orgId = ref.orgId ?: throw KombatException(KombatException.Kind.NO_NAMESPACE)
+        return KombatInvitation.of(backend.createInvitation(orgId), contextId).link()
     }
 }
 

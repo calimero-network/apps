@@ -2,9 +2,9 @@
 
 package network.calimero.updates
 
-import com.calimero.mero.app.AppContextEvent
-import com.calimero.mero.app.AppNamespace
-import com.calimero.mero.app.AppSubgroup
+import com.calimero.mero.app.AppInstanceEvent
+import com.calimero.mero.app.Organization
+import com.calimero.mero.app.Team
 import com.calimero.mero.testkit.InMemoryAppBackend
 import com.calimero.mero.testkit.RecordedContractCall
 import kotlinx.coroutines.Dispatchers
@@ -59,7 +59,7 @@ class CompaniesModelTest {
             val fake = FakeAudience()
             val model = CompaniesModel(fake.backend)
             val company = model.create("  Acme ")!!
-            assertEquals(listOf("foundNamespace Acme"), fake.backend.log)
+            assertEquals(listOf("foundOrganization Acme"), fake.backend.log)
             assertEquals("Acme", company.name)
             assertEquals(listOf(company), model.companies.value)
             assertNull(model.hostingNote.value)
@@ -79,7 +79,7 @@ class CompaniesModelTest {
     fun `lists companies and names unnamed ones`() =
         runTest {
             val fake = FakeAudience()
-            fake.backend.namespaces = listOf(AppNamespace("ffeedd00", null, "app"), AppNamespace("ns-2", "Acme", "app"))
+            fake.backend.organizations = listOf(Organization("ffeedd00", null, "app"), Organization("ns-2", "Acme", "app"))
             val model = CompaniesModel(fake.backend)
             model.load()
             assertEquals(listOf("Acme", "Company ffeedd"), model.companies.value.map { it.title })
@@ -115,7 +115,7 @@ class CompaniesModelTest {
                         audienceName = "Angels",
                     ),
                 )
-            assertTrue(fake.backend.log.contains("joinNamespace $ns"))
+            assertTrue(fake.backend.log.contains("joinOrganization $ns"))
             val audience = (landing as InvitationLanding.Audience).audience
             assertEquals("ctx-9", audience.contextId)
             assertEquals("Angels", audience.title)
@@ -139,12 +139,12 @@ class CompanyModelTest {
     fun `creates an open audience with its context`() =
         runTest {
             val fake = FakeAudience()
-            val founded = fake.backend.foundNamespace("Acme")
-            val model = CompanyModel(CompanySummary(founded.namespaceId, "Acme"), fake.backend, null)
+            val founded = fake.backend.foundOrganization("Acme")
+            val model = CompanyModel(CompanySummary(founded.orgId, "Acme"), fake.backend, null)
             val audience = model.create(" All investors ")!!
-            assertTrue(audience.audienceId in fake.backend.publicSubgroups)
+            assertTrue(audience.audienceId in fake.backend.publicTeams)
             assertEquals(JsonObject(emptyMap()), fake.backend.initArgs[audience.contextId])
-            assertTrue(fake.backend.log.any { it.startsWith("createContext ${audience.audienceId} ${fake.backend.applicationId}") })
+            assertTrue(fake.backend.log.any { it.startsWith("createInstance ${audience.audienceId} ${fake.backend.applicationId}") })
             model.load()
             assertEquals(listOf("All investors"), model.audiences.value.map { it.title })
         }
@@ -153,14 +153,14 @@ class CompanyModelTest {
     fun `enter joins the context only when needed`() =
         runTest {
             val fake = FakeAudience()
-            fake.backend.subgroups = mapOf("ns" to listOf(AppSubgroup("g1", "Angels", listOf("ctx-a"))))
+            fake.backend.teams = mapOf("ns" to listOf(Team("g1", "Angels", listOf("ctx-a"))))
             val model = CompanyModel(CompanySummary("ns", "Acme"), fake.backend, "app")
             model.load()
             val audience = model.audiences.value.first()
             model.enter(audience)
-            assertTrue(fake.backend.log.contains("joinContext ctx-a"))
+            assertTrue(fake.backend.log.contains("joinInstance ctx-a"))
             model.enter(audience)
-            assertEquals(1, fake.backend.log.count { it == "joinContext ctx-a" })
+            assertEquals(1, fake.backend.log.count { it == "joinInstance ctx-a" })
         }
 
     @Test
@@ -222,7 +222,7 @@ class AudienceModelTest {
             model.setProfile(" Ana ", " Fund ")
             val call = fake.recording.calls("setProfile").single()
             assertEquals(RecordedContractCall.Path.EXECUTE, call.path)
-            assertEquals("ctx-1", call.contextId)
+            assertEquals("ctx-1", call.instanceId)
             assertEquals("Ana", call.arg("name"))
             assertEquals("Fund", call.arg("firm"))
             assertTrue(model.version.value > before)
@@ -304,7 +304,7 @@ class AudienceModelTest {
             val follow = launch { model.follow() }
             runCurrent()
             val start = model.version.value
-            fake.backend.emit(AppContextEvent("ctx-1", "StateMutation"))
+            fake.backend.emit(AppInstanceEvent("ctx-1", "StateMutation"))
             runCurrent()
             advanceTimeBy(300)
             runCurrent()

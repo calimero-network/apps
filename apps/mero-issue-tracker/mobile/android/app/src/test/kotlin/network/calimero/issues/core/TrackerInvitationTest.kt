@@ -18,7 +18,7 @@ class TrackerInvitationTest {
         val invite = TrackerInvitation(invitation, "Platform team")
         val back = TrackerInvitation.parse(invite.link())!!
         assertEquals("Platform team", back.workspaceName)
-        assertEquals(org, back.namespaceId)
+        assertEquals(org, back.orgId)
         assertEquals("inv_abc123", back.invitation.token)
         assertNotNull(TrackerInvitation.parse("calimero://com.calimero.mero-issue-tracker/join?invitation=${invite.token()}"))
         assertNotNull(TrackerInvitation.parse(invite.token()))
@@ -28,7 +28,7 @@ class TrackerInvitationTest {
         val token = TrackerInvitation(invitation, "Ops").token()
         val root = Json.parseToJsonElement(InviteCodec.decode(token)!!).jsonObject
         assertEquals("inv_abc123", root["invitation"]!!.jsonPrimitive.content)
-        assertEquals(org, root["namespaceId"]!!.jsonPrimitive.content)
+        assertEquals(org, root["orgId"]!!.jsonPrimitive.content)
         assertEquals("Ops", root["name"]!!.jsonPrimitive.content)
         assertEquals("Ops", root["groupAlias"]!!.jsonPrimitive.content)
         // The SDK reads the same link, ignoring the tracker's extra fields.
@@ -36,10 +36,10 @@ class TrackerInvitationTest {
     }
 
     @Test fun `an SDK link is read`() {
-        val link = OrgInvitation(org, "inv_z", contextId = "app1", name = "Core").link(Tracker.PACKAGE_NAME)
+        val link = OrgInvitation(org, "inv_z", instanceId = "app1", name = "Core").link(Tracker.PACKAGE_NAME)
         val back = TrackerInvitation.parse(link)!!
         assertEquals("Core", back.workspaceName)
-        assertEquals("app1", back.invitation.contextId)
+        assertEquals("app1", back.invitation.instanceId)
     }
 
     @Test fun `another app's link is refused`() {
@@ -49,12 +49,12 @@ class TrackerInvitationTest {
     }
 
     @Test fun `envelope and legacy names are read`() {
-        val named = TrackerInvitation.parseJson("""{"data":{"invitation":"inv_x","namespaceId":"$org","groupName":"Ops","groupAlias":"x"}}""")!!
+        val named = TrackerInvitation.parseJson("""{"data":{"invitation":"inv_x","orgId":"$org","groupName":"Ops","groupAlias":"x"}}""")!!
         assertEquals("Ops", named.workspaceName)
         assertEquals("inv_x", named.invitation.token)
-        val preferred = TrackerInvitation.parseJson("""{"invitation":"inv_y","namespaceId":"$org","name":"New","groupAlias":"Old"}""")!!
+        val preferred = TrackerInvitation.parseJson("""{"invitation":"inv_y","orgId":"$org","name":"New","groupAlias":"Old"}""")!!
         assertEquals("New", preferred.workspaceName)
-        assertNull(TrackerInvitation.parseJson("""{"invitation":"inv_y","namespaceId":"$org"}""")!!.workspaceName)
+        assertNull(TrackerInvitation.parseJson("""{"invitation":"inv_y","orgId":"$org"}""")!!.workspaceName)
     }
 
     @Test fun `a pre-1_0 signed invitation is refused`() {

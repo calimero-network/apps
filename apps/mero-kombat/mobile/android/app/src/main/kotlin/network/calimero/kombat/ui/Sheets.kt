@@ -46,7 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
-import com.calimero.mero.app.AppNamespace
+import com.calimero.mero.app.Organization
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import network.calimero.kombat.app.KombatConstants
@@ -112,22 +112,22 @@ private suspend fun attempt(
     setBusy(false)
 }
 
-/** New arena: a title, and the namespace it goes in (a new one by default). (iOS `NewArenaSheet`.) */
+/** New arena: a title, and the org it goes in (a new one by default). (iOS `NewArenaSheet`.) */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NewArenaSheet(
-    namespaces: List<AppNamespace>,
+    orgs: List<Organization>,
     onCreate: suspend (String, String?) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var title by remember { mutableStateOf("") }
-    var namespaceId by remember { mutableStateOf<String?>(null) }
+    var orgId by remember { mutableStateOf<String?>(null) }
     var namespaceMenu by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
-    fun namespaceLabel(id: String?) = id?.let { namespaces.firstOrNull { c -> c.id == it }?.name ?: KombatText.shortId(it) } ?: "New organization"
+    fun namespaceLabel(id: String?) = id?.let { orgs.firstOrNull { c -> c.id == it }?.name ?: KombatText.shortId(it) } ?: "New organization"
 
     KombatSheet("New arena", onDismiss = onDismiss, dismissible = !busy) {
         OutlinedTextField(
@@ -142,7 +142,7 @@ fun NewArenaSheet(
         )
         ExposedDropdownMenuBox(expanded = namespaceMenu, onExpandedChange = { namespaceMenu = it }) {
             OutlinedTextField(
-                value = namespaceLabel(namespaceId),
+                value = namespaceLabel(orgId),
                 onValueChange = {},
                 readOnly = true,
                 label = { Text("Organization") },
@@ -152,12 +152,12 @@ fun NewArenaSheet(
             )
             ExposedDropdownMenu(expanded = namespaceMenu, onDismissRequest = { namespaceMenu = false }) {
                 DropdownMenuItem(text = { Text("New organization") }, onClick = {
-                    namespaceId = null
+                    orgId = null
                     namespaceMenu = false
                 })
-                namespaces.forEach { namespace ->
-                    DropdownMenuItem(text = { Text(namespaceLabel(namespace.id)) }, onClick = {
-                        namespaceId = namespace.id
+                orgs.forEach { org ->
+                    DropdownMenuItem(text = { Text(namespaceLabel(org.id)) }, onClick = {
+                        orgId = org.id
                         namespaceMenu = false
                     })
                 }
@@ -172,7 +172,7 @@ fun NewArenaSheet(
             onClick = {
                 scope.launch {
                     attempt({ busy = it }, { error = it }) {
-                        onCreate(title, namespaceId)
+                        onCreate(title, orgId)
                         onDismiss()
                     }
                 }
@@ -228,7 +228,7 @@ fun PasteLinkSheet(
 
 /**
  * "Join this arena?", asked before following a link acts on the player's behalf: joining binds
- * their account to a namespace someone else chose. (iOS `JoinSheet`.)
+ * their account to a org someone else chose. (iOS `JoinSheet`.)
  */
 @Composable
 fun JoinSheet(
@@ -250,8 +250,8 @@ fun JoinSheet(
             style = Type.body(15, color = KombatColors.Ink2),
         )
         Disclosure("Details") {
-            DetailRow("Organization", invitation.namespaceId)
-            DetailRow("Arena (app instance)", invitation.contextId)
+            DetailRow("Organization", invitation.orgId)
+            DetailRow("Arena (app instance)", invitation.instanceId)
         }
         error?.let { ErrorBanner(it) { error = null } }
         PrimaryButton(onClick = { scope.launch { attempt({ busy = it }, { error = it }) { onJoin() } } }, enabled = !busy) {

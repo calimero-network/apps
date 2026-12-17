@@ -4,7 +4,7 @@ import com.calimero.mero.AppError
 import com.calimero.mero.ConfirmCancelled
 import com.calimero.mero.NotFound
 import com.calimero.mero.ReleaseDeadlineError
-import com.calimero.mero.app.AppContextEvent
+import com.calimero.mero.app.AppInstanceEvent
 import com.calimero.mero.app.OrgInvitation
 import com.calimero.mero.invite.InviteCodec
 import com.calimero.mero.invite.InviteLink
@@ -46,15 +46,15 @@ object Fixtures {
         "7AFNTiMbuC1rQX6sQZrCxrz8XFBVKtQDKdMiR8LFqwvyQgcAA4XhtpgMvEfNRGNdS7wfvMbvXHUkin1Muc2rvHvWw5doEVRkA8kqvekckd8i44TAFRo2" +
             "nqu393v5Nvqibt9sAPcedipQwZ2U8xTfFZ5R3hnbRikgPQ7edPWzNAiw3fsy7ngpq1SM4JzhEctVt25vA6JtmiA85u34vQBgJd9Dkuie2K2MwAwSQx" +
             "NgiogEagrqbWuetiedN5u8iCdUfcsicugJi1irX9ZRoD7ZnDHyCCUMPsfjV6e5HhUEMik45vMjZ2B5iCrmVj1HvNUboqgDh6UL5VNZ3cmbFkHC9bGMgi"
-    val webNamespace = (1..32).joinToString("") { "%02x".format(it) }
+    val webOrg = (1..32).joinToString("") { "%02x".format(it) }
 
-    /** A 1.0 link token: the org invite for [webNamespace], the world's app instance ("c"×64) and team ("b"×64), named "Lime Valley". */
+    /** A 1.0 link token: the org invite for [webOrg], the world's app instance ("c"×64) and team ("b"×64), named "Lime Valley". */
     val WEB_TOKEN: String =
         InviteCodec.encode(
             buildJsonObject {
                 put("invitation", "inv_lime")
-                put("namespaceId", webNamespace)
-                put("contextId", "c".repeat(64))
+                put("orgId", webOrg)
+                put("instanceId", "c".repeat(64))
                 put("name", "Lime Valley")
                 put("groupId", "b".repeat(64))
             }.toString(),
@@ -90,9 +90,9 @@ class InvitationTest {
         assertTrue(link, link.startsWith("https://links.calimero.network/com.calimero.mero-blocks/join?invitation="))
         val invitation = BlocksInvitation.parse(link)!!
         assertEquals("Lime Valley", invitation.name)
-        assertEquals("c".repeat(64), invitation.contextId)
+        assertEquals("c".repeat(64), invitation.instanceId)
         assertEquals("b".repeat(64), invitation.groupId)
-        assertEquals(Fixtures.webNamespace, invitation.namespaceId)
+        assertEquals(Fixtures.webOrg, invitation.orgId)
         assertNotNull("a bare token", BlocksInvitation.parse(Fixtures.WEB_TOKEN))
         assertNotNull(BlocksInvitation.parse("calimero://com.calimero.mero-blocks/join?invitation=${Fixtures.WEB_TOKEN}"))
     }
@@ -113,21 +113,21 @@ class InvitationTest {
         val payload = obj(InviteCodec.decode(minted.token()))
         assertEquals("inv_lime", payload["invitation"]!!.jsonPrimitive.content)
         assertEquals("Ana's world", payload["name"]!!.jsonPrimitive.content)
-        assertEquals("ctx-1", payload["contextId"]!!.jsonPrimitive.content)
+        assertEquals("ctx-1", payload["instanceId"]!!.jsonPrimitive.content)
         assertEquals("grp-1", payload["groupId"]!!.jsonPrimitive.content)
-        assertEquals("ctx-1", OrgInvitation.decode(minted.token())?.contextId)
+        assertEquals("ctx-1", OrgInvitation.decode(minted.token())?.instanceId)
 
         val back = BlocksInvitation.parse(minted.link())!!
         assertEquals("Ana's world", back.name)
-        assertEquals("ctx-1", back.contextId)
-        assertEquals(Fixtures.webNamespace, back.namespaceId)
+        assertEquals("ctx-1", back.instanceId)
+        assertEquals(Fixtures.webOrg, back.orgId)
     }
 
     @Test
     fun theWebFrontendsLinkOpens() {
         val invitation = BlocksInvitation.parse("https://blocks.example/?invite=inv_lime")!!
         assertEquals("inv_lime", invitation.invitation.token)
-        assertNull(invitation.contextId)
+        assertNull(invitation.instanceId)
         assertNull(BlocksInvitation.parse("https://blocks.example/?invite=nope"))
     }
 
@@ -176,11 +176,11 @@ class WorldsModelTest {
             val model = model()
             val ref = model.create("  Lime Valley  ", 4242uL)
             assertEquals("Lime Valley", ref.name)
-            assertEquals("foundNamespace Lime Valley", backend.log.first())
+            assertEquals("foundOrganization Lime Valley", backend.log.first())
             // The app instance sits in the world's organization itself: no team.
-            assertTrue(backend.log.toString(), "createContext ${ref.namespaceId} ${backend.applicationId} Lime Valley" in backend.log)
+            assertTrue(backend.log.toString(), "createInstance ${ref.orgId} ${backend.applicationId} Lime Valley" in backend.log)
             assertNull(ref.groupId)
-            assertTrue(backend.publicSubgroups.isEmpty())
+            assertTrue(backend.publicTeams.isEmpty())
             val args = backend.initArgs[ref.contextId]!!.jsonObject
             assertEquals("Lime Valley", args["name"]!!.jsonPrimitive.content)
             assertEquals(JsonPrimitive("4242"), args["seed"])
@@ -276,9 +276,9 @@ class WorldsModelTest {
             val ref = model().join(invitation) { didJoin = true }
             assertTrue(didJoin)
             assertEquals("c".repeat(64), ref.contextId)
-            assertEquals(Fixtures.webNamespace, ref.namespaceId)
+            assertEquals(Fixtures.webOrg, ref.orgId)
             assertEquals("Lime Valley", ref.name)
-            assertEquals(listOf("joinNamespace ${Fixtures.webNamespace}"), backend.log)
+            assertEquals(listOf("joinOrganization ${Fixtures.webOrg}"), backend.log)
         }
 
     @Test
@@ -287,10 +287,10 @@ class WorldsModelTest {
             val model = model()
             val ref = model.create("Lime Valley", 1uL)
             val back = BlocksInvitation.parse(model.inviteLink(ref))!!
-            assertEquals(ref.contextId, back.contextId)
+            assertEquals(ref.contextId, back.instanceId)
             assertEquals(ref.groupId, back.groupId)
             assertEquals("Lime Valley", back.name)
-            assertEquals(ref.namespaceId, back.namespaceId)
+            assertEquals(ref.orgId, back.orgId)
         }
 
     @Test
@@ -303,7 +303,7 @@ class WorldsModelTest {
                 model.state.value.worlds
                     .isEmpty(),
             )
-            assertEquals("leaveNamespace ${ref.namespaceId}", backend.log.last())
+            assertEquals("leaveOrganization ${ref.orgId}", backend.log.last())
         }
 }
 
@@ -331,7 +331,7 @@ class GameModelTest {
             val model = model()
             model.prepare()
             assertEquals(GameModel.Phase.Loading, model.phase.value)
-            assertEquals(listOf("isMember ${world.contextId}", "joinContext ${world.contextId}"), backend.log)
+            assertEquals(listOf("isMember ${world.contextId}", "joinInstance ${world.contextId}"), backend.log)
             model.prepare()
             assertEquals("a member does not join again", "isMember ${world.contextId}", backend.log.last())
         }
@@ -375,7 +375,7 @@ class GameModelTest {
             assertTrue(answer["ok"]!!.jsonPrimitive.boolean)
             assertEquals(1337, answer["result"]!!.jsonObject["seed"]!!.jsonPrimitive.int)
             val call = backend.recording.calls("worldMeta").first()
-            assertEquals(world.contextId, call.contextId)
+            assertEquals(world.contextId, call.instanceId)
             assertEquals(RecordedContractCall.Path.QUERY, call.path)
 
             model.receive("""{"id":2,"op":"execute","method":"init","args":{"name":"x","seed":1,"now":1}}""")
@@ -405,7 +405,7 @@ class GameModelTest {
             val model = model()
             model.receive("""{"op":"ready"}""")
             sent.clear()
-            backend.emit(AppContextEvent(world.contextId, "StateMutation"))
+            backend.emit(AppInstanceEvent(world.contextId, "StateMutation"))
             assertEquals(1, sent.size)
             assertEquals("event", obj(sent.last())["type"]!!.jsonPrimitive.content)
 
@@ -413,7 +413,7 @@ class GameModelTest {
             assertEquals(BridgeCodec.PAUSE, sent.last())
             model.pause()
             assertEquals("paused once", 1, sent.count { it == BridgeCodec.PAUSE })
-            backend.emit(AppContextEvent(world.contextId, "StateMutation"))
+            backend.emit(AppInstanceEvent(world.contextId, "StateMutation"))
             assertEquals("no events while paused", BridgeCodec.PAUSE, sent.last())
             model.resume()
             assertEquals(BridgeCodec.RESUME, sent.last())
@@ -441,10 +441,10 @@ class GameModelTest {
     fun invitesToThisWorld() =
         runTest {
             val back = BlocksInvitation.parse(model().inviteLink())!!
-            assertEquals(world.contextId, back.contextId)
+            assertEquals(world.contextId, back.instanceId)
             assertEquals(world.groupId, back.groupId)
             assertEquals("Lime Valley", back.name)
-            assertEquals(listOf("createInvitation ${world.namespaceId}"), backend.log)
+            assertEquals(listOf("createInvitation ${world.orgId}"), backend.log)
         }
 
     @Test

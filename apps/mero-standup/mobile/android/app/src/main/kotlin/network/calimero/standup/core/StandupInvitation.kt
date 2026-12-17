@@ -12,7 +12,7 @@ import kotlinx.serialization.json.contentOrNull
  * A team invitation on Calimero 1.0: the SDK's [OrgInvitation] link payload, naming the team (app
  * instance) to open (iOS `StandupInvitation`):
  *
- * - payload: JSON `{"invitation": "inv_…", "namespaceId": "<org>", "contextId": "<app instance>", "name"?: "<team>"}`
+ * - payload: JSON `{"invitation": "inv_…", "orgId": "<org>", "instanceId": "<app instance>", "name"?: "<team>"}`
  * - token: `base58(deflate(payload))` ([InviteCodec], byte-compatible with fflate + bs58)
  * - link: `https://links.calimero.network/com.calimero.mero-standup/join?invitation=<token>`
  *
@@ -25,13 +25,13 @@ class StandupInvitation(
     contextId: String? = null,
 ) {
     /** The team (app instance) to open once joined. */
-    val contextId: String = contextId ?: invitation.contextId.orEmpty()
+    val contextId: String = contextId ?: invitation.instanceId.orEmpty()
 
     /** The org invitation (its token is a bearer secret: whoever holds it may join). */
-    val invitation: OrgInvitation = invitation.copy(contextId = this.contextId)
+    val invitation: OrgInvitation = invitation.copy(instanceId = this.contextId)
 
     /** The org it admits to. */
-    val namespaceId: String get() = invitation.namespaceId
+    val namespaceId: String get() = invitation.orgId
 
     /** The team's name, for the "Join …?" prompt. Unsigned: a hint only. */
     val name: String? get() = invitation.name
@@ -61,8 +61,8 @@ class StandupInvitation(
                     ?.trim()
                     ?.ifEmpty { null }
             val token = s("invitation") ?: return null
-            val org = s("namespaceId") ?: return null
-            val contextId = s("contextId") ?: return null
+            val org = s("orgId") ?: return null
+            val contextId = s("instanceId") ?: return null
             return StandupInvitation(OrgInvitation(org, token, contextId, s("name") ?: s("teamName")))
         }
     }

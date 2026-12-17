@@ -8,7 +8,7 @@ import com.calimero.mero.invite.InviteLink
  * An invitation to one arena: mero-kotlin's [OrgInvitation] (the link payload every Calimero 1.0
  * app shares):
  *
- * - payload: JSON `{"invitation": "inv_…", "namespaceId": "…", "contextId": "…"}`
+ * - payload: JSON `{"invitation": "inv_…", "orgId": "…", "instanceId": "…"}`
  * - token: `base58(deflate(payload))` ([InviteCodec])
  * - link: `https://links.calimero.network/com.calimero.mero-kombat/join?invitation=<token>`
  *
@@ -17,20 +17,20 @@ import com.calimero.mero.invite.InviteLink
  */
 data class KombatInvitation(
     val invitation: OrgInvitation,
-    val contextId: String,
+    val instanceId: String,
 ) {
     /** The organization it admits to: the one the node minted the token for. */
-    val namespaceId: String get() = invitation.namespaceId
+    val orgId: String get() = invitation.orgId
 
     /** The shareable link. */
-    fun link(): String = invitation.copy(contextId = contextId).link(KombatConstants.PACKAGE_NAME)
+    fun link(): String = invitation.copy(instanceId = instanceId).link(KombatConstants.PACKAGE_NAME)
 
     companion object {
-        /** [invitation] naming the arena [contextId]. */
+        /** [invitation] naming the arena [instanceId]. */
         fun of(
             invitation: OrgInvitation,
-            contextId: String,
-        ): KombatInvitation = KombatInvitation(invitation.copy(contextId = contextId), contextId)
+            instanceId: String,
+        ): KombatInvitation = KombatInvitation(invitation.copy(instanceId = instanceId), instanceId)
 
         /**
          * A pasted link, a deep link or a bare token; null when it is not a Hyperfeed Kombat invitation
@@ -45,8 +45,8 @@ data class KombatInvitation(
         /** The decoded payload: an [OrgInvitation] that names the arena. A pre-1.0 signed invitation is refused. */
         fun parseJson(json: String): KombatInvitation? {
             val invitation = OrgInvitation.decodeJson(json) ?: return null
-            val contextId = invitation.contextId?.takeIf { it.isNotEmpty() } ?: return null
-            return KombatInvitation(invitation, contextId)
+            val instanceId = invitation.instanceId?.takeIf { it.isNotEmpty() } ?: return null
+            return KombatInvitation(invitation, instanceId)
         }
     }
 }

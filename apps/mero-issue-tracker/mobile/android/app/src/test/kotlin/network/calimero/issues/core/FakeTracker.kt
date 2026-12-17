@@ -60,7 +60,7 @@ class FakeTracker(
 
         fun s(key: String): String = (args[key] as? JsonPrimitive)?.contentOrNull.orEmpty()
 
-        val ctx = call.contextId
+        val ctx = call.instanceId
         if (call.path == RecordedContractCall.Path.EXECUTE) failWrites?.let { throw it }
         val board = issues.getOrPut(ctx) { mutableMapOf() }
 

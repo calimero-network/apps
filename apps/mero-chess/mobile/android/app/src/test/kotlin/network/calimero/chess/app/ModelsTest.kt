@@ -1,7 +1,7 @@
 package network.calimero.chess.app
 
-import com.calimero.mero.app.AppContextEvent
-import com.calimero.mero.app.AppNamespace
+import com.calimero.mero.app.AppInstanceEvent
+import com.calimero.mero.app.Organization
 import com.calimero.mero.testkit.InMemoryAppBackend
 import com.calimero.mero.testkit.RecordedContractCall
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -22,11 +22,11 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class TableModelTest {
     private val contextId = "cc".repeat(32)
-    private val namespaceId = "aa".repeat(32)
+    private val orgId = "aa".repeat(32)
     private val backend = InMemoryAppBackend(account = Fixtures.me)
     private val script = TableScript(Fixtures.table()).also { it.install(backend.recording) }
 
-    private fun TestScope.model(name: String = "Ana") = TableModel(backend, contextId, namespaceId, MemoryNameStore(name), backgroundScope)
+    private fun TestScope.model(name: String = "Ana") = TableModel(backend, contextId, orgId, MemoryNameStore(name), backgroundScope)
 
     private fun args(method: String): JsonObject? =
         backend.recording
@@ -46,7 +46,7 @@ class TableModelTest {
             )
             val reads = backend.recording.calls("table")
             assertEquals(1, reads.size)
-            assertEquals(contextId, reads.first().contextId)
+            assertEquals(contextId, reads.first().instanceId)
             assertEquals(RecordedContractCall.Path.QUERY, reads.first().path)
             assertTrue(model.state.value.interactive)
             assertFalse(model.state.value.flipped)
@@ -220,20 +220,20 @@ class TableModelTest {
             assertEquals("presence is announced on open", 1, backend.recording.calls("join").size)
             assertEquals(1, backend.subscriberCount)
             val before = backend.recording.calls("table").size
-            backend.emit(AppContextEvent(contextId, "StateMutation"))
+            backend.emit(AppInstanceEvent(contextId, "StateMutation"))
             runCurrent()
             assertTrue(backend.recording.calls("table").size > before)
         }
 
     @Test
-    fun `invite link carries the table and its namespace`() =
+    fun `invite link carries the table and its org`() =
         runTest {
             val link = model().inviteLink()
             assertTrue(link.startsWith("https://links.calimero.network/com.calimero.mero-chess/join?invitation="))
             val parsed = ChessInvitation.parse(link)!!
-            assertEquals(contextId, parsed.contextId)
-            assertEquals(namespaceId, parsed.namespaceId)
-            assertEquals("createInvitation $namespaceId", backend.log.last())
+            assertEquals(contextId, parsed.instanceId)
+            assertEquals(orgId, parsed.orgId)
+            assertEquals("createInvitation $orgId", backend.log.last())
         }
 }
 
@@ -245,8 +245,8 @@ class LobbyModelTest {
         runTest {
             val backend = InMemoryAppBackend(account = Fixtures.me)
             TableScript(Fixtures.table()).install(backend.recording)
-            backend.namespaces = listOf(AppNamespace(club, "Friday club", backend.applicationId))
-            backend.rootContexts = mapOf(club to listOf("c1", "c2"))
+            backend.organizations = listOf(Organization(club, "Friday club", backend.applicationId))
+            backend.rootInstances = mapOf(club to listOf("c1", "c2"))
             val lobby = LobbyModel(backend, backend.applicationId)
             lobby.load()
             val state = lobby.state.value
@@ -281,9 +281,9 @@ class LobbyModelTest {
         runTest {
             val backend = InMemoryAppBackend(account = Fixtures.me)
             val ref = LobbyModel(backend, backend.applicationId).create(" Sunday ", null)
-            assertEquals("foundNamespace Sunday", backend.log.first())
-            assertNotNull(ref.namespaceId)
-            assertEquals("directly in the namespace", listOf(ref.contextId), backend.rootContexts[ref.namespaceId])
+            assertEquals("foundOrganization Sunday", backend.log.first())
+            assertNotNull(ref.orgId)
+            assertEquals("directly in the org", listOf(ref.contextId), backend.rootInstances[ref.orgId])
             val init = backend.initArgs[ref.contextId] as JsonObject
             assertEquals(JsonPrimitive("Sunday"), init["title"])
             val now = init["now"] as JsonPrimitive
@@ -295,8 +295,8 @@ class LobbyModelTest {
         runTest {
             val backend = InMemoryAppBackend(account = Fixtures.me)
             val ref = LobbyModel(backend, backend.applicationId).create("", club)
-            assertFalse(backend.log.any { it.startsWith("foundNamespace") })
-            assertEquals(club, ref.namespaceId)
+            assertFalse(backend.log.any { it.startsWith("foundOrganization") })
+            assertEquals(club, ref.orgId)
             assertEquals(JsonPrimitive("Chess table"), (backend.initArgs[ref.contextId] as JsonObject)["title"])
         }
 
@@ -324,7 +324,7 @@ class LobbyModelTest {
             val ref = LobbyModel(backend, backend.applicationId).join(parsed) { joined = true }
             assertTrue(joined)
             assertEquals(TableRef("c9", club), ref)
-            assertEquals(listOf("joinNamespace $club"), backend.log)
+            assertEquals(listOf("joinOrganization $club"), backend.log)
             assertTrue(backend.hasRelay)
         }
 
@@ -338,10 +338,10 @@ class LobbyModelTest {
 
     @Test
     fun `an object shaped or pre 1_0 invitation is refused`() {
-        assertNull(ChessInvitation.parseJson("""{"invitation":{"orgId":"n","token":"inv_x"},"namespaceId":"n","contextId":"c"}"""))
+        assertNull(ChessInvitation.parseJson("""{"invitation":{"orgId":"n","token":"inv_x"},"orgId":"n","instanceId":"c"}"""))
         assertNull(
             ChessInvitation.parseJson(
-                """{"invitation":{"invitation":{"group_id":[1]},"inviter_signature":"5a"},"namespaceId":"n","contextId":"c"}""",
+                """{"invitation":{"invitation":{"group_id":[1]},"inviter_signature":"5a"},"orgId":"n","instanceId":"c"}""",
             ),
         )
     }
@@ -354,7 +354,7 @@ class LobbyModelTest {
             com.calimero.mero.app.OrgInvitation
                 .parse(link, ChessConstants.PACKAGE_NAME)!!
         assertEquals(invitation.token, parsed.token)
-        assertEquals(club, parsed.namespaceId)
-        assertEquals("c9", parsed.contextId)
+        assertEquals(club, parsed.orgId)
+        assertEquals("c9", parsed.instanceId)
     }
 }

@@ -1,6 +1,6 @@
 package network.calimero.sign.core
 
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -56,7 +56,7 @@ class MemoryPrivateContextCache : PrivateContextCache {
  * (Swift `PrivateStore`.)
  */
 class PrivateStore(
-    val backend: MeroAppBackend,
+    val backend: MeroInstanceBackend,
     val admin: SignAdmin,
     private val cache: PrivateContextCache = MemoryPrivateContextCache(),
 ) {

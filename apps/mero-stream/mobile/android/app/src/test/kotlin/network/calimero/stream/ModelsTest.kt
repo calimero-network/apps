@@ -1,7 +1,7 @@
 package network.calimero.stream
 
 import com.calimero.mero.app.AppMember
-import com.calimero.mero.app.AppNamespace
+import com.calimero.mero.app.Organization
 import com.calimero.mero.testkit.InMemoryAppBackend
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -72,8 +72,8 @@ class StreamsModelTest {
     @Test fun `loads streams with room counts`() =
         runTest {
             val backend = InMemoryAppBackend()
-            backend.namespaces = listOf(AppNamespace("ns1", "Studio", backend.applicationId, 3))
-            backend.rootContexts = mapOf("ns1" to listOf("c1"))
+            backend.organizations = listOf(Organization("ns1", "Studio", backend.applicationId, 3))
+            backend.rootInstances = mapOf("ns1" to listOf("c1"))
             val model = StreamsModel(backend)
             model.load()
             assertEquals(listOf(StreamInfo("ns1", "Studio", 3, 1)), model.streams.value)
@@ -85,7 +85,7 @@ class StreamsModelTest {
             val backend = InMemoryAppBackend()
             val model = StreamsModel(backend)
             assertEquals("Launch", model.create("  Launch  ")?.name)
-            assertEquals("foundNamespace Launch", backend.log.first())
+            assertEquals("foundOrganization Launch", backend.log.first())
             assertEquals(1, model.streams.value.size)
         }
 
@@ -99,7 +99,7 @@ class StreamsModelTest {
             assertEquals(StreamInvitation.Kind.NAMESPACE, invitation.kind)
             assertEquals("Studio", invitation.namespaceName)
             assertEquals(InvitationLanding.Stream(StreamInfo(invitation.namespaceId, "Studio")), model.join(invitation))
-            assertTrue("joinNamespace ${invitation.namespaceId}" in backend.log)
+            assertTrue("joinOrganization ${invitation.namespaceId}" in backend.log)
         }
 }
 
@@ -112,8 +112,8 @@ class RoomsModelTest {
             val model = RoomsModel(stream, backend, "com.calimero.mero-stream")
             val room = model.create("Standup")!!
             assertEquals(room.id, room.contextId)
-            assertTrue("createContext ns1 com.calimero.mero-stream Standup" in backend.log)
-            assertTrue("a room is no longer a team", backend.publicSubgroups.isEmpty())
+            assertTrue("createInstance ns1 com.calimero.mero-stream Standup" in backend.log)
+            assertTrue("a room is no longer a team", backend.publicTeams.isEmpty())
             assertEquals(JsonPrimitive("Standup"), backend.initArgs[room.id]!!.jsonObject["name"])
             assertEquals(listOf(room), model.rooms.value)
         }
@@ -121,14 +121,14 @@ class RoomsModelTest {
     @Test fun `load lists the org's rooms with their rosters and entering needs no join`() =
         runTest {
             val backend = InMemoryAppBackend()
-            val appId = backend.createContext("ns1", "app1", "Daily", JsonNull)
+            val appId = backend.createInstance("ns1", "app1", "Daily", JsonNull)
             backend.recording.handler = { if (it.method == "getMembers") JsonArray(listOf(member("x", "Xia"))) else JsonNull }
             val model = RoomsModel(stream, backend, "app1")
             model.load()
             assertEquals(listOf("Daily"), model.rooms.value.map { it.title })
             assertEquals(listOf("Xia"), model.rosters.value[appId]?.map { it.username })
             assertEquals(appId, model.enter(model.rooms.value[0])?.contextId)
-            assertFalse(backend.log.any { it.startsWith("joinContext") })
+            assertFalse(backend.log.any { it.startsWith("joinInstance") })
         }
 
     @Test fun `a room invite carries the room and another app's link is refused`() =

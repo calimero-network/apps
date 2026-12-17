@@ -48,7 +48,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.fragment.app.FragmentActivity
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import kotlinx.coroutines.launch
 import network.calimero.pass.PassViewModel
 import network.calimero.pass.core.PassConstants
@@ -62,7 +62,7 @@ private fun minutesLabel(minutes: Int) = if (minutes == 60) "1 hour" else "$minu
 @Composable
 fun SecurityScreen(
     vm: PassViewModel,
-    backend: MeroAppBackend,
+    backend: MeroInstanceBackend,
 ) {
     val services = LocalServices.current
     val activity = LocalContext.current as? FragmentActivity

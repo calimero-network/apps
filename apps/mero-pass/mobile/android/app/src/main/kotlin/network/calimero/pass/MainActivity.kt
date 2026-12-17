@@ -24,7 +24,7 @@ import com.calimero.mero.ConsentStarted
 import com.calimero.mero.PasskeyProvider
 import com.calimero.mero.PendingApprovals
 import com.calimero.mero.SoftPasskey
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import com.calimero.mero.app.SignedOutException
 import com.calimero.mero.compose.MeroAppSession
 import com.calimero.mero.compose.PlatformPasskey
@@ -133,10 +133,10 @@ class PassViewModel(
     var session by mutableStateOf<MeroAppSession?>(null)
         private set
 
-    private val _backend = MutableStateFlow<MeroAppBackend?>(null)
+    private val _backend = MutableStateFlow<MeroInstanceBackend?>(null)
 
     /** What the screens run on: the session's backend, null while signed out. */
-    val backend: StateFlow<MeroAppBackend?> = _backend.asStateFlow()
+    val backend: StateFlow<MeroInstanceBackend?> = _backend.asStateFlow()
 
     private val _revision = MutableStateFlow(0)
 
@@ -237,7 +237,7 @@ class PassViewModel(
 
     /** After redeeming an invitation: re-read what the account sees. */
     suspend fun didJoin() {
-        session?.didJoinNamespace()
+        session?.didJoinOrganization()
         _revision.value += 1
     }
 

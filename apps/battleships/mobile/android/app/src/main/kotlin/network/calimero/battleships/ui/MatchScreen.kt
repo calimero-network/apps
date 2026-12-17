@@ -251,7 +251,7 @@ fun MatchScreen(
                     listOf(
                         "Match" to route.ref.matchId,
                         "Lobby app" to route.ref.appId,
-                        "Organization" to route.ref.namespaceId,
+                        "Organization" to route.ref.orgId,
                         "You play as" to route.me,
                         "Opponent" to route.ref.opponent,
                         "Your commitment" to (model.stored?.commitment ?: ""),

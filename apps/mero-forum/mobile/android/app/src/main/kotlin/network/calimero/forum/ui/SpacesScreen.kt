@@ -66,7 +66,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.calimero.mero.app.AppNamespace
+import com.calimero.mero.app.Organization
 import kotlinx.coroutines.launch
 import network.calimero.forum.ForumViewModel
 import network.calimero.forum.core.ForumConstants
@@ -84,7 +84,7 @@ private enum class SpacesSheet { NEW_SPACE, JOIN, PROFILE }
 fun SpacesScreen(
     model: SpacesModel,
     vm: ForumViewModel,
-    open: (AppNamespace) -> Unit,
+    open: (Organization) -> Unit,
     openInvitation: (String) -> Unit,
 ) {
     val spaces by model.spaces.collectAsState()
@@ -248,7 +248,7 @@ fun BackButton(back: () -> Unit) {
 
 @Composable
 private fun SpaceCard(
-    space: AppNamespace,
+    space: Organization,
     onClick: () -> Unit,
 ) {
     Card(onClick = onClick) {

@@ -1,8 +1,8 @@
 package network.calimero.design
 
 import com.calimero.mero.AppError
-import com.calimero.mero.app.AppContextEvent
-import com.calimero.mero.app.AppNamespace
+import com.calimero.mero.app.AppInstanceEvent
+import com.calimero.mero.app.Organization
 import com.calimero.mero.testkit.RecordedContractCall
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
@@ -38,7 +38,7 @@ class ModelTest {
     fun `teams list this account's teams`() =
         runTest {
             val backend = Fixtures.backend()
-            backend.namespaces = backend.namespaces + AppNamespace("zz", null, "x")
+            backend.organizations = backend.organizations + Organization("zz", null, "x")
             val model = TeamsModel(backend)
             model.load()
             assertEquals(LoadState.Loaded, model.state.value)
@@ -92,7 +92,7 @@ class ModelTest {
             model.open()
             runCurrent()
             assertEquals(BoardModel.Phase.Ready, model.phase.value)
-            assertTrue("org members reach the board as is", backend.log.none { it.startsWith("joinContext") })
+            assertTrue("org members reach the board as is", backend.log.none { it.startsWith("joinInstance") })
             assertEquals(
                 """{"limit":1000}""",
                 backend.recording
@@ -193,7 +193,7 @@ class ModelTest {
             val before = backend.recording.calls("getElementsPage").size
             val job = launch { model.live() }
             runCurrent()
-            backend.emit(AppContextEvent(Fixtures.board, "StateMutation"))
+            backend.emit(AppInstanceEvent(Fixtures.board, "StateMutation"))
             runCurrent()
             assertTrue(backend.recording.calls("getElementsPage").size > before)
             job.cancel()

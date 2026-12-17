@@ -1,6 +1,6 @@
 package network.calimero.merraria.app
 
-import com.calimero.mero.app.AppContextEvent
+import com.calimero.mero.app.AppInstanceEvent
 import com.calimero.mero.invite.InviteCodec
 import com.calimero.mero.testkit.InMemoryAppBackend
 import com.calimero.mero.testkit.RecordedContractCall
@@ -31,14 +31,14 @@ class WorldsModelTest {
             assertEquals("Caves", ref.name)
             assertNull(ref.groupId)
             assertEquals(
-                listOf("foundNamespace Caves", "createContext ${ref.namespaceId} ${backend.applicationId} Caves"),
+                listOf("foundOrganization Caves", "createInstance ${ref.namespaceId} ${backend.applicationId} Caves"),
                 backend.log,
             )
             // The component `init()` takes nothing; the creator founds the world with `createWorld`.
             assertEquals(JsonObject(emptyMap()), backend.initArgs[ref.contextId])
             val create = backend.recording.calls("createWorld").single()
             assertEquals(RecordedContractCall.Path.EXECUTE, create.path)
-            assertEquals(ref.contextId, create.contextId)
+            assertEquals(ref.contextId, create.instanceId)
             val args = create.args as JsonObject
             assertEquals(JsonPrimitive("Caves"), args["name"])
             assertEquals("4242", (args["seed"] as JsonPrimitive).content)
@@ -109,7 +109,7 @@ class WorldsModelTest {
             val joined = WorldsModel(guest, guest.applicationId).join(invitation) { didJoin = true }
             assertTrue(didJoin)
             assertEquals(ref, joined)
-            assertEquals(listOf("joinNamespace ${ref.namespaceId}", "isMember ${ref.contextId}", "joinContext ${ref.contextId}"), guest.log)
+            assertEquals(listOf("joinOrganization ${ref.namespaceId}", "isMember ${ref.contextId}", "joinInstance ${ref.contextId}"), guest.log)
         }
 
     @Test
@@ -134,9 +134,9 @@ class WorldInvitationTest {
             JsonObject(
                 mapOf(
                     "invitation" to JsonPrimitive("inv_abc"),
-                    "namespaceId" to JsonPrimitive(namespaceId),
+                    "orgId" to JsonPrimitive(namespaceId),
                     "name" to JsonPrimitive("surface"),
-                    "contextId" to JsonPrimitive("ctx9"),
+                    "instanceId" to JsonPrimitive("ctx9"),
                     "groupId" to JsonPrimitive("grp9"),
                 ),
             )
@@ -148,7 +148,7 @@ class WorldInvitationTest {
         assertEquals("ctx9", parsed.contextId)
         assertEquals("grp9", parsed.groupId)
         assertNotNull(WorldInvitation.parse(token))
-        val old = """{"invitation":{"invitation":{"group_id":[1]},"inviter_signature":"s"},"namespaceId":"aa","contextId":"cc"}"""
+        val old = """{"invitation":{"invitation":{"group_id":[1]},"inviter_signature":"s"},"orgId":"aa","instanceId":"cc"}"""
         assertNull(WorldInvitation.parseJson(old))
     }
 
@@ -285,9 +285,9 @@ class GameModelTest {
             val backend = InMemoryAppBackend()
             val (game, sent) = model(backend)
             game.start()
-            assertEquals(listOf("isMember ctx1", "joinContext ctx1"), backend.log)
+            assertEquals(listOf("isMember ctx1", "joinInstance ctx1"), backend.log)
             runCurrent()
-            backend.emit(AppContextEvent("ctx1", "StateMutation"))
+            backend.emit(AppInstanceEvent("ctx1", "StateMutation"))
             runCurrent()
             assertEquals(listOf(AppMessage.Event("StateMutation")), sent)
             game.stop()

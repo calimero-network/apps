@@ -66,7 +66,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -237,7 +237,7 @@ private fun FormLink(
  */
 @Composable
 fun TrackerScreen(
-    backend: MeroAppBackend,
+    backend: MeroInstanceBackend,
     vm: IssuesAppViewModel,
     activity: Activity,
     onShare: (String) -> Unit,
@@ -285,7 +285,7 @@ fun TrackerScreen(
         LiveUpdates.follow(backend, repoId) { model.load() }
     }
     LaunchedEffect(ws.isSyncing) {
-        // A just-joined workspace: its repos arrive with the namespace's data.
+        // A just-joined workspace: its repos arrive with the org's data.
         var waited = false
         while (workspace.state.value.isSyncing) {
             waited = true

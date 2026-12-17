@@ -1,13 +1,13 @@
 package network.calimero.pass.core
 
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /** Every vault this account has joined, across its teams (the web's `forEachJoinedVault`). (Swift `VaultDirectory`.) */
 class VaultDirectory(
-    val backend: MeroAppBackend,
+    val backend: MeroInstanceBackend,
     apiFor: ((String) -> VaultAPI)? = null,
 ) {
     val apiFor: (String) -> VaultAPI = apiFor ?: { PassVaultAPI(backend.contract, it) }
@@ -20,10 +20,10 @@ class VaultDirectory(
     /** The context ids of every joined vault, with a label for progress. */
     suspend fun joinedVaults(): List<JoinedVault> {
         val out = mutableListOf<JoinedVault>()
-        for (ns in backend.listNamespaces()) {
-            val subgroups = attempt { backend.listSubgroups(ns.id) }.getOrDefault(emptyList())
+        for (ns in backend.listOrganizations()) {
+            val subgroups = attempt { backend.listTeams(ns.id) }.getOrDefault(emptyList())
             for (group in subgroups) {
-                val contextId = group.contextIds.firstOrNull() ?: continue
+                val contextId = group.instanceIds.firstOrNull() ?: continue
                 if (attempt { backend.isMember(contextId) }.getOrDefault(false)) {
                     out += JoinedVault(contextId, displayName(listOf(group.name), group.groupId, "Vault"))
                 }

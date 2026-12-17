@@ -1,12 +1,12 @@
 package network.calimero.pass.core
 
-import com.calimero.mero.app.ContextContract
+import com.calimero.mero.app.InstanceContract
 import network.calimero.pass.generated.KeyWrapInput
 import network.calimero.pass.generated.client.PassClient
 
 /** The vault client for one context, over the account's session. */
 fun passClient(
-    contract: ContextContract,
+    contract: InstanceContract,
     contextId: String,
 ): PassClient = PassClient(contract.bound(contextId))
 
@@ -17,7 +17,7 @@ fun passClient(
 class PassVaultAPI(
     val client: PassClient,
 ) : VaultScreenAPI {
-    constructor(contract: ContextContract, contextId: String) : this(passClient(contract, contextId))
+    constructor(contract: InstanceContract, contextId: String) : this(passClient(contract, contextId))
 
     override suspend fun vaultInfo(): VaultInfoRecord {
         val i = client.vaultInfo()

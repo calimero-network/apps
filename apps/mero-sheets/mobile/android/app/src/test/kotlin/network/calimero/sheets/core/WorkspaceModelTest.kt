@@ -1,6 +1,6 @@
 package network.calimero.sheets.core
 
-import com.calimero.mero.app.AppNamespace
+import com.calimero.mero.app.Organization
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
@@ -22,8 +22,8 @@ class WorkspaceModelTest {
             val fake = FakeSheets()
             val a = "1".repeat(64)
             val b = "2".repeat(64)
-            fake.backend.namespaces = listOf(AppNamespace(a, "Alpha", "app"), AppNamespace(b, "Beta", "app"))
-            fake.backend.rootContexts = mapOf(b to listOf("ctx-1", "ctx-2"))
+            fake.backend.organizations = listOf(Organization(a, "Alpha", "app"), Organization(b, "Beta", "app"))
+            fake.backend.rootInstances = mapOf(b to listOf("ctx-1", "ctx-2"))
             fake.seedProject("Q3 Budget", "ctx-1")
             val store = MemorySheetsStore().apply { activeWorkspace = b }
             val m = model(fake, store)
@@ -51,7 +51,7 @@ class WorkspaceModelTest {
                 m.state.value.activeWorkspace
                     ?.name,
             )
-            assertTrue("foundNamespace Finance" in fake.backend.log)
+            assertTrue("foundOrganization Finance" in fake.backend.log)
             val id = m.createSpreadsheet(" Q3 Budget ")
             assertEquals("Q3 Budget", fake.project(id))
             assertEquals(listOf("Sheet 1"), fake.sheetNames(id))
@@ -117,6 +117,6 @@ class WorkspaceModelTest {
         runTest {
             val fake = FakeSheets()
             model(fake).ensureMember("ctx-9")
-            assertTrue("joinContext ctx-9" in fake.backend.log)
+            assertTrue("joinInstance ctx-9" in fake.backend.log)
         }
 }

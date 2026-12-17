@@ -26,7 +26,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import network.calimero.pixart.app.Destination
 import network.calimero.pixart.app.PixartAppViewModel
 import network.calimero.pixart.core.InvitationModel
@@ -88,7 +88,7 @@ private fun InvitationPrompt(
 @Composable
 private fun SignedIn(
     vm: PixartAppViewModel,
-    backend: MeroAppBackend,
+    backend: MeroInstanceBackend,
 ) {
     val nav = rememberNavController()
     val destination by vm.destination.collectAsState()

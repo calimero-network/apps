@@ -1,6 +1,6 @@
 package network.calimero.updates
 
-import com.calimero.mero.app.ContextContractCalling
+import com.calimero.mero.app.InstanceContractCalling
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -19,7 +19,7 @@ import org.junit.Test
 
 /** The generated client's calls reach the contract as its component ABI takes them. (Swift `ComponentWireTests`.) */
 class ComponentWireTest {
-    private class Recorder : ContextContractCalling {
+    private class Recorder : InstanceContractCalling {
         val sent = mutableListOf<Triple<String, Boolean, JsonObject>>()
 
         override suspend fun query(

@@ -16,8 +16,8 @@ import java.net.URLDecoder
  * An invitation: Calimero 1.0's org invite token in the SDK's link shape ([OrgInvitation]), plus
  * which vault to open. (Swift `PassInvitation`.)
  *
- * - payload: `{"invitation": "inv_…", "namespaceId": "<team org>", "name": "<team name>",
- *   "contextId"?, "kind": "namespace" | "vault", "vaultId"?, "vaultName"?}`
+ * - payload: `{"invitation": "inv_…", "orgId": "<team org>", "name": "<team name>",
+ *   "instanceId"?, "kind": "namespace" | "vault", "vaultId"?, "vaultName"?}`
  * - token: `base58(deflate(payload))` ([InviteCodec])
  * - link: `https://links.calimero.network/com.calimero.mero-pass/join?invitation=<token>`
  *
@@ -47,7 +47,7 @@ data class PassInvitation(
     }
 
     /** The team (org) it admits to; empty for a web link. */
-    val namespaceId: String get() = invitation.namespaceId
+    val namespaceId: String get() = invitation.orgId
 
     /** What to call it in a prompt: the vault for a vault invite, else the team. */
     val title: String
@@ -117,7 +117,7 @@ data class PassInvitation(
                 teamName = (base.name ?: inner.string("groupName") ?: inner.string("groupAlias"))?.nullIfBlank(),
                 vaultId = (inner.string("vaultId") ?: inner.string("roomId"))?.nullIfBlank(),
                 vaultName = (inner.string("vaultName") ?: inner.string("roomName"))?.nullIfBlank(),
-                contextId = base.contextId?.nullIfBlank(),
+                contextId = base.instanceId?.nullIfBlank(),
                 isInviteOnlyVault = (inner["inviteOnly"] as? JsonPrimitive)?.booleanOrNull ?: false,
             )
         }

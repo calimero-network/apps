@@ -33,7 +33,7 @@ class ApprovalsModelTest {
                 AppsReport.serializer(),
                 """
                 {"scope":$scope,"governance":$governance,"clusterReleases":[{"release":"2.3.110","nodes":3,"approved":false}],
-                 "apps":[{"app":"app-1","scope":$scope,"package":{"package":"${ChatInvites.APP_SLUG}","version":"1.1.0"},
+                 "items":[{"app":"app-1","scope":$scope,"package":{"package":"${ChatInvites.APP_SLUG}","version":"1.1.0"},
                    "upgradesHeldBy":"owner","name":"general","availableVersions":["1.2.0"]}]}
                 """,
             )

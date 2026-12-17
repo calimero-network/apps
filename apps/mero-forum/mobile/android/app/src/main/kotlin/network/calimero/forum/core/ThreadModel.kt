@@ -1,6 +1,6 @@
 package network.calimero.forum.core
 
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -14,7 +14,7 @@ import network.calimero.forum.generated.ForumClient
 /** One post and its replies: read, reply, vote, edit, delete, moderate. (Swift `ThreadModel`.) */
 @Suppress("TooManyFunctions")
 class ThreadModel(
-    val backend: MeroAppBackend,
+    val backend: MeroInstanceBackend,
     val forum: ForumRef,
     val postId: String,
     seed: PostView? = null,

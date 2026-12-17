@@ -1,8 +1,8 @@
 package network.calimero.docs.app
 
 import android.content.SharedPreferences
-import com.calimero.mero.app.AppNamespace
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
+import com.calimero.mero.app.Organization
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -71,7 +71,7 @@ data class Workspace(
 
 /** The workspaces this account is in. (Swift `WorkspacesModel`.) */
 class WorkspacesModel(
-    private val backend: MeroAppBackend,
+    private val backend: MeroInstanceBackend,
 ) {
     private val _workspaces = MutableStateFlow<List<Workspace>>(emptyList())
     val workspaces: StateFlow<List<Workspace>> = _workspaces.asStateFlow()
@@ -80,7 +80,7 @@ class WorkspacesModel(
 
     suspend fun load() {
         if (_workspaces.value.isEmpty()) _state.value = LoadState.Loading
-        attempt { backend.listNamespaces() }
+        attempt { backend.listOrganizations() }
             .onSuccess { list ->
                 _workspaces.value = list.map { Workspace(it.id, name(it), it.memberCount) }.sortedBy { it.name.lowercase() }
                 _state.value = LoadState.Loaded
@@ -88,7 +88,7 @@ class WorkspacesModel(
     }
 
     companion object {
-        fun name(ns: AppNamespace): String = ns.name?.trim()?.takeIf { it.isNotEmpty() } ?: "Workspace ${DocsFormat.shortId(ns.id)}"
+        fun name(ns: Organization): String = ns.name?.trim()?.takeIf { it.isNotEmpty() } ?: "Workspace ${DocsFormat.shortId(ns.id)}"
     }
 }
 
@@ -96,7 +96,7 @@ class WorkspacesModel(
 
 // region Workspace index
 
-/** A folder: a subgroup of the workspace, nested by core's tree, with one docs context. */
+/** A folder: a team of the workspace, nested by core's tree, with one docs context. */
 data class Folder(
     /** The team id: what a doc link names. */
     val id: String,
@@ -191,7 +191,7 @@ class PrefsRecentStore(
 
 /** A workspace's folders and documents, searched and browsed. (Swift `WorkspaceModel`.) */
 class WorkspaceModel(
-    private val backend: MeroAppBackend,
+    private val backend: MeroInstanceBackend,
     val workspace: Workspace,
     private val recents: RecentStore,
 ) {
@@ -265,7 +265,7 @@ class WorkspaceModel(
         val ctx = folder.contextId ?: return Result.failure(IssueException(FolderIssue.NoContext))
         val member = attempt { backend.isMember(ctx) }.getOrNull()
         if (member == false) {
-            attempt { backend.joinContext(ctx) }.onFailure {
+            attempt { backend.joinInstance(ctx) }.onFailure {
                 return Result.failure(IssueException(FolderIssue.NoAccess(DocsFormat.errorText(it))))
             }
         }
@@ -335,7 +335,7 @@ class WorkspaceModel(
 /** One open document, read-only, with its comments. (Swift `DocumentModel`.) */
 @Suppress("LongParameterList")
 class DocumentModel(
-    private val backend: MeroAppBackend,
+    private val backend: MeroInstanceBackend,
     val workspaceId: String,
     val folderId: String,
     val docId: String,
@@ -410,7 +410,7 @@ class DocumentModel(
                 return
             }
         if (attempt { backend.isMember(ctx) }.getOrNull() == false) {
-            attempt { backend.joinContext(ctx) }.onFailure {
+            attempt { backend.joinInstance(ctx) }.onFailure {
                 _phase.value = Phase.Failed("You don't have access to this folder. ${DocsFormat.errorText(it)}")
                 return
             }

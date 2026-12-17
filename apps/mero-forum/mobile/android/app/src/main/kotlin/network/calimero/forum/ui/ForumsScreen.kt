@@ -54,7 +54,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.calimero.mero.app.AppNamespace
+import com.calimero.mero.app.Organization
 import kotlinx.coroutines.launch
 import network.calimero.forum.core.ForumErrorText
 import network.calimero.forum.core.ForumFormat
@@ -77,7 +77,7 @@ sealed interface InviteRequest {
 @Composable
 fun ForumsScreen(
     model: ForumsModel,
-    space: AppNamespace,
+    space: Organization,
     back: () -> Unit,
     open: (ForumRef) -> Unit,
 ) {

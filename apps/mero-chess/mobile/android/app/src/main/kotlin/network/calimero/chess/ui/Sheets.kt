@@ -46,7 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
-import com.calimero.mero.app.AppNamespace
+import com.calimero.mero.app.Organization
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import network.calimero.chess.app.ChessConstants
@@ -116,7 +116,7 @@ private suspend fun attempt(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NewTableSheet(
-    clubs: List<AppNamespace>,
+    clubs: List<Organization>,
     onCreate: suspend (String, String?) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -250,8 +250,8 @@ fun JoinSheet(
             style = Type.body(15, color = ChessColors.Ink2),
         )
         Disclosure("Details") {
-            DetailRow("Organization", invitation.namespaceId)
-            DetailRow("App instance", invitation.contextId)
+            DetailRow("Organization", invitation.orgId)
+            DetailRow("App instance", invitation.instanceId)
         }
         error?.let { ErrorBanner(it) { error = null } }
         PrimaryButton(onClick = { scope.launch { attempt({ busy = it }, { error = it }) { onJoin() } } }, enabled = !busy) {

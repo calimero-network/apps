@@ -1,8 +1,8 @@
 package network.calimero.crm
 
 import com.calimero.mero.AppError
-import com.calimero.mero.app.AppContextEvent
-import com.calimero.mero.app.AppNamespace
+import com.calimero.mero.app.AppInstanceEvent
+import com.calimero.mero.app.Organization
 import com.calimero.mero.app.SignedOutException
 import com.calimero.mero.invite.InviteCodec
 import com.calimero.mero.testkit.InMemoryAppBackend
@@ -49,17 +49,17 @@ class ModelsTest {
             val backend = backendWith(Script())
             val model = WorkspacesModel(backend, applicationId = null, names = LocalNames(MemoryStore()))
             val pipeline = model.createWorkspace(" Acme Inc ", "Enterprise", "eur")!!
-            assertEquals("foundNamespace Acme Inc", backend.log.first())
-            assertTrue(backend.log.any { it.startsWith("createContext ${pipeline.namespaceId} ${backend.applicationId} Enterprise") })
-            assertEquals(listOf(pipeline.contextId), backend.rootContexts[pipeline.namespaceId])
+            assertEquals("foundOrganization Acme Inc", backend.log.first())
+            assertTrue(backend.log.any { it.startsWith("createInstance ${pipeline.orgId} ${backend.applicationId} Enterprise") })
+            assertEquals(listOf(pipeline.contextId), backend.rootInstances[pipeline.orgId])
             assertEquals(JsonObject(emptyMap()), backend.initArgs[pipeline.contextId])
             val currency = backend.recording.calls("setCurrency").first()
             assertEquals(RecordedContractCall.Path.EXECUTE, currency.path)
-            assertEquals(pipeline.contextId, currency.contextId)
+            assertEquals(pipeline.contextId, currency.instanceId)
             assertEquals(JsonPrimitive("EUR"), args(currency)["currency"])
             assertEquals("Enterprise", pipeline.name)
 
-            backend.namespaces = listOf(AppNamespace(pipeline.namespaceId, "Acme Inc", backend.applicationId))
+            backend.organizations = listOf(Organization(pipeline.orgId, "Acme Inc", backend.applicationId))
             model.load()
             assertEquals(listOf("Acme Inc"), model.workspaces.value.map { it.title })
             assertEquals(
@@ -78,8 +78,8 @@ class ModelsTest {
         runTest {
             val backend = backendWith(Script())
             val model = WorkspacesModel(backend, "app", LocalNames(MemoryStore()))
-            backend.namespaces = listOf(AppNamespace("ns1", "Team", "app"))
-            backend.rootContexts = mapOf("ns1" to listOf("c1", "c2"))
+            backend.organizations = listOf(Organization("ns1", "Team", "app"))
+            backend.rootInstances = mapOf("ns1" to listOf("c1", "c2"))
             model.load()
             assertEquals(
                 listOf("Pipeline 1", "Pipeline 2"),
@@ -105,10 +105,10 @@ class ModelsTest {
             val ns = "34".repeat(32)
             val invitation = CrmInvitation(InMemoryAppBackend.invitation(ns), "Globex")
             assertEquals(ns, model.join(invitation))
-            assertTrue(backend.log.contains("joinNamespace $ns"))
+            assertTrue(backend.log.contains("joinOrganization $ns"))
             assertEquals("Globex", model.workspace(ns)?.title)
             val link = model.inviteLink(model.workspace(ns)!!)!!
-            assertEquals(ns, CrmInvitation.parse(link)?.namespaceId)
+            assertEquals(ns, CrmInvitation.parse(link)?.orgId)
         }
 
     @Test
@@ -121,7 +121,7 @@ class ModelsTest {
             val backend = backendWith(script)
             val m = PipelineModel(ref, backend)
             m.load()
-            assertTrue(backend.log.contains("joinContext ctx"))
+            assertTrue(backend.log.contains("joinInstance ctx"))
             val s = m.state.value
             assertTrue(s.hasLoaded)
             assertEquals(stages.map { it.id }, s.stages.map { it.id })
@@ -135,7 +135,7 @@ class ModelsTest {
                     .map { it.method }
                     .toSet(),
             )
-            assertTrue(backend.recording.calls.all { it.path == RecordedContractCall.Path.QUERY && it.contextId == "ctx" })
+            assertTrue(backend.recording.calls.all { it.path == RecordedContractCall.Path.QUERY && it.instanceId == "ctx" })
         }
 
     @Test
@@ -307,7 +307,7 @@ class ModelsTest {
                 val job = launch { m.run() }
                 withTimeout(5_000) { while (m.state.value.version < 1 || backend.subscriberCount == 0) delay(10) }
                 script.deals = listOf(deal("d9"))
-                backend.emit(AppContextEvent("ctx", "StateMutation"))
+                backend.emit(AppInstanceEvent("ctx", "StateMutation"))
                 withTimeout(5_000) { while (m.state.value.version < 2) delay(10) }
                 assertEquals(listOf("d9"), m.deals.map { it.id })
                 job.cancelAndJoin()

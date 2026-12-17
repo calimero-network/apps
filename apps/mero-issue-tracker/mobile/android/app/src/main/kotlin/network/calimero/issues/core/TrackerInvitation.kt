@@ -15,7 +15,7 @@ import kotlinx.serialization.json.put
  * A workspace invitation on Calimero 1.0: the SDK's [OrgInvitation] link payload, with the web
  * app's extra fields beside it. (Swift `TrackerInvitation`.)
  *
- * - payload: `{"invitation": "inv_…", "namespaceId": "<org>", "name": "<workspace>", "groupAlias": "<workspace>", "kind": "namespace"}`
+ * - payload: `{"invitation": "inv_…", "orgId": "<org>", "name": "<workspace>", "groupAlias": "<workspace>", "kind": "org"}`
  * - token: `base58(deflate(payload))` ([InviteCodec])
  * - link: `https://links.calimero.network/com.calimero.mero-issue-tracker/join?invitation=<token>`
  *
@@ -29,7 +29,7 @@ data class TrackerInvitation(
     val workspaceName: String?,
 ) {
     /** The org the invitation admits to. */
-    val namespaceId: String get() = invitation.namespaceId
+    val orgId: String get() = invitation.orgId
 
     /** The shareable token. */
     fun token(): String {
@@ -37,13 +37,13 @@ data class TrackerInvitation(
         return InviteCodec.encode(
             buildJsonObject {
                 put("invitation", invitation.token)
-                put("namespaceId", invitation.namespaceId)
-                invitation.contextId?.let { put("contextId", it) }
+                put("orgId", invitation.orgId)
+                invitation.instanceId?.let { put("instanceId", it) }
                 name?.let {
                     put("name", it)
                     put("groupAlias", it)
                 }
-                put("kind", "namespace")
+                put("kind", "org")
             }.toString(),
         )
     }
@@ -70,9 +70,9 @@ data class TrackerInvitation(
             val root = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull() ?: return null
             val inner = root["data"] as? JsonObject ?: root
             val token = inner.string("invitation")?.takeIf { it.isNotBlank() } ?: return null
-            val org = inner.string("namespaceId")?.takeIf { it.isNotBlank() } ?: return null
+            val org = inner.string("orgId")?.takeIf { it.isNotBlank() } ?: return null
             val name = listOf("name", "groupName", "groupAlias").firstNotNullOfOrNull { inner.string(it)?.trim()?.ifEmpty { null } }
-            return TrackerInvitation(OrgInvitation(org, token, inner.string("contextId"), name), name)
+            return TrackerInvitation(OrgInvitation(org, token, inner.string("instanceId"), name), name)
         }
 
         private fun slugMatches(link: String): Boolean {

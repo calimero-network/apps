@@ -306,7 +306,7 @@ class KombatAppViewModel(
     suspend fun join(invitation: KombatInvitation) {
         val s = _session.value ?: throw KombatException(KombatException.Kind.SIGNED_OUT)
         val backend = s.backend.value ?: throw KombatException(KombatException.Kind.SIGNED_OUT)
-        val ref = LobbyModel(backend, s.applicationId).join(invitation) { s.didJoinNamespace() }
+        val ref = LobbyModel(backend, s.applicationId).join(invitation) { s.didJoinOrganization() }
         _joining.value = null
         _route.value = Route.Arena(ref)
     }

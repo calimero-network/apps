@@ -1,6 +1,6 @@
 package network.calimero.calendar.app
 
-import com.calimero.mero.app.AppSubgroup
+import com.calimero.mero.app.Team
 import com.calimero.mero.testkit.InMemoryAppBackend
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
@@ -15,14 +15,14 @@ class CalendarsModelTest {
     private val nsId = "aa".repeat(32)
 
     @Test
-    fun `lists each subgroup's calendar and the team's own contexts`() =
+    fun `lists each team's calendar and the team's own contexts`() =
         runTest {
             val backend = InMemoryAppBackend()
             val cal1 = "c1".repeat(32)
             val cal2 = "c2".repeat(32)
             val root = "c3".repeat(32)
-            backend.subgroups = mapOf(nsId to listOf(AppSubgroup("g1".repeat(32), "Release", listOf(cal1)), AppSubgroup("g2".repeat(32), null, listOf(cal2))))
-            backend.rootContexts = mapOf(nsId to listOf(root))
+            backend.teams = mapOf(nsId to listOf(Team("g1".repeat(32), "Release", listOf(cal1)), Team("g2".repeat(32), null, listOf(cal2))))
+            backend.rootInstances = mapOf(nsId to listOf(root))
             names.setCalendar(cal2, "Holidays")
             val model = CalendarsModel(backend, Team(nsId, "Design", backend.applicationId), names)
             model.load()
@@ -34,17 +34,17 @@ class CalendarsModelTest {
         }
 
     @Test
-    fun `creating a calendar makes an open subgroup with the contract's context in it`() =
+    fun `creating a calendar makes an open team with the contract's context in it`() =
         runTest {
             val backend = InMemoryAppBackend()
-            val team = Team(backend.foundNamespace("Design").namespaceId, "Design", backend.applicationId)
+            val team = Team(backend.foundOrganization("Design").orgId, "Design", backend.applicationId)
             val model = CalendarsModel(backend, team, names)
             val ref = model.create("")
             assertEquals("Design", ref.name)
-            assertTrue(ref.groupId in backend.publicSubgroups)
+            assertTrue(ref.groupId in backend.publicTeams)
             assertEquals(JsonObject(emptyMap()), backend.initArgs[ref.contextId])
             assertEquals("Design", names.calendar(ref.contextId))
-            assertTrue(backend.log.any { it.startsWith("createContext") })
+            assertTrue(backend.log.any { it.startsWith("createInstance") })
         }
 
     @Test

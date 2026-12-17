@@ -1,6 +1,6 @@
 package network.calimero.calendar.app
 
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -24,7 +24,7 @@ data class TeamsState(
 
 /** The teams list (the web app's `TeamsPage`): list, create, invite, join. */
 class TeamsModel(
-    private val backend: MeroAppBackend,
+    private val backend: MeroInstanceBackend,
     private val names: LocalNames,
 ) {
     private val _state = MutableStateFlow(TeamsState())
@@ -37,7 +37,7 @@ class TeamsModel(
         _state.update { it.copy(loading = it.teams.isEmpty(), error = null) }
         try {
             val teams =
-                backend.listNamespaces().map { ns ->
+                backend.listOrganizations().map { ns ->
                     Team(ns.id, ns.name?.trim()?.ifEmpty { null } ?: names.team(ns.id) ?: teamPlaceholder(ns.id), ns.applicationId)
                 }
             _state.value = TeamsState(loading = false, teams = teams)
@@ -65,12 +65,12 @@ class TeamsModel(
     ): Created {
         val trimmed = name.trim().take(MAX_NAME)
         require(trimmed.isNotEmpty()) { "Name the team." }
-        val founded = backend.foundNamespace(trimmed)
-        names.setTeam(founded.namespaceId, trimmed)
+        val founded = backend.foundOrganization(trimmed)
+        names.setTeam(founded.orgId, trimmed)
         // Best effort: the team exists either way, and a calendar in it asks once when it is missing.
-        if (myName.isNotBlank()) runCatching { setMyName(founded.namespaceId, myName) }
+        if (myName.isNotBlank()) runCatching { setMyName(founded.orgId, myName) }
         load()
-        val team = _state.value.teams.firstOrNull { it.id == founded.namespaceId } ?: Team(founded.namespaceId, trimmed, "")
+        val team = _state.value.teams.firstOrNull { it.id == founded.orgId } ?: Team(founded.orgId, trimmed, "")
         return Created(team, founded.haError?.let { "Team created, but invitations will not work yet: $it." })
     }
 
@@ -97,10 +97,10 @@ class TeamsModel(
     /** Redeem a pasted or opened link. Returns the team's id. */
     suspend fun join(input: String): String {
         val invitation = TeamInvites.parse(input) ?: throw IllegalArgumentException(NOT_AN_INVITATION)
-        invitation.teamName?.let { names.setTeam(invitation.namespaceId, it) }
-        backend.joinNamespace(invitation.namespaceId, invitation.invitation)
-        justJoined += invitation.namespaceId
-        return invitation.namespaceId
+        invitation.teamName?.let { names.setTeam(invitation.orgId, it) }
+        backend.joinOrganization(invitation.orgId, invitation.invitation)
+        justJoined += invitation.orgId
+        return invitation.orgId
     }
 
     companion object {

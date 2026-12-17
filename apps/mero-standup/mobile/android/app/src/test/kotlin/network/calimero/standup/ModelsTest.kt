@@ -1,7 +1,7 @@
 package network.calimero.standup
 
-import com.calimero.mero.app.AppContextEvent
-import com.calimero.mero.app.AppNamespace
+import com.calimero.mero.app.AppInstanceEvent
+import com.calimero.mero.app.Organization
 import com.calimero.mero.testkit.InMemoryAppBackend
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -43,12 +43,12 @@ class ModelsTest {
             val backend = backendWith(script)
             val model = TeamsModel(backend, applicationId = null)
             val team = model.create("  Platform ")!!
-            assertEquals("foundNamespace Platform", backend.log.first())
-            assertTrue(backend.log.any { it.startsWith("createContext ${team.namespaceId} ${backend.applicationId} Platform") })
-            assertEquals(listOf(team.contextId), backend.rootContexts[team.namespaceId])
+            assertEquals("foundOrganization Platform", backend.log.first())
+            assertTrue(backend.log.any { it.startsWith("createInstance ${team.namespaceId} ${backend.applicationId} Platform") })
+            assertEquals(listOf(team.contextId), backend.rootInstances[team.namespaceId])
             assertEquals(JsonObject(emptyMap()), backend.initArgs[team.contextId])
             val named = backend.recording.calls("setTeamName").single()
-            assertEquals(team.contextId, named.contextId)
+            assertEquals(team.contextId, named.instanceId)
             assertEquals(JsonPrimitive("Platform"), (named.args as JsonObject)["name"])
             assertEquals(listOf(team), model.teams.value)
         }
@@ -58,8 +58,8 @@ class ModelsTest {
         runTest {
             val script = Script()
             val backend = backendWith(script)
-            backend.namespaces = listOf(AppNamespace("ns1", "Space", backend.applicationId))
-            backend.rootContexts = mapOf("ns1" to listOf("c1"))
+            backend.organizations = listOf(Organization("ns1", "Space", backend.applicationId))
+            backend.rootInstances = mapOf("ns1" to listOf("c1"))
             val model = TeamsModel(backend, backend.applicationId)
             model.load()
             assertEquals(
@@ -73,7 +73,7 @@ class ModelsTest {
             val ns = "cd".repeat(32)
             val team = model.join(StandupInvitation(InMemoryAppBackend.invitation(ns), "joined-ctx"))
             assertEquals("joined-ctx", team?.contextId)
-            assertTrue(backend.log.contains("joinNamespace $ns"))
+            assertTrue(backend.log.contains("joinOrganization $ns"))
 
             backend.failure = java.io.IOException("offline")
             model.load()
@@ -229,8 +229,8 @@ class ModelsTest {
             withContext(Dispatchers.Default) {
                 val job = launch { team.follow() }
                 withTimeout(5_000) { while (backend.subscriberCount == 0) kotlinx.coroutines.delay(10) }
-                backend.emit(AppContextEvent("ctx", "StateMutation"))
-                backend.emit(AppContextEvent("ctx", "StateMutation"))
+                backend.emit(AppInstanceEvent("ctx", "StateMutation"))
+                backend.emit(AppInstanceEvent("ctx", "StateMutation"))
                 withTimeout(5_000) { while (team.version.value == start) kotlinx.coroutines.delay(10) }
                 kotlinx.coroutines.delay(400)
                 job.cancel()

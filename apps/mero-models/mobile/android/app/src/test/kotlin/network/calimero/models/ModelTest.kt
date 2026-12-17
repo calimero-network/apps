@@ -1,7 +1,7 @@
 package network.calimero.models
 
-import com.calimero.mero.app.AppContextEvent
-import com.calimero.mero.app.AppNamespace
+import com.calimero.mero.app.AppInstanceEvent
+import com.calimero.mero.app.Organization
 import com.calimero.mero.testkit.RecordedContractCall
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
@@ -34,7 +34,7 @@ class ModelTest {
     fun `studios list this account's studios`() =
         runTest {
             val backend = Fixtures.backend()
-            backend.namespaces = backend.namespaces + AppNamespace("zz", null, "x")
+            backend.organizations = backend.organizations + Organization("zz", null, "x")
             val model = StudiosModel(backend)
             model.load()
             assertEquals(LoadState.Loaded, model.state.value)
@@ -122,7 +122,7 @@ class ModelTest {
             val backend = Fixtures.backend(memberOfScene = false)
             val model = scene(backend)
             model.open()
-            assertTrue("joinContext ${Fixtures.scene}" in backend.log)
+            assertTrue("joinInstance ${Fixtures.scene}" in backend.log)
             assertEquals(SceneModel.Phase.Ready, model.phase.value)
         }
 
@@ -145,7 +145,7 @@ class ModelTest {
             val before = backend.recording.calls("getObjects").size
             val live = launch { model.live() }
             runCurrent()
-            backend.emit(AppContextEvent(Fixtures.scene, "StateMutation"))
+            backend.emit(AppInstanceEvent(Fixtures.scene, "StateMutation"))
             runCurrent()
             live.cancel()
             assertTrue(backend.recording.calls("getObjects").size > before)

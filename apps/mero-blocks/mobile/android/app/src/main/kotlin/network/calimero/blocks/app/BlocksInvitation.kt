@@ -12,12 +12,12 @@ import kotlinx.serialization.json.contentOrNull
  * An invitation to one world: the SDK's [OrgInvitation] (the link payload every Calimero 1.0 app
  * shares), plus the world's team for links from the earlier 1.0 build. (Swift `BlocksInvitation`.)
  *
- * - payload: JSON `{"invitation": "inv_…", "namespaceId": "…", "contextId": "…", "name": "…", "groupId"?: "…"}`
+ * - payload: JSON `{"invitation": "inv_…", "orgId": "…", "instanceId": "…", "name": "…", "groupId"?: "…"}`
  * - token: `base58(deflate(payload))` ([InviteCodec])
  * - link: `https://links.calimero.network/com.calimero.mero-blocks/join?invitation=<token>`
  *
  * A world is its own organization (one per world), so the invite token admits to exactly that
- * world; `contextId` (its app instance) says what to enter once in.
+ * world; `instanceId` (its app instance) says what to enter once in.
  *
  * The web app's own link (`<frontend>/?invite=inv_…`) is read too: it names no world, so the
  * organization's first world opens once the token is redeemed.
@@ -25,16 +25,16 @@ import kotlinx.serialization.json.contentOrNull
 class BlocksInvitation(
     invitation: OrgInvitation,
     name: String?,
-    contextId: String?,
+    instanceId: String?,
     val groupId: String?,
 ) {
-    val invitation: OrgInvitation = OrgInvitation(invitation.namespaceId, invitation.token, contextId ?: invitation.contextId, name ?: invitation.name)
+    val invitation: OrgInvitation = OrgInvitation(invitation.orgId, invitation.token, instanceId ?: invitation.instanceId, name ?: invitation.name)
 
     /** The world's organization: the one the node minted the token for. */
-    val namespaceId: String get() = invitation.namespaceId
+    val orgId: String get() = invitation.orgId
     val name: String? get() = invitation.name
-    val contextId: String? get() = invitation.contextId
-    val id: String get() = contextId ?: namespaceId
+    val instanceId: String? get() = invitation.instanceId
+    val id: String get() = instanceId ?: orgId
 
     /** The shareable token. */
     fun token(): String {
@@ -59,7 +59,7 @@ class BlocksInvitation(
 
         /**
          * The decoded payload. Only an [OrgInvitation] (an `inv_…` token and its organization) is an
-         * invitation; a pre-1.0 signed one is not. A link without `contextId` opens the world's first
+         * invitation; a pre-1.0 signed one is not. A link without `instanceId` opens the world's first
          * app instance.
          */
         fun parseJson(json: String): BlocksInvitation? {
@@ -68,7 +68,7 @@ class BlocksInvitation(
 
             fun trimmed(value: String?): String? = value?.trim()?.takeIf { it.isNotEmpty() }
             val groupId = (root?.get("groupId") as? JsonPrimitive)?.contentOrNull
-            return BlocksInvitation(invitation, trimmed(invitation.name), trimmed(invitation.contextId), trimmed(groupId))
+            return BlocksInvitation(invitation, trimmed(invitation.name), trimmed(invitation.instanceId), trimmed(groupId))
         }
 
         /** The web frontend's link, `?invite=inv_…`: a token with no organization named, learnt by redeeming it. */

@@ -440,7 +440,7 @@ private fun ForumInfoSheet(
                 listOf(
                     "Context ID" to model.forum.contextId,
                     "Forum ID" to model.forum.forumId,
-                    "Space ID" to model.forum.namespaceId,
+                    "Space ID" to model.forum.orgId,
                     "Your account" to model.account,
                 ),
             )

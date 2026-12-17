@@ -1,7 +1,7 @@
 package network.calimero.sheets.core
 
-import com.calimero.mero.app.AppNamespace
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
+import com.calimero.mero.app.Organization
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -35,7 +35,7 @@ sealed interface LoadPhase {
 
 /** Everything the workspace screens show. */
 data class WorkspaceState(
-    val workspaces: List<AppNamespace> = emptyList(),
+    val workspaces: List<Organization> = emptyList(),
     val activeWorkspaceId: String? = null,
     val spreadsheets: List<SpreadsheetItem> = emptyList(),
     val phase: LoadPhase = LoadPhase.Idle,
@@ -43,7 +43,7 @@ data class WorkspaceState(
     /** A workspace joined from an invitation whose spreadsheets have not arrived yet. */
     val syncingWorkspaceId: String? = null,
 ) {
-    val activeWorkspace: AppNamespace? get() = workspaces.firstOrNull { it.id == activeWorkspaceId }
+    val activeWorkspace: Organization? get() = workspaces.firstOrNull { it.id == activeWorkspaceId }
     val isSyncing: Boolean get() = syncingWorkspaceId != null && syncingWorkspaceId == activeWorkspaceId && spreadsheets.isEmpty()
 
     fun spreadsheet(id: String): SpreadsheetItem? = spreadsheets.firstOrNull { it.id == id }
@@ -55,7 +55,7 @@ data class WorkspaceState(
  * and joining.
  */
 class WorkspaceModel(
-    val backend: MeroAppBackend,
+    val backend: MeroInstanceBackend,
     private val applicationId: String?,
     private val store: SheetsStore,
 ) {
@@ -75,7 +75,7 @@ class WorkspaceModel(
         if (_state.value.workspaces.isEmpty()) update { copy(phase = LoadPhase.Loading) }
         val list =
             try {
-                backend.listNamespaces().sortedBy { displayName(it).lowercase() }
+                backend.listOrganizations().sortedBy { displayName(it).lowercase() }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -120,7 +120,7 @@ class WorkspaceModel(
         if (_state.value.spreadsheets.isEmpty()) update { copy(spreadsheetsPhase = LoadPhase.Loading) }
         val items =
             try {
-                val ids = backend.listContexts(ns)
+                val ids = backend.listInstances(ns)
                 val names =
                     coroutineScope {
                         ids
@@ -170,7 +170,7 @@ class WorkspaceModel(
      */
     suspend fun ensureMember(contextId: String) {
         try {
-            if (!backend.isMember(contextId)) backend.joinContext(contextId)
+            if (!backend.isMember(contextId)) backend.joinInstance(contextId)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -187,15 +187,15 @@ class WorkspaceModel(
     suspend fun createWorkspace(name: String): String? {
         val trimmed = name.trim()
         if (trimmed.isEmpty()) throw SheetsException("Give the workspace a name.")
-        val founded = backend.foundNamespace(trimmed)
-        store.activeWorkspace = founded.namespaceId
-        update { copy(activeWorkspaceId = founded.namespaceId, spreadsheets = emptyList()) }
+        val founded = backend.foundOrganization(trimmed)
+        store.activeWorkspace = founded.orgId
+        update { copy(activeWorkspaceId = founded.orgId, spreadsheets = emptyList()) }
         load()
-        if (_state.value.workspaces.none { it.id == founded.namespaceId }) {
+        if (_state.value.workspaces.none { it.id == founded.orgId }) {
             update {
                 copy(
-                    workspaces = workspaces + AppNamespace(founded.namespaceId, trimmed, applicationId.orEmpty()),
-                    activeWorkspaceId = founded.namespaceId,
+                    workspaces = workspaces + Organization(founded.orgId, trimmed, applicationId.orEmpty()),
+                    activeWorkspaceId = founded.orgId,
                 )
             }
         }
@@ -214,7 +214,7 @@ class WorkspaceModel(
         val ns = _state.value.activeWorkspace ?: throw SheetsException("Open a workspace first.")
         val appId = ns.applicationId.ifEmpty { applicationId.orEmpty() }
         if (appId.isEmpty()) throw SheetsException("The app's id is not known yet. Try again in a moment.")
-        val contextId = backend.createContext(ns.id, appId, trimmed, JsonObject(emptyMap()))
+        val contextId = backend.createInstance(ns.id, appId, trimmed, JsonObject(emptyMap()))
         store.setSpreadsheetName(contextId, trimmed)
         val client = client(contextId)
         client.initProject(trimmed)
@@ -240,12 +240,12 @@ class WorkspaceModel(
 
     /**
      * Redeem an invitation and remember its workspace as the open one. The caller then reconnects the
-     * session (`MeroAppSession.didJoinNamespace()`).
+     * session (`MeroAppSession.didJoinOrganization()`).
      */
     suspend fun join(invitation: SheetsInvitation) {
         val id = invitation.namespaceId
         if (id.isEmpty()) throw SheetsException("That invitation does not name a workspace.")
-        backend.joinNamespace(id, invitation.invitation)
+        backend.joinOrganization(id, invitation.invitation)
         store.activeWorkspace = id
         update { copy(syncingWorkspaceId = id, activeWorkspaceId = id, spreadsheets = emptyList()) }
         load()
@@ -260,7 +260,7 @@ class WorkspaceModel(
 
     companion object {
         /** A workspace's name as people see it (`namespaceLabel`). */
-        fun displayName(ns: AppNamespace): String = ns.name?.trim()?.ifEmpty { null } ?: "Hyperfeed Sheets · ${ns.id.take(6)}"
+        fun displayName(ns: Organization): String = ns.name?.trim()?.ifEmpty { null } ?: "Hyperfeed Sheets · ${ns.id.take(6)}"
 
         /** A spreadsheet whose own name has not resolved yet (`spreadsheetFallbackLabel`). */
         fun fallbackName(contextId: String): String = "Untitled · ${contextId.take(6)}"

@@ -69,7 +69,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import kotlinx.coroutines.launch
 import network.calimero.pixart.app.BitmapRaster
 import network.calimero.pixart.app.Compositor
@@ -86,7 +86,7 @@ import network.calimero.pixart.core.PixartFormat
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TeamsScreen(
-    backend: MeroAppBackend,
+    backend: MeroInstanceBackend,
     vm: PixartAppViewModel,
     onSignOut: () -> Unit,
     onOpen: (Team) -> Unit,
@@ -243,7 +243,7 @@ private fun AccountSheet(
 @Composable
 @Suppress("LongMethod")
 fun ProjectsScreen(
-    backend: MeroAppBackend,
+    backend: MeroInstanceBackend,
     teamId: String,
     teamName: String,
     blobs: BlobStore,

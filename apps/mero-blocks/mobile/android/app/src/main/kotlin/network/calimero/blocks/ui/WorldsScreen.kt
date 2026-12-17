@@ -66,7 +66,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import kotlinx.coroutines.launch
 import network.calimero.blocks.app.ApprovalsModel
 import network.calimero.blocks.app.BlocksInvitation
@@ -79,7 +79,7 @@ import network.calimero.blocks.app.WorldsModel
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WorldsScreen(
-    backend: MeroAppBackend,
+    backend: MeroInstanceBackend,
     applicationId: String?,
     approvals: (Context) -> ApprovalsModel,
     onOpen: (WorldRef) -> Unit,
@@ -110,7 +110,7 @@ fun WorldsScreen(
         model.load()
         approvalsModel.refresh(
             model.state.value.worlds
-                .map { it.ref.namespaceId },
+                .map { it.ref.orgId },
         )
     }
 

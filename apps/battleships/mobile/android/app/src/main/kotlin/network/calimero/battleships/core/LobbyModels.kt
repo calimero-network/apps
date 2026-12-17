@@ -1,7 +1,7 @@
 package network.calimero.battleships.core
 
-import com.calimero.mero.app.AppNamespace
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
+import com.calimero.mero.app.Organization
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -31,15 +31,15 @@ class LobbiesModel(
     /** The app's package: what a lobby's instance is created from. */
     private val applicationId: String?,
 ) {
-    private val _lobbies = MutableStateFlow<List<AppNamespace>>(emptyList())
-    val lobbies: StateFlow<List<AppNamespace>> = _lobbies.asStateFlow()
+    private val _lobbies = MutableStateFlow<List<Organization>>(emptyList())
+    val lobbies: StateFlow<List<Organization>> = _lobbies.asStateFlow()
     private val _phase = MutableStateFlow<LoadPhase>(LoadPhase.Loading)
     val phase: StateFlow<LoadPhase> = _phase.asStateFlow()
 
     suspend fun load() {
         if (_lobbies.value.isEmpty()) _phase.value = LoadPhase.Loading
         try {
-            _lobbies.value = backend.listNamespaces().sortedBy { Names.lobby(it).lowercase() }
+            _lobbies.value = backend.listOrganizations().sortedBy { Names.lobby(it).lowercase() }
             _phase.value = LoadPhase.Loaded
         } catch (e: CancellationException) {
             throw e
@@ -52,13 +52,13 @@ class LobbiesModel(
      * Found a lobby: an organization for the package, then the app instance in it (the web app's
      * `createLobby`). Every match is played inside that one instance.
      */
-    suspend fun create(raw: String): AppNamespace {
+    suspend fun create(raw: String): Organization {
         val name = raw.trim()
         if (name.isEmpty()) throw BattleshipsException("Give the lobby a name.")
         if (!backend.hasRelay) throw BattleshipsException("Sign in to create a lobby.")
-        val founded = backend.foundNamespace(name)
-        backend.createContext(founded.namespaceId, applicationId.orEmpty(), name, JsonObject(emptyMap()))
-        val lobby = AppNamespace(founded.namespaceId, name, applicationId ?: Battleships.PACKAGE_NAME, 1)
+        val founded = backend.foundOrganization(name)
+        backend.createInstance(founded.orgId, applicationId.orEmpty(), name, JsonObject(emptyMap()))
+        val lobby = Organization(founded.orgId, name, applicationId ?: Battleships.PACKAGE_NAME, 1)
         if (_lobbies.value.none { it.id == lobby.id }) _lobbies.value = listOf(lobby) + _lobbies.value
         _phase.value = LoadPhase.Loaded
         return lobby
@@ -72,14 +72,14 @@ class LobbiesModel(
 object MatchMaker {
     suspend fun create(
         backend: BattleshipsBackend,
-        namespace: AppNamespace,
+        org: Organization,
         appId: String,
         opponent: String,
     ): MatchRef {
         val key = opponent.trim()
         if (!LobbyInvitation.isKey(key)) throw BattleshipsException("That is not a valid player.")
         val matchId = BattleshipsClient(backend, appId).createMatch(key)
-        return MatchRef(namespace.id, appId, matchId, key)
+        return MatchRef(org.id, appId, matchId, key)
     }
 }
 
@@ -90,7 +90,7 @@ object MatchMaker {
 @Suppress("TooManyFunctions")
 class LobbyModel(
     val backend: BattleshipsBackend,
-    val namespace: AppNamespace,
+    val org: Organization,
     private val syncAttempts: Int = 8,
     private val syncDelayMs: Long = 2_000,
 ) {
@@ -117,7 +117,7 @@ class LobbyModel(
     val notice = MutableStateFlow<String?>(null)
     private var registered = false
 
-    val name: String get() = Names.lobby(namespace)
+    val name: String get() = Names.lobby(org)
 
     /** Players who opened this lobby, other than you: who you can challenge. */
     fun opponents(players: List<PlayerEntry> = _players.value): List<PlayerEntry> =
@@ -140,7 +140,7 @@ class LobbyModel(
 
     fun ref(match: MatchSummary): MatchRef? {
         val app = _appId.value ?: return null
-        return MatchRef(namespace.id, app, match.match_id, opponent(match))
+        return MatchRef(org.id, app, match.match_id, opponent(match))
     }
 
     /** "You", their name in the lobby, or a short handle. */
@@ -154,7 +154,7 @@ class LobbyModel(
             for (attemptIndex in 0 until syncAttempts) {
                 if (attemptIndex > 0) delay(syncDelayMs)
                 try {
-                    val found = backend.listContexts(namespace.id).firstOrNull()
+                    val found = backend.listInstances(org.id).firstOrNull()
                     if (found != null) {
                         _appId.value = found
                         break
@@ -200,7 +200,7 @@ class LobbyModel(
         attempt { lobby.getPlayers() }?.let { _players.value = it }
         attempt { lobby.getPlayerStats(_me.value) }?.let { _stats.value = it }
         attempt { lobby.getHistory() }?.let { _history.value = it }
-        attempt { backend.listMembers(namespace.id) }?.let { members ->
+        attempt { backend.listMembers(org.id) }?.let { members ->
             _names.value = members.mapNotNull { m -> m.name?.let { m.identity to it } }.toMap()
         }
     }
@@ -214,7 +214,7 @@ class LobbyModel(
             }
         _challenging.value = opponent
         return try {
-            val ref = MatchMaker.create(backend, namespace, app, opponent)
+            val ref = MatchMaker.create(backend, org, app, opponent)
             refresh()
             ref
         } catch (e: CancellationException) {
@@ -229,7 +229,7 @@ class LobbyModel(
 
     /** A link that brings someone into this lobby's organization (a passkey step-up). */
     suspend fun invitationLink(): String {
-        val signed = backend.createInvitation(namespace.id)
+        val signed = backend.createInvitation(org.id)
         return LobbyInvitation(signed, name, _me.value).link()
     }
 
@@ -254,7 +254,7 @@ class LobbyModel(
 }
 
 /**
- * Redeeming an invitation link: confirm, join the lobby's namespace, then open it.
+ * Redeeming an invitation link: confirm, join the lobby's org, then open it.
  * (Swift `InvitationModel`; the web app's `InvitationPrompt` + `redeemLobby`.)
  */
 class InvitationModel {
@@ -270,7 +270,7 @@ class InvitationModel {
         ) : Stage
 
         data class Joined(
-            val namespaceId: String,
+            val orgId: String,
             val title: String,
         ) : Stage
 
@@ -298,7 +298,7 @@ class InvitationModel {
 
     /** Join (`POST /invites/{token}/redeem`). [backend] is read again after [didJoin]. */
     suspend fun accept(
-        backend: () -> MeroAppBackend?,
+        backend: () -> MeroInstanceBackend?,
         didJoin: suspend () -> Unit,
     ) {
         val invite = invitation
@@ -309,7 +309,7 @@ class InvitationModel {
         }
         _stage.value = Stage.Joining(invite.title)
         try {
-            current.joinNamespace(invite.namespaceId, invite.invitation)
+            current.joinOrganization(invite.orgId, invite.invitation)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -320,7 +320,7 @@ class InvitationModel {
             }
         }
         didJoin()
-        _stage.value = Stage.Joined(invite.namespaceId, invite.title)
+        _stage.value = Stage.Joined(invite.orgId, invite.title)
     }
 
     fun reset() {

@@ -1,9 +1,9 @@
 package network.calimero.chat.data
 
-import com.calimero.mero.app.AppContextEntry
-import com.calimero.mero.app.AppNamespace
-import com.calimero.mero.app.AppSubgroup
+import com.calimero.mero.app.AppInstanceEntry
 import com.calimero.mero.app.OrgInvitation
+import com.calimero.mero.app.Organization
+import com.calimero.mero.app.Team
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.json.JsonObject
 import network.calimero.chat.generated.client.ChatClient
@@ -12,7 +12,7 @@ import network.calimero.chat.generated.client.ChatClient
  * Everything the chat layer needs from a signed-in account on a Calimero 1.0 cluster. In 1.0 words
  * a workspace is an **org**, a channel is an **app instance** of chat (in the org itself, or in a
  * team of it for a private channel). [MeroChatBackend] is the real one, over the Kotlin SDK's
- * `MeroAppBackend`. (Swift `ChatBackend`.)
+ * `MeroInstanceBackend`. (Swift `ChatBackend`.)
  */
 @Suppress("TooManyFunctions")
 interface ChatBackend {
@@ -31,13 +31,13 @@ interface ChatBackend {
     // ---- workspaces (orgs) and channels (app instances) ----------------------------------
 
     /** The orgs this account is in that run chat. */
-    suspend fun listWorkspaces(): List<AppNamespace>
+    suspend fun listWorkspaces(): List<Organization>
 
     /** The org's teams and the app instances in each (private channels). */
-    suspend fun listSubgroups(namespaceId: String): List<AppSubgroup>
+    suspend fun listTeams(orgId: String): List<Team>
 
     /** The app instances in [groupId]: the org's own (open channels, DMs), or a team's. */
-    suspend fun listGroupContexts(groupId: String): List<AppContextEntry>
+    suspend fun listGroupContexts(groupId: String): List<AppInstanceEntry>
 
     /** Whether the account reaches the app instance (its calls work). */
     suspend fun isMember(contextId: String): Boolean
@@ -45,15 +45,15 @@ interface ChatBackend {
     /** Join an open channel: org members reach it already, so this checks it is reachable. */
     suspend fun joinChannel(contextId: String)
 
-    /** Create a private channel's team in [namespaceId] (admits by invitation); returns its group id. */
-    suspend fun createSubgroup(
-        namespaceId: String,
+    /** Create a private channel's team in [orgId] (admits by invitation); returns its group id. */
+    suspend fun createTeam(
+        orgId: String,
         name: String,
         public: Boolean,
     ): String
 
     /** Create chat's app instance in [groupId] (the org, or a team); returns its id. */
-    suspend fun createContext(
+    suspend fun createInstance(
         groupId: String,
         name: String,
         initArgs: JsonObject,
@@ -62,12 +62,12 @@ interface ChatBackend {
     /** Found an org running chat, named [name]. */
     suspend fun foundWorkspace(name: String): FoundWorkspace
 
-    /** Mint an invite token to [namespaceId] (`POST /orgs/{org}/invites`, a passkey step-up). */
-    suspend fun createInvitation(namespaceId: String): OrgInvitation
+    /** Mint an invite token to [orgId] (`POST /orgs/{org}/invites`, a passkey step-up). */
+    suspend fun createInvitation(orgId: String): OrgInvitation
 
     /** Redeem [invitation] (`POST /invites/{token}/redeem`): the account joins the org at once. */
     suspend fun joinWorkspace(
-        namespaceId: String,
+        orgId: String,
         invitation: OrgInvitation,
     ): JoinedWorkspace
 
@@ -79,7 +79,7 @@ interface ChatBackend {
 
 /** What founding a workspace came to. */
 data class FoundWorkspace(
-    val namespaceId: String,
+    val orgId: String,
     /** Something worth telling the person (its name not set, `#general` not made), or null. */
     val warning: String?,
 )
@@ -87,7 +87,7 @@ data class FoundWorkspace(
 /** What redeeming an invitation came to. */
 data class JoinedWorkspace(
     /** The org joined, as the node answered. */
-    val namespaceId: String,
+    val orgId: String,
     /** Always true on 1.0: the account is a member at once. */
     val published: Boolean,
 )

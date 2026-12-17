@@ -1,6 +1,6 @@
 package network.calimero.merraria.app
 
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -57,7 +57,7 @@ data class GameState(
  * what the page posts arrives at [receive]. [scope] runs contract calls and the event stream.
  */
 class GameModel(
-    private val backend: MeroAppBackend,
+    private val backend: MeroInstanceBackend,
     val ref: WorldRef,
     private val settings: PlayerSettings,
     private val scope: CoroutineScope,
@@ -80,7 +80,7 @@ class GameModel(
      */
     suspend fun start() {
         val member = runCatching { backend.isMember(ref.contextId) }.getOrNull()
-        if (member == false) runCatching { backend.joinContext(ref.contextId) }
+        if (member == false) runCatching { backend.joinInstance(ref.contextId) }
         startEvents()
     }
 
