@@ -38,7 +38,7 @@ function client(options: {
     // `compute` is on the app record's release, not in the report.
     apps: { get: vi.fn(async () => ({ org: null, release: ref }) as never) },
     appsReportAll: vi.fn(
-      async () => ({ apps: [{ app: "app-1", package: ref && { ...ref, compute: undefined } }] }) as unknown as AppsReport,
+      async () => ({ items: [{ app: "app-1", package: ref && { ...ref, compute: undefined } }], next: null }) as unknown as AppsReport,
     ),
   };
 }

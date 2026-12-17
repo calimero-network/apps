@@ -31,6 +31,7 @@ import {
   type InviteStore,
   type KeyValueStorage,
   type PendingInvite as SharedPendingInvite,
+  getOrgAll,
 } from "@calimero-apps/connect";
 import { setOrgName } from "@calimero-apps/names";
 import { nodeBasename } from "@calimero-apps/node-served";
@@ -104,7 +105,7 @@ export async function listStreams(
       name: (o.name ?? "").trim() || `Stream ${o.orgId.slice(0, 6)}`,
       role: String(o.role ?? "member").toLowerCase(),
       roomCount: rooms.get(o.orgId) ?? 0,
-      memberCount: await client.orgs.get({ org: o.orgId })
+      memberCount: await getOrgAll(client, o.orgId)
         .then((info) => memberCount(info as Record<string, unknown>, source))
         .catch(() => 0),
     })),
@@ -223,7 +224,7 @@ export async function streamInfo(
   org: string,
   source: AppSource | null = null,
 ): Promise<StreamInfo> {
-  const info = await client.orgs.get({ org });
+  const info = await getOrgAll(client, org);
   const pkg = sourcePackage(source);
   const members = appPeople(info as AppOrgView, pkg);
   const names: Record<string, string> = {};

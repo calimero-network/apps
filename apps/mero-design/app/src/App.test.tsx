@@ -415,7 +415,7 @@ describe("the release a board runs (useInstanceRelease)", () => {
   function openBoard(version: string) {
     const client = Object.assign(fakeClient(), withRoutes({
       getApp: vi.fn(async () => ({ appId: "board-1", org: "org-1" })),
-      appsReportAll: vi.fn(async () => ({ apps: [{ app: "board-1", package: { package: "com.calimero.design", version } }] })),
+      appsReportAll: vi.fn(async () => ({ items: [{ app: "board-1", package: { package: "com.calimero.design", version } }], next: null })),
     }));
     remember();
     window.history.replaceState(null, "", "/teams/org-1/projects/board-1");

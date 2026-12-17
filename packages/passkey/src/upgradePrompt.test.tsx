@@ -31,7 +31,7 @@ function fakeClient(role: string, upgradesHeldBy = "owner") {
       approvedReleases: null,
       clusterReleases: [],
       next: null,
-      apps: scope
+      items: scope
         ? [
             {
               app: "app-1",

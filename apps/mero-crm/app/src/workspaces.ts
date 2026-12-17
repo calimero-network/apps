@@ -23,6 +23,7 @@ import {
   type KeyValueStorage,
   type LeftApp,
   type PendingInvite,
+  getOrgAll,
 } from '@calimero-apps/connect';
 import { nodeBasename } from '@calimero-apps/node-served';
 
@@ -193,7 +194,7 @@ export async function readMembers(
   org: string,
   source: AppSource | null = null,
 ): Promise<OrgMembers> {
-  const o = (await client.orgs.get({ org })) as Record<string, unknown>;
+  const o = (await getOrgAll(client, org)) as Record<string, unknown>;
   const view = o as AppOrgView;
   const pkg = sourcePackage(source);
   const members = (o.members ?? {}) as Record<string, string>;

@@ -683,7 +683,7 @@ describe('the release the open pipeline runs (useInstanceRelease)', () => {
   function openPipeline(version: string) {
     const client = Object.assign(fakeClient({ signedIn: true }), withRoutes({
       getApp: vi.fn(async () => ({ appId: 'app-1', org: 'org-1' })),
-      appsReportAll: vi.fn(async () => ({ apps: [{ app: 'app-1', package: { package: 'com.calimero.crm', version } }] })),
+      appsReportAll: vi.fn(async () => ({ items: [{ app: 'app-1', package: { package: 'com.calimero.crm', version } }], next: null })),
     }));
     storeSession();
     writeActiveNs('org-1');

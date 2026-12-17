@@ -704,7 +704,7 @@ describe("a new version of a world", () => {
         approvedReleases: null,
         clusterReleases: [],
         next: null,
-        apps: scope
+        items: scope
           ? [
               {
                 app: "app-a",

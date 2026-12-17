@@ -415,8 +415,8 @@ export async function appInviteTeams(
 ): Promise<{ teams: string[]; appOnly: boolean }> {
   const pkg = sourcePackage(source);
   const answer = pkg ? await appTeams(client, org) : null;
-  if (!pkg || !answer || answer.appTeams.length === 0) return { teams: [], appOnly: false };
-  const team = answer.appTeams.find((t) => t.package === pkg);
+  if (!pkg || !answer || answer.items.length === 0) return { teams: [], appOnly: false };
+  const team = answer.items.find((t) => t.package === pkg);
   if (!team) throw new NoAppTeamError(pkg);
   return { teams: [team.teamId], appOnly: answer.mode === "shared" };
 }
@@ -558,7 +558,7 @@ export async function leaveApp(
   });
   if (left === "org") return { left, lastApp: false };
   const after = await appTeams(client, org).catch(() => null);
-  return { left, lastApp: !!after && !after.appTeams.some((t) => t.member) };
+  return { left, lastApp: !!after && !after.items.some((t) => t.member) };
 }
 
 /**

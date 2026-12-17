@@ -21,6 +21,7 @@ import {
   type ClientRoutes,
   type LeftApp,
   type OtherOrg,
+  getOrgAll,
 } from "@calimero-apps/connect";
 import { setOrgName } from "@calimero-apps/names";
 import { publicViewUrl } from "@calimero-apps/share-links";
@@ -380,7 +381,7 @@ export interface TeamRecord {
 export async function readTeam(org: string): Promise<TeamRecord> {
   const { client, source, after } = getApi();
   try {
-    const o = (await client.orgs.get({ org })) as Record<string, unknown>;
+    const o = (await getOrgAll(client, org)) as Record<string, unknown>;
     const pkg = sourcePackage(source);
     const members = (o.members ?? {}) as Record<string, string>;
     const meta = (o.memberMetadata ?? {}) as Record<string, unknown>;

@@ -25,7 +25,7 @@
  *   the report's offer.
  * - Who may upgrade an owner-held instance (core's `SystemState::may_upgrade`):
  *   its owner, or for an organization's app a member holding
- *   `MANAGE_APPLICATION` on its team or org-wide (the owner, admins, a team's
+ *   `MANAGE_PACKAGE` on its team or org-wide (the owner, admins, a team's
  *   lead, or a member granted it). The report does not say whether this
  *   account may, so it is worked out the way core does from the account's
  *   role (`GET /auth/me`) or the organization (`GET /orgs/{org}`). When that
@@ -114,7 +114,7 @@ export interface UpgradeOffer {
   heldBy: UpgradeHolder;
   /**
    * This account may upgrade it: held by the owner side, and the account is
-   * the instance's owner or holds `MANAGE_APPLICATION` for it. Never true for
+   * the instance's owner or holds `MANAGE_PACKAGE` for it. Never true for
    * `publisher` or `operator`.
    */
   canUpgrade: boolean;
@@ -138,7 +138,7 @@ const str = (v: unknown): string | null => (typeof v === "string" ? v : null);
 /**
  * Core's `SystemState::manages_apps` over the organization as
  * `GET /orgs/{org}` answers it: a member or above who holds
- * `MANAGE_APPLICATION` on `team` (a team they lead, or their row's
+ * `MANAGE_PACKAGE` on `team` (a team they lead, or their row's
  * capabilities there) or, with no team, organization-wide.
  */
 export function managesApps(org: unknown, account: string, team: string | null): boolean {
@@ -152,7 +152,7 @@ export function managesApps(org: unknown, account: string, team: string | null):
     if (typeof own === "number") return own;
     return typeof o.defaultCapabilities === "number" ? o.defaultCapabilities : 0;
   };
-  const cap = ORG_CAPABILITIES.MANAGE_APPLICATION;
+  const cap = ORG_CAPABILITIES.MANAGE_PACKAGE;
   if (team === null) return (orgCaps() & cap) !== 0;
   if (admin) return true;
   const teams = rec(o.teams);
@@ -298,7 +298,7 @@ export async function upgradeOffer(
   try {
     const app = rec(await client.apps.get({ app: appId }));
     const report = await client.appsReportAll(str(app.org));
-    const entry = report.apps.find((a) => a.app === appId);
+    const entry = report.items.find((a) => a.app === appId);
     const reported = entry ? offerIn(entry, report) : null;
     const offer = reported && (await asNodeOffers(client, reported));
     if (!entry || !offer) return null;
@@ -330,7 +330,7 @@ export async function upgradeOffers(
   const orgs = new Map<string, Promise<unknown>>();
   const offers: UpgradeOffer[] = [];
   for (const report of reports) {
-    for (const entry of report?.apps ?? []) {
+    for (const entry of report?.items ?? []) {
       if (entry.package?.package !== options.package) continue;
       const reported = offerIn(entry, report!);
       const offer = reported && (await asNodeOffers(client, reported));

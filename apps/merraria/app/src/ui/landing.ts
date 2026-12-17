@@ -589,7 +589,7 @@ export class Landing {
   /**
    * "A new version is available" (@calimero-apps/passkey/upgrade) while the
    * world list shows: once per sign-in, to someone who may upgrade a world
-   * (its owner, or MANAGE_APPLICATION in its organization) only.
+   * (its owner, or MANAGE_PACKAGE in its organization) only.
    */
   private offerUpgrades(on: boolean): void {
     if (!on) {

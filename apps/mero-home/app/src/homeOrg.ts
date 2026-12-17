@@ -23,6 +23,7 @@
 import {
   appTeams,
   appUrl,
+  getOrgAll,
   listAppInfos,
   membersMayInvite,
   packageTitle,
@@ -143,13 +144,13 @@ export async function loadOrg(
   account: string,
 ): Promise<OrgView> {
   const [info, teams, reached] = await Promise.all([
-    client.orgs.get({ org }),
+    getOrgAll(client, org),
     appTeams(client, org),
     listAppInfos(client).catch(() => [] as AppInfo[]),
   ]);
   const inOrg = reached.filter((a) => a.org === org);
   const orgTeams = asObject(info.teams);
-  const apps: OrgApp[] = (teams?.appTeams ?? []).map((team) => {
+  const apps: OrgApp[] = (teams?.items ?? []).map((team) => {
     const removed = asObject(orgTeams[team.teamId]).removed;
     return {
       package: team.package,

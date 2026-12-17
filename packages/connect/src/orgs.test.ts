@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { AppInfo } from "@calimero-network/mero-js";
 
-import { appTeamsLabel, holdingsLabel, markOrgFor, myOrgs, orgsWithApp, otherOrgs, packageTitle } from "./orgs";
+import { appTeamsLabel, getOrgAll, holdingsLabel, markOrgFor, myOrgs, orgsWithApp, otherOrgs, packageTitle } from "./orgs";
 
 const CHAT = { package: "com.calimero.chat" } as const;
 
@@ -37,7 +37,8 @@ function fakeClient(opts: { role?: string; account?: string | null } = {}) {
     },
     apps: {
       list: async (filter: { package?: string; bundle?: string } = {}) => ({
-        apps: apps.filter((a) => (!filter.package || a.package === filter.package) && (!filter.bundle || a.bundle === filter.bundle)),
+        items: apps.filter((a) => (!filter.package || a.package === filter.package) && (!filter.bundle || a.bundle === filter.bundle)),
+        next: null,
       }),
     },
     orgs: {
@@ -106,13 +107,14 @@ describe("otherOrgs: labels from app teams (core#4890)", () => {
       if (org === "empty") {
         return {
           mode: "shared",
-          appTeams: [
+          next: null,
+          items: [
             { package: "com.calimero.mero-crm", teamId: "t1", name: "CRM", join: "invite", memberCount: 4, defaultCapabilities: null, member: false, manages: false },
             { package: "com.calimero.mero-blocks", teamId: "t2", name: "Blocks", join: "invite", memberCount: 2, defaultCapabilities: null, member: true, manages: false },
           ],
         };
       }
-      return { mode: "legacy", appTeams: [] };
+      return { mode: "legacy", items: [], next: null };
     });
     const others = await otherOrgs(client, CHAT);
     expect(others.map((o) => [o.orgId, o.label, o.mode])).toEqual([
@@ -124,7 +126,7 @@ describe("otherOrgs: labels from app teams (core#4890)", () => {
   });
 
   it("only an owner or admin may add this app to an org that has app teams (core#4890)", async () => {
-    const shared = { mode: "shared", appTeams: [{ package: "com.calimero.mero-blocks", teamId: "t", name: "Blocks", join: "invite", memberCount: 1, defaultCapabilities: null, member: true, manages: false }] };
+    const shared = { mode: "shared", next: null, items: [{ package: "com.calimero.mero-blocks", teamId: "t", name: "Blocks", join: "invite", memberCount: 1, defaultCapabilities: null, member: true, manages: false }] };
     // A member granted CREATE_APP org-wide: enough in a legacy org, not once it has app teams.
     const client = asClient({
       ...fakeClient({ role: "member" }),
@@ -218,5 +220,43 @@ describe("organizations made for an app before it holds an instance", () => {
     const c = client();
     await markOrgFor(c as never, "empty", { package: "com.calimero.mero-forum" });
     expect((await orgsWithApp(c as never, CHAT, { marked: true })).map((o) => o.orgId)).toEqual(["team"]);
+  });
+});
+
+describe("getOrgAll", () => {
+  const page = (n: number, next: string | null) =>
+    ({
+      orgId: "o",
+      name: "O",
+      members: { [`m${n}`]: "member" },
+      capabilities: { [`m${n}`]: n },
+      memberMetadata: { [`m${n}`]: { name: `n${n}` } },
+      allApps: [`a${n}`],
+      teams: {},
+      next,
+    }) as never;
+
+  it("follows next and merges the people of every page", async () => {
+    const get = vi.fn(async ({ cursor }: { org: string; cursor?: string }) =>
+      cursor === "c2" ? page(2, null) : cursor === "c1" ? page(1, "c2") : page(0, "c1"),
+    );
+    const view = await getOrgAll({ orgs: { get } } as never, "o");
+    expect(Object.keys(view.members)).toEqual(["m0", "m1", "m2"]);
+    expect(Object.keys(view.capabilities)).toEqual(["m0", "m1", "m2"]);
+    expect(Object.keys(view.memberMetadata as object)).toEqual(["m0", "m1", "m2"]);
+    expect(view.allApps).toEqual(["a0", "a1", "a2"]);
+    expect(view.next).toBeNull();
+    expect(get).toHaveBeenCalledTimes(3);
+  });
+
+  it("is one call for an org with no next, or a fake that sends none", async () => {
+    const get = vi.fn(async () => ({ ...(page(0, null) as object), next: undefined }) as never);
+    await getOrgAll({ orgs: { get } } as never, "o");
+    expect(get).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses a node that repeats a cursor", async () => {
+    const get = vi.fn(async () => page(0, "same"));
+    await expect(getOrgAll({ orgs: { get } } as never, "o")).rejects.toThrow("repeated cursor");
   });
 });

@@ -16,7 +16,7 @@
  * - `approvers`: who does. `owner-and-admins` (the owner and admins of the
  *   app's organization, core#5192's rule), `operator` where the cluster gives
  *   app upgrades to its operator, or `managers` on a cluster still below
- *   1.0.0-rc.32 (the rule before: the owner or `MANAGE_APPLICATION` holders,
+ *   1.0.0-rc.32 (the rule before: the owner or `MANAGE_PACKAGE` holders,
  *   or the publisher's).
  *
  * A node from before the route answers it `404`; the same facts are then

@@ -52,6 +52,7 @@ import {
   type AppSource,
   type ClientRoutes,
   type Grant,
+  getOrgAll,
 } from '@calimero-apps/connect';
 import {
   VaultSession,
@@ -124,7 +125,7 @@ export async function readOrg(
   client: ClientRoutes<{ orgs: 'get' }>,
   org: string,
 ): Promise<OrgView> {
-  const o = (await client.orgs.get({ org })) as Record<string, unknown>;
+  const o = (await getOrgAll(client, org)) as Record<string, unknown>;
   return {
     name: typeof o.name === 'string' ? o.name : '',
     members: (o.members ?? {}) as Record<string, string>,

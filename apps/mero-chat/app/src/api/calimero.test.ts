@@ -355,7 +355,7 @@ describe("a new version of the chat (@calimero-apps/passkey/upgrade)", () => {
         approvedReleases: null,
         clusterReleases: [],
         next: null,
-        apps: scope
+        items: scope
           ? [
               {
                 app: "chat-1",

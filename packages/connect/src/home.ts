@@ -112,9 +112,7 @@ export function findHome(
     .then((info): HomeLocation | null => {
       if (!info || info.package !== pkg) return null;
       const latest = typeof info.latest === "string" && info.latest ? info.latest : null;
-      const versions = Array.isArray(info.versions) ? info.versions : [];
-      const version = latest ?? versions[versions.length - 1]?.version ?? null;
-      return version ? { origin, version } : null;
+      return latest ? { origin, version: latest } : null;
     })
     .catch(() => null);
   asks.set(key, asked);

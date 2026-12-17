@@ -28,6 +28,7 @@
  */
 import {
   CalimeroError,
+  allPages,
   DEFAULT_ORG_CAPABILITIES,
   ORG_CAPABILITIES,
   passkeyConfirm,
@@ -65,8 +66,13 @@ export function isNotFound(error: unknown): boolean {
  */
 export async function appTeams(client: ClientRoutes<{ orgs: "appTeamList" }>, org: string): Promise<AppTeams | null> {
   try {
-    const answer = await client.orgs.appTeamList({ org });
-    return { mode: answer.mode, appTeams: Array.isArray(answer.appTeams) ? answer.appTeams : [] };
+    let mode: OrgMode = "legacy";
+    const items = await allPages(async (page) => {
+      const answer = await client.orgs.appTeamList({ org, ...page });
+      mode = answer.mode;
+      return answer;
+    });
+    return { mode, items, next: null };
   } catch (e) {
     if (isNotFound(e)) return null;
     throw e;
@@ -92,7 +98,7 @@ export async function appTeamOf(
 ): Promise<AppTeamOf | null> {
   const answer = await appTeams(client, org);
   if (!answer) return null;
-  return { mode: answer.mode, team: answer.appTeams.find((t) => t.package === pkg) ?? null };
+  return { mode: answer.mode, team: answer.items.find((t) => t.package === pkg) ?? null };
 }
 
 /** How a function treats a session bound to the app's frontend. */
@@ -220,9 +226,9 @@ export async function inviteToApp(
   const pkgs = typeof pkg === "string" ? [pkg] : [...pkg];
   const answer = await appTeams(client, org);
   const named: string[] = [];
-  if (answer && answer.appTeams.length > 0) {
+  if (answer && answer.items.length > 0) {
     for (const p of pkgs) {
-      const team = answer.appTeams.find((t) => t.package === p);
+      const team = answer.items.find((t) => t.package === p);
       if (!team) throw new NoAppTeamError(p);
       named.push(team.teamId);
     }

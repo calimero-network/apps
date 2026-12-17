@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { passkeyConfirm, type CalimeroClient, type OrgInvite, type PasskeyProvider } from "@calimero-network/mero-js";
+import { allPages, passkeyConfirm, type CalimeroClient, type OrgInvite, type PasskeyProvider } from "@calimero-network/mero-js";
 import { InviteDialog } from "@calimero-network/mero-react";
 import { describeError, inviteLinkBase } from "@calimero-apps/connect";
 
@@ -41,7 +41,7 @@ export function Invitations({ client, view, account, passkey, after, root = invi
   const refresh = useCallback(async () => {
     try {
       // The document lets an invite carry the `owner` role and `allApps`; mero-js's `OrgInvite` does not.
-      const list = (await client.orgs.inviteList({ org: view.org })).invites as Array<OrgInvite & { allApps?: boolean }>;
+      const list = (await allPages((page) => client.orgs.inviteList({ org: view.org, ...page }))) as Array<OrgInvite & { allApps?: boolean }>;
       setPending({ kind: "ready", invites: [...list].sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0)) });
     } catch (e) {
       setPending({ kind: "failed", error: describeError(e) });
