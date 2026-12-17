@@ -19,7 +19,7 @@ struct LobbyScreen: View {
     @State private var actionError: String?
 
     init(
-        session: MeroAppSession, backend: any MeroAppBackend, applicationId: String?, account: String, onOpen: @escaping (ArenaRef) -> Void,
+        session: MeroAppSession, backend: any MeroInstanceBackend, applicationId: String?, account: String, onOpen: @escaping (ArenaRef) -> Void,
         onPractice: @escaping () -> Void, onJoin: @escaping (KombatInvitation) -> Void,
         onSignOut: @escaping () -> Void
     ) {
@@ -115,8 +115,8 @@ struct LobbyScreen: View {
         .refreshable { await loadAll() }
         .task { await loadAll() }
         .sheet(isPresented: $creating) {
-            NewArenaSheet(namespaces: model.namespaces) { title, namespaceId in
-                let ref = try await model.create(title: title, namespaceId: namespaceId)
+            NewArenaSheet(namespaces: model.namespaces) { title, orgId in
+                let ref = try await model.create(title: title, orgId: orgId)
                 onOpen(ref)
             }
         }

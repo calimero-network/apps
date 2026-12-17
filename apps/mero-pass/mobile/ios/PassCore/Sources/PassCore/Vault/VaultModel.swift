@@ -37,13 +37,13 @@ public final class VaultModel: ObservableObject {
     public let api: any VaultScreenAPI
     public let session: VaultSession
     private let preferences: PassPreferences
-    private let events: (() -> AsyncThrowingStream<AppContextEvent, Error>)?
+    private let events: (() -> AsyncThrowingStream<AppInstanceEvent, Error>)?
     private var reloading = false
     private var reloadAgain = false
 
     public init(
         ref: VaultRef, api: any VaultScreenAPI, device: DeviceKeyPair, label: String, preferences: PassPreferences,
-        events: (() -> AsyncThrowingStream<AppContextEvent, Error>)? = nil
+        events: (() -> AsyncThrowingStream<AppInstanceEvent, Error>)? = nil
     ) {
         self.ref = ref
         self.api = api
@@ -55,13 +55,13 @@ public final class VaultModel: ObservableObject {
 
     /// The model for a vault over the account's node session.
     public convenience init(
-        ref: VaultRef, backend: any MeroAppBackend, device: DeviceKeyPair, label: String, preferences: PassPreferences
+        ref: VaultRef, backend: any MeroInstanceBackend, device: DeviceKeyPair, label: String, preferences: PassPreferences
     ) {
         let canSubscribe = backend.canSubscribe
         self.init(
             ref: ref, api: PassVaultAPI(contract: backend.contract, contextId: ref.contextId), device: device,
             label: label, preferences: preferences,
-            events: canSubscribe ? { backend.events(contextId: ref.contextId) } : nil)
+            events: canSubscribe ? { backend.events(instanceId: ref.contextId) } : nil)
     }
 
     // MARK: Derived
@@ -299,7 +299,7 @@ public final class VaultModel: ObservableObject {
     }
 
     /// A link that lands someone in this vault (and grants the whole team).
-    public func invite(backend: any MeroAppBackend) async throws -> String {
+    public func invite(backend: any MeroInstanceBackend) async throws -> String {
         try await TeamModel.vaultInvite(backend: backend, ref: ref)
     }
 }

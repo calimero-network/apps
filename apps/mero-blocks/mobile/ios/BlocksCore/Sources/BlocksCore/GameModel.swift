@@ -29,17 +29,17 @@ public final class GameModel: ObservableObject {
     public private(set) var pageReady = false
     public private(set) var paused = false
 
-    private let backend: any MeroAppBackend
+    private let backend: any MeroInstanceBackend
     private let router: BridgeRouter
     private var insets = GameInsets.zero
     private var events: Task<Void, Never>?
 
-    public init(backend: any MeroAppBackend, world: WorldRef, myId: String, playerName: String, sensitivity: Double) {
+    public init(backend: any MeroInstanceBackend, world: WorldRef, myId: String, playerName: String, sensitivity: Double) {
         self.backend = backend
         self.world = world
-        router = BridgeRouter(client: BlocksClient(backend: backend, app: world.contextId))
+        router = BridgeRouter(client: BlocksClient(backend: backend, app: world.instanceId))
         start = GameStart(
-            contextId: world.contextId, myId: myId, name: BlocksText.playerName(playerName), worldName: world.name,
+            instanceId: world.instanceId, myId: myId, name: BlocksText.playerName(playerName), worldName: world.name,
             sensitivity: min(max(sensitivity, BlocksConstants.sensitivityRange.lowerBound), BlocksConstants.sensitivityRange.upperBound))
     }
 
@@ -48,8 +48,8 @@ public final class GameModel: ObservableObject {
     public func prepare() async {
         phase = .joining
         do {
-            if !(try await backend.isMember(contextId: world.contextId)) {
-                try await backend.joinContext(contextId: world.contextId)
+            if !(try await backend.isMember(instanceId: world.instanceId)) {
+                try await backend.joinInstance(instanceId: world.instanceId)
             }
             phase = .loading
         } catch {
@@ -115,9 +115,9 @@ public final class GameModel: ObservableObject {
 
     /// A link that admits someone to this world.
     public func inviteLink() async throws -> String {
-        let signed = try await backend.createInvitation(namespaceId: world.namespaceId)
+        let signed = try await backend.createInvitation(orgId: world.orgId)
         return try BlocksInvitation(
-            invitation: signed, name: world.name, contextId: world.contextId, groupId: world.groupId
+            invitation: signed, name: world.name, instanceId: world.instanceId, groupId: world.groupId
         ).link()
     }
 
@@ -138,7 +138,7 @@ public final class GameModel: ObservableObject {
     /// a node that cannot stream.
     private func startEvents() {
         guard events == nil, backend.canSubscribe else { return }
-        let stream = backend.events(contextId: world.contextId)
+        let stream = backend.events(instanceId: world.instanceId)
         events = Task { [weak self] in
             do {
                 for try await event in stream {

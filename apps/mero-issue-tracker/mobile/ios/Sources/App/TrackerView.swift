@@ -23,7 +23,7 @@ struct TrackerView: View {
     let signOut: () -> Void
 
     init(
-        backend: any MeroAppBackend, applicationId: String?, justJoined: Binding<String?>, session: MeroAppSession,
+        backend: any MeroInstanceBackend, applicationId: String?, justJoined: Binding<String?>, session: MeroAppSession,
         signOut: @escaping () -> Void
     ) {
         _workspace = StateObject(
@@ -103,7 +103,7 @@ struct TrackerView: View {
         issues = model
         await workspace.ensureMember(repoId)
         await model.load()
-        await LiveUpdates.follow(backend: workspace.backend, contextId: repoId) { await model.load() }
+        await LiveUpdates.follow(backend: workspace.backend, instanceId: repoId) { await model.load() }
     }
 
     @ViewBuilder

@@ -10,7 +10,7 @@ struct CompanyView: View {
     @State private var invite: InviteShare?
 
     init(
-        route: CompanyRoute, backend: any MeroAppBackend, applicationId: String?,
+        route: CompanyRoute, backend: any MeroInstanceBackend, applicationId: String?,
         onOpen: @escaping (AudienceSummary) -> Void
     ) {
         _model = StateObject(

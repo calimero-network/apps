@@ -11,7 +11,7 @@ final class ModelTests: XCTestCase {
 
     func testStudiosListThisAccountsStudios() async {
         let backend = Fixtures.backend()
-        backend.namespaces.append(AppNamespace(id: "zz", name: nil, applicationId: "x"))
+        backend.organizations.append(Organization(id: "zz", name: nil, applicationId: "x"))
         let model = StudiosModel(backend: backend)
         await model.load()
         XCTAssertEqual(model.state, .loaded)
@@ -77,7 +77,7 @@ final class ModelTests: XCTestCase {
         let backend = Fixtures.backend(memberOfScene: false)
         let model = SceneModel(backend: backend, studioId: Fixtures.studio, contextId: Fixtures.scene, now: clock)
         await model.open()
-        XCTAssertTrue(backend.log.contains("joinContext \(Fixtures.scene)"))
+        XCTAssertTrue(backend.log.contains("joinInstance \(Fixtures.scene)"))
         XCTAssertEqual(model.phase, .ready)
     }
 
@@ -96,7 +96,7 @@ final class ModelTests: XCTestCase {
         let before = backend.recording.calls("getObjects").count
         let live = Task { await model.live() }
         try await Task.sleep(nanoseconds: 50_000_000)
-        backend.emit(AppContextEvent(contextId: Fixtures.scene, kind: "StateMutation"))
+        backend.emit(AppInstanceEvent(instanceId: Fixtures.scene, kind: "StateMutation"))
         try await Task.sleep(nanoseconds: 200_000_000)
         live.cancel()
         XCTAssertGreaterThan(backend.recording.calls("getObjects").count, before)

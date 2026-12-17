@@ -10,7 +10,7 @@ public final class AudienceModel: ObservableObject {
     public let audience: AudienceSummary
     public let contextId: String
     public let client: UpdatesClient
-    public let backend: any MeroAppBackend
+    public let backend: any MeroInstanceBackend
 
     @Published public private(set) var me: MeView?
     @Published public private(set) var overview: Overview?
@@ -25,7 +25,7 @@ public final class AudienceModel: ObservableObject {
 
     private var nudge: Task<Void, Never>?
 
-    public init(audience: AudienceSummary, contextId: String, backend: any MeroAppBackend) {
+    public init(audience: AudienceSummary, contextId: String, backend: any MeroInstanceBackend) {
         self.audience = audience
         self.contextId = contextId
         self.backend = backend
@@ -160,7 +160,7 @@ public final class AudienceModel: ObservableObject {
 
     /// A link that joins this audience's company and lands in this audience.
     public func invitation() async throws -> UpdatesInvitation {
-        let signed = try await backend.createInvitation(namespaceId: audience.companyId)
+        let signed = try await backend.createInvitation(orgId: audience.companyId)
         return UpdatesInvitation(
             invitation: signed, kind: .audience, namespaceId: audience.companyId, companyName: companyTitle,
             audienceId: audience.audienceId, contextId: contextId, audienceName: audience.name)
@@ -182,7 +182,7 @@ public final class AudienceModel: ObservableObject {
     private func listen() async {
         guard backend.canSubscribe else { return }
         do {
-            for try await _ in backend.events(contextId: contextId) {
+            for try await _ in backend.events(instanceId: contextId) {
                 nudge?.cancel()
                 nudge = Task { [weak self] in
                     try? await Task.sleep(for: .milliseconds(250))

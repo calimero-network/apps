@@ -233,7 +233,7 @@ public final class MatchModel: ObservableObject {
     public func live() async {
         await withTaskGroup(of: Void.self) { group in
             if backend.canSubscribe {
-                let stream = backend.events(contextId: ref.appId)
+                let stream = backend.events(instanceId: ref.appId)
                 group.addTask { [weak self] in
                     do {
                         for try await _ in stream { await self?.refresh() }

@@ -61,7 +61,7 @@ struct RootView: View {
     private let names = DefaultsNameStore()
 
     /// The signed-in account's backend, or the demo's (Debug, `-MeroDemo YES`).
-    private var activeBackend: (any MeroAppBackend)? { DemoMode.backend ?? session.backend }
+    private var activeBackend: (any MeroInstanceBackend)? { DemoMode.backend ?? session.backend }
 
     var body: some View {
         Group {
@@ -71,7 +71,7 @@ struct RootView: View {
             } else if let backend = activeBackend {
                 NavigationStack(path: $path) {
                     SpacesScreen(backend: backend, session: session, openInvitation: { invitation.open($0) })
-                        .navigationDestination(for: AppNamespace.self) { space in
+                        .navigationDestination(for: Organization.self) { space in
                             ForumsScreen(
                                 backend: backend, space: space,
                                 applicationId: session.applicationId ?? space.applicationId
@@ -123,7 +123,7 @@ struct RootView: View {
 }
 
 extension InvitationDestination {
-    var space: AppNamespace? {
-        AppNamespace(id: namespaceId, name: spaceName, applicationId: "")
+    var space: Organization? {
+        Organization(id: orgId, name: spaceName, applicationId: "")
     }
 }

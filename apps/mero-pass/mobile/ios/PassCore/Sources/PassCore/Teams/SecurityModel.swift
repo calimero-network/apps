@@ -4,10 +4,10 @@ import MeroKit
 /// Every vault this account has joined, across its teams (the web's
 /// `forEachJoinedVault`).
 public struct VaultDirectory: Sendable {
-    public let backend: any MeroAppBackend
+    public let backend: any MeroInstanceBackend
     public let apiFor: @Sendable (String) -> any VaultAPI
 
-    public init(backend: any MeroAppBackend, apiFor: (@Sendable (String) -> any VaultAPI)? = nil) {
+    public init(backend: any MeroInstanceBackend, apiFor: (@Sendable (String) -> any VaultAPI)? = nil) {
         self.backend = backend
         let contract = backend.contract
         self.apiFor = apiFor ?? { PassVaultAPI(contract: contract, contextId: $0) }
@@ -16,11 +16,11 @@ public struct VaultDirectory: Sendable {
     /// The context ids of every joined vault, with a label for progress.
     public func joinedVaults() async throws -> [(contextId: String, label: String)] {
         var out: [(String, String)] = []
-        for ns in try await backend.listNamespaces() {
-            let subgroups = (try? await backend.listSubgroups(namespaceId: ns.id)) ?? []
+        for ns in try await backend.listOrganizations() {
+            let subgroups = (try? await backend.listTeams(orgId: ns.id)) ?? []
             for group in subgroups {
-                guard let contextId = group.contextIds.first,
-                    (try? await backend.isMember(contextId: contextId)) == true
+                guard let contextId = group.instanceIds.first,
+                    (try? await backend.isMember(instanceId: contextId)) == true
                 else { continue }
                 out.append((contextId, displayName([group.name], id: group.groupId, fallback: "Vault")))
             }

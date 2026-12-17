@@ -230,7 +230,7 @@ struct JoinInvitationSheet: View {
                                 backend: backend, applicationId: session.applicationId, store: DefaultsSheetsStore())
                             try await model.join(invitation)
                             justJoined = JoinedWorkspace(namespaceId: invitation.namespaceId, contextId: invitation.contextId)
-                            await session.didJoinNamespace()
+                            await session.didJoinOrganization()
                             Theme.success()
                             session.dismissPendingInvitation()
                         } catch {

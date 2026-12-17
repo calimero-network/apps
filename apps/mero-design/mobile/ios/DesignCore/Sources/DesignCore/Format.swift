@@ -35,13 +35,13 @@ public enum DesignFormat {
 
     /// The link to a board, in the platform's deep-link form
     /// (`https://links.calimero.network/<package>/<action>?…`, as `createLink` builds).
-    public static func boardLink(teamId: String, contextId: String) -> String {
-        "https://links.calimero.network/\(packageName)/board?team=\(teamId)&board=\(contextId)"
+    public static func boardLink(teamId: String, instanceId: String) -> String {
+        "https://links.calimero.network/\(packageName)/board?team=\(teamId)&board=\(instanceId)"
     }
 
     /// The team and board a board link names, from its https or
     /// `calimero://<package>/board` form; `nil` for any other link.
-    public static func parseBoardLink(_ raw: String) -> (teamId: String, contextId: String)? {
+    public static func parseBoardLink(_ raw: String) -> (teamId: String, instanceId: String)? {
         guard let comps = URLComponents(string: raw.trimmingCharacters(in: .whitespaces)) else { return nil }
         let path = comps.path.split(separator: "/").map(String.init)
         let segments = comps.scheme == "calimero" ? [comps.host ?? ""] + path : path

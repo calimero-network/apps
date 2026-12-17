@@ -9,8 +9,8 @@ import XCTest
 final class GroupsModelTests: XCTestCase {
     func testListsWorkspacesWithTheirGroupsAndPollCounts() async {
         let (backend, script) = makeBackend()
-        backend.namespaces = [AppNamespace(id: ns, name: "Design", applicationId: backend.applicationId)]
-        backend.rootContexts = [ns: [ctx]]
+        backend.organizations = [Organization(id: ns, name: "Design", applicationId: backend.applicationId)]
+        backend.rootInstances = [ns: [ctx]]
         script.on("listPolls") { _ in
             [
                 PollSummary(pollId: "p1", title: "Old", creator: me, phase: .closed, createdAt: 1, ballots: 3),
@@ -34,9 +34,9 @@ final class GroupsModelTests: XCTestCase {
         let model = GroupsModel(backend: backend, applicationId: backend.applicationId)
         let ref = try await model.createWorkspace(name: "  Board  ")
         XCTAssertEqual(ref.workspaceName, "Board")
-        XCTAssertEqual(backend.rootContexts[ref.namespaceId], [ref.contextId])
+        XCTAssertEqual(backend.rootInstances[ref.namespaceId], [ref.contextId])
         XCTAssertEqual(backend.initArgs[ref.contextId], .object([:]))
-        XCTAssertTrue(backend.log.contains("foundNamespace Board"))
+        XCTAssertTrue(backend.log.contains("foundOrganization Board"))
         do {
             _ = try await model.createWorkspace(name: " ")
             XCTFail("an empty name must be refused")
@@ -46,11 +46,11 @@ final class GroupsModelTests: XCTestCase {
     func testAnotherGroupGoesDirectlyInTheNamespace() async throws {
         let (backend, script) = makeBackend()
         script.on("listPolls") { _ in [PollSummary]() }
-        backend.namespaces = [AppNamespace(id: ns, name: "Design", applicationId: backend.applicationId)]
+        backend.organizations = [Organization(id: ns, name: "Design", applicationId: backend.applicationId)]
         let model = GroupsModel(backend: backend, applicationId: "")
         await model.load()
         let ref = try await model.createGroup(in: try XCTUnwrap(model.sections.first))
-        XCTAssertEqual(backend.rootContexts[ns], [ref.contextId])
+        XCTAssertEqual(backend.rootInstances[ns], [ref.contextId])
         XCTAssertEqual(model.sections.first?.groups.map(\.ref.contextId), [ref.contextId])
     }
 
@@ -89,7 +89,7 @@ final class GroupModelTests: XCTestCase {
         XCTAssertEqual(model.people.map(\.account), [me, bob])
         XCTAssertEqual(model.count(.voting), 1)
         XCTAssertEqual(model.count(.closing, .closed), 0)
-        XCTAssertEqual(backend.recording.calls("roster").first?.contextId, ctx)
+        XCTAssertEqual(backend.recording.calls("roster").first?.instanceId, ctx)
     }
 
     func testSetNameTrimsAndSends() async throws {
@@ -157,9 +157,9 @@ final class GroupModelTests: XCTestCase {
     }
 
     func testRefusesPre10SignedInvitations() {
-        let pre10 = #"{"invitation":{"invitation":{"group_id":[1]},"inviter_signature":"ff"},"namespaceId":"ab","contextId":"cd"}"#
+        let pre10 = #"{"invitation":{"invitation":{"group_id":[1]},"inviter_signature":"ff"},"orgId":"ab","instanceId":"cd"}"#
         XCTAssertNil(VoteInvitation.parse(pre10))
-        let orgOnly = VoteInvitation.parse(#"{"invitation":"inv_x","namespaceId":"ab"}"#)
+        let orgOnly = VoteInvitation.parse(#"{"invitation":"inv_x","orgId":"ab"}"#)
         XCTAssertNotNil(orgOnly)
         XCTAssertNil(orgOnly?.contextId, "no voting group named: the org's first one opens")
     }
@@ -177,7 +177,7 @@ final class GroupModelTests: XCTestCase {
 final class InvitationModelTests: XCTestCase {
     func testRefusesAnotherAppsLink() async throws {
         let (backend, _) = makeBackend()
-        let signed = try await backend.createInvitation(namespaceId: ns)
+        let signed = try await backend.createInvitation(orgId: ns)
         let token = try VoteInvitation(invitation: signed, contextId: ctx).token()
         let model = InvitationModel(attempts: 1, retryDelay: .milliseconds(1))
         XCTAssertFalse(model.open("https://links.calimero.network/com.calimero.mero-forum/join?invitation=\(token)"))
@@ -188,7 +188,7 @@ final class InvitationModelTests: XCTestCase {
 
     func testJoinsTheWorkspaceThenOpensTheGroup() async throws {
         let (backend, _) = makeBackend()
-        let signed = try await backend.createInvitation(namespaceId: ns)
+        let signed = try await backend.createInvitation(orgId: ns)
         let link = try VoteInvitation(invitation: signed, contextId: ctx).link()
         let model = InvitationModel(attempts: 2, retryDelay: .milliseconds(1))
         XCTAssertTrue(model.open(link))
@@ -197,7 +197,7 @@ final class InvitationModelTests: XCTestCase {
         await model.accept(backend: { backend }, didJoin: { joined = true })
         XCTAssertTrue(joined)
         XCTAssertEqual(model.stage, .joined(GroupRef(namespaceId: ns, workspaceName: "Workspace", contextId: ctx)))
-        XCTAssertTrue(backend.log.contains("joinNamespace \(ns)"))
+        XCTAssertTrue(backend.log.contains("joinOrganization \(ns)"))
         XCTAssertTrue(backend.members.contains(ctx))
     }
 
@@ -206,13 +206,13 @@ final class InvitationModelTests: XCTestCase {
         let model = InvitationModel(attempts: 1, retryDelay: .milliseconds(1))
         XCTAssertTrue(model.open("https://vote.example.com/?invite=inv_abc123"))
         await model.accept(backend: { backend }, didJoin: {})
-        XCTAssertTrue(backend.log.contains("joinNamespace "))
+        XCTAssertTrue(backend.log.contains("joinOrganization "))
         guard case .joinedWorkspace = model.stage else { return XCTFail("expected the workspace joined: \(model.stage)") }
     }
 
     func testAJoinFailureIsShown() async throws {
         let (backend, _) = makeBackend()
-        let link = try VoteInvitation(invitation: try await backend.createInvitation(namespaceId: ns), contextId: ctx).link()
+        let link = try VoteInvitation(invitation: try await backend.createInvitation(orgId: ns), contextId: ctx).link()
         backend.failure = Offline()
         let model = InvitationModel(attempts: 1, retryDelay: .milliseconds(1))
         model.open(link)

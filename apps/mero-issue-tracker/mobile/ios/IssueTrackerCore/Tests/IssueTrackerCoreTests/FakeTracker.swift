@@ -51,7 +51,7 @@ final class FakeTracker: @unchecked Sendable {
     private func handle(_ call: RecordedContractCall) throws -> Data? {
         let args = (try? JSONSerialization.jsonObject(with: call.argsJSON ?? Data("{}".utf8))) as? [String: Any] ?? [:]
         func s(_ key: String) -> String { args[key] as? String ?? "" }
-        let ctx = call.contextId
+        let ctx = call.instanceId
         if call.path == .execute, let failWrites { throw failWrites }
         return try lock.withLock { () throws -> Data? in
             let enc = JSONEncoder()

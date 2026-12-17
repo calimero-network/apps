@@ -134,7 +134,7 @@ struct DealDetailView: View {
             notesCard(detail)
             DetailsDisclosure(rows: [
                 ("Deal id", deal.id), ("Contact id", deal.contactId ?? "—"), ("Created by", deal.createdBy),
-                ("Pipeline (context)", model.pipeline.contextId),
+                ("Pipeline (context)", model.pipeline.instanceId),
             ])
         }
         .padding(16)

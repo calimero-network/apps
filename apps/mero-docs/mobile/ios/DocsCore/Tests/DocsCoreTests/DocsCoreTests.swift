@@ -143,9 +143,9 @@ final class MemoryRecents: RecentStore, @unchecked Sendable {
 final class ModelTests: XCTestCase {
     func testWorkspacesAreNamedAndSorted() async {
         let fake = FakeDocs()
-        fake.backend.namespaces = [
-            AppNamespace(id: "z", name: "Zeta", applicationId: "a"),
-            AppNamespace(id: String(repeating: "f", count: 64), name: " ", applicationId: "a"),
+        fake.backend.organizations = [
+            Organization(id: "z", name: "Zeta", applicationId: "a"),
+            Organization(id: String(repeating: "f", count: 64), name: " ", applicationId: "a"),
         ]
         let model = WorkspacesModel(backend: fake.backend)
         await model.load()
@@ -162,8 +162,8 @@ final class ModelTests: XCTestCase {
         XCTAssertEqual(model.folders(in: nil).map(\.name), ["Notes", "Product"])
         XCTAssertEqual(model.folders(in: "g-product").map(\.name), ["Specs"])
         XCTAssertEqual(model.recentlyUpdated.map(\.title), ["Standup notes", "Roadmap", "API spec"])
-        XCTAssertTrue(fake.backend.log.contains("joinContext c-specs"))
-        XCTAssertEqual(model.docs(in: "g-specs").first?.contextId, "c-specs")
+        XCTAssertTrue(fake.backend.log.contains("joinInstance c-specs"))
+        XCTAssertEqual(model.docs(in: "g-specs").first?.instanceId, "c-specs")
     }
 
     func testAFolderThatFailsIsReportedNotFatal() async {
@@ -207,7 +207,7 @@ final class ModelTests: XCTestCase {
             backend: fake.backend, workspaceId: FakeDocs.ws, folderId: "g-product", docId: "d1", recents: recents)
         await model.open()
         XCTAssertEqual(model.phase, .ready)
-        XCTAssertEqual(model.contextId, "c-product")
+        XCTAssertEqual(model.instanceId, "c-product")
         XCTAssertEqual(model.title, "Roadmap")
         XCTAssertEqual(model.blocks.count, 6)
         XCTAssertEqual(model.threads.count, 1)
@@ -228,12 +228,12 @@ final class ModelTests: XCTestCase {
         fake.on("listComments", json: "[]")
         fake.on("addComment", json: "\"new1\"")
         let model = DocumentModel(
-            backend: fake.backend, workspaceId: FakeDocs.ws, folderId: "g-product", docId: "d1", contextId: "c-product")
+            backend: fake.backend, workspaceId: FakeDocs.ws, folderId: "g-product", docId: "d1", instanceId: "c-product")
         await model.open()
         try await model.addComment("  Looks good ", blockId: "b3")
         let call = try XCTUnwrap(fake.backend.recording.calls("addComment").first)
         XCTAssertEqual(call.path, .execute)
-        XCTAssertEqual(call.contextId, "c-product")
+        XCTAssertEqual(call.instanceId, "c-product")
         XCTAssertEqual(call.args["body"]?.stringValue, "[[block:b3]] Looks good")
         XCTAssertEqual(call.args["docId"]?.stringValue, "d1")
         XCTAssertEqual(model.threads.map(\.root.text), ["Looks good"])
@@ -251,14 +251,14 @@ final class ModelTests: XCTestCase {
 
     func testImagesLoadThroughTheBlobLoader() async {
         struct Blobs: BlobLoading {
-            func blob(id: String, contextId: String) async throws -> Data { Data("\(contextId)/\(id)".utf8) }
+            func blob(id: String, instanceId: String) async throws -> Data { Data("\(instanceId)/\(id)".utf8) }
         }
         let fake = FakeDocs()
         let model = DocumentModel(
-            backend: fake.backend, workspaceId: "w", folderId: "g", docId: "d", contextId: "c", blobs: Blobs())
+            backend: fake.backend, workspaceId: "w", folderId: "g", docId: "d", instanceId: "c", blobs: Blobs())
         await model.loadImage("ab")
         XCTAssertEqual(model.images["ab"], .loaded(Data("c/ab".utf8)))
-        let none = DocumentModel(backend: fake.backend, workspaceId: "w", folderId: "g", docId: "d", contextId: "c")
+        let none = DocumentModel(backend: fake.backend, workspaceId: "w", folderId: "g", docId: "d", instanceId: "c")
         await none.loadImage("ab")
         XCTAssertEqual(none.images["ab"], .unavailable)
     }
@@ -336,9 +336,9 @@ final class WireTests: XCTestCase {
         let folders = DocsDirectory.folders(of: org)
         XCTAssertEqual(folders.map(\.id), ["t-product", "t-shared", "t-specs"])
         XCTAssertEqual(folders.first { $0.id == "t-specs" }?.parentId, "t-product")
-        XCTAssertEqual(folders.first { $0.id == "t-specs" }?.contextId, "app-specs")
+        XCTAssertEqual(folders.first { $0.id == "t-specs" }?.instanceId, "app-specs")
         XCTAssertNil(folders.first { $0.id == "t-shared" }?.parentId)
-        XCTAssertNil(folders.first { $0.id == "t-shared" }?.contextId)
+        XCTAssertNil(folders.first { $0.id == "t-shared" }?.instanceId)
     }
 
     /// Every method the client calls is in the component ABI, by name. Skipped

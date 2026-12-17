@@ -180,27 +180,27 @@ final class SnapshotBackend: ChatBackend, @unchecked Sendable {
         [SnapshotData.workspace, Workspace(id: String(repeating: "cd", count: 32), name: "Side project", applicationId: "app")]
     }
 
-    func listChannelGroups(namespaceId: String) async throws -> [ChannelGroupListing] {
-        Self.channels.map { ChannelGroupListing(groupId: "g-\($0.0)", name: $0.0, contextIds: ["ctx-\($0.0)"], isPrivate: $0.1) }
-            + Self.dms.map { ChannelGroupListing(groupId: "g-dm-\($0.0)", name: "DM_CONTEXT_\($0.0)", contextIds: ["dm-\($0.0)"]) }
+    func listChannelGroups(orgId: String) async throws -> [ChannelGroupListing] {
+        Self.channels.map { ChannelGroupListing(groupId: "g-\($0.0)", name: $0.0, instanceIds: ["ctx-\($0.0)"], isPrivate: $0.1) }
+            + Self.dms.map { ChannelGroupListing(groupId: "g-dm-\($0.0)", name: "DM_CONTEXT_\($0.0)", instanceIds: ["dm-\($0.0)"]) }
     }
 
-    func isMember(contextId: String) async throws -> Bool { true }
-    func joinChannel(contextId: String) async throws {}
+    func isMember(instanceId: String) async throws -> Bool { true }
+    func joinChannel(instanceId: String) async throws {}
     func foundWorkspace(name: String) async throws -> FoundedWorkspace {
-        FoundedWorkspace(namespaceId: "", haEnabled: true, haError: nil)
+        FoundedWorkspace(orgId: "", haEnabled: true, haError: nil)
     }
-    func createChannelGroup(namespaceId: String, name: String, isPublic: Bool) async throws -> String { "" }
-    func createContext(groupId: String, applicationId: String, name: String, initArgs: JSONValue) async throws -> String { "" }
-    func createInvitation(namespaceId: String) async throws -> OrgInvitation {
+    func createChannelGroup(orgId: String, name: String, isPublic: Bool) async throws -> String { "" }
+    func createInstance(groupId: String, applicationId: String, name: String, initArgs: JSONValue) async throws -> String { "" }
+    func createInvitation(orgId: String) async throws -> OrgInvitation {
         throw ChatError.noRelay
     }
-    func joinWorkspace(namespaceId: String, invitation: OrgInvitation) async throws -> JoinedWorkspace {
+    func joinWorkspace(orgId: String, invitation: OrgInvitation) async throws -> JoinedWorkspace {
         JoinedWorkspace(published: true, nodeURL: "")
     }
-    func events(contextId: String) -> AsyncThrowingStream<ChatLiveEvent, Error> { AsyncThrowingStream { $0.finish() } }
-    func uploadBlob(contextId: String, data: Data) async throws -> String { "" }
-    func downloadBlob(blobId: String, contextId: String) async throws -> Data {
+    func events(instanceId: String) -> AsyncThrowingStream<ChatLiveEvent, Error> { AsyncThrowingStream { $0.finish() } }
+    func uploadBlob(instanceId: String, data: Data) async throws -> String { "" }
+    func downloadBlob(blobId: String, instanceId: String) async throws -> Data {
         UIGraphicsImageRenderer(size: CGSize(width: 80, height: 80)).image { ctx in
             UIColor(red: 0.24, green: 0.39, blue: 0.96, alpha: 1).setFill()
             ctx.fill(CGRect(x: 0, y: 0, width: 80, height: 80))
@@ -209,38 +209,38 @@ final class SnapshotBackend: ChatBackend, @unchecked Sendable {
         }.pngData() ?? Data()
     }
 
-    fileprivate static func unread(_ contextId: String) -> (Int, Int) {
-        if let c = channels.first(where: { "ctx-\($0.0)" == contextId }) { return (c.2, c.3) }
-        if let d = dms.first(where: { "dm-\($0.0)" == contextId }) { return (d.1, 0) }
+    fileprivate static func unread(_ instanceId: String) -> (Int, Int) {
+        if let c = channels.first(where: { "ctx-\($0.0)" == instanceId }) { return (c.2, c.3) }
+        if let d = dms.first(where: { "dm-\($0.0)" == instanceId }) { return (d.1, 0) }
         return (0, 0)
     }
 
-    fileprivate static func info(_ contextId: String) -> String {
-        if contextId.hasPrefix("dm-") {
-            let name = String(contextId.dropFirst(3))
+    fileprivate static func info(_ instanceId: String) -> String {
+        if instanceId.hasPrefix("dm-") {
+            let name = String(instanceId.dropFirst(3))
             let description = #"{\"c\":\"\#(name)\",\"o\":\"Fran\"}"#
             return #"{"name":"DM","context_type":"Dm","description":"\#(description)","created_at":1760000000,"creator":"x"}"#
         }
-        let name = String(contextId.dropFirst(4))
+        let name = String(instanceId.dropFirst(4))
         return #"{"name":"\#(name)","context_type":"Channel","description":"","created_at":1760000000,"creator":"x"}"#
     }
 }
 
 final class SnapshotContract: ChatContract, @unchecked Sendable {
-    func query(contextId: String, method: String, args: JSONValue) async throws -> JSONValue? {
+    func query(instanceId: String, method: String, args: JSONValue) async throws -> JSONValue? {
         switch method {
         case "get_messages": return try parse(SnapshotData.pageJSON())
         case "get_profiles": return try parse(SnapshotData.profilesJSON())
-        case "get_info": return try parse(SnapshotBackend.info(contextId))
-        case "get_unread_count": return .number(Double(SnapshotBackend.unread(contextId).0))
-        case "get_unread_mentions": return .number(Double(SnapshotBackend.unread(contextId).1))
+        case "get_info": return try parse(SnapshotBackend.info(instanceId))
+        case "get_unread_count": return .number(Double(SnapshotBackend.unread(instanceId).0))
+        case "get_unread_mentions": return .number(Double(SnapshotBackend.unread(instanceId).1))
         case "get_member_role": return .string("Admin")
         case "get_draft": return .string("")
         default: return .null
         }
     }
 
-    func execute(contextId: String, method: String, args: JSONValue) async throws -> JSONValue? { .null }
+    func execute(instanceId: String, method: String, args: JSONValue) async throws -> JSONValue? { .null }
 
     private func parse(_ json: String) throws -> JSONValue {
         try MeroJSON.decode(JSONValue.self, from: Data(json.utf8))

@@ -72,13 +72,13 @@ public final class MemoryPrivateContextCache: PrivateContextCache, @unchecked Se
 /// one whose setup never ran is set up now. So a phone and a browser on the
 /// same account share one library.
 public actor PrivateStore {
-    public let backend: any MeroAppBackend
+    public let backend: any MeroInstanceBackend
     public let admin: any SignAdmin
     private let cache: PrivateContextCache
     private var contextId: String?
     private var ensuring: Task<String, Error>?
 
-    public init(backend: any MeroAppBackend, admin: any SignAdmin, cache: PrivateContextCache = MemoryPrivateContextCache()) {
+    public init(backend: any MeroInstanceBackend, admin: any SignAdmin, cache: PrivateContextCache = MemoryPrivateContextCache()) {
         self.backend = backend
         self.admin = admin
         self.cache = cache

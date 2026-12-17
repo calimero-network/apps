@@ -12,9 +12,9 @@ final class TeamsModelTests: XCTestCase {
         let model = TeamsModel(backend: fake.backend, applicationId: "app-1")
         let created = await model.create(name: "  Platform ")
         let team = try XCTUnwrap(created)
-        XCTAssertEqual(fake.backend.log.first, "foundNamespace Platform")
+        XCTAssertEqual(fake.backend.log.first, "foundOrganization Platform")
         XCTAssertEqual(team.name, "Platform")
-        XCTAssertEqual(fake.backend.rootContexts[team.namespaceId], [team.contextId])
+        XCTAssertEqual(fake.backend.rootInstances[team.namespaceId], [team.contextId])
         let rename = try XCTUnwrap(fake.recording.calls("setTeamName").first)
         XCTAssertEqual(rename.path, .execute)
         XCTAssertEqual(rename.contextId, team.contextId)
@@ -28,14 +28,14 @@ final class TeamsModelTests: XCTestCase {
         let model = TeamsModel(backend: fake.backend, applicationId: nil)
         let created = await model.create(name: "Ops")
         XCTAssertNotNil(created)
-        XCTAssertTrue(fake.backend.log.contains { $0.hasPrefix("createContext") })
+        XCTAssertTrue(fake.backend.log.contains { $0.hasPrefix("createInstance") })
     }
 
     func testListsTeamsWithTheirOwnNames() async {
         let fake = FakeTeam()
         fake.teamName = "Core team"
-        fake.backend.namespaces = [AppNamespace(id: "ns-1", name: "ns name", applicationId: "app")]
-        fake.backend.rootContexts = ["ns-1": ["ctx-1"]]
+        fake.backend.organizations = [Organization(id: "ns-1", name: "ns name", applicationId: "app")]
+        fake.backend.rootInstances = ["ns-1": ["ctx-1"]]
         let model = TeamsModel(backend: fake.backend, applicationId: "app")
         await model.load()
         XCTAssertEqual(model.teams, [TeamSummary(namespaceId: "ns-1", contextId: "ctx-1", name: "Core team")])
@@ -55,12 +55,12 @@ final class TeamsModelTests: XCTestCase {
     func testJoinRedeemsTheNamespaceAndOpensTheNamedTeam() async throws {
         let fake = FakeTeam()
         let ns = String(repeating: "cd", count: 32)
-        let invitation = StandupInvitation(invitation: InMemoryAppBackend.invitation(namespaceId: ns), contextId: "ctx-9")
+        let invitation = StandupInvitation(invitation: InMemoryAppBackend.invitation(orgId: ns), contextId: "ctx-9")
         let model = TeamsModel(backend: fake.backend, applicationId: "app")
         let joined = await model.join(invitation)
         let team = try XCTUnwrap(joined)
         XCTAssertEqual(team.contextId, "ctx-9")
-        XCTAssertTrue(fake.backend.log.contains("joinNamespace \(ns)"))
+        XCTAssertTrue(fake.backend.log.contains("joinOrganization \(ns)"))
     }
 
     func testFailureIsReported() async {
@@ -105,7 +105,7 @@ final class TeamModelTests: XCTestCase {
         defer { following.cancel() }
         // Wait for the stream to be up, then nudge it.
         for _ in 0..<15 where team.version == start {
-            fake.backend.emit(AppContextEvent(contextId: "ctx-1", kind: "StateMutation"))
+            fake.backend.emit(AppInstanceEvent(instanceId: "ctx-1", kind: "StateMutation"))
             try await Task.sleep(for: .milliseconds(400))
         }
         XCTAssertGreaterThan(team.version, start)

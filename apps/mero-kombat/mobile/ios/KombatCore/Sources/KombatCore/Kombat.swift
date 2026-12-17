@@ -21,10 +21,10 @@ public enum KombatConstants {
 public func nowMillis() -> UInt64 { UInt64(Date().timeIntervalSince1970 * 1000) }
 
 extension KombatClient {
-    /// `KombatClient` for `contextId` in the account's backend: the SDK's bound contract is the
+    /// `KombatClient` for `instanceId` in the account's backend: the SDK's bound contract is the
     /// typed client's transport as is.
-    public static func bound(_ backend: any MeroAppBackend, contextId: String) -> KombatClient {
-        KombatClient(backend: backend, app: contextId)
+    public static func bound(_ backend: any MeroInstanceBackend, instanceId: String) -> KombatClient {
+        KombatClient(backend: backend, app: instanceId)
     }
 }
 

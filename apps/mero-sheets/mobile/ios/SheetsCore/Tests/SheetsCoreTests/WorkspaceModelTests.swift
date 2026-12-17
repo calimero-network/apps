@@ -14,10 +14,10 @@ final class WorkspaceModelTests: XCTestCase {
         let fake = FakeSheets()
         let a = String(repeating: "1", count: 64)
         let b = String(repeating: "2", count: 64)
-        fake.backend.namespaces = [
-            AppNamespace(id: a, name: "Alpha", applicationId: "app"), AppNamespace(id: b, name: "Beta", applicationId: "app"),
+        fake.backend.organizations = [
+            Organization(id: a, name: "Alpha", applicationId: "app"), Organization(id: b, name: "Beta", applicationId: "app"),
         ]
-        fake.backend.rootContexts = [b: ["ctx-1", "ctx-2"]]
+        fake.backend.rootInstances = [b: ["ctx-1", "ctx-2"]]
         fake.seedProject("Q3 Budget", in: "ctx-1")
         let store = MemorySheetsStore()
         store.activeWorkspace = b
@@ -38,7 +38,7 @@ final class WorkspaceModelTests: XCTestCase {
         let notice = try await m.createWorkspace(name: "  Finance ")
         XCTAssertNil(notice)
         XCTAssertEqual(m.activeWorkspace?.name, "Finance")
-        XCTAssertTrue(fake.backend.log.contains("foundNamespace Finance"))
+        XCTAssertTrue(fake.backend.log.contains("foundOrganization Finance"))
 
         let id = try await m.createSpreadsheet(name: " Q3 Budget ")
         XCTAssertEqual(fake.project(id), "Q3 Budget")
@@ -99,6 +99,6 @@ final class WorkspaceModelTests: XCTestCase {
         let fake = FakeSheets()
         let m = model(fake)
         await m.ensureMember("ctx-9")
-        XCTAssertTrue(fake.backend.log.contains("joinContext ctx-9"))
+        XCTAssertTrue(fake.backend.log.contains("joinInstance ctx-9"))
     }
 }

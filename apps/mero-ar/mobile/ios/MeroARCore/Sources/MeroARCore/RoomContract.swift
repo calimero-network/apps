@@ -10,7 +10,7 @@ public enum MeroARPackage {
 /// One room's contract as the generated ``MeroArClient`` calls it: views and
 /// calls over a ``RoomCluster`` (the sealed channel to the person's cluster, or
 /// a fixture), in the app instance `app`.
-public struct RoomContract: ContextContractCalling {
+public struct RoomContract: InstanceContractCalling {
     public let cluster: any RoomCluster
     public let app: String
 

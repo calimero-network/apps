@@ -15,7 +15,7 @@ struct StreamsView: View {
     @State private var joining = false
     @State private var shared: SharedLink?
 
-    init(session: MeroAppSession, backend: any MeroAppBackend, onSignOut: @escaping () -> Void) {
+    init(session: MeroAppSession, backend: any MeroInstanceBackend, onSignOut: @escaping () -> Void) {
         _model = StateObject(wrappedValue: StreamsModel(backend: backend))
         _approvals = StateObject(wrappedValue: ApprovalsModel(session: session))
         self.onSignOut = onSignOut
@@ -124,7 +124,7 @@ struct StreamsView: View {
             JoinLinkSheet(model: model) { landing in
                 joining = false
                 // Re-read what the account sees now that it is in the stream.
-                Task { await session.didJoinNamespace() }
+                Task { await session.didJoinOrganization() }
                 switch landing {
                 case .stream(let stream): nav.path = [stream]
                 case .room(let stream, let room):

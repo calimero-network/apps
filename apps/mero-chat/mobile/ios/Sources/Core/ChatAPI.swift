@@ -4,8 +4,8 @@ import MeroKit
 /// The chat contract's methods the app uses, with the web app's argument names
 /// and shapes (`app/src/api/dataSource/clientApiDataSource.ts`).
 ///
-/// Reads go through ``ChatContract/query(contextId:method:args:)`` and writes
-/// through ``ChatContract/execute(contextId:method:args:)``. An optional
+/// Reads go through ``ChatContract/query(instanceId:method:args:)`` and writes
+/// through ``ChatContract/execute(instanceId:method:args:)``. An optional
 /// argument the web app leaves `undefined` is left out here too, rather than
 /// sent as `null`: `JSON.stringify` drops it, and the contract reads a missing
 /// `Option` as `None`.
@@ -140,74 +140,74 @@ struct ChatAPI: Sendable {
 
     // MARK: Reads
 
-    func getInfo(_ contextId: String) async throws -> ChannelInfo {
-        let value = try await contract.query(contextId: contextId, method: Method.getInfo, args: [:])
+    func getInfo(_ instanceId: String) async throws -> ChannelInfo {
+        let value = try await contract.query(instanceId: instanceId, method: Method.getInfo, args: [:])
         return try ChatJSON.decode(ChannelInfo.self, value, method: Method.getInfo)
     }
 
     /// A page of the channel, or of one thread when `parentMessage` names its root.
-    func getMessages(_ contextId: String, limit: Int, offset: Int, parentMessage: String? = nil) async throws
+    func getMessages(_ instanceId: String, limit: Int, offset: Int, parentMessage: String? = nil) async throws
         -> MessagePage
     {
         let value = try await contract.query(
-            contextId: contextId, method: Method.getMessages,
+            instanceId: instanceId, method: Method.getMessages,
             args: Self.getMessagesArgs(limit: limit, offset: offset, parentMessage: parentMessage))
         return try ChatJSON.decode(MessagePage.self, value, method: Method.getMessages)
     }
 
-    func getMessagesFrom(_ contextId: String, start: UInt64, limit: Int) async throws -> MessagePage {
+    func getMessagesFrom(_ instanceId: String, start: UInt64, limit: Int) async throws -> MessagePage {
         let value = try await contract.query(
-            contextId: contextId, method: Method.getMessagesFrom,
+            instanceId: instanceId, method: Method.getMessagesFrom,
             args: Self.getMessagesFromArgs(start: start, limit: limit))
         return try ChatJSON.decode(MessagePage.self, value, method: Method.getMessagesFrom)
     }
 
-    func getProfiles(_ contextId: String) async throws -> [UserProfile] {
-        let value = try await contract.query(contextId: contextId, method: Method.getProfiles, args: [:])
+    func getProfiles(_ instanceId: String) async throws -> [UserProfile] {
+        let value = try await contract.query(instanceId: instanceId, method: Method.getProfiles, args: [:])
         return try ChatJSON.decode([UserProfile].self, value, method: Method.getProfiles)
     }
 
-    func getUnreadCount(_ contextId: String) async throws -> Int {
-        let value = try await contract.query(contextId: contextId, method: Method.getUnreadCount, args: [:])
+    func getUnreadCount(_ instanceId: String) async throws -> Int {
+        let value = try await contract.query(instanceId: instanceId, method: Method.getUnreadCount, args: [:])
         guard let count = value?.doubleValue, count >= 0 else {
             throw ChatError.badResponse(method: Method.getUnreadCount, detail: "\(value ?? .null) is not a count")
         }
         return Int(count)
     }
 
-    func getUnreadMentions(_ contextId: String) async throws -> Int {
-        let value = try await contract.query(contextId: contextId, method: Method.getUnreadMentions, args: [:])
+    func getUnreadMentions(_ instanceId: String) async throws -> Int {
+        let value = try await contract.query(instanceId: instanceId, method: Method.getUnreadMentions, args: [:])
         guard let count = value?.doubleValue, count >= 0 else {
             throw ChatError.badResponse(method: Method.getUnreadMentions, detail: "\(value ?? .null) is not a count")
         }
         return Int(count)
     }
 
-    func searchMessages(_ contextId: String, query: String, cursor: String? = nil, limit: Int = 20) async throws
+    func searchMessages(_ instanceId: String, query: String, cursor: String? = nil, limit: Int = 20) async throws
         -> SearchPage
     {
         let value = try await contract.query(
-            contextId: contextId, method: Method.searchMessages,
+            instanceId: instanceId, method: Method.searchMessages,
             args: Self.searchArgs(query: query, cursor: cursor, limit: limit))
         return try ChatJSON.decode(SearchPage.self, value, method: Method.searchMessages)
     }
 
     /// The draft saved for `channel` (the channel's name, as `useDraft.ts` keys it).
-    func getDraft(_ contextId: String, channel: String) async throws -> String {
+    func getDraft(_ instanceId: String, channel: String) async throws -> String {
         let value = try await contract.query(
-            contextId: contextId, method: Method.getDraft, args: ["channel": .string(channel)])
+            instanceId: instanceId, method: Method.getDraft, args: ["channel": .string(channel)])
         return value?.stringValue ?? ""
     }
 
-    func getMemberRole(_ contextId: String, identity: String) async throws -> ChatRole {
+    func getMemberRole(_ instanceId: String, identity: String) async throws -> ChatRole {
         let value = try await contract.query(
-            contextId: contextId, method: Method.getMemberRole, args: ["identity": .string(identity)])
+            instanceId: instanceId, method: Method.getMemberRole, args: ["identity": .string(identity)])
         return ChatRole(rawValue: value?.stringValue ?? "") ?? .user
     }
 
     /// Members with a role other than `User`. The contract returns `[[UserId, Role]]`.
-    func listRoles(_ contextId: String) async throws -> [String: ChatRole] {
-        let value = try await contract.query(contextId: contextId, method: Method.listRoles, args: [:])
+    func listRoles(_ instanceId: String) async throws -> [String: ChatRole] {
+        let value = try await contract.query(instanceId: instanceId, method: Method.listRoles, args: [:])
         let pairs = try ChatJSON.decode([[String]].self, value, method: Method.listRoles)
         var roles: [String: ChatRole] = [:]
         for pair in pairs where pair.count == 2 {
@@ -220,66 +220,66 @@ struct ChatAPI: Sendable {
 
     @discardableResult
     func sendMessage(
-        _ contextId: String, text: String, parentMessage: String? = nil, mentions: [String] = [],
+        _ instanceId: String, text: String, parentMessage: String? = nil, mentions: [String] = [],
         mentionsUsernames: [String] = [], files: [ChatAttachment] = [], images: [ChatAttachment] = []
     ) async throws -> SentMessage {
         let args = Self.sendMessageArgs(
             text: text, timestamp: chatTimestamp(now()), parentMessage: parentMessage, mentions: mentions,
             mentionsUsernames: mentionsUsernames, files: files, images: images)
-        let value = try await contract.execute(contextId: contextId, method: Method.sendMessage, args: args)
+        let value = try await contract.execute(instanceId: instanceId, method: Method.sendMessage, args: args)
         return try ChatJSON.decode(SentMessage.self, value, method: Method.sendMessage)
     }
 
-    func editMessage(_ contextId: String, messageId: String, text: String, parentId: String? = nil) async throws {
+    func editMessage(_ instanceId: String, messageId: String, text: String, parentId: String? = nil) async throws {
         let args = Self.editMessageArgs(
             messageId: messageId, text: text, timestamp: chatTimestamp(now()), parentId: parentId)
-        _ = try await contract.execute(contextId: contextId, method: Method.editMessage, args: args)
+        _ = try await contract.execute(instanceId: instanceId, method: Method.editMessage, args: args)
     }
 
-    func deleteMessage(_ contextId: String, messageId: String, parentId: String? = nil) async throws {
+    func deleteMessage(_ instanceId: String, messageId: String, parentId: String? = nil) async throws {
         _ = try await contract.execute(
-            contextId: contextId, method: Method.deleteMessage,
+            instanceId: instanceId, method: Method.deleteMessage,
             args: Self.deleteMessageArgs(messageId: messageId, parentId: parentId))
     }
 
-    func saveDraft(_ contextId: String, channel: String, text: String) async throws {
+    func saveDraft(_ instanceId: String, channel: String, text: String) async throws {
         _ = try await contract.execute(
-            contextId: contextId, method: Method.saveDraft, args: ["channel": .string(channel), "text": .string(text)])
+            instanceId: instanceId, method: Method.saveDraft, args: ["channel": .string(channel), "text": .string(text)])
     }
 
-    func deleteDraft(_ contextId: String, channel: String) async throws {
+    func deleteDraft(_ instanceId: String, channel: String) async throws {
         _ = try await contract.execute(
-            contextId: contextId, method: Method.deleteDraft, args: ["channel": .string(channel)])
+            instanceId: instanceId, method: Method.deleteDraft, args: ["channel": .string(channel)])
     }
 
     /// Rename the channel or change its description (admins only; the contract refuses others).
-    func updateInfo(_ contextId: String, name: String? = nil, description: String? = nil) async throws {
+    func updateInfo(_ instanceId: String, name: String? = nil, description: String? = nil) async throws {
         _ = try await contract.execute(
-            contextId: contextId, method: Method.updateInfo,
+            instanceId: instanceId, method: Method.updateInfo,
             args: Self.updateInfoArgs(name: name, description: description))
     }
 
-    func setMemberRole(_ contextId: String, target: String, role: ChatRole) async throws {
+    func setMemberRole(_ instanceId: String, target: String, role: ChatRole) async throws {
         _ = try await contract.execute(
-            contextId: contextId, method: Method.setMemberRole,
+            instanceId: instanceId, method: Method.setMemberRole,
             args: ["target": .string(target), "role": .string(role.rawValue)])
     }
 
-    func updateReaction(_ contextId: String, messageId: String, emoji: String, add: Bool) async throws {
+    func updateReaction(_ instanceId: String, messageId: String, emoji: String, add: Bool) async throws {
         _ = try await contract.execute(
-            contextId: contextId, method: Method.updateReaction,
+            instanceId: instanceId, method: Method.updateReaction,
             args: Self.updateReactionArgs(messageId: messageId, emoji: emoji, add: add))
     }
 
-    func setProfile(_ contextId: String, username: String, avatar: String? = nil) async throws {
+    func setProfile(_ instanceId: String, username: String, avatar: String? = nil) async throws {
         _ = try await contract.execute(
-            contextId: contextId, method: Method.setProfile,
+            instanceId: instanceId, method: Method.setProfile,
             args: Self.setProfileArgs(username: username, avatar: avatar))
     }
 
-    func markAsRead(_ contextId: String) async throws {
+    func markAsRead(_ instanceId: String) async throws {
         _ = try await contract.execute(
-            contextId: contextId, method: Method.markAsRead,
+            instanceId: instanceId, method: Method.markAsRead,
             args: Self.markAsReadArgs(timestamp: chatTimestamp(now())))
     }
 }

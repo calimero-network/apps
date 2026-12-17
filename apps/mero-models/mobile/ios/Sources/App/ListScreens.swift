@@ -12,7 +12,7 @@ struct StudiosScreen: View {
     @State private var showAccount = false
     @State private var showJoin = false
 
-    init(session: MeroAppSession, backend: any MeroAppBackend, invitation: InvitationModel) {
+    init(session: MeroAppSession, backend: any MeroInstanceBackend, invitation: InvitationModel) {
         self.session = session
         self.invitation = invitation
         _model = StateObject(wrappedValue: StudiosModel(backend: backend))
@@ -234,7 +234,7 @@ struct ScenesScreen: View {
     @State private var sharing: String?
     @State private var shareError: String?
 
-    init(backend: any MeroAppBackend, studioId: String, studioName: String) {
+    init(backend: any MeroInstanceBackend, studioId: String, studioName: String) {
         self.studioName = studioName
         _model = StateObject(wrappedValue: ScenesModel(backend: backend, studioId: studioId))
     }

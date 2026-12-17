@@ -80,8 +80,8 @@ final class WorkspacesModel: ObservableObject {
             await load()
             // The listing may lag the founding; the org runs chat either way.
             let workspace =
-                workspaces.first(where: { $0.id == founded.namespaceId })
-                ?? applicationId().map { Workspace(id: founded.namespaceId, name: name, applicationId: $0) }
+                workspaces.first(where: { $0.id == founded.orgId })
+                ?? applicationId().map { Workspace(id: founded.orgId, name: name, applicationId: $0) }
             if let workspace {
                 let creator = ChannelCreator(backend: backend)
                 do {
@@ -95,7 +95,7 @@ final class WorkspacesModel: ObservableObject {
             }
             notice = notes.isEmpty ? nil : notes.joined(separator: "\n")
             errorText = nil
-            return founded.namespaceId
+            return founded.orgId
         } catch {
             errorText = ChatErrorText.describe(error)
             return nil
@@ -112,9 +112,9 @@ final class WorkspacesModel: ObservableObject {
         defer { isWorking = false }
         do {
             let joined = try await backend.joinWorkspace(
-                namespaceId: invitation.namespaceId, invitation: invitation.invitation)
+                orgId: invitation.orgId, invitation: invitation.invitation)
             // A web link carries the token only: the node names the org it joined.
-            let org = joined.namespaceId.isEmpty ? invitation.namespaceId : joined.namespaceId
+            let org = joined.orgId.isEmpty ? invitation.orgId : joined.orgId
             let name = invitation.workspaceName ?? (org.isEmpty ? "the workspace" : ChatIdentity.short(org))
             notice =
                 joined.published
@@ -133,7 +133,7 @@ final class WorkspacesModel: ObservableObject {
         isWorking = true
         defer { isWorking = false }
         do {
-            let signed = try await backend.createInvitation(namespaceId: workspace.id)
+            let signed = try await backend.createInvitation(orgId: workspace.id)
             let invitation = ChatInvitation(invitation: signed, workspaceName: workspace.name)
             if let webOrigin { return invitation.webLink(origin: webOrigin) }
             return try invitation.link()

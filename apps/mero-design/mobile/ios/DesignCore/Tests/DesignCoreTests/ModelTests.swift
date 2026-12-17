@@ -8,7 +8,7 @@ import XCTest
 final class ModelTests: XCTestCase {
     func testTeamsListThisAccountsTeams() async {
         let backend = Fixtures.backend()
-        backend.namespaces.append(AppNamespace(id: "zz", name: nil, applicationId: "x"))
+        backend.organizations.append(Organization(id: "zz", name: nil, applicationId: "x"))
         let model = TeamsModel(backend: backend)
         await model.load()
         XCTAssertEqual(model.state, .loaded)
@@ -39,10 +39,10 @@ final class ModelTests: XCTestCase {
             elements: "[" + Fixtures.element("r", Fixtures.rect) + "," + Fixtures.element("p", Fixtures.image("blob9")) + "]",
             memberOfBoard: false)
         let blobs = FakeBlobs()
-        let model = BoardModel(backend: backend, teamId: Fixtures.team, contextId: Fixtures.board, blobs: blobs)
+        let model = BoardModel(backend: backend, teamId: Fixtures.team, instanceId: Fixtures.board, blobs: blobs)
         await model.open()
         XCTAssertEqual(model.phase, .ready)
-        XCTAssertFalse(backend.log.contains { $0.hasPrefix("joinContext") }, "org members reach the board as is")
+        XCTAssertFalse(backend.log.contains { $0.hasPrefix("joinInstance") }, "org members reach the board as is")
         let page = backend.recording.calls("getElementsPage").first
         XCTAssertEqual(page?.args, .object(["limit": .number(1000)]))
         XCTAssertEqual(model.scene.nodes.count, 2)
@@ -56,7 +56,7 @@ final class ModelTests: XCTestCase {
 
     func testViewerCannotComment() async {
         let backend = Fixtures.backend(role: "viewer")
-        let model = BoardModel(backend: backend, teamId: Fixtures.team, contextId: Fixtures.board)
+        let model = BoardModel(backend: backend, teamId: Fixtures.team, instanceId: Fixtures.board)
         await model.open()
         XCTAssertFalse(model.canComment)
     }
@@ -64,7 +64,7 @@ final class ModelTests: XCTestCase {
     func testFirstCommentJoinsTheRosterThenPins() async throws {
         let backend = Fixtures.backend()
         let model = BoardModel(
-            backend: backend, teamId: Fixtures.team, contextId: Fixtures.board,
+            backend: backend, teamId: Fixtures.team, instanceId: Fixtures.board,
             now: { Date(timeIntervalSince1970: 1_700_000_000) })
         await model.open()
         XCTAssertNil(model.myName)
@@ -90,7 +90,7 @@ final class ModelTests: XCTestCase {
         let members = #"[{"id":"\#(Fixtures.ana)","username":"Ana","avatar":null,"joinedAt":1,"usernameUpdatedAt":1},{"id":"\#(Fixtures.me)","username":"Fran","avatar":null,"joinedAt":1,"usernameUpdatedAt":1}]"#
         let comments = #"[{"id":"c2","x":5,"y":5,"content":"later","author":"\#(Fixtures.ana)","createdAt":20,"replies":[]},{"id":"c1","x":1,"y":1,"content":"first","author":"\#(Fixtures.ana)","createdAt":10,"replies":[]}]"#
         let backend = Fixtures.backend(comments: comments, members: members)
-        let model = BoardModel(backend: backend, teamId: Fixtures.team, contextId: Fixtures.board)
+        let model = BoardModel(backend: backend, teamId: Fixtures.team, instanceId: Fixtures.board)
         await model.open()
         XCTAssertEqual(model.comments.map(\.id), ["c1", "c2"])
         XCTAssertEqual(model.name(for: Fixtures.ana), "Ana")
@@ -109,7 +109,7 @@ final class ModelTests: XCTestCase {
         let cursors = #"[{"identity":"i1","account":"\#(Fixtures.ana)","x":10,"y":20,"updatedAt":\#(now - 2000)},{"identity":"i2","account":"\#(Fixtures.me)","x":0,"y":0,"updatedAt":\#(now)},{"identity":"i3","account":"ee","x":0,"y":0,"updatedAt":\#(now - 60000)}]"#
         let backend = Fixtures.backend(cursors: cursors)
         let model = BoardModel(
-            backend: backend, teamId: Fixtures.team, contextId: Fixtures.board,
+            backend: backend, teamId: Fixtures.team, instanceId: Fixtures.board,
             now: { Date(timeIntervalSince1970: Double(now) / 1000) })
         await model.open()
         XCTAssertEqual(model.viewers.map(\.account), [Fixtures.ana])
@@ -118,12 +118,12 @@ final class ModelTests: XCTestCase {
 
     func testEventsReloadTheBoard() async {
         let backend = Fixtures.backend()
-        let model = BoardModel(backend: backend, teamId: Fixtures.team, contextId: Fixtures.board)
+        let model = BoardModel(backend: backend, teamId: Fixtures.team, instanceId: Fixtures.board)
         await model.open()
         let before = backend.recording.calls("getElementsPage").count
         let task = Task { await model.live() }
         for _ in 0..<500 where backend.recording.calls("getElementsPage").count == before {
-            backend.emit(AppContextEvent(contextId: Fixtures.board, kind: "StateMutation"))
+            backend.emit(AppInstanceEvent(instanceId: Fixtures.board, kind: "StateMutation"))
             await Task.yield()
         }
         XCTAssertGreaterThan(backend.recording.calls("getElementsPage").count, before)
@@ -134,7 +134,7 @@ final class ModelTests: XCTestCase {
     func testAFailedReadIsShown() async {
         let backend = Fixtures.backend()
         backend.recording.setHandler { _ in throw URLError(.notConnectedToInternet) }
-        let model = BoardModel(backend: backend, teamId: Fixtures.team, contextId: Fixtures.board)
+        let model = BoardModel(backend: backend, teamId: Fixtures.team, instanceId: Fixtures.board)
         await model.open()
         XCTAssertEqual(model.phase, .failed("You're offline. Check your connection and try again."))
     }
@@ -185,8 +185,8 @@ final class FakeBlobs: BlobLoading, @unchecked Sendable {
         defer { lock.unlock() }
         return log
     }
-    func blob(id: String, contextId: String) async throws -> Data {
-        record("\(id)@\(contextId)")
+    func blob(id: String, instanceId: String) async throws -> Data {
+        record("\(id)@\(instanceId)")
         return Data([1, 2, 3])
     }
     private func record(_ entry: String) {

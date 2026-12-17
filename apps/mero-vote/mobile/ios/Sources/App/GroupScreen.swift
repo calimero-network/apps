@@ -8,7 +8,7 @@ struct GroupScreen: View {
     let open: (PollRoute) -> Void
     @State private var sheet: GroupSheet?
 
-    init(backend: any MeroAppBackend, group: GroupRef, open: @escaping (PollRoute) -> Void) {
+    init(backend: any MeroInstanceBackend, group: GroupRef, open: @escaping (PollRoute) -> Void) {
         _model = StateObject(wrappedValue: GroupModel(backend: backend, group: group))
         self.open = open
     }

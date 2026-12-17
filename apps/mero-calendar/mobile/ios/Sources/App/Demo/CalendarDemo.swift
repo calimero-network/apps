@@ -34,20 +34,20 @@ enum CalendarDemo {
     static func makeBackend() -> DemoBackend {
         let now = Date()
         let names = NameBook(store: DefaultsStore())
-        var namespaces: [AppNamespace] = []
-        var subgroups: [String: [AppSubgroup]] = [:]
+        var namespaces: [Organization] = []
+        var subgroups: [String: [MeroKit.Team]] = [:]
         var members = Set<String>()
         for team in teams {
             let teamId = self.team(team.name)
             namespaces.append(
-                AppNamespace(id: teamId, name: team.name, applicationId: applicationId, memberCount: team.members))
+                Organization(id: teamId, name: team.name, applicationId: applicationId, memberCount: team.members))
             subgroups[teamId] = team.calendars.map { calendar in
                 let id = context(team.name, calendar)
                 // The name this account goes by in each calendar, so no name prompt.
                 names.setUsername(meName, context: id)
                 // "Hiring loop" is one the demo account has not opened yet (opening joins it).
                 if calendar != "Hiring loop" { members.insert(id) }
-                return AppSubgroup(groupId: DemoIds.hex("group:\(team.name)/\(calendar)"), name: calendar, contextIds: [id])
+                return MeroKit.Team(groupId: DemoIds.hex("group:\(team.name)/\(calendar)"), name: calendar, instanceIds: [id])
             }
         }
         let store = Store(now: now)
@@ -127,7 +127,7 @@ enum CalendarDemo {
         func handle(_ call: DemoCall) throws -> Data {
             lock.lock()
             defer { lock.unlock() }
-            let context = call.contextId
+            let context = call.instanceId
             switch call.method {
             case "getEvents":
                 return try DemoReply.json((events[context] ?? []).filter { !$0.private })

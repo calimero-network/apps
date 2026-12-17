@@ -3,13 +3,13 @@ import MeroKit
 
 /// An arena to open: its context and the namespace it lives in.
 public struct ArenaRef: Hashable, Sendable, Identifiable {
-    public let contextId: String
-    public let namespaceId: String?
-    public var id: String { contextId }
+    public let instanceId: String
+    public let orgId: String?
+    public var id: String { instanceId }
 
-    public init(contextId: String, namespaceId: String?) {
-        self.contextId = contextId
-        self.namespaceId = namespaceId
+    public init(instanceId: String, orgId: String?) {
+        self.instanceId = instanceId
+        self.orgId = orgId
     }
 }
 
@@ -46,7 +46,7 @@ public struct ArenaEntry: Identifiable, Equatable, Sendable {
     public let ref: ArenaRef
     public let namespaceName: String?
     public var summary: ArenaSummary?
-    public var id: String { ref.contextId }
+    public var id: String { ref.instanceId }
 }
 
 /// The lobby: every arena in every namespace this account belongs to, and making and joining
@@ -57,15 +57,15 @@ public struct ArenaEntry: Identifiable, Equatable, Sendable {
 @MainActor
 public final class LobbyModel: ObservableObject {
     @Published public private(set) var arenas: [ArenaEntry] = []
-    @Published public private(set) var namespaces: [AppNamespace] = []
+    @Published public private(set) var namespaces: [Organization] = []
     @Published public private(set) var loading = false
     @Published public private(set) var loaded = false
     @Published public private(set) var error: String?
 
-    private let backend: any MeroAppBackend
+    private let backend: any MeroInstanceBackend
     private let applicationId: String?
 
-    public init(backend: any MeroAppBackend, applicationId: String?) {
+    public init(backend: any MeroInstanceBackend, applicationId: String?) {
         self.backend = backend
         self.applicationId = applicationId
     }
@@ -85,15 +85,15 @@ public final class LobbyModel: ObservableObject {
             loaded = true
         }
         do {
-            let found = try await backend.listNamespaces()
+            let found = try await backend.listOrganizations()
             let known = Dictionary(uniqueKeysWithValues: arenas.map { ($0.id, $0.summary) })
             var entries: [ArenaEntry] = []
             for namespace in found {
-                for contextId in try await backend.listContexts(groupId: namespace.id) {
+                for instanceId in try await backend.listInstances(groupId: namespace.id) {
                     entries.append(
                         ArenaEntry(
-                            ref: ArenaRef(contextId: contextId, namespaceId: namespace.id),
-                            namespaceName: namespace.name, summary: known[contextId] ?? nil))
+                            ref: ArenaRef(instanceId: instanceId, orgId: namespace.id),
+                            namespaceName: namespace.name, summary: known[instanceId] ?? nil))
                 }
             }
             namespaces = found
@@ -113,8 +113,8 @@ public final class LobbyModel: ObservableObject {
         let summaries = await withTaskGroup(of: (String, ArenaSummary?).self) { group in
             for ref in refs {
                 group.addTask {
-                    let view = try? await KombatClient.bound(backend, contextId: ref.contextId).arena(now: nowMillis())
-                    return (ref.contextId, view.map(ArenaSummary.init))
+                    let view = try? await KombatClient.bound(backend, instanceId: ref.instanceId).arena(now: nowMillis())
+                    return (ref.instanceId, view.map(ArenaSummary.init))
                 }
             }
             var out: [String: ArenaSummary] = [:]
@@ -128,23 +128,23 @@ public final class LobbyModel: ObservableObject {
         }
     }
 
-    /// A new arena: in organization `namespaceId`, or in a new one named after the arena when nil.
-    public func create(title: String, namespaceId: String?) async throws -> ArenaRef {
+    /// A new arena: in organization `orgId`, or in a new one named after the arena when nil.
+    public func create(title: String, orgId: String?) async throws -> ArenaRef {
         guard backend.hasRelay else { throw KombatError.signedOut }
         guard let applicationId, !applicationId.isEmpty else { throw KombatError.noApplication }
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let name = trimmed.isEmpty ? KombatConstants.defaultTitle : String(trimmed.prefix(64))
         let target: String
-        if let namespaceId {
-            target = namespaceId
+        if let orgId {
+            target = orgId
         } else {
-            target = try await backend.foundNamespace(name: name).namespaceId
+            target = try await backend.foundOrganization(name: name).orgId
         }
         // The contract's `init(title?, now?)`, as the web app passes it (`now` a u64 decimal string).
-        let contextId = try await backend.createContext(
+        let instanceId = try await backend.createInstance(
             groupId: target, applicationId: applicationId, name: name,
             initArgs: KombatClient.initArgs(title: name, now: nowMillis()))
-        let ref = ArenaRef(contextId: contextId, namespaceId: target)
+        let ref = ArenaRef(instanceId: instanceId, orgId: target)
         arenas.insert(ArenaEntry(ref: ref, namespaceName: namespaces.first { $0.id == target }?.name ?? name), at: 0)
         return ref
     }
@@ -153,16 +153,16 @@ public final class LobbyModel: ObservableObject {
     /// arena directly in it. `didJoin` runs after (the session re-reads what the account sees).
     /// The arena screen polls until it reads.
     public func join(_ invitation: KombatInvitation, didJoin: () async -> Void) async throws -> ArenaRef {
-        _ = try await backend.joinNamespace(namespaceId: invitation.namespaceId, invitation: invitation.invitation)
+        _ = try await backend.joinOrganization(orgId: invitation.orgId, invitation: invitation.invitation)
         await didJoin()
-        return ArenaRef(contextId: invitation.contextId, namespaceId: invitation.namespaceId)
+        return ArenaRef(instanceId: invitation.instanceId, orgId: invitation.orgId)
     }
 
     /// A link that admits someone to `ref`'s namespace and opens that arena.
     public func inviteLink(_ ref: ArenaRef) async throws -> String {
-        guard let namespaceId = ref.namespaceId else { throw KombatError.noNamespace }
-        let invitation = try await backend.createInvitation(namespaceId: namespaceId)
-        return try KombatInvitation(invitation: invitation, contextId: ref.contextId).link()
+        guard let orgId = ref.orgId else { throw KombatError.noNamespace }
+        let invitation = try await backend.createInvitation(orgId: orgId)
+        return try KombatInvitation(invitation: invitation, instanceId: ref.instanceId).link()
     }
 
     public func dismissError() { error = nil }

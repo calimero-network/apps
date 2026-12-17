@@ -4,15 +4,15 @@ import MeroKit
 /// A world to open: its app instance and the organization it is the only world of. `groupId` is
 /// kept for links from the earlier 1.0 build (a world's team); new worlds have none.
 public struct WorldRef: Hashable, Sendable, Identifiable {
-    public let contextId: String
-    public let namespaceId: String
+    public let instanceId: String
+    public let orgId: String
     public let groupId: String?
     public let name: String
-    public var id: String { contextId }
+    public var id: String { instanceId }
 
-    public init(contextId: String, namespaceId: String, groupId: String?, name: String) {
-        self.contextId = contextId
-        self.namespaceId = namespaceId
+    public init(instanceId: String, orgId: String, groupId: String?, name: String) {
+        self.instanceId = instanceId
+        self.orgId = orgId
         self.groupId = groupId
         self.name = name
     }
@@ -23,7 +23,7 @@ public struct WorldEntry: Identifiable, Equatable, Sendable {
     public let ref: WorldRef
     /// Players online now, once read (`getPlayers`).
     public var online: Int?
-    public var id: String { ref.contextId }
+    public var id: String { ref.instanceId }
 }
 
 /// The worlds this account is in, and making, joining, sharing and leaving them.
@@ -40,10 +40,10 @@ public final class WorldsModel: ObservableObject {
     /// Said once after creating a world the cloud would not host.
     @Published public private(set) var notice: String?
 
-    private let backend: any MeroAppBackend
+    private let backend: any MeroInstanceBackend
     private let applicationId: String?
 
-    public init(backend: any MeroAppBackend, applicationId: String?) {
+    public init(backend: any MeroInstanceBackend, applicationId: String?) {
         self.backend = backend
         self.applicationId = applicationId
     }
@@ -64,9 +64,9 @@ public final class WorldsModel: ObservableObject {
         do {
             let known = Dictionary(uniqueKeysWithValues: worlds.map { ($0.id, $0.online) })
             var entries: [WorldEntry] = []
-            for namespace in try await backend.listNamespaces() {
+            for namespace in try await backend.listOrganizations() {
                 for ref in try await refs(in: namespace) {
-                    entries.append(WorldEntry(ref: ref, online: known[ref.contextId] ?? nil))
+                    entries.append(WorldEntry(ref: ref, online: known[ref.instanceId] ?? nil))
                 }
             }
             worlds = entries
@@ -80,17 +80,17 @@ public final class WorldsModel: ObservableObject {
 
     /// The worlds in one organization: its app instances (the web's), else those in its teams
     /// (worlds the earlier 1.0 build made).
-    private func refs(in namespace: AppNamespace) async throws -> [WorldRef] {
+    private func refs(in namespace: Organization) async throws -> [WorldRef] {
         let fallback = namespace.name ?? BlocksConstants.defaultWorldName
-        var out = try await backend.listContextEntries(groupId: namespace.id).map {
-            WorldRef(contextId: $0.id, namespaceId: namespace.id, groupId: nil, name: $0.name ?? fallback)
+        var out = try await backend.listInstanceEntries(groupId: namespace.id).map {
+            WorldRef(instanceId: $0.id, orgId: namespace.id, groupId: nil, name: $0.name ?? fallback)
         }
         if out.isEmpty {
-            for subgroup in try await backend.listSubgroups(namespaceId: namespace.id) {
-                for contextId in subgroup.contextIds {
+            for subgroup in try await backend.listTeams(orgId: namespace.id) {
+                for instanceId in subgroup.instanceIds {
                     out.append(
                         WorldRef(
-                            contextId: contextId, namespaceId: namespace.id, groupId: subgroup.groupId,
+                            instanceId: instanceId, orgId: namespace.id, groupId: subgroup.groupId,
                             name: subgroup.name ?? fallback))
                 }
             }
@@ -105,9 +105,9 @@ public final class WorldsModel: ObservableObject {
         let counts = await withTaskGroup(of: (String, Int?).self) { group in
             for ref in refs {
                 group.addTask {
-                    let client = BlocksClient(backend: backend, app: ref.contextId)
+                    let client = BlocksClient(backend: backend, app: ref.instanceId)
                     let players = try? await client.allPlayers(now: nowSeconds())
-                    return (ref.contextId, players.map { $0.filter(\.online).count })
+                    return (ref.instanceId, players.map { $0.filter(\.online).count })
                 }
             }
             var out: [String: Int] = [:]
@@ -128,13 +128,13 @@ public final class WorldsModel: ObservableObject {
         guard let applicationId, !applicationId.isEmpty else { throw BlocksError.noApplication }
         let name = BlocksText.worldName(rawName)
         let seed = seed ?? UInt64.random(in: BlocksConstants.seedRange)
-        let founded = try await backend.foundNamespace(name: name)
-        let contextId = try await backend.createContext(
-            groupId: founded.namespaceId, applicationId: applicationId, name: name,
+        let founded = try await backend.foundOrganization(name: name)
+        let instanceId = try await backend.createInstance(
+            groupId: founded.orgId, applicationId: applicationId, name: name,
             initArgs: .object([
                 "name": .string(name), "seed": .string(String(seed % 4_294_967_296)), "now": .string(String(nowSeconds())),
             ]))
-        let ref = WorldRef(contextId: contextId, namespaceId: founded.namespaceId, groupId: nil, name: name)
+        let ref = WorldRef(instanceId: instanceId, orgId: founded.orgId, groupId: nil, name: name)
         worlds.insert(WorldEntry(ref: ref, online: 0), at: 0)
         return ref
     }
@@ -143,31 +143,31 @@ public final class WorldsModel: ObservableObject {
     /// after (the session re-reads what the account sees). The world's app instance is entered
     /// when it is opened (``GameModel/prepare()``).
     public func join(_ invitation: BlocksInvitation, didJoin: () async -> Void) async throws -> WorldRef {
-        let joined = try await backend.joinNamespace(namespaceId: invitation.namespaceId, invitation: invitation.invitation)
+        let joined = try await backend.joinOrganization(orgId: invitation.orgId, invitation: invitation.invitation)
         // The node names the organization the token opened (a web link carries none).
-        let namespaceId = joined.namespaceId.isEmpty ? invitation.namespaceId : joined.namespaceId
+        let orgId = joined.orgId.isEmpty ? invitation.orgId : joined.orgId
         await didJoin()
         let name = invitation.name ?? BlocksConstants.defaultWorldName
-        if let contextId = invitation.contextId {
-            return WorldRef(contextId: contextId, namespaceId: namespaceId, groupId: invitation.groupId, name: name)
+        if let instanceId = invitation.instanceId {
+            return WorldRef(instanceId: instanceId, orgId: orgId, groupId: invitation.groupId, name: name)
         }
         // A link without a pinned world: the namespace's first.
-        let found = try await refs(in: AppNamespace(id: namespaceId, name: invitation.name, applicationId: applicationId ?? ""))
+        let found = try await refs(in: Organization(id: orgId, name: invitation.name, applicationId: applicationId ?? ""))
         guard let first = found.first else { throw BlocksError.noWorldInInvitation }
         return first
     }
 
     /// A link that admits someone to `ref`'s world. Minting it asks for the passkey (the node's step-up).
     public func inviteLink(_ ref: WorldRef) async throws -> String {
-        let invitation = try await backend.createInvitation(namespaceId: ref.namespaceId)
-        return try BlocksInvitation(invitation: invitation, name: ref.name, contextId: ref.contextId, groupId: ref.groupId)
+        let invitation = try await backend.createInvitation(orgId: ref.orgId)
+        return try BlocksInvitation(invitation: invitation, name: ref.name, instanceId: ref.instanceId, groupId: ref.groupId)
             .link()
     }
 
     /// Leave a world: leave its organization, which is that world alone.
     public func leave(_ ref: WorldRef) async throws {
-        try await backend.leaveNamespace(namespaceId: ref.namespaceId)
-        worlds.removeAll { $0.id == ref.contextId }
+        try await backend.leaveOrganization(orgId: ref.orgId)
+        worlds.removeAll { $0.id == ref.instanceId }
     }
 
     public func dismissError() { error = nil }

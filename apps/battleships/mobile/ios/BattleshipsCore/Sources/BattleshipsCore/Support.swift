@@ -21,10 +21,10 @@ public enum BattleshipsError: Error, Equatable, LocalizedError {
     }
 }
 
-/// What the screens run on: the session's ``MeroAppBackend`` (Calimero 1.0's
+/// What the screens run on: the session's ``MeroInstanceBackend`` (Calimero 1.0's
 /// `CalimeroAppBackend`), or the demo's. A lobby is an organization with one app instance of the
 /// package in it; every match is rows in that instance, keyed by match id.
-public typealias BattleshipsBackend = MeroAppBackend
+public typealias BattleshipsBackend = MeroInstanceBackend
 
 // MARK: - Errors in words
 
@@ -104,7 +104,7 @@ public enum Names {
         return "Player \(key.prefix(6))"
     }
 
-    public static func lobby(_ namespace: AppNamespace) -> String {
+    public static func lobby(_ namespace: Organization) -> String {
         if let name = namespace.name?.trimmingCharacters(in: .whitespaces), !name.isEmpty { return name }
         return "Lobby \(namespace.id.prefix(6))"
     }
@@ -120,13 +120,13 @@ public enum LoadPhase: Equatable, Sendable {
 /// A match as the lobby lists it and the match screen opens it: the lobby's app instance and the
 /// match's id in it. (Kotlin `MatchRef`.)
 public struct MatchRef: Hashable, Sendable {
-    public let namespaceId: String
+    public let orgId: String
     public let appId: String
     public let matchId: String
     public let opponent: String
 
-    public init(namespaceId: String, appId: String, matchId: String, opponent: String) {
-        self.namespaceId = namespaceId
+    public init(orgId: String, appId: String, matchId: String, opponent: String) {
+        self.orgId = orgId
         self.appId = appId
         self.matchId = matchId
         self.opponent = opponent

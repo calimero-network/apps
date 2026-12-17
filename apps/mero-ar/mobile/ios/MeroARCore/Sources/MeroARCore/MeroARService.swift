@@ -22,15 +22,15 @@ import MeroKit
 public final class MeroARService: @unchecked Sendable {
     public let cluster: RoomCluster
     /// The room's app id.
-    public let contextId: String
+    public let instanceId: String
     /// Who this session is in the room: an account id (64 hex), as `whoami` on
     /// the contract reports it. Compare roster rows, object authors and the room
     /// owner against this.
     public let memberId: String
 
-    public init(cluster: RoomCluster, contextId: String, memberId: String) {
+    public init(cluster: RoomCluster, instanceId: String, memberId: String) {
         self.cluster = cluster
-        self.contextId = contextId
+        self.instanceId = instanceId
         self.memberId = memberId
     }
 
@@ -41,9 +41,9 @@ public final class MeroARService: @unchecked Sendable {
 
     /// Ask the room who we are. The first read is also the honest failure
     /// point: a room the account can't reach answers it with a typed error.
-    public static func open(cluster: RoomCluster, contextId: String) async throws -> MeroARService {
-        let member = try await MeroArClient(contract: RoomContract(cluster: cluster, app: contextId)).whoami()
-        return MeroARService(cluster: cluster, contextId: contextId, memberId: member.lowercased())
+    public static func open(cluster: RoomCluster, instanceId: String) async throws -> MeroARService {
+        let member = try await MeroArClient(contract: RoomContract(cluster: cluster, app: instanceId)).whoami()
+        return MeroARService(cluster: cluster, instanceId: instanceId, memberId: member.lowercased())
     }
 
     // MARK: - Invitations
@@ -52,17 +52,17 @@ public final class MeroARService: @unchecked Sendable {
     /// (its organization), with the room's app id riding along so the joiner
     /// enters it straight after redeeming.
     public func createRoomInvite() async throws -> RoomInvite {
-        guard let home = try await cluster.home(ofRoom: contextId) else {
+        guard let home = try await cluster.home(ofRoom: instanceId) else {
             throw MeroARError.invitationRefused("this room belongs to no home to invite people into")
         }
         let token = try await cluster.invite(toHome: home)
         let name = (try? await getRoom().name) ?? ""
         let homeName = try? await cluster.homeName(home)
-        return RoomInvite(orgId: home, token: token, appId: contextId, roomName: name, homeName: homeName)
+        return RoomInvite(orgId: home, token: token, appId: instanceId, roomName: name, homeName: homeName)
     }
 
     /// A newer Mero AR release this room could run, if there is one.
-    public func availableUpdate() async throws -> RoomUpdate? { try await cluster.availableUpdate(app: contextId) }
+    public func availableUpdate() async throws -> RoomUpdate? { try await cluster.availableUpdate(app: instanceId) }
 
     // MARK: - Reads
 
@@ -148,7 +148,7 @@ public final class MeroARService: @unchecked Sendable {
 
     /// Upload bytes to this room's blobs and return the blob id.
     func uploadBlob(_ data: Data) async throws -> String {
-        try await cluster.uploadBlob(app: contextId, data: data)
+        try await cluster.uploadBlob(app: instanceId, data: data)
     }
 
     /// Fetch the room's shared world map.
@@ -156,7 +156,7 @@ public final class MeroARService: @unchecked Sendable {
 
     /// Fetch any blob of this room (a world map, a photo).
     public func downloadBlob(blobId: String) async throws -> Data {
-        try await cluster.downloadBlob(app: contextId, id: blobId)
+        try await cluster.downloadBlob(app: instanceId, id: blobId)
     }
 
     // MARK: - Room scan (the shared 3D model of the room)
@@ -200,7 +200,7 @@ public final class MeroARService: @unchecked Sendable {
     /// stream finishes when the connection drops; the store reconnects and
     /// re-reads state.
     public func events() -> AsyncStream<ARSceneEvent> {
-        let raw = cluster.events(app: contextId)
+        let raw = cluster.events(app: instanceId)
         return AsyncStream { continuation in
             let task = Task {
                 do {
@@ -220,7 +220,7 @@ public final class MeroARService: @unchecked Sendable {
 
     /// The room's contract through the client `meroctl app codegen` generated from
     /// `logic/res/abi.json` (`Generated/MeroArClient.swift`).
-    private var contract: MeroArClient { MeroArClient(contract: RoomContract(cluster: cluster, app: contextId)) }
+    private var contract: MeroArClient { MeroArClient(contract: RoomContract(cluster: cluster, app: instanceId)) }
 
     /// The ABI names the contract's records without their shape, so the client
     /// answers their JSON; this reads it into the models the app keeps.

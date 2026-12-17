@@ -20,7 +20,7 @@ final class FakeDocs: @unchecked Sendable {
         backend.recording.setRawHandler { [weak self] call in
             guard let self else { return nil }
             self.lock.lock()
-            let answer = self.answers["\(call.contextId)/\(call.method)"] ?? self.answers["*/\(call.method)"]
+            let answer = self.answers["\(call.instanceId)/\(call.method)"] ?? self.answers["*/\(call.method)"]
             self.lock.unlock()
             return Data((answer?(call) ?? "null").utf8)
         }
@@ -37,13 +37,13 @@ final class FakeDocs: @unchecked Sendable {
 
     /// A workspace with `Product` (holding `Specs`) and `Notes`.
     func standardWorkspace() {
-        backend.namespaces = [AppNamespace(id: Self.ws, name: "Acme", applicationId: backend.applicationId, memberCount: 3)]
-        backend.subgroups = [
+        backend.organizations = [Organization(id: Self.ws, name: "Acme", applicationId: backend.applicationId, memberCount: 3)]
+        backend.teams = [
             Self.ws: [
-                AppSubgroup(groupId: "g-product", name: "Product", contextIds: ["c-product"]),
-                AppSubgroup(groupId: "g-notes", name: "Notes", contextIds: ["c-notes"]),
+                Team(groupId: "g-product", name: "Product", instanceIds: ["c-product"]),
+                Team(groupId: "g-notes", name: "Notes", instanceIds: ["c-notes"]),
             ],
-            "g-product": [AppSubgroup(groupId: "g-specs", name: "Specs", contextIds: ["c-specs"])],
+            "g-product": [Team(groupId: "g-specs", name: "Specs", instanceIds: ["c-specs"])],
         ]
         backend.members = ["c-product", "c-notes"]
         on("listDocs", in: "c-product", json: "[\(Self.doc("d1", "Roadmap", updated: 300))]")

@@ -10,12 +10,12 @@ enum DemoMode {
     static let isOn = UserDefaults.standard.bool(forKey: "MeroDemo")
 
     /// The demo account's backend, seeded on first use. `nil` when demo mode is off.
-    static let backend: (any MeroAppBackend)? = isOn ? CalendarDemo.makeBackend() : nil
+    static let backend: (any MeroInstanceBackend)? = isOn ? CalendarDemo.makeBackend() : nil
 
     static var applicationId: String? { isOn ? CalendarDemo.applicationId : nil }
     #else
     static let isOn = false
-    static let backend: (any MeroAppBackend)? = nil
+    static let backend: (any MeroInstanceBackend)? = nil
     static let applicationId: String? = nil
     #endif
 }

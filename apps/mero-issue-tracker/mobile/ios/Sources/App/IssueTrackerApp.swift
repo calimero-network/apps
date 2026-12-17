@@ -28,7 +28,7 @@ struct RootView: View {
     @EnvironmentObject private var session: MeroAppSession
     @State private var justJoined: String?
 
-    private var activeBackend: (any MeroAppBackend)? { DemoMode.backend ?? session.backend }
+    private var activeBackend: (any MeroInstanceBackend)? { DemoMode.backend ?? session.backend }
 
     var body: some View {
         Group {

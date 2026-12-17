@@ -17,7 +17,7 @@ struct LobbyScreen: View {
     @State private var actionError: String?
 
     init(
-        backend: any MeroAppBackend, applicationId: String?, account: String, approvals: ApprovalsModel,
+        backend: any MeroInstanceBackend, applicationId: String?, account: String, approvals: ApprovalsModel,
         onOpen: @escaping (TableRef) -> Void,
         onJoin: @escaping (ChessInvitation) -> Void, onSignOut: @escaping () -> Void
     ) {

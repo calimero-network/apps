@@ -17,7 +17,7 @@ struct TeamView: View {
 
     enum Tab: Hashable { case standup, week, decisions, team }
 
-    init(team summary: TeamSummary, backend: any MeroAppBackend, onSwitchTeam: @escaping () -> Void, onSignOut: @escaping () -> Void) {
+    init(team summary: TeamSummary, backend: any MeroInstanceBackend, onSwitchTeam: @escaping () -> Void, onSignOut: @escaping () -> Void) {
         let team = TeamModel(team: summary, backend: backend)
         _team = StateObject(wrappedValue: team)
         _board = StateObject(wrappedValue: BoardModel(team: team))

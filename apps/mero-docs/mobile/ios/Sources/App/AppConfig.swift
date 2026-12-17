@@ -46,10 +46,10 @@ enum AppConfig {
 /// Image bytes through the signed-in backend: a file of the folder's docs app
 /// instance, streamed by its `image` view.
 struct SessionBlobs: BlobLoading {
-    let backend: (any MeroAppBackend)?
+    let backend: (any MeroInstanceBackend)?
 
-    func blob(id: String, contextId: String) async throws -> Data {
+    func blob(id: String, instanceId: String) async throws -> Data {
         guard let backend else { throw URLError(.userAuthenticationRequired) }
-        return try await backend.docsImage(id: id, appId: contextId)
+        return try await backend.docsImage(id: id, appId: instanceId)
     }
 }

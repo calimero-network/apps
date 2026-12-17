@@ -17,20 +17,20 @@ public final class FeedModel: ObservableObject {
     @Published public var notice: String?
 
     public let client: ForumClient
-    public let backend: any MeroAppBackend
+    public let backend: any MeroInstanceBackend
     public let forum: ForumRef
     public let account: String
     private let names: any NameStore
     private var cursor: String?
     private var generation = 0
 
-    public init(backend: any MeroAppBackend, forum: ForumRef, names: any NameStore) {
+    public init(backend: any MeroInstanceBackend, forum: ForumRef, names: any NameStore) {
         self.backend = backend
         self.forum = forum
         self.account = backend.account
         self.names = names
         self.displayName = names.name
-        self.client = ForumClient.make(contract: backend.contract, contextId: forum.contextId)
+        self.client = ForumClient.make(contract: backend.contract, instanceId: forum.instanceId)
     }
 
     /// The caller is one of this forum's moderators.
@@ -104,7 +104,7 @@ public final class FeedModel: ObservableObject {
     public func watch() async {
         if backend.canSubscribe {
             do {
-                for try await _ in backend.events(contextId: forum.contextId) {
+                for try await _ in backend.events(instanceId: forum.instanceId) {
                     await refresh()
                 }
             } catch {}

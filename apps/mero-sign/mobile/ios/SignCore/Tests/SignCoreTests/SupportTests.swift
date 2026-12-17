@@ -121,7 +121,7 @@ final class InkAndStampTests: XCTestCase {
 
 final class InvitationCodecTests: XCTestCase {
     func testRoundTripsInTheWebFormat() throws {
-        let signed = InMemoryAppBackend.invitation(namespaceId: IDs.workspace)
+        let signed = InMemoryAppBackend.invitation(orgId: IDs.workspace)
         let invite = SignInvitation(
             invitation: signed, contextId: IDs.agreementContext, contextName: "Lease", workspaceName: "Acme")
         let link = try invite.link()
@@ -138,7 +138,7 @@ final class InvitationCodecTests: XCTestCase {
     }
 
     func testReadsTheOrgInvitationPayload() throws {
-        let json = #"{"invitation":"inv_abc","namespaceId":"org1","name":"NDA","workspaceName":"Acme","extra":1}"#
+        let json = #"{"invitation":"inv_abc","orgId":"org1","name":"NDA","workspaceName":"Acme","extra":1}"#
         let parsed = try XCTUnwrap(SignInvitation.parse(json: json))
         XCTAssertEqual(parsed.namespaceId, "org1")
         XCTAssertEqual(parsed.invitation.token, "inv_abc")
@@ -148,13 +148,13 @@ final class InvitationCodecTests: XCTestCase {
     }
 
     func testTheLinkCarriesAnOrgInviteAndPre10InvitationsAreRefused() throws {
-        let invite = SignInvitation(invitation: OrgInvitation(namespaceId: "org1", token: "inv_abc"), contextId: "app1")
+        let invite = SignInvitation(invitation: OrgInvitation(orgId: "org1", token: "inv_abc"), contextId: "app1")
         let json = try XCTUnwrap(InviteCodec.decode(token: try invite.token()))
         XCTAssertTrue(json.contains(#""invitation":"inv_abc""#))
-        XCTAssertTrue(json.contains(#""namespaceId":"org1""#))
+        XCTAssertTrue(json.contains(#""orgId":"org1""#))
         // The SDK reads the same link as a plain OrgInvitation.
-        XCTAssertEqual(OrgInvitation.decode(try invite.token())?.contextId, "app1")
-        let old = #"{"invitation":{"invitation":{"group_id":[170]},"inviter_signature":"sig"},"contextId":"c"}"#
+        XCTAssertEqual(OrgInvitation.decode(try invite.token())?.instanceId, "app1")
+        let old = #"{"invitation":{"invitation":{"group_id":[170]},"inviter_signature":"sig"},"instanceId":"c"}"#
         XCTAssertNil(SignInvitation.parse(json: old))
     }
 

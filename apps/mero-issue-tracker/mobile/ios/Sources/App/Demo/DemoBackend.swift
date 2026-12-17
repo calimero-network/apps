@@ -5,7 +5,7 @@ import MeroKit
 /// One contract call the demo answers: which context, which method, its
 /// arguments (decoded JSON object), and whether it was a write (`execute`).
 struct DemoCall: @unchecked Sendable {
-    let contextId: String
+    let instanceId: String
     let method: String
     let args: [String: Any]
     let isWrite: Bool
@@ -24,9 +24,9 @@ struct DemoContractError: LocalizedError {
 /// The cluster and contract of a signed-in account, in memory: orgs (namespaces),
 /// subgroups, contexts and membership, plus a handler that answers contract
 /// calls with the return value's JSON bytes. Same idea as MeroKitTestSupport's
-/// `InMemoryAppBackend` + `RecordingContextContract`, without linking test
+/// `InMemoryAppBackend` + `RecordingInstanceContract`, without linking test
 /// support into the app.
-final class DemoBackend: MeroAppBackend, ContextContract, @unchecked Sendable {
+final class DemoBackend: MeroInstanceBackend, InstanceContract, @unchecked Sendable {
     typealias Handler = @Sendable (DemoCall) throws -> Data
 
     let account: String
@@ -34,13 +34,13 @@ final class DemoBackend: MeroAppBackend, ContextContract, @unchecked Sendable {
     private let handler: Handler
     private let latency: Duration
     private let lock = NSLock()
-    private var namespaces: [AppNamespace]
-    private var subgroups: [String: [AppSubgroup]]
+    private var namespaces: [Organization]
+    private var subgroups: [String: [Team]]
     private var members: Set<String>
     private var next = 0
 
     init(
-        account: String, applicationId: String, namespaces: [AppNamespace], subgroups: [String: [AppSubgroup]],
+        account: String, applicationId: String, namespaces: [Organization], subgroups: [String: [Team]],
         members: Set<String>, latency: Duration = .milliseconds(120), handler: @escaping Handler
     ) {
         self.account = account
@@ -52,107 +52,107 @@ final class DemoBackend: MeroAppBackend, ContextContract, @unchecked Sendable {
         self.handler = handler
     }
 
-    // MARK: MeroAppBackend
+    // MARK: MeroInstanceBackend
 
-    var contract: any ContextContract { self }
+    var contract: any InstanceContract { self }
     var hasRelay: Bool { true }
     var canSubscribe: Bool { true }
 
-    func listNamespaces() async throws -> [AppNamespace] {
+    func listOrganizations() async throws -> [Organization] {
         try await pause()
         return locked { namespaces }
     }
 
-    func listSubgroups(namespaceId: String) async throws -> [AppSubgroup] {
+    func listTeams(orgId: String) async throws -> [Team] {
         try await pause()
-        return locked { subgroups[namespaceId] ?? [] }
+        return locked { subgroups[orgId] ?? [] }
     }
 
-    func listContexts(groupId: String) async throws -> [String] {
-        locked { subgroups.values.joined().first { $0.groupId == groupId }?.contextIds ?? [] }
+    func listInstances(groupId: String) async throws -> [String] {
+        locked { subgroups.values.joined().first { $0.groupId == groupId }?.instanceIds ?? [] }
     }
 
-    func isMember(contextId: String) async throws -> Bool { locked { members.contains(contextId) } }
+    func isMember(instanceId: String) async throws -> Bool { locked { members.contains(instanceId) } }
 
-    func joinContext(contextId: String) async throws {
+    func joinInstance(instanceId: String) async throws {
         try await pause()
-        locked { _ = members.insert(contextId) }
+        locked { _ = members.insert(instanceId) }
     }
 
-    func foundNamespace(name: String) async throws -> AppFoundedNamespace {
+    func foundOrganization(name: String) async throws -> AppFoundedOrganization {
         try await pause()
         return locked {
             let id = mint()
-            namespaces.append(AppNamespace(id: id, name: name, applicationId: applicationId, memberCount: 1))
-            return AppFoundedNamespace(namespaceId: id, haEnabled: true)
+            namespaces.append(Organization(id: id, name: name, applicationId: applicationId, memberCount: 1))
+            return AppFoundedOrganization(orgId: id, haEnabled: true)
         }
     }
 
-    func createSubgroup(namespaceId: String, name: String, isPublic: Bool) async throws -> String {
+    func createTeam(orgId: String, name: String, isPublic: Bool) async throws -> String {
         locked {
             let id = mint()
-            subgroups[namespaceId, default: []].append(AppSubgroup(groupId: id, name: name, contextIds: []))
+            subgroups[orgId, default: []].append(Team(groupId: id, name: name, instanceIds: []))
             return id
         }
     }
 
-    func createContext(groupId: String, applicationId: String, name: String, initArgs: JSONValue) async throws -> String {
+    func createInstance(groupId: String, applicationId: String, name: String, initArgs: JSONValue) async throws -> String {
         locked {
             let id = mint()
             for (namespace, list) in subgroups {
                 guard let index = list.firstIndex(where: { $0.groupId == groupId }) else { continue }
                 let old = list[index]
-                subgroups[namespace]?[index] = AppSubgroup(groupId: old.groupId, name: old.name, contextIds: old.contextIds + [id])
+                subgroups[namespace]?[index] = Team(groupId: old.groupId, name: old.name, instanceIds: old.instanceIds + [id])
             }
             members.insert(id)
             return id
         }
     }
 
-    func createInvitation(namespaceId: String) async throws -> OrgInvitation {
+    func createInvitation(orgId: String) async throws -> OrgInvitation {
         try await pause()
-        return OrgInvitation(namespaceId: namespaceId, token: "inv_demo" + String(namespaceId.prefix(12)))
+        return OrgInvitation(orgId: orgId, token: "inv_demo" + String(orgId.prefix(12)))
     }
 
-    func joinNamespace(namespaceId: String, invitation: OrgInvitation) async throws -> AppJoinedNamespace {
+    func joinOrganization(orgId: String, invitation: OrgInvitation) async throws -> AppJoinedOrganization {
         try await pause()
         locked {
-            if !namespaces.contains(where: { $0.id == namespaceId }) {
-                namespaces.append(AppNamespace(id: namespaceId, name: nil, applicationId: applicationId))
+            if !namespaces.contains(where: { $0.id == orgId }) {
+                namespaces.append(Organization(id: orgId, name: nil, applicationId: applicationId))
             }
         }
-        return AppJoinedNamespace(namespaceId: namespaceId, published: true, nodeURL: "https://node.demo")
+        return AppJoinedOrganization(orgId: orgId, published: true, nodeURL: "https://node.demo")
     }
 
     /// Open, never yields: every screen reloads after its own writes, so nothing needs pushing.
-    func events(contextId: String) -> AsyncThrowingStream<AppContextEvent, Error> {
+    func events(instanceId: String) -> AsyncThrowingStream<AppInstanceEvent, Error> {
         AsyncThrowingStream { _ in }
     }
 
-    // MARK: ContextContract
+    // MARK: InstanceContract
 
-    func query(contextId: String, method: String, args: JSONValue) async throws -> JSONValue? {
-        let data = try await call(contextId, method, CanonicalJSON.data(args), write: false)
+    func query(instanceId: String, method: String, args: JSONValue) async throws -> JSONValue? {
+        let data = try await call(instanceId, method, CanonicalJSON.data(args), write: false)
         return try JSONDecoder().decode(JSONValue.self, from: data)
     }
 
-    func execute(contextId: String, method: String, args: JSONValue) async throws -> JSONValue? {
-        let data = try await call(contextId, method, CanonicalJSON.data(args), write: true)
+    func execute(instanceId: String, method: String, args: JSONValue) async throws -> JSONValue? {
+        let data = try await call(instanceId, method, CanonicalJSON.data(args), write: true)
         return try JSONDecoder().decode(JSONValue.self, from: data)
     }
 
-    func query(contextId: String, method: String, argsJSON: Data) async throws -> Data {
-        try await call(contextId, method, argsJSON, write: false)
+    func query(instanceId: String, method: String, argsJSON: Data) async throws -> Data {
+        try await call(instanceId, method, argsJSON, write: false)
     }
 
-    func execute(contextId: String, method: String, argsJSON: Data) async throws -> Data {
-        try await call(contextId, method, argsJSON, write: true)
+    func execute(instanceId: String, method: String, argsJSON: Data) async throws -> Data {
+        try await call(instanceId, method, argsJSON, write: true)
     }
 
-    private func call(_ contextId: String, _ method: String, _ argsJSON: Data, write: Bool) async throws -> Data {
+    private func call(_ instanceId: String, _ method: String, _ argsJSON: Data, write: Bool) async throws -> Data {
         try await pause()
         let args = (try? JSONSerialization.jsonObject(with: argsJSON.isEmpty ? Data("{}".utf8) : argsJSON)) as? [String: Any]
-        return try handler(DemoCall(contextId: contextId, method: method, args: args ?? [:], isWrite: write))
+        return try handler(DemoCall(instanceId: instanceId, method: method, args: args ?? [:], isWrite: write))
     }
 
     // MARK: Plumbing

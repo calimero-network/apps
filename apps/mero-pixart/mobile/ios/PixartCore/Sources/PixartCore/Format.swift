@@ -167,7 +167,7 @@ public actor BlobStore {
     }
 }
 
-extension MeroAppBackend {
+extension MeroInstanceBackend {
     /// The generated client over this backend's contract, bound to `contextId`.
     public func pixartClient(_ contextId: String) -> PixartClient {
         PixartClient(backend: self, app: contextId)

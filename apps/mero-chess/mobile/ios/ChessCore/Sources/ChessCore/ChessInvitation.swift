@@ -4,7 +4,7 @@ import MeroKit
 /// An invitation to one table, as MeroKit's `OrgInvitation` link payload, so a link made on the
 /// phone opens in the browser and the other way round:
 ///
-/// - payload: JSON `{"invitation": "inv_…", "namespaceId": "<org>", "contextId": "<table>", "name": "<club, optional>"}`
+/// - payload: JSON `{"invitation": "inv_…", "orgId": "<org>", "instanceId": "<table>", "name": "<club, optional>"}`
 /// - token: `base58(deflate(payload))` (``InviteCodec``)
 /// - link: `https://links.calimero.network/com.calimero.mero-chess/join?invitation=<token>`
 ///
@@ -13,18 +13,18 @@ import MeroKit
 /// table in it); the context id says which app instance (table) to open once in. A bearer secret:
 /// anyone holding the link can join until it expires. Pre-1.0 signed group invitations are refused.
 public struct ChessInvitation: Sendable, Identifiable {
-    public var id: String { contextId }
+    public var id: String { instanceId }
 
-    /// The invite, with ``contextId`` set.
+    /// The invite, with ``instanceId`` set.
     public let invitation: OrgInvitation
-    public let namespaceId: String
-    public let contextId: String
+    public let orgId: String
+    public let instanceId: String
 
-    public init(invitation: OrgInvitation, namespaceId: String, contextId: String) {
+    public init(invitation: OrgInvitation, orgId: String, instanceId: String) {
         self.invitation = OrgInvitation(
-            namespaceId: namespaceId, token: invitation.token, contextId: contextId, name: invitation.name)
-        self.namespaceId = namespaceId
-        self.contextId = contextId
+            orgId: orgId, token: invitation.token, instanceId: instanceId, name: invitation.name)
+        self.orgId = orgId
+        self.instanceId = instanceId
     }
 
     /// The shareable link.
@@ -41,18 +41,18 @@ public struct ChessInvitation: Sendable, Identifiable {
         return parse(json: json)
     }
 
-    /// The decoded payload: the token from the string `invitation`, the org from `namespaceId`,
-    /// the table from `contextId`.
+    /// The decoded payload: the token from the string `invitation`, the org from `orgId`,
+    /// the table from `instanceId`.
     public static func parse(json: String) -> ChessInvitation? {
         guard let value = try? JSONDecoder().decode(JSONValue.self, from: Data(json.utf8)),
             case .object(let fields) = value,
-            let namespaceId = fields["namespaceId"]?.stringValue, !namespaceId.isEmpty,
-            let contextId = fields["contextId"]?.stringValue, !contextId.isEmpty,
+            let orgId = fields["orgId"]?.stringValue, !orgId.isEmpty,
+            let instanceId = fields["instanceId"]?.stringValue, !instanceId.isEmpty,
             let token = fields["invitation"]?.stringValue, !token.isEmpty
         else { return nil }
         let name = fields["name"]?.stringValue
         return ChessInvitation(
-            invitation: OrgInvitation(namespaceId: namespaceId, token: token, name: name), namespaceId: namespaceId,
-            contextId: contextId)
+            invitation: OrgInvitation(orgId: orgId, token: token, name: name), orgId: orgId,
+            instanceId: instanceId)
     }
 }

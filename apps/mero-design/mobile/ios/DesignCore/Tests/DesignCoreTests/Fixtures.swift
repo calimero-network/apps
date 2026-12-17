@@ -52,8 +52,8 @@ enum Fixtures {
         role: String = "editor", memberOfBoard: Bool = true
     ) -> InMemoryAppBackend {
         let backend = InMemoryAppBackend(account: me)
-        backend.namespaces = [AppNamespace(id: team, name: "Studio", applicationId: backend.applicationId, memberCount: 3)]
-        backend.subgroups = [team: [AppSubgroup(groupId: group, name: "Landing page", contextIds: [board])]]
+        backend.organizations = [Organization(id: team, name: "Studio", applicationId: backend.applicationId, memberCount: 3)]
+        backend.teams = [team: [MeroKit.Team(groupId: group, name: "Landing page", instanceIds: [board])]]
         if memberOfBoard { backend.members = [board] }
         let answers = Answers(elements: elements, comments: comments, members: members, cursors: cursors, role: role)
         backend.recording.setHandler { call in

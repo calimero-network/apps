@@ -29,7 +29,7 @@ final class FeedModelTests: XCTestCase {
         let calls = backend.recording.calls("listPosts")
         XCTAssertEqual(calls.map { $0.path }, [.query, .query])
         XCTAssertEqual(calls.first?.string("sort"), "new")
-        XCTAssertEqual(calls.first?.contextId, ctx)
+        XCTAssertEqual(calls.first?.instanceId, ctx)
         XCTAssertEqual(calls.last?.string("cursor"), "p2")
     }
 
@@ -161,7 +161,7 @@ final class FeedModelTests: XCTestCase {
         defer { watching.cancel() }
         // Emit until the stream is up and the refresh it triggers has landed.
         for _ in 0..<100 where model.posts.isEmpty {
-            backend.emit(AppContextEvent(contextId: ctx, kind: "StateMutation"))
+            backend.emit(AppInstanceEvent(instanceId: ctx, kind: "StateMutation"))
             try await Task.sleep(for: .milliseconds(10))
         }
         XCTAssertEqual(model.posts.map(\.id), ["p1"])

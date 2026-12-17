@@ -50,9 +50,9 @@ public enum ChessContract {
 
 extension MeroChessClient {
     /// `MeroChessClient` (`Generated/`, written from `logic/res/abi.json` by
-    /// `scripts/mobile-codegen.sh`) for `contextId` (the table's app id) in the account's backend.
-    public static func bound(_ backend: any MeroAppBackend, contextId: String) -> MeroChessClient {
-        MeroChessClient(backend: backend, app: contextId)
+    /// `scripts/mobile-codegen.sh`) for `instanceId` (the table's app id) in the account's backend.
+    public static func bound(_ backend: any MeroInstanceBackend, instanceId: String) -> MeroChessClient {
+        MeroChessClient(backend: backend, app: instanceId)
     }
 }
 

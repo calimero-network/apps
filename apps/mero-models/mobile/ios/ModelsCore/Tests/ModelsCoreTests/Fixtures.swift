@@ -58,8 +58,8 @@ enum Fixtures {
     /// An in-memory account with one studio holding one scene, the scene's contract scripted.
     static func backend(memberOfScene: Bool = true) -> InMemoryAppBackend {
         let backend = InMemoryAppBackend(account: me)
-        backend.namespaces = [AppNamespace(id: studio, name: "Props", applicationId: backend.applicationId, memberCount: 3)]
-        backend.rootContexts = [studio: [scene]]
+        backend.organizations = [Organization(id: studio, name: "Props", applicationId: backend.applicationId, memberCount: 3)]
+        backend.rootInstances = [studio: [scene]]
         if memberOfScene { backend.members = [scene] }
         let table: [String: String] = [
             "getScene": sceneInfo, "getObjects": objects, "listMeshes": meshes, "listTextures": textures,

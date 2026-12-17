@@ -16,7 +16,7 @@ struct MeroDesignApp: App {
                 // Board links, invitation links, and the consent page sending the person back.
                 .onOpenURL { url in
                     if let link = DesignFormat.parseBoardLink(url.absoluteString) {
-                        router.open(teamId: link.teamId, contextId: link.contextId)
+                        router.open(teamId: link.teamId, instanceId: link.instanceId)
                         return
                     }
                     Task { await session.handle(url) }
@@ -30,13 +30,13 @@ struct MeroDesignApp: App {
 final class Router: ObservableObject {
     enum Route: Hashable {
         case team(id: String, name: String)
-        case board(teamId: String, contextId: String, name: String)
+        case board(teamId: String, instanceId: String, name: String)
     }
 
     @Published var path: [Route] = []
 
-    func open(teamId: String, contextId: String) {
-        path = [.team(id: teamId, name: "Boards"), .board(teamId: teamId, contextId: contextId, name: "")]
+    func open(teamId: String, instanceId: String) {
+        path = [.team(id: teamId, name: "Boards"), .board(teamId: teamId, instanceId: instanceId, name: "")]
     }
 }
 
@@ -49,7 +49,7 @@ struct RootView: View {
     @State private var joinError: String?
 
     /// The signed-in account's backend, or the demo's (Debug, `-MeroDemo YES`).
-    private var activeBackend: (any MeroAppBackend)? { DemoMode.backend ?? (session.isSignedIn ? session.backend : nil) }
+    private var activeBackend: (any MeroInstanceBackend)? { DemoMode.backend ?? (session.isSignedIn ? session.backend : nil) }
 
     var body: some View {
         Group {
@@ -62,9 +62,9 @@ struct RootView: View {
                             switch route {
                             case .team(let id, let name):
                                 BoardsScreen(backend: backend, teamId: id, teamName: name)
-                            case .board(let teamId, let contextId, let name):
+                            case .board(let teamId, let instanceId, let name):
                                 BoardScreen(
-                                    backend: backend, teamId: teamId, contextId: contextId, name: name,
+                                    backend: backend, teamId: teamId, instanceId: instanceId, name: name,
                                     blobs: DemoMode.blobs ?? BackendBlobs(client: (backend as? CalimeroAppBackend)?.client))
                             }
                         }

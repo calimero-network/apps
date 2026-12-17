@@ -5,12 +5,12 @@ import MeroKit
 /// every few seconds when the stream is not available (signed out) or ends. Runs until the calling task is cancelled.
 public enum LiveUpdates {
     public static func follow(
-        backend: any MeroAppBackend, contextId: String, interval: TimeInterval = MeroSheets.pollInterval,
+        backend: any MeroInstanceBackend, contextId: String, interval: TimeInterval = MeroSheets.pollInterval,
         reload: @escaping @MainActor () async -> Void
     ) async {
         if backend.canSubscribe {
             do {
-                for try await _ in backend.events(contextId: contextId) {
+                for try await _ in backend.events(instanceId: contextId) {
                     if Task.isCancelled { return }
                     await reload()
                 }

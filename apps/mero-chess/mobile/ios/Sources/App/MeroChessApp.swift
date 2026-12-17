@@ -63,7 +63,7 @@ struct RootView: View {
                     )
                     .id(session.revision)
                     .navigationDestination(for: TableRef.self) { ref in
-                        TableScreen(backend: backend, ref: ref).id("\(ref.contextId)-\(session.revision)")
+                        TableScreen(backend: backend, ref: ref).id("\(ref.instanceId)-\(session.revision)")
                     }
                 }
             } else {
@@ -88,7 +88,7 @@ struct RootView: View {
             JoinSheet(invitation: invitation) {
                 guard let backend = session.backend else { throw ChessError.noRelay }
                 let lobby = LobbyModel(backend: backend, applicationId: session.applicationId)
-                let ref = try await lobby.join(invitation) { await session.didJoinNamespace() }
+                let ref = try await lobby.join(invitation) { await session.didJoinOrganization() }
                 path = [ref]
             }
         }

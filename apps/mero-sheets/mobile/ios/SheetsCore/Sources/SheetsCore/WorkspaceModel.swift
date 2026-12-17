@@ -1,7 +1,7 @@
 import Foundation
 import MeroKit
 
-/// One spreadsheet: a context bound directly to the workspace's namespace root.
+/// One spreadsheet: a context bound directly to the workspace's organization root.
 public struct SpreadsheetItem: Identifiable, Hashable, Sendable {
     public let id: String
     public let name: String
@@ -23,12 +23,12 @@ public enum LoadPhase: Equatable, Sendable {
     case failed(String)
 }
 
-/// Workspaces (namespaces) and their spreadsheets (contexts), the web app's
+/// Workspaces (organizations) and their spreadsheets (contexts), the web app's
 /// picker (`app/src/lib/workspaces.ts`): switching, founding a workspace,
 /// creating a spreadsheet, inviting and joining.
 @MainActor
 public final class WorkspaceModel: ObservableObject {
-    @Published public private(set) var workspaces: [AppNamespace] = []
+    @Published public private(set) var workspaces: [Organization] = []
     @Published public private(set) var activeWorkspaceId: String?
     @Published public private(set) var spreadsheets: [SpreadsheetItem] = []
     @Published public private(set) var phase: LoadPhase = .idle
@@ -36,26 +36,26 @@ public final class WorkspaceModel: ObservableObject {
     /// A workspace joined from an invitation whose spreadsheets have not arrived yet.
     @Published public private(set) var syncingWorkspaceId: String?
 
-    public let backend: any MeroAppBackend
+    public let backend: any MeroInstanceBackend
     public let account: String
     private let applicationId: String?
     private let store: SheetsStore
 
-    public init(backend: any MeroAppBackend, applicationId: String?, store: SheetsStore) {
+    public init(backend: any MeroInstanceBackend, applicationId: String?, store: SheetsStore) {
         self.backend = backend
         self.account = backend.account
         self.applicationId = applicationId
         self.store = store
     }
 
-    public var activeWorkspace: AppNamespace? { workspaces.first { $0.id == activeWorkspaceId } }
+    public var activeWorkspace: Organization? { workspaces.first { $0.id == activeWorkspaceId } }
     public var hasRelay: Bool { backend.hasRelay }
     public var isSyncing: Bool {
         syncingWorkspaceId != nil && syncingWorkspaceId == activeWorkspaceId && spreadsheets.isEmpty
     }
 
     /// A workspace's name as people see it (`namespaceLabel`).
-    public static func displayName(_ ns: AppNamespace) -> String {
+    public static func displayName(_ ns: Organization) -> String {
         let name = ns.name?.trimmingCharacters(in: .whitespaces) ?? ""
         return name.isEmpty ? "Hyperfeed Sheets · \(ns.id.prefix(6))" : name
     }
@@ -76,7 +76,7 @@ public final class WorkspaceModel: ObservableObject {
     public func load() async {
         if workspaces.isEmpty { phase = .loading }
         do {
-            let list = try await backend.listNamespaces()
+            let list = try await backend.listOrganizations()
             workspaces = list.sorted {
                 Self.displayName($0).localizedCaseInsensitiveCompare(Self.displayName($1)) == .orderedAscending
             }
@@ -115,7 +115,7 @@ public final class WorkspaceModel: ObservableObject {
         }
         if spreadsheets.isEmpty { spreadsheetsPhase = .loading }
         do {
-            let ids = try await backend.listContexts(groupId: ns)
+            let ids = try await backend.listInstances(groupId: ns)
             let contract = backend.contract
             let names = await withTaskGroup(of: (String, String).self) { group -> [String: String] in
                 for id in ids {
@@ -145,8 +145,8 @@ public final class WorkspaceModel: ObservableObject {
     /// Make sure the account may call the contract in a spreadsheet (members of the
     /// workspace are; a context in an open group is joined). Best-effort.
     public func ensureMember(_ contextId: String) async {
-        guard (try? await backend.isMember(contextId: contextId)) == false else { return }
-        try? await backend.joinContext(contextId: contextId)
+        guard (try? await backend.isMember(instanceId: contextId)) == false else { return }
+        try? await backend.joinInstance(instanceId: contextId)
     }
 
     // MARK: Writes
@@ -157,14 +157,14 @@ public final class WorkspaceModel: ObservableObject {
     public func createWorkspace(name: String) async throws -> String? {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw SheetsError.message("Give the workspace a name.") }
-        let founded = try await backend.foundNamespace(name: trimmed)
-        store.activeWorkspace = founded.namespaceId
-        activeWorkspaceId = founded.namespaceId
+        let founded = try await backend.foundOrganization(name: trimmed)
+        store.activeWorkspace = founded.orgId
+        activeWorkspaceId = founded.orgId
         spreadsheets = []
         await load()
-        if !workspaces.contains(where: { $0.id == founded.namespaceId }) {
-            workspaces.append(AppNamespace(id: founded.namespaceId, name: trimmed, applicationId: applicationId ?? ""))
-            activeWorkspaceId = founded.namespaceId
+        if !workspaces.contains(where: { $0.id == founded.orgId }) {
+            workspaces.append(Organization(id: founded.orgId, name: trimmed, applicationId: applicationId ?? ""))
+            activeWorkspaceId = founded.orgId
         }
         return founded.haEnabled ? nil : (founded.haError ?? "the cloud is not hosting it")
     }
@@ -179,7 +179,7 @@ public final class WorkspaceModel: ObservableObject {
         guard let ns = activeWorkspace else { throw SheetsError.message("Open a workspace first.") }
         let appId = ns.applicationId.isEmpty ? (applicationId ?? "") : ns.applicationId
         guard !appId.isEmpty else { throw SheetsError.message("The app's id is not known yet. Try again in a moment.") }
-        let contextId = try await backend.createContext(
+        let contextId = try await backend.createInstance(
             groupId: ns.id, applicationId: appId, name: trimmed, initArgs: .object([:]))
         store.setSpreadsheetName(trimmed, for: contextId)
         let client = client(for: contextId)
@@ -196,7 +196,7 @@ public final class WorkspaceModel: ObservableObject {
     /// open) is opened for whoever joins.
     public func inviteLink(spreadsheet: SpreadsheetItem? = nil) async throws -> String {
         guard let ns = activeWorkspace else { throw SheetsError.message("Open a workspace first.") }
-        let signed = try await backend.createInvitation(namespaceId: ns.id)
+        let signed = try await backend.createInvitation(orgId: ns.id)
         return try SheetsInvitation(
             invitation: signed, workspaceName: Self.displayName(ns), contextId: spreadsheet?.id,
             spreadsheetName: spreadsheet.map { $0.unnamed ? nil : $0.name } ?? nil
@@ -204,11 +204,11 @@ public final class WorkspaceModel: ObservableObject {
     }
 
     /// Redeem an invitation and remember its workspace as the open one. The
-    /// caller then reconnects the session (`MeroAppSession.didJoinNamespace()`).
+    /// caller then reconnects the session (`MeroAppSession.didJoinOrganization()`).
     public func join(_ invitation: SheetsInvitation) async throws {
         let id = invitation.namespaceId
         guard !id.isEmpty else { throw SheetsError.message("That invitation does not name a workspace.") }
-        _ = try await backend.joinNamespace(namespaceId: id, invitation: invitation.invitation)
+        _ = try await backend.joinOrganization(orgId: id, invitation: invitation.invitation)
         store.activeWorkspace = id
         syncingWorkspaceId = id
         activeWorkspaceId = id

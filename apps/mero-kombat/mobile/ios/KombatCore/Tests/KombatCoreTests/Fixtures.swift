@@ -32,7 +32,7 @@ enum Fixtures {
 }
 
 /// A scriptable contract: answers `arena` with whatever `view` holds, `history` with `past`, and
-/// records every call (via the SDK's `RecordingContextContract`).
+/// records every call (via the SDK's `RecordingInstanceContract`).
 final class ArenaScript: @unchecked Sendable {
     private let lock = NSLock()
     private var _view: ArenaView
@@ -50,7 +50,7 @@ final class ArenaScript: @unchecked Sendable {
         lock.lock(); _refuse[method] = message; lock.unlock()
     }
 
-    func install(on recording: RecordingContextContract) {
+    func install(on recording: RecordingInstanceContract) {
         recording.setHandler { [self] call in
             lock.lock()
             let refusal = _refuse[call.method]

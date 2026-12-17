@@ -6,12 +6,12 @@ import MeroKit
 /// session yet) or ends. Runs until the calling task is cancelled.
 public enum LiveUpdates {
     public static func follow(
-        backend: any MeroAppBackend, contextId: String, interval: TimeInterval = Tracker.pollInterval,
+        backend: any MeroInstanceBackend, instanceId: String, interval: TimeInterval = Tracker.pollInterval,
         reload: @escaping @MainActor () async -> Void
     ) async {
         if backend.canSubscribe {
             do {
-                for try await _ in backend.events(contextId: contextId) {
+                for try await _ in backend.events(instanceId: instanceId) {
                     if Task.isCancelled { return }
                     await reload()
                 }

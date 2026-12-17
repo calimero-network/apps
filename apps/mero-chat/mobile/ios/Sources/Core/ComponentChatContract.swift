@@ -31,13 +31,13 @@ struct ComponentChatContract: ChatContract {
     /// Methods whose whole answer is a `u64` (`getMessageCount`, `messagePosition`).
     static let u64Results: Set<String> = ["get_message_count", "message_position"]
 
-    func query(contextId: String, method: String, args: JSONValue) async throws -> JSONValue? {
-        let answer = try await inner.query(contextId: contextId, method: Self.method(method), args: Self.args(args))
+    func query(instanceId: String, method: String, args: JSONValue) async throws -> JSONValue? {
+        let answer = try await inner.query(instanceId: instanceId, method: Self.method(method), args: Self.args(args))
         return Self.result(answer, method: method)
     }
 
-    func execute(contextId: String, method: String, args: JSONValue) async throws -> JSONValue? {
-        let answer = try await inner.execute(contextId: contextId, method: Self.method(method), args: Self.args(args))
+    func execute(instanceId: String, method: String, args: JSONValue) async throws -> JSONValue? {
+        let answer = try await inner.execute(instanceId: instanceId, method: Self.method(method), args: Self.args(args))
         return Self.result(answer, method: method)
     }
 

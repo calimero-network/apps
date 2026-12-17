@@ -33,7 +33,7 @@ public final class PollModel: ObservableObject {
     @Published public private(set) var trusteeKey: TrusteeKey?
     @Published public private(set) var localAudit: LocalAudit?
 
-    public let backend: any MeroAppBackend
+    public let backend: any MeroInstanceBackend
     public let group: GroupRef
     public let pollId: String
     public let client: VoteClient
@@ -42,7 +42,7 @@ public final class PollModel: ObservableObject {
     private let rng: @Sendable () -> Scalar
 
     public init(
-        backend: any MeroAppBackend, group: GroupRef, pollId: String, keys: any TrusteeKeyStore,
+        backend: any MeroInstanceBackend, group: GroupRef, pollId: String, keys: any TrusteeKeyStore,
         rng: @escaping @Sendable () -> Scalar = { VoteProtocol.secureRng() }
     ) {
         self.backend = backend

@@ -15,7 +15,7 @@ final class WorldsModelTests: XCTestCase {
         XCTAssertNil(ref.groupId)
         XCTAssertEqual(
             backend.log,
-            ["foundNamespace Caves", "createContext \(ref.namespaceId) \(backend.applicationId) Caves"])
+            ["foundOrganization Caves", "createInstance \(ref.namespaceId) \(backend.applicationId) Caves"])
         // The component `init()` takes nothing; the creator founds the world with `createWorld`.
         XCTAssertEqual(backend.initArgs[ref.contextId], .object([:]))
         let create = try XCTUnwrap(backend.recording.calls("createWorld").first)
@@ -75,7 +75,7 @@ final class WorldsModelTests: XCTestCase {
         XCTAssertEqual(invitation.worldName, "Caves")
         // Any 1.0 client reads the link as a plain OrgInvitation.
         let token = try XCTUnwrap(InviteLink.token(fromPasted: link))
-        XCTAssertEqual(OrgInvitation.decode(token)?.contextId, ref.contextId)
+        XCTAssertEqual(OrgInvitation.decode(token)?.instanceId, ref.contextId)
 
         let guest = InMemoryAppBackend(account: String(repeating: "cd", count: 32))
         let guestModel = WorldsModel(backend: guest, applicationId: guest.applicationId)
@@ -84,7 +84,7 @@ final class WorldsModelTests: XCTestCase {
         XCTAssertTrue(didJoin)
         XCTAssertEqual(joined, ref)
         XCTAssertEqual(
-            guest.log, ["joinNamespace \(ref.namespaceId)", "isMember \(ref.contextId)", "joinContext \(ref.contextId)"])
+            guest.log, ["joinOrganization \(ref.namespaceId)", "isMember \(ref.contextId)", "joinInstance \(ref.contextId)"])
     }
 
     func testAnInvitationWithoutAWorldOpensTheNamespacesFirst() async throws {
@@ -92,7 +92,7 @@ final class WorldsModelTests: XCTestCase {
         let model = WorldsModel(backend: backend, applicationId: backend.applicationId)
         let ref = try await model.create(name: "Caves", seed: 1)
         let bare = WorldInvitation(
-            invitation: InMemoryAppBackend.invitation(namespaceId: ref.namespaceId), worldName: nil, contextId: nil,
+            invitation: InMemoryAppBackend.invitation(orgId: ref.namespaceId), worldName: nil, contextId: nil,
             groupId: nil)
         let joined = try await model.join(bare) {}
         XCTAssertEqual(joined.contextId, ref.contextId)
@@ -105,7 +105,7 @@ final class WorldInvitationTests: XCTestCase {
     func testReadsTheOrgInvitationPayload() throws {
         let namespaceId = String(repeating: "ab", count: 32)
         let payload: JSONValue = [
-            "invitation": "inv_abc", "namespaceId": .string(namespaceId), "name": "surface", "contextId": "ctx9",
+            "invitation": "inv_abc", "orgId": .string(namespaceId), "name": "surface", "instanceId": "ctx9",
             "groupId": "grp9",
         ]
         let token = try InviteCodec.encode(payload)
@@ -121,7 +121,7 @@ final class WorldInvitationTests: XCTestCase {
 
     func testRefusesAPre10SignedInvitation() throws {
         let old: JSONValue = [
-            "invitation": ["invitation": ["group_id": [1]], "inviter_signature": "s"], "groupAlias": "x", "contextId": "c",
+            "invitation": ["invitation": ["group_id": [1]], "inviter_signature": "s"], "groupAlias": "x", "instanceId": "c",
         ]
         XCTAssertNil(WorldInvitation.parse(try InviteCodec.encode(old)))
     }
@@ -135,7 +135,7 @@ final class WorldInvitationTests: XCTestCase {
     }
 
     func testRefusesAnotherAppsLinkAndJunk() throws {
-        let signed = InMemoryAppBackend.invitation(namespaceId: String(repeating: "ab", count: 32))
+        let signed = InMemoryAppBackend.invitation(orgId: String(repeating: "ab", count: 32))
         let token = try WorldInvitation(invitation: signed, worldName: nil, contextId: nil, groupId: nil).token()
         XCTAssertNil(WorldInvitation.parse("https://links.calimero.network/com.calimero.chat/join?invitation=\(token)"))
         XCTAssertNil(WorldInvitation.parse("hello"))
@@ -250,9 +250,9 @@ final class GameModelTests: XCTestCase {
         backend.canSubscribe = true
         let (game, _, box) = model(backend)
         await game.start()
-        XCTAssertEqual(backend.log, ["isMember ctx1", "joinContext ctx1"])
+        XCTAssertEqual(backend.log, ["isMember ctx1", "joinInstance ctx1"])
         try await Task.sleep(for: .milliseconds(50))
-        backend.emit(AppContextEvent(contextId: "ctx1", kind: "StateMutation"))
+        backend.emit(AppInstanceEvent(instanceId: "ctx1", kind: "StateMutation"))
         try await waitUntil { !box.sent.isEmpty }
         XCTAssertEqual(box.sent, [.event(kind: "StateMutation")])
         game.stop()

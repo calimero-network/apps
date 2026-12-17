@@ -34,14 +34,14 @@ public struct Workspace: Identifiable, Equatable, Hashable, Sendable {
 public final class WorkspacesModel: ObservableObject {
     @Published public private(set) var workspaces: [Workspace] = []
     @Published public private(set) var state: LoadState = .idle
-    let backend: any MeroAppBackend
+    let backend: any MeroInstanceBackend
 
-    public init(backend: any MeroAppBackend) { self.backend = backend }
+    public init(backend: any MeroInstanceBackend) { self.backend = backend }
 
     public func load() async {
         if workspaces.isEmpty { state = .loading }
         do {
-            workspaces = try await backend.listNamespaces()
+            workspaces = try await backend.listOrganizations()
                 .map { Workspace(id: $0.id, name: Self.name($0), memberCount: $0.memberCount) }
                 .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
             state = .loaded
@@ -50,7 +50,7 @@ public final class WorkspacesModel: ObservableObject {
         }
     }
 
-    static func name(_ ns: AppNamespace) -> String {
+    static func name(_ ns: Organization) -> String {
         ns.name?.trimmed.nonEmpty ?? "Workspace \(DocsFormat.shortId(ns.id))"
     }
 }
@@ -65,13 +65,13 @@ public struct Folder: Identifiable, Equatable, Hashable, Sendable {
     /// The folder above; nil at the top.
     public let parentId: String?
     /// The folder's docs app instance (team metadata `docsApp`); nil until one is created.
-    public let contextId: String?
+    public let instanceId: String?
 
-    public init(id: String, name: String, parentId: String?, contextId: String?) {
+    public init(id: String, name: String, parentId: String?, instanceId: String?) {
         self.id = id
         self.name = name
         self.parentId = parentId
-        self.contextId = contextId
+        self.instanceId = instanceId
     }
 }
 
@@ -79,13 +79,13 @@ public struct Folder: Identifiable, Equatable, Hashable, Sendable {
 public struct DocRow: Identifiable, Equatable, Hashable, Sendable {
     public var id: String { "\(folderId)/\(doc.id)" }
     public let folderId: String
-    public let contextId: String
+    public let instanceId: String
     public let folderName: String
     public let doc: DocDto
 
-    public init(folderId: String, contextId: String, folderName: String, doc: DocDto) {
+    public init(folderId: String, instanceId: String, folderName: String, doc: DocDto) {
         self.folderId = folderId
-        self.contextId = contextId
+        self.instanceId = instanceId
         self.folderName = folderName
         self.doc = doc
     }
@@ -166,10 +166,10 @@ public final class WorkspaceModel: ObservableObject {
     @Published public private(set) var query = ""
 
     public let workspace: Workspace
-    let backend: any MeroAppBackend
+    let backend: any MeroInstanceBackend
     let recents: any RecentStore
 
-    public init(backend: any MeroAppBackend, workspace: Workspace, recents: any RecentStore) {
+    public init(backend: any MeroInstanceBackend, workspace: Workspace, recents: any RecentStore) {
         self.backend = backend
         self.workspace = workspace
         self.recents = recents
@@ -218,10 +218,10 @@ public final class WorkspaceModel: ObservableObject {
         let outcomes = await withTaskGroup(of: (String, Result<[DocRow], FolderIssue>).self) { group in
             for folder in tree {
                 group.addTask {
-                    guard let ctx = folder.contextId else { return (folder.id, .failure(.noContext)) }
-                    if let member = try? await backend.isMember(contextId: ctx), !member {
+                    guard let ctx = folder.instanceId else { return (folder.id, .failure(.noContext)) }
+                    if let member = try? await backend.isMember(instanceId: ctx), !member {
                         do {
-                            try await backend.joinContext(contextId: ctx)
+                            try await backend.joinInstance(instanceId: ctx)
                         } catch {
                             return (folder.id, .failure(.noAccess(DocsFormat.errorText(error))))
                         }
@@ -231,7 +231,7 @@ public final class WorkspaceModel: ObservableObject {
                         return (
                             folder.id,
                             .success(
-                                list.map { DocRow(folderId: folder.id, contextId: ctx, folderName: folder.name, doc: $0) })
+                                list.map { DocRow(folderId: folder.id, instanceId: ctx, folderName: folder.name, doc: $0) })
                         )
                     } catch {
                         return (folder.id, .failure(.failed(DocsFormat.errorText(error))))
@@ -271,8 +271,8 @@ public final class WorkspaceModel: ObservableObject {
         results = titleHits.map { SearchResult(row: $0, snippet: "") }
         searching = true
         let backend = backend
-        let byContext = Dictionary(grouping: docs, by: \.contextId)
-        let targets = folders.compactMap { f in f.contextId.map { (f, $0) } }.filter { issues[$0.0.id] == nil }
+        let byContext = Dictionary(grouping: docs, by: \.instanceId)
+        let targets = folders.compactMap { f in f.instanceId.map { (f, $0) } }.filter { issues[$0.0.id] == nil }
         let hits = await withTaskGroup(of: [(DocRow, String, Float)].self) { group in
             for (folder, ctx) in targets {
                 group.addTask {
@@ -285,7 +285,7 @@ public final class WorkspaceModel: ObservableObject {
                         let row =
                             byContext[ctx]?.first { $0.doc.id == hit.id }
                             ?? DocRow(
-                                folderId: folder.id, contextId: ctx, folderName: folder.name,
+                                folderId: folder.id, instanceId: ctx, folderName: folder.name,
                                 doc: DocDto(
                                     id: hit.id, title: hit.title, tags: [], archived: hit.archived, createdAt: 0,
                                     updatedAt: 0, createdBy: "", updatedBy: "", canDelete: false))
@@ -341,13 +341,13 @@ public final class DocumentModel: ObservableObject {
     @Published public private(set) var blocks: [DocBlock] = []
     @Published public private(set) var threads: [CommentThread] = []
     @Published public private(set) var images: [String: ImageState] = [:]
-    @Published public private(set) var contextId: String?
+    @Published public private(set) var instanceId: String?
 
     public let workspaceId: String
     public let folderId: String
     public let docId: String
     public let folderName: String
-    let backend: any MeroAppBackend
+    let backend: any MeroInstanceBackend
     let blobs: any BlobLoading
     let recents: (any RecentStore)?
     let now: () -> Date
@@ -359,7 +359,7 @@ public final class DocumentModel: ObservableObject {
     public static let pollInterval: UInt64 = 5_000_000_000
 
     public init(
-        backend: any MeroAppBackend, workspaceId: String, folderId: String, docId: String, contextId: String? = nil,
+        backend: any MeroInstanceBackend, workspaceId: String, folderId: String, docId: String, instanceId: String? = nil,
         folderName: String = "", title: String? = nil, blobs: any BlobLoading = NoBlobs(),
         recents: (any RecentStore)? = nil, now: @escaping () -> Date = Date.init
     ) {
@@ -367,7 +367,7 @@ public final class DocumentModel: ObservableObject {
         self.workspaceId = workspaceId
         self.folderId = folderId
         self.docId = docId
-        self.contextId = contextId
+        self.instanceId = instanceId
         self.folderName = folderName
         self.blobs = blobs
         self.recents = recents
@@ -401,9 +401,9 @@ public final class DocumentModel: ObservableObject {
         phase = .loading
         do {
             let ctx = try await resolveContext()
-            if let member = try? await backend.isMember(contextId: ctx), !member {
+            if let member = try? await backend.isMember(instanceId: ctx), !member {
                 do {
-                    try await backend.joinContext(contextId: ctx)
+                    try await backend.joinInstance(instanceId: ctx)
                 } catch {
                     phase = .failed("You don't have access to this folder. \(DocsFormat.errorText(error))")
                     return
@@ -419,7 +419,7 @@ public final class DocumentModel: ObservableObject {
 
     /// Re-read, coalescing bursts of events into one read at a time.
     public func refresh() async {
-        guard let ctx = contextId else { return await open() }
+        guard let ctx = instanceId else { return await open() }
         if refreshing {
             dirty = true
             return
@@ -440,10 +440,10 @@ public final class DocumentModel: ObservableObject {
     /// Follow the document until the task is cancelled: the app instance's events
     /// when it streams them, polling otherwise (and after a stream ends).
     public func live() async {
-        guard let ctx = contextId else { return }
+        guard let ctx = instanceId else { return }
         if backend.canSubscribe {
             do {
-                for try await _ in backend.events(contextId: ctx) {
+                for try await _ in backend.events(instanceId: ctx) {
                     if Task.isCancelled { return }
                     await refresh()
                 }
@@ -468,11 +468,11 @@ public final class DocumentModel: ObservableObject {
 
     /// The picture of an image block, read once and kept.
     public func loadImage(_ blobId: String, retry: Bool = false) async {
-        guard let ctx = contextId else { return }
+        guard let ctx = instanceId else { return }
         if let state = images[blobId], !(retry && state == .unavailable) { return }
         images[blobId] = .loading
         do {
-            images[blobId] = .loaded(try await blobs.blob(id: blobId, contextId: ctx))
+            images[blobId] = .loaded(try await blobs.blob(id: blobId, instanceId: ctx))
         } catch {
             images[blobId] = .unavailable
         }
@@ -481,10 +481,10 @@ public final class DocumentModel: ObservableObject {
     // MARK: Reads
 
     private func resolveContext() async throws -> String {
-        if let contextId { return contextId }
+        if let instanceId { return instanceId }
         guard let ctx = try await DocsDirectory(backend: backend).docsApp(workspaceId: workspaceId, folderId: folderId)
         else { throw DocsError.folderNotReady }
-        contextId = ctx
+        instanceId = ctx
         return ctx
     }
 
@@ -512,7 +512,7 @@ public final class DocumentModel: ObservableObject {
 
     private func send(_ text: String, blockId: String?, replyTo: String?) async throws {
         let words = text.trimmed
-        guard !words.isEmpty, let ctx = contextId else { return }
+        guard !words.isEmpty, let ctx = instanceId else { return }
         let api = backend.docs(ctx)
         let id = try await api.client.addComment(
             docId: docId, body: CommentBody.encode(words, blockId: blockId, replyTo: replyTo))

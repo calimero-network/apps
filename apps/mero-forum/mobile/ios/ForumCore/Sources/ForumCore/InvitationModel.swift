@@ -3,7 +3,7 @@ import MeroKit
 
 /// Where a redeemed invitation lands: a space, or one forum in it.
 public struct InvitationDestination: Equatable, Sendable {
-    public let namespaceId: String
+    public let orgId: String
     public let spaceName: String
     public let forum: ForumRef?
 }
@@ -51,7 +51,7 @@ public final class InvitationModel: ObservableObject {
     /// Join: redeem the org invite token. `backend` is read again after
     /// `didJoin`, which re-reads what the account sees.
     public func accept(
-        backend: @escaping @MainActor () -> (any MeroAppBackend)?,
+        backend: @escaping @MainActor () -> (any MeroInstanceBackend)?,
         didJoin: @escaping @MainActor () async -> Void
     ) async {
         guard let invitation, let current = backend() else {
@@ -59,10 +59,10 @@ public final class InvitationModel: ObservableObject {
             return
         }
         stage = .joining(title: invitation.title)
-        var namespaceId = invitation.namespaceId
+        var orgId = invitation.orgId
         do {
-            let joined = try await current.joinNamespace(namespaceId: namespaceId, invitation: invitation.invitation)
-            if !joined.namespaceId.isEmpty { namespaceId = joined.namespaceId }
+            let joined = try await current.joinOrganization(orgId: orgId, invitation: invitation.invitation)
+            if !joined.orgId.isEmpty { orgId = joined.orgId }
         } catch {
             let text = "\(error)".lowercased()
             if !(text.contains("already a member") || text.contains("already member") || text.contains("already joined")) {
@@ -73,21 +73,21 @@ public final class InvitationModel: ObservableObject {
         await didJoin()
         let spaceName = invitation.spaceName ?? "Space"
         var forum: ForumRef?
-        if invitation.kind == .forum, let contextId = invitation.contextId, let forumId = invitation.forumId {
+        if invitation.kind == .forum, let instanceId = invitation.instanceId, let forumId = invitation.forumId {
             let ref = ForumRef(
-                namespaceId: namespaceId, spaceName: spaceName, forumId: forumId,
-                forumName: invitation.forumName ?? "Forum", contextId: contextId)
-            if await joinForum(contextId: contextId, backend: backend) { forum = ref }
+                orgId: orgId, spaceName: spaceName, forumId: forumId,
+                forumName: invitation.forumName ?? "Forum", instanceId: instanceId)
+            if await joinForum(instanceId: instanceId, backend: backend) { forum = ref }
         }
-        stage = .joined(InvitationDestination(namespaceId: namespaceId, spaceName: spaceName, forum: forum))
+        stage = .joined(InvitationDestination(orgId: orgId, spaceName: spaceName, forum: forum))
     }
 
-    private func joinForum(contextId: String, backend: @MainActor () -> (any MeroAppBackend)?) async -> Bool {
+    private func joinForum(instanceId: String, backend: @MainActor () -> (any MeroInstanceBackend)?) async -> Bool {
         for attempt in 0..<forumAttempts {
             if attempt > 0 { try? await Task.sleep(for: forumRetryDelay) }
             guard let current = backend() else { return false }
-            if (try? await current.isMember(contextId: contextId)) == true { return true }
-            if (try? await current.joinContext(contextId: contextId)) != nil { return true }
+            if (try? await current.isMember(instanceId: instanceId)) == true { return true }
+            if (try? await current.joinInstance(instanceId: instanceId)) != nil { return true }
         }
         return false
     }

@@ -170,8 +170,8 @@ struct JoinSheet: View {
                 .font(Theme.body(15)).foregroundStyle(Theme.ink2)
             DisclosureGroup("Details") {
                 VStack(spacing: 12) {
-                    DetailRow(label: "Namespace", value: invitation.namespaceId)
-                    if let contextId = invitation.contextId { DetailRow(label: "World (context)", value: contextId) }
+                    DetailRow(label: "Namespace", value: invitation.orgId)
+                    if let instanceId = invitation.instanceId { DetailRow(label: "World (context)", value: instanceId) }
                 }
                 .padding(.top, 8)
             }

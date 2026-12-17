@@ -119,9 +119,9 @@ struct ArenaScreen: View {
         var id: String { rawValue }
     }
 
-    init(backend: any MeroAppBackend, ref: ArenaRef, store: PlayerStore) {
+    init(backend: any MeroInstanceBackend, ref: ArenaRef, store: PlayerStore) {
         let presence = (backend as? CalimeroAppBackend).map {
-            CalimeroPresenceChannel(client: $0.client, contextId: ref.contextId) as any PresenceChannel
+            CalimeroPresenceChannel(client: $0.client, instanceId: ref.instanceId) as any PresenceChannel
         }
         _model = StateObject(wrappedValue: ArenaModel(backend: backend, ref: ref, store: store, presence: presence))
     }
@@ -490,8 +490,8 @@ struct ArenaDetailsSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    DetailRow(label: "Arena (app instance)", value: model.contextId)
-                    DetailRow(label: "Organization", value: model.ref.namespaceId ?? "Unknown")
+                    DetailRow(label: "Arena (app instance)", value: model.instanceId)
+                    DetailRow(label: "Organization", value: model.ref.orgId ?? "Unknown")
                     DetailRow(label: "You", value: model.view?.me ?? "")
                 } header: {
                     Text("Ids")

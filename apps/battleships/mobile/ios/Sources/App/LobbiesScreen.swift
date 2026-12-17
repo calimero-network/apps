@@ -8,7 +8,7 @@ struct LobbiesScreen: View {
     @EnvironmentObject private var session: MeroAppSession
     @StateObject private var model: LobbiesModel
     let openInvitation: (String) -> Void
-    let open: (AppNamespace) -> Void
+    let open: (Organization) -> Void
     @State private var creating = false
     @State private var joining = false
     @State private var confirmSignOut = false
@@ -16,7 +16,7 @@ struct LobbiesScreen: View {
 
     init(
         backend: any BattleshipsBackend, applicationId: String?, openInvitation: @escaping (String) -> Void,
-        open: @escaping (AppNamespace) -> Void
+        open: @escaping (Organization) -> Void
     ) {
         _model = StateObject(wrappedValue: LobbiesModel(backend: backend, applicationId: applicationId))
         self.openInvitation = openInvitation
@@ -124,7 +124,7 @@ struct LobbiesScreen: View {
 }
 
 private struct LobbyRow: View {
-    let lobby: AppNamespace
+    let lobby: Organization
 
     var body: some View {
         Card(padding: 14) {
@@ -144,7 +144,7 @@ private struct LobbyRow: View {
 
 private struct CreateLobbySheet: View {
     @ObservedObject var model: LobbiesModel
-    let created: (AppNamespace) -> Void
+    let created: (Organization) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
     @State private var busy = false

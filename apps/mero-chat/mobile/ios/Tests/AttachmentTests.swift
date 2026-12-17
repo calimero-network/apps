@@ -31,7 +31,7 @@ final class AttachmentTests: XCTestCase {
 
         XCTAssertTrue(sent)
         XCTAssertEqual(backend.blobs.count, 2)
-        XCTAssertTrue(backend.blobs.values.allSatisfy { $0.contextId == ChatFixtures.channelId })
+        XCTAssertTrue(backend.blobs.values.allSatisfy { $0.instanceId == ChatFixtures.channelId })
         let args = try XCTUnwrap(backend.recording.calls("send_message").first?.args)
         let imageId = try XCTUnwrap(backend.blobs.first { $0.value.data.count == 10 }?.key)
         let fileId = try XCTUnwrap(backend.blobs.first { $0.value.data.count == 4 }?.key)
@@ -75,7 +75,7 @@ final class AttachmentTests: XCTestCase {
 
     func testABlobIsReadThroughTheChannelOnceThenFromTheCache() async throws {
         let (model, backend) = makeModel()
-        let id = try await backend.uploadBlob(contextId: ChatFixtures.channelId, data: Data("img".utf8))
+        let id = try await backend.uploadBlob(instanceId: ChatFixtures.channelId, data: Data("img".utf8))
 
         let first = try await model.blob(id)
         let second = try await model.blob(id)

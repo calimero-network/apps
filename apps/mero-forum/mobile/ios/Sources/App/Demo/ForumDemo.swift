@@ -20,15 +20,15 @@ enum ForumDemo {
         let builders = DemoIds.hex("space:builders")
         let climbing = DemoIds.hex("space:climbing")
         let books = DemoIds.hex("space:books")
-        func forum(_ name: String) -> AppSubgroup {
-            AppSubgroup(groupId: DemoIds.hex("forum:\(name)"), name: name, contextIds: [context(name)])
+        func forum(_ name: String) -> Team {
+            Team(groupId: DemoIds.hex("forum:\(name)"), name: name, instanceIds: [context(name)])
         }
         return DemoBackend(
             account: me, applicationId: applicationId,
             namespaces: [
-                AppNamespace(id: builders, name: "Calimero Builders", applicationId: applicationId, memberCount: 128),
-                AppNamespace(id: climbing, name: "Lisbon Climbing Club", applicationId: applicationId, memberCount: 34),
-                AppNamespace(id: books, name: "Riverside Book Circle", applicationId: applicationId, memberCount: 12),
+                Organization(id: builders, name: "Calimero Builders", applicationId: applicationId, memberCount: 128),
+                Organization(id: climbing, name: "Lisbon Climbing Club", applicationId: applicationId, memberCount: 34),
+                Organization(id: books, name: "Riverside Book Circle", applicationId: applicationId, memberCount: 12),
             ],
             subgroups: [
                 builders: ["General", "Announcements", "Help desk", "Show and tell"].map(forum),
@@ -86,8 +86,8 @@ enum ForumDemo {
         func handle(_ call: DemoCall) throws -> Data {
             lock.lock()
             defer { lock.unlock() }
-            var forum = forums[call.contextId] ?? Forum(moderators: [ForumDemo.me])
-            defer { forums[call.contextId] = forum }
+            var forum = forums[call.instanceId] ?? Forum(moderators: [ForumDemo.me])
+            defer { forums[call.instanceId] = forum }
             let me = ForumDemo.me
             let now = DemoIds.stamp(ago: 0)
 

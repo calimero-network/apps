@@ -9,7 +9,7 @@ import XCTest
 final class TeamsModelTests: XCTestCase {
     func testLoadsTeamsWithNames() async {
         let backend = Fixture.backend()
-        backend.namespaces.append(AppNamespace(id: "dd" + String(repeating: "0", count: 62), name: nil, applicationId: "x"))
+        backend.organizations.append(Organization(id: "dd" + String(repeating: "0", count: 62), name: nil, applicationId: "x"))
         let names = NameBook(store: MemoryStore())
         names.setTeamName("Cached", for: "dd" + String(repeating: "0", count: 62))
         let model = TeamsModel(backend: backend, names: names)
@@ -25,7 +25,7 @@ final class TeamsModelTests: XCTestCase {
         let result = try await model.create(name: "  Ops ")
         XCTAssertEqual(result.team.name, "Ops")
         XCTAssertEqual(result.warning, "Team created, but invitations will not work yet: not hosted (fake).")
-        XCTAssertTrue(backend.log.contains("foundNamespace Ops"))
+        XCTAssertTrue(backend.log.contains("foundOrganization Ops"))
     }
 
     func testInviteThenJoinFromTheLink() async throws {
@@ -45,7 +45,7 @@ final class TeamsModelTests: XCTestCase {
         XCTAssertTrue(reconnected)
         XCTAssertEqual(other.justJoined, [Fixture.teamId])
         XCTAssertEqual(other.teams.map(\.name), ["Design"])
-        XCTAssertEqual(joiner.log.first, "joinNamespace \(Fixture.teamId)")
+        XCTAssertEqual(joiner.log.first, "joinOrganization \(Fixture.teamId)")
     }
 
     func testABadLinkSaysSo() async {
@@ -65,7 +65,7 @@ final class TeamsModelTests: XCTestCase {
         await model.load()
         XCTAssertFalse(model.hasRelay)
         XCTAssertEqual(model.teams, [])
-        XCTAssertFalse(backend.log.contains("listNamespaces"))
+        XCTAssertFalse(backend.log.contains("listOrganizations"))
     }
 }
 
@@ -74,7 +74,7 @@ final class CalendarsModelTests: XCTestCase {
     func testListsSubgroupAndRootCalendars() async {
         let backend = Fixture.backend()
         let root = String(repeating: "c1", count: 32)
-        backend.rootContexts = [Fixture.teamId: [root]]
+        backend.rootInstances = [Fixture.teamId: [root]]
         let model = CalendarsModel(backend: backend, team: Fixture.team, names: NameBook(store: MemoryStore()))
         await model.load()
         XCTAssertEqual(model.calendars.map(\.name), ["Launches", "Calendar c1c1c1"])
@@ -87,11 +87,11 @@ final class CalendarsModelTests: XCTestCase {
         let model = CalendarsModel(backend: backend, team: Fixture.team, names: names)
         let calendar = try await model.create(name: "Roadmap")
         XCTAssertEqual(calendar.name, "Roadmap")
-        XCTAssertTrue(backend.publicSubgroups.contains(calendar.groupId))
+        XCTAssertTrue(backend.publicTeams.contains(calendar.groupId))
         XCTAssertEqual(backend.initArgs[calendar.id], .object([:]))
         XCTAssertTrue(backend.members.contains(calendar.id))
         XCTAssertEqual(names.calendarName(calendar.id), "Roadmap")
-        XCTAssertTrue(backend.log.contains("createSubgroup \(Fixture.teamId) Roadmap open"))
+        XCTAssertTrue(backend.log.contains("createTeam \(Fixture.teamId) Roadmap open"))
     }
 
     func testOpenJoinsACalendarNotJoinedYet() async throws {
@@ -99,7 +99,7 @@ final class CalendarsModelTests: XCTestCase {
         backend.members = []
         let model = CalendarsModel(backend: backend, team: Fixture.team, names: NameBook(store: MemoryStore()))
         try await model.open(Fixture.calendar)
-        XCTAssertTrue(backend.members.contains(Fixture.contextId))
+        XCTAssertTrue(backend.members.contains(Fixture.instanceId))
         XCTAssertNil(model.opening)
     }
 
@@ -114,7 +114,7 @@ final class CalendarsModelTests: XCTestCase {
             try await model.open(Fixture.calendar)
             XCTFail("opened")
         } catch {
-            XCTAssertGreaterThan(backend.log.filter { $0.hasPrefix("joinContext") }.count, 1)
+            XCTAssertGreaterThan(backend.log.filter { $0.hasPrefix("joinInstance") }.count, 1)
         }
     }
 }
@@ -261,7 +261,7 @@ final class CalendarModelTests: XCTestCase {
         let live = Task { await model.runLive() }
         defer { live.cancel() }
         for _ in 0..<50 where backend.recording.calls("getEvents").isEmpty {
-            backend.emit(AppContextEvent(contextId: Fixture.contextId, kind: "StateMutation"))
+            backend.emit(AppInstanceEvent(instanceId: Fixture.instanceId, kind: "StateMutation"))
             try await Task.sleep(for: .milliseconds(20))
         }
         XCTAssertFalse(backend.recording.calls("getEvents").isEmpty)

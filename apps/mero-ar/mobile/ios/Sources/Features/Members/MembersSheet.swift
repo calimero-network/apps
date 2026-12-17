@@ -129,7 +129,7 @@ struct MembersSheet: View {
                     }
                 }
                 TechnicalDetails(rows: [
-                    ("Room ID", store.service.contextId),
+                    ("Room ID", store.service.instanceId),
                     ("Your member ID", store.memberId),
                     ("Cluster node", store.service.endpoint),
                 ])
