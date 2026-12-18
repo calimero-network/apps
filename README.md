@@ -3,11 +3,12 @@
 **Thirty real apps on [Calimero](https://github.com/calimero-network/core), built so the host
 can't read them.**
 
-Calimero is your app's whole backend, like Firebase. Except nobody can read your data, not even us.
-An app gets auth (passkeys, sessions, scoped API keys), a database (replicated app state: maps, sets,
-tables with indexes, rich text), functions, realtime (events, presence), storage (sealed blobs),
-search, hosting (its frontend served from the node) and typed clients, all running inside attested
-Intel TDX hardware; clients verify the node before they send anything.
+Calimero is the confidential compute platform. It is your app's whole backend, and nobody operating
+it can read your data, not even us. An app gets auth (passkeys, sessions, scoped API keys), a
+database (replicated app state: maps, sets, tables with indexes, rich text), functions, realtime
+(events, presence), storage (sealed blobs), search, hosting (its frontend served from the node) and
+typed clients, all running inside attested Intel TDX hardware; clients verify the node before they
+send anything.
 
 This repository is the apps built on it: chat, documents, spreadsheets, a design canvas, a CRM, a
 secret manager, document signing, private polls, games. Each is a Rust contract on `calimero-sdk`,
