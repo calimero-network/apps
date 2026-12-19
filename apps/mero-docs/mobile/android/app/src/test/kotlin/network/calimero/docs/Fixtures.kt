@@ -1,7 +1,7 @@
 package network.calimero.docs
 
-import com.calimero.mero.app.AppNamespace
-import com.calimero.mero.app.AppSubgroup
+import com.calimero.mero.app.Organization
+import com.calimero.mero.app.Team
 import com.calimero.mero.testkit.InMemoryAppBackend
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
@@ -19,7 +19,7 @@ class FakeDocs {
 
     init {
         backend.recording.handler = { call ->
-            val answer = synchronized(answers) { answers["${call.contextId}/${call.method}"] ?: answers["*/${call.method}"] }
+            val answer = synchronized(answers) { answers["${call.instanceId}/${call.method}"] ?: answers["*/${call.method}"] }
             answer?.let { Json.parseToJsonElement(it(call)) } ?: JsonNull
         }
     }
@@ -32,11 +32,11 @@ class FakeDocs {
 
     /** A workspace with `Product` (holding `Specs`) and `Notes`. */
     fun standardWorkspace() {
-        backend.namespaces = listOf(AppNamespace(WS, "Acme", backend.applicationId, 3))
-        backend.subgroups =
+        backend.organizations = listOf(Organization(WS, "Acme", backend.applicationId, 3))
+        backend.teams =
             mapOf(
-                WS to listOf(AppSubgroup("g-product", "Product", listOf("c-product")), AppSubgroup("g-notes", "Notes", listOf("c-notes"))),
-                "g-product" to listOf(AppSubgroup("g-specs", "Specs", listOf("c-specs"))),
+                WS to listOf(Team("g-product", "Product", listOf("c-product")), Team("g-notes", "Notes", listOf("c-notes"))),
+                "g-product" to listOf(Team("g-specs", "Specs", listOf("c-specs"))),
             )
         backend.members = setOf("c-product", "c-notes")
         on("listDocs", "c-product", "[${doc("d1", "Roadmap", 300)}]")

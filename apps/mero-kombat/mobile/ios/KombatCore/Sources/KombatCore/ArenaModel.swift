@@ -32,7 +32,7 @@ public struct TxMeter: Equatable, Sendable {
 @MainActor
 public final class ArenaModel: ObservableObject, GameHost {
     public let ref: ArenaRef
-    public var contextId: String { ref.contextId }
+    public var instanceId: String { ref.instanceId }
 
     @Published public private(set) var view: ArenaView?
     @Published public private(set) var past: [MatchSummary] = []
@@ -48,7 +48,7 @@ public final class ArenaModel: ObservableObject, GameHost {
 
     public var deliver: ((BridgeOutbound) -> Void)?
 
-    private let backend: any MeroAppBackend
+    private let backend: any MeroInstanceBackend
     private let client: KombatClient
     private let calls: GameCalls
     private let store: PlayerStore
@@ -62,14 +62,14 @@ public final class ArenaModel: ObservableObject, GameHost {
     private var booted: BridgeOutbound?
 
     public init(
-        backend: any MeroAppBackend, ref: ArenaRef, store: PlayerStore, presence: (any PresenceChannel)?
+        backend: any MeroInstanceBackend, ref: ArenaRef, store: PlayerStore, presence: (any PresenceChannel)?
     ) {
         self.backend = backend
         self.ref = ref
         self.store = store
         self.presence = presence
         self.publisher = presence.map { SlicePublisher(channel: $0) }
-        self.client = KombatClient.bound(backend, contextId: ref.contextId)
+        self.client = KombatClient.bound(backend, instanceId: ref.instanceId)
         self.calls = GameCalls(client: client)
         self.name = store.name
         self.fighter = store.fighter
@@ -120,7 +120,7 @@ public final class ArenaModel: ObservableObject, GameHost {
 
     private func listen() async {
         do {
-            for try await _ in backend.events(contextId: contextId) { await refresh() }
+            for try await _ in backend.events(instanceId: instanceId) { await refresh() }
         } catch {
             // The stream ended; the poll keeps the arena current.
         }
@@ -284,10 +284,10 @@ public final class ArenaModel: ObservableObject, GameHost {
 
     public func sit(_ seat: String) async {
         let name = displayName
-        if let namespaceId = ref.namespaceId {
+        if let orgId = ref.orgId {
             // The web app's `names.publish(name)`: the namespace-wide name, best-effort.
             let backend = backend
-            Task { try? await backend.setMemberName(groupId: namespaceId, name: name) }
+            Task { try? await backend.setMemberName(groupId: orgId, name: name) }
         }
         await call { [fighter] in try await $0.sit(seat: seat, name: name, fighter: fighter, now: nowMillis()) }
     }
@@ -333,9 +333,9 @@ public final class ArenaModel: ObservableObject, GameHost {
     // MARK: Inviting
 
     public func inviteLink() async throws -> String {
-        guard let namespaceId = ref.namespaceId else { throw KombatError.noNamespace }
-        let invitation = try await backend.createInvitation(namespaceId: namespaceId)
-        return try KombatInvitation(invitation: invitation, contextId: contextId).link()
+        guard let orgId = ref.orgId else { throw KombatError.noNamespace }
+        let invitation = try await backend.createInvitation(orgId: orgId)
+        return try KombatInvitation(invitation: invitation, instanceId: instanceId).link()
     }
 }
 

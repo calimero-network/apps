@@ -1,9 +1,9 @@
 package network.calimero.chat.app
 
-import com.calimero.mero.app.AppContextEntry
-import com.calimero.mero.app.AppNamespace
-import com.calimero.mero.app.AppSubgroup
+import com.calimero.mero.app.AppInstanceEntry
 import com.calimero.mero.app.OrgInvitation
+import com.calimero.mero.app.Organization
+import com.calimero.mero.app.Team
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.serialization.json.JsonElement
@@ -143,23 +143,23 @@ class InMemoryChat(
 
     // ---- not used by the channel model -------------------------------------------------------
 
-    override suspend fun listWorkspaces(): List<AppNamespace> = emptyList()
+    override suspend fun listWorkspaces(): List<Organization> = emptyList()
 
-    override suspend fun listSubgroups(namespaceId: String): List<AppSubgroup> = emptyList()
+    override suspend fun listTeams(orgId: String): List<Team> = emptyList()
 
-    override suspend fun listGroupContexts(groupId: String): List<AppContextEntry> = emptyList()
+    override suspend fun listGroupContexts(groupId: String): List<AppInstanceEntry> = emptyList()
 
     override suspend fun isMember(contextId: String): Boolean = true
 
     override suspend fun joinChannel(contextId: String) = Unit
 
-    override suspend fun createSubgroup(
-        namespaceId: String,
+    override suspend fun createTeam(
+        orgId: String,
         name: String,
         public: Boolean,
     ): String = error("unused")
 
-    override suspend fun createContext(
+    override suspend fun createInstance(
         groupId: String,
         name: String,
         initArgs: JsonObject,
@@ -167,10 +167,10 @@ class InMemoryChat(
 
     override suspend fun foundWorkspace(name: String): FoundWorkspace = error("unused")
 
-    override suspend fun createInvitation(namespaceId: String): OrgInvitation = error("unused")
+    override suspend fun createInvitation(orgId: String): OrgInvitation = error("unused")
 
     override suspend fun joinWorkspace(
-        namespaceId: String,
+        orgId: String,
         invitation: OrgInvitation,
     ): JoinedWorkspace = error("unused")
 

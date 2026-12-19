@@ -53,7 +53,7 @@ enum AppConfig {
 /// contract's `readBlob` stream view (`CalimeroClient.viewStream`) on the
 /// signed-in client. A file sent in parts (ids joined by `+`) streams back whole.
 struct SessionBlobs: BlobLoading {
-    let backend: any MeroAppBackend
+    let backend: any MeroInstanceBackend
 
     func blob(id: String, contextId: String) async throws -> Data {
         guard let client = (backend as? CalimeroAppBackend)?.client else { throw URLError(.resourceUnavailable) }

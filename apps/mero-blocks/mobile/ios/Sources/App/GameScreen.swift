@@ -17,7 +17,7 @@ struct GameScreen: View {
     @State private var menuError: String?
     @State private var attempt = 0
 
-    init(backend: any MeroAppBackend, world: WorldRef, myId: String, settings: PlayerSettings, onExit: @escaping () -> Void) {
+    init(backend: any MeroInstanceBackend, world: WorldRef, myId: String, settings: PlayerSettings, onExit: @escaping () -> Void) {
         self.settings = settings
         self.onExit = onExit
         _model = StateObject(
@@ -151,8 +151,8 @@ private struct PauseMenu: View {
                     .buttonStyle(SecondaryButtonStyle())
                     DisclosureGroup("Details") {
                         VStack(spacing: 10) {
-                            DetailRow(label: "World (context)", value: world.contextId)
-                            DetailRow(label: "Namespace", value: world.namespaceId)
+                            DetailRow(label: "World (context)", value: world.instanceId)
+                            DetailRow(label: "Namespace", value: world.orgId)
                         }
                         .padding(.top, 6)
                     }

@@ -22,7 +22,7 @@ struct SceneScreen: View {
     @State private var sharing = false
     @State private var shareError: String?
 
-    init(backend: any MeroAppBackend, studioId: String, contextId: String, name: String, blobs: any BlobLoading) {
+    init(backend: any MeroInstanceBackend, studioId: String, contextId: String, name: String, blobs: any BlobLoading) {
         _model = StateObject(
             wrappedValue: SceneModel(backend: backend, studioId: studioId, contextId: contextId, name: name, blobs: blobs))
     }

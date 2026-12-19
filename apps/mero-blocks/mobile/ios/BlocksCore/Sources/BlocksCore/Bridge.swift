@@ -43,15 +43,15 @@ public enum BridgeError: Error, LocalizedError, Equatable {
 
 /// What the app tells the page when it starts.
 public struct GameStart: Equatable, Sendable, Encodable {
-    public let contextId: String
+    public let instanceId: String
     /// "Me" as the contract keys players: the account, 64 hex (`PlayerView.id` with no device).
     public let myId: String
     public let name: String
     public let worldName: String
     public let sensitivity: Double
 
-    public init(contextId: String, myId: String, name: String, worldName: String, sensitivity: Double) {
-        self.contextId = contextId
+    public init(instanceId: String, myId: String, name: String, worldName: String, sensitivity: Double) {
+        self.instanceId = instanceId
         self.myId = myId
         self.name = name
         self.worldName = worldName
@@ -114,7 +114,7 @@ public enum BridgeCodec {
 
     public static func start(_ start: GameStart, insets: GameInsets) -> String {
         object([
-            "type": "start", "contextId": start.contextId, "myId": start.myId, "name": start.name,
+            "type": "start", "contextId": start.instanceId, "myId": start.myId, "name": start.name,
             "worldName": start.worldName, "sensitivity": start.sensitivity,
             "insets": ["top": insets.top, "left": insets.left, "bottom": insets.bottom, "right": insets.right],
         ])

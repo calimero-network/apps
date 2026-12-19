@@ -72,7 +72,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import kotlinx.coroutines.launch
 import network.calimero.pass.core.DeviceRecord
 import network.calimero.pass.core.ItemFilter
@@ -95,7 +95,7 @@ fun stamp(value: ULong): String = DateFormat.getDateTimeInstance(DateFormat.MEDI
 @Composable
 fun VaultScreen(
     model: VaultModel,
-    backend: MeroAppBackend,
+    backend: MeroInstanceBackend,
     back: () -> Unit,
     push: (Route) -> Unit,
 ) {

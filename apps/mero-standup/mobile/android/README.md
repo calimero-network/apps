@@ -46,11 +46,11 @@ core's version. Each core release opens a pull request that moves it.
 - `generated/StandupClient.kt`: the generated component-contract client; `contract/StandupContract.kt`: the answer types.
 - `core/`: pure helpers ported from the web app's `lib/` (days, people, carry-forward, digest,
   tags, rich text), the invitation link format and `ErrorText`.
-- `app/`: view models on `MeroAppBackend` (teams, team, board, week, decisions, approvals) and the
+- `app/`: view models on `MeroInstanceBackend` (teams, team, board, week, decisions, approvals) and the
   `AndroidViewModel` holding the `MeroAppSession`.
 - `ui/`: Compose screens.
 - `app/src/test/`: JVM tests of the contract client, helpers and view models on
-  `InMemoryAppBackend` + `RecordingContextContract`. No emulator.
+  `InMemoryAppBackend` + `RecordingInstanceContract`. No emulator.
 
 ### Staging (Android)
 

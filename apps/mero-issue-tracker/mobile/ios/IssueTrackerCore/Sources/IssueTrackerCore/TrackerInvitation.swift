@@ -4,7 +4,7 @@ import MeroKit
 /// A workspace invitation on Calimero 1.0: the SDK's ``OrgInvitation`` link
 /// payload, with the web app's extra fields beside it.
 ///
-/// - payload: `{"invitation": "inv_…", "namespaceId": "<org>", "name": "<workspace>", "groupAlias": "<workspace>", "kind": "namespace"}`
+/// - payload: `{"invitation": "inv_…", "orgId": "<org>", "name": "<workspace>", "groupAlias": "<workspace>", "kind": "namespace"}`
 /// - token: `base58(deflate(payload))` (``InviteCodec``)
 /// - link: `https://links.calimero.network/com.calimero.mero-issue-tracker/join?invitation=<token>`
 ///
@@ -24,12 +24,12 @@ public struct TrackerInvitation: Sendable {
     }
 
     /// The org the invitation admits to.
-    public var namespaceId: String { invitation.namespaceId }
+    public var orgId: String { invitation.orgId }
 
     private struct Payload: Encodable {
         let invitation: String
-        let namespaceId: String
-        let contextId: String?
+        let orgId: String
+        let instanceId: String?
         let name: String?
         let groupAlias: String?
         let kind: String
@@ -40,7 +40,7 @@ public struct TrackerInvitation: Sendable {
         let name = workspaceName ?? invitation.name
         return try InviteCodec.encode(
             Payload(
-                invitation: invitation.token, namespaceId: invitation.namespaceId, contextId: invitation.contextId,
+                invitation: invitation.token, orgId: invitation.orgId, instanceId: invitation.instanceId,
                 name: name, groupAlias: name, kind: "namespace"))
     }
 
@@ -62,14 +62,14 @@ public struct TrackerInvitation: Sendable {
         guard let parsed = try? JSONDecoder().decode(JSONValue.self, from: Data(json.utf8)) else { return nil }
         let inner = parsed["data"] ?? parsed
         guard let token = inner["invitation"]?.stringValue, !token.isEmpty,
-            let org = inner["namespaceId"]?.stringValue, !org.isEmpty
+            let org = inner["orgId"]?.stringValue, !org.isEmpty
         else { return nil }
         let name = [inner["name"]?.stringValue, inner["groupName"]?.stringValue, inner["groupAlias"]?.stringValue]
             .compactMap { $0?.trimmingCharacters(in: .whitespaces) }
             .first { !$0.isEmpty }
-        let contextId = inner["contextId"]?.stringValue
+        let instanceId = inner["instanceId"]?.stringValue
         return TrackerInvitation(
-            invitation: OrgInvitation(namespaceId: org, token: token, contextId: contextId, name: name),
+            invitation: OrgInvitation(orgId: org, token: token, instanceId: instanceId, name: name),
             workspaceName: name)
     }
 }

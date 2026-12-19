@@ -11,10 +11,10 @@ struct TableScreen: View {
     @State private var inviting = false
     @State private var inviteError: String?
 
-    init(backend: any MeroAppBackend, ref: TableRef) {
+    init(backend: any MeroInstanceBackend, ref: TableRef) {
         _model = StateObject(
             wrappedValue: TableModel(
-                backend: backend, contextId: ref.contextId, namespaceId: ref.namespaceId, names: DefaultsNameStore()))
+                backend: backend, instanceId: ref.instanceId, orgId: ref.orgId, names: DefaultsNameStore()))
     }
 
     var body: some View {
@@ -51,7 +51,7 @@ struct TableScreen: View {
                     if inviting { ProgressView().tint(Theme.ink) } else { Image(systemName: "square.and.arrow.up") }
                 }
                 .accessibilityLabel("Invite")
-                .disabled(inviting || model.namespaceId == nil)
+                .disabled(inviting || model.orgId == nil)
                 Menu {
                     Button { Task { await model.refresh() } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
                     Button { showingDetails = true } label: { Label("Details", systemImage: "info.circle") }
@@ -472,8 +472,8 @@ private struct TableDetailsSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    DetailRow(label: "App instance", value: model.contextId)
-                    DetailRow(label: "Organization", value: model.namespaceId ?? "Unknown")
+                    DetailRow(label: "App instance", value: model.instanceId)
+                    DetailRow(label: "Organization", value: model.orgId ?? "Unknown")
                     DetailRow(label: "You, as the contract sees you", value: model.view?.me ?? "—")
                     if let view = model.view {
                         DetailRow(label: "Position (FEN)", value: view.fen)

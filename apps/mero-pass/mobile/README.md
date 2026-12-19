@@ -20,9 +20,9 @@ Both pins are SDK releases. To bump them, change `exactVersion:` in `ios/project
 **Both apps run on Calimero 1.0.** They talk to a node of a Calimero Cloud cluster over the sealed
 channel (`calimero/sealed-http/v2`, after the node's TDX attestation is verified) and sign in with a
 passkey; they run no node. The session builds the SDK's `CalimeroAppBackend`, and the view models
-keep their `MeroAppBackend` calls, each of which maps one to one:
+keep their `MeroInstanceBackend` calls, each of which maps one to one:
 
-| The app | `MeroAppBackend` | Calimero 1.0 |
+| The app | `MeroInstanceBackend` | Calimero 1.0 |
 | --- | --- | --- |
 | team | namespace | organization (metadata `package = com.calimero.mero-pass`) |
 | vault | subgroup (open) | team (`join: everyone`) |
@@ -48,7 +48,7 @@ Sign-in (`ios/Sources/App/CloudAccess.swift`, `android/.../ui/CloudAccess.kt`, t
 
 A vault's app instance is created with no init arguments and named with `renameVault` right
 after, as on the web. Live updates come from
-`MeroAppBackend.events(contextId)`, with a 5-second poll when the stream is not available and
+`MeroInstanceBackend.events(instanceId)`, with a 5-second poll when the stream is not available and
 while the phone waits for a vault key. Device approvals and key rotation inside a vault are the
 vault contract's own calls, not the node's consent page, so they work the same on both platforms.
 
@@ -149,20 +149,21 @@ edit with field-level updates, previous values and restore, trash, restore, dele
 share links, password health (weak, reused, old), activity, members and roles, the default role,
 invitation links (`https://links.calimero.network/com.calimero.mero-pass/join?invitation=…` and
 `calimero://…`). The payload is the SDK's 1.0 `OrgInvitation` JSON (`{"invitation": "inv_…",
-"namespaceId", "name"?, "contextId"?}`) plus `kind`, `vaultId` and `vaultName`; the web app's
+"orgId", "name"?, "instanceId"?}`) plus `kind`, `vaultId` and `vaultName`; the web app's
 `…?invite=inv_…` links (and a bare `inv_…` token) open too, as a team invite whose team the node
 names. A pre-1.0 signed invitation is refused.
+Links made with the old `namespaceId` and `contextId` keys no longer open.
 
 Left out, and why:
 
 - **Private vault.** The web marks a personal namespace in its group metadata and closes it to
-  newcomers (default capabilities 0); `MeroAppBackend` cannot read or write group metadata or
+  newcomers (default capabilities 0); `MeroInstanceBackend` cannot read or write group metadata or
   capabilities, so a phone shows a personal vault as a team of one and cannot create one.
 - **Invite-only vaults.** Creating or redeeming one needs a team invitation, which
-  `MeroAppBackend` cannot mint or redeem (it admits to orgs only). A phone creates open vaults; an
+  `MeroInstanceBackend` cannot mint or redeem (it admits to orgs only). A phone creates open vaults; an
   invite-only vault link admits to the team and says the vault itself could not be joined.
 - **Team-level members, roles and removal** (the web's Team › People tab, TEE badges, member
-  names from `@calimero-apps/names`): `MeroAppBackend` has no group-member reads or role
+  names from `@calimero-apps/names`): `MeroInstanceBackend` has no group-member reads or role
   operations. Vault members and roles (contract-level) are all there. For the same reason a
   phone hands keys to the vault's role holders without the team list the web passes as
   `allowed`, and leaves finishing team-level removals to the web.
@@ -212,7 +213,7 @@ their shape, so the client takes and answers their JSON and the kept types read 
   `PassErrorText` rewords it (and the node's own errors) in plain words.
 
 `WireTests` (Swift) / `WireTest` (Kotlin) pin the names and the wire shapes. The client runs over
-the SDK's `contract.bound(contextId)`; on iOS it is its own module (`PassGenerated`), one target per
+the SDK's `contract.bound(instanceId)`; on iOS it is its own module (`PassGenerated`), one target per
 client as the generator asks.
 
 ## Build and test

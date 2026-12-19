@@ -1,7 +1,7 @@
 package network.calimero.forum.core
 
-import com.calimero.mero.app.AppNamespace
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
+import com.calimero.mero.app.Organization
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -23,12 +23,12 @@ internal inline fun <T> attempt(block: () -> T): Result<T> =
 /** Run [block], turning any failure into a [ForumModelException] with words to show. */
 internal inline fun <T> worded(block: () -> T): T = attempt(block).getOrElse { throw ForumModelException(ForumErrorText.describe(it)) }
 
-/** The spaces (namespaces) this account is in, and founding a new one. (Swift `SpacesModel`.) */
+/** The spaces (orgs) this account is in, and founding a new one. (Swift `SpacesModel`.) */
 class SpacesModel(
-    val backend: MeroAppBackend,
+    val backend: MeroInstanceBackend,
 ) {
-    private val _spaces = MutableStateFlow<List<AppNamespace>>(emptyList())
-    val spaces: StateFlow<List<AppNamespace>> = _spaces.asStateFlow()
+    private val _spaces = MutableStateFlow<List<Organization>>(emptyList())
+    val spaces: StateFlow<List<Organization>> = _spaces.asStateFlow()
     private val _phase = MutableStateFlow<LoadPhase>(LoadPhase.Loading)
     val phase: StateFlow<LoadPhase> = _phase.asStateFlow()
     private val _isCreating = MutableStateFlow(false)
@@ -39,7 +39,7 @@ class SpacesModel(
 
     suspend fun load() {
         if (_spaces.value.isEmpty()) _phase.value = LoadPhase.Loading
-        attempt { backend.listNamespaces() }
+        attempt { backend.listOrganizations() }
             .onSuccess { listed ->
                 _spaces.value = listed.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { nameOf(it) })
                 _phase.value = LoadPhase.Loaded
@@ -49,13 +49,13 @@ class SpacesModel(
     }
 
     /** Found a space named [name]. Throws [ForumModelException] with words to show. */
-    suspend fun create(name: String): AppNamespace {
+    suspend fun create(name: String): Organization {
         val trimmed = name.trim()
         if (trimmed.isEmpty()) throw ForumModelException("Give the space a name.")
         _isCreating.value = true
         try {
-            val founded = worded { backend.foundNamespace(trimmed) }
-            val space = AppNamespace(founded.namespaceId, trimmed, "", memberCount = 1)
+            val founded = worded { backend.foundOrganization(trimmed) }
+            val space = Organization(founded.orgId, trimmed, "", memberCount = 1)
             if (_spaces.value.none { it.id == space.id }) _spaces.value = _spaces.value + space
             load()
             return _spaces.value.firstOrNull { it.id == space.id } ?: space
@@ -66,7 +66,7 @@ class SpacesModel(
 
     companion object {
         /** A space's name, or a stand-in made from its id. */
-        fun nameOf(space: AppNamespace): String = space.name?.nullIfBlank() ?: "Space ${space.id.take(ID_PREFIX)}"
+        fun nameOf(space: Organization): String = space.name?.nullIfBlank() ?: "Space ${space.id.take(ID_PREFIX)}"
 
         internal const val ID_PREFIX = 6
     }
@@ -89,8 +89,8 @@ data class ForumRow(
  * Calimero 1.0 every member of the org reaches its app instances: nothing to join, nothing to sync.
  */
 class ForumsModel(
-    val backend: MeroAppBackend,
-    val namespaceId: String,
+    val backend: MeroInstanceBackend,
+    val orgId: String,
     val spaceName: String,
     val applicationId: String,
 ) {
@@ -108,7 +108,7 @@ class ForumsModel(
     suspend fun load() {
         if (_forums.value.isEmpty()) _phase.value = LoadPhase.Loading
         attempt {
-            backend.listContextEntries(namespaceId).map { entry ->
+            backend.listInstanceEntries(orgId).map { entry ->
                 ForumRow(entry.id, entry.name?.nullIfBlank() ?: "Forum ${entry.id.take(SpacesModel.ID_PREFIX)}", entry.id, joined = true)
             }
         }.onSuccess { rows ->
@@ -126,7 +126,7 @@ class ForumsModel(
         if (applicationId.isEmpty()) throw ForumModelException("Still connecting to Calimero. Try again in a moment.")
         _isCreating.value = true
         try {
-            val contextId = worded { backend.createContext(namespaceId, applicationId, trimmed, JsonObject(emptyMap())) }
+            val contextId = worded { backend.createInstance(orgId, applicationId, trimmed, JsonObject(emptyMap())) }
             _forums.value =
                 (_forums.value + ForumRow(contextId, trimmed, contextId, joined = true))
                     .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
@@ -142,31 +142,31 @@ class ForumsModel(
     /** An invitation link to the whole space. */
     suspend fun spaceInvite(): String =
         worded {
-            ForumInvitation(backend.createInvitation(namespaceId), ForumInvitation.Kind.SPACE, spaceName).link()
+            ForumInvitation(backend.createInvitation(orgId), ForumInvitation.Kind.SPACE, spaceName).link()
         }
 
     /** An invitation link that lands the person in one forum. It still grants the space. */
-    suspend fun forumInvite(forum: ForumRow): String = forumInvite(backend, ForumRef(namespaceId, spaceName, forum.id, forum.name, forum.contextId.orEmpty()))
+    suspend fun forumInvite(forum: ForumRow): String = forumInvite(backend, ForumRef(orgId, spaceName, forum.id, forum.name, forum.contextId.orEmpty()))
 
     private fun ref(
         groupId: String,
         name: String,
         contextId: String,
-    ) = ForumRef(namespaceId, spaceName, groupId, name, contextId)
+    ) = ForumRef(orgId, spaceName, groupId, name, contextId)
 
     companion object {
         suspend fun forumInvite(
-            backend: MeroAppBackend,
+            backend: MeroInstanceBackend,
             ref: ForumRef,
         ): String =
             worded {
                 ForumInvitation(
-                    invitation = backend.createInvitation(ref.namespaceId),
+                    invitation = backend.createInvitation(ref.orgId),
                     kind = ForumInvitation.Kind.FORUM,
                     spaceName = ref.spaceName,
                     forumId = ref.forumId,
                     forumName = ref.forumName,
-                    contextId = ref.contextId.nullIfBlank(),
+                    instanceId = ref.contextId.nullIfBlank(),
                 ).link()
             }
     }

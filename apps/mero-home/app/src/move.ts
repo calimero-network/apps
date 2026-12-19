@@ -12,8 +12,8 @@
  * route is not there), and Home hides both "Move to another organization" and
  * "Merge organizations" ({@link movesSupported}).
  */
-import { describeError, type ClientRoutes, type MyOrg, type ReadGrant } from "@calimero-apps/connect";
-import { passkeyConfirm, type CalimeroClient, type OrgInvite, type PasskeyProvider } from "@calimero-network/mero-js";
+import { describeError, getOrgAll, type ClientRoutes, type MyOrg, type ReadGrant } from "@calimero-apps/connect";
+import { allPages, passkeyConfirm, type CalimeroClient, type OrgInvite, type PasskeyProvider } from "@calimero-network/mero-js";
 
 import { peopleOf, type Person, type Role } from "./homeOrg";
 
@@ -106,20 +106,17 @@ export async function loadMergePlan(
   account: string,
 ): Promise<MergePlan> {
   const [info, report, invites] = await Promise.all([
-    client.orgs.get({ org: source }),
+    getOrgAll(client, source),
     client.appsReportAll(source),
-    client.orgs
-      .inviteList({ org: source })
-      // The document lets an invite carry the `owner` role; mero-js's `OrgInvite` does not.
-      .then((r) => r.invites as OrgInvite[])
-      .catch(() => [] as OrgInvite[]),
+    // The document lets an invite carry the `owner` role; mero-js's `OrgInvite` does not.
+    (allPages((page) => client.orgs.inviteList({ org: source, ...page })) as Promise<OrgInvite[]>).catch(() => [] as OrgInvite[]),
   ]);
   const people = peopleOf(info);
   return {
     source,
     name: typeof info.name === "string" && info.name ? info.name : source,
     role: people.find((p) => p.account === account)?.role ?? null,
-    apps: report.apps.map((a) => ({
+    apps: report.items.map((a) => ({
       app: a.app,
       name: a.name || a.app,
       package: a.package?.package ?? null,

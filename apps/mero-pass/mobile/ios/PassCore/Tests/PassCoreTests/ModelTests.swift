@@ -31,7 +31,7 @@ final class ModelTests: XCTestCase {
         let made = try await teams.create(name: "  Acme  ")
         XCTAssertEqual(made.name, "Acme")
         XCTAssertEqual(teams.teams.map(\.name), ["Acme"])
-        XCTAssertTrue(backend.log.contains("foundNamespace Acme"))
+        XCTAssertTrue(backend.log.contains("foundOrganization Acme"))
         do {
             _ = try await teams.create(name: " ")
             XCTFail("a blank name was accepted")
@@ -50,12 +50,12 @@ final class ModelTests: XCTestCase {
 
     func testCreatingAVaultMakesAnOpenSubgroupWithANamedContract() async throws {
         let backend = InMemoryAppBackend()
-        let founded = try await backend.foundNamespace(name: "Acme")
+        let founded = try await backend.foundOrganization(name: "Acme")
         let team = TeamModel(
-            backend: backend, namespaceId: founded.namespaceId, teamName: "Acme", applicationId: backend.applicationId)
+            backend: backend, namespaceId: founded.orgId, teamName: "Acme", applicationId: backend.applicationId)
         let vault = try await team.create(name: "Bank logins")
         XCTAssertEqual(vault.vaultName, "Bank logins")
-        XCTAssertTrue(backend.publicSubgroups.contains(vault.vaultId))
+        XCTAssertTrue(backend.publicTeams.contains(vault.vaultId))
         XCTAssertEqual(backend.initArgs[vault.contextId], .object([:]), "init takes no arguments on 1.0")
         let rename = try XCTUnwrap(backend.recording.calls("renameVault").first)
         XCTAssertEqual(rename.path, .execute)
@@ -68,13 +68,13 @@ final class ModelTests: XCTestCase {
 
     func testEnteringAVaultJoinsItFirst() async throws {
         let backend = InMemoryAppBackend()
-        backend.subgroups = ["ns": [AppSubgroup(groupId: "g1", name: "Shared", contextIds: ["ctx"])]]
+        backend.teams = ["ns": [Team(groupId: "g1", name: "Shared", instanceIds: ["ctx"])]]
         let team = TeamModel(backend: backend, namespaceId: "ns", teamName: "Acme", applicationId: "app")
         await team.load()
         XCTAssertEqual(team.vaults.first?.joined, false)
         let ref = try await team.enter(team.vaults[0])
         XCTAssertEqual(ref.contextId, "ctx")
-        XCTAssertTrue(backend.log.contains("joinContext ctx"))
+        XCTAssertTrue(backend.log.contains("joinInstance ctx"))
         XCTAssertEqual(team.vaults.first?.joined, true)
     }
 
@@ -82,18 +82,18 @@ final class ModelTests: XCTestCase {
 
     func testAVaultInvitationRoundTripsAndLandsInTheVault() async throws {
         let inviter = InMemoryAppBackend()
-        let founded = try await inviter.foundNamespace(name: "Acme")
+        let founded = try await inviter.foundOrganization(name: "Acme")
         let link = try await TeamModel.vaultInvite(
             backend: inviter,
             ref: VaultRef(
-                namespaceId: founded.namespaceId, teamName: "Acme", vaultId: "g1", vaultName: "Shared", contextId: "ctx"))
+                namespaceId: founded.orgId, teamName: "Acme", vaultId: "g1", vaultName: "Shared", contextId: "ctx"))
         XCTAssertTrue(link.contains("com.calimero.mero-pass/join?invitation="))
 
         let parsed = try XCTUnwrap(PassInvitation.parse(link))
         XCTAssertEqual(parsed.kind, .vault)
         XCTAssertEqual(parsed.vaultName, "Shared")
         XCTAssertEqual(parsed.teamName, "Acme")
-        XCTAssertEqual(parsed.namespaceId, founded.namespaceId)
+        XCTAssertEqual(parsed.namespaceId, founded.orgId)
         XCTAssertNotNil(PassInvitation.parse(try parsed.token()))
         XCTAssertNil(PassInvitation.parse(link.replacingOccurrences(of: "com.calimero.mero-pass", with: "com.calimero.chat")))
 
@@ -106,7 +106,7 @@ final class ModelTests: XCTestCase {
         XCTAssertTrue(joined)
         guard case .joined(let destination) = model.stage else { return XCTFail("\(model.stage)") }
         XCTAssertEqual(destination.vault?.contextId, "ctx")
-        XCTAssertEqual(destination.namespaceId, founded.namespaceId)
+        XCTAssertEqual(destination.namespaceId, founded.orgId)
     }
 
     func testANonInvitationIsRefusedInWords() {
@@ -262,8 +262,8 @@ final class ModelTests: XCTestCase {
 
     func testARecoveryKeyCoversEveryVaultAndRestoresAFreshPhone() async throws {
         let backend = InMemoryAppBackend()
-        backend.namespaces = [AppNamespace(id: "ns", name: "Acme", applicationId: "app")]
-        backend.subgroups = ["ns": [AppSubgroup(groupId: "g1", name: "Shared", contextIds: ["ctx"])]]
+        backend.organizations = [Organization(id: "ns", name: "Acme", applicationId: "app")]
+        backend.teams = ["ns": [Team(groupId: "g1", name: "Shared", instanceIds: ["ctx"])]]
         backend.members = ["ctx"]
         let vault = FakeVault(creator: backend.account)
         let directory = VaultDirectory(backend: backend) { _ in vault.api(backend.account) }
@@ -335,7 +335,7 @@ final class PassInvitationTests: XCTestCase {
 
     func testVaultLinkRoundTripsAndTheSDKReadsIt() throws {
         let invite = PassInvitation(
-            invitation: OrgInvitation(namespaceId: org, token: "inv_team"), kind: .vault, teamName: "Ops",
+            invitation: OrgInvitation(orgId: org, token: "inv_team"), kind: .vault, teamName: "Ops",
             vaultId: "v1", vaultName: "Servers", contextId: "ctx")
         let link = try invite.link()
         XCTAssertTrue(link.hasPrefix("https://links.calimero.network/com.calimero.mero-pass/join?invitation="))
@@ -355,8 +355,8 @@ final class PassInvitationTests: XCTestCase {
     func testRefusesPre10AndOtherAppsLinks() throws {
         let pre10 = #"{"invitation":{"invitation":{"group_id":[1]},"inviter_signature":"ff"},"kind":"namespace"}"#
         XCTAssertNil(PassInvitation.parse(json: pre10))
-        let link = try PassInvitation(invitation: OrgInvitation(namespaceId: org, token: "inv_x")).link()
+        let link = try PassInvitation(invitation: OrgInvitation(orgId: org, token: "inv_x")).link()
         XCTAssertNil(PassInvitation.parse(link.replacingOccurrences(of: "com.calimero.mero-pass", with: "com.calimero.chat")))
-        XCTAssertNotNil(PassInvitation.parse(#"{"data":{"invitation":"inv_x","namespaceId":"\#(org)","roomName":"Legacy"}}"#))
+        XCTAssertNotNil(PassInvitation.parse(#"{"data":{"invitation":"inv_x","orgId":"\#(org)","roomName":"Legacy"}}"#))
     }
 }

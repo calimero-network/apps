@@ -19,12 +19,12 @@ public enum VoteConstants {
 
 extension VoteClient {
     /// The vote client for one context, over the account's node session.
-    public static func make(contract: any ContextContract, contextId: String) -> VoteClient {
+    public static func make(contract: any InstanceContract, contextId: String) -> VoteClient {
         VoteClient(contract: contract.bound(to: contextId))
     }
 }
 
-/// A voting group: one context running the contract, in a workspace (namespace).
+/// A voting group: one context running the contract, in a workspace (organization).
 public struct GroupRef: Hashable, Sendable {
     public let namespaceId: String
     public let workspaceName: String

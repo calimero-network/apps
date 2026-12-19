@@ -42,7 +42,7 @@ and your display name; live updates with polling as the fallback.
 
 Not on either yet: booking links (web only), the year
 view, deleting or leaving teams and calendars and member roles (no
-`MeroAppBackend` call yet), push notifications.
+`MeroInstanceBackend` call yet), push notifications.
 
 ## CI
 

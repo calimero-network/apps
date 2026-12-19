@@ -3,13 +3,13 @@ import MeroKit
 
 /// A table to open: its app instance (context) and the org ("club", namespace) it lives in.
 public struct TableRef: Hashable, Sendable, Identifiable {
-    public let contextId: String
-    public let namespaceId: String?
-    public var id: String { contextId }
+    public let instanceId: String
+    public let orgId: String?
+    public var id: String { instanceId }
 
-    public init(contextId: String, namespaceId: String?) {
-        self.contextId = contextId
-        self.namespaceId = namespaceId
+    public init(instanceId: String, orgId: String?) {
+        self.instanceId = instanceId
+        self.orgId = orgId
     }
 }
 
@@ -49,7 +49,7 @@ public struct TableEntry: Identifiable, Equatable, Sendable {
     public let ref: TableRef
     public let clubName: String?
     public var summary: TableSummary?
-    public var id: String { ref.contextId }
+    public var id: String { ref.instanceId }
 }
 
 /// The lobby: every table in every club this account belongs to, and making and joining tables.
@@ -60,15 +60,15 @@ public struct TableEntry: Identifiable, Equatable, Sendable {
 @MainActor
 public final class LobbyModel: ObservableObject {
     @Published public private(set) var tables: [TableEntry] = []
-    @Published public private(set) var clubs: [AppNamespace] = []
+    @Published public private(set) var clubs: [Organization] = []
     @Published public private(set) var loading = false
     @Published public private(set) var loaded = false
     @Published public private(set) var error: String?
 
-    private let backend: any MeroAppBackend
+    private let backend: any MeroInstanceBackend
     private let applicationId: String?
 
-    public init(backend: any MeroAppBackend, applicationId: String?) {
+    public init(backend: any MeroInstanceBackend, applicationId: String?) {
         self.backend = backend
         self.applicationId = applicationId
     }
@@ -88,16 +88,16 @@ public final class LobbyModel: ObservableObject {
             loaded = true
         }
         do {
-            let namespaces = try await backend.listNamespaces()
+            let namespaces = try await backend.listOrganizations()
             var entries: [TableEntry] = []
             for namespace in namespaces {
-                let contexts = try await backend.listContexts(groupId: namespace.id)
+                let contexts = try await backend.listInstances(groupId: namespace.id)
                 let known = Dictionary(uniqueKeysWithValues: tables.map { ($0.id, $0.summary) })
-                for contextId in contexts {
+                for instanceId in contexts {
                     entries.append(
                         TableEntry(
-                            ref: TableRef(contextId: contextId, namespaceId: namespace.id),
-                            clubName: namespace.name, summary: known[contextId] ?? nil))
+                            ref: TableRef(instanceId: instanceId, orgId: namespace.id),
+                            clubName: namespace.name, summary: known[instanceId] ?? nil))
                 }
             }
             clubs = namespaces
@@ -118,9 +118,9 @@ public final class LobbyModel: ObservableObject {
         let summaries = await withTaskGroup(of: (String, TableSummary?).self) { group in
             for ref in refs {
                 group.addTask {
-                    let client = MeroChessClient.bound(backend, contextId: ref.contextId)
+                    let client = MeroChessClient.bound(backend, instanceId: ref.instanceId)
                     let view = try? await client.table(now: nowMillis())
-                    return (ref.contextId, view.map(TableSummary.init))
+                    return (ref.instanceId, view.map(TableSummary.init))
                 }
             }
             var out: [String: TableSummary] = [:]
@@ -140,33 +140,33 @@ public final class LobbyModel: ObservableObject {
         guard let applicationId, !applicationId.isEmpty else { throw ChessError.noApplication }
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let name = trimmed.isEmpty ? ChessConstants.defaultTitle : String(trimmed.prefix(64))
-        let namespaceId: String
+        let orgId: String
         if let clubId {
-            namespaceId = clubId
+            orgId = clubId
         } else {
-            namespaceId = try await backend.foundNamespace(name: name).namespaceId
+            orgId = try await backend.foundOrganization(name: name).orgId
         }
-        let contextId = try await backend.createContext(
-            groupId: namespaceId, applicationId: applicationId, name: name,
+        let instanceId = try await backend.createInstance(
+            groupId: orgId, applicationId: applicationId, name: name,
             initArgs: ChessContract.initArgs(title: name, now: nowMillis()))
-        let ref = TableRef(contextId: contextId, namespaceId: namespaceId)
-        tables.insert(TableEntry(ref: ref, clubName: clubs.first { $0.id == namespaceId }?.name ?? name), at: 0)
+        let ref = TableRef(instanceId: instanceId, orgId: orgId)
+        tables.insert(TableEntry(ref: ref, clubName: clubs.first { $0.id == orgId }?.name ?? name), at: 0)
         return ref
     }
 
     /// Redeem an invitation: join its org (`POST /invites/{token}/redeem`), which admits to every
     /// table directly in it. `didJoin` runs after (the session re-reads what the account sees). The table may take a moment to sync; the table screen polls until it reads.
     public func join(_ invitation: ChessInvitation, didJoin: () async -> Void) async throws -> TableRef {
-        _ = try await backend.joinNamespace(namespaceId: invitation.namespaceId, invitation: invitation.invitation)
+        _ = try await backend.joinOrganization(orgId: invitation.orgId, invitation: invitation.invitation)
         await didJoin()
-        return TableRef(contextId: invitation.contextId, namespaceId: invitation.namespaceId)
+        return TableRef(instanceId: invitation.instanceId, orgId: invitation.orgId)
     }
 
     /// A link that admits someone to `ref`'s club and opens that table.
     public func inviteLink(_ ref: TableRef) async throws -> String {
-        guard let namespaceId = ref.namespaceId else { throw ChessError.noNamespace }
-        let signed = try await backend.createInvitation(namespaceId: namespaceId)
-        return try ChessInvitation(invitation: signed, namespaceId: namespaceId, contextId: ref.contextId).link()
+        guard let orgId = ref.orgId else { throw ChessError.noNamespace }
+        let signed = try await backend.createInvitation(orgId: orgId)
+        return try ChessInvitation(invitation: signed, orgId: orgId, instanceId: ref.instanceId).link()
     }
 
     public func dismissError() { error = nil }

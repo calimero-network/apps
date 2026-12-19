@@ -23,14 +23,14 @@ public struct Team: Identifiable, Equatable, Sendable {
 public final class TeamsModel: ObservableObject {
     @Published public private(set) var teams: [Team] = []
     @Published public private(set) var state: LoadState = .idle
-    let backend: any MeroAppBackend
+    let backend: any MeroInstanceBackend
 
-    public init(backend: any MeroAppBackend) { self.backend = backend }
+    public init(backend: any MeroInstanceBackend) { self.backend = backend }
 
     public func load() async {
         if teams.isEmpty { state = .loading }
         do {
-            teams = try await backend.listNamespaces()
+            teams = try await backend.listOrganizations()
                 .map { Team(id: $0.id, name: Self.name($0), memberCount: $0.memberCount) }
                 .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
             state = .loaded
@@ -39,7 +39,7 @@ public final class TeamsModel: ObservableObject {
         }
     }
 
-    static func name(_ ns: AppNamespace) -> String {
+    static func name(_ ns: Organization) -> String {
         ns.name?.nilIfBlank ?? "Team \(PixartFormat.shortId(ns.id))"
     }
 }
@@ -67,14 +67,14 @@ public final class ProjectsModel: ObservableObject {
     /// Thumbnails by context id.
     @Published public private(set) var thumbnails: [String: Bitmap] = [:]
     public let teamId: String
-    let backend: any MeroAppBackend
+    let backend: any MeroInstanceBackend
     let blobs: BlobStore
     private var thumbing: Set<String> = []
 
     /// The longest side of a thumbnail, in pixels.
     public static let thumbSide = 360.0
 
-    public init(backend: any MeroAppBackend, teamId: String, blobs: BlobStore) {
+    public init(backend: any MeroInstanceBackend, teamId: String, blobs: BlobStore) {
         self.backend = backend
         self.teamId = teamId
         self.blobs = blobs
@@ -83,9 +83,9 @@ public final class ProjectsModel: ObservableObject {
     public func load() async {
         if projects.isEmpty { state = .loading }
         do {
-            let subgroups = try await backend.listSubgroups(namespaceId: teamId)
+            let subgroups = try await backend.listTeams(orgId: teamId)
             projects = subgroups.compactMap { sg -> ProjectSummary? in
-                guard let ctx = sg.contextIds.first else { return nil }
+                guard let ctx = sg.instanceIds.first else { return nil }
                 if let known = projects.first(where: { $0.contextId == ctx }) { return known }
                 return ProjectSummary(
                     contextId: ctx, groupId: sg.groupId,
@@ -146,7 +146,7 @@ public final class ProjectsModel: ObservableObject {
 
     /// A link that invites someone to this team, in the web's format.
     public func inviteLink(teamName: String) async throws -> String {
-        let invitation = try await backend.createInvitation(namespaceId: teamId)
+        let invitation = try await backend.createInvitation(orgId: teamId)
         return try PixartInvitation(invitation: invitation, teamName: teamName.nilIfBlank).link()
     }
 }
@@ -178,7 +178,7 @@ public final class ArtworkModel: ObservableObject {
 
     public let teamId: String
     public let contextId: String
-    let backend: any MeroAppBackend
+    let backend: any MeroInstanceBackend
     let client: PixartClient
     let blobs: BlobStore
     private var images: [String: Bitmap] = [:]
@@ -193,7 +193,7 @@ public final class ArtworkModel: ObservableObject {
     /// How often to re-read when the node cannot stream events.
     public static let pollInterval: UInt64 = 5_000_000_000
 
-    public init(backend: any MeroAppBackend, teamId: String, contextId: String, name: String = "", blobs: BlobStore) {
+    public init(backend: any MeroInstanceBackend, teamId: String, contextId: String, name: String = "", blobs: BlobStore) {
         self.backend = backend
         self.teamId = teamId
         self.contextId = contextId
@@ -211,9 +211,9 @@ public final class ArtworkModel: ObservableObject {
     /// members inherit it), then read and draw it.
     public func open() async {
         phase = .loading
-        if let member = try? await backend.isMember(contextId: contextId), !member {
+        if let member = try? await backend.isMember(instanceId: contextId), !member {
             do {
-                try await backend.joinContext(contextId: contextId)
+                try await backend.joinInstance(instanceId: contextId)
             } catch {
                 phase = .failed("Couldn't join this project: \(PixartFormat.errorText(error))")
                 return
@@ -255,7 +255,7 @@ public final class ArtworkModel: ObservableObject {
     public func live() async {
         if backend.canSubscribe {
             do {
-                for try await _ in backend.events(contextId: contextId) {
+                for try await _ in backend.events(instanceId: contextId) {
                     if Task.isCancelled { return }
                     await refresh()
                 }

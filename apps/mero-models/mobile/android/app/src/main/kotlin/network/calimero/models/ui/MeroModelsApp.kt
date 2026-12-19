@@ -38,7 +38,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import network.calimero.models.app.ModelsAppViewModel
 import network.calimero.models.app.SceneLink
 import network.calimero.models.core.InvitationModel
@@ -89,7 +89,7 @@ fun MeroModelsApp(vm: ModelsAppViewModel) {
 @Composable
 private fun SignedIn(
     vm: ModelsAppViewModel,
-    backend: MeroAppBackend,
+    backend: MeroInstanceBackend,
 ) {
     val nav = rememberNavController()
     val openScene by vm.openScene.collectAsState()

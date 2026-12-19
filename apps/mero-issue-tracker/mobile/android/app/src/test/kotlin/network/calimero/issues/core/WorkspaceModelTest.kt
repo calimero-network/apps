@@ -1,6 +1,6 @@
 package network.calimero.issues.core
 
-import com.calimero.mero.app.AppNamespace
+import com.calimero.mero.app.Organization
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -23,8 +23,8 @@ class WorkspaceModelTest {
             val fake = FakeTracker()
             val a = "1".repeat(64)
             val b = "2".repeat(64)
-            fake.backend.namespaces = listOf(AppNamespace(a, "Alpha", "app"), AppNamespace(b, "Beta", "app"))
-            fake.backend.rootContexts = mapOf(b to listOf("ctx-1"))
+            fake.backend.organizations = listOf(Organization(a, "Alpha", "app"), Organization(b, "Beta", "app"))
+            fake.backend.rootInstances = mapOf(b to listOf("ctx-1"))
             fake.backend.contract.execute("ctx-1", "setRepoUrl", JsonObject(mapOf("url" to JsonPrimitive("https://github.com/acme/core"))))
             val store = MemoryTrackerStore().apply { activeWorkspace = b }
             val m = model(fake, store)
@@ -53,7 +53,7 @@ class WorkspaceModelTest {
                 m.state.value.activeWorkspace
                     ?.name,
             )
-            assertTrue("foundNamespace Platform team" in fake.backend.log)
+            assertTrue("foundOrganization Platform team" in fake.backend.log)
 
             m.addRepo("core", "https://github.com/acme/core-repo")
             val repo = m.state.value.activeRepo!!
@@ -93,8 +93,8 @@ class WorkspaceModelTest {
             val store = MemoryTrackerStore()
             val other = model(joiner, store)
             other.join(parsed)
-            assertEquals(parsed.namespaceId, other.state.value.activeWorkspaceId)
-            assertEquals(parsed.namespaceId, store.activeWorkspace)
+            assertEquals(parsed.orgId, other.state.value.activeWorkspaceId)
+            assertEquals(parsed.orgId, store.activeWorkspace)
             assertTrue(other.state.value.isSyncing)
         }
 
@@ -111,7 +111,7 @@ class WorkspaceModelTest {
         runTest {
             val fake = FakeTracker()
             model(fake).ensureMember("ctx-9")
-            assertTrue("joinContext ctx-9" in fake.backend.log)
+            assertTrue("joinInstance ctx-9" in fake.backend.log)
             assertTrue("ctx-9" in fake.backend.members)
         }
 }

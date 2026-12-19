@@ -10,7 +10,7 @@ import com.calimero.mero.CalimeroConnectOptions
 import com.calimero.mero.CloudPolicy
 import com.calimero.mero.PasskeyProvider
 import com.calimero.mero.SoftPasskey
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import com.calimero.mero.compose.MeroAppSession
 import com.calimero.mero.compose.PlatformPasskey
 import com.calimero.mero.storage.EncryptedSessionStore
@@ -69,10 +69,10 @@ class ChessAppViewModel(
     /** The session on the chosen cluster; null before the person chose one. */
     val session: StateFlow<MeroAppSession?> = _session.asStateFlow()
 
-    private val _backend = MutableStateFlow<MeroAppBackend?>(null)
+    private val _backend = MutableStateFlow<MeroInstanceBackend?>(null)
 
     /** The signed-in account's backend, or null when signed out. */
-    val backend: StateFlow<MeroAppBackend?> = _backend.asStateFlow()
+    val backend: StateFlow<MeroInstanceBackend?> = _backend.asStateFlow()
 
     private val _revision = MutableStateFlow(0)
 
@@ -250,7 +250,7 @@ class ChessAppViewModel(
         val backend = _backend.value ?: throw ChessException(ChessException.Kind.NO_RELAY)
         val ref =
             LobbyModel(backend, ChessConstants.PACKAGE_NAME).join(invitation) {
-                _session.value?.didJoinNamespace()
+                _session.value?.didJoinOrganization()
             }
         _joining.value = null
         _openTable.value = ref

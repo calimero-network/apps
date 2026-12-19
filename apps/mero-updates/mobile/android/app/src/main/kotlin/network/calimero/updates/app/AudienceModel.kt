@@ -1,6 +1,6 @@
 package network.calimero.updates.app
 
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -27,7 +27,7 @@ import network.calimero.updates.generated.client.UpdatesClient
 class AudienceModel(
     val audience: AudienceSummary,
     val contextId: String,
-    val backend: MeroAppBackend,
+    val backend: MeroInstanceBackend,
 ) {
     val client: UpdatesClient = updatesClient(backend, contextId)
 

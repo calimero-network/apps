@@ -54,9 +54,9 @@ class FormatAndInvitationTest {
             // The payload is the 1.0 link shape: an org invite token, the org and the scene.
             val token = InviteLink.tokenFromPasted(link)!!
             val json = InviteCodec.decode(token)!!
-            assertTrue(json.contains("\"namespaceId\""))
+            assertTrue(json.contains("\"orgId\""))
             assertTrue(json.contains("\"invitation\":\"inv_"))
-            assertEquals(Fixtures.scene, OrgInvitation.decode(token)?.contextId)
+            assertEquals(Fixtures.scene, OrgInvitation.decode(token)?.instanceId)
         }
 
     @Test
@@ -71,7 +71,7 @@ class FormatAndInvitationTest {
     fun `accepting joins the studio then the scene`() =
         runTest {
             val backend = Fixtures.backend(memberOfScene = false)
-            backend.namespaces = emptyList()
+            backend.organizations = emptyList()
             val link = ModelsInvitation.mint(backend, Fixtures.studio, Fixtures.scene)
             val model = InvitationModel(attempts = 2, retryDelayMs = 1)
             assertTrue(model.open(link))
@@ -80,17 +80,17 @@ class FormatAndInvitationTest {
             model.accept(backend = { backend }, didJoin = { joined = true })
             assertTrue(joined)
             assertEquals(InvitationModel.Stage.Joined(Fixtures.studio, Fixtures.scene), model.stage.value)
-            assertTrue("joinNamespace ${Fixtures.studio}" in backend.log)
-            assertTrue("joinContext ${Fixtures.scene}" in backend.log)
+            assertTrue("joinOrganization ${Fixtures.studio}" in backend.log)
+            assertTrue("joinInstance ${Fixtures.scene}" in backend.log)
         }
 
     @Test
     fun `raw JSON parses and a link without a scene is refused`() {
-        val parsed = ModelsInvitation.parse("""{"invitation":"inv_x","namespaceId":"org1","contextId":"app1","extra":1}""")
+        val parsed = ModelsInvitation.parse("""{"invitation":"inv_x","orgId":"org1","instanceId":"app1","extra":1}""")
         assertEquals("org1", parsed?.namespaceId)
         assertEquals("app1", parsed?.contextId)
-        assertNull(ModelsInvitation.parse("""{"invitation":"inv_x","namespaceId":"org1"}"""))
-        val old = """{"invitation":{"invitation":{"group_id":[1]},"inviter_signature":"s"},"namespaceId":"aa","contextId":"cc"}"""
+        assertNull(ModelsInvitation.parse("""{"invitation":"inv_x","orgId":"org1"}"""))
+        val old = """{"invitation":{"invitation":{"group_id":[1]},"inviter_signature":"s"},"orgId":"aa","instanceId":"cc"}"""
         assertNull(ModelsInvitation.parse(old))
     }
 

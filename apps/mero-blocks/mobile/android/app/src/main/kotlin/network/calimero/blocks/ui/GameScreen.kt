@@ -66,7 +66,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.webkit.WebViewAssetLoader
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import network.calimero.blocks.app.BlocksText
@@ -83,7 +83,7 @@ import network.calimero.blocks.app.WorldRef
  */
 @Composable
 fun GameScreen(
-    backend: MeroAppBackend,
+    backend: MeroInstanceBackend,
     world: WorldRef,
     myId: String,
     settings: PlayerSettings,
@@ -300,7 +300,7 @@ private fun PauseMenu(
             }
             Disclosure("Details") {
                 DetailRow("World (context)", world.contextId)
-                DetailRow("Namespace", world.namespaceId)
+                DetailRow("Organization", world.orgId)
             }
         }
     }

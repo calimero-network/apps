@@ -15,7 +15,7 @@ public final class CalendarsModel: ObservableObject {
     @Published public private(set) var opening: String?
     @Published public var error: String?
 
-    public let backend: any MeroAppBackend
+    public let backend: any MeroInstanceBackend
     public let team: Team
     public let names: NameBook
     /// The team was joined in this session: a refused calendar join is
@@ -25,7 +25,7 @@ public final class CalendarsModel: ObservableObject {
     public var joinWindow: Duration
     public var joinRetry: Duration = .seconds(3)
 
-    public init(backend: any MeroAppBackend, team: Team, names: NameBook, justJoined: Bool = false) {
+    public init(backend: any MeroInstanceBackend, team: Team, names: NameBook, justJoined: Bool = false) {
         self.backend = backend
         self.team = team
         self.names = names
@@ -40,16 +40,16 @@ public final class CalendarsModel: ObservableObject {
         do {
             var found: [TeamCalendar] = []
             var seen = Set<String>()
-            for subgroup in try await backend.listSubgroups(namespaceId: team.id) {
-                for contextId in subgroup.contextIds where seen.insert(contextId).inserted {
+            for subgroup in try await backend.listTeams(orgId: team.id) {
+                for instanceId in subgroup.instanceIds where seen.insert(instanceId).inserted {
                     found.append(
                         TeamCalendar(
-                            id: contextId, name: label(contextId, subgroup.name), groupId: subgroup.groupId))
+                            id: instanceId, name: label(instanceId, subgroup.name), groupId: subgroup.groupId))
                 }
             }
-            let root = (try? await backend.listContexts(groupId: team.id)) ?? []
-            for contextId in root where seen.insert(contextId).inserted {
-                found.append(TeamCalendar(id: contextId, name: label(contextId, nil), groupId: team.id))
+            let root = (try? await backend.listInstances(groupId: team.id)) ?? []
+            for instanceId in root where seen.insert(instanceId).inserted {
+                found.append(TeamCalendar(id: instanceId, name: label(instanceId, nil), groupId: team.id))
             }
             calendars = found
             error = nil
@@ -67,14 +67,14 @@ public final class CalendarsModel: ObservableObject {
         let name = String((trimmed.isEmpty ? team.name : trimmed).prefix(64))
         let applicationId = team.applicationId
         guard !applicationId.isEmpty else { throw CalendarError.noApplication }
-        let group = try await backend.createSubgroup(namespaceId: team.id, name: name, isPublic: true)
-        let contextId = try await backend.createContext(
+        let group = try await backend.createTeam(orgId: team.id, name: name, isPublic: true)
+        let instanceId = try await backend.createInstance(
             groupId: group, applicationId: applicationId, name: name, initArgs: .object([:]))
-        names.setCalendarName(name, for: contextId)
-        let calendar = TeamCalendar(id: contextId, name: name, groupId: group)
-        if !calendars.contains(where: { $0.id == contextId }) { calendars.append(calendar) }
-        if (try? await backend.isMember(contextId: contextId)) != true {
-            try? await backend.joinContext(contextId: contextId)
+        names.setCalendarName(name, for: instanceId)
+        let calendar = TeamCalendar(id: instanceId, name: name, groupId: group)
+        if !calendars.contains(where: { $0.id == instanceId }) { calendars.append(calendar) }
+        if (try? await backend.isMember(instanceId: instanceId)) != true {
+            try? await backend.joinInstance(instanceId: instanceId)
         }
         return calendar
     }
@@ -84,12 +84,12 @@ public final class CalendarsModel: ObservableObject {
     public func open(_ calendar: TeamCalendar) async throws {
         opening = calendar.id
         defer { opening = nil }
-        if (try? await backend.isMember(contextId: calendar.id)) == true { return }
+        if (try? await backend.isMember(instanceId: calendar.id)) == true { return }
         let clock = ContinuousClock()
         let deadline = clock.now.advanced(by: joinWindow)
         while true {
             do {
-                try await backend.joinContext(contextId: calendar.id)
+                try await backend.joinInstance(instanceId: calendar.id)
                 return
             } catch {
                 if Task.isCancelled || clock.now >= deadline { throw error }
@@ -98,8 +98,8 @@ public final class CalendarsModel: ObservableObject {
         }
     }
 
-    func label(_ contextId: String, _ server: String?) -> String {
+    func label(_ instanceId: String, _ server: String?) -> String {
         if let server = server?.trimmingCharacters(in: .whitespaces), !server.isEmpty { return server }
-        return names.calendarName(contextId) ?? "Calendar \(contextId.prefix(6))"
+        return names.calendarName(instanceId) ?? "Calendar \(instanceId.prefix(6))"
     }
 }

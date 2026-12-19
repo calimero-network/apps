@@ -7,9 +7,9 @@ import MeroKitUI
 public struct DocsAPI: Sendable {
     public let client: DocsClient
     /// The contract under `client`, for the one read the app decodes itself.
-    let transport: any ContextContractCalling
+    let transport: any InstanceContractCalling
 
-    public init(transport: any ContextContractCalling) {
+    public init(transport: any InstanceContractCalling) {
         self.client = DocsClient(contract: transport)
         self.transport = transport
     }
@@ -28,7 +28,7 @@ public struct DocsAPI: Sendable {
     }
 }
 
-extension MeroAppBackend {
+extension MeroInstanceBackend {
     /// The docs contract of the folder's app instance `appId`.
     public func docs(_ appId: String) -> DocsAPI {
         DocsAPI(transport: contract.bound(to: appId))
@@ -43,15 +43,15 @@ extension MeroAppBackend {
 /// a folder one of its teams: the team's name, its `parent`, and the folder's
 /// docs instance, whose id the team metadata keeps as `docsApp`. One
 /// `GET /orgs/{org}` answers all of it, with only the teams the caller reaches.
-/// Any other backend (the demo, tests) is walked through `listSubgroups`, each
+/// Any other backend (the demo, tests) is walked through `listTeams`, each
 /// folder's first app instance being its docs instance.
 public struct DocsDirectory: Sendable {
     /// Where a folder's docs instance id is kept in its team's metadata.
     public static let docsAppKey = "docsApp"
 
-    let backend: any MeroAppBackend
+    let backend: any MeroInstanceBackend
 
-    public init(backend: any MeroAppBackend) { self.backend = backend }
+    public init(backend: any MeroInstanceBackend) { self.backend = backend }
 
     /// How deep a walked folder tree goes.
     public static let maxDepth = 8
@@ -75,7 +75,7 @@ public struct DocsDirectory: Sendable {
             let org = OrgInfo(json: try MeroJSON.decode(JSONValue.self, from: MeroJSON.encode(answer)))
             return org.teams[folderId].flatMap(Self.docsApp)
         }
-        return try await backend.listContexts(groupId: folderId).first
+        return try await backend.listInstances(groupId: folderId).first
     }
 
     /// The folders of one org snapshot: a team whose parent the caller cannot
@@ -85,7 +85,7 @@ public struct DocsDirectory: Sendable {
             let parent = team.parent.flatMap { org.teams[$0] == nil ? nil : $0 }
             return Folder(
                 id: team.teamId, name: team.name.trimmed.nonEmpty ?? "Untitled folder", parentId: parent,
-                contextId: docsApp(team))
+                instanceId: docsApp(team))
         }
         .sorted { $0.id < $1.id }
     }
@@ -100,8 +100,8 @@ public struct DocsDirectory: Sendable {
         let backend = backend
         var found: [Folder] = []
         var seen: Set<String> = [workspaceId]
-        let top = try await backend.listSubgroups(namespaceId: workspaceId)
-        var level: [(AppSubgroup, String?)] = top.map { ($0, nil) }
+        let top = try await backend.listTeams(orgId: workspaceId)
+        var level: [(Team, String?)] = top.map { ($0, nil) }
         var depth = 0
         while !level.isEmpty && depth < Self.maxDepth {
             var next: [String] = []
@@ -109,14 +109,14 @@ public struct DocsDirectory: Sendable {
                 found.append(
                     Folder(
                         id: sg.groupId, name: sg.name?.trimmed.nonEmpty ?? "Untitled folder", parentId: parent,
-                        contextId: sg.contextIds.first))
+                        instanceId: sg.instanceIds.first))
                 next.append(sg.groupId)
             }
-            let children = await withTaskGroup(of: [(AppSubgroup, String?)].self) { group in
+            let children = await withTaskGroup(of: [(Team, String?)].self) { group in
                 for id in next {
-                    group.addTask { ((try? await backend.listSubgroups(namespaceId: id)) ?? []).map { ($0, id) } }
+                    group.addTask { ((try? await backend.listTeams(orgId: id)) ?? []).map { ($0, id) } }
                 }
-                var out: [(AppSubgroup, String?)] = []
+                var out: [(Team, String?)] = []
                 for await list in group { out += list }
                 return out
             }
@@ -127,11 +127,11 @@ public struct DocsDirectory: Sendable {
     }
 }
 
-extension MeroAppBackend {
+extension MeroInstanceBackend {
     /// Image `id` of the folder's docs app instance `appId`, read whole through
     /// its `image` stream view. Needs the node's client (a signed-in session).
     public func docsImage(id: String, appId: String) async throws -> Data {
-        guard let cloud = contract as? CloudContextContract else { throw URLError(.resourceUnavailable) }
+        guard let cloud = contract as? CloudInstanceContract else { throw URLError(.resourceUnavailable) }
         let stream = try await DocsClient(client: cloud.client, app: appId).image(id: id)
         var data = Data()
         for try await part in stream.bytes { data.append(part) }
@@ -140,15 +140,15 @@ extension MeroAppBackend {
 }
 
 /// Image bytes stored as files of the folder's docs app instance (`addImage`),
-/// read through its `image` stream view (``MeroAppBackend/docsImage(id:appId:)``).
+/// read through its `image` stream view (``MeroInstanceBackend/docsImage(id:appId:)``).
 public protocol BlobLoading: Sendable {
-    func blob(id: String, contextId: String) async throws -> Data
+    func blob(id: String, instanceId: String) async throws -> Data
 }
 
 /// No blobs: images show as unavailable.
 public struct NoBlobs: BlobLoading {
     public init() {}
-    public func blob(id: String, contextId: String) async throws -> Data {
+    public func blob(id: String, instanceId: String) async throws -> Data {
         throw URLError(.resourceUnavailable)
     }
 }

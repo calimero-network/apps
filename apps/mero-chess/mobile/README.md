@@ -14,7 +14,7 @@ values; Android: `meroSdk` in `gradle/libs.versions.toml`).
 
 ## Calimero 1.0
 
-Both apps talk to a Calimero 1.0 cluster through the SDKs' `MeroAppSession` / `MeroAppBackend`,
+Both apps talk to a Calimero 1.0 cluster through the SDKs' `MeroAppSession` / `MeroInstanceBackend`,
 over the sealed channel to an attested node:
 
 - **Sign-in**: Calimero Cloud, by cluster name (`eu-shared-1`, its nodes read from the Cloud
@@ -34,8 +34,9 @@ over the sealed channel to an attested node:
 - **A table is one app instance**, created directly in an organization ("club"), so the org invite
   a table mints is the one that admits to it.
 - **Invitations** are org invite links
-  (`https://links.calimero.network/com.calimero.mero-chess/join?invitation=<base58(deflate({invitation: "inv_…", namespaceId, contextId}))>`,
+  (`https://links.calimero.network/com.calimero.mero-chess/join?invitation=<base58(deflate({invitation: "inv_…", orgId, instanceId}))>`,
   plus `calimero://`), redeemed with `POST /invites/{token}/redeem`. Pre-1.0 links are refused.
+  Links made with the old `namespaceId` and `contextId` keys no longer open.
 - **Approvals**: newer Hyperfeed Chess releases and node releases that wait for the person show on the
   Tables screen. "Review" first shows the node's confirmation code, then opens the node's consent
   page in the system browser (Custom Tab on Android); the page sends the person back to
@@ -89,7 +90,7 @@ cd android
 ./gradlew ktlintCheck detekt testDebugUnitTest lint assembleDebug
 ```
 
-The view-model tests run against the SDKs' fakes (`InMemoryAppBackend`, `RecordingContextContract`).
+The view-model tests run against the SDKs' fakes (`InMemoryAppBackend`, `RecordingInstanceContract`).
 
 ## Consent callback and defaults
 

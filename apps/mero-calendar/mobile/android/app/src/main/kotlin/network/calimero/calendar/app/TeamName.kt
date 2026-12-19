@@ -1,6 +1,6 @@
 package network.calimero.calendar.app
 
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 
 // Your name in a team (the web app's `@calimero-apps/names` `decideSelfName`): asked once, when
 // you create the team or join it, and used by every calendar in it. The org's member metadata
@@ -8,7 +8,7 @@ import com.calimero.mero.app.MeroAppBackend
 // without asking.
 
 /** Your name in [org]: "" when it has none, null when it could not be read (asking now would re-ask). */
-suspend fun MeroAppBackend.myTeamName(org: String): String? {
+suspend fun MeroInstanceBackend.myTeamName(org: String): String? {
     val members = runCatching { listMembers(org) }.getOrNull() ?: return null
     return members
         .firstOrNull { it.identity == account }

@@ -38,7 +38,7 @@ enum Fixtures {
 }
 
 /// A scriptable contract: answers `table` with whatever `view` holds, `history` with `[]`, and
-/// records every call (via the SDK's `RecordingContextContract`).
+/// records every call (via the SDK's `RecordingInstanceContract`).
 final class TableScript: @unchecked Sendable {
     let lock = NSLock()
     private var _view: TableView
@@ -55,7 +55,7 @@ final class TableScript: @unchecked Sendable {
         lock.lock(); _refuse[method] = message; lock.unlock()
     }
 
-    func install(on recording: RecordingContextContract) {
+    func install(on recording: RecordingInstanceContract) {
         recording.setHandler { [self] call in
             lock.lock()
             let refusal = _refuse[call.method]

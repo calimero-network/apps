@@ -7,13 +7,13 @@ public struct ForumRow: Identifiable, Hashable, Sendable {
     public let id: String
     public let name: String
     /// The app instance (the same as ``id`` on 1.0; kept optional for the screens).
-    public let contextId: String?
+    public let instanceId: String?
     public var joined: Bool
 
-    public init(id: String, name: String, contextId: String?, joined: Bool) {
+    public init(id: String, name: String, instanceId: String?, joined: Bool) {
         self.id = id
         self.name = name
-        self.contextId = contextId
+        self.instanceId = instanceId
         self.joined = joined
     }
 }
@@ -31,14 +31,14 @@ public final class ForumsModel: ObservableObject {
     /// The forum being opened (joined first when needed).
     @Published public private(set) var entering: String?
 
-    public let backend: any MeroAppBackend
-    public let namespaceId: String
+    public let backend: any MeroInstanceBackend
+    public let orgId: String
     public let spaceName: String
     public let applicationId: String
 
-    public init(backend: any MeroAppBackend, namespaceId: String, spaceName: String, applicationId: String) {
+    public init(backend: any MeroInstanceBackend, orgId: String, spaceName: String, applicationId: String) {
         self.backend = backend
-        self.namespaceId = namespaceId
+        self.orgId = orgId
         self.spaceName = spaceName
         self.applicationId = applicationId
     }
@@ -46,10 +46,10 @@ public final class ForumsModel: ObservableObject {
     public func load() async {
         if forums.isEmpty { phase = .loading }
         do {
-            let entries = try await backend.listContextEntries(groupId: namespaceId)
+            let entries = try await backend.listInstanceEntries(groupId: orgId)
             forums = entries.map { entry in
                 ForumRow(
-                    id: entry.id, name: entry.name?.nilIfEmpty ?? "Forum \(entry.id.prefix(6))", contextId: entry.id,
+                    id: entry.id, name: entry.name?.nilIfEmpty ?? "Forum \(entry.id.prefix(6))", instanceId: entry.id,
                     joined: true)
             }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
@@ -71,11 +71,11 @@ public final class ForumsModel: ObservableObject {
         isCreating = true
         defer { isCreating = false }
         do {
-            let contextId = try await backend.createContext(
-                groupId: namespaceId, applicationId: applicationId, name: trimmed, initArgs: .object([:]))
-            forums.append(ForumRow(id: contextId, name: trimmed, contextId: contextId, joined: true))
+            let instanceId = try await backend.createInstance(
+                groupId: orgId, applicationId: applicationId, name: trimmed, initArgs: .object([:]))
+            forums.append(ForumRow(id: instanceId, name: trimmed, instanceId: instanceId, joined: true))
             forums.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-            return ref(groupId: contextId, name: trimmed, contextId: contextId)
+            return ref(groupId: instanceId, name: trimmed, instanceId: instanceId)
         } catch {
             throw ForumModelError.message(ForumErrorText.describe(error))
         }
@@ -83,13 +83,13 @@ public final class ForumsModel: ObservableObject {
 
     /// Open a forum. Every member of the space reaches it on 1.0.
     public func enter(_ forum: ForumRow) async throws -> ForumRef {
-        ref(groupId: forum.id, name: forum.name, contextId: forum.contextId ?? forum.id)
+        ref(groupId: forum.id, name: forum.name, instanceId: forum.instanceId ?? forum.id)
     }
 
     /// An invitation link to the whole space.
     public func spaceInvite() async throws -> String {
         do {
-            let signed = try await backend.createInvitation(namespaceId: namespaceId)
+            let signed = try await backend.createInvitation(orgId: orgId)
             return try ForumInvitation(invitation: signed, kind: .space, spaceName: spaceName).link()
         } catch {
             throw ForumModelError.message(ForumErrorText.describe(error))
@@ -102,23 +102,23 @@ public final class ForumsModel: ObservableObject {
         try await Self.forumInvite(
             backend: backend,
             ref: ForumRef(
-                namespaceId: namespaceId, spaceName: spaceName, forumId: forum.id, forumName: forum.name,
-                contextId: forum.contextId ?? ""))
+                orgId: orgId, spaceName: spaceName, forumId: forum.id, forumName: forum.name,
+                instanceId: forum.instanceId ?? ""))
     }
 
-    public static func forumInvite(backend: any MeroAppBackend, ref: ForumRef) async throws -> String {
+    public static func forumInvite(backend: any MeroInstanceBackend, ref: ForumRef) async throws -> String {
         do {
-            let signed = try await backend.createInvitation(namespaceId: ref.namespaceId)
+            let signed = try await backend.createInvitation(orgId: ref.orgId)
             return try ForumInvitation(
                 invitation: signed, kind: .forum, spaceName: ref.spaceName, forumId: ref.forumId,
-                forumName: ref.forumName, contextId: ref.contextId.nilIfEmpty
+                forumName: ref.forumName, instanceId: ref.instanceId.nilIfEmpty
             ).link()
         } catch {
             throw ForumModelError.message(ForumErrorText.describe(error))
         }
     }
 
-    private func ref(groupId: String, name: String, contextId: String) -> ForumRef {
-        ForumRef(namespaceId: namespaceId, spaceName: spaceName, forumId: groupId, forumName: name, contextId: contextId)
+    private func ref(groupId: String, name: String, instanceId: String) -> ForumRef {
+        ForumRef(orgId: orgId, spaceName: spaceName, forumId: groupId, forumName: name, instanceId: instanceId)
     }
 }

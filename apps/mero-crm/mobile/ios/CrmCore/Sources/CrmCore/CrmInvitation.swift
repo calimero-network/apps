@@ -4,7 +4,7 @@ import MeroKit
 /// A workspace invitation: Calimero 1.0's org invite token in the SDK's link
 /// shape (``OrgInvitation``), the workspace's name as its `name`:
 ///
-/// - payload: `{"invitation": "inv_…", "namespaceId": "<org>", "name": "<workspace>"}`
+/// - payload: `{"invitation": "inv_…", "orgId": "<org>", "name": "<workspace>"}`
 /// - token: `base58(deflate(payload))` (``InviteCodec``)
 /// - link: `https://links.calimero.network/com.calimero.mero-crm/join?invitation=<token>`
 ///
@@ -20,7 +20,7 @@ public struct CrmInvitation: Sendable {
     public let workspaceName: String?
 
     /// The org (workspace) it admits to.
-    public var namespaceId: String { invitation.namespaceId }
+    public var orgId: String { invitation.orgId }
 
     public init(invitation: OrgInvitation, workspaceName: String?) {
         self.invitation = invitation
@@ -31,7 +31,7 @@ public struct CrmInvitation: Sendable {
     public func token() throws -> String {
         let name = workspaceName?.trimmingCharacters(in: .whitespacesAndNewlines)
         return try OrgInvitation(
-            namespaceId: invitation.namespaceId, token: invitation.token, contextId: invitation.contextId,
+            orgId: invitation.orgId, token: invitation.token, instanceId: invitation.instanceId,
             name: name?.isEmpty == false ? name : nil
         ).encoded()
     }

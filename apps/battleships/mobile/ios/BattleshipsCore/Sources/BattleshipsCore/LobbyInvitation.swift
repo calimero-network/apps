@@ -4,7 +4,7 @@ import MeroKit
 /// A lobby invitation: Calimero 1.0's org invite token in the SDK's link shape
 /// (``OrgInvitation``), plus the inviter's account. (Kotlin `LobbyInvitation`.)
 ///
-/// - payload: `{"invitation": "inv_…", "namespaceId": "<org>", "name": "<lobby name>",
+/// - payload: `{"invitation": "inv_…", "orgId": "<org>", "name": "<lobby name>",
 ///   "__lobbyName": "<lobby name>", "__inviterKey": "<account>"}`; the SDK reads the first
 ///   three and ignores the rest
 /// - token: `base58(deflate(payload))` (``InviteCodec``)
@@ -26,7 +26,7 @@ public struct LobbyInvitation: Sendable {
     }
 
     /// The org (lobby) it admits to.
-    public var namespaceId: String { invitation.namespaceId }
+    public var orgId: String { invitation.orgId }
 
     public var title: String {
         if let lobbyName, !lobbyName.isEmpty { return lobbyName }
@@ -38,7 +38,7 @@ public struct LobbyInvitation: Sendable {
     public func token() throws -> String {
         let name = lobbyName?.trimmingCharacters(in: .whitespaces)
         let base = OrgInvitation(
-            namespaceId: invitation.namespaceId, token: invitation.token, contextId: invitation.contextId,
+            orgId: invitation.orgId, token: invitation.token, instanceId: invitation.instanceId,
             name: name?.isEmpty == false ? name : nil)
         guard case .object(var payload) = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(base))
         else { return try base.encoded() }

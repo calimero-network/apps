@@ -62,7 +62,7 @@ final class PrivateStoreTests: XCTestCase {
         let id = try await PrivateStore(backend: backend, admin: admin).ensure()
         XCTAssertEqual(id, IDs.privateContext)
         XCTAssertTrue(admin.created.isEmpty)
-        XCTAssertEqual(backend.recording.calls("setup").first?.contextId, IDs.privateContext)
+        XCTAssertEqual(backend.recording.calls("setup").first?.instanceId, IDs.privateContext)
     }
 
     func testLibrarySavesThePNGIntoThePrivateLibrary() async throws {
@@ -83,7 +83,7 @@ final class PrivateStoreTests: XCTestCase {
         XCTAssertEqual(admin.uploads.first?.contextId, IDs.privateContext)
         XCTAssertEqual(admin.uploads.first?.contentType, "image/png")
         let call = try XCTUnwrap(backend.recording.calls("createSignature").first)
-        XCTAssertEqual(call.contextId, IDs.privateContext)
+        XCTAssertEqual(call.instanceId, IDs.privateContext)
         XCTAssertEqual(call.args["name"], .string("Signature 1"))
         XCTAssertEqual(call.args["blobIdStr"], .string(saved.blobId))
         XCTAssertEqual(call.args["dataSize"], .string(String(png.count)), "a u64 goes as a decimal string")
@@ -344,7 +344,7 @@ final class InvitationFlowTests: XCTestCase {
             backend: backend, admin: admin, store: PrivateStore(backend: backend, admin: admin, cache: cache),
             timing: .immediate)
         let invite = SignInvitation(
-            invitation: InMemoryAppBackend.invitation(namespaceId: IDs.workspace), contextId: IDs.agreementContext,
+            invitation: InMemoryAppBackend.invitation(orgId: IDs.workspace), contextId: IDs.agreementContext,
             contextName: "Lease", workspaceName: "Acme")
         let model = InvitationModel(findAttempts: 2, findDelay: .zero)
         XCTAssertTrue(model.open(try invite.link()))
@@ -354,9 +354,9 @@ final class InvitationFlowTests: XCTestCase {
         await model.accept(directory: { directory }, didJoin: { didJoin = true })
 
         XCTAssertTrue(didJoin)
-        XCTAssertTrue(backend.log.contains("joinNamespace \(IDs.workspace)"))
+        XCTAssertTrue(backend.log.contains("joinOrganization \(IDs.workspace)"))
         XCTAssertEqual(backend.recording.calls("registerSelfAsParticipant").count, 1)
-        XCTAssertEqual(backend.recording.calls("joinSharedContext").first?.contextId, IDs.privateContext)
+        XCTAssertEqual(backend.recording.calls("joinSharedContext").first?.instanceId, IDs.privateContext)
         guard case .joined(let destination) = model.stage else { return XCTFail("not joined: \(model.stage)") }
         XCTAssertEqual(destination.agreement?.contextId, IDs.agreementContext)
         XCTAssertEqual(destination.workspaceName, "Acme")

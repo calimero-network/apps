@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { passkeyConfirm, type PasskeyProvider } from "@calimero-network/mero-js";
+import { allPages, passkeyConfirm, type PasskeyProvider } from "@calimero-network/mero-js";
 import {
   appTeamInstances,
   createAppTeam,
@@ -95,9 +95,8 @@ export function AdminApps({ client, view, orgs = [], canMove = false, passkey, a
 
   useEffect(() => {
     let live = true;
-    client.packages
-      .list()
-      .then(({ packages: list }) => live && setPackages({ kind: "ready", packages: installable(list, view) }))
+    allPages((page) => client.packages.list(page))
+      .then((list) => live && setPackages({ kind: "ready", packages: installable(list, view) }))
       .catch((e) => live && setPackages({ kind: "failed", error: describeError(e) }))
       .finally(after);
     return () => {

@@ -11,8 +11,8 @@ import com.calimero.mero.PasskeyCancelled
 import com.calimero.mero.ReleaseDeadlineError
 import com.calimero.mero.UnavailableError
 import com.calimero.mero.WrongNode
-import com.calimero.mero.app.AppNamespace
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
+import com.calimero.mero.app.Organization
 import com.calimero.mero.app.PasskeyRequired
 import com.calimero.mero.app.SignedOutException
 import kotlinx.serialization.json.JsonElement
@@ -42,11 +42,11 @@ class BattleshipsException(
 ) : Exception(message)
 
 /**
- * What the screens run on: the session's [MeroAppBackend] (Calimero 1.0's `CalimeroAppBackend`),
+ * What the screens run on: the session's [MeroInstanceBackend] (Calimero 1.0's `CalimeroAppBackend`),
  * or the demo's. A lobby is an organization with one app instance of the package in it; every
  * match is rows in that instance, keyed by match id. (Swift `BattleshipsBackend`.)
  */
-typealias BattleshipsBackend = MeroAppBackend
+typealias BattleshipsBackend = MeroInstanceBackend
 
 // ---- Errors in words --------------------------------------------------------------------------
 
@@ -135,7 +135,7 @@ object Names {
             else -> "Player ${key.take(PREFIX)}"
         }
 
-    fun lobby(namespace: AppNamespace): String = namespace.name?.trim()?.takeIf { it.isNotEmpty() } ?: "Lobby ${namespace.id.take(PREFIX)}"
+    fun lobby(org: Organization): String = org.name?.trim()?.takeIf { it.isNotEmpty() } ?: "Lobby ${org.id.take(PREFIX)}"
 }
 
 /** Where a screen's first load stands. */
@@ -154,7 +154,7 @@ sealed interface LoadPhase {
  * match's id in it. (Swift `MatchRef`.)
  */
 data class MatchRef(
-    val namespaceId: String,
+    val orgId: String,
     val appId: String,
     val matchId: String,
     val opponent: String,

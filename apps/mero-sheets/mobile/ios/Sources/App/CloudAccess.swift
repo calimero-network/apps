@@ -343,7 +343,7 @@ struct ApprovalsSheet: View {
                     id: "account", title: "Your apps", scope: .account, approvals: try await session.pendingApprovals()))
             var orgs = self.orgs ?? []
             if self.orgs == nil, let backend = session.backend {
-                orgs = try await backend.listNamespaces().map { ($0.id, $0.name ?? "Organization") }
+                orgs = try await backend.listOrganizations().map { ($0.id, $0.name ?? "Organization") }
             }
             for org in orgs {
                 let approvals = try await session.pendingApprovals(org: org.id)

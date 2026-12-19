@@ -51,7 +51,7 @@ final class ContractSurfaceTests: XCTestCase {
     ]
 
     /// Records each request and answers with a canned result.
-    final class Recorder: MeroKit.ContextContractCalling, @unchecked Sendable {
+    final class Recorder: MeroKit.InstanceContractCalling, @unchecked Sendable {
         var sent: [(method: String, view: Bool, args: [String: Any])] = []
 
         func query(method: String, argsJSON: Data) async throws -> Data {

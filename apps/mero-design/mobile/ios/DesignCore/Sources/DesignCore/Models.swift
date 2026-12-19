@@ -23,14 +23,14 @@ public struct Team: Identifiable, Equatable, Sendable {
 public final class TeamsModel: ObservableObject {
     @Published public private(set) var teams: [Team] = []
     @Published public private(set) var state: LoadState = .idle
-    let backend: any MeroAppBackend
+    let backend: any MeroInstanceBackend
 
-    public init(backend: any MeroAppBackend) { self.backend = backend }
+    public init(backend: any MeroInstanceBackend) { self.backend = backend }
 
     public func load() async {
         if teams.isEmpty { state = .loading }
         do {
-            let namespaces = try await backend.listNamespaces()
+            let namespaces = try await backend.listOrganizations()
             teams = namespaces
                 .map { Team(id: $0.id, name: Self.name($0), memberCount: $0.memberCount) }
                 .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
@@ -40,7 +40,7 @@ public final class TeamsModel: ObservableObject {
         }
     }
 
-    static func name(_ ns: AppNamespace) -> String {
+    static func name(_ ns: Organization) -> String {
         let trimmed = ns.name?.trimmingCharacters(in: .whitespaces) ?? ""
         return trimmed.isEmpty ? "Team \(DesignFormat.shortId(ns.id))" : trimmed
     }
@@ -50,8 +50,8 @@ public final class TeamsModel: ObservableObject {
 
 /// A board: an app instance of Hyperfeed Design in the team's organization.
 public struct BoardSummary: Identifiable, Equatable, Sendable {
-    public var id: String { contextId }
-    public let contextId: String
+    public var id: String { instanceId }
+    public let instanceId: String
     public let groupId: String
     public var name: String
     public var description: String
@@ -65,9 +65,9 @@ public final class BoardsModel: ObservableObject {
     @Published public private(set) var boards: [BoardSummary] = []
     @Published public private(set) var state: LoadState = .idle
     public let teamId: String
-    let backend: any MeroAppBackend
+    let backend: any MeroInstanceBackend
 
-    public init(backend: any MeroAppBackend, teamId: String) {
+    public init(backend: any MeroInstanceBackend, teamId: String) {
         self.backend = backend
         self.teamId = teamId
     }
@@ -79,24 +79,24 @@ public final class BoardsModel: ObservableObject {
             var listed: [(id: String, group: String, name: String?)] = []
             var failure: Error?
             do {
-                listed += try await backend.listContextEntries(groupId: teamId).map { ($0.id, teamId, $0.name) }
+                listed += try await backend.listInstanceEntries(groupId: teamId).map { ($0.id, teamId, $0.name) }
             } catch {
                 failure = error
             }
-            if let subgroups = try? await backend.listSubgroups(namespaceId: teamId) {
+            if let subgroups = try? await backend.listTeams(orgId: teamId) {
                 failure = nil
                 for sg in subgroups {
-                    for ctx in sg.contextIds where !listed.contains(where: { $0.id == ctx }) {
-                        listed.append((ctx, sg.groupId, sg.contextIds.count == 1 ? sg.name : nil))
+                    for ctx in sg.instanceIds where !listed.contains(where: { $0.id == ctx }) {
+                        listed.append((ctx, sg.groupId, sg.instanceIds.count == 1 ? sg.name : nil))
                     }
                 }
             }
             if let failure, listed.isEmpty { throw failure }
             boards = listed.map { entry in
                 let name = entry.name?.trimmingCharacters(in: .whitespaces) ?? ""
-                let known = boards.first { $0.contextId == entry.id }
+                let known = boards.first { $0.instanceId == entry.id }
                 return BoardSummary(
-                    contextId: entry.id, groupId: entry.group,
+                    instanceId: entry.id, groupId: entry.group,
                     name: known?.name ?? (name.isEmpty ? "Board \(DesignFormat.shortId(entry.id))" : name),
                     description: known?.description ?? "", elementCount: known?.elementCount)
             }
@@ -113,14 +113,14 @@ public final class BoardsModel: ObservableObject {
         let backend = backend
         let infos = await withTaskGroup(of: (String, BoardInfo?).self) { group in
             for b in boards {
-                group.addTask { (b.contextId, try? await backend.designClient(b.contextId).getBoard()) }
+                group.addTask { (b.instanceId, try? await backend.designClient(b.instanceId).getBoard()) }
             }
             var out: [String: BoardInfo] = [:]
             for await (id, info) in group { if let info { out[id] = info } }
             return out
         }
         boards = boards.map { b in
-            guard let info = infos[b.contextId] else { return b }
+            guard let info = infos[b.instanceId] else { return b }
             var b = b
             let name = info.name.trimmingCharacters(in: .whitespaces)
             if !name.isEmpty { b.name = name }
@@ -163,9 +163,9 @@ public final class BoardModel: ObservableObject {
     /// Image bytes by blob id.
     @Published public private(set) var images: [String: Data] = [:]
 
-    public let contextId: String
+    public let instanceId: String
     public let teamId: String
-    let backend: any MeroAppBackend
+    let backend: any MeroInstanceBackend
     let client: DesignClient
     let blobs: any BlobLoading
     let measure: MeasureFactory
@@ -184,15 +184,15 @@ public final class BoardModel: ObservableObject {
     public static let pollInterval: UInt64 = 5_000_000_000
 
     public init(
-        backend: any MeroAppBackend, teamId: String, contextId: String, name: String = "",
+        backend: any MeroInstanceBackend, teamId: String, instanceId: String, name: String = "",
         blobs: any BlobLoading = NoBlobs(), measure: @escaping MeasureFactory = estimateMeasure,
         now: @escaping () -> Date = Date.init
     ) {
         self.backend = backend
         self.teamId = teamId
-        self.contextId = contextId
+        self.instanceId = instanceId
         self.name = name
-        self.client = backend.designClient(contextId)
+        self.client = backend.designClient(instanceId)
         self.blobs = blobs
         self.measure = measure
         self.now = now
@@ -204,7 +204,7 @@ public final class BoardModel: ObservableObject {
     public var myName: String? {
         members.first { $0.id == backend.account }?.username.trimmingCharacters(in: .whitespaces).nonEmpty
     }
-    public var shareLink: String { DesignFormat.boardLink(teamId: teamId, contextId: contextId) }
+    public var shareLink: String { DesignFormat.boardLink(teamId: teamId, instanceId: instanceId) }
     public var account: String { backend.account }
 
     /// Read everything. On 1.0 every member of the team's organization reaches
@@ -246,7 +246,7 @@ public final class BoardModel: ObservableObject {
     public func live() async {
         if backend.canSubscribe {
             do {
-                for try await _ in backend.events(contextId: contextId) {
+                for try await _ in backend.events(instanceId: instanceId) {
                     if Task.isCancelled { return }
                     await refresh()
                 }
@@ -364,9 +364,9 @@ public final class BoardModel: ObservableObject {
             let blobId = img.blobId
             fetching.insert(blobId)
             let blobs = blobs
-            let contextId = contextId
+            let instanceId = instanceId
             Task { [weak self] in
-                let data = try? await blobs.blob(id: blobId, contextId: contextId)
+                let data = try? await blobs.blob(id: blobId, instanceId: instanceId)
                 guard let self else { return }
                 if let data { self.images[blobId] = data } else { self.fetching.remove(blobId) }
             }

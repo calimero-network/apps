@@ -72,7 +72,7 @@ struct RootView: View {
             JoinSheet(invitation: invitation) {
                 guard let backend = session.backend else { throw BlocksError.signedOut }
                 let worlds = WorldsModel(backend: backend, applicationId: session.applicationId)
-                let ref = try await worlds.join(invitation) { await session.didJoinNamespace() }
+                let ref = try await worlds.join(invitation) { await session.didJoinOrganization() }
                 playing = ref
             }
         }

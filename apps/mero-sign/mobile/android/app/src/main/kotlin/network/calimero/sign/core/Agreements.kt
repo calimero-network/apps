@@ -1,7 +1,7 @@
 package network.calimero.sign.core
 
-import com.calimero.mero.app.AppNamespace
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
+import com.calimero.mero.app.Organization
 import kotlinx.coroutines.delay
 import network.calimero.sign.generated.ContractBytes
 import network.calimero.sign.generated.client.SignClient
@@ -34,7 +34,7 @@ data class SyncTiming(
  * (`app/src/lib/agreements.ts`: `listAgreements`, `enterAgreement`). (Swift `AgreementDirectory`.)
  */
 class AgreementDirectory(
-    val backend: MeroAppBackend,
+    val backend: MeroInstanceBackend,
     val admin: SignAdmin,
     val store: PrivateStore,
     val timing: SyncTiming = SyncTiming(),
@@ -42,10 +42,10 @@ class AgreementDirectory(
     fun client(contextId: String): SignClient = signClient(backend.contract, contextId)
 
     /** The account's workspaces (organizations of this app), by name. */
-    suspend fun workspaces(): List<AppNamespace> = backend.listNamespaces().sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { nameOf(it) })
+    suspend fun workspaces(): List<Organization> = backend.listOrganizations().sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { nameOf(it) })
 
     /** The agreements in a workspace: Hyperfeed Sign's app instances in that organization, by name. */
-    suspend fun agreements(workspace: AppNamespace): List<AgreementRef> = refs(workspace, admin.instances())
+    suspend fun agreements(workspace: Organization): List<AgreementRef> = refs(workspace, admin.instances())
 
     /** Every agreement in every workspace. */
     suspend fun allAgreements(): List<AgreementRef> {
@@ -55,7 +55,7 @@ class AgreementDirectory(
     }
 
     private fun refs(
-        workspace: AppNamespace,
+        workspace: Organization,
         instances: List<SignInstance>,
     ): List<AgreementRef> =
         instances
@@ -116,7 +116,7 @@ class AgreementDirectory(
     }
 
     companion object {
-        fun nameOf(workspace: AppNamespace): String = workspace.name?.trimmedOrNull() ?: "Workspace ${workspace.id.take(8)}…"
+        fun nameOf(workspace: Organization): String = workspace.name?.trimmedOrNull() ?: "Workspace ${workspace.id.take(8)}…"
 
         internal fun agreementName(
             name: String?,

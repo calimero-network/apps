@@ -3,9 +3,9 @@ package network.calimero.chat.data
 import com.calimero.mero.AppError
 import com.calimero.mero.ConfirmCancelled
 import com.calimero.mero.WrongNode
-import com.calimero.mero.app.AppContextEntry
-import com.calimero.mero.app.AppNamespace
-import com.calimero.mero.app.AppSubgroup
+import com.calimero.mero.app.AppInstanceEntry
+import com.calimero.mero.app.Organization
+import com.calimero.mero.app.Team
 import com.calimero.mero.testkit.InMemoryAppBackend
 import com.calimero.mero.testkit.RecordedContractCall
 import kotlinx.coroutines.runBlocking
@@ -104,24 +104,24 @@ class CloudBackendTest {
     fun `channels are the org's own instances and its teams'`() =
         runBlocking {
             val app = InMemoryAppBackend()
-            app.namespaces = listOf(AppNamespace(org, "Team", app.applicationId))
-            app.rootContexts = mapOf(org to listOf("app-general"))
-            app.subgroups = mapOf(org to listOf(AppSubgroup("$org/t1", "secret", listOf("app-secret"))))
-            app.contextNames = mapOf("app-general" to "general", "app-secret" to "secret")
+            app.organizations = listOf(Organization(org, "Team", app.applicationId))
+            app.rootInstances = mapOf(org to listOf("app-general"))
+            app.teams = mapOf(org to listOf(Team("$org/t1", "secret", listOf("app-secret"))))
+            app.instanceNames = mapOf("app-general" to "general", "app-secret" to "secret")
             app.members = setOf("app-general", "app-secret")
             val listing = ChatRepository(MeroChatBackend(app)).channels(org)
             assertEquals(listOf("general", "secret"), listing.channels.map { it.name })
             assertEquals(listOf(org, "$org/t1"), listing.channels.map { it.groupId })
-            assertEquals(AppContextEntry("app-general", "general"), MeroChatBackend(app).listGroupContexts(org).single())
+            assertEquals(AppInstanceEntry("app-general", "general"), MeroChatBackend(app).listGroupContexts(org).single())
         }
 
     @Test
     fun `a private channel gets a team that admits by invitation`() =
         runBlocking {
             val app = InMemoryAppBackend()
-            app.namespaces = listOf(AppNamespace(org, "Team", app.applicationId))
+            app.organizations = listOf(Organization(org, "Team", app.applicationId))
             ChatRepository(MeroChatBackend(app)).createChannel(org, "secret", public = false, username = "")
-            assertTrue(app.log.contains("createSubgroup $org secret restricted"))
+            assertTrue(app.log.contains("createTeam $org secret restricted"))
         }
 
     @Test

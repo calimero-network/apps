@@ -1,6 +1,6 @@
 package network.calimero.crm
 
-import com.calimero.mero.app.ContextContractCalling
+import com.calimero.mero.app.InstanceContractCalling
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -31,7 +31,7 @@ class ContractSurfaceTest {
         val args: JsonObject,
     )
 
-    private class Recorder : ContextContractCalling {
+    private class Recorder : InstanceContractCalling {
         val sent = mutableListOf<Sent>()
 
         override suspend fun query(

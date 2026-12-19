@@ -1,7 +1,7 @@
 package network.calimero.kombat.app
 
-import com.calimero.mero.app.AppNamespace
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
+import com.calimero.mero.app.Organization
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -16,7 +16,7 @@ import network.calimero.kombat.contract.KombatContract
 /** An arena to open: its app instance and the organization it lives in. */
 data class ArenaRef(
     val contextId: String,
-    val namespaceId: String?,
+    val orgId: String?,
 )
 
 /** What the lobby row says about an arena, from one `arena()` read. (Swift `ArenaSummary`.) */
@@ -68,7 +68,7 @@ data class ArenaEntry(
 
 data class LobbyState(
     val arenas: List<ArenaEntry> = emptyList(),
-    val namespaces: List<AppNamespace> = emptyList(),
+    val orgs: List<Organization> = emptyList(),
     val loading: Boolean = false,
     val loaded: Boolean = false,
     val error: String? = null,
@@ -82,7 +82,7 @@ data class LobbyState(
  * arena mints is the one that admits to it.
  */
 class LobbyModel(
-    private val backend: MeroAppBackend,
+    private val backend: MeroInstanceBackend,
     private val applicationId: String?,
 ) {
     private val _state = MutableStateFlow(LobbyState())
@@ -92,20 +92,20 @@ class LobbyModel(
 
     suspend fun load() {
         if (!backend.hasRelay) {
-            _state.update { it.copy(arenas = emptyList(), namespaces = emptyList(), loaded = true) }
+            _state.update { it.copy(arenas = emptyList(), orgs = emptyList(), loaded = true) }
             return
         }
         _state.update { it.copy(loading = true) }
         try {
-            val namespaces = backend.listNamespaces()
+            val orgs = backend.listOrganizations()
             val known = _state.value.arenas.associate { it.id to it.summary }
             val entries =
-                namespaces.flatMap { namespace ->
-                    backend.listContexts(namespace.id).map { contextId ->
-                        ArenaEntry(ArenaRef(contextId, namespace.id), namespace.name, known[contextId])
+                orgs.flatMap { org ->
+                    backend.listInstances(org.id).map { contextId ->
+                        ArenaEntry(ArenaRef(contextId, org.id), org.name, known[contextId])
                     }
                 }
-            _state.update { it.copy(namespaces = namespaces, arenas = entries, error = null) }
+            _state.update { it.copy(orgs = orgs, arenas = entries, error = null) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -132,20 +132,20 @@ class LobbyModel(
         _state.update { state -> state.copy(arenas = state.arenas.map { entry -> summaries[entry.id]?.let { entry.copy(summary = it) } ?: entry }) }
     }
 
-    /** A new arena: in organization [namespaceId], or in a new one named after the arena when null. */
+    /** A new arena: in organization [orgId], or in a new one named after the arena when null. */
     suspend fun create(
         title: String,
-        namespaceId: String?,
+        orgId: String?,
     ): ArenaRef {
         if (!backend.hasRelay) throw KombatException(KombatException.Kind.SIGNED_OUT)
         val applicationId = applicationId?.takeIf { it.isNotEmpty() } ?: throw KombatException(KombatException.Kind.NO_APPLICATION)
         val name = title.trim().take(64).ifEmpty { KombatConstants.DEFAULT_TITLE }
-        val target = namespaceId ?: backend.foundNamespace(name).namespaceId
+        val target = orgId ?: backend.foundOrganization(name).orgId
         // The contract's `init(title?, now?)`, as the web app passes it (`now` a u64 decimal string).
-        val contextId = backend.createContext(target, applicationId, name, KombatContract.initArgs(name, nowMillis()))
+        val contextId = backend.createInstance(target, applicationId, name, KombatContract.initArgs(name, nowMillis()))
         val ref = ArenaRef(contextId, target)
         val namespaceName =
-            _state.value.namespaces
+            _state.value.orgs
                 .firstOrNull { it.id == target }
                 ?.name ?: name
         _state.update { it.copy(arenas = listOf(ArenaEntry(ref, namespaceName)) + it.arenas) }
@@ -161,15 +161,15 @@ class LobbyModel(
         invitation: KombatInvitation,
         didJoin: suspend () -> Unit,
     ): ArenaRef {
-        backend.joinNamespace(invitation.namespaceId, invitation.invitation)
+        backend.joinOrganization(invitation.orgId, invitation.invitation)
         didJoin()
-        return ArenaRef(invitation.contextId, invitation.namespaceId)
+        return ArenaRef(invitation.instanceId, invitation.orgId)
     }
 
     /** A link that admits someone to [ref]'s organization and opens that arena. */
     suspend fun inviteLink(ref: ArenaRef): String {
-        val namespaceId = ref.namespaceId ?: throw KombatException(KombatException.Kind.NO_NAMESPACE)
-        return KombatInvitation.of(backend.createInvitation(namespaceId), ref.contextId).link()
+        val orgId = ref.orgId ?: throw KombatException(KombatException.Kind.NO_NAMESPACE)
+        return KombatInvitation.of(backend.createInvitation(orgId), ref.contextId).link()
     }
 
     fun dismissError() {

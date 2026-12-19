@@ -199,7 +199,7 @@ export async function leaveAppTeam(
   if (await appTeamOf(client, org, source).catch(() => null)) {
     await removeFromAppTeam(client, org, source, self, passkey);
     const after = await appTeams(client, org).catch(() => null);
-    return { left: "app", lastApp: !!after && !after.appTeams.some((t) => t.member) };
+    return { left: "app", lastApp: !!after && !after.items.some((t) => t.member) };
   }
   return leaveTeam(client, org, source, passkey, self);
 }

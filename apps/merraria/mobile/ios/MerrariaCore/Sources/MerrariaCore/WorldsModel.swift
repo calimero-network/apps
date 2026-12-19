@@ -5,7 +5,7 @@ import MeroKit
 public struct WorldRef: Hashable, Sendable, Identifiable {
     public let contextId: String
     public let namespaceId: String
-    /// The open subgroup the world is in (nil for a world directly in its namespace).
+    /// The open team the world is in (nil for a world directly in its organization).
     public let groupId: String?
     public let name: String
     public var id: String { contextId }
@@ -37,10 +37,10 @@ public final class WorldsModel: ObservableObject {
     @Published public private(set) var loaded = false
     @Published public private(set) var error: String?
 
-    private let backend: any MeroAppBackend
+    private let backend: any MeroInstanceBackend
     private let applicationId: String?
 
-    public init(backend: any MeroAppBackend, applicationId: String?) {
+    public init(backend: any MeroInstanceBackend, applicationId: String?) {
         self.backend = backend
         self.applicationId = applicationId
     }
@@ -60,11 +60,11 @@ public final class WorldsModel: ObservableObject {
         }
         do {
             var entries: [WorldEntry] = []
-            for namespace in try await backend.listNamespaces() {
+            for namespace in try await backend.listOrganizations() {
                 let name = namespace.name?.trimmingCharacters(in: .whitespaces)
                 var seen = Set<String>()
-                for subgroup in try await backend.listSubgroups(namespaceId: namespace.id) {
-                    for contextId in subgroup.contextIds where seen.insert(contextId).inserted {
+                for subgroup in try await backend.listTeams(orgId: namespace.id) {
+                    for contextId in subgroup.instanceIds where seen.insert(contextId).inserted {
                         let title = [name, subgroup.name].compactMap { $0 }.first { !$0.isEmpty }
                         entries.append(
                             WorldEntry(
@@ -74,7 +74,7 @@ public final class WorldsModel: ObservableObject {
                                 players: namespace.memberCount))
                     }
                 }
-                for contextId in try await backend.listContexts(groupId: namespace.id)
+                for contextId in try await backend.listInstances(groupId: namespace.id)
                 where seen.insert(contextId).inserted {
                     entries.append(
                         WorldEntry(
@@ -99,8 +99,8 @@ public final class WorldsModel: ObservableObject {
         guard let applicationId, !applicationId.isEmpty else { throw MerrariaError.noApplication }
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let title = trimmed.isEmpty ? MerrariaConstants.defaultWorldName : String(trimmed.prefix(MerrariaConstants.maxWorldName))
-        let namespaceId = try await backend.foundNamespace(name: title).namespaceId
-        let contextId = try await backend.createContext(
+        let namespaceId = try await backend.foundOrganization(name: title).orgId
+        let contextId = try await backend.createInstance(
             groupId: namespaceId, applicationId: applicationId, name: title, initArgs: .object([:]))
         try await MerrariaClient.bound(backend, contextId: contextId).createWorld(name: title, seed: seed, now: nowSeconds())
         let ref = WorldRef(contextId: contextId, namespaceId: namespaceId, groupId: nil, name: title)
@@ -113,17 +113,17 @@ public final class WorldsModel: ObservableObject {
     /// sees).
     public func join(_ invitation: WorldInvitation, didJoin: () async -> Void) async throws -> WorldRef {
         let namespaceId = invitation.namespaceId
-        _ = try await backend.joinNamespace(namespaceId: namespaceId, invitation: invitation.invitation)
+        _ = try await backend.joinOrganization(orgId: namespaceId, invitation: invitation.invitation)
         await didJoin()
         var contextId = invitation.contextId
         var groupId = invitation.groupId
         if contextId == nil {
-            let subgroups = try await backend.listSubgroups(namespaceId: namespaceId)
-            if let first = subgroups.first(where: { !$0.contextIds.isEmpty }) {
-                contextId = first.contextIds.first
+            let subgroups = try await backend.listTeams(orgId: namespaceId)
+            if let first = subgroups.first(where: { !$0.instanceIds.isEmpty }) {
+                contextId = first.instanceIds.first
                 groupId = first.groupId
             } else {
-                contextId = try await backend.listContexts(groupId: namespaceId).first
+                contextId = try await backend.listInstances(groupId: namespaceId).first
             }
         }
         guard let contextId else { throw MerrariaError.noWorld }
@@ -136,8 +136,8 @@ public final class WorldsModel: ObservableObject {
     /// Make sure this account reaches the world's app instance (an invited player inherits it
     /// through the open team).
     public func ensureMember(_ contextId: String) async throws {
-        if try await backend.isMember(contextId: contextId) { return }
-        try await backend.joinContext(contextId: contextId)
+        if try await backend.isMember(instanceId: contextId) { return }
+        try await backend.joinInstance(instanceId: contextId)
     }
 
     /// A link that admits someone to `ref`'s organization and opens that world.
@@ -145,8 +145,8 @@ public final class WorldsModel: ObservableObject {
         try await Self.inviteLink(backend: backend, ref: ref)
     }
 
-    public static func inviteLink(backend: any MeroAppBackend, ref: WorldRef) async throws -> String {
-        let invitation = try await backend.createInvitation(namespaceId: ref.namespaceId)
+    public static func inviteLink(backend: any MeroInstanceBackend, ref: WorldRef) async throws -> String {
+        let invitation = try await backend.createInvitation(orgId: ref.namespaceId)
         return try WorldInvitation(
             invitation: invitation, worldName: ref.name, contextId: ref.contextId, groupId: ref.groupId
         ).link()

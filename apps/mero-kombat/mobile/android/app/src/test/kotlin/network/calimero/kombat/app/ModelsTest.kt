@@ -94,7 +94,7 @@ class ArenaModelTest {
             )
             val call = backend.recording.calls("act").single()
             assertEquals(RecordedContractCall.Path.EXECUTE, call.path)
-            assertEquals(ref.contextId, call.contextId)
+            assertEquals(ref.contextId, call.instanceId)
             assertEquals(JsonPrimitive("uppercut"), args("act")?.get("kind"))
             assertEquals("42", args("act")?.get("id")?.jsonPrimitive?.content)
             assertEquals("the contract takes camelCase", "0", args("act")?.get("matchIndex")?.jsonPrimitive?.content)
@@ -235,8 +235,8 @@ class ArenaModelTest {
             assertTrue(link.startsWith("https://links.calimero.network/com.calimero.mero-kombat/join?invitation="))
             val parsed = KombatInvitation.parse(link)
             assertNotNull(parsed)
-            assertEquals(ref.contextId, parsed!!.contextId)
-            assertEquals(ref.namespaceId, parsed.namespaceId)
+            assertEquals(ref.contextId, parsed!!.instanceId)
+            assertEquals(ref.orgId, parsed.orgId)
         }
 }
 
@@ -268,7 +268,7 @@ class LobbyModelTest {
             lobby.load()
             assertTrue(lobby.state.value.loaded)
             val ref = lobby.create("  Friday night ", null)
-            assertNotNull(ref.namespaceId)
+            assertNotNull(ref.orgId)
             val init = backend.initArgs[ref.contextId] as JsonObject
             assertEquals(JsonPrimitive("Friday night"), init["title"])
             assertTrue("now is a u64 decimal string", (init["now"] as JsonPrimitive).isString)

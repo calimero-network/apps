@@ -73,7 +73,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import kotlinx.coroutines.launch
 import network.calimero.design.app.BoardModel
 import network.calimero.design.app.Viewer
@@ -87,7 +87,7 @@ import kotlin.math.roundToInt
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BoardScreen(
-    backend: MeroAppBackend,
+    backend: MeroInstanceBackend,
     teamId: String,
     contextId: String,
     name: String,

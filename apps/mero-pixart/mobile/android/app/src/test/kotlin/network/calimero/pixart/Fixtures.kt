@@ -1,7 +1,7 @@
 package network.calimero.pixart
 
-import com.calimero.mero.app.AppNamespace
-import com.calimero.mero.app.AppSubgroup
+import com.calimero.mero.app.Organization
+import com.calimero.mero.app.Team
 import com.calimero.mero.testkit.InMemoryAppBackend
 import kotlinx.serialization.json.Json
 import network.calimero.pixart.core.DrawOp
@@ -76,8 +76,8 @@ object Fixtures {
         table.putIfAbsent("getMembers", "[]")
         table.putIfAbsent("myRole", "\"viewer\"")
         val backend = InMemoryAppBackend(account = me)
-        backend.namespaces = listOf(AppNamespace(team, "Studio", backend.applicationId, 3))
-        backend.subgroups = mapOf(team to listOf(AppSubgroup(group, "poster", listOf(project))))
+        backend.organizations = listOf(Organization(team, "Studio", backend.applicationId, 3))
+        backend.teams = mapOf(team to listOf(Team(group, "poster", listOf(project))))
         if (memberOfProject) backend.members = setOf(project)
         backend.recording.handler = { call -> Json.parseToJsonElement(table[call.method] ?: "null") }
         return backend

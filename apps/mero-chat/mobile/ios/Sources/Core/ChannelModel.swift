@@ -372,7 +372,7 @@ final class ChannelModel: ObservableObject {
 
     /// Upload one attachment against this channel and describe it as a message carries it.
     func upload(_ pending: PendingAttachment) async throws -> ChatAttachment {
-        let blobId = try await backend.uploadBlob(contextId: channel.id, data: pending.data)
+        let blobId = try await backend.uploadBlob(instanceId: channel.id, data: pending.data)
         BlobCache.shared.store(pending.data, for: blobId)
         return ChatAttachment(
             name: pending.name, mimeType: pending.mimeType, size: UInt64(pending.data.count), blobId: blobId)
@@ -381,7 +381,7 @@ final class ChannelModel: ObservableObject {
     /// A blob of this channel (an attachment or an avatar), from the cache or the app instance.
     func blob(_ blobId: String) async throws -> Data {
         if let cached = BlobCache.shared.data(for: blobId) { return cached }
-        let data = try await backend.downloadBlob(blobId: blobId, contextId: channel.id)
+        let data = try await backend.downloadBlob(blobId: blobId, instanceId: channel.id)
         BlobCache.shared.store(data, for: blobId)
         return data
     }
@@ -397,7 +397,7 @@ final class ChannelModel: ObservableObject {
         uploadStatus = "Uploading image…"
         defer { uploadStatus = nil }
         do {
-            let blobId = try await backend.uploadBlob(contextId: channel.id, data: image.data)
+            let blobId = try await backend.uploadBlob(instanceId: channel.id, data: image.data)
             BlobCache.shared.store(image.data, for: blobId)
             try await api.setProfile(channel.id, username: name, avatar: blobId)
             await loadProfiles()
@@ -462,16 +462,16 @@ final class ChannelModel: ObservableObject {
         draftTask?.cancel()
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let delay = UInt64(max(0, draftDelay) * 1_000_000_000)
-        let contextId = channel.id
+        let instanceId = channel.id
         let name = channel.name
         let api = api
         draftTask = Task {
             try? await Task.sleep(nanoseconds: delay)
             guard !Task.isCancelled else { return }
             if trimmed.isEmpty {
-                try? await api.deleteDraft(contextId, channel: name)
+                try? await api.deleteDraft(instanceId, channel: name)
             } else {
-                try? await api.saveDraft(contextId, channel: name, text: text)
+                try? await api.saveDraft(instanceId, channel: name, text: text)
             }
         }
     }
@@ -480,9 +480,9 @@ final class ChannelModel: ObservableObject {
         draftTask?.cancel()
         savedDraft = ""
         let api = api
-        let contextId = channel.id
+        let instanceId = channel.id
         let name = channel.name
-        draftTask = Task { try? await api.deleteDraft(contextId, channel: name) }
+        draftTask = Task { try? await api.deleteDraft(instanceId, channel: name) }
     }
 
     // MARK: Live updates
@@ -491,13 +491,13 @@ final class ChannelModel: ObservableObject {
         guard liveTask == nil else { return }
         if backend.canSubscribe {
             liveStatus = .streaming
-            let stream = backend.events(contextId: channel.id)
-            let contextId = channel.id
+            let stream = backend.events(instanceId: channel.id)
+            let instanceId = channel.id
             liveTask = Task { [weak self] in
                 do {
                     for try await event in stream {
                         guard let self else { return }
-                        if ChannelModel.shouldRefresh(on: event, contextId: contextId) {
+                        if ChannelModel.shouldRefresh(on: event, instanceId: instanceId) {
                             await self.refreshNewest()
                         }
                     }
@@ -518,8 +518,8 @@ final class ChannelModel: ObservableObject {
         liveStatus = .off
     }
 
-    nonisolated static func shouldRefresh(on event: ChatLiveEvent, contextId: String) -> Bool {
-        event.kind != "Ephemeral" && (event.contextId.isEmpty || event.contextId == contextId)
+    nonisolated static func shouldRefresh(on event: ChatLiveEvent, instanceId: String) -> Bool {
+        event.kind != "Ephemeral" && (event.instanceId.isEmpty || event.instanceId == instanceId)
     }
 
     private func pollLoop() async {

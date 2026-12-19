@@ -10,7 +10,7 @@ final class IssueDetailModelTests: XCTestCase {
 
     private func model(_ fake: FakeTracker, _ id: String = "i1") -> IssueDetailModel {
         IssueDetailModel(
-            client: IssueTrackerClient(contract: fake.backend.contract, contextId: ctx), issueId: id, account: me)
+            client: IssueTrackerClient(contract: fake.backend.contract, instanceId: ctx), issueId: id, account: me)
     }
 
     func testPropertiesAndLabels() async {

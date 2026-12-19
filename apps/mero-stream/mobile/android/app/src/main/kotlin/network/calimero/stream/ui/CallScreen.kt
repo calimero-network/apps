@@ -87,7 +87,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewModelScope
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import network.calimero.stream.app.CallModel
@@ -108,7 +108,7 @@ import network.calimero.stream.media.CallMedia
 fun CallScreen(
     vm: StreamViewModel,
     target: CallTarget,
-    backend: MeroAppBackend,
+    backend: MeroInstanceBackend,
     platform: Platform,
 ) {
     val context = LocalContext.current

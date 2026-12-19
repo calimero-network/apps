@@ -106,7 +106,7 @@ struct InvitationSheet: View {
                 if session.isSignedIn {
                     Button("Join and open") {
                         Haptics.tap()
-                        Task { await model.accept(backend: { session.backend }, didJoin: { await session.didJoinNamespace() }) }
+                        Task { await model.accept(backend: { session.backend }, didJoin: { await session.didJoinOrganization() }) }
                     }
                     .buttonStyle(PrimaryButtonStyle())
                 } else {

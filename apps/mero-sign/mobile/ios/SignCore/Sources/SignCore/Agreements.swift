@@ -6,7 +6,7 @@ import MeroKit
 public struct AgreementRef: Hashable, Identifiable, Sendable {
     public let namespaceId: String
     public let workspaceName: String
-    /// The app instance id (the same as ``contextId``: v1 told a subgroup and its context apart).
+    /// The app instance id (the same as ``contextId``: v1 told a team and its context apart).
     public let agreementId: String
     public let name: String
     public let contextId: String
@@ -43,12 +43,12 @@ public struct SyncTiming: Sendable {
 /// Workspaces and the agreements in them, and entering one the way the web
 /// app does (`app/src/lib/agreements.ts`: `listAgreements`, `enterAgreement`).
 public struct AgreementDirectory: Sendable {
-    public let backend: any MeroAppBackend
+    public let backend: any MeroInstanceBackend
     public let admin: any SignAdmin
     public let store: PrivateStore
     public let timing: SyncTiming
 
-    public init(backend: any MeroAppBackend, admin: any SignAdmin, store: PrivateStore, timing: SyncTiming = SyncTiming()) {
+    public init(backend: any MeroInstanceBackend, admin: any SignAdmin, store: PrivateStore, timing: SyncTiming = SyncTiming()) {
         self.backend = backend
         self.admin = admin
         self.store = store
@@ -60,13 +60,13 @@ public struct AgreementDirectory: Sendable {
     }
 
     /// The account's workspaces (organizations of this app), by name.
-    public func workspaces() async throws -> [AppNamespace] {
-        try await backend.listNamespaces()
+    public func workspaces() async throws -> [Organization] {
+        try await backend.listOrganizations()
             .sorted { Self.name(of: $0).localizedCaseInsensitiveCompare(Self.name(of: $1)) == .orderedAscending }
     }
 
     /// The agreements in a workspace: Hyperfeed Sign's app instances in that organization, by name.
-    public func agreements(in workspace: AppNamespace) async throws -> [AgreementRef] {
+    public func agreements(in workspace: Organization) async throws -> [AgreementRef] {
         try await admin.instances()
             .filter { $0.org == workspace.id }
             .map {
@@ -104,7 +104,7 @@ public struct AgreementDirectory: Sendable {
     public func enter(_ contextId: String) async throws {
         for attempt in 0..<max(timing.enterAttempts, 1) {
             if attempt > 0 { try await Task.sleep(for: timing.delay) }
-            if (try? await backend.isMember(contextId: contextId)) == true { return }
+            if (try? await backend.isMember(instanceId: contextId)) == true { return }
         }
         throw SignModelError.message("Your account can't open that agreement. Ask whoever invited you to check your workspace role.")
     }
@@ -159,7 +159,7 @@ public struct AgreementDirectory: Sendable {
 
     // MARK: Names
 
-    public static func name(of workspace: AppNamespace) -> String {
+    public static func name(of workspace: Organization) -> String {
         if let name = workspace.name?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty { return name }
         return "Workspace \(workspace.id.prefix(8))…"
     }

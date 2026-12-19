@@ -50,7 +50,7 @@ struct MeroSignApp: App {
 /// Everything a signed-in screen needs, rebuilt when the session changes.
 @MainActor
 final class AppServices: ObservableObject {
-    let backend: any MeroAppBackend
+    let backend: any MeroInstanceBackend
     let admin: any SignAdmin
     let store: PrivateStore
     let directory: AgreementDirectory
@@ -60,7 +60,7 @@ final class AppServices: ObservableObject {
     let signatures: SignaturesModel
     let approvals: ApprovalsModel
 
-    init(session: MeroAppSession, backend: any MeroAppBackend) {
+    init(session: MeroAppSession, backend: any MeroInstanceBackend) {
         self.backend = backend
         self.admin = ClientSignAdmin(
             backend: backend, client: (backend as? CalimeroAppBackend)?.client,
@@ -76,7 +76,7 @@ final class AppServices: ObservableObject {
 
     /// What waits for approval in the account and in each of its workspaces.
     func refreshApprovals() async {
-        let workspaces = (try? await backend.listNamespaces().map(\.id)) ?? []
+        let workspaces = (try? await backend.listOrganizations().map(\.id)) ?? []
         await approvals.refresh(orgs: workspaces)
     }
 }

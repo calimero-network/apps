@@ -16,7 +16,7 @@ import com.calimero.mero.CloudPolicy
 import com.calimero.mero.ConsentResult
 import com.calimero.mero.PasskeyProvider
 import com.calimero.mero.SoftPasskey
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import com.calimero.mero.app.SignedOutException
 import com.calimero.mero.compose.ConsentLauncher
 import com.calimero.mero.compose.MeroAppSession
@@ -116,8 +116,8 @@ class SignViewModel(
     var session: MeroAppSession? = null
         private set
 
-    private val _backend = MutableStateFlow<MeroAppBackend?>(null)
-    val backend: StateFlow<MeroAppBackend?> = _backend.asStateFlow()
+    private val _backend = MutableStateFlow<MeroInstanceBackend?>(null)
+    val backend: StateFlow<MeroInstanceBackend?> = _backend.asStateFlow()
 
     private val _revision = MutableStateFlow(0)
 
@@ -318,7 +318,7 @@ class SignViewModel(
 
 /** Everything a signed-in screen needs, rebuilt when the session changes. (iOS `AppServices`.) */
 class Services(
-    val backend: MeroAppBackend,
+    val backend: MeroInstanceBackend,
     vm: SignViewModel,
 ) {
     val admin = ClientSignAdmin(backend, vm.session?.client)
@@ -333,7 +333,7 @@ class Services(
 
     /** What waits for approval in the account and in each of its workspaces. */
     suspend fun refreshApprovals() {
-        approvals.refresh(runCatching { backend.listNamespaces().map { it.id } }.getOrDefault(emptyList()))
+        approvals.refresh(runCatching { backend.listOrganizations().map { it.id } }.getOrDefault(emptyList()))
     }
 
     private val agreementModels = mutableMapOf<String, AgreementModel>()

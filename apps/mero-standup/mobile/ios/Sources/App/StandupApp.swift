@@ -32,7 +32,7 @@ struct RootView: View {
     @State private var openTeam: TeamSummary?
 
     /// The signed-in account's backend, or the demo's (Debug, `-MeroDemo YES`).
-    private var activeBackend: (any MeroAppBackend)? { DemoMode.backend ?? session.backend }
+    private var activeBackend: (any MeroInstanceBackend)? { DemoMode.backend ?? session.backend }
     private var activeApplicationId: String? { DemoMode.applicationId ?? session.applicationId }
 
     var body: some View {
@@ -65,7 +65,7 @@ struct RootView: View {
             if let raw = session.pendingInvitation, let backend = activeBackend {
                 InvitationSheet(raw: raw, backend: backend, applicationId: activeApplicationId) { team in
                     session.dismissPendingInvitation()
-                    Task { await session.didJoinNamespace() }
+                    Task { await session.didJoinOrganization() }
                     open(team)
                 }
             }

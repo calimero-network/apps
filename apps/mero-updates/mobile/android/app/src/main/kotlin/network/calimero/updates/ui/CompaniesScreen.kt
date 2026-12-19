@@ -46,7 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import kotlinx.coroutines.launch
 import network.calimero.updates.app.CompaniesModel
 import network.calimero.updates.app.CompanyRoute
@@ -228,7 +228,7 @@ private fun NewCompanySheet(
 @Composable
 private fun JoinSheet(
     vm: UpdatesViewModel,
-    backend: MeroAppBackend,
+    backend: MeroInstanceBackend,
     onDismiss: () -> Unit,
     onJoined: (InvitationLanding) -> Unit,
 ) {
@@ -269,7 +269,7 @@ private fun JoinSheet(
 @Composable
 fun InvitationPrompt(
     vm: UpdatesViewModel,
-    backend: MeroAppBackend,
+    backend: MeroInstanceBackend,
 ) {
     val pending by vm.pendingInvitation.collectAsState()
     val link = pending ?: return

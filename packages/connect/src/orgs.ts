@@ -13,7 +13,7 @@
  * filter; `GET /apps?package=` answers this app's instances with their `org`,
  * so the organizations holding this app are `me.orgs` ∩ those.
  */
-import type { AppInfo, AppTeams, CalimeroClient, OrgMode } from "@calimero-network/mero-js";
+import { allPages, type AppInfo, type AppTeam, type AppTeams, type CalimeroClient, type OrgInfo, type OrgMode } from "@calimero-network/mero-js";
 
 import { appTeams } from "./appTeams";
 import { mayCreateIn, type OrgAccessView } from "./invite";
@@ -43,7 +43,7 @@ export interface OtherOrg extends MyOrg {
    * Its app teams (one per app installed there), on a node with app teams
    * (core#4890); `null` (or absent) on an older node, where `holds` is all there is.
    */
-  apps?: AppTeams["appTeams"] | null;
+  apps?: AppTeam[] | null;
   /** How it holds its apps; `null` (or absent) on a node without app teams. */
   mode?: OrgMode | null;
   /**
@@ -82,8 +82,28 @@ export async function listAppInfos(
   client: ClientRoutes<{ apps: "list" }>,
   filter: { package?: string; bundle?: string } = {},
 ): Promise<AppInfo[]> {
-  const { apps } = await client.apps.list({ package: filter.package || undefined, bundle: filter.bundle || undefined });
-  return apps;
+  return allPages((page) => client.apps.list({ package: filter.package || undefined, bundle: filter.bundle || undefined, ...page }));
+}
+
+/**
+ * `GET /orgs/{org}` with every page of its people merged: the node pages
+ * `members`, `capabilities`, `memberMetadata` and `allApps` by `next`, and sends
+ * the teams and the caller's own rows in each page.
+ */
+export async function getOrgAll(client: ClientRoutes<{ orgs: "get" }>, org: string): Promise<OrgInfo> {
+  let page = await client.orgs.get({ org });
+  const view: OrgInfo = { ...page, members: { ...page.members }, capabilities: { ...page.capabilities }, memberMetadata: { ...(page.memberMetadata as object) } };
+  const seen = new Set<string>();
+  while (page.next) {
+    if (seen.has(page.next)) throw new Error(`the node repeated cursor ${page.next}`);
+    seen.add(page.next);
+    page = await client.orgs.get({ org, cursor: page.next });
+    Object.assign(view.members, page.members);
+    Object.assign(view.capabilities, page.capabilities);
+    Object.assign(view.memberMetadata as object, page.memberMetadata);
+    view.allApps = [...(view.allApps ?? []), ...(page.allApps ?? [])];
+  }
+  return { ...view, next: null };
 }
 
 /** Every organization the account is in (`/me`), by name. */
@@ -237,7 +257,7 @@ export function holdingsLabel(holds: readonly OrgHolding[]): string {
  * whose apps were all closed to the account. `null` when there are no app
  * teams to go by (a legacy org), so the caller falls back to the instances.
  */
-export function appTeamsLabel(teams: AppTeams["appTeams"]): string | null {
+export function appTeamsLabel(teams: AppTeam[]): string | null {
   if (teams.length === 0) return null;
   return [...teams]
     .sort((a, b) => a.name.localeCompare(b.name) || a.package.localeCompare(b.package))
@@ -299,14 +319,14 @@ export async function otherOrgs(
           canCreate === true &&
           teams &&
           teams.mode !== "legacy" &&
-          !(pkg && teams.appTeams.some((t) => t.package === pkg)) &&
+          !(pkg && teams.items.some((t) => t.package === pkg)) &&
           o.role !== "owner" &&
           o.role !== "admin"
         ) {
           canCreate = false;
         }
-        const label = (teams && appTeamsLabel(teams.appTeams)) ?? holdingsLabel(holds);
-        return { ...o, holds, apps: teams?.appTeams ?? null, mode: teams?.mode ?? null, label, canCreate, marked };
+        const label = (teams && appTeamsLabel(teams.items)) ?? holdingsLabel(holds);
+        return { ...o, holds, apps: teams?.items ?? null, mode: teams?.mode ?? null, label, canCreate, marked };
       }),
   );
   // An org made for this app is in its own list already ({@link orgsWithApp} `marked`).

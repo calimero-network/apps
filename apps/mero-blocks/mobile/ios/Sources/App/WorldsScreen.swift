@@ -19,7 +19,7 @@ struct WorldsScreen: View {
     @State private var actionError: String?
 
     init(
-        session: MeroAppSession, backend: any MeroAppBackend, applicationId: String?, account: String, settings: PlayerSettings,
+        session: MeroAppSession, backend: any MeroInstanceBackend, applicationId: String?, account: String, settings: PlayerSettings,
         onOpen: @escaping (WorldRef) -> Void, onJoin: @escaping (BlocksInvitation) -> Void,
         onSignOut: @escaping () -> Void
     ) {
@@ -170,7 +170,7 @@ private struct WorldRow: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            WorldThumb(seed: entry.ref.contextId)
+            WorldThumb(seed: entry.ref.instanceId)
                 .frame(width: 52, height: 52)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             VStack(alignment: .leading, spacing: 3) {
@@ -203,7 +203,7 @@ extension WorldsScreen {
     /// The worlds, then what waits for approval in the account and in each world.
     fileprivate func loadAll() async {
         await model.load()
-        await approvals.refresh(orgs: model.worlds.map(\.ref.namespaceId))
+        await approvals.refresh(orgs: model.worlds.map(\.ref.orgId))
     }
 }
 

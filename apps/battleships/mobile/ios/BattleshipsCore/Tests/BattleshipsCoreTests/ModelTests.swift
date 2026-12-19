@@ -24,9 +24,9 @@ final class LobbyModelTests: XCTestCase {
         let model = LobbiesModel(backend: backend, applicationId: Battleships.packageName)
         let lobby = try await model.create(name: "  Harbour  ")
         XCTAssertEqual(lobby.name, "Harbour")
-        XCTAssertTrue(backend.log.contains("foundNamespace Harbour"))
-        XCTAssertTrue(backend.log.contains("createContext \(lobby.id) \(Battleships.packageName) Harbour"))
-        XCTAssertEqual(backend.rootContexts[lobby.id]?.count, 1)
+        XCTAssertTrue(backend.log.contains("foundOrganization Harbour"))
+        XCTAssertTrue(backend.log.contains("createInstance \(lobby.id) \(Battleships.packageName) Harbour"))
+        XCTAssertEqual(backend.rootInstances[lobby.id]?.count, 1)
         XCTAssertEqual(model.lobbies.map(\.id), [lobby.id])
     }
 
@@ -43,9 +43,9 @@ final class LobbyModelTests: XCTestCase {
 
     func testLoadingReadsTheLobbyInstanceWithCamelCaseViews() async throws {
         let backend = InMemoryAppBackend()
-        let ns = AppNamespace(id: "aa01", name: "Harbour", applicationId: "app")
-        backend.namespaces = [ns]
-        backend.rootContexts = ["aa01": ["lobby-app"]]
+        let ns = Organization(id: "aa01", name: "Harbour", applicationId: "app")
+        backend.organizations = [ns]
+        backend.rootInstances = ["aa01": ["lobby-app"]]
         backend.groupMembers = ["aa01": [AppMember(identity: rival, role: "Member", name: "Rafael")]]
         backend.recording.setHandler { call in
             switch call.method {
@@ -73,7 +73,7 @@ final class LobbyModelTests: XCTestCase {
         await model.load()
         XCTAssertEqual(model.phase, .loaded)
         XCTAssertEqual(model.appId, "lobby-app")
-        XCTAssertEqual(backend.recording.calls("registerPlayer").first?.contextId, "lobby-app")
+        XCTAssertEqual(backend.recording.calls("registerPlayer").first?.instanceId, "lobby-app")
         XCTAssertEqual(backend.recording.calls("registerPlayer").first?.path, .execute)
         XCTAssertEqual(backend.recording.calls("getMatches").first?.path, .query)
         XCTAssertEqual(model.opponents.map(\.player), [rival])
@@ -82,13 +82,13 @@ final class LobbyModelTests: XCTestCase {
         XCTAssertEqual(model.stats, PlayerStatsView(wins: 2, losses: 1, games_played: 3))
         XCTAssertEqual(model.history.first?.finished_ms, 1_700_000_000_001)
         XCTAssertEqual(model.displayName(rival), "Rafael", "names come from the org's member metadata")
-        XCTAssertEqual(model.ref(for: model.myMatches[0]), MatchRef(namespaceId: "aa01", appId: "lobby-app", matchId: "m1", opponent: rival))
+        XCTAssertEqual(model.ref(for: model.myMatches[0]), MatchRef(orgId: "aa01", appId: "lobby-app", matchId: "m1", opponent: rival))
     }
 
     func testChallengingCreatesTheMatchInTheLobbyInstance() async throws {
         let backend = InMemoryAppBackend()
-        let ns = AppNamespace(id: "aa01", name: "Harbour", applicationId: "app-id")
-        backend.rootContexts = ["aa01": ["lobby-app"]]
+        let ns = Organization(id: "aa01", name: "Harbour", applicationId: "app-id")
+        backend.rootInstances = ["aa01": ["lobby-app"]]
         backend.recording.setHandler { call in
             switch call.method {
             case "registerPlayer": return .string(me)
@@ -101,17 +101,17 @@ final class LobbyModelTests: XCTestCase {
         await model.load()
         let challenged = await model.challenge(rival)
         let ref = try XCTUnwrap(challenged)
-        XCTAssertEqual(ref, MatchRef(namespaceId: "aa01", appId: "lobby-app", matchId: "m9", opponent: rival))
+        XCTAssertEqual(ref, MatchRef(orgId: "aa01", appId: "lobby-app", matchId: "m9", opponent: rival))
         let created = try XCTUnwrap(backend.recording.calls("createMatch").first)
         XCTAssertEqual(created.args, .object(["player2": .string(rival)]))
-        XCTAssertEqual(created.contextId, "lobby-app")
-        XCTAssertFalse(backend.log.contains { $0.hasPrefix("createContext") }, "no instance per match on 1.0")
+        XCTAssertEqual(created.instanceId, "lobby-app")
+        XCTAssertFalse(backend.log.contains { $0.hasPrefix("createInstance") }, "no instance per match on 1.0")
     }
 
     func testAChallengeToNoOneIsRefusedLocally() async {
         let backend = InMemoryAppBackend()
-        backend.rootContexts = ["aa01": ["lobby-app"]]
-        let model = LobbyModel(backend: backend, namespace: AppNamespace(id: "aa01", name: nil, applicationId: "a"), syncAttempts: 1, syncDelay: .zero)
+        backend.rootInstances = ["aa01": ["lobby-app"]]
+        let model = LobbyModel(backend: backend, namespace: Organization(id: "aa01", name: nil, applicationId: "a"), syncAttempts: 1, syncDelay: .zero)
         await model.load()
         let ref = await model.challenge("  ")
         XCTAssertNil(ref)
@@ -183,7 +183,7 @@ final class MatchModelTests: XCTestCase {
     private func makeModel(_ game: FakeGame, store: InMemoryBoardStore = InMemoryBoardStore()) -> (MatchModel, InMemoryAppBackend) {
         let backend = InMemoryAppBackend()
         backend.recording.setHandler { try game.handle($0) }
-        let ref = MatchRef(namespaceId: "aa01", appId: "lobby-app", matchId: "m1", opponent: rival)
+        let ref = MatchRef(orgId: "aa01", appId: "lobby-app", matchId: "m1", opponent: rival)
         return (MatchModel(ref: ref, me: me, backend: backend, store: store), backend)
     }
 
@@ -282,7 +282,7 @@ final class MatchModelTests: XCTestCase {
         let (model, backend) = makeModel(game, store: store)
         await model.refresh()
         let reveal = try XCTUnwrap(backend.recording.calls("revealBoard").first)
-        XCTAssertEqual(reveal.contextId, "lobby-app")
+        XCTAssertEqual(reveal.instanceId, "lobby-app")
         let salt = reveal.args["salt"]?.stringValue.flatMap(Base64URL.decode)
         XCTAssertEqual(salt, Vectors.aliceSalt, "the salt goes as base64url")
         XCTAssertFalse(reveal.args["salt"]?.stringValue?.contains("=") ?? true, "unpadded")
@@ -310,31 +310,31 @@ final class InvitationTests: XCTestCase {
     private let ns = String(repeating: "1f", count: 32)
 
     func testRoundTripsThroughALink() throws {
-        let signed = InMemoryAppBackend.invitation(namespaceId: ns)
+        let signed = InMemoryAppBackend.invitation(orgId: ns)
         let link = try LobbyInvitation(invitation: signed, lobbyName: "Harbour", inviterKey: me).link()
         XCTAssertTrue(link.hasPrefix("https://links.calimero.network/com.calimero.battleships/join?invitation="))
         let parsed = try XCTUnwrap(LobbyInvitation.parse(link))
-        XCTAssertEqual(parsed.namespaceId, ns)
+        XCTAssertEqual(parsed.orgId, ns)
         XCTAssertEqual(parsed.lobbyName, "Harbour")
         XCTAssertEqual(parsed.inviterKey, me)
     }
 
     func testTheTokenIsTheSDKsLinkShape() throws {
-        let invite = InMemoryAppBackend.invitation(namespaceId: ns)
+        let invite = InMemoryAppBackend.invitation(orgId: ns)
         let token = try LobbyInvitation(invitation: invite, lobbyName: "Harbour").token()
         let json = try XCTUnwrap(InviteCodec.decode(token: token))
         let value = try JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))
         XCTAssertEqual(value["invitation"]?.stringValue, invite.token)
-        XCTAssertEqual(value["namespaceId"]?.stringValue, ns, "OrgInvitation reads the org here")
+        XCTAssertEqual(value["orgId"]?.stringValue, ns, "OrgInvitation reads the org here")
         XCTAssertEqual(value["name"]?.stringValue, "Harbour")
         let sdk = try XCTUnwrap(OrgInvitation.decode(token))
-        XCTAssertEqual(sdk.namespaceId, ns)
+        XCTAssertEqual(sdk.orgId, ns)
         XCTAssertEqual(value["__lobbyName"]?.stringValue, "Harbour")
     }
 
     func testReadsRawJSONAndRefusesOtherAppsAndPre10Invitations() throws {
-        let json = #"{"invitation":"inv_abc","namespaceId":"\#(ns)"}"#
-        XCTAssertEqual(LobbyInvitation.parse(json)?.namespaceId, ns)
+        let json = #"{"invitation":"inv_abc","orgId":"\#(ns)"}"#
+        XCTAssertEqual(LobbyInvitation.parse(json)?.orgId, ns)
         XCTAssertEqual(LobbyInvitation.parse(json)?.invitation.token, "inv_abc")
         let token = try XCTUnwrap(InviteCodec.encode(json: json))
         XCTAssertNil(LobbyInvitation.parse("https://links.calimero.network/com.calimero.chat/join?invitation=\(token)"))
@@ -347,15 +347,15 @@ final class InvitationTests: XCTestCase {
     @MainActor
     func testJoiningRedeemsTheNamespace() async throws {
         let backend = InMemoryAppBackend()
-        let link = try LobbyInvitation(invitation: InMemoryAppBackend.invitation(namespaceId: ns), lobbyName: "Harbour").link()
+        let link = try LobbyInvitation(invitation: InMemoryAppBackend.invitation(orgId: ns), lobbyName: "Harbour").link()
         let model = InvitationModel()
         XCTAssertTrue(model.open(link))
         XCTAssertEqual(model.stage, .confirm(title: "Harbour"))
         var joined = false
         await model.accept(backend: { backend }, didJoin: { joined = true })
         XCTAssertTrue(joined)
-        XCTAssertEqual(model.stage, .joined(namespaceId: ns, title: "Harbour"))
-        XCTAssertTrue(backend.log.contains { $0.hasPrefix("joinNamespace \(ns)") })
+        XCTAssertEqual(model.stage, .joined(orgId: ns, title: "Harbour"))
+        XCTAssertTrue(backend.log.contains { $0.hasPrefix("joinOrganization \(ns)") })
     }
 }
 

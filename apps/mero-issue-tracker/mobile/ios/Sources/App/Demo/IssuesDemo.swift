@@ -33,15 +33,15 @@ enum IssuesDemo {
         store.setActiveRepo(context("sync-engine"), in: platform)
 
         let state = Store(now: Date())
-        func group(_ ns: String) -> AppSubgroup {
-            AppSubgroup(groupId: ns, name: nil, contextIds: repos.filter { $0.workspace == ns }.map { context($0.name) })
+        func group(_ ns: String) -> Team {
+            Team(groupId: ns, name: nil, instanceIds: repos.filter { $0.workspace == ns }.map { context($0.name) })
         }
         return DemoBackend(
             account: me, applicationId: applicationId,
             namespaces: [
-                AppNamespace(id: platform, name: "Northwind Platform", applicationId: applicationId, memberCount: 9),
-                AppNamespace(id: fieldOps, name: "Field Ops", applicationId: applicationId, memberCount: 5),
-                AppNamespace(id: guild, name: "Open Source Guild", applicationId: applicationId, memberCount: 23),
+                Organization(id: platform, name: "Northwind Platform", applicationId: applicationId, memberCount: 9),
+                Organization(id: fieldOps, name: "Field Ops", applicationId: applicationId, memberCount: 5),
+                Organization(id: guild, name: "Open Source Guild", applicationId: applicationId, memberCount: 23),
             ],
             subgroups: [platform: [group(platform)], fieldOps: [group(fieldOps)], guild: [group(guild)]],
             members: Set(repos.map { context($0.name) }),
@@ -78,8 +78,8 @@ enum IssuesDemo {
         func handle(_ call: DemoCall) throws -> Data {
             lock.lock()
             defer { lock.unlock() }
-            var repo = repos[call.contextId] ?? Repo(url: "")
-            defer { repos[call.contextId] = repo }
+            var repo = repos[call.instanceId] ?? Repo(url: "")
+            defer { repos[call.instanceId] = repo }
             let now = Date()
 
             func index(_ id: String?) throws -> Int {

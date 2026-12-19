@@ -11,7 +11,7 @@ struct TeamScreen: View {
     @State private var invite: (title: String, link: String, hint: String)?
     @State private var error: String?
 
-    init(backend: any MeroAppBackend, team: TeamRow, applicationId: String, onOpen: @escaping (VaultRef) -> Void) {
+    init(backend: any MeroInstanceBackend, team: TeamRow, applicationId: String, onOpen: @escaping (VaultRef) -> Void) {
         self.team = team
         self.onOpen = onOpen
         _model = StateObject(

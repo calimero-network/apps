@@ -185,7 +185,7 @@ struct PrivacyCover: View {
 
 /// Vaults and Security.
 struct MainTabs: View {
-    let backend: any MeroAppBackend
+    let backend: any MeroInstanceBackend
     @Binding var path: NavigationPath
     @Binding var tab: Int
     let openInvitation: (String) -> Void

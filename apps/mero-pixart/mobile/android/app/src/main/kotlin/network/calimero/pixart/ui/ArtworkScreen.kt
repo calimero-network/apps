@@ -89,7 +89,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -113,7 +113,7 @@ import kotlin.math.min
 @Composable
 @Suppress("LongMethod", "LongParameterList", "CyclomaticComplexMethod")
 fun ArtworkScreen(
-    backend: MeroAppBackend,
+    backend: MeroInstanceBackend,
     teamId: String,
     contextId: String,
     name: String,

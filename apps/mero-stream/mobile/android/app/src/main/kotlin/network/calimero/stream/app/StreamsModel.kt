@@ -1,6 +1,6 @@
 package network.calimero.stream.app
 
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -53,7 +53,7 @@ private val byTitle = compareBy(String.CASE_INSENSITIVE_ORDER) { s: StreamInfo -
 
 /** The stream list (the web's `/streams`): the account's organizations, creating, inviting, joining. */
 class StreamsModel(
-    val backend: MeroAppBackend,
+    val backend: MeroInstanceBackend,
 ) {
     private val _streams = MutableStateFlow<List<StreamInfo>>(emptyList())
     val streams: StateFlow<List<StreamInfo>> = _streams.asStateFlow()
@@ -71,13 +71,13 @@ class StreamsModel(
     suspend fun load() {
         _isLoading.value = true
         try {
-            val namespaces = backend.listNamespaces()
+            val namespaces = backend.listOrganizations()
             _streams.value =
                 coroutineScope {
                     namespaces
                         .map { ns ->
                             async {
-                                val rooms = runCatching { backend.listContextEntries(ns.id).size }.getOrNull()
+                                val rooms = runCatching { backend.listInstanceEntries(ns.id).size }.getOrNull()
                                 StreamInfo(ns.id, ns.name.orEmpty(), ns.memberCount, rooms)
                             }
                         }.awaitAll()
@@ -97,8 +97,8 @@ class StreamsModel(
         if (trimmed.isEmpty()) return null
         _isWorking.value = true
         return try {
-            val founded = backend.foundNamespace(trimmed)
-            val stream = StreamInfo(founded.namespaceId, trimmed, memberCount = 1, roomCount = 0)
+            val founded = backend.foundOrganization(trimmed)
+            val stream = StreamInfo(founded.orgId, trimmed, memberCount = 1, roomCount = 0)
             _streams.value = (_streams.value.filter { it.id != stream.id } + stream).sortedWith(byTitle)
             error.value = null
             stream
@@ -128,7 +128,7 @@ class StreamsModel(
     suspend fun join(invitation: StreamInvitation): InvitationLanding? {
         _isWorking.value = true
         return try {
-            backend.joinNamespace(invitation.namespaceId, invitation.invitation)
+            backend.joinOrganization(invitation.namespaceId, invitation.invitation)
             val stream = StreamInfo(invitation.namespaceId, invitation.namespaceName.orEmpty())
             if (_streams.value.none { it.id == stream.id }) _streams.value = _streams.value + stream
             error.value = null

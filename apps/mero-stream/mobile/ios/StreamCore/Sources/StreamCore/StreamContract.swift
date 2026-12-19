@@ -19,7 +19,7 @@ extension StreamClient {
     ]
 
     /// The client for one room's call (app instance), through the signed-in backend.
-    public init(backend: any MeroAppBackend, contextId: String) {
+    public init(backend: any MeroInstanceBackend, contextId: String) {
         self.init(backend: backend, app: contextId)
     }
 }

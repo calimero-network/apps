@@ -56,25 +56,25 @@ final class ForumFormatTests: XCTestCase {
 }
 
 final class ForumInvitationTests: XCTestCase {
-    private let signed = InMemoryAppBackend.invitation(namespaceId: ns)
+    private let signed = InMemoryAppBackend.invitation(orgId: ns)
 
     func testSpaceInviteRoundTrips() throws {
         let link = try ForumInvitation(invitation: signed, kind: .space, spaceName: "Design").link()
         XCTAssertTrue(link.hasPrefix("https://links.calimero.network/com.calimero.mero-forum/join?invitation="))
         let parsed = try XCTUnwrap(ForumInvitation.parse(link))
-        XCTAssertEqual(parsed.namespaceId, ns)
+        XCTAssertEqual(parsed.orgId, ns)
         XCTAssertEqual(parsed.kind, .space)
         XCTAssertEqual(parsed.title, "Design")
-        XCTAssertNil(parsed.contextId)
+        XCTAssertNil(parsed.instanceId)
     }
 
     func testForumInviteCarriesWhereToLand() throws {
         let invite = ForumInvitation(
-            invitation: signed, kind: .forum, spaceName: "Design", forumId: "f1", forumName: "General", contextId: ctx)
+            invitation: signed, kind: .forum, spaceName: "Design", forumId: "f1", forumName: "General", instanceId: ctx)
         let parsed = try XCTUnwrap(ForumInvitation.parse(try invite.token()))
         XCTAssertEqual(parsed.kind, .forum)
         XCTAssertEqual(parsed.forumId, "f1")
-        XCTAssertEqual(parsed.contextId, ctx)
+        XCTAssertEqual(parsed.instanceId, ctx)
         XCTAssertEqual(parsed.title, "General")
     }
 
@@ -87,31 +87,31 @@ final class ForumInvitationTests: XCTestCase {
 
     func testPayloadShapes() throws {
         let parsed = try XCTUnwrap(
-            ForumInvitation.parse(json: #"{"data":{"invitation":"inv_abc","namespaceId":"\#(ns)","groupName":"Ops"}}"#))
+            ForumInvitation.parse(json: #"{"data":{"invitation":"inv_abc","orgId":"\#(ns)","groupName":"Ops"}}"#))
         XCTAssertEqual(parsed.spaceName, "Ops")
-        XCTAssertEqual(parsed.namespaceId, ns)
+        XCTAssertEqual(parsed.orgId, ns)
         XCTAssertEqual(parsed.invitation.token, "inv_abc")
         let named = try XCTUnwrap(
-            ForumInvitation.parse(json: #"{"invitation":"inv_abc","namespaceId":"\#(ns)","name":"Design","groupAlias":"Old"}"#))
+            ForumInvitation.parse(json: #"{"invitation":"inv_abc","orgId":"\#(ns)","name":"Design","groupAlias":"Old"}"#))
         XCTAssertEqual(named.spaceName, "Design")
         XCTAssertNil(ForumInvitation.parse(json: #"{"invitation":{"orgId":"\#(ns)","token":"inv_abc"}}"#))
     }
 
     func testLinkCarriesTheSDKPayload() throws {
         let invite = ForumInvitation(
-            invitation: signed, kind: .forum, spaceName: "Design", forumId: "f1", forumName: "General", contextId: ctx)
+            invitation: signed, kind: .forum, spaceName: "Design", forumId: "f1", forumName: "General", instanceId: ctx)
         let token = try invite.token()
         let sdk = try XCTUnwrap(OrgInvitation.decode(token))
-        XCTAssertEqual(sdk.namespaceId, ns)
+        XCTAssertEqual(sdk.orgId, ns)
         XCTAssertEqual(sdk.token, signed.token)
-        XCTAssertEqual(sdk.contextId, ctx)
+        XCTAssertEqual(sdk.instanceId, ctx)
         XCTAssertEqual(sdk.name, "Design")
         let json = try XCTUnwrap(InviteCodec.decode(token: token))
         let root = try JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))
         XCTAssertEqual(root["invitation"]?.stringValue, signed.token)
         XCTAssertEqual(root["kind"]?.stringValue, "forum")
         XCTAssertEqual(root["forumId"]?.stringValue, "f1")
-        let sdkLink = try OrgInvitation(namespaceId: ns, token: "inv_x", name: "Ops").link(slug: ForumConstants.packageName)
+        let sdkLink = try OrgInvitation(orgId: ns, token: "inv_x", name: "Ops").link(slug: ForumConstants.packageName)
         XCTAssertEqual(ForumInvitation.parse(sdkLink)?.spaceName, "Ops")
     }
 

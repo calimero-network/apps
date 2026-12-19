@@ -17,9 +17,9 @@ copy, icons (SF Symbols / Material, mapped) and flows.
 Both apps run on **Calimero 1.0**. They talk to a node of a Calimero cluster over the sealed
 channel (`calimero/sealed-http/v2`, after the node's TDX attestation is verified) and sign in with
 a passkey; the phone runs no node. `MeroAppSession` builds the SDK's `CalimeroAppBackend`, and the
-view models keep their `MeroAppBackend` calls, each of which maps one to one:
+view models keep their `MeroInstanceBackend` calls, each of which maps one to one:
 
-| The app | `MeroAppBackend` | Calimero 1.0 |
+| The app | `MeroInstanceBackend` | Calimero 1.0 |
 | --- | --- | --- |
 | company | namespace | organization (metadata `package = com.calimero.mero-updates`) |
 | audience | subgroup (open) | team (`join: everyone`) |
@@ -68,8 +68,9 @@ What both apps do:
   open team of it with one app instance, which holds the updates.
 - **Invitations**: `https://links.calimero.network/com.calimero.mero-updates/join?invitation=<base58(deflate(json))>`
   with the SDK's `OrgInvitation` JSON plus this app's landing fields,
-  `{"invitation": "inv_…", "namespaceId", "contextId"?, "name"?, "kind", "audienceId"?, "audienceName"?}`.
+  `{"invitation": "inv_…", "orgId", "instanceId"?, "name"?, "kind", "audienceId"?, "audienceName"?}`.
   Pre-1.0 signed invitations are refused. The older `?invite=` links are read too.
+  Links made with the old `namespaceId` and `contextId` keys no longer open.
 - **Drafts** (`saveDraft` / `listDrafts` / `deleteDraft`) are per account in the app's state, as
   in the component port: no other account can read them.
 - **Live updates** come from the app instance's event stream (coalesced, 250 ms), with a poll as a
@@ -113,7 +114,7 @@ plain text, as on the web.
 
 ## Not on mobile (yet)
 
-- **Deleting or leaving a company, deleting an audience.** `MeroAppBackend` has no group delete
+- **Deleting or leaving a company, deleting an audience.** `MeroInstanceBackend` has no group delete
   or leave call.
 - **Member counts, "not joined" and TEE badges on the audience list.** The backend lists
   subgroups and their contexts only, not group members or metadata.

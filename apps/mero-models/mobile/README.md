@@ -72,8 +72,9 @@ The phone is for looking at scenes, not modelling them. What both apps do:
 - **Share**: mints an invitation to the studio and shares
   `https://links.calimero.network/com.calimero.mero-models/join?invitation=…`
   (`base58(deflate(JSON))`). The payload is the SDKs' `OrgInvitation`,
-  `{"invitation": "inv_…", "namespaceId": "<studio>", "contextId": "<scene>"}`, the shape every
+  `{"invitation": "inv_…", "orgId": "<studio>", "instanceId": "<scene>"}`, the shape every
   1.0 client of the package reads, so a link from either phone or the web opens on the others.
+  Links made with the old `namespaceId` and `contextId` keys no longer open.
 - **Invitations**: such a link opened on the phone (or pasted under "Join with a link") asks to
   join, redeems it, and opens the scene.
 - **About this scene**: counts, your role, and the ids behind a Details disclosure.
@@ -114,9 +115,9 @@ pnpm install                                # once, at the repo root
 node apps/mero-models/mobile/viewer/build.mjs
 ```
 
-## Through `MeroAppBackend`
+## Through `MeroInstanceBackend`
 
-Neither app runs a node. `MeroAppSession` signs in and gives a `MeroAppBackend`: studios, scenes,
+Neither app runs a node. `MeroAppSession` signs in and gives a `MeroInstanceBackend`: studios, scenes,
 membership, invitations, blobs and events go through it: the SDKs' `CalimeroAppBackend` over the
 1.0 `CalimeroClient`, so contract reads are views on `/apps/{app}`. The apps make no contract
 writes. Tests run the same view models on the SDKs' in-memory backend (`MeroKitTestSupport` /

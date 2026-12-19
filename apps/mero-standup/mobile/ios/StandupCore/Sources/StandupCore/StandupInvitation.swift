@@ -4,7 +4,7 @@ import MeroKit
 /// A team invitation on Calimero 1.0: the SDK's ``OrgInvitation`` link
 /// payload, naming the team (app instance) to open:
 ///
-/// - payload: JSON `{"invitation": "inv_…", "namespaceId": "<org>", "contextId": "<app instance>", "name": "<team name, optional>"}`
+/// - payload: JSON `{"invitation": "inv_…", "orgId": "<org>", "instanceId": "<app instance>", "name": "<team name, optional>"}`
 /// - token: `base58(deflate(payload))` (``InviteCodec``, byte-compatible with fflate + bs58)
 /// - link: `https://links.calimero.network/com.calimero.mero-standup/join?invitation=<token>`
 ///
@@ -18,16 +18,16 @@ public struct StandupInvitation: Sendable {
     /// The org invitation (its token is a bearer secret: whoever holds it may join).
     public let invitation: OrgInvitation
     /// The org it admits to.
-    public var namespaceId: String { invitation.namespaceId }
+    public var namespaceId: String { invitation.orgId }
     /// The team (app instance) to open once joined.
     public let contextId: String
     /// The team's name, for the "Join …?" prompt. Unsigned: a hint only.
     public var name: String? { invitation.name }
 
     public init(invitation: OrgInvitation, contextId: String? = nil) {
-        let context = contextId ?? invitation.contextId ?? ""
+        let context = contextId ?? invitation.instanceId ?? ""
         self.invitation = OrgInvitation(
-            namespaceId: invitation.namespaceId, token: invitation.token, contextId: context,
+            orgId: invitation.orgId, token: invitation.token, instanceId: context,
             name: invitation.name)
         self.contextId = context
     }
@@ -47,18 +47,18 @@ public struct StandupInvitation: Sendable {
     }
 
     /// Read the decoded payload: the token from `invitation` (a string), the
-    /// org from `namespaceId`, the team from `contextId`, the name from `name`
+    /// org from `orgId`, the team from `instanceId`, the name from `name`
     /// (then the legacy `teamName`).
     public static func parse(json: String) -> StandupInvitation? {
         guard let root = try? JSONDecoder().decode(JSONValue.self, from: Data(json.utf8)),
             let token = root["invitation"]?.stringValue, !token.isEmpty,
-            let org = root["namespaceId"]?.stringValue, !org.isEmpty,
-            let contextId = root["contextId"]?.stringValue, !contextId.isEmpty
+            let org = root["orgId"]?.stringValue, !org.isEmpty,
+            let contextId = root["instanceId"]?.stringValue, !contextId.isEmpty
         else { return nil }
         let name = ["name", "teamName"].lazy
             .compactMap { root[$0]?.stringValue?.trimmingCharacters(in: .whitespaces) }
             .first { !$0.isEmpty }
         return StandupInvitation(
-            invitation: OrgInvitation(namespaceId: org, token: token, contextId: contextId, name: name))
+            invitation: OrgInvitation(orgId: org, token: token, instanceId: contextId, name: name))
     }
 }

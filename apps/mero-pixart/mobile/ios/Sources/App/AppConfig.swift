@@ -52,7 +52,7 @@ enum AppConfig {
 /// Image bytes: files of the project's app instance, read through the contract's
 /// `blob` stream view (`CalimeroClient.viewStream`) on the signed-in client.
 struct SessionBlobs: BlobLoading {
-    let backend: any MeroAppBackend
+    let backend: any MeroInstanceBackend
 
     func blob(id: String, contextId: String) async throws -> Data {
         guard let client = (backend as? CalimeroAppBackend)?.client else { throw URLError(.resourceUnavailable) }

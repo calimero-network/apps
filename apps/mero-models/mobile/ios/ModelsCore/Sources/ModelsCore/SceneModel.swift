@@ -58,7 +58,7 @@ public final class SceneModel: ObservableObject {
 
     public let contextId: String
     public let studioId: String
-    let backend: any MeroAppBackend
+    let backend: any MeroInstanceBackend
     let client: ModelsClient
     let blobs: any BlobLoading
     let now: () -> Date
@@ -71,7 +71,7 @@ public final class SceneModel: ObservableObject {
     public static let pollInterval: UInt64 = 5_000_000_000
 
     public init(
-        backend: any MeroAppBackend, studioId: String, contextId: String, name: String = "",
+        backend: any MeroInstanceBackend, studioId: String, contextId: String, name: String = "",
         blobs: any BlobLoading = NoBlobs(), now: @escaping () -> Date = Date.init
     ) {
         self.backend = backend
@@ -91,10 +91,10 @@ public final class SceneModel: ObservableObject {
     /// teams' members inherit it), then read everything.
     public func open() async {
         phase = .loading
-        if let member = try? await backend.isMember(contextId: contextId), !member {
+        if let member = try? await backend.isMember(instanceId: contextId), !member {
             // A scene in the studio's root follows the studio's membership; a
             // failed join is not fatal, the read below says whether it worked.
-            try? await backend.joinContext(contextId: contextId)
+            try? await backend.joinInstance(instanceId: contextId)
         }
         do {
             try await load()
@@ -128,7 +128,7 @@ public final class SceneModel: ObservableObject {
     public func live() async {
         if backend.canSubscribe {
             do {
-                for try await _ in backend.events(contextId: contextId) {
+                for try await _ in backend.events(instanceId: contextId) {
                     if Task.isCancelled { return }
                     await refresh()
                 }

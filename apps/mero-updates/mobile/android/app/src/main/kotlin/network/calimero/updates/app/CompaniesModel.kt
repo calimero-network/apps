@@ -1,6 +1,6 @@
 package network.calimero.updates.app
 
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -9,7 +9,7 @@ import network.calimero.updates.core.UpdatesInvitation
 
 /** The company list: the account's namespaces for this app, founding one and joining one by invitation. */
 class CompaniesModel(
-    val backend: MeroAppBackend,
+    val backend: MeroInstanceBackend,
 ) {
     private val _companies = MutableStateFlow<List<CompanySummary>>(emptyList())
     val companies: StateFlow<List<CompanySummary>> = _companies.asStateFlow()
@@ -38,7 +38,7 @@ class CompaniesModel(
         try {
             _companies.value =
                 backend
-                    .listNamespaces()
+                    .listOrganizations()
                     .map { CompanySummary(it.id, it.name.orEmpty(), it.memberCount) }
                     .sortedWith(byTitle)
             error.value = null
@@ -56,10 +56,10 @@ class CompaniesModel(
         if (trimmed.isEmpty()) return null
         _isWorking.value = true
         return try {
-            val founded = backend.foundNamespace(trimmed)
+            val founded = backend.foundOrganization(trimmed)
             _hostingNote.value =
                 if (founded.haEnabled) null else founded.haError ?: "This company is not hosted yet — nobody can be invited to it."
-            val company = CompanySummary(founded.namespaceId, trimmed, 1)
+            val company = CompanySummary(founded.orgId, trimmed, 1)
             _companies.value = (_companies.value.filter { it.id != company.id } + company).sortedWith(byTitle)
             error.value = null
             company
@@ -75,7 +75,7 @@ class CompaniesModel(
     suspend fun join(invitation: UpdatesInvitation): InvitationLanding? {
         _isWorking.value = true
         return try {
-            backend.joinNamespace(invitation.namespaceId, invitation.invitation)
+            backend.joinOrganization(invitation.namespaceId, invitation.invitation)
             val company = CompanySummary(invitation.namespaceId, invitation.companyName.orEmpty())
             if (_companies.value.none { it.id == company.id }) _companies.value = _companies.value + company
             error.value = null

@@ -13,8 +13,8 @@ import kotlinx.serialization.json.jsonObject
  * A workspace invitation: Calimero 1.0's org invite token in the SDK's link shape
  * ([OrgInvitation]), plus the spreadsheet that was open:
  *
- * - payload: `{"invitation": "inv_…", "namespaceId": "<org>", "name": "<workspace>",
- *   "contextId": "<spreadsheet>", "projectName": "<name>", "roomName": "<name>"}` (the last three
+ * - payload: `{"invitation": "inv_…", "orgId": "<org>", "name": "<workspace>",
+ *   "instanceId": "<spreadsheet>", "projectName": "<name>", "roomName": "<name>"}` (the last three
  *   only when the invite names the spreadsheet that was open)
  * - token: `base58(deflate(payload))` ([InviteCodec])
  * - link: `https://links.calimero.network/com.calimero.mero-sheets/join?invitation=<token>`
@@ -33,11 +33,11 @@ data class SheetsInvitation(
     val spreadsheetName: String? = null,
 ) {
     /** The org (workspace) the invitation admits to. */
-    val namespaceId: String get() = invitation.namespaceId
+    val namespaceId: String get() = invitation.orgId
 
     /** The shareable token: the SDK's [OrgInvitation] JSON with the spreadsheet's name beside it. */
     fun token(): String {
-        val base = OrgInvitation(invitation.namespaceId, invitation.token, nonEmpty(contextId), nonEmpty(workspaceName))
+        val base = OrgInvitation(invitation.orgId, invitation.token, nonEmpty(contextId), nonEmpty(workspaceName))
         val payload = base.toJson().toMutableMap()
         nonEmpty(spreadsheetName)?.let {
             payload["projectName"] = JsonPrimitive(it)
@@ -64,7 +64,7 @@ data class SheetsInvitation(
             val base = OrgInvitation.decodeJson(inner.toString()) ?: return null
             val name = listOf(base.name, inner.string("groupName"), inner.string("groupAlias")).firstNotNullOfOrNull(::nonEmpty)
             val project = listOf(inner.string("projectName"), inner.string("roomName")).firstNotNullOfOrNull(::nonEmpty)
-            return SheetsInvitation(base, name, nonEmpty(base.contextId), project)
+            return SheetsInvitation(base, name, nonEmpty(base.instanceId), project)
         }
 
         private fun nonEmpty(value: String?): String? = value?.trim()?.ifEmpty { null }

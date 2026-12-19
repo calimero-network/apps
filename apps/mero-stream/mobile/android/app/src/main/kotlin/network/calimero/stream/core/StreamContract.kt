@@ -1,6 +1,6 @@
 package network.calimero.stream.core
 
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import network.calimero.stream.generated.StreamClient
 
 /**
@@ -27,6 +27,6 @@ object StreamContract {
 
 /** The client for one room's call (app instance), through the signed-in backend. */
 fun streamClient(
-    backend: MeroAppBackend,
+    backend: MeroInstanceBackend,
     contextId: String,
 ): StreamClient = StreamClient(backend, contextId)

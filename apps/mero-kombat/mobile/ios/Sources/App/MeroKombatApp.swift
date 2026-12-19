@@ -68,7 +68,7 @@ struct RootView: View {
                 case .arena(let ref):
                     if let backend = session.backend {
                         ArenaScreen(backend: backend, ref: ref, store: store)
-                            .id("\(ref.contextId)-\(session.revision)")
+                            .id("\(ref.instanceId)-\(session.revision)")
                     } else {
                         Splash(text: "Connecting to your cluster…")
                     }
@@ -87,7 +87,7 @@ struct RootView: View {
             JoinSheet(invitation: invitation) {
                 guard let backend = session.backend else { throw KombatError.signedOut }
                 let lobby = LobbyModel(backend: backend, applicationId: session.applicationId)
-                let ref = try await lobby.join(invitation) { await session.didJoinNamespace() }
+                let ref = try await lobby.join(invitation) { await session.didJoinOrganization() }
                 path = [.arena(ref)]
             }
         }

@@ -68,7 +68,7 @@ enum LiveScenario {
         let link = await founded.workspaces.inviteLink(for: founded.workspace)
         let made = try XCTUnwrap(link, "minting an invitation: \(founded.workspaces.errorText ?? "no reason given")")
         let parsed = try XCTUnwrap(ChatInvitation.parse(made), "the app reads back its own link: \(made)")
-        XCTAssertEqual(parsed.namespaceId.lowercased(), founded.workspace.id.lowercased())
+        XCTAssertEqual(parsed.orgId.lowercased(), founded.workspace.id.lowercased())
         XCTAssertEqual(parsed.workspaceName, founded.workspace.name)
         return made
     }

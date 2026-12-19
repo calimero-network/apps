@@ -51,7 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.calimero.mero.app.AppNamespace
+import com.calimero.mero.app.Organization
 import kotlinx.coroutines.launch
 import network.calimero.battleships.BattleshipsViewModel
 import network.calimero.battleships.core.Battleships
@@ -66,7 +66,7 @@ import network.calimero.battleships.core.MatchRef
 data class MatchRoute(
     val ref: MatchRef,
     val me: String,
-    val lobby: AppNamespace,
+    val lobby: Organization,
     val opponentName: String? = null,
 )
 
@@ -75,7 +75,7 @@ sealed interface Route {
     data object Lobbies : Route
 
     data class Lobby(
-        val lobby: AppNamespace,
+        val lobby: Organization,
     ) : Route
 
     data class Match(
@@ -139,8 +139,8 @@ fun BattleshipsApp(
                         val nav = remember { Navigator(current, vm) }
                         Stack(nav, vm, activity)
                         if (stage != InvitationModel.Stage.Idle) {
-                            InvitationSheet(vm) { namespaceId, title ->
-                                nav.reset(listOf(Route.Lobby(AppNamespace(namespaceId, title, Battleships.PACKAGE_NAME))))
+                            InvitationSheet(vm) { orgId, title ->
+                                nav.reset(listOf(Route.Lobby(Organization(orgId, title, Battleships.PACKAGE_NAME))))
                             }
                         }
                     }
@@ -244,7 +244,7 @@ private fun SignInScreen(
 @Composable
 private fun InvitationSheet(
     vm: BattleshipsViewModel,
-    open: (namespaceId: String, title: String) -> Unit,
+    open: (orgId: String, title: String) -> Unit,
 ) {
     val stage by vm.invitation.stage.collectAsState()
     val scope = rememberCoroutineScope()
@@ -253,7 +253,7 @@ private fun InvitationSheet(
 
     fun accept() =
         scope.launch {
-            vm.invitation.accept({ vm.backend.value }, { vm.didJoinNamespace() })
+            vm.invitation.accept({ vm.backend.value }, { vm.didJoinOrganization() })
         }
 
     ModalBottomSheet(onDismissRequest = { if (!joining) vm.invitation.reset() }, sheetState = sheet, containerColor = Palette.Surface) {
@@ -287,7 +287,7 @@ private fun InvitationSheet(
                     SheetHeader(Icons.Filled.Check, Palette.Lime, Palette.Ink, "You're in “${current.title}”")
                     Text("The lobby opens next.", fontSize = 16.sp, color = Palette.Muted)
                     PrimaryButton("Open lobby", {
-                        open(current.namespaceId, current.title)
+                        open(current.orgId, current.title)
                         vm.invitation.reset()
                     })
                 }

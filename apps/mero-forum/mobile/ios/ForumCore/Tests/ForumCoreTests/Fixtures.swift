@@ -8,8 +8,8 @@ let bob = String(repeating: "b0", count: 32)
 let ctx = String(repeating: "cc", count: 32)
 let ns = String(repeating: "aa", count: 32)
 
-func forumRef(contextId: String = ctx) -> ForumRef {
-    ForumRef(namespaceId: ns, spaceName: "Design", forumId: String(repeating: "bb", count: 32), forumName: "General", contextId: contextId)
+func forumRef(instanceId: String = ctx) -> ForumRef {
+    ForumRef(orgId: ns, spaceName: "Design", forumId: String(repeating: "bb", count: 32), forumName: "General", instanceId: instanceId)
 }
 
 func post(_ id: String, author: String = bob, name: String = "Bob", score: Int64 = 0, myVote: Int8 = 0, comments: UInt64 = 0) -> PostView {

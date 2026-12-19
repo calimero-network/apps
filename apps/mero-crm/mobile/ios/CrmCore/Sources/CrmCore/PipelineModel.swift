@@ -37,7 +37,7 @@ public final class PipelineModel: ObservableObject {
     @Published public var notice: Notice?
 
     public let pipeline: PipelineRef
-    public let backend: any MeroAppBackend
+    public let backend: any MeroInstanceBackend
     public let client: CrmClient
     /// The signed-in account, 64 hex.
     public let me: String
@@ -53,10 +53,10 @@ public final class PipelineModel: ObservableObject {
     private var joinChecked = false
     private var reloadTask: Task<Void, Never>?
 
-    public init(pipeline: PipelineRef, backend: any MeroAppBackend) {
+    public init(pipeline: PipelineRef, backend: any MeroInstanceBackend) {
         self.pipeline = pipeline
         self.backend = backend
-        self.client = CrmClient(backend: backend, app: pipeline.contextId)
+        self.client = CrmClient(backend: backend, app: pipeline.instanceId)
         self.me = Account.canonical(backend.account) ?? backend.account.lowercased()
     }
 
@@ -109,12 +109,12 @@ public final class PipelineModel: ObservableObject {
     }
 
     /// A pipeline in an open workspace is joined on first open (the web's
-    /// `joinContext(activePipeline)`); best effort, the read says the rest.
+    /// `joinInstance(activePipeline)`); best effort, the read says the rest.
     private func joinIfNeeded() async {
         guard !joinChecked else { return }
         joinChecked = true
-        if let member = try? await backend.isMember(contextId: pipeline.contextId), !member {
-            try? await backend.joinContext(contextId: pipeline.contextId)
+        if let member = try? await backend.isMember(instanceId: pipeline.instanceId), !member {
+            try? await backend.joinInstance(instanceId: pipeline.instanceId)
         }
     }
 
@@ -132,7 +132,7 @@ public final class PipelineModel: ObservableObject {
     private func follow() async {
         if backend.canSubscribe {
             do {
-                for try await _ in backend.events(contextId: pipeline.contextId) { scheduleReload() }
+                for try await _ in backend.events(instanceId: pipeline.instanceId) { scheduleReload() }
             } catch {}
         }
         while !Task.isCancelled {

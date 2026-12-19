@@ -1,7 +1,7 @@
 package network.calimero.pass.core
 
-import com.calimero.mero.app.AppNamespace
-import com.calimero.mero.app.AppSubgroup
+import com.calimero.mero.app.Organization
+import com.calimero.mero.app.Team
 import com.calimero.mero.testkit.InMemoryAppBackend
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonPrimitive
@@ -41,7 +41,7 @@ class ModelTest {
             val made = teams.create("  Acme  ")
             assertEquals("Acme", made.name)
             assertEquals(listOf("Acme"), teams.teams.value.map { it.name })
-            assertTrue("foundNamespace Acme" in backend.log)
+            assertTrue("foundOrganization Acme" in backend.log)
             try {
                 teams.create(" ")
                 fail("a blank name was accepted")
@@ -64,14 +64,14 @@ class ModelTest {
     fun `creating a vault makes an open subgroup with a named contract`() =
         runTest {
             val backend = InMemoryAppBackend()
-            val founded = backend.foundNamespace("Acme")
-            val team = TeamModel(backend, founded.namespaceId, "Acme", backend.applicationId)
+            val founded = backend.foundOrganization("Acme")
+            val team = TeamModel(backend, founded.orgId, "Acme", backend.applicationId)
             val vault = team.create("Bank logins")
             assertEquals("Bank logins", vault.vaultName)
-            assertTrue(vault.vaultId in backend.publicSubgroups)
+            assertTrue(vault.vaultId in backend.publicTeams)
             assertEquals(buildJsonObject { }, backend.initArgs[vault.contextId])
             val rename = backend.recording.calls("renameVault").single()
-            assertEquals(vault.contextId, rename.contextId)
+            assertEquals(vault.contextId, rename.instanceId)
             assertEquals(JsonPrimitive("Bank logins"), (rename.args as kotlinx.serialization.json.JsonObject)["name"])
             team.load()
             assertEquals(listOf("Bank logins"), team.vaults.value.map { it.name })
@@ -87,7 +87,7 @@ class ModelTest {
     fun `entering a vault joins it first`() =
         runTest {
             val backend = InMemoryAppBackend()
-            backend.subgroups = mapOf("ns" to listOf(AppSubgroup("g1", "Shared", listOf("ctx"))))
+            backend.teams = mapOf("ns" to listOf(Team("g1", "Shared", listOf("ctx"))))
             val team = TeamModel(backend, "ns", "Acme", "app")
             team.load()
             assertEquals(
@@ -98,7 +98,7 @@ class ModelTest {
             )
             val ref = team.enter(team.vaults.value[0])
             assertEquals("ctx", ref.contextId)
-            assertTrue("joinContext ctx" in backend.log)
+            assertTrue("joinInstance ctx" in backend.log)
             assertEquals(
                 true,
                 team.vaults.value
@@ -113,15 +113,15 @@ class ModelTest {
     fun `a vault invitation round-trips and lands in the vault`() =
         runTest {
             val inviter = InMemoryAppBackend()
-            val founded = inviter.foundNamespace("Acme")
-            val link = TeamModel.vaultInvite(inviter, VaultRef(founded.namespaceId, "Acme", "g1", "Shared", "ctx"))
+            val founded = inviter.foundOrganization("Acme")
+            val link = TeamModel.vaultInvite(inviter, VaultRef(founded.orgId, "Acme", "g1", "Shared", "ctx"))
             assertTrue(link.contains("com.calimero.mero-pass/join?invitation="))
 
             val parsed = PassInvitation.parse(link) ?: return@runTest fail("did not parse")
             assertEquals(PassInvitation.Kind.VAULT, parsed.kind)
             assertEquals("Shared", parsed.vaultName)
             assertEquals("Acme", parsed.teamName)
-            assertEquals(founded.namespaceId, parsed.namespaceId)
+            assertEquals(founded.orgId, parsed.namespaceId)
             assertNotNull(PassInvitation.parse(parsed.token()))
             assertNull(PassInvitation.parse(link.replace("com.calimero.mero-pass", "com.calimero.chat")))
 
@@ -134,7 +134,7 @@ class ModelTest {
             assertTrue(joined)
             val stage = model.stage.value as? InvitationModel.Stage.Joined ?: return@runTest fail("${model.stage.value}")
             assertEquals("ctx", stage.destination.vault?.contextId)
-            assertEquals(founded.namespaceId, stage.destination.namespaceId)
+            assertEquals(founded.orgId, stage.destination.namespaceId)
         }
 
     @Test
@@ -299,8 +299,8 @@ class ModelTest {
     fun `a recovery key covers every vault and restores a fresh phone`() =
         runTest {
             val backend = InMemoryAppBackend()
-            backend.namespaces = listOf(AppNamespace("ns", "Acme", "app"))
-            backend.subgroups = mapOf("ns" to listOf(AppSubgroup("g1", "Shared", listOf("ctx"))))
+            backend.organizations = listOf(Organization("ns", "Acme", "app"))
+            backend.teams = mapOf("ns" to listOf(Team("g1", "Shared", listOf("ctx"))))
             backend.members = setOf("ctx")
             val vault = FakeVault(backend.account)
             val directory = VaultDirectory(backend) { vault.api(backend.account) }

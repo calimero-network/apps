@@ -472,7 +472,7 @@ describe('the release the workspace runs (useInstanceRelease)', () => {
   function openWorkspace(version: string) {
     const client = Object.assign(fakeClient(), withRoutes({
       getApp: vi.fn(async () => ({ appId: 'reg-1', org: 'org-1' })),
-      appsReportAll: vi.fn(async () => ({ apps: [{ app: 'reg-1', package: { package: 'com.calimero.docs', version } }] })),
+      appsReportAll: vi.fn(async () => ({ items: [{ app: 'reg-1', package: { package: 'com.calimero.docs', version } }], next: null })),
     }));
     remember();
     window.history.replaceState(null, '', '/app/org-1/f/eng');

@@ -13,7 +13,7 @@ import kotlinx.serialization.json.contentOrNull
  * An invitation to one world: mero-kotlin's [OrgInvitation] (the link payload every Calimero 1.0
  * app shares), plus the world's team when it has one:
  *
- * - payload: JSON `{"invitation": "inv_…", "namespaceId": "…", "contextId"?: "…", "name"?: "…", "groupId"?: "…"}`
+ * - payload: JSON `{"invitation": "inv_…", "orgId": "…", "instanceId"?: "…", "name"?: "…", "groupId"?: "…"}`
  * - token: `base58(deflate(payload))` ([InviteCodec])
  * - link: `https://links.calimero.network/com.calimero.merraria/join?invitation=<token>`
  *
@@ -26,9 +26,9 @@ data class WorldInvitation(
     val groupId: String?,
 ) {
     /** The organization the invitation admits to: the one the node minted the token for. */
-    val namespaceId: String get() = invitation.namespaceId
+    val namespaceId: String get() = invitation.orgId
     val worldName: String? get() = invitation.name
-    val contextId: String? get() = invitation.contextId
+    val contextId: String? get() = invitation.instanceId
 
     /** The shareable token. */
     fun token(): String {
@@ -49,7 +49,7 @@ data class WorldInvitation(
             groupId: String?,
         ): WorldInvitation =
             WorldInvitation(
-                invitation.copy(contextId = contextId ?: invitation.contextId, name = worldName ?: invitation.name),
+                invitation.copy(instanceId = contextId ?: invitation.instanceId, name = worldName ?: invitation.name),
                 groupId,
             )
 
@@ -70,7 +70,7 @@ data class WorldInvitation(
 
             fun text(value: String?): String? = value?.trim()?.takeIf { it.isNotEmpty() }
             val groupId = text((root?.get("groupId") as? JsonPrimitive)?.contentOrNull)
-            return WorldInvitation(invitation.copy(contextId = text(invitation.contextId), name = text(invitation.name)), groupId)
+            return WorldInvitation(invitation.copy(instanceId = text(invitation.instanceId), name = text(invitation.name)), groupId)
         }
     }
 }

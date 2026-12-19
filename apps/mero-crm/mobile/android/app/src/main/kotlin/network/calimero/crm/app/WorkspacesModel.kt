@@ -1,7 +1,7 @@
 package network.calimero.crm.app
 
 import android.content.SharedPreferences
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -14,16 +14,16 @@ import network.calimero.crm.core.ErrorText
 import network.calimero.crm.core.Money
 import network.calimero.crm.core.crmClient
 
-/** One pipeline: a context directly in its workspace's namespace, as the web app's `addPipeline` creates them. */
+/** One pipeline: a context directly in its workspace's org, as the web app's `addPipeline` creates them. */
 @Serializable
 data class PipelineRef(
-    val namespaceId: String,
+    val orgId: String,
     val contextId: String,
     val name: String,
     val workspaceName: String,
 )
 
-/** A workspace (a namespace running Hyperfeed CRM) and its pipelines. */
+/** A workspace (a org running Hyperfeed CRM) and its pipelines. */
 data class Workspace(
     val id: String,
     val name: String,
@@ -70,7 +70,7 @@ class PreferencesStore(
 }
 
 /**
- * A pipeline's name is a label the creating node keeps (`createContext(name)`) plus a
+ * A pipeline's name is a label the creating node keeps (`createInstance(name)`) plus a
  * context-metadata record the web writes and reads through the node admin API. The app backend reads
  * neither, so the names this device gave its pipelines (and the workspace names invitations carried)
  * are kept here.
@@ -85,19 +85,19 @@ class LocalNames(
         name: String,
     ) = store.put("crm.pipeline.$contextId", name)
 
-    fun workspace(namespaceId: String): String? = value("crm.workspace.$namespaceId")
+    fun workspace(orgId: String): String? = value("crm.workspace.$orgId")
 
     fun setWorkspace(
-        namespaceId: String,
+        orgId: String,
         name: String,
-    ) = store.put("crm.workspace.$namespaceId", name)
+    ) = store.put("crm.workspace.$orgId", name)
 
     private fun value(key: String): String? = store.get(key)?.trim()?.ifEmpty { null }
 }
 
-/** The workspace list: the account's namespaces for this app, the pipelines in each, and founding, joining and inviting. */
+/** The workspace list: the account's orgs for this app, the pipelines in each, and founding, joining and inviting. */
 class WorkspacesModel(
-    val backend: MeroAppBackend,
+    val backend: MeroInstanceBackend,
     private val applicationId: String?,
     private val names: LocalNames,
 ) {
@@ -120,10 +120,10 @@ class WorkspacesModel(
         }
         try {
             val found =
-                backend.listNamespaces().map { ns ->
+                backend.listOrganizations().map { ns ->
                     val contexts =
                         try {
-                            backend.listContexts(ns.id)
+                            backend.listInstances(ns.id)
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
@@ -144,13 +144,13 @@ class WorkspacesModel(
     }
 
     private fun pipelines(
-        namespaceId: String,
+        orgId: String,
         workspaceName: String,
         contexts: List<String>,
     ): List<PipelineRef> =
         contexts.mapIndexed { index, id ->
             val fallback = if (contexts.size == 1) "Pipeline" else "Pipeline ${index + 1}"
-            PipelineRef(namespaceId, id, names.pipeline(id) ?: fallback, workspaceName)
+            PipelineRef(orgId, id, names.pipeline(id) ?: fallback, workspaceName)
         }
 
     /** Found a workspace with its first pipeline. Returns the pipeline, or null with [error] set. */
@@ -165,11 +165,11 @@ class WorkspacesModel(
             return null
         }
         return working {
-            val founded = backend.foundNamespace(workspace)
-            names.setWorkspace(founded.namespaceId, workspace)
-            val pipeline = createPipeline(founded.namespaceId, workspace, pipelineName, currency)
+            val founded = backend.foundOrganization(workspace)
+            names.setWorkspace(founded.orgId, workspace)
+            val pipeline = createPipeline(founded.orgId, workspace, pipelineName, currency)
             _workspaces.value =
-                (_workspaces.value + Workspace(founded.namespaceId, workspace, 1, listOf(pipeline)))
+                (_workspaces.value + Workspace(founded.orgId, workspace, 1, listOf(pipeline)))
                     .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
             pipeline
         }
@@ -193,14 +193,14 @@ class WorkspacesModel(
     }
 
     private suspend fun createPipeline(
-        namespaceId: String,
+        orgId: String,
         workspaceName: String,
         name: String,
         currency: String,
     ): PipelineRef {
         val label = name.trim().ifEmpty { "Sales" }
-        val app = applicationIdFor(namespaceId)
-        val contextId = backend.createContext(namespaceId, app, label, JsonObject(emptyMap()))
+        val app = applicationIdFor(orgId)
+        val contextId = backend.createInstance(orgId, app, label, JsonObject(emptyMap()))
         names.setPipeline(contextId, label)
         val code = currency.trim().uppercase()
         // Like the web: a new pipeline starts in USD, and a failed switch stays USD until changed in Settings.
@@ -213,15 +213,15 @@ class WorkspacesModel(
                 // Best effort.
             }
         }
-        return PipelineRef(namespaceId, contextId, label, workspaceName)
+        return PipelineRef(orgId, contextId, label, workspaceName)
     }
 
-    /** The application a new pipeline runs: the session's, else the one its namespace was founded with. */
-    private suspend fun applicationIdFor(namespaceId: String): String {
+    /** The application a new pipeline runs: the session's, else the one its org was founded with. */
+    private suspend fun applicationIdFor(orgId: String): String {
         if (!applicationId.isNullOrEmpty()) return applicationId
         return backend
-            .listNamespaces()
-            .firstOrNull { it.id == namespaceId }
+            .listOrganizations()
+            .firstOrNull { it.id == orgId }
             ?.applicationId
             ?.ifEmpty { null } ?: throw CrmException.NoApplication()
     }
@@ -229,14 +229,14 @@ class WorkspacesModel(
     /** Redeem an invitation and reload. Returns the joined workspace's id, or null with [error] set. */
     suspend fun join(invitation: CrmInvitation): String? {
         working {
-            backend.joinNamespace(invitation.namespaceId, invitation.invitation)
-            invitation.workspaceName?.let { names.setWorkspace(invitation.namespaceId, it) }
+            backend.joinOrganization(invitation.orgId, invitation.invitation)
+            invitation.workspaceName?.let { names.setWorkspace(invitation.orgId, it) }
         } ?: return null
         load()
-        if (_workspaces.value.none { it.id == invitation.namespaceId }) {
-            _workspaces.value = _workspaces.value + Workspace(invitation.namespaceId, invitation.workspaceName.orEmpty(), 0, emptyList())
+        if (_workspaces.value.none { it.id == invitation.orgId }) {
+            _workspaces.value = _workspaces.value + Workspace(invitation.orgId, invitation.workspaceName.orEmpty(), 0, emptyList())
         }
-        return invitation.namespaceId
+        return invitation.orgId
     }
 
     /** Mint an invitation link to a workspace. */

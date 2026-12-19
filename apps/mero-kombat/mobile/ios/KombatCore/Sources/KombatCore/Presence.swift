@@ -17,13 +17,13 @@ public protocol PresenceChannel: Sendable {
 /// device, newest `seq` wins, at most 4 KiB, gone 7 s after its last refresh. Nothing is stored.
 public final class CalimeroPresenceChannel: PresenceChannel, @unchecked Sendable {
     let client: CalimeroClient
-    let contextId: String
+    let instanceId: String
     private let lock = NSLock()
     private var seq = 0
 
-    public init(client: CalimeroClient, contextId: String) {
+    public init(client: CalimeroClient, instanceId: String) {
         self.client = client
-        self.contextId = contextId
+        self.instanceId = instanceId
     }
 
     private func nextSeq() -> Int {
@@ -34,15 +34,15 @@ public final class CalimeroPresenceChannel: PresenceChannel, @unchecked Sendable
     }
 
     public func publish(_ sliceJSON: String) async throws {
-        _ = try await client.apps.presencePublish(app: contextId, seq: Int64(nextSeq()), state: Hex.encode(Data(sliceJSON.utf8)))
+        _ = try await client.apps.presencePublish(app: instanceId, seq: Int64(nextSeq()), state: Hex.encode(Data(sliceJSON.utf8)))
     }
 
     public func retract() async {
-        _ = try? await client.apps.presencePublish(app: contextId, seq: Int64(nextSeq()), state: .some(nil))
+        _ = try? await client.apps.presencePublish(app: instanceId, seq: Int64(nextSeq()), state: .some(nil))
     }
 
     public func slices() -> AsyncThrowingStream<String, Error> {
-        let events = client.presenceStream(contextId)
+        let events = client.presenceStream(instanceId)
         return AsyncThrowingStream { continuation in
             let task = Task {
                 do {

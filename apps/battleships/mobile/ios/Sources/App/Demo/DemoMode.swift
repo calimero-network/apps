@@ -11,7 +11,7 @@ enum DemoMode {
     static let isOn = UserDefaults.standard.bool(forKey: "MeroDemo")
 
     /// The demo account's backend, seeded on first use. `nil` when demo mode is off.
-    static let backend: (any MeroAppBackend)? = isOn ? BattleshipsDemo.backend : nil
+    static let backend: (any MeroInstanceBackend)? = isOn ? BattleshipsDemo.backend : nil
 
     /// Boards in memory, with the fleets of the matches already under way. `nil` when demo mode is off.
     static let boardStore: (any BoardStore)? = isOn ? BattleshipsDemo.boards : nil
@@ -19,7 +19,7 @@ enum DemoMode {
     static var applicationId: String? { isOn ? BattleshipsDemo.applicationId : nil }
     #else
     static let isOn = false
-    static let backend: (any MeroAppBackend)? = nil
+    static let backend: (any MeroInstanceBackend)? = nil
     static let boardStore: (any BoardStore)? = nil
     static let applicationId: String? = nil
     #endif

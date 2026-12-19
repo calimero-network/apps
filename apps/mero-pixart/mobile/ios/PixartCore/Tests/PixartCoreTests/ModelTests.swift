@@ -8,7 +8,7 @@ import XCTest
 final class ModelTests: XCTestCase {
     func testTeamsListThisAccountsTeams() async {
         let (backend, _) = Fixtures.backend()
-        backend.namespaces.append(AppNamespace(id: "zz", name: nil, applicationId: "x"))
+        backend.organizations.append(Organization(id: "zz", name: nil, applicationId: "x"))
         let model = TeamsModel(backend: backend)
         await model.load()
         XCTAssertEqual(model.state, .loaded)
@@ -54,7 +54,7 @@ final class ModelTests: XCTestCase {
             blobs: BlobStore(loader: FakeBlobs(["px": Fixtures.png(RGBA(1, 0, 0))])))
         await model.open()
         XCTAssertEqual(model.phase, .ready)
-        XCTAssertTrue(backend.log.contains("joinContext \(Fixtures.project)"))
+        XCTAssertTrue(backend.log.contains("joinInstance \(Fixtures.project)"))
         XCTAssertEqual(model.name, "Poster")
         XCTAssertEqual(model.role, "viewer")
         XCTAssertEqual(model.image?.pixel(1, 1).0, 255)
@@ -131,7 +131,7 @@ final class InvitationTests: XCTestCase {
     }
 
     /// The link payload (MeroKit's `OrgInvitation`) for an org invite token.
-    static let payloadJSON = #"{"invitation":"inv_abc","namespaceId":"aaaa","name":"Studio"}"#
+    static let payloadJSON = #"{"invitation":"inv_abc","orgId":"aaaa","name":"Studio"}"#
 
     func testTheLinkPayloadParses() throws {
         let payload = Self.payloadJSON
@@ -141,7 +141,7 @@ final class InvitationTests: XCTestCase {
     }
 
     func testALinkRoundTripsAndOtherAppsAreRefused() throws {
-        let inv = try XCTUnwrap(PixartInvitation.parse(json: #"{"invitation":"inv_abc","namespaceId":"aaaa"}"#))
+        let inv = try XCTUnwrap(PixartInvitation.parse(json: #"{"invitation":"inv_abc","orgId":"aaaa"}"#))
         let link = try PixartInvitation(invitation: inv.invitation, teamName: "Studio").link()
         XCTAssertTrue(link.contains("com.calimero.mero-pixart/join?invitation="))
         XCTAssertEqual(PixartInvitation.parse(link)?.teamName, "Studio")
@@ -149,7 +149,7 @@ final class InvitationTests: XCTestCase {
         // The 1.0 link shape: the org invite and the org.
         let json = try XCTUnwrap(InviteCodec.decode(token: try XCTUnwrap(InviteLink.token(fromPasted: link))))
         XCTAssertTrue(json.contains(#""invitation":"inv_abc""#))
-        XCTAssertTrue(json.contains(#""namespaceId":"aaaa""#))
+        XCTAssertTrue(json.contains(#""orgId":"aaaa""#))
     }
 
     func testAPre10SignedInvitationIsRefused() {
@@ -168,6 +168,6 @@ final class InvitationTests: XCTestCase {
         XCTAssertTrue(joined)
         XCTAssertEqual(model.stage, .joined(teamId: "aaaa", name: "Studio"))
         XCTAssertFalse(model.open("https://example.com"))
-        XCTAssertTrue(backend.log.contains("joinNamespace aaaa"))
+        XCTAssertTrue(backend.log.contains("joinOrganization aaaa"))
     }
 }

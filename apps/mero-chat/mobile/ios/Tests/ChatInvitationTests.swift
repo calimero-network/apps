@@ -31,14 +31,14 @@ final class ChatInvitationTests: XCTestCase {
 
         let parsed = try XCTUnwrap(ChatInvitation.parse(link))
         XCTAssertEqual(parsed.workspaceName, "Team")
-        XCTAssertEqual(parsed.namespaceId, ChatFixtures.namespaceId)
+        XCTAssertEqual(parsed.orgId, ChatFixtures.orgId)
         XCTAssertEqual(parsed.invitation.token, ChatFixtures.orgInvitation.token)
 
         let token = try XCTUnwrap(InviteLink.token(fromPasted: link))
         let json = try XCTUnwrap(InviteCodec.decode(token: token))
         let root = try JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))
         XCTAssertEqual(root["invitation"]?.stringValue, "inv_3k9Qx2")
-        XCTAssertEqual(root["namespaceId"]?.stringValue, ChatFixtures.namespaceId)
+        XCTAssertEqual(root["orgId"]?.stringValue, ChatFixtures.orgId)
         XCTAssertEqual(root["name"]?.stringValue, "Team")
         // The SDK reads the same link.
         XCTAssertEqual(OrgInvitation.parse(link, expectedSlug: ChatConstants.packageName)?.name, "Team")
@@ -47,31 +47,31 @@ final class ChatInvitationTests: XCTestCase {
     func testDecodesTheCalimeroDeepLinkAndRefusesAnotherApps() throws {
         let token = try ChatInvitation(invitation: ChatFixtures.orgInvitation, workspaceName: nil).token()
         XCTAssertEqual(
-            ChatInvitation.parse("calimero://com.calimero.chat/join?invitation=\(token)")?.namespaceId,
-            ChatFixtures.namespaceId)
+            ChatInvitation.parse("calimero://com.calimero.chat/join?invitation=\(token)")?.orgId,
+            ChatFixtures.orgId)
         XCTAssertNil(ChatInvitation.parse("https://links.calimero.network/com.calimero.mero-docs/join?invitation=\(token)"))
         XCTAssertNotNil(ChatInvitation.parse(token))
     }
 
     func testAcceptsAnEnvelopeAndPrefersGroupName() throws {
-        let enveloped = #"{"data":{"invitation":"inv_x","namespaceId":"org1","groupName":"New","groupAlias":"Old"}}"#
+        let enveloped = #"{"data":{"invitation":"inv_x","orgId":"org1","groupName":"New","groupAlias":"Old"}}"#
         let parsed = try XCTUnwrap(ChatInvitation.parse(json: enveloped))
         XCTAssertEqual(parsed.workspaceName, "New")
-        XCTAssertEqual(parsed.namespaceId, "org1")
+        XCTAssertEqual(parsed.orgId, "org1")
     }
 
     func testRejectsWhatIsNotAnInvitation() {
         XCTAssertNil(ChatInvitation.parse(""))
         XCTAssertNil(ChatInvitation.parse("hello"))
         XCTAssertNil(ChatInvitation.parse(json: #"{"invitation":{"nope":1}}"#))
-        XCTAssertNil(ChatInvitation.parse(json: #"{"invitation":"","namespaceId":"o"}"#))
+        XCTAssertNil(ChatInvitation.parse(json: #"{"invitation":"","orgId":"o"}"#))
     }
 
     /// The web app's link (#730) carries the org invite token alone.
     func testTheWebAppsInviteLinkParses() throws {
         let parsed = try XCTUnwrap(ChatInvitation.parse("https://chat.example.com/?invite=inv_abc123"))
         XCTAssertEqual(parsed.invitation.token, "inv_abc123")
-        XCTAssertEqual(parsed.namespaceId, "")
+        XCTAssertEqual(parsed.orgId, "")
         XCTAssertEqual(ChatInvitation.parse("inv_abc123")?.invitation.token, "inv_abc123")
         XCTAssertNil(ChatInvitation.parse("https://chat.example.com/?invite=nope"))
     }
@@ -79,11 +79,11 @@ final class ChatInvitationTests: XCTestCase {
     /// The phone shares the web app's link, which a browser opens.
     func testOurWebLinkIsTheWebAppsAndRoundTrips() throws {
         let invitation = ChatInvitation(
-            invitation: OrgInvitation(namespaceId: "org1", token: "inv_abc123"), workspaceName: "Team")
+            invitation: OrgInvitation(orgId: "org1", token: "inv_abc123"), workspaceName: "Team")
         let link = invitation.webLink(origin: URL(string: "https://chat.example.com")!)
         XCTAssertEqual(link, "https://chat.example.com/?invite=inv_abc123&org=org1")
         let parsed = try XCTUnwrap(ChatInvitation.parse(link))
         XCTAssertEqual(parsed.invitation.token, "inv_abc123")
-        XCTAssertEqual(parsed.namespaceId, "org1")
+        XCTAssertEqual(parsed.orgId, "org1")
     }
 }

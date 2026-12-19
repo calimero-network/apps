@@ -4,8 +4,8 @@ import MeroKit
 /// A workspace invitation: Calimero 1.0's org invite token in the SDK's link
 /// shape (``OrgInvitation``), plus the spreadsheet that was open:
 ///
-/// - payload: `{"invitation": "inv_…", "namespaceId": "<org>", "name": "<workspace>",
-///   "contextId": "<spreadsheet>", "projectName": "<name>", "roomName": "<name>"}`
+/// - payload: `{"invitation": "inv_…", "orgId": "<org>", "name": "<workspace>",
+///   "instanceId": "<spreadsheet>", "projectName": "<name>", "roomName": "<name>"}`
 ///   (the last three only when the invite names the spreadsheet that was open)
 /// - token: `base58(deflate(payload))` (``InviteCodec``)
 /// - link: `https://links.calimero.network/com.calimero.mero-sheets/join?invitation=<token>`
@@ -32,12 +32,12 @@ public struct SheetsInvitation: Sendable {
     }
 
     /// The org (workspace) the invitation admits to.
-    public var namespaceId: String { invitation.namespaceId }
+    public var namespaceId: String { invitation.orgId }
 
     /// The shareable token: the SDK's ``OrgInvitation`` JSON with the spreadsheet's name beside it.
     public func token() throws -> String {
         let base = OrgInvitation(
-            namespaceId: invitation.namespaceId, token: invitation.token, contextId: Self.nonEmpty(contextId),
+            orgId: invitation.orgId, token: invitation.token, instanceId: Self.nonEmpty(contextId),
             name: Self.nonEmpty(workspaceName))
         guard case .object(var payload) = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(base))
         else { return try base.encoded() }
@@ -75,7 +75,7 @@ public struct SheetsInvitation: Sendable {
             .compactMap { nonEmpty($0) }
             .first
         return SheetsInvitation(
-            invitation: base, workspaceName: name, contextId: nonEmpty(base.contextId), spreadsheetName: project)
+            invitation: base, workspaceName: name, contextId: nonEmpty(base.instanceId), spreadsheetName: project)
     }
 
     private static func nonEmpty(_ value: String?) -> String? {

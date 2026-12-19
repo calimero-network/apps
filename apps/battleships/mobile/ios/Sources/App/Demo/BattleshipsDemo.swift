@@ -23,14 +23,14 @@ enum BattleshipsDemo {
 
     private static func makeBackend() -> DemoBackend {
         let store = Store(now: Date())
-        var namespaces: [AppNamespace] = []
-        var subgroups: [String: [AppSubgroup]] = [:]
+        var namespaces: [Organization] = []
+        var subgroups: [String: [Team]] = [:]
         var members: Set<String> = []
         for lobby in store.lobbyList {
             namespaces.append(
-                AppNamespace(id: lobby.namespaceId, name: lobby.name, applicationId: applicationId, memberCount: lobby.memberCount))
-            let contexts = [lobby.contextId]
-            subgroups[lobby.namespaceId] = [AppSubgroup(groupId: lobby.namespaceId, name: lobby.name, contextIds: contexts)]
+                Organization(id: lobby.orgId, name: lobby.name, applicationId: applicationId, memberCount: lobby.memberCount))
+            let contexts = [lobby.instanceId]
+            subgroups[lobby.orgId] = [Team(groupId: lobby.orgId, name: lobby.name, instanceIds: contexts)]
             members.formUnion(contexts)
         }
         return DemoBackend(
@@ -42,8 +42,8 @@ enum BattleshipsDemo {
 
     struct Lobby {
         var name: String
-        var namespaceId: String
-        var contextId: String
+        var orgId: String
+        var instanceId: String
         var memberCount: Int
         var players: [PlayerEntry]
         var matches: [MatchSummary]
@@ -94,10 +94,10 @@ enum BattleshipsDemo {
         func handle(_ call: DemoCall) throws -> Data {
             lock.lock()
             defer { lock.unlock() }
-            if lobbies[call.contextId] == nil {
+            if lobbies[call.instanceId] == nil {
                 // A lobby founded in the demo: an empty instance with you in it.
-                lobbies[call.contextId] = Lobby(
-                    name: "", namespaceId: "", contextId: call.contextId, memberCount: 1,
+                lobbies[call.instanceId] = Lobby(
+                    name: "", orgId: "", instanceId: call.instanceId, memberCount: 1,
                     players: [PlayerEntry(account: BattleshipsDemo.account, player: BattleshipsDemo.me)], matches: [],
                     history: [])
             }
@@ -106,8 +106,8 @@ enum BattleshipsDemo {
         }
 
         private func lobbyCall(_ call: DemoCall) throws -> Data {
-            guard var lobby = lobbies[call.contextId] else { return DemoReply.null }
-            defer { lobbies[call.contextId] = lobby }
+            guard var lobby = lobbies[call.instanceId] else { return DemoReply.null }
+            defer { lobbies[call.instanceId] = lobby }
             switch call.method {
             case "registerPlayer", "getCurrentUser":
                 return try DemoReply.json(BattleshipsDemo.me)
@@ -136,7 +136,7 @@ enum BattleshipsDemo {
                         status: .pending, created_ms: ms(Date())))
                 var rng = SeededRandom(seed: matchId)
                 games[matchId] = Game(
-                    lobbyContextId: call.contextId, matchId: matchId, opponent: opponent,
+                    lobbyContextId: call.instanceId, matchId: matchId, opponent: opponent,
                     enemy: FleetLayout.random(using: &rng).cells, turn: BattleshipsDemo.me)
                 return try DemoReply.json(matchId)
             default:
@@ -294,7 +294,7 @@ enum BattleshipsDemo {
 
         private func lobby(_ name: String, members: Int, people: [String]) -> Lobby {
             Lobby(
-                name: name, namespaceId: DemoIds.hex("lobby:\(name)"), contextId: DemoIds.hex("lobby-context:\(name)"),
+                name: name, orgId: DemoIds.hex("lobby:\(name)"), instanceId: DemoIds.hex("lobby-context:\(name)"),
                 memberCount: members,
                 players: [PlayerEntry(account: BattleshipsDemo.account, player: BattleshipsDemo.me)]
                     + people.map { PlayerEntry(account: accountOf($0), player: player($0)) },
@@ -302,8 +302,8 @@ enum BattleshipsDemo {
         }
 
         private func add(_ lobby: Lobby) {
-            lobbies[lobby.contextId] = lobby
-            order.append(lobby.contextId)
+            lobbies[lobby.instanceId] = lobby
+            order.append(lobby.instanceId)
         }
 
         enum Seeded { case won, lost, myTurn, theirTurn }
@@ -319,7 +319,7 @@ enum BattleshipsDemo {
             let board = try! StoredBoard.sealing(myLayout, salt: (0..<16).map { _ in UInt8.random(in: 0...255, using: &rng) })
             _ = boards.save(board, owner: me, matchId: matchId)
 
-            var game = Game(lobbyContextId: lobby.contextId, matchId: matchId, opponent: opponent, enemy: enemy)
+            var game = Game(lobbyContextId: lobby.instanceId, matchId: matchId, opponent: opponent, enemy: enemy)
             game.committed = [me, opponent]
             let finished = state == .won || state == .lost
             let myHits = state == .won ? Fleet.cellCount : (finished ? 11 : 7)
@@ -418,7 +418,7 @@ enum BattleshipsDemo {
                 incoming[Coordinate(x, y).index] = Cell.miss
             }
 
-            var game = Game(lobbyContextId: lobby.contextId, matchId: matchId, opponent: opponent, enemy: enemy)
+            var game = Game(lobbyContextId: lobby.instanceId, matchId: matchId, opponent: opponent, enemy: enemy)
             game.shots = shots
             game.incoming = incoming
             game.committed = [me, opponent]

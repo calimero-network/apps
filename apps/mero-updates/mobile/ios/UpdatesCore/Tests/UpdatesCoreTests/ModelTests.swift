@@ -11,7 +11,7 @@ final class CompaniesModelTests: XCTestCase {
         let fake = FakeAudience()
         let model = CompaniesModel(backend: fake.backend)
         let company = try await XCTUnwrapAsync(await model.create(name: "  Acme "))
-        XCTAssertEqual(fake.backend.log, ["foundNamespace Acme"])
+        XCTAssertEqual(fake.backend.log, ["foundOrganization Acme"])
         XCTAssertEqual(company.name, "Acme")
         XCTAssertEqual(model.companies, [company])
         XCTAssertNil(model.hostingNote)
@@ -27,9 +27,9 @@ final class CompaniesModelTests: XCTestCase {
 
     func testListsCompaniesAndNamesUnnamedOnes() async {
         let fake = FakeAudience()
-        fake.backend.namespaces = [
-            AppNamespace(id: "ffeedd00", name: nil, applicationId: "app"),
-            AppNamespace(id: "ns-2", name: "Acme", applicationId: "app"),
+        fake.backend.organizations = [
+            Organization(id: "ffeedd00", name: nil, applicationId: "app"),
+            Organization(id: "ns-2", name: "Acme", applicationId: "app"),
         ]
         let model = CompaniesModel(backend: fake.backend)
         await model.load()
@@ -50,17 +50,17 @@ final class CompaniesModelTests: XCTestCase {
         let fake = FakeAudience()
         let ns = String(repeating: "cd", count: 32)
         let invitation = UpdatesInvitation(
-            invitation: InMemoryAppBackend.invitation(namespaceId: ns), kind: .audience, namespaceId: ns,
+            invitation: InMemoryAppBackend.invitation(orgId: ns), kind: .audience, namespaceId: ns,
             companyName: "Acme", audienceId: "grp", contextId: "ctx-9", audienceName: "Angels")
         let model = CompaniesModel(backend: fake.backend)
         let landing = await model.join(invitation)
-        XCTAssertTrue(fake.backend.log.contains("joinNamespace \(ns)"))
+        XCTAssertTrue(fake.backend.log.contains("joinOrganization \(ns)"))
         guard case .audience(let audience) = landing else { return XCTFail("expected an audience") }
         XCTAssertEqual(audience.contextId, "ctx-9")
         XCTAssertEqual(audience.title, "Angels")
 
         let companyOnly = UpdatesInvitation(
-            invitation: InMemoryAppBackend.invitation(namespaceId: ns), kind: .namespace, namespaceId: ns)
+            invitation: InMemoryAppBackend.invitation(orgId: ns), kind: .namespace, namespaceId: ns)
         guard case .company(let company) = await model.join(companyOnly) else { return XCTFail("expected a company") }
         XCTAssertEqual(company.id, ns)
     }
@@ -79,13 +79,13 @@ final class CompaniesModelTests: XCTestCase {
 final class CompanyModelTests: XCTestCase {
     func testCreatesAnOpenAudienceWithItsContext() async throws {
         let fake = FakeAudience()
-        let founded = try await fake.backend.foundNamespace(name: "Acme")
-        let company = CompanySummary(id: founded.namespaceId, name: "Acme")
+        let founded = try await fake.backend.foundOrganization(name: "Acme")
+        let company = CompanySummary(id: founded.orgId, name: "Acme")
         let model = CompanyModel(company: company, backend: fake.backend, applicationId: nil)
         let audience = try await XCTUnwrapAsync(await model.create(name: " All investors "))
-        XCTAssertTrue(fake.backend.publicSubgroups.contains(audience.audienceId))
+        XCTAssertTrue(fake.backend.publicTeams.contains(audience.audienceId))
         XCTAssertEqual(fake.backend.initArgs[try XCTUnwrap(audience.contextId)], .object([:]))
-        XCTAssertTrue(fake.backend.log.contains { $0.hasPrefix("createContext \(audience.audienceId) \(fake.backend.applicationId)") })
+        XCTAssertTrue(fake.backend.log.contains { $0.hasPrefix("createInstance \(audience.audienceId) \(fake.backend.applicationId)") })
         await model.load()
         XCTAssertEqual(model.audiences.map(\.title), ["All investors"])
     }
@@ -93,14 +93,14 @@ final class CompanyModelTests: XCTestCase {
     func testEnterJoinsTheContextOnlyWhenNeeded() async throws {
         let fake = FakeAudience()
         let company = CompanySummary(id: "ns", name: "Acme")
-        fake.backend.subgroups = ["ns": [AppSubgroup(groupId: "g1", name: "Angels", contextIds: ["ctx-a"])]]
+        fake.backend.teams = ["ns": [Team(groupId: "g1", name: "Angels", instanceIds: ["ctx-a"])]]
         let model = CompanyModel(company: company, backend: fake.backend, applicationId: "app")
         await model.load()
         let audience = try XCTUnwrap(model.audiences.first)
         _ = await model.enter(audience)
-        XCTAssertTrue(fake.backend.log.contains("joinContext ctx-a"))
+        XCTAssertTrue(fake.backend.log.contains("joinInstance ctx-a"))
         _ = await model.enter(audience)
-        XCTAssertEqual(fake.backend.log.filter { $0 == "joinContext ctx-a" }.count, 1)
+        XCTAssertEqual(fake.backend.log.filter { $0 == "joinInstance ctx-a" }.count, 1)
     }
 
     func testAnAudienceWithoutAContextSaysItIsSyncing() async {
@@ -157,7 +157,7 @@ final class AudienceModelTests: XCTestCase {
         try await model.setProfile(name: " Ana ", firm: " Fund ")
         let call = try XCTUnwrap(fake.recording.calls("setProfile").first)
         XCTAssertEqual(call.path, .execute)
-        XCTAssertEqual(call.contextId, "ctx-1")
+        XCTAssertEqual(call.instanceId, "ctx-1")
         XCTAssertEqual(call.args["name"]?.stringValue, "Ana")
         XCTAssertEqual(call.args["firm"]?.stringValue, "Fund")
         XCTAssertGreaterThan(model.version, before)
@@ -202,7 +202,7 @@ final class AudienceModelTests: XCTestCase {
         let start = model.version
         // Let the subscription open, then one event; the bump is coalesced (250 ms).
         try await Task.sleep(for: .milliseconds(100))
-        fake.backend.emit(AppContextEvent(contextId: "ctx-1", kind: "StateMutation"))
+        fake.backend.emit(AppInstanceEvent(instanceId: "ctx-1", kind: "StateMutation"))
         for _ in 0..<40 where model.version == start { try await Task.sleep(for: .milliseconds(50)) }
         XCTAssertGreaterThan(model.version, start)
     }

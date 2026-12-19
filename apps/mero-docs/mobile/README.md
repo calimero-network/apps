@@ -88,12 +88,12 @@ Both apps talk to a node of a Calimero 1.0 cluster over the sealed channel
 (`calimero/sealed-http/v2`, after the node's TDX attestation is verified) and sign in with a
 passkey; they run no node. `MeroAppSession` builds the SDK's `CalimeroAppBackend`:
 
-| Hyperfeed Docs | `MeroAppBackend` | Calimero 1.0 |
+| Hyperfeed Docs | `MeroInstanceBackend` | Calimero 1.0 |
 | --- | --- | --- |
 | workspace | namespace | organization |
 | folder | subgroup | team (its docs instance in team metadata `docsApp`) |
 | folder's documents | context | app instance (`/apps/{app}/views`, `/intents`, `/events`) |
-| image | file of the folder's instance | the `image` stream view (`MeroAppBackend.docsImage`) |
+| image | file of the folder's instance | the `image` stream view (`MeroInstanceBackend.docsImage`) |
 | invitation | `OrgInvitation` | org invite token, redeemed at `/invites/{token}/redeem` |
 
 Sign-in (`ios/Sources/App/CloudAccess.swift`, `android/…/ui/CloudAccess.kt`):

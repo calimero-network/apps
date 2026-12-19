@@ -11,7 +11,7 @@ import com.calimero.mero.CalimeroConnectOptions
 import com.calimero.mero.CloudPolicy
 import com.calimero.mero.PasskeyProvider
 import com.calimero.mero.SoftPasskey
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import com.calimero.mero.compose.MeroAppSession
 import com.calimero.mero.compose.PlatformPasskey
 import com.calimero.mero.storage.EncryptedSessionStore
@@ -66,7 +66,7 @@ class StandupViewModel(
 
     /** The signed-in account's backend, or null. */
     @OptIn(ExperimentalCoroutinesApi::class)
-    val backend: StateFlow<MeroAppBackend?> =
+    val backend: StateFlow<MeroInstanceBackend?> =
         _session
             .flatMapLatest { it?.backend ?: flowOf(null) }
             .stateIn(viewModelScope, SharingStarted.Eagerly, null)
@@ -178,7 +178,7 @@ class StandupViewModel(
 
     /** A team was joined: screens re-read. */
     suspend fun didJoin() {
-        _session.value?.didJoinNamespace()
+        _session.value?.didJoinOrganization()
     }
 
     /** Whether the first-run name prompt was skipped for this team. */

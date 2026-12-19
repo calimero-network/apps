@@ -1,7 +1,7 @@
 package network.calimero.sign.core
 
-import com.calimero.mero.app.AppNamespace
 import com.calimero.mero.app.OrgInvitation
+import com.calimero.mero.app.Organization
 import com.calimero.mero.invite.InviteCodec
 import com.calimero.mero.invite.InviteLink
 import kotlinx.coroutines.delay
@@ -19,7 +19,7 @@ import java.net.URLDecoder
  * An invitation link: the SDK's [OrgInvitation] (the payload every Calimero 1.0 app shares), plus
  * the workspace's name to show:
  *
- * - payload: `{"invitation": "inv_…", "namespaceId": "<workspace>", "contextId"?: "<agreement>", "name"?: "<agreement name>", "workspaceName"?: "…"}`
+ * - payload: `{"invitation": "inv_…", "orgId": "<workspace>", "instanceId"?: "<agreement>", "name"?: "<agreement name>", "workspaceName"?: "…"}`
  * - token: `base58(deflate(payload))`
  * - link: `https://links.calimero.network/com.calimero.mero-sign/join?invitation=<token>`
  *
@@ -33,10 +33,10 @@ data class SignInvitation(
     val workspaceName: String? = null,
 ) {
     /** The workspace it admits to; empty for a web link (the node answers it on redeem). */
-    val namespaceId: String get() = invitation.namespaceId
+    val namespaceId: String get() = invitation.orgId
 
     /** The agreement to open after joining, when the link names one. */
-    val contextId: String? get() = invitation.contextId?.trimmedOrNull()
+    val contextId: String? get() = invitation.instanceId?.trimmedOrNull()
 
     /** The agreement's name, while it loads. */
     val contextName: String? get() = invitation.name?.trimmedOrNull()
@@ -44,7 +44,7 @@ data class SignInvitation(
     val title: String get() = contextName ?: workspaceName?.trimmedOrNull() ?: "an agreement"
 
     fun token(): String {
-        val base = invitation.copy(contextId = contextId, name = contextName).toJson()
+        val base = invitation.copy(instanceId = contextId, name = contextName).toJson()
         val payload = workspaceName?.trimmedOrNull()?.let { JsonObject(base + ("workspaceName" to JsonPrimitive(it))) } ?: base
         return InviteCodec.encode(payload.toString())
     }
@@ -153,10 +153,10 @@ class InvitationModel(
         _stage.value = Stage.Joining(title, "Joining the workspace…")
         var namespaceId = invitation.namespaceId
         // The node answers the organization the token opened: a web link names none.
-        val joined0 = attempt { current.backend.joinNamespace(namespaceId, invitation.invitation) }
+        val joined0 = attempt { current.backend.joinOrganization(namespaceId, invitation.invitation) }
         joined0
             .getOrNull()
-            ?.namespaceId
+            ?.orgId
             ?.takeIf { it.isNotEmpty() }
             ?.let { namespaceId = it }
         val joinError = joined0.exceptionOrNull()
@@ -190,7 +190,7 @@ class InvitationModel(
         _stage.value = Stage.Joining(title, "Looking for the agreement…")
         val workspaceName =
             invitation.workspaceName
-                ?: attempt { joined.backend.listNamespaces().firstOrNull { it.id == namespaceId } }.getOrNull()?.let(AgreementDirectory::nameOf)
+                ?: attempt { joined.backend.listOrganizations().firstOrNull { it.id == namespaceId } }.getOrNull()?.let(AgreementDirectory::nameOf)
                 ?: "Workspace"
         val target = findAgreement(joined, namespaceId, workspaceName)
         if (target == null) {
@@ -212,7 +212,7 @@ class InvitationModel(
         namespaceId: String,
         workspaceName: String,
     ): AgreementRef? {
-        val workspace = AppNamespace(namespaceId, workspaceName, "")
+        val workspace = Organization(namespaceId, workspaceName, "")
         val hint = invitation?.contextId
         var listed: List<AgreementRef> = emptyList()
         for (i in 0 until maxOf(findAttempts, 1)) {

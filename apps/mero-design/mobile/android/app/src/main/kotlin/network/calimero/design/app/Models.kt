@@ -1,7 +1,7 @@
 package network.calimero.design.app
 
-import com.calimero.mero.app.AppNamespace
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
+import com.calimero.mero.app.Organization
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -71,7 +71,7 @@ data class Team(
 
 /** The teams this account is in. (Swift `TeamsModel`.) */
 class TeamsModel(
-    private val backend: MeroAppBackend,
+    private val backend: MeroInstanceBackend,
 ) {
     private val _teams = MutableStateFlow<List<Team>>(emptyList())
     val teams: StateFlow<List<Team>> = _teams.asStateFlow()
@@ -80,7 +80,7 @@ class TeamsModel(
 
     suspend fun load() {
         if (_teams.value.isEmpty()) _state.value = LoadState.Loading
-        attempt { backend.listNamespaces() }
+        attempt { backend.listOrganizations() }
             .onSuccess { list ->
                 _teams.value = list.map { Team(it.id, name(it), it.memberCount) }.sortedBy { it.name.lowercase() }
                 _state.value = LoadState.Loaded
@@ -88,7 +88,7 @@ class TeamsModel(
     }
 
     companion object {
-        fun name(ns: AppNamespace): String = ns.name?.trim()?.takeIf { it.isNotEmpty() } ?: "Team ${DesignFormat.shortId(ns.id)}"
+        fun name(ns: Organization): String = ns.name?.trim()?.takeIf { it.isNotEmpty() } ?: "Team ${DesignFormat.shortId(ns.id)}"
     }
 }
 
@@ -108,7 +108,7 @@ data class BoardSummary(
 
 /** A team's boards. (Swift `BoardsModel`.) */
 class BoardsModel(
-    private val backend: MeroAppBackend,
+    private val backend: MeroInstanceBackend,
     val teamId: String,
 ) {
     private val _boards = MutableStateFlow<List<BoardSummary>>(emptyList())
@@ -120,15 +120,15 @@ class BoardsModel(
         if (_boards.value.isEmpty()) _state.value = LoadState.Loading
         // The org's own instances, then those its teams hold (a board created in a team).
         val listed = mutableListOf<Triple<String, String, String?>>()
-        val own = attempt { backend.listContextEntries(teamId) }
+        val own = attempt { backend.listInstanceEntries(teamId) }
         own.getOrNull()?.forEach { listed += Triple(it.id, teamId, it.name) }
-        val subgroups = attempt { backend.listSubgroups(teamId) }
-        subgroups.getOrNull()?.forEach { sg ->
-            sg.contextIds.filter { ctx -> listed.none { it.first == ctx } }.forEach { ctx ->
-                listed += Triple(ctx, sg.groupId, if (sg.contextIds.size == 1) sg.name else null)
+        val teams = attempt { backend.listTeams(teamId) }
+        teams.getOrNull()?.forEach { sg ->
+            sg.instanceIds.filter { ctx -> listed.none { it.first == ctx } }.forEach { ctx ->
+                listed += Triple(ctx, sg.groupId, if (sg.instanceIds.size == 1) sg.name else null)
             }
         }
-        if (listed.isEmpty() && own.isFailure && subgroups.isFailure) {
+        if (listed.isEmpty() && own.isFailure && teams.isFailure) {
             _state.value = LoadState.Failed(DesignFormat.errorText(own.exceptionOrNull()!!))
             return
         }
@@ -185,7 +185,7 @@ data class Viewer(
 /** One open board, read-only: the scene, comments, who else is here. (Swift `BoardModel`.) */
 @Suppress("TooManyFunctions", "LongParameterList")
 class BoardModel(
-    private val backend: MeroAppBackend,
+    private val backend: MeroInstanceBackend,
     val teamId: String,
     val contextId: String,
     name: String = "",

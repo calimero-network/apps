@@ -404,7 +404,7 @@ describe("Moving apps and merging organizations", () => {
       return { appId: app, from: BETA, org: body.toOrg, grants: [{ kind: "org" }], created: false, added: [], revokedInvites: 0 };
     });
     fake.client.appsReportAll.mockImplementation(async () => ({
-      apps: [
+      items: [
         { app: "beta-notes", name: "Notes", package: null },
         { app: "beta-big", name: "Archive", package: null },
       ].filter((a) => !moved.has(a.app)),
@@ -427,7 +427,7 @@ describe("Moving apps and merging organizations", () => {
 
   it("tells an admin who does not own the source that only its owner deletes it", async () => {
     const fake = open({ as: "owner", otherOrgs: [{ ...beta, role: "admin" }], betaRole: "admin" });
-    fake.client.appsReportAll.mockResolvedValue({ apps: [] });
+    fake.client.appsReportAll.mockResolvedValue({ items: [] });
     fireEvent.click(await screen.findByTestId("tab-admin"));
     fireEvent.change(await screen.findByTestId("merge-source"), { target: { value: BETA } });
     expect((await screen.findByTestId("merge-empty")).textContent).toContain("Beta holds no apps");

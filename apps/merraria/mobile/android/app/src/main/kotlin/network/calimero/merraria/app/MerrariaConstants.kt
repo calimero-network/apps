@@ -11,7 +11,7 @@ import com.calimero.mero.ReleaseDeadlineError
 import com.calimero.mero.TrapError
 import com.calimero.mero.UnavailableError
 import com.calimero.mero.WrongNode
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import com.calimero.mero.app.PasskeyRequired
 import com.calimero.mero.app.SignedOutException
 import com.calimero.mero.tee.TeeTrustException
@@ -115,4 +115,4 @@ object MerrariaText {
 }
 
 /** [MerrariaClient] for [contextId] in the account's backend. */
-fun MeroAppBackend.merraria(contextId: String): MerrariaClient = MerrariaClient(this, contextId)
+fun MeroInstanceBackend.merraria(contextId: String): MerrariaClient = MerrariaClient(this, contextId)

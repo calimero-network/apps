@@ -147,7 +147,7 @@ class CalendarModelTest {
             model(backend).save(null, draft(listOf(alice)))
             val call = backend.recording.calls("createEvent").single()
             assertEquals(RecordedContractCall.Path.EXECUTE, call.path)
-            assertEquals(calendar.contextId, call.contextId)
+            assertEquals(calendar.contextId, call.instanceId)
             val data = call.args.jsonObject["eventData"]!!.jsonObject
             assertEquals(
                 alice,

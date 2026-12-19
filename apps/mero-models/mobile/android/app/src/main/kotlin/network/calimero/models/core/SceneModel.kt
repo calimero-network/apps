@@ -1,6 +1,6 @@
 package network.calimero.models.core
 
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -61,7 +61,7 @@ data class ViewerScene(
  */
 @Suppress("TooManyFunctions")
 class SceneModel(
-    private val backend: MeroAppBackend,
+    private val backend: MeroInstanceBackend,
     val studioId: String,
     val contextId: String,
     name: String = "",
@@ -121,7 +121,7 @@ class SceneModel(
         if (attempt { backend.isMember(contextId) }.getOrNull() == false) {
             // A scene in the studio's root follows the studio's membership; a failed join is not
             // fatal, the read below says whether it worked.
-            attempt { backend.joinContext(contextId) }
+            attempt { backend.joinInstance(contextId) }
         }
         attempt { load() }
             .onSuccess { _phase.value = Phase.Ready }

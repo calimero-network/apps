@@ -144,7 +144,7 @@ final class InvitationTests: XCTestCase {
 
     func testRoundTripsAnAudienceLink() throws {
         let invitation = UpdatesInvitation(
-            invitation: InMemoryAppBackend.invitation(namespaceId: ns), kind: .audience, namespaceId: ns,
+            invitation: InMemoryAppBackend.invitation(orgId: ns), kind: .audience, namespaceId: ns,
             companyName: "Acme", audienceId: "grp", contextId: "ctx", audienceName: "Angels")
         let link = try invitation.link()
         XCTAssertTrue(link.hasPrefix("https://links.calimero.network/com.calimero.mero-updates/join?invitation="))
@@ -159,14 +159,14 @@ final class InvitationTests: XCTestCase {
 
     func testReadsTheSDKPayloadAndRefusesPre10Invitations() throws {
         let payload: JSONValue = [
-            "invitation": "inv_abc", "namespaceId": .string(ns), "kind": "namespace", "name": "Acme",
+            "invitation": "inv_abc", "orgId": .string(ns), "kind": "namespace", "name": "Acme",
         ]
         let text = String(data: try JSONEncoder().encode(payload), encoding: .utf8)!
         let token = try XCTUnwrap(InviteCodec.encode(json: text))
         let parsed = try XCTUnwrap(UpdatesInvitation.parse(token))
         XCTAssertEqual(parsed.namespaceId, ns)
         XCTAssertEqual(parsed.invitation.token, "inv_abc")
-        XCTAssertEqual(OrgInvitation.decode(token)?.namespaceId, ns, "the SDK reads the same link")
+        XCTAssertEqual(OrgInvitation.decode(token)?.orgId, ns, "the SDK reads the same link")
         XCTAssertEqual(parsed.kind, .namespace)
         XCTAssertEqual(parsed.scope, "Whole company · Acme")
         // The older `?invite=` link form.
@@ -178,18 +178,18 @@ final class InvitationTests: XCTestCase {
 
     func testTheLinkCarriesTheSDKShape() throws {
         let invitation = UpdatesInvitation(
-            invitation: InMemoryAppBackend.invitation(namespaceId: ns), kind: .audience, namespaceId: ns,
+            invitation: InMemoryAppBackend.invitation(orgId: ns), kind: .audience, namespaceId: ns,
             audienceId: "grp", contextId: "ctx")
         let token = try XCTUnwrap(InviteLink.token(fromPasted: try invitation.link()))
         let value = try JSONDecoder().decode(JSONValue.self, from: Data(try XCTUnwrap(InviteCodec.decode(token: token)).utf8))
         XCTAssertEqual(value["invitation"]?.stringValue, invitation.invitation.token)
-        XCTAssertEqual(value["namespaceId"]?.stringValue, ns)
-        XCTAssertEqual(value["contextId"]?.stringValue, "ctx")
+        XCTAssertEqual(value["orgId"]?.stringValue, ns)
+        XCTAssertEqual(value["instanceId"]?.stringValue, "ctx")
     }
 
     func testRejectsAnotherAppsLinkAndGarbage() throws {
         let invitation = UpdatesInvitation(
-            invitation: InMemoryAppBackend.invitation(namespaceId: ns), kind: .namespace, namespaceId: ns)
+            invitation: InMemoryAppBackend.invitation(orgId: ns), kind: .namespace, namespaceId: ns)
         let link = try invitation.link().replacingOccurrences(of: "com.calimero.mero-updates", with: "com.calimero.chat")
         XCTAssertNil(UpdatesInvitation.parse(link))
         XCTAssertNil(UpdatesInvitation.parse("hello"))

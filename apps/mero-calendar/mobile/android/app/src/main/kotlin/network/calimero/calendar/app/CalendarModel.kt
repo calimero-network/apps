@@ -1,6 +1,6 @@
 package network.calimero.calendar.app
 
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -39,7 +39,7 @@ data class CalendarState(
 
 /** One open calendar (the web app's `CalendarPage` + `Calendar`): events, members, your name, navigation. */
 class CalendarModel(
-    private val backend: MeroAppBackend,
+    private val backend: MeroInstanceBackend,
     val team: Team,
     val calendar: CalendarRef,
     private val names: LocalNames,

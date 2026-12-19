@@ -4,11 +4,11 @@ import Foundation
 /// names of repos (a repo's name is a context label the cluster does not return,
 /// see README "SDK gaps").
 public protocol TrackerStore: AnyObject, Sendable {
-    func repoName(_ contextId: String) -> String?
-    func setRepoName(_ name: String, for contextId: String)
+    func repoName(_ instanceId: String) -> String?
+    func setRepoName(_ name: String, for instanceId: String)
     var activeWorkspace: String? { get set }
     func activeRepo(in workspaceId: String) -> String?
-    func setActiveRepo(_ contextId: String?, in workspaceId: String)
+    func setActiveRepo(_ instanceId: String?, in workspaceId: String)
 }
 
 /// ``TrackerStore`` in `UserDefaults`.
@@ -20,12 +20,12 @@ public final class DefaultsTrackerStore: TrackerStore, @unchecked Sendable {
         self.defaults = defaults
     }
 
-    public func repoName(_ contextId: String) -> String? {
-        defaults.string(forKey: prefix + "repoName." + contextId)
+    public func repoName(_ instanceId: String) -> String? {
+        defaults.string(forKey: prefix + "repoName." + instanceId)
     }
 
-    public func setRepoName(_ name: String, for contextId: String) {
-        defaults.set(name, forKey: prefix + "repoName." + contextId)
+    public func setRepoName(_ name: String, for instanceId: String) {
+        defaults.set(name, forKey: prefix + "repoName." + instanceId)
     }
 
     public var activeWorkspace: String? {
@@ -37,8 +37,8 @@ public final class DefaultsTrackerStore: TrackerStore, @unchecked Sendable {
         defaults.string(forKey: prefix + "repo." + workspaceId)
     }
 
-    public func setActiveRepo(_ contextId: String?, in workspaceId: String) {
-        defaults.set(contextId, forKey: prefix + "repo." + workspaceId)
+    public func setActiveRepo(_ instanceId: String?, in workspaceId: String) {
+        defaults.set(instanceId, forKey: prefix + "repo." + workspaceId)
     }
 }
 
@@ -51,14 +51,14 @@ public final class MemoryTrackerStore: TrackerStore, @unchecked Sendable {
 
     public init() {}
 
-    public func repoName(_ contextId: String) -> String? { lock.withLock { names[contextId] } }
-    public func setRepoName(_ name: String, for contextId: String) { lock.withLock { names[contextId] = name } }
+    public func repoName(_ instanceId: String) -> String? { lock.withLock { names[instanceId] } }
+    public func setRepoName(_ name: String, for instanceId: String) { lock.withLock { names[instanceId] = name } }
     public var activeWorkspace: String? {
         get { lock.withLock { workspace } }
         set { lock.withLock { workspace = newValue } }
     }
     public func activeRepo(in workspaceId: String) -> String? { lock.withLock { repos[workspaceId] } }
-    public func setActiveRepo(_ contextId: String?, in workspaceId: String) {
-        lock.withLock { repos[workspaceId] = contextId }
+    public func setActiveRepo(_ instanceId: String?, in workspaceId: String) {
+        lock.withLock { repos[workspaceId] = instanceId }
     }
 }

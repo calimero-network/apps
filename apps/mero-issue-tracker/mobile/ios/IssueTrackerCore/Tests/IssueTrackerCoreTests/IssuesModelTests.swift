@@ -7,7 +7,7 @@ final class IssuesModelTests: XCTestCase {
     private let ctx = "ctx-1"
 
     private func model(_ fake: FakeTracker) -> IssuesModel {
-        IssuesModel(client: IssueTrackerClient(contract: fake.backend.contract, contextId: ctx), repoId: ctx)
+        IssuesModel(client: IssueTrackerClient(contract: fake.backend.contract, instanceId: ctx), repoId: ctx)
     }
 
     func testLoadGroupsByStatusNewestFirst() async {

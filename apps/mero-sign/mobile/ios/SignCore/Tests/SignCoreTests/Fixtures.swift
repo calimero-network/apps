@@ -44,10 +44,10 @@ final class Script: @unchecked Sendable {
         on(method, in: contextId) { _ in throw ContractFailure(text: text) }
     }
 
-    func install(on recording: RecordingContextContract) {
+    func install(on recording: RecordingInstanceContract) {
         recording.setRawHandler { [self] call in
             lock.lock()
-            let answer = answers[key(call.method, call.contextId)] ?? answers[key(call.method, nil)]
+            let answer = answers[key(call.method, call.instanceId)] ?? answers[key(call.method, nil)]
             lock.unlock()
             guard let answer else { return Data("null".utf8) }
             return Data(try answer(call).utf8)
@@ -168,7 +168,7 @@ func detailsJSON(participants: [(String, String)] = [(IDs.me, "Sign"), (IDs.alic
 /// A backend with one workspace holding one agreement (an app instance in it) the account reaches.
 func seededBackend() -> InMemoryAppBackend {
     let backend = InMemoryAppBackend(account: IDs.me)
-    backend.namespaces = [AppNamespace(id: IDs.workspace, name: "Acme", applicationId: backend.applicationId)]
+    backend.organizations = [Organization(id: IDs.workspace, name: "Acme", applicationId: backend.applicationId)]
     backend.members = [IDs.agreementContext]
     return backend
 }

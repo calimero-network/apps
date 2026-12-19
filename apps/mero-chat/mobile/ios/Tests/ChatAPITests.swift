@@ -24,7 +24,7 @@ final class ChatAPITests: XCTestCase {
 
         let call = try XCTUnwrap(contract.calls.first)
         XCTAssertEqual(call.path, .query)
-        XCTAssertEqual(call.contextId, ctx)
+        XCTAssertEqual(call.instanceId, ctx)
         XCTAssertEqual(call.method, "get_messages")
         // `parent_message` and `search_term` are left out, as JSON.stringify drops `undefined`.
         XCTAssertEqual(call.args, ["limit": 20, "offset": 0])

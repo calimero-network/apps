@@ -4,11 +4,11 @@ import MeroKit
 /// An invitation link: MeroKit's ``OrgInvitation``, the payload every Calimero 1.0 app shares,
 /// so a link minted here opens in any client of the package. (Kotlin `ModelsInvitation`.)
 ///
-/// - payload: `{"invitation": "inv_…", "namespaceId": "<studio>", "contextId": "<scene>"}`
+/// - payload: `{"invitation": "inv_…", "orgId": "<studio>", "instanceId": "<scene>"}`
 /// - token: `base58(deflate(payload))` (``InviteCodec``)
 /// - link: `https://links.calimero.network/com.calimero.mero-models/join?invitation=<token>`
 ///
-/// The invite token admits to the studio (the organization); `contextId` only says which scene
+/// The invite token admits to the studio (the organization); `instanceId` only says which scene
 /// (app instance) to open afterwards.
 public struct ModelsInvitation: Sendable {
     public let invitation: OrgInvitation
@@ -16,12 +16,12 @@ public struct ModelsInvitation: Sendable {
 
     public init(invitation: OrgInvitation, contextId: String) {
         self.invitation = OrgInvitation(
-            namespaceId: invitation.namespaceId, token: invitation.token, contextId: contextId, name: invitation.name)
+            orgId: invitation.orgId, token: invitation.token, instanceId: contextId, name: invitation.name)
         self.contextId = contextId
     }
 
     /// The studio it admits to: the organization the node minted the token for.
-    public var namespaceId: String { invitation.namespaceId }
+    public var namespaceId: String { invitation.orgId }
 
     /// The shareable token.
     public func token() throws -> String {
@@ -34,8 +34,8 @@ public struct ModelsInvitation: Sendable {
     }
 
     /// Mint a link to a scene: an invite token to its studio, plus the scene to open.
-    public static func mint(backend: any MeroAppBackend, namespaceId: String, contextId: String) async throws -> String {
-        let invitation = try await backend.createInvitation(namespaceId: namespaceId)
+    public static func mint(backend: any MeroInstanceBackend, namespaceId: String, contextId: String) async throws -> String {
+        let invitation = try await backend.createInvitation(orgId: namespaceId)
         return try ModelsInvitation(invitation: invitation, contextId: contextId).link()
     }
 
@@ -55,7 +55,7 @@ public struct ModelsInvitation: Sendable {
     /// pre-1.0 signed invitation is refused.
     public static func parse(json: String) -> ModelsInvitation? {
         guard let invitation = try? JSONDecoder().decode(OrgInvitation.self, from: Data(json.utf8)),
-            let contextId = invitation.contextId, !contextId.isEmpty
+            let contextId = invitation.instanceId, !contextId.isEmpty
         else { return nil }
         return ModelsInvitation(invitation: invitation, contextId: contextId)
     }
@@ -101,7 +101,7 @@ public final class InvitationModel: ObservableObject {
     /// reachable. `backend` is read again after `didJoin`, which re-reads what
     /// the account sees.
     public func accept(
-        backend: @escaping @MainActor () -> (any MeroAppBackend)?,
+        backend: @escaping @MainActor () -> (any MeroInstanceBackend)?,
         didJoin: @escaping @MainActor () async -> Void
     ) async {
         guard let invitation, let current = backend() else {
@@ -111,7 +111,7 @@ public final class InvitationModel: ObservableObject {
         stage = .joining
         let namespaceId = invitation.namespaceId
         do {
-            _ = try await current.joinNamespace(namespaceId: namespaceId, invitation: invitation.invitation)
+            _ = try await current.joinOrganization(orgId: namespaceId, invitation: invitation.invitation)
         } catch {
             let text = "\(error)".lowercased()
             if !(text.contains("already a member") || text.contains("already member") || text.contains("already joined")) {
@@ -125,8 +125,8 @@ public final class InvitationModel: ObservableObject {
         for attempt in 0..<attempts {
             if attempt > 0 { try? await Task.sleep(nanoseconds: retryDelay) }
             guard let now = backend() else { break }
-            if (try? await now.isMember(contextId: invitation.contextId)) == true { break }
-            if (try? await now.joinContext(contextId: invitation.contextId)) != nil { break }
+            if (try? await now.isMember(instanceId: invitation.contextId)) == true { break }
+            if (try? await now.joinInstance(instanceId: invitation.contextId)) != nil { break }
         }
         stage = .joined(namespaceId: namespaceId, contextId: invitation.contextId)
     }

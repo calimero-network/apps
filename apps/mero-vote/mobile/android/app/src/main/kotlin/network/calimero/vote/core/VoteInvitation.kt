@@ -1,6 +1,6 @@
 package network.calimero.vote.core
 
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import com.calimero.mero.app.OrgInvitation
 import com.calimero.mero.invite.InviteCodec
 import com.calimero.mero.invite.InviteLink
@@ -16,7 +16,7 @@ import java.net.URLDecoder
  *
  * - the SDK's (what this app mints, [OrgInvitation]):
  *   `https://links.calimero.network/com.calimero.mero-vote/join?invitation=<base58(deflate(payload))>`,
- *   payload `{"invitation": "inv_…", "namespaceId": "<org>", "contextId": "<app instance>"}`;
+ *   payload `{"invitation": "inv_…", "orgId": "<org>", "instanceId": "<app instance>"}`;
  * - the web app's: its own address with `?invite=inv_…` (the token alone).
  *
  * The token grants the ORG (redeemed with `POST /invites/{token}/redeem`, which joins the org it
@@ -30,9 +30,9 @@ data class VoteInvitation(
     val contextId: String?,
 ) {
     /** The org it admits to; empty for a web link (the node names it when it is redeemed). */
-    val namespaceId: String get() = invitation.namespaceId
+    val namespaceId: String get() = invitation.orgId
 
-    fun token(): String = invitation.copy(contextId = contextId).encoded()
+    fun token(): String = invitation.copy(instanceId = contextId).encoded()
 
     fun link(): String = InviteLink.invitation(token(), VoteConstants.PACKAGE_NAME)
 
@@ -74,7 +74,7 @@ data class VoteInvitation(
         /** The SDK payload: the org and an invite token present (a 0.x signed envelope is refused). */
         fun parseJson(text: String): VoteInvitation? {
             val invitation = OrgInvitation.decodeJson(text) ?: return null
-            return VoteInvitation(invitation, invitation.contextId?.nullIfBlank())
+            return VoteInvitation(invitation, invitation.instanceId?.nullIfBlank())
         }
     }
 }
@@ -128,7 +128,7 @@ class InvitationModel(
 
     /** Join (`POST /invites/{token}/redeem`). [backend] is read again after [didJoin]. */
     suspend fun accept(
-        backend: () -> MeroAppBackend?,
+        backend: () -> MeroInstanceBackend?,
         didJoin: suspend () -> Unit,
     ) {
         val invitation = invitation
@@ -139,10 +139,10 @@ class InvitationModel(
         }
         _stage.value = Stage.Joining
         var org = invitation.namespaceId
-        val joined = attempt { current.joinNamespace(org, invitation.invitation) }
+        val joined = attempt { current.joinOrganization(org, invitation.invitation) }
         joined
             .getOrNull()
-            ?.namespaceId
+            ?.orgId
             ?.takeIf { it.isNotEmpty() }
             ?.let { org = it }
         joined.exceptionOrNull()?.let { error ->
@@ -166,9 +166,9 @@ class InvitationModel(
             val known = contextId
             if (known != null) {
                 if (attempt { now.isMember(known) }.getOrDefault(false)) break
-                if (attempt { now.joinContext(known) }.isSuccess) break
+                if (attempt { now.joinInstance(known) }.isSuccess) break
             } else {
-                val first = attempt { now.listContexts(org) }.getOrNull()?.firstOrNull()
+                val first = attempt { now.listInstances(org) }.getOrNull()?.firstOrNull()
                 if (first != null) {
                     contextId = first
                     break
@@ -176,7 +176,7 @@ class InvitationModel(
             }
         }
         val workspace =
-            attempt { backend()?.listNamespaces() }
+            attempt { backend()?.listOrganizations() }
                 .getOrNull()
                 ?.firstOrNull { it.id == org }
                 ?.name

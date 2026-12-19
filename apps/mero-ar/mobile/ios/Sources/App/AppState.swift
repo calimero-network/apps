@@ -361,7 +361,7 @@ public final class AppState: ObservableObject {
 
         do {
             guard let cluster else { throw MeroARError.notSignedIn }
-            var contextId = text
+            var instanceId = text
             var invitedName = ""
             if let invite = RoomInvite.decode(pasted: text) {
                 try await redeem(invite, cluster: cluster)
@@ -369,20 +369,20 @@ public final class AppState: ObservableObject {
                     try await waitForHome(invite)
                     return
                 }
-                contextId = invite.appId
+                instanceId = invite.appId
                 invitedName = invite.roomName
             }
-            let service = try await openService(contextId: contextId, cluster: cluster, attempts: invitedName.isEmpty ? attempts : max(attempts, syncAttempts))
+            let service = try await openService(instanceId: instanceId, cluster: cluster, attempts: invitedName.isEmpty ? attempts : max(attempts, syncAttempts))
             let store = SceneStore.withPictureCache(service: service)
             let name = effectiveDisplayName
 
             self.service = service
             self.store = store
             defaults.set(name, forKey: Key.displayName)
-            remember(roomId: contextId, name: invitedName)
+            remember(roomId: instanceId, name: invitedName)
             phase = .inRoom
             await store.bootstrap(username: name)
-            if let roomName = store.room?.name, !roomName.isEmpty { remember(roomId: contextId, name: roomName) }
+            if let roomName = store.room?.name, !roomName.isEmpty { remember(roomId: instanceId, name: roomName) }
             await checkForUpdate()
         } catch {
             if error is LoginRequired { return sessionEnded() }
@@ -392,11 +392,11 @@ public final class AppState: ObservableObject {
 
     /// Open the room's contract, retrying while a room just created or joined
     /// becomes reachable.
-    private func openService(contextId: String, cluster: RoomCluster, attempts: Int) async throws -> MeroARService {
+    private func openService(instanceId: String, cluster: RoomCluster, attempts: Int) async throws -> MeroARService {
         var attempt = 1
         while true {
             do {
-                return try await MeroARService.open(cluster: cluster, contextId: contextId)
+                return try await MeroARService.open(cluster: cluster, instanceId: instanceId)
             } catch let error as LoginRequired {
                 throw error
             } catch {
@@ -472,7 +472,7 @@ public final class AppState: ObservableObject {
                 let result: ConsentResult
                 if development {
                     let started = try await cloud.requestConsent(
-                        upgradeConsent(app: service.contextId, toVersion: update.latest, returnTo: Self.consentReturnLocal))
+                        upgradeConsent(app: service.instanceId, toVersion: update.latest, returnTo: Self.consentReturnLocal))
                     guard let url = URL(string: started.url) else {
                         throw MeroARError.invitationRefused("the cluster answered no consent page")
                     }
@@ -481,7 +481,7 @@ public final class AppState: ObservableObject {
                 } else {
                     guard let self else { return }
                     result = try await self.decide {
-                        upgradeConsent(app: service.contextId, toVersion: update.latest, returnTo: $0)
+                        upgradeConsent(app: service.instanceId, toVersion: update.latest, returnTo: $0)
                     }
                 }
                 guard let self, !Task.isCancelled else { return }

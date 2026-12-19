@@ -24,7 +24,7 @@ struct AudienceView: View {
     @State private var openPost: String?
 
     init(
-        audience: AudienceSummary, contextId: String, backend: any MeroAppBackend,
+        audience: AudienceSummary, contextId: String, backend: any MeroInstanceBackend,
         onSwitch: @escaping () -> Void, onSignOut: @escaping () -> Void
     ) {
         _model = StateObject(wrappedValue: AudienceModel(audience: audience, contextId: contextId, backend: backend))

@@ -92,13 +92,13 @@ that everything is written twice by hand:
 
 So before Tier 1, three things move out of the apps:
 
-1. **SDKs: `ContextContract` and `MeroAppSession`.** `ContextContract` is relay query for views
-   and warrant intents for writes, bound to a context as `ContextContractCalling`.
+1. **SDKs: `InstanceContract` and `MeroAppSession`.** `InstanceContract` is relay query for views
+   and warrant intents for writes, bound to a context as `InstanceContractCalling`.
    `MeroAppSession` is chat's session minus chat: sign-in, restore, deep links, namespaces,
    subgroups, contexts, invitations, live events. In-memory fakes go in MeroKitTestSupport /
    mero-testkit. Swift and Kotlin get the same API. Chat then migrates onto it.
 2. **Codegen: `calimero-abi-codegen --target swift|kotlin`.** Codable / `@Serializable` types for
-   every ABI type and a typed async client per app, calling `ContextContractCalling`. Same wire
+   every ABI type and a typed async client per app, calling `InstanceContractCalling`. Same wire
    shape as the TS client (optional arguments omitted, not `null`). Chat's hand-written contract
    layer is deleted in favour of it.
 3. **Template: `scripts/new-mobile-app <app>`.** Scaffolds `apps/<app>/mobile/{ios,android,e2e}`:
@@ -112,7 +112,7 @@ with a bridge so the web app's generated client calls through the native session
 
 ## Suggested order
 
-1. SDK `ContextContract` + `MeroAppSession` and native codegen (in parallel); chat migrates onto both.
+1. SDK `InstanceContract` + `MeroAppSession` and native codegen (in parallel); chat migrates onto both.
 2. The `new-mobile-app` template and shared components.
 3. Finish Mero Chat (threads, attachments, DMs, push, glass design) on the template; see below.
 4. SDK: push and the WebView host kit.

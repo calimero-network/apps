@@ -8,12 +8,12 @@ import MeroKit
 // `src/api/meroDesign.ts` does.
 
 /// A board's contract client, for one app instance.
-public typealias ClientFactory = @Sendable (_ contextId: String) -> DesignClient
+public typealias ClientFactory = @Sendable (_ instanceId: String) -> DesignClient
 
-extension MeroAppBackend {
+extension MeroInstanceBackend {
     /// The generated client over this backend's contract, bound to the board's app instance.
-    public func designClient(_ contextId: String) -> DesignClient {
-        DesignClient(backend: self, app: contextId)
+    public func designClient(_ instanceId: String) -> DesignClient {
+        DesignClient(backend: self, app: instanceId)
     }
 }
 
@@ -37,7 +37,7 @@ extension DesignClient {
 
 /// Image bytes stored as blobs on the board's app instance.
 public protocol BlobLoading: Sendable {
-    func blob(id: String, contextId: String) async throws -> Data
+    func blob(id: String, instanceId: String) async throws -> Data
 }
 
 /// Blobs through the signed-in client: the contract's `blob` view, which answers
@@ -50,10 +50,10 @@ public struct BackendBlobs: BlobLoading {
         self.client = client
     }
 
-    public func blob(id: String, contextId: String) async throws -> Data {
+    public func blob(id: String, instanceId: String) async throws -> Data {
         guard let client else { throw URLError(.resourceUnavailable) }
         var bytes = Data()
-        for try await chunk in try await DesignClient(client: client, app: contextId).blob(id: id).bytes {
+        for try await chunk in try await DesignClient(client: client, app: instanceId).blob(id: id).bytes {
             bytes.append(chunk)
         }
         return bytes
@@ -63,7 +63,7 @@ public struct BackendBlobs: BlobLoading {
 /// No blobs: images are drawn as placeholders.
 public struct NoBlobs: BlobLoading {
     public init() {}
-    public func blob(id: String, contextId: String) async throws -> Data {
+    public func blob(id: String, instanceId: String) async throws -> Data {
         throw URLError(.resourceUnavailable)
     }
 }

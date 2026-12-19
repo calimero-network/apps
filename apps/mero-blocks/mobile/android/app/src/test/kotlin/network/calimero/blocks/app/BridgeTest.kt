@@ -1,7 +1,7 @@
 package network.calimero.blocks.app
 
 import com.calimero.mero.testkit.RecordedContractCall
-import com.calimero.mero.testkit.RecordingContextContract
+import com.calimero.mero.testkit.RecordingInstanceContract
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
@@ -149,7 +149,7 @@ class BridgeCodecTest {
 class BridgeRouterTest {
     private val contextId = "cc".repeat(32)
     private val recording =
-        RecordingContextContract { call ->
+        RecordingInstanceContract { call ->
             when (call.method) {
                 "worldMeta" ->
                     buildJsonObject {
@@ -215,7 +215,7 @@ class BridgeRouterTest {
             assertEquals(1337, meta["seed"]!!.jsonPrimitive.int)
             assertEquals(1_730_000_000L, meta["createdAt"]!!.jsonPrimitive.long)
             assertEquals(RecordedContractCall.Path.QUERY, recording.calls("worldMeta").first().path)
-            assertEquals(contextId, recording.calls("worldMeta").first().contextId)
+            assertEquals(contextId, recording.calls("worldMeta").first().instanceId)
 
             val players = Json.parseToJsonElement(router.handle(BridgeOp.QUERY, "get_players", """{"now":1730000001}""")).jsonArray
             assertEquals("Ana", players[0].jsonObject["name"]!!.jsonPrimitive.content)

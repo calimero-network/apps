@@ -1,6 +1,6 @@
 package network.calimero.issues.core
 
-import com.calimero.mero.app.ContextContractCalling
+import com.calimero.mero.app.InstanceContractCalling
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -49,7 +49,7 @@ class ContractWireTest {
             "setSummary" to ("call" to listOf("issueId", "summary")),
         )
 
-    private class Recorder : ContextContractCalling {
+    private class Recorder : InstanceContractCalling {
         val sent = mutableListOf<Triple<String, Boolean, JsonObject>>()
 
         override suspend fun query(

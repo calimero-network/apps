@@ -1,6 +1,6 @@
 package network.calimero.forum.core
 
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /** Where a redeemed invitation lands: a space, or one forum in it. */
 data class InvitationDestination(
-    val namespaceId: String,
+    val orgId: String,
     val spaceName: String,
     val forum: ForumRef?,
 )
@@ -62,7 +62,7 @@ class InvitationModel(
 
     /** Join: redeem the org invite token. [backend] is read again after [didJoin], which re-reads what the account sees. */
     suspend fun accept(
-        backend: () -> MeroAppBackend?,
+        backend: () -> MeroInstanceBackend?,
         didJoin: suspend () -> Unit,
     ) {
         val invitation = invitation
@@ -72,9 +72,9 @@ class InvitationModel(
             return
         }
         _stage.value = Stage.Joining(invitation.title)
-        val joined = attempt { current.joinNamespace(invitation.namespaceId, invitation.invitation) }
+        val joined = attempt { current.joinOrganization(invitation.orgId, invitation.invitation) }
         // A web link names no org: the redeemed invite says which it was.
-        val namespaceId = joined.getOrNull()?.namespaceId?.nullIfBlank() ?: invitation.namespaceId
+        val orgId = joined.getOrNull()?.orgId?.nullIfBlank() ?: invitation.orgId
         joined.exceptionOrNull()?.let { error ->
             val text = (error.message ?: error.toString()).lowercase()
             val already = listOf("already a member", "already member", "already joined").any { it in text }
@@ -85,27 +85,27 @@ class InvitationModel(
         }
         didJoin()
         val spaceName = invitation.spaceName ?: "Space"
-        val contextId = invitation.contextId
+        val contextId = invitation.instanceId
         val forumId = invitation.forumId
         val forum =
             if (invitation.kind == ForumInvitation.Kind.FORUM && contextId != null && forumId != null) {
-                ForumRef(namespaceId, spaceName, forumId, invitation.forumName ?: "Forum", contextId)
+                ForumRef(orgId, spaceName, forumId, invitation.forumName ?: "Forum", contextId)
                     .takeIf { joinForum(contextId, backend) }
             } else {
                 null
             }
-        _stage.value = Stage.Joined(InvitationDestination(namespaceId, spaceName, forum))
+        _stage.value = Stage.Joined(InvitationDestination(orgId, spaceName, forum))
     }
 
     private suspend fun joinForum(
         contextId: String,
-        backend: () -> MeroAppBackend?,
+        backend: () -> MeroInstanceBackend?,
     ): Boolean {
         repeat(forumAttempts) { attemptIndex ->
             if (attemptIndex > 0) delay(forumRetryDelayMs)
             val current = backend() ?: return false
             if (attempt { current.isMember(contextId) }.getOrDefault(false)) return true
-            if (attempt { current.joinContext(contextId) }.isSuccess) return true
+            if (attempt { current.joinInstance(contextId) }.isSuccess) return true
         }
         return false
     }

@@ -222,7 +222,7 @@ class BlocksAppViewModel(
     suspend fun join(invitation: BlocksInvitation) {
         val s = session
         val backend = s.backend.value ?: throw BlocksException(BlocksException.Kind.NO_RELAY)
-        val ref = WorldsModel(backend, s.applicationId).join(invitation) { s.didJoinNamespace() }
+        val ref = WorldsModel(backend, s.applicationId).join(invitation) { s.didJoinOrganization() }
         _joining.value = null
         _playing.value = ref
     }

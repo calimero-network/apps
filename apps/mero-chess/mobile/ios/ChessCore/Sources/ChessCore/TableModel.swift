@@ -19,8 +19,8 @@ public struct PendingPromotion: Equatable, Sendable, Identifiable {
 /// optimistic update anywhere: a move is a move once the contract has taken it.
 @MainActor
 public final class TableModel: ObservableObject {
-    public let contextId: String
-    public let namespaceId: String?
+    public let instanceId: String
+    public let orgId: String?
 
     @Published public private(set) var view: TableView?
     @Published public private(set) var past: [GameSummary] = []
@@ -35,20 +35,20 @@ public final class TableModel: ObservableObject {
         didSet { names.name = name }
     }
 
-    private let backend: any MeroAppBackend
+    private let backend: any MeroInstanceBackend
     private let client: MeroChessClient
     private let names: NameStore
     private var reading = false
     private var pastSignature: String?
     private var boardKey: String?
 
-    public init(backend: any MeroAppBackend, contextId: String, namespaceId: String?, names: NameStore) {
+    public init(backend: any MeroInstanceBackend, instanceId: String, orgId: String?, names: NameStore) {
         self.backend = backend
-        self.contextId = contextId
-        self.namespaceId = namespaceId
+        self.instanceId = instanceId
+        self.orgId = orgId
         self.names = names
         self.name = names.name
-        self.client = MeroChessClient.bound(backend, contextId: contextId)
+        self.client = MeroChessClient.bound(backend, instanceId: instanceId)
     }
 
     // MARK: Derived
@@ -173,7 +173,7 @@ public final class TableModel: ObservableObject {
 
     private func listen() async {
         do {
-            for try await _ in backend.events(contextId: contextId) {
+            for try await _ in backend.events(instanceId: instanceId) {
                 await refresh()
             }
         } catch {
@@ -289,9 +289,9 @@ public final class TableModel: ObservableObject {
 
     /// A link that admits someone to this table's org (club) and opens this table.
     public func inviteLink() async throws -> String {
-        guard let namespaceId else { throw ChessError.noNamespace }
-        let signed = try await backend.createInvitation(namespaceId: namespaceId)
-        return try ChessInvitation(invitation: signed, namespaceId: namespaceId, contextId: contextId).link()
+        guard let orgId else { throw ChessError.noNamespace }
+        let signed = try await backend.createInvitation(orgId: orgId)
+        return try ChessInvitation(invitation: signed, orgId: orgId, instanceId: instanceId).link()
     }
 }
 

@@ -1,12 +1,12 @@
 import Foundation
 import MeroKit
 
-/// A team the account is in: one app instance, directly in its org (namespace) (as the
+/// A team the account is in: one app instance, directly in its org (organization) (as the
 /// web app's `ContextPicker` creates them).
 public struct TeamSummary: Identifiable, Hashable, Sendable {
     public let namespaceId: String
     public let contextId: String
-    /// The team's own name (`team_name`), else the namespace's, else "".
+    /// The team's own name (`team_name`), else the organization's, else "".
     public var name: String
     public var id: String { contextId }
 
@@ -29,10 +29,10 @@ public final class TeamsModel: ObservableObject {
     @Published public var error: String?
     @Published public private(set) var isWorking = false
 
-    public let backend: any MeroAppBackend
+    public let backend: any MeroInstanceBackend
     private let applicationId: String?
 
-    public init(backend: any MeroAppBackend, applicationId: String?) {
+    public init(backend: any MeroInstanceBackend, applicationId: String?) {
         self.backend = backend
         self.applicationId = applicationId
     }
@@ -52,10 +52,10 @@ public final class TeamsModel: ObservableObject {
             hasLoaded = true
         }
         do {
-            let namespaces = try await backend.listNamespaces()
+            let namespaces = try await backend.listOrganizations()
             var found: [TeamSummary] = []
             for ns in namespaces {
-                let contexts = (try? await backend.listContexts(groupId: ns.id)) ?? []
+                let contexts = (try? await backend.listInstances(groupId: ns.id)) ?? []
                 found += contexts.map { TeamSummary(namespaceId: ns.id, contextId: $0, name: ns.name ?? "") }
             }
             teams = await withNames(found)
@@ -66,7 +66,7 @@ public final class TeamsModel: ObservableObject {
     }
 
     /// Each team's own name, read from its context in parallel. Best effort: a
-    /// team whose read fails keeps its namespace's name.
+    /// team whose read fails keeps its organization's name.
     private func withNames(_ teams: [TeamSummary]) async -> [TeamSummary] {
         let backend = backend
         let names = await withTaskGroup(of: (String, String?).self) { group in
@@ -94,17 +94,17 @@ public final class TeamsModel: ObservableObject {
         isWorking = true
         defer { isWorking = false }
         do {
-            let founded = try await backend.foundNamespace(name: trimmed.isEmpty ? "Standup" : trimmed)
-            let app = try await applicationId(for: founded.namespaceId)
-            let contextId = try await backend.createContext(
-                groupId: founded.namespaceId, applicationId: app, name: trimmed.isEmpty ? "Standup" : trimmed,
+            let founded = try await backend.foundOrganization(name: trimmed.isEmpty ? "Standup" : trimmed)
+            let app = try await applicationId(for: founded.orgId)
+            let contextId = try await backend.createInstance(
+                groupId: founded.orgId, applicationId: app, name: trimmed.isEmpty ? "Standup" : trimmed,
                 initArgs: .object([:]))
             // Best effort, like the web: an unnamed team still works and anyone
             // in it can name it later.
             if !trimmed.isEmpty {
                 try? await StandupClient(backend: backend, contextId: contextId).setTeamName(name: trimmed)
             }
-            let team = TeamSummary(namespaceId: founded.namespaceId, contextId: contextId, name: trimmed)
+            let team = TeamSummary(namespaceId: founded.orgId, contextId: contextId, name: trimmed)
             teams = (teams + [team]).sorted { $0.title.localizedCompare($1.title) == .orderedAscending }
             error = nil
             return team
@@ -118,7 +118,7 @@ public final class TeamsModel: ObservableObject {
     /// the freshly founded org was founded with.
     private func applicationId(for namespaceId: String) async throws -> String {
         if let applicationId, !applicationId.isEmpty { return applicationId }
-        let namespaces = try await backend.listNamespaces()
+        let namespaces = try await backend.listOrganizations()
         guard let app = namespaces.first(where: { $0.id == namespaceId })?.applicationId, !app.isEmpty else {
             throw StandupError.noApplication
         }
@@ -126,12 +126,12 @@ public final class TeamsModel: ObservableObject {
     }
 
     /// Redeem an invitation. Returns the team it names; its updates arrive as
-    /// the namespace syncs. Nil with ``error`` set when the node refused.
+    /// the organization syncs. Nil with ``error`` set when the node refused.
     public func join(_ invitation: StandupInvitation) async -> TeamSummary? {
         isWorking = true
         defer { isWorking = false }
         do {
-            _ = try await backend.joinNamespace(namespaceId: invitation.namespaceId, invitation: invitation.invitation)
+            _ = try await backend.joinOrganization(orgId: invitation.namespaceId, invitation: invitation.invitation)
             let team = TeamSummary(namespaceId: invitation.namespaceId, contextId: invitation.contextId, name: invitation.name ?? "")
             if !teams.contains(where: { $0.contextId == team.contextId }) { teams.append(team) }
             error = nil

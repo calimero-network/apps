@@ -19,7 +19,7 @@ public enum SignConstants {
 
 extension SignClient {
     /// The contract client for one app instance, through the signed-in backend.
-    public static func make(contract: any ContextContract, contextId: String) -> SignClient {
+    public static func make(contract: any InstanceContract, contextId: String) -> SignClient {
         SignClient(contract: contract.bound(to: contextId))
     }
 }

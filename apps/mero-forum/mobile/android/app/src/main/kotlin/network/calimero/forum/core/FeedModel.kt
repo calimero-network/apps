@@ -1,6 +1,6 @@
 package network.calimero.forum.core
 
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -16,7 +16,7 @@ import network.calimero.forum.generated.ForumClient
  */
 @Suppress("TooManyFunctions")
 class FeedModel(
-    val backend: MeroAppBackend,
+    val backend: MeroInstanceBackend,
     val forum: ForumRef,
     private val names: NameStore,
 ) {

@@ -11,7 +11,7 @@ struct TeamsScreen: View {
     @State private var showAccount = false
     @StateObject private var codeCheck: ConsentCodeCheck
 
-    init(session: MeroAppSession, backend: any MeroAppBackend) {
+    init(session: MeroAppSession, backend: any MeroInstanceBackend) {
         self.session = session
         let codeCheck = ConsentCodeCheck()
         _codeCheck = StateObject(wrappedValue: codeCheck)
@@ -190,7 +190,7 @@ struct BoardsScreen: View {
     let teamName: String
     @StateObject private var model: BoardsModel
 
-    init(backend: any MeroAppBackend, teamId: String, teamName: String) {
+    init(backend: any MeroInstanceBackend, teamId: String, teamName: String) {
         self.teamName = teamName
         _model = StateObject(wrappedValue: BoardsModel(backend: backend, teamId: teamId))
     }
@@ -215,14 +215,14 @@ struct BoardsScreen: View {
                     Section {
                         ForEach(Array(model.boards.enumerated()), id: \.element.id) { index, board in
                             NavigationLink(
-                                value: Router.Route.board(teamId: model.teamId, contextId: board.contextId, name: board.name)
+                                value: Router.Route.board(teamId: model.teamId, instanceId: board.instanceId, name: board.name)
                             ) {
                                 BoardRow(board: board)
                             }
                             .cardRow()
                             .accessibilityIdentifier("boards.card.\(index)")
                             .swipeActions(edge: .trailing) {
-                                ShareLink(item: URL(string: DesignFormat.boardLink(teamId: model.teamId, contextId: board.contextId))!) {
+                                ShareLink(item: URL(string: DesignFormat.boardLink(teamId: model.teamId, instanceId: board.instanceId))!) {
                                     Label("Share", systemImage: "square.and.arrow.up")
                                 }
                                 .tint(Theme.ink)

@@ -1,6 +1,6 @@
 package network.calimero.stream.app
 
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import com.calimero.mero.app.OrgInvitation
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -28,7 +28,7 @@ private val roomOrder = compareBy(String.CASE_INSENSITIVE_ORDER) { r: RoomSummar
  */
 class RoomsModel(
     val stream: StreamInfo,
-    val backend: MeroAppBackend,
+    val backend: MeroInstanceBackend,
     private val applicationId: String?,
 ) {
     private val _rooms = MutableStateFlow<List<RoomSummary>>(emptyList())
@@ -50,7 +50,7 @@ class RoomsModel(
         try {
             _rooms.value =
                 backend
-                    .listContextEntries(stream.id)
+                    .listInstanceEntries(stream.id)
                     .map { RoomSummary(it.id, stream.id, it.name.orEmpty()) }
                     .sortedWith(roomOrder)
             error.value = null
@@ -82,7 +82,7 @@ class RoomsModel(
         return try {
             status.value = "Creating the room…"
             val app = applicationId?.takeIf { it.isNotEmpty() } ?: throw StreamException.noApplication()
-            val appId = backend.createContext(stream.id, app, trimmed, buildJsonObject { put("name", JsonPrimitive(trimmed)) })
+            val appId = backend.createInstance(stream.id, app, trimmed, buildJsonObject { put("name", JsonPrimitive(trimmed)) })
             val room = RoomSummary(appId, stream.id, trimmed)
             _rooms.value = (_rooms.value.filter { it.id != appId } + room).sortedWith(roomOrder)
             error.value = null

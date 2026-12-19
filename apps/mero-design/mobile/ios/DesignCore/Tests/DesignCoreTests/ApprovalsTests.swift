@@ -76,7 +76,7 @@ final class ApprovalsTests: XCTestCase {
         XCTAssertTrue(DesignFormat.errorText(ReleaseDeadlineError("deadline passed")).contains("needs approval"))
         XCTAssertEqual(DesignFormat.errorText(LoginRequired("expired")), "Your session ended. Sign in again.")
         XCTAssertEqual(
-            DesignFormat.errorText(SignedOutError(method: "listNamespaces")),
+            DesignFormat.errorText(SignedOutError(method: "listOrganizations")),
             "You're signed out. Sign in again to see your boards.")
     }
 }

@@ -4,7 +4,7 @@ import MeroKit
 /// An invitation link: MeroKit's ``OrgInvitation`` (the payload every Calimero 1.0 app shares),
 /// plus where to land:
 ///
-/// - payload: JSON `{invitation: "inv_…", namespaceId, contextId?, name?, kind: "namespace" | "room", roomId?, namespaceName?}`
+/// - payload: JSON `{invitation: "inv_…", orgId, instanceId?, name?, kind: "namespace" | "room", roomId?, namespaceName?}`
 /// - token: `base58(deflate(payload))`
 /// - link: `https://links.calimero.network/com.calimero.mero-stream/join?invitation=<token>`
 ///
@@ -31,7 +31,7 @@ public struct StreamInvitation: Sendable {
         contextId: String? = nil, roomName: String? = nil
     ) {
         self.invitation = OrgInvitation(
-            namespaceId: invitation.namespaceId, token: invitation.token, contextId: contextId ?? invitation.contextId,
+            orgId: invitation.orgId, token: invitation.token, instanceId: contextId ?? invitation.instanceId,
             name: roomName ?? invitation.name)
         self.kind = kind
         self.namespaceName = namespaceName
@@ -39,9 +39,9 @@ public struct StreamInvitation: Sendable {
     }
 
     /// The stream (organization) it admits to: the one the node minted the token for.
-    public var namespaceId: String { invitation.namespaceId }
+    public var namespaceId: String { invitation.orgId }
     /// The room's call (app instance), for a room link.
-    public var contextId: String? { invitation.contextId }
+    public var contextId: String? { invitation.instanceId }
     public var roomName: String? { invitation.name }
 
     /// Whether it drops the person into one call.
@@ -98,7 +98,7 @@ public struct StreamInvitation: Sendable {
         let room = queryValue(link, "room").flatMap { $0.isEmpty ? nil : $0 }
         let name = queryValue(link, "name").flatMap { $0.isEmpty ? nil : $0 }
         return StreamInvitation(
-            invitation: OrgInvitation(namespaceId: org, token: token), kind: room == nil ? .namespace : .room,
+            invitation: OrgInvitation(orgId: org, token: token), kind: room == nil ? .namespace : .room,
             namespaceName: room == nil ? name : nil, roomId: room, contextId: room, roomName: room == nil ? nil : name)
     }
 

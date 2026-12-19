@@ -56,7 +56,7 @@ function openProject(version: string) {
     view: vi.fn(async () => ({ index: 1, result: null })),
     events: vi.fn(async function* () {}),
     getApp: vi.fn(async () => ({ appId: "proj-1", org: "org-1" })),
-    appsReportAll: vi.fn(async () => ({ apps: [{ app: "proj-1", package: { package: "com.calimero.pixart", version } }] })),
+    appsReportAll: vi.fn(async () => ({ items: [{ app: "proj-1", package: { package: "com.calimero.pixart", version } }], next: null })),
   });
   const deps: SessionDeps = {
     env: DEV_ENV,

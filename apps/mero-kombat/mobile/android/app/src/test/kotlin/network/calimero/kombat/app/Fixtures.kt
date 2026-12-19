@@ -1,6 +1,6 @@
 package network.calimero.kombat.app
 
-import com.calimero.mero.testkit.RecordingContextContract
+import com.calimero.mero.testkit.RecordingInstanceContract
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -67,7 +67,7 @@ class ArenaScript(
         synchronized(refusals) { refusals[method] = message }
     }
 
-    fun install(recording: RecordingContextContract) {
+    fun install(recording: RecordingInstanceContract) {
         recording.handler = { call ->
             synchronized(refusals) { refusals[call.method] }?.let { throw IllegalStateException(it) }
             when (call.method) {

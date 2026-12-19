@@ -5,11 +5,11 @@ import UIKit
 
 /// New arena: a title, and the namespace it goes in (a new one by default).
 struct NewArenaSheet: View {
-    let namespaces: [AppNamespace]
+    let namespaces: [Organization]
     let onCreate: (String, String?) async throws -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var title = ""
-    @State private var namespaceId: String?
+    @State private var orgId: String?
     @State private var busy = false
     @State private var error: String?
 
@@ -24,7 +24,7 @@ struct NewArenaSheet: View {
                     Text("Title")
                 }
                 Section {
-                    Picker("Organization", selection: $namespaceId) {
+                    Picker("Organization", selection: $orgId) {
                         Text("New organization").tag(String?.none)
                         ForEach(namespaces) { namespace in
                             Text(namespace.name ?? KombatText.shortId(namespace.id)).tag(Optional(namespace.id))
@@ -73,7 +73,7 @@ struct NewArenaSheet: View {
         error = nil
         Task {
             do {
-                try await onCreate(title, namespaceId)
+                try await onCreate(title, orgId)
                 Haptics.success()
                 dismiss()
             } catch {
@@ -164,8 +164,8 @@ struct JoinSheet: View {
             .font(Theme.body(15)).foregroundStyle(Theme.ink2)
             DisclosureGroup("Details") {
                 VStack(spacing: 12) {
-                    DetailRow(label: "Organization", value: invitation.namespaceId)
-                    DetailRow(label: "Arena (app instance)", value: invitation.contextId)
+                    DetailRow(label: "Organization", value: invitation.orgId)
+                    DetailRow(label: "Arena (app instance)", value: invitation.instanceId)
                 }
                 .padding(.top, 8)
             }

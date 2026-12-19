@@ -63,7 +63,7 @@ final class ContractTests: XCTestCase {
             default: return .null
             }
         }
-        let client = MeroChessClient.bound(backend, contextId: "app1")
+        let client = MeroChessClient.bound(backend, instanceId: "app1")
         let san = try await client.play(uci: "e2e4", now: 1_700_000_000_123)
         XCTAssertEqual(san, "e4")
         try await client.offerDraw(now: 5)
@@ -73,7 +73,7 @@ final class ContractTests: XCTestCase {
 
         let play = try XCTUnwrap(backend.recording.calls("play").first)
         XCTAssertEqual(play.path, .execute)
-        XCTAssertEqual(play.contextId, "app1")
+        XCTAssertEqual(play.instanceId, "app1")
         XCTAssertEqual(play.args, .object(["uci": .string("e2e4"), "now": .string("1700000000123")]))
         XCTAssertEqual(backend.recording.calls("offerDraw").first?.args, .object(["now": .string("5")]))
         XCTAssertEqual(
@@ -107,7 +107,7 @@ final class ContractTests: XCTestCase {
             default: return .null
             }
         }
-        let client = MeroChessClient.bound(backend, contextId: "app1")
+        let client = MeroChessClient.bound(backend, instanceId: "app1")
         let view = try await client.table(now: 9)
         XCTAssertEqual(backend.recording.calls("table").first?.path, .query)
         XCTAssertEqual(backend.recording.calls("table").first?.args, .object(["now": .string("9")]))

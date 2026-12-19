@@ -34,13 +34,13 @@ core's version. Each core release opens a pull request that moves it.
 - `core/`: pure helpers ported from the web app's `lib/` (formatting, KPI parsing and deltas,
   templates and the composer state, whose JSON is the web draft's), the invitation link format
   and the error wording.
-- `app/`: view models on `MeroAppBackend` (companies, company, audience, feed, post, composer,
+- `app/`: view models on `MeroInstanceBackend` (companies, company, audience, feed, post, composer,
   asks, Q&A, KPIs, people, settings) and `UpdatesViewModel`, which opens the `MeroAppSession` on the
   chosen cluster.
 - `ui/`: Compose screens, the sign-in form and the approvals sheet. Headings use Power Grotesk
   (`res/font`), the web app's display face.
 - `app/src/test/`: JVM tests of the helpers, the wire and the view models on `InMemoryAppBackend`
-  + `RecordingContextContract`. No emulator.
+  + `RecordingInstanceContract`. No emulator.
 
 ### Staging (Android)
 

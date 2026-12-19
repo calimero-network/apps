@@ -1,7 +1,7 @@
 package network.calimero.blocks.app
 
-import com.calimero.mero.app.AppNamespace
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
+import com.calimero.mero.app.Organization
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -20,7 +20,7 @@ import network.calimero.blocks.generated.BlocksClient
  */
 data class WorldRef(
     val contextId: String,
-    val namespaceId: String,
+    val orgId: String,
     val groupId: String?,
     val name: String,
 )
@@ -51,7 +51,7 @@ data class WorldsState(
  * link admits to exactly one world, and the org grants its app instance.
  */
 class WorldsModel(
-    private val backend: MeroAppBackend,
+    private val backend: MeroInstanceBackend,
     private val applicationId: String?,
 ) {
     private val _state = MutableStateFlow(WorldsState())
@@ -67,7 +67,7 @@ class WorldsModel(
         _state.update { it.copy(loading = true) }
         try {
             val known = _state.value.worlds.associate { it.id to it.online }
-            val entries = backend.listNamespaces().flatMap { ns -> refs(ns).map { WorldEntry(it, known[it.contextId]) } }
+            val entries = backend.listOrganizations().flatMap { ns -> refs(ns).map { WorldEntry(it, known[it.contextId]) } }
             _state.update { it.copy(worlds = entries, error = null) }
         } catch (e: CancellationException) {
             throw e
@@ -82,12 +82,12 @@ class WorldsModel(
     }
 
     /** The worlds in one organization: its app instances (the web's), else those in its teams (worlds the earlier 1.0 build made). */
-    private suspend fun refs(namespace: AppNamespace): List<WorldRef> {
-        val fallback = namespace.name ?: BlocksConstants.DEFAULT_WORLD_NAME
-        val out = backend.listContextEntries(namespace.id).map { WorldRef(it.id, namespace.id, null, it.name ?: fallback) }
+    private suspend fun refs(org: Organization): List<WorldRef> {
+        val fallback = org.name ?: BlocksConstants.DEFAULT_WORLD_NAME
+        val out = backend.listInstanceEntries(org.id).map { WorldRef(it.id, org.id, null, it.name ?: fallback) }
         if (out.isNotEmpty()) return out
-        return backend.listSubgroups(namespace.id).flatMap { subgroup ->
-            subgroup.contextIds.map { WorldRef(it, namespace.id, subgroup.groupId, subgroup.name ?: fallback) }
+        return backend.listTeams(org.id).flatMap { team ->
+            team.instanceIds.map { WorldRef(it, org.id, team.groupId, team.name ?: fallback) }
         }
     }
 
@@ -119,10 +119,10 @@ class WorldsModel(
         val appId = applicationId?.takeIf { it.isNotEmpty() } ?: throw BlocksException(BlocksException.Kind.NO_APPLICATION)
         val name = BlocksText.worldName(rawName)
         val chosen = seed ?: BlocksConstants.SEED_RANGE.random()
-        val founded = backend.foundNamespace(name)
+        val founded = backend.foundOrganization(name)
         val contextId =
-            backend.createContext(
-                founded.namespaceId,
+            backend.createInstance(
+                founded.orgId,
                 appId,
                 name,
                 buildJsonObject {
@@ -131,7 +131,7 @@ class WorldsModel(
                     put("now", nowSeconds().toString())
                 },
             )
-        val ref = WorldRef(contextId, founded.namespaceId, null, name)
+        val ref = WorldRef(contextId, founded.orgId, null, name)
         _state.update { s -> s.copy(worlds = listOf(WorldEntry(ref, 0)) + s.worlds) }
         return ref
     }
@@ -145,26 +145,26 @@ class WorldsModel(
         invitation: BlocksInvitation,
         didJoin: suspend () -> Unit,
     ): WorldRef {
-        val joined = backend.joinNamespace(invitation.namespaceId, invitation.invitation)
+        val joined = backend.joinOrganization(invitation.orgId, invitation.invitation)
         // The node names the organization the token opened (a web link carries none).
-        val namespaceId = joined.namespaceId.ifEmpty { invitation.namespaceId }
+        val orgId = joined.orgId.ifEmpty { invitation.orgId }
         didJoin()
         val name = invitation.name ?: BlocksConstants.DEFAULT_WORLD_NAME
-        invitation.contextId?.let { return WorldRef(it, namespaceId, invitation.groupId, name) }
-        // A link without a pinned world: the namespace's first.
-        return refs(AppNamespace(namespaceId, invitation.name, applicationId.orEmpty())).firstOrNull()
+        invitation.instanceId?.let { return WorldRef(it, orgId, invitation.groupId, name) }
+        // A link without a pinned world: the org's first.
+        return refs(Organization(orgId, invitation.name, applicationId.orEmpty())).firstOrNull()
             ?: throw BlocksException(BlocksException.Kind.NO_WORLD_IN_INVITATION)
     }
 
     /** A link that admits someone to [ref]'s world. Minting it asks for the passkey (the node's step-up). */
     suspend fun inviteLink(ref: WorldRef): String {
-        val minted = backend.createInvitation(ref.namespaceId)
+        val minted = backend.createInvitation(ref.orgId)
         return BlocksInvitation(minted, ref.name, ref.contextId, ref.groupId).link()
     }
 
     /** Leave a world: leave its organization, which is that world alone. */
     suspend fun leave(ref: WorldRef) {
-        backend.leaveNamespace(ref.namespaceId)
+        backend.leaveOrganization(ref.orgId)
         _state.update { s -> s.copy(worlds = s.worlds.filterNot { it.id == ref.contextId }) }
     }
 

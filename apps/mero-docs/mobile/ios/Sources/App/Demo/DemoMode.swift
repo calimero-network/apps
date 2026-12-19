@@ -11,7 +11,7 @@ enum DemoMode {
     static let isOn = UserDefaults.standard.bool(forKey: "MeroDemo")
 
     /// The demo account's backend, seeded on first use. `nil` when demo mode is off.
-    static let backend: (any MeroAppBackend)? = isOn ? DocsDemo.makeBackend() : nil
+    static let backend: (any MeroInstanceBackend)? = isOn ? DocsDemo.makeBackend() : nil
 
     /// The pictures of the demo documents' image blocks.
     static let blobs: (any BlobLoading)? = isOn ? DocsDemo.Blobs() : nil
@@ -19,7 +19,7 @@ enum DemoMode {
     static var applicationId: String? { isOn ? DocsDemo.applicationId : nil }
     #else
     static let isOn = false
-    static let backend: (any MeroAppBackend)? = nil
+    static let backend: (any MeroInstanceBackend)? = nil
     static let blobs: (any BlobLoading)? = nil
     static let applicationId: String? = nil
     #endif

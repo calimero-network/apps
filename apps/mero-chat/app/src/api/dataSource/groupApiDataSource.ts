@@ -696,7 +696,7 @@ export class GroupApiDataSource implements GroupApi {
 
   /**
    * Upgrades are by package release now: the workspace's owner (or a holder
-   * of MANAGE_APPLICATION) upgrades the org's chat instances to a release.
+   * of MANAGE_PACKAGE) upgrades the org's chat instances to a release.
    */
   async triggerUpgrade(
     groupId: string,

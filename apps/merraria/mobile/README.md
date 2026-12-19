@@ -42,8 +42,9 @@ after apps#710). The SDK pins are releases. Bumping is one line per platform (iO
 - **Invitations** are org invite tokens (`POST /orgs/{org}/invites`, a passkey step-up; redeemed with
   `POST /invites/{token}/redeem`). The link is
   `https://links.calimero.network/com.calimero.merraria/join?invitation=…`; its payload is the SDKs'
-  `OrgInvitation`, `{"invitation": "inv_…", "namespaceId": "…", "contextId"?: "…", "name"?: "…"}`
+  `OrgInvitation`, `{"invitation": "inv_…", "orgId": "…", "instanceId"?: "…", "name"?: "…"}`
   (plus `groupId` for a world in a team), the same on iOS and Android. Pre-1.0 links are refused.
+  Links made with the old `namespaceId` and `contextId` keys no longer open.
 - **Approvals**: when a node release or an app upgrade waits for the account (or an organization it
   owns), the worlds list shows it under "Needs your approval". "Review" asks the node, **shows the
   confirmation code first**, then opens the **node's consent page in the system browser** (Custom
@@ -127,7 +128,7 @@ cd android
 ./gradlew ktlintCheck detekt testDebugUnitTest lint assembleDebug
 ```
 
-The model tests run against the SDKs' fakes (`InMemoryAppBackend`, `RecordingContextContract`). The
+The model tests run against the SDKs' fakes (`InMemoryAppBackend`, `RecordingInstanceContract`). The
 web side of the bridge is tested in `../app/tests/nativeHost.test.ts`.
 
 ## Callbacks

@@ -1,7 +1,7 @@
 package network.calimero.issues.core
 
-import com.calimero.mero.app.AppNamespace
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
+import com.calimero.mero.app.Organization
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -34,7 +34,7 @@ sealed interface LoadPhase {
 
 /** Everything the workspace screens show. */
 data class WorkspaceState(
-    val workspaces: List<AppNamespace> = emptyList(),
+    val workspaces: List<Organization> = emptyList(),
     val activeWorkspaceId: String? = null,
     val repos: List<Repo> = emptyList(),
     val activeRepoId: String? = null,
@@ -43,17 +43,17 @@ data class WorkspaceState(
     /** A workspace joined from an invitation whose repos have not arrived yet. */
     val syncingWorkspaceId: String? = null,
 ) {
-    val activeWorkspace: AppNamespace? get() = workspaces.firstOrNull { it.id == activeWorkspaceId }
+    val activeWorkspace: Organization? get() = workspaces.firstOrNull { it.id == activeWorkspaceId }
     val activeRepo: Repo? get() = repos.firstOrNull { it.id == activeRepoId }
     val isSyncing: Boolean get() = syncingWorkspaceId != null && syncingWorkspaceId == activeWorkspaceId && repos.isEmpty()
 }
 
 /**
- * Workspaces (namespaces) and their repos (contexts), the web app's sidebar: switching, founding a
+ * Workspaces (orgs) and their repos (contexts), the web app's sidebar: switching, founding a
  * workspace, adding a repo, inviting and joining.
  */
 class WorkspaceModel(
-    val backend: MeroAppBackend,
+    val backend: MeroInstanceBackend,
     private val applicationId: String?,
     private val store: TrackerStore,
 ) {
@@ -73,7 +73,7 @@ class WorkspaceModel(
         if (_state.value.workspaces.isEmpty()) update { copy(phase = LoadPhase.Loading) }
         val list =
             try {
-                backend.listNamespaces().sortedBy { displayName(it).lowercase() }
+                backend.listOrganizations().sortedBy { displayName(it).lowercase() }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -115,7 +115,7 @@ class WorkspaceModel(
         if (_state.value.repos.isEmpty()) update { copy(reposPhase = LoadPhase.Loading) }
         val repos =
             try {
-                val ids = backend.listContexts(ns)
+                val ids = backend.listInstances(ns)
                 val urls =
                     coroutineScope {
                         ids
@@ -172,7 +172,7 @@ class WorkspaceModel(
      */
     suspend fun ensureMember(repoId: String) {
         try {
-            if (!backend.isMember(repoId)) backend.joinContext(repoId)
+            if (!backend.isMember(repoId)) backend.joinInstance(repoId)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -189,15 +189,15 @@ class WorkspaceModel(
     suspend fun createWorkspace(name: String): String? {
         val trimmed = name.trim()
         if (trimmed.isEmpty()) throw TrackerException("Give the workspace a name.")
-        val founded = backend.foundNamespace(trimmed)
-        store.activeWorkspace = founded.namespaceId
-        update { copy(activeWorkspaceId = founded.namespaceId, repos = emptyList(), activeRepoId = null) }
+        val founded = backend.foundOrganization(trimmed)
+        store.activeWorkspace = founded.orgId
+        update { copy(activeWorkspaceId = founded.orgId, repos = emptyList(), activeRepoId = null) }
         load()
-        if (_state.value.workspaces.none { it.id == founded.namespaceId }) {
+        if (_state.value.workspaces.none { it.id == founded.orgId }) {
             update {
                 copy(
-                    workspaces = workspaces + AppNamespace(founded.namespaceId, trimmed, applicationId.orEmpty()),
-                    activeWorkspaceId = founded.namespaceId,
+                    workspaces = workspaces + Organization(founded.orgId, trimmed, applicationId.orEmpty()),
+                    activeWorkspaceId = founded.orgId,
                 )
             }
         }
@@ -216,7 +216,7 @@ class WorkspaceModel(
         val ns = _state.value.activeWorkspace ?: throw TrackerException("Open a workspace first.")
         val appId = ns.applicationId.ifEmpty { applicationId.orEmpty() }
         if (appId.isEmpty()) throw TrackerException("The app's id is not known yet. Try again in a moment.")
-        val contextId = backend.createContext(ns.id, appId, trimmedName, JsonObject(emptyMap()))
+        val contextId = backend.createInstance(ns.id, appId, trimmedName, JsonObject(emptyMap()))
         store.setRepoName(contextId, trimmedName)
         if (trimmedUrl.isNotEmpty()) client(contextId).setRepoUrl(trimmedUrl)
         store.setActiveRepo(ns.id, contextId)
@@ -245,12 +245,12 @@ class WorkspaceModel(
 
     /**
      * Redeem an invitation and remember its workspace as the open one. The caller then reconnects the
-     * session (`MeroAppSession.didJoinNamespace()`).
+     * session (`MeroAppSession.didJoinOrganization()`).
      */
     suspend fun join(invitation: TrackerInvitation) {
-        val id = invitation.namespaceId
+        val id = invitation.orgId
         if (id.isEmpty()) throw TrackerException("That invitation does not name a workspace.")
-        backend.joinNamespace(id, invitation.invitation)
+        backend.joinOrganization(id, invitation.invitation)
         store.activeWorkspace = id
         update { copy(syncingWorkspaceId = id, activeWorkspaceId = id, repos = emptyList(), activeRepoId = null) }
         load()
@@ -265,6 +265,6 @@ class WorkspaceModel(
 
     companion object {
         /** A workspace's name as people see it. */
-        fun displayName(ns: AppNamespace): String = ns.name?.trim()?.ifEmpty { null } ?: "Workspace ${ns.id.take(8)}"
+        fun displayName(ns: Organization): String = ns.name?.trim()?.ifEmpty { null } ?: "Workspace ${ns.id.take(8)}"
     }
 }

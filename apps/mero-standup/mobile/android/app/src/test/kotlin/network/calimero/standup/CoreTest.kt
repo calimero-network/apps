@@ -125,6 +125,6 @@ class CoreTest {
         assertNull(StandupInvitation.parse("https://links.calimero.network/com.calimero.chat/join?invitation=$token"))
         assertNull(StandupInvitation.parse("not a link"))
         // A pre-1.0 signed group invitation can't be redeemed on a 1.0 cluster.
-        assertNull(StandupInvitation.parseJson("""{"namespaceId":"n","contextId":"c","invitation":{"invitation":{},"inviter_signature":"5a"}}"""))
+        assertNull(StandupInvitation.parseJson("""{"orgId":"n","instanceId":"c","invitation":{"invitation":{},"inviter_signature":"5a"}}"""))
     }
 }

@@ -1,6 +1,6 @@
 package network.calimero.standup.app
 
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -24,7 +24,7 @@ import network.calimero.standup.generated.StandupClient
  */
 class TeamModel(
     val team: TeamSummary,
-    val backend: MeroAppBackend,
+    val backend: MeroInstanceBackend,
     val client: StandupClient = standupClient(backend, team.contextId),
 ) {
     private val _me = MutableStateFlow<String?>(null)
@@ -125,7 +125,7 @@ class TeamModel(
     suspend fun inviteLink(): String {
         val minted = backend.createInvitation(namespaceId)
         val name = _teamName.value.trim().ifEmpty { null }
-        return StandupInvitation(minted.copy(contextId = contextId, name = name), contextId).link()
+        return StandupInvitation(minted.copy(instanceId = contextId, name = name), contextId).link()
     }
 
     /**

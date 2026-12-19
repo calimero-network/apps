@@ -87,7 +87,7 @@ func backend(_ script: Script) -> InMemoryAppBackend {
     return backend
 }
 
-let ref = PipelineRef(namespaceId: "ns", contextId: "ctx", name: "Sales", workspaceName: "Acme Inc")
+let ref = PipelineRef(orgId: "ns", instanceId: "ctx", name: "Sales", workspaceName: "Acme Inc")
 
 final class MemoryStore: KeyValueStore {
     var values: [String: String] = [:]

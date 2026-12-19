@@ -1,7 +1,7 @@
 package network.calimero.pass.core
 
-import com.calimero.mero.app.AppContextEvent
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.AppInstanceEvent
+import com.calimero.mero.app.MeroInstanceBackend
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -38,7 +38,7 @@ class VaultModel(
     device: DeviceKeyPair,
     label: String,
     private val preferences: PassPreferences,
-    private val events: (() -> Flow<AppContextEvent>)? = null,
+    private val events: (() -> Flow<AppInstanceEvent>)? = null,
 ) {
     sealed interface Phase {
         /** Opening; [notice] says what the cluster is still doing while it retries. */
@@ -304,13 +304,13 @@ class VaultModel(
         }
 
     /** A link that lands someone in this vault (and grants the whole team). */
-    suspend fun invite(backend: MeroAppBackend): String = TeamModel.vaultInvite(backend, ref)
+    suspend fun invite(backend: MeroInstanceBackend): String = TeamModel.vaultInvite(backend, ref)
 
     companion object {
         /** The model for a vault over the account's session. */
         fun over(
             ref: VaultRef,
-            backend: MeroAppBackend,
+            backend: MeroInstanceBackend,
             device: DeviceKeyPair,
             label: String,
             preferences: PassPreferences,

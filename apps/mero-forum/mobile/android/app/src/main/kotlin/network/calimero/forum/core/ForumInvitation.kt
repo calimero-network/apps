@@ -15,13 +15,13 @@ import java.net.URLDecoder
  * An invitation on Calimero 1.0: the SDK's [OrgInvitation] link payload, plus the forum's own
  * fields beside it (which the SDK's decoder ignores). (Swift `ForumInvitation`.)
  *
- * - payload: `{"invitation": "inv_…", "namespaceId": "<org>", "contextId"?, "name": "<space name>",
- *   "kind": "namespace" | "forum", "forumId", "forumName"}`
+ * - payload: `{"invitation": "inv_…", "orgId": "<org>", "instanceId"?, "name": "<space name>",
+ *   "kind": "org" | "forum", "forumId", "forumName"}`
  * - token: `base58(deflate(payload))` ([InviteCodec])
  * - link: `https://links.calimero.network/com.calimero.mero-forum/join?invitation=<token>`
  *
  * The web app's own link (`…?invite=inv_…&forum=<app id>`) parses too. The invite token always
- * admits to the ORG (the space; its forums are its app instances); `forumId` / `contextId` only say
+ * admits to the ORG (the space; its forums are its app instances); `forumId` / `instanceId` only say
  * where to land afterwards. A pre-1.0 signed group invitation is refused.
  */
 data class ForumInvitation(
@@ -30,17 +30,17 @@ data class ForumInvitation(
     val spaceName: String? = null,
     val forumId: String? = null,
     val forumName: String? = null,
-    val contextId: String? = null,
+    val instanceId: String? = null,
 ) {
     enum class Kind(
         val wire: String,
     ) {
-        SPACE("namespace"),
+        SPACE("org"),
         FORUM("forum"),
     }
 
     /** The org (space) it admits to; empty for a web link until it is redeemed. */
-    val namespaceId: String get() = invitation.namespaceId
+    val orgId: String get() = invitation.orgId
 
     /** What to call it in a prompt: the forum for a forum invite, else the space. */
     val title: String
@@ -56,8 +56,8 @@ data class ForumInvitation(
         InviteCodec.encode(
             buildJsonObject {
                 put("invitation", invitation.token)
-                put("namespaceId", namespaceId)
-                contextId?.nullIfBlank()?.let { put("contextId", it) }
+                put("orgId", orgId)
+                instanceId?.nullIfBlank()?.let { put("instanceId", it) }
                 spaceName?.nullIfBlank()?.let { put("name", it) }
                 put("kind", kind.wire)
                 forumId?.let { put("forumId", it) }
@@ -91,7 +91,7 @@ data class ForumInvitation(
                 OrgInvitation("", token, forum),
                 kind = if (forum == null) Kind.SPACE else Kind.FORUM,
                 forumId = forum,
-                contextId = forum,
+                instanceId = forum,
             )
         }
 
@@ -116,7 +116,7 @@ data class ForumInvitation(
 
         /**
          * Parse the decoded payload JSON: the token from the string `invitation`, the org from
-         * `namespaceId`. A pre-1.0 signed invitation (an object under `invitation`) is refused.
+         * `orgId`. A pre-1.0 signed invitation (an object under `invitation`) is refused.
          */
         fun parseJson(json: String): ForumInvitation? {
             val root = runCatching { Json.parseToJsonElement(json) as? JsonObject }.getOrNull() ?: return null
@@ -124,16 +124,16 @@ data class ForumInvitation(
 
             fun text(key: String) = (inner[key] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull?.nullIfBlank()
             val token = text("invitation") ?: return null
-            val org = text("namespaceId") ?: return null
+            val org = text("orgId") ?: return null
             val name = listOf("name", "groupName", "groupAlias", "spaceName").firstNotNullOfOrNull(::text)
-            val contextId = text("contextId")
+            val instanceId = text("instanceId")
             return ForumInvitation(
-                OrgInvitation(org, token, contextId, name),
+                OrgInvitation(org, token, instanceId, name),
                 kind = if (text("kind") == "forum") Kind.FORUM else Kind.SPACE,
                 spaceName = name,
                 forumId = text("forumId"),
                 forumName = text("forumName"),
-                contextId = contextId,
+                instanceId = instanceId,
             )
         }
     }

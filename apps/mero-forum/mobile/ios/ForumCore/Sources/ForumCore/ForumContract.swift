@@ -24,8 +24,8 @@ public enum ForumContract {
 extension ForumClient {
     /// The forum client for one app instance, over the account's sealed session. `ForumClient` is
     /// generated from the ABI into `Generated/` (`scripts/mobile-codegen.sh` at the repo root).
-    public static func make(contract: any ContextContract, contextId: String) -> ForumClient {
-        ForumClient(contract: contract.bound(to: contextId))
+    public static func make(contract: any InstanceContract, instanceId: String) -> ForumClient {
+        ForumClient(contract: contract.bound(to: instanceId))
     }
 }
 

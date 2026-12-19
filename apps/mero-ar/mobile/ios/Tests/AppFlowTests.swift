@@ -116,7 +116,7 @@ final class AppFlowTests: XCTestCase {
 
     func testSomeoneElsesHomeIsInvisibleAndItsRoomsClosed() async throws {
         let maya = await mayaInHerRoom()
-        let roomId = try store(maya).service.contextId
+        let roomId = try store(maya).service.instanceId
         let sam = await person("Sam")
         XCTAssertTrue(sam.homes.isEmpty, "a home listed for someone who isn't in it")
         await sam.enter(roomOrInvite: roomId)

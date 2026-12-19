@@ -1,7 +1,7 @@
 package network.calimero.sign.core
 
 import com.calimero.mero.AppError
-import com.calimero.mero.app.AppNamespace
+import com.calimero.mero.app.Organization
 import com.calimero.mero.testkit.InMemoryAppBackend
 import com.calimero.mero.testkit.RecordedContractCall
 import kotlinx.serialization.json.Json
@@ -52,7 +52,7 @@ class Script {
 
     fun install(backend: InMemoryAppBackend) {
         backend.recording.handler = { call ->
-            val answer = answers["${call.contextId}|${call.method}"] ?: answers["*|${call.method}"]
+            val answer = answers["${call.instanceId}|${call.method}"] ?: answers["*|${call.method}"]
             if (answer == null) JsonNull else Json.parseToJsonElement(answer(call))
         }
     }
@@ -142,7 +142,7 @@ fun detailsJson(
 /** A backend with one workspace the account reaches the agreement in. */
 fun seededBackend(): InMemoryAppBackend =
     InMemoryAppBackend(account = IDs.me).apply {
-        namespaces = listOf(AppNamespace(IDs.workspace, "Acme", applicationId))
+        organizations = listOf(Organization(IDs.workspace, "Acme", applicationId))
         members = setOf(IDs.agreementContext)
     }
 

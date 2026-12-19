@@ -16,7 +16,7 @@ struct WorkspacesView: View {
     @State private var addingTo: Workspace?
 
     init(
-        backend: any MeroAppBackend, applicationId: String?, onOpen: @escaping (PipelineRef) -> Void,
+        backend: any MeroInstanceBackend, applicationId: String?, onOpen: @escaping (PipelineRef) -> Void,
         onSignOut: @escaping () -> Void
     ) {
         _model = StateObject(wrappedValue: WorkspacesModel(backend: backend, applicationId: applicationId))
@@ -323,7 +323,7 @@ private struct JoinSheet: View {
         invalid = false
         Task {
             if let id = await model.join(invitation) {
-                await session.didJoinNamespace()
+                await session.didJoinOrganization()
                 Haptics.success()
                 let pipelines = model.workspace(id)?.pipelines ?? []
                 onJoined(pipelines.count == 1 ? pipelines[0] : nil)
@@ -341,7 +341,7 @@ struct InvitationSheet: View {
     @StateObject private var model: WorkspacesModel
     @EnvironmentObject private var session: MeroAppSession
 
-    init(raw: String, backend: any MeroAppBackend, applicationId: String?, onDone: @escaping (PipelineRef?) -> Void) {
+    init(raw: String, backend: any MeroInstanceBackend, applicationId: String?, onDone: @escaping (PipelineRef?) -> Void) {
         self.raw = raw
         self.onDone = onDone
         _model = StateObject(wrappedValue: WorkspacesModel(backend: backend, applicationId: applicationId))

@@ -79,7 +79,7 @@ struct RootView: View {
                     if let raw = session.pendingInvitation {
                         InvitationSheet(raw: raw, backend: backend) { landing in
                             session.dismissPendingInvitation()
-                            Task { await session.didJoinNamespace() }
+                            Task { await session.didJoinOrganization() }
                             land(landing)
                         }
                     }
@@ -121,7 +121,7 @@ struct InvitationSheet: View {
     @Environment(\.dismiss) private var dismiss
     private let invitation: StreamInvitation?
 
-    init(raw: String, backend: any MeroAppBackend, onJoined: @escaping (InvitationLanding) -> Void) {
+    init(raw: String, backend: any MeroInstanceBackend, onJoined: @escaping (InvitationLanding) -> Void) {
         self.raw = raw
         self.onJoined = onJoined
         self.invitation = StreamInvitation.parse(raw)

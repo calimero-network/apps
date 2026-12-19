@@ -29,7 +29,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import kotlinx.coroutines.launch
 import network.calimero.docs.app.DocsAppViewModel
 import network.calimero.docs.app.DocumentModel
@@ -109,7 +109,7 @@ fun NavHostController.openDoc(
 @Composable
 private fun SignedIn(
     vm: DocsAppViewModel,
-    backend: MeroAppBackend,
+    backend: MeroInstanceBackend,
 ) {
     val nav = rememberNavController()
     val openDoc by vm.openDoc.collectAsState()

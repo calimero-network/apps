@@ -68,7 +68,7 @@ final class FakeAudience: @unchecked Sendable {
         backend.recording.setHandler { [weak self] call in self?.answer(call) ?? .null }
     }
 
-    var recording: RecordingContextContract { backend.recording }
+    var recording: RecordingInstanceContract { backend.recording }
 
     func answer(_ call: RecordedContractCall) -> JSONValue? {
         switch call.method {

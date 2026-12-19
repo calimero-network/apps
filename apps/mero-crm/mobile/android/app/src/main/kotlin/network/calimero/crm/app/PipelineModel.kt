@@ -1,6 +1,6 @@
 package network.calimero.crm.app
 
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.async
@@ -81,7 +81,7 @@ data class PipelineState(
 @Suppress("TooManyFunctions")
 class PipelineModel(
     val pipeline: PipelineRef,
-    val backend: MeroAppBackend,
+    val backend: MeroInstanceBackend,
 ) {
     private val _state = MutableStateFlow(PipelineState())
     val state: StateFlow<PipelineState> = _state.asStateFlow()
@@ -170,12 +170,12 @@ class PipelineModel(
         }
     }
 
-    /** A pipeline in an open workspace is joined on first open (the web's `joinContext(activePipeline)`); best effort. */
+    /** A pipeline in an open workspace is joined on first open (the web's `joinInstance(activePipeline)`); best effort. */
     private suspend fun joinIfNeeded() {
         if (joinChecked) return
         joinChecked = true
         try {
-            if (!backend.isMember(pipeline.contextId)) backend.joinContext(pipeline.contextId)
+            if (!backend.isMember(pipeline.contextId)) backend.joinInstance(pipeline.contextId)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

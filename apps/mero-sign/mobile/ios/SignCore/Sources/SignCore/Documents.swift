@@ -136,7 +136,7 @@ extension AgreementDirectory {
     }
 }
 
-/// People by the name they set for the workspace (namespace member metadata,
+/// People by the name they set for the workspace (organization member metadata,
 /// shared by every app on it), else a short id. Cached per session.
 public actor NameDirectory {
     private let admin: any SignAdmin

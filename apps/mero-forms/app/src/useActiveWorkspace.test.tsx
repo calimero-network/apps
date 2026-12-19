@@ -62,7 +62,7 @@ function openWorkspace(version: string) {
     }),
     me: vi.fn(async () => ({ accountId: "acct-me", orgs: [{ orgId: "org-1", name: "Acme", role: "member" }] })),
     getApp: vi.fn(async () => ({ appId: "app-1", org: "org-1" })),
-    appsReportAll: vi.fn(async () => ({ apps: [{ app: "app-1", package: { package: "com.calimero.forms", version } }] })),
+    appsReportAll: vi.fn(async () => ({ items: [{ app: "app-1", package: { package: "com.calimero.forms", version } }], next: null })),
   });
   const deps: SessionDeps = {
     env: DEV_ENV,

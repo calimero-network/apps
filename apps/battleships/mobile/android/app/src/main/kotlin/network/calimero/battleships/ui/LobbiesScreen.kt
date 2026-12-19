@@ -70,7 +70,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.calimero.mero.app.AppNamespace
+import com.calimero.mero.app.Organization
 import kotlinx.coroutines.launch
 import network.calimero.battleships.BattleshipsViewModel
 import network.calimero.battleships.core.ErrorText
@@ -86,7 +86,7 @@ fun LobbiesScreen(
     model: LobbiesModel,
     vm: BattleshipsViewModel,
     activity: android.content.Context,
-    open: (AppNamespace) -> Unit,
+    open: (Organization) -> Unit,
     openInvitation: (String) -> Unit,
 ) {
     val lobbies by model.lobbies.collectAsState()
@@ -234,7 +234,7 @@ fun LobbiesScreen(
 
 @Composable
 private fun LobbyRow(
-    lobby: AppNamespace,
+    lobby: Organization,
     onClick: () -> Unit,
 ) {
     Card(padding = 14.dp, onClick = onClick) {
@@ -272,7 +272,7 @@ private fun LobbyRow(
 private fun CreateLobbySheet(
     model: LobbiesModel,
     close: () -> Unit,
-    created: (AppNamespace) -> Unit,
+    created: (Organization) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var name by remember { mutableStateOf("") }

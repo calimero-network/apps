@@ -21,7 +21,7 @@ enum Fixtures {
     /// team ("b"×64), named "Lime Valley".
     static let webToken = try! InviteCodec.encode(
         [
-            "invitation": "inv_lime", "namespaceId": .string(webNamespace), "contextId": .string(String(repeating: "c", count: 64)),
+            "invitation": "inv_lime", "orgId": .string(webNamespace), "instanceId": .string(String(repeating: "c", count: 64)),
             "name": "Lime Valley", "groupId": .string(String(repeating: "b", count: 64)),
         ] as JSONValue)
 
@@ -34,9 +34,9 @@ final class InvitationTests: XCTestCase {
         XCTAssertTrue(link.hasPrefix("https://links.calimero.network/com.calimero.mero-blocks/join?invitation="), link)
         let invitation = try XCTUnwrap(BlocksInvitation.parse(link))
         XCTAssertEqual(invitation.name, "Lime Valley")
-        XCTAssertEqual(invitation.contextId, String(repeating: "c", count: 64))
+        XCTAssertEqual(invitation.instanceId, String(repeating: "c", count: 64))
         XCTAssertEqual(invitation.groupId, String(repeating: "b", count: 64))
-        XCTAssertEqual(invitation.namespaceId, Fixtures.webNamespace)
+        XCTAssertEqual(invitation.orgId, Fixtures.webNamespace)
         XCTAssertNotNil(BlocksInvitation.parse(Fixtures.webToken), "a bare token")
         XCTAssertNotNil(BlocksInvitation.parse("calimero://com.calimero.mero-blocks/join?invitation=\(Fixtures.webToken)"))
     }
@@ -52,26 +52,26 @@ final class InvitationTests: XCTestCase {
     func testMintsTheOrgInvitationPayload() throws {
         let original = try XCTUnwrap(BlocksInvitation.parse(Fixtures.webToken))
         let minted = BlocksInvitation(
-            invitation: original.invitation, name: "Ana's world", contextId: "ctx-1", groupId: "grp-1")
+            invitation: original.invitation, name: "Ana's world", instanceId: "ctx-1", groupId: "grp-1")
         let json = try XCTUnwrap(InviteCodec.decode(token: try minted.token()))
         let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
         XCTAssertEqual(object["invitation"] as? String, "inv_lime")
-        XCTAssertEqual(object["namespaceId"] as? String, Fixtures.webNamespace)
+        XCTAssertEqual(object["orgId"] as? String, Fixtures.webNamespace)
         XCTAssertEqual(object["name"] as? String, "Ana's world")
-        XCTAssertEqual(object["contextId"] as? String, "ctx-1")
+        XCTAssertEqual(object["instanceId"] as? String, "ctx-1")
         XCTAssertEqual(object["groupId"] as? String, "grp-1")
-        XCTAssertEqual(OrgInvitation.decode(try minted.token())?.contextId, "ctx-1")
+        XCTAssertEqual(OrgInvitation.decode(try minted.token())?.instanceId, "ctx-1")
 
         let back = try XCTUnwrap(BlocksInvitation.parse(try minted.link()))
         XCTAssertEqual(back.name, "Ana's world")
-        XCTAssertEqual(back.contextId, "ctx-1")
-        XCTAssertEqual(back.namespaceId, Fixtures.webNamespace)
+        XCTAssertEqual(back.instanceId, "ctx-1")
+        XCTAssertEqual(back.orgId, Fixtures.webNamespace)
     }
 
     func testTheWebFrontendsLinkOpens() throws {
         let invitation = try XCTUnwrap(BlocksInvitation.parse("https://blocks.example/?invite=inv_lime"))
         XCTAssertEqual(invitation.invitation.token, "inv_lime")
-        XCTAssertNil(invitation.contextId)
+        XCTAssertNil(invitation.instanceId)
         XCTAssertNil(BlocksInvitation.parse("https://blocks.example/?invite=nope"))
     }
 
@@ -115,12 +115,12 @@ final class WorldsModelTests: XCTestCase {
         let ref = try await model.create(name: "  Lime Valley  ", seed: 4242)
         XCTAssertEqual(ref.name, "Lime Valley")
         let log = backend.log
-        XCTAssertEqual(log.first, "foundNamespace Lime Valley")
+        XCTAssertEqual(log.first, "foundOrganization Lime Valley")
         // The app instance sits in the world's organization itself: no team.
-        XCTAssertTrue(log.contains("createContext \(ref.namespaceId) \(backend.applicationId) Lime Valley"), "\(log)")
+        XCTAssertTrue(log.contains("createInstance \(ref.orgId) \(backend.applicationId) Lime Valley"), "\(log)")
         XCTAssertNil(ref.groupId)
-        XCTAssertTrue(backend.publicSubgroups.isEmpty)
-        guard case .object(let args)? = backend.initArgs[ref.contextId] else { return XCTFail("no init args") }
+        XCTAssertTrue(backend.publicTeams.isEmpty)
+        guard case .object(let args)? = backend.initArgs[ref.instanceId] else { return XCTFail("no init args") }
         XCTAssertEqual(args["name"], .string("Lime Valley"))
         XCTAssertEqual(args["seed"], .string("4242"))
         XCTAssertNotNil(args["now"])
@@ -131,7 +131,7 @@ final class WorldsModelTests: XCTestCase {
         let model = WorldsModel(backend: backend, applicationId: backend.applicationId)
         let ref = try await model.create(name: "   ", seed: nil)
         XCTAssertEqual(ref.name, "overworld")
-        guard case .object(let args)? = backend.initArgs[ref.contextId], case .string(let seed)? = args["seed"] else {
+        guard case .object(let args)? = backend.initArgs[ref.instanceId], case .string(let seed)? = args["seed"] else {
             return XCTFail("no seed")
         }
         XCTAssertTrue(BlocksConstants.seedRange.contains(UInt64(seed) ?? 0))
@@ -191,10 +191,10 @@ final class WorldsModelTests: XCTestCase {
         var didJoin = false
         let ref = try await model.join(invitation) { didJoin = true }
         XCTAssertTrue(didJoin)
-        XCTAssertEqual(ref.contextId, String(repeating: "c", count: 64))
-        XCTAssertEqual(ref.namespaceId, Fixtures.webNamespace)
+        XCTAssertEqual(ref.instanceId, String(repeating: "c", count: 64))
+        XCTAssertEqual(ref.orgId, Fixtures.webNamespace)
         XCTAssertEqual(ref.name, "Lime Valley")
-        XCTAssertEqual(backend.log, ["joinNamespace \(Fixtures.webNamespace)"])
+        XCTAssertEqual(backend.log, ["joinOrganization \(Fixtures.webNamespace)"])
     }
 
     func testInvitesWithALinkForThatWorld() async throws {
@@ -202,10 +202,10 @@ final class WorldsModelTests: XCTestCase {
         let ref = try await model.create(name: "Lime Valley", seed: 1)
         let link = try await model.inviteLink(ref)
         let back = try XCTUnwrap(BlocksInvitation.parse(link))
-        XCTAssertEqual(back.contextId, ref.contextId)
+        XCTAssertEqual(back.instanceId, ref.instanceId)
         XCTAssertEqual(back.groupId, ref.groupId)
         XCTAssertEqual(back.name, "Lime Valley")
-        XCTAssertEqual(back.namespaceId, ref.namespaceId)
+        XCTAssertEqual(back.orgId, ref.orgId)
     }
 
     func testLeavingAWorldLeavesItsNamespace() async throws {
@@ -213,7 +213,7 @@ final class WorldsModelTests: XCTestCase {
         let ref = try await model.create(name: "Gone", seed: 1)
         try await model.leave(ref)
         XCTAssertTrue(model.worlds.isEmpty)
-        XCTAssertEqual(backend.log.last, "leaveNamespace \(ref.namespaceId)")
+        XCTAssertEqual(backend.log.last, "leaveOrganization \(ref.orgId)")
     }
 }
 
@@ -222,7 +222,7 @@ final class GameModelTests: XCTestCase {
     private var backend: InMemoryAppBackend!
     private var sent: [String] = []
     private let world = WorldRef(
-        contextId: String(repeating: "cc", count: 32), namespaceId: String(repeating: "aa", count: 32),
+        instanceId: String(repeating: "cc", count: 32), orgId: String(repeating: "aa", count: 32),
         groupId: String(repeating: "bb", count: 32), name: "Lime Valley")
 
     override func setUp() async throws {
@@ -245,9 +245,9 @@ final class GameModelTests: XCTestCase {
         let model = model()
         await model.prepare()
         XCTAssertEqual(model.phase, .loading)
-        XCTAssertEqual(backend.log, ["isMember \(world.contextId)", "joinContext \(world.contextId)"])
+        XCTAssertEqual(backend.log, ["isMember \(world.instanceId)", "joinInstance \(world.instanceId)"])
         await model.prepare()
-        XCTAssertEqual(backend.log.last, "isMember \(world.contextId)", "a member does not join again")
+        XCTAssertEqual(backend.log.last, "isMember \(world.instanceId)", "a member does not join again")
     }
 
     func testAFailedJoinIsShown() async {
@@ -264,7 +264,7 @@ final class GameModelTests: XCTestCase {
         await model.receive(#"{"op":"ready"}"#)
         let start = try object(sent.last)
         XCTAssertEqual(start["type"] as? String, "start")
-        XCTAssertEqual(start["contextId"] as? String, world.contextId)
+        XCTAssertEqual(start["contextId"] as? String, world.instanceId)
         XCTAssertEqual(start["myId"] as? String, Fixtures.device)
         XCTAssertEqual(start["name"] as? String, "Player", "a blank name is the web app's default")
         XCTAssertEqual(start["worldName"] as? String, "Lime Valley")
@@ -281,7 +281,7 @@ final class GameModelTests: XCTestCase {
         XCTAssertEqual(answer["id"] as? Int, 1)
         XCTAssertEqual(answer["ok"] as? Bool, true)
         XCTAssertEqual((answer["result"] as? [String: Any])?["seed"] as? Int, 1337)
-        XCTAssertEqual(backend.recording.calls("worldMeta").first?.contextId, world.contextId)
+        XCTAssertEqual(backend.recording.calls("worldMeta").first?.instanceId, world.instanceId)
         XCTAssertEqual(backend.recording.calls("worldMeta").first?.path, .query)
 
         await model.receive(#"{"id":2,"op":"execute","method":"init","args":{"name":"x","seed":1,"now":1}}"#)
@@ -307,7 +307,7 @@ final class GameModelTests: XCTestCase {
         let model = model()
         await model.receive(#"{"op":"ready"}"#)
         sent = []
-        backend.emit(AppContextEvent(contextId: world.contextId, kind: "StateMutation"))
+        backend.emit(AppInstanceEvent(instanceId: world.instanceId, kind: "StateMutation"))
         try await waitFor { self.sent.count == 1 }
         XCTAssertEqual(try object(sent.last)["type"] as? String, "event")
 
@@ -315,7 +315,7 @@ final class GameModelTests: XCTestCase {
         XCTAssertEqual(sent.last, BridgeCodec.pause)
         model.pause()
         XCTAssertEqual(sent.filter { $0 == BridgeCodec.pause }.count, 1, "paused once")
-        backend.emit(AppContextEvent(contextId: world.contextId, kind: "StateMutation"))
+        backend.emit(AppInstanceEvent(instanceId: world.instanceId, kind: "StateMutation"))
         try await Task.sleep(nanoseconds: 50_000_000)
         XCTAssertEqual(sent.last, BridgeCodec.pause, "no events while paused")
         model.resume()
@@ -341,10 +341,10 @@ final class GameModelTests: XCTestCase {
     func testInvitesToThisWorld() async throws {
         let link = try await model().inviteLink()
         let back = try XCTUnwrap(BlocksInvitation.parse(link))
-        XCTAssertEqual(back.contextId, world.contextId)
+        XCTAssertEqual(back.instanceId, world.instanceId)
         XCTAssertEqual(back.groupId, world.groupId)
         XCTAssertEqual(back.name, "Lime Valley")
-        XCTAssertEqual(backend.log, ["createInvitation \(world.namespaceId)"])
+        XCTAssertEqual(backend.log, ["createInvitation \(world.orgId)"])
     }
 
     func testLeavingTellsTheContract() async {

@@ -20,7 +20,7 @@ public final class CalendarModel: ObservableObject {
     /// No name chosen for this calendar yet: ask for one.
     @Published public private(set) var needsName = false
 
-    public let backend: any MeroAppBackend
+    public let backend: any MeroInstanceBackend
     public let team: Team
     public let calendar: TeamCalendar
     public let names: NameBook
@@ -29,7 +29,7 @@ public final class CalendarModel: ObservableObject {
     public var pollInterval: Duration = .seconds(10)
 
     public init(
-        backend: any MeroAppBackend, team: Team, calendar: TeamCalendar, names: NameBook,
+        backend: any MeroInstanceBackend, team: Team, calendar: TeamCalendar, names: NameBook,
         math: CalendarMath = CalendarMath(), today: Date = Date()
     ) {
         self.backend = backend
@@ -39,7 +39,7 @@ public final class CalendarModel: ObservableObject {
         self.math = math
         self.focus = math.startOfDay(today)
         self.repository = CalendarRepository(
-            contract: backend.contract.bound(to: calendar.id), contextId: calendar.id, account: backend.account)
+            contract: backend.contract.bound(to: calendar.id), instanceId: calendar.id, account: backend.account)
     }
 
     /// The signed-in account id.
@@ -76,7 +76,7 @@ public final class CalendarModel: ObservableObject {
     public func runLive() async {
         if backend.canSubscribe {
             do {
-                for try await _ in backend.events(contextId: calendar.id) {
+                for try await _ in backend.events(instanceId: calendar.id) {
                     await reload()
                 }
             } catch {}

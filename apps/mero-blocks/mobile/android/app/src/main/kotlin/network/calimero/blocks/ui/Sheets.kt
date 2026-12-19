@@ -231,8 +231,8 @@ fun JoinSheet(
             style = Type.body(15, color = BlocksColors.Ink2),
         )
         Disclosure("Details") {
-            DetailRow("Namespace", invitation.namespaceId)
-            invitation.contextId?.let { DetailRow("World (context)", it) }
+            DetailRow("Organization", invitation.orgId)
+            invitation.instanceId?.let { DetailRow("World (context)", it) }
         }
         error?.let { ErrorBanner(it) { error = null } }
         PrimaryButton(onClick = { scope.launch { attempt({ busy = it }, { error = it }) { onJoin() } } }, enabled = !busy) {

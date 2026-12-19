@@ -1,6 +1,6 @@
 package network.calimero.sign.core
 
-import com.calimero.mero.app.AppNamespace
+import com.calimero.mero.app.Organization
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -84,7 +84,7 @@ class InboxModel(
 
 /** A workspace and its agreements, for the Agreements tab. */
 data class WorkspaceSection(
-    val workspace: AppNamespace,
+    val workspace: Organization,
     val agreements: List<AgreementRow>,
 ) {
     val name: String get() = AgreementDirectory.nameOf(workspace)

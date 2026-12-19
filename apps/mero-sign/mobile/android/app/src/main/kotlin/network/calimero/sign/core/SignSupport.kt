@@ -10,7 +10,7 @@ import com.calimero.mero.PasskeyCancelled
 import com.calimero.mero.ReleaseDeadlineError
 import com.calimero.mero.UnavailableError
 import com.calimero.mero.WrongNode
-import com.calimero.mero.app.ContextContract
+import com.calimero.mero.app.InstanceContract
 import com.calimero.mero.app.SignedOutException
 import com.calimero.mero.crypto.Hex
 import com.calimero.mero.invite.InviteCodec
@@ -42,7 +42,7 @@ object SignConstants {
 
 /** The contract client for one context: the generated client takes the SDK's bound contract directly. */
 fun signClient(
-    contract: ContextContract,
+    contract: InstanceContract,
     contextId: String,
 ): SignClient = SignClient(contract.bound(contextId))
 

@@ -54,7 +54,7 @@ function report(apps: ReportedApp[], over: Partial<AppsReport> = {}): AppsReport
     governance: { releases: "owner", appUpgrades: "owner", outbound: "owner" },
     approvedReleases: null,
     clusterReleases: [],
-    apps,
+    items: apps,
     next: null,
     ...over,
   };
@@ -195,7 +195,7 @@ describe("upgradeOffer", () => {
     expect(offer).toMatchObject({ latest: "1.2.0", canUpgrade: false, heldBy: "owner" });
   });
 
-  it("a member granted MANAGE_APPLICATION org-wide may", async () => {
+  it("a member granted MANAGE_PACKAGE org-wide may", async () => {
     const client = fakeClient({ getOrg: vi.fn(async () => org("member", 1 << 4)) });
     expect((await upgradeOffer(client, "app-1"))?.canUpgrade).toBe(true);
   });

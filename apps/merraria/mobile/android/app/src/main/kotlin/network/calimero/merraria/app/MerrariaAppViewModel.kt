@@ -297,7 +297,7 @@ class MerrariaAppViewModel(
     suspend fun join(invitation: WorldInvitation) {
         val s = _session.value ?: throw MerrariaException(MerrariaException.Kind.SIGNED_OUT)
         val backend = s.backend.value ?: throw MerrariaException(MerrariaException.Kind.SIGNED_OUT)
-        val ref = WorldsModel(backend, s.applicationId).join(invitation) { s.didJoinNamespace() }
+        val ref = WorldsModel(backend, s.applicationId).join(invitation) { s.didJoinOrganization() }
         _joining.value = null
         _playing.value = ref
     }

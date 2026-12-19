@@ -136,3 +136,17 @@ describe("adding Hyperfeed Pixart to an organization whose apps have teams", () 
     expect(cluster.callsOf("createApp")).toEqual([]);
   });
 });
+
+describe("readOrg follows the org's pages", () => {
+  it("lists the members and names of every page", async () => {
+    const pages = [
+      { name: "Acme", members: { a: "owner" }, memberMetadata: { a: { name: "Ann" } }, next: "c1" },
+      { name: "Acme", members: { b: "member" }, memberMetadata: { b: { name: "Bob" } }, next: null },
+    ];
+    const get = async ({ cursor }: { org: string; cursor?: string }) => pages[cursor ? 1 : 0];
+    const view = await readOrg({ orgs: { get } } as never, "org-1");
+    expect([...view.roles.keys()]).toEqual(["a", "b"]);
+    expect(view.names.get("b")).toBe("Bob");
+    expect(view.people).toEqual(["a", "b"]);
+  });
+});

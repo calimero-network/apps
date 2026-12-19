@@ -71,6 +71,6 @@ final class RecordingCluster: RoomCluster, @unchecked Sendable {
 
     /// A service for one room on this cluster.
     func service(app: String = "app-1", member: String = String(repeating: "ab", count: 32)) -> MeroARService {
-        MeroARService(cluster: self, contextId: app, memberId: member)
+        MeroARService(cluster: self, instanceId: app, memberId: member)
     }
 }

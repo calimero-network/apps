@@ -19,9 +19,9 @@ No node runs on the phone. Both apps sign in to a Calimero 1.0 cluster with a pa
 it over the sealed channel, opened only after the node's attestation is verified. The SDKs'
 `MeroAppSession` builds a `CalimeroAppBackend`, which maps the app layer onto the cluster's model:
 
-- a **workspace** is a Calimero **org** (`foundNamespace`, `listNamespaces`);
+- a **workspace** is a Calimero **org** (`foundOrganization`, `listOrganizations`);
 - a **repository** is an **app instance** of `com.calimero.mero-issue-tracker` in the org
-  (`createContext(groupId: org)`), with its GitHub URL in the contract (`setRepoUrl` / `getRepoInfo`);
+  (`createInstance(groupId: org)`), with its GitHub URL in the contract (`setRepoUrl` / `getRepoInfo`);
 - reads are views (`POST /apps/{app}/views`), writes are calls (`POST /apps/{app}/intents`), and
   live updates are the instance's sealed event stream, with 5-second polling as a fallback.
 
@@ -59,9 +59,10 @@ with the method lists the wire tests (`ContractWireTests`, `ContractWireTest`) p
 An invitation is an org invite: the inviter's passkey approves `POST /orgs/{org}/invites`, and the
 link carries the token as the SDK's `OrgInvitation` payload,
 `https://links.calimero.network/com.calimero.mero-issue-tracker/join?invitation=<base58(deflate(json))>`
-with `{"invitation":"inv_…","namespaceId":"<org>","name":"<workspace>","groupAlias":"<workspace>","kind":"namespace"}`;
+with `{"invitation":"inv_…","orgId":"<org>","name":"<workspace>","groupAlias":"<workspace>","kind":"namespace"}`;
 `calimero://` links work too. Joining redeems it (`POST /invites/{token}/redeem`). Pre-1.0 (signed
 group) links are refused. The token is a bearer secret until it is used or expires.
+Links made with the old `namespaceId` and `contextId` keys no longer open.
 
 ### Approvals
 
@@ -110,7 +111,7 @@ text as `app/src/utils/fixPrompt.ts`), live updates.
 Left out, and why:
 
 - **Members page, roles, aliases.** They need group admin calls (members, capabilities, aliases)
-  that `MeroAppBackend` does not offer; people show as "You" or a short account key, and the
+  that `MeroInstanceBackend` does not offer; people show as "You" or a short account key, and the
   assignee stays free text, as on the web.
 - **"My issues" / Assignee: Me.** On the web it resolves the person's alias, which needs aliases.
 - **Board drag and drop.** Replaced by "Move to…", as planned.
@@ -118,10 +119,10 @@ Left out, and why:
 
 ## SDK gaps worked around
 
-- **Repository names.** `MeroAppBackend.listContexts` returns ids only. The creator's device
+- **Repository names.** `MeroInstanceBackend.listInstances` returns ids only. The creator's device
   remembers the name it gave; everyone else sees the name derived from the repo's GitHub URL
   (`acme/core` → `core`), else `Repo <id prefix>`.
-- **Contract client protocol.** The generated clients take the SDK's `ContextContractCalling`, so
+- **Contract client protocol.** The generated clients take the SDK's `InstanceContractCalling`, so
   the bound contract (`contract.bound(to:)`) goes straight in.
 
 ## CI

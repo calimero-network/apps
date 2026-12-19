@@ -71,7 +71,7 @@ struct RootView: View {
             JoinSheet(invitation: invitation) {
                 guard let backend = session.backend else { throw MerrariaError.signedOut }
                 let worlds = WorldsModel(backend: backend, applicationId: session.applicationId)
-                joined = try await worlds.join(invitation) { await session.didJoinNamespace() }
+                joined = try await worlds.join(invitation) { await session.didJoinOrganization() }
             }
         }
     }

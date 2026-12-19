@@ -219,10 +219,10 @@ final class ChannelModelTests: XCTestCase {
 
     func testLiveEventsForTheChannelTriggerARefreshAndPresenceDoesNot() {
         let ctx = ChatFixtures.channelId
-        XCTAssertTrue(ChannelModel.shouldRefresh(on: ChatLiveEvent(contextId: ctx, kind: "StateMutation"), contextId: ctx))
-        XCTAssertTrue(ChannelModel.shouldRefresh(on: ChatLiveEvent(contextId: ctx, kind: "ExecutionEvent"), contextId: ctx))
-        XCTAssertFalse(ChannelModel.shouldRefresh(on: ChatLiveEvent(contextId: ctx, kind: "Ephemeral"), contextId: ctx))
-        XCTAssertFalse(ChannelModel.shouldRefresh(on: ChatLiveEvent(contextId: "other", kind: "StateMutation"), contextId: ctx))
+        XCTAssertTrue(ChannelModel.shouldRefresh(on: ChatLiveEvent(instanceId: ctx, kind: "StateMutation"), instanceId: ctx))
+        XCTAssertTrue(ChannelModel.shouldRefresh(on: ChatLiveEvent(instanceId: ctx, kind: "ExecutionEvent"), instanceId: ctx))
+        XCTAssertFalse(ChannelModel.shouldRefresh(on: ChatLiveEvent(instanceId: ctx, kind: "Ephemeral"), instanceId: ctx))
+        XCTAssertFalse(ChannelModel.shouldRefresh(on: ChatLiveEvent(instanceId: "other", kind: "StateMutation"), instanceId: ctx))
     }
 
     func testAStreamedEventRereadsTheNewestPage() async throws {
@@ -230,7 +230,7 @@ final class ChannelModelTests: XCTestCase {
         await model.loadInitial()
         channel.append(1)
         backend.canSubscribe = true
-        backend.liveEvents = [ChatLiveEvent(contextId: ChatFixtures.channelId, kind: "StateMutation")]
+        backend.liveEvents = [ChatLiveEvent(instanceId: ChatFixtures.channelId, kind: "StateMutation")]
 
         model.startLive()
         XCTAssertEqual(model.liveStatus, .streaming)

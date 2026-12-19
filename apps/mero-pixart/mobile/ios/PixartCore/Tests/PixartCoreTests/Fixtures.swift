@@ -59,8 +59,8 @@ enum Fixtures {
         memberOfProject: Bool = true
     ) -> (InMemoryAppBackend, Answers) {
         let backend = InMemoryAppBackend(account: me)
-        backend.namespaces = [AppNamespace(id: team, name: "Studio", applicationId: backend.applicationId, memberCount: 3)]
-        backend.subgroups = [team: [AppSubgroup(groupId: group, name: "poster", contextIds: [project])]]
+        backend.organizations = [Organization(id: team, name: "Studio", applicationId: backend.applicationId, memberCount: 3)]
+        backend.teams = [team: [Team(groupId: group, name: "poster", instanceIds: [project])]]
         if memberOfProject { backend.members = [project] }
         let answers = Answers([
             "getLayers": layers, "getDocument": document, "getMembers": members, "myRole": "\"\(role)\"",

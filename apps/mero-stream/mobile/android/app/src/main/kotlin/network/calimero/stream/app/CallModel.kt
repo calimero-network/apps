@@ -1,6 +1,6 @@
 package network.calimero.stream.app
 
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -72,7 +72,7 @@ data class CallStats(
 class CallModel(
     val room: RoomSummary,
     val contextId: String,
-    val backend: MeroAppBackend,
+    val backend: MeroInstanceBackend,
     val channel: MediaChannel?,
     name: String,
     private val scope: CoroutineScope,

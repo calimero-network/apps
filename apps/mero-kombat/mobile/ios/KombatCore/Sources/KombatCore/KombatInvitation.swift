@@ -4,26 +4,26 @@ import MeroKit
 /// An invitation to one arena: MeroKit's ``OrgInvitation`` (the link payload every Calimero 1.0 app
 /// shares):
 ///
-/// - payload: JSON `{"invitation": "inv_…", "namespaceId": "…", "contextId": "…"}`
+/// - payload: JSON `{"invitation": "inv_…", "orgId": "…", "instanceId": "…"}`
 /// - token: `base58(deflate(payload))` (``InviteCodec``)
 /// - link: `https://links.calimero.network/com.calimero.mero-kombat/join?invitation=<token>`
 ///
 /// The invite token admits to the ORGANIZATION (one link lets someone into every arena in it); the
 /// app instance id says which arena to open once in.
 public struct KombatInvitation: Sendable, Identifiable {
-    public var id: String { contextId }
+    public var id: String { instanceId }
 
     public let invitation: OrgInvitation
-    public let contextId: String
+    public let instanceId: String
 
-    public init(invitation: OrgInvitation, contextId: String) {
+    public init(invitation: OrgInvitation, instanceId: String) {
         self.invitation = OrgInvitation(
-            namespaceId: invitation.namespaceId, token: invitation.token, contextId: contextId, name: invitation.name)
-        self.contextId = contextId
+            orgId: invitation.orgId, token: invitation.token, instanceId: instanceId, name: invitation.name)
+        self.instanceId = instanceId
     }
 
     /// The organization it admits to: the one the node minted the token for.
-    public var namespaceId: String { invitation.namespaceId }
+    public var orgId: String { invitation.orgId }
 
     /// The shareable link.
     public func link() throws -> String {
@@ -43,8 +43,8 @@ public struct KombatInvitation: Sendable, Identifiable {
     /// is refused.
     public static func parse(json: String) -> KombatInvitation? {
         guard let invitation = try? JSONDecoder().decode(OrgInvitation.self, from: Data(json.utf8)),
-            let contextId = invitation.contextId, !contextId.isEmpty
+            let instanceId = invitation.instanceId, !instanceId.isEmpty
         else { return nil }
-        return KombatInvitation(invitation: invitation, contextId: contextId)
+        return KombatInvitation(invitation: invitation, instanceId: instanceId)
     }
 }

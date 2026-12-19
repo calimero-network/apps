@@ -36,7 +36,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.fragment.app.FragmentActivity
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import network.calimero.pass.PassViewModel
 import network.calimero.pass.core.DeviceKeyPair
 import network.calimero.pass.core.InvitationDestination
@@ -84,7 +84,7 @@ sealed interface Route {
 
 /** The Vaults tab's back stack, and each entry's model so a screen keeps its state while covered. */
 class Navigator(
-    val backend: MeroAppBackend,
+    val backend: MeroInstanceBackend,
     private val vm: PassViewModel,
     private val device: DeviceKeyPair,
 ) {

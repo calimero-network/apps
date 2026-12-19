@@ -72,11 +72,11 @@ public final class GroupModel: ObservableObject {
     /// A failed action, for a banner.
     @Published public var notice: String?
 
-    public let backend: any MeroAppBackend
+    public let backend: any MeroInstanceBackend
     public let group: GroupRef
     public let client: VoteClient
 
-    public init(backend: any MeroAppBackend, group: GroupRef) {
+    public init(backend: any MeroInstanceBackend, group: GroupRef) {
         self.backend = backend
         self.group = group
         self.client = VoteClient.make(contract: backend.contract, contextId: group.contextId)
@@ -172,7 +172,7 @@ public final class GroupModel: ObservableObject {
     /// An invitation link to this voting group (it grants its workspace).
     public func inviteLink() async throws -> String {
         do {
-            let signed = try await backend.createInvitation(namespaceId: group.namespaceId)
+            let signed = try await backend.createInvitation(orgId: group.namespaceId)
             return try VoteInvitation(invitation: signed, contextId: group.contextId).link()
         } catch {
             throw VoteModelError.message(VoteErrorText.describe(error))
@@ -182,10 +182,10 @@ public final class GroupModel: ObservableObject {
 
 /// Live events for one context, else a ten-second poll. Runs until cancelled.
 enum VoteWatch {
-    static func run(backend: any MeroAppBackend, contextId: String, refresh: @escaping () async -> Void) async {
+    static func run(backend: any MeroInstanceBackend, contextId: String, refresh: @escaping () async -> Void) async {
         if backend.canSubscribe {
             do {
-                for try await _ in backend.events(contextId: contextId) { await refresh() }
+                for try await _ in backend.events(instanceId: contextId) { await refresh() }
             } catch {}
             if Task.isCancelled { return }
         }

@@ -184,7 +184,11 @@ public struct CloudCluster: RoomCluster {
     /// running a room of it), each with its rooms.
     public func listHomes() async throws -> HomeListing {
         let me = AccountInfo(json: try JSONValue(encoding: try await client.auth.me()))
-        let apps = try MeroJSON.convert(try await client.apps.list(package: package).apps, to: [AppInfo].self)
+        let listed = try await allPages { page in
+            let answer = try await client.apps.list(package: package, cursor: page.cursor)
+            return (items: answer.items, next: answer.next)
+        }
+        let apps = try MeroJSON.convert(listed, to: [AppInfo].self)
         var homes: [Home] = []
         for membership in me.orgs {
             let rooms = apps.filter { $0.org == membership.orgId }

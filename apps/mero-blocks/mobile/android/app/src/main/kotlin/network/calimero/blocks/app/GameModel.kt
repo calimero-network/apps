@@ -1,6 +1,6 @@
 package network.calimero.blocks.app
 
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -17,7 +17,7 @@ import network.calimero.blocks.generated.BlocksClient
  * and a way to deliver messages back ([outbox]). (Swift `GameModel`.)
  */
 class GameModel(
-    private val backend: MeroAppBackend,
+    private val backend: MeroInstanceBackend,
     val world: WorldRef,
     myId: String,
     playerName: String,
@@ -59,12 +59,12 @@ class GameModel(
 
     /**
      * Join the world's context when the account is not in it yet (a world it was just invited to:
-     * the namespace admits, the context is joined through the open subgroup).
+     * the org admits, the context is joined through the open team).
      */
     suspend fun prepare() {
         _phase.value = Phase.Joining
         try {
-            if (!backend.isMember(world.contextId)) backend.joinContext(world.contextId)
+            if (!backend.isMember(world.contextId)) backend.joinInstance(world.contextId)
             _phase.value = Phase.Loading
         } catch (e: CancellationException) {
             throw e
@@ -131,7 +131,7 @@ class GameModel(
 
     /** A link that admits someone to this world. */
     suspend fun inviteLink(): String {
-        val signed = backend.createInvitation(world.namespaceId)
+        val signed = backend.createInvitation(world.orgId)
         return BlocksInvitation(signed, world.name, world.contextId, world.groupId).link()
     }
 

@@ -58,13 +58,13 @@ final class FormatAndInvitationTests: XCTestCase {
         let parsed = try XCTUnwrap(ModelsInvitation.parse(link))
         XCTAssertEqual(parsed.namespaceId, Fixtures.studio)
         XCTAssertEqual(parsed.contextId, Fixtures.scene)
-        XCTAssertEqual(parsed.invitation.token, InMemoryAppBackend.invitation(namespaceId: Fixtures.studio).token)
+        XCTAssertEqual(parsed.invitation.token, InMemoryAppBackend.invitation(orgId: Fixtures.studio).token)
         // The payload is the 1.0 link shape: an org invite token, the org and the scene.
         let token = try XCTUnwrap(InviteLink.token(fromPasted: link))
         let json = try XCTUnwrap(InviteCodec.decode(token: token))
-        XCTAssertTrue(json.contains("\"namespaceId\""))
+        XCTAssertTrue(json.contains("\"orgId\""))
         XCTAssertTrue(json.contains("\"invitation\":\"inv_"))
-        XCTAssertEqual(OrgInvitation.decode(token)?.contextId, Fixtures.scene)
+        XCTAssertEqual(OrgInvitation.decode(token)?.instanceId, Fixtures.scene)
     }
 
     func testAnotherAppsLinkIsRefused() async throws {
@@ -77,7 +77,7 @@ final class FormatAndInvitationTests: XCTestCase {
 
     func testAcceptingJoinsTheStudioThenTheScene() async throws {
         let backend = Fixtures.backend(memberOfScene: false)
-        backend.namespaces = []
+        backend.organizations = []
         let link = try await ModelsInvitation.mint(backend: backend, namespaceId: Fixtures.studio, contextId: Fixtures.scene)
         let model = InvitationModel(attempts: 2, retryDelayMs: 1)
         XCTAssertTrue(model.open(link))
@@ -86,17 +86,17 @@ final class FormatAndInvitationTests: XCTestCase {
         await model.accept(backend: { backend }, didJoin: { joined = true })
         XCTAssertTrue(joined)
         XCTAssertEqual(model.stage, .joined(namespaceId: Fixtures.studio, contextId: Fixtures.scene))
-        XCTAssertTrue(backend.log.contains("joinNamespace \(Fixtures.studio)"))
-        XCTAssertTrue(backend.log.contains("joinContext \(Fixtures.scene)"))
+        XCTAssertTrue(backend.log.contains("joinOrganization \(Fixtures.studio)"))
+        XCTAssertTrue(backend.log.contains("joinInstance \(Fixtures.scene)"))
     }
 
     func testRawJSONParsesAndALinkWithoutASceneIsRefused() throws {
-        let json = #"{"invitation":"inv_x","namespaceId":"org1","contextId":"app1","extra":1}"#
+        let json = #"{"invitation":"inv_x","orgId":"org1","instanceId":"app1","extra":1}"#
         let parsed = try XCTUnwrap(ModelsInvitation.parse(json))
         XCTAssertEqual(parsed.namespaceId, "org1")
         XCTAssertEqual(parsed.contextId, "app1")
-        XCTAssertNil(ModelsInvitation.parse(#"{"invitation":"inv_x","namespaceId":"org1"}"#))
-        let old = #"{"invitation":{"invitation":{"group_id":[1]},"inviter_signature":"s"},"namespaceId":"aa","contextId":"cc"}"#
+        XCTAssertNil(ModelsInvitation.parse(#"{"invitation":"inv_x","orgId":"org1"}"#))
+        let old = #"{"invitation":{"invitation":{"group_id":[1]},"inviter_signature":"s"},"orgId":"aa","instanceId":"cc"}"#
         XCTAssertNil(ModelsInvitation.parse(old))
     }
 

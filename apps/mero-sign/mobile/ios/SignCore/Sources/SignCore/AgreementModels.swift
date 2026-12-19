@@ -3,7 +3,7 @@ import MeroKit
 
 /// A workspace and its agreements, for the Agreements tab.
 public struct WorkspaceSection: Identifiable, Equatable, Sendable {
-    public let workspace: AppNamespace
+    public let workspace: Organization
     public let agreements: [AgreementRow]
 
     public var id: String { workspace.id }

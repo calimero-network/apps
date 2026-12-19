@@ -1,7 +1,7 @@
 import Foundation
 import MeroKit
 
-/// How the app reaches a space's contract: the SDK's ``ContextContract`` (a
+/// How the app reaches a space's contract: the SDK's ``InstanceContract`` (a
 /// view is `POST /apps/{app}/views`, a write `POST /apps/{app}/intents`, both
 /// over the sealed channel as the signed-in account) plus the app instance's
 /// server-sent events. In production that is the cluster, through
@@ -9,36 +9,36 @@ import MeroKit
 ///
 /// The contract's methods are called through ``TagClient``, which
 /// `scripts/mobile-codegen.sh` generates from `logic/res/abi.json`.
-public protocol ContextTransport: ContextContract {
+public protocol ContextTransport: InstanceContract {
     /// The app instance's events, or `nil` when the caller should poll instead.
     func events(appId: String) -> AsyncThrowingStream<CloudEvent, Error>?
 }
 
 /// Calls, views and events on a Calimero 1.0 cluster as the signed-in account:
-/// the SDK's ``CloudContextContract``, and the client's event stream.
+/// the SDK's ``CloudInstanceContract``, and the client's event stream.
 public struct CloudTransport: ContextTransport {
     public let client: CalimeroClient
-    private let contract: CloudContextContract
+    private let contract: CloudInstanceContract
 
     public init(client: CalimeroClient) {
         self.client = client
-        contract = CloudContextContract(client: client)
+        contract = CloudInstanceContract(client: client)
     }
 
-    public func query(contextId: String, method: String, args: JSONValue) async throws -> JSONValue? {
-        try await contract.query(contextId: contextId, method: method, args: args)
+    public func query(instanceId: String, method: String, args: JSONValue) async throws -> JSONValue? {
+        try await contract.query(instanceId: instanceId, method: method, args: args)
     }
 
-    public func execute(contextId: String, method: String, args: JSONValue) async throws -> JSONValue? {
-        try await contract.execute(contextId: contextId, method: method, args: args)
+    public func execute(instanceId: String, method: String, args: JSONValue) async throws -> JSONValue? {
+        try await contract.execute(instanceId: instanceId, method: method, args: args)
     }
 
-    public func query(contextId: String, method: String, argsJSON: Data) async throws -> Data {
-        try await contract.query(contextId: contextId, method: method, argsJSON: argsJSON)
+    public func query(instanceId: String, method: String, argsJSON: Data) async throws -> Data {
+        try await contract.query(instanceId: instanceId, method: method, argsJSON: argsJSON)
     }
 
-    public func execute(contextId: String, method: String, argsJSON: Data) async throws -> Data {
-        try await contract.execute(contextId: contextId, method: method, argsJSON: argsJSON)
+    public func execute(instanceId: String, method: String, argsJSON: Data) async throws -> Data {
+        try await contract.execute(instanceId: instanceId, method: method, argsJSON: argsJSON)
     }
 
     public func events(appId: String) -> AsyncThrowingStream<CloudEvent, Error>? {

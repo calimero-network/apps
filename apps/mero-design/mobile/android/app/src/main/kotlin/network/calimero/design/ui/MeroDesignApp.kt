@@ -99,7 +99,7 @@ fun MeroDesignApp(
 @Composable
 private fun SignedIn(
     vm: DesignAppViewModel,
-    backend: com.calimero.mero.app.MeroAppBackend,
+    backend: com.calimero.mero.app.MeroInstanceBackend,
     joinedTeam: String?,
     onJoinedShown: () -> Unit,
 ) {

@@ -66,10 +66,10 @@ class ForumInvitationTest {
         val link = ForumInvitation(signed, ForumInvitation.Kind.SPACE, "Design").link()
         assertTrue(link.startsWith("https://links.calimero.network/com.calimero.mero-forum/join?invitation="))
         val parsed = ForumInvitation.parse(link)!!
-        assertEquals(NS, parsed.namespaceId)
+        assertEquals(NS, parsed.orgId)
         assertEquals(ForumInvitation.Kind.SPACE, parsed.kind)
         assertEquals("Design", parsed.title)
-        assertNull(parsed.contextId)
+        assertNull(parsed.instanceId)
     }
 
     @Test
@@ -78,7 +78,7 @@ class ForumInvitationTest {
         val parsed = ForumInvitation.parse(invite.token())!!
         assertEquals(ForumInvitation.Kind.FORUM, parsed.kind)
         assertEquals("f1", parsed.forumId)
-        assertEquals(CTX, parsed.contextId)
+        assertEquals(CTX, parsed.instanceId)
         assertEquals("General", parsed.title)
     }
 
@@ -92,9 +92,9 @@ class ForumInvitationTest {
 
     @Test
     fun `web payload shapes`() {
-        val parsed = ForumInvitation.parseJson("""{"data":{"invitation":"inv_x","namespaceId":"$NS","groupName":"Ops"}}""")!!
+        val parsed = ForumInvitation.parseJson("""{"data":{"invitation":"inv_x","orgId":"$NS","groupName":"Ops"}}""")!!
         assertEquals("Ops", parsed.spaceName)
-        assertEquals(NS, parsed.namespaceId)
+        assertEquals(NS, parsed.orgId)
         assertEquals("inv_x", parsed.invitation.token)
     }
 
@@ -103,13 +103,13 @@ class ForumInvitationTest {
         val forum = ForumInvitation.parse("https://forum.example/?invite=inv_abc123&forum=app9")!!
         assertEquals("inv_abc123", forum.invitation.token)
         assertEquals(ForumInvitation.Kind.FORUM, forum.kind)
-        assertEquals("app9", forum.contextId)
+        assertEquals("app9", forum.instanceId)
         assertEquals(ForumInvitation.Kind.SPACE, ForumInvitation.parse("https://forum.example/?invite=inv_abc123")!!.kind)
     }
 
     @Test
     fun `a pre 1_0 signed invitation is refused`() {
-        assertNull(ForumInvitation.parseJson("""{"invitation":{"invitation":{"group_id":[1]},"inviter_signature":"5a"},"namespaceId":"n"}"""))
+        assertNull(ForumInvitation.parseJson("""{"invitation":{"invitation":{"group_id":[1]},"inviter_signature":"5a"},"orgId":"n"}"""))
     }
 
     @Test

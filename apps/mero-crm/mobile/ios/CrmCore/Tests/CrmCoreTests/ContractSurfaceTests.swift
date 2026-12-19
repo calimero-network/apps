@@ -58,7 +58,7 @@ final class ContractSurfaceTests: XCTestCase {
     ]
 
     /// Records each request and answers with a canned result.
-    final class Recorder: ContextContractCalling, @unchecked Sendable {
+    final class Recorder: InstanceContractCalling, @unchecked Sendable {
         var sent: [(method: String, view: Bool, args: [String: Any])] = []
 
         func query(method: String, argsJSON: Data) async throws -> Data {

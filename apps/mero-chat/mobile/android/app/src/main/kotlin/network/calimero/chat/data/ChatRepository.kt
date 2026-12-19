@@ -1,6 +1,6 @@
 package network.calimero.chat.data
 
-import com.calimero.mero.app.AppContextEntry
+import com.calimero.mero.app.AppInstanceEntry
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -68,7 +68,7 @@ class ChatRepository(
         val founded = backend.foundWorkspace(name.trim())
         val general =
             try {
-                createChannel(founded.namespaceId, GENERAL_CHANNEL, public = true, username = username)
+                createChannel(founded.orgId, GENERAL_CHANNEL, public = true, username = username)
                 null
             } catch (e: CancellationException) {
                 throw e
@@ -81,7 +81,7 @@ class ChatRepository(
     /** A shareable invitation link to [workspace]: an org invite token (a passkey step-up). */
     suspend fun invitationLink(workspace: Workspace): String = ChatInvites.link(backend.createInvitation(workspace.id), workspace.name)
 
-    suspend fun joinWorkspace(invitation: ChatInvitation): JoinedWorkspace = backend.joinWorkspace(invitation.namespaceId, invitation.invitation)
+    suspend fun joinWorkspace(invitation: ChatInvitation): JoinedWorkspace = backend.joinWorkspace(invitation.orgId, invitation.invitation)
 
     // ---- channels ------------------------------------------------------------------------
 
@@ -93,10 +93,10 @@ class ChatRepository(
      */
     suspend fun channels(workspaceId: String): ChannelListing =
         coroutineScope {
-            val subgroups = backend.listSubgroups(workspaceId)
+            val teams = backend.listTeams(workspaceId)
             val rootEntries = async { optional { backend.listGroupContexts(workspaceId) }.orEmpty().map { Triple(workspaceId, null as String?, it) } }
             val subgroupEntries =
-                subgroups.map { sg ->
+                teams.map { sg ->
                     async { backend.listGroupContexts(sg.groupId).map { Triple(sg.groupId, sg.name, it) } }
                 }
             val entries = (rootEntries.await() + subgroupEntries.awaitAll().flatten()).distinctBy { it.third.id }
@@ -111,7 +111,7 @@ class ChatRepository(
         workspaceId: String,
         groupId: String,
         groupName: String?,
-        entry: AppContextEntry,
+        entry: AppInstanceEntry,
     ): Channel {
         val contextId = entry.id
         val alias = groupName ?: entry.name.orEmpty()
@@ -149,8 +149,8 @@ class ChatRepository(
         username: String,
     ): Channel {
         val clean = name.trim().removePrefix("#")
-        val groupId = if (public) workspaceId else backend.createSubgroup(workspaceId, clean, public = false)
-        val contextId = backend.createContext(groupId, clean, ChatArgs.channelInit(clean, username.trim()))
+        val groupId = if (public) workspaceId else backend.createTeam(workspaceId, clean, public = false)
+        val contextId = backend.createInstance(groupId, clean, ChatArgs.channelInit(clean, username.trim()))
         if (username.isNotBlank()) optional { setProfile(contextId, username) }
         return Channel(contextId, groupId, workspaceId, clean)
     }
@@ -246,8 +246,8 @@ class ChatRepository(
 
     /**
      * Register [username] in [contextId] unless the account already has a name there. A member of
-     * an open channel can read and write it without ever joining it explicitly (namespace members
-     * inherit open subgroups), and then nothing else names them — the web app's auto-join sweep
+     * an open channel can read and write it without ever joining it explicitly (org members
+     * inherit open teams), and then nothing else names them - the web app's auto-join sweep
      * does this for the same reason. Returns whether it registered one.
      */
     suspend fun ensureProfile(
@@ -308,7 +308,7 @@ class ChatRepository(
         /** The channel every workspace starts with (app/src/utils/createChannel.ts `GENERAL_CHANNEL`). */
         const val GENERAL_CHANNEL = "general"
 
-        /** A DM's subgroup alias prefix (app/src/utils/dmContext.ts `DM_CONTEXT_ALIAS_PREFIX`). */
+        /** A DM's team alias prefix (app/src/utils/dmContext.ts `DM_CONTEXT_ALIAS_PREFIX`). */
         const val DM_ALIAS_PREFIX = "DM_CONTEXT_"
 
         private const val MILLIS_PER_SECOND = 1000L

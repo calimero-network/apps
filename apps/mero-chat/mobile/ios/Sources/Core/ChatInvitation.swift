@@ -4,7 +4,7 @@ import MeroKit
 /// A workspace invitation on Calimero 1.0: an org invite token in MeroKit's link payload
 /// (`OrgInvitation`, shared with the Kotlin SDK):
 ///
-/// - payload: JSON `{"invitation": "inv_…", "namespaceId": "<org>", "contextId"?: "…", "name"?: "<workspace>"}`
+/// - payload: JSON `{"invitation": "inv_…", "orgId": "<org>", "instanceId"?: "…", "name"?: "<workspace>"}`
 /// - token: `base58(deflate(payload))` (``InviteCodec``)
 /// - link: `https://links.calimero.network/com.calimero.chat/join?invitation=<token>`
 ///
@@ -24,12 +24,12 @@ struct ChatInvitation: Sendable {
 
     init(invitation: OrgInvitation, workspaceName: String?) {
         self.invitation = OrgInvitation(
-            namespaceId: invitation.namespaceId, token: invitation.token, contextId: invitation.contextId,
+            orgId: invitation.orgId, token: invitation.token, instanceId: invitation.instanceId,
             name: workspaceName ?? invitation.name)
     }
 
     /// The org the invitation admits to.
-    var namespaceId: String { invitation.namespaceId }
+    var orgId: String { invitation.orgId }
     /// The workspace's name, for the "Join …?" prompt (unsigned: a hint only).
     var workspaceName: String? { invitation.name }
 
@@ -48,7 +48,7 @@ struct ChatInvitation: Sendable {
         parts.path = "/"
         parts.queryItems =
             [URLQueryItem(name: "invite", value: invitation.token)]
-            + (namespaceId.isEmpty ? [] : [URLQueryItem(name: "org", value: namespaceId)])
+            + (orgId.isEmpty ? [] : [URLQueryItem(name: "org", value: orgId)])
         return parts.url?.absoluteString ?? origin.absoluteString
     }
 
@@ -63,7 +63,7 @@ struct ChatInvitation: Sendable {
             return parsed
         }
         return webToken(input).map {
-            ChatInvitation(invitation: OrgInvitation(namespaceId: webOrg(input) ?? "", token: $0), workspaceName: nil)
+            ChatInvitation(invitation: OrgInvitation(orgId: webOrg(input) ?? "", token: $0), workspaceName: nil)
         }
     }
 
@@ -94,13 +94,13 @@ struct ChatInvitation: Sendable {
         guard let parsed = try? JSONDecoder().decode(JSONValue.self, from: Data(json.utf8)) else { return nil }
         let inner = parsed["data"] ?? parsed
         guard let token = inner["invitation"]?.stringValue, !token.isEmpty,
-            let org = inner["namespaceId"]?.stringValue, !org.isEmpty
+            let org = inner["orgId"]?.stringValue, !org.isEmpty
         else { return nil }
         let name = [inner["name"]?.stringValue, inner["groupName"]?.stringValue, inner["groupAlias"]?.stringValue]
             .compactMap { $0?.trimmingCharacters(in: .whitespaces) }
             .first { !$0.isEmpty }
         return ChatInvitation(
-            invitation: OrgInvitation(namespaceId: org, token: token, contextId: inner["contextId"]?.stringValue),
+            invitation: OrgInvitation(orgId: org, token: token, instanceId: inner["instanceId"]?.stringValue),
             workspaceName: name)
     }
 }

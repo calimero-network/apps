@@ -7,15 +7,15 @@ import XCTest
 /// What changed for Calimero 1.0: the invitation link, presence events, errors.
 final class Calimero10Tests: XCTestCase {
     func testTheLinkIsAnOrgInvitationNamingTheArena() throws {
-        let link = try KombatInvitation(invitation: OrgInvitation(namespaceId: "org1", token: "inv_abc"), contextId: "app1").link()
+        let link = try KombatInvitation(invitation: OrgInvitation(orgId: "org1", token: "inv_abc"), instanceId: "app1").link()
         XCTAssertTrue(link.hasPrefix("https://links.calimero.network/com.calimero.mero-kombat/join?invitation="))
         let parsed = try XCTUnwrap(KombatInvitation.parse(link))
-        XCTAssertEqual(parsed.namespaceId, "org1")
-        XCTAssertEqual(parsed.contextId, "app1")
+        XCTAssertEqual(parsed.orgId, "org1")
+        XCTAssertEqual(parsed.instanceId, "app1")
         XCTAssertEqual(parsed.invitation.token, "inv_abc")
         // Without an arena it is not a Hyperfeed Kombat link; neither is a pre-1.0 signed invitation.
-        XCTAssertNil(KombatInvitation.parse(json: #"{"invitation":"inv_abc","namespaceId":"org1"}"#))
-        let old = #"{"invitation":{"invitation":{"group_id":[1]},"inviter_signature":"s"},"namespaceId":"aa","contextId":"cc"}"#
+        XCTAssertNil(KombatInvitation.parse(json: #"{"invitation":"inv_abc","orgId":"org1"}"#))
+        let old = #"{"invitation":{"invitation":{"group_id":[1]},"inviter_signature":"s"},"orgId":"aa","instanceId":"cc"}"#
         XCTAssertNil(KombatInvitation.parse(json: old))
     }
 

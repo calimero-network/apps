@@ -13,7 +13,7 @@ enum VaultRoute: Hashable {
 
 /// One vault. Reads the unlocked device key, then hands over to ``VaultContent``.
 struct VaultScreen: View {
-    let backend: any MeroAppBackend
+    let backend: any MeroInstanceBackend
     let ref: VaultRef
     let push: (VaultRoute) -> Void
     @EnvironmentObject private var keeper: DeviceKeeper
@@ -31,14 +31,14 @@ struct VaultScreen: View {
 }
 
 struct VaultContent: View {
-    let backend: any MeroAppBackend
+    let backend: any MeroInstanceBackend
     let push: (VaultRoute) -> Void
     @StateObject private var model: VaultModel
     @EnvironmentObject private var services: AppServices
     @State private var adding: SecretKind?
     @State private var invite: (title: String, link: String, hint: String)?
 
-    init(backend: any MeroAppBackend, push: @escaping (VaultRoute) -> Void, model: @autoclosure @escaping () -> VaultModel) {
+    init(backend: any MeroInstanceBackend, push: @escaping (VaultRoute) -> Void, model: @autoclosure @escaping () -> VaultModel) {
         self.backend = backend
         self.push = push
         _model = StateObject(wrappedValue: model())

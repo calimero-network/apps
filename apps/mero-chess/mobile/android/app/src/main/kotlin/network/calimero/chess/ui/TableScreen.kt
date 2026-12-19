@@ -67,7 +67,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import kotlinx.coroutines.launch
 import network.calimero.chess.app.Board
 import network.calimero.chess.app.ChessText
@@ -85,14 +85,14 @@ import network.calimero.chess.contract.TableView
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TableScreen(
-    backend: MeroAppBackend,
+    backend: MeroInstanceBackend,
     ref: TableRef,
     names: NameStore,
     onBack: () -> Unit,
     onShare: (String) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val model = remember(backend, ref) { TableModel(backend, ref.contextId, ref.namespaceId, names, scope) }
+    val model = remember(backend, ref) { TableModel(backend, ref.contextId, ref.orgId, names, scope) }
     val state by model.state.collectAsState()
     val view = LocalView.current
     var menu by remember { mutableStateOf(false) }
@@ -121,7 +121,7 @@ fun TableScreen(
                 },
                 actions = {
                     IconButton(
-                        enabled = !inviting && model.namespaceId != null,
+                        enabled = !inviting && model.orgId != null,
                         onClick = {
                             inviting = true
                             scope.launch {
@@ -247,7 +247,7 @@ fun TableScreen(
     if (showingDetails) {
         ChessSheet("Details", onDismiss = { showingDetails = false }) {
             DetailRow("App instance", model.contextId)
-            DetailRow("Organization", model.namespaceId ?: "Unknown")
+            DetailRow("Organization", model.orgId ?: "Unknown")
             DetailRow("You, as the contract sees you", state.view?.me ?: "—")
             state.view?.let {
                 DetailRow("Position (FEN)", it.fen)

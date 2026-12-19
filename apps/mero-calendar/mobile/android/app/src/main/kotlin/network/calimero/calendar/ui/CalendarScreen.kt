@@ -203,7 +203,7 @@ fun CalendarScreen(
                     "Team" to model.team.name,
                     "Calendar id (context)" to model.calendar.contextId,
                     "Group id" to model.calendar.groupId,
-                    "Team id (namespace)" to model.team.id,
+                    "Team id (org)" to model.team.id,
                     "Your account" to model.account,
                 ),
             )

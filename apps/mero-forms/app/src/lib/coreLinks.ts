@@ -22,6 +22,7 @@
  * across visits.
  */
 import {
+  allPages,
   newVisitorSeed,
   type ApiOperations,
   type CalimeroClient,
@@ -39,7 +40,7 @@ export type MadePublicLink = ApiOperations["public_link_create"]["responses"][20
 
 /** A link as core lists it, for whoever may change the instance's access. */
 export type CorePublicLink =
-  ApiOperations["public_link_list"]["responses"][200]["content"]["application/json"]["links"][number];
+  ApiOperations["public_link_list"]["responses"][200]["content"]["application/json"]["items"][number];
 
 export interface PublicLinkTerms {
   label?: string;
@@ -73,7 +74,7 @@ export async function createPublicLink(
 
 /** `app`'s public links as core keeps them (only for whoever may change its access). */
 export async function listPublicLinks(client: LinkClient, app: string): Promise<CorePublicLink[]> {
-  return (await client.apps.publicLinkList({ app })).links ?? [];
+  return allPages((page) => client.apps.publicLinkList({ app, ...page }));
 }
 
 /** Revoke a link: it admits nobody from the next request. One already gone is fine. */

@@ -93,14 +93,14 @@ enum DesignDemo {
 
     static func makeBackend() -> DemoBackend {
         let store = Store()
-        var namespaces: [AppNamespace] = []
-        var subgroups: [String: [AppSubgroup]] = [:]
+        var namespaces: [Organization] = []
+        var subgroups: [String: [MeroKit.Team]] = [:]
         var joined: Set<String> = []
         for team in teams {
             let id = DemoIds.hex("team:\(team.name)")
-            namespaces.append(AppNamespace(id: id, name: team.name, applicationId: applicationId, memberCount: team.members))
+            namespaces.append(Organization(id: id, name: team.name, applicationId: applicationId, memberCount: team.members))
             subgroups[id] = team.boards.map { b in
-                AppSubgroup(groupId: DemoIds.hex("group:\(b.name)"), name: b.name, contextIds: [context(b.name)])
+                MeroKit.Team(groupId: DemoIds.hex("group:\(b.name)"), name: b.name, instanceIds: [context(b.name)])
             }
             for b in team.boards { joined.insert(context(b.name)) }
         }
@@ -150,8 +150,8 @@ enum DesignDemo {
         func handle(_ call: DemoCall) throws -> Data {
             lock.lock()
             defer { lock.unlock() }
-            guard var board = boards[call.contextId] else { throw DemoContractError("context not found") }
-            defer { boards[call.contextId] = board }
+            guard var board = boards[call.instanceId] else { throw DemoContractError("context not found") }
+            defer { boards[call.instanceId] = board }
             let me = DesignDemo.me
             // The component wire: 64-bit arguments arrive as decimal strings.
             func u64(_ key: String) -> UInt64 {
@@ -227,7 +227,7 @@ enum DesignDemo {
     static let avatarBlob = DemoIds.hex("blob:avatar-maya")
 
     struct Blobs: BlobLoading {
-        func blob(id: String, contextId: String) async throws -> Data {
+        func blob(id: String, instanceId: String) async throws -> Data {
             try await Task.sleep(for: .milliseconds(250))
             switch id {
             case DesignDemo.heroBlob: return Art.hero

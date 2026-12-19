@@ -13,13 +13,13 @@ import kotlinx.serialization.json.put
  * An invitation link: the SDK's [OrgInvitation] (the payload every Calimero 1.0 app shares), plus
  * where to land (identical to the iOS type):
  *
- * - payload: JSON `{invitation: "inv_…", namespaceId, contextId?, name?, kind: "namespace" | "room", roomId?, namespaceName?}`
+ * - payload: JSON `{invitation: "inv_…", orgId, instanceId?, name?, kind: "namespace" | "room", roomId?, namespaceName?}`
  * - token: `base58(deflate(payload))`
  * - link: `https://links.calimero.network/com.calimero.mero-stream/join?invitation=<token>`
  *
  * A stream link lands on the stream's rooms; a room link drops the person straight into that call.
  * Both grant the same thing: membership of the stream's organization. `name` is the room's name for
- * a room link, and `roomId` / `contextId` are both the room's app instance.
+ * a room link, and `roomId` / `instanceId` are both the room's app instance.
  *
  * The web app's own link (`<frontend>/?invite=inv_…&stream=<org>&room=<app>&name=…`) is read too,
  * so a link pasted from a browser opens here.
@@ -40,13 +40,13 @@ class StreamInvitation(
     }
 
     val invitation: OrgInvitation =
-        OrgInvitation(invitation.namespaceId, invitation.token, contextId ?: invitation.contextId, roomName ?: invitation.name)
+        OrgInvitation(invitation.orgId, invitation.token, contextId ?: invitation.instanceId, roomName ?: invitation.name)
 
     /** The stream (organization) it admits to: the one the node minted the token for. */
-    val namespaceId: String get() = invitation.namespaceId
+    val namespaceId: String get() = invitation.orgId
 
     /** The room's call (app instance), for a room link. */
-    val contextId: String? get() = invitation.contextId
+    val contextId: String? get() = invitation.instanceId
     val roomName: String? get() = invitation.name
 
     /** Whether it drops the person into one call. */

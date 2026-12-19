@@ -13,7 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import com.calimero.mero.compose.MeroAppSession
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -62,7 +62,7 @@ fun MeroCalendarApp(
 private fun SignedIn(
     vm: CalendarAppViewModel,
     session: MeroAppSession?,
-    backend: MeroAppBackend,
+    backend: MeroInstanceBackend,
     onShare: (String, String) -> Unit,
 ) {
     val teams = remember(backend) { TeamsModel(backend, vm.names) }
@@ -88,15 +88,15 @@ private fun SignedIn(
 
     var naming by remember { mutableStateOf<String?>(null) }
 
-    suspend fun joined(namespaceId: String) {
+    suspend fun joined(orgId: String) {
         teams.load()
         val team =
             teams.state.value.teams
-                .firstOrNull { it.id == namespaceId }
-                ?: Team(namespaceId, vm.names.team(namespaceId) ?: TeamsModel.teamPlaceholder(namespaceId), CalendarConstants.PACKAGE_NAME)
+                .firstOrNull { it.id == orgId }
+                ?: Team(orgId, vm.names.team(orgId) ?: TeamsModel.teamPlaceholder(orgId), CalendarConstants.PACKAGE_NAME)
         vm.didJoin(team)
         // Joining is where your name in the team is asked, once; a team that has it opens as is.
-        if (teams.needsName(namespaceId)) naming = namespaceId
+        if (teams.needsName(orgId)) naming = orgId
     }
 
     when (val screen = stack.last()) {

@@ -88,7 +88,7 @@ struct RootView: View {
             case .confirm:
                 Button("Join") {
                     Haptics.tap()
-                    Task { await invitation.accept(backend: { session.backend }, didJoin: { await session.didJoinNamespace() }) }
+                    Task { await invitation.accept(backend: { session.backend }, didJoin: { await session.didJoinOrganization() }) }
                 }
                 Button("Not now", role: .cancel) { invitation.reset() }
             default:
@@ -141,10 +141,10 @@ struct RootView: View {
 struct SignedInView: View {
     @ObservedObject var session: MeroAppSession
     @ObservedObject var router: Router
-    let backend: any MeroAppBackend
+    let backend: any MeroInstanceBackend
     @StateObject private var holder: StoreHolder
 
-    init(session: MeroAppSession, router: Router, backend: any MeroAppBackend) {
+    init(session: MeroAppSession, router: Router, backend: any MeroInstanceBackend) {
         self.session = session
         self.router = router
         self.backend = backend

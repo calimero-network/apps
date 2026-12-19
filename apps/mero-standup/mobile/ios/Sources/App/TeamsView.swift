@@ -15,7 +15,7 @@ struct TeamsView: View {
     @State private var joining = false
 
     init(
-        backend: any MeroAppBackend, applicationId: String?, onOpen: @escaping (TeamSummary) -> Void,
+        backend: any MeroInstanceBackend, applicationId: String?, onOpen: @escaping (TeamSummary) -> Void,
         onSignOut: @escaping () -> Void
     ) {
         _model = StateObject(wrappedValue: TeamsModel(backend: backend, applicationId: applicationId))
@@ -238,7 +238,7 @@ private struct JoinTeamSheet: View {
         invalid = false
         Task {
             if let team = await model.join(invitation) {
-                await session.didJoinNamespace()
+                await session.didJoinOrganization()
                 Haptics.success()
                 onJoined(team)
             } else {
@@ -255,7 +255,7 @@ struct InvitationSheet: View {
     @StateObject private var model: TeamsModel
     @EnvironmentObject private var session: MeroAppSession
 
-    init(raw: String, backend: any MeroAppBackend, applicationId: String?, onJoined: @escaping (TeamSummary) -> Void) {
+    init(raw: String, backend: any MeroInstanceBackend, applicationId: String?, onJoined: @escaping (TeamSummary) -> Void) {
         self.raw = raw
         self.onJoined = onJoined
         _model = StateObject(wrappedValue: TeamsModel(backend: backend, applicationId: applicationId))

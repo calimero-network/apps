@@ -304,7 +304,7 @@ struct InvitationSheet: View {
                         backend: backend, admin: signAdmin,
                         store: PrivateStore(backend: backend, admin: signAdmin, cache: DefaultsPrivateContextCache()))
                 },
-                didJoin: { await session.didJoinNamespace() })
+                didJoin: { await session.didJoinOrganization() })
             if case .joined = model.stage { Haptics.success() } else { Haptics.failure() }
         }
     }

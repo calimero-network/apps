@@ -69,7 +69,7 @@ struct RootView: View {
             if let raw = session.pendingInvitation, let backend = session.backend {
                 InvitationSheet(raw: raw, backend: backend) { landing in
                     session.dismissPendingInvitation()
-                    Task { await session.didJoinNamespace() }
+                    Task { await session.didJoinOrganization() }
                     land(landing)
                 }
             }

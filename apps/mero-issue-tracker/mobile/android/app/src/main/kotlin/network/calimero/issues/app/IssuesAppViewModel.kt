@@ -14,7 +14,7 @@ import com.calimero.mero.ConsentStarted
 import com.calimero.mero.PasskeyProvider
 import com.calimero.mero.PendingApprovals
 import com.calimero.mero.SoftPasskey
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import com.calimero.mero.app.SignedOutException
 import com.calimero.mero.compose.MeroAppSession
 import com.calimero.mero.compose.PlatformPasskey
@@ -72,10 +72,10 @@ class IssuesAppViewModel(
     /** The session on the chosen cluster; null before the first sign-in. */
     val session: StateFlow<MeroAppSession?> = _session.asStateFlow()
 
-    private val _backend = MutableStateFlow<MeroAppBackend?>(null)
+    private val _backend = MutableStateFlow<MeroInstanceBackend?>(null)
 
     /** What the screens run on: the session's backend, or null while signed out. */
-    val backend: StateFlow<MeroAppBackend?> = _backend.asStateFlow()
+    val backend: StateFlow<MeroInstanceBackend?> = _backend.asStateFlow()
 
     private val _revision = MutableStateFlow(0)
 
@@ -200,8 +200,8 @@ class IssuesAppViewModel(
     suspend fun join(invitation: TrackerInvitation) {
         val backend = _backend.value ?: throw SignedOutException("join")
         WorkspaceModel(backend, Tracker.PACKAGE_NAME, store).join(invitation)
-        _justJoined.value = invitation.namespaceId
-        _session.value?.didJoinNamespace()
+        _justJoined.value = invitation.orgId
+        _session.value?.didJoinOrganization()
         dismissPendingInvitation()
     }
 

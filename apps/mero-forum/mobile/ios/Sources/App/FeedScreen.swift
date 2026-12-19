@@ -18,7 +18,7 @@ struct FeedScreen: View {
     /// Push a thread onto the navigation stack.
     let push: (PostRoute) -> Void
 
-    init(backend: any MeroAppBackend, forum: ForumRef, names: any NameStore, push: @escaping (PostRoute) -> Void) {
+    init(backend: any MeroInstanceBackend, forum: ForumRef, names: any NameStore, push: @escaping (PostRoute) -> Void) {
         self.push = push
         _model = StateObject(wrappedValue: FeedModel(backend: backend, forum: forum, names: names))
     }
@@ -313,9 +313,9 @@ struct ForumInfoSheet: View {
 
                 Section {
                     DetailsDisclosure(rows: [
-                        ("Context ID", model.forum.contextId),
+                        ("Context ID", model.forum.instanceId),
                         ("Forum ID", model.forum.forumId),
-                        ("Space ID", model.forum.namespaceId),
+                        ("Space ID", model.forum.orgId),
                         ("Your account", model.account),
                     ])
                 }

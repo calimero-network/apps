@@ -9,7 +9,7 @@ struct RoomsView: View {
     @State private var creating = false
     @State private var shared: SharedLink?
 
-    init(stream: StreamInfo, backend: any MeroAppBackend, applicationId: String?) {
+    init(stream: StreamInfo, backend: any MeroInstanceBackend, applicationId: String?) {
         _model = StateObject(wrappedValue: RoomsModel(stream: stream, backend: backend, applicationId: applicationId))
     }
 

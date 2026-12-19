@@ -29,6 +29,7 @@ import {
   type LeftApp,
   type MaybeMe,
   type PendingInvite,
+  getOrgAll,
 } from "@calimero-apps/connect";
 import { nodeBasename } from "@calimero-apps/node-served";
 import { setOrgName } from "@calimero-apps/names";
@@ -297,7 +298,7 @@ export async function readOrg(
   org: string,
   source: AppSource | null = null,
 ): Promise<OrgMembers> {
-  const o = (await client.orgs.get({ org })) as Record<string, unknown>;
+  const o = (await getOrgAll(client, org)) as Record<string, unknown>;
   const pkg = sourcePackage(source);
   const members = (o.members ?? {}) as Record<string, string>;
   const meta = (o.memberMetadata ?? {}) as Record<string, unknown>;

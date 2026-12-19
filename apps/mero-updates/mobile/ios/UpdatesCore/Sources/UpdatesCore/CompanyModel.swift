@@ -13,12 +13,12 @@ public final class CompanyModel: ObservableObject {
     @Published public var error: String?
 
     public let company: CompanySummary
-    public let backend: any MeroAppBackend
+    public let backend: any MeroInstanceBackend
     private let applicationId: String?
     /// Just joined: an empty list means "still syncing", not "no audiences".
     public let justJoined: Bool
 
-    public init(company: CompanySummary, backend: any MeroAppBackend, applicationId: String?, justJoined: Bool = false) {
+    public init(company: CompanySummary, backend: any MeroInstanceBackend, applicationId: String?, justJoined: Bool = false) {
         self.company = company
         self.backend = backend
         self.applicationId = applicationId
@@ -34,9 +34,9 @@ public final class CompanyModel: ObservableObject {
             hasLoaded = true
         }
         do {
-            audiences = try await backend.listSubgroups(namespaceId: company.id).map {
+            audiences = try await backend.listTeams(orgId: company.id).map {
                 AudienceSummary(
-                    companyId: company.id, audienceId: $0.groupId, contextId: $0.contextIds.first,
+                    companyId: company.id, audienceId: $0.groupId, contextId: $0.instanceIds.first,
                     name: $0.name ?? "", companyName: company.name)
             }
             .sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
@@ -56,15 +56,15 @@ public final class CompanyModel: ObservableObject {
         }
     }
 
-    /// Create an audience: an open subgroup (every company member can reach
+    /// Create an audience: an open team (every company member can reach
     /// it) and the context that holds its updates.
     public func create(name: String) async -> AudienceSummary? {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         return await run("create") {
-            let groupId = try await self.backend.createSubgroup(namespaceId: self.company.id, name: trimmed, isPublic: true)
+            let groupId = try await self.backend.createTeam(orgId: self.company.id, name: trimmed, isPublic: true)
             let app = try await self.applicationId()
-            let contextId = try await self.backend.createContext(
+            let contextId = try await self.backend.createInstance(
                 groupId: groupId, applicationId: app, name: trimmed, initArgs: .object([:]))
             let audience = AudienceSummary(
                 companyId: self.company.id, audienceId: groupId, contextId: contextId, name: trimmed,
@@ -82,8 +82,8 @@ public final class CompanyModel: ObservableObject {
             return nil
         }
         return await run("enter:\(audience.audienceId)") {
-            if try await !self.backend.isMember(contextId: contextId) {
-                try await self.backend.joinContext(contextId: contextId)
+            if try await !self.backend.isMember(instanceId: contextId) {
+                try await self.backend.joinInstance(instanceId: contextId)
             }
             return audience
         }
@@ -92,7 +92,7 @@ public final class CompanyModel: ObservableObject {
     /// A link that joins the whole company and lands on its audience list.
     public func companyInvitation() async -> UpdatesInvitation? {
         await run("invite") {
-            let signed = try await self.backend.createInvitation(namespaceId: self.company.id)
+            let signed = try await self.backend.createInvitation(orgId: self.company.id)
             return UpdatesInvitation(
                 invitation: signed, kind: .namespace, namespaceId: self.company.id, companyName: self.company.name)
         }
@@ -101,7 +101,7 @@ public final class CompanyModel: ObservableObject {
     /// A link that joins the company and lands in one audience.
     public func audienceInvitation(_ audience: AudienceSummary) async -> UpdatesInvitation? {
         await run("invite:\(audience.audienceId)") {
-            let signed = try await self.backend.createInvitation(namespaceId: self.company.id)
+            let signed = try await self.backend.createInvitation(orgId: self.company.id)
             return UpdatesInvitation(
                 invitation: signed, kind: .audience, namespaceId: self.company.id, companyName: self.company.name,
                 audienceId: audience.audienceId, contextId: audience.contextId, audienceName: audience.name)
@@ -110,7 +110,7 @@ public final class CompanyModel: ObservableObject {
 
     private func applicationId() async throws -> String {
         if let applicationId, !applicationId.isEmpty { return applicationId }
-        let namespaces = try await backend.listNamespaces()
+        let namespaces = try await backend.listOrganizations()
         guard let app = namespaces.first(where: { $0.id == company.id })?.applicationId, !app.isEmpty else {
             throw UpdatesError.noApplication
         }

@@ -4,7 +4,7 @@ import MeroKit
 /// A team invitation: MeroKit's ``OrgInvitation``, the link payload every Calimero 1.0 app
 /// shares, with the team's name to show as its `name`:
 ///
-/// - payload: `{"invitation": "inv_…", "namespaceId": "<team>", "name"?: "<team name>"}`
+/// - payload: `{"invitation": "inv_…", "orgId": "<team>", "name"?: "<team name>"}`
 /// - token: `base58(deflate(payload))` (``InviteCodec``)
 /// - link: `https://links.calimero.network/com.calimero.mero-pixart/join?invitation=<token>`
 ///
@@ -14,12 +14,12 @@ public struct PixartInvitation: Sendable {
 
     public init(invitation: OrgInvitation, teamName: String? = nil) {
         self.invitation = OrgInvitation(
-            namespaceId: invitation.namespaceId, token: invitation.token, contextId: invitation.contextId,
+            orgId: invitation.orgId, token: invitation.token, instanceId: invitation.instanceId,
             name: teamName?.nilIfBlank ?? invitation.name?.nilIfBlank)
     }
 
     /// The team (organization) it admits to: the one the node minted the token for.
-    public var namespaceId: String { invitation.namespaceId }
+    public var namespaceId: String { invitation.orgId }
     public var teamName: String? { invitation.name }
 
     public var title: String { teamName ?? "a team" }
@@ -81,7 +81,7 @@ public final class InvitationModel: ObservableObject {
     /// Join the team: redeem the invite token on the node. `didJoin` re-reads
     /// what the account sees.
     public func accept(
-        backend: @escaping @MainActor () -> (any MeroAppBackend)?,
+        backend: @escaping @MainActor () -> (any MeroInstanceBackend)?,
         didJoin: @escaping @MainActor () async -> Void
     ) async {
         guard let invitation, let current = backend() else {
@@ -90,7 +90,7 @@ public final class InvitationModel: ObservableObject {
         }
         stage = .joining(title: invitation.title)
         do {
-            _ = try await current.joinNamespace(namespaceId: invitation.namespaceId, invitation: invitation.invitation)
+            _ = try await current.joinOrganization(orgId: invitation.namespaceId, invitation: invitation.invitation)
         } catch {
             let text = "\(error)".lowercased()
             if !(text.contains("already a member") || text.contains("already member") || text.contains("already joined")) {

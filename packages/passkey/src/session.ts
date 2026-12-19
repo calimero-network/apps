@@ -218,7 +218,7 @@ export interface PasskeySessionOptions {
   /**
    * "A new version is available" ({@link watchUpgrades}): once a session is
    * signed in, its newest release is offered for one instance of `package`
-   * this account may upgrade (its owner, or `MANAGE_APPLICATION` in its
+   * this account may upgrade (its owner, or `MANAGE_PACKAGE` in its
    * organization), as a small dismissible card. Never shown to anyone else,
    * nor for publisher- or operator-held upgrades. On by default wherever
    * `package` is given; `false` turns it off.

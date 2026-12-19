@@ -10,7 +10,7 @@ import com.calimero.mero.PasskeyCancelled
 import com.calimero.mero.ReleaseDeadlineError
 import com.calimero.mero.UnavailableError
 import com.calimero.mero.WrongNode
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import com.calimero.mero.app.SignedOutException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -38,7 +38,7 @@ import kotlin.math.min
  * page by page through `getElementsPage` ([allElements]), as the web app's `src/api/meroDesign.ts`
  * does. (Swift `Transport.swift`.)
  */
-fun MeroAppBackend.designClient(contextId: String): DesignClient = DesignClient(this, contextId)
+fun MeroInstanceBackend.designClient(contextId: String): DesignClient = DesignClient(this, contextId)
 
 /** Elements per `getElementsPage` read (the contract's largest page). */
 const val ELEMENT_PAGE = 1_000u

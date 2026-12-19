@@ -15,15 +15,15 @@ struct ChannelCreator: Sendable {
         let groupId =
             isPublic
             ? workspace.id
-            : try await backend.createChannelGroup(namespaceId: workspace.id, name: name, isPublic: false)
-        let contextId = try await backend.createContext(
+            : try await backend.createChannelGroup(orgId: workspace.id, name: name, isPublic: false)
+        let instanceId = try await backend.createInstance(
             groupId: groupId, applicationId: workspace.applicationId, name: name,
             initArgs: ChatAPI.channelInitArgs(name: name))
         if !username.isEmpty {
             // Best effort, as on the web: the channel exists either way.
-            try? await ChatAPI(contract: backend.contract).setProfile(contextId, username: username)
+            try? await ChatAPI(contract: backend.contract).setProfile(instanceId, username: username)
         }
-        return contextId
+        return instanceId
     }
 }
 
@@ -60,11 +60,11 @@ final class ChannelsModel: ObservableObject {
         isLoading = true
         defer { isLoading = false }
         do {
-            let groups = try await backend.listChannelGroups(namespaceId: workspace.id)
+            let groups = try await backend.listChannelGroups(orgId: workspace.id)
             var entries: [ChannelEntry] = []
             for group in groups {
-                guard let contextId = group.contextIds.first else { continue }
-                entries.append(await entry(contextId: contextId, group: group))
+                guard let instanceId = group.instanceIds.first else { continue }
+                entries.append(await entry(instanceId: instanceId, group: group))
             }
             channels = entries.filter { $0.kind == .channel }.sorted(by: Self.order)
             directMessages = entries.filter { $0.kind == .dm }.sorted(by: Self.order)
@@ -74,27 +74,27 @@ final class ChannelsModel: ObservableObject {
         }
     }
 
-    private func entry(contextId: String, group: ChannelGroupListing) async -> ChannelEntry {
+    private func entry(instanceId: String, group: ChannelGroupListing) async -> ChannelEntry {
         let groupName = group.name ?? ""
         let looksLikeDm = groupName.hasPrefix(ChatConstants.dmAliasPrefix)
         let fallbackKind: ChannelKind = looksLikeDm ? .dm : .channel
-        let fallbackName = looksLikeDm || groupName.isEmpty ? ChatIdentity.short(contextId) : groupName
-        let joined = (try? await backend.isMember(contextId: contextId)) ?? false
+        let fallbackName = looksLikeDm || groupName.isEmpty ? ChatIdentity.short(instanceId) : groupName
+        let joined = (try? await backend.isMember(instanceId: instanceId)) ?? false
         guard joined else {
             return ChannelEntry(
-                id: contextId, groupId: group.groupId, name: fallbackName, kind: fallbackKind, isJoined: false,
+                id: instanceId, groupId: group.groupId, name: fallbackName, kind: fallbackKind, isJoined: false,
                 unread: 0, isPrivate: group.isPrivate)
         }
-        let info = try? await api.getInfo(contextId)
-        let unread = (try? await api.getUnreadCount(contextId)) ?? 0
-        let mentions = unread > 0 ? ((try? await api.getUnreadMentions(contextId)) ?? 0) : 0
+        let info = try? await api.getInfo(instanceId)
+        let unread = (try? await api.getUnreadCount(instanceId)) ?? 0
+        let mentions = unread > 0 ? ((try? await api.getUnreadMentions(instanceId)) ?? 0) : 0
         let kind = info?.kind ?? fallbackKind
         var name = fallbackName
         if let info {
             name = info.dmTitle(viewer: me) ?? (info.name.isEmpty ? fallbackName : info.name)
         }
         return ChannelEntry(
-            id: contextId, groupId: group.groupId, name: name, kind: kind, isJoined: true, unread: unread,
+            id: instanceId, groupId: group.groupId, name: name, kind: kind, isJoined: true, unread: unread,
             mentions: mentions, isPrivate: group.isPrivate)
     }
 
@@ -107,7 +107,7 @@ final class ChannelsModel: ObservableObject {
         isWorking = true
         defer { isWorking = false }
         do {
-            try await backend.joinChannel(contextId: entry.id)
+            try await backend.joinChannel(instanceId: entry.id)
             let username = displayName()
             if !username.isEmpty { try? await api.setProfile(entry.id, username: username) }
             await load()
@@ -138,12 +138,12 @@ final class ChannelsModel: ObservableObject {
     }
 
     /// Clear a channel's badge once it has been opened.
-    func markOpened(_ contextId: String) {
-        if let i = channels.firstIndex(where: { $0.id == contextId }) {
+    func markOpened(_ instanceId: String) {
+        if let i = channels.firstIndex(where: { $0.id == instanceId }) {
             channels[i].unread = 0
             channels[i].mentions = 0
         }
-        if let i = directMessages.firstIndex(where: { $0.id == contextId }) {
+        if let i = directMessages.firstIndex(where: { $0.id == instanceId }) {
             directMessages[i].unread = 0
             directMessages[i].mentions = 0
         }

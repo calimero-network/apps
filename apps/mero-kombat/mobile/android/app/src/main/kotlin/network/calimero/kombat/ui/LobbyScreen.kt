@@ -56,7 +56,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import kotlinx.coroutines.launch
 import network.calimero.kombat.app.ApprovalsModel
 import network.calimero.kombat.app.ArenaEntry
@@ -70,7 +70,7 @@ import network.calimero.kombat.app.LobbyModel
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LobbyScreen(
-    backend: MeroAppBackend,
+    backend: MeroInstanceBackend,
     applicationId: String?,
     account: String,
     onOpen: (ArenaRef) -> Unit,
@@ -93,7 +93,7 @@ fun LobbyScreen(
     LaunchedEffect(model) {
         model.load()
         approvals?.refresh(
-            model.state.value.namespaces
+            model.state.value.orgs
                 .map { it.id },
         )
     }
@@ -153,7 +153,7 @@ fun LobbyScreen(
                     refreshing = true
                     model.load()
                     approvals?.refresh(
-                        model.state.value.namespaces
+                        model.state.value.orgs
                             .map { it.id },
                     )
                     refreshing = false
@@ -211,8 +211,8 @@ fun LobbyScreen(
 
     if (creating) {
         NewArenaSheet(
-            namespaces = state.namespaces,
-            onCreate = { title, namespaceId -> onOpen(model.create(title, namespaceId)) },
+            orgs = state.orgs,
+            onCreate = { title, orgId -> onOpen(model.create(title, orgId)) },
             onDismiss = { creating = false },
         )
     }

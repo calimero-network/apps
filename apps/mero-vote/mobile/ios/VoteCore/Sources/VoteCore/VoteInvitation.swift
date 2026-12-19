@@ -5,7 +5,7 @@ import MeroKit
 ///
 /// - the SDK's (what this app mints, ``OrgInvitation``):
 ///   `https://links.calimero.network/com.calimero.mero-vote/join?invitation=<base58(deflate(payload))>`,
-///   payload `{"invitation": "inv_…", "namespaceId": "<org>", "contextId": "<app instance>"}`;
+///   payload `{"invitation": "inv_…", "orgId": "<org>", "instanceId": "<app instance>"}`;
 /// - the web app's: its own address with `?invite=inv_…` (the token alone).
 ///
 /// The token grants the ORG (redeemed with `POST /invites/{token}/redeem`, which joins the org
@@ -23,11 +23,11 @@ public struct VoteInvitation: Sendable {
     }
 
     /// The org it admits to; empty for a web link (the node names it when it is redeemed).
-    public var namespaceId: String { invitation.namespaceId }
+    public var namespaceId: String { invitation.orgId }
 
     public func token() throws -> String {
         try OrgInvitation(
-            namespaceId: invitation.namespaceId, token: invitation.token, contextId: contextId, name: invitation.name
+            orgId: invitation.orgId, token: invitation.token, instanceId: contextId, name: invitation.name
         ).encoded()
     }
 
@@ -45,10 +45,10 @@ public struct VoteInvitation: Sendable {
         guard !trimmed.isEmpty else { return nil }
         if trimmed.hasPrefix("{") { return parse(json: trimmed) }
         if trimmed.hasPrefix("inv_"), !trimmed.contains(where: { $0.isWhitespace || $0 == "/" || $0 == "?" }) {
-            return VoteInvitation(invitation: OrgInvitation(namespaceId: "", token: trimmed), contextId: nil)
+            return VoteInvitation(invitation: OrgInvitation(orgId: "", token: trimmed), contextId: nil)
         }
         if let token = webToken(trimmed) {
-            return VoteInvitation(invitation: OrgInvitation(namespaceId: "", token: token), contextId: nil)
+            return VoteInvitation(invitation: OrgInvitation(orgId: "", token: token), contextId: nil)
         }
         guard let token = InviteLink.token(fromPasted: trimmed, expectedSlug: VoteConstants.packageName),
             let json = InviteCodec.decode(token: token)
@@ -69,7 +69,7 @@ public struct VoteInvitation: Sendable {
     /// SDK's ``OrgInvitation`` decoding refuses a 0.x signed envelope).
     public static func parse(json: String) -> VoteInvitation? {
         guard let invitation = try? JSONDecoder().decode(OrgInvitation.self, from: Data(json.utf8)) else { return nil }
-        return VoteInvitation(invitation: invitation, contextId: invitation.contextId?.nilIfEmpty)
+        return VoteInvitation(invitation: invitation, contextId: invitation.instanceId?.nilIfEmpty)
     }
 }
 
@@ -114,7 +114,7 @@ public final class InvitationModel: ObservableObject {
 
     /// Join (`POST /invites/{token}/redeem`). `backend` is read again after `didJoin`.
     public func accept(
-        backend: @escaping @MainActor () -> (any MeroAppBackend)?,
+        backend: @escaping @MainActor () -> (any MeroInstanceBackend)?,
         didJoin: @escaping @MainActor () async -> Void
     ) async {
         guard let invitation, let current = backend() else {
@@ -124,8 +124,8 @@ public final class InvitationModel: ObservableObject {
         stage = .joining
         var org = invitation.namespaceId
         do {
-            let joined = try await current.joinNamespace(namespaceId: org, invitation: invitation.invitation)
-            if !joined.namespaceId.isEmpty { org = joined.namespaceId }
+            let joined = try await current.joinOrganization(orgId: org, invitation: invitation.invitation)
+            if !joined.orgId.isEmpty { org = joined.orgId }
         } catch {
             let text = "\(error)".lowercased()
             if !(text.contains("already a member") || text.contains("already member") || text.contains("already joined")) {
@@ -145,15 +145,15 @@ public final class InvitationModel: ObservableObject {
             if attempt > 0 { try? await Task.sleep(for: retryDelay) }
             guard let now = backend() else { break }
             if let known = contextId {
-                if (try? await now.isMember(contextId: known)) == true { break }
-                if (try? await now.joinContext(contextId: known)) != nil { break }
-            } else if let first = (try? await now.listContexts(groupId: org))?.first {
+                if (try? await now.isMember(instanceId: known)) == true { break }
+                if (try? await now.joinInstance(instanceId: known)) != nil { break }
+            } else if let first = (try? await now.listInstances(groupId: org))?.first {
                 contextId = first
                 break
             }
         }
         var workspace = invitation.invitation.name?.nilIfEmpty ?? "Workspace"
-        if let listed = try? await backend()?.listNamespaces(),
+        if let listed = try? await backend()?.listOrganizations(),
             let name = listed.first(where: { $0.id == org })?.name?.nilIfEmpty
         {
             workspace = name

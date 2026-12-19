@@ -392,7 +392,10 @@ public final class AppState: ObservableObject {
         availableUpdate = nil
         guard let cloud = client.cloud, let space else { return }
         guard
-            let listed = try? await cloud.apps.list(package: SpaceInvite.appSlug).apps,
+            let listed = try? await allPages({ page in
+                let answer = try await cloud.apps.list(package: SpaceInvite.appSlug, cursor: page.cursor)
+                return (items: answer.items, next: answer.next)
+            }),
             let apps = try? MeroJSON.convert(listed, to: [AppInfo].self),
             let current = apps.first(where: { $0.appId == space.appId })?.version,
             let latest = try? await cloud.packages.get(package: SpaceInvite.appSlug).latest,

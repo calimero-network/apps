@@ -73,7 +73,7 @@ public final class CallModel: ObservableObject {
 
     public let room: RoomSummary
     public let contextId: String
-    public let backend: any MeroAppBackend
+    public let backend: any MeroInstanceBackend
     public let channel: (any MediaChannel)?
     /// This device's id in the room: the author its slices carry.
     public let me: String
@@ -116,7 +116,7 @@ public final class CallModel: ObservableObject {
     private var joinGeneration = 0
 
     public init(
-        room: RoomSummary, contextId: String, backend: any MeroAppBackend, channel: (any MediaChannel)?, name: String,
+        room: RoomSummary, contextId: String, backend: any MeroInstanceBackend, channel: (any MediaChannel)?, name: String,
         now: @escaping @Sendable () -> UInt64 = { nowMillis() },
         sleep: @escaping @Sendable (UInt64) async -> Void = { try? await Task.sleep(nanoseconds: $0 * 1_000_000) }
     ) {
@@ -277,7 +277,7 @@ public final class CallModel: ObservableObject {
     private func eventsLoop() async {
         guard backend.canSubscribe else { return }
         do {
-            for try await event in backend.events(contextId: contextId) where event.kind != "Ephemeral" {
+            for try await event in backend.events(instanceId: contextId) where event.kind != "Ephemeral" {
                 if Task.isCancelled { return }
                 if joined { await refreshMembers() }
             }

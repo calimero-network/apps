@@ -24,14 +24,14 @@ public struct Studio: Identifiable, Equatable, Sendable {
 public final class StudiosModel: ObservableObject {
     @Published public private(set) var studios: [Studio] = []
     @Published public private(set) var state: LoadState = .idle
-    let backend: any MeroAppBackend
+    let backend: any MeroInstanceBackend
 
-    public init(backend: any MeroAppBackend) { self.backend = backend }
+    public init(backend: any MeroInstanceBackend) { self.backend = backend }
 
     public func load() async {
         if studios.isEmpty { state = .loading }
         do {
-            let namespaces = try await backend.listNamespaces()
+            let namespaces = try await backend.listOrganizations()
             studios = namespaces
                 .map { Studio(id: $0.id, name: Self.name($0), memberCount: $0.memberCount) }
                 .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
@@ -41,7 +41,7 @@ public final class StudiosModel: ObservableObject {
         }
     }
 
-    static func name(_ ns: AppNamespace) -> String {
+    static func name(_ ns: Organization) -> String {
         let trimmed = ns.name?.trimmingCharacters(in: .whitespaces) ?? ""
         return trimmed.isEmpty ? "Studio \(ModelsFormat.shortId(ns.id))" : trimmed
     }
@@ -67,9 +67,9 @@ public final class ScenesModel: ObservableObject {
     @Published public private(set) var scenes: [SceneSummary] = []
     @Published public private(set) var state: LoadState = .idle
     public let studioId: String
-    let backend: any MeroAppBackend
+    let backend: any MeroInstanceBackend
 
-    public init(backend: any MeroAppBackend, studioId: String) {
+    public init(backend: any MeroInstanceBackend, studioId: String) {
         self.backend = backend
         self.studioId = studioId
     }
@@ -77,9 +77,9 @@ public final class ScenesModel: ObservableObject {
     public func load() async {
         if scenes.isEmpty { state = .loading }
         do {
-            var ids = try await backend.listContexts(groupId: studioId)
-            if let subgroups = try? await backend.listSubgroups(namespaceId: studioId) {
-                for sg in subgroups { ids += sg.contextIds.filter { !ids.contains($0) } }
+            var ids = try await backend.listInstances(groupId: studioId)
+            if let subgroups = try? await backend.listTeams(orgId: studioId) {
+                for sg in subgroups { ids += sg.instanceIds.filter { !ids.contains($0) } }
             }
             let known = Dictionary(uniqueKeysWithValues: scenes.map { ($0.contextId, $0) })
             scenes = ids.enumerated().map { i, ctx in

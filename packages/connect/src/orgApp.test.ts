@@ -81,7 +81,8 @@ function cluster(view: View, me = "me") {
       if (view.mode === undefined) throw Object.assign(new Error("no route"), { status: 404 });
       return {
         mode: modeOf()!,
-        appTeams: Object.entries(view.teams)
+        next: null,
+        items: Object.entries(view.teams)
           .filter(([, t]) => !t.parent && t.metadata)
           .map(([teamId, t]) => ({
             package: (t.metadata as { app: { package: string } }).app.package,
