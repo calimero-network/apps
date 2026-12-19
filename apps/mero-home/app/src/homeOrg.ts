@@ -27,6 +27,7 @@ import {
   membersMayInvite,
   packageTitle,
   type ClientRoutes,
+  readOrg,
 } from "@calimero-apps/connect";
 import {
   passkeyConfirm,
@@ -143,7 +144,7 @@ export async function loadOrg(
   account: string,
 ): Promise<OrgView> {
   const [info, teams, reached] = await Promise.all([
-    client.orgs.get({ org }),
+    readOrg(client, org),
     appTeams(client, org),
     listAppInfos(client).catch(() => [] as AppInfo[]),
   ]);

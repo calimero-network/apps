@@ -4,6 +4,7 @@ import { verifyNodeUrl, type AppAbiMethod, type CalimeroClient, type NodeVerific
 
 import { bindShieldSession } from "./nodeShieldStore";
 import { WorkspaceReview, WorkspaceTrust } from "./WorkspaceReview";
+import { withReportRoutes } from "@calimero-apps/connect/testing";
 
 const NODE = "https://node-3.relay.example.net";
 const BUNDLE = "7f3a".padEnd(60, "0") + "c91e";
@@ -66,6 +67,7 @@ function fakeClient(
     apps: { get: vi.fn(async () => ({ org: null, release: instance })) },
     appsReportAll: vi.fn(async () => ({ apps: [{ app: "app-1", package: instance }] })),
   };
+  withReportRoutes(client);
   return { client: client as unknown as CalimeroClient, packageCapabilities, attestApp, appsGet: client.apps.get, appsReportAll: client.appsReportAll };
 }
 

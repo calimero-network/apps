@@ -21,6 +21,7 @@ import type { OrgMode } from "@calimero-network/mero-js";
 import { appClusterLabel, appLabel } from "./appHost";
 import type { Target } from "./target";
 import type { ClientRoutes } from "./routes";
+import { readOrg } from "./coreLists";
 
 /** Calimero Home's package id (`apps/mero-home/logic/Cargo.toml`). */
 export const HOME_PACKAGE = "com.calimero.mero-home";
@@ -146,7 +147,7 @@ export async function homeLinkViewer(
   org: string,
 ): Promise<HomeLinkViewer | null> {
   try {
-    const [me, view] = await Promise.all([client.auth.me(), client.orgs.get({ org }).catch(() => null)]);
+    const [me, view] = await Promise.all([client.auth.me(), readOrg(client, org).catch(() => null)]);
     const orgs = (me as { orgs?: Array<{ orgId?: unknown; role?: unknown }> }).orgs ?? [];
     const mine = orgs.find((o) => o.orgId === org);
     const role = typeof mine?.role === "string" ? mine.role : null;

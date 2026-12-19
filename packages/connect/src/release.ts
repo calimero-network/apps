@@ -19,7 +19,9 @@
  * another release of the same WASM) finds that note and stays. With no
  * storage to write the note to, it stays too.
  */
-import type { CalimeroClient, ReportedApp } from "@calimero-network/mero-js";
+import type { ReportedApp } from "@calimero-network/mero-js";
+
+import { readAppsReport, type AppsReportClient } from "./coreLists";
 
 import type { KeyValueStorage } from "./client";
 import type { ClientRoutes } from "./routes";
@@ -172,7 +174,7 @@ export function followRelease(options: FollowReleaseOptions): boolean {
 }
 
 /** The part of the client {@link instanceRelease} reads. */
-export type ReleaseClient = Pick<CalimeroClient, "appsReportAll"> & ClientRoutes<{ apps: "get" }>;
+export type ReleaseClient = AppsReportClient & ClientRoutes<{ apps: "get" }>;
 
 /** The package release an instance runs (`service` for a multi-service bundle, `compute` for its compute component). */
 export type InstancePackage = NonNullable<ReportedApp["package"]> & { compute?: true };
@@ -185,7 +187,7 @@ export type InstancePackage = NonNullable<ReportedApp["package"]> & { compute?: 
 export async function instancePackage(client: ReleaseClient, app: string): Promise<InstancePackage | null> {
   const record = (await client.apps.get({ app })) as { org?: unknown; release?: { compute?: unknown } };
   const org = typeof record.org === "string" ? record.org : null;
-  const report = await client.appsReportAll(org);
+  const report = await readAppsReport(client, org);
   const running = report.apps.find((a) => a.app === app)?.package;
   return running ? { ...running, ...(record.release?.compute === true ? { compute: true as const } : {}) } : null;
 }

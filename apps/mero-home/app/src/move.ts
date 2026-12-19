@@ -12,8 +12,17 @@
  * route is not there), and Home hides both "Move to another organization" and
  * "Merge organizations" ({@link movesSupported}).
  */
-import { describeError, type ClientRoutes, type MyOrg, type ReadGrant } from "@calimero-apps/connect";
-import { passkeyConfirm, type CalimeroClient, type OrgInvite, type PasskeyProvider } from "@calimero-network/mero-js";
+import {
+  describeError,
+  listOrgInvites,
+  readAppsReport,
+  readOrg,
+  type AppsReportClient,
+  type ClientRoutes,
+  type MyOrg,
+  type ReadGrant,
+} from "@calimero-apps/connect";
+import { passkeyConfirm, type OrgInvite, type PasskeyProvider } from "@calimero-network/mero-js";
 
 import { peopleOf, type Person, type Role } from "./homeOrg";
 
@@ -101,17 +110,16 @@ export interface MergePlan {
  * invites. Invites the caller may not list read as none.
  */
 export async function loadMergePlan(
-  client: Pick<CalimeroClient, "appsReportAll"> & ClientRoutes<{ orgs: "get" | "inviteList" }>,
+  client: AppsReportClient & ClientRoutes<{ orgs: "get" | "inviteList" }>,
   source: string,
   account: string,
 ): Promise<MergePlan> {
   const [info, report, invites] = await Promise.all([
-    client.orgs.get({ org: source }),
-    client.appsReportAll(source),
-    client.orgs
-      .inviteList({ org: source })
+    readOrg(client, source),
+    readAppsReport(client, source),
+    listOrgInvites(client, source)
       // The document lets an invite carry the `owner` role; mero-js's `OrgInvite` does not.
-      .then((r) => r.invites as OrgInvite[])
+      .then((r) => r as OrgInvite[])
       .catch(() => [] as OrgInvite[]),
   ]);
   const people = peopleOf(info);

@@ -2,6 +2,7 @@ import { renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { AppsReport } from "@calimero-network/mero-js";
 import type { KeyValueStorage, ReleaseClient } from "@calimero-apps/connect";
+import { withReportRoutes } from "@calimero-apps/connect/testing";
 
 import { useInstanceRelease } from "./release";
 
@@ -12,11 +13,12 @@ function memoryStorage(): KeyValueStorage {
   return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => void m.set(k, v), removeItem: (k) => void m.delete(k) };
 }
 
-function client(version: string): ReleaseClient {
-  return {
+function client(version: string): ReleaseClient & { appsReportAll: ReturnType<typeof vi.fn> } {
+  const appsReportAll = vi.fn(async (_scope: string | null) => ({ apps: [{ app: "app-1", package: { package: "p", version } }] }) as unknown as AppsReport);
+  return withReportRoutes({
     apps: { get: vi.fn(async () => ({ org: null }) as never) },
-    appsReportAll: vi.fn(async () => ({ apps: [{ app: "app-1", package: { package: "p", version } }] }) as unknown as AppsReport),
-  };
+    appsReportAll,
+  }) as never;
 }
 
 describe("useInstanceRelease", () => {

@@ -14,6 +14,7 @@ import {
   type ReleaseClient,
 } from "./release";
 import { servedNodes } from "./target";
+import { withReportRoutes } from "./testing";
 
 function memoryStorage(): KeyValueStorage & { map: Map<string, string> } {
   const map = new Map<string, string>();
@@ -122,16 +123,17 @@ function client(
   version: string | null,
   org: string | null = "org-1",
 ): ReleaseClient & { appsReportAll: ReturnType<typeof vi.fn>; apps: { get: ReturnType<typeof vi.fn> } } {
-  return {
+  const appsReportAll = vi.fn(
+    async (_scope: string | null) =>
+      ({
+        apps: [{ app: "app-1", package: version ? { package: "p", version } : null }],
+      }) as unknown as AppsReport,
+  );
+  return withReportRoutes({
     // Only what `instanceRelease` reads of the app.
     apps: { get: vi.fn(async ({ app }: { app: string }) => ({ appId: app, org }) as never) },
-    appsReportAll: vi.fn(
-      async () =>
-        ({
-          apps: [{ app: "app-1", package: version ? { package: "p", version } : null }],
-        }) as unknown as AppsReport,
-    ),
-  };
+    appsReportAll,
+  }) as never;
 }
 
 describe("instanceRelease", () => {
@@ -147,7 +149,7 @@ describe("instanceRelease", () => {
   it("is null when the report does not say or cannot be read", async () => {
     expect(await instanceRelease(client(null), "app-1")).toBeNull();
     expect(await instanceRelease(client("1.0.0"), "app-9")).toBeNull();
-    expect(await instanceRelease({ apps: { get: async () => Promise.reject(new Error("x")) }, appsReportAll: vi.fn() }, "app-1")).toBeNull();
+    expect(await instanceRelease(withReportRoutes({ apps: { get: async () => Promise.reject(new Error("x")) }, appsReportAll: vi.fn() }) as never, "app-1")).toBeNull();
   });
 });
 
@@ -172,7 +174,7 @@ describe("instancePackage", () => {
 
   it("fails when the app or its report cannot be read, so a failed read is not \"no release\"", async () => {
     const down = new Error("offline");
-    await expect(instancePackage({ apps: { get: async () => Promise.reject(down) }, appsReportAll: vi.fn() }, "app-1")).rejects.toBe(down);
+    await expect(instancePackage(withReportRoutes({ apps: { get: async () => Promise.reject(down) }, appsReportAll: vi.fn() }) as never, "app-1")).rejects.toBe(down);
     const noReport = client("1.0.0");
     noReport.appsReportAll.mockRejectedValue(down);
     await expect(instancePackage(noReport, "app-1")).rejects.toBe(down);

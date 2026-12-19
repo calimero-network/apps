@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { CalimeroError } from "@calimero-network/mero-js";
 
 import { parseAppUpdate, readAppUpdate, type AppUpdateClient } from "./appUpdate";
+import { withReportRoutes } from "@calimero-apps/connect/testing";
 
 const PKG = "com.calimero.kv";
 const ME = "acct-me";
@@ -35,6 +36,7 @@ function client(answer: unknown, over: Record<string, unknown> = {}) {
     })),
     ...over,
   };
+  withReportRoutes(c);
   return { client: c as unknown as AppUpdateClient, json, raw: c };
 }
 

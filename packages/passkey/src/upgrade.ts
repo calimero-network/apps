@@ -70,7 +70,10 @@ import {
 import {
   describeError,
   instanceReleaseUrl,
+  readAppsReport,
+  readOrg,
   servedRelease,
+  type AppsReportClient,
   type ClientRoutes,
   type KeyValueStorage,
 } from "@calimero-apps/connect";
@@ -121,7 +124,7 @@ export interface UpgradeOffer {
 }
 
 /** The part of the client the offer uses. */
-export type UpgradeClient = Pick<CalimeroClient, "appsReportAll"> &
+export type UpgradeClient = AppsReportClient &
   ClientRoutes<{ apps: "get"; orgs: "get"; auth: "me"; consent: "pageCreate" | "pageResult" }> & {
     readonly session?: { accountId: string } | null;
   };
@@ -229,7 +232,7 @@ async function mayUpgrade(
     if (role && (ROLE_RANK[role] ?? 0) >= ROLE_RANK.admin!) return true;
     let org = orgs.get(orgId);
     if (!org) {
-      org = client.orgs.get({ org: orgId }).catch(() => null);
+      org = readOrg(client, orgId).catch(() => null);
       orgs.set(orgId, org);
     }
     if (managesApps(await org, account, team)) return true;
@@ -297,7 +300,7 @@ export async function upgradeOffer(
   const account = accountOf(client, options.accountId);
   try {
     const app = rec(await client.apps.get({ app: appId }));
-    const report = await client.appsReportAll(str(app.org));
+    const report = await readAppsReport(client, str(app.org));
     const entry = report.apps.find((a) => a.app === appId);
     const reported = entry ? offerIn(entry, report) : null;
     const offer = reported && (await asNodeOffers(client, reported));
@@ -325,7 +328,7 @@ export async function upgradeOffers(
     if (id) roles.set(id, str(rec(o).role));
   }
   const reports = await Promise.all(
-    [null, ...roles.keys()].map((scope) => client.appsReportAll(scope).catch(() => null)),
+    [null, ...roles.keys()].map((scope) => readAppsReport(client, scope).catch(() => null)),
   );
   const orgs = new Map<string, Promise<unknown>>();
   const offers: UpgradeOffer[] = [];
