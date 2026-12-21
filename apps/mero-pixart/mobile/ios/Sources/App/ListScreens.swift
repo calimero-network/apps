@@ -79,7 +79,7 @@ extension TeamsScreen {
 }
 
 private struct TeamRow: View {
-    let team: Team
+    let team: PixartCore.Team
 
     var body: some View {
         HStack(spacing: 14) {

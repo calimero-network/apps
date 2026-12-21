@@ -139,7 +139,7 @@ struct TeamsView: View {
 
 enum TeamsSheet: Identifiable {
     case create, join
-    case invite(Team)
+    case invite(CalendarCore.Team)
     var id: String {
         switch self {
         case .create: return "create"
@@ -299,7 +299,7 @@ struct JoinSheet: View {
 
 /// The invitation link for a team: copy or share it.
 struct InviteSheet: View {
-    let team: Team
+    let team: CalendarCore.Team
     let makeLink: () async throws -> String
     @Environment(\.dismiss) private var dismiss
     @State private var link: String?

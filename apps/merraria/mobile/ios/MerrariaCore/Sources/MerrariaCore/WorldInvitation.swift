@@ -31,8 +31,8 @@ public struct WorldInvitation: Sendable, Identifiable {
 
     private struct Payload: Codable {
         let invitation: String
-        let namespaceId: String
-        let contextId: String?
+        let orgId: String
+        let instanceId: String?
         let name: String?
         let groupId: String?
     }
@@ -41,7 +41,7 @@ public struct WorldInvitation: Sendable, Identifiable {
     public func token() throws -> String {
         try InviteCodec.encode(
             Payload(
-                invitation: invitation.token, namespaceId: namespaceId, contextId: contextId, name: worldName,
+                invitation: invitation.token, orgId: namespaceId, instanceId: contextId, name: worldName,
                 groupId: groupId))
     }
 

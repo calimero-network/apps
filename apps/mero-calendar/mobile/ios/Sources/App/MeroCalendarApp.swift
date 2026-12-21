@@ -83,8 +83,8 @@ struct StatusScreen<Actions: View>: View {
 
 /// Where the app goes after the teams list.
 enum Route: Hashable {
-    case team(Team)
-    case calendar(Team, TeamCalendar)
+    case team(CalendarCore.Team)
+    case calendar(CalendarCore.Team, TeamCalendar)
 }
 
 /// The signed-in app: a navigation stack from the teams list, and the

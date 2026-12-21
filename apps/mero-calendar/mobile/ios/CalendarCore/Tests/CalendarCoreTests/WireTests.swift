@@ -68,14 +68,12 @@ final class CalendarContractTests: XCTestCase {
         XCTAssertEqual(sent?["usernameUpdatedAt"] as? String, "6")
     }
 
-    /// The fields an update does not name go as `null`, which the contract leaves alone.
+    /// The fields an update does not name are left out, which the contract leaves alone.
     func testAnUpdateChangesOnlyTheFieldsItNames() throws {
         let sent = try XCTUnwrap(
             JSONSerialization.jsonObject(with: JSONEncoder().encode(UpdateCalendarEvent(title: "New"))) as? [String: Any])
         XCTAssertEqual(sent["title"] as? String, "New")
-        XCTAssertEqual(
-            Set(sent.keys), ["title", "description", "start", "end", "event_type", "color", "peers"])
-        XCTAssertTrue(sent.filter { $0.key != "title" }.values.allSatisfy { $0 is NSNull })
+        XCTAssertEqual(Set(sent.keys), ["title"])
     }
 }
 

@@ -106,7 +106,7 @@ struct TeamsScreen: View {
 }
 
 private struct TeamRow: View {
-    let team: Team
+    let team: DesignCore.Team
 
     var body: some View {
         HStack(spacing: 14) {

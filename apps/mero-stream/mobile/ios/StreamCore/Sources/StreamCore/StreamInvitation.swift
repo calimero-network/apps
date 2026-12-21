@@ -49,8 +49,8 @@ public struct StreamInvitation: Sendable {
 
     private struct Payload: Codable {
         let invitation: String
-        let namespaceId: String
-        let contextId: String?
+        let orgId: String
+        let instanceId: String?
         let name: String?
         let kind: String?
         let roomId: String?
@@ -61,7 +61,7 @@ public struct StreamInvitation: Sendable {
     public func link() throws -> String {
         let token = try InviteCodec.encode(
             Payload(
-                invitation: invitation.token, namespaceId: namespaceId, contextId: contextId, name: roomName,
+                invitation: invitation.token, orgId: namespaceId, instanceId: contextId, name: roomName,
                 kind: kind.rawValue, roomId: roomId, namespaceName: namespaceName))
         return InviteLink.invitation(token: token, slug: Self.packageName)
     }
