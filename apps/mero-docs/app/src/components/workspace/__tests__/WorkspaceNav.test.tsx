@@ -501,13 +501,18 @@ describe('WorkspaceNav', () => {
       savedViews = [
         { id: 'v1', name: 'Design week', query: 'tag=design', scope: 'me' },
       ];
+      // The store settles a moment later, and React Router 7 navigates in a
+      // transition, so the URL changes only after both: wait for it.
+      removeView.mockImplementation(
+        () => new Promise((resolve) => setTimeout(resolve, 20)),
+      );
       mount('/app/ws1?tag=design&view=v1');
       await user.click(
         screen.getByRole('button', { name: 'Actions for Design week' }),
       );
       await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
       await waitFor(() => expect(removeView).toHaveBeenCalledWith('v1'));
-      expect(search).toBe('?tag=design');
+      await waitFor(() => expect(search).toBe('?tag=design'));
     });
 
     it('does nothing when the delete confirm is dismissed', async () => {
