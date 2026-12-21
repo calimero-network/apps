@@ -50,6 +50,14 @@ describe("Chat's consent page", () => {
     expect(consentRequest({ kind: "deleteOrg", org: "o" })).toEqual({ kind: "deleteOrg", subject: { org: "o" }, returnTo });
   });
 
+  it("asks for public links of a conversation", () => {
+    expect(consentRequest({ kind: "setBytesEgress", app: "a", on: true })).toEqual({
+      kind: "setBytesEgress",
+      subject: { app: "a", on: true },
+      returnTo: `${window.location.origin}/1.0.0/`,
+    });
+  });
+
   it("tells the node's refusal of a frontend session from any other", () => {
     const refusal = {
       status: 403,

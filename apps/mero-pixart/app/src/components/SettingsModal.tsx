@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
+import { PublicLinksSetting, usePublicLinks } from "@calimero-apps/share-links";
+import "@calimero-apps/share-links/share-links.css";
 import { RemoveMemberButton, canChangeRole, canRemoveMember } from "@calimero-apps/members";
 import "@calimero-apps/members/members.css";
 import { useApi } from "../api/useApi";
@@ -6,6 +8,7 @@ import { messageOf } from "../api/pixart";
 import { useSignedIn } from "../api/sessionContext";
 import { PRODUCT_NAME, isAdmin } from "../api/teams";
 import { removeFromTeam, setTeamRole } from "../api/orgConsent";
+import { readPublicLinks, setPublicLinks } from "../api/publicLinks";
 import { useTeam } from "../api/useTeam";
 import { useToast } from "../contexts/ToastContext";
 import { effectiveDocumentRole } from "../utils/documentRoles";
@@ -30,6 +33,22 @@ const TEAM_ROLE_LABEL: Record<string, string> = {
   member: "Member",
   guest: "Guest",
 };
+
+/** Whether people outside the workspace can open links to this document; changed on the node's page. */
+function PublicLinksRow({ app }: { app: string }) {
+  const { client, passkey } = useSignedIn();
+  const links = usePublicLinks(app, (id) => readPublicLinks(client, id));
+  return (
+    <PublicLinksSetting
+      titleClassName="mp-label"
+      state={links}
+      onChange={async (on) => {
+        await setPublicLinks(client, app, on, passkey);
+        links.reload();
+      }}
+    />
+  );
+}
 
 /**
  * A team's or a project's settings.
@@ -274,6 +293,15 @@ export default function SettingsModal({ type, id, name, namespaceId, onClose }: 
             </button>
           </div>
         </div>
+
+        {type === "project" && (
+          <>
+            <div className={styles.divider} />
+            <div className={styles.row}>
+              <PublicLinksRow app={id} />
+            </div>
+          </>
+        )}
 
         <div className={styles.divider} />
 

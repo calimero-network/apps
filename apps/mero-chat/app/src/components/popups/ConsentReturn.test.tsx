@@ -127,6 +127,20 @@ describe("ConsentReturn", () => {
     expect(window.location.hash).toBe("#/login");
   });
 
+  it("says public links were turned on, from the kept intent", async () => {
+    back();
+    h.returnFromConsent.mockResolvedValue({
+      intent: { kind: "setBytesEgress", app: "c1", on: true },
+      result: approved("setBytesEgress"),
+    });
+    render(<ConsentReturn enabled />);
+    await waitFor(() =>
+      expect(h.addToast).toHaveBeenCalledWith(
+        expect.objectContaining({ title: "Public links", message: expect.stringContaining("can now open links") }),
+      ),
+    );
+  });
+
   it("leaving another workspace than this tab's keeps this one", async () => {
     back();
     h.current = "org-2";

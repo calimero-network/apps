@@ -42,12 +42,14 @@ export type ConsentIntent =
   /** The workspace's name: the organization's. */
   | { kind: "renameOrg"; org: string; name: string }
   /** "Delete workspace": the organization, and everything in it. */
-  | { kind: "deleteOrg"; org: string };
+  | { kind: "deleteOrg"; org: string }
+  /** Public links of one conversation on or off. */
+  | { kind: "setBytesEgress"; app: string; on: boolean };
 
 /** The organization-wide intents ({@link askOrgConsent}). */
 export type OrgConsentIntent = Extract<
   ConsentIntent,
-  { kind: "setMemberRole" | "removeMember" | "leaveOrg" | "renameOrg" | "deleteOrg" }
+  { kind: "setMemberRole" | "removeMember" | "leaveOrg" | "renameOrg" | "deleteOrg" | "setBytesEgress" }
 >;
 
 /**
@@ -60,7 +62,8 @@ export type OrgConsentRequest =
   | { kind: "removeMember"; subject: { org: string; account: string }; returnTo: string }
   | { kind: "leaveOrg"; subject: { org: string }; returnTo: string }
   | { kind: "renameOrg"; subject: { org: string; name: string }; returnTo: string }
-  | { kind: "deleteOrg"; subject: { org: string }; returnTo: string };
+  | { kind: "deleteOrg"; subject: { org: string }; returnTo: string }
+  | { kind: "setBytesEgress"; subject: { app: string; on: boolean }; returnTo: string };
 
 /** Any request Chat sends to the consent page. */
 export type ChatConsentRequest = ConsentRequest | OrgConsentRequest;
@@ -72,6 +75,7 @@ export interface OrgConsentOutcomes {
   leaveOrg: never;
   renameOrg: { orgId: string; name: string };
   deleteOrg: { apps: string[] };
+  setBytesEgress: never;
 }
 
 /** `GET /consent/{id}/result` for an organization kind. */
@@ -170,6 +174,8 @@ export function consentRequest(intent: OrgConsentIntent): OrgConsentRequest {
       return { kind: "renameOrg", subject: { org: intent.org, name: intent.name }, returnTo };
     case "deleteOrg":
       return { kind: "deleteOrg", subject: { org: intent.org }, returnTo };
+    case "setBytesEgress":
+      return { kind: "setBytesEgress", subject: { app: intent.app, on: intent.on }, returnTo };
   }
 }
 
@@ -186,6 +192,10 @@ export function consentAction(intent: ConsentIntent): string {
       return `Rename the workspace to “${intent.name}”`;
     case "deleteOrg":
       return "Delete this workspace and everything in it";
+    case "setBytesEgress":
+      return intent.on
+        ? "Let people outside this workspace open links to this conversation's files"
+        : "Stop people outside this workspace opening links to this conversation's files";
   }
 }
 
