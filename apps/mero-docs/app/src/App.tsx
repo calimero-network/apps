@@ -211,13 +211,7 @@ export default function App({ deps }: { deps?: SessionDeps } = {}) {
         <CalimeroProvider>
           <AppToaster />
           <TooltipProvider>
-            <BrowserRouter
-              basename={nodeBasename()}
-              future={{
-                v7_startTransition: true,
-                v7_relativeSplatPath: true,
-              }}
-            >
+            <BrowserRouter basename={nodeBasename()}>
               <AppRoutes />
             </BrowserRouter>
           </TooltipProvider>
