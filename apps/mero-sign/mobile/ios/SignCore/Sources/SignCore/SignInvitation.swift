@@ -56,8 +56,8 @@ public struct SignInvitation: Sendable {
     /// ``OrgInvitation``'s JSON with `workspaceName` beside it.
     private struct Payload: Codable {
         let invitation: String
-        let namespaceId: String
-        let contextId: String?
+        let orgId: String
+        let instanceId: String?
         let name: String?
         let workspaceName: String?
     }
@@ -65,7 +65,7 @@ public struct SignInvitation: Sendable {
     public func token() throws -> String {
         try InviteCodec.encode(
             Payload(
-                invitation: invitation.token, namespaceId: namespaceId, contextId: contextId, name: contextName,
+                invitation: invitation.token, orgId: namespaceId, instanceId: contextId, name: contextName,
                 workspaceName: workspaceName?.signTrimmed))
     }
 

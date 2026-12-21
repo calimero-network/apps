@@ -66,7 +66,7 @@ enum Fixture {
     static let teamId = String(repeating: "aa", count: 32)
     static let groupId = String(repeating: "bb", count: 32)
     static let instanceId = String(repeating: "cc", count: 32)
-    static var team: Team { Team(id: teamId, name: "Design", applicationId: String(repeating: "ap", count: 32)) }
+    static var team: CalendarCore.Team { CalendarCore.Team(id: teamId, name: "Design", applicationId: String(repeating: "ap", count: 32)) }
     static var calendar: TeamCalendar { TeamCalendar(id: instanceId, name: "Launches", groupId: groupId) }
 }
 
