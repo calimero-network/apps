@@ -9,6 +9,6 @@
 .sl-setting-title { font-size: 13px; font-weight: 600; color: var(--glass-ink); }
 .sl-setting-hint { margin: 0; font-size: 12px; color: var(--glass-muted); }
 .sl-badge { font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; color: var(--glass-muted); background: var(--glass-sunken); }
-.sl-badge--on { color: var(--glass-busy-ink); background: var(--glass-busy-bg); }
+.sl-badge--on { color: var(--glass-wait-ink); background: var(--glass-wait-bg); }
 .sl-action { cursor: pointer; font-size: 12px; padding: 4px 10px; border-radius: 6px; color: var(--glass-accent); background: none; border: 1px solid currentColor; }
 .sl-action:disabled { opacity: 0.5; cursor: default; }
