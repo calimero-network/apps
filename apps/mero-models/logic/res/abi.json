@@ -386,21 +386,6 @@
       "sweep": "cell",
       "textures": "unorderedMap"
     },
-    "search": {
-      "editors": [],
-      "environment": [],
-      "gone": [],
-      "history": [],
-      "historyLen": [],
-      "locks": [],
-      "members": [],
-      "meshes": [],
-      "objects": [],
-      "pending": [],
-      "pruned": [],
-      "sweep": [],
-      "textures": []
-    },
     "version": 1
   },
   "types": {
@@ -779,5 +764,5 @@
       "kind": "record"
     }
   },
-  "world": "calimero:app@1.0.1"
+  "world": "calimero:app@1.1.0"
 }

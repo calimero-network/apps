@@ -390,19 +390,6 @@
       "team": "cell",
       "updates": "table"
     },
-    "search": {
-      "days": [],
-      "decisionNotes": [],
-      "decisionTags": [],
-      "decisions": [],
-      "helps": [],
-      "people": [],
-      "profiles": [],
-      "replacedBy": [],
-      "tagNames": [],
-      "team": [],
-      "updates": []
-    },
     "version": 1
   },
   "types": {
@@ -621,5 +608,5 @@
       "kind": "record"
     }
   },
-  "world": "calimero:app@1.0.1"
+  "world": "calimero:app@1.1.0"
 }

@@ -626,33 +626,6 @@
       "uploaders": "set",
       "uploads": "unorderedMap"
     },
-    "search": {
-      "admins": [],
-      "banEpochs": [],
-      "banned": [],
-      "barred": [],
-      "blobShareEpochs": [],
-      "drafts": [],
-      "fileUses": [],
-      "founding": [],
-      "hidden": [],
-      "info": [],
-      "messageIds": [],
-      "messages": [],
-      "minterEpochs": [],
-      "mods": [],
-      "profiles": [],
-      "reactions": [],
-      "readReceipts": [],
-      "releaseFrom": [],
-      "releasing": [],
-      "senderRefs": [],
-      "shareEpoch": [],
-      "threadStats": [],
-      "threads": [],
-      "uploaders": [],
-      "uploads": []
-    },
     "version": 1
   },
   "types": {
@@ -939,5 +912,5 @@
       "kind": "record"
     }
   },
-  "world": "calimero:app@1.0.1"
+  "world": "calimero:app@1.1.0"
 }

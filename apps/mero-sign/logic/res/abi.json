@@ -549,22 +549,6 @@
       "removed": "set",
       "signatures": "unorderedMap"
     },
-    "search": {
-      "admins": [],
-      "consents": [],
-      "documentChunks": [],
-      "documentContent": [],
-      "documentSignatures": [],
-      "documents": [],
-      "files": [],
-      "identityMappings": [],
-      "info": [],
-      "joinedContexts": [],
-      "participants": [],
-      "pendingFiles": [],
-      "removed": [],
-      "signatures": []
-    },
     "version": 1
   },
   "types": {
@@ -826,5 +810,5 @@
       "kind": "record"
     }
   },
-  "world": "calimero:app@1.0.1"
+  "world": "calimero:app@1.1.0"
 }

@@ -502,17 +502,7 @@
       "user": "perUser",
       "writers": "set"
     },
-    "search": {
-      "authored": [],
-      "authoredVec": [],
-      "files": [],
-      "frozen": [],
-      "items": [],
-      "shared": [],
-      "user": [],
-      "writers": []
-    },
     "version": 1
   },
-  "world": "calimero:app@1.0.1"
+  "world": "calimero:app@1.1.0"
 }

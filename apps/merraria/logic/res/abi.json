@@ -170,11 +170,6 @@
       "overrides": "unorderedMap",
       "players": "unorderedMap"
     },
-    "search": {
-      "meta": [],
-      "overrides": [],
-      "players": []
-    },
     "version": 1
   },
   "types": {
@@ -308,5 +303,5 @@
       "kind": "record"
     }
   },
-  "world": "calimero:app@1.0.1"
+  "world": "calimero:app@1.1.0"
 }

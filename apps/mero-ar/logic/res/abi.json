@@ -536,22 +536,6 @@
       "version": "cell",
       "worldMapBlob": "cell"
     },
-    "search": {
-      "admins": [],
-      "comments": [],
-      "editors": [],
-      "files": [],
-      "members": [],
-      "name": [],
-      "objects": [],
-      "owner": [],
-      "presence": [],
-      "releaseFrom": [],
-      "releasing": [],
-      "roomScan": [],
-      "version": [],
-      "worldMapBlob": []
-    },
     "version": 1
   },
   "types": {
@@ -880,5 +864,5 @@
       "kind": "record"
     }
   },
-  "world": "calimero:app@1.0.1"
+  "world": "calimero:app@1.1.0"
 }

@@ -281,15 +281,6 @@
       "roster": "vector",
       "table": "cell"
     },
-    "search": {
-      "acted": [],
-      "chairs": [],
-      "games": [],
-      "moves": [],
-      "players": [],
-      "roster": [],
-      "table": []
-    },
     "version": 1
   },
   "types": {
@@ -479,5 +470,5 @@
       "kind": "record"
     }
   },
-  "world": "calimero:app@1.0.1"
+  "world": "calimero:app@1.1.0"
 }

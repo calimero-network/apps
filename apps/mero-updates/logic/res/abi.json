@@ -661,21 +661,6 @@
       "teammates": "set",
       "updates": "unorderedMap"
     },
-    "search": {
-      "asks": [],
-      "categories": [],
-      "comments": [],
-      "drafts": [],
-      "mutes": [],
-      "offers": [],
-      "profiles": [],
-      "questions": [],
-      "reactions": [],
-      "reads": [],
-      "settings": [],
-      "teammates": [],
-      "updates": []
-    },
     "version": 1
   },
   "types": {
@@ -1357,5 +1342,5 @@
       "kind": "record"
     }
   },
-  "world": "calimero:app@1.0.1"
+  "world": "calimero:app@1.1.0"
 }
