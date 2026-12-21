@@ -19,7 +19,7 @@ final class ApprovalsTests: XCTestCase {
             """
             {"scope":\(scope),"governance":\(governance),"approvedReleases":["2.3.109"],
              "clusterReleases":[{"release":"2.3.110","nodes":3,"approved":false},{"release":"2.3.109","nodes":3,"approved":true}],
-             "apps":[{"app":"app1","group":1,"scope":\(scope),"bundle":"b","package":{"package":"com.calimero.mero-stream","version":"1.0.0"},
+             "items":[{"app":"app1","group":1,"scope":\(scope),"bundle":"b","package":{"package":"com.calimero.mero-stream","version":"1.0.0"},
                "upgradesHeldBy":"owner","replicas":[],"name":"Crate kit","availableVersions":["1.1.0"]}]}
             """)
         let rules = try decode(
