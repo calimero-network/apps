@@ -1,4 +1,7 @@
 import { useEffect, useState } from "react";
+import { PublicLinksSetting, usePublicLinks } from "@calimero-apps/share-links";
+import "@calimero-apps/share-links/share-links.css";
+import { readPublicLinks, setPublicLinks } from "../api/publicLinks";
 import { useMemberNames, useMyName } from "../api/names";
 import { PRODUCT_NAME, getNodeIdentity, listGroupMembers, removeTeamMember, updateMemberRole, design } from "../api/rpc";
 import { APP_PACKAGE } from "../config";
@@ -250,6 +253,8 @@ export default function SettingsSection({ type, id, groupId, name, namespaceId }
           <span className={styles.badge}>Public</span>
         </div>
 
+        {type === "project" && <PublicLinksRow app={id} />}
+
         {teamNamespace && selfIdentity && (
           <YourName namespaceId={teamNamespace} selfAccount={selfIdentity} />
         )}
@@ -376,6 +381,22 @@ export default function SettingsSection({ type, id, groupId, name, namespaceId }
           onConfirm={() => void removeMember(confirmRemove)}
         />
       )}
+    </div>
+  );
+}
+
+/** Whether people outside the workspace can open links to this board; changed on the node's page. */
+function PublicLinksRow({ app }: { app: string }) {
+  const links = usePublicLinks(app, readPublicLinks);
+  return (
+    <div className={styles.row}>
+      <PublicLinksSetting
+        state={links}
+        onChange={async (on) => {
+          await setPublicLinks(app, on);
+          links.reload();
+        }}
+      />
     </div>
   );
 }

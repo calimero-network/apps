@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { PublicLinksSetting } from "./PublicLinksSetting";
 import { usePublicLinks, type PublicLinksState } from "./usePublicLinks";
 
@@ -58,14 +58,22 @@ describe("usePublicLinks", () => {
     const read = vi.fn().mockResolvedValue({ on: true, canChange: true });
     const { result } = renderHook(() => usePublicLinks("app1", read));
     expect(result.current.status).toBe("loading");
-    await waitFor(() => expect(result.current).toEqual(ok(true, true)));
+    await waitFor(() => expect(result.current).toMatchObject(ok(true, true)));
     expect(read).toHaveBeenCalledWith("app1");
   });
 
   it("treats a missing switch and a missing canChange as off and not changeable", async () => {
     const read = vi.fn().mockResolvedValue({});
     const { result } = renderHook(() => usePublicLinks("app1", read));
-    await waitFor(() => expect(result.current).toEqual(ok(false, false)));
+    await waitFor(() => expect(result.current).toMatchObject(ok(false, false)));
+  });
+
+  it("reads again on reload", async () => {
+    const read = vi.fn().mockResolvedValueOnce({ on: false }).mockResolvedValueOnce({ on: true });
+    const { result } = renderHook(() => usePublicLinks("app1", read));
+    await waitFor(() => expect(result.current.on).toBe(false));
+    act(() => result.current.reload());
+    await waitFor(() => expect(result.current.on).toBe(true));
   });
 
   it("reports an error when the read fails", async () => {

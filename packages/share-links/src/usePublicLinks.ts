@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 /** The part of the node's bytes-egress answer these controls use. */
 export interface PublicLinksAnswer {
@@ -14,15 +14,19 @@ export interface PublicLinksState {
   canChange: boolean;
 }
 
+/** The state, and `reload` to read it again once a change was made. */
+export type PublicLinks = PublicLinksState & { reload: () => void };
+
 const LOADING: PublicLinksState = { status: "loading", on: false, canChange: false };
 
 /** Reads the "public links" switch of app instance `id` through the app's own `read`. */
-export function usePublicLinks(id: string, read: (id: string) => Promise<PublicLinksAnswer>): PublicLinksState {
+export function usePublicLinks(id: string, read: (id: string) => Promise<PublicLinksAnswer>): PublicLinks {
   const [state, setState] = useState<PublicLinksState>(LOADING);
+  const [round, setRound] = useState(0);
+  const reload = useCallback(() => setRound((n) => n + 1), []);
 
   useEffect(() => {
     let cancelled = false;
-    setState(LOADING);
     read(id).then(
       (a) => !cancelled && setState({ status: "ok", on: a.on === true, canChange: a.canChange === true }),
       () => !cancelled && setState({ status: "error", on: false, canChange: false }),
@@ -32,7 +36,7 @@ export function usePublicLinks(id: string, read: (id: string) => Promise<PublicL
     };
     // `read` is the app's stable reader; the switch is per instance.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id]);
+  }, [id, round]);
 
-  return state;
+  return { ...state, reload };
 }

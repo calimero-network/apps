@@ -56,6 +56,9 @@ export default function ConsentReturn({ onChanged }: Props) {
           showToast("Team deleted.", "success");
           navigate("/teams", { replace: true });
           return;
+        case "setBytesEgress":
+          showToast(back.intent.on ? "Public links are on for this board." : "Public links are off for this board.", "success");
+          return;
         default:
           showToast("Approved.", "success");
       }
