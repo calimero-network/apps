@@ -1843,6 +1843,10 @@ pub struct Sylence {
     ai_requests: UnorderedMap<String, AiRequest>,
     /// Answers that landed before their request was recorded (`trackAi`).
     ai_landed: Set<String>,
+    /// The request each `aiRead` action reads, by action id, and the reverse, until the
+    /// request is saved or failed: a read that fails for good fails its request.
+    ai_reads: UnorderedMap<String, String>,
+    ai_read_of: UnorderedMap<String, String>,
     /// Pieces of recordings sent to Cloud AI to transcribe, by `(meetingId, index)`.
     pieces: UnorderedMap<(String, u32), PieceRow>,
     /// The piece each `aiTranscribe` action sends, by action id, until it is done or failed.
@@ -3495,35 +3499,24 @@ impl Sylence {
         };
         // An answer that landed before this ran is read now.
         if self.ai_landed.remove(&request_id)? {
-            let _ = env::start_action(
-                "aiRead",
-                &RequestArg {
-                    request_id: &request_id,
-                },
-            )?;
+            let _ = self.start_read(&request_id)?;
         }
         let _ = self.ai_requests.insert(&request_id, &request)?;
         Ok(())
     }
 
     /// Private Inference's callback: the answer to `requestId` landed (or the
-    /// request failed). Starts `aiRead`, which reads and saves it. Only the
-    /// workspace's own Private Inference reaches it.
+    /// request failed). Starts `aiRead`, which reads and saves it, and answers its
+    /// action id; none when the request is not recorded yet (`trackAi` reads it). Only
+    /// the workspace's own Private Inference reaches it.
     #[app::allow(app = "*")]
-    pub fn ai_answered(&mut self, request_id: String) -> app::Result<()> {
+    pub fn ai_answered(&mut self, request_id: String) -> app::Result<Option<String>> {
         from_endpoint()?;
         if self.ai_requests.contains(&request_id)? {
-            let _ = env::start_action(
-                "aiRead",
-                &RequestArg {
-                    request_id: &request_id,
-                },
-            )?;
-        } else {
-            // Its action has not recorded it yet: `trackAi` reads it.
-            let _ = self.ai_landed.insert(&request_id)?;
+            return self.start_read(&request_id).map(Some);
         }
-        Ok(())
+        let _ = self.ai_landed.insert(&request_id)?;
+        Ok(None)
     }
 
     /// Reads an answer from Private Inference and saves it as what its request
@@ -3583,6 +3576,7 @@ impl Sylence {
         }
         self.reads_ai(&request_id)?;
         let code = code.unwrap_or_else(|| AI_FAILED.to_owned());
+        self.forget_read(&request_id)?;
         let request = match self.ai_requests.remove(&request_id)? {
             Some(r) if r.method == NOTES_ACTION => {
                 let job: NotesJob = job_of(&r)?;
@@ -3995,10 +3989,11 @@ impl Sylence {
 
     /// The node's report that an action this app started for the caller failed
     /// for good, run as its starter: a piece Cloud AI refused (`aiTranscribe`) is
-    /// marked failed with why, for `transcribing`, and a whole Cloud AI request
-    /// never claimed is dropped. Other actions reach their starter as
-    /// `ActionFailed` only. Any app may be told too: an action an answer starts
-    /// (`aiRead`) runs as the workspace's Private Inference.
+    /// marked failed with why, for `transcribing`, a whole Cloud AI request
+    /// never claimed is dropped, and a read of a landed answer (`aiRead`) fails its
+    /// request (`AiFailed`). Other actions reach their starter as `ActionFailed`
+    /// only. Any app may be told too: a read an answer starts runs as the
+    /// workspace's Private Inference.
     #[app::allow(app = "*")]
     pub fn on_action_failed(
         &mut self,
@@ -4007,6 +4002,11 @@ impl Sylence {
         reason: String,
     ) -> app::Result<()> {
         let _ = method;
+        // A read that failed for good: its answer is never saved, so the request fails.
+        if let Some(request_id) = self.ai_reads.get(&action_id)? {
+            let code = ai_code_of_reason(&reason);
+            return self.fail_ai(request_id, reason, Some(code));
+        }
         if let Some(started) = self.ai_actions.get(&action_id)? {
             if started.by != me()? {
                 return Err(forbidden(
@@ -5551,7 +5551,25 @@ impl Sylence {
             .filter(|r| r.method == method)
             .ok_or_else(|| not_found("no such Cloud AI request"))?;
         let _ = self.ai_requests.remove(&request_id.to_owned())?;
+        self.forget_read(request_id)?;
         Ok(request)
+    }
+
+    /// Starts `aiRead` for `request_id`, remembering which request it reads; its id.
+    fn start_read(&mut self, request_id: &str) -> app::Result<String> {
+        let action = env::start_action("aiRead", &RequestArg { request_id })?;
+        self.forget_read(request_id)?;
+        let _ = self.ai_reads.insert(&action, &request_id.to_owned())?;
+        let _ = self.ai_read_of.insert(&request_id.to_owned(), &action)?;
+        Ok(action)
+    }
+
+    /// Drops what [`Self::start_read`] remembered for `request_id`.
+    fn forget_read(&mut self, request_id: &str) -> app::Result<()> {
+        if let Some(action) = self.ai_read_of.remove(&request_id.to_owned())? {
+            let _ = self.ai_reads.remove(&action)?;
+        }
+        Ok(())
     }
 
     /// The account that asked for Cloud AI request `request_id`, or chunked request `request_id`.
