@@ -81,16 +81,18 @@ function returnTo(): string {
   return `${url.origin}${url.pathname}${url.search}`;
 }
 
+/** The public links request: not in this mero-js's `ConsentRequest` yet, the node takes it. */
+type BytesEgressRequest = { kind: "setBytesEgress"; subject: { app: string; on: boolean }; returnTo: string };
+
 /** The consent request for `intent`. */
-export function orgConsentRequest(intent: OrgIntent, back: string): ConsentRequest {
+export function orgConsentRequest(intent: OrgIntent, back: string): ConsentRequest | BytesEgressRequest {
   switch (intent.kind) {
     case "setMemberRole":
       return setMemberRoleConsent(intent.org, intent.account, intent.role, back);
     case "deleteOrg":
       return deleteOrgConsent(intent.org, back);
     case "setBytesEgress":
-      // Not in this mero-js's `ConsentRequest` yet; the node takes it.
-      return { kind: "setBytesEgress", subject: { app: intent.app, on: intent.on }, returnTo: back } as unknown as ConsentRequest;
+      return { kind: "setBytesEgress", subject: { app: intent.app, on: intent.on }, returnTo: back };
   }
 }
 
@@ -130,7 +132,7 @@ export async function askOrgConsent(client: ConsentCapable, intent: OrgIntent): 
   keep(intent);
   let went = false;
   try {
-    await client.openConsentPage(orgConsentRequest(intent, returnTo()), {
+    await client.openConsentPage(orgConsentRequest(intent, returnTo()) as ConsentRequest, {
       confirm: async (started) => {
         went = await confirmConsentHandoff({
           code: started.code ?? "",
