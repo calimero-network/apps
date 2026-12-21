@@ -84,6 +84,21 @@ export default function ConsentReturn({ enabled }: { enabled: boolean }) {
           });
           return;
         }
+        case "setBytesEgress": {
+          const on = intent?.kind === "setBytesEgress" ? intent.on : null;
+          addToast({
+            title: "Public links",
+            message:
+              on === null
+                ? "Public links changed for this conversation."
+                : on
+                  ? "People outside this workspace can now open links to this conversation's files."
+                  : "Links to this conversation's files no longer open for people outside this workspace.",
+            type: "channel",
+            duration: 5000,
+          });
+          return;
+        }
         case "leaveOrg":
         case "deleteOrg": {
           const org = intent?.kind === result.kind ? intent.org : null;

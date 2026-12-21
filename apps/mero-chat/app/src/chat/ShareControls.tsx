@@ -1,7 +1,9 @@
 import { useContext } from "react";
-import { ShareControls as SharedControls } from "@calimero-apps/share-links";
+import { ShareControls as SharedControls, usePublicLinks } from "@calimero-apps/share-links";
 import "@calimero-apps/share-links/share-links.css";
 import { revokeFileShares, shareFile } from "../api/blobs";
+import { readPublicLinks, setPublicLinks } from "../api/publicLinks";
+import { useToast } from "../contexts/ToastContext";
 import { ChannelRoleContext } from "./ChannelRoleContext";
 
 const PUBLIC_LINKS_NOTE =
@@ -20,6 +22,17 @@ export default function ShareControls({
 }: ShareControlsProps) {
   const role = useContext(ChannelRoleContext);
   const admin = role === "Admin";
+  const links = usePublicLinks(contextId, readPublicLinks);
+  const { addToast } = useToast();
+  const turnOn = () =>
+    setPublicLinks(contextId, true).then(links.reload, (e) =>
+      addToast({
+        title: "Public links",
+        message: e instanceof Error ? e.message : String(e),
+        type: "channel",
+        duration: 6000,
+      }),
+    );
 
   return (
     <SharedControls
@@ -34,6 +47,7 @@ export default function ShareControls({
       }
       revokeDisabled={role === null}
       compact={compact}
+      publicLinks={{ state: links, onTurnOn: turnOn }}
     />
   );
 }

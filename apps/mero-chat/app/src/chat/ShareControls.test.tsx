@@ -1,8 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
-const h = vi.hoisted(() => ({ shareFile: vi.fn(), revokeFileShares: vi.fn() }));
-vi.mock("../api/blobs", () => h);
+const h = vi.hoisted(() => ({
+  shareFile: vi.fn(),
+  revokeFileShares: vi.fn(),
+  readPublicLinks: vi.fn(),
+  setPublicLinks: vi.fn(),
+}));
+vi.mock("../api/blobs", () => ({ shareFile: h.shareFile, revokeFileShares: h.revokeFileShares }));
+vi.mock("../api/publicLinks", () => ({ readPublicLinks: h.readPublicLinks, setPublicLinks: h.setPublicLinks }));
+vi.mock("../contexts/ToastContext", () => ({ useToast: () => ({ addToast: vi.fn() }) }));
 
 import type { Role } from "../api/clientApi";
 import { ChannelRoleContext } from "./ChannelRoleContext";
@@ -22,6 +29,8 @@ const writeText = vi.fn();
 beforeEach(() => {
   h.shareFile.mockReset();
   h.revokeFileShares.mockReset();
+  h.readPublicLinks.mockReset().mockResolvedValue({ on: true, canChange: false });
+  h.setPublicLinks.mockReset().mockResolvedValue(undefined);
   role.value = "User";
   writeText.mockReset().mockResolvedValue(undefined);
   Object.defineProperty(navigator, "clipboard", {
@@ -30,6 +39,13 @@ beforeEach(() => {
   });
 });
 afterEach(cleanup);
+
+const copyButton = () =>
+  waitFor(() => {
+    const b = screen.getByRole("button", { name: "Copy share link" });
+    expect((b as HTMLButtonElement).disabled).toBe(false);
+    return b;
+  });
 
 describe("ShareControls", () => {
   it("keeps revoke off until the caller's role is read", () => {
@@ -47,7 +63,7 @@ describe("ShareControls", () => {
       expiresAt: 1,
     });
     renderControls();
-    fireEvent.click(screen.getByRole("button", { name: "Copy share link" }));
+    fireEvent.click(await copyButton());
     expect(await screen.findByRole("status")).toHaveTextContent(
       /only while the deployer allows public file links/,
     );
@@ -91,7 +107,7 @@ describe("ShareControls", () => {
       new Error("Only someone who uploaded this file can share it"),
     );
     renderControls();
-    fireEvent.click(screen.getByRole("button", { name: "Copy share link" }));
+    fireEvent.click(await copyButton());
     expect(await screen.findByRole("alert")).toHaveTextContent(
       /Only someone who uploaded this file/,
     );
@@ -104,7 +120,24 @@ describe("ShareControls", () => {
     });
     writeText.mockRejectedValue(new Error("denied"));
     renderControls();
-    fireEvent.click(screen.getByRole("button", { name: "Copy share link" }));
+    fireEvent.click(await copyButton());
     expect(await screen.findByRole("alert")).toHaveTextContent(/denied/);
+  });
+
+  it("does not mint while public links are off, and turns them on for an admin", async () => {
+    h.readPublicLinks.mockResolvedValue({ on: false, canChange: true });
+    renderControls();
+    expect(await screen.findByText("Public links are off for this workspace.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Copy share link" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Turn on" }));
+    expect(h.setPublicLinks).toHaveBeenCalledWith("app-1", true);
+    expect(h.shareFile).not.toHaveBeenCalled();
+  });
+
+  it("asks a member to get the owner or an admin to turn them on", async () => {
+    h.readPublicLinks.mockResolvedValue({ on: false, canChange: false });
+    renderControls();
+    expect(await screen.findByText(/Ask the owner or an admin to turn them on/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Turn on" })).toBeNull();
   });
 });
