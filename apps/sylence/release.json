@@ -1,0 +1,11 @@
+{
+  "package": "com.calimero.sylence",
+  "version": "0.0.70",
+  "sourceCommit": "fb60ea73a6fe3187955d5ae6d956bf0e05c94682",
+  "release": "https://github.com/calimero-network/apps/releases/tag/sylence-extension",
+  "files": {
+    "sylence.mpk": {
+      "sha256": "a0ce595501fa20ac453a3dd653e0a2c2886fabb8e894018c6cb09a0a139e3950"
+    }
+  }
+}

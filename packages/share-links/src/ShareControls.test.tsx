@@ -79,3 +79,52 @@ describe("ShareControls", () => {
     expect((await screen.findByRole("alert")).textContent).toMatch(/denied/);
   });
 });
+
+describe("ShareControls with public links", () => {
+  const off = (canChange: boolean): ShareControlsProps["publicLinks"] => ({
+    state: { status: "ok", on: false, canChange },
+    onTurnOn: vi.fn(),
+  });
+
+  it("does not mint while links are off, and offers Turn on to an owner", () => {
+    const publicLinks = off(true);
+    renderControls({ publicLinks });
+    expect(screen.getByText("Public links are off for this workspace.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Copy share link" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Turn on" }));
+    expect(publicLinks!.onTurnOn).toHaveBeenCalled();
+    expect(mint).not.toHaveBeenCalled();
+  });
+
+  it("names what the links are shared out of when off", () => {
+    renderControls({ publicLinks: { ...off(false)!, place: "conversation" } });
+    expect(
+      screen.getByText("Public links are off for this conversation. Ask the owner or an admin to turn them on."),
+    ).toBeTruthy();
+  });
+
+  it("tells a member to ask the owner or an admin", () => {
+    renderControls({ publicLinks: off(false) });
+    expect(
+      screen.getByText("Public links are off for this workspace. Ask the owner or an admin to turn them on."),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("behaves as before while links are on", async () => {
+    mint.mockResolvedValue("https://node.example/x");
+    renderControls({ publicLinks: { state: { status: "ok", on: true, canChange: false }, onTurnOn: vi.fn() } });
+    fireEvent.click(screen.getByRole("button", { name: "Copy share link" }));
+    expect((await screen.findByRole("status")).textContent).toBe("Link copied.");
+  });
+
+  it("keeps copy off until the switch is known", () => {
+    renderControls({ publicLinks: { state: { status: "loading", on: false, canChange: false }, onTurnOn: vi.fn() } });
+    expect(screen.getByRole("button", { name: "Copy share link" })).toHaveProperty("disabled", true);
+  });
+
+  it("falls back to copying when the switch could not be read", () => {
+    renderControls({ publicLinks: { state: { status: "error", on: false, canChange: false }, onTurnOn: vi.fn() } });
+    expect(screen.getByRole("button", { name: "Copy share link" })).toHaveProperty("disabled", false);
+  });
+});

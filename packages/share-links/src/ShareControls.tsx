@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { PublicLinksState } from "./usePublicLinks";
 import "./share-links.css";
 
 export interface ShareControlsProps {
@@ -12,6 +13,8 @@ export interface ShareControlsProps {
   /** Keeps revoke off, e.g. until the caller's role is known. */
   revokeDisabled?: boolean;
   compact?: boolean;
+  /** When given, no link is minted while public links are off: the controls say so instead. */
+  publicLinks?: { state: PublicLinksState; onTurnOn: () => void; place?: string };
 }
 
 type Outcome = { kind: "ok" | "error"; text: string } | null;
@@ -24,6 +27,7 @@ export function ShareControls({
   revokedNote,
   revokeDisabled = false,
   compact = false,
+  publicLinks,
 }: ShareControlsProps) {
   const [outcome, setOutcome] = useState<Outcome>(null);
 
@@ -47,9 +51,30 @@ export function ShareControls({
       return revokedNote;
     });
 
+  if (publicLinks?.state.status === "ok" && !publicLinks.state.on) {
+    const { canChange } = publicLinks.state;
+    return (
+      <div className="sl-row" onClick={(e) => e.stopPropagation()}>
+        <span className="sl-note">
+          Public links are off for this {publicLinks.place ?? "workspace"}.
+          {!canChange && " Ask the owner or an admin to turn them on."}
+        </span>
+        {canChange && (
+          <button type="button" className="sl-button" onClick={publicLinks.onTurnOn}>
+            Turn on
+          </button>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="sl-row" onClick={(e) => e.stopPropagation()}>
-      <button type="button" className="sl-button" aria-label="Copy share link" title="Copy share link" onClick={copy}>
+      <button type="button" className="sl-button" aria-label="Copy share link"
+        title="Copy share link"
+        disabled={publicLinks?.state.status === "loading"}
+        onClick={copy}
+      >
         {compact ? "Link" : "Copy share link"}
       </button>
       <button

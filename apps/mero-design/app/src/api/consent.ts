@@ -29,14 +29,16 @@ export type ConsentIntent =
   | { kind: "setMemberRole"; org: string; account: string; role: OrgRoleName }
   | { kind: "removeMember"; org: string; account: string }
   | { kind: "leaveOrg"; org: string }
-  | { kind: "deleteOrg"; org: string };
+  | { kind: "deleteOrg"; org: string }
+  | { kind: "setBytesEgress"; app: string; on: boolean };
 
 /** The consent page's request for an intent. */
 export type OrgConsentRequest =
   | { kind: "setMemberRole"; subject: { org: string; account: string; role: OrgRoleName }; returnTo: string }
   | { kind: "removeMember"; subject: { org: string; account: string }; returnTo: string }
   | { kind: "leaveOrg"; subject: { org: string }; returnTo: string }
-  | { kind: "deleteOrg"; subject: { org: string }; returnTo: string };
+  | { kind: "deleteOrg"; subject: { org: string }; returnTo: string }
+  | { kind: "setBytesEgress"; subject: { app: string; on: boolean }; returnTo: string };
 
 /** The node's decision on an organization request. */
 export interface OrgConsentResult {
@@ -53,9 +55,9 @@ export function consentIntent(storage: Pick<Storage, "getItem"> = sessionStorage
   try {
     const raw = storage.getItem(CONSENT_INTENT_KEY);
     if (!raw) return null;
-    const v = JSON.parse(raw) as Partial<ConsentIntent> | null;
-    return v && typeof v === "object" && typeof v.kind === "string" && typeof v.org === "string"
-      ? (v as ConsentIntent)
+    const v = JSON.parse(raw) as Record<string, unknown> | null;
+    return v && typeof v === "object" && typeof v.kind === "string" && (typeof v.org === "string" || typeof v.app === "string")
+      ? (v as unknown as ConsentIntent)
       : null;
   } catch {
     return null;
@@ -95,6 +97,8 @@ export function consentRequest(intent: ConsentIntent, returnTo: string = consent
       return { kind: "leaveOrg", subject: { org: intent.org }, returnTo };
     case "deleteOrg":
       return { kind: "deleteOrg", subject: { org: intent.org }, returnTo };
+    case "setBytesEgress":
+      return { kind: "setBytesEgress", subject: { app: intent.app, on: intent.on }, returnTo };
   }
 }
 
@@ -109,6 +113,10 @@ export function consentAction(intent: ConsentIntent): string {
       return "Leave this team's organization";
     case "deleteOrg":
       return "Delete this team and every board in it";
+    case "setBytesEgress":
+      return intent.on
+        ? "Let people outside this workspace open links to this board"
+        : "Stop people outside this workspace opening links to this board";
   }
 }
 

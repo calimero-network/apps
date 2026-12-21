@@ -3,11 +3,12 @@
 **Thirty real apps on [Calimero](https://github.com/calimero-network/core), built so the host
 can't read them.**
 
-Calimero is your app's whole backend, like Firebase. Except nobody can read your data, not even us.
-An app gets auth (passkeys, sessions, scoped API keys), a database (replicated app state: maps, sets,
-tables with indexes, rich text), functions, realtime (events, presence), storage (sealed blobs),
-search, hosting (its frontend served from the node) and typed clients, all running inside attested
-Intel TDX hardware; clients verify the node before they send anything.
+Calimero is the confidential compute platform. It is your app's whole backend, and nobody operating
+it can read your data, not even us. An app gets auth (passkeys, sessions, scoped API keys), a
+database (replicated app state: maps, sets, tables with indexes, rich text), functions, realtime
+(events, presence), storage (sealed blobs), search, hosting (its frontend served from the node) and
+typed clients, all running inside attested Intel TDX hardware; clients verify the node before they
+send anything.
 
 This repository is the apps built on it: chat, documents, spreadsheets, a design canvas, a CRM, a
 secret manager, document signing, private polls, games. Each is a Rust contract on `calimero-sdk`,
@@ -85,7 +86,7 @@ Start here. These exist to be read, not shipped.
 | App | Live | What it is | Package |
 | --- | --- | --- | --- |
 | [mero-home](apps/mero-home) | — | Calimero Home: one organization's apps, who is in each, invitations to one app or several, and removing someone from every app at once. Frontend over core's org and app-team routes; served by every cluster. | `com.calimero.mero-home` |
-| [mero-design](apps/mero-design) | [↗](https://design.hyperfeed.me/) | A component app (Calimero 1.0): a Figma-style infinite canvas — shapes, text, images, board roles, live multi-member editing — in an app instance its team's members share, on `calimero-sdk`, its frontend on mero-js `CalimeroClient`. | `com.calimero.mero-design` |
+| [mero-design](apps/mero-design) | — | A component app (Calimero 1.0): a Figma-style infinite canvas — shapes, text, images, board roles, live multi-member editing — in an app instance its team's members share, on `calimero-sdk`, its frontend on mero-js `CalimeroClient`. | `com.calimero.mero-design` |
 | [mero-pixart](apps/mero-pixart) | [↗](https://mero-pixart.vercel.app/) | A component app (Calimero 1.0): a Photoshop-style image editor with layers, folders, masks, adjustments and free transform, edited together; pixels are blobs of the document. | `com.calimero.mero-pixart` |
 | [mero-models](apps/mero-models) | — | Blender-style 3D modeller — primitives, meshes, edit mode with extrude, materials and lights, a transform gizmo, undo, OBJ/STL/glTF in and out; co-edited live with presence, editors enforced by the contract. A component app (Calimero 1.0) on `calimero-sdk`: meshes and textures are the scene's own blobs (core #4815, at most 47.25 MiB each); frontend on mero-js `CalimeroClient`. | `com.calimero.mero-models` |
 | [mero-sheets](apps/mero-sheets) | [↗](https://mero-sheets.vercel.app) | A component app (Calimero 1.0): a collaborative spreadsheet — derive-on-read recalc, formula autocomplete, live cursors, roles and protected ranges — in an app instance its organization's members share, on `calimero-sdk`, its frontend on mero-js `CalimeroClient`. | `com.calimero.mero-sheets` |
@@ -95,7 +96,7 @@ Start here. These exist to be read, not shipped.
 | [mero-issue-tracker](apps/mero-issue-tracker) | [↗](https://mero-issue-tracker-app.vercel.app) | Issue board for a small engineering team, with a fix prompt for coding agents. A component app (Calimero 1.0): `calimero-sdk` tables, `merod local` in dev, mero-js `CalimeroClient` on Calimero Cloud. | `com.calimero.mero-issue-tracker` |
 | [mero-forum](apps/mero-forum) | [↗](https://mero-forum.vercel.app) | A component app (Calimero 1.0): threads, comments, votes and moderators in an app instance its organization's members share, on `calimero-sdk`, its frontend on mero-js `CalimeroClient`. | `com.calimero.mero-forum` |
 | [mero-updates](apps/mero-updates) | — | Investor updates, two-way: categories, KPI deltas, asks answered in one click, investor Q&A and read receipts. A component app (Calimero 1.0): `calimero-sdk` tables, `merod local` in dev, mero-js `CalimeroClient` on Calimero Cloud. | `com.calimero.mero-updates` |
-| [mero-chat](apps/mero-chat) | [↗](https://chat.hyperfeed.me) | A component app (Calimero 1.0): team chat with workspaces, public and private channels, threads, reactions and DMs, each channel an app instance its members reach, on `calimero-sdk`, its frontend on mero-js `CalimeroClient`. | `com.calimero.chat` |
+| [mero-chat](apps/mero-chat) | — | A component app (Calimero 1.0): team chat with workspaces, public and private channels, threads, reactions and DMs, each channel an app instance its members reach, on `calimero-sdk`, its frontend on mero-js `CalimeroClient`. | `com.calimero.chat` |
 | [mero-standup](apps/mero-standup) | — | Async standups and a decision log for a small team: each member's own update per day (started from yesterday's), help on blockers, a weekly digest, and tagged write-once decisions superseded rather than edited. A component app (Calimero 1.0) on `calimero-sdk`: v1's storage-tier write rules as method checks, tables with indexes and counts; frontend on mero-js `CalimeroClient`. | `com.calimero.mero-standup` |
 | [mero-forms](apps/mero-forms) | — | A component app (Calimero 1.0): forms with typed questions the contract checks, responses with a summary and CSV, filled in by hand, through a public link or by a website's API key that can answer one form; any response goes on to [Mero CRM](apps/mero-crm) as a contact and a deal. | `com.calimero.mero-forms` |
 | [mero-tag](apps/mero-tag) | — | Live location sharing for an organization, a native iOS app (SwiftUI + MapKit) on the Swift SDK: trackers, sharing, groups and geofences in a component app (Calimero 1.0); `app/` is only the sign-in, approval and consent page the cluster serves for it. | `com.calimero.mero-tag` |
@@ -123,7 +124,7 @@ Start here. These exist to be read, not shipped.
 | App | Live | What it is | Package |
 | --- | --- | --- | --- |
 | [mero-stream](apps/mero-stream) | [↗](https://mero-stream-neon.vercel.app) | Media capacity probe, on the component runtime. `/stream` runs a toy integer codec inside the contract; `/live` carries browser-encoded H.264 over the node's presence channel. Deliberately the wrong way round, to find the platform's ceiling with numbers. **Not shippable media, and web only.** | `com.calimero.mero-stream` |
-| [hyperfeed](apps/hyperfeed) | — | Prototype. One feed for your agent and your apps: every action an agent took on your behalf (with its warrant's intent hash and executor) beside every notification your other apps emitted, with approvals, undo, per-app agent modes and "always ask" guards enforced by the contract. `/demo` runs with no node. A component app (Calimero 1.0): `calimero-sdk`, `merod local` in dev, mero-js `CalimeroClient` on Calimero Cloud. | `com.calimero.hyperfeed` |
+| [hyperfeed](apps/hyperfeed) | — | Prototype. One feed for your agent and your apps: every action an agent took on your behalf (with its warrant's intent hash and executor) beside every notification your other apps emitted, with approvals, undo, per-app agent modes and "always ask" guards enforced by the contract. A component app (Calimero 1.0): `calimero-sdk`, `merod local` in dev, mero-js `CalimeroClient` on Calimero Cloud. | `com.calimero.hyperfeed` |
 | [mero-ar](apps/mero-ar) | — | Collaborative spatial editing: several people scan the same room and edit one shared 3D scene, a native iOS app (SwiftUI + ARKit + RealityKit) on the Swift SDK. The scene graph is a component app (Calimero 1.0); `app/` is only the sign-in, approval and consent page the cluster serves for it. | `com.calimero.mero-ar` |
 
 ### Out of scope

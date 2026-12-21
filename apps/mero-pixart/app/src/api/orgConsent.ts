@@ -42,7 +42,8 @@ import { leaveTeam, PRODUCT_NAME, removeTeamMember } from "./teams";
 /** What Hyperfeed Pixart sent the person to the consent page for. */
 export type OrgIntent =
   | { kind: "setMemberRole"; org: string; account: string; role: "admin" | "member" }
-  | { kind: "deleteOrg"; org: string };
+  | { kind: "deleteOrg"; org: string }
+  | { kind: "setBytesEgress"; app: string; on: boolean };
 
 /** Where the intent waits while the person is on the consent page (this tab only). */
 export const ORG_INTENT_KEY = "mero-pixart:consent-intent";
@@ -52,6 +53,7 @@ export function orgIntent(storage: Pick<Storage, "getItem"> = sessionStorage): O
   try {
     const raw = storage.getItem(ORG_INTENT_KEY);
     const v = raw ? (JSON.parse(raw) as Partial<OrgIntent> | null) : null;
+    if (v?.kind === "setBytesEgress") return typeof v.app === "string" ? (v as OrgIntent) : null;
     return v && (v.kind === "setMemberRole" || v.kind === "deleteOrg") && typeof v.org === "string"
       ? (v as OrgIntent)
       : null;
@@ -79,20 +81,33 @@ function returnTo(): string {
   return `${url.origin}${url.pathname}${url.search}`;
 }
 
+/** The public links request: not in this mero-js's `ConsentRequest` yet, the node takes it. */
+type BytesEgressRequest = { kind: "setBytesEgress"; subject: { app: string; on: boolean }; returnTo: string };
+
 /** The consent request for `intent`. */
-export function orgConsentRequest(intent: OrgIntent, back: string): ConsentRequest {
-  return intent.kind === "setMemberRole"
-    ? setMemberRoleConsent(intent.org, intent.account, intent.role, back)
-    : deleteOrgConsent(intent.org, back);
+export function orgConsentRequest(intent: OrgIntent, back: string): ConsentRequest | BytesEgressRequest {
+  switch (intent.kind) {
+    case "setMemberRole":
+      return setMemberRoleConsent(intent.org, intent.account, intent.role, back);
+    case "deleteOrg":
+      return deleteOrgConsent(intent.org, back);
+    case "setBytesEgress":
+      return { kind: "setBytesEgress", subject: { app: intent.app, on: intent.on }, returnTo: back };
+  }
 }
 
 /** What `intent` asks the node to approve, in the words the person used. */
 export function orgConsentAction(intent: OrgIntent): string {
-  return intent.kind === "setMemberRole"
-    ? intent.role === "admin"
-      ? "Make them an admin of this team"
-      : "Make them a member of this team"
-    : "Delete this team and its projects";
+  switch (intent.kind) {
+    case "setMemberRole":
+      return intent.role === "admin" ? "Make them an admin of this team" : "Make them a member of this team";
+    case "deleteOrg":
+      return "Delete this team and its projects";
+    case "setBytesEgress":
+      return intent.on
+        ? "Let people outside this workspace open links to this document"
+        : "Stop people outside this workspace opening links to this document";
+  }
 }
 
 /** Thrown when the person chose not to go to the consent page: nothing was changed. */
@@ -117,7 +132,7 @@ export async function askOrgConsent(client: ConsentCapable, intent: OrgIntent): 
   keep(intent);
   let went = false;
   try {
-    await client.openConsentPage(orgConsentRequest(intent, returnTo()), {
+    await client.openConsentPage(orgConsentRequest(intent, returnTo()) as ConsentRequest, {
       confirm: async (started) => {
         went = await confirmConsentHandoff({
           code: started.code ?? "",
@@ -211,7 +226,8 @@ export type OrgReturn =
   | { kind: "setMemberRole"; role: "admin" | "member" | null }
   | { kind: "removeMember" }
   | { kind: "left"; org: string | null }
-  | { kind: "deleted"; org: string | null };
+  | { kind: "deleted"; org: string | null }
+  | { kind: "bytesEgress"; on: boolean };
 
 /** Whether this tab kept an intent for a consent page's return (its own, or connect's remove and leave). */
 export function awaitingOrgReturn(): boolean {
@@ -243,7 +259,10 @@ export async function returnFromOrgConsent(
     if (result.kind === "setMemberRole") {
       return { kind: "setMemberRole", role: mine.kind === "setMemberRole" ? mine.role : null };
     }
-    if (result.kind === "deleteOrg") return { kind: "deleted", org: mine.org };
+    if (result.kind === "deleteOrg" && mine.kind === "deleteOrg") return { kind: "deleted", org: mine.org };
+    if ((result.kind as string) === "setBytesEgress" && mine.kind === "setBytesEgress") {
+      return { kind: "bytesEgress", on: mine.on };
+    }
     return null;
   }
   const kept = appConsentIntent();
@@ -282,5 +301,10 @@ export function returnMessage(back: OrgReturn): [string, ToastKind] {
       return ["You left the team.", "success"];
     case "deleted":
       return ["Team deleted.", "success"];
+    case "bytesEgress":
+      return [
+        back.on ? "Public links are on for this document." : "Public links are off for this document.",
+        "success",
+      ];
   }
 }
