@@ -69,17 +69,31 @@ const ChannelTitle = styled.h2`
   white-space: nowrap;
 `;
 
+/** The row's title reads like the section titles around it. */
+const PublicLinksBox = styled.div`
+  .sl-setting-title {
+    font-size: 0.68rem;
+    font-weight: 600;
+    color: color-mix(in srgb, var(--glass-ink) 45%, transparent);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+  }
+`;
+
 /** Whether people outside the workspace can open links to this conversation's files; changed on the node's page. */
 function PublicLinksRow({ contextId }: { contextId: string }) {
   const links = usePublicLinks(contextId, readPublicLinks);
   return (
-    <PublicLinksSetting
-      state={links}
-      onChange={async (on) => {
-        await setPublicLinks(contextId, on);
-        links.reload();
-      }}
-    />
+    <PublicLinksBox>
+      <PublicLinksSetting
+        place="conversation"
+        state={links}
+        onChange={async (on) => {
+          await setPublicLinks(contextId, on);
+          links.reload();
+        }}
+      />
+    </PublicLinksBox>
   );
 }
 

@@ -127,7 +127,7 @@ describe("ShareControls", () => {
   it("does not mint while public links are off, and turns them on for an admin", async () => {
     h.readPublicLinks.mockResolvedValue({ on: false, canChange: true });
     renderControls();
-    expect(await screen.findByText("Public links are off for this workspace.")).toBeTruthy();
+    expect(await screen.findByText("Public links are off for this conversation.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Copy share link" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Turn on" }));
     expect(h.setPublicLinks).toHaveBeenCalledWith("app-1", true);
@@ -137,7 +137,7 @@ describe("ShareControls", () => {
   it("asks a member to get the owner or an admin to turn them on", async () => {
     h.readPublicLinks.mockResolvedValue({ on: false, canChange: false });
     renderControls();
-    expect(await screen.findByText(/Ask the owner or an admin to turn them on/)).toBeTruthy();
+    expect(await screen.findByText(/off for this conversation. Ask the owner or an admin to turn them on/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Turn on" })).toBeNull();
   });
 });

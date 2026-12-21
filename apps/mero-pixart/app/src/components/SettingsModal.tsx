@@ -40,6 +40,7 @@ function PublicLinksRow({ app }: { app: string }) {
   const links = usePublicLinks(app, (id) => readPublicLinks(client, id));
   return (
     <PublicLinksSetting
+      titleClassName="mp-label"
       state={links}
       onChange={async (on) => {
         await setPublicLinks(client, app, on, passkey);

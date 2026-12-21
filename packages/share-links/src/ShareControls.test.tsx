@@ -96,6 +96,13 @@ describe("ShareControls with public links", () => {
     expect(mint).not.toHaveBeenCalled();
   });
 
+  it("names what the links are shared out of when off", () => {
+    renderControls({ publicLinks: { ...off(false)!, place: "conversation" } });
+    expect(
+      screen.getByText("Public links are off for this conversation. Ask the owner or an admin to turn them on."),
+    ).toBeTruthy();
+  });
+
   it("tells a member to ask the owner or an admin", () => {
     renderControls({ publicLinks: off(false) });
     expect(

@@ -47,7 +47,7 @@ export default function ShareControls({
       }
       revokeDisabled={role === null}
       compact={compact}
-      publicLinks={{ state: links, onTurnOn: turnOn }}
+      publicLinks={{ state: links, onTurnOn: turnOn, place: "conversation" }}
     />
   );
 }

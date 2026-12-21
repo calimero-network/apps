@@ -391,6 +391,7 @@ function PublicLinksRow({ app }: { app: string }) {
   return (
     <div className={styles.row}>
       <PublicLinksSetting
+        titleClassName={styles.label}
         state={links}
         onChange={async (on) => {
           await setPublicLinks(app, on);

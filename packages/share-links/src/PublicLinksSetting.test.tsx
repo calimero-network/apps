@@ -33,6 +33,16 @@ describe("PublicLinksSetting", () => {
     expect(onChange).toHaveBeenCalledWith(false);
   });
 
+  it("names what the links are shared out of", () => {
+    render(<PublicLinksSetting state={ok(false, true)} onChange={vi.fn()} place="conversation" />);
+    expect(screen.getByText("Let people outside this conversation open links you share.")).toBeTruthy();
+  });
+
+  it("uses the app's label class for the title", () => {
+    render(<PublicLinksSetting state={ok(false, true)} onChange={vi.fn()} titleClassName="app-label" />);
+    expect(screen.getByText("Public links").className).toBe("app-label");
+  });
+
   it("says it is checking while loading, with no button", () => {
     render(<PublicLinksSetting state={{ status: "loading", on: false, canChange: false }} onChange={vi.fn()} />);
     expect(screen.getByText("Checking...")).toBeTruthy();

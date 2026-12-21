@@ -6,10 +6,14 @@ export interface PublicLinksSettingProps {
   state: PublicLinksState;
   /** Starts the change (the app sends the person to the node's consent page). */
   onChange: (on: boolean) => void | Promise<void>;
+  /** What the links are shared out of, in the hint: "workspace" unless the app says otherwise. */
+  place?: string;
+  /** The app's own small-label class, so the title reads like its neighbours. */
+  titleClassName?: string;
 }
 
 /** The "Public links" row of a settings screen: the switch's state and, for who may, the button. */
-export function PublicLinksSetting({ state, onChange }: PublicLinksSettingProps) {
+export function PublicLinksSetting({ state, onChange, place = "workspace", titleClassName = "sl-setting-title" }: PublicLinksSettingProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -31,11 +35,9 @@ export function PublicLinksSetting({ state, onChange }: PublicLinksSettingProps)
 
   return (
     <div className="sl-setting">
-      <div className="sl-setting-head">
-        <span className="sl-setting-title">Public links</span>
-        <span className={badge}>{status}</span>
-      </div>
-      <p className="sl-setting-hint">Let people outside this workspace open links you share.</p>
+      <span className={titleClassName}>Public links</span>
+      <span className={badge}>{status}</span>
+      <p className="sl-setting-hint">Let people outside this {place} open links you share.</p>
       {state.status === "ok" &&
         (state.canChange ? (
           <button type="button" className="sl-action" disabled={busy} onClick={change}>

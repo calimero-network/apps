@@ -14,7 +14,7 @@ export interface ShareControlsProps {
   revokeDisabled?: boolean;
   compact?: boolean;
   /** When given, no link is minted while public links are off: the controls say so instead. */
-  publicLinks?: { state: PublicLinksState; onTurnOn: () => void };
+  publicLinks?: { state: PublicLinksState; onTurnOn: () => void; place?: string };
 }
 
 type Outcome = { kind: "ok" | "error"; text: string } | null;
@@ -56,7 +56,7 @@ export function ShareControls({
     return (
       <div className="sl-row" onClick={(e) => e.stopPropagation()}>
         <span className="sl-note">
-          Public links are off for this workspace.
+          Public links are off for this {publicLinks.place ?? "workspace"}.
           {!canChange && " Ask the owner or an admin to turn them on."}
         </span>
         {canChange && (
