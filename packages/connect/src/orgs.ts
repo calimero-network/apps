@@ -16,6 +16,7 @@
 import type { AppInfo, AppTeams, CalimeroClient, OrgMode } from "@calimero-network/mero-js";
 
 import { appTeams } from "./appTeams";
+import { listApps, readOrg } from "./coreLists";
 import { mayCreateIn, type OrgAccessView } from "./invite";
 import { pageOffer, type AppSource, type Offer } from "./target";
 import type { ClientRoutes } from "./routes";
@@ -82,8 +83,7 @@ export async function listAppInfos(
   client: ClientRoutes<{ apps: "list" }>,
   filter: { package?: string; bundle?: string } = {},
 ): Promise<AppInfo[]> {
-  const { apps } = await client.apps.list({ package: filter.package || undefined, bundle: filter.bundle || undefined });
-  return apps;
+  return listApps(client, { package: filter.package || undefined, bundle: filter.bundle || undefined });
 }
 
 /** Every organization the account is in (`/me`), by name. */
@@ -133,7 +133,7 @@ export async function markOrgFor(
   source: AppSource,
 ): Promise<boolean> {
   try {
-    const current = (await client.orgs.get({ org }).catch(() => null)) as { metadata?: unknown } | null;
+    const current = (await readOrg(client, org).catch(() => null)) as { metadata?: unknown } | null;
     const base =
       current?.metadata && typeof current.metadata === "object" && !Array.isArray(current.metadata)
         ? (current.metadata as Record<string, unknown>)
@@ -285,7 +285,7 @@ export async function otherOrgs(
           .sort((a, b) => a.name.localeCompare(b.name) || a.appId.localeCompare(b.appId));
         let canCreate: boolean | null = null;
         let marked = false;
-        const view = (await client.orgs.get({ org: o.orgId }).catch(() => null)) as
+        const view = (await readOrg(client, o.orgId).catch(() => null)) as
           (OrgAccessView & { metadata?: unknown }) | null;
         if (view) {
           marked = isMarkedFor(view.metadata, source);

@@ -18,6 +18,7 @@ import {
   type AppSource,
   type ClientRoutes,
   type LeftApp,
+  readOrg,
 } from "@calimero-apps/connect";
 import { confirmConsentHandoff } from "@calimero-apps/passkey";
 
@@ -177,7 +178,7 @@ export async function deleteTeam(client: OrgClient, org: string, passkey: () => 
 
 /** Hyperfeed Pixart's own team in `org`, or `null` (a team made before app teams). */
 async function appTeamOf(client: OrgClient, org: string, source: AppSource | null): Promise<string | null> {
-  const view = (await client.orgs.get({ org })) as AppOrgView;
+  const view = (await readOrg(client, org)) as AppOrgView;
   return appTeamIdIn(view, sourcePackage(source));
 }
 

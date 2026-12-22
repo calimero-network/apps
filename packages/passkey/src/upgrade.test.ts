@@ -91,8 +91,8 @@ function fakeClient(over: Partial<Record<Calls, unknown>> = {}) {
   } as Record<string, Mock<(...args: unknown[]) => unknown>>;
   const routes = {
     apps: { get: ({ app }: { app: string }) => m.getApp!(app) },
-    orgs: { get: ({ org: id }: { org: string }) => m.getOrg!(id) },
-    auth: { me: () => m.me!() },
+    orgs: { get: ({ org: id }: { org: string }) => m.getOrg!(id), apps: ({ org: id }: { org: string }) => m.appsReportAll!(id) },
+    auth: { me: () => m.me!(), accountApps: () => m.appsReportAll!(null) },
     consent: {
       pageCreate: ({ body }: { body: unknown }) => m.requestConsent!(body),
       pageResult: ({ request }: { request: string }) => m.consentResult!(request),

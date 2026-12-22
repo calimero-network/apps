@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { AppsReport, NodeVerification, PackageCapabilities } from "@calimero-network/mero-js";
 
 import { checkAppCode, type CodeCheckClient } from "./appCode";
+import { withReportRoutes } from "./testing";
 
 const HASH = "ab".repeat(32);
 const OTHER = "cd".repeat(32);
@@ -23,9 +24,12 @@ function client(options: {
   ref?: Ref | null;
   /** The release lists several services, so a lookup must name one. */
   multiService?: boolean;
-}): CodeCheckClient & { attestApp: ReturnType<typeof vi.fn>; packageCapabilities: ReturnType<typeof vi.fn> } {
+}): CodeCheckClient & { attestApp: ReturnType<typeof vi.fn>; packageCapabilities: ReturnType<typeof vi.fn>; appsReportAll: ReturnType<typeof vi.fn> } {
   const { attested = HASH, mock = false, bundle = HASH, bundles = {}, capabilitiesService = null, ref = { package: PACKAGE, version: "1.2.0" }, multiService = false } = options;
-  return {
+  const appsReportAll = vi.fn(
+    async (_scope: string | null) => ({ apps: [{ app: "app-1", package: ref && { ...ref, compute: undefined } }] }) as unknown as AppsReport,
+  );
+  return withReportRoutes({
     attestApp: vi.fn(async () => {
       if (attested instanceof Error) throw attested;
       return verification(attested, mock);
@@ -37,10 +41,8 @@ function client(options: {
     }),
     // `compute` is on the app record's release, not in the report.
     apps: { get: vi.fn(async () => ({ org: null, release: ref }) as never) },
-    appsReportAll: vi.fn(
-      async () => ({ apps: [{ app: "app-1", package: ref && { ...ref, compute: undefined } }] }) as unknown as AppsReport,
-    ),
-  };
+    appsReportAll,
+  }) as never;
 }
 
 describe("checkAppCode", () => {

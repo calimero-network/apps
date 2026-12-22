@@ -48,6 +48,7 @@ import {
   type ConsentOptions,
   type MaybeMe,
 } from "./consent";
+import { readAppTeams, readOrg } from "./coreLists";
 import type { OrgAccessView } from "./invite";
 import type { ClientRoutes } from "./routes";
 
@@ -65,7 +66,7 @@ export function isNotFound(error: unknown): boolean {
  */
 export async function appTeams(client: ClientRoutes<{ orgs: "appTeamList" }>, org: string): Promise<AppTeams | null> {
   try {
-    const answer = await client.orgs.appTeamList({ org });
+    const answer = await readAppTeams(client, org);
     return { mode: answer.mode, appTeams: Array.isArray(answer.appTeams) ? answer.appTeams : [] };
   } catch (e) {
     if (isNotFound(e)) return null;
@@ -293,7 +294,7 @@ export async function appAccess(
   const account = client.session?.accountId ?? null;
   const [found, view] = await Promise.all([
     appTeamOf(client, org, pkg),
-    client.orgs.get({ org }).then(
+    readOrg(client, org).then(
       (o) => o as OrgAccessView,
       () => null,
     ),

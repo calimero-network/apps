@@ -63,6 +63,7 @@ import { MeroPassClient } from '../generated/client';
 import { vaultApiFor } from './vaultApi';
 import { type TeamRole, normaliseRole } from './roles';
 import { askRoleConsent, orgConsentOptions } from './orgConsent';
+import { readOrg as readOrgRecord } from "@calimero-apps/connect";
 
 export type StatusFn = (message: string) => void;
 const noop: StatusFn = () => {};
@@ -124,7 +125,7 @@ export async function readOrg(
   client: ClientRoutes<{ orgs: 'get' }>,
   org: string,
 ): Promise<OrgView> {
-  const o = (await client.orgs.get({ org })) as Record<string, unknown>;
+  const o = (await readOrgRecord(client, org)) as Record<string, unknown>;
   return {
     name: typeof o.name === 'string' ? o.name : '',
     members: (o.members ?? {}) as Record<string, string>,
@@ -573,7 +574,7 @@ export async function removeTeamMember(
 ): Promise<'app' | 'org'> {
   try {
     const pkg = sourcePackage(conn.source);
-    const view = (await conn.client.orgs.get({ org: opts.namespaceId })) as AppOrgView;
+    const view = (await readOrgRecord(conn.client, opts.namespaceId)) as AppOrgView;
     const appTeam = appTeamIdIn(view, pkg);
     const vaultTeams = new Set<string>();
     if (appTeam) {
@@ -603,7 +604,7 @@ export async function removeTeamMember(
 
 /** Whether the org keeps its apps apart and Hyperfeed Pass has its team there (invites and Remove are Hyperfeed Pass's only). */
 export async function passOnly(conn: Pick<Conn, 'client' | 'source'>, namespaceId: string): Promise<boolean> {
-  return isAppOnly((await conn.client.orgs.get({ org: namespaceId })) as AppOrgView, sourcePackage(conn.source));
+  return isAppOnly((await readOrgRecord(conn.client, namespaceId)) as AppOrgView, sourcePackage(conn.source));
 }
 
 /** Your display name in every org you are in, where none is set yet. */

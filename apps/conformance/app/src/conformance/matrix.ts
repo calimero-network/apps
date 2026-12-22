@@ -54,7 +54,7 @@ import { OK, appError, assert, check, eventually as waitFor, need, short, sleep,
 import { PACKAGE, contract } from "./contract";
 import { publisher, signedMpk, variant } from "./mpk";
 import type { Row, Who } from "./types";
-import { accountGrants, listAppInfos } from "@calimero-apps/connect";
+import { accountGrants, listAliases, listApiKeys, listAppInfos, listPackages, readPackage } from "@calimero-apps/connect";
 
 /** What the matrix runs on. The page and the cluster run each make one. */
 export interface MatrixEnv {
@@ -231,12 +231,12 @@ export async function runMatrix(env: MatrixEnv): Promise<Row[]> {
   await row(A, PKG, "uploadPackage (another key, the same package)", "FORBIDDEN", async () =>
     A.client.packages.upload({ body: await signedMpk(pkg, "0.0.2", variant(env.wasm, `${tag}-forged`), await publisher(), floor), contentType: "application/octet-stream" }));
   await row(A, PKG, "packages", OK, async () => {
-    const list = (await A.client.packages.list()).packages;
+    const list = await listPackages(A.client);
     assert(list.some((p) => p.package === pkg), `${pkg} is not listed`);
     return list;
   }, (l) => `${l.length} packages`);
   await row(A, PKG, "package", OK, async () => {
-    const p = await A.client.packages.get({ package: pkg });
+    const p = await readPackage(A.client, pkg);
     assert(p.latest === "0.0.1", `latest is ${p.latest}`);
     return p;
   }, (p) => ({ latest: p.latest, versions: p.versions.map((v) => v.version) }));
@@ -445,14 +445,14 @@ export async function runMatrix(env: MatrixEnv): Promise<Row[]> {
     return r;
   }, (r) => r);
   await row(A, ALIAS, "aliases", OK, async () => {
-    const r = (await A.client.auth.aliasList()).aliases;
+    const r = Object.fromEntries((await listAliases(A.client)).map((a) => [a.alias, a.appId]));
     assert(r[alias] === app, `the listing has ${alias} as ${short(r[alias])}`);
     return r;
   }, (r) => `${Object.keys(r).length} aliases`);
   await row(A, ALIAS, "deleteAlias", OK, async () => {
     await A.client.auth.aliasDelete({ alias });
-    const r = (await A.client.auth.aliasList()).aliases;
-    assert(!(alias in r), `${alias} is still listed`);
+    const r = await listAliases(A.client);
+    assert(!r.some((a) => a.alias === alias), `${alias} is still listed`);
   });
   await row(B, ALIAS, "alias (another account's name)", "NOT_FOUND", () =>
     B.client.auth.aliasGet({ alias }).then((r) => r.appId),
@@ -654,7 +654,7 @@ export async function runMatrix(env: MatrixEnv): Promise<Row[]> {
   const apiKey = await row(A, KEYS, "createApiKey (read-only, one app)", OK, () =>
     A.client.auth.apikeyCreate({ label: `conformance-${tag}`, apps: [appId()], readOnly: true }, { confirm: passkeyConfirm(A.passkey) }), (k) => k.keyId);
   await row(A, KEYS, "listApiKeys", OK, async () => {
-    const list = (await A.client.auth.apikeyList()).keys;
+    const list = await listApiKeys(A.client);
     assert(list.some((k) => k.keyId === apiKey?.keyId), "the new key is not listed");
     return list;
   }, (l) => `${l.length} keys`);
@@ -670,7 +670,7 @@ export async function runMatrix(env: MatrixEnv): Promise<Row[]> {
   );
   await row(A, KEYS, "revokeApiKey", OK, async () => {
     await A.client.auth.apikeyRevoke({ key: need(apiKey?.keyId, "an API key") }, { confirm: passkeyConfirm(A.passkey) });
-    const list = (await A.client.auth.apikeyList()).keys;
+    const list = await listApiKeys(A.client);
     assert(!list.some((k) => k.keyId === apiKey?.keyId), "the key is still listed");
   });
 
@@ -894,7 +894,7 @@ export async function runMatrix(env: MatrixEnv): Promise<Row[]> {
   );
   await row(A, END, "uninstallPackage", OK, async () => {
     await A.client.packages.uninstall({ package: pkg });
-    const list = (await A.client.packages.list()).packages;
+    const list = await listPackages(A.client);
     assert(!list.some((p) => p.package === pkg), `${pkg} is still installed`);
   });
   await row(B, END, "signOut", OK, () => B.client.signOut());

@@ -27,6 +27,7 @@ import {
   type CalimeroClient,
   type ConfirmCallback,
 } from "@calimero-network/mero-js";
+import { listAppPublicLinks } from "@calimero-apps/connect";
 
 /** Calls one visitor may make through a link a minute (core's default is 60, its maximum 600). */
 export const LINK_RATE_PER_MINUTE = 20;
@@ -73,7 +74,7 @@ export async function createPublicLink(
 
 /** `app`'s public links as core keeps them (only for whoever may change its access). */
 export async function listPublicLinks(client: LinkClient, app: string): Promise<CorePublicLink[]> {
-  return (await client.apps.publicLinkList({ app })).links ?? [];
+  return listAppPublicLinks(client, app);
 }
 
 /** Revoke a link: it admits nobody from the next request. One already gone is fine. */

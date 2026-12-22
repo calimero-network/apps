@@ -8,6 +8,7 @@ import {
   type ClientRoutes,
   type InviteStore,
   type KeyValueStorage,
+  readOrg,
 } from "@calimero-apps/connect";
 import { AcceptInviteDialog } from "@calimero-network/mero-react";
 import { InstallAppIconButton } from "@calimero-apps/install";
@@ -36,7 +37,7 @@ type OrgClient = ClientRoutes<{ orgs: "get" | "memberMetadata" }>;
 
 /** Your name in `org`'s member metadata, or "". */
 async function readOrgName(client: OrgClient, org: string, account: string): Promise<string> {
-  const o = (await client.orgs.get({ org })) as { memberMetadata?: Record<string, unknown> | null };
+  const o = (await readOrg(client, org)) as { memberMetadata?: Record<string, unknown> | null };
   return orgMemberName(o.memberMetadata, account);
 }
 

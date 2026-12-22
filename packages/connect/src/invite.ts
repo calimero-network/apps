@@ -27,6 +27,7 @@ import {
 import { describeError, type KeyValueStorage } from "./client";
 import { targetKey, type Target } from "./target";
 import type { ClientRoutes } from "./routes";
+import { readOrg } from "./coreLists";
 
 // ------------------------------------------------------------------ refusals
 
@@ -532,7 +533,7 @@ export async function canCreateIn(
   const account = client.session?.accountId;
   if (!account) return null;
   try {
-    return mayCreateIn((await client.orgs.get({ org })) as OrgAccessView, account, team);
+    return mayCreateIn((await readOrg(client, org)) as OrgAccessView, account, team);
   } catch {
     return null;
   }

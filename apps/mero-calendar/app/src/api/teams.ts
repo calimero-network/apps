@@ -29,6 +29,7 @@ import {
   type LeftApp,
   type MaybeMe,
   type PendingInvite,
+  readOrg as readOrgRecord,
 } from "@calimero-apps/connect";
 import { nodeBasename } from "@calimero-apps/node-served";
 import { setOrgName } from "@calimero-apps/names";
@@ -149,7 +150,7 @@ async function calendarTeamIn(
 ): Promise<{ team: string; appOnly: boolean } | null> {
   const pkg = sourcePackage(source);
   if (!pkg) return null;
-  const view = (await client.orgs.get({ org })) as AppOrgView;
+  const view = (await readOrgRecord(client, org)) as AppOrgView;
   const team = appTeamIdIn(view, pkg);
   return team ? { team, appOnly: isAppOnly(view, pkg) } : null;
 }
@@ -297,7 +298,7 @@ export async function readOrg(
   org: string,
   source: AppSource | null = null,
 ): Promise<OrgMembers> {
-  const o = (await client.orgs.get({ org })) as Record<string, unknown>;
+  const o = (await readOrgRecord(client, org)) as Record<string, unknown>;
   const pkg = sourcePackage(source);
   const members = (o.members ?? {}) as Record<string, string>;
   const meta = (o.memberMetadata ?? {}) as Record<string, unknown>;

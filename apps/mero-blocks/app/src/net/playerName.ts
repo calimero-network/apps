@@ -8,6 +8,7 @@
 
 import { lastUsedName, orgMemberName, setOrgName } from "@calimero-apps/names";
 import type { KeyValueStorage, ClientRoutes } from "@calimero-apps/connect";
+import { readOrg } from "@calimero-apps/connect";
 
 /** The per-app key the launcher's name field wrote before names lived on the org. */
 export const OLD_NAME_KEY = "mb-name";
@@ -33,7 +34,7 @@ export async function readOrgName(
   account: string,
 ): Promise<{ ready: boolean; name: string }> {
   try {
-    const info = await client.orgs.get({ org });
+    const info = await readOrg(client, org);
     const meta = info?.memberMetadata;
     return { ready: true, name: orgMemberName(meta && typeof meta === "object" ? (meta as Record<string, unknown>) : null, account) };
   } catch {
