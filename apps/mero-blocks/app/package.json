@@ -41,7 +41,7 @@
     "jsdom": "catalog:",
     "typescript": "catalog:",
     "typescript-eslint": "catalog:",
-    "vite": "^6.4.3",
+    "vite": "^6.4.6",
     "vitest": "catalog:"
   }
 }

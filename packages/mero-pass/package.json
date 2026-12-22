@@ -26,6 +26,7 @@
     "@types/node": "catalog:",
     "esbuild": "^0.25.12",
     "typescript": "catalog:",
+    "vite": "catalog:",
     "vitest": "catalog:"
   },
   "publishConfig": {
