@@ -24,7 +24,7 @@ test.describe.configure({ mode: "parallel" });
 
 const DEMO = { width: 1600, height: 1000 };
 const HERO = { width: 1200, height: 828 };
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /** `names` in one organization, the first its owner, with `mpk` installed for each. */
 async function team(names: string[], mpk: string): Promise<{ org: string; people: Person[] }> {

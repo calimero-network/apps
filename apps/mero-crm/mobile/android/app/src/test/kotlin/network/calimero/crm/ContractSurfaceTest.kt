@@ -92,6 +92,10 @@ class ContractSurfaceTest {
             c.disconnectFeed()
             c.feedClosed()
             c.myFeed()
+            c.connectForms("a", "n")
+            c.connectedForms()
+            c.disconnectForms("a")
+            c.dealFromForm(CrmClient.FormLead("l", "s", "t", "", "n", "", "", "", ""))
 
             assertEquals(ABI.keys, r.sent.map { it.method }.toSet())
             assertEquals(VIEWS, CrmContract.VIEWS)
@@ -151,8 +155,11 @@ class ContractSurfaceTest {
                 "addNote" to listOf("dealId", "body"),
                 "addStage" to listOf("name", "probability"),
                 "connectFeed" to listOf("feed", "code", "name", "team"),
+                "connectForms" to listOf("app", "name"),
+                "connectedForms" to emptyList(),
                 "createContact" to listOf("name", "email", "phone", "organization", "jobTitle"),
                 "createDeal" to listOf("title", "value", "organization", "contactId", "stageId", "owner", "expectedClose", "source"),
+                "dealFromForm" to listOf("lead"),
                 "deleteActivity" to listOf("activityId"),
                 "deleteAutomation" to listOf("automationId"),
                 "deleteContact" to listOf("contactId"),
@@ -160,6 +167,7 @@ class ContractSurfaceTest {
                 "deleteNote" to listOf("noteId"),
                 "deleteStage" to listOf("stageId"),
                 "disconnectFeed" to emptyList(),
+                "disconnectForms" to listOf("app"),
                 "feedClosed" to emptyList(),
                 "getDeal" to listOf("dealId"),
                 "getSettings" to emptyList(),
@@ -184,7 +192,18 @@ class ContractSurfaceTest {
                 "updateStage" to listOf("stageId", "name", "probability"),
             )
 
-        val VIEWS = setOf("getDeal", "getSettings", "listActivities", "listAutomations", "listContacts", "listDeals", "listStages", "myFeed")
+        val VIEWS =
+            setOf(
+                "connectedForms",
+                "getDeal",
+                "getSettings",
+                "listActivities",
+                "listAutomations",
+                "listContacts",
+                "listDeals",
+                "listStages",
+                "myFeed",
+            )
 
         const val DEAL =
             """{"id":"d1","title":"Acme","value":"12500","organization":"Acme","contact_id":null,"contact_name":null,""" +
@@ -197,6 +216,7 @@ class ContractSurfaceTest {
             mapOf(
                 "listDeals" to "[$DEAL]",
                 "getDeal" to """{"deal":$DEAL,"contact":null,"activities":[],"notes":[]}""",
+                "connectedForms" to "[]",
                 "listStages" to "[]",
                 "listContacts" to "[]",
                 "listActivities" to "[]",

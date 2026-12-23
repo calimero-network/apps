@@ -9,6 +9,7 @@ const apps = (over: Partial<ConnectedApps>): ConnectedApps => ({
   org: "Acme",
   connections: [],
   pages: { "com.calimero.chat": "https://chat.test/" },
+  pageOf: () => null,
   connect: vi.fn(),
   connecting: null,
   disconnect: vi.fn(async () => {}),

@@ -10,7 +10,17 @@ import network.calimero.crm.generated.client.CrmClient
 object CrmContract {
     /** The contract's views, by ABI name. */
     val VIEWS: Set<String> =
-        setOf("getDeal", "getSettings", "listActivities", "listAutomations", "listContacts", "listDeals", "listStages", "myFeed")
+        setOf(
+            "connectedForms",
+            "getDeal",
+            "getSettings",
+            "listActivities",
+            "listAutomations",
+            "listContacts",
+            "listDeals",
+            "listStages",
+            "myFeed",
+        )
 
     /** The contract's calls, by ABI name. */
     val CALLS: Set<String> =
@@ -20,8 +30,10 @@ object CrmContract {
             "addNote",
             "addStage",
             "connectFeed",
+            "connectForms",
             "createContact",
             "createDeal",
+            "dealFromForm",
             "deleteActivity",
             "deleteAutomation",
             "deleteContact",
@@ -29,6 +41,7 @@ object CrmContract {
             "deleteNote",
             "deleteStage",
             "disconnectFeed",
+            "disconnectForms",
             "feedClosed",
             "markLost",
             "markWon",

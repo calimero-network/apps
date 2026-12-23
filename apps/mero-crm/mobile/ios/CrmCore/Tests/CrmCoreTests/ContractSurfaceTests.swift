@@ -25,8 +25,11 @@ final class ContractSurfaceTests: XCTestCase {
         "addNote": ["dealId", "body"],
         "addStage": ["name", "probability"],
         "connectFeed": ["feed", "code", "name", "team"],
+        "connectForms": ["app", "name"],
+        "connectedForms": [],
         "createContact": ["name", "email", "phone", "organization", "jobTitle"],
         "createDeal": ["title", "value", "organization", "contactId", "stageId", "owner", "expectedClose", "source"],
+        "dealFromForm": ["lead"],
         "deleteActivity": ["activityId"],
         "deleteAutomation": ["automationId"],
         "deleteContact": ["contactId"],
@@ -34,6 +37,7 @@ final class ContractSurfaceTests: XCTestCase {
         "deleteNote": ["noteId"],
         "deleteStage": ["stageId"],
         "disconnectFeed": [],
+        "disconnectForms": ["app"],
         "feedClosed": [],
         "getDeal": ["dealId"],
         "getSettings": [],
@@ -59,8 +63,8 @@ final class ContractSurfaceTests: XCTestCase {
     ]
 
     static let viewNames: Set<String> = [
-        "getDeal", "getSettings", "listActivities", "listAutomations", "listContacts", "listDeals", "listStages",
-        "myFeed",
+        "connectedForms", "getDeal", "getSettings", "listActivities", "listAutomations", "listContacts", "listDeals",
+        "listStages", "myFeed",
     ]
 
     /// Records each request and answers with a canned result.
@@ -92,7 +96,7 @@ final class ContractSurfaceTests: XCTestCase {
         static let answers: [String: String] = [
             "listDeals": "[\(deal)]",
             "getDeal": #"{"deal":\#(deal),"contact":null,"activities":[],"notes":[]}"#,
-            "listStages": "[]", "listContacts": "[]", "listActivities": "[]", "listAutomations": "[]",
+            "connectedForms": "[]", "listStages": "[]", "listContacts": "[]", "listActivities": "[]", "listAutomations": "[]",
             "getSettings": #"{"currency":"EUR","rotting_days":14}"#,
             "addActivity": #""a1""#, "addAutomation": #""r1""#, "addNote": #""n1""#, "addStage": #""s1""#,
             "createContact": #""c1""#, "createDeal": #""d1""#,
@@ -138,6 +142,12 @@ final class ContractSurfaceTests: XCTestCase {
         try await c.disconnectFeed()
         try await c.feedClosed()
         _ = try await c.myFeed()
+        try await c.connectForms(app: "a", name: "n")
+        _ = try await c.connectedForms()
+        try await c.disconnectForms(app: "a")
+        try await c.dealFromForm(
+            lead: .init(
+                id: "l", stageId: "s", title: "t", source: "", name: "n", email: "", phone: "", organization: "", note: ""))
 
         XCTAssertEqual(Set(r.sent.map(\.method)), Set(Self.abi.keys), "every ABI method, and only those")
         XCTAssertEqual(CrmClient.views, Self.viewNames)
