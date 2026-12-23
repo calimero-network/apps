@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Acme Cloud Backups</title>
+  <style>
+    :root { --ink: #10151c; --muted: #5b6573; --line: #e4e8ee; --brand: #ff5a1f; --bg: #ffffff; --soft: #f6f7f9; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; color: var(--ink); background: var(--bg); }
+    header { display: flex; align-items: center; gap: 24px; padding: 18px 40px; border-bottom: 1px solid var(--line); }
+    .logo { font-weight: 800; font-size: 20px; letter-spacing: -.3px; } .logo span { color: var(--brand); }
+    nav a { color: var(--muted); text-decoration: none; margin-right: 18px; }
+    .grow { flex: 1; }
+    .account { font-size: 14px; color: var(--muted); display: flex; gap: 10px; align-items: center; }
+    .account button { border: 1px solid var(--line); background: var(--bg); border-radius: 8px; padding: 6px 12px; cursor: pointer; font: inherit; }
+    .hero { padding: 80px 40px 60px; max-width: 1080px; margin: 0 auto; display: grid; grid-template-columns: 1.2fr 1fr; gap: 48px; align-items: center; }
+    .hero h1 { font-size: 46px; line-height: 1.1; margin: 0 0 18px; letter-spacing: -1px; }
+    .hero p { color: var(--muted); font-size: 19px; margin: 0 0 28px; }
+    .cta { background: var(--brand); color: #fff; border: none; border-radius: 10px; padding: 14px 22px; font: 600 16px system-ui; cursor: pointer; }
+    .panel { background: var(--soft); border-radius: 18px; padding: 28px; border: 1px solid var(--line); }
+    .panel .row { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px dashed var(--line); font-size: 15px; }
+    .panel .row:last-child { border: none; }
+    .ok { color: #1a7f37; font-weight: 600; }
+    .plans { max-width: 1080px; margin: 0 auto; padding: 20px 40px 80px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+    .plan { border: 1px solid var(--line); border-radius: 16px; padding: 24px; }
+    .plan h3 { margin: 0 0 6px; } .plan .price { font-size: 30px; font-weight: 800; }
+    .plan ul { color: var(--muted); padding-left: 18px; }
+    footer { border-top: 1px solid var(--line); padding: 24px 40px; color: var(--muted); font-size: 14px; }
+    .demo-note { max-width: 1080px; margin: 0 auto 40px; padding: 0 40px; color: var(--muted); font-size: 14px; }
+    code { background: var(--soft); padding: 1px 6px; border-radius: 5px; }
+    @media (max-width: 760px) { .hero, .plans { grid-template-columns: 1fr; padding: 32px 20px; } header { padding: 14px 20px; flex-wrap: wrap; } .hero h1 { font-size: 34px; } }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="logo">acme<span>.</span>backups</div>
+    <nav><a href="#">Product</a><a href="#">Pricing</a><a href="#">Docs</a></nav>
+    <span class="grow"></span>
+    <div class="account" id="account"></div>
+  </header>
+  <section class="hero">
+    <div>
+      <h1>Backups you never have to think about.</h1>
+      <p>Encrypted, versioned, and restored in one click. Questions? Our team is one message away: the chat button in the corner.</p>
+      <button class="cta" onclick="window.MeroSupport && MeroSupport.open()">Talk to us</button>
+    </div>
+    <div class="panel">
+      <div class="row"><span>Last backup</span><span class="ok">2 minutes ago</span></div>
+      <div class="row"><span>Files protected</span><span>182,410</span></div>
+      <div class="row"><span>Versions kept</span><span>90 days</span></div>
+      <div class="row"><span>Restore test</span><span class="ok">Passed</span></div>
+    </div>
+  </section>
+  <section class="plans">
+    <div class="plan"><h3>Personal</h3><div class="price">$4</div><ul><li>1 computer</li><li>30-day history</li></ul></div>
+    <div class="plan"><h3>Team</h3><div class="price">$12</div><ul><li>10 computers</li><li>90-day history</li><li>Priority support</li></ul></div>
+    <div class="plan"><h3>Business</h3><div class="price">Custom</div><ul><li>Unlimited computers</li><li>Compliance exports</li></ul></div>
+  </section>
+  <p class="demo-note">This is a demo website on its own origin. The support widget comes from the desk's origin through one
+    <code>&lt;script&gt;</code> tag. "Sign in" makes this site's backend sign the user's id with the desk's identity
+    secret, so the agents see a <b>verified</b> customer.</p>
+  <footer>© Acme Backups (a demo company)</footer>
+
+  <script>
+    // The embed: one script tag from the support origin, with the desk and its public link.
+    fetch("/embed.json").then((r) => r.json()).then((e) => {
+      if (!e.desk || !e.link) { document.querySelector(".demo-note").innerHTML += "<br><b>No public link yet: run scripts/seed-demo.sh.</b>"; return; }
+      const s = document.createElement("script");
+      s.src = e.server + "/widget/widget.js";
+      s.async = true;
+      s.setAttribute("data-desk", e.desk);
+      s.setAttribute("data-link", e.link);
+      s.onload = () => { if (localStorage.getItem("acme.user")) identify(); };
+      document.body.appendChild(s);
+    });
+
+    // A signed-in user on the company's site: its backend vouches for them.
+    const USER = { userId: "user-7", name: "Jane Cooper", email: "jane@acme-customer.example" };
+    async function identify() {
+      const q = new URLSearchParams({ user: USER.userId, name: USER.name, email: USER.email });
+      const signed = await (await fetch("/api/identity?" + q)).json();   // the site's own server
+      window.MeroSupport && MeroSupport.identify(signed);
+    }
+    function renderAccount() {
+      const signedIn = localStorage.getItem("acme.user");
+      const el = document.getElementById("account");
+      el.innerHTML = signedIn ? `Signed in as <b>${USER.name}</b> <button id="out">Sign out</button>` : `<button id="in">Sign in as Jane</button>`;
+      el.querySelector("button").onclick = () => {
+        if (signedIn) { localStorage.removeItem("acme.user"); } else { localStorage.setItem("acme.user", "1"); identify(); }
+        renderAccount();
+      };
+    }
+    renderAccount();
+  </script>
+</body>
+</html>
