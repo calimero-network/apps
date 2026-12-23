@@ -11,7 +11,7 @@
 //   `useVisitor` with a seed kept in this origin's storage.
 
 import { browserPasskey, passkeyConfirm } from "@calimero-network/mero-js";
-import { connectTarget, createClient } from "@calimero-apps/connect";
+import { PACKAGE, connect, connectVisitor } from "./session";
 import { visitorCredential, ApiError } from "./visitor.js";
 import { b64ToBytes, b64url, fileToB64, fromHex, presenceHex, presenceValue, toHex } from "./util";
 
@@ -27,8 +27,6 @@ let presenceSeq = 0;
 const nextSeq = () => (presenceSeq = Math.max(presenceSeq + 1, Date.now()));
 
 const DEVSERVER = import.meta.env.VITE_SUPPORT_BACKEND === "devserver";
-const PACKAGE = "com.calimero.mero-support";
-
 /** A mero-js error as the UI shows it: the app's error code, or `field message` for Invalid. */
 function messageOf(e) {
   // A passkey prompt's own failure (DOMException: NotAllowedError, SecurityError, ...).
@@ -43,11 +41,11 @@ async function wrap(p) {
   try { return await p; } catch (e) { const err = new Error(messageOf(e)); err.code = e?.appCode || e?.code; err.status = e?.status; throw err; }
 }
 
-// The cluster this build talks to (see the top), and a client for it.
+// The cluster this build talks to (see the top), a client for it with the node shield, and the
+// agent's stored session (session.ts).
 async function meroClient() {
-  const target = await connectTarget(import.meta.env, { app: "mero-support", package: PACKAGE });
-  const client = await createClient(target);
-  return { m: { browserPasskey, passkeyConfirm }, client };
+  const c = await connect();
+  return { m: { browserPasskey, passkeyConfirm }, ...c };
 }
 
 // ---------------------------------------------------------------- visitors (the widget)
@@ -81,7 +79,7 @@ export async function visitorBackend(desk, token) {
       },
     };
   }
-  const { client } = await meroClient();
+  const client = await connectVisitor();
   let seed = store.get("mero.visitor.seed");
   if (!seed) { seed = toHex(crypto.getRandomValues(new Uint8Array(32))); store.set("mero.visitor.seed", seed); }
   await client.useVisitor({ link: token, seed: fromHex(seed) });
@@ -194,10 +192,9 @@ function devAgent() {
 }
 
 async function clusterAgent() {
-  const { m, client } = await meroClient();
+  const { m, client, sessions, restored } = await meroClient();
   let desk = "", me = "";
-  const KEY = "support.session";
-  const remember = (s) => { store.set(KEY, JSON.stringify(s), sessionStorage); return s; };
+  const remember = (s) => { sessions.sync(client); return s; };
   const who = async () => {
     try { const r = await client.auth.me(); me = r.account || r.accountId || r.id || ""; } catch { me = client.session?.account || ""; }
     return me;
@@ -215,19 +212,18 @@ async function clusterAgent() {
     get me() { return me; },
     get desk() { return desk; },
     async restore() {
-      const saved = store.get(KEY, sessionStorage);
-      if (!saved) return false;
-      try { client.useSession(JSON.parse(saved)); await who(); return true; } catch { store.del(KEY, sessionStorage); return false; }
+      if (!restored) return false;
+      try { await who(); sessions.sync(client); return true; } catch { sessions.clear(); return false; }
     },
     async signIn() { remember(await wrap(client.signIn(m.browserPasskey()))); return who(); },
     async signUp(name, invite) { remember(await wrap(client.signUp(m.browserPasskey(), name, invite ? { invite } : {}))); return who(); },
-    async useApiKey(key) { client.useApiKey(key); store.del(KEY, sessionStorage); return who(); },
-    async signOut() { try { await client.signOut(); } catch { /* */ } store.del(KEY, sessionStorage); },
+    async useApiKey(key) { client.useApiKey(key); sessions.clear(); return who(); },
+    async signOut() { try { await client.signOut(); } catch { /* signed out here either way */ } sessions.clear(); },
     async desks() {
       // `items` since 1.0.0-rc.47 (`apps` before); only this package's instances are desks.
       const r = await wrap(client.apps.list());
       const list = r.items || r.apps || r;
-      return list.filter((a) => !a.package || /support-desk/.test(a.package)).map((a) => a.appId || a.id || a.app).filter(Boolean);
+      return list.filter((a) => !a.package || a.package === PACKAGE).map((a) => a.appId || a.id || a.app).filter(Boolean);
     },
     use(d) { if (d !== desk) orgId = null; desk = d; },
     view: (method, args = {}) => wrap(client.apps.view({ app: desk, method, args }).then((r) => r.result)),
