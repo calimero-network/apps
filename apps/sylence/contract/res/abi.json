@@ -136,7 +136,7 @@
       ],
       "allowSystem": false,
       "confirm": false,
-      "doc": "Private Inference's callback: the answer to `requestId` landed (or the\nrequest failed). Starts `aiRead`, which reads and saves it. Only the\nworkspace's own Private Inference reaches it.",
+      "doc": "Private Inference's callback: the answer to `requestId` landed (or the\nrequest failed). Starts `aiRead`, which reads and saves it, and answers its\naction id; none when the request is not recorded yet (`trackAi` reads it). Only\nthe workspace's own Private Inference reaches it.",
       "kind": "call",
       "params": [
         [
@@ -145,7 +145,7 @@
         ]
       ],
       "public": false,
-      "returns": null
+      "returns": "option<string>"
     },
     "aiNotes": {
       "allowApps": [
@@ -846,7 +846,7 @@
       ],
       "allowSystem": false,
       "confirm": false,
-      "doc": "The node's report that an action this app started for the caller failed\nfor good, run as its starter: a piece Cloud AI refused (`aiTranscribe`) is\nmarked failed with why, for `transcribing`, and a whole Cloud AI request\nnever claimed is dropped. Other actions reach their starter as\n`ActionFailed` only. Any app may be told too: an action an answer starts\n(`aiRead`) runs as the workspace's Private Inference.",
+      "doc": "The node's report that an action this app started for the caller failed\nfor good, run as its starter: a piece Cloud AI refused (`aiTranscribe`) is\nmarked failed with why, for `transcribing`, a whole Cloud AI request\nnever claimed is dropped, and a read of a landed answer (`aiRead`) fails its\nrequest (`AiFailed`). Other actions reach their starter as `ActionFailed`\nonly. Any app may be told too: a read an answer starts runs as the\nworkspace's Private Inference.",
       "kind": "call",
       "params": [
         [
@@ -1646,6 +1646,8 @@
       "actions": "unorderedMap",
       "aiActions": "unorderedMap",
       "aiLanded": "set",
+      "aiReadOf": "unorderedMap",
+      "aiReads": "unorderedMap",
       "aiRequests": "unorderedMap",
       "analysisRuns": "unorderedMap",
       "audioOwner": "unorderedMap",
@@ -1679,6 +1681,8 @@
       "actions": [],
       "aiActions": [],
       "aiLanded": [],
+      "aiReadOf": [],
+      "aiReads": [],
       "aiRequests": [],
       "analysisRuns": [],
       "audioOwner": [],
