@@ -1,0 +1,37 @@
+{
+  "name": "mero-support",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Mero Support's frontend: the agent console (served by the cluster from the package) and the website widget",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "build:devserver": "tsc -b && VITE_SUPPORT_BACKEND=devserver vite build --outDir dist-devserver",
+    "preview": "vite preview",
+    "typecheck": "tsc -b",
+    "test": "vitest run",
+    "lint": "eslint ."
+  },
+  "dependencies": {
+    "@calimero-apps/connect": "workspace:*",
+    "@calimero-apps/passkey": "workspace:*",
+    "@calimero-network/mero-js": "catalog:component",
+    "react": "catalog:",
+    "react-dom": "catalog:"
+  },
+  "devDependencies": {
+    "@eslint/js": "catalog:",
+    "@testing-library/react": "catalog:",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "eslint": "catalog:",
+    "globals": "catalog:",
+    "jsdom": "catalog:",
+    "typescript": "catalog:",
+    "typescript-eslint": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  }
+}

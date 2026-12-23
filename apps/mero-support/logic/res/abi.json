@@ -1,0 +1,1514 @@
+{
+  "abiVersion": 1,
+  "errors": {
+    "AgentsOnly": {},
+    "BadIdentity": {},
+    "Busy": {},
+    "Invalid": {
+      "field": "string",
+      "message": "string"
+    },
+    "NoBody": {},
+    "NoSuchArticle": {
+      "id": "string"
+    },
+    "NoSuchConversation": {
+      "id": "string"
+    },
+    "NoSuchFile": {},
+    "NotSolved": {},
+    "NotYours": {},
+    "TooLarge": {
+      "message": "string"
+    },
+    "TooManyOpen": {},
+    "UnknownBlob": {
+      "id": "string"
+    }
+  },
+  "events": {
+    "Article": {
+      "id": "string"
+    },
+    "Message": {
+      "author": "string",
+      "id": "string",
+      "kind": "string"
+    },
+    "Rated": {
+      "id": "string",
+      "rating": "string"
+    },
+    "Started": {
+      "id": "string",
+      "kind": "string"
+    },
+    "Typing": {
+      "id": "string",
+      "who": "string"
+    },
+    "Updated": {
+      "by": "string",
+      "id": "string"
+    }
+  },
+  "methods": {
+    "articleById": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Agents: one article, drafts included.",
+      "kind": "view",
+      "params": [
+        [
+          "id",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "ArticleView"
+    },
+    "articles": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Agents: every article, drafts included, by category and title.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<ArticleView>"
+    },
+    "attachment": {
+      "allowSystem": false,
+      "answersStream": true,
+      "confirm": false,
+      "doc": "Agents: an attachment's bytes, as a streamed answer.",
+      "kind": "view",
+      "params": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "seq",
+          "u64"
+        ],
+        [
+          "n",
+          "u64"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "beginUpload": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "A customer starts sending a large file (up to 10 MiB) to one of their conversations:\nanswers the upload's id and how to cut the file. Each piece then goes in its own\n`uploadPart` call, and `send` attaches the finished upload. An unfinished upload is\ndropped after an hour.",
+      "kind": "call",
+      "params": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "name",
+          "string"
+        ],
+        [
+          "mime",
+          "string"
+        ],
+        [
+          "size",
+          "u64"
+        ]
+      ],
+      "public": true,
+      "rate": "600/min",
+      "returns": "UploadStarted"
+    },
+    "conversation": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "One conversation with every message, notes included.",
+      "kind": "view",
+      "params": [
+        [
+          "id",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "Thread"
+    },
+    "createTicket": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Agents: start a ticket for a customer reached another way (phone, email).",
+      "kind": "call",
+      "params": [
+        [
+          "subject",
+          "string"
+        ],
+        [
+          "body",
+          "string"
+        ],
+        [
+          "name",
+          "string"
+        ],
+        [
+          "email",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "customer": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "A customer's profile and their other conversations.",
+      "kind": "view",
+      "params": [
+        [
+          "key",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "option<tuple<CustomerView, list<ConversationView>>>"
+    },
+    "deleteArticle": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Agents: delete an article.",
+      "kind": "call",
+      "params": [
+        [
+          "id",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "identify": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "A website vouches for its signed-in user: `hash` is `HMAC-SHA256(identity secret,\nuserId)` in hex, computed on the website's server. On a match the visitor is\nverified; without a secret set, or on a mismatch, it is refused.",
+      "kind": "call",
+      "params": [
+        [
+          "userId",
+          "string"
+        ],
+        [
+          "name",
+          "string"
+        ],
+        [
+          "email",
+          "string"
+        ],
+        [
+          "hash",
+          "string"
+        ]
+      ],
+      "public": true,
+      "rate": "600/min",
+      "returns": "CustomerView"
+    },
+    "inbox": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The inbox: conversations in a view (`open`, `pending`, `solved`, `closed`, `mine`,\n`unassigned` or `all`), most recently updated first, one page at a time.",
+      "kind": "view",
+      "params": [
+        [
+          "filter",
+          "string"
+        ],
+        [
+          "cursor",
+          "option<string>"
+        ]
+      ],
+      "public": false,
+      "returns": "Inbox"
+    },
+    "init": {
+      "allowSystem": false,
+      "confirm": false,
+      "kind": "init",
+      "params": [],
+      "public": false,
+      "returns": null
+    },
+    "kbArticle": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The help center: one published article.",
+      "kind": "view",
+      "params": [
+        [
+          "id",
+          "string"
+        ]
+      ],
+      "public": true,
+      "returns": "ArticleView"
+    },
+    "kbFeedback": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "A customer says whether an article helped.",
+      "kind": "call",
+      "params": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "helpful",
+          "bool"
+        ]
+      ],
+      "public": true,
+      "rate": "300/min",
+      "returns": null
+    },
+    "kbList": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The help center: published articles, by category and title.",
+      "kind": "view",
+      "params": [],
+      "public": true,
+      "returns": "list<ArticleSummary>"
+    },
+    "kbSearch": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The help center's search box: published articles matching every word, the last one as\na prefix (search as you type).",
+      "kind": "view",
+      "params": [
+        [
+          "text",
+          "string"
+        ]
+      ],
+      "public": true,
+      "returns": "list<ArticleSummary>"
+    },
+    "kbSuggest": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Published articles that may answer what a customer is writing (before they start a\nconversation), best first.",
+      "kind": "view",
+      "params": [
+        [
+          "text",
+          "string"
+        ]
+      ],
+      "public": true,
+      "returns": "list<ArticleSummary>"
+    },
+    "markRead": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The customer has seen their conversation up to message `seq`.",
+      "kind": "call",
+      "params": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "seq",
+          "u64"
+        ]
+      ],
+      "public": true,
+      "rate": "2400/min",
+      "returns": null
+    },
+    "myAttachment": {
+      "allowSystem": false,
+      "answersStream": true,
+      "confirm": false,
+      "doc": "A customer: an attachment of their conversation (never of a note), as a streamed\nanswer. The node sends file bytes to a visitor only while the release declares bytes\negress and the desk's owner has it on (`404` otherwise).",
+      "kind": "view",
+      "params": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "seq",
+          "u64"
+        ],
+        [
+          "n",
+          "u64"
+        ]
+      ],
+      "public": true,
+      "returns": null
+    },
+    "myConversation": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "One of the customer's conversations, messages after `after` (0: all), no notes.",
+      "kind": "view",
+      "params": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "after",
+          "u64"
+        ]
+      ],
+      "public": true,
+      "returns": "CustomerThread"
+    },
+    "myConversations": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "A customer's conversations, newest first, with what they have not read.",
+      "kind": "view",
+      "params": [],
+      "public": true,
+      "returns": "list<CustomerSummary>"
+    },
+    "rate": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "A customer rates a solved conversation: `good` or `bad`, with an optional comment.",
+      "kind": "call",
+      "params": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "rating",
+          "string"
+        ],
+        [
+          "comment",
+          "string"
+        ]
+      ],
+      "public": true,
+      "rate": "300/min",
+      "returns": null
+    },
+    "reply": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "An agent replies (`note: true` for an internal note the customer never sees), and may\nset the status in the same step (`pending` by default for a reply, unchanged for a note).",
+      "kind": "call",
+      "params": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "body",
+          "string"
+        ],
+        [
+          "note",
+          "bool"
+        ],
+        [
+          "status",
+          "option<string>"
+        ],
+        [
+          "attachments",
+          "list<BlobFile>"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "saveArticle": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Agents: create (`id` null) or change an article. Answers its id.",
+      "kind": "call",
+      "params": [
+        [
+          "id",
+          "option<string>"
+        ],
+        [
+          "title",
+          "string"
+        ],
+        [
+          "body",
+          "string"
+        ],
+        [
+          "category",
+          "string"
+        ],
+        [
+          "published",
+          "bool"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "search": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Search over subjects, customers and messages (notes included): conversations holding\nevery word, the last one as a prefix, newest first. The desk's own index (`Term`).",
+      "kind": "view",
+      "params": [
+        [
+          "text",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "list<SearchHit>"
+    },
+    "send": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "A customer writes in one of their conversations; a solved or pending one reopens.\n\n`uploads` names finished uploads (`beginUpload`, `uploadPart`): large files, sent in\npieces. Together with `attachments` at most five files a message.",
+      "kind": "call",
+      "params": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "body",
+          "string"
+        ],
+        [
+          "attachments",
+          "list<InlineFile>"
+        ],
+        [
+          "uploads",
+          "option<list<string>>"
+        ]
+      ],
+      "public": true,
+      "rate": "1200/min",
+      "returns": "string"
+    },
+    "setAvailable": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Agents: whether the caller takes new chats (round robin among those who do).",
+      "kind": "call",
+      "params": [
+        [
+          "available",
+          "bool"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "setContact": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The customer tells the desk their name or email (unverified).",
+      "kind": "call",
+      "params": [
+        [
+          "name",
+          "string"
+        ],
+        [
+          "email",
+          "string"
+        ]
+      ],
+      "public": true,
+      "rate": "600/min",
+      "returns": "CustomerView"
+    },
+    "setHours": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Admins: business hours. Outside them the widget shows the offline message and when the\ndesk opens again; customers can still write.",
+      "kind": "call",
+      "params": [
+        [
+          "hours",
+          "Hours"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "setIdentitySecret": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Admins: the identity-verification secret (empty turns verification off). Write-only.",
+      "kind": "call",
+      "params": [
+        [
+          "secret",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "setMacro": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Agents: save (or, with an empty text, delete) a saved reply.",
+      "kind": "call",
+      "params": [
+        [
+          "name",
+          "string"
+        ],
+        [
+          "text",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "setMyName": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Agents: the name customers and other agents see for the caller (empty: none, so\ncustomers see the first word of a readable account, or \"Support\").",
+      "kind": "call",
+      "params": [
+        [
+          "name",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "setSla": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Admins: first-response targets.",
+      "kind": "call",
+      "params": [
+        [
+          "sla",
+          "Sla"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "setTags": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Agents: replace a conversation's tags.",
+      "kind": "call",
+      "params": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "tags",
+          "list<string>"
+        ]
+      ],
+      "public": false,
+      "returns": "list<string>"
+    },
+    "setWidget": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Admins: the widget's look and words.",
+      "kind": "call",
+      "params": [
+        [
+          "config",
+          "WidgetConfig"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "settings": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Agents: the desk's settings (never the identity secret).",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "DeskSettings"
+    },
+    "start": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "A customer starts a conversation: `chat` (the messenger) or `ticket` (the form; a\nsubject and an email are required). `name` and `email` update what the desk knows of\nthem. Answers the conversation's id.",
+      "kind": "call",
+      "params": [
+        [
+          "kind",
+          "string"
+        ],
+        [
+          "subject",
+          "string"
+        ],
+        [
+          "body",
+          "string"
+        ],
+        [
+          "name",
+          "string"
+        ],
+        [
+          "email",
+          "string"
+        ],
+        [
+          "attachments",
+          "list<InlineFile>"
+        ]
+      ],
+      "public": true,
+      "rate": "120/min",
+      "returns": "string"
+    },
+    "stats": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Agents: the numbers over the most recent conversations (up to 5,000), and per day for\nthe last `days` days.",
+      "kind": "view",
+      "params": [
+        [
+          "days",
+          "u32"
+        ]
+      ],
+      "public": false,
+      "returns": "Stats"
+    },
+    "suggest": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Agents: suggested answers for a conversation: articles (drafts included) matching the\ncustomer's latest messages and a ticket's subject, best first. No model and no provider: the\ndesk's own search index, scored by how many of the message's words an article has.",
+      "kind": "view",
+      "params": [
+        [
+          "id",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "list<Suggestion>"
+    },
+    "tagged": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Agents: conversations with a tag, newest first.",
+      "kind": "view",
+      "params": [
+        [
+          "tag",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "list<ConversationView>"
+    },
+    "typing": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Someone is typing in a conversation: an agent, or the customer who started it. Lasts\nsix seconds; clients call it again every few seconds while typing. Each call is a log\nentry, so clients throttle it.",
+      "kind": "call",
+      "params": [
+        [
+          "id",
+          "string"
+        ]
+      ],
+      "public": true,
+      "rate": "2400/min",
+      "returns": null
+    },
+    "update": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Agents: set status, priority or assignee (`\"\"` unassigns); unchanged when `null`.",
+      "kind": "call",
+      "params": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "status",
+          "option<string>"
+        ],
+        [
+          "priority",
+          "option<string>"
+        ],
+        [
+          "assignee",
+          "option<string>"
+        ]
+      ],
+      "public": false,
+      "returns": "ConversationView"
+    },
+    "uploadFile": {
+      "acceptsBody": true,
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Agents: upload a file (the call's byte body, at most 16 MiB) to attach to a reply:\nanswers its id, which `reply` names. The desk holds it until a reply takes it.\n`mime` is used when the upload carried no content type.",
+      "kind": "call",
+      "params": [
+        [
+          "name",
+          "string"
+        ],
+        [
+          "mime",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "Uploaded"
+    },
+    "uploadPart": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "One piece of an upload, `k` from 0: its bytes in base64, exactly `partBytes` of them but\nfor the last. Sending a piece again with the same bytes changes nothing.",
+      "kind": "call",
+      "params": [
+        [
+          "upload",
+          "string"
+        ],
+        [
+          "k",
+          "u64"
+        ],
+        [
+          "data",
+          "string"
+        ]
+      ],
+      "public": true,
+      "rate": "6000/min",
+      "returns": null
+    },
+    "widgetInfo": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The widget's configuration, whether agents are online, and what the desk knows of the\ncalling visitor.\n\n`at` is the client's clock (ms). A view runs at the time of the app's last log entry,\nwhich on a quiet desk can be hours old; business hours are judged at `at` when given.\nA visitor who lies about it only changes what their own widget shows.",
+      "kind": "view",
+      "params": [
+        [
+          "at",
+          "option<u64>"
+        ]
+      ],
+      "public": true,
+      "returns": "WidgetInfo"
+    }
+  },
+  "state": {
+    "fields": {
+      "articles": "table",
+      "attachments": "table",
+      "available": "set",
+      "conversations": "table",
+      "customers": "table",
+      "hours": "cell",
+      "identitySecret": "cell",
+      "macros": "unorderedMap",
+      "messages": "table",
+      "names": "unorderedMap",
+      "nextArticle": "cell",
+      "nextId": "cell",
+      "roundRobin": "cell",
+      "sla": "cell",
+      "staged": "table",
+      "starts": "cell",
+      "tags": "table",
+      "terms": "table",
+      "typing": "table",
+      "uploadParts": "table",
+      "uploads": "table",
+      "widget": "cell"
+    },
+    "version": 1
+  },
+  "types": {
+    "ArticleSummary": {
+      "fields": [
+        [
+          "id",
+          "u64"
+        ],
+        [
+          "title",
+          "string"
+        ],
+        [
+          "category",
+          "string"
+        ],
+        [
+          "excerpt",
+          "string"
+        ],
+        [
+          "published",
+          "bool"
+        ]
+      ],
+      "kind": "record"
+    },
+    "ArticleView": {
+      "fields": [
+        [
+          "id",
+          "u64"
+        ],
+        [
+          "title",
+          "string"
+        ],
+        [
+          "body",
+          "string"
+        ],
+        [
+          "category",
+          "string"
+        ],
+        [
+          "published",
+          "bool"
+        ],
+        [
+          "author",
+          "string"
+        ],
+        [
+          "updatedAt",
+          "u64"
+        ],
+        [
+          "helpful",
+          "u64"
+        ],
+        [
+          "unhelpful",
+          "u64"
+        ]
+      ],
+      "kind": "record"
+    },
+    "AttachmentView": {
+      "fields": [
+        [
+          "n",
+          "u64"
+        ],
+        [
+          "name",
+          "string"
+        ],
+        [
+          "mime",
+          "string"
+        ],
+        [
+          "size",
+          "u64"
+        ],
+        [
+          "image",
+          "bool"
+        ]
+      ],
+      "kind": "record"
+    },
+    "BlobFile": {
+      "fields": [
+        [
+          "blob",
+          "string"
+        ],
+        [
+          "name",
+          "string"
+        ]
+      ],
+      "kind": "record"
+    },
+    "ConversationView": {
+      "fields": [
+        [
+          "id",
+          "u64"
+        ],
+        [
+          "kind",
+          "string"
+        ],
+        [
+          "subject",
+          "string"
+        ],
+        [
+          "status",
+          "string"
+        ],
+        [
+          "priority",
+          "string"
+        ],
+        [
+          "assignee",
+          "option<string>"
+        ],
+        [
+          "requester",
+          "string"
+        ],
+        [
+          "requesterName",
+          "string"
+        ],
+        [
+          "requesterEmail",
+          "string"
+        ],
+        [
+          "verified",
+          "bool"
+        ],
+        [
+          "tags",
+          "list<string>"
+        ],
+        [
+          "createdAt",
+          "u64"
+        ],
+        [
+          "updatedAt",
+          "u64"
+        ],
+        [
+          "firstResponseAt",
+          "u64"
+        ],
+        [
+          "dueAt",
+          "u64"
+        ],
+        [
+          "breached",
+          "bool"
+        ],
+        [
+          "messages",
+          "u64"
+        ],
+        [
+          "lastFrom",
+          "string"
+        ],
+        [
+          "preview",
+          "string"
+        ],
+        [
+          "rating",
+          "u64"
+        ],
+        [
+          "ratingComment",
+          "string"
+        ]
+      ],
+      "kind": "record"
+    },
+    "CustomerSummary": {
+      "fields": [
+        [
+          "id",
+          "u64"
+        ],
+        [
+          "kind",
+          "string"
+        ],
+        [
+          "subject",
+          "string"
+        ],
+        [
+          "status",
+          "string"
+        ],
+        [
+          "preview",
+          "string"
+        ],
+        [
+          "lastFrom",
+          "string"
+        ],
+        [
+          "updatedAt",
+          "u64"
+        ],
+        [
+          "unread",
+          "u64"
+        ]
+      ],
+      "kind": "record"
+    },
+    "CustomerThread": {
+      "fields": [
+        [
+          "id",
+          "u64"
+        ],
+        [
+          "kind",
+          "string"
+        ],
+        [
+          "subject",
+          "string"
+        ],
+        [
+          "status",
+          "string"
+        ],
+        [
+          "agent",
+          "option<string>"
+        ],
+        [
+          "rating",
+          "u64"
+        ],
+        [
+          "messages",
+          "list<MessageView>"
+        ],
+        [
+          "lastSeq",
+          "u64"
+        ],
+        [
+          "agentTyping",
+          "option<TypingView>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "CustomerView": {
+      "fields": [
+        [
+          "key",
+          "string"
+        ],
+        [
+          "name",
+          "string"
+        ],
+        [
+          "email",
+          "string"
+        ],
+        [
+          "userId",
+          "option<string>"
+        ],
+        [
+          "verified",
+          "bool"
+        ],
+        [
+          "firstSeen",
+          "u64"
+        ],
+        [
+          "lastSeen",
+          "u64"
+        ]
+      ],
+      "kind": "record"
+    },
+    "DeskSettings": {
+      "fields": [
+        [
+          "widget",
+          "WidgetConfig"
+        ],
+        [
+          "sla",
+          "Sla"
+        ],
+        [
+          "hours",
+          "Hours"
+        ],
+        [
+          "identityVerification",
+          "bool"
+        ],
+        [
+          "macros",
+          "BTreeMap<String,String>"
+        ],
+        [
+          "available",
+          "list<string>"
+        ],
+        [
+          "me",
+          "string"
+        ],
+        [
+          "admin",
+          "bool"
+        ],
+        [
+          "names",
+          "BTreeMap<String,String>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "Hours": {
+      "fields": [
+        [
+          "enabled",
+          "bool"
+        ],
+        [
+          "utcOffsetMinutes",
+          "i32"
+        ],
+        [
+          "windows",
+          "list<Window>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "Inbox": {
+      "fields": [
+        [
+          "conversations",
+          "list<ConversationView>"
+        ],
+        [
+          "next",
+          "option<string>"
+        ],
+        [
+          "counts",
+          "BTreeMap<string,u64_number>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "InlineFile": {
+      "fields": [
+        [
+          "name",
+          "string"
+        ],
+        [
+          "mime",
+          "string"
+        ],
+        [
+          "data",
+          "string"
+        ]
+      ],
+      "kind": "record"
+    },
+    "MessageView": {
+      "fields": [
+        [
+          "seq",
+          "u64"
+        ],
+        [
+          "kind",
+          "string"
+        ],
+        [
+          "author",
+          "string"
+        ],
+        [
+          "body",
+          "string"
+        ],
+        [
+          "at",
+          "u64"
+        ],
+        [
+          "attachments",
+          "list<AttachmentView>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "SearchHit": {
+      "fields": [
+        [
+          "conversation",
+          "ConversationView"
+        ],
+        [
+          "snippet",
+          "string"
+        ]
+      ],
+      "kind": "record"
+    },
+    "Sla": {
+      "fields": [
+        [
+          "low",
+          "u32"
+        ],
+        [
+          "normal",
+          "u32"
+        ],
+        [
+          "high",
+          "u32"
+        ],
+        [
+          "urgent",
+          "u32"
+        ]
+      ],
+      "kind": "record"
+    },
+    "Stats": {
+      "fields": [
+        [
+          "counts",
+          "BTreeMap<string,u64_number>"
+        ],
+        [
+          "createdPerDay",
+          "BTreeMap<string,u64_number>"
+        ],
+        [
+          "medianFirstResponseMinutes",
+          "option<u64_number>"
+        ],
+        [
+          "medianResolutionMinutes",
+          "option<u64_number>"
+        ],
+        [
+          "rated",
+          "u64_number"
+        ],
+        [
+          "ratedGood",
+          "u64_number"
+        ],
+        [
+          "slaBreaches",
+          "u64_number"
+        ],
+        [
+          "byAgent",
+          "BTreeMap<string,u64_number>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "Suggestion": {
+      "fields": [
+        [
+          "article",
+          "ArticleView"
+        ],
+        [
+          "matched",
+          "list<string>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "Thread": {
+      "fields": [
+        [
+          "conversation",
+          "ConversationView"
+        ],
+        [
+          "messages",
+          "list<MessageView>"
+        ],
+        [
+          "typing",
+          "list<TypingView>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "TypingView": {
+      "fields": [
+        [
+          "name",
+          "string"
+        ],
+        [
+          "until",
+          "u64"
+        ]
+      ],
+      "kind": "record"
+    },
+    "UploadStarted": {
+      "fields": [
+        [
+          "upload",
+          "string"
+        ],
+        [
+          "partBytes",
+          "u64"
+        ],
+        [
+          "parts",
+          "u64"
+        ]
+      ],
+      "kind": "record"
+    },
+    "Uploaded": {
+      "fields": [
+        [
+          "blob",
+          "string"
+        ],
+        [
+          "size",
+          "u64"
+        ],
+        [
+          "mime",
+          "string"
+        ]
+      ],
+      "kind": "record"
+    },
+    "WidgetConfig": {
+      "fields": [
+        [
+          "title",
+          "string"
+        ],
+        [
+          "greeting",
+          "string"
+        ],
+        [
+          "color",
+          "string"
+        ],
+        [
+          "offlineMessage",
+          "string"
+        ],
+        [
+          "requireEmail",
+          "bool"
+        ]
+      ],
+      "kind": "record"
+    },
+    "WidgetInfo": {
+      "fields": [
+        [
+          "config",
+          "WidgetConfig"
+        ],
+        [
+          "online",
+          "bool"
+        ],
+        [
+          "inHours",
+          "bool"
+        ],
+        [
+          "nextOpen",
+          "u64"
+        ],
+        [
+          "helpCenter",
+          "bool"
+        ],
+        [
+          "hours",
+          "Hours"
+        ],
+        [
+          "you",
+          "option<CustomerView>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "Window": {
+      "fields": [
+        [
+          "day",
+          "u8"
+        ],
+        [
+          "open",
+          "u16"
+        ],
+        [
+          "close",
+          "u16"
+        ]
+      ],
+      "kind": "record"
+    }
+  },
+  "world": "calimero:app@1.1.0"
+}

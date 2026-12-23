@@ -1,0 +1,11 @@
+{
+  "// note": "The typed part of the browser code: the helpers in src/shared/util.ts. The console and the widget (console/, widget/, src/shared/*.js) are plain JavaScript, bundled by Vite and linted, not type-checked.",
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "outDir": "./dist-types/app",
+    "tsBuildInfoFile": "./dist-types/app.tsbuildinfo",
+    "types": ["vite/client"]
+  },
+  "include": ["src/**/*.ts"],
+  "exclude": ["src/**/*.test.ts"]
+}

@@ -1,0 +1,5 @@
+{
+ "admins": ["ada"],
+ "members": ["bob", "cy"],
+ "guests": ["gus"]
+}
