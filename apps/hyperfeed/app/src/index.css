@@ -4883,7 +4883,52 @@ select {
   flex-direction: column;
   min-width: 0;
 }
+.connected-link {
+  align-self: flex-start;
+  color: inherit;
+  font-weight: 600;
+  text-decoration: none;
+}
+.connected-link::after {
+  content: " \2197";
+  color: var(--glass-muted);
+  font-weight: 400;
+}
+.connected-link:hover {
+  text-decoration: underline;
+}
 .connected .row {
   flex-shrink: 0;
   margin: 0;
+}
+
+/* The offer of Hyperfeed's own recommendations, above the cards. */
+.brief-ai {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  padding: 14px 18px;
+  border-radius: 16px;
+  background: var(--good-bg);
+  color: var(--good-ink);
+}
+
+.brief-ai > div {
+  flex: 1 1 320px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.option-hint {
+  font-weight: 500;
+  font-size: 12px;
+  opacity: 0.75;
+}
+
+.option.suggested {
+  border-color: var(--good-ink);
 }

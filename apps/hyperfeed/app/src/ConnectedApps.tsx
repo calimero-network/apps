@@ -165,7 +165,8 @@ export function ConnectedAppsSection({ apps }: { apps: ConnectedApps }) {
       <section className="panel wide" aria-labelledby="h-connected">
         <h2 id="h-connected">Connected apps</h2>
         <p className="muted">
-          A connected app sends what needs you here, with this page closed too, and you answer it from the feed. The first
+          Connect opens the app in a new tab, where you confirm. From then on it sends what needs you here, with this page closed
+          too, and you answer it from the feed. The first
           time you answer in a channel or board, you allow it with your passkey.
         </p>
         {apps.error && (
@@ -182,12 +183,18 @@ export function ConnectedAppsSection({ apps }: { apps: ConnectedApps }) {
               <li key={app} data-testid={`connected-${app}`}>
                 <Badge app={app} size="sm" />
                 <div className="connected-text">
-                  <strong>{name}</strong>
+                  {apps.pages[pkg] ? (
+                    <a className="connected-link" href={apps.pages[pkg]} target="_blank" rel="noopener noreferrer" title={`Open ${name} in a new tab`}>
+                      {name}
+                    </a>
+                  ) : (
+                    <strong>{name}</strong>
+                  )}
                   <span className="muted">
                     {mine.length > 0
                       ? `${mine.length} ${place}${mine.length === 1 ? "" : "s"}: ${names.slice(0, 4).join(", ")}${names.length > 4 ? ` and ${names.length - 4} more` : ""}`
                       : apps.connecting === app
-                        ? `Finish in ${name}'s page.`
+                        ? `Finish in the ${name} tab that just opened.`
                         : apps.pages[pkg]
                           ? sends
                           : "Not on this cluster"}
@@ -225,6 +232,7 @@ export function ConnectedAppsSection({ apps }: { apps: ConnectedApps }) {
                         type="button"
                         className="primary small"
                         disabled={!apps.pages[pkg] || apps.connections === null}
+                        title={`Opens ${name} in a new tab`}
                         onClick={() => apps.connect(app, pkg)}
                       >
                         Connect

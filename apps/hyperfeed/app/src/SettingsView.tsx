@@ -165,6 +165,41 @@ function usePending() {
   return { pending, write };
 }
 
+/** Hyperfeed's own recommendations: on or off, what they used today, and why they are missing. */
+function RecommendationsPanel({ feed }: { feed: Feed }) {
+  const { pending, write } = usePending();
+  const { ai } = feed;
+  if (!ai) return null;
+  const on = Boolean(pending.ai ?? ai.on);
+  return (
+    <section className="panel wide" aria-labelledby="h-ai">
+      <h2 id="h-ai">Recommendations</h2>
+      <label className="switch">
+        <input
+          type="checkbox"
+          checked={on}
+          disabled={!ai.available || !feed.setAi}
+          onChange={(e) => {
+            const next = e.target.checked;
+            void write("ai", next, () => feed.setAi?.(next) ?? Promise.resolve());
+          }}
+        />
+        <span>Let Hyperfeed read what needs you and recommend what to do</span>
+      </label>
+      <p className="muted">
+        {ai.available
+          ? "What needs you, and what you write in Chat, goes to a language model through Calimero's Confidential Inference. It writes each card, drafts your replies and answers you. It cannot act in your apps, and it never reads an app you set to Off or anything while your agent is paused."
+          : "This feed has no Confidential Inference to ask, so its cards follow fixed rules and only an agent you connect can write recommendations."}
+      </p>
+      {ai.on && (
+        <p className="muted small">
+          {ai.used_today} of {ai.daily_limit} requests used today{ai.error ? ` · last one failed: ${ai.error}` : ""}
+        </p>
+      )}
+    </section>
+  );
+}
+
 /** Per-app permissions and notifications, pause, and the guards. */
 function ControlsSection({
   feed,
@@ -214,6 +249,7 @@ function ControlsSection({
 
   return (
     <div className="controls">
+      <RecommendationsPanel feed={feed} />
       <section className="panel wide" aria-labelledby="h-apps">
         <h2 id="h-apps">What your agent may do, app by app</h2>
         <p className="muted">

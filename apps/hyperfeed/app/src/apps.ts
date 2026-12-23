@@ -22,6 +22,7 @@ const KNOWN: Record<string, Omit<AppLook, "key">> = {
   sheets: { name: "Sheets", letters: "Sh", color: "#067647" },
   calendar: { name: "Calendar", letters: "Ca", color: "#6e2c91" },
   issues: { name: "Issues", letters: "Is", color: "#b54708" },
+  "issue-tracker": { name: "Issues", letters: "Is", color: "#b54708" },
   crm: { name: "CRM", letters: "Cr", color: "#0e6a82" },
   sign: { name: "Sign", letters: "Si", color: "#8a4b08" },
   docs: { name: "Docs", letters: "Do", color: "#344054" },

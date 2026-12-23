@@ -117,6 +117,8 @@ export function BriefView({
             <p>{summaryLine(brief, lastVisit > 0, now, going, situations)}</p>
           </header>
 
+          <TurnOnAi feed={feed} />
+
           <section className="brief-decisions" aria-label="Decisions for you">
             {brief.decisions.length === 0 ? (
               <p className="brief-clear">You're clear. Your agent will bring you anything that needs a person.</p>
@@ -166,12 +168,43 @@ export function BriefView({
           )}
 
           <div className="brief-handled">
+            {brief.yours.length > 0 && <HandledByYou items={brief.yours} onChat={onChat} />}
             <DoneForYou items={brief.done} undoable={brief.undoable} feed={feed} onChat={onChat} />
             <FilteredOut groups={brief.filtered} count={brief.filteredCount} feed={feed} />
           </div>
         </>
       )}
     </main>
+  );
+}
+
+/** Who signs what Hyperfeed itself wrote (`AI_AUTHOR` in the contract). */
+const HYPERFEED = "Hyperfeed";
+
+/** Offers Hyperfeed's own recommendations where the feed has them and you have not turned them on; says why when they fail. */
+function TurnOnAi({ feed }: { feed: Feed }) {
+  const { ai } = feed;
+  if (!ai?.available || !feed.setAi) return null;
+  if (ai.on) {
+    return ai.error ? (
+      <p className="muted small brief-ai-error" role="status">
+        No new recommendations: {ai.error}.
+      </p>
+    ) : null;
+  }
+  return (
+    <section className="brief-ai" aria-label="Recommendations">
+      <div>
+        <strong>Let Hyperfeed recommend what to do</strong>
+        <span>
+          It reads what needs you with Calimero's Confidential Inference, says what it would do and drafts your replies. Nothing
+          is sent to anyone until you send it.
+        </span>
+      </div>
+      <button type="button" className="primary small" disabled={feed.busy} onClick={() => void feed.setAi?.(true)}>
+        Turn on
+      </button>
+    </section>
   );
 }
 
@@ -207,8 +240,10 @@ function DecisionCard({
   const [evidence, setEvidence] = useState(false);
   const [keepAsking, setKeepAsking] = useState(false);
   const h = headlineOf(item, appName);
+  const byHyperfeed = situation?.author === HYPERFEED;
+  const working = feed.ai?.working.includes(item.chain) ?? false;
   const told = situation?.summary || (item.body ? previewOf(item.body, 3, 320) : "");
-  const recommends = situation?.recommend ? { label: "Your agent recommends", text: situation.recommend } : recommendationOf(item);
+  const recommends = situation?.recommend ? { label: byHyperfeed ? "Hyperfeed recommends" : "Your agent recommends", text: situation.recommend } : recommendationOf(item);
   const rev = reversibility(item);
   const press = pressLine(item, Date.now(), situation);
   const going = autorun ? autorunLine(autorun) : null;
@@ -226,7 +261,7 @@ function DecisionCard({
               <h3 className="brief-headline">{situation.headline}</h3>
               {situation.sources > 0 && (
                 <span className="muted small">
-                  Written by your agent from {situation.sources} {situation.sources === 1 ? "thing" : "things"}
+                  Written by {byHyperfeed ? "Hyperfeed" : "your agent"} from {situation.sources} {situation.sources === 1 ? "thing" : "things"}
                   {situation.apps > 1 ? ` in ${situation.apps} apps` : ""}
                 </span>
               )}
@@ -253,6 +288,11 @@ function DecisionCard({
       {situation && (
         <p className="brief-about muted small">About: {h.verb ? `${h.who} ${h.verb}${h.object ? ` ${h.object}` : ""}` : h.object}</p>
       )}
+      {working && (
+        <p className="brief-reading muted small" role="status">
+          Hyperfeed is reading this…
+        </p>
+      )}
       {told && <p className="brief-situation">{told}</p>}
       {recommends && (
         <div className="brief-recommend">
@@ -277,7 +317,9 @@ function DecisionCard({
         </div>
       )}
 
-      {resolvable(item) && <Resolver key={item.id} item={item} feed={feed} />}
+      {resolvable(item) && (
+        <Resolver key={item.id} item={item} feed={feed} suggested={situation?.draft_for === item.id ? situation.draft : ""} />
+      )}
       <div className="actions">
         <Choices item={item} busy={feed.busy} onDecide={(d) => void feed.resolve(item.id, d)} />
         <GotIt item={item} feed={feed} />
@@ -288,6 +330,11 @@ function DecisionCard({
         <button type="button" className="link small" aria-expanded={evidence} onClick={() => setEvidence((v) => !v)}>
           {evidence ? "Hide evidence" : `Evidence${item.chain_len > 1 ? ` (${item.chain_len})` : ""}`}
         </button>
+        {feed.ai?.on && feed.askAi && !working && (
+          <button type="button" className="link small" disabled={feed.busy} onClick={() => void feed.askAi?.(item.chain)}>
+            {byHyperfeed ? "Read it again" : "Recommend"}
+          </button>
+        )}
         {onChat && (
           <button type="button" className="ghost small" onClick={() => onChat(item.chain)}>
             Discuss
@@ -413,6 +460,29 @@ export function aroundOf(item: FeedItem, links: LinkView[], items: FeedItem[], c
     .filter((i) => i.chain !== item.chain && i.kind === "notification" && where.has(`${i.app}\u0000${i.source_context}`))
     .sort((a, b) => (b.chain_at || b.at) - (a.chain_at || a.at))
     .slice(0, AROUND_SHOWN);
+}
+
+/** What needed you and you answered or marked read. */
+function HandledByYou({ items, onChat }: { items: FeedItem[]; onChat?: (chain: string) => void }) {
+  const [all, setAll] = useState(false);
+  return (
+    <section className="brief-panel" aria-label="Handled by you">
+      <header className="brief-panel-head">
+        <h2>Handled by you</h2>
+        <span className="lane-count">{items.length}</span>
+      </header>
+      <ul className="brief-lines">
+        {(all ? items : items.slice(0, DONE_SHOWN)).map((item) => (
+          <BriefLine key={item.chain} item={item} detail={item.history.find((s) => s.status === "answered")?.note} onChat={onChat} />
+        ))}
+      </ul>
+      {items.length > DONE_SHOWN && (
+        <button type="button" className="link small" aria-expanded={all} onClick={() => setAll((v) => !v)}>
+          {all ? "Show fewer" : `Show all ${items.length}`}
+        </button>
+      )}
+    </section>
+  );
 }
 
 /** What your agent did for you since you were last here, with its undo. */

@@ -44,6 +44,8 @@ export interface Brief {
   undoable: number;
   /** Notifications since `since` that did not need you, by where they came from, the biggest first. */
   filtered: FilteredGroup[];
+  /** What needed you and you answered or marked read, newest first. */
+  yours: FeedItem[];
   /** How many notifications `filtered` holds. */
   filteredCount: number;
 }
@@ -184,9 +186,10 @@ export function briefOf(
   const moving = items.filter((i) => !i.needs_you && laneOf(i) === "progress").sort((a, b) => at(b) - at(a));
   const settled = items.filter((i) => !i.needs_you && laneOf(i) === "done" && !isNoise(i) && at(i) >= since);
   const done = settled.filter(agentLed).sort((a, b) => at(b) - at(a));
+  const yours = settled.filter((i) => i.settled_by_you && !agentLed(i)).sort((a, b) => at(b) - at(a));
   const groups = new Map<string, FilteredGroup>();
   for (const item of settled) {
-    if (item.kind !== "notification") continue;
+    if (item.kind !== "notification" || item.settled_by_you) continue;
     const s = sourceOf(item, appName);
     const g = groups.get(s.key) ?? { key: s.key, app: item.app, where: s.where, items: [] };
     g.items.push(item);
@@ -203,6 +206,7 @@ export function briefOf(
     moving,
     done,
     undoable: done.filter((i) => i.kind === "action" && i.status === "done" && i.undoable).length,
+    yours,
     filtered,
     filteredCount: filtered.reduce((n, g) => n + g.items.length, 0),
   };
@@ -210,9 +214,9 @@ export function briefOf(
 
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-/** How many rows "handled" covers: what your agent did, and what was filtered out. */
+/** How many rows "handled" covers: what you settled, what your agent did, and what was filtered out. */
 export function handledCount(b: Brief): number {
-  return b.done.length + b.filteredCount;
+  return b.yours.length + b.done.length + b.filteredCount;
 }
 
 /** The one line on top: "2 decisions for you · 1 moving · 14 handled". "All quiet" when nothing waits or moves. */
@@ -238,7 +242,7 @@ export function greeting(now = Date.now()): string {
 }
 
 /**
- * The paragraph under the greeting: what was taken care of, what was
+ * The paragraph under the greeting: what you and your agent took care of, what was
  * filtered out, what needs you (and how many of those are due within the
  * hour), and what will go ahead on its own.
  */
@@ -251,9 +255,11 @@ export function summaryLine(
 ): string {
   const lead = visited ? "While you were away" : "Today";
   const parts: string[] = [];
+  if (b.yours.length) parts.push(`you handled ${count(b.yours.length, "thing")}`);
   if (b.done.length) parts.push(`your agent took care of ${count(b.done.length, "thing")}`);
-  if (b.filteredCount) parts.push(`filtered out ${count(b.filteredCount, "notification")}`);
-  const head = parts.length ? `${lead} ${parts.join(" and ")}.` : visited ? "Nothing happened while you were away." : "Nothing has happened yet today.";
+  if (b.filteredCount) parts.push(b.done.length ? `filtered out ${count(b.filteredCount, "notification")}` : `${count(b.filteredCount, "notification")} did not need you`);
+  const said = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0];
+  const head = said ? `${lead} ${said}.` : visited ? "Nothing happened while you were away." : "Nothing has happened yet today.";
   const soon = b.decisions.filter((i) => {
     const due = dueAt(i, situations.get(i.chain));
     return due && due - now < HOUR;

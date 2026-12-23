@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   ActionSetView,
+  AiView,
   AutorunView,
   Attachment,
   CheckpointView,
@@ -35,6 +36,12 @@ export interface Feed {
   situations: SituationView[];
   /** Proposals that go ahead at a set time unless you stop them, soonest first. */
   autoruns: AutorunView[];
+  /** Hyperfeed's own thinking on Confidential Inference; null until read. */
+  ai: AiView | null;
+  /** Turn it on or off; absent where the feed has none. */
+  setAi?: (on: boolean) => Promise<void>;
+  /** Read one chain again and write its card anew. */
+  askAi?: (chain: string) => Promise<void>;
   /** Stop a proposal's default; absent on a feed made before them. */
   stopAutorun?: (id: string) => Promise<void>;
   /**
@@ -175,6 +182,7 @@ export function useFeed(backend: FeedBackend | null, nudge: number, onGone?: () 
   const [actionSets, setActionSets] = useState<ActionSetView[]>([]);
   const [situations, setSituations] = useState<SituationView[]>([]);
   const [autoruns, setAutoruns] = useState<AutorunView[]>([]);
+  const [ai, setAiView] = useState<AiView | null>(null);
   const [outdated, setOutdated] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -216,13 +224,15 @@ export function useFeed(backend: FeedBackend | null, nudge: number, onGone?: () 
         const actionsOrNone = backend.actionSets ? backend.actionSets() : Promise.resolve([]);
         const situationsOrNone = backend.situations ? backend.situations() : Promise.resolve([]);
         const autorunsOrNone = backend.autoruns ? backend.autoruns() : Promise.resolve([]);
-        const [p, s, l, a, sit, auto] = await Promise.all([
+        const aiOrNone = backend.ai ? backend.ai() : Promise.resolve(null);
+        const [p, s, l, a, sit, auto, thinking] = await Promise.all([
           backend.feed(filter, appKey),
           backend.settings(),
           lensesOrOld,
           actionsOrNone,
           situationsOrNone,
           autorunsOrNone,
+          aiOrNone,
         ]);
         setPage(p);
         setSettings(s);
@@ -230,6 +240,7 @@ export function useFeed(backend: FeedBackend | null, nudge: number, onGone?: () 
         setActionSets(a);
         setSituations(sit);
         setAutoruns(auto);
+        setAiView(thinking);
         setOutdated(l === null);
         const stale = readError.current;
         readError.current = null;
@@ -332,6 +343,8 @@ export function useFeed(backend: FeedBackend | null, nudge: number, onGone?: () 
     (input: PushDeviceInput) => run((b) => (b.addPushDevice ? b.addPushDevice(input) : Promise.resolve())),
     [run],
   );
+  const setAi = useCallback((on: boolean) => run((b) => (b.setAi ? b.setAi(on) : Promise.resolve())), [run]);
+  const askAi = useCallback((chain: string) => run((b) => (b.askAi ? b.askAi(chain) : Promise.resolve())), [run]);
   const removePushDevice = useCallback(
     (endpoint: string) => run((b) => (b.removePushDevice ? b.removePushDevice(endpoint) : Promise.resolve())),
     [run],
@@ -350,6 +363,9 @@ export function useFeed(backend: FeedBackend | null, nudge: number, onGone?: () 
     actionSets,
     situations,
     autoruns,
+    ai,
+    ...(backend?.setAi && { setAi }),
+    ...(backend?.askAi && { askAi }),
     outdated,
     error,
     busy,

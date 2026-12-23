@@ -84,6 +84,17 @@ export interface AgentView {
   seen_at: number;
 }
 
+/** The app type `AiView`. */
+export interface AiView {
+  on: boolean;
+  available: boolean;
+  model: string;
+  used_today: number;
+  daily_limit: number;
+  error: string;
+  working: string[];
+}
+
 /** The app type `AppCount`. */
 export interface AppCount {
   app: string;
@@ -194,6 +205,7 @@ export interface FeedItem {
   body: string;
   at: number;
   needs_you: boolean;
+  settled_by_you: boolean;
   status: string;
   status_at: number;
   note: string;
@@ -495,6 +507,8 @@ export interface SituationInput {
   sources: number;
   apps: number;
   author: string;
+  draft?: string;
+  draft_for?: string;
 }
 
 /** The app type `SituationView`. */
@@ -509,6 +523,8 @@ export interface SituationView {
   sources: number;
   apps: number;
   author: string;
+  draft: string;
+  draft_for: string;
   updated_at: number;
 }
 
@@ -647,6 +663,11 @@ export interface AgentWorkArgs {
   draft: string;
 }
 
+/** The arguments of `aiAnswered`. */
+export interface AiAnsweredArgs {
+  requestId: string;
+}
+
 /** The arguments of `answerAsk`. */
 export interface AnswerAskArgs {
   id: string;
@@ -668,6 +689,11 @@ export interface ApproveRuleArgs {
 export interface ArchiveArgs {
   chains: string[];
   until: string;
+}
+
+/** The arguments of `askAi`. */
+export interface AskAiArgs {
+  chain: string;
 }
 
 /** The arguments of `callApp`. */
@@ -970,6 +996,11 @@ export interface SetActionModeArgs {
   mode: string;
 }
 
+/** The arguments of `setAi`. */
+export interface SetAiArgs {
+  on: boolean;
+}
+
 /** The arguments of `setAssignment`. */
 export interface SetAssignmentArgs {
   appKey: string;
@@ -1070,6 +1101,13 @@ export interface ActionChangedEvent {
   status: string;
 }
 
+/** The fields of the event `ActionFailed`. */
+export interface ActionFailedEvent {
+  actionId: string;
+  method: string;
+  reason: string;
+}
+
 /** The fields of the event `ActionRecorded`. */
 export interface ActionRecordedEvent {
   id: string;
@@ -1081,6 +1119,9 @@ export interface ActionsChangedEvent {
   app: string;
   status: string;
 }
+
+/** The fields of the event `AiChanged`. */
+export type AiChangedEvent = Record<string, never>;
 
 /** The fields of the event `ArchiveChanged`. */
 export interface ArchiveChangedEvent {
@@ -1182,8 +1223,10 @@ export interface WatchChangedEvent {
 /** An event of the app, as a call's answer (`events`) and the event stream carry it. */
 export type AppEvent =
   | { kind: 'ActionChanged'; data: ActionChangedEvent }
+  | { kind: 'ActionFailed'; data: ActionFailedEvent }
   | { kind: 'ActionRecorded'; data: ActionRecordedEvent }
   | { kind: 'ActionsChanged'; data: ActionsChangedEvent }
+  | { kind: 'AiChanged'; data: AiChangedEvent }
   | { kind: 'ArchiveChanged'; data: ArchiveChangedEvent }
   | { kind: 'AutorunChanged'; data: AutorunChangedEvent }
   | { kind: 'ChainLeaseChanged'; data: ChainLeaseChangedEvent }
@@ -1342,6 +1385,10 @@ export interface HyperfeedApi {
   agentSeen(args: AgentSeenArgs, options?: CallOptions): Promise<null>;
   /** call `agentWork`. */
   agentWork(args: AgentWorkArgs, options?: CallOptions): Promise<FeedItem>;
+  /** view `ai`. */
+  ai(options?: ViewOptions): Promise<AiView>;
+  /** call `aiAnswered`. */
+  aiAnswered(args: AiAnsweredArgs, options?: CallOptions): Promise<null>;
   /** call `answerAsk`. */
   answerAsk(args: AnswerAskArgs, options?: CallOptions): Promise<FeedItem>;
   /** call `answerNotification`. */
@@ -1350,6 +1397,8 @@ export interface HyperfeedApi {
   approveRule(args: ApproveRuleArgs, options?: CallOptions): Promise<RuleView>;
   /** call `archive`. */
   archive(args: ArchiveArgs, options?: CallOptions): Promise<number>;
+  /** call `askAi`. */
+  askAi(args: AskAiArgs, options?: CallOptions): Promise<AiView>;
   /** view `autoruns`. */
   autoruns(options?: ViewOptions): Promise<AutorunView[]>;
   /** call `callApp`. */
@@ -1468,6 +1517,8 @@ export interface HyperfeedApi {
   setAccess(args: SetAccessArgs, options?: CallOptions): Promise<null>;
   /** call `setActionMode`. */
   setActionMode(args: SetActionModeArgs, options?: CallOptions): Promise<null>;
+  /** call `setAi`. */
+  setAi(args: SetAiArgs, options?: CallOptions): Promise<AiView>;
   /** call `setAssignment`. */
   setAssignment(args: SetAssignmentArgs, options?: CallOptions): Promise<null>;
   /** call `setCheckpoint`. */
@@ -1537,6 +1588,10 @@ export interface HyperfeedRawApi {
   agentSeen(args: AgentSeenArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `agentWork`. */
   agentWork(args: AgentWorkArgs, options?: CallOptions): Promise<CallAnswer<FeedItem>>;
+  /** view `ai`. */
+  ai(options?: ViewOptions): Promise<ViewAnswer<AiView>>;
+  /** call `aiAnswered`. */
+  aiAnswered(args: AiAnsweredArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `answerAsk`. */
   answerAsk(args: AnswerAskArgs, options?: CallOptions): Promise<CallAnswer<FeedItem>>;
   /** call `answerNotification`. */
@@ -1545,6 +1600,8 @@ export interface HyperfeedRawApi {
   approveRule(args: ApproveRuleArgs, options?: CallOptions): Promise<CallAnswer<RuleView>>;
   /** call `archive`. */
   archive(args: ArchiveArgs, options?: CallOptions): Promise<CallAnswer<number>>;
+  /** call `askAi`. */
+  askAi(args: AskAiArgs, options?: CallOptions): Promise<CallAnswer<AiView>>;
   /** view `autoruns`. */
   autoruns(options?: ViewOptions): Promise<ViewAnswer<AutorunView[]>>;
   /** call `callApp`. */
@@ -1659,6 +1716,8 @@ export interface HyperfeedRawApi {
   setAccess(args: SetAccessArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `setActionMode`. */
   setActionMode(args: SetActionModeArgs, options?: CallOptions): Promise<CallAnswer<null>>;
+  /** call `setAi`. */
+  setAi(args: SetAiArgs, options?: CallOptions): Promise<CallAnswer<AiView>>;
   /** call `setAssignment`. */
   setAssignment(args: SetAssignmentArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `setCheckpoint`. */
@@ -1726,10 +1785,13 @@ export class HyperfeedClient<T extends AppCallTransport = AppTransport> implemen
       agentSay: (args, options = {}) => this.#call<FeedItem>('agentSay', args, options),
       agentSeen: (args, options = {}) => this.#call<null>('agentSeen', args, options),
       agentWork: (args, options = {}) => this.#call<FeedItem>('agentWork', args, options),
+      ai: (options = {}) => this.#view<AiView>('ai', {}, options),
+      aiAnswered: (args, options = {}) => this.#call<null>('aiAnswered', args, options),
       answerAsk: (args, options = {}) => this.#call<FeedItem>('answerAsk', args, options),
       answerNotification: (args, options = {}) => this.#call<FeedItem>('answerNotification', args, options),
       approveRule: (args, options = {}) => this.#call<RuleView>('approveRule', args, options),
       archive: (args, options = {}) => this.#call<number>('archive', args, options),
+      askAi: (args, options = {}) => this.#call<AiView>('askAi', args, options),
       autoruns: (options = {}) => this.#view<AutorunView[]>('autoruns', {}, options),
       callApp: (args, options = {}) => this.#call<string>('callApp', args, options),
       cancelWatch: (args, options = {}) => this.#call<WatchView>('cancelWatch', args, options),
@@ -1787,6 +1849,7 @@ export class HyperfeedClient<T extends AppCallTransport = AppTransport> implemen
       scheduleAutorun: (args, options = {}) => this.#call<AutorunView>('scheduleAutorun', args, options),
       setAccess: (args, options = {}) => this.#call<null>('setAccess', args, options),
       setActionMode: (args, options = {}) => this.#call<null>('setActionMode', args, options),
+      setAi: (args, options = {}) => this.#call<AiView>('setAi', args, options),
       setAssignment: (args, options = {}) => this.#call<null>('setAssignment', args, options),
       setCheckpoint: (args, options = {}) => this.#call<CheckpointView>('setCheckpoint', args, options),
       setGuard: (args, options = {}) => this.#call<null>('setGuard', args, options),
@@ -1931,6 +1994,16 @@ export class HyperfeedClient<T extends AppCallTransport = AppTransport> implemen
     return (await this.#call<FeedItem>('agentWork', args, options)).result;
   }
 
+  /** view `ai`. */
+  async ai(options: ViewOptions = {}): Promise<AiView> {
+    return (await this.#view<AiView>('ai', {}, options)).result;
+  }
+
+  /** call `aiAnswered`. */
+  async aiAnswered(args: AiAnsweredArgs, options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('aiAnswered', args, options)).result;
+  }
+
   /** call `answerAsk`. */
   async answerAsk(args: AnswerAskArgs, options: CallOptions = {}): Promise<FeedItem> {
     return (await this.#call<FeedItem>('answerAsk', args, options)).result;
@@ -1949,6 +2022,11 @@ export class HyperfeedClient<T extends AppCallTransport = AppTransport> implemen
   /** call `archive`. */
   async archive(args: ArchiveArgs, options: CallOptions = {}): Promise<number> {
     return (await this.#call<number>('archive', args, options)).result;
+  }
+
+  /** call `askAi`. */
+  async askAi(args: AskAiArgs, options: CallOptions = {}): Promise<AiView> {
+    return (await this.#call<AiView>('askAi', args, options)).result;
   }
 
   /** view `autoruns`. */
@@ -2242,6 +2320,11 @@ export class HyperfeedClient<T extends AppCallTransport = AppTransport> implemen
   /** call `setActionMode`. */
   async setActionMode(args: SetActionModeArgs, options: CallOptions = {}): Promise<null> {
     return (await this.#call<null>('setActionMode', args, options)).result;
+  }
+
+  /** call `setAi`. */
+  async setAi(args: SetAiArgs, options: CallOptions = {}): Promise<AiView> {
+    return (await this.#call<AiView>('setAi', args, options)).result;
   }
 
   /** call `setAssignment`. */

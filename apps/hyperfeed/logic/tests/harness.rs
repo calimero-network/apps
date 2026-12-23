@@ -32,3 +32,7 @@ mod modules;
 /// Calimero apps connected to the feed: what they send it, and answering in them.
 #[path = "harness/connections.rs"]
 mod connections;
+
+/// Hyperfeed's own thinking, on a mocked Confidential Inference.
+#[path = "harness/ai.rs"]
+mod ai;

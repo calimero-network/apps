@@ -82,8 +82,12 @@ async function connect(app: "chat" | "issue-tracker" | "crm" | "calendar", signI
   await holdPasskey(popup, await bobsPasskey());
   await signIn(popup);
   await popup.getByTestId("feed-connect-confirm").click();
-  await popup.getByTestId("feed-connect-done").click();
-  await popup.close();
+  // Back to Hyperfeed: the app's page closes itself, often before the click is
+  // reported done, so what is checked is that it closed.
+  await popup.getByTestId("feed-connect-done").waitFor();
+  const closed = popup.waitForEvent("close");
+  await popup.getByTestId("feed-connect-done").click().catch(() => {});
+  await closed;
 }
 
 /** Ann, in a browser of her own, signed in to `origin`. */
@@ -109,7 +113,8 @@ test.beforeAll(async () => {
   ann = await signUp("Ann", LOCAL_NODES[0]!);
   bob = await signUp("Bob", LOCAL_NODES[0]!);
   for (const who of [ann, bob])
-    for (const mpk of [seed.chatMpk, seed.issuesMpk, seed.crmMpk, seed.calendarMpk, seed.feedMpk])
+    // Confidential Inference first: a feed is created with one of its own.
+    for (const mpk of [seed.inferenceMpk, seed.chatMpk, seed.issuesMpk, seed.crmMpk, seed.calendarMpk, seed.feedMpk])
       await who.client.packages.upload({ body: new Uint8Array(readFileSync(mpk)), contentType: "application/octet-stream" });
   const confirm = { confirm: passkeyConfirm(ann.passkey) };
   const { orgId: org } = await ann.client.orgs.create({ name: "Acme" });
@@ -154,13 +159,10 @@ test("1. Bob adds a feed to his team's organization, and only he can open it", a
 });
 
 test("2. He connects each app from its own page", async () => {
-  await connect("chat", async (page) => {
-    await page.getByRole("button", { name: "Sign in", exact: true }).first().click();
-    await page.getByTestId("signin-passkey").click();
-  });
+  await connect("chat", signIn);
   await expect(browser.page.getByTestId("connected-chat")).toContainText("1 channel: #launch");
   await connect("issue-tracker", signIn);
-  await expect(browser.page.getByTestId("connected-issue-tracker")).toContainText("1 board: Web");
+  await expect(browser.page.getByTestId("connected-issue-tracker")).toContainText("1 project: Web");
   await connect("crm", signIn);
   await expect(browser.page.getByTestId("connected-crm")).toContainText("1 pipeline: Sales");
   await connect("calendar", signIn);
@@ -183,6 +185,7 @@ test("3. With every page closed, what needs him in each app reaches his feed", a
   await inChat.context.close();
   await say(ann, "<p>Nothing for anyone here</p>");
   const issue = await call<string>(ann, board, "createIssue", {
+    kind: "Bug",
     title: "Login loops on Safari",
     summary: "It never ends",
     impact: "Nobody gets in",
@@ -235,7 +238,19 @@ test("3. With every page closed, what needs him in each app reaches his feed", a
   await expect(page.getByText("Nothing for anyone here")).toHaveCount(0);
 });
 
-test("4. He answers Ann from the feed, as himself, once he allows it", async () => {
+test("4. Turned on, Hyperfeed says what it would do and drafts his reply", async () => {
+  const page = browser.page;
+  await page.getByRole("button", { name: "Turn on" }).click();
+  // The stand-in's words (inference-stand-in): there is no model on merod local.
+  const card = page.locator("li").filter({ hasText: "Ann is waiting for you in #launch" }).last();
+  await expect(card).toContainText("Hyperfeed recommends", { timeout: 30_000 });
+  await expect(card).toContainText("can you look at the launch?");
+  await expect(card.getByPlaceholder("Write a reply…")).toHaveValue("Thanks Ann, I am on it and will come back to you today.");
+  // Drafted, not sent.
+  expect((await messages(ann)).every((m) => m.sender !== bob.client.session!.accountId)).toBe(true);
+});
+
+test("5. He answers Ann from the feed, as himself, once he allows it", async () => {
   const page = browser.page;
   const row = page.locator("article, li").filter({ hasText: "can you look at the launch?" }).last();
   await row.getByPlaceholder("Write a reply…").fill("On it, Ann");
@@ -263,7 +278,7 @@ test("4. He answers Ann from the feed, as himself, once he allows it", async () 
     .toContainEqual([bob.client.session!.accountId, "Calling them today"]);
 });
 
-test("5. Disconnected, Chat sends nothing more", async () => {
+test("6. Disconnected, Chat sends nothing more", async () => {
   await openSettings(browser.page);
   const row = browser.page.getByTestId("connected-chat");
   await row.getByRole("button", { name: "Disconnect", exact: true }).click();

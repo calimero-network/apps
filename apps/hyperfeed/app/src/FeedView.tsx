@@ -901,10 +901,15 @@ export function GotIt({ item, feed }: { item: FeedItem; feed: Feed }) {
  * button. On a notification the answer goes to `answer_notification`; on a
  * proposal it approves with that answer; on your agent's question it is your
  * next message in the chain. Either way your agent carries it out.
+ *
+ * `suggested` is the answer Hyperfeed's card suggests: it fills the reply until
+ * you type, or marks the option.
  */
-export function Resolver({ item, feed }: { item: FeedItem; feed: Feed }) {
+export function Resolver({ item, feed, suggested = "" }: { item: FeedItem; feed: Feed; suggested?: string }) {
   const id = useId();
-  const [text, setText] = useState(item.ask.draft);
+  // Null until you type: a suggestion that arrives late never replaces your words.
+  const [typed, setText] = useState<string | null>(null);
+  const text = typed ?? (item.ask.draft || suggested);
   const isAction = item.kind === "action";
   const submit = async (answer: string) => {
     if (isAction) return feed.resolve(item.id, "approve", answer);
@@ -919,8 +924,9 @@ export function Resolver({ item, feed }: { item: FeedItem; feed: Feed }) {
         {prompt && <span className="resolver-prompt">{prompt}</span>}
         <div className="resolver-options">
           {options.map((o) => (
-            <button key={o} type="button" className="option small" disabled={feed.busy} onClick={() => void submit(o)}>
+            <button key={o} type="button" className={`option small${o === suggested ? " suggested" : ""}`} disabled={feed.busy} onClick={() => void submit(o)}>
               {o}
+              {o === suggested && <span className="option-hint"> · suggested</span>}
             </button>
           ))}
         </div>
@@ -948,6 +954,7 @@ export function Resolver({ item, feed }: { item: FeedItem; feed: Feed }) {
     >
       <label htmlFor={`${id}-reply`} className="resolver-prompt">
         {prompt || "Reply"}
+        {suggested && typed === null && !item.ask.draft && <span className="option-hint"> · drafted for you, check it before you send</span>}
       </label>
       {options.length > 0 && (
         <div className="chips" aria-label="Suggested replies">

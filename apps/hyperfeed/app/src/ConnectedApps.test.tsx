@@ -24,6 +24,7 @@ describe("Settings → Connected apps", () => {
     render(<ConnectedAppsSection apps={a} />);
     fireEvent.click(within(screen.getByTestId("connected-chat")).getByRole("button", { name: "Connect" }));
     expect(a.connect).toHaveBeenCalledWith("chat", "com.calimero.chat");
+    expect(screen.getByRole("link", { name: "Chat" }).getAttribute("href")).toBe("https://chat.test/");
     const issues = within(screen.getByTestId("connected-issue-tracker"));
     expect(issues.getByText("Not on this cluster")).toBeTruthy();
     expect((issues.getByRole("button", { name: "Connect" }) as HTMLButtonElement).disabled).toBe(true);

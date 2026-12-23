@@ -261,6 +261,25 @@
         "type": "object",
         "x-calimero-abi-type": "ActionDef"
       },
+      "ActionFailedEvent": {
+        "properties": {
+          "actionId": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "actionId",
+          "method",
+          "reason"
+        ],
+        "type": "object"
+      },
       "ActionInput": {
         "properties": {
           "app": {
@@ -1366,6 +1385,162 @@
         ],
         "type": "object"
       },
+      "AiAnsweredArgs": {
+        "description": "The arguments of `aiAnswered`, by name.",
+        "properties": {
+          "requestId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "requestId"
+        ],
+        "type": "object"
+      },
+      "AiAnsweredRequest": {
+        "properties": {
+          "args": {
+            "$ref": "#/components/schemas/AiAnsweredArgs"
+          },
+          "idempotencyKey": {
+            "description": "A retry with the same key is answered once, from the first run.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "args"
+        ],
+        "type": "object"
+      },
+      "AiAnsweredResponse": {
+        "properties": {
+          "events": {
+            "description": "The events the call emitted that the caller is in the audience of.",
+            "items": {
+              "$ref": "#/components/schemas/CallEvent"
+            },
+            "type": "array"
+          },
+          "index": {
+            "description": "The log index the answer reflects.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/Receipt"
+          },
+          "result": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "index",
+          "result",
+          "events",
+          "receipt"
+        ],
+        "type": "object"
+      },
+      "AiArgs": {
+        "description": "The arguments of `ai`, by name.",
+        "properties": {},
+        "required": [],
+        "type": "object"
+      },
+      "AiChangedEvent": {
+        "properties": {},
+        "required": [],
+        "type": "object"
+      },
+      "AiRequest": {
+        "properties": {
+          "args": {
+            "$ref": "#/components/schemas/AiArgs"
+          },
+          "consistency": {
+            "default": "strong",
+            "description": "`strong` reads the leader's latest state; `stale` any replica at least as new as `minIndex`.",
+            "enum": [
+              "strong",
+              "stale"
+            ],
+            "type": "string"
+          },
+          "minIndex": {
+            "default": 0,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "AiResponse": {
+        "properties": {
+          "index": {
+            "description": "The log index the answer reflects.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/Receipt"
+          },
+          "result": {
+            "$ref": "#/components/schemas/AiView"
+          }
+        },
+        "required": [
+          "index",
+          "result",
+          "receipt"
+        ],
+        "type": "object"
+      },
+      "AiView": {
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "daily_limit": {
+            "maximum": 4294967295,
+            "minimum": 0,
+            "type": "integer",
+            "x-calimero-type": "u32"
+          },
+          "error": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "on": {
+            "type": "boolean"
+          },
+          "used_today": {
+            "maximum": 4294967295,
+            "minimum": 0,
+            "type": "integer",
+            "x-calimero-type": "u32"
+          },
+          "working": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "on",
+          "available",
+          "model",
+          "used_today",
+          "daily_limit",
+          "error",
+          "working"
+        ],
+        "type": "object",
+        "x-calimero-abi-type": "AiView"
+      },
       "AnswerAskArgs": {
         "description": "The arguments of `answerAsk`, by name.",
         "properties": {
@@ -1740,6 +1915,62 @@
         "type": "object",
         "x-calimero-abi-type": "Ask"
       },
+      "AskAiArgs": {
+        "description": "The arguments of `askAi`, by name.",
+        "properties": {
+          "chain": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "chain"
+        ],
+        "type": "object"
+      },
+      "AskAiRequest": {
+        "properties": {
+          "args": {
+            "$ref": "#/components/schemas/AskAiArgs"
+          },
+          "idempotencyKey": {
+            "description": "A retry with the same key is answered once, from the first run.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "args"
+        ],
+        "type": "object"
+      },
+      "AskAiResponse": {
+        "properties": {
+          "events": {
+            "description": "The events the call emitted that the caller is in the audience of.",
+            "items": {
+              "$ref": "#/components/schemas/CallEvent"
+            },
+            "type": "array"
+          },
+          "index": {
+            "description": "The log index the answer reflects.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/Receipt"
+          },
+          "result": {
+            "$ref": "#/components/schemas/AiView"
+          }
+        },
+        "required": [
+          "index",
+          "result",
+          "events",
+          "receipt"
+        ],
+        "type": "object"
+      },
       "AssignmentView": {
         "properties": {
           "agent": {
@@ -1996,6 +2227,21 @@
           {
             "properties": {
               "data": {
+                "$ref": "#/components/schemas/ActionFailedEvent"
+              },
+              "kind": {
+                "const": "ActionFailed"
+              }
+            },
+            "required": [
+              "kind",
+              "data"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "data": {
                 "$ref": "#/components/schemas/ActionRecordedEvent"
               },
               "kind": {
@@ -2015,6 +2261,21 @@
               },
               "kind": {
                 "const": "ActionsChanged"
+              }
+            },
+            "required": [
+              "kind",
+              "data"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "data": {
+                "$ref": "#/components/schemas/AiChangedEvent"
+              },
+              "kind": {
+                "const": "AiChanged"
               }
             },
             "required": [
@@ -3695,6 +3956,26 @@
           {
             "properties": {
               "data": {
+                "$ref": "#/components/schemas/ActionFailedEvent"
+              },
+              "event": {
+                "const": "ActionFailed"
+              },
+              "id": {
+                "description": "`<index>:<seq>`.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "event",
+              "data"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "data": {
                 "$ref": "#/components/schemas/ActionRecordedEvent"
               },
               "event": {
@@ -3719,6 +4000,26 @@
               },
               "event": {
                 "const": "ActionsChanged"
+              },
+              "id": {
+                "description": "`<index>:<seq>`.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "event",
+              "data"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "data": {
+                "$ref": "#/components/schemas/AiChangedEvent"
+              },
+              "event": {
+                "const": "AiChanged"
               },
               "id": {
                 "description": "`<index>:<seq>`.",
@@ -4323,6 +4624,9 @@
           "seen": {
             "type": "boolean"
           },
+          "settled_by_you": {
+            "type": "boolean"
+          },
           "source_context": {
             "type": "string"
           },
@@ -4381,6 +4685,7 @@
           "body",
           "at",
           "needs_you",
+          "settled_by_you",
           "status",
           "status_at",
           "note",
@@ -7865,6 +8170,62 @@
         ],
         "type": "object"
       },
+      "SetAiArgs": {
+        "description": "The arguments of `setAi`, by name.",
+        "properties": {
+          "on": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "on"
+        ],
+        "type": "object"
+      },
+      "SetAiRequest": {
+        "properties": {
+          "args": {
+            "$ref": "#/components/schemas/SetAiArgs"
+          },
+          "idempotencyKey": {
+            "description": "A retry with the same key is answered once, from the first run.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "args"
+        ],
+        "type": "object"
+      },
+      "SetAiResponse": {
+        "properties": {
+          "events": {
+            "description": "The events the call emitted that the caller is in the audience of.",
+            "items": {
+              "$ref": "#/components/schemas/CallEvent"
+            },
+            "type": "array"
+          },
+          "index": {
+            "description": "The log index the answer reflects.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/Receipt"
+          },
+          "result": {
+            "$ref": "#/components/schemas/AiView"
+          }
+        },
+        "required": [
+          "index",
+          "result",
+          "events",
+          "receipt"
+        ],
+        "type": "object"
+      },
       "SetAssignmentArgs": {
         "description": "The arguments of `setAssignment`, by name.",
         "properties": {
@@ -8453,6 +8814,12 @@
           "author": {
             "type": "string"
           },
+          "draft": {
+            "type": "string"
+          },
+          "draft_for": {
+            "type": "string"
+          },
           "due_at": {
             "description": "A u64_number as a JSON number, as plain serde writes it; JavaScript loses precision past 2^53.",
             "maximum": 18446744073709551615,
@@ -8513,6 +8880,12 @@
           "chain": {
             "type": "string"
           },
+          "draft": {
+            "type": "string"
+          },
+          "draft_for": {
+            "type": "string"
+          },
           "due_at": {
             "description": "A u64_number as a JSON number, as plain serde writes it; JavaScript loses precision past 2^53.",
             "maximum": 18446744073709551615,
@@ -8563,6 +8936,8 @@
           "sources",
           "apps",
           "author",
+          "draft",
+          "draft_for",
           "updated_at"
         ],
         "type": "object",
@@ -10315,6 +10690,143 @@
         "x-calimero-publisher-description": "Your agent reports its turn on one of your messages: every step so far\n(each with its own `id`, a `title` in words, a `status` of `running`,\n`waiting`, `done` or `failed`, and when it started) and the answer it\nhas written so far as `draft`. Each call replaces the last, so the\nturn never adds rows: send it whenever a step starts or ends, and\nevery few seconds while the answer is being written. The steps stay\non the message after the turn; the draft shows only while it is\n`thinking`."
       }
     },
+    "/apps/{app}/methods/ai": {
+      "post": {
+        "description": "A view: runs as `POST /apps/{app}/views` with `method: \"ai\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
+        "operationId": "ai",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/app"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiResponse"
+                }
+              }
+            },
+            "description": "The method ran."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "422": {
+            "$ref": "#/components/responses/AppError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "view `ai`",
+        "tags": [
+          "view"
+        ],
+        "x-calimero-method": {
+          "confirm": false,
+          "kind": "view",
+          "public": false
+        },
+        "x-calimero-publisher-description": "How Hyperfeed's own thinking stands: whether it is on, what it used\ntoday, and the chains it is working on."
+      }
+    },
+    "/apps/{app}/methods/aiAnswered": {
+      "post": {
+        "description": "A call: runs as `POST /apps/{app}/intents` with `method: \"aiAnswered\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
+        "operationId": "aiAnswered",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/app"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiAnsweredRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiAnsweredResponse"
+                }
+              }
+            },
+            "description": "The method ran."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "422": {
+            "$ref": "#/components/responses/AppError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "call `aiAnswered`",
+        "tags": [
+          "call"
+        ],
+        "x-calimero-method": {
+          "allowApps": [
+            "*"
+          ],
+          "confirm": false,
+          "kind": "call",
+          "public": false
+        },
+        "x-calimero-publisher-description": "Confidential Inference's callback: an answer landed. Only this feed's own reaches it."
+      }
+    },
     "/apps/{app}/methods/answerAsk": {
       "post": {
         "description": "A call: runs as `POST /apps/{app}/intents` with `method: \"answerAsk\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
@@ -10581,6 +11093,73 @@
           "public": false
         },
         "x-calimero-publisher-description": "Pause the agent: every write it wants to make becomes a proposal.\nPut chains away: each leaves the feed until something new happens in\nit, or until `until` (ms; 0 = no return time) for \"later\". Returns how\nmany were put away."
+      }
+    },
+    "/apps/{app}/methods/askAi": {
+      "post": {
+        "description": "A call: runs as `POST /apps/{app}/intents` with `method: \"askAi\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
+        "operationId": "askAi",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/app"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AskAiRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AskAiResponse"
+                }
+              }
+            },
+            "description": "The method ran."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "422": {
+            "$ref": "#/components/responses/AppError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "call `askAi`",
+        "tags": [
+          "call"
+        ],
+        "x-calimero-method": {
+          "confirm": false,
+          "kind": "call",
+          "public": false
+        },
+        "x-calimero-publisher-description": "Reads one chain again and writes its card anew. Yours only."
       }
     },
     "/apps/{app}/methods/autoruns": {
@@ -14577,6 +15156,73 @@
           "public": false
         },
         "x-calimero-publisher-description": "Set one action apart from its app's mode: `act` without asking, `ask`\nfirst, `off`, or empty to follow the app again. Your guards and the\npause still apply."
+      }
+    },
+    "/apps/{app}/methods/setAi": {
+      "post": {
+        "description": "A call: runs as `POST /apps/{app}/intents` with `method: \"setAi\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
+        "operationId": "setAi",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/app"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetAiRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetAiResponse"
+                }
+              }
+            },
+            "description": "The method ran."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "422": {
+            "$ref": "#/components/responses/AppError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "call `setAi`",
+        "tags": [
+          "call"
+        ],
+        "x-calimero-method": {
+          "confirm": false,
+          "kind": "call",
+          "public": false
+        },
+        "x-calimero-publisher-description": "Lets Hyperfeed read what needs you with Confidential Inference: it\nwrites each card, drafts your answers and answers your messages. Off at\nfirst. Turning it on also reads what already waits. Yours only."
       }
     },
     "/apps/{app}/methods/setAssignment": {

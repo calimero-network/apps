@@ -106,7 +106,7 @@ describe("Settings → Controls: what your agent may do, app by app", () => {
     const install = vi.fn(async () => undefined);
     // The seeded feed has rows and policies in more apps; of the core ones only Chat and Docs are installed.
     render(<Harness backend={new DemoBackend(true, 0)} installed={["chat", "drive-docs", "vote"]} install={install} />);
-    expect(await names()).toEqual(["Chat", "Drive Docs", "Calendar", "Sheets", "Issue Tracker", "CRM", "Sign", "Pass"]);
+    expect(await names()).toEqual(["Chat", "Drive Docs", "Calendar", "Sheets", "Issues", "CRM", "Sign", "Pass"]);
     expect(within(await rowOf("Chat")).getByRole("group", { name: "Agent permission in Chat" })).toBeInTheDocument();
     const calendar = await rowOf("Calendar");
     expect(within(calendar).queryByRole("group", { name: /Agent permission/ })).toBeNull();

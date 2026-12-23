@@ -25,9 +25,17 @@ mode = "attach"
 abi = "sha256:3f40057473c07d0a57b9e43de77b004fff43907eb8f59cfc6490feabd07b0adb"
 
 [[uses]]
+name = "inference"
+package = "com.calimero.private-inference"
+version = "0.1.12"
+range = ">=0.1.11, <0.2"
+mode = "create"
+abi = "sha256:03ae295ad329b59ce329a4482bceabc3c30b42ed0f6da5a85c0a3be27cdb17b4"
+
+[[uses]]
 name = "issues"
 package = "com.calimero.mero-issue-tracker"
 version = "0.1.0"
 range = "*"
 mode = "attach"
-abi = "sha256:cab9066dabfea31c7045e70f155f21e03671894945f4bf4b44e1fe705c73226c"
+abi = "sha256:aa902226ddd00d7d6871aa14c590abe59c4e8e1814b99f0a6d0ab38cb48004fe"

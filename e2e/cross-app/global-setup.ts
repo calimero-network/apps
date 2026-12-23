@@ -36,6 +36,8 @@ export interface Seed {
   issuesMpk: string;
   crmMpk: string;
   calendarMpk: string;
+  /** What a feed is created with, played by `inference-stand-in`: there is no network on merod local. */
+  inferenceMpk: string;
 }
 
 /**
@@ -44,7 +46,7 @@ export interface Seed {
  * `frontend`, the app's frontend is built first (a production build against
  * merod local) and packed, always afresh so the page served is this tree's.
  */
-function devBundle(app: string, pkg: string, frontend = false): string {
+function devBundle(app: string, pkg: string, frontend = false, logic = `apps/${app}/logic`): string {
   const out = join(ROOT, "dist", `${pkg}-dev${frontend ? "-served" : ""}.mpk`);
   if (!frontend) {
     try {
@@ -60,7 +62,7 @@ function devBundle(app: string, pkg: string, frontend = false): string {
       env: { ...process.env, VITE_CALIMERO_TARGET: "local", VITE_CALIMERO_BUNDLE: "" },
     });
   }
-  const wasm = execFileSync(join(ROOT, "scripts/component-build.sh"), [`apps/${app}/logic`], {
+  const wasm = execFileSync(join(ROOT, "scripts/component-build.sh"), [logic], {
     cwd: ROOT,
     stdio: ["ignore", "pipe", "inherit"],
     encoding: "utf8",
@@ -68,7 +70,7 @@ function devBundle(app: string, pkg: string, frontend = false): string {
     .trim()
     .split("\n")
     .pop()!;
-  execFileSync("meroctl", ["app", "pack", `apps/${app}/logic`, "--wasm", wasm, ...(frontend ? [] : ["--no-frontend"]), "--out", out], {
+  execFileSync("meroctl", ["app", "pack", logic, "--wasm", wasm, ...(frontend ? [] : ["--no-frontend"]), "--out", out], {
     cwd: ROOT,
     stdio: "inherit",
   });
@@ -108,6 +110,7 @@ export default async function globalSetup(): Promise<() => void> {
       issuesMpk: devBundle("mero-issue-tracker", "com.calimero.mero-issue-tracker"),
       crmMpk: devBundle("mero-crm", "com.calimero.mero-crm"),
       calendarMpk: devBundle("mero-calendar", "com.calimero.mero-calendar"),
+      inferenceMpk: devBundle("inference-stand-in", "com.calimero.private-inference", false, "e2e/cross-app/inference-stand-in"),
     };
     mkdirSync(dirname(SEED), { recursive: true });
     writeFileSync(SEED, JSON.stringify(seed));

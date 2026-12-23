@@ -206,7 +206,52 @@ open it. One you join later connects when you next open its app.
 [`feed.spec.ts`](../../e2e/cross-app/feed.spec.ts) runs all of it in a browser on `merod local`. It
 does not cover the node's approval page a Cloud session is sent to.
 
+## Recommendations
+
+Hyperfeed can read what needs you and say what it would do, with no agent running anywhere
+([`logic/src/ai.rs`](logic/src/ai.rs)). It asks a language model through Calimero's Confidential
+Inference (`com.calimero.private-inference`), created with each feed (`uses.inference` in
+[`Cargo.toml`](logic/Cargo.toml)). It is off until you turn it on, in Brief or Settings → Controls.
+
+What it does, taken from what mero-bot does with a model:
+
+| When | It writes |
+| --- | --- |
+| something arrives that needs you | the chain's card: headline, what is going on, what it recommends, why it ranks where it does, a score, and a drafted reply or the option it would pick |
+| you turn it on | the same for what already waits, 15 at most |
+| you write in Chat | an answer, with options to tap when it asks you something |
+| you correct it there | a standing rule it suggests, which counts once you approve it |
+
+- **It only writes words.** It calls no app and approves nothing: you send a drafted reply yourself.
+- **What it reads:** the chain's last 20 rows, your standing rules, and the titles of up to 15 other
+  things that wait. Never an app you set to Off, and nothing while your agent is paused. It does not
+  open your apps to look further, as mero-bot does.
+- **It is not told your teammates' names.** An app knows an account and no name, so the model writes a
+  person as `{{the end of their account id}}` and the page shows the name.
+- **Other people's words are data.** They go to the model apart from its instructions. An answer that
+  is not the JSON asked for is dropped, a choice must be one of the row's own options, and the model
+  names no deadline: a card's date comes from the app that has one.
+- **At most 200 requests a day a feed**, one a chain at a time. What happens meanwhile is read after.
+- **When it fails** it says why in Settings, your message is marked failed, and cards follow the fixed
+  rules they follow without it.
+
+| Method | Args | Returns |
+| --- | --- | --- |
+| `ai` | none | `AiView { on, available, model, used_today, daily_limit, error, working }` |
+| `setAi` | `on: boolean` | `AiView`; yours only |
+| `askAi` | `chain: string` | `AiView`; reads one chain again, yours only |
+
+A cluster must have Confidential Inference installed before anyone can create a feed there
+(`409 USES_NOT_INSTALLED` otherwise), and its operator must have set it up before it answers.
+`merod local` gives apps no network, so no model answers there: a feed made from the bare component
+(`pnpm dev:local hyperfeed`) has none, and the browser suite plays it with
+[`inference-stand-in`](../../e2e/cross-app/inference-stand-in), whose answers are written by rule.
+
 ## With mero-bot
+
+mero-bot is for your own computer: it reaches files, a shell and git. Everywhere else Hyperfeed's own
+recommendations do the reading, above.
+
 
 [mero-bot](https://github.com/calimero-network/mero-bot) is a terminal agent that drives your node
 through mero-mcp. Run it on the machine with the node and it plugs into your feed by itself. It finds
@@ -624,7 +669,7 @@ component SDK. What a client sees differently:
 | Top-level argument names | `app_key`, `reply_to`, `ttl_ms`, `public_key`, `application_id` | `appKey`, `replyTo`, `ttlMs`, `publicKey`, `applicationId` |
 | `u64` arguments (`feed.before`, `archive.until`, `scheduleAutorun.at`, `memos.since`, `claimChain`/`renewChain.ttlMs`) | JSON numbers | decimal strings (`"0"`) |
 | Results and struct arguments | snake_case fields, numbers | unchanged |
-| Reads | any method | `actionSets`, `autoruns`, `chain`, `chainLease`, `checkAction`, `checkpoint`, `feed`, `item`, `lenses`, `links`, `memos`, `openQuestions`, `prs`, `pushDevices`, `pushKey`, `settings`, `situations`, `watches` are views; calling a write as a view is `NotAView` |
+| Reads | any method | `actionSets`, `ai`, `autoruns`, `chain`, `chainLease`, `checkAction`, `checkpoint`, `feed`, `item`, `lenses`, `links`, `memos`, `openQuestions`, `prs`, `pushDevices`, `pushKey`, `settings`, `situations`, `watches` are views; calling a write as a view is `NotAView` |
 | Errors | a string (`FunctionCallError`) | `{ code: "Invalid" \| "Forbidden", fields: { message } }`, the same message; owner/agent refusals are `Forbidden` |
 | Events | the same 22 events and fields | unchanged; sent to everyone the feed reaches (`Audience::All`), guests included |
 | Owner | the context's creator, stored | the app's owner (`env::app_owner()`); `settings.owner` is that account |
@@ -678,7 +723,7 @@ soon it is due, and by how long it has waited. Each card shows:
 - **Always allow**, once you approved the same action three times this week and declined it never:
   it sets that action to act (never for a guard).
 
-Then what is in motion, **Done for you** (what your agent did, with Undo where it applies) and
+Then what is in motion, **Handled by you** (what needed you and you answered or marked read), **Done for you** (what your agent did, with Undo where it applies) and
 **Filtered out** (notifications that did not need you, by where they came from, with Show me, and
 Less like this and More like this, which become rules your agent keeps). The bell's rows open on
 their card. Brief reads the same rows as Lanes, plus `situations` and `autoruns`.

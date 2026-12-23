@@ -16,6 +16,7 @@
 "apps/conformance/logic/Cargo.toml:target.'cfg(not(target_arch = \"wasm32\"))'.dev-dependencies.calimero-app-build" = "1.0.0-rc.47"
 "apps/conformance/logic/Cargo.toml:package.metadata.calimero.min-runtime-version" = "1.0.0-rc.47"
 "apps/hyperfeed/logic/Cargo.toml:dependencies.calimero-sdk" = "1.0.0-rc.47"
+"apps/hyperfeed/logic/Cargo.toml:build-dependencies.calimero-app-build" = "1.0.0-rc.47"
 "apps/hyperfeed/logic/Cargo.toml:target.'cfg(not(target_arch = \"wasm32\"))'.dev-dependencies.calimero-sdk" = "1.0.0-rc.47"
 "apps/hyperfeed/logic/Cargo.toml:target.'cfg(not(target_arch = \"wasm32\"))'.dev-dependencies.calimero-app-build" = "1.0.0-rc.47"
 "apps/hyperfeed/logic/Cargo.toml:package.metadata.calimero.min-runtime-version" = "1.0.0-rc.47"

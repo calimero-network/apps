@@ -2,6 +2,7 @@ import type {
   ActionDef,
   ActionInput,
   ActionSetView,
+  AiView,
   AppCount,
   Ask,
   Attachment,
@@ -256,6 +257,12 @@ export class DemoBackend implements FeedBackend {
     return item.status === "pending" || item.status === "failed" || item.breach !== "";
   }
 
+  private settledByYou(item: FeedItem): boolean {
+    if (item.kind !== "notification") return false;
+    if (item.ask.kind) return item.status === "answered" || item.status === "delivered";
+    return (this.flagged.get(item.id) ?? false) && item.seen;
+  }
+
   /** Store a row, deriving what the contract derives from its history. */
   private put(item: FeedItem): FeedItem {
     const last = item.history[item.history.length - 1]!;
@@ -269,6 +276,7 @@ export class DemoBackend implements FeedBackend {
       chain_at: last.at,
     };
     stored.needs_you = this.needsYou(stored);
+    stored.settled_by_you = this.settledByYou(stored);
     // A step shows only while the message is being worked on.
     if (stored.kind === "message" && stored.status !== "thinking") {
       stored.doing = "";
@@ -328,6 +336,7 @@ export class DemoBackend implements FeedBackend {
       lead.chain_len = items.length;
       lead.chain_at = Math.max(...items.map((i) => i.chain_at));
       lead.needs_you = needing.length > 0;
+      lead.settled_by_you = !lead.needs_you && sorted.some((i) => i.settled_by_you);
       const chainApps = new Set(items.map((i) => i.app).filter(Boolean));
       // A conversation with your agent counts as agent activity.
       const action = items.some((i) => i.kind === "action" || i.kind === "message");
@@ -881,6 +890,19 @@ export class DemoBackend implements FeedBackend {
   /** Each task told as one card, as `set_situation` keeps it: one per chain, the latest replacing the last. */
   private situationRows = new Map<string, SituationView>();
 
+  /** Hyperfeed's own thinking: the demo has no model, so turning it on writes nothing. */
+  private aiOn = true;
+
+  async ai(): Promise<AiView> {
+    return { on: this.aiOn, available: true, model: "demo", used_today: this.aiOn ? 6 : 0, daily_limit: 200, error: "", working: [] };
+  }
+
+  async setAi(on: boolean): Promise<AiView> {
+    this.aiOn = on;
+    this.changed();
+    return this.ai();
+  }
+
   /** The agent tells a chain as one card, as `set_situation` takes it (same limits). */
   setSituation(chain: string, input: SituationInput): SituationView {
     if (!this.chainExists(chain)) throw new Error(`no chain ${chain}`);
@@ -900,6 +922,8 @@ export class DemoBackend implements FeedBackend {
       recommend: input.recommend.trim(),
       reason: input.reason.trim(),
       author: input.author.trim(),
+      draft: input.draft?.trim() ?? "",
+      draft_for: input.draft_for ?? "",
       updated_at: Math.max(this.now(), (prior?.updated_at ?? 0) + 1),
     };
     this.situationRows.set(chain, view);
@@ -1665,7 +1689,9 @@ export class DemoBackend implements FeedBackend {
       due_at: now + 40 * MINUTE,
       sources: 6,
       apps: 3,
-      author: "mero-bot@studio",
+      author: "Hyperfeed",
+      draft: "",
+      draft_for: "",
       updated_at: now,
     });
     // Jordan's reply goes ahead at the end of the day unless you stop it.

@@ -1,0 +1,29 @@
+[package]
+name = "inference-stand-in"
+description = "Plays Calimero's Confidential Inference on merod local: the same id and calls, answers written by rule"
+version = "0.1.12"
+edition = "2021"
+authors = ["Calimero Limited <info@calimero.network>"]
+license = "Apache-2.0"
+repository = "https://github.com/calimero-network/apps"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+calimero-sdk = { git = "https://github.com/calimero-network/core", tag = "1.0.0-rc.47" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# The id and version Hyperfeed's calimero.lock pins, so `merod local` creates this one
+# with each feed. Signed with the development key: no cluster but a local one takes it.
+[package.metadata.calimero]
+package = "com.calimero.private-inference"
+name = "Confidential Inference (stand-in)"
+description = "For merod local only: answers by rule, no model"
+author = "Calimero"
+icon = "../../../apps/hyperfeed/app/public/icon-512.png"
+min-runtime-version = "1.0.0-rc.47"
+
+[workspace]

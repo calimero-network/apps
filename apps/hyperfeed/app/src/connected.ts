@@ -36,7 +36,7 @@ export const CONNECTABLE = [
     app: "issue-tracker",
     package: "com.calimero.mero-issue-tracker",
     sends: "Issues assigned to you and comments on yours",
-    place: "board",
+    place: "project",
     types: ["message", "assignment"],
   },
   {
@@ -179,7 +179,9 @@ export function namesBeside(client: ClientRoutes<{ apps: "get"; orgs: "get" }>, 
         .catch(() => new Map<string, string>());
       read = { at: Date.now(), names };
     }
-    return (await read.names).get(account) ?? "";
+    const names = await read.names;
+    // The end of an account's id is how Hyperfeed's model writes it ({@link namePeople}).
+    return names.get(account) ?? [...names].find(([id]) => id.endsWith(account))?.[1] ?? "";
   };
 }
 
@@ -204,14 +206,43 @@ export async function named(items: FeedItem[], nameOf: (account: string) => Prom
   );
 }
 
-/** `backend` with every row's sender named ({@link named}). */
+/** `{{the end of an account's id}}`: how Hyperfeed's model writes a person, whose name it is not told. */
+const PERSON = /\{\{([\w-]{6,})\}\}/g;
+
+/** `text` with the people the model wrote named. */
+export async function namePeople(text: string, nameOf: (account: string) => Promise<string>): Promise<string> {
+  const names = new Map<string, string>();
+  for (const [, id] of text.matchAll(PERSON)) names.set(id!, (await nameOf(id!)) || "someone");
+  return text.replace(PERSON, (_, id: string) => names.get(id)!);
+}
+
+/** What the model wrote in a chat, with its people named. */
+const nameSaid = (items: FeedItem[], nameOf: (account: string) => Promise<string>) =>
+  Promise.all(
+    items.map(async (i) =>
+      i.kind === "message" && i.from === "agent" ? { ...i, title: await namePeople(i.title, nameOf), body: await namePeople(i.body, nameOf) } : i,
+    ),
+  );
+
+/** `backend` with every row's sender ({@link named}), and whoever the model wrote about, named. */
 export function withNames(backend: FeedBackend, nameOf: (account: string) => Promise<string>): FeedBackend {
   return {
     ...backend,
     feed: async (filter, appKey) => {
       const page = await backend.feed(filter, appKey);
-      return { ...page, items: await named(page.items, nameOf) };
+      return { ...page, items: await nameSaid(await named(page.items, nameOf), nameOf) };
     },
-    chain: async (chain) => named(await backend.chain(chain), nameOf),
+    chain: async (chain) => nameSaid(await named(await backend.chain(chain), nameOf), nameOf),
+    ...(backend.situations && {
+      situations: async () =>
+        Promise.all(
+          (await backend.situations!()).map(async (s) => {
+            const [headline, summary, recommend, reason, draft] = await Promise.all(
+              [s.headline, s.summary, s.recommend, s.reason, s.draft].map((text) => namePeople(text, nameOf)),
+            );
+            return { ...s, headline: headline!, summary: summary!, recommend: recommend!, reason: reason!, draft: draft! };
+          }),
+        ),
+    }),
   };
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { connectedCalls, named, sendsItself } from "./connected";
+import { connectedCalls, named, namePeople, sendsItself } from "./connected";
 import type { ConnectionView } from "./generated/client";
 import type { FeedItem } from "./hyperfeedTypes";
 
@@ -78,5 +78,12 @@ describe("who a row is from", () => {
     );
     expect(out.map((i) => i.from)).toEqual(["Ana", "Someone", "Bo", ""]);
     expect(JSON.parse(out[0]!.fields)).toEqual({ from_id: "acc-ana", from: "Ana" });
+  });
+});
+
+describe("the people Hyperfeed's model writes about", () => {
+  it("are named on the page, by the end of their account", async () => {
+    const nameOf = async (id: string) => ("account-0123456789ab".endsWith(id) ? "Ann" : "");
+    expect(await namePeople("Thanks {{0123456789ab}}, {{ffffffffffff}} is in. {{x}}", nameOf)).toBe("Thanks Ann, someone is in. {{x}}");
   });
 });
