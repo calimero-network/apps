@@ -98,6 +98,27 @@ class IssueTrackerClient private constructor(
         )
     }
 
+    /** call `connectFeed`. */
+    suspend fun connectFeed(
+        feed: String,
+        code: String,
+        name: String,
+        team: String? = null,
+        idempotencyKey: String? = null,
+    ) {
+        invokeCall(
+            "connectFeed",
+            buildJsonObject {
+                put("feed", encode(String.serializer(), feed))
+                put("code", encode(String.serializer(), code))
+                put("name", encode(String.serializer(), name))
+                if (team != null) put("team", encode(String.serializer().nullable, team))
+            },
+            idempotencyKey,
+            JsonElement.serializer(),
+        )
+    }
+
     /** call `createIssue`. */
     suspend fun createIssue(
         title: String,
@@ -154,6 +175,18 @@ class IssueTrackerClient private constructor(
         )
     }
 
+    /** call `disconnectFeed`. */
+    suspend fun disconnectFeed(
+        idempotencyKey: String? = null,
+    ) {
+        invokeCall(
+            "disconnectFeed",
+            JsonObject(emptyMap()),
+            idempotencyKey,
+            JsonElement.serializer(),
+        )
+    }
+
     /** call `editComment`. */
     suspend fun editComment(
         commentId: String,
@@ -166,6 +199,18 @@ class IssueTrackerClient private constructor(
                 put("commentId", encode(String.serializer(), commentId))
                 put("newBody", encode(String.serializer(), newBody))
             },
+            idempotencyKey,
+            JsonElement.serializer(),
+        )
+    }
+
+    /** call `feedClosed`. */
+    suspend fun feedClosed(
+        idempotencyKey: String? = null,
+    ) {
+        invokeCall(
+            "feedClosed",
+            JsonObject(emptyMap()),
             idempotencyKey,
             JsonElement.serializer(),
         )
@@ -231,6 +276,19 @@ class IssueTrackerClient private constructor(
             stale,
             minIndex,
             ListSerializer(IssueView.serializer()),
+        )
+
+    /** view `myFeed`. */
+    suspend fun myFeed(
+        stale: Boolean = false,
+        minIndex: Long = 0,
+    ): MyFeed? =
+        invokeView(
+            "myFeed",
+            JsonObject(emptyMap()),
+            stale,
+            minIndex,
+            MyFeed.serializer().nullable,
         )
 
     /** call `removeLabel`. */
@@ -711,6 +769,44 @@ class IssueTrackerClient private constructor(
                         labels = field(fields, "labels", ListSerializer(String.serializer())),
                         createdBy = field(fields, "createdBy", String.serializer()),
                         createdAt = field(fields, "createdAt", U64AsString),
+                    )
+                }
+            }
+        }
+    }
+
+    /** The app type `MyFeed`. */
+    @Serializable(with = MyFeed.Companion.Wire::class)
+    data class MyFeed(
+        val feed: String,
+        val code: String,
+        val until: ULong,
+    ) {
+        companion object {
+            /** `MyFeed`'s JSON form. */
+            internal object Wire : KSerializer<MyFeed> {
+                override val descriptor: SerialDescriptor = JsonElement.serializer().descriptor
+
+                override fun serialize(
+                    encoder: Encoder,
+                    value: MyFeed,
+                ) {
+                    (encoder as JsonEncoder).encodeJsonElement(
+                        buildJsonObject {
+                            put("feed", encode(String.serializer(), value.feed))
+                            put("code", encode(String.serializer(), value.code))
+                            put("until", encode(U64AsString, value.until))
+                        },
+                    )
+                }
+
+                override fun deserialize(decoder: Decoder): MyFeed {
+                    val data = (decoder as JsonDecoder).decodeJsonElement()
+                    val fields = obj(data, "MyFeed")
+                    return MyFeed(
+                        feed = field(fields, "feed", String.serializer()),
+                        code = field(fields, "code", String.serializer()),
+                        until = field(fields, "until", U64AsString),
                     )
                 }
             }

@@ -184,6 +184,40 @@ public struct IssueTrackerClient: Sendable {
         }
     }
 
+    /// The app type `MyFeed`.
+    public struct MyFeed: Codable, Sendable, Equatable {
+        public var feed: String
+        public var code: String
+        public var until: UInt64
+
+        public init(
+            feed: String,
+            code: String,
+            until: UInt64
+        ) {
+            self.feed = feed
+            self.code = code
+            self.until = until
+        }
+
+        public init(from decoder: Decoder) throws {
+            let fields = try decoder.container(keyedBy: Key.self)
+            let v0 = try fields.decode(String.self, forKey: Key("feed"))
+            let v1 = try fields.decode(String.self, forKey: Key("code"))
+            let v2 = try fields.decode(DecimalString<UInt64>.self, forKey: Key("until")).value
+            self.feed = v0
+            self.code = v1
+            self.until = v2
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var fields = encoder.container(keyedBy: Key.self)
+            try fields.encode(self.feed, forKey: Key("feed"))
+            try fields.encode(self.code, forKey: Key("code"))
+            try fields.encode(DecimalString(self.until), forKey: Key("until"))
+        }
+    }
+
     /// The app type `RepoInfo`.
     public struct RepoInfo: Codable, Sendable, Equatable {
         public var repoUrl: String
@@ -282,6 +316,22 @@ public struct IssueTrackerClient: Sendable {
         _ = try await invokeCall("addLabel", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
     }
 
+    /// call `connectFeed`.
+    public func connectFeed(
+        feed: String,
+        code: String,
+        name: String,
+        team: String? = nil,
+        idempotencyKey: String? = nil
+    ) async throws {
+        var args = Args()
+        args.add("feed", feed)
+        args.add("code", code)
+        args.add("name", name)
+        if let value = team { args.add("team", value) }
+        _ = try await invokeCall("connectFeed", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
+    }
+
     /// call `createIssue`.
     @discardableResult
     public func createIssue(
@@ -326,6 +376,14 @@ public struct IssueTrackerClient: Sendable {
         _ = try await invokeCall("deleteIssue", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
     }
 
+    /// call `disconnectFeed`.
+    public func disconnectFeed(
+        idempotencyKey: String? = nil
+    ) async throws {
+        let args = Args()
+        _ = try await invokeCall("disconnectFeed", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
+    }
+
     /// call `editComment`.
     public func editComment(
         commentId: String,
@@ -336,6 +394,14 @@ public struct IssueTrackerClient: Sendable {
         args.add("commentId", commentId)
         args.add("newBody", newBody)
         _ = try await invokeCall("editComment", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
+    }
+
+    /// call `feedClosed`.
+    public func feedClosed(
+        idempotencyKey: String? = nil
+    ) async throws {
+        let args = Args()
+        _ = try await invokeCall("feedClosed", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
     }
 
     /// view `getIssue`.
@@ -383,6 +449,16 @@ public struct IssueTrackerClient: Sendable {
         if let value = assignee { args.add("assignee", value) }
         if let value = label { args.add("label", value) }
         let result = try await invokeView("listIssues", args, stale: stale, minIndex: minIndex, as: [IssueView].self)
+        return result
+    }
+
+    /// view `myFeed`.
+    public func myFeed(
+        stale: Bool = false,
+        minIndex: Int = 0
+    ) async throws -> MyFeed? {
+        let args = Args()
+        let result = try await invokeView("myFeed", args, stale: stale, minIndex: minIndex, as: MyFeed?.self)
         return result
     }
 

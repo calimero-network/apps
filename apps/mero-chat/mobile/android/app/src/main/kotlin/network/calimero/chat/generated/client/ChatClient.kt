@@ -66,6 +66,25 @@ class ChatClient private constructor(
     /** Calls and views through [backend]'s contract in the app instance [app]. */
     constructor(backend: MeroInstanceBackend, app: String) : this(backend.contract.bound(app))
 
+    /** call `connectFeed`. */
+    suspend fun connectFeed(
+        feed: String,
+        code: String,
+        team: String? = null,
+        idempotencyKey: String? = null,
+    ) {
+        invokeCall(
+            "connectFeed",
+            buildJsonObject {
+                put("feed", encode(String.serializer(), feed))
+                put("code", encode(String.serializer(), code))
+                if (team != null) put("team", encode(String.serializer().nullable, team))
+            },
+            idempotencyKey,
+            JsonElement.serializer(),
+        )
+    }
+
     /** call `deleteDraft`. */
     suspend fun deleteDraft(
         channel: String,
@@ -111,6 +130,18 @@ class ChatClient private constructor(
             Boolean.serializer(),
         )
 
+    /** call `disconnectFeed`. */
+    suspend fun disconnectFeed(
+        idempotencyKey: String? = null,
+    ) {
+        invokeCall(
+            "disconnectFeed",
+            JsonObject(emptyMap()),
+            idempotencyKey,
+            JsonElement.serializer(),
+        )
+    }
+
     /** view `downloadFile`; answers a stream, verified as it arrives. */
     fun downloadFile(
         blobId: String,
@@ -143,6 +174,18 @@ class ChatClient private constructor(
             idempotencyKey,
             MessageView.serializer(),
         )
+
+    /** call `feedClosed`. */
+    suspend fun feedClosed(
+        idempotencyKey: String? = null,
+    ) {
+        invokeCall(
+            "feedClosed",
+            JsonObject(emptyMap()),
+            idempotencyKey,
+            JsonElement.serializer(),
+        )
+    }
 
     /** view `getChannelInfo`. */
     suspend fun getChannelInfo(
@@ -369,6 +412,19 @@ class ChatClient private constructor(
             stale,
             minIndex,
             U64AsString.nullable,
+        )
+
+    /** view `myFeed`. */
+    suspend fun myFeed(
+        stale: Boolean = false,
+        minIndex: Long = 0,
+    ): MyFeed? =
+        invokeView(
+            "myFeed",
+            JsonObject(emptyMap()),
+            stale,
+            minIndex,
+            MyFeed.serializer().nullable,
         )
 
     /** call `revokeShares`. */
@@ -1051,6 +1107,44 @@ class ChatClient private constructor(
                         threadCount = field(fields, "threadCount", UInt.serializer()),
                         threadLastTimestamp = field(fields, "threadLastTimestamp", U64AsString),
                         parentMessageId = field(fields, "parentMessageId", String.serializer().nullable),
+                    )
+                }
+            }
+        }
+    }
+
+    /** The app type `MyFeed`. */
+    @Serializable(with = MyFeed.Companion.Wire::class)
+    data class MyFeed(
+        val feed: String,
+        val code: String,
+        val until: ULong,
+    ) {
+        companion object {
+            /** `MyFeed`'s JSON form. */
+            internal object Wire : KSerializer<MyFeed> {
+                override val descriptor: SerialDescriptor = JsonElement.serializer().descriptor
+
+                override fun serialize(
+                    encoder: Encoder,
+                    value: MyFeed,
+                ) {
+                    (encoder as JsonEncoder).encodeJsonElement(
+                        buildJsonObject {
+                            put("feed", encode(String.serializer(), value.feed))
+                            put("code", encode(String.serializer(), value.code))
+                            put("until", encode(U64AsString, value.until))
+                        },
+                    )
+                }
+
+                override fun deserialize(decoder: Decoder): MyFeed {
+                    val data = (decoder as JsonDecoder).decodeJsonElement()
+                    val fields = obj(data, "MyFeed")
+                    return MyFeed(
+                        feed = field(fields, "feed", String.serializer()),
+                        code = field(fields, "code", String.serializer()),
+                        until = field(fields, "until", U64AsString),
                     )
                 }
             }
