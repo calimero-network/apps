@@ -1,4 +1,4 @@
-//! Mero Sheets: a collaborative spreadsheet on core's component SDK
+//! Calimero Sheets: a collaborative spreadsheet on core's component SDK
 //! (`calimero-sdk`). One app instance is one workbook.
 //!
 //! Sheets, cells with formulas (the `mero-sheets-recalc` engine, shared with

@@ -1,4 +1,4 @@
-//! Mero Docs on core's real wasmtime engine (`TestApp`): v1's `TestHost` tests
+//! Calimero Docs on core's real wasmtime engine (`TestApp`): v1's `TestHost` tests
 //! for the docs and registry services method for method, v1's merge and
 //! forged-write tests as what they become under one log and method checks, and
 //! the access and wire checks v1 could not express.

@@ -448,7 +448,7 @@ export default function NamespaceEntryPopup({ isAuthenticated, isConfigSet, onLo
 
   const connectExisting = (
     <ConnectExistingOrg
-      appName="Hyperfeed Chat"
+      appName="Calimero Chat"
       load={loadOtherOrgs}
       onConnect={handleConnect}
       className="chat-connect-existing"
@@ -568,8 +568,8 @@ export default function NamespaceEntryPopup({ isAuthenticated, isConfigSet, onLo
         {step === "no-workspace" && (
           <>
             <Header>
-              <Title>Welcome to Hyperfeed Chat</Title>
-              <Sub>You have no Hyperfeed Chat workspace yet. Create one to get started.</Sub>
+              <Title>Welcome to Calimero Chat</Title>
+              <Sub>You have no Calimero Chat workspace yet. Create one to get started.</Sub>
             </Header>
             {error && <Err>{error}</Err>}
             <Button

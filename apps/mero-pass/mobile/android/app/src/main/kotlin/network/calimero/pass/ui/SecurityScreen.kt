@@ -216,7 +216,7 @@ fun SecurityScreen(
     }
     if (confirmSignOut) {
         ConfirmDialog(
-            "Sign out of Hyperfeed Pass?",
+            "Sign out of Calimero Pass?",
             "Forgetting this phone deletes its device key: next time it has to be approved again, or restored with your recovery key.",
             "Sign out and forget this phone",
             dismiss = { confirmSignOut = false },

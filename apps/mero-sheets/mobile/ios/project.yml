@@ -1,4 +1,4 @@
-# XcodeGen spec for the native iOS Hyperfeed Sheets.
+# XcodeGen spec for the native iOS Calimero Sheets.
 #
 #   brew install xcodegen
 #   xcodegen generate          # writes MeroSheets.xcodeproj (not committed)

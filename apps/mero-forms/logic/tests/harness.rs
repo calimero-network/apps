@@ -1,4 +1,4 @@
-//! Mero Forms on core's real wasmtime engine (`TestApp`): v1's `TestHost`
+//! Calimero Forms on core's real wasmtime engine (`TestApp`): v1's `TestHost`
 //! tests method for method, v1's storage-level write rules as the method checks
 //! they became, form keys as API keys acting for an admin, public links as
 //! core's link grants whose visitors call the two public methods, captcha passes signed with a real ed25519 key, and the access and wire

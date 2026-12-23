@@ -1,4 +1,4 @@
-# Hyperfeed Design — fix plan
+# Calimero Design — fix plan
 
 Every item in `IMPORTANT.md`, expanded into one shippable PR each, with the root cause traced to a
 line and the e2e tests that prove it on **web and in Tauri**.

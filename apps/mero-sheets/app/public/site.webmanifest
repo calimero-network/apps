@@ -1,6 +1,6 @@
 {
-  "name": "Hyperfeed Sheets",
-  "short_name": "Hyperfeed Sheets",
+  "name": "Calimero Sheets",
+  "short_name": "Calimero Sheets",
   "description": "A peer-to-peer spreadsheet on Calimero — collaborative cells, formulas and cursors with no central server.",
   "display": "standalone",
   "background_color": "#f6f7fb",

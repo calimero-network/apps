@@ -1,4 +1,4 @@
-# XcodeGen spec for the native iOS Hyperfeed Sign app.
+# XcodeGen spec for the native iOS Calimero Sign app.
 #
 #   brew install xcodegen
 #   xcodegen generate          # writes MeroSign.xcodeproj (not committed)
@@ -42,7 +42,7 @@ targets:
     info:
       path: Sources/Generated-Info.plist
       properties:
-        CFBundleDisplayName: Hyperfeed Sign
+        CFBundleDisplayName: Calimero Sign
         UILaunchScreen: {}
         UIUserInterfaceStyle: Light
         CFBundleURLTypes:

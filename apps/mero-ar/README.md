@@ -146,7 +146,7 @@ carries a small page (`app/`, `frontend-dir` in `logic/Cargo.toml`) and the
 app opens it in the system sign-in sheet (`MeroClient.signInWithServedPage`).
 The page is the fleet's shared sign-in (`@calimero-apps/passkey` and its
 `/native` hand-off, `@calimero-apps/connect`, `@calimero-apps/glass`), the same
-one Mero Chat's native apps use:
+one Calimero Chat's native apps use:
 
 - `#native-sign-in`: sign in or create an account; the session comes back to
   `mero-ar://signed-in`, sealed to a key made for that sign-in only.

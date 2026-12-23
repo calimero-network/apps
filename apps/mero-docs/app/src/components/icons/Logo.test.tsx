@@ -4,10 +4,10 @@ import { describe, expect, it } from 'vitest';
 import { LogoWithText } from './Logo';
 
 describe('LogoWithText', () => {
-  it('renders the Hyperfeed Docs brand name', () => {
+  it('renders the Calimero Docs brand name', () => {
     const view = renderToStaticMarkup(<LogoWithText />);
 
-    expect(view).toContain('Hyperfeed Docs');
+    expect(view).toContain('Calimero Docs');
     expect(view).not.toContain('MeroDocs');
   });
 });

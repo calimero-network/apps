@@ -1,4 +1,4 @@
-//! Mero Calendar: shared team calendars, private events and booking links, on
+//! Calimero Calendar: shared team calendars, private events and booking links, on
 //! core's component SDK (`calimero-sdk`).
 //!
 //! An app instance is one calendar; the organization it lives in (a team) decides

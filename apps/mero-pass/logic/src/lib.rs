@@ -1,4 +1,4 @@
-//! Mero Pass: one vault's state, on core's component SDK (`calimero-sdk`).
+//! Calimero Pass: one vault's state, on core's component SDK (`calimero-sdk`).
 //!
 //! An app instance IS a vault. It holds what every member of the vault reads:
 //! the vault's name, its secrets, who may change them, the device keys the vault

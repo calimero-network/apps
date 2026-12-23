@@ -1077,7 +1077,7 @@ fn what_is_given_to_someone_and_notes_on_their_deals_reach_their_feed() {
     let link = json!({ "feed": "feed-bob", "code": "c", "name": "Sales", "team": null });
     call_as(&mut t, "bob", "connectFeed", link);
     assert_eq!(sent(&mut t)[0].0, "connectApp");
-    let mut given = deal_args("Acme rollout", 900, "stage-lead");
+    let mut given = deal_args("Acme rollout", 12900, "stage-lead");
     given["owner"] = json!("bob");
 
     // His from the start, or given to him later; the same again is no news.
@@ -1085,7 +1085,7 @@ fn what_is_given_to_someone_and_notes_on_their_deals_reach_their_feed() {
     let got = sent(&mut t);
     assert_eq!(got.len(), 1, "{got:?}");
     assert_eq!(got[0].1["title"], "Your deal now: Acme rollout");
-    assert_eq!(got[0].1["body"], "900 USD · Lead in\nAcme");
+    assert_eq!(got[0].1["body"], "$12,900 · Lead in\nAcme");
     given.as_object_mut().unwrap().remove("stageId");
     given["dealId"] = json!(id);
     call(&mut t, "updateDeal", given.clone());

@@ -347,7 +347,7 @@ export const DOCS = {
         id: 'concepts',
         heading: 'The words, and what they mean here',
         paragraphs: [
-          'Mero Calendar holds two kinds of event with different audiences in the same screen, and booking links for people with no account.',
+          'Calimero Calendar holds two kinds of event with different audiences in the same screen, and booking links for people with no account.',
         ],
         concepts: [
           { term: 'Team', def: 'A Calimero organization. The people in it are the people who can be invited to events.' },
@@ -409,7 +409,7 @@ export const DOCS = {
         id: 'concepts',
         heading: 'The words, and what they mean here',
         paragraphs: [
-          'Hyperfeed Chat maps the platform’s nouns onto the ones a chat app already has. Knowing which is which explains who can see what.',
+          'Calimero Chat maps the platform’s nouns onto the ones a chat app already has. Knowing which is which explains who can see what.',
         ],
         concepts: [
           { term: 'Organization', def: 'A workspace — the team you invite people into. Joining it is what makes you a member.' },
@@ -537,7 +537,7 @@ export const DOCS = {
         id: 'concepts',
         heading: 'The words, and what they mean here',
         paragraphs: [
-          'Mero Docs is built folder by folder, and that structure is the product. Your workspace holds the folder tree, and each folder holds its own documents separately.',
+          'Calimero Docs is built folder by folder, and that structure is the product. Your workspace holds the folder tree, and each folder holds its own documents separately.',
           'That is what makes selective sharing real: a folder\u2019s documents are an app instance only that folder\u2019s members can reach, so giving somebody one folder gives them that folder and nothing else.',
         ],
         concepts: [
@@ -808,11 +808,11 @@ export const DOCS = {
       },
       {
         id: 'sharing',
-        heading: 'Your website, and Mero CRM',
+        heading: 'Your website, and Calimero CRM',
         paragraphs: [
           'An admin issues a form key from the form’s Connect tab: an API key, approved with their passkey, that reaches only this workspace’s two website methods and is registered with the form. The app shows its environment variables once for the website’s backend, which calls the workspace with it.',
           'Revoking a key revokes the API key and its registration, and the website stops being able to send.',
-          'Link a form to a Mero CRM pipeline you can reach, choose the stage new deals start in and which question fills the name, email, phone and organization. Send to CRM then makes a contact (reusing one with the same email), a deal, and a note with every answer.',
+          'Link a form to a Calimero CRM pipeline you can reach, choose the stage new deals start in and which question fills the name, email, phone and organization. Send to CRM then makes a contact (reusing one with the same email), a deal, and a note with every answer.',
         ],
       },
       {
@@ -831,7 +831,7 @@ export const DOCS = {
         heading: 'When something looks wrong',
         concepts: [
           { term: 'A website’s response is refused', def: 'An answer does not fit its question (an option the form does not have, a required question left blank), the form is closed, or the key was issued for another form.' },
-          { term: 'Send to CRM offers no pipeline', def: 'Your account does not reach a Mero CRM pipeline yet. Join its organization from an invite link, or paste its id in the Connect tab.' },
+          { term: 'Send to CRM offers no pipeline', def: 'Your account does not reach a Calimero CRM pipeline yet. Join its organization from an invite link, or paste its id in the Connect tab.' },
           { term: 'A form will not delete', def: 'It has responses. Close it instead, so nothing anyone sent disappears.' },
         ],
       },
@@ -850,12 +850,12 @@ export const DOCS = {
         id: 'concepts',
         heading: 'The words, and what they mean here',
         paragraphs: [
-          'Issues here are shaped around what actually makes a bug actionable, which is why an issue has four required sections rather than one free-text box.',
+          'An issue is one piece of work: something to do, something broken, or something someone asked for. Only its title is required.',
         ],
         concepts: [
           { term: 'Workspace', def: 'A team: an organization whose members are the people who can see and triage its boards.' },
-          { term: 'Repository', def: 'One board in the workspace, named after the repo it tracks: its issues, comments, labels and the repo URL.' },
-          { term: 'Issue', def: 'Title plus summary, impact, repro steps and resolution criteria, with a status, a priority, an assignee and labels.' },
+          { term: 'Project', def: 'One list and board in the workspace: its issues, comments and labels, and a link if it has one.' },
+          { term: 'Issue', def: 'A task, a bug or a request, with a status, a priority, an assignee, a due date and labels. A bug can also say who it affects and how to reproduce it.' },
           { term: 'Label', def: 'A row keyed by issue and label together, which is why adding the same label twice leaves one label, not two.' },
         ],
       },
@@ -864,16 +864,16 @@ export const DOCS = {
         heading: 'Getting started',
         steps: [
           { title: 'Sign in', body: 'Press Sign in and use a passkey, or create an account with a new one.' },
-          { title: 'Create a workspace', body: 'A workspace you own, then a repository in it.' },
-          { title: 'File an issue', body: 'Fill in summary, impact, repro and resolution criteria. The structure is the point: it is what makes the issue usable by someone who is not you.' },
-          { title: 'Triage together', body: 'Invite your team from Members. Status, priority, assignee and labels are editable by any member, and everyone sees the board move.' },
+          { title: 'Create a workspace', body: 'A workspace you own, then a project in it.' },
+          { title: 'File an issue', body: 'Pick task, bug or request and give it a title. Add a description, an owner and a due date now or later.' },
+          { title: 'Triage together', body: 'Invite your team from Members. Any member can change an issue’s status, priority, assignee, due date and labels, and everyone sees the board move.' },
         ],
       },
       {
         id: 'sharing',
-        heading: 'Working with an agent',
+        heading: 'Working with an AI assistant',
         paragraphs: [
-          'Any issue can be rendered as a prompt for a coding agent in one click, carrying the four sections as written.',
+          'Any issue copies as a prompt in one click, with everything it says. You paste it into the assistant you use; nothing is sent from the app.',
           'Authorship is enforced in the contract: only the author of a comment may edit or delete it, and only the creator of an issue may delete it.',
         ],
       },
@@ -884,7 +884,7 @@ export const DOCS = {
           'Issues, keyed by id, with indexes by status, assignee and creation time, and a maintained count per status.',
           'Comments, each carrying its author.',
           'Labels, one row per issue and label.',
-          'The repository URL for the board, if one is set.',
+          'The project’s link, if one is set.',
           'All of it in one app on attested Calimero nodes, which apply every change in one ordered log.',
         ],
       },
@@ -894,7 +894,7 @@ export const DOCS = {
         concepts: [
           { term: 'A label appears twice', def: 'It should not: a label is keyed by issue and label together. If you see a duplicate, the two differ by case or whitespace.' },
           { term: 'Your edit was replaced', def: 'Two people rewriting the same field leave the later write; edits to different fields both survive.' },
-          { term: 'You cannot delete an issue', def: 'Only the person who filed it may delete it. Anyone may change its status, priority, assignee and labels.' },
+          { term: 'You cannot delete an issue', def: 'Only the person who filed it may delete it. Anyone may change its status, priority, assignee, due date and labels.' },
         ],
       },
     ],
@@ -902,7 +902,7 @@ export const DOCS = {
       { title: 'Four columns', body: 'Open, in progress, blocked, done: the board every member of the workspace sees.' },
       { title: 'A card moves', body: 'A status change is one call; the board updates for everyone watching.' },
       { title: 'A teammate moves one back', body: 'The calls are ordered: the later status holds, and every other field is untouched.' },
-      { title: 'An agent reads it', body: 'The same issue copies out as a fix prompt, so a coding agent gets the repro steps as written.' },
+      { title: 'An assistant helps', body: 'The same issue copies out as a prompt, so an AI assistant gets it as written.' },
     ],
   },
 

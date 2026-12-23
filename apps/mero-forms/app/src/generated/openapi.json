@@ -5058,7 +5058,7 @@
           "kind": "call",
           "public": false
         },
-        "x-calimero-publisher-description": "Where the form's responses go in Mero CRM, or `contextId` empty for\nnowhere. The mapped fields must be on the form. Team only."
+        "x-calimero-publisher-description": "Where the form's responses go in Calimero CRM, or `contextId` empty for\nnowhere. The mapped fields must be on the form. Team only."
       }
     },
     "/apps/{app}/methods/setFormOpen": {

@@ -1,4 +1,4 @@
-//! Mero Docs on core's component SDK (`calimero-sdk`): a workspace of
+//! Calimero Docs on core's component SDK (`calimero-sdk`): a workspace of
 //! folders, each holding rich-text documents its members edit together.
 //!
 //! # Instances

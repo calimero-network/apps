@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from "react";
 import { Routes, Route, Navigate, useLocation, useMatch, useNavigate } from "react-router-dom";
-import { FeedConnect, useFeedSync } from "@calimero-apps/passkey";
+import { FeedConnect, FeedConnectSignIn, useFeedConnectPending, useFeedSync } from "@calimero-apps/passkey";
 import "@calimero-apps/passkey/passkey.css";
 import { useFeedApp } from "./api/feed";
 import { useSessionApi, useSignedIn } from "./api/sessionContext";
@@ -14,6 +14,7 @@ import { ToastProvider } from "./contexts/ToastContext";
 import ConsentReturn from "./components/common/consent-return/ConsentReturn";
 import InvitationPrompt from "./components/common/invitation-prompt/InvitationPrompt";
 import SignInModal from "./components/common/modals/sign-in-modal/SignInModal";
+import SignInPanel from "./components/common/modals/sign-in-modal/SignInPanel";
 import InvitationPage from "./components/common/invitation-page/InvitationPage";
 
 /** Where a signed-out visitor was going when the guard sent them to the front door. */
@@ -61,6 +62,7 @@ function FrontDoor({ bounce }: { bounce: boolean }) {
   const navigate = useNavigate();
   const from = (useLocation().state as FromState)?.from;
   const [signingIn, setSigningIn] = useState(false);
+  const [connectingFeed, notNow] = useFeedConnectPending();
   const [deferred, setDeferred] = useState(() => inviteDeferred());
   const signedIn = api.session.status === "signed-in";
   // Joined at sign-up: InvitationPrompt is opening what the link named. Held
@@ -86,6 +88,13 @@ function FrontDoor({ bounce }: { bounce: boolean }) {
           setDeferred(true);
         }}
       />
+    );
+  }
+  if (!signedIn && connectingFeed) {
+    return (
+      <FeedConnectSignIn appName="Calendar" onNotNow={notNow}>
+        <SignInPanel invited={false} />
+      </FeedConnectSignIn>
     );
   }
   return (

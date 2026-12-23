@@ -1,5 +1,5 @@
-//! Mero Forms: forms a team designs, the responses they collect, and a hand-off
-//! of any response to Mero CRM, on core's component SDK (`calimero-sdk`).
+//! Calimero Forms: forms a team designs, the responses they collect, and a hand-off
+//! of any response to Calimero CRM, on core's component SDK (`calimero-sdk`).
 //!
 //! An app instance is one workspace of forms; the organization it lives in
 //! decides who reaches it. Inside, the contract keeps its own **team**: the
@@ -154,12 +154,12 @@ pub struct Field {
     pub options: Vec<String>,
 }
 
-/// Where a form's responses go in Mero CRM, and which field fills what.
+/// Where a form's responses go in Calimero CRM, and which field fills what.
 /// Empty strings mean "not set".
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, AbiType)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CrmLink {
-    /// The Mero CRM app instance (pipeline) the deals go to. Empty: no CRM.
+    /// The Calimero CRM app instance (pipeline) the deals go to. Empty: no CRM.
     #[serde(default)]
     pub context_id: String,
     /// The stage a new deal starts in.
@@ -964,7 +964,7 @@ impl MeroForms {
         })
     }
 
-    /// Where the form's responses go in Mero CRM, or `contextId` empty for
+    /// Where the form's responses go in Calimero CRM, or `contextId` empty for
     /// nowhere. The mapped fields must be on the form. Team only.
     pub fn set_crm_link(&mut self, form_id: String, link: CrmLink) -> app::Result<FormView> {
         self.only_team()?;

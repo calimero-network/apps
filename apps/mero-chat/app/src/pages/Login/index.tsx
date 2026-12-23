@@ -1,4 +1,5 @@
 import React, { useState, useSyncExternalStore } from "react";
+import { FeedConnectSignIn, useFeedConnectPending } from "@calimero-apps/passkey";
 import { pendingNativeSignIn } from "@calimero-apps/passkey/native";
 import { useCalimero } from "../../api/calimero";
 import { clearStoredSession, clearNamespaceReady } from "../../utils/session";
@@ -16,6 +17,7 @@ import { FEED_CONNECT_KEY } from "@calimero-apps/connect";
 // The shared landing template (generated — scripts/landing), the same page
 // every other app in the fleet renders.
 import LandingPage from "../landing/LandingPage";
+import SignInPanel from "./SignInPanel";
 import SignInPopup from "./SignInPopup";
 import InvitationPage from "./InvitationPage";
 import NamespaceEntryPopup from "../../components/popups/NamespaceEntryPopup";
@@ -107,6 +109,7 @@ export function UnauthenticatedLanding() {
   // Opened by the native app: straight to the passkey sign-in.
   const [loginOpen, setLoginOpen] = useState(() => pendingNativeSignIn() !== null);
   const [deferred, setDeferred] = useState(() => inviteDeferred());
+  const [connectingFeed, notNow] = useFeedConnectPending();
   // `/docs` and `/preview` render this signed in too: the prompt is theirs then.
   const { isAuthenticated } = useCalimero();
   if (!isAuthenticated && !deferred && pendingInvite() !== null) {
@@ -118,6 +121,13 @@ export function UnauthenticatedLanding() {
           setDeferred(true);
         }}
       />
+    );
+  }
+  if (!isAuthenticated && connectingFeed) {
+    return (
+      <FeedConnectSignIn appName="Chat" onNotNow={notNow}>
+        <SignInPanel invited={false} beforeCeremony={clearStorageForConnect} />
+      </FeedConnectSignIn>
     );
   }
   return (

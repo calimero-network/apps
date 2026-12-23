@@ -1,12 +1,12 @@
 import type { StageView } from "../crmApi";
 
 /**
- * A Hyperfeed CRM pipeline the hand-off can write to: an instance of Hyperfeed CRM the
+ * A Calimero CRM pipeline the hand-off can write to: an instance of Calimero CRM the
  * signed-in account reaches. v1 called it a context; `contextId` keeps that
  * name because the form's CRM link stores it as `context_id`.
  */
 export interface Pipeline {
-  /** The Hyperfeed CRM app instance id. */
+  /** The Calimero CRM app instance id. */
   contextId: string;
   /** The instance's name, or empty. */
   name: string;
@@ -15,14 +15,14 @@ export interface Pipeline {
 
 /** What finding pipelines needs; all of it injected, so it is testable. */
 export interface PipelineDeps {
-  /** The Hyperfeed CRM instances the account reaches (`listApps({ package })`). */
+  /** The Calimero CRM instances the account reaches (`listApps({ package })`). */
   listInstances: () => Promise<Array<{ appId: string; name: string }>>;
   /** A pipeline's stages; throws when the instance is not one the account can read. */
   stagesOf: (appId: string) => Promise<StageView[]>;
 }
 
 /**
- * The Hyperfeed CRM pipelines the account can write to, plus any ids in `extra`
+ * The Calimero CRM pipelines the account can write to, plus any ids in `extra`
  * (the form's linked one, and one pasted by hand) that answer as a pipeline.
  * An id named directly is tried even when listing fails, so a pipeline in
  * another org, or created from a dev bundle, still works.

@@ -1,6 +1,6 @@
 {
-  "name": "Hyperfeed Design",
-  "short_name": "Hyperfeed Design",
+  "name": "Calimero Design",
+  "short_name": "Calimero Design",
   "description": "Collaborative design tool on the Calimero p2p network. Figma-style canvas, your data on your nodes.",
   "display": "standalone",
   "background_color": "#ffffff",

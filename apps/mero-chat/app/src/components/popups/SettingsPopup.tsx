@@ -683,7 +683,7 @@ export default function SettingsPopup({
     addToast({
       title: "Left workspace",
       message: leftChatOnly
-        ? "You have left Hyperfeed Chat here. You stay in the organization and its other apps."
+        ? "You have left Calimero Chat here. You stay in the organization and its other apps."
         : "You have left the workspace.",
       type: "channel",
       duration: 3000,
@@ -911,7 +911,7 @@ export default function SettingsPopup({
           {offerLeaveOrg ? (
             <>
               <DangerLabel data-testid="offer-leave-org">
-                Hyperfeed Chat was your last app in this organization. Leave the organization too?
+                Calimero Chat was your last app in this organization. Leave the organization too?
               </DangerLabel>
               <ConfirmActions>
                 <CancelLeaveButton onClick={leaveDone} disabled={leaving}>

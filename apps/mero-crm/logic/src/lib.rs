@@ -1,4 +1,4 @@
-//! Mero CRM: one sales pipeline, shared by the team that works it, on core's
+//! Calimero CRM: one sales pipeline, shared by the team that works it, on core's
 //! component SDK (`calimero-sdk`).
 //!
 //! One app instance is one pipeline. It holds the stages, the deals moving
@@ -1441,9 +1441,8 @@ impl Crm {
         };
         let stage = self.stages.get(&deal.stage_id)?.map(|s| s.name);
         let mut detail = format!(
-            "{} {} · {}",
-            deal.value,
-            self.currency.get()?.unwrap_or_default(),
+            "{} · {}",
+            money(deal.value, &self.currency.get()?.unwrap_or_default()),
             stage.unwrap_or_default()
         );
         if !deal.organization.is_empty() {
@@ -1911,6 +1910,24 @@ fn validate_text(field: &str, v: &str) -> app::Result<()> {
         )));
     }
     Ok(())
+}
+
+/// A deal's value as an alert says it: `$12,900`, or `12,900 CHF` for a currency with no sign of its own.
+fn money(value: u64, currency: &str) -> String {
+    let digits = value.to_string();
+    let mut grouped = String::new();
+    for (i, d) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            grouped.push(',');
+        }
+        grouped.push(d);
+    }
+    match currency {
+        "USD" => format!("${grouped}"),
+        "EUR" => format!("€{grouped}"),
+        "GBP" => format!("£{grouped}"),
+        _ => format!("{grouped} {currency}"),
+    }
 }
 
 fn validate_probability(p: u32) -> app::Result<()> {
