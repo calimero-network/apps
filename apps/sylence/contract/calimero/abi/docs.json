@@ -1,0 +1,1228 @@
+{
+  "abiVersion": 1,
+  "errors": {
+    "AggregatesOnly": {
+      "reason": "string"
+    },
+    "AmbiguousPolicy": {
+      "collection": "string",
+      "principals": "list<string>"
+    },
+    "BadPolicy": {
+      "reason": "string"
+    },
+    "BadPrincipal": {
+      "principal": "string"
+    },
+    "BadValue": {
+      "message": "string"
+    },
+    "CollectionBeingDropped": {
+      "collection": "string"
+    },
+    "CursorNotFound": {},
+    "DocumentTooLarge": {
+      "max": "string",
+      "size": "string"
+    },
+    "DuplicateKey": {
+      "index": "string"
+    },
+    "IndexKeySpecsConflict": {
+      "index": "string"
+    },
+    "IndexOptionsConflict": {
+      "index": "string"
+    },
+    "KeyTooLarge": {
+      "index": "string"
+    },
+    "NoSuchCollection": {
+      "collection": "string"
+    },
+    "NoisyOnly": {},
+    "NotCollectionAdmin": {
+      "collection": "string"
+    },
+    "NotOwner": {},
+    "NotPermitted": {
+      "need": "string"
+    },
+    "OutsideFilter": {},
+    "ProtectedField": {
+      "path": "string",
+      "reason": "string"
+    },
+    "QueryPlanKilled": {
+      "reason": "string"
+    },
+    "Refused": {
+      "message": "string"
+    },
+    "RetryMismatch": {},
+    "RetryStoreFull": {
+      "scope": "string"
+    },
+    "ServicesOnly": {
+      "collection": "string"
+    },
+    "Storage": {
+      "message": "string"
+    },
+    "TextIndexBehind": {
+      "index": "string"
+    },
+    "TooLargeForInteractive": {
+      "limit": "string",
+      "read": "string",
+      "reason": "string"
+    },
+    "Unsupported": {
+      "what": "string"
+    }
+  },
+  "events": {},
+  "methods": {
+    "aggregate": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "An aggregation pipeline (Extended JSON array of stages), under the caller's policy: a\npage of at most `batchSize` documents (default 1,000, most 10,000). While more remain\nthe answer carries `cursor`; the same request with that `cursor` is the next page.",
+      "kind": "view",
+      "params": [
+        [
+          "collection",
+          "string"
+        ],
+        [
+          "pipeline",
+          "string"
+        ],
+        [
+          "batchSize",
+          "option<u32>"
+        ],
+        [
+          "cursor",
+          "option<string>"
+        ]
+      ],
+      "public": false,
+      "returns": "FindResult"
+    },
+    "approveApp": {
+      "allowSystem": false,
+      "confirm": true,
+      "doc": "Approves `app` (`app:<id>`) to act for `collection`'s readers (core's delegation):\nthrough it, a person's or key's own policy applies, unless that policy's `via` names\nother apps. It widens no one's policy and never gives the owner's full access; a team's\nor a role's policy still reaches people in person only. A collection admin or the\nowner, with a passkey.",
+      "kind": "call",
+      "params": [
+        [
+          "collection",
+          "string"
+        ],
+        [
+          "app",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "approvedApps": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The apps approved on `collection`. Its admins and the owner.",
+      "kind": "view",
+      "params": [
+        [
+          "collection",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "list<ApprovedApp>"
+    },
+    "audit": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The latest audit rows, newest first. The owner only.",
+      "kind": "view",
+      "params": [
+        [
+          "limit",
+          "option<u32>"
+        ]
+      ],
+      "public": false,
+      "returns": "list<AuditRow>"
+    },
+    "buildIndexes": {
+      "allowSystem": true,
+      "confirm": false,
+      "doc": "Goes on with the indexes being built, one request's work budget a tick.",
+      "every": "10s",
+      "kind": "timer",
+      "params": [],
+      "public": false,
+      "returns": null
+    },
+    "bulkWrite": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "`bulkWrite`: many writes to one collection in one call, so one log entry carries them\nall; a gateway can gather concurrent clients' writes into one. Each operation is\nExtended JSON text (see [`BulkOp`]). A refused operation is a write error at its index\nand writes nothing; with `ordered` (the default) the operations after it are not tried.\nStorage failing or the work budget running out fails the whole call, which keeps no\nwrite: split the operations and send them again. `retryId` as `insert` takes it: the\nwhole call is answered again, as MongoDB answers a retried batch.",
+      "kind": "call",
+      "params": [
+        [
+          "collection",
+          "string"
+        ],
+        [
+          "operations",
+          "list<string>"
+        ],
+        [
+          "ordered",
+          "option<bool>"
+        ],
+        [
+          "retryId",
+          "option<string>"
+        ]
+      ],
+      "public": false,
+      "returns": "BulkWriteResult"
+    },
+    "collectionAdmins": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Who manages `collection`'s policies besides the owner. Its admins and the owner.",
+      "kind": "view",
+      "params": [
+        [
+          "collection",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "list<CollectionAdmin>"
+    },
+    "count": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "kind": "view",
+      "params": [
+        [
+          "collection",
+          "string"
+        ],
+        [
+          "filter",
+          "option<string>"
+        ]
+      ],
+      "public": false,
+      "returns": "CountResult"
+    },
+    "createCollection": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Makes `collection`, `servicesOnly` or not (absent: the store's default, `storeInfo`);\n`false` when it exists, whatever it is: `servicesOnly` is set once, when a collection\nis made. The owner, or the app that created the store, which also gets a full policy\non it. It grants no person anything, so it needs no passkey: an app makes its\ncollections at startup, as a MongoDB application does.",
+      "kind": "call",
+      "params": [
+        [
+          "collection",
+          "string"
+        ],
+        [
+          "servicesOnly",
+          "option<bool>"
+        ]
+      ],
+      "public": false,
+      "returns": "bool"
+    },
+    "createIndex": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "An index on one `path`, ascending, or on `keys`, MongoDB's key specification: fields\nin order, `1` ascending and `-1` descending (`{\"region\": 1, \"date\": -1}`, a compound\nindex). Multikey over arrays (one field of a compound index at most, as in MongoDB);\n`unique` refuses a second document with the same values. It answers filters that pin\nits leading fields (and a range on the next), and sorts in its order, forwards or\nbackwards. Returns whether it is ready: on a collection past the interactive limit it\nis built on by `buildIndexes`, a budget a tick, and the planner uses it only once it is.\n\n`sparse` holds only the documents that have one of its fields; `partialFilterExpression`\n(Extended JSON: equality, `$exists: true`, ranges, `$type`, `$in`, `$and`, `$or`) only\nthose it matches; not both. `unique` then holds among those documents, and the planner\nreads the index only for a filter that implies which documents it holds.\n\nWho: the owner, on a collection that is not `servicesOnly`; a key, an app or a person\nwhose policy has `schema`, with no passkey, on paths (its keys and its partial\nfilter's) the policy reads as stored, else `ProtectedField` (a unique or partial index\nwould answer for values the caller cannot read); a unique or TTL index only under a\npolicy with no `filter`, a TTL one with `write`. The same index again succeeds and\nchanges nothing, as in MongoDB (an app creates its indexes at every start); the name on\nother keys is `IndexKeySpecsConflict`, with other options `IndexOptionsConflict`.\n\nA text index takes MongoDB's text form, `keys: {\"body\": \"text\", \"title\": \"text\"}`: the\nfields' strings (an array's too) cut into words, one text index a collection (another\nis `IndexOptionsConflict`), none of the options above. `substring` also keeps each\nword's trigrams, for matches inside words. `mergeTextIndexes` keeps it current a tick\nafter each write, and builds it on a collection that has documents.",
+      "kind": "call",
+      "params": [
+        [
+          "collection",
+          "string"
+        ],
+        [
+          "name",
+          "string"
+        ],
+        [
+          "path",
+          "option<string>"
+        ],
+        [
+          "unique",
+          "option<bool>"
+        ],
+        [
+          "keys",
+          "option<string>"
+        ],
+        [
+          "expireAfterSeconds",
+          "option<u32>"
+        ],
+        [
+          "sparse",
+          "option<bool>"
+        ],
+        [
+          "partialFilterExpression",
+          "option<string>"
+        ],
+        [
+          "substring",
+          "option<bool>"
+        ]
+      ],
+      "public": false,
+      "returns": "bool"
+    },
+    "delete": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "`deleteOne` (`multi` false, the default) or `deleteMany`. `retryId` as `insert` takes it.",
+      "kind": "call",
+      "params": [
+        [
+          "collection",
+          "string"
+        ],
+        [
+          "filter",
+          "string"
+        ],
+        [
+          "multi",
+          "option<bool>"
+        ],
+        [
+          "retryId",
+          "option<string>"
+        ]
+      ],
+      "public": false,
+      "returns": "CountResult"
+    },
+    "dropCollection": {
+      "allowSystem": false,
+      "confirm": true,
+      "doc": "Drops the collection, its indexes, its policies and its app approvals: a new collection\nof the same name starts with no grants.",
+      "kind": "call",
+      "params": [
+        [
+          "collection",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "bool"
+    },
+    "dropIndex": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Drops an index: the owner, on a collection that is not `servicesOnly`; a policy with\n`schema`, with no passkey, an index whose paths it reads as stored (those\n`listIndexes` shows it). `false` when there is none of that name.",
+      "kind": "call",
+      "params": [
+        [
+          "collection",
+          "string"
+        ],
+        [
+          "name",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "bool"
+    },
+    "explain": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The plan a `find` with this filter (and sort and limit, none when absent or 0) would\nrun with; `+ SORT` when the matches are sorted after they are read rather than read in\nthe sort's order.",
+      "kind": "view",
+      "params": [
+        [
+          "collection",
+          "string"
+        ],
+        [
+          "filter",
+          "option<string>"
+        ],
+        [
+          "sort",
+          "option<string>"
+        ],
+        [
+          "limit",
+          "option<u32>"
+        ]
+      ],
+      "public": false,
+      "returns": "Explanation"
+    },
+    "find": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "`find`, under the caller's policy: a page of at most `batchSize` documents (default and\nmost 10,000), up to `limit` over every page (none when absent or 0). While more remain\nthe answer carries `cursor`; the same request with that `cursor` is the next page.",
+      "kind": "view",
+      "params": [
+        [
+          "collection",
+          "string"
+        ],
+        [
+          "filter",
+          "option<string>"
+        ],
+        [
+          "projection",
+          "option<string>"
+        ],
+        [
+          "sort",
+          "option<string>"
+        ],
+        [
+          "skip",
+          "option<u32>"
+        ],
+        [
+          "limit",
+          "option<u32>"
+        ],
+        [
+          "batchSize",
+          "option<u32>"
+        ],
+        [
+          "cursor",
+          "option<string>"
+        ]
+      ],
+      "public": false,
+      "returns": "FindResult"
+    },
+    "findAndModify": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "`findAndModify` (`findOneAndUpdate`, `findOneAndReplace`, `findOneAndDelete`): the\nfirst match in `sort`'s order is updated (`update`: operators or a replacement) or\nremoved (`remove`), and answered before the change or, with `returnNew`, after it;\n`upsert` inserts when nothing matches; `arrayFilters` as `update` takes them. Under a\npolicy it needs `write`, an update may\nonly use operators on paths the caller reads, and the answer is masked. `retryId` as\n`insert` takes it: a retry answers the document the first call answered (as the\ncaller saw it then), as MongoDB keeps a retryable `findAndModify`'s image.",
+      "kind": "call",
+      "params": [
+        [
+          "collection",
+          "string"
+        ],
+        [
+          "filter",
+          "option<string>"
+        ],
+        [
+          "update",
+          "option<string>"
+        ],
+        [
+          "remove",
+          "option<bool>"
+        ],
+        [
+          "sort",
+          "option<string>"
+        ],
+        [
+          "projection",
+          "option<string>"
+        ],
+        [
+          "upsert",
+          "option<bool>"
+        ],
+        [
+          "returnNew",
+          "option<bool>"
+        ],
+        [
+          "arrayFilters",
+          "option<string>"
+        ],
+        [
+          "retryId",
+          "option<string>"
+        ]
+      ],
+      "public": false,
+      "returns": "FindAndModifyResult"
+    },
+    "grantCollectionAdmin": {
+      "allowSystem": false,
+      "confirm": true,
+      "doc": "Lets `principal` (an account, a team or a role: people only, never a key or an app)\nmanage `collection`'s policies. The owner, with a passkey.",
+      "kind": "call",
+      "params": [
+        [
+          "collection",
+          "string"
+        ],
+        [
+          "principal",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "init": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "An empty dataset with a fresh dataset key. `interactiveDocLimit` caps the documents one\nrequest decodes; `servicesOnly` makes every collection made without saying otherwise\n`servicesOnly` (`meroctl instance create --params '{\"servicesOnly\":true}'`).\n\nA member of an app's unit (`env::unit_of()`: a release's `uses` with `mode =\n\"create\"`) is that app's store: its collections are `servicesOnly` unless made\notherwise, and each one the app makes (`createCollection`, or its first `insert`,\n`bulkWrite`, upsert or `createIndex` there) gives `app:<unit>` a full policy, granted\nby `system:unit` in the audit log. No person gets one. That is decided when a\ncollection is made, not here: on a node (core 1.0.0-rc.38) the store's `init` runs\nbefore its unit exists, and `env::unit_of()` is `None` in it.",
+      "kind": "init",
+      "params": [
+        [
+          "interactiveDocLimit",
+          "option<u32>"
+        ],
+        [
+          "servicesOnly",
+          "option<bool>"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "insert": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "`insertMany`. A refused document is a write error in the answer, as in MongoDB; with\n`ordered` (the default) the documents after it are not tried. The owner's insert\ncreates the collection.\n\nEvery write takes a `retryId` (at most 256 bytes; a gateway passes MongoDB's `lsid`\nand `txnNumber` as one): the same request again from the same caller within 30\nminutes answers what the first did and writes nothing; with another request it is\n`RetryMismatch` (README, \"Retryable writes\").",
+      "kind": "call",
+      "params": [
+        [
+          "collection",
+          "string"
+        ],
+        [
+          "documents",
+          "list<string>"
+        ],
+        [
+          "ordered",
+          "option<bool>"
+        ],
+        [
+          "retryId",
+          "option<string>"
+        ]
+      ],
+      "public": false,
+      "returns": "InsertResult"
+    },
+    "listCollections": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The collections the caller can see: those it reads, and those it administers (the\nowner sees every one), at `level` `none` where it reads nothing.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<CollectionInfo>"
+    },
+    "listIndexes": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The indexes on paths the caller reads as stored. To the collection's admins (the\nowner among them) every index, those on paths they do not read without their partial\nfilter, failure (`partialFilterHidden`) or text sizes: names and paths, never a value.",
+      "kind": "view",
+      "params": [
+        [
+          "collection",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "list<IndexInfo>"
+    },
+    "maintain": {
+      "allowSystem": true,
+      "confirm": false,
+      "doc": "Erases dropped collections and indexes a slice at a time, and deletes the documents\nTTL indexes have let expire (each collection's deletions one audit row), within one run's\nlimits.",
+      "every": "10s",
+      "kind": "timer",
+      "params": [],
+      "public": false,
+      "returns": null
+    },
+    "mergeTextIndexes": {
+      "allowSystem": true,
+      "confirm": false,
+      "doc": "Catches text indexes up with the documents written since the last tick, and builds\nnew ones, within one run's limits; returns at once when there is nothing to do.",
+      "every": "1s",
+      "kind": "timer",
+      "params": [],
+      "public": false,
+      "returns": null
+    },
+    "policies": {
+      "allowSystem": false,
+      "confirm": false,
+      "kind": "view",
+      "params": [
+        [
+          "collection",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "list<PolicyEntry>"
+    },
+    "removePolicy": {
+      "allowSystem": false,
+      "confirm": true,
+      "kind": "call",
+      "params": [
+        [
+          "collection",
+          "string"
+        ],
+        [
+          "principal",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "bool"
+    },
+    "revokeApp": {
+      "allowSystem": false,
+      "confirm": true,
+      "doc": "Takes `app`'s approval on `collection`; whether it had one. A collection admin or the\nowner, with a passkey.",
+      "kind": "call",
+      "params": [
+        [
+          "collection",
+          "string"
+        ],
+        [
+          "app",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "bool"
+    },
+    "revokeCollectionAdmin": {
+      "allowSystem": false,
+      "confirm": true,
+      "doc": "Takes `collection`'s admin from `principal`. The owner, with a passkey.",
+      "kind": "call",
+      "params": [
+        [
+          "collection",
+          "string"
+        ],
+        [
+          "principal",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "bool"
+    },
+    "setPolicy": {
+      "allowSystem": false,
+      "confirm": true,
+      "doc": "Sets `principal`'s policy on `collection`, replacing any it had. The owner, with a\npasskey.",
+      "kind": "call",
+      "params": [
+        [
+          "collection",
+          "string"
+        ],
+        [
+          "principal",
+          "string"
+        ],
+        [
+          "policy",
+          "Policy"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "storeInfo": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The store as a whole: its default for new collections, and the app that created it.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "StoreInfo"
+    },
+    "update": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "`updateOne` (`multi` false, the default) or `updateMany`; `upsert` inserts when nothing\nmatches. `arrayFilters` (an Extended JSON array of documents) gives the conditions\nfor the update's `$[<id>]` paths, as MongoDB's does. `retryId` as `insert` takes it.",
+      "kind": "call",
+      "params": [
+        [
+          "collection",
+          "string"
+        ],
+        [
+          "filter",
+          "string"
+        ],
+        [
+          "update",
+          "string"
+        ],
+        [
+          "multi",
+          "option<bool>"
+        ],
+        [
+          "upsert",
+          "option<bool>"
+        ],
+        [
+          "arrayFilters",
+          "option<string>"
+        ],
+        [
+          "retryId",
+          "option<string>"
+        ]
+      ],
+      "public": false,
+      "returns": "UpdateResult"
+    },
+    "whoami": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "WhoAmI"
+    }
+  },
+  "state": {
+    "fields": {
+      "appApprovals": "unorderedMap",
+      "audit": "unorderedMap",
+      "auditSeq": "cell",
+      "collectionAdmins": "unorderedMap",
+      "hashKey": "cell",
+      "policies": "unorderedMap",
+      "settings": "cell"
+    },
+    "search": {
+      "appApprovals": [],
+      "audit": [],
+      "auditSeq": [],
+      "collectionAdmins": [],
+      "hashKey": [],
+      "policies": [],
+      "settings": []
+    },
+    "version": 1
+  },
+  "types": {
+    "ApprovedApp": {
+      "fields": [
+        [
+          "app",
+          "string"
+        ],
+        [
+          "grant",
+          "Grant"
+        ]
+      ],
+      "kind": "record"
+    },
+    "AuditRow": {
+      "fields": [
+        [
+          "at",
+          "u64"
+        ],
+        [
+          "actor",
+          "string"
+        ],
+        [
+          "op",
+          "string"
+        ],
+        [
+          "collection",
+          "string"
+        ],
+        [
+          "request",
+          "option<string>"
+        ],
+        [
+          "detail",
+          "option<string>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "BulkWriteResult": {
+      "fields": [
+        [
+          "inserted",
+          "u64"
+        ],
+        [
+          "matched",
+          "u64"
+        ],
+        [
+          "modified",
+          "u64"
+        ],
+        [
+          "deleted",
+          "u64"
+        ],
+        [
+          "upserted",
+          "u64"
+        ],
+        [
+          "insertedIds",
+          "list<InsertedId>"
+        ],
+        [
+          "upsertedIds",
+          "list<InsertedId>"
+        ],
+        [
+          "writeErrors",
+          "list<WriteError>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "CollectionAdmin": {
+      "fields": [
+        [
+          "principal",
+          "string"
+        ],
+        [
+          "grant",
+          "Grant"
+        ]
+      ],
+      "kind": "record"
+    },
+    "CollectionInfo": {
+      "fields": [
+        [
+          "name",
+          "string"
+        ],
+        [
+          "level",
+          "Level"
+        ],
+        [
+          "servicesOnly",
+          "bool"
+        ]
+      ],
+      "kind": "record"
+    },
+    "CountResult": {
+      "fields": [
+        [
+          "n",
+          "u64"
+        ]
+      ],
+      "kind": "record"
+    },
+    "Explanation": {
+      "fields": [
+        [
+          "plan",
+          "string"
+        ]
+      ],
+      "kind": "record"
+    },
+    "FindAndModifyResult": {
+      "fields": [
+        [
+          "value",
+          "option<string>"
+        ],
+        [
+          "n",
+          "u64"
+        ],
+        [
+          "updatedExisting",
+          "bool"
+        ],
+        [
+          "upsertedId",
+          "option<string>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "FindResult": {
+      "fields": [
+        [
+          "documents",
+          "list<string>"
+        ],
+        [
+          "truncated",
+          "bool"
+        ],
+        [
+          "cursor",
+          "option<string>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "Grant": {
+      "fields": [
+        [
+          "grantedBy",
+          "string"
+        ],
+        [
+          "grantedAt",
+          "u64"
+        ]
+      ],
+      "kind": "record"
+    },
+    "IndexInfo": {
+      "fields": [
+        [
+          "name",
+          "string"
+        ],
+        [
+          "path",
+          "string"
+        ],
+        [
+          "keys",
+          "string"
+        ],
+        [
+          "unique",
+          "bool"
+        ],
+        [
+          "expireAfterSeconds",
+          "option<u32>"
+        ],
+        [
+          "sparse",
+          "bool"
+        ],
+        [
+          "partialFilterExpression",
+          "option<string>"
+        ],
+        [
+          "partialFilterHidden",
+          "bool"
+        ],
+        [
+          "state",
+          "string"
+        ],
+        [
+          "failure",
+          "option<string>"
+        ],
+        [
+          "substring",
+          "bool"
+        ],
+        [
+          "pendingDocs",
+          "option<u64>"
+        ],
+        [
+          "pendingBytes",
+          "option<u64>"
+        ],
+        [
+          "cappedDocs",
+          "option<u64>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "InsertResult": {
+      "fields": [
+        [
+          "insertedIds",
+          "list<InsertedId>"
+        ],
+        [
+          "writeErrors",
+          "list<WriteError>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "InsertedId": {
+      "fields": [
+        [
+          "index",
+          "u32"
+        ],
+        [
+          "id",
+          "string"
+        ]
+      ],
+      "kind": "record"
+    },
+    "Level": {
+      "kind": "enum",
+      "variants": [
+        {
+          "name": "documents"
+        },
+        {
+          "name": "aggregates"
+        },
+        {
+          "name": "noisy"
+        },
+        {
+          "name": "none"
+        }
+      ]
+    },
+    "Policy": {
+      "fields": [
+        [
+          "level",
+          "Level"
+        ],
+        [
+          "fields",
+          "BTreeMap<String,Rule>",
+          {
+            "optional": true
+          }
+        ],
+        [
+          "filter",
+          "option<string>",
+          {
+            "optional": true
+          }
+        ],
+        [
+          "minGroup",
+          "option<u32>",
+          {
+            "optional": true
+          }
+        ],
+        [
+          "write",
+          "bool",
+          {
+            "optional": true
+          }
+        ],
+        [
+          "keys",
+          "bool",
+          {
+            "optional": true
+          }
+        ],
+        [
+          "via",
+          "list<string>",
+          {
+            "optional": true
+          }
+        ],
+        [
+          "unlisted",
+          "option<Rule>",
+          {
+            "optional": true
+          }
+        ],
+        [
+          "schema",
+          "option<bool>",
+          {
+            "optional": true
+          }
+        ]
+      ],
+      "kind": "record"
+    },
+    "PolicyEntry": {
+      "fields": [
+        [
+          "principal",
+          "string"
+        ],
+        [
+          "policy",
+          "Policy"
+        ]
+      ],
+      "kind": "record"
+    },
+    "Rule": {
+      "kind": "enum",
+      "variants": [
+        {
+          "name": "allow"
+        },
+        {
+          "name": "hash"
+        },
+        {
+          "name": "deny"
+        }
+      ]
+    },
+    "StoreInfo": {
+      "fields": [
+        [
+          "servicesOnly",
+          "bool"
+        ],
+        [
+          "unit",
+          "option<string>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "UpdateResult": {
+      "fields": [
+        [
+          "matched",
+          "u64"
+        ],
+        [
+          "modified",
+          "u64"
+        ],
+        [
+          "upsertedId",
+          "option<string>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "WhoAmI": {
+      "fields": [
+        [
+          "principal",
+          "string"
+        ],
+        [
+          "account",
+          "option<string>"
+        ],
+        [
+          "via",
+          "option<string>"
+        ],
+        [
+          "owner",
+          "bool"
+        ]
+      ],
+      "kind": "record"
+    },
+    "WriteError": {
+      "fields": [
+        [
+          "index",
+          "u32"
+        ],
+        [
+          "code",
+          "string"
+        ],
+        [
+          "message",
+          "string"
+        ]
+      ],
+      "kind": "record"
+    }
+  },
+  "world": "calimero:app@1.0.0"
+}

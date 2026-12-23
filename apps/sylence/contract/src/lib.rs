@@ -73,6 +73,7 @@ use uses::inference as pi;
 
 mod ai;
 mod lens;
+mod search;
 
 /// Rows one storage read returns.
 const ROWS: u32 = 1_000;
@@ -494,6 +495,9 @@ pub struct SearchHit {
     /// The line's speaker name, when the call page showed one.
     pub name: Option<String>,
     pub text: Option<String>,
+    /// The words that matched, typos and pieces of words included, when the workspace's
+    /// Docs store answered; empty when Sylence read the meetings (the query's words matched).
+    pub matched: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize, AbiType)]
@@ -510,7 +514,7 @@ pub struct SearchResult {
 }
 
 /// Where a search goes on from: line `seq` of a meeting (none: its title), then the
-/// meetings older than it.
+/// meetings older than it; or, when the Docs store answered, past its best `skip` hits.
 #[derive(Clone, Debug, Serialize, Deserialize, AbiType)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchFrom {
@@ -518,6 +522,7 @@ pub struct SearchFrom {
     pub started_at: u64,
     pub meeting_id: String,
     pub seq: Option<u32>,
+    pub skip: Option<u32>,
 }
 
 #[derive(Clone, Debug, Serialize, AbiType)]
@@ -2367,6 +2372,7 @@ impl Sylence {
         };
         let _ = self.meetings.insert(&id, &row)?;
         let _ = self.by_time.insert(&(now, id.clone()))?;
+        search::start(&id, &row.title)?;
         env::emit(Event::MeetingChanged { id: id.clone() }, Audience::All)?;
         Ok(id)
     }
@@ -2392,6 +2398,7 @@ impl Sylence {
         let mut added = 0u32;
         let mut skipped = 0u32;
         let (mut low, mut high) = (u32::MAX, 0u32);
+        let mut copied = Vec::new();
         for s in segments {
             if !SPEAKERS.contains(&s.speaker.as_str()) {
                 return Err(invalid("speaker must be \"you\" or \"others\""));
@@ -2427,6 +2434,7 @@ impl Sylence {
             if row.speakers.len() < MAX_ALIASES && !row.speakers.contains(&who) {
                 row.speakers.push(who);
             }
+            copied.push((s.seq, body.clone()));
             let _ = self.segments.insert(
                 &key,
                 &SegmentRow {
@@ -2443,6 +2451,10 @@ impl Sylence {
         let next_seq = row.next_seq;
         if added > 0 {
             let _ = self.meetings.insert(&meeting_id, &row)?;
+            search::put_lines(
+                &meeting_id,
+                copied.iter().map(|(seq, text)| (*seq, text.as_str())),
+            )?;
             env::emit(
                 Event::TranscriptChanged {
                     meeting_id,
@@ -2480,6 +2492,7 @@ impl Sylence {
         segment.edited = true;
         let _ = self.segments.insert(&key, &segment)?;
         let _ = self.meetings.insert(&meeting_id, &row)?;
+        search::put_lines(&meeting_id, [(seq, segment.text.as_str())])?;
         env::emit(
             Event::TranscriptChanged {
                 meeting_id,
@@ -2545,6 +2558,7 @@ impl Sylence {
         }
         let _ = self.meetings.insert(&meeting_id, &row)?;
         if removed > 0 {
+            search::drop_lines(&meeting_id, low, high + 1)?;
             env::emit(
                 Event::TranscriptChanged {
                     meeting_id,
@@ -2605,6 +2619,7 @@ impl Sylence {
         let mut row = self.recorders(&meeting_id)?;
         row.title = clean("title", &title, MAX_TITLE, true)?;
         let _ = self.meetings.insert(&meeting_id, &row)?;
+        search::put_title(&meeting_id, &row.title)?;
         env::emit(
             Event::MeetingChanged {
                 id: meeting_id.clone(),
@@ -2664,6 +2679,7 @@ impl Sylence {
             }
             self.drop_audio_parts(&meeting_id)?;
             let _ = self.deleting.insert(&meeting_id)?;
+            search::drop_meeting(&meeting_id)?;
             env::emit(
                 Event::MeetingChanged {
                     id: meeting_id.clone(),
@@ -3918,6 +3934,7 @@ impl Sylence {
             _ => "others",
         };
         let (mut added, mut low, mut high) = (0u32, u32::MAX, 0u32);
+        let mut copied = Vec::new();
         for (j, line) in (0u32..).zip(lines) {
             let text = clean("segment text", &line.text, MAX_SEGMENT_TEXT, false)?;
             let seq = first + j;
@@ -3941,6 +3958,7 @@ impl Sylence {
             if row.speakers.len() < MAX_ALIASES && !row.speakers.contains(&who) {
                 row.speakers.push(who);
             }
+            copied.push((seq, text.clone()));
             let _ = self.segments.insert(
                 &key,
                 &SegmentRow {
@@ -3958,6 +3976,10 @@ impl Sylence {
         }
         if added > 0 {
             let _ = self.meetings.insert(&meeting_id, &row)?;
+            search::put_lines(
+                &meeting_id,
+                copied.iter().map(|(seq, text)| (*seq, text.as_str())),
+            )?;
             env::emit(
                 Event::TranscriptChanged {
                     meeting_id: meeting_id.clone(),
@@ -4482,11 +4504,11 @@ impl Sylence {
         Ok(TranscriptPage { segments, next })
     }
 
-    /// Meetings whose title, and lines whose text, contain every word of
-    /// `query` (any case), newest meeting first and lines in order; at most
-    /// `limit` hits (1–100). A search reads as many lines as one run can: when it
-    /// stops at its limit or short of the oldest line, `next` is where to search on
-    /// from (`from`).
+    /// Meetings whose title, and lines whose text, match `query`, at most `limit` hits
+    /// (1–100). The workspace's Docs store answers best first: every word whole, inside a
+    /// word or one typo off, and each "quoted phrase" in a row. Without one, Sylence reads
+    /// the meetings, newest first, for every word (any case) as written, as many lines as
+    /// one run can. Either way `next`, when set, is where to search on from (`from`).
     #[app::view]
     pub fn search(
         &self,
@@ -4498,6 +4520,8 @@ impl Sylence {
         let words: Vec<String> = query
             .to_lowercase()
             .split_whitespace()
+            .map(|w| w.trim_matches('"'))
+            .filter(|w| !w.is_empty())
             .map(str::to_owned)
             .collect();
         let mut found = SearchResult {
@@ -4509,7 +4533,22 @@ impl Sylence {
         if words.is_empty() {
             return Ok(found);
         }
-        let limit = limit.clamp(1, MAX_HITS) as usize;
+        let limit = limit.clamp(1, MAX_HITS);
+        let skip = match &from {
+            None => Some(0),
+            Some(f) => f.skip,
+        };
+        if let Some(skip) = skip {
+            match search::find(&query, skip, limit) {
+                Some(page) => return self.hits_of(page, skip),
+                // Reading the meetings now would start over from the newest.
+                None if skip > 0 => {
+                    return Err(refused("the search store did not answer: search again"))
+                }
+                None => {}
+            }
+        }
+        let limit = limit as usize;
         let matches = |text: &str| {
             let text = text.to_lowercase();
             words.iter().all(|w| text.contains(w.as_str()))
@@ -4539,6 +4578,7 @@ impl Sylence {
                             started_at,
                             meeting_id: id,
                             seq: None,
+                            skip: None,
                         });
                         return Ok(found);
                     }
@@ -4554,6 +4594,7 @@ impl Sylence {
                     speaker: line.map(|l| l.speaker.clone()),
                     name: line.map(|l| l.name.clone()),
                     text: line.map(|l| l.text.clone()),
+                    matched: Vec::new(),
                 };
                 if seq.is_none() && matches(&row.title) {
                     found.hits.push(hit(None, None));
@@ -4564,6 +4605,7 @@ impl Sylence {
                             started_at,
                             meeting_id: id.clone(),
                             seq: Some(0),
+                            skip: None,
                         });
                         return Ok(found);
                     }
@@ -4584,6 +4626,7 @@ impl Sylence {
                                 started_at,
                                 meeting_id: id.clone(),
                                 seq: Some(seq),
+                                skip: None,
                             });
                             return Ok(found);
                         }
@@ -4598,6 +4641,7 @@ impl Sylence {
                                     started_at,
                                     meeting_id: id.clone(),
                                     seq: Some(seq.saturating_add(1)),
+                                    skip: None,
                                 });
                                 return Ok(found);
                             }
@@ -5967,6 +6011,48 @@ impl Sylence {
         spent.requests = after;
         let _ = self.cloud_ai_spent.insert(&account.to_owned(), &spent)?;
         Ok(())
+    }
+
+    /// The store's page of finds, `skip` before it, as hits from the meetings as they are
+    /// now: a find the store copied before the meeting or line went is left out.
+    fn hits_of(&self, page: search::Ranked, skip: u32) -> app::Result<SearchResult> {
+        let next = page.more.then(|| SearchFrom {
+            started_at: 0,
+            meeting_id: String::new(),
+            seq: None,
+            skip: Some(skip + page.found.len() as u32),
+        });
+        let mut hits = Vec::new();
+        for f in page.found {
+            let Some(row) = self.meetings.get(&f.meeting_id)? else {
+                continue;
+            };
+            let line = match f.seq {
+                Some(seq) => match self.segments.get(&(f.meeting_id.clone(), seq))? {
+                    Some(line) => Some(line),
+                    None => continue,
+                },
+                None => None,
+            };
+            hits.push(SearchHit {
+                meeting_id: f.meeting_id,
+                title: row.title,
+                platform: row.platform,
+                started_at: row.started_at,
+                seq: f.seq,
+                start_ms: line.as_ref().map(|l| l.start_ms),
+                speaker: line.as_ref().map(|l| l.speaker.clone()),
+                name: line.as_ref().map(|l| l.name.clone()),
+                text: line.map(|l| l.text),
+                matched: f.matched,
+            });
+        }
+        Ok(SearchResult {
+            hits,
+            more: next.is_some(),
+            next,
+            scanned: 0,
+        })
     }
 
     fn recorders(&self, id: &str) -> app::Result<MeetingRow> {

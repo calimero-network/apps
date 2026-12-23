@@ -1204,7 +1204,7 @@
     "search": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Meetings whose title, and lines whose text, contain every word of\n`query` (any case), newest meeting first and lines in order; at most\n`limit` hits (1–100). A search reads as many lines as one run can: when it\nstops at its limit or short of the oldest line, `next` is where to search on\nfrom (`from`).",
+      "doc": "Meetings whose title, and lines whose text, match `query`, at most `limit` hits\n(1–100). The workspace's Docs store answers best first: every word whole, inside a\nword or one typo off, and each \"quoted phrase\" in a row. Without one, Sylence reads\nthe meetings, newest first, for every word (any case) as written, as many lines as\none run can. Either way `next`, when set, is where to search on from (`from`).",
       "kind": "view",
       "params": [
         [
@@ -1675,41 +1675,6 @@
       "shareLink": "unorderedMap",
       "sharePurge": "set",
       "shares": "unorderedMap"
-    },
-    "search": {
-      "accountShares": [],
-      "actions": [],
-      "aiActions": [],
-      "aiLanded": [],
-      "aiReadOf": [],
-      "aiReads": [],
-      "aiRequests": [],
-      "analysisRuns": [],
-      "audioOwner": [],
-      "audioParts": [],
-      "byTime": [],
-      "chunked": [],
-      "cloudAiSpent": [],
-      "deleting": [],
-      "folderItems": [],
-      "folders": [],
-      "insights": [],
-      "meetingActions": [],
-      "meetingFolders": [],
-      "meetingShares": [],
-      "meetings": [],
-      "openActions": [],
-      "pieceActions": [],
-      "pieces": [],
-      "recorded": [],
-      "reports": [],
-      "reviews": [],
-      "segments": [],
-      "shareHours": [],
-      "shareLines": [],
-      "shareLink": [],
-      "sharePurge": [],
-      "shares": []
     },
     "version": 1
   },
@@ -2690,6 +2655,10 @@
         [
           "seq",
           "option<u32>"
+        ],
+        [
+          "skip",
+          "option<u32>"
         ]
       ],
       "kind": "record"
@@ -2731,6 +2700,10 @@
         [
           "text",
           "option<string>"
+        ],
+        [
+          "matched",
+          "list<string>"
         ]
       ],
       "kind": "record"
@@ -3021,5 +2994,5 @@
       "kind": "record"
     }
   },
-  "world": "calimero:app@1.0.1"
+  "world": "calimero:app@1.1.0"
 }
