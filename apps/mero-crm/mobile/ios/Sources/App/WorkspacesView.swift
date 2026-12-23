@@ -117,13 +117,13 @@ private struct WorkspaceCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 12) {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(Palette.limeSoft)
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Palette.accentSoft)
                     .frame(width: 40, height: 40)
-                    .overlay(Text(String(workspace.title.prefix(1)).uppercased()).font(.headline).foregroundStyle(Palette.ink))
+                    .overlay(Text(String(workspace.title.prefix(1)).uppercased()).font(.brand(.headline)).foregroundStyle(Palette.ink))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(workspace.title).font(.headline).foregroundStyle(Palette.ink)
-                    Text(subtitle).font(.footnote).foregroundStyle(Palette.ink2)
+                    Text(workspace.title).font(.brand(.headline)).foregroundStyle(Palette.ink)
+                    Text(subtitle).font(.brand(.footnote)).foregroundStyle(Palette.ink2)
                 }
                 Spacer()
             }
@@ -131,7 +131,7 @@ private struct WorkspaceCard: View {
             Divider().overlay(Palette.hairline)
             if workspace.pipelines.isEmpty {
                 Text("No pipelines here yet. A teammate's pipelines appear once they sync to you.")
-                    .font(.footnote).foregroundStyle(Palette.ink2)
+                    .font(.brand(.footnote)).foregroundStyle(Palette.ink2)
                     .padding(14)
             }
             ForEach(Array(workspace.pipelines.enumerated()), id: \.element.id) { n, pipeline in
@@ -141,7 +141,7 @@ private struct WorkspaceCard: View {
                 } label: {
                     HStack(spacing: 12) {
                         Image(systemName: "rectangle.split.3x1").foregroundStyle(Palette.ink2).frame(width: 24)
-                        Text(pipeline.name).font(.body.weight(.medium)).foregroundStyle(Palette.ink)
+                        Text(pipeline.name).font(.brand(.body, .medium)).foregroundStyle(Palette.ink)
                         Spacer()
                         Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink3)
                     }
@@ -156,7 +156,7 @@ private struct WorkspaceCard: View {
             Button(action: onAdd) {
                 HStack(spacing: 12) {
                     Image(systemName: "plus").foregroundStyle(Palette.ink2).frame(width: 24)
-                    Text("Add pipeline").font(.subheadline.weight(.medium)).foregroundStyle(Palette.ink2)
+                    Text("Add pipeline").font(.brand(.subheadline, .medium)).foregroundStyle(Palette.ink2)
                     Spacer()
                 }
                 .padding(.horizontal, 14)
@@ -198,7 +198,7 @@ struct SheetScaffold<Content: View>: View {
                     Button(action: onAction) {
                         if busy {
                             HStack(spacing: 8) {
-                                ProgressView().tint(Palette.ink)
+                                ProgressView().tint(Palette.onAccent)
                                 Text("Saving…")
                             }
                         } else {
@@ -232,7 +232,7 @@ private struct NewWorkspaceSheet: View {
             enabled: !name.trimmingCharacters(in: .whitespaces).isEmpty, error: model.error, onAction: create
         ) {
             Text("A workspace is your team. Its pipelines live on its members' nodes and nowhere else.")
-                .font(.subheadline).foregroundStyle(Palette.ink2)
+                .font(.brand(.subheadline)).foregroundStyle(Palette.ink2)
             Field(label: "Workspace name", placeholder: "e.g. Acme sales", text: $name)
             Field(label: "First pipeline", placeholder: "e.g. Sales", text: $pipeline)
             Field(label: "Currency", placeholder: "USD", text: $currency, capitalization: .characters)
@@ -266,7 +266,7 @@ private struct AddPipelineSheet: View {
             enabled: !name.trimmingCharacters(in: .whitespaces).isEmpty, error: model.error, onAction: add
         ) {
             Text("A separate board in \(workspace.title), with its own stages, deals and settings.")
-                .font(.subheadline).foregroundStyle(Palette.ink2)
+                .font(.brand(.subheadline)).foregroundStyle(Palette.ink2)
             Field(label: "Pipeline name", placeholder: "e.g. Partnerships", text: $name)
             Field(label: "Currency", placeholder: "USD", text: $currency, capitalization: .characters)
         }
@@ -301,14 +301,14 @@ private struct JoinSheet: View {
             error: invalid ? CrmError.notAnInvitation.errorDescription : model.error, onAction: join
         ) {
             Text("Paste the invitation link a teammate sent you.")
-                .font(.subheadline).foregroundStyle(Palette.ink2)
+                .font(.brand(.subheadline)).foregroundStyle(Palette.ink2)
             TextField("Invitation link", text: $link, axis: .vertical)
                 .lineLimit(1...4)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .padding(12)
-                .background(Palette.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Palette.hairline, lineWidth: 1))
+                .background(Palette.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Palette.hairline, lineWidth: 1))
         }
         .onAppear { model.error = nil }
         .presentationDetents([.medium])
@@ -351,13 +351,13 @@ struct InvitationSheet: View {
         let invitation = CrmInvitation.parse(raw)
         VStack(alignment: .leading, spacing: 18) {
             Image(systemName: "envelope.open").font(.system(size: 28)).foregroundStyle(Palette.ink)
-                .frame(width: 56, height: 56).background(Palette.limeSoft, in: RoundedRectangle(cornerRadius: 14))
+                .frame(width: 56, height: 56).background(Palette.accentSoft, in: RoundedRectangle(cornerRadius: 14))
             Text(invitation?.workspaceName.map { "Join \($0)?" } ?? "Join this workspace?")
-                .font(.title2.weight(.bold)).foregroundStyle(Palette.ink)
+                .font(.brand(.title2, .bold)).foregroundStyle(Palette.ink)
             Text(
                 "Joining makes your account a member of the workspace, and its pipelines sync to you from your teammates."
             )
-            .font(.subheadline).foregroundStyle(Palette.ink2)
+            .font(.brand(.subheadline)).foregroundStyle(Palette.ink2)
             if invitation == nil { ErrorLine(message: CrmError.notAnInvitation.errorDescription ?? "") }
             if let error = model.error { ErrorLine(message: error) }
             Spacer()

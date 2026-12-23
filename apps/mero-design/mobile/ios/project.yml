@@ -48,11 +48,15 @@ targets:
     platform: iOS
     sources:
       - Sources/App
+      - path: Resources/Fonts
+        buildPhase: resources
       - path: Resources/Assets.xcassets
     info:
       path: Sources/Generated-Info.plist
       properties:
         CFBundleDisplayName: Calimero Design
+        # Inter Tight and JetBrains Mono (SIL Open Font License, Resources/Fonts/OFL.txt).
+        UIAppFonts: [InterTight.ttf, JetBrainsMono.ttf]
         UILaunchScreen:
           UIColorName: LaunchBackground
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]

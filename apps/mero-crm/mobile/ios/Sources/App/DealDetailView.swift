@@ -143,7 +143,7 @@ struct DealDetailView: View {
     private func header(_ deal: DealView) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text(deal.title).font(.title2.weight(.bold)).foregroundStyle(Palette.ink)
+                Text(deal.title).font(.brand(.title2, .bold)).foregroundStyle(Palette.ink)
                 StatusPill(status: deal.status)
             }
             let parts = [
@@ -151,8 +151,8 @@ struct DealDetailView: View {
                 (deal.owner ?? "").isEmpty ? "" : "owned by \(model.ownerLabel(deal.owner))",
                 deal.status == "lost" && !deal.lostReason.isEmpty ? "lost: \(deal.lostReason)" : "",
             ].filter { !$0.isEmpty }
-            (Text(Money.format(deal.value, currency: model.currency)).font(.subheadline.weight(.bold)).foregroundColor(Palette.ink)
-                + Text(parts.isEmpty ? "" : " · " + parts.joined(separator: " · ")).font(.subheadline).foregroundColor(Palette.ink2))
+            (Text(Money.format(deal.value, currency: model.currency)).font(.brand(.subheadline, .bold)).foregroundColor(Palette.ink)
+                + Text(parts.isEmpty ? "" : " · " + parts.joined(separator: " · ")).font(.brand(.subheadline)).foregroundColor(Palette.ink2))
         }
     }
 
@@ -166,11 +166,11 @@ struct DealDetailView: View {
                         Button {
                             Task { await model.move(deal, to: stage.id) }
                         } label: {
-                            Text(stage.name).font(.footnote.weight(.semibold)).lineLimit(1)
-                                .foregroundStyle(i <= index ? Palette.ink : Palette.ink2)
+                            Text(stage.name).font(.brand(.footnote, .semibold)).lineLimit(1)
+                                .foregroundStyle(i == index ? Palette.onAccent : (i < index ? Palette.ink : Palette.ink2))
                                 .padding(.horizontal, 12)
                                 .frame(minHeight: 32)
-                                .background(i == index ? Palette.lime : (i < index ? Palette.limeSoft : Palette.surface), in: Capsule())
+                                .background(i == index ? Palette.accent : (i < index ? Palette.accentSoft : Palette.surface), in: Capsule())
                                 .overlay(Capsule().strokeBorder(i <= index ? Color.clear : Palette.hairline, lineWidth: 1))
                         }
                         .buttonStyle(.plain)
@@ -180,7 +180,7 @@ struct DealDetailView: View {
             }
             if isOpen {
                 let days = max(0, Days.between(Days.date(deal.stageEnteredAt), model.now(), model.calendar))
-                Text("In this stage for \(days) day\(days == 1 ? "" : "s")").font(.caption).foregroundStyle(Palette.ink3)
+                Text("In this stage for \(days) day\(days == 1 ? "" : "s")").font(.brand(.caption)).foregroundStyle(Palette.ink3)
             }
         }
     }
@@ -191,7 +191,7 @@ struct DealDetailView: View {
         return Card {
             HStack {
                 CardTitle(title: "Details")
-                Button("Edit") { editing = EditRequest(focus: nil) }.font(.subheadline.weight(.semibold))
+                Button("Edit") { editing = EditRequest(focus: nil) }.font(.brand(.subheadline, .semibold))
             }
             InfoRow(label: "Value", value: Money.format(deal.value, currency: model.currency))
             InfoRow(label: "Organization", value: deal.organization.isEmpty ? "—" : deal.organization)
@@ -203,16 +203,16 @@ struct DealDetailView: View {
                 valueColor: deal.status == "open" && deal.expectedClose.map { Days.date($0) < today } == true
                     ? Palette.danger : Palette.ink)
             InfoRow(label: "Source", value: deal.source.isEmpty ? "—" : deal.source)
-            Text(facts(deal)).font(.caption).foregroundStyle(Palette.ink3)
+            Text(facts(deal)).font(.brand(.caption)).foregroundStyle(Palette.ink3)
             if let c = detail.contact {
                 Divider()
                 NavigationLink(value: Route.contact(c.id)) {
                     HStack(spacing: 12) {
                         Avatar(seed: c.name, size: 36)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(c.name).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                            Text(c.name).font(.brand(.subheadline, .semibold)).foregroundStyle(Palette.ink)
                             let sub = [c.jobTitle, c.organization].filter { !$0.isEmpty }.joined(separator: " at ")
-                            if !sub.isEmpty { Text(sub).font(.footnote).foregroundStyle(Palette.ink2) }
+                            if !sub.isEmpty { Text(sub).font(.brand(.footnote)).foregroundStyle(Palette.ink2) }
                         }
                         Spacer()
                         Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink3)
@@ -254,15 +254,15 @@ struct DealDetailView: View {
                         Circle().trim(from: 0, to: CGFloat(health.score) / 100)
                             .stroke(Palette.health(health.level), style: StrokeStyle(lineWidth: 6, lineCap: .round))
                             .rotationEffect(.degrees(-90))
-                        Text("\(health.score)").font(.headline).foregroundStyle(Palette.ink)
+                        Text("\(health.score)").font(.brand(.headline)).foregroundStyle(Palette.ink)
                     }
                     .frame(width: 58, height: 58)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(health.level.label).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.health(health.level))
+                        Text(health.level.label).font(.brand(.subheadline, .semibold)).foregroundStyle(Palette.health(health.level))
                         Text("Win likelihood ~\(health.winLikelihood)% (stage \(deal.probability)%, adjusted for health)")
-                            .font(.footnote).foregroundStyle(Palette.ink2)
+                            .font(.brand(.footnote)).foregroundStyle(Palette.ink2)
                         ForEach(health.reasons, id: \.self) { reason in
-                            Label(reason, systemImage: "exclamationmark.circle").font(.footnote).foregroundStyle(Palette.ink)
+                            Label(reason, systemImage: "exclamationmark.circle").font(.brand(.footnote)).foregroundStyle(Palette.ink)
                         }
                     }
                 }
@@ -278,8 +278,8 @@ struct DealDetailView: View {
                                     .frame(width: 20).padding(.top, 2)
                             }
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(action.title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
-                                Text(action.why).font(.footnote).foregroundStyle(Palette.ink2)
+                                Text(action.title).font(.brand(.subheadline, .semibold)).foregroundStyle(Palette.ink)
+                                Text(action.why).font(.brand(.footnote)).foregroundStyle(Palette.ink2)
                             }
                             Spacer(minLength: 6)
                             Button(action.buttonTitle) {
@@ -297,7 +297,7 @@ struct DealDetailView: View {
                 }
             } else {
                 Text(deal.status == "won" ? "Closed won. Nice work." : "Closed lost. Reopen it if the conversation comes back.")
-                    .font(.subheadline).foregroundStyle(Palette.ink2)
+                    .font(.brand(.subheadline)).foregroundStyle(Palette.ink2)
             }
             HStack(spacing: 10) {
                 Button { emailing = true } label: { Label("Draft follow-up email", systemImage: "envelope") }
@@ -326,7 +326,7 @@ struct DealDetailView: View {
                     .buttonStyle(SmallPrimaryStyle())
             }
             if detail.activities.isEmpty {
-                Text("Nothing scheduled yet.").font(.subheadline).foregroundStyle(Palette.ink2)
+                Text("Nothing scheduled yet.").font(.brand(.subheadline)).foregroundStyle(Palette.ink2)
             }
             ForEach(detail.activities) { a in
                 ActivityRowView(activity: a, showDeal: false)
@@ -343,8 +343,8 @@ struct DealDetailView: View {
                 .lineLimit(2...8)
                 .focused($noteFocused)
                 .padding(12)
-                .background(Palette.background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Palette.hairline, lineWidth: 1))
+                .background(Palette.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Palette.hairline, lineWidth: 1))
             if !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 HStack {
                     Spacer()
@@ -364,9 +364,9 @@ struct DealDetailView: View {
             ForEach(detail.notes) { n in
                 HStack(alignment: .top, spacing: 10) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(n.body).font(.subheadline).foregroundStyle(Palette.ink).textSelection(.enabled)
+                        Text(n.body).font(.brand(.subheadline)).foregroundStyle(Palette.ink).textSelection(.enabled)
                         Text("\(model.personLabel(n.author)) · \(Days.ago(Days.date(n.createdAt), now: model.now(), model.calendar))")
-                            .font(.caption).foregroundStyle(Palette.ink3)
+                            .font(.brand(.caption)).foregroundStyle(Palette.ink3)
                     }
                     Spacer()
                     if model.isMe(n.author) {

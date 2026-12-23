@@ -49,7 +49,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -255,7 +254,7 @@ private fun FieldRow(
                 Text(
                     if (shown) value else "••••••••••••",
                     fontSize = 16.sp,
-                    fontFamily = if (sensitive) FontFamily.Monospace else FontFamily.Default,
+                    fontFamily = if (sensitive) Brand.mono else Brand.sans,
                     color = Palette.Ink,
                     maxLines = if (SecretKind.isMultiline(kind, key)) Int.MAX_VALUE else 2,
                     modifier = Modifier.weight(1f),
@@ -298,7 +297,7 @@ private fun TotpView(seed: String) {
             code.take(code.length / 2) + " " + code.drop(code.length / 2),
             fontSize = 26.sp,
             fontWeight = FontWeight.SemiBold,
-            fontFamily = FontFamily.Monospace,
+            fontFamily = Brand.mono,
             color = Palette.Ink,
         )
         Box(Modifier.size(26.dp), contentAlignment = Alignment.Center) {
@@ -338,7 +337,7 @@ private fun RevisionRow(
                     else -> revision.previous
                 },
                 fontSize = 14.sp,
-                fontFamily = FontFamily.Monospace,
+                fontFamily = Brand.mono,
                 color = Palette.Ink,
                 maxLines = 2,
             )

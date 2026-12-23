@@ -39,12 +39,17 @@ targets:
     platform: iOS
     sources:
       - Sources/App
+      - path: Resources/Fonts
+        buildPhase: resources
+      - path: Resources/Assets.xcassets
     info:
       path: Sources/Generated-Info.plist
       properties:
         CFBundleDisplayName: Calimero Sign
-        UILaunchScreen: {}
-        UIUserInterfaceStyle: Light
+        # Inter Tight and JetBrains Mono (SIL Open Font License, Resources/Fonts/OFL.txt).
+        UIAppFonts: [InterTight.ttf, JetBrainsMono.ttf]
+        UILaunchScreen:
+          UIColorName: LaunchBackground
         CFBundleURLTypes:
           # The node's consent page returns here (`mero-sign://consent?request_id=…&result=…`).
           - CFBundleURLName: network.calimero.sign.consent
@@ -73,6 +78,7 @@ targets:
         SWIFT_VERSION: "5.9"
         MARKETING_VERSION: "0.1.0"
         CURRENT_PROJECT_VERSION: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     dependencies:
       - package: SignCore
         product: SignCore

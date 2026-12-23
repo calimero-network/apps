@@ -20,7 +20,7 @@ struct SheetScaffold<Body: View>: View {
                 VStack(alignment: .leading, spacing: 18) {
                     content()
                     if let error {
-                        Label(error, systemImage: "exclamationmark.triangle").font(.system(size: 14)).foregroundStyle(Theme.danger)
+                        Label(error, systemImage: "exclamationmark.triangle").font(.brand(14)).foregroundStyle(Theme.danger)
                     }
                 }
                 .padding(Theme.gutter)
@@ -35,7 +35,7 @@ struct SheetScaffold<Body: View>: View {
             .safeAreaInset(edge: .bottom) {
                 Button(action: submit) {
                     HStack(spacing: 8) {
-                        if busy { ProgressView().tint(Theme.ink) }
+                        if busy { ProgressView().tint(Theme.onAccent) }
                         Text(action)
                     }
                 }
@@ -87,7 +87,7 @@ struct NameSheet: View {
                 busy = false
             }
         } content: {
-            Text(message).font(.system(size: 15)).foregroundStyle(Theme.text2)
+            Text(message).font(.brand(15)).foregroundStyle(Theme.text2)
             LabeledField(label: field, placeholder: placeholder, text: $text, keyboard: keyboard).focused($focused)
         }
         .presentationDetents([.medium])
@@ -106,15 +106,15 @@ struct LabeledField: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
-            Text(label).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text2)
+            Text(label).font(.brand(13, .semibold)).foregroundStyle(Theme.text2)
             TextField(placeholder, text: $text)
                 .keyboardType(keyboard)
                 .textInputAutocapitalization(keyboard == .URL ? .never : .sentences)
                 .autocorrectionDisabled(keyboard == .URL)
-                .font(.system(size: 16))
+                .font(.brand(16))
                 .padding(12)
-                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 12))
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.line, lineWidth: 1))
+                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.line, lineWidth: 1))
         }
     }
 }
@@ -133,11 +133,11 @@ struct InviteSheet: View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 18) {
                 Image(systemName: "person.badge.plus").font(.system(size: 24, weight: .medium)).foregroundStyle(Theme.ink)
-                    .frame(width: 52, height: 52).background(Theme.lime.opacity(0.4), in: RoundedRectangle(cornerRadius: 16))
+                    .frame(width: 52, height: 52).background(Theme.accentSoft, in: RoundedRectangle(cornerRadius: 14))
                 Text(
                     "Generate an invite link and share it with anyone you want to join this workspace. "
                         + "They get every spreadsheet in it.")
-                    .font(.system(size: 15)).foregroundStyle(Theme.text2)
+                    .font(.brand(15)).foregroundStyle(Theme.text2)
                 if let link {
                     Text(link).font(Theme.mono).foregroundStyle(Theme.text2).lineLimit(4).textSelection(.enabled)
                         .card(padding: 12)
@@ -155,7 +155,7 @@ struct InviteSheet: View {
                     .buttonStyle(SecondaryButtonStyle())
                     Text(
                         spreadsheet.map { "Whoever opens the link is asked to join this workspace, then lands in \($0.name)." }
-                            ?? "Whoever opens the link is asked to join this workspace.").font(.system(size: 13)).foregroundStyle(Theme.text3)
+                            ?? "Whoever opens the link is asked to join this workspace.").font(.brand(13)).foregroundStyle(Theme.text3)
                 } else {
                     Button {
                         Theme.haptic()
@@ -167,7 +167,7 @@ struct InviteSheet: View {
                         }
                     } label: {
                         HStack(spacing: 8) {
-                            if busy { ProgressView().tint(Theme.ink) }
+                            if busy { ProgressView().tint(Theme.onAccent) }
                             Text("Generate invite link")
                         }
                     }
@@ -175,7 +175,7 @@ struct InviteSheet: View {
                     .disabled(busy)
                 }
                 if let error {
-                    Label(error, systemImage: "exclamationmark.triangle").font(.system(size: 14)).foregroundStyle(Theme.danger)
+                    Label(error, systemImage: "exclamationmark.triangle").font(.brand(14)).foregroundStyle(Theme.danger)
                 }
                 Spacer()
             }
@@ -201,8 +201,8 @@ struct JoinInvitationSheet: View {
 
     var body: some View {
         VStack(spacing: 18) {
-            Image(systemName: "person.2").font(.system(size: 26, weight: .medium)).foregroundStyle(Theme.ink)
-                .frame(width: 60, height: 60).background(Theme.lime, in: RoundedRectangle(cornerRadius: 18))
+            Image(systemName: "person.2").font(.system(size: 26, weight: .medium)).foregroundStyle(Theme.onAccent)
+                .frame(width: 60, height: 60).background(Theme.accent, in: RoundedRectangle(cornerRadius: 14))
                 .padding(.top, 28)
             if let invitation {
                 Text("Join \(invitation.workspaceName ?? "this workspace")?").font(Theme.heading(22)).foregroundStyle(Theme.ink)
@@ -210,13 +210,13 @@ struct JoinInvitationSheet: View {
                 Text(
                     invitation.spreadsheetName.map { "You were invited to a workspace on Calimero Sheets, to open \($0). Joining lets you see and edit its spreadsheets." }
                         ?? "You were invited to a workspace on Calimero Sheets. Joining lets you see and edit its spreadsheets.")
-                    .font(.system(size: 15)).foregroundStyle(Theme.text2).multilineTextAlignment(.center)
+                    .font(.brand(15)).foregroundStyle(Theme.text2).multilineTextAlignment(.center)
             } else {
                 Text("This invitation cannot be read").font(Theme.heading(20)).foregroundStyle(Theme.ink)
-                Text("Ask for a new invite link.").font(.system(size: 15)).foregroundStyle(Theme.text2)
+                Text("Ask for a new invite link.").font(.brand(15)).foregroundStyle(Theme.text2)
             }
             if let error {
-                Text(error).font(.system(size: 14)).foregroundStyle(Theme.danger).multilineTextAlignment(.center)
+                Text(error).font(.brand(14)).foregroundStyle(Theme.danger).multilineTextAlignment(.center)
             }
             Spacer()
             if let invitation, let backend = session.backend {
@@ -240,7 +240,7 @@ struct JoinInvitationSheet: View {
                     }
                 } label: {
                     HStack(spacing: 8) {
-                        if busy { ProgressView().tint(Theme.ink) }
+                        if busy { ProgressView().tint(Theme.onAccent) }
                         Text(busy ? "Joining…" : "Join workspace")
                     }
                 }
@@ -285,22 +285,22 @@ struct EditValueSheet: View {
             }
         } content: {
             VStack(alignment: .leading, spacing: 7) {
-                Text("Value").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text2)
+                Text("Value").font(.brand(13, .semibold)).foregroundStyle(Theme.text2)
                 TextField("Empty", text: $text, axis: .vertical)
                     .lineLimit(1...6)
-                    .font(.system(size: 17, design: .monospaced))
+                    .font(.brandMono(17))
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
                     .focused($focused)
                     .padding(12)
-                    .background(Theme.surface, in: RoundedRectangle(cornerRadius: 12))
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.line, lineWidth: 1))
+                    .background(Theme.surface, in: RoundedRectangle(cornerRadius: 8))
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.line, lineWidth: 1))
             }
             Label(
                 "Type a number, a date or text. Leave it empty to clear the cell. Formulas are written in the web app.",
                 systemImage: "info.circle"
             )
-            .font(.system(size: 13)).foregroundStyle(Theme.text3)
+            .font(.brand(13)).foregroundStyle(Theme.text3)
         }
         .presentationDetents([.medium])
         .onAppear {

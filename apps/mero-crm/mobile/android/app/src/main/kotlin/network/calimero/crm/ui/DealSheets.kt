@@ -270,7 +270,7 @@ fun DateField(
         Text(label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Palette.ink2)
         Surface(
             onClick = { open = true },
-            shape = RoundedCornerShape(10.dp),
+            shape = RoundedCornerShape(8.dp),
             color = Palette.surface,
             border = BorderStroke(1.dp, Palette.hairline),
             modifier = Modifier.fillMaxWidth(),

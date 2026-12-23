@@ -166,7 +166,7 @@ fun Splash(
 ) {
     Box(Modifier.fillMaxSize().background(DesignTheme.ground), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            AppMark(52.dp)
+            BrandMark(52.dp)
             CircularProgressIndicator(color = DesignTheme.ink, strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
             Text(text, style = DesignTheme.body(14, color = DesignTheme.muted))
             actions()

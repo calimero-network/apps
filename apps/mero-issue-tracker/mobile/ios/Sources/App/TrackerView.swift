@@ -177,7 +177,7 @@ struct RepoToolbar: ViewModifier {
                                 }
                             }
                             if let ns = workspace.activeWorkspace {
-                                Text(WorkspaceModel.displayName(ns)).font(.system(size: 11)).foregroundStyle(Theme.text3)
+                                Text(WorkspaceModel.displayName(ns)).font(.brand(11)).foregroundStyle(Theme.text3)
                             }
                         }
                     }
@@ -192,9 +192,9 @@ struct RepoToolbar: ViewModifier {
                         } label: {
                             Image(systemName: "plus")
                                 .font(.system(size: 15, weight: .bold))
-                                .foregroundStyle(Theme.ink)
+                                .foregroundStyle(Theme.onAccent)
                                 .frame(width: 32, height: 32)
-                                .background(Theme.lime, in: Circle())
+                                .background(Theme.accent, in: Circle())
                         }
                         .accessibilityLabel("New issue")
                         .accessibilityIdentifier("issues.new")

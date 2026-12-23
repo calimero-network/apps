@@ -35,12 +35,15 @@ struct MeroSignApp: App {
         packageName: SignConstants.packageName, callback: AppConfig.callback, config: AppConfig.config,
         keychainService: "network.calimero.sign")
 
+    init() {
+        Brand.styleBars()
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environmentObject(session)
-                .preferredColorScheme(.light)
-                .tint(Palette.ink)
+                .brandRoot()
                 .task { await session.restore() }
                 .onOpenURL { url in Task { await session.handle(url) } }
         }

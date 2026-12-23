@@ -8,12 +8,15 @@ struct MeroSheetsApp: App {
         packageName: MeroSheets.packageName, callback: AppConfig.callback, config: AppConfig.providerConfig,
         keychainService: AppConfig.keychainService)
 
+    init() {
+        Brand.styleBars()
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environmentObject(session)
-                .preferredColorScheme(.light)
-                .tint(Theme.ink)
+                .brandRoot()
                 .task { await session.restore() }
                 .onOpenURL { url in Task { await session.handle(url) } }
         }
@@ -72,21 +75,17 @@ struct SignInView: View {
         VStack(spacing: 0) {
             Spacer()
             VStack(spacing: 18) {
-                Image(systemName: "tablecells")
-                    .font(.system(size: 34, weight: .semibold))
-                    .foregroundStyle(Theme.ink)
-                    .frame(width: 76, height: 76)
-                    .background(Theme.lime, in: RoundedRectangle(cornerRadius: 22))
+                BrandMark(size: 76)
                 Text("Calimero Sheets").font(Theme.heading(28)).foregroundStyle(Theme.ink)
                 Text("Collaborative spreadsheets for your team. Open your team\u{2019}s sheets, read the numbers and charts, and update a value on the go.")
-                    .font(.system(size: 16)).foregroundStyle(Theme.text2).multilineTextAlignment(.center)
+                    .font(.brand(16)).foregroundStyle(Theme.text2).multilineTextAlignment(.center)
             }
             .padding(.horizontal, 32)
             Spacer()
             VStack(spacing: 12) {
                 CloudSignInPanel(style: .app)
                 Text("Your spreadsheets live with your team on its Calimero cluster, not on a vendor's server.")
-                    .font(.system(size: 13)).foregroundStyle(Theme.text3).multilineTextAlignment(.center)
+                    .font(.brand(13)).foregroundStyle(Theme.text3).multilineTextAlignment(.center)
             }
             .padding(.horizontal, 24)
             .padding(.bottom, 24)

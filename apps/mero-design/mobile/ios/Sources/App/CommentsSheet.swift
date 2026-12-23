@@ -160,8 +160,8 @@ struct CommentComposer: View {
                         .accessibilityIdentifier("composer.field")
                         .padding(.horizontal, 14)
                         .padding(.vertical, 11)
-                        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Theme.lineStrong, lineWidth: Theme.hairline))
+                        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.lineStrong, lineWidth: Theme.hairline))
                     Button {
                         if model.myName == nil {
                             askName = true
@@ -170,11 +170,11 @@ struct CommentComposer: View {
                         }
                     } label: {
                         Group {
-                            if sending { ProgressView().tint(Theme.ink) } else { Image(systemName: "arrow.up").font(.system(size: 17, weight: .bold)) }
+                            if sending { ProgressView().tint(Theme.onAccent) } else { Image(systemName: "arrow.up").font(.system(size: 17, weight: .bold)) }
                         }
-                        .foregroundStyle(Theme.ink)
+                        .foregroundStyle(Theme.onAccent)
                         .frame(width: 42, height: 42)
-                        .background(Theme.lime.opacity(canSend ? 1 : 0.45), in: Circle())
+                        .background(Theme.accent.opacity(canSend ? 1 : 0.45), in: Circle())
                     }
                     .disabled(!canSend)
                     .accessibilityLabel("Send")

@@ -27,7 +27,7 @@ struct TeamScreen: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(team.name).font(Typeface.display(24)).foregroundStyle(Palette.ink)
                         Text("Open vaults are shared with everyone in this team.")
-                            .font(.system(size: 14)).foregroundStyle(Palette.muted)
+                            .font(.brand(14)).foregroundStyle(Palette.muted)
                     }
                 }
                 .listRowBackground(Color.clear)
@@ -184,9 +184,9 @@ struct VaultRowView: View {
         HStack(spacing: 14) {
             Tile(name: vault.name, size: 40, symbol: "lock.fill")
             VStack(alignment: .leading, spacing: 4) {
-                Text(vault.name).font(.system(size: 17, weight: .semibold)).foregroundStyle(Palette.ink)
+                Text(vault.name).font(.brand(17, .semibold)).foregroundStyle(Palette.ink)
                 if vault.contextId == nil {
-                    Text("Still syncing").font(.system(size: 13)).foregroundStyle(Palette.muted)
+                    Text("Still syncing").font(.brand(13)).foregroundStyle(Palette.muted)
                 } else if vault.joined {
                     Badge(text: "You are in", strong: true)
                 } else {

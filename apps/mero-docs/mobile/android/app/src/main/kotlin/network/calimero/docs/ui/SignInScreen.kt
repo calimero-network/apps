@@ -40,7 +40,7 @@ fun SignInScreen(vm: DocsAppViewModel) {
                 .padding(start = 24.dp, end = 24.dp, bottom = 16.dp),
         ) {
             Spacer(Modifier.height(48.dp))
-            AppMark(64.dp)
+            BrandMark(64.dp)
             Text("Calimero Docs", style = DocsTheme.heading(34), modifier = Modifier.padding(top = 24.dp))
             Text(
                 "Your workspace's documents, on your phone. Read them, search them and talk them through in comments.",
@@ -67,8 +67,8 @@ private fun Feature(
         Box(
             Modifier
                 .size(36.dp)
-                .background(DocsTheme.surface, RoundedCornerShape(10.dp))
-                .border(DocsTheme.hairline, DocsTheme.line, RoundedCornerShape(10.dp)),
+                .background(DocsTheme.surface, RoundedCornerShape(8.dp))
+                .border(DocsTheme.hairline, DocsTheme.line, RoundedCornerShape(8.dp)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(icon, contentDescription = null, tint = DocsTheme.ink, modifier = Modifier.size(18.dp))

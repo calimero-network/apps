@@ -26,7 +26,6 @@ import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Group
@@ -154,9 +153,7 @@ fun SignInScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Spacer(Modifier.height(40.dp))
-        Box(Modifier.size(76.dp).clip(RoundedCornerShape(22.dp)).background(Palette.lime), contentAlignment = Alignment.Center) {
-            Icon(Icons.Outlined.Checklist, contentDescription = null, tint = Palette.ink, modifier = Modifier.size(38.dp))
-        }
+        BrandMark(76.dp)
         Spacer(Modifier.height(18.dp))
         Text("Calimero Issues", fontSize = 28.sp, fontWeight = FontWeight.SemiBold, color = Palette.ink)
         Spacer(Modifier.height(18.dp))
@@ -310,7 +307,7 @@ fun TrackerScreen(
                     NavigationBarItemDefaults.colors(
                         selectedIconColor = Palette.ink,
                         selectedTextColor = Palette.ink,
-                        indicatorColor = Palette.lime,
+                        indicatorColor = Palette.accentSoft,
                         unselectedIconColor = Palette.text3,
                         unselectedTextColor = Palette.text3,
                     )
@@ -442,7 +439,7 @@ fun RepoTopBar(
     ) {
         Box(Modifier.align(Alignment.Center)) {
             Column(
-                Modifier.clip(RoundedCornerShape(10.dp)).clickable(enabled = ws.activeWorkspace != null) { menu = true }.padding(horizontal = 10.dp, vertical = 4.dp),
+                Modifier.clip(RoundedCornerShape(8.dp)).clickable(enabled = ws.activeWorkspace != null) { menu = true }.padding(horizontal = 10.dp, vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -488,13 +485,13 @@ fun RepoTopBar(
                     .padding(end = 8.dp)
                     .size(36.dp)
                     .clip(CircleShape)
-                    .background(Palette.lime)
+                    .background(Palette.accent)
                     .clickable {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         openSheet(TrackerSheet.NEW_ISSUE)
                     },
                 contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Filled.Add, contentDescription = "New issue", tint = Palette.ink) }
+            ) { Icon(Icons.Filled.Add, contentDescription = "New issue", tint = Palette.onAccent) }
         }
     }
 }

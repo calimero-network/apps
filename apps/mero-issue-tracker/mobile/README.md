@@ -84,7 +84,7 @@ plain sentence.
    or a development node.
 2. **Issues** tab: the open project's issues grouped by status, search, filter chips (status, type,
    priority, assignee, label) in a Filters sheet, pull to refresh, swipe to mark Done / Reopen,
-   long-press for "Move to…". The title is a project switcher; the lime + files a new issue.
+   long-press for "Move to…". The title is a project switcher; the blue + files a new issue.
 3. **Board** tab: one column per status (Open, In progress, Blocked, Done), swiped sideways one
    at a time, with a status chip row on top. Each card has a "Move to…" menu (no dragging).
 4. **Workspace** tab: what needs your approval, the open workspace, Invite people, its projects (switch, add, set the
@@ -115,7 +115,7 @@ Left out, and why:
   assignee stays free text, as on the web.
 - **"My issues" / Assignee: Me.** On the web it resolves the person's alias, which needs aliases.
 - **Board drag and drop.** Replaced by "Move to…", as planned.
-- **Theme switch.** The apps use the Calimero light look only.
+- **Theme switch.** The apps follow the phone's light or dark setting; there is no switch inside them.
 
 ## SDK gaps worked around
 

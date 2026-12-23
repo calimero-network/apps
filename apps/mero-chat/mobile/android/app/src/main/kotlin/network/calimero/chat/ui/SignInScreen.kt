@@ -17,7 +17,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -77,6 +76,7 @@ fun SignInScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Spacer(Modifier.height(24.dp))
+            BrandMark(56.dp)
             Text("Calimero Chat", style = MaterialTheme.typography.headlineLarge)
             Text(
                 "Channels, threads and direct messages on your own Calimero cluster.",
@@ -113,14 +113,14 @@ fun SignInScreen(
                     )
                 }
                 val valid = ClusterTarget.parse(cluster) != null && (!creating || name.isNotBlank())
-                Button(
+                MainButton(
                     onClick = { vm.signInCloud(context, create = creating, name = name.trim()) },
                     enabled = !busy && valid,
                     modifier = Modifier.fillMaxWidth().testTag("signInButton"),
                 ) {
                     ButtonContent(busy, Icons.Outlined.Lock, if (creating) "Create account" else "Sign in with a passkey")
                 }
-                OutlinedButton(onClick = { creating = !creating }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(shape = Brand.controlShape, onClick = { creating = !creating }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                     Text(if (creating) "I have an account" else "Create an account")
                 }
                 Hint("The name or a node address from Calimero Cloud's console. The node's attestation is checked before anything is sent.")
@@ -142,7 +142,7 @@ fun SignInScreen(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Button(
+                MainButton(
                     onClick = { vm.signInDev(name.trim()) },
                     enabled = !busy && ClusterTarget.parse(devNode) is ClusterTarget.Url,
                     modifier = Modifier.fillMaxWidth().testTag("devSignInButton"),

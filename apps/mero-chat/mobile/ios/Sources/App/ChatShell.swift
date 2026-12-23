@@ -153,7 +153,7 @@ struct SidebarView: View {
 
     private var logo: some View {
         HStack(spacing: 10) {
-            AppMark(size: 30)
+            BrandMark(size: 30)
             Text("Chat").font(Theme.font(19, .bold)).tracking(-0.57).foregroundStyle(Theme.ink)
         }
         .padding(.leading, 28)
@@ -232,7 +232,7 @@ struct SidebarView: View {
             .foregroundStyle(browsing ? Theme.accent : Theme.muted)
             .padding(.horizontal, 12)
             .frame(height: 33)
-            .background(RoundedRectangle(cornerRadius: 10).fill(browsing ? Theme.accent(8) : .clear))
+            .background(RoundedRectangle(cornerRadius: 8).fill(browsing ? Theme.accent(8) : .clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -329,10 +329,10 @@ struct SidebarView: View {
                     let mentions = channel.mentions > 0
                     Text("\(mentions ? channel.mentions : channel.unread)")
                         .font(Theme.font(11, .bold))
-                        .foregroundStyle(mentions ? Theme.onInk : Theme.ink)
+                        .foregroundStyle(mentions ? Theme.onAccent : Theme.ink)
                         .padding(.horizontal, 6)
                         .frame(minWidth: 18, minHeight: 18)
-                        .background(Capsule().fill(mentions ? Theme.ink : Theme.ink(18)))
+                        .background(Capsule().fill(mentions ? Theme.accentSolid : Theme.ink(18)))
                         .accessibilityLabel(mentions ? "\(channel.mentions) mentions" : "\(channel.unread) unread")
                 }
             }
@@ -401,7 +401,7 @@ struct BrowseChannelsScreen: View {
                         }
                         .padding(.horizontal, 16)
                         .padding(.vertical, 8)
-                        .background(RoundedRectangle(cornerRadius: 12).fill(Theme.sunken))
+                        .background(RoundedRectangle(cornerRadius: 8).fill(Theme.sunken))
                     }
                 }
                 .padding(16)
@@ -449,7 +449,6 @@ struct NavBar<Title: View, Trailing: View>: View {
         .frame(height: 44)
         .background(
             Theme.surfaceSolid
-                .shadow(color: Color(hex: 0x28326E, alpha: 0.10), radius: 12, y: 6)
                 .ignoresSafeArea(edges: .top)
         )
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }

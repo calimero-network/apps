@@ -66,7 +66,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -295,7 +294,7 @@ private fun SearchField(
         Modifier
             .padding(start = 16.dp, end = 16.dp, top = 8.dp)
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(8.dp))
             .background(Palette.Sunken)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -355,15 +354,15 @@ private fun StateBanner(
                             model.myCode,
                             fontSize = 30.sp,
                             fontWeight = FontWeight.SemiBold,
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = Brand.mono,
                             color = Palette.Ink,
                             textAlign = TextAlign.Center,
                             modifier =
                                 Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .clip(RoundedCornerShape(8.dp))
                                     .background(Palette.Surface)
-                                    .border(0.5.dp, Palette.Hairline, RoundedCornerShape(12.dp))
+                                    .border(0.5.dp, Palette.Hairline, RoundedCornerShape(8.dp))
                                     .padding(vertical = 12.dp),
                         )
                     }
@@ -411,7 +410,7 @@ private fun Chip(
     Row(
         Modifier
             .clip(CircleShape)
-            .background(if (selected) Palette.Lime else Palette.Surface)
+            .background(if (selected) Palette.AccentSoft else Palette.Surface)
             .then(if (selected) Modifier else Modifier.border(BorderStroke(1.dp, Palette.Hairline), CircleShape))
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 7.dp),
@@ -497,7 +496,7 @@ private fun ApprovalsCard(
                         )
                         if (agent) PassBadge("agent")
                         Spacer(Modifier.weight(1f))
-                        Text(PassCrypto.confirmationCode(request.fingerprint), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace, color = Palette.Ink)
+                        Text(PassCrypto.confirmationCode(request.fingerprint), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, fontFamily = Brand.mono, color = Palette.Ink)
                     }
                     Text(
                         (if (request.account == model.me) "your account" else "account ${ItemView.shortAccount(request.account)}") +

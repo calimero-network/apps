@@ -156,7 +156,7 @@ struct VaultContent: View {
             Tile(name: model.ref.vaultName, size: 48)
             VStack(alignment: .leading, spacing: 3) {
                 Text(model.ref.vaultName).font(Typeface.display(22)).foregroundStyle(Palette.ink)
-                Text(model.subtitle).font(.system(size: 13)).foregroundStyle(Palette.muted)
+                Text(model.subtitle).font(.brand(13)).foregroundStyle(Palette.muted)
             }
         }
         .listRowBackground(Color.clear)
@@ -175,7 +175,7 @@ struct VaultContent: View {
                 HStack(spacing: 10) {
                     ProgressView().tint(Palette.ink)
                     Text(notice.map { "\($0) Trying again on its own." } ?? "Opening the vault…")
-                        .font(.system(size: 14)).foregroundStyle(Palette.inkSoft)
+                        .font(.brand(14)).foregroundStyle(Palette.inkSoft)
                 }
                 .padding(.vertical, 8)
             case .failed(let message):
@@ -217,12 +217,12 @@ struct VaultContent: View {
                         tone: .warn, symbol: "iphone.and.arrow.forward", title: "Approve this phone.",
                         text: "On another device of yours that opens this vault, or from a vault Admin, approve the request showing this code. Lost every other device? Use your recovery key under Security.")
                     Text(model.myCode)
-                        .font(.system(size: 30, weight: .semibold, design: .monospaced))
+                        .font(.brandMono(30, .semibold))
                         .foregroundStyle(Palette.ink)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
-                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Palette.surface))
-                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Palette.hairline, lineWidth: 0.5))
+                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Palette.surface))
+                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Palette.hairline, lineWidth: 0.5))
                         .accessibilityLabel("Approval code \(model.myCode)")
                 }
             } else {
@@ -326,15 +326,15 @@ struct Chip: View {
         Button(action: action) {
             HStack(spacing: 6) {
                 if let symbol { Image(systemName: symbol).font(.system(size: 12, weight: .semibold)) }
-                Text(label).font(.system(size: 14, weight: .medium))
+                Text(label).font(.brand(14, .medium))
                 if let count, count > 0 {
-                    Text("\(count)").font(.system(size: 12, weight: .semibold)).foregroundStyle(selected ? Palette.ink : Palette.muted)
+                    Text("\(count)").font(.brand(12, .semibold)).foregroundStyle(selected ? Palette.ink : Palette.muted)
                 }
             }
             .foregroundStyle(Palette.ink)
             .padding(.horizontal, 12)
             .padding(.vertical, 7)
-            .background(Capsule().fill(selected ? Palette.lime : Palette.surface))
+            .background(Capsule().fill(selected ? Palette.accentSoft : Palette.surface))
             .overlay(Capsule().stroke(selected ? Color.clear : Palette.hairline, lineWidth: 1))
         }
         .buttonStyle(.plain)
@@ -373,9 +373,9 @@ struct ItemRow: View {
                     .offset(x: 4, y: 4)
             }
             VStack(alignment: .leading, spacing: 3) {
-                Text(secret.name).font(.system(size: 16, weight: .semibold)).foregroundStyle(Palette.ink).lineLimit(1)
+                Text(secret.name).font(.brand(16, .semibold)).foregroundStyle(Palette.ink).lineLimit(1)
                 Text(secret.unreadable ? "Sealed under a key this phone never received" : ItemView.subtitle(secret))
-                    .font(.system(size: 13)).foregroundStyle(Palette.muted).lineLimit(1)
+                    .font(.brand(13)).foregroundStyle(Palette.muted).lineLimit(1)
             }
             Spacer(minLength: 0)
             if secret.unreadable {
@@ -394,30 +394,30 @@ struct ApprovalsCard: View {
     var body: some View {
         Card {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Devices asking for this vault").font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.ink)
+                Text("Devices asking for this vault").font(.brand(15, .semibold)).foregroundStyle(Palette.ink)
                 Text(
                     "Approve only a device you recognise, showing the same code. Approving gives it every key of this vault, old ones included."
                         + (model.approvals.contains { $0.kind == "agent" }
                             ? " An agent can then read every secret here: give one a vault that holds only what it should use." : "")
                 )
-                .font(.system(size: 13)).foregroundStyle(Palette.muted)
+                .font(.brand(13)).foregroundStyle(Palette.muted)
                 ForEach(model.approvals) { request in
                     VStack(alignment: .leading, spacing: 8) {
                         HStack(spacing: 8) {
                             Image(systemName: request.kind == "agent" ? "cpu" : "iphone").foregroundStyle(Palette.ink)
                             Text(request.label.isEmpty ? (request.kind == "agent" ? "Agent" : "Device") : request.label)
-                                .font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.ink)
+                                .font(.brand(15, .semibold)).foregroundStyle(Palette.ink)
                             if request.kind == "agent" { Badge(text: "agent") }
                             Spacer()
                             Text(PassCrypto.confirmationCode(request.fingerprint))
-                                .font(.system(size: 15, weight: .semibold, design: .monospaced))
+                                .font(.brandMono(15, .semibold))
                                 .foregroundStyle(Palette.ink)
                         }
                         Text(
                             (request.account == model.me ? "your account" : "account \(ItemView.shortAccount(request.account))")
                                 + " · registered \(ItemView.date(request.addedAt).formatted(date: .abbreviated, time: .shortened))"
                         )
-                        .font(.system(size: 12)).foregroundStyle(Palette.muted)
+                        .font(.brand(12)).foregroundStyle(Palette.muted)
                         HStack(spacing: 10) {
                             Button("Approve") { act(request) { await model.approve(request) } }
                                 .buttonStyle(PrimaryButtonStyle(compact: true))

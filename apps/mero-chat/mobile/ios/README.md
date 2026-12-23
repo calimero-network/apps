@@ -88,7 +88,7 @@ browser, which shows the same code and returns to `mero-chat://consent`.
 
 The app draws Calimero Chat the way the web app draws it below 1024px, from the
 same tokens (`packages/glass/src/glass.css`, `app/src/index.css`), light and
-dark, in Figtree (bundled, SIL OFL, `Resources/Fonts`):
+dark, in the brand book's Inter Tight (bundled, SIL OFL, `Resources/Fonts`):
 
 - **Landing:** a nav bar with the mark and "Calimero Chat", the hero, a channel preview, the features, and sign-in pinned at the bottom (cluster URL and passkey, create an account, or a development node).
 - **Workspace entry:** the web app's entry card (select, name yourself, create, join from a link).
@@ -127,7 +127,7 @@ HTML, with mentions wrapped the way `markdownParser.ts` wraps them.
 project.yml          XcodeGen spec (the .xcodeproj is generated, not committed)
 Sources/Core/        chat layer: contract calls, invitations, backend, view models (no SwiftUI)
 Sources/App/         SwiftUI app: session, screens
-Resources/Fonts/     Figtree (the web app's face) and its licence
+Resources/Fonts/     Inter Tight, JetBrains Mono and their licence
 Tests/               logic tests (compile Sources/Core directly, no host app)
 SnapshotTests/       every screen drawn with sample data, light and dark (hosted in the app)
 LiveTests/           live tests: Sources/Core against a real 1.0 node (target MeroChatLiveTests)

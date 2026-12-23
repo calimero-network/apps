@@ -106,9 +106,9 @@ struct IssueList: View {
                     } header: {
                         HStack(spacing: 8) {
                             StatusDot(status: section.status)
-                            Text(section.status).font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.ink)
+                            Text(section.status).font(.brand(14, .semibold)).foregroundStyle(Theme.ink)
                             Text("\(section.issues.count)")
-                                .font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.status(section.status))
+                                .font(.brand(12, .bold)).foregroundStyle(Theme.status(section.status))
                                 .padding(.horizontal, 7).padding(.vertical, 2)
                                 .background(Theme.status(section.status).opacity(0.14), in: Capsule())
                         }
@@ -173,7 +173,7 @@ struct DueText: View {
         if let due = issue.due {
             let late = TrackerFormat.isOverdue(issue)
             Text((late ? "Overdue " : "") + TrackerFormat.dayLabel(due))
-                .font(.system(size: 12, weight: .semibold)).foregroundStyle(late ? Theme.danger : Theme.text2).lineLimit(1)
+                .font(.brand(12, .semibold)).foregroundStyle(late ? Theme.danger : Theme.text2).lineLimit(1)
         }
     }
 }
@@ -185,7 +185,7 @@ struct IssueRow: View {
         HStack(alignment: .top, spacing: 12) {
             PriorityGlyph(priority: issue.priority).padding(.top, 2)
             VStack(alignment: .leading, spacing: 7) {
-                Text(issue.title).font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.ink).lineLimit(2)
+                Text(issue.title).font(.brand(15, .medium)).foregroundStyle(Theme.ink).lineLimit(2)
                 HStack(spacing: 6) {
                     Image(systemName: KindIcon.name(issue.kind)).font(.system(size: 12)).foregroundStyle(Theme.text3)
                         .accessibilityLabel(issue.kind)
@@ -195,7 +195,7 @@ struct IssueRow: View {
                     Spacer(minLength: 4)
                     if let who = issue.assignee, !who.isEmpty { Avatar(seed: who, size: 20) }
                     Text(TrackerFormat.relativeTime(issue.createdAt))
-                        .font(.system(size: 12)).foregroundStyle(Theme.text3).monospacedDigit()
+                        .font(.brand(12)).foregroundStyle(Theme.text3).monospacedDigit()
                 }
             }
         }
@@ -218,12 +218,12 @@ struct FilterBar: View {
                         Image(systemName: "line.3.horizontal.decrease.circle")
                         Text("Filters")
                         if model.filters.activeCount > 0 {
-                            Text("\(model.filters.activeCount)").font(.system(size: 11, weight: .bold))
+                            Text("\(model.filters.activeCount)").font(.brand(11, .bold)).foregroundStyle(Theme.onAccent)
                                 .padding(.horizontal, 6).padding(.vertical, 1)
-                                .background(Theme.lime, in: Capsule())
+                                .background(Theme.accent, in: Capsule())
                         }
                     }
-                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.ink)
+                    .font(.brand(13, .semibold)).foregroundStyle(Theme.ink)
                     .padding(.horizontal, 12).frame(height: 32)
                     .background(Theme.surface, in: Capsule())
                     .overlay(Capsule().stroke(Theme.line, lineWidth: 1))
@@ -236,11 +236,11 @@ struct FilterBar: View {
                 chip("Label", \.label)
                 if model.filters.isActive {
                     Button("Clear") { model.clearFilters() }
-                        .font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text2)
+                        .font(.brand(13, .semibold)).foregroundStyle(Theme.text2)
                         .accessibilityIdentifier("issues.clearFilters")
                 }
                 Text(model.visible.count == 1 ? "1 issue" : "\(model.visible.count) issues")
-                    .font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.text3).monospacedDigit()
+                    .font(.brand(12, .medium)).foregroundStyle(Theme.text3).monospacedDigit()
                     .padding(.leading, 4)
             }
             .padding(.horizontal, 4)
@@ -258,9 +258,9 @@ struct FilterBar: View {
                 }
                 .accessibilityLabel("Remove \(name) filter")
             }
-            .font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.ink)
+            .font(.brand(13, .semibold)).foregroundStyle(Theme.ink)
             .padding(.leading, 12).padding(.trailing, 10).frame(height: 32)
-            .background(Theme.lime.opacity(0.45), in: Capsule())
+            .background(Theme.accentSoft, in: Capsule())
         }
     }
 }

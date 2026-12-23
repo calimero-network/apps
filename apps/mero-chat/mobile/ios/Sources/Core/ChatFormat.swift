@@ -55,7 +55,7 @@ enum ChatFormat {
 
     /// The avatar palette, as hex.
     static let avatarPalette = [
-        "#e0637a", "#3e63f5", "#8b5cf6", "#0f9b8e", "#d97706", "#db2777", "#2563eb", "#16a34a",
+        "#2b6be4", "#1d4ea8", "#3d3d38", "#6a6a64", "#123272", "#5b6b8c",
     ]
 
     /// `initialsColor`: a JS string hash (`h = h * 31 + charCode`, int32) into the palette.

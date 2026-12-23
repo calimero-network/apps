@@ -50,7 +50,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -134,7 +133,7 @@ private fun Segments(
                 selected = selected == option,
                 onClick = { onSelect(option) },
                 shape = SegmentedButtonDefaults.itemShape(i, options.size),
-                colors = SegmentedButtonDefaults.colors(activeContainerColor = Palette.lime, activeContentColor = Palette.ink),
+                colors = SegmentedButtonDefaults.colors(activeContainerColor = Palette.accentSoft, activeContentColor = Palette.ink),
                 icon = {},
             ) { Text(option.replaceFirstChar { it.uppercase() }) }
         }
@@ -359,7 +358,7 @@ private fun Suggestions(
                 modifier =
                     Modifier
                         .clip(CircleShape)
-                        .background(if (value == selected) Palette.lime else Palette.sunken)
+                        .background(if (value == selected) Palette.accentSoft else Palette.sunken)
                         .clickable { onSelect(value) }
                         .padding(horizontal = 12.dp, vertical = 7.dp),
             )
@@ -458,13 +457,13 @@ fun InviteSheet(
                 Text("Invite to workspace", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Palette.ink, modifier = Modifier.align(Alignment.Center))
                 TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.CenterEnd)) { Text("Done", color = Palette.ink) }
             }
-            Box(Modifier.size(52.dp).clip(RoundedCornerShape(16.dp)).background(Palette.lime.copy(alpha = 0.4f)), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(52.dp).clip(RoundedCornerShape(14.dp)).background(Palette.accentSoft), contentAlignment = Alignment.Center) {
                 Icon(Icons.Outlined.PersonAdd, contentDescription = null, tint = Palette.ink)
             }
             Text("Generate an invite link and share it with anyone you want to join this workspace.", fontSize = 15.sp, color = Palette.text2)
             val current = link
             if (current != null) {
-                Text(current, fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = Palette.text2, maxLines = 4, modifier = Modifier.card(12.dp))
+                Text(current, fontFamily = Brand.mono, fontSize = 12.sp, color = Palette.text2, maxLines = 4, modifier = Modifier.card(12.dp))
                 PrimaryButton("Share invite link", { onShare(current) }, icon = Icons.Outlined.Share)
                 SecondaryButton(if (copied) "Copied" else "Copy invite link", {
                     clipboard.setText(AnnotatedString(current))
@@ -513,8 +512,8 @@ fun JoinInvitationSheet(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            Box(Modifier.size(60.dp).clip(RoundedCornerShape(18.dp)).background(Palette.lime), contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.Group, contentDescription = null, tint = Palette.ink, modifier = Modifier.size(28.dp))
+            Box(Modifier.size(60.dp).clip(RoundedCornerShape(14.dp)).background(Palette.accent), contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.Group, contentDescription = null, tint = Palette.onAccent, modifier = Modifier.size(28.dp))
             }
             if (invitation != null) {
                 Text(

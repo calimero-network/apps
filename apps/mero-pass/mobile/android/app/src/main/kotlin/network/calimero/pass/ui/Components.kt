@@ -58,7 +58,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -73,7 +72,7 @@ import network.calimero.pass.core.PasswordTools
 
 // The shared pieces every screen is built from: the Compose twins of iOS `Theme.swift`.
 
-/** Lime fill, ink text: the one primary action on a screen. */
+/** Blue fill, white text: the one primary action on a screen. */
 @Composable
 fun PrimaryButton(
     text: String,
@@ -91,15 +90,15 @@ fun PrimaryButton(
         shape = CircleShape,
         colors =
             ButtonDefaults.buttonColors(
-                containerColor = Palette.Lime,
-                contentColor = Palette.Ink,
-                disabledContainerColor = Palette.Lime.copy(alpha = 0.45f),
-                disabledContentColor = Palette.Ink.copy(alpha = 0.5f),
+                containerColor = Palette.Accent,
+                contentColor = Palette.OnAccent,
+                disabledContainerColor = Palette.Accent.copy(alpha = 0.45f),
+                disabledContentColor = Palette.OnAccent.copy(alpha = 0.5f),
             ),
         contentPadding = if (compact) PaddingValues(horizontal = 16.dp) else ButtonDefaults.ContentPadding,
     ) {
         if (busy) {
-            CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Palette.Ink, strokeWidth = 2.dp)
+            CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Palette.OnAccent, strokeWidth = 2.dp)
         } else {
             ButtonContent(text, icon, compact)
         }
@@ -171,7 +170,7 @@ fun Tile(
     size: Dp = 40.dp,
     icon: ImageVector? = null,
 ) {
-    val (background, ink) = Palette.tile(name)
+    val background = Palette.tile(name)
     Box(
         Modifier
             .size(size)
@@ -180,9 +179,9 @@ fun Tile(
         contentAlignment = Alignment.Center,
     ) {
         if (icon != null) {
-            Icon(icon, contentDescription = null, tint = ink, modifier = Modifier.size(size * 0.48f))
+            Icon(icon, contentDescription = null, tint = Palette.OnAccent, modifier = Modifier.size(size * 0.48f))
         } else {
-            Text(ItemView.monogram(name), color = ink, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.42f).sp)
+            Text(ItemView.monogram(name), color = Palette.OnAccent, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.42f).sp)
         }
     }
 }
@@ -236,7 +235,7 @@ fun EmptyState(
     run: () -> Unit = {},
 ) {
     Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(64.dp).clip(CircleShape).background(Palette.LimeSoft), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(64.dp).clip(CircleShape).background(Palette.AccentSoft), contentAlignment = Alignment.Center) {
             Icon(icon, contentDescription = null, tint = Palette.Ink, modifier = Modifier.size(28.dp))
         }
         Spacer(Modifier.height(12.dp))
@@ -297,12 +296,12 @@ fun Banner(
         when (tone) {
             Tone.DANGER -> Palette.DangerSoft
             Tone.WARN -> Palette.WarnSoft
-            Tone.INFO -> Palette.LimeSoft
+            Tone.INFO -> Palette.AccentSoft
         }
     Row(
         modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(8.dp))
             .background(background)
             .padding(12.dp),
     ) {
@@ -372,7 +371,7 @@ fun CopyRow(
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(label, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Palette.Muted)
-            Text(value, fontSize = 13.sp, fontFamily = FontFamily.Monospace, color = Palette.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(value, fontSize = 13.sp, fontFamily = Brand.mono, color = Palette.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         IconButton(onClick = {
             Clipboard.copyPlain(context, label, value)
@@ -388,7 +387,7 @@ fun CopyRow(
     }
 }
 
-/** A small pill: lime when strong, grey otherwise. */
+/** A small pill: blue when strong, grey otherwise. */
 @Composable
 fun PassBadge(
     text: String,
@@ -402,7 +401,7 @@ fun PassBadge(
         modifier =
             Modifier
                 .clip(CircleShape)
-                .background(if (strong) Palette.Lime else Palette.Sunken)
+                .background(if (strong) Palette.AccentSoft else Palette.Sunken)
                 .padding(horizontal = 8.dp, vertical = 3.dp),
     )
 }
@@ -475,7 +474,7 @@ fun InputField(
         Row(
             Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(8.dp))
                 .background(Palette.Sunken)
                 .padding(horizontal = 12.dp, vertical = 12.dp),
             verticalAlignment = if (multiline) Alignment.Top else Alignment.CenterVertically,
@@ -494,7 +493,7 @@ fun InputField(
                         androidx.compose.ui.text.TextStyle(
                             fontSize = 16.sp,
                             color = Palette.Ink,
-                            fontFamily = if (monospaced || secure) FontFamily.Monospace else FontFamily.Default,
+                            fontFamily = if (monospaced || secure) Brand.mono else Brand.sans,
                         ),
                     cursorBrush =
                         androidx.compose.ui.graphics

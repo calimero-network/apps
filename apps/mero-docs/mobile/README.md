@@ -38,7 +38,7 @@ editor and its CRDT binding live. What both apps do:
   comment on it, copy a link to it, or copy its text. A link to another document opens it here;
   a mention shows as the member; other links open in the browser.
 - **Comments**: a sheet with every thread, or one block's. Comment on the document or on a block,
-  reply to any comment (replies nest under their thread). Blocks with comments carry a lime count
+  reply to any comment (replies nest under their thread). Blocks with comments carry a blue count
   badge that opens their threads.
 - **Share**: the web's own link, `https://mero-docs.vercel.app/app/<workspace>/f/<folder>/d/<doc>`
   (with `#b=<block>` for one block), so it opens in the web app and in these apps. Android offers

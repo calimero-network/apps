@@ -170,7 +170,7 @@ private fun WorkspaceCard(
     Surface(shape = RoundedCornerShape(14.dp), color = Palette.surface, border = BorderStroke(1.dp, Palette.hairline)) {
         Column {
             Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(Palette.limeSoft), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)).background(Palette.accentSoft), contentAlignment = Alignment.Center) {
                     Text(workspace.title.take(1).uppercase(), fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
                 }
                 Spacer(Modifier.width(12.dp))
@@ -368,7 +368,7 @@ fun InvitationSheet(
             }
         },
     ) {
-        Box(Modifier.size(56.dp).clip(RoundedCornerShape(14.dp)).background(Palette.limeSoft), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(56.dp).clip(RoundedCornerShape(14.dp)).background(Palette.accentSoft), contentAlignment = Alignment.Center) {
             Icon(Icons.Outlined.Drafts, contentDescription = null, modifier = Modifier.size(28.dp))
         }
         Text(

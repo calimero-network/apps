@@ -77,8 +77,8 @@ struct MessageAttachments: View {
                         } label: {
                             BlobImage(blobId: image.blobId, load: load)
                                 .frame(width: 80, height: 80)
-                                .clipShape(RoundedRectangle(cornerRadius: 10))
-                                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.line, lineWidth: 1))
+                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.line, lineWidth: 1))
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Image \(image.name)")
@@ -93,7 +93,7 @@ struct MessageAttachments: View {
                     HStack(spacing: 8) {
                         Image(systemName: "doc.fill")
                             .font(.system(size: 13))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(Theme.onInk)
                             .frame(width: 32, height: 32)
                             .background(RoundedRectangle(cornerRadius: 8).fill(Theme.ink))
                         VStack(alignment: .leading, spacing: 1) {
@@ -109,7 +109,7 @@ struct MessageAttachments: View {
                     }
                     .padding(6)
                     .padding(.trailing, 6)
-                    .background(RoundedRectangle(cornerRadius: 10).stroke(Theme.line, lineWidth: 1))
+                    .background(RoundedRectangle(cornerRadius: 8).stroke(Theme.line, lineWidth: 1))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Download \(file.name)")
@@ -173,7 +173,7 @@ struct ImageViewer: View {
                 Button(action: onClose) { Image(systemName: "xmark") }
                     .accessibilityLabel("Close")
             }
-            .font(.system(size: 18, weight: .semibold))
+            .font(.brand(18, .semibold))
             .foregroundStyle(.white)
             .padding(20)
         }

@@ -35,7 +35,7 @@ class TrackerFormatTest {
     @Test fun `swatch matches the web hash`() {
         var h = 0
         for (c in "label:bug") h = h * 31 + c.code
-        assertEquals((Math.abs(h.toLong()) % 8).toInt(), TrackerFormat.labelSwatch("bug"))
+        assertEquals((Math.abs(h.toLong()) % 6).toInt(), TrackerFormat.labelSwatch("bug"))
     }
 
     @Test fun `search and labels`() {

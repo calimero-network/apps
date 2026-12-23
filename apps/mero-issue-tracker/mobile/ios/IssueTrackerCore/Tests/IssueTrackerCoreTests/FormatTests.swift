@@ -23,10 +23,10 @@ final class FormatTests: XCTestCase {
     }
 
     func testSwatchMatchesWeb() {
-        // The web's `(h * 31 + c) | 0` over "label:bug" → |h| % 8.
+        // The web's `(h * 31 + c) | 0` over "label:bug" → |h| % 6.
         var h: Int32 = 0
         for u in "label:bug".utf16 { h = h &* 31 &+ Int32(u) }
-        XCTAssertEqual(TrackerFormat.labelSwatch("bug"), Int(abs(Int64(h)) % 8))
+        XCTAssertEqual(TrackerFormat.labelSwatch("bug"), Int(abs(Int64(h)) % 6))
         XCTAssertEqual(TrackerFormat.labelSwatch("bug"), TrackerFormat.labelSwatch("bug"))
     }
 

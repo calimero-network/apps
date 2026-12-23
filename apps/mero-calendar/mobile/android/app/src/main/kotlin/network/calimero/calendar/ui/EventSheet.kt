@@ -146,7 +146,7 @@ fun EventSheet(
                                 Checkbox(
                                     checked = m.id in draft.peers,
                                     onCheckedChange = { draft = draft.togglePeer(m.id) },
-                                    colors = CheckboxDefaults.colors(checkedColor = Tokens.lime, checkmarkColor = Tokens.ink, uncheckedColor = Tokens.faint),
+                                    colors = CheckboxDefaults.colors(checkedColor = Tokens.accent, checkmarkColor = Tokens.onAccent, uncheckedColor = Tokens.faint),
                                 )
                             }
                         }
@@ -289,8 +289,8 @@ private fun ToggleRow(
             enabled = enabled,
             colors =
                 SwitchDefaults.colors(
-                    checkedTrackColor = Tokens.lime,
-                    checkedThumbColor = Tokens.ink,
+                    checkedTrackColor = Tokens.accent,
+                    checkedThumbColor = Tokens.onAccent,
                     uncheckedTrackColor = Tokens.sunken,
                     uncheckedBorderColor = Tokens.line,
                 ),

@@ -152,7 +152,7 @@ private fun Field(
         singleLine = true,
         textStyle = DesignTheme.body(16),
         keyboardOptions = KeyboardOptions(keyboardType = keyboard, autoCorrectEnabled = false),
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(8.dp),
         colors =
             OutlinedTextFieldDefaults.colors(
                 focusedContainerColor = DesignTheme.surface,
@@ -260,8 +260,8 @@ fun ApprovalsCard(
                 Box(
                     Modifier
                         .size(36.dp)
-                        .background(DesignTheme.lime.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
-                        .border(DesignTheme.hairline, DesignTheme.line, RoundedCornerShape(10.dp)),
+                        .background(DesignTheme.accentSoft, RoundedCornerShape(8.dp))
+                        .border(DesignTheme.hairline, DesignTheme.line, RoundedCornerShape(8.dp)),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(

@@ -149,8 +149,8 @@ private fun TeamRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val color = DesignTheme.memberColor(team.id)
-        Box(Modifier.size(44.dp).background(color.copy(alpha = 0.14f), RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
-            Text(DesignFormat.initials(team.name), style = DesignTheme.body(16, FontWeight.SemiBold, color))
+        Box(Modifier.size(44.dp).background(color, RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
+            Text(DesignFormat.initials(team.name), style = DesignTheme.body(16, FontWeight.SemiBold, DesignTheme.onAccent))
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -298,13 +298,13 @@ private fun SwipeToShare(
         modifier = Modifier.padding(vertical = 6.dp),
         backgroundContent = {
             Box(
-                Modifier.fillMaxSize().background(DesignTheme.ink, DesignTheme.cardShape).padding(horizontal = 20.dp),
+                Modifier.fillMaxSize().background(DesignTheme.accent, DesignTheme.cardShape).padding(horizontal = 20.dp),
                 contentAlignment = Alignment.CenterEnd,
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.Share, contentDescription = null, tint = DesignTheme.lime, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Outlined.Share, contentDescription = null, tint = DesignTheme.onAccent, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Share", style = DesignTheme.body(15, FontWeight.SemiBold, DesignTheme.lime))
+                    Text("Share", style = DesignTheme.body(15, FontWeight.SemiBold, DesignTheme.onAccent))
                 }
             }
         },
@@ -325,7 +325,7 @@ private fun BoardRow(
             .card(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(44.dp).background(DesignTheme.lime.copy(alpha = 0.35f), RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(44.dp).background(DesignTheme.accentSoft, RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
             Icon(Icons.Outlined.Dashboard, contentDescription = null, tint = DesignTheme.ink, modifier = Modifier.size(20.dp))
         }
         Spacer(Modifier.width(14.dp))

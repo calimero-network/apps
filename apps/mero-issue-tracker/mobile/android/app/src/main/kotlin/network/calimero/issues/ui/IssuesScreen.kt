@@ -176,9 +176,9 @@ private fun SwipeRow(
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(if (done) Icons.AutoMirrored.Filled.Undo else Icons.Filled.Check, contentDescription = null, tint = androidx.compose.ui.graphics.Color.White)
+                Icon(if (done) Icons.AutoMirrored.Filled.Undo else Icons.Filled.Check, contentDescription = null, tint = Brand.onInk)
                 Spacer(Modifier.width(6.dp))
-                Text(if (done) "Reopen" else "Done", color = androidx.compose.ui.graphics.Color.White, fontWeight = FontWeight.SemiBold)
+                Text(if (done) "Reopen" else "Done", color = Brand.onInk, fontWeight = FontWeight.SemiBold)
             }
         },
     ) {
@@ -252,7 +252,7 @@ fun SearchField(
         Modifier
             .padding(horizontal = Palette.gutter, vertical = 4.dp)
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(8.dp))
             .background(Palette.sunken)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -306,8 +306,8 @@ fun FilterBar(
                         "${filters.activeCount}",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Palette.ink,
-                        modifier = Modifier.clip(CircleShape).background(Palette.lime).padding(horizontal = 6.dp, vertical = 1.dp),
+                        color = Palette.onAccent,
+                        modifier = Modifier.clip(CircleShape).background(Palette.accent).padding(horizontal = 6.dp, vertical = 1.dp),
                     )
                 }
             }
@@ -325,7 +325,7 @@ fun FilterBar(
                 Modifier
                     .height(32.dp)
                     .clip(CircleShape)
-                    .background(Palette.lime.copy(alpha = 0.45f))
+                    .background(Palette.accentSoft)
                     .padding(start = 12.dp, end = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),

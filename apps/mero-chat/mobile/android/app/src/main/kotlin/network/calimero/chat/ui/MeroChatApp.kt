@@ -17,7 +17,7 @@ fun MeroChatApp(
     vm: ChatAppViewModel,
     onShare: (title: String, text: String) -> Unit,
 ) {
-    MeroChatTheme {
+    BrandTheme {
         val stage by vm.session.collectAsStateWithLifecycle()
         when (val s = stage) {
             is SessionStage.SignedOut -> SignInScreen(vm, busy = false, error = s.error)

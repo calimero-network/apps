@@ -82,7 +82,7 @@ struct DocumentViewerScreen: View {
             VStack(spacing: 12) {
                 ProgressView().tint(Palette.ink).controlSize(.large)
                 Text("Loading \(model.entry?.document.name ?? "the document")…")
-                    .font(.system(size: 15)).foregroundStyle(Palette.muted)
+                    .font(.brand(15)).foregroundStyle(Palette.muted)
             }
         }
     }
@@ -106,11 +106,11 @@ struct DocumentViewerScreen: View {
             bar {
                 VStack(spacing: 10) {
                     Text("Drag your signature into place. Drag the corner to resize.")
-                        .font(.system(size: 13)).foregroundStyle(Palette.muted)
+                        .font(.brand(13)).foregroundStyle(Palette.muted)
                         .multilineTextAlignment(.center)
                     if model.chosenIsNew {
                         Toggle(isOn: $saveToLibrary) {
-                            Text("Save to my signatures").font(.system(size: 15)).foregroundStyle(Palette.ink)
+                            Text("Save to my signatures").font(.brand(15)).foregroundStyle(Palette.ink)
                         }
                         .tint(Palette.ink)
                     }
@@ -155,10 +155,10 @@ struct DocumentViewerScreen: View {
         VStack(spacing: 12) {
             ProgressView().tint(Palette.ink).controlSize(.large)
             Text(model.step == .submitting ? "Signing…" : "Checking your consent…")
-                .font(.system(size: 15, weight: .medium)).foregroundStyle(Palette.ink)
+                .font(.brand(15, .medium)).foregroundStyle(Palette.ink)
         }
         .padding(24)
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Palette.surface))
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Palette.surface))
         .shadow(color: .black.opacity(0.08), radius: 20, y: 8)
     }
 
@@ -166,16 +166,16 @@ struct DocumentViewerScreen: View {
         VStack(spacing: 14) {
             Image(systemName: "checkmark")
                 .font(.system(size: 28, weight: .bold))
-                .foregroundStyle(Palette.ink)
+                .foregroundStyle(Palette.onAccent)
                 .frame(width: 72, height: 72)
-                .background(Circle().fill(Palette.lime))
+                .background(Circle().fill(Palette.accent))
             Text("Signed").font(Typeface.display(26)).foregroundStyle(Palette.ink)
             Text(
                 model.entry?.isComplete == true
                     ? "Everyone has signed. The final version is ready to share."
                     : "Your signature is recorded. The others see the signed version as it syncs to them."
             )
-            .font(.system(size: 15)).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
+            .font(.brand(15)).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
         }
         .padding(32)
     }
@@ -248,7 +248,7 @@ struct PlacementView: View {
                             .resizable()
                             .frame(width: shown.width, height: shown.height)
                             .background(Color.white)
-                            .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
+                            .overlay(Rectangle().stroke(Palette.hairline, lineWidth: 1))
                         signatureBox(placement: placement, scale: scale, page: size)
                     }
                     .frame(width: shown.width, height: shown.height)
@@ -265,7 +265,7 @@ struct PlacementView: View {
                     .disabled(placement.pageIndex == 0)
                     .accessibilityLabel("Previous page")
                     Text("Page \(placement.pageIndex + 1) of \(sizes.count)")
-                        .font(.system(size: 14, weight: .medium))
+                        .font(.brand(14, .medium))
                     Button {
                         move(to: placement.pageIndex + 1)
                     } label: {
@@ -274,7 +274,7 @@ struct PlacementView: View {
                     .disabled(placement.pageIndex >= sizes.count - 1)
                     .accessibilityLabel("Next page")
                 }
-                .font(.system(size: 16, weight: .semibold))
+                .font(.brand(16, .semibold))
                 .foregroundStyle(Palette.ink)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
@@ -294,13 +294,13 @@ struct PlacementView: View {
             if let image = UIImage(data: signature) {
                 Image(uiImage: image).resizable()
                     .frame(width: rect.width * scale, height: rect.height * scale)
-                    .overlay(Rectangle().stroke(Palette.ink, style: StrokeStyle(lineWidth: 1.5, dash: [5, 3])))
+                    .overlay(Rectangle().stroke(Palette.accent, style: StrokeStyle(lineWidth: 1.5, dash: [5, 3])))
             }
             Circle()
-                .fill(Palette.lime)
-                .overlay(Circle().stroke(Palette.ink, lineWidth: 1.5))
+                .fill(Palette.accent)
+                .overlay(Circle().stroke(Palette.onAccent, lineWidth: 1.5))
                 .frame(width: 26, height: 26)
-                .overlay(Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 11, weight: .bold)))
+                .overlay(Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 11, weight: .bold)).foregroundStyle(Palette.onAccent))
                 .offset(x: 13, y: 13)
                 .highPriorityGesture(
                     DragGesture()

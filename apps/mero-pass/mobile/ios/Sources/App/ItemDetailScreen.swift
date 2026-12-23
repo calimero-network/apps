@@ -35,7 +35,7 @@ struct ItemDetailScreen: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(secret.name).font(Typeface.display(24)).foregroundStyle(Palette.ink)
                         Label(SecretKind.label(of: secret.kind), systemImage: KindIcon.symbol(secret.kind))
-                            .font(.system(size: 14)).foregroundStyle(Palette.muted)
+                            .font(.brand(14)).foregroundStyle(Palette.muted)
                     }
                 }
                 .listRowBackground(Color.clear)
@@ -68,7 +68,7 @@ struct ItemDetailScreen: View {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 6) {
                             ForEach(secret.tags, id: \.self) { tag in
-                                Label(tag, systemImage: "tag").font(.system(size: 13, weight: .medium))
+                                Label(tag, systemImage: "tag").font(.brand(13, .medium))
                                     .foregroundStyle(Palette.ink)
                                     .padding(.horizontal, 10).padding(.vertical, 5)
                                     .background(Capsule().fill(Palette.sunken))
@@ -85,7 +85,7 @@ struct ItemDetailScreen: View {
                     Text("Modified \(stamp(secret.updatedAt)) by \(ItemView.who(secret.updatedBy, me: model.me))")
                     Text("Created \(stamp(secret.createdAt)) by \(ItemView.who(secret.createdBy, me: model.me))")
                 }
-                .font(.system(size: 13)).foregroundStyle(Palette.muted)
+                .font(.brand(13)).foregroundStyle(Palette.muted)
                 Button {
                     Task {
                         if history == nil { history = await model.history(secret.id) } else { history = nil }
@@ -96,7 +96,7 @@ struct ItemDetailScreen: View {
                 .foregroundStyle(Palette.ink)
                 if let history {
                     if history.isEmpty {
-                        Text("No earlier values.").font(.system(size: 14)).foregroundStyle(Palette.muted)
+                        Text("No earlier values.").font(.brand(14)).foregroundStyle(Palette.muted)
                     }
                     ForEach(Array(history.enumerated()), id: \.offset) { _, revision in
                         RevisionRow(
@@ -185,13 +185,13 @@ struct FieldRow: View {
         let totp = SecretKind.isTotpField(kind: kind, field: key)
         let shown = !sensitive || revealed
         VStack(alignment: .leading, spacing: 6) {
-            Text(totp ? "One-time code" : label).font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.muted)
+            Text(totp ? "One-time code" : label).font(.brand(12, .medium)).foregroundStyle(Palette.muted)
             if totp {
                 TotpView(seed: value)
             } else {
                 HStack(alignment: .top, spacing: 8) {
                     Text(shown ? value : "••••••••••••")
-                        .font(.system(size: 16, design: sensitive ? .monospaced : .default))
+                        .font(sensitive ? .brandMono(16) : .brand(16))
                         .foregroundStyle(Palette.ink)
                         .lineLimit(SecretKind.isMultiline(kind: kind, field: key) ? nil : 2)
                         .textSelection(.disabled)
@@ -239,7 +239,7 @@ struct StrengthMeter: View {
                 }
             }
             .frame(height: 6)
-            Text(PasswordTools.strengthLabels[score]).font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.strength(score))
+            Text(PasswordTools.strengthLabels[score]).font(.brand(12, .medium)).foregroundStyle(Palette.strength(score))
                 .frame(width: 80, alignment: .leading)
         }
     }
@@ -258,14 +258,14 @@ struct TotpView: View {
                 let left = Totp.secondsRemaining(period: params.period, atMs: ms)
                 HStack(spacing: 12) {
                     Text(grouped(code))
-                        .font(.system(size: 26, weight: .semibold, design: .monospaced))
+                        .font(.brandMono(26, .semibold))
                         .foregroundStyle(Palette.ink)
                     ZStack {
                         Circle().stroke(Palette.sunken, lineWidth: 3)
                         Circle().trim(from: 0, to: CGFloat(left) / CGFloat(params.period))
                             .stroke(left <= 5 ? Palette.danger : Palette.ink, style: StrokeStyle(lineWidth: 3, lineCap: .round))
                             .rotationEffect(.degrees(-90))
-                        Text("\(left)").font(.system(size: 10, weight: .semibold)).foregroundStyle(Palette.inkSoft)
+                        Text("\(left)").font(.brand(10, .semibold)).foregroundStyle(Palette.inkSoft)
                     }
                     .frame(width: 26, height: 26)
                     .accessibilityLabel("\(left) seconds left")
@@ -274,7 +274,7 @@ struct TotpView: View {
                 }
             }
         } else {
-            Text("Not a valid authenticator seed").font(.system(size: 14)).foregroundStyle(Palette.danger)
+            Text("Not a valid authenticator seed").font(.brand(14)).foregroundStyle(Palette.danger)
         }
     }
 
@@ -297,13 +297,13 @@ struct RevisionRow: View {
                 Text(
                     "\(revision.field.replacingOccurrences(of: "_", with: " ")) · \(ItemView.date(revision.replacedAt).formatted(date: .abbreviated, time: .shortened)) · \(ItemView.who(revision.replacedBy, me: me))"
                 )
-                .font(.system(size: 12)).foregroundStyle(Palette.muted)
+                .font(.brand(12)).foregroundStyle(Palette.muted)
                 Text(
                     revision.unreadable
                         ? "sealed under a key this phone never had"
                         : SecretKind.isSensitive(kind: kind, field: revision.field) ? "••••••••" : revision.previous
                 )
-                .font(.system(size: 14, design: .monospaced)).foregroundStyle(Palette.ink).lineLimit(2)
+                .font(.brandMono(14)).foregroundStyle(Palette.ink).lineLimit(2)
             }
             Spacer()
             if !revision.unreadable && canRestore {

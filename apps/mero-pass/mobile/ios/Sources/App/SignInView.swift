@@ -12,15 +12,11 @@ struct SignInView: View {
         VStack(spacing: 0) {
             Spacer()
             VStack(spacing: 20) {
-                Image(systemName: "key.fill")
-                    .font(.system(size: 34, weight: .semibold))
-                    .foregroundStyle(Palette.ink)
-                    .frame(width: 84, height: 84)
-                    .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Palette.lime))
+                BrandMark(size: 84)
                 VStack(spacing: 10) {
                     Text("Calimero Pass").font(Typeface.display(34)).foregroundStyle(Palette.ink)
                     Text("Passwords shared with your team, encrypted on your phone before they leave it.")
-                        .font(.system(size: 17))
+                        .font(.brand(17))
                         .foregroundStyle(Palette.muted)
                         .multilineTextAlignment(.center)
                 }
@@ -28,12 +24,12 @@ struct SignInView: View {
                     HStack(spacing: 10) {
                         Image(systemName: "envelope.open")
                         Text("You're invited to join “\(invitedTo)”. Sign in to accept.")
-                            .font(.system(size: 15, weight: .medium))
+                            .font(.brand(15, .medium))
                     }
                     .foregroundStyle(Palette.ink)
                     .padding(14)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Palette.limeSoft))
+                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Palette.accentSoft))
                 }
             }
             .padding(.horizontal, 28)
@@ -60,9 +56,9 @@ struct LockScreen: View {
             VStack(spacing: 18) {
                 Image(systemName: "lock.fill")
                     .font(.system(size: 30, weight: .semibold))
-                    .foregroundStyle(Palette.ink)
+                    .foregroundStyle(Palette.onAccent)
                     .frame(width: 76, height: 76)
-                    .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Palette.lime))
+                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Palette.accent))
                 Text(keeper.hasKey ? "Calimero Pass is locked" : "Protect this phone's key")
                     .font(Typeface.display(26)).foregroundStyle(Palette.ink)
                 Text(
@@ -70,7 +66,7 @@ struct LockScreen: View {
                         ? "Unlock to open your vaults. Every vault key is wrapped to this phone's key, kept in the Keychain on this device only."
                         : "This phone gets its own key, kept in the Keychain on this device only and opened with \(Self.biometryName). Vault keys are wrapped to it."
                 )
-                .font(.system(size: 16))
+                .font(.brand(16))
                 .foregroundStyle(Palette.muted)
                 .multilineTextAlignment(.center)
                 if let error {
@@ -83,7 +79,7 @@ struct LockScreen: View {
                 unlock()
             } label: {
                 if busy {
-                    ProgressView().tint(Palette.ink)
+                    ProgressView().tint(Palette.onAccent)
                 } else {
                     Label(keeper.hasKey ? "Unlock" : "Set up and unlock", systemImage: Self.biometrySymbol)
                 }
@@ -172,13 +168,13 @@ struct InvitationSheet: View {
             case .idle:
                 EmptyView()
             case .confirm(let title, let isVault, let teamName):
-                header(symbol: "envelope.open", tone: Palette.limeSoft, title: "Join “\(title)”?")
+                header(symbol: "envelope.open", tone: Palette.accentSoft, title: "Join “\(title)”?")
                 Text(
                     isVault
                         ? "This opens “\(title)”, and the access it grants is the whole of \(teamName): every open vault in the team."
                         : "Joining gives you access to the team and every open vault in it."
                 )
-                .font(.system(size: 16)).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
+                .font(.brand(16)).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
                 Spacer(minLength: 0)
                 Button("Join") { accept() }.buttonStyle(PrimaryButtonStyle())
                 Button("Not now") { model.reset() }.buttonStyle(SecondaryButtonStyle())
@@ -186,18 +182,18 @@ struct InvitationSheet: View {
                 ProgressView().tint(Palette.ink).controlSize(.large).padding(.top, 12)
                 Text("Joining “\(title)”…").font(Typeface.display(22)).foregroundStyle(Palette.ink)
                 Text("This can take up to a minute when no other member is online.")
-                    .font(.system(size: 15)).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
+                    .font(.brand(15)).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
                 Spacer(minLength: 0)
             case .joined(let destination):
                 header(
-                    symbol: "checkmark", tone: Palette.lime,
+                    symbol: "checkmark", tone: Palette.accentSoft,
                     title: "You're in “\(destination.vault?.vaultName ?? destination.teamName)”")
                 Text(
                     destination.vault == nil
                         ? "Its vaults are on the next screen. Each one opens once a member who holds its key lets this phone in."
                         : "The vault opens next. Its items appear once a member who holds the key lets this phone in."
                 )
-                .font(.system(size: 16)).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
+                .font(.brand(16)).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
                 Spacer(minLength: 0)
                 Button("Open") {
                     open(destination)
@@ -206,7 +202,7 @@ struct InvitationSheet: View {
                 .buttonStyle(PrimaryButtonStyle())
             case .failed(let message):
                 header(symbol: "exclamationmark.triangle", tone: Palette.dangerSoft, title: "Couldn't join")
-                Text(message).font(.system(size: 16)).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
+                Text(message).font(.brand(16)).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
                 Spacer(minLength: 0)
                 if model.invitation != nil {
                     Button("Try again") { accept() }.buttonStyle(PrimaryButtonStyle())
@@ -253,15 +249,15 @@ struct InviteLinkSheet: View {
             SheetBar(title: title, action: nil, cancel: { dismiss() })
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    Text(hint).font(.system(size: 15)).foregroundStyle(Palette.muted)
+                    Text(hint).font(.brand(15)).foregroundStyle(Palette.muted)
                     Text(link)
-                        .font(.system(size: 13, design: .monospaced))
+                        .font(.brandMono(13))
                         .foregroundStyle(Palette.ink)
                         .lineLimit(4)
                         .truncationMode(.middle)
                         .padding(12)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Palette.sunken))
+                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Palette.sunken))
                     ShareLink(item: link) {
                         Label("Share link", systemImage: "square.and.arrow.up")
                     }
@@ -275,7 +271,7 @@ struct InviteLinkSheet: View {
                     }
                     .buttonStyle(SecondaryButtonStyle())
                     Text("An invitation never carries a secret: their phone or browser gets each vault's key from a member who holds it.")
-                        .font(.system(size: 13)).foregroundStyle(Palette.muted)
+                        .font(.brand(13)).foregroundStyle(Palette.muted)
                 }
                 .padding(20)
             }
@@ -308,7 +304,7 @@ struct JoinSheet: View {
                 }
                 .buttonStyle(SecondaryButtonStyle(compact: true))
                 Text("Ask someone in the team to invite you from their Calimero Pass.")
-                    .font(.system(size: 14)).foregroundStyle(Palette.muted)
+                    .font(.brand(14)).foregroundStyle(Palette.muted)
                 Spacer()
             }
             .padding(20)

@@ -1,8 +1,6 @@
 package network.calimero.crm.ui
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,7 +12,6 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Checklist
@@ -34,7 +31,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -68,7 +64,7 @@ fun SignInScreen(
         verticalArrangement = Arrangement.spacedBy(28.dp),
     ) {
         Spacer(Modifier.height(24.dp))
-        AppMark()
+        BrandMark()
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Calimero CRM", fontSize = 34.sp, fontWeight = FontWeight.Bold)
             Text(
@@ -176,13 +172,5 @@ private fun CloudSignInPanel(
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth(),
         )
-    }
-}
-
-/** The lime rounded square with the pipeline glyph. */
-@Composable
-fun AppMark(size: Int = 64) {
-    Box(Modifier.size(size.dp).clip(RoundedCornerShape((size / 3.5f).dp)).background(Palette.lime), contentAlignment = Alignment.Center) {
-        Icon(Icons.Outlined.ViewWeek, contentDescription = null, tint = Palette.ink, modifier = Modifier.size((size * 0.5f).dp))
     }
 }

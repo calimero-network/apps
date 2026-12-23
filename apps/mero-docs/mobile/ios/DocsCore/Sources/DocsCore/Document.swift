@@ -286,4 +286,13 @@ public enum BlockNoteColors {
         "gray": 0xEBECED, "brown": 0xE9E5E3, "red": 0xFBE4E4, "orange": 0xF6E9D9, "yellow": 0xFBF3DB,
         "green": 0xDDEDEA, "blue": 0xDDEBF1, "purple": 0xEAE4F2, "pink": 0xF4DFEB,
     ]
+    /// The same names on a dark page, as the web app draws them.
+    public static let darkText: [String: UInt32] = [
+        "gray": 0xBEBDB8, "brown": 0x8E6552, "red": 0xEC4040, "orange": 0xE3790D, "yellow": 0xDFAB01,
+        "green": 0x6B8B87, "blue": 0x0E87BC, "purple": 0x8552D7, "pink": 0xDA208F,
+    ]
+    public static let darkBackground: [String: UInt32] = [
+        "gray": 0x9B9A97, "brown": 0x64473A, "red": 0xBE3434, "orange": 0xB7600A, "yellow": 0xB58B00,
+        "green": 0x4D6461, "blue": 0x0B6E99, "purple": 0x6940A5, "pink": 0xAD1A72,
+    ]
 }

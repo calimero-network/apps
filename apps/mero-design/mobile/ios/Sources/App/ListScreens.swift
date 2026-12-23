@@ -110,13 +110,13 @@ private struct TeamRow: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Theme.memberColor(team.id).opacity(0.14))
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(Theme.memberColor(team.id))
                 .frame(width: 44, height: 44)
                 .overlay(
                     Text(DesignFormat.initials(team.name))
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(Theme.memberColor(team.id)))
+                        .font(.brand(16, .semibold))
+                        .foregroundStyle(Theme.onAccent))
             VStack(alignment: .leading, spacing: 3) {
                 Text(team.name).font(Theme.heading(17)).foregroundStyle(Theme.ink).lineLimit(1)
                 Text(team.memberCount == 1 ? "1 member" : "\(team.memberCount) members")
@@ -253,7 +253,7 @@ private struct BoardRow: View {
                 .font(.system(size: 18, weight: .medium))
                 .foregroundStyle(Theme.ink)
                 .frame(width: 44, height: 44)
-                .background(Theme.lime.opacity(0.35), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .background(Theme.accentSoft, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             VStack(alignment: .leading, spacing: 3) {
                 Text(board.name).font(Theme.heading(17)).foregroundStyle(Theme.ink).lineLimit(1)
                 Text(subtitle).font(Theme.body(14)).foregroundStyle(Theme.muted).lineLimit(2)
@@ -276,7 +276,7 @@ struct SectionLabel: View {
 
     var body: some View {
         Text(text.uppercased())
-            .font(.system(size: 12, weight: .semibold))
+            .font(.brand(12, .semibold))
             .tracking(0.6)
             .foregroundStyle(Theme.muted)
             .padding(.top, 8)

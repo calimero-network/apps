@@ -7,11 +7,15 @@ struct MeroChatApp: App {
     @StateObject private var session = SessionModel()
     @AppStorage(ThemeChoice.storageKey) private var theme = ThemeChoice.light.rawValue
 
+    init() {
+        Brand.styleBars()
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView(session: session, client: session.client)
                 .preferredColorScheme((ThemeChoice(rawValue: theme) ?? .light).scheme)
-                .tint(Theme.accent)
+                .brandRoot()
                 // Invitation links, and the consent page sending the person back.
                 .onOpenURL { url in
                     Task { await session.handle(url) }
@@ -32,7 +36,7 @@ struct RootView: View {
                 ZStack {
                     GroundBackground()
                     VStack(spacing: 14) {
-                        AppMark(size: 48)
+                        BrandMark(size: 48)
                         ProgressView().tint(Theme.accent)
                         Text("Restoring your session…").font(Theme.font(13)).foregroundStyle(Theme.muted)
                     }

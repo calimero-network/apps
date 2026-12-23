@@ -38,7 +38,7 @@ fun SignInScreen(
 ) {
     Box(Modifier.fillMaxSize().background(DesignTheme.ground).safeDrawingPadding()) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 16.dp)) {
-            AppMark(64.dp)
+            BrandMark(64.dp)
             Text("Calimero Design", style = DesignTheme.heading(34), modifier = Modifier.padding(top = 24.dp))
             Text(
                 "Your team's boards, on your phone. View designs, present screens and leave comments.",
@@ -65,8 +65,8 @@ private fun Feature(
         Box(
             Modifier
                 .size(36.dp)
-                .background(DesignTheme.surface, RoundedCornerShape(10.dp))
-                .border(DesignTheme.hairline, DesignTheme.line, RoundedCornerShape(10.dp)),
+                .background(DesignTheme.surface, RoundedCornerShape(8.dp))
+                .border(DesignTheme.hairline, DesignTheme.line, RoundedCornerShape(8.dp)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(icon, contentDescription = null, tint = DesignTheme.ink, modifier = Modifier.size(18.dp))

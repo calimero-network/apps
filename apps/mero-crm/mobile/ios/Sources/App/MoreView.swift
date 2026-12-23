@@ -15,11 +15,11 @@ struct MoreView: View {
         List {
             Section {
                 HStack(spacing: 12) {
-                    AppMark(size: 40)
+                    BrandMark(size: 40)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(model.pipeline.name).font(.headline).foregroundStyle(Palette.ink)
+                        Text(model.pipeline.name).font(.brand(.headline)).foregroundStyle(Palette.ink)
                         Text(model.pipeline.workspaceName.isEmpty ? "Workspace" : model.pipeline.workspaceName)
-                            .font(.footnote).foregroundStyle(Palette.ink2)
+                            .font(.brand(.footnote)).foregroundStyle(Palette.ink2)
                     }
                 }
                 .padding(.vertical, 4)
@@ -87,13 +87,13 @@ private struct InviteSheet: View {
                 Text(
                     "Anyone with this link can join \(model.pipeline.workspaceName.isEmpty ? "this workspace" : model.pipeline.workspaceName) and see its pipelines. It opens in the app or in the browser."
                 )
-                .font(.subheadline).foregroundStyle(Palette.ink2)
+                .font(.brand(.subheadline)).foregroundStyle(Palette.ink2)
                 if let link {
-                    Text(link).font(.footnote.monospaced()).foregroundStyle(Palette.ink).lineLimit(4).textSelection(.enabled)
+                    Text(link).font(.brandMono(13)).foregroundStyle(Palette.ink).lineLimit(4).textSelection(.enabled)
                         .padding(12)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Palette.hairline, lineWidth: 1))
+                        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Palette.hairline, lineWidth: 1))
                     ShareLink(item: link) { Label("Share link", systemImage: "square.and.arrow.up") }
                         .buttonStyle(PrimaryButtonStyle())
                     Button {
@@ -171,20 +171,20 @@ struct InsightsView: View {
                 }
                 Card {
                     CardTitle(title: "Lost reasons")
-                    if s.lostReasons.isEmpty { Text("Nothing lost yet.").font(.subheadline).foregroundStyle(Palette.ink2) }
+                    if s.lostReasons.isEmpty { Text("Nothing lost yet.").font(.brand(.subheadline)).foregroundStyle(Palette.ink2) }
                     ForEach(s.lostReasons) { r in InfoRow(label: r.reason, value: "\(r.count)") }
                 }
                 Card {
                     CardTitle(title: "By owner")
-                    if s.byOwner.isEmpty { Text("No deals yet.").font(.subheadline).foregroundStyle(Palette.ink2) }
+                    if s.byOwner.isEmpty { Text("No deals yet.").font(.brand(.subheadline)).foregroundStyle(Palette.ink2) }
                     ForEach(s.byOwner) { o in
                         HStack {
                             Avatar(seed: model.ownerLabel(o.owner), size: 28)
-                            Text(model.ownerLabel(o.owner)).font(.subheadline).foregroundStyle(Palette.ink)
+                            Text(model.ownerLabel(o.owner)).font(.brand(.subheadline)).foregroundStyle(Palette.ink)
                             Spacer()
                             VStack(alignment: .trailing, spacing: 2) {
-                                Text("\(Money.format(o.wonValue, currency: currency, compact: true)) won").font(.subheadline.weight(.semibold))
-                                Text("\(Money.format(o.openValue, currency: currency, compact: true)) open").font(.caption).foregroundStyle(Palette.ink2)
+                                Text("\(Money.format(o.wonValue, currency: currency, compact: true)) won").font(.brand(.subheadline, .semibold))
+                                Text("\(Money.format(o.openValue, currency: currency, compact: true)) open").font(.brand(.caption)).foregroundStyle(Palette.ink2)
                             }
                         }
                     }
@@ -193,17 +193,17 @@ struct InsightsView: View {
                     .sorted { $0.1.score < $1.1.score }.prefix(8)
                 Card {
                     CardTitle(title: "Needs attention")
-                    if attention.isEmpty { Text("Every open deal is on track.").font(.subheadline).foregroundStyle(Palette.ink2) }
+                    if attention.isEmpty { Text("Every open deal is on track.").font(.brand(.subheadline)).foregroundStyle(Palette.ink2) }
                     ForEach(Array(attention), id: \.0.id) { deal, health in
                         NavigationLink(value: Route.deal(deal.id)) {
                             HStack(alignment: .top, spacing: 10) {
                                 HealthDot(health: health).padding(.top, 6)
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(deal.title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
-                                    Text(health.reasons.first ?? health.level.label).font(.footnote).foregroundStyle(Palette.ink2)
+                                    Text(deal.title).font(.brand(.subheadline, .semibold)).foregroundStyle(Palette.ink)
+                                    Text(health.reasons.first ?? health.level.label).font(.brand(.footnote)).foregroundStyle(Palette.ink2)
                                 }
                                 Spacer()
-                                Text("\(health.score)").font(.subheadline.weight(.bold)).foregroundStyle(Palette.health(health.level))
+                                Text("\(health.score)").font(.brand(.subheadline, .bold)).foregroundStyle(Palette.health(health.level))
                             }
                         }
                         .buttonStyle(.plain)
@@ -225,9 +225,9 @@ private struct Tile: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(label).font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink2)
-            Text(value).font(.title2.weight(.bold)).foregroundStyle(Palette.ink).lineLimit(1).minimumScaleFactor(0.7)
-            Text(sub).font(.caption).foregroundStyle(Palette.ink3).lineLimit(1)
+            Text(label).font(.brand(.footnote, .semibold)).foregroundStyle(Palette.ink2)
+            Text(value).font(.brand(.title2, .bold)).foregroundStyle(Palette.ink).lineLimit(1).minimumScaleFactor(0.7)
+            Text(sub).font(.brand(.caption)).foregroundStyle(Palette.ink3).lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
@@ -244,14 +244,14 @@ private struct Bar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text(label).font(.subheadline).foregroundStyle(Palette.ink)
+                Text(label).font(.brand(.subheadline)).foregroundStyle(Palette.ink)
                 Spacer()
-                Text(detail).font(.footnote).foregroundStyle(Palette.ink2)
+                Text(detail).font(.brand(.footnote)).foregroundStyle(Palette.ink2)
             }
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
                     Capsule().fill(Palette.sunken)
-                    Capsule().fill(Palette.lime).frame(width: max(0, geo.size.width * fraction))
+                    Capsule().fill(Palette.accent).frame(width: max(0, geo.size.width * fraction))
                 }
             }
             .frame(height: 6)
@@ -273,10 +273,10 @@ struct StagesView: View {
                     HStack(spacing: 10) {
                         Button { editing = stage } label: {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(stage.name).font(.body.weight(.medium)).foregroundStyle(Palette.ink)
+                                Text(stage.name).font(.brand(.body, .medium)).foregroundStyle(Palette.ink)
                                 let open = model.openDeals(in: stage.id).count
                                 Text("\(stage.probability)% win · \(open) open deal\(open == 1 ? "" : "s")")
-                                    .font(.footnote).foregroundStyle(Palette.ink2)
+                                    .font(.brand(.footnote)).foregroundStyle(Palette.ink2)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .contentShape(Rectangle())
@@ -334,13 +334,13 @@ private struct StageEditorSheet: View {
         ) {
             Field(label: "Name", placeholder: "e.g. Demo", text: $name)
             Field(label: "Win probability (%)", placeholder: "0–100", text: $probability, keyboard: .numberPad)
-            if p == nil { Text("A whole number from 0 to 100.").font(.footnote).foregroundStyle(Palette.danger) }
+            if p == nil { Text("A whole number from 0 to 100.").font(.brand(.footnote)).foregroundStyle(Palette.danger) }
             if let stage {
                 Button(role: .destructive) { confirmDelete = true } label: { Label("Delete stage", systemImage: "trash") }
                     .buttonStyle(SecondaryButtonStyle(tint: Palette.danger))
                     .disabled(openDeals > 0)
                 if openDeals > 0 {
-                    Text("Move its \(openDeals) open deal\(openDeals == 1 ? "" : "s") first.").font(.footnote).foregroundStyle(Palette.ink2)
+                    Text("Move its \(openDeals) open deal\(openDeals == 1 ? "" : "s") first.").font(.brand(.footnote)).foregroundStyle(Palette.ink2)
                 }
             }
         }
@@ -384,7 +384,7 @@ struct AutomationsView: View {
                     HStack(alignment: .top, spacing: 12) {
                         Image(systemName: Icons.kind(a.kind)).foregroundStyle(a.enabled ? Palette.ink : Palette.ink3).frame(width: 22)
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(sentence(a)).font(.subheadline).foregroundStyle(a.enabled ? Palette.ink : Palette.ink3)
+                            Text(sentence(a)).font(.brand(.subheadline)).foregroundStyle(a.enabled ? Palette.ink : Palette.ink3)
                             if !a.enabled { Pill(text: "Off") }
                         }
                     }
@@ -422,7 +422,7 @@ struct PipelineSettingsView: View {
             VStack(alignment: .leading, spacing: 14) {
                 Card {
                     CardTitle(title: "Currency")
-                    Text("Every deal's value is in this currency.").font(.footnote).foregroundStyle(Palette.ink2)
+                    Text("Every deal's value is in this currency.").font(.brand(.footnote)).foregroundStyle(Palette.ink2)
                     Field(label: "Code", placeholder: "USD", text: $currency, capitalization: .characters)
                     Button("Save currency") { Task { await model.setCurrency(currency) } }
                         .buttonStyle(SmallPrimaryStyle())
@@ -430,9 +430,9 @@ struct PipelineSettingsView: View {
                 }
                 Card {
                     CardTitle(title: "Idle threshold")
-                    Text("A deal with no activity for longer than this is flagged on the board.").font(.footnote).foregroundStyle(Palette.ink2)
+                    Text("A deal with no activity for longer than this is flagged on the board.").font(.brand(.footnote)).foregroundStyle(Palette.ink2)
                     Stepper(value: $rotting, in: 1...365) {
-                        Text("\(rotting) day\(rotting == 1 ? "" : "s")").font(.body.weight(.semibold)).foregroundStyle(Palette.ink)
+                        Text("\(rotting) day\(rotting == 1 ? "" : "s")").font(.brand(.body, .semibold)).foregroundStyle(Palette.ink)
                     }
                     Button("Save threshold") { Task { await model.setRottingDays(rotting) } }
                         .buttonStyle(SmallPrimaryStyle())

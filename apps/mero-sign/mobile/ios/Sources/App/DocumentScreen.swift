@@ -52,10 +52,10 @@ struct DocumentScreen: View {
         if let warning = model.integrityWarning {
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: "exclamationmark.shield.fill").foregroundStyle(Palette.danger)
-                Text(warning).font(.system(size: 14)).foregroundStyle(Palette.ink)
+                Text(warning).font(.brand(14)).foregroundStyle(Palette.ink)
             }
             .padding(12)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Palette.dangerSoft))
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Palette.dangerSoft))
         }
         yourPart(entry)
         signersCard(entry)
@@ -81,12 +81,12 @@ struct DocumentScreen: View {
                         .foregroundStyle(entry.isComplete ? Palette.good : Palette.ink)
                         .frame(width: 54, height: 64)
                         .background(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
                                 .fill(entry.isComplete ? Palette.goodSoft : Palette.sunken))
                     VStack(alignment: .leading, spacing: 6) {
                         Text(entry.document.name).font(Typeface.display(20)).foregroundStyle(Palette.ink)
                         Text("\(entry.agreement.name) · \(SignFormat.when(millis: entry.document.uploadedAt))")
-                            .font(.system(size: 13)).foregroundStyle(Palette.muted)
+                            .font(.brand(13)).foregroundStyle(Palette.muted)
                         StatusPill(entry: entry)
                     }
                 }
@@ -95,7 +95,7 @@ struct DocumentScreen: View {
                     VStack(alignment: .leading, spacing: 6) {
                         ProgressView(value: Double(progress.signed), total: Double(progress.required))
                             .tint(entry.isComplete ? Palette.good : Palette.ink)
-                        Text(SignFormat.progress(entry)).font(.system(size: 13, weight: .medium))
+                        Text(SignFormat.progress(entry)).font(.brand(13, .medium))
                             .foregroundStyle(Palette.inkSoft)
                     }
                 }
@@ -112,10 +112,10 @@ struct DocumentScreen: View {
                         .font(.system(size: 18, weight: .semibold))
                         .foregroundStyle(Palette.ink)
                         .frame(width: 36, height: 36)
-                        .background(Circle().fill(entry.canSign ? Palette.lime : Palette.sunken))
+                        .background(Circle().fill(entry.canSign ? Palette.accentSoft : Palette.sunken))
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Your part").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.muted)
-                        Text(partText(entry)).font(.system(size: 15)).foregroundStyle(Palette.ink)
+                        Text("Your part").font(.brand(13, .semibold)).foregroundStyle(Palette.muted)
+                        Text(partText(entry)).font(.brand(15)).foregroundStyle(Palette.ink)
                     }
                 }
                 if entry.canSign {
@@ -145,7 +145,7 @@ struct DocumentScreen: View {
                 VStack(spacing: 0) {
                     if model.signers.isEmpty {
                         Text("Nobody was asked to sign this document.")
-                            .font(.system(size: 14)).foregroundStyle(Palette.muted)
+                            .font(.brand(14)).foregroundStyle(Palette.muted)
                             .frame(maxWidth: .infinity, alignment: .leading).padding(14)
                     }
                     ForEach(Array(model.signers.enumerated()), id: \.element.id) { index, signer in
@@ -153,15 +153,15 @@ struct DocumentScreen: View {
                             Avatar(label: signer.name ?? "", seed: signer.account, size: 38)
                             VStack(alignment: .leading, spacing: 3) {
                                 HStack(spacing: 6) {
-                                    Text(signer.displayName).font(.system(size: 15, weight: .semibold))
+                                    Text(signer.displayName).font(.brand(15, .semibold))
                                         .foregroundStyle(Palette.ink)
-                                    if signer.isMe { Text("(you)").font(.system(size: 14)).foregroundStyle(Palette.muted) }
+                                    if signer.isMe { Text("(you)").font(.brand(14)).foregroundStyle(Palette.muted) }
                                 }
                                 if let signedAt = signer.signedAt {
-                                    Text("Signed \(SignFormat.when(millis: signedAt))").font(.system(size: 13))
+                                    Text("Signed \(SignFormat.when(millis: signedAt))").font(.brand(13))
                                         .foregroundStyle(Palette.muted)
                                 } else {
-                                    Text(entry.isComplete ? "Not required" : "Hasn't signed yet").font(.system(size: 13))
+                                    Text(entry.isComplete ? "Not required" : "Hasn't signed yet").font(.brand(13))
                                         .foregroundStyle(Palette.muted)
                                 }
                             }

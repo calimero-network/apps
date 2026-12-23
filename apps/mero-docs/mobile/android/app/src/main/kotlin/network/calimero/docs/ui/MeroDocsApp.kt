@@ -207,7 +207,7 @@ fun Splash(
 ) {
     Box(Modifier.fillMaxSize().background(DocsTheme.ground), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            AppMark(52.dp)
+            BrandMark(52.dp)
             CircularProgressIndicator(color = DocsTheme.ink, strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
             Text(text, style = DocsTheme.body(14, color = DocsTheme.muted))
             actions()

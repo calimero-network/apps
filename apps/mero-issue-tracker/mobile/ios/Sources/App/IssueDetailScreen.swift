@@ -149,13 +149,13 @@ struct IssueDetailScreen: View {
                 Pill(text: TrackerFormat.shortIssueId(issue.id), mono: true)
                 HStack(spacing: 6) {
                     StatusDot(status: issue.status, size: 8)
-                    Text(issue.status).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.ink)
+                    Text(issue.status).font(.brand(12, .semibold)).foregroundStyle(Theme.ink)
                 }
                 .padding(.horizontal, 10).padding(.vertical, 4)
                 .background(Theme.status(issue.status).opacity(0.14), in: Capsule())
                 HStack(spacing: 6) {
                     PriorityGlyph(priority: issue.priority, size: 13)
-                    Text(issue.priority.capitalized).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.text2)
+                    Text(issue.priority.capitalized).font(.brand(12, .semibold)).foregroundStyle(Theme.text2)
                 }
                 .padding(.horizontal, 10).padding(.vertical, 4)
                 .background(Theme.sunken, in: Capsule())
@@ -165,7 +165,7 @@ struct IssueDetailScreen: View {
                 Avatar(seed: issue.createdBy, size: 22)
                 (Text(person(issue.createdBy)).fontWeight(.semibold).foregroundColor(Theme.ink)
                     + Text(" opened this \(TrackerFormat.ago(issue.createdAt))").foregroundColor(Theme.text2))
-                    .font(.system(size: 13))
+                    .font(.brand(13))
             }
         }
         .card(padding: 18)
@@ -250,7 +250,7 @@ struct IssueDetailScreen: View {
             }
             Divider()
             VStack(alignment: .leading, spacing: 8) {
-                Text("Labels").font(.system(size: 14)).foregroundStyle(Theme.text2)
+                Text("Labels").font(.brand(14)).foregroundStyle(Theme.text2)
                 FlowLayout(spacing: 6) {
                     ForEach(issue.labels, id: \.self) { label in
                         LabelChip(label: label) { run { await model.removeLabel(label) } }
@@ -259,7 +259,7 @@ struct IssueDetailScreen: View {
                         labelDraft = ""
                         addingLabel = true
                     } label: {
-                        Label("Add", systemImage: "tag").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.ink)
+                        Label("Add", systemImage: "tag").font(.brand(12, .semibold)).foregroundStyle(Theme.ink)
                             .padding(.horizontal, 9).padding(.vertical, 4)
                             .overlay(Capsule().stroke(Theme.lineStrong, style: StrokeStyle(lineWidth: 1, dash: [3])))
                     }
@@ -268,14 +268,14 @@ struct IssueDetailScreen: View {
             }
             .padding(.vertical, 12)
         }
-        .font(.system(size: 14, weight: .medium))
+        .font(.brand(14, .medium))
         .foregroundStyle(Theme.ink)
         .card(padding: 14)
     }
 
     private func propertyRow<V: View>(_ name: String, @ViewBuilder value: () -> V) -> some View {
         HStack {
-            Text(name).font(.system(size: 14)).foregroundStyle(Theme.text2)
+            Text(name).font(.brand(14)).foregroundStyle(Theme.text2)
             Spacer()
             value()
         }
@@ -292,7 +292,7 @@ struct IssueDetailScreen: View {
         return VStack(alignment: .leading, spacing: 0) {
             if filled.isEmpty {
                 Button { editingSections = true } label: {
-                    Label("Add a description", systemImage: "plus").font(.system(size: 15, weight: .medium))
+                    Label("Add a description", systemImage: "plus").font(.brand(15, .medium))
                         .foregroundStyle(Theme.text2)
                 }
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -300,8 +300,8 @@ struct IssueDetailScreen: View {
             ForEach(Array(filled.enumerated()), id: \.offset) { i, part in
                 if i > 0 { Divider() }
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(part.0.uppercased()).font(.system(size: 11, weight: .bold)).tracking(0.5).foregroundStyle(Theme.text3)
-                    Text(part.1).font(.system(size: 15)).foregroundStyle(Theme.ink).textSelection(.enabled)
+                    Text(part.0.uppercased()).font(.brand(11, .bold)).tracking(0.5).foregroundStyle(Theme.text3)
+                    Text(part.1).font(.brand(15)).foregroundStyle(Theme.ink).textSelection(.enabled)
                 }
                 .padding(.vertical, 14)
             }
@@ -311,9 +311,9 @@ struct IssueDetailScreen: View {
 
     private var agentCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label("Hand it to an assistant", systemImage: "sparkles").font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.text2)
+            Label("Hand it to an assistant", systemImage: "sparkles").font(.brand(12, .bold)).foregroundStyle(Theme.text2)
             Text("Copies this issue as a prompt you can paste into an AI assistant. Nothing is sent from here.")
-                .font(.system(size: 14)).foregroundStyle(Theme.ink)
+                .font(.brand(14)).foregroundStyle(Theme.ink)
             Button { copyPrompt() } label: {
                 Label(copied ? "Prompt copied" : "Copy as prompt", systemImage: copied ? "checkmark" : "doc.on.doc")
             }
@@ -332,7 +332,7 @@ struct IssueDetailScreen: View {
                 Avatar(seed: issue.createdBy, size: 26)
                 (Text(person(issue.createdBy)).fontWeight(.semibold).foregroundColor(Theme.ink)
                     + Text(" created this issue · \(TrackerFormat.ago(issue.createdAt))").foregroundColor(Theme.text3))
-                    .font(.system(size: 13))
+                    .font(.brand(13))
                     .padding(.top, 4)
             }
             ForEach(model.comments, id: \.id) { c in
@@ -347,8 +347,8 @@ struct IssueDetailScreen: View {
             Avatar(seed: c.author, size: 26)
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 4) {
-                    Text(person(c.author)).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.ink)
-                    Text("· \(TrackerFormat.ago(c.createdAt))").font(.system(size: 13)).foregroundStyle(Theme.text3)
+                    Text(person(c.author)).font(.brand(13, .semibold)).foregroundStyle(Theme.ink)
+                    Text("· \(TrackerFormat.ago(c.createdAt))").font(.brand(13)).foregroundStyle(Theme.text3)
                     Spacer()
                     if model.isMine(c) {
                         Menu {
@@ -362,8 +362,8 @@ struct IssueDetailScreen: View {
                         .accessibilityLabel("Comment actions")
                     }
                 }
-                (Text(c.body) + Text(c.editedAt != nil ? "  (edited)" : "").font(.system(size: 12)).foregroundColor(Theme.text3))
-                    .font(.system(size: 14)).foregroundStyle(Theme.ink)
+                (Text(c.body) + Text(c.editedAt != nil ? "  (edited)" : "").font(.brand(12)).foregroundColor(Theme.text3))
+                    .font(.brand(14)).foregroundStyle(Theme.ink)
                     .padding(.horizontal, 12).padding(.vertical, 9)
                     .background(Theme.sunken, in: UnevenCorners())
                     .textSelection(.enabled)
@@ -377,10 +377,10 @@ struct IssueDetailScreen: View {
                 .lineLimit(1...5)
                 .focused($composerFocused)
                 .accessibilityIdentifier("detail.commentField")
-                .font(.system(size: 15))
+                .font(.brand(15))
                 .padding(.horizontal, 14).padding(.vertical, 10)
-                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 20))
-                .overlay(RoundedRectangle(cornerRadius: 20).stroke(Theme.line, lineWidth: 1))
+                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14))
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.line, lineWidth: 1))
             Button {
                 let body = comment
                 Theme.haptic()
@@ -391,9 +391,9 @@ struct IssueDetailScreen: View {
                     }
                 }
             } label: {
-                Image(systemName: "arrow.up").font(.system(size: 16, weight: .bold)).foregroundStyle(Theme.ink)
+                Image(systemName: "arrow.up").font(.system(size: 16, weight: .bold)).foregroundStyle(Theme.onAccent)
                     .frame(width: 40, height: 40)
-                    .background(Theme.lime.opacity(canSend ? 1 : 0.4), in: Circle())
+                    .background(Theme.accent.opacity(canSend ? 1 : 0.4), in: Circle())
             }
             .disabled(!canSend)
             .accessibilityLabel("Comment")

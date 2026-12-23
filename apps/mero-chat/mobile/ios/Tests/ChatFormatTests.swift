@@ -27,8 +27,8 @@ final class ChatFormatTests: XCTestCase {
     func testAvatarColorsMatchTheWebAppsHash() {
         // Values from the web app's own `initialsColor`, run in node.
         let expected = [
-            "Theo Brandt": "#3e63f5", "Priya Nair": "#0f9b8e", "Sam Whitfield": "#db2777", "Ada Mensah": "#2563eb",
-            "Lena Kovač": "#2563eb", "bob": "#db2777", "alice": "#e0637a", "😀 Zoë": "#3e63f5",
+            "Theo Brandt": "#5b6b8c", "Priya Nair": "#1d4ea8", "Sam Whitfield": "#1d4ea8", "Ada Mensah": "#3d3d38",
+            "Lena Kovač": "#2b6be4", "bob": "#1d4ea8", "alice": "#2b6be4", "😀 Zoë": "#1d4ea8",
         ]
         for (name, color) in expected { XCTAssertEqual(ChatFormat.avatarColor(for: name), color, name) }
         XCTAssertEqual(ChatFormat.initials("Theo Brandt Jr"), "TB")

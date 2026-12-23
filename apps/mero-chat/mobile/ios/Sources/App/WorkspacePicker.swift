@@ -58,10 +58,10 @@ struct WorkspacePicker: View {
         }
         .padding(28)
         .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .fill(Theme.surfaceSolid)
-                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.ink(8), lineWidth: 1))
-                .shadow(color: Color(hex: 0x141A3C, alpha: 0.35), radius: 32, y: 24)
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.ink(8), lineWidth: 1))
+                .shadow(color: Color.black.opacity(0.16), radius: 32, y: 24)
         )
     }
 
@@ -145,9 +145,9 @@ struct WorkspacePicker: View {
             .foregroundStyle(selected ? Theme.accent : Theme.ink)
             .padding(.horizontal, 12)
             .frame(minHeight: 42)
-            .background(RoundedRectangle(cornerRadius: 10).fill(selected ? Theme.accent(8) : Theme.accent(4)))
+            .background(RoundedRectangle(cornerRadius: 8).fill(selected ? Theme.accent(8) : Theme.accent(4)))
             .overlay(
-                RoundedRectangle(cornerRadius: 10).stroke(selected ? Theme.accent(40) : Theme.accent(22), lineWidth: 1)
+                RoundedRectangle(cornerRadius: 8).stroke(selected ? Theme.accent(40) : Theme.accent(22), lineWidth: 1)
             )
         }
         .buttonStyle(.plain)
@@ -225,7 +225,7 @@ struct WorkspacePicker: View {
             }
         } label: {
             HStack(spacing: 8) {
-                if working { ProgressView().tint(Theme.onInk) }
+                if working { ProgressView().tint(Theme.onAccent) }
                 Text(working ? "Creating…" : "Create")
             }
         }
@@ -283,7 +283,7 @@ struct WorkspacePicker: View {
             }
         } label: {
             HStack(spacing: 8) {
-                if working { ProgressView().tint(Theme.onInk) }
+                if working { ProgressView().tint(Theme.onAccent) }
                 Text(working ? "Joining…" : "Join")
             }
         }

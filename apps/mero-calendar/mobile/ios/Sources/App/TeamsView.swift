@@ -149,7 +149,7 @@ enum TeamsSheet: Identifiable {
     }
 }
 
-/// A card row: lime icon tile, title, subtitle, chevron (or a spinner).
+/// A card row: tinted icon tile, title, subtitle, chevron (or a spinner).
 struct TeamRow: View {
     let title: String
     let subtitle: String
@@ -313,7 +313,7 @@ struct InviteSheet: View {
                     .font(Theme.body(15)).foregroundStyle(Theme.muted)
                 if let link {
                     Text(link)
-                        .font(.system(size: 13, design: .monospaced))
+                        .font(.brandMono(13))
                         .foregroundStyle(Theme.ink)
                         .lineLimit(2)
                         .truncationMode(.middle)

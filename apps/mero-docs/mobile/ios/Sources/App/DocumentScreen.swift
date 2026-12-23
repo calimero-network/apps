@@ -75,10 +75,10 @@ struct DocumentScreen: View {
             if copied {
                 Label("Link copied", systemImage: "checkmark")
                     .font(Theme.body(14, .semibold))
-                    .foregroundStyle(Theme.ink)
+                    .foregroundStyle(Brand.onInk)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 10)
-                    .background(Theme.lime, in: Capsule())
+                    .background(Theme.ink, in: Capsule())
                     .padding(.bottom, 24)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
@@ -149,7 +149,7 @@ struct DocumentScreen: View {
                     .foregroundStyle(Theme.ink2)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(12)
-                    .background(Theme.sunken, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .background(Theme.sunken, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
         }
     }
@@ -227,12 +227,12 @@ private struct BlockRow: View {
                 Button(action: onComment) {
                     HStack(spacing: 3) {
                         Image(systemName: "text.bubble.fill").font(.system(size: 11))
-                        Text("\(comments)").font(.system(size: 12, weight: .semibold)).monospacedDigit()
+                        Text("\(comments)").font(.brand(12, .semibold)).monospacedDigit()
                     }
-                    .foregroundStyle(Theme.ink)
+                    .foregroundStyle(Theme.onAccent)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 4)
-                    .background(Theme.lime, in: Capsule())
+                    .background(Theme.accent, in: Capsule())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(comments == 1 ? "1 comment" : "\(comments) comments")
@@ -289,7 +289,7 @@ struct BlockView: View {
                 .padding(.bottom, 4)
                 .accessibilityAddTraits(.isHeader)
         case .bullet:
-            listItem(marker: Text(block.depth % 2 == 0 ? "•" : "◦").font(.system(size: 17, weight: .bold)))
+            listItem(marker: Text(block.depth % 2 == 0 ? "•" : "◦").font(.brand(17, .bold)))
         case .numbered(let index):
             listItem(marker: Text("\(index).").font(Theme.body(17)).monospacedDigit())
         case .check(let checked):
@@ -314,13 +314,13 @@ struct BlockView: View {
             VStack(alignment: .leading, spacing: 6) {
                 if let language {
                     Text(language.uppercased())
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.brand(11, .semibold))
                         .tracking(0.5)
                         .foregroundStyle(Theme.muted)
                 }
                 ScrollView(.horizontal, showsIndicators: false) {
                     Text(block.plainText)
-                        .font(.system(size: 14, design: .monospaced))
+                        .font(.brandMono(14))
                         .foregroundStyle(Theme.ink)
                         .textSelection(.enabled)
                         .fixedSize()
@@ -328,8 +328,8 @@ struct BlockView: View {
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.codeGround, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Theme.line, lineWidth: Theme.hairline))
+            .background(Theme.codeGround, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Theme.line, lineWidth: Theme.hairline))
             .padding(.vertical, 6)
         case .image(let blobId, let caption, let name, let width):
             ImageBlockView(blobId: blobId, caption: caption, name: name, width: width, model: model)
@@ -343,9 +343,9 @@ struct BlockView: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Theme.sunken.opacity(0.6), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .background(Theme.sunken.opacity(0.6), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .stroke(Theme.lineStrong, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
                 .padding(.vertical, 6)
         }
@@ -370,8 +370,8 @@ struct BlockView: View {
     }
 
     private var blockBackground: Color {
-        guard let name = block.backgroundColor, let hex = BlockNoteColors.background[name] else { return .clear }
-        return Color(hex: hex)
+        guard let name = block.backgroundColor, let light = BlockNoteColors.background[name] else { return .clear }
+        return RichText.color(light, BlockNoteColors.darkBackground[name])
     }
 
     private var textAlignment: TextAlignment {
@@ -393,27 +393,38 @@ struct BlockView: View {
 
 /// Runs as an attributed string: marks, links in the accent ink, colours.
 enum RichText {
+    /// A document colour that follows the page: BlockNote has one set for light and one for dark.
+    static func color(_ light: UInt32, _ dark: UInt32?) -> Color {
+        Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? Brand.UI.fixed(dark ?? light) : Brand.UI.fixed(light) })
+    }
+
+    private static func textColor(_ name: String) -> Color? {
+        BlockNoteColors.text[name].map { color($0, BlockNoteColors.darkText[name]) }
+    }
+
     static func attributed(_ block: DocBlock, size: CGFloat, weight: Font.Weight) -> AttributedString {
         var out = AttributedString()
-        let blockColor = block.textColor.flatMap { BlockNoteColors.text[$0] }.map { Color(hex: $0) }
+        let blockColor = block.textColor.flatMap(textColor)
         for run in block.runs {
             var a = AttributedString(run.text)
             let w: Font.Weight = run.bold ? (weight == .regular ? .semibold : .bold) : weight
-            var font: Font = .system(size: run.code ? size * 0.88 : size, weight: w, design: run.code ? .monospaced : .default)
+            var font: Font = run.code ? .brandMono(run.code ? size * 0.88 : size, w) : .brand(run.code ? size * 0.88 : size, w)
             if run.italic { font = font.italic() }
             a.font = font
             if run.underline { a.underlineStyle = .single }
             if run.strike { a.strikethroughStyle = .single }
             a.foregroundColor = Theme.ink
             if let c = blockColor { a.foregroundColor = c }
-            if let c = run.textColor.flatMap({ BlockNoteColors.text[$0] }) { a.foregroundColor = Color(hex: c) }
-            if let c = run.backgroundColor.flatMap({ BlockNoteColors.background[$0] }) { a.backgroundColor = Color(hex: c) }
+            if let c = run.textColor.flatMap(textColor) { a.foregroundColor = c }
+            if let name = run.backgroundColor, let light = BlockNoteColors.background[name] {
+                a.backgroundColor = color(light, BlockNoteColors.darkBackground[name])
+            }
             if run.code { a.backgroundColor = Theme.codeGround }
             if let href = run.link, let url = URL(string: href) {
                 a.link = url
                 a.foregroundColor = Theme.link
                 if case .member = DocsFormat.linkTarget(href) {
-                    a.font = .system(size: size, weight: .semibold)
+                    a.font = .brand(size, .semibold)
                 } else {
                     a.underlineStyle = .single
                 }
@@ -453,7 +464,7 @@ private struct ImageBlockView: View {
                         .resizable()
                         .scaledToFit()
                         .frame(maxWidth: width.map { CGFloat($0) } ?? .infinity)
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                         .accessibilityLabel(name.isEmpty ? "Image" : name)
                 } else {
                     notice(icon: "photo", title: "Image unavailable", body: "This image can't be shown.")
@@ -485,9 +496,9 @@ private struct ImageBlockView: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, minHeight: 160)
-        .background(Theme.sunken.opacity(0.5), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(Theme.sunken.opacity(0.5), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .stroke(Theme.lineStrong, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
     }
 }

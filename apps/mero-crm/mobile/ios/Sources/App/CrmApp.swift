@@ -9,12 +9,15 @@ struct CrmApp: App {
         packageName: AppConfig.packageName, callback: AppConfig.callback, config: AppConfig.config,
         keychainService: AppConfig.keychainService)
 
+    init() {
+        Brand.styleBars()
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environmentObject(session)
-                .tint(Palette.ink)
-                .preferredColorScheme(.light)
+                .brandRoot()
                 .task { if !DemoMode.isOn { await session.restore() } }
                 .onOpenURL { url in Task { await session.handle(url) } }
                 .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in

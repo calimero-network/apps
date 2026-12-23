@@ -2,19 +2,22 @@ import SheetsCore
 import SwiftUI
 import UIKit
 
-/// The Calimero light look: lime fills with ink on them, near-black text, white
+/// The brand book: blue fills with white on them, near-black text, white
 /// cards with hairline borders on a very light grey ground.
 enum Theme {
-    static let lime = Color(hex: 0xA5FF11)
-    static let ink = Color(hex: 0x0B0B0C)
-    static let ground = Color(hex: 0xF5F6F8)
-    static let surface = Color.white
-    static let sunken = Color(hex: 0xF0F1F4)
-    static let line = Color(hex: 0xE3E5EA)
-    static let lineStrong = Color(hex: 0xCDD0D7)
-    static let text2 = Color(hex: 0x4A4D55)
-    static let text3 = Color(hex: 0x868B95)
-    static let danger = Color(hex: 0xC2304A)
+    static let accentSoft = Brand.accentSoft
+    static let accent = Brand.accent
+    static let onAccent = Brand.onAccent
+    static let accentText = Brand.accentText
+    static let ink = Brand.ink
+    static let ground = Brand.paper
+    static let surface = Brand.card
+    static let sunken = Brand.surface
+    static let line = Brand.line
+    static let lineStrong = Brand.line
+    static let text2 = Brand.body
+    static let text3 = Brand.muted
+    static let danger = Brand.danger
 
     static let radius: CGFloat = 14
     static let gutter: CGFloat = 16
@@ -24,15 +27,17 @@ enum Theme {
         .map { Color(hex: $0) }
 
     /// Grid chrome: header fill and the selected-header tint.
-    static let header = Color(hex: 0xF5F6F8)
-    static let cellFont = Font.system(size: 13, design: .monospaced)
+    static let header = Brand.surface
+    static let cellFont = Font.brandMono(13)
 
-    /// The web's eight label/avatar swatches.
-    static let swatches: [Color] = [0xA5FF3F, 0x5FA8D3, 0xC77DBB, 0x8B9AA8, 0x6E8BB5, 0xE0A04B, 0x7FC96B, 0xB47FD6]
+    /// Letters on a swatch: the swatches are light in both themes.
+    static let onSwatch = Color(hex: 0x131215)
+    /// The web's six label and avatar swatches.
+    static let swatches: [Color] = [0xC3D6F8, 0xD8D8D0, 0xA9C4F4, 0xE1EAFB, 0xC9C9BF, 0x8FB2F0]
         .map { Color(hex: $0) }
 
-    static func heading(_ size: CGFloat) -> Font { .system(size: size, weight: .semibold) }
-    static let mono = Font.system(size: 12, design: .monospaced)
+    static func heading(_ size: CGFloat) -> Font { .brand(size, .semibold) }
+    static let mono = Font.brandMono(12)
 
     static func haptic(_ style: UIImpactFeedbackGenerator.FeedbackStyle = .medium) {
         UIImpactFeedbackGenerator(style: style).impactOccurred()
@@ -51,18 +56,18 @@ extension Color {
     }
 }
 
-/// Lime fill, ink text: every primary action.
+/// Blue fill, white text: every primary action.
 struct PrimaryButtonStyle: ButtonStyle {
     var fullWidth = true
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 16, weight: .semibold))
-            .foregroundStyle(Theme.ink)
+            .font(.brand(16, .semibold))
+            .foregroundStyle(Theme.onAccent)
             .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: 50)
             .padding(.horizontal, fullWidth ? 0 : 20)
-            .background(Theme.lime.opacity(isEnabled ? 1 : 0.45), in: RoundedRectangle(cornerRadius: Theme.radius))
+            .background(Theme.accent.opacity(isEnabled ? 1 : 0.45), in: RoundedRectangle(cornerRadius: Brand.controlRadius))
             .opacity(configuration.isPressed ? 0.8 : 1)
     }
 }
@@ -71,11 +76,11 @@ struct PrimaryButtonStyle: ButtonStyle {
 struct SecondaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 16, weight: .semibold))
+            .font(.brand(16, .semibold))
             .foregroundStyle(Theme.ink)
             .frame(maxWidth: .infinity, minHeight: 50)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radius))
-            .overlay(RoundedRectangle(cornerRadius: Theme.radius).stroke(Theme.line, lineWidth: 1))
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Brand.controlRadius))
+            .overlay(RoundedRectangle(cornerRadius: Brand.controlRadius).stroke(Theme.line, lineWidth: 1))
             .opacity(configuration.isPressed ? 0.7 : 1)
     }
 }
@@ -104,8 +109,8 @@ struct Avatar: View {
     var body: some View {
         if let seed, !seed.isEmpty {
             Text(String(seed.prefix(1)).lowercased())
-                .font(.system(size: size * 0.48, weight: .semibold))
-                .foregroundStyle(Theme.ink)
+                .font(.brand(size * 0.48, .semibold))
+                .foregroundStyle(Theme.onSwatch)
                 .frame(width: size, height: size)
                 .background(Theme.swatches[SheetsFormat.swatch(seed: seed)], in: Circle())
                 .accessibilityHidden(true)
@@ -125,7 +130,7 @@ struct Pill: View {
 
     var body: some View {
         Text(text)
-            .font(mono ? Theme.mono : .system(size: 12, weight: .semibold))
+            .font(mono ? Theme.mono : .brand(12, .semibold))
             .foregroundStyle(Theme.text2)
             .padding(.horizontal, 9)
             .padding(.vertical, 4)
@@ -146,9 +151,9 @@ struct EmptyState: View {
                 .font(.system(size: 26, weight: .medium))
                 .foregroundStyle(Theme.ink)
                 .frame(width: 60, height: 60)
-                .background(Theme.lime.opacity(0.35), in: RoundedRectangle(cornerRadius: 18))
+                .background(Theme.accentSoft, in: RoundedRectangle(cornerRadius: 14))
             Text(title).font(Theme.heading(19)).foregroundStyle(Theme.ink).multilineTextAlignment(.center)
-            Text(message).font(.system(size: 15)).foregroundStyle(Theme.text2).multilineTextAlignment(.center)
+            Text(message).font(.brand(15)).foregroundStyle(Theme.text2).multilineTextAlignment(.center)
             if let action {
                 Button(action.title, action: action.run)
                     .buttonStyle(PrimaryButtonStyle(fullWidth: false))
@@ -168,7 +173,7 @@ struct NoticeBanner: View {
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: "exclamationmark.triangle").foregroundStyle(Theme.danger)
-            Text(text).font(.system(size: 14)).foregroundStyle(Theme.ink).frame(maxWidth: .infinity, alignment: .leading)
+            Text(text).font(.brand(14)).foregroundStyle(Theme.ink).frame(maxWidth: .infinity, alignment: .leading)
             Button(action: dismiss) { Image(systemName: "xmark").foregroundStyle(Theme.text3) }
                 .accessibilityLabel("Dismiss")
         }
@@ -188,7 +193,7 @@ struct DetailsDisclosure: View {
             VStack(alignment: .leading, spacing: 10) {
                 ForEach(rows, id: \.0) { row in
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(row.0).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.text3)
+                        Text(row.0).font(.brand(12, .semibold)).foregroundStyle(Theme.text3)
                         Text(row.1).font(Theme.mono).foregroundStyle(Theme.text2).textSelection(.enabled)
                     }
                 }
@@ -196,7 +201,7 @@ struct DetailsDisclosure: View {
             .padding(.top, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
         } label: {
-            Label("Details", systemImage: "info.circle").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text2)
+            Label("Details", systemImage: "info.circle").font(.brand(14, .semibold)).foregroundStyle(Theme.text2)
         }
         .tint(Theme.text2)
     }
@@ -205,6 +210,6 @@ struct DetailsDisclosure: View {
 extension CloudStyle {
     /// The sign-in and approvals views in Calimero Sheets' colours.
     static let app = CloudStyle(
-        ink: Theme.ink, muted: Theme.text2, accent: Theme.lime, onAccent: Theme.ink, danger: Theme.danger,
+        ink: Theme.ink, muted: Theme.text2, accent: Theme.accent, onAccent: Theme.onAccent, danger: Theme.danger,
         field: Theme.surface, hairline: Theme.lineStrong)
 }

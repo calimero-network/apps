@@ -21,7 +21,7 @@ struct PeopleScreen: View {
                 Text(
                     "The vault key is wrapped to each device below. Removing someone or revoking a device rotates the key, so nothing written afterwards is readable to them. What they already saw cannot be taken back: change those passwords."
                 )
-                .font(.system(size: 14)).foregroundStyle(Palette.muted)
+                .font(.brand(14)).foregroundStyle(Palette.muted)
                 .listRowBackground(Color.clear)
                 if let error = model.error {
                     Banner(tone: .danger, symbol: "exclamationmark.circle.fill", title: nil, text: error) { model.error = nil }
@@ -41,11 +41,11 @@ struct PeopleScreen: View {
                         VStack(alignment: .leading, spacing: 3) {
                             HStack(spacing: 6) {
                                 Text(ItemView.shortAccount(member.account) + (member.account == vault.me ? " (you)" : ""))
-                                    .font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.ink)
+                                    .font(.brand(15, .semibold)).foregroundStyle(Palette.ink)
                                 Badge(text: member.role.rawValue, strong: member.role == .admin)
                             }
                             Text("\(PeopleModel.roleHelp[member.role] ?? "") · \(member.devices) device\(member.devices == 1 ? "" : "s")")
-                                .font(.system(size: 12)).foregroundStyle(Palette.muted)
+                                .font(.brand(12)).foregroundStyle(Palette.muted)
                         }
                         Spacer()
                         if vault.isAdmin && member.account != vault.me {
@@ -87,16 +87,16 @@ struct PeopleScreen: View {
                     HStack(spacing: 12) {
                         Image(systemName: deviceSymbol(device)).font(.system(size: 18)).foregroundStyle(Palette.ink)
                             .frame(width: 36, height: 36)
-                            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Palette.sunken))
+                            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Palette.sunken))
                         VStack(alignment: .leading, spacing: 3) {
                             HStack(spacing: 6) {
                                 Text((device.label.isEmpty ? (device.kind == "agent" ? "Agent" : "Device") : device.label) + (mine ? " (this phone)" : ""))
-                                    .font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.ink)
+                                    .font(.brand(15, .semibold)).foregroundStyle(Palette.ink)
                                 if device.kind == "agent" { Badge(text: "agent") }
                                 if device.revoked { Badge(text: "revoked") }
                             }
                             Text("\(device.fingerprint.prefix(16))… · \(device.account == vault.me ? "yours" : ItemView.shortAccount(device.account))")
-                                .font(.system(size: 12, design: .monospaced)).foregroundStyle(Palette.muted)
+                                .font(.brandMono(12)).foregroundStyle(Palette.muted)
                         }
                         Spacer()
                     }
@@ -113,7 +113,7 @@ struct PeopleScreen: View {
             } header: {
                 SectionLabel(text: "Devices holding the key")
             } footer: {
-                Text("Swipe a device to revoke it.").font(.system(size: 12)).foregroundStyle(Palette.muted)
+                Text("Swipe a device to revoke it.").font(.brand(12)).foregroundStyle(Palette.muted)
             }
 
             if vault.isAdmin {
@@ -197,7 +197,7 @@ struct HealthScreen: View {
         List {
             Section {
                 Text("Checked on this phone, over the decrypted items. Nothing is sent anywhere.")
-                    .font(.system(size: 14)).foregroundStyle(Palette.muted)
+                    .font(.brand(14)).foregroundStyle(Palette.muted)
                     .listRowBackground(Color.clear)
             }
             if rows.isEmpty {
@@ -216,7 +216,7 @@ struct HealthScreen: View {
                             HStack(spacing: 12) {
                                 Tile(name: row.name, size: 36)
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text(row.name).font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.ink)
+                                    Text(row.name).font(.brand(15, .semibold)).foregroundStyle(Palette.ink)
                                     HStack(spacing: 6) {
                                         ForEach(row.issues, id: \.self) { issue in Badge(text: issue.label) }
                                     }
@@ -253,9 +253,9 @@ struct TrashScreen: View {
                         HStack(spacing: 12) {
                             Image(systemName: KindIcon.symbol(secret.kind)).foregroundStyle(Palette.ink).frame(width: 28)
                             VStack(alignment: .leading, spacing: 3) {
-                                Text(secret.name).font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.ink)
+                                Text(secret.name).font(.brand(15, .semibold)).foregroundStyle(Palette.ink)
                                 Text("Trashed \(ItemView.date(secret.trashedAt).formatted(date: .abbreviated, time: .shortened))")
-                                    .font(.system(size: 12)).foregroundStyle(Palette.muted)
+                                    .font(.brand(12)).foregroundStyle(Palette.muted)
                             }
                         }
                         .swipeActions(edge: .leading) {
@@ -280,7 +280,7 @@ struct TrashScreen: View {
                     }
                 } footer: {
                     Text("Swipe right to restore\(model.isAdmin ? ", left to delete forever" : "").")
-                        .font(.system(size: 12)).foregroundStyle(Palette.muted)
+                        .font(.brand(12)).foregroundStyle(Palette.muted)
                 }
             }
         }
@@ -316,16 +316,16 @@ struct ActivityScreen: View {
             }
             ForEach(Array(events.enumerated()), id: \.offset) { _, event in
                 HStack(alignment: .top, spacing: 12) {
-                    Circle().fill(Palette.lime).frame(width: 10, height: 10).padding(.top, 5)
+                    Circle().fill(Palette.accent).frame(width: 10, height: 10).padding(.top, 5)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(event.redacted ? "entry redacted by its author" : event.action.replacingOccurrences(of: "_", with: " ").replacingOccurrences(of: ":", with: " "))
-                            .font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.ink)
+                            .font(.brand(15, .semibold)).foregroundStyle(Palette.ink)
                         Text(model.secret(event.target)?.name ?? String(event.target.prefix(24)))
-                            .font(.system(size: 14)).foregroundStyle(Palette.inkSoft)
+                            .font(.brand(14)).foregroundStyle(Palette.inkSoft)
                         Text(
                             "\(ItemView.date(event.timestamp).formatted(date: .abbreviated, time: .shortened)) · \(ItemView.who(event.account, me: model.me)) · device \(event.device.prefix(8))"
                         )
-                        .font(.system(size: 12)).foregroundStyle(Palette.muted)
+                        .font(.brand(12)).foregroundStyle(Palette.muted)
                     }
                 }
                 .padding(.vertical, 2)

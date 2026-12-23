@@ -158,10 +158,10 @@ private fun StageColumn(
                             Modifier
                                 .size(30.dp)
                                 .clip(CircleShape)
-                                .background(Palette.lime)
+                                .background(Palette.accent)
                                 .clickable(onClick = onAdd),
                             contentAlignment = Alignment.Center,
-                        ) { Icon(Icons.Outlined.Add, contentDescription = "Add deal to ${stage.name}", modifier = Modifier.size(18.dp)) }
+                        ) { Icon(Icons.Outlined.Add, contentDescription = "Add deal to ${stage.name}", tint = Palette.onAccent, modifier = Modifier.size(18.dp)) }
                     }
                     Row(verticalAlignment = Alignment.Bottom) {
                         Text(Money.format(cards.sumOf { it.value }, model.currency, compact = true), fontWeight = FontWeight.Bold, fontSize = 20.sp)
@@ -180,7 +180,7 @@ private fun StageColumn(
                                 .fillMaxWidth(stage.probability.toFloat() / 100f)
                                 .height(4.dp)
                                 .clip(CircleShape)
-                                .background(Palette.lime),
+                                .background(Palette.accent),
                         )
                     }
                 }

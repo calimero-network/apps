@@ -39,14 +39,10 @@ private struct SignInForm: View {
         ScrollView {
             VStack(spacing: 28) {
                 VStack(spacing: 18) {
-                    Image(systemName: "checklist")
-                        .font(.system(size: 34, weight: .semibold))
-                        .foregroundStyle(Theme.ink)
-                        .frame(width: 76, height: 76)
-                        .background(Theme.lime, in: RoundedRectangle(cornerRadius: 22))
+                    BrandMark(size: 76)
                     Text("Calimero Issues").font(Theme.heading(28)).foregroundStyle(Theme.ink)
                     Text("A private, real-time issue board for a small engineering team. Create, triage and discuss issues together.")
-                        .font(.system(size: 16)).foregroundStyle(Theme.text2).multilineTextAlignment(.center)
+                        .font(.brand(16)).foregroundStyle(Theme.text2).multilineTextAlignment(.center)
                 }
                 .padding(.top, 56)
                 .padding(.horizontal, 8)
@@ -68,7 +64,7 @@ private struct SignInForm: View {
                 label("Your name")
                 field(TextField("e.g. Ada", text: $name).textInputAutocapitalization(.words))
                 Text("For a `merod local` cluster: mock attestation is allowed and a passkey is kept on this device for that node.")
-                    .font(.system(size: 13)).foregroundStyle(Theme.text3)
+                    .font(.brand(13)).foregroundStyle(Theme.text3)
             } else {
                 label("Cluster")
                 urlField("Cluster name or node URL", text: $clusterURL)
@@ -79,12 +75,12 @@ private struct SignInForm: View {
             }
 
             if let error = client.errorMessage, !busy {
-                Text(error).font(.system(size: 14)).foregroundStyle(Theme.danger)
+                Text(error).font(.brand(14)).foregroundStyle(Theme.danger)
             }
 
             Button(action: submit) {
                 HStack(spacing: 8) {
-                    if busy { ProgressView().tint(Theme.ink) }
+                    if busy { ProgressView().tint(Theme.onAccent) }
                     Text(busy ? "Waiting for your passkey…" : primaryTitle)
                 }
             }
@@ -104,23 +100,23 @@ private struct SignInForm: View {
                         .accessibilityIdentifier("signin.development")
                 }
             }
-            .font(.system(size: 14, weight: .semibold))
+            .font(.brand(14, .semibold))
             .foregroundStyle(Theme.ink)
             .disabled(busy)
 
             Text("Your board lives on your team's Calimero cluster. Your device's passkey opens your account; no password.")
-                .font(.system(size: 13)).foregroundStyle(Theme.text3)
+                .font(.brand(13)).foregroundStyle(Theme.text3)
                 .padding(.top, 4)
         }
     }
 
     private func label(_ text: String) -> some View {
-        Text(text).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text2)
+        Text(text).font(.brand(13, .semibold)).foregroundStyle(Theme.text2)
     }
 
     private func field(_ content: some View) -> some View {
         content
-            .font(.system(size: 16))
+            .font(.brand(16))
             .padding(.horizontal, 14)
             .frame(minHeight: 48)
             .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radius))

@@ -113,15 +113,14 @@ struct ComposerView: View {
             .overlay(alignment: .bottomTrailing) { actions.padding(.trailing, 14).padding(.bottom, 8) }
         }
         .background(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .fill(Theme.chatCard)
-                .shadow(color: Color(hex: 0x141A3C, alpha: 0.12), radius: 15, y: 12)
                 .overlay(
-                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
                         .stroke(focused ? Theme.lineStrong : Theme.line, lineWidth: 1))
                 .background(
-                    RoundedRectangle(cornerRadius: 22, style: .continuous)
-                        .stroke(focused ? Theme.tint.opacity(0.28) : .clear, lineWidth: 4)
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .stroke(focused ? Theme.accentSoft : .clear, lineWidth: 4)
                         .padding(-2))
         )
     }
@@ -134,7 +133,7 @@ struct ComposerView: View {
             Rectangle().fill(Theme.lineStrong).frame(width: 1, height: 20).padding(.horizontal, 4)
             format("•", font: Theme.font(16, .bold), label: "List") { editor.prefixLines { _ in "- " } }
             format("1.", font: Theme.font(13, .medium), label: "Ordered List") { editor.prefixLines { "\($0 + 1). " } }
-            format("</>", font: .system(size: 12, weight: .medium, design: .monospaced), label: "Code") { editor.wrap("`") }
+            format("</>", font: .brandMono(12, .medium), label: "Code") { editor.wrap("`") }
             Spacer()
         }
         .padding(.horizontal, 10)
@@ -225,7 +224,7 @@ struct ComposerView: View {
                             .frame(width: 32, height: 32)
                             .clipShape(RoundedRectangle(cornerRadius: 6))
                     } else {
-                        Image(systemName: "doc.fill").font(.system(size: 13)).foregroundStyle(.white)
+                        Image(systemName: "doc.fill").font(.system(size: 13)).foregroundStyle(Theme.onInk)
                             .frame(width: 32, height: 32)
                             .background(RoundedRectangle(cornerRadius: 6).fill(Theme.ink))
                     }
@@ -239,7 +238,7 @@ struct ComposerView: View {
                 }
                 .padding(4)
                 .padding(.trailing, 4)
-                .background(RoundedRectangle(cornerRadius: 10).stroke(Theme.line, lineWidth: 1))
+                .background(RoundedRectangle(cornerRadius: 8).stroke(Theme.line, lineWidth: 1))
             }
             Spacer(minLength: 0)
         }
@@ -302,8 +301,8 @@ struct ComposerView: View {
             }
         }
         .padding(.vertical, 4)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Theme.surfaceSolid))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.line, lineWidth: 1))
+        .background(RoundedRectangle(cornerRadius: 8).fill(Theme.surfaceSolid))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.line, lineWidth: 1))
         .padding(.horizontal, 16)
         .padding(.bottom, 6)
         .opacity(options.isEmpty ? 0 : 1)
@@ -353,7 +352,7 @@ final class ComposerEditor: ObservableObject {
     }
 }
 
-/// A growing `UITextView` in Figtree 14, bound to the composer's text.
+/// A growing `UITextView` in Inter Tight 14, bound to the composer's text.
 struct ComposerTextView: UIViewRepresentable {
     @Binding var text: String
     @Binding var focused: Bool
@@ -363,7 +362,7 @@ struct ComposerTextView: UIViewRepresentable {
         let view = UITextView()
         view.delegate = context.coordinator
         view.backgroundColor = .clear
-        view.font = UIFont(name: "Figtree", size: 14) ?? .systemFont(ofSize: 14)
+        view.font = Brand.UI.font(14)
         view.textColor = UIColor(Theme.ink)
         view.textContainerInset = UIEdgeInsets(top: 8, left: 0, bottom: 8, right: 0)
         view.isScrollEnabled = true
@@ -452,7 +451,7 @@ struct EmojiPickerView: View {
                                 Button {
                                     onPick(emoji)
                                 } label: {
-                                    Text(emoji).font(.system(size: 22)).frame(width: 30, height: 30)
+                                    Text(emoji).font(.brand(22)).frame(width: 30, height: 30)
                                 }
                                 .buttonStyle(.plain)
                             }
@@ -464,7 +463,7 @@ struct EmojiPickerView: View {
             .frame(width: 7 * 32 + 24, height: title == nil ? 260 : 362)
             .background(RoundedRectangle(cornerRadius: 6).fill(Theme.surfaceSolid))
             .overlay(RoundedRectangle(cornerRadius: 6).stroke(Theme.lineStrong, lineWidth: 1))
-            .shadow(color: Color(hex: 0x141A3C, alpha: 0.2), radius: 16, y: 8)
+            .shadow(color: Color.black.opacity(0.16), radius: 16, y: 8)
         }
         .frame(maxWidth: .infinity, alignment: title == nil ? .trailing : .center)
         .padding(.trailing, title == nil ? 24 : 0)

@@ -650,13 +650,13 @@ private fun Composer(
             Modifier
                 .size(40.dp)
                 .clip(CircleShape)
-                .background(Palette.lime.copy(alpha = if (canSend) 1f else 0.4f))
+                .background(Palette.accent.copy(alpha = if (canSend) 1f else 0.4f))
                 .clickable(enabled = canSend) {
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     val body = text
                     scope.launch { if (send(body)) text = "" }
                 },
             contentAlignment = Alignment.Center,
-        ) { Icon(Icons.Filled.ArrowUpward, contentDescription = "Comment", tint = Palette.ink) }
+        ) { Icon(Icons.Filled.ArrowUpward, contentDescription = "Comment", tint = Palette.onAccent) }
     }
 }

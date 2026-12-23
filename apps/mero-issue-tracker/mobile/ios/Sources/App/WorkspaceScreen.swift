@@ -15,7 +15,7 @@ struct WorkspaceScreen: View {
                 if !approvals.items.isEmpty || approvals.error != nil {
                     Section("Needs your approval") {
                         if let error = approvals.error {
-                            Text(error).font(.system(size: 14)).foregroundStyle(Theme.danger)
+                            Text(error).font(.brand(14)).foregroundStyle(Theme.danger)
                         }
                         ForEach(approvals.items) { item in
                             ApprovalRow(item: item, busy: approvals.approving == item.id, disabled: approvals.approving != nil) {
@@ -30,12 +30,12 @@ struct WorkspaceScreen: View {
                     Section {
                         HStack(spacing: 14) {
                             Text(String(WorkspaceModel.displayName(ns).prefix(1)).uppercased())
-                                .font(Theme.heading(20)).foregroundStyle(Theme.ink)
-                                .frame(width: 48, height: 48).background(Theme.lime, in: RoundedRectangle(cornerRadius: 14))
+                                .font(Theme.heading(20)).foregroundStyle(Theme.onAccent)
+                                .frame(width: 48, height: 48).background(Theme.accent, in: RoundedRectangle(cornerRadius: 14))
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(WorkspaceModel.displayName(ns)).font(Theme.heading(18)).foregroundStyle(Theme.ink)
                                 Text(ns.memberCount == 1 ? "1 member" : "\(ns.memberCount) members")
-                                    .font(.system(size: 13)).foregroundStyle(Theme.text3)
+                                    .font(.brand(13)).foregroundStyle(Theme.text3)
                             }
                         }
                         .padding(.vertical, 4)
@@ -54,7 +54,7 @@ struct WorkspaceScreen: View {
                                         VStack(alignment: .leading, spacing: 2) {
                                             Text(repo.name).foregroundStyle(Theme.ink)
                                             if !repo.url.isEmpty {
-                                                Text(repo.url).font(.system(size: 12)).foregroundStyle(Theme.text3).lineLimit(1)
+                                                Text(repo.url).font(.brand(12)).foregroundStyle(Theme.text3).lineLimit(1)
                                             }
                                         }
                                     } icon: {
@@ -153,17 +153,17 @@ private struct ApprovalRow: View {
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(Theme.ink)
                 .frame(width: 32, height: 32)
-                .background(Theme.lime.opacity(0.35), in: RoundedRectangle(cornerRadius: 9))
+                .background(Theme.accentSoft, in: RoundedRectangle(cornerRadius: 8))
             VStack(alignment: .leading, spacing: 3) {
-                Text(item.title).font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.ink)
-                Text(item.detail).font(.system(size: 13)).foregroundStyle(Theme.text3)
+                Text(item.title).font(.brand(15, .semibold)).foregroundStyle(Theme.ink)
+                Text(item.detail).font(.brand(13)).foregroundStyle(Theme.text3)
             }
             Spacer(minLength: 0)
             Button {
                 Theme.haptic()
                 review()
             } label: {
-                if busy { ProgressView().tint(Theme.ink) } else { Text("Review") }
+                if busy { ProgressView().tint(Theme.onAccent) } else { Text("Review") }
             }
             .buttonStyle(PrimaryButtonStyle(fullWidth: false))
             .disabled(disabled)

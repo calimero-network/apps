@@ -64,16 +64,16 @@ public enum TrackerFormat {
         return "\(key.prefix(4))…\(key.suffix(4))"
     }
 
-    /// Index into the eight label swatches, stable per label (the web's `labelColor`).
+    /// Index into the six label swatches, stable per label (the web's `labelColor`).
     public static func labelSwatch(_ label: String) -> Int {
         swatch(seed: "label:\(label)")
     }
 
-    /// Index into the eight avatar swatches, stable per seed (the web's `avatarColor`).
+    /// Index into the six avatar swatches, stable per seed (the web's `avatarColor`).
     public static func swatch(seed: String) -> Int {
         var h: Int32 = 0
         for unit in seed.utf16 { h = h &* 31 &+ Int32(unit) }
-        return Int(h.magnitude % 8)
+        return Int(h.magnitude % 6)
     }
 
     /// Case-insensitive match over id, title, text and labels.

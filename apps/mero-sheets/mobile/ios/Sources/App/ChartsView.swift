@@ -60,17 +60,17 @@ struct ChartCard: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(chart.title).font(Theme.heading(16)).foregroundStyle(Theme.ink)
                     Text("\(chart.kind == "line" ? "Line" : "Bar") chart · \(chart.range)")
-                        .font(.system(size: 12)).foregroundStyle(Theme.text3)
+                        .font(.brand(12)).foregroundStyle(Theme.text3)
                 }
                 Spacer()
                 Button(showData ? "Chart" : "Show data") { showData.toggle() }
-                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text2)
+                    .font(.brand(13, .semibold)).foregroundStyle(Theme.text2)
             }
             if chart.model.series.count >= 2 && !showData { legend }
             if showData { table } else { plot.frame(height: 220) }
             if chart.model.dropped > 0 {
                 Text("\(chart.model.dropped) more column\(chart.model.dropped == 1 ? "" : "s") not shown (a chart shows eight series).")
-                    .font(.system(size: 12)).foregroundStyle(Theme.text3)
+                    .font(.brand(12)).foregroundStyle(Theme.text3)
             }
         }
         .card()
@@ -105,7 +105,7 @@ struct ChartCard: View {
                 AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5)).foregroundStyle(Theme.line)
                 AxisValueLabel {
                     if let v = value.as(Double.self) {
-                        Text(ChartModel.formatTick(v)).font(.system(size: 10, design: .monospaced)).foregroundStyle(Theme.text3)
+                        Text(ChartModel.formatTick(v)).font(.brandMono(10)).foregroundStyle(Theme.text3)
                     }
                 }
             }
@@ -114,7 +114,7 @@ struct ChartCard: View {
             AxisMarks { value in
                 AxisValueLabel {
                     if let s = value.as(String.self) {
-                        Text(s.count > 8 ? "\(s.prefix(7))…" : s).font(.system(size: 10)).foregroundStyle(Theme.text3)
+                        Text(s.count > 8 ? "\(s.prefix(7))…" : s).font(.brand(10)).foregroundStyle(Theme.text3)
                     }
                 }
             }
@@ -126,7 +126,7 @@ struct ChartCard: View {
         FlowRow(items: Array(names.enumerated()), id: \.offset) { item in
             HStack(spacing: 5) {
                 RoundedRectangle(cornerRadius: 3).fill(colors[item.offset]).frame(width: 10, height: 10)
-                Text(item.element).font(.system(size: 12)).foregroundStyle(Theme.text2)
+                Text(item.element).font(.brand(12)).foregroundStyle(Theme.text2)
             }
         }
     }
@@ -137,16 +137,16 @@ struct ChartCard: View {
                 GridRow {
                     Text("").gridColumnAlignment(.leading)
                     ForEach(names.indices, id: \.self) { i in
-                        Text(names[i]).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.text3)
+                        Text(names[i]).font(.brand(12, .semibold)).foregroundStyle(Theme.text3)
                     }
                 }
                 Divider()
                 ForEach(chart.model.labels.indices, id: \.self) { r in
                     GridRow {
-                        Text(chart.model.labels[r]).font(.system(size: 12)).foregroundStyle(Theme.text3)
+                        Text(chart.model.labels[r]).font(.brand(12)).foregroundStyle(Theme.text3)
                         ForEach(chart.model.series.indices, id: \.self) { s in
                             Text(chart.model.series[s].values[r].map(ChartModel.formatTick) ?? "—")
-                                .font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.ink)
+                                .font(.brandMono(12)).foregroundStyle(Theme.ink)
                         }
                     }
                 }

@@ -9,11 +9,14 @@ struct MeroCalendarApp: App {
         packageName: CalendarConstants.packageName, callback: AppConfig.callback, config: AppConfig.providerConfig,
         keychainService: AppConfig.keychainService)
 
+    init() {
+        Brand.styleBars()
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView(session: session, client: session.client)
-                .preferredColorScheme(.light)
-                .tint(Theme.ink)
+                .brandRoot()
                 // Invitation links, and the consent page sending the person back.
                 .onOpenURL { url in Task { await session.handle(url) } }
         }
@@ -72,7 +75,7 @@ struct StatusScreen<Actions: View>: View {
         ZStack {
             Theme.ground.ignoresSafeArea()
             VStack(spacing: 16) {
-                AppMark(size: 56)
+                BrandMark(size: 56)
                 ProgressView().tint(Theme.ink)
                 Text(text).font(Theme.body(14)).foregroundStyle(Theme.muted)
                 actions()

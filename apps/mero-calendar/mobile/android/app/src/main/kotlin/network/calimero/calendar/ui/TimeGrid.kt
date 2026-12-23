@@ -89,7 +89,7 @@ fun TimeGrid(
                                 "${day.dayOfMonth}",
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (day == today) Color.White else Tokens.ink,
+                                color = if (day == today) Brand.onInk else Tokens.ink,
                             )
                         }
                     }

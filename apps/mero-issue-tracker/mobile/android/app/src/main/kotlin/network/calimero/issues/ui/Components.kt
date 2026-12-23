@@ -60,7 +60,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -105,7 +104,7 @@ fun Modifier.card(padding: Dp = 16.dp): Modifier =
         .border(0.75.dp, Palette.line, RoundedCornerShape(Palette.radius))
         .padding(padding)
 
-/** Lime fill, ink text: every primary action. */
+/** Blue fill, white text: every primary action. */
 @Composable
 fun PrimaryButton(
     text: String,
@@ -119,17 +118,17 @@ fun PrimaryButton(
         onClick = onClick,
         enabled = enabled && !busy,
         modifier = modifier.heightIn(min = 50.dp),
-        shape = RoundedCornerShape(Palette.radius),
+        shape = Brand.controlShape,
         colors =
             ButtonDefaults.buttonColors(
-                containerColor = Palette.lime,
-                contentColor = Palette.ink,
-                disabledContainerColor = Palette.lime.copy(alpha = 0.45f),
-                disabledContentColor = Palette.ink.copy(alpha = 0.7f),
+                containerColor = Palette.accent,
+                contentColor = Palette.onAccent,
+                disabledContainerColor = Palette.accent.copy(alpha = 0.45f),
+                disabledContentColor = Palette.onAccent.copy(alpha = 0.7f),
             ),
     ) {
         if (busy) {
-            CircularProgressIndicator(Modifier.size(18.dp), color = Palette.ink, strokeWidth = 2.dp)
+            CircularProgressIndicator(Modifier.size(18.dp), color = Palette.onAccent, strokeWidth = 2.dp)
             Spacer(Modifier.width(8.dp))
         } else if (icon != null) {
             Icon(icon, contentDescription = null, Modifier.size(18.dp))
@@ -151,7 +150,7 @@ fun SecondaryButton(
         onClick = onClick,
         enabled = enabled,
         modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
-        shape = RoundedCornerShape(Palette.radius),
+        shape = Brand.controlShape,
         border = BorderStroke(1.dp, Palette.line),
         colors = ButtonDefaults.outlinedButtonColors(containerColor = Palette.surface, contentColor = Palette.ink),
     ) {
@@ -183,7 +182,7 @@ fun PriorityGlyph(
             label.size(size).clip(RoundedCornerShape(4.dp)).background(Palette.priority("urgent")),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.Filled.PriorityHigh, contentDescription = null, tint = Color.White, modifier = Modifier.size(size * 0.7f))
+            Icon(Icons.Filled.PriorityHigh, contentDescription = null, tint = Brand.onInk, modifier = Modifier.size(size * 0.7f))
         }
     } else {
         val filled = mapOf("low" to 1, "medium" to 2, "high" to 3)[priority] ?: 0
@@ -242,7 +241,7 @@ fun Avatar(
             Modifier.size(size).clip(CircleShape).background(Palette.swatches[TrackerFormat.swatch(seed)]),
             contentAlignment = Alignment.Center,
         ) {
-            Text(seed.take(1).lowercase(), fontSize = (size.value * 0.48f).sp, fontWeight = FontWeight.SemiBold, color = Palette.ink)
+            Text(seed.take(1).lowercase(), fontSize = (size.value * 0.48f).sp, fontWeight = FontWeight.SemiBold, color = Palette.onSwatch)
         }
     }
 }
@@ -256,7 +255,7 @@ fun Pill(
         text,
         style =
             if (mono) {
-                TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+                TextStyle(fontFamily = Brand.mono, fontSize = 12.sp)
             } else {
                 TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             },
@@ -279,7 +278,7 @@ fun EmptyState(
         verticalArrangement = Arrangement.Center,
     ) {
         Box(
-            Modifier.size(60.dp).clip(RoundedCornerShape(18.dp)).background(Palette.lime.copy(alpha = 0.35f)),
+            Modifier.size(60.dp).clip(RoundedCornerShape(14.dp)).background(Palette.accentSoft),
             contentAlignment = Alignment.Center,
         ) { Icon(icon, contentDescription = null, tint = Palette.ink, modifier = Modifier.size(28.dp)) }
         Spacer(Modifier.height(14.dp))
@@ -339,7 +338,7 @@ fun DetailsDisclosure(rows: List<Pair<String, String>>) {
                     rows.forEach { (name, value) ->
                         Column {
                             Text(name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Palette.text3)
-                            Text(value, fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = Palette.text2)
+                            Text(value, fontFamily = Brand.mono, fontSize = 12.sp, color = Palette.text2)
                         }
                     }
                 }
@@ -380,11 +379,11 @@ fun Field(
         textStyle =
             TextStyle(
                 fontSize = textSize.sp,
-                fontFamily = if (mono) FontFamily.Monospace else FontFamily.Default,
+                fontFamily = if (mono) Brand.mono else Brand.sans,
                 fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal,
                 color = Palette.ink,
             ),
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(8.dp),
         colors =
             OutlinedTextFieldDefaults.colors(
                 focusedContainerColor = Palette.surface,

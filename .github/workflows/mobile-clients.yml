@@ -3,7 +3,8 @@
 # regenerates them with core's `meroctl app codegen` at the release
 # scripts/install-meroctl.sh pins, and fails on any difference. The ABI itself
 # is proven current by ci.yml's `wasm` job (components.yml's `rust` for a
-# component app).
+# component app). The brand book's colours, fonts and icons in the productivity
+# apps come from scripts/brand-mobile.mjs, which is held to the same rule.
 name: Mobile clients
 
 on:
@@ -12,6 +13,8 @@ on:
       - apps/*/logic/res/abi.json
       - apps/*/mobile/**
       - scripts/mobile-codegen.sh
+      - scripts/brand-m*.mjs
+      - packages/glass/mobile-fonts/**
       - scripts/install-meroctl.sh
       - .github/workflows/mobile-clients.yml
   push:
@@ -20,6 +23,8 @@ on:
       - apps/*/logic/res/abi.json
       - apps/*/mobile/**
       - scripts/mobile-codegen.sh
+      - scripts/brand-m*.mjs
+      - packages/glass/mobile-fonts/**
       - scripts/install-meroctl.sh
       - .github/workflows/mobile-clients.yml
   workflow_dispatch:
@@ -50,3 +55,14 @@ jobs:
         env:
           MEROCTL_ROOT: ${{ runner.temp }}/meroctl
         run: scripts/mobile-codegen.sh --install --check
+
+  brand:
+    name: The phone apps match the brand book
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/brand-mobile.mjs --check

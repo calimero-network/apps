@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
@@ -39,7 +40,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -62,7 +62,8 @@ import kotlin.math.max
 
 private const val MIN_SCALE = 0.5f
 private const val MAX_SCALE = 3f
-private const val HEADER_TINT = 0.45f
+private const val MID_LUMINANCE = 0.18f
+private const val INK = 0xFF131215
 private const val RGB_MASK = 0xFFFFFF
 private const val OPAQUE = 0xFF000000.toInt()
 private const val CELL_PAD = 4f
@@ -262,7 +263,7 @@ fun SheetGridView(
                 val r = cellRect(sel.row, sel.col)
                 val inset = k
                 drawRect(
-                    Palette.ink,
+                    Palette.accent,
                     topLeft = Offset(r.left + inset, r.top + inset),
                     size = Size(r.width - 2 * inset, r.height - 2 * inset),
                     style = Stroke(width = 2 * k),
@@ -270,24 +271,24 @@ fun SheetGridView(
             }
         }
 
-        val headerStyle = TextStyle(fontSize = (HEADER_TEXT * scale).sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+        val headerStyle = TextStyle(fontFamily = Brand.sans, fontSize = (HEADER_TEXT * scale).sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
 
         fun colHeader(c: Int) {
             val cr = cellRect(0, c)
             val r = Rect(cr.left, 0f, cr.right, hh * k)
             val on = selected?.col == c
-            drawRect(if (on) Palette.lime.copy(alpha = HEADER_TINT) else Palette.header, r.topLeft, r.size)
+            drawRect(if (on) Palette.accentSoft else Palette.header, r.topLeft, r.size)
             gridLines(r, k)
-            label(measurer, A1.column(c), r, headerStyle.copy(color = if (on) Palette.ink else Palette.text3))
+            label(measurer, A1.column(c), r, headerStyle.copy(color = if (on) Palette.accentText else Palette.text3))
         }
 
         fun rowHeader(rw: Int) {
             val cr = cellRect(rw, 0)
             val r = Rect(0f, cr.top, hw * k, cr.bottom)
             val on = selected?.row == rw
-            drawRect(if (on) Palette.lime.copy(alpha = HEADER_TINT) else Palette.header, r.topLeft, r.size)
+            drawRect(if (on) Palette.accentSoft else Palette.header, r.topLeft, r.size)
             gridLines(r, k)
-            label(measurer, "${rw + 1}", r, headerStyle.copy(color = if (on) Palette.ink else Palette.text3))
+            label(measurer, "${rw + 1}", r, headerStyle.copy(color = if (on) Palette.accentText else Palette.text3))
         }
         clipRect((hw + fw) * k, 0f, size.width.toFloat(), hh * k) { scrollCols.forEach(::colHeader) }
         frozenCols.forEach(::colHeader)
@@ -326,11 +327,11 @@ private fun DrawScope.drawCell(
             )
         val style =
             TextStyle(
-                fontFamily = FontFamily.Monospace,
+                fontFamily = Brand.mono,
                 fontSize = (CELL_TEXT * k / density).sp,
                 fontWeight = if (look.bold) FontWeight.Bold else FontWeight.Normal,
                 fontStyle = if (look.italic) FontStyle.Italic else FontStyle.Normal,
-                color = look.color?.let(::rgb) ?: Palette.ink,
+                color = textOn(look),
                 textDecoration = if (decoration.isEmpty()) null else TextDecoration.combine(decoration),
                 textAlign =
                     when (look.align) {
@@ -386,6 +387,20 @@ private fun DrawScope.label(
 ) {
     val layout = measurer.measure(AnnotatedString(text), style, maxLines = 1, constraints = Constraints(maxWidth = max(1, r.width.toInt())))
     drawText(layout, topLeft = Offset(r.left + (r.width - layout.size.width) / 2, r.top + (r.height - layout.size.height) / 2))
+}
+
+/**
+ * A cell's text colour. A fill the sheet carries is the same in light and dark, so text on it takes
+ * the ink that reads there; a dark text colour on an unfilled cell would vanish on the dark page.
+ */
+private fun textOn(look: CellLook): Color {
+    val chosen = look.color?.let(::rgb)
+    val fill = look.fill?.let(::rgb)
+    return when {
+        fill != null -> chosen ?: if (fill.luminance() > MID_LUMINANCE) Color(INK) else Color.White
+        chosen != null && Brand.dark && chosen.luminance() < MID_LUMINANCE -> Palette.ink
+        else -> chosen ?: Palette.ink
+    }
 }
 
 private fun rgb(hex: Int): Color = Color(OPAQUE or (hex and RGB_MASK))

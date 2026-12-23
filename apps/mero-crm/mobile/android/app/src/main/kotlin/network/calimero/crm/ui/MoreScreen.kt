@@ -55,7 +55,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -92,7 +91,7 @@ fun MoreScreen() {
             item {
                 CrmCard(padding = 14.dp) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        AppMark(40)
+                        BrandMark(40)
                         Spacer(Modifier.width(12.dp))
                         Column {
                             Text(model.pipeline.name, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
@@ -211,8 +210,8 @@ private fun InviteSheet(onDismiss: () -> Unit) {
         )
         val current = link
         if (current != null) {
-            Surface(shape = RoundedCornerShape(10.dp), color = Palette.surface, border = BorderStroke(1.dp, Palette.hairline), modifier = Modifier.fillMaxWidth()) {
-                Text(current, fontFamily = FontFamily.Monospace, fontSize = 13.sp, maxLines = 4, modifier = Modifier.padding(12.dp))
+            Surface(shape = RoundedCornerShape(8.dp), color = Palette.surface, border = BorderStroke(1.dp, Palette.hairline), modifier = Modifier.fillMaxWidth()) {
+                Text(current, fontFamily = Brand.mono, fontSize = 13.sp, maxLines = 4, modifier = Modifier.padding(12.dp))
             }
             PrimaryButton("Share link", onClick = { platform.share("Join ${name.ifEmpty { "my workspace" }} on Calimero CRM", current) }, icon = Icons.Outlined.Share)
             SecondaryButton("Copy link", onClick = {
@@ -366,7 +365,7 @@ private fun Bar(
                     .fillMaxWidth(fraction.coerceIn(0f, 1f))
                     .height(6.dp)
                     .clip(CircleShape)
-                    .background(Palette.lime),
+                    .background(Palette.accent),
             )
         }
     }
@@ -550,7 +549,7 @@ fun PipelineSettingsScreen() {
                     Text("A deal with no activity for longer than this is flagged on the board.", fontSize = 13.sp, color = Palette.ink2)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("$rotting day${if (rotting == 1) "" else "s"}", fontWeight = FontWeight.SemiBold, fontSize = 17.sp, modifier = Modifier.weight(1f))
-                        Surface(shape = RoundedCornerShape(10.dp), color = Palette.sunken) {
+                        Surface(shape = RoundedCornerShape(8.dp), color = Palette.sunken) {
                             Row {
                                 IconButton(onClick = { rotting = (rotting - 1).coerceAtLeast(1) }) { Icon(Icons.Outlined.Remove, contentDescription = "Fewer days") }
                                 IconButton(onClick = { rotting = (rotting + 1).coerceAtMost(365) }) { Icon(Icons.Outlined.Add, contentDescription = "More days") }

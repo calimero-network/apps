@@ -78,8 +78,8 @@ struct InboxScreen: View {
                         HStack(spacing: 12) {
                             Avatar(label: agreement.name, seed: agreement.contextId, size: 40, square: true, symbol: "folder")
                             VStack(alignment: .leading, spacing: 3) {
-                                Text(agreement.name).font(.system(size: 16, weight: .semibold)).foregroundStyle(Palette.ink)
-                                Text(agreement.workspaceName).font(.system(size: 13)).foregroundStyle(Palette.muted)
+                                Text(agreement.name).font(.brand(16, .semibold)).foregroundStyle(Palette.ink)
+                                Text(agreement.workspaceName).font(.brand(13)).foregroundStyle(Palette.muted)
                             }
                             Spacer()
                             Button {
@@ -87,7 +87,7 @@ struct InboxScreen: View {
                                 Task { await model.open(agreement) }
                             } label: {
                                 if model.opening == agreement.contextId {
-                                    ProgressView().tint(Palette.ink).frame(minWidth: 44)
+                                    ProgressView().tint(Palette.onAccent).frame(minWidth: 44)
                                 } else {
                                     Text("Open")
                                 }
@@ -111,7 +111,7 @@ struct InboxScreen: View {
                     ? "“\(model.syncing[0].name)” is still syncing to your account."
                     : "\(model.syncing.count) agreements are still syncing to your account."
             )
-            .font(.system(size: 14)).foregroundStyle(Palette.inkSoft)
+            .font(.brand(14)).foregroundStyle(Palette.inkSoft)
         }
         .padding(.horizontal, 4)
     }
@@ -135,7 +135,7 @@ struct InboxScreen: View {
     }
 }
 
-/// To sign / Waiting / Completed, with counts. Lime marks the selected one.
+/// To sign / Waiting / Completed, with counts. Blue marks the selected one.
 struct BucketPicker: View {
     @Binding var selection: InboxBucket
     let count: (InboxBucket) -> Int
@@ -149,11 +149,11 @@ struct BucketPicker: View {
                     withAnimation(.easeOut(duration: 0.15)) { selection = bucket }
                 } label: {
                     HStack(spacing: 6) {
-                        Text(bucket.title).font(.system(size: 14, weight: .semibold))
+                        Text(bucket.title).font(.brand(14, .semibold))
                         let n = count(bucket)
                         if n > 0 {
                             Text("\(n)")
-                                .font(.system(size: 12, weight: .bold))
+                                .font(.brand(12, .bold))
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 1)
                                 .background(Capsule().fill(selected ? Palette.ink.opacity(0.12) : Palette.sunken))
@@ -161,7 +161,7 @@ struct BucketPicker: View {
                     }
                     .foregroundStyle(Palette.ink)
                     .frame(maxWidth: .infinity, minHeight: 36)
-                    .background(Capsule().fill(selected ? Palette.lime : Color.clear))
+                    .background(Capsule().fill(selected ? Palette.accentSoft : Color.clear))
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(selected ? .isSelected : [])

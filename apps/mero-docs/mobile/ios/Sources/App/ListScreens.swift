@@ -71,13 +71,13 @@ private struct WorkspaceRow: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Theme.memberColor(workspace.id).opacity(0.14))
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(Theme.memberColor(workspace.id))
                 .frame(width: 44, height: 44)
                 .overlay(
                     Text(DocsFormat.initials(workspace.name))
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(Theme.memberColor(workspace.id)))
+                        .font(.brand(16, .semibold))
+                        .foregroundStyle(Theme.onAccent))
             VStack(alignment: .leading, spacing: 3) {
                 Text(workspace.name).font(Theme.heading(17)).foregroundStyle(Theme.ink).lineLimit(1)
                 Text(workspace.memberCount == 1 ? "1 member" : "\(workspace.memberCount) members")
@@ -366,7 +366,7 @@ private struct FolderLink: View {
                     .font(.system(size: 17, weight: .medium))
                     .foregroundStyle(Theme.ink)
                     .frame(width: 40, height: 40)
-                    .background(Theme.lime.opacity(0.35), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .background(Theme.accentSoft, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 VStack(alignment: .leading, spacing: 3) {
                     Text(folder.name).font(Theme.heading(16)).foregroundStyle(Theme.ink).lineLimit(1)
                     Text(subtitle).font(Theme.body(13)).foregroundStyle(Theme.muted).lineLimit(1)
@@ -409,7 +409,7 @@ struct DocLink: View {
                     .font(.system(size: 16, weight: .medium))
                     .foregroundStyle(Theme.ink2)
                     .frame(width: 40, height: 40)
-                    .background(Theme.sunken, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .background(Theme.sunken, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 VStack(alignment: .leading, spacing: 3) {
                     Text(row.title).font(Theme.heading(16)).foregroundStyle(Theme.ink).lineLimit(1)
                     if !snippet.isEmpty {
@@ -457,7 +457,7 @@ struct SectionLabel: View {
 
     var body: some View {
         Text(text.uppercased())
-            .font(.system(size: 12, weight: .semibold))
+            .font(.brand(12, .semibold))
             .tracking(0.6)
             .foregroundStyle(Theme.muted)
             .padding(.top, 8)

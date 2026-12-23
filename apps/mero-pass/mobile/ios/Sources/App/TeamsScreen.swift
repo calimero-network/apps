@@ -22,11 +22,11 @@ struct TeamsScreen: View {
         List {
             Section {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("END-TO-END ENCRYPTED").font(.system(size: 12, weight: .semibold)).tracking(0.8)
+                    Text("END-TO-END ENCRYPTED").font(.brand(12, .semibold)).tracking(0.8)
                         .foregroundStyle(Palette.muted)
                     Text("Your vaults").font(Typeface.display(28)).foregroundStyle(Palette.ink)
                     Text("A team is the people. Every vault inside it is readable by everyone you invite.")
-                        .font(.system(size: 15)).foregroundStyle(Palette.muted)
+                        .font(.brand(15)).foregroundStyle(Palette.muted)
                 }
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets(top: 8, leading: 20, bottom: 8, trailing: 20))
@@ -154,7 +154,7 @@ struct TeamRowView: View {
         HStack(spacing: 14) {
             Tile(name: team.name, size: 44)
             VStack(alignment: .leading, spacing: 4) {
-                Text(team.name).font(.system(size: 17, weight: .semibold)).foregroundStyle(Palette.ink)
+                Text(team.name).font(.brand(17, .semibold)).foregroundStyle(Palette.ink)
                 HStack(spacing: 6) {
                     Badge(text: "\(team.vaultCount) vault\(team.vaultCount == 1 ? "" : "s")")
                     if team.memberCount > 0 {
@@ -189,16 +189,16 @@ struct NameSheet: View {
             VStack(alignment: .leading, spacing: 14) {
                 if let error { Banner(tone: .danger, symbol: "exclamationmark.circle.fill", title: nil, text: error) }
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(label).font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.muted)
+                    Text(label).font(.brand(13, .medium)).foregroundStyle(Palette.muted)
                     TextField(placeholder, text: $name)
-                        .font(.system(size: 17))
+                        .font(.brand(17))
                         .focused($focused)
                         .submitLabel(.done)
                         .onSubmit(save)
                         .padding(12)
-                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Palette.sunken))
+                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Palette.sunken))
                 }
-                Text(hint).font(.system(size: 14)).foregroundStyle(Palette.muted)
+                Text(hint).font(.brand(14)).foregroundStyle(Palette.muted)
                 Spacer()
             }
             .padding(20)

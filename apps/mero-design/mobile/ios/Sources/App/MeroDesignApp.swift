@@ -8,11 +8,14 @@ struct MeroDesignApp: App {
     @StateObject private var session = AppConfig.makeSession()
     @StateObject private var router = Router()
 
+    init() {
+        Brand.styleBars()
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView(session: session, router: router)
-                .tint(Theme.ink)
-                .preferredColorScheme(.light)
+                .brandRoot()
                 // Board links, invitation links, and the consent page sending the person back.
                 .onOpenURL { url in
                     if let link = DesignFormat.parseBoardLink(url.absoluteString) {
@@ -144,7 +147,7 @@ struct Splash<Actions: View>: View {
         ZStack {
             Theme.ground.ignoresSafeArea()
             VStack(spacing: 16) {
-                AppMark(size: 52)
+                BrandMark(size: 52)
                 ProgressView().tint(Theme.ink)
                 Text(text).font(Theme.body(14)).foregroundStyle(Theme.muted)
                 actions()
