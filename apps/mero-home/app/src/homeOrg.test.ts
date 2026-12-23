@@ -31,8 +31,8 @@ describe("loadOrg", () => {
     expect(v.role).toBe("owner");
     expect(v.apps.map((a) => [a.name, a.team?.teamId ?? null])).toEqual([
       ["Blocks", "t-blocks"],
+      ["Calimero CRM", null],
       ["Chat", "t-chat"],
-      ["Hyperfeed Crm", null],
     ]);
     expect(v.apps.find((a) => a.package === CRM)?.instances.map((i) => i.appId)).toEqual(["crm-1"]);
   });
@@ -108,7 +108,7 @@ describe("the People matrix", () => {
     expect(accessCell(v, blocks, rosters, bob)).toBe("none");
     expect(accessCell(v, crm, rosters, bob)).toBe("all");
     // (6) removing Bob takes him out of every app he has.
-    expect(appsOf(v, rosters, bob).map((a) => a.package)).toEqual([CHAT, CRM]);
+    expect(appsOf(v, rosters, bob).map((a) => a.package)).toEqual([CRM, CHAT]);
   });
 
   it("a guest of an org with app teams has no organization-access app", async () => {

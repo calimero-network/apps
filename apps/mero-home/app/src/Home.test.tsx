@@ -106,7 +106,7 @@ describe("People", () => {
     fireEvent.click(within(bob).getByTestId("remove-acct-bob"));
     const confirm = screen.getByTestId("remove-confirm");
     expect(confirm.textContent).toContain("from every app in it");
-    expect(confirm.textContent).toContain("Chat, Hyperfeed Crm");
+    expect(confirm.textContent).toContain("Calimero CRM, Chat");
     expect(fake.client.removeMember).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId("remove-confirm-yes"));
     await waitFor(() => expect(fake.client.removeMember).toHaveBeenCalledWith(ORG, "acct-bob", expect.anything()));
@@ -277,7 +277,7 @@ describe("Admin", () => {
     fireEvent.click(await screen.findByTestId(`scope-${CRM}`));
     await waitFor(() =>
       expect(fake.client.scopeApps).toHaveBeenCalledWith(ORG, expect.anything(), {
-        apps: [{ package: CRM, name: "Hyperfeed Crm" }],
+        apps: [{ package: CRM, name: "Calimero CRM" }],
         shared: false,
       }),
     );
@@ -289,7 +289,7 @@ describe("Admin", () => {
     fireEvent.click(await screen.findByTestId(`scope-${CRM}`));
     await waitFor(() =>
       expect(fake.client.scopeApps).toHaveBeenCalledWith(ORG, expect.anything(), {
-        apps: [{ package: CRM, name: "Hyperfeed Crm" }],
+        apps: [{ package: CRM, name: "Calimero CRM" }],
         shared: true,
       }),
     );
