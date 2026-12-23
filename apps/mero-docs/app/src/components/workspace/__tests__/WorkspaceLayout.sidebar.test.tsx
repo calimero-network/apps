@@ -316,7 +316,8 @@ describe('WorkspaceLayout screens come from the URL', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
     await waitFor(() => expect(window.location.pathname).toBe('/app/ns/f/f1'));
-    expect(screen.queryByTestId('settings-panel')).toBeNull();
+    // Going back changes the URL first; the page follows on the event after it.
+    await waitFor(() => expect(screen.queryByTestId('settings-panel')).toBeNull());
   });
 
   it('closes settings opened cold to the workspace Home', () => {
