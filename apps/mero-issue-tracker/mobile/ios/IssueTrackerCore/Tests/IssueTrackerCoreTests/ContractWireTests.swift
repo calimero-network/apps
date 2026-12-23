@@ -10,6 +10,7 @@ final class ContractWireTests: XCTestCase {
     /// `kind` and `params` of every method in the contract's ABI, minus `init`.
     /// The ABI's `option` parameters, by method.
     static let options: [String: Set<String>] = [
+        "connectFeed": ["team"],
         "createIssue": ["labels"],
         "listIssues": ["status", "assignee", "label"],
         "setAssignee": ["assignee"],
@@ -18,14 +19,18 @@ final class ContractWireTests: XCTestCase {
     static let abi: [String: (kind: String, params: [String])] = [
         "addComment": ("call", ["issueId", "body"]),
         "addLabel": ("call", ["issueId", "label"]),
+        "connectFeed": ("call", ["feed", "code", "name", "team"]),
         "createIssue": ("call", ["title", "summary", "impact", "repro", "resolutionCriteria", "priority", "labels"]),
         "deleteComment": ("call", ["commentId"]),
         "deleteIssue": ("call", ["issueId"]),
+        "disconnectFeed": ("call", []),
         "editComment": ("call", ["commentId", "newBody"]),
+        "feedClosed": ("call", []),
         "getIssue": ("view", ["issueId"]),
         "getRepoInfo": ("view", []),
         "getStatusCounts": ("view", []),
         "listIssues": ("view", ["status", "assignee", "label"]),
+        "myFeed": ("view", []),
         "removeLabel": ("call", ["issueId", "label"]),
         "setAssignee": ("call", ["issueId", "assignee"]),
         "setImpact": ("call", ["issueId", "impact"]),
@@ -65,6 +70,10 @@ final class ContractWireTests: XCTestCase {
         try await c.editComment(commentId: "c", newBody: "b")
         try await c.deleteComment(commentId: "c")
         try await c.deleteIssue(issueId: "i")
+        try await c.connectFeed(feed: "f", code: "c", name: "n")
+        try await c.disconnectFeed()
+        try await c.feedClosed()
+        _ = try await c.myFeed()
 
         XCTAssertEqual(Set(wire.sent.map(\.method)), Set(Self.abi.keys))
         for call in wire.sent {

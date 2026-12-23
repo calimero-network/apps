@@ -19,10 +19,10 @@ extension IssueTrackerClient {
     public static let calls = [
         "setRepoUrl", "createIssue", "setStatus", "setSummary", "setImpact", "setRepro", "setResolutionCriteria",
         "setPriority", "setAssignee", "addLabel", "removeLabel", "addComment", "editComment", "deleteComment",
-        "deleteIssue",
+        "deleteIssue", "connectFeed", "disconnectFeed", "feedClosed",
     ]
     /// The contract's views (reads), by their ABI names.
-    public static let views = ["getRepoInfo", "listIssues", "getIssue", "getStatusCounts"]
+    public static let views = ["getRepoInfo", "listIssues", "getIssue", "getStatusCounts", "myFeed"]
 }
 
 // MARK: - Answers

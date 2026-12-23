@@ -30,9 +30,12 @@ object CalendarMethods {
             "bookSlot",
             "rescheduleBooking",
             "cancelBooking",
+            "connectFeed",
+            "disconnectFeed",
+            "feedClosed",
         )
     val VIEWS =
-        listOf("getMembers", "getEvents", "getPrivateEvents", "listBookingLinks", "getBookingPage", "getAvailableSlots")
+        listOf("getMembers", "getEvents", "getPrivateEvents", "listBookingLinks", "getBookingPage", "getAvailableSlots", "myFeed")
 }
 
 /** The contract's error codes (`#[app::error]`), as `APP_ERROR` carries them. */

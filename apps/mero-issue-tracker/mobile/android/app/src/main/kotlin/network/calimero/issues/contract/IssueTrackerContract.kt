@@ -22,11 +22,11 @@ object IssueTrackerContract {
         listOf(
             "setRepoUrl", "createIssue", "setStatus", "setSummary", "setImpact", "setRepro", "setResolutionCriteria",
             "setPriority", "setAssignee", "addLabel", "removeLabel", "addComment", "editComment", "deleteComment",
-            "deleteIssue",
+            "deleteIssue", "connectFeed", "disconnectFeed", "feedClosed",
         )
 
     /** The contract's views (reads), by their ABI names. */
-    val VIEWS = listOf("getRepoInfo", "listIssues", "getIssue", "getStatusCounts")
+    val VIEWS = listOf("getRepoInfo", "listIssues", "getIssue", "getStatusCounts", "myFeed")
 
     val json = Json { ignoreUnknownKeys = true }
 }

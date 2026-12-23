@@ -88,6 +88,10 @@ class ContractSurfaceTest {
             c.updateContact("c", "n", "", "", "", "")
             c.updateDeal(dealId = "d", title = "t", value = 1u, organization = "", source = "")
             c.updateStage("s", "n", 20u)
+            c.connectFeed("f", "c", "n")
+            c.disconnectFeed()
+            c.feedClosed()
+            c.myFeed()
 
             assertEquals(ABI.keys, r.sent.map { it.method }.toSet())
             assertEquals(VIEWS, CrmContract.VIEWS)
@@ -132,6 +136,7 @@ class ContractSurfaceTest {
         val OPTIONS: Map<String, Set<String>> =
             mapOf(
                 "addActivity" to setOf("dealId", "contactId", "owner"),
+                "connectFeed" to setOf("team"),
                 "createDeal" to setOf("contactId", "owner", "expectedClose"),
                 "listActivities" to setOf("dealId", "done"),
                 "listDeals" to setOf("status", "stageId", "owner"),
@@ -145,6 +150,7 @@ class ContractSurfaceTest {
                 "addAutomation" to listOf("stageId", "kind", "subject", "dueInDays"),
                 "addNote" to listOf("dealId", "body"),
                 "addStage" to listOf("name", "probability"),
+                "connectFeed" to listOf("feed", "code", "name", "team"),
                 "createContact" to listOf("name", "email", "phone", "organization", "jobTitle"),
                 "createDeal" to listOf("title", "value", "organization", "contactId", "stageId", "owner", "expectedClose", "source"),
                 "deleteActivity" to listOf("activityId"),
@@ -153,6 +159,8 @@ class ContractSurfaceTest {
                 "deleteDeal" to listOf("dealId"),
                 "deleteNote" to listOf("noteId"),
                 "deleteStage" to listOf("stageId"),
+                "disconnectFeed" to emptyList(),
+                "feedClosed" to emptyList(),
                 "getDeal" to listOf("dealId"),
                 "getSettings" to emptyList(),
                 "listActivities" to listOf("dealId", "done"),
@@ -163,6 +171,7 @@ class ContractSurfaceTest {
                 "markLost" to listOf("dealId", "reason"),
                 "markWon" to listOf("dealId"),
                 "moveDeal" to listOf("dealId", "stageId"),
+                "myFeed" to emptyList(),
                 "reopenDeal" to listOf("dealId"),
                 "reorderStages" to listOf("stageIds"),
                 "rescheduleActivity" to listOf("activityId", "dueAt"),
@@ -175,7 +184,7 @@ class ContractSurfaceTest {
                 "updateStage" to listOf("stageId", "name", "probability"),
             )
 
-        val VIEWS = setOf("getDeal", "getSettings", "listActivities", "listAutomations", "listContacts", "listDeals", "listStages")
+        val VIEWS = setOf("getDeal", "getSettings", "listActivities", "listAutomations", "listContacts", "listDeals", "listStages", "myFeed")
 
         const val DEAL =
             """{"id":"d1","title":"Acme","value":"12500","organization":"Acme","contact_id":null,"contact_name":null,""" +

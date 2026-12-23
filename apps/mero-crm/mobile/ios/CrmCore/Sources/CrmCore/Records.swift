@@ -10,6 +10,7 @@ extension CrmClient {
     /// The contract's views, by ABI name.
     public static let views: Set<String> = [
         "getDeal", "getSettings", "listActivities", "listAutomations", "listContacts", "listDeals", "listStages",
+        "myFeed",
     ]
     /// The contract's calls, by ABI name.
     public static let calls: Set<String> = [
@@ -17,7 +18,7 @@ extension CrmClient {
         "deleteActivity", "deleteAutomation", "deleteContact", "deleteDeal", "deleteNote", "deleteStage",
         "markLost", "markWon", "moveDeal", "reopenDeal", "reorderStages", "rescheduleActivity",
         "setActivityDone", "setAutomationEnabled", "setCurrency", "setRottingDays", "updateContact",
-        "updateDeal", "updateStage",
+        "updateDeal", "updateStage", "connectFeed", "disconnectFeed", "feedClosed",
     ]
 }
 

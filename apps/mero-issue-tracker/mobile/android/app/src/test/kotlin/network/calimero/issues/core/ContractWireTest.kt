@@ -20,6 +20,7 @@ class ContractWireTest {
     /** The ABI's `option` parameters, by method. */
     private val options =
         mapOf(
+            "connectFeed" to setOf("team"),
             "createIssue" to setOf("labels"),
             "listIssues" to setOf("status", "assignee", "label"),
             "setAssignee" to setOf("assignee"),
@@ -30,14 +31,18 @@ class ContractWireTest {
         mapOf(
             "addComment" to ("call" to listOf("issueId", "body")),
             "addLabel" to ("call" to listOf("issueId", "label")),
+            "connectFeed" to ("call" to listOf("feed", "code", "name", "team")),
             "createIssue" to ("call" to listOf("title", "summary", "impact", "repro", "resolutionCriteria", "priority", "labels")),
             "deleteComment" to ("call" to listOf("commentId")),
             "deleteIssue" to ("call" to listOf("issueId")),
+            "disconnectFeed" to ("call" to emptyList()),
             "editComment" to ("call" to listOf("commentId", "newBody")),
+            "feedClosed" to ("call" to emptyList()),
             "getIssue" to ("view" to listOf("issueId")),
             "getRepoInfo" to ("view" to emptyList()),
             "getStatusCounts" to ("view" to emptyList()),
             "listIssues" to ("view" to listOf("status", "assignee", "label")),
+            "myFeed" to ("view" to emptyList()),
             "removeLabel" to ("call" to listOf("issueId", "label")),
             "setAssignee" to ("call" to listOf("issueId", "assignee")),
             "setImpact" to ("call" to listOf("issueId", "impact")),
@@ -100,6 +105,10 @@ class ContractWireTest {
             c.editComment("c", "b")
             c.deleteComment("c")
             c.deleteIssue("i")
+            c.connectFeed("f", "c", "n")
+            c.disconnectFeed()
+            c.feedClosed()
+            c.myFeed()
 
             assertEquals(abi.keys, wire.sent.map { it.first }.toSet())
             for ((method, view, args) in wire.sent) {

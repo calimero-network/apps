@@ -11,6 +11,7 @@ final class ContractSurfaceTests: XCTestCase {
     /// The ABI's `option` parameters, by method.
     static let options: [String: Set<String>] = [
         "addActivity": ["dealId", "contactId", "owner"],
+        "connectFeed": ["team"],
         "createDeal": ["contactId", "owner", "expectedClose"],
         "listActivities": ["dealId", "done"],
         "listDeals": ["status", "stageId", "owner"],
@@ -23,6 +24,7 @@ final class ContractSurfaceTests: XCTestCase {
         "addAutomation": ["stageId", "kind", "subject", "dueInDays"],
         "addNote": ["dealId", "body"],
         "addStage": ["name", "probability"],
+        "connectFeed": ["feed", "code", "name", "team"],
         "createContact": ["name", "email", "phone", "organization", "jobTitle"],
         "createDeal": ["title", "value", "organization", "contactId", "stageId", "owner", "expectedClose", "source"],
         "deleteActivity": ["activityId"],
@@ -31,6 +33,8 @@ final class ContractSurfaceTests: XCTestCase {
         "deleteDeal": ["dealId"],
         "deleteNote": ["noteId"],
         "deleteStage": ["stageId"],
+        "disconnectFeed": [],
+        "feedClosed": [],
         "getDeal": ["dealId"],
         "getSettings": [],
         "listActivities": ["dealId", "done"],
@@ -41,6 +45,7 @@ final class ContractSurfaceTests: XCTestCase {
         "markLost": ["dealId", "reason"],
         "markWon": ["dealId"],
         "moveDeal": ["dealId", "stageId"],
+        "myFeed": [],
         "reopenDeal": ["dealId"],
         "reorderStages": ["stageIds"],
         "rescheduleActivity": ["activityId", "dueAt"],
@@ -55,6 +60,7 @@ final class ContractSurfaceTests: XCTestCase {
 
     static let viewNames: Set<String> = [
         "getDeal", "getSettings", "listActivities", "listAutomations", "listContacts", "listDeals", "listStages",
+        "myFeed",
     ]
 
     /// Records each request and answers with a canned result.
@@ -128,6 +134,10 @@ final class ContractSurfaceTests: XCTestCase {
         try await c.updateContact(contactId: "c", name: "n", email: "", phone: "", organization: "", jobTitle: "")
         try await c.updateDeal(dealId: "d", title: "t", value: 1, organization: "", source: "")
         try await c.updateStage(stageId: "s", name: "n", probability: 20)
+        try await c.connectFeed(feed: "f", code: "c", name: "n")
+        try await c.disconnectFeed()
+        try await c.feedClosed()
+        _ = try await c.myFeed()
 
         XCTAssertEqual(Set(r.sent.map(\.method)), Set(Self.abi.keys), "every ABI method, and only those")
         XCTAssertEqual(CrmClient.views, Self.viewNames)
