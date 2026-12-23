@@ -12,6 +12,7 @@ import CalendarPage from "./pages/calendar";
 import BookPage from "./pages/book/BookPage";
 import { ToastProvider } from "./contexts/ToastContext";
 import ConsentReturn from "./components/common/consent-return/ConsentReturn";
+import OpenPlace from "./components/common/open-place/OpenPlace";
 import InvitationPrompt from "./components/common/invitation-prompt/InvitationPrompt";
 import SignInModal from "./components/common/modals/sign-in-modal/SignInModal";
 import SignInPanel from "./components/common/modals/sign-in-modal/SignInPanel";
@@ -141,42 +142,44 @@ export default function App() {
       {/* Above the routes: an invitation link can open this app on any page. */}
       <InvitationPrompt />
       <SignedInFeedLink />
-      <Routes>
-        {LANDING_PATHS.map((landingPath) => (
-          // Only `/` bounces a signed-in visitor into the app: `/docs` and
-          // `/preview` are reference pages.
-          <Route key={landingPath} path={landingPath} element={<FrontDoor bounce={landingPath === "/"} />} />
-        ))}
-        <Route path="/login" element={<Navigate to="/" replace />} />
-        {/* A booking link's guest: no session, the link's API key is the whole
-            credential. Outside RequireAuth on purpose. */}
-        <Route path="/book" element={<BookPage />} />
-        <Route
-          path="/teams"
-          element={
-            <RequireAuth>
-              <TeamsPage />
-            </RequireAuth>
-          }
-        />
-        <Route
-          path="/teams/:teamId"
-          element={
-            <RequireAuth>
-              <TeamCalendarsPage />
-            </RequireAuth>
-          }
-        />
-        <Route
-          path="/teams/:teamId/calendar/:contextId"
-          element={
-            <RequireAuth>
-              <CalendarPage />
-            </RequireAuth>
-          }
-        />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
+      <OpenPlace>
+        <Routes>
+          {LANDING_PATHS.map((landingPath) => (
+            // Only `/` bounces a signed-in visitor into the app: `/docs` and
+            // `/preview` are reference pages.
+            <Route key={landingPath} path={landingPath} element={<FrontDoor bounce={landingPath === "/"} />} />
+          ))}
+          <Route path="/login" element={<Navigate to="/" replace />} />
+          {/* A booking link's guest: no session, the link's API key is the whole
+              credential. Outside RequireAuth on purpose. */}
+          <Route path="/book" element={<BookPage />} />
+          <Route
+            path="/teams"
+            element={
+              <RequireAuth>
+                <TeamsPage />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/teams/:teamId"
+            element={
+              <RequireAuth>
+                <TeamCalendarsPage />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/teams/:teamId/calendar/:contextId"
+            element={
+              <RequireAuth>
+                <CalendarPage />
+              </RequireAuth>
+            }
+          />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </OpenPlace>
     </ToastProvider>
   );
 }

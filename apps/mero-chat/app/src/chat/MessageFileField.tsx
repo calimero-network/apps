@@ -9,7 +9,7 @@ const FileContainer = styled.div<{ $truncate: boolean }>`
   gap: 6px;
   background-color: var(--glass-surface-solid);
   border: 1px solid var(--glass-line);
-  border-radius: 10px;
+  border-radius: 8px;
   padding: 6px;
   margin: 4px 6px 0 0;
   max-width: ${({ $truncate }) => ($truncate ? "160px" : "100%")};
@@ -21,7 +21,7 @@ const IconContainer = styled.div`
   display: flex;
   align-items: center;
   justify-content: center;
-  background-color: var(--glass-ink);
+  background-color: var(--glass-primary);
   border-radius: 8px;
   width: 32px;
   height: 32px;

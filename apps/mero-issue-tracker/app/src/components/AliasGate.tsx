@@ -121,7 +121,7 @@ const Backdrop = styled.div`
   position: fixed; inset: 0; z-index: 110;
   display: flex; align-items: center; justify-content: center; padding: 20px;
   background: ${t.color.scrim};
-  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: none; backdrop-filter: none;
 `;
 const Card = styled.div`
   position: relative; width: 100%; max-width: 420px;

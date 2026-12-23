@@ -202,7 +202,7 @@ const JumpLink = styled.button`
   &:hover { text-decoration: underline; }
 `;
 const ThreadBox = styled.div<{ $resolved: boolean }>`
-  border: 1px solid ${C.line}; border-radius: 12px; padding: 8px 12px; margin-bottom: 10px;
+  border: 1px solid ${C.line}; border-radius: 8px; padding: 8px 12px; margin-bottom: 10px;
   opacity: ${(p) => (p.$resolved ? 0.6 : 1)};
 `;
 const EntryBox = styled.div`
@@ -226,13 +226,13 @@ const ComposerBox = styled.div`
   textarea {
     width: 100%; box-sizing: border-box; min-height: 64px; resize: vertical;
     padding: 9px 11px; font: 13px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    color: ${C.ink}; background: var(--glass-sunken); border: 1px solid var(--glass-line); border-radius: 10px; outline: none;
+    color: ${C.ink}; background: var(--glass-sunken); border: 1px solid var(--glass-line); border-radius: 8px; outline: none;
     &:focus { border-color: var(--glass-accent); }
   }
   .err { margin: 6px 0 0; font-size: 12px; color: ${C.danger}; }
   button {
-    margin-top: 6px; padding: 7px 14px; font-size: 12.5px; font-weight: 600; border-radius: 9px; cursor: pointer;
-    color: ${C.onAccent}; background: ${C.green}; border: 1px solid var(--glass-ink);
+    margin-top: 6px; padding: 7px 14px; font-size: 12.5px; font-weight: 600; border-radius: 8px; cursor: pointer;
+    color: ${C.onAccent}; background: ${C.green}; border: 1px solid var(--glass-primary);
     &:disabled { opacity: 0.5; cursor: default; }
   }
 `;

@@ -12,7 +12,7 @@ import {
   type NodeEvent,
   type PasskeyProvider,
 } from '@calimero-network/mero-js';
-import { SessionStore, resolveTarget } from '@calimero-apps/connect';
+import { FEED_CONNECT_KEY, SessionStore, captureOpenAt, openAtPending, resolveTarget } from '@calimero-apps/connect';
 import { SIGN_IN_HINT, SIGN_UP_NOT_FINISHED, accountHintKey, noAccountCopy } from '@calimero-apps/passkey';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../App';
@@ -157,7 +157,7 @@ function fakeClient() {
     me: vi.fn(async () => ({ orgs: [{ orgId: 'org-1', name: 'Acme', role: 'owner' }] })),
     getOrg: vi.fn(async () => ORG),
     listApps: vi.fn(async () => [REGISTRY]),
-    call: vi.fn(async () => ({ index: 2, result: 'doc-2', events: [] })),
+    call: vi.fn(async (_app: string, _method: string, _args?: unknown) => ({ index: 2, result: 'doc-2', events: [] })),
     view: vi.fn(async (_app: string, method: string) => ({ index: 1, result: views[method] ?? null })),
     events: vi.fn((_app: string, _from: number, signal?: AbortSignal) => idle(signal)),
     presenceStream: vi.fn((_app: string, signal?: AbortSignal) => idle(signal)),
@@ -505,4 +505,128 @@ describe('the release the workspace runs (useInstanceRelease)', () => {
     expect(client.getApp).not.toHaveBeenCalled();
     expect(release.navigate).not.toHaveBeenCalled();
   });
+});
+
+/** Hyperfeed's page, which opened this one to connect a feed in `org-1`. */
+function hyperfeedOpened() {
+  const origin = 'http://feed.test';
+  vi.stubEnv('VITE_CALIMERO_APP_ORIGINS', JSON.stringify({ 'com.calimero.hyperfeed': origin }));
+  const offer = { type: 'calimero:feed-offer', feed: 'feed-1', code: 'code', org: 'org-1', name: 'My feed' };
+  const opener = {
+    postMessage: vi.fn(
+      ({ type }: { type: string }) =>
+        type === 'calimero:feed-hello' &&
+        window.dispatchEvent(new MessageEvent('message', { origin, source: opener as never, data: offer })),
+    ),
+  };
+  Object.defineProperty(window, 'opener', { configurable: true, value: opener });
+  sessionStorage.setItem(FEED_CONNECT_KEY, '1');
+}
+
+describe('Hyperfeed', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    Object.defineProperty(window, 'opener', { configurable: true, value: null });
+    sessionStorage.clear();
+  });
+
+  it('signs in and connects the folders you can write in, on one page, and not the registry', async () => {
+    hyperfeedOpened();
+    const client = Object.assign(
+      fakeClient(),
+      withRoutes({ getApp: vi.fn(async () => ({ appId: 'docs-eng', org: 'org-1', grants: [{ kind: 'team', team: 'eng' }] })) }),
+    );
+    const team = (id: string, more: object) => ({ ...ORG.teams.eng, teamId: id, name: id, metadata: { docsApp: `docs-${id}` }, ...more });
+    client.getOrg.mockResolvedValue({
+      ...ORG,
+      members: { [ME]: 'member', 'acct-bob': 'owner' },
+      teams: {
+        ...ORG.teams,
+        read: team('read', { members: { [ME]: false }, readOnly: [ME] }),
+        managed: team('managed', { join: 'invite', members: { 'acct-bob': true } }),
+        empty: team('empty', { metadata: {} }),
+      },
+    } as never);
+    render(<App deps={deps(client)} />);
+    expect(await screen.findByRole('heading', { name: 'Connect Docs to Hyperfeed' }, BOOT)).toBeTruthy();
+    expect(screen.queryByText('Open sign-in')).toBeNull();
+    fireEvent.click(await screen.findByTestId('signin-passkey', {}, BOOT));
+    expect((await screen.findByTestId('feed-connect', {}, BOOT)).textContent).toContain('Docs');
+    fireEvent.click(await screen.findByTestId('feed-connect-confirm', {}, BOOT));
+    await screen.findByText(/1 folder connected/, {}, BOOT);
+    expect(client.call.mock.calls.filter(([, method]) => method === 'connectFeed')).toEqual([
+      ['docs-eng', 'connectFeed', { feed: 'feed-1', code: 'code', name: 'Engineering', team: 'eng' }],
+    ]);
+  });
+
+  it('disconnects every folder from the workspace settings', async () => {
+    remember();
+    const client = fakeClient();
+    const read = client.view.getMockImplementation()!;
+    client.view.mockImplementation(async (app: string, method: string) =>
+      method === 'myFeed' ? { index: 1, result: { feed: 'feed-1', code: 'code', until: '9000000000000' } } : read(app, method),
+    );
+    window.history.replaceState(null, '', '/app/org-1/settings');
+    render(<App deps={deps(client)} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Disconnect' }, BOOT));
+    await waitFor(() => expect(screen.queryByTestId('feed-setting')).toBeNull(), BOOT);
+    expect(client.call.mock.calls.filter(([, method]) => method === 'disconnectFeed').map(([app]) => app)).toEqual(['docs-eng']);
+  });
+});
+
+describe('a place Hyperfeed opens', () => {
+  /** The page at `query`, as `index.tsx` starts it. */
+  function openedAt(query: string) {
+    window.history.replaceState(null, '', `/${query}`);
+    captureOpenAt();
+    expect(window.location.search).toBe('');
+    return Object.assign(
+      fakeClient(),
+      withRoutes({ getApp: vi.fn(async (app: string) => {
+        if (app === 'elsewhere') throw new CalimeroError(404, 'NOT_FOUND', 'no such app');
+        return { appId: app, org: 'org-1', grants: [] };
+      }) }),
+    );
+  }
+  /** The document is open with its comments beside it. */
+  async function landed() {
+    await waitFor(() => expect(window.location.pathname + window.location.hash).toBe('/app/org-1/f/eng/d/doc-1#comments'), BOOT);
+    // The editor's own code loads first, the slowest part.
+    expect(await screen.findByText('When does this start?', {}, { timeout: 25_000 })).toBeTruthy();
+    expect(openAtPending()).toBeNull();
+  }
+  function withComment(client: ReturnType<typeof fakeClient>) {
+    const read = client.view.getMockImplementation()!;
+    client.view.mockImplementation(async (app: string, method: string) =>
+      method === 'listComments'
+        ? { index: 1, result: [{ id: 'cmt-1', author: 'acct-bob', docId: 'doc-1', body: 'When does this start?', createdAt: String(Date.now()) }] }
+        : read(app, method),
+    );
+  }
+
+  it('opens the document with its comments', async () => {
+    const client = openedAt('?open=docs-eng&item=doc-1');
+    withComment(client);
+    remember();
+    render(<App deps={deps(client)} />);
+    await landed();
+  }, 45_000);
+
+  it('does so after signing in too', async () => {
+    const client = openedAt('?open=docs-eng&item=doc-1');
+    withComment(client);
+    render(<App deps={deps(client)} />);
+    fireEvent.click(await screen.findByText('Open sign-in'));
+    fireEvent.click(await screen.findByTestId('signin-passkey'));
+    await landed();
+  }, 45_000);
+
+  it('says so and opens the workspace when the person does not reach it', async () => {
+    const client = openedAt('?open=elsewhere&item=doc-1');
+    remember();
+    render(<App deps={deps(client)} />);
+    expect(await screen.findByText(/It may be gone, or you may not have access to it/, {}, BOOT)).toBeTruthy();
+    expect((await screen.findAllByText('Engineering', {}, BOOT)).length).toBeGreaterThan(0);
+    expect(openAtPending()).toBeNull();
+  }, 45_000);
 });

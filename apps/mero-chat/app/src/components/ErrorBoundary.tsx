@@ -41,7 +41,7 @@ const ErrorMessage = styled.p`
 const ErrorDetails = styled.pre`
   background-color: var(--glass-surface-solid);
   padding: 1rem;
-  border-radius: 12px;
+  border-radius: 8px;
   max-width: 800px;
   overflow-x: auto;
   font-size: 12px;
@@ -51,10 +51,10 @@ const ErrorDetails = styled.pre`
 
 const RetryButton = styled.button`
   padding: 0.75rem 1.5rem;
-  background-color: var(--glass-ink);
-  color: var(--glass-on-ink);
+  background-color: var(--glass-primary);
+  color: var(--glass-on-primary);
   border: none;
-  border-radius: 12px;
+  border-radius: 8px;
   font-size: 16px;
   cursor: pointer;
   transition: background-color 0.2s;

@@ -30,35 +30,77 @@ export const CONNECTABLE = [
     package: "com.calimero.chat",
     sends: "Mentions, direct messages and @everyone",
     place: "channel",
-    types: ["message"],
+    events: ["MessageSent", "MessageSentThread"],
   },
   {
     app: "issue-tracker",
     package: "com.calimero.mero-issue-tracker",
     sends: "Issues assigned to you and comments on yours",
     place: "project",
-    types: ["message", "assignment"],
+    events: ["CommentAdded", "IssueAssigneeChanged"],
   },
   {
     app: "crm",
     package: "com.calimero.mero-crm",
     sends: "Deals and activities given to you, and notes on your deals",
     place: "pipeline",
-    types: ["message", "assignment"],
+    events: ["DealCreated", "DealUpdated", "ActivityChanged", "AutomationFired", "NoteChanged"],
   },
   {
     app: "calendar",
     package: "com.calimero.mero-calendar",
     sends: "Invitations, changes to them, and bookings through your links",
     place: "calendar",
-    types: ["invite", "change"],
+    events: ["CalendarEventCreated", "CalendarEventEdited", "CalendarEventDeleted", "Booking"],
+  },
+  {
+    app: "drive-docs",
+    package: "com.calimero.mero-drive-docs",
+    sends: "New comments on the documents you wrote or commented on",
+    place: "folder",
+    events: ["CommentAdded"],
+  },
+  {
+    app: "sheets",
+    package: "com.calimero.mero-sheets",
+    sends: "Mentions, replies in your comment threads, and alerts that name you",
+    place: "spreadsheet",
+    events: ["CommentAdded", "AlertTriggered"],
+  },
+  {
+    app: "design",
+    package: "com.calimero.mero-design",
+    sends: "Comments and replies on your boards",
+    place: "board",
+    events: ["CommentAdded", "CommentUpdated"],
+  },
+  {
+    app: "sign",
+    package: "com.calimero.mero-sign",
+    sends: "Documents to sign, and yours once everyone has signed",
+    place: "agreement",
+    events: ["DocumentUploaded", "DocumentDeleted", "DocumentSigned"],
+  },
+  {
+    app: "forms",
+    package: "com.calimero.mero-forms",
+    sends: "New responses to your team's forms",
+    place: "workspace",
+    events: ["Submitted"],
+  },
+  {
+    app: "pass",
+    package: "com.calimero.mero-pass",
+    sends: "Devices asking to open a vault, and changes to your role. Never a secret",
+    place: "vault",
+    events: ["KeysChanged", "MembersChanged"],
   },
 ] as const;
 
-/** Whether `app`, once connected, sends rows of `type` itself, so the page must not record them too. */
-export function sendsItself(app: string, type: string): boolean {
-  const types: readonly string[] = CONNECTABLE.find((c) => c.app === app)?.types ?? [];
-  return types.includes(type);
+/** Whether `app`, once connected, sends what `event` is worth itself, so the page must not record it too. */
+export function sendsItself(app: string, event: string): boolean {
+  const events: readonly string[] = CONNECTABLE.find((c) => c.app === app)?.events ?? [];
+  return events.includes(event);
 }
 
 /** Whether `e` is the node saying you have not allowed this feed to act for you there. */

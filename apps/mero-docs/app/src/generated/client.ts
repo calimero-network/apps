@@ -68,6 +68,13 @@ export interface DocView {
   canDelete: boolean;
 }
 
+/** The app type `MyFeed`. */
+export interface MyFeed {
+  feed: string;
+  code: string;
+  until: string;
+}
+
 /** The app type `Run`. */
 export interface Run {
   replica: string;
@@ -162,6 +169,14 @@ export interface ArchiveDocArgs {
 /** The arguments of `commentSchemaVersion`. */
 export interface CommentSchemaVersionArgs {
   id: string;
+}
+
+/** The arguments of `connectFeed`. */
+export interface ConnectFeedArgs {
+  feed: string;
+  code: string;
+  name: string;
+  team?: string | null;
 }
 
 /** The arguments of `createDoc`. */
@@ -706,6 +721,8 @@ export interface MeroDocsApi {
   commentCount(options?: ViewOptions): Promise<string>;
   /** view `commentSchemaVersion`. */
   commentSchemaVersion(args: CommentSchemaVersionArgs, options?: ViewOptions): Promise<number | null>;
+  /** call `connectFeed`. */
+  connectFeed(args: ConnectFeedArgs, options?: CallOptions): Promise<null>;
   /** call `createDoc`. */
   createDoc(args: CreateDocArgs, options?: CallOptions): Promise<string>;
   /** call `deleteBlock`. */
@@ -718,10 +735,14 @@ export interface MeroDocsApi {
   deleteTag(args: DeleteTagArgs, options?: CallOptions): Promise<null>;
   /** call `deleteView`. */
   deleteView(args: DeleteViewArgs, options?: CallOptions): Promise<null>;
+  /** call `disconnectFeed`. */
+  disconnectFeed(options?: CallOptions): Promise<null>;
   /** call `editComment`. */
   editComment(args: EditCommentArgs, options?: CallOptions): Promise<null>;
   /** call `editDoc`. */
   editDoc(args: EditDocArgs, options?: CallOptions): Promise<null>;
+  /** call `feedClosed`. */
+  feedClosed(options?: CallOptions): Promise<null>;
   /** view `getBlock`. */
   getBlock(args: GetBlockArgs, options?: ViewOptions): Promise<Block | null>;
   /** view `getBlockDelta`. */
@@ -764,6 +785,8 @@ export interface MeroDocsApi {
   mergeBlocks(args: MergeBlocksArgs, options?: CallOptions): Promise<null>;
   /** call `moveBlock`. */
   moveBlock(args: MoveBlockArgs, options?: CallOptions): Promise<null>;
+  /** view `myFeed`. */
+  myFeed(options?: ViewOptions): Promise<MyFeed | null>;
   /** view `passageCount`. */
   passageCount(args: PassageCountArgs, options?: ViewOptions): Promise<number>;
   /** call `removeManager`. */
@@ -827,6 +850,8 @@ export interface MeroDocsRawApi {
   commentCount(options?: ViewOptions): Promise<ViewAnswer<string>>;
   /** view `commentSchemaVersion`. */
   commentSchemaVersion(args: CommentSchemaVersionArgs, options?: ViewOptions): Promise<ViewAnswer<number | null>>;
+  /** call `connectFeed`. */
+  connectFeed(args: ConnectFeedArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `createDoc`. */
   createDoc(args: CreateDocArgs, options?: CallOptions): Promise<CallAnswer<string>>;
   /** call `deleteBlock`. */
@@ -839,10 +864,14 @@ export interface MeroDocsRawApi {
   deleteTag(args: DeleteTagArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `deleteView`. */
   deleteView(args: DeleteViewArgs, options?: CallOptions): Promise<CallAnswer<null>>;
+  /** call `disconnectFeed`. */
+  disconnectFeed(options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `editComment`. */
   editComment(args: EditCommentArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `editDoc`. */
   editDoc(args: EditDocArgs, options?: CallOptions): Promise<CallAnswer<null>>;
+  /** call `feedClosed`. */
+  feedClosed(options?: CallOptions): Promise<CallAnswer<null>>;
   /** view `getBlock`. */
   getBlock(args: GetBlockArgs, options?: ViewOptions): Promise<ViewAnswer<Block | null>>;
   /** view `getBlockDelta`. */
@@ -883,6 +912,8 @@ export interface MeroDocsRawApi {
   mergeBlocks(args: MergeBlocksArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `moveBlock`. */
   moveBlock(args: MoveBlockArgs, options?: CallOptions): Promise<CallAnswer<null>>;
+  /** view `myFeed`. */
+  myFeed(options?: ViewOptions): Promise<ViewAnswer<MyFeed | null>>;
   /** view `passageCount`. */
   passageCount(args: PassageCountArgs, options?: ViewOptions): Promise<ViewAnswer<number>>;
   /** call `removeManager`. */
@@ -949,14 +980,17 @@ export class MeroDocsClient<T extends AppCallTransport = AppTransport> implement
       archiveDoc: (args, options = {}) => this.#call<null>('archiveDoc', args, options),
       commentCount: (options = {}) => this.#view<string>('commentCount', {}, options),
       commentSchemaVersion: (args, options = {}) => this.#view<number | null>('commentSchemaVersion', args, options),
+      connectFeed: (args, options = {}) => this.#call<null>('connectFeed', args, options),
       createDoc: (args, options = {}) => this.#call<string>('createDoc', args, options),
       deleteBlock: (args, options = {}) => this.#call<null>('deleteBlock', args, options),
       deleteComment: (args, options = {}) => this.#call<null>('deleteComment', args, options),
       deleteDoc: (args, options = {}) => this.#call<null>('deleteDoc', args, options),
       deleteTag: (args, options = {}) => this.#call<null>('deleteTag', args, options),
       deleteView: (args, options = {}) => this.#call<null>('deleteView', args, options),
+      disconnectFeed: (options = {}) => this.#call<null>('disconnectFeed', {}, options),
       editComment: (args, options = {}) => this.#call<null>('editComment', args, options),
       editDoc: (args, options = {}) => this.#call<null>('editDoc', args, options),
+      feedClosed: (options = {}) => this.#call<null>('feedClosed', {}, options),
       getBlock: (args, options = {}) => this.#view<Block | null>('getBlock', args, options),
       getBlockDelta: (args, options = {}) => this.#view<Span[]>('getBlockDelta', args, options),
       getComment: (args, options = {}) => this.#view<CommentView>('getComment', args, options),
@@ -977,6 +1011,7 @@ export class MeroDocsClient<T extends AppCallTransport = AppTransport> implement
       mark: (args, options = {}) => this.#call<string | null>('mark', args, options),
       mergeBlocks: (args, options = {}) => this.#call<null>('mergeBlocks', args, options),
       moveBlock: (args, options = {}) => this.#call<null>('moveBlock', args, options),
+      myFeed: (options = {}) => this.#view<MyFeed | null>('myFeed', {}, options),
       passageCount: (args, options = {}) => this.#view<number>('passageCount', args, options),
       removeManager: (args, options = {}) => this.#call<null>('removeManager', args, options),
       removeTag: (args, options = {}) => this.#call<null>('removeTag', args, options),
@@ -1102,6 +1137,11 @@ export class MeroDocsClient<T extends AppCallTransport = AppTransport> implement
     return (await this.#view<number | null>('commentSchemaVersion', args, options)).result;
   }
 
+  /** call `connectFeed`. */
+  async connectFeed(args: ConnectFeedArgs, options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('connectFeed', args, options)).result;
+  }
+
   /** call `createDoc`. */
   async createDoc(args: CreateDocArgs, options: CallOptions = {}): Promise<string> {
     return (await this.#call<string>('createDoc', args, options)).result;
@@ -1132,6 +1172,11 @@ export class MeroDocsClient<T extends AppCallTransport = AppTransport> implement
     return (await this.#call<null>('deleteView', args, options)).result;
   }
 
+  /** call `disconnectFeed`. */
+  async disconnectFeed(options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('disconnectFeed', {}, options)).result;
+  }
+
   /** call `editComment`. */
   async editComment(args: EditCommentArgs, options: CallOptions = {}): Promise<null> {
     return (await this.#call<null>('editComment', args, options)).result;
@@ -1140,6 +1185,11 @@ export class MeroDocsClient<T extends AppCallTransport = AppTransport> implement
   /** call `editDoc`. */
   async editDoc(args: EditDocArgs, options: CallOptions = {}): Promise<null> {
     return (await this.#call<null>('editDoc', args, options)).result;
+  }
+
+  /** call `feedClosed`. */
+  async feedClosed(options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('feedClosed', {}, options)).result;
   }
 
   /** view `getBlock`. */
@@ -1244,6 +1294,11 @@ export class MeroDocsClient<T extends AppCallTransport = AppTransport> implement
   /** call `moveBlock`. */
   async moveBlock(args: MoveBlockArgs, options: CallOptions = {}): Promise<null> {
     return (await this.#call<null>('moveBlock', args, options)).result;
+  }
+
+  /** view `myFeed`. */
+  async myFeed(options: ViewOptions = {}): Promise<MyFeed | null> {
+    return (await this.#view<MyFeed | null>('myFeed', {}, options)).result;
   }
 
   /** view `passageCount`. */

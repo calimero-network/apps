@@ -16,6 +16,7 @@ export const LAUNCHER_APPS: { key: string; installs: string[] }[] = [
   { key: "crm", installs: ["crm"] },
   { key: "sign", installs: ["sign"] },
   { key: "pass", installs: ["pass"] },
+  { key: "forms", installs: ["forms"] },
   { key: "design", installs: ["design"] },
   { key: "updates", installs: ["updates"] },
   { key: "vote", installs: ["vote"] },

@@ -225,11 +225,17 @@ permissions, aliases, the light/dark theme. Behind them:
 `mobile/`: the native apps are on the Swift and Kotlin SDKs'
 Calimero 1.0 clients; `mobile/README.md` says how they are built.
 
-**Calimero Forms** (still a v1 app) hands responses to v1 CRM pipelines. Its
-generated `CrmClient` now comes from the v1 ABI frozen in
-`apps/mero-forms/app/src/fixtures/abi/mero-crm-v1.json`, and its journey's CRM
-fixture bundle is built from the last v1 commit
-(`apps/mero-forms/logic/build-multi-service-bundle.sh`).
+## Deals from Calimero Forms
+
+A [Calimero Forms](../mero-forms) workspace can turn responses into deals here,
+with no page open. Its page opens this one (`#connect-forms`); whoever reaches the
+pipeline picks it and a stage, which calls `connectForms(app, name)`. From then on
+that workspace's contract, and no other app, may call `dealFromForm`: it makes a
+contact (or reuses the one with the same email), a deal in the stage, and a note
+with every answer, in the name of whoever connected it, runs the stage's
+automations, and answers the workspace with `crmAnswered`. Each response makes one
+deal at most. **Settings** lists the connected workspaces and disconnects them
+(`connectedForms`, `disconnectForms`).
 
 ## Production
 

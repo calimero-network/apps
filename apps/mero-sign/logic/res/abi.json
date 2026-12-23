@@ -83,6 +83,32 @@
       "public": false,
       "returns": null
     },
+    "connectFeed": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Sends what needs the caller here (a document to sign,\none that was deleted before they signed it, and one of theirs that everyone signed) to their\nHyperfeed feed too, from now on. `feed` and `code` come from the feed; `name` is\nthis agreement's, as the feed lists it; `team` is the team that gives the caller the\nagreement, checked before every alert, and `null` where everyone in the organization\nhas it.\n`Invalid` in a private library, which has nobody else in it.",
+      "kind": "call",
+      "params": [
+        [
+          "feed",
+          "string"
+        ],
+        [
+          "code",
+          "string"
+        ],
+        [
+          "name",
+          "string"
+        ],
+        [
+          "team",
+          "option<string>"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
     "createSignature": {
       "allowSystem": false,
       "confirm": false,
@@ -130,6 +156,27 @@
           "u64"
         ]
       ],
+      "public": false,
+      "returns": null
+    },
+    "disconnectFeed": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Stops sending the caller's alerts to their feed.",
+      "kind": "call",
+      "params": [],
+      "public": false,
+      "returns": null
+    },
+    "feedClosed": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "A feed's owner disconnected it there: stop sending to it.",
+      "kind": "call",
+      "params": [],
       "public": false,
       "returns": null
     },
@@ -349,6 +396,15 @@
       "public": false,
       "returns": null
     },
+    "myFeed": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The feed the caller's alerts go to; `null` when none, or when it lapsed.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "option<MyFeed>"
+    },
     "registerSelfAsParticipant": {
       "allowSystem": false,
       "confirm": false,
@@ -540,6 +596,7 @@
       "documentContent": "unorderedMap",
       "documentSignatures": "unorderedMap",
       "documents": "unorderedMap",
+      "feeds": "unorderedMap",
       "files": "unorderedMap",
       "identityMappings": "unorderedMap",
       "info": "cell",
@@ -735,6 +792,23 @@
         ],
         [
           "createdAt",
+          "u64"
+        ]
+      ],
+      "kind": "record"
+    },
+    "MyFeed": {
+      "fields": [
+        [
+          "feed",
+          "string"
+        ],
+        [
+          "code",
+          "string"
+        ],
+        [
+          "until",
           "u64"
         ]
       ],

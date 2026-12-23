@@ -1062,6 +1062,12 @@ fn sent(t: &mut TestApp) -> Vec<(String, String, Value)> {
         .collect()
 }
 
+/// Where in the app a note's row opens: its `item`.
+fn item(note: &Value) -> String {
+    let fields: Value = serde_json::from_str(note["fields"].as_str().expect("fields")).unwrap();
+    fields["item"].as_str().expect("an item").to_owned()
+}
+
 #[test]
 fn an_assignment_and_a_comment_reach_the_feed_of_whoever_has_the_issue() {
     let mut t = app();
@@ -1075,6 +1081,7 @@ fn an_assignment_and_a_comment_reach_the_feed_of_whoever_has_the_issue() {
     let got = sent(&mut t);
     assert_eq!(got.len(), 1, "{got:?}");
     assert_eq!(got[0].2["title"], "Assigned to you: Login broken");
+    assert_eq!(item(&got[0].2), id);
     // The same again is no news; nor is taking one yourself, nor a comment of your own.
     call(&mut t, "setAssignee", assign(json!("bob")));
     call(&mut t, "setAssignee", assign(Value::Null));
@@ -1087,6 +1094,7 @@ fn an_assignment_and_a_comment_reach_the_feed_of_whoever_has_the_issue() {
     let got = sent(&mut t);
     assert_eq!(got.len(), 1, "{got:?}");
     assert_eq!(got[0].2["body"], "Fixed on main?");
+    assert_eq!(item(&got[0].2), id);
     let answer: Value = serde_json::from_str(got[0].2["reply_call"].as_str().unwrap()).unwrap();
     assert_eq!(
         answer,

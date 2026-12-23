@@ -24,6 +24,7 @@ import { finishOrgConsent } from "../../orgConsent";
 import { makeAliases } from "../../hooks/useAliases";
 import { describeError } from "../../utils/errors";
 import Shell from "../../components/Shell";
+import FormsConnect from "../../components/FormsConnect";
 import NewDealModal, { type NewDealInput } from "../../components/NewDealModal";
 import AddPipelineDialog from "../../components/AddPipelineDialog";
 import NsEmptyState from "../../components/NsEmptyState";
@@ -267,6 +268,7 @@ export default function AppPage(): React.ReactElement | null {
         noun={["pipeline", "pipelines"]}
         env={import.meta.env}
       />
+      <FormsConnect />
       <CreateWorkspaceDialog
         client={client}
         passkey={passkey()}
@@ -455,14 +457,14 @@ const PipelineGate = styled.div`
       background: ${t.color.accent};
       color: ${t.color.onAccent};
       border: 1px solid transparent;
-      border-radius: ${t.radiusPill};
+      border-radius: ${t.radiusControl};
       font-family: inherit;
       font-size: 13.5px;
       font-weight: 600;
       min-height: 40px;
       padding: 0 20px;
       cursor: pointer;
-      box-shadow: 0 10px 24px -12px rgba(14, 18, 34, 0.6);
+      box-shadow: none;
       &:hover {
         background: ${t.color.accentHover};
       }

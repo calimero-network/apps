@@ -565,6 +565,23 @@ function renderOverview(o) {
 }
 
 /**
+ * The Calimero productivity apps: their pages follow the brand book, which has
+ * one blue, so they take no tint of their own. Calimero Pass is one too, on a
+ * hand-written page.
+ */
+const BRANDED = new Set([
+  'mero-calendar',
+  'mero-chat',
+  'mero-crm',
+  'mero-design',
+  'mero-docs',
+  'mero-forms',
+  'mero-issue-tracker',
+  'mero-sheets',
+  'mero-sign',
+]);
+
+/**
  * The light behind each app's glass, taken from the app's own icon so the page
  * and the icon read as one thing. Every app shares the same glass surfaces and
  * ink; only this tint differs, which is how you can tell the apps apart at a
@@ -574,21 +591,11 @@ const TINTS = {
   battleships: '#38bdf8',
   'kv-store': '#94a3b8',
   'mero-blocks': '#f59e0b',
-  'mero-calendar': '#5b7cfa',
-  'mero-chat': '#ffc93c',
   'mero-chess': '#a78bfa',
-  'mero-crm': '#2dd4bf',
-  'mero-design': '#bef264',
-  'mero-docs': '#a3e635',
-  'mero-forms': '#7c5cff',
   'mero-forum': '#fb923c',
-  'mero-issue-tracker': '#84cc16',
   'mero-kombat': '#f43f5e',
   'mero-models': '#818cf8',
-  'mero-pass': '#14b8a6',
   'mero-pixart': '#e879f9',
-  'mero-sheets': '#4ade80',
-  'mero-sign': '#38bdf8',
   'mero-standup': '#f59e0b',
   'mero-stream': '#22d3ee',
   'mero-updates': '#3b82f6',
@@ -637,7 +644,8 @@ function renderConfig(app, entry, meta) {
   lines.push(`  iconSrc: ${entry.iconSrc ? q(entry.iconSrc) : "'/icon-512.png'"},`);
   lines.push(`  availability: ${q(entry.availability)},`);
   const tint = entry.tint ?? TINTS[app];
-  if (tint) lines.push(`  tint: ${q(tint)},`);
+  if (BRANDED.has(app)) lines.push("  brand: 'calimero',");
+  else if (tint) lines.push(`  tint: ${q(tint)},`);
   if (entry.themeStorageKey) lines.push(`  themeStorageKey: ${q(entry.themeStorageKey)},`);
   if (entry.experimental) lines.push('  experimental: true,');
   if (entry.playableOffline) lines.push('  playableOffline: true,');

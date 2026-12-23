@@ -70,6 +70,13 @@ export interface IdentityMapping {
   createdAt: string;
 }
 
+/** The app type `MyFeed`. */
+export interface MyFeed {
+  feed: string;
+  code: string;
+  until: string;
+}
+
 /** The app type `ParticipantInfo`. */
 export interface ParticipantInfo {
   userId: string;
@@ -102,6 +109,14 @@ export interface SignatureRecord {
 export interface AddParticipantArgs {
   userIdStr: string;
   permission: PermissionLevel;
+}
+
+/** The arguments of `connectFeed`. */
+export interface ConnectFeedArgs {
+  feed: string;
+  code: string;
+  name: string;
+  team?: string | null;
 }
 
 /** The arguments of `createSignature`. */
@@ -435,12 +450,18 @@ export interface MeroSignApi {
   addFile(data: Uint8Array | Blob, options?: BodyCallOptions): Promise<string>;
   /** call `addParticipant`. */
   addParticipant(args: AddParticipantArgs, options?: CallOptions): Promise<null>;
+  /** call `connectFeed`. */
+  connectFeed(args: ConnectFeedArgs, options?: CallOptions): Promise<null>;
   /** call `createSignature`. */
   createSignature(args: CreateSignatureArgs, options?: CallOptions): Promise<string>;
   /** call `deleteDocument`. */
   deleteDocument(args: DeleteDocumentArgs, options?: CallOptions): Promise<null>;
   /** call `deleteSignature`. */
   deleteSignature(args: DeleteSignatureArgs, options?: CallOptions): Promise<null>;
+  /** call `disconnectFeed`. */
+  disconnectFeed(options?: CallOptions): Promise<null>;
+  /** call `feedClosed`. */
+  feedClosed(options?: CallOptions): Promise<null>;
   /** view `fileContent`; answers a stream, verified as it arrives. */
   fileContent(args: FileContentArgs, options?: StreamOptions): AsyncGenerator<Uint8Array, StreamedView>;
   /** view `getContextDetails`. */
@@ -473,6 +494,8 @@ export interface MeroSignApi {
   listSignatures(options?: ViewOptions): Promise<SignatureRecord[]>;
   /** call `markParticipantSigned`. */
   markParticipantSigned(args: MarkParticipantSignedArgs, options?: CallOptions): Promise<null>;
+  /** view `myFeed`. */
+  myFeed(options?: ViewOptions): Promise<MyFeed | null>;
   /** call `registerSelfAsParticipant`. */
   registerSelfAsParticipant(options?: CallOptions): Promise<null>;
   /** call `removeParticipant`. */
@@ -504,12 +527,18 @@ export interface MeroSignApi {
 export interface MeroSignRawApi {
   /** call `addParticipant`. */
   addParticipant(args: AddParticipantArgs, options?: CallOptions): Promise<CallAnswer<null>>;
+  /** call `connectFeed`. */
+  connectFeed(args: ConnectFeedArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `createSignature`. */
   createSignature(args: CreateSignatureArgs, options?: CallOptions): Promise<CallAnswer<string>>;
   /** call `deleteDocument`. */
   deleteDocument(args: DeleteDocumentArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `deleteSignature`. */
   deleteSignature(args: DeleteSignatureArgs, options?: CallOptions): Promise<CallAnswer<null>>;
+  /** call `disconnectFeed`. */
+  disconnectFeed(options?: CallOptions): Promise<CallAnswer<null>>;
+  /** call `feedClosed`. */
+  feedClosed(options?: CallOptions): Promise<CallAnswer<null>>;
   /** view `getContextDetails`. */
   getContextDetails(args: GetContextDetailsArgs, options?: ViewOptions): Promise<ViewAnswer<ContextDetails>>;
   /** view `getContextId`. */
@@ -540,6 +569,8 @@ export interface MeroSignRawApi {
   listSignatures(options?: ViewOptions): Promise<ViewAnswer<SignatureRecord[]>>;
   /** call `markParticipantSigned`. */
   markParticipantSigned(args: MarkParticipantSignedArgs, options?: CallOptions): Promise<CallAnswer<null>>;
+  /** view `myFeed`. */
+  myFeed(options?: ViewOptions): Promise<ViewAnswer<MyFeed | null>>;
   /** call `registerSelfAsParticipant`. */
   registerSelfAsParticipant(options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `removeParticipant`. */
@@ -582,9 +613,12 @@ export class MeroSignClient<T extends AppCallTransport = AppTransport> implement
     this.#after = options.after;
     this.raw = {
       addParticipant: (args, options = {}) => this.#call<null>('addParticipant', args, options),
+      connectFeed: (args, options = {}) => this.#call<null>('connectFeed', args, options),
       createSignature: (args, options = {}) => this.#call<string>('createSignature', args, options),
       deleteDocument: (args, options = {}) => this.#call<null>('deleteDocument', args, options),
       deleteSignature: (args, options = {}) => this.#call<null>('deleteSignature', args, options),
+      disconnectFeed: (options = {}) => this.#call<null>('disconnectFeed', {}, options),
+      feedClosed: (options = {}) => this.#call<null>('feedClosed', {}, options),
       getContextDetails: (args, options = {}) => this.#view<ContextDetails>('getContextDetails', args, options),
       getContextId: (options = {}) => this.#view<string>('getContextId', {}, options),
       getDocumentSignatures: (args, options = {}) => this.#view<DocumentSignature[]>('getDocumentSignatures', args, options),
@@ -600,6 +634,7 @@ export class MeroSignClient<T extends AppCallTransport = AppTransport> implement
       listParticipants: (options = {}) => this.#view<string[]>('listParticipants', {}, options),
       listSignatures: (options = {}) => this.#view<SignatureRecord[]>('listSignatures', {}, options),
       markParticipantSigned: (args, options = {}) => this.#call<null>('markParticipantSigned', args, options),
+      myFeed: (options = {}) => this.#view<MyFeed | null>('myFeed', {}, options),
       registerSelfAsParticipant: (options = {}) => this.#call<null>('registerSelfAsParticipant', {}, options),
       removeParticipant: (args, options = {}) => this.#call<null>('removeParticipant', args, options),
       resolvePrivateIdentity: (args, options = {}) => this.#view<string | null>('resolvePrivateIdentity', args, options),
@@ -677,6 +712,11 @@ export class MeroSignClient<T extends AppCallTransport = AppTransport> implement
     return (await this.#call<null>('addParticipant', args, options)).result;
   }
 
+  /** call `connectFeed`. */
+  async connectFeed(args: ConnectFeedArgs, options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('connectFeed', args, options)).result;
+  }
+
   /** call `createSignature`. */
   async createSignature(args: CreateSignatureArgs, options: CallOptions = {}): Promise<string> {
     return (await this.#call<string>('createSignature', args, options)).result;
@@ -690,6 +730,16 @@ export class MeroSignClient<T extends AppCallTransport = AppTransport> implement
   /** call `deleteSignature`. */
   async deleteSignature(args: DeleteSignatureArgs, options: CallOptions = {}): Promise<null> {
     return (await this.#call<null>('deleteSignature', args, options)).result;
+  }
+
+  /** call `disconnectFeed`. */
+  async disconnectFeed(options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('disconnectFeed', {}, options)).result;
+  }
+
+  /** call `feedClosed`. */
+  async feedClosed(options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('feedClosed', {}, options)).result;
   }
 
   /** view `fileContent`; answers a stream, verified as it arrives. */
@@ -769,6 +819,11 @@ export class MeroSignClient<T extends AppCallTransport = AppTransport> implement
   /** call `markParticipantSigned`. */
   async markParticipantSigned(args: MarkParticipantSignedArgs, options: CallOptions = {}): Promise<null> {
     return (await this.#call<null>('markParticipantSigned', args, options)).result;
+  }
+
+  /** view `myFeed`. */
+  async myFeed(options: ViewOptions = {}): Promise<MyFeed | null> {
+    return (await this.#view<MyFeed | null>('myFeed', {}, options)).result;
   }
 
   /** call `registerSelfAsParticipant`. */

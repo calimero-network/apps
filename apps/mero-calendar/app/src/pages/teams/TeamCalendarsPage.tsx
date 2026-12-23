@@ -198,7 +198,7 @@ export default function TeamCalendarsPage() {
     <div className={styles.root}>
       <header className={styles.header}>
         <span className={styles.logo}>
-          <CalendarLogo size={24} color="var(--accent)" /> Calimero Calendar
+          <CalendarLogo size={24} /> Calimero Calendar
         </span>
         <div className={styles.headerRight}>
           <InstallAppIconButton className="mc-theme-toggle" />
@@ -283,7 +283,7 @@ export default function TeamCalendarsPage() {
                       data-testid={`calendar-card-${cid}`}
                     >
                       <span className={styles.cardIcon}>
-                        <CalendarLogo size={18} color="var(--accent)" />
+                        <CalendarLogo size={18} />
                       </span>
                       <span className={styles.cardName}>{nameOf(cid)}</span>
                       <span className={styles.cardSub}>{cid.slice(0, 12)}…</span>

@@ -3,7 +3,7 @@
   "short_name": "Calimero Docs",
   "display": "standalone",
   "background_color": "#ffffff",
-  "theme_color": "#0e140f",
+  "theme_color": "#f6f6f2",
   "icons": [
     {
       "src": "./icons/icon.svg",

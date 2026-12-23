@@ -11,6 +11,7 @@ import {
   MoreHorizontal,
   FileText,
   Link,
+  MessageSquare,
   PanelRight,
   Redo2,
   Trash2,
@@ -51,6 +52,10 @@ interface EditorHeaderProps {
   onUndo?: () => void;
   onRedo?: () => void;
   onCopyLink?: () => void;
+  commentsOpen?: boolean;
+  /** Unknown until the comments are read. */
+  commentCount?: number;
+  onToggleComments?: () => void;
   detailsOpen?: boolean;
   onToggleDetails?: () => void;
   onArchive?: () => void;
@@ -67,6 +72,9 @@ export const EditorHeader: React.FC<EditorHeaderProps> = ({
   onUndo,
   onRedo,
   onCopyLink,
+  commentsOpen = false,
+  commentCount = 0,
+  onToggleComments,
   detailsOpen = false,
   onToggleDetails,
   onArchive,
@@ -79,7 +87,7 @@ export const EditorHeader: React.FC<EditorHeaderProps> = ({
   const menuRedo = !wide && onRedo;
   const menuDoc = onArchive || onUnarchive || onDelete;
   return (
-    <header className="flex items-center justify-between px-4 py-3 border-b border-border bg-card">
+    <header className="flex items-center justify-between px-2 py-3 sm:px-4 border-b border-border bg-card">
       <div className="flex shrink-0 items-center gap-4">
         <Button
           variant="ghost"
@@ -96,7 +104,7 @@ export const EditorHeader: React.FC<EditorHeaderProps> = ({
         </Button>
       </div>
 
-      <div className="flex min-w-0 flex-1 justify-center px-4">
+      <div className="flex min-w-0 flex-1 justify-center px-1 sm:px-4">
         {title ? (
           <div className="relative flex items-center gap-1.5 max-w-xs min-w-0">
             <FileText className="w-4 h-4 text-muted-foreground shrink-0" />
@@ -132,7 +140,7 @@ export const EditorHeader: React.FC<EditorHeaderProps> = ({
         )}
       </div>
 
-      <div className="flex shrink-0 items-center gap-2">
+      <div className="flex shrink-0 items-center gap-1 sm:gap-2">
         <PeerAvatars peers={peers} />
         {onCopyLink && (
           <Button
@@ -144,6 +152,23 @@ export const EditorHeader: React.FC<EditorHeaderProps> = ({
           >
             <Link className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">Copy link</span>
+          </Button>
+        )}
+        {onToggleComments && (
+          <Button
+            variant={commentsOpen ? 'selected' : 'ghost'}
+            size={commentCount > 0 ? 'sm' : 'icon'}
+            className={commentCount > 0 ? 'gap-1 px-2' : 'h-9 w-9'}
+            aria-label={
+              commentCount > 0 ? `Comments, ${commentCount}` : 'Comments'
+            }
+            aria-pressed={commentsOpen}
+            onClick={onToggleComments}
+          >
+            <MessageSquare className="w-4 h-4" />
+            {commentCount > 0 && (
+              <span className="text-xs tabular-nums">{commentCount}</span>
+            )}
           </Button>
         )}
         {onToggleDetails && (

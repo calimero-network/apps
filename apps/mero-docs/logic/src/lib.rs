@@ -39,6 +39,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use calimero_feed_link as feed_link;
 use calimero_sdk::env::Caller;
 use calimero_sdk::files;
 use calimero_sdk::prelude::*;
@@ -277,6 +278,18 @@ pub struct ViewView {
     pub created_by: String,
 }
 
+/// Where the caller's alerts go, as `myFeed` returns it to them alone: enough to
+/// connect their other folders to the same feed.
+#[derive(Debug, Clone, Serialize, Deserialize, AbiType)]
+#[serde(rename_all = "camelCase")]
+pub struct MyFeed {
+    pub feed: String,
+    pub code: String,
+    /// When it lapses unless they keep using this app: ms since the epoch.
+    #[serde(with = "calimero_sdk::json::u64_str")]
+    pub until: u64,
+}
+
 // ── state ────────────────────────────────────────────────────────────────────
 
 /// One instance: a folder's documents, or a workspace's registry.
@@ -305,6 +318,8 @@ pub struct MeroDocs {
     releasing: UnorderedMap<String, u64>,
     /// Where the next sweep of `releasing` resumes; empty = the start.
     release_from: Cell<String>,
+    /// Account → the Hyperfeed feed that comments for them are also sent to.
+    feeds: UnorderedMap<String, feed_link::Link>,
     // ---- a workspace's registry
     /// Accounts the owner made managers.
     managers: Set<String>,
@@ -1118,19 +1133,20 @@ impl MeroDocs {
     pub fn add_comment(&mut self, doc_id: String, body: String) -> app::Result<String> {
         let me = account()?;
         check_chars("comment", &body, MAX_COMMENT_LEN)?;
-        let _meta = self.meta(&doc_id)?;
+        let meta = self.meta(&doc_id)?;
         let id = fresh_id("cmt");
         let _ = self.comments.insert(
             &(doc_id.clone(), id.clone()),
             &CommentRow {
-                author: me,
-                body,
+                author: me.clone(),
+                body: body.clone(),
                 created_at: env::time_now(),
             },
         )?;
         let _ = self.comment_docs.insert(&id, &doc_id)?;
         self.comment_total.add(1)?;
         env::emit(Event::CommentAdded { id: id.clone() }, Audience::All)?;
+        self.alert_comment(&doc_id, &meta, &id, &me, &body)?;
         Ok(id)
     }
 
@@ -1206,6 +1222,77 @@ impl MeroDocs {
         let _ = self.comment_docs.remove(&id)?;
         self.comment_total.add(-1)?;
         env::emit(Event::CommentDeleted { id }, Audience::All)?;
+        Ok(())
+    }
+
+    // ── the person's Hyperfeed feed ──────────────────────────────────────────
+
+    /// Sends what needs the caller here (a comment on a document of theirs, or on
+    /// one they commented on) to their Hyperfeed feed too, from now on. `feed` and
+    /// `code` come from the feed; `name` is this folder's, as the feed lists it;
+    /// `team` is the team that gives the caller the folder, checked before every
+    /// alert, and `null` where everyone in the organization has it.
+    pub fn connect_feed(
+        &mut self,
+        feed: String,
+        code: String,
+        name: String,
+        team: Option<String>,
+    ) -> app::Result<()> {
+        let me = person()?;
+        if team.as_ref().is_some_and(|t| !env::in_team(&me, t)) {
+            return Err(invalid("you are not in that team"));
+        }
+        let link =
+            feed_link::Link::new(feed, code, &name, team, env::time_now()).map_err(invalid)?;
+        if let Some(old) = self.feeds.insert(&me, &link)? {
+            if old.feed != link.feed {
+                env::xcall(&old.feed, feed_link::LEAVE, &serde_json::json!({}))?;
+            }
+        }
+        env::xcall(
+            &link.feed,
+            feed_link::CONNECT,
+            &feed_link::connect_args(&link),
+        )
+    }
+
+    /// Stops sending the caller's alerts to their feed.
+    pub fn disconnect_feed(&mut self) -> app::Result<()> {
+        if let Some(link) = self.feeds.remove(&person()?)? {
+            env::xcall(&link.feed, feed_link::LEAVE, &serde_json::json!({}))?;
+        }
+        Ok(())
+    }
+
+    /// The feed the caller's alerts go to; `null` when none, or when it lapsed.
+    #[app::view]
+    pub fn my_feed(&self) -> app::Result<Option<MyFeed>> {
+        let link = self.feeds.get(&person()?)?;
+        Ok(link.filter(|l| l.live(env::time_now())).map(|l| MyFeed {
+            feed: l.feed,
+            code: l.code,
+            until: l.until,
+        }))
+    }
+
+    /// A feed's owner disconnected it there: stop sending to it.
+    #[app::allow(app = "*")]
+    pub fn feed_closed(&mut self) -> app::Result<()> {
+        let Caller::App(feed) = env::caller() else {
+            return Err(invalid("only a feed says this"));
+        };
+        let gone: Vec<String> = self
+            .feeds
+            .iter()
+            .filter_map(|entry| match entry {
+                Ok((who, link)) => (link.feed == feed).then_some(Ok(who)),
+                Err(e) => Some(Err(e)),
+            })
+            .collect::<Result<_, _>>()?;
+        for who in gone {
+            let _ = self.feeds.remove(&who)?;
+        }
         Ok(())
     }
 
@@ -1704,6 +1791,83 @@ impl MeroDocs {
         Ok((doc, row))
     }
 
+    /// The feed `who`'s alerts go to, while they may still see this folder: not for
+    /// what they did themselves (`by`).
+    fn feed_of(&self, who: &String, by: &str) -> app::Result<Option<feed_link::Link>> {
+        if who == by || env::org_role(who).is_none() {
+            return Ok(None);
+        }
+        let link = self.feeds.get(who)?;
+        Ok(link.filter(|l| {
+            l.live(env::time_now()) && l.team.as_ref().is_none_or(|t| env::in_team(who, t))
+        }))
+    }
+
+    /// Renews `who`'s link to their feed: they just used the folder, so they still reach it.
+    fn keep_feed(&mut self, who: &String) -> app::Result<()> {
+        let now = env::time_now();
+        if let Some(link) = self.feeds.get(who)?.and_then(|l| l.renewed(now)) {
+            let _ = self.feeds.insert(who, &link)?;
+        }
+        Ok(())
+    }
+
+    /// Tells whoever created the document, and everyone who commented on it
+    /// before, about a new comment.
+    fn alert_comment(
+        &mut self,
+        doc_id: &str,
+        meta: &DocMeta,
+        id: &str,
+        author: &String,
+        body: &str,
+    ) -> app::Result<()> {
+        self.keep_feed(author)?;
+        let mut to = BTreeSet::from([meta.created_by.clone()]);
+        let earlier = [KeyPart::Str(doc_id.to_owned())];
+        for entry in self.comments.prefix_iter(&earlier, FindOpts::default()) {
+            let _ = to.insert(entry?.1.author);
+        }
+        let title = rich::plain(&rich::chars(&title_of(doc_id))?);
+        let title = match title.trim() {
+            "" => "Untitled",
+            named => named,
+        };
+        let mut sent = 0;
+        for who in &to {
+            let Some(link) = self.feed_of(who, author)? else {
+                continue;
+            };
+            if sent == feed_link::MAX_ALERTS {
+                break;
+            }
+            sent += 1;
+            let note = feed_link::Note {
+                key: id.to_owned(),
+                event: "CommentAdded",
+                kind: feed_link::Kind::Message,
+                title: format!("Commented on {title}"),
+                body: body.to_owned(),
+                // Names live in the organization: the feed reads it from `from_id`.
+                from: String::new(),
+                place: link.name.clone(),
+                needs_you: true,
+                fields: serde_json::json!({
+                    "from_id": author, "text": body,
+                    "where": format!("{}: {title}", link.name), "is_dm": false,
+                    "item": doc_id,
+                }),
+                reply: Some(feed_link::Reply {
+                    prompt: "Comment on the document".to_owned(),
+                    method: "add_comment",
+                    args: serde_json::json!({ "doc_id": doc_id, "body": "=answer" }),
+                }),
+            };
+            env::xcall(&link.feed, feed_link::POST, &feed_link::post_args(&note))?;
+        }
+        Ok(())
+    }
+
     fn owner_only(&self, what: &str) -> app::Result<()> {
         if account()? != env::app_owner() {
             return Err(forbidden(format!("only the registry owner may {what}")));
@@ -1741,6 +1905,15 @@ fn account() -> app::Result<String> {
         Caller::Public | Caller::System | Caller::App(_) | Caller::Visitor { .. } => {
             Err(AppError::login_required())
         }
+    }
+}
+
+/// The account itself, not a key acting for it: whoever holds a
+/// person's key must not say where that person's alerts go.
+fn person() -> app::Result<String> {
+    match env::caller() {
+        Caller::Account(account) => Ok(account),
+        _ => Err(AppError::login_required()),
     }
 }
 

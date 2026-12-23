@@ -22,6 +22,9 @@ crate-type = ["cdylib"]
 [dependencies]
 calimero-sdk = { git = "https://github.com/calimero-network/core", tag = "1.0.0-rc.47" }
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# What a person is sent into their Hyperfeed feed, and how.
+calimero-feed-link = { path = "../../../packages/feed-link" }
 calimero-share-token = { path = "../../../packages/share-token" }
 
 # The harness (`TestApp`, `run_scenario`) and the builder the tests build this
@@ -29,7 +32,6 @@ calimero-share-token = { path = "../../../packages/share-token" }
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 calimero-sdk       = { git = "https://github.com/calimero-network/core", tag = "1.0.0-rc.47", features = ["testing"] }
 calimero-app-build = { git = "https://github.com/calimero-network/core", tag = "1.0.0-rc.47" }
-serde_json = "1"
 # Signs the tokens the share tests forge, under the harness's app key.
 sha2 = "0.10"
 
@@ -43,7 +45,7 @@ author = "Calimero"
 # The slug IS the package id: deep links resolve by `Application.package`.
 slug = "com.calimero.mero-design"
 # Embedded into the manifest as a data: URI, so the bundle carries its own
-# mark. Regenerate with `node app/scripts/gen-icons.mjs`.
+# mark. Regenerate with `node scripts/brand-icons.mjs`.
 icon = "../app/public/icon-512.png"
 category = "art-design"
 tags = ["design", "collaboration", "canvas"]

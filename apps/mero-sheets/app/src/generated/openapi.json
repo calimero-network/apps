@@ -2161,6 +2161,80 @@
         ],
         "type": "object"
       },
+      "ConnectFeedArgs": {
+        "description": "The arguments of `connectFeed`, by name.",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "feed": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "team": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "feed",
+          "code",
+          "name"
+        ],
+        "type": "object"
+      },
+      "ConnectFeedRequest": {
+        "properties": {
+          "args": {
+            "$ref": "#/components/schemas/ConnectFeedArgs"
+          },
+          "idempotencyKey": {
+            "description": "A retry with the same key is answered once, from the first run.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "args"
+        ],
+        "type": "object"
+      },
+      "ConnectFeedResponse": {
+        "properties": {
+          "events": {
+            "description": "The events the call emitted that the caller is in the audience of.",
+            "items": {
+              "$ref": "#/components/schemas/CallEvent"
+            },
+            "type": "array"
+          },
+          "index": {
+            "description": "The log index the answer reflects.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/Receipt"
+          },
+          "result": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "index",
+          "result",
+          "events",
+          "receipt"
+        ],
+        "type": "object"
+      },
       "CreatePrivateSheetArgs": {
         "description": "The arguments of `createPrivateSheet`, by name.",
         "properties": {
@@ -2487,6 +2561,54 @@
           },
           "result": {
             "type": "boolean"
+          }
+        },
+        "required": [
+          "index",
+          "result",
+          "events",
+          "receipt"
+        ],
+        "type": "object"
+      },
+      "DisconnectFeedArgs": {
+        "description": "The arguments of `disconnectFeed`, by name.",
+        "properties": {},
+        "required": [],
+        "type": "object"
+      },
+      "DisconnectFeedRequest": {
+        "properties": {
+          "args": {
+            "$ref": "#/components/schemas/DisconnectFeedArgs"
+          },
+          "idempotencyKey": {
+            "description": "A retry with the same key is answered once, from the first run.",
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "DisconnectFeedResponse": {
+        "properties": {
+          "events": {
+            "description": "The events the call emitted that the caller is in the audience of.",
+            "items": {
+              "$ref": "#/components/schemas/CallEvent"
+            },
+            "type": "array"
+          },
+          "index": {
+            "description": "The log index the answer reflects.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/Receipt"
+          },
+          "result": {
+            "type": "null"
           }
         },
         "required": [
@@ -3221,6 +3343,54 @@
         "required": [
           "index",
           "result",
+          "receipt"
+        ],
+        "type": "object"
+      },
+      "FeedClosedArgs": {
+        "description": "The arguments of `feedClosed`, by name.",
+        "properties": {},
+        "required": [],
+        "type": "object"
+      },
+      "FeedClosedRequest": {
+        "properties": {
+          "args": {
+            "$ref": "#/components/schemas/FeedClosedArgs"
+          },
+          "idempotencyKey": {
+            "description": "A retry with the same key is answered once, from the first run.",
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "FeedClosedResponse": {
+        "properties": {
+          "events": {
+            "description": "The events the call emitted that the caller is in the audience of.",
+            "items": {
+              "$ref": "#/components/schemas/CallEvent"
+            },
+            "type": "array"
+          },
+          "index": {
+            "description": "The log index the answer reflects.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/Receipt"
+          },
+          "result": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "index",
+          "result",
+          "events",
           "receipt"
         ],
         "type": "object"
@@ -4758,6 +4928,86 @@
         "required": [
           "id",
           "nickname"
+        ],
+        "type": "object"
+      },
+      "MyFeed": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "feed": {
+            "type": "string"
+          },
+          "until": {
+            "description": "A u64 as a decimal string (0..=18446744073709551615).",
+            "pattern": "^(0|[1-9][0-9]*)$",
+            "type": "string",
+            "x-calimero-type": "u64"
+          }
+        },
+        "required": [
+          "feed",
+          "code",
+          "until"
+        ],
+        "type": "object",
+        "x-calimero-abi-type": "MyFeed"
+      },
+      "MyFeedArgs": {
+        "description": "The arguments of `myFeed`, by name.",
+        "properties": {},
+        "required": [],
+        "type": "object"
+      },
+      "MyFeedRequest": {
+        "properties": {
+          "args": {
+            "$ref": "#/components/schemas/MyFeedArgs"
+          },
+          "consistency": {
+            "default": "strong",
+            "description": "`strong` reads the leader's latest state; `stale` any replica at least as new as `minIndex`.",
+            "enum": [
+              "strong",
+              "stale"
+            ],
+            "type": "string"
+          },
+          "minIndex": {
+            "default": 0,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "MyFeedResponse": {
+        "properties": {
+          "index": {
+            "description": "The log index the answer reflects.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/Receipt"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MyFeed"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "index",
+          "result",
+          "receipt"
         ],
         "type": "object"
       },
@@ -7789,6 +8039,73 @@
         "x-calimero-publisher-description": "Blank a cell's value and format."
       }
     },
+    "/apps/{app}/methods/connectFeed": {
+      "post": {
+        "description": "A call: runs as `POST /apps/{app}/intents` with `method: \"connectFeed\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
+        "operationId": "connectFeed",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/app"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectFeedRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectFeedResponse"
+                }
+              }
+            },
+            "description": "The method ran."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "422": {
+            "$ref": "#/components/responses/AppError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "call `connectFeed`",
+        "tags": [
+          "call"
+        ],
+        "x-calimero-method": {
+          "confirm": false,
+          "kind": "call",
+          "public": false
+        },
+        "x-calimero-publisher-description": "Sends what needs the caller here (a comment that names them or is in a\nthread of theirs, an alert rule that tells them) to their Hyperfeed feed\ntoo, from now on. `feed` and `code` come from the feed; `name` is this\nworkbook's, as the feed lists it; `team` is the team that gives the caller\nthe workbook, checked before every alert, and `null` where everyone in the\norganization has it."
+      }
+    },
     "/apps/{app}/methods/createPrivateSheet": {
       "post": {
         "description": "A call: runs as `POST /apps/{app}/intents` with `method: \"createPrivateSheet\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
@@ -8191,6 +8508,73 @@
         "x-calimero-publisher-description": "Delete a sheet and everything on it: cells, formats, authors, axes,\nsizes, styles, notes, comments, protections, rules, charts,\nattachments, links and its frozen panes.\n\nOne call removes at most 2,000 stored entries, so it stays inside a\nrun's write limits. `true`: the sheet is gone.\n`false`: part of it was removed and the sheet is still there (nothing\nis orphaned); call again until it answers `true`."
       }
     },
+    "/apps/{app}/methods/disconnectFeed": {
+      "post": {
+        "description": "A call: runs as `POST /apps/{app}/intents` with `method: \"disconnectFeed\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
+        "operationId": "disconnectFeed",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/app"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DisconnectFeedRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DisconnectFeedResponse"
+                }
+              }
+            },
+            "description": "The method ran."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "422": {
+            "$ref": "#/components/responses/AppError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "call `disconnectFeed`",
+        "tags": [
+          "call"
+        ],
+        "x-calimero-method": {
+          "confirm": false,
+          "kind": "call",
+          "public": false
+        },
+        "x-calimero-publisher-description": "Stops sending the caller's alerts to their feed."
+      }
+    },
     "/apps/{app}/methods/dropLink": {
       "post": {
         "description": "A call: runs as `POST /apps/{app}/intents` with `method: \"dropLink\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
@@ -8457,6 +8841,76 @@
           "public": false
         },
         "x-calimero-publisher-description": "All sheets (as `listSheets`); the client assembles the file."
+      }
+    },
+    "/apps/{app}/methods/feedClosed": {
+      "post": {
+        "description": "A call: runs as `POST /apps/{app}/intents` with `method: \"feedClosed\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
+        "operationId": "feedClosed",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/app"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedClosedRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedClosedResponse"
+                }
+              }
+            },
+            "description": "The method ran."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "422": {
+            "$ref": "#/components/responses/AppError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "call `feedClosed`",
+        "tags": [
+          "call"
+        ],
+        "x-calimero-method": {
+          "allowApps": [
+            "*"
+          ],
+          "confirm": false,
+          "kind": "call",
+          "public": false
+        },
+        "x-calimero-publisher-description": "A feed's owner disconnected it there: stop sending to it."
       }
     },
     "/apps/{app}/methods/getActivity": {
@@ -10065,6 +10519,73 @@
           "public": false
         },
         "x-calimero-publisher-description": "The workbook's sheets in tab order, then the linked ones."
+      }
+    },
+    "/apps/{app}/methods/myFeed": {
+      "post": {
+        "description": "A view: runs as `POST /apps/{app}/views` with `method: \"myFeed\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
+        "operationId": "myFeed",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/app"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MyFeedRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyFeedResponse"
+                }
+              }
+            },
+            "description": "The method ran."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "422": {
+            "$ref": "#/components/responses/AppError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "view `myFeed`",
+        "tags": [
+          "view"
+        ],
+        "x-calimero-method": {
+          "confirm": false,
+          "kind": "view",
+          "public": false
+        },
+        "x-calimero-publisher-description": "The feed the caller's alerts go to; `null` when none, or when it lapsed."
       }
     },
     "/apps/{app}/methods/protectRange": {

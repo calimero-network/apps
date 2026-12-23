@@ -12,7 +12,7 @@
   height: 42px;
   padding: 0 18px;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--glass-radius-control);
   font-size: 14px;
   font-weight: 650;
   white-space: nowrap;
@@ -40,7 +40,7 @@
 .success {
   background: var(--sign-good-ink);
   color: var(--sign-solid);
-  box-shadow: 0 10px 24px -14px color-mix(in srgb, var(--sign-good-ink) 80%, transparent);
+  box-shadow: none;
 }
 .btn:disabled,
 .ghost:disabled,
@@ -57,7 +57,7 @@
   display: inline-grid;
   place-items: center;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--glass-radius-control);
   background: transparent;
   color: var(--sign-ink-2);
   transition: background 140ms ease-out, color 140ms ease-out;

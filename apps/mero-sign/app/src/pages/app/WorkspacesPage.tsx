@@ -4,7 +4,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type CSSProperties,
 } from 'react';
 import { useHref, useLocation, useNavigate } from 'react-router-dom';
 import { appInviteTeams, appOnlyInviteNote, otherOrgs, type OtherOrg } from '@calimero-apps/connect';
@@ -36,7 +35,7 @@ import {
 } from '../../lib/agreements';
 import { PACKAGE_NAME } from '../../constants/config';
 import { inviteBase } from '../../lib/invites';
-import { hueOf, initials } from '../../lib/monogram';
+import { initials } from '../../lib/monogram';
 import { errorMessage } from '../../lib/node';
 import { useCalimero } from '../../lib/useCalimero';
 import styles from './AgreementsPage.module.css';
@@ -312,7 +311,6 @@ export default function WorkspacesPage({
             <button className={styles.card} onClick={() => open(row)}>
               <span
                 className={styles.cardIcon}
-                style={{ '--hue': hueOf(row.name) } as CSSProperties}
                 aria-hidden="true"
               >
                 {initials(row.name)}

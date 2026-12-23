@@ -34,7 +34,7 @@ const CloseButton = styled.button`
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  border-radius: 10px;
+  border-radius: 8px;
   transition: all 0.15s ease;
   flex-shrink: 0;
   padding: 0;
@@ -60,7 +60,7 @@ const Actions = styled.div`
 
 const ActionButton = styled.button<{ $danger?: boolean }>`
   padding: 0.45rem 1rem;
-  border-radius: 10px;
+  border-radius: 8px;
   font-size: 0.8rem;
   font-weight: 600;
   cursor: pointer;

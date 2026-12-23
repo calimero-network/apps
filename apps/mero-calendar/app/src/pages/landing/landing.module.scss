@@ -117,11 +117,11 @@
 }
 .heroBadge {
   font-size: 11px; font-weight: 600; letter-spacing: 0.7px; text-transform: uppercase;
-  color: var(--text-dim); border: 1px solid var(--border-strong); border-radius: 20px;
+  color: var(--text-dim); border: 1px solid var(--border-strong); border-radius: 14px;
   padding: 4px 16px; margin-bottom: 26px; background: var(--bg-2);
 }
 .headline {
-  font-size: 56px; font-weight: 800; line-height: 1.06; letter-spacing: -1.5px;
+  font-size: 56px; font-weight: 700; line-height: 1.06; letter-spacing: -1.5px;
   margin-bottom: 24px; color: var(--text);
   animation: fadeUp 0.65s 0.15s ease both;
 }
@@ -219,7 +219,7 @@
 .featuresSection { background: var(--bg-0); padding: 84px 40px; }
 .featuresInner { max-width: 960px; margin: 0 auto; }
 .sectionTitle {
-  font-size: 34px; font-weight: 800; letter-spacing: -0.8px; margin-bottom: 10px;
+  font-size: 34px; font-weight: 700; letter-spacing: -0.8px; margin-bottom: 10px;
   color: var(--text);
 }
 .sectionSub { font-size: 15px; color: var(--text-dim); margin-bottom: 48px; line-height: 1.5; }
@@ -241,7 +241,7 @@
 .featureIcon {
   font-size: 20px; margin-bottom: 14px;
   display: inline-flex; align-items: center; justify-content: center;
-  width: 44px; height: 44px; border-radius: 11px;
+  width: 44px; height: 44px; border-radius: 8px;
   background: var(--accent-soft);
 }
 .featureCard h3 { font-size: 15px; font-weight: 700; color: var(--text); margin-bottom: 8px; }
@@ -260,7 +260,7 @@
   margin-top: 8px;
 }
 .howNum {
-  font-size: 36px; font-weight: 900; color: var(--accent); line-height: 1;
+  font-size: 36px; font-weight: 700; color: var(--accent); line-height: 1;
   margin-bottom: 14px; letter-spacing: -2px; opacity: 0.9;
 }
 .howStep h3 { font-size: 15px; font-weight: 700; margin-bottom: 8px; color: var(--text); }

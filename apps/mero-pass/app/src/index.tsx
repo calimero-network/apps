@@ -1,16 +1,17 @@
 // The fleet's shared light-glass look, first, so the app's own tokens map onto it.
-import '@calimero-apps/glass/glass.css';
+import '@calimero-apps/glass/calimero.css';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 
 import './index.css';
 import { ConsentPopupReturn } from '@calimero-network/mero-react';
+import { captureFeedConnect } from '@calimero-apps/connect';
 import App from './App';
 import { CalimeroProvider } from './calimero';
 import { basename } from './lib/basename';
 import { captureInvite, migrateLegacyInvite } from './lib/inviteLink';
-import { registerServiceWorker } from "@calimero-apps/install";
+import { registerServiceWorker } from '@calimero-apps/install';
 
 // Installable as an app (Chrome, Edge); not in dev and not on a node.
 registerServiceWorker();
@@ -21,6 +22,8 @@ registerServiceWorker();
 // fresh link wins.
 migrateLegacyInvite();
 captureInvite();
+// Opened by Hyperfeed to connect a feed (`#connect-feed`), kept through a sign-in too.
+captureFeedConnect();
 
 const root = ReactDOM.createRoot(
   document.getElementById('root') as HTMLElement,

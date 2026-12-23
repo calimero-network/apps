@@ -84,7 +84,7 @@ const Overlay = styled.div`
   background: ${t.color.scrim};
   /* The overlay is fixed itself and holds only its dialog, so this blur
      cannot trap anything. */
-  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: none; backdrop-filter: none;
   animation: ${fadeIn} 0.15s ease both;
 `;
 const Dialog = styled.div`
@@ -100,7 +100,7 @@ const Dialog = styled.div`
 const Close = styled.button`
   position: absolute; top: 16px; right: 16px; width: 32px; height: 32px;
   display: grid; place-items: center; font-size: 20px; line-height: 1;
-  color: ${t.color.text3}; background: transparent; border: none; border-radius: 999px; cursor: pointer;
+  color: ${t.color.text3}; background: transparent; border: none; border-radius: var(--glass-radius-control); cursor: pointer;
   &:hover { background: ${t.color.hover}; color: ${t.color.text}; }
 `;
 const Field = styled.div`
@@ -118,7 +118,7 @@ const Field = styled.div`
 `;
 const Actions = styled.div`display: flex; gap: 10px; justify-content: flex-end; margin-top: 18px;`;
 const btn = `
-  padding: 10px 18px; font-size: 13px; font-weight: 600; border-radius: ${t.radiusPill}; cursor: pointer;
+  padding: 10px 18px; font-size: 13px; font-weight: 600; border-radius: ${t.radiusControl}; cursor: pointer;
   transition: background 0.15s, border-color 0.15s;
   &:disabled { opacity: 0.6; cursor: default; }
 `;

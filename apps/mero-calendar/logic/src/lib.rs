@@ -963,6 +963,8 @@ impl CalendarState {
                 fields: serde_json::json!({
                     "from_id": owner, "what": event.title, "when": iso(&event.start),
                     "where": link.name,
+                    // Where its row opens.
+                    "item": event_id,
                 }),
                 // Nothing to answer with: this calendar has no accepting or declining.
                 reply: None,
@@ -1006,7 +1008,7 @@ impl CalendarState {
             fields: serde_json::json!({
                 "from": meeting.guest_name, "what": booked.title,
                 "when": booking::format_iso_utc(meeting.start_ms),
-                "summary": body, "where": link.name,
+                "summary": body, "where": link.name, "item": meeting.event_id,
             }),
             reply: None,
         };

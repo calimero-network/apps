@@ -16,7 +16,7 @@
   background: var(--glass-surface-solid);
   padding: 26px 24px 22px;
   border: 1px solid var(--glass-edge);
-  border-radius: 24px;
+  border-radius: 14px;
   max-width: 420px;
   width: 100%;
   box-shadow: var(--glass-shadow-float);
@@ -51,7 +51,7 @@
 .errorModal__title {
   margin: 0 0 10px;
   font-size: 19px;
-  font-weight: 750;
+  font-weight: 700;
   letter-spacing: -0.02em;
   color: var(--mc-text);
   text-align: center;
@@ -65,8 +65,8 @@
   color: var(--accent-text);
   background-color: var(--accent-fill);
   padding: 0 26px;
-  border-radius: 999px;
-  font: 650 14px/1 var(--font);
+  border-radius: 8px;
+  font: 600 14px/1 var(--font);
   cursor: pointer;
 
   &:hover {

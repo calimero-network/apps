@@ -718,6 +718,8 @@ impl IssueTracker {
             needs_you: true,
             fields: serde_json::json!({
                 "from_id": me, "what": issue.title, "detail": detail, "where": link.name,
+                // Where its row opens.
+                "item": issue_id,
             }),
             reply: Some(comment_reply(issue_id)),
         };
@@ -751,6 +753,7 @@ impl IssueTracker {
                 fields: serde_json::json!({
                     "from_id": author, "text": body,
                     "where": format!("{}: {}", link.name, issue.title), "is_dm": false,
+                    "item": issue.id,
                 }),
                 reply: Some(comment_reply(&issue.id)),
             };

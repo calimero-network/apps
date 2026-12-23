@@ -1,5 +1,4 @@
 import {
-  type CSSProperties,
   useCallback,
   useEffect,
   useMemo,
@@ -31,7 +30,7 @@ import {
   inviteTeams,
 } from '../../lib/vaults';
 import type { TeamRow } from '../../lib/vaults';
-import { hueOf, monogramOf } from '../../lib/itemView';
+import { monogramOf } from '../../lib/itemView';
 import styles from '../../styles/shell.module.css';
 import { describeError } from '../../lib/errors';
 import { PACKAGE } from '../../lib/meroPass';
@@ -394,7 +393,6 @@ export default function TeamsPage() {
                   <span className={styles.cardTop}>
                     <span
                       className={styles.avatar}
-                      style={{ '--hue': hueOf(team.name) } as CSSProperties}
                       aria-hidden="true"
                     >
                       {monogramOf(team.name)}

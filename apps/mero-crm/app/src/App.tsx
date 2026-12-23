@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useNavigate } from "react-router-dom";
 import { ToastProvider } from "@calimero-network/mero-design";
-import { FeedConnectSignIn, SignInPanel, useFeedConnectPending } from "@calimero-apps/passkey";
+import { dropFormsConnect, formsConnectPending } from "@calimero-apps/connect";
+import { ConnectSignIn, FeedConnectSignIn, SignInPanel, useFeedConnectPending } from "@calimero-apps/passkey";
 import "@calimero-apps/passkey/passkey.css";
 import { nodeBasename } from "@calimero-apps/node-served";
 
@@ -51,11 +52,26 @@ function Landing() {
   const navigate = useNavigate();
   const [signingIn, setSigningIn] = useState(false);
   const [connectingFeed, notNow] = useFeedConnectPending();
+  const [connectingForms, setConnectingForms] = useState(formsConnectPending);
   if (connectingFeed && api.session.status !== "signed-in") {
     return (
       <FeedConnectSignIn appName="CRM" onNotNow={notNow}>
         <SignInPanel {...ONBOARDING} api={api} />
       </FeedConnectSignIn>
+    );
+  }
+  if (connectingForms && api.session.status !== "signed-in") {
+    return (
+      <ConnectSignIn
+        title="Turn form responses into deals"
+        text="Sign in to Calimero CRM first. Then you choose the pipeline they go to."
+        onNotNow={() => {
+          dropFormsConnect();
+          setConnectingForms(false);
+        }}
+      >
+        <SignInPanel {...ONBOARDING} api={api} />
+      </ConnectSignIn>
     );
   }
   return (

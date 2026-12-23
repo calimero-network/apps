@@ -28,16 +28,10 @@ const ChatIcon = styled.div`
   width: 44px;
   height: 44px;
   border-radius: 50%;
-  background: linear-gradient(
-    135deg,
-    var(--glass-ink) 0%,
-    var(--glass-ink) 100%
-  );
+  background: var(--glass-primary);
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 8px 32px
-    color-mix(in srgb, var(--glass-accent) 30%, transparent);
 
   @media (max-width: 768px) {
     width: 32px;

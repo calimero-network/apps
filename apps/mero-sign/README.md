@@ -62,6 +62,14 @@ is the last signature's; every signed version stays on record. A `baseHash` that
 is no longer current (someone signed in between) is refused, and the signer
 reopens and signs again.
 
+### Alerts in Hyperfeed
+
+Connected from Hyperfeed, an agreement tells a person's own feed when a document
+needs their signature, when everyone has signed a document they uploaded, and
+when a document they still had to sign was deleted. The workspace page has the
+button that disconnects it. The private signature library sends nothing.
+`/agreements/:agreementId?document=<id>` opens that document.
+
 ### Signature library and the legal assistant
 
 Your signature library is your own private instance: draw a signature, keep it,

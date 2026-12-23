@@ -194,6 +194,15 @@ through `@calimero-apps/connect`'s org-app module
   - remove a member, which is finished inside each vault by key rotation;
   - remove a lost passkey on the Security page.
 
+## Hyperfeed
+
+Someone who connects Pass to their [Hyperfeed](../hyperfeed) feed, from Hyperfeed,
+hears of a browser or agent that asks for a vault they can let it into (their own
+account's, and any if they are an admin), and of a change to their role. Nothing
+about a secret is ever sent: not its name, its folder or that it changed
+(`connect_feed` in `logic/src/lib.rs`, `app/src/lib/feed.ts`). Someone removed
+from a vault hears that and nothing more.
+
 ## Design
 
 Calimero Pass uses the fleet's light glass, the same look as Calimero CRM, Calendar

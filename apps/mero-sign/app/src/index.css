@@ -33,7 +33,7 @@
 
 :root {
   /* Sign's own colour of light behind the glass (its icon's sky blue). */
-  --glass-tint: #38bdf8;
+  --glass-tint: #2b6be4;
   color-scheme: light;
 
   /* ── Surfaces ──────────────────────────────────────────────────────────── */
@@ -47,11 +47,10 @@
   --sign-line: var(--glass-line);
   --sign-line-strong: var(--glass-line-strong);
   --sign-edge: var(--glass-edge);
-  --sign-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.55);
-  --sign-scrim: rgba(14, 18, 34, 0.42);
+  --sign-scrim: rgba(19, 18, 21, 0.42);
   /* Behind a PDF page: a soft grey desk, so the white page reads as paper. */
   --sign-stage: #e8ebf2;
-  --sign-page-shadow: 0 1px 2px rgba(14, 18, 34, 0.08), 0 18px 40px -18px rgba(14, 18, 34, 0.35);
+  --sign-page-shadow: 0 1px 2px rgba(19, 18, 21, 0.08), 0 18px 40px -18px rgba(19, 18, 21, 0.35);
 
   /* ── Ink ───────────────────────────────────────────────────────────────── */
   --sign-ink: var(--glass-ink);
@@ -59,9 +58,9 @@
   --sign-muted: var(--glass-muted);
   --sign-accent: var(--glass-accent);
   /* The primary control: near-black pill, white label (inverted in dark). */
-  --sign-primary: var(--glass-ink);
-  --sign-on-primary: var(--glass-on-ink);
-  --sign-primary-shadow: 0 10px 24px -12px rgba(14, 18, 34, 0.6);
+  --sign-primary: var(--glass-primary);
+  --sign-on-primary: var(--glass-on-primary);
+  --sign-primary-shadow: none;
 
   /* ── States ────────────────────────────────────────────────────────────── */
   --sign-good-bg: var(--glass-good-bg);
@@ -78,10 +77,10 @@
   --sign-shadow-float: var(--glass-shadow-float);
   --sign-blur: var(--glass-blur);
   --sign-focus: 0 0 0 3px color-mix(in srgb, var(--glass-accent) 30%, transparent);
-  --sign-radius-sm: 12px;
-  --sign-radius: 16px;
-  --sign-radius-lg: 20px;
-  --sign-radius-xl: 24px;
+  --sign-radius-sm: var(--glass-radius-sm);
+  --sign-radius: var(--glass-radius);
+  --sign-radius-lg: var(--glass-radius);
+  --sign-radius-xl: var(--glass-radius);
   --sign-font: var(--glass-font);
   --sign-mono: ui-monospace, 'SF Mono', Menlo, 'Cascadia Code', monospace;
 
@@ -96,52 +95,50 @@
   --current-border: var(--sign-line-strong);
   --current-card: var(--sign-solid);
 
-  /* @calimero-network/mero-design's brand (lime #a5ff11) ramp. Its primary button
-     hard-codes BLACK text, so the glass ink cannot be its fill; the app's own
-     glass tint is, which black reads on. */
+  /* @calimero-network/mero-design's brand ramp. Its primary button hard-codes BLACK
+     text, so its fill is a light step of the blue. */
   --color-brand-100: color-mix(in srgb, var(--glass-tint) 55%, #ffffff);
-  --color-brand-600: var(--glass-tint);
+  --color-brand-600: color-mix(in srgb, var(--glass-tint) 45%, #ffffff);
   --color-brand-800: color-mix(in srgb, var(--glass-tint) 80%, var(--glass-ink));
   --color-brand-900: var(--glass-sunken);
 
   /* shadcn variables, kept because `components/ui/*` reference them; HSL
      channels of the glass colours (Tailwind reads hsl(var(--token))). */
-  --background: 0 0% 100%;
-  --foreground: 228 41.7% 9.4%;
+  --background: 60 18.2% 95.7%;
+  --foreground: 260 7.7% 7.6%;
   --card: 0 0% 100%;
-  --card-foreground: 228 41.7% 9.4%;
-  --primary: 228 41.7% 9.4%;
+  --card-foreground: 260 7.7% 7.6%;
+  --primary: 219.2 77.4% 53.1%;
   --primary-foreground: 0 0% 100%;
-  --muted: 228 15.2% 93.5%;
-  --muted-foreground: 226.2 10.5% 48.6%;
-  --border: 222.9 14.3% 90.4%;
-  --input: 230 10.3% 88.6%;
-  --ring: 228 41.7% 9.4%;
-  --destructive: 338 73% 37%;
+  --muted: 60 13.6% 91.4%;
+  --muted-foreground: 60 3% 38.8%;
+  --border: 60 9.3% 83.1%;
+  --input: 60 9.3% 83.1%;
+  --ring: 218.9 71% 48.6%;
+  --destructive: 9 70.4% 37.1%;
   --destructive-foreground: 0 0% 100%;
   --radius: 0.75rem;
 }
 
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --sign-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.05);
   --sign-scrim: rgba(3, 5, 12, 0.66);
   --sign-stage: #0d111c;
   --sign-page-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 24px 48px -20px rgba(0, 0, 0, 0.9);
-  --sign-primary-shadow: 0 10px 24px -14px rgba(0, 0, 0, 0.9);
+  --sign-primary-shadow: none;
 
-  --background: 228 37.5% 6.3%;
-  --foreground: 228 26% 94.3%;
-  --card: 226 32% 12.7%;
-  --card-foreground: 228 26% 94.3%;
-  --primary: 228 26% 94.3%;
-  --primary-foreground: 228 37.5% 6.3%;
-  --muted: 226 20% 16%;
-  --muted-foreground: 225 12% 62%;
-  --border: 226 18% 20%;
-  --input: 226 18% 22%;
-  --ring: 228 26% 94.3%;
-  --destructive: 338 85% 76%;
+  --background: 260 7.7% 7.6%;
+  --foreground: 0 0% 98.8%;
+  --card: 252 6.7% 14.7%;
+  --card-foreground: 0 0% 98.8%;
+  --primary: 219.2 77.4% 53.1%;
+  --primary-foreground: 0 0% 100%;
+  --muted: 255 6.9% 11.4%;
+  --muted-foreground: 0 0% 60.4%;
+  --border: 252 4.2% 23.3%;
+  --input: 252 4.2% 23.3%;
+  --ring: 213.7 100% 65.1%;
+  --destructive: 9.9 100% 72.5%;
   --destructive-foreground: 228 37.5% 6.3%;
 }
 

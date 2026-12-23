@@ -77,18 +77,28 @@ export function useFeedConnectPending(): [boolean, () => void] {
 }
 
 /**
- * What a tab the feed's page opened shows while nobody is signed in: why it is
- * open, and the app's own sign-in (`children`), in place of the front page.
+ * What a tab another app's page opened shows while nobody is signed in: why it
+ * is open, and the app's own sign-in (`children`), in place of the front page.
  */
-export function FeedConnectSignIn({ appName, onNotNow, children }: { appName: string; onNotNow: () => void; children: ReactNode }) {
+export function ConnectSignIn({
+  title,
+  text,
+  onNotNow,
+  children,
+}: {
+  title: string;
+  text: string;
+  onNotNow: () => void;
+  children: ReactNode;
+}) {
   const titleId = useId();
   return (
     <main className="cp-consent cp-consent--page" data-testid="feed-connect-signin" aria-labelledby={titleId}>
       <div className="cp-consent__card">
         <h1 id={titleId} className="cp-consent__title">
-          Connect {appName} to Hyperfeed
+          {title}
         </h1>
-        <p className="cp-consent__text">Sign in to {appName} first. Then you see what it will send to your feed, and confirm.</p>
+        <p className="cp-consent__text">{text}</p>
         <div className="cp-consent__signin">{children}</div>
         <div className="cp-consent__actions">
           <button type="button" className="cp-consent__secondary" onClick={onNotNow}>
@@ -97,6 +107,19 @@ export function FeedConnectSignIn({ appName, onNotNow, children }: { appName: st
         </div>
       </div>
     </main>
+  );
+}
+
+/** {@link ConnectSignIn} for a tab Hyperfeed opened. */
+export function FeedConnectSignIn({ appName, onNotNow, children }: { appName: string; onNotNow: () => void; children: ReactNode }) {
+  return (
+    <ConnectSignIn
+      title={`Connect ${appName} to Hyperfeed`}
+      text={`Sign in to ${appName} first. Then you see what it will send to your feed, and confirm.`}
+      onNotNow={onNotNow}
+    >
+      {children}
+    </ConnectSignIn>
   );
 }
 

@@ -91,6 +91,7 @@ export function fakeClient() {
       members: { [ME]: 'owner', 'acct-bob': 'member' },
     })),
     listApps: vi.fn(async () => [AGREEMENT, LIBRARY]),
+    getApp: vi.fn(async (appId: string) => ({ appId, org: 'org-1', grants: [{ kind: 'org' }] })),
     createApp: vi.fn(async () => `new-${++next}`),
     call: vi.fn(async () => ({ index: 1, result: null, events: [] })),
     view: vi.fn(async (_app: string, method: string) => ({

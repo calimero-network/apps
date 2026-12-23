@@ -174,6 +174,8 @@ export interface LandingConfig {
    * everywhere. Generated from `TINTS` in generate.mjs.
    */
   tint?: string;
+  /** 'calimero' puts the page in the brand book's design. From `BRANDED` in generate.mjs. */
+  brand?: 'calimero';
   /**
    * The localStorage key this app's OWN theme switch uses, for the apps that
    * ship one. Set it and the landing toggle writes that key too, so choosing

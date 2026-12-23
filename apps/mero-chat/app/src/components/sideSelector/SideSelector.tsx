@@ -50,7 +50,7 @@ const SideMenu = styled.div<{ $isCollapsed: boolean }>`
      the frame, only the soft fields, so the translucent fill reads the same. */
   border: 1px solid var(--glass-edge);
   border-radius: var(--glass-radius-lg);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), var(--glass-shadow);
+  box-shadow: var(--glass-shadow);
   margin: 12px 0 12px 16px;
   padding-top: 0.5rem;
   width: ${(props) => (props.$isCollapsed ? "60px" : "244px")};
@@ -99,7 +99,7 @@ const SearchChannelsWrapper = styled.div<{ $isCollapsed: boolean; $active: boole
   gap: 6px;
   padding: 0.4rem 0.75rem;
   margin: 0 0.375rem 0.25rem;
-  border-radius: 10px;
+  border-radius: 8px;
   cursor: pointer;
   justify-content: ${(props) => (props.$isCollapsed ? "center" : "flex-start")};
   color: ${(props) => (props.$active ? "var(--glass-accent)" : "var(--glass-muted)")};

@@ -11,7 +11,7 @@
    (the person's choice, see theme.ts) switches glass.css to smoked glass and
    the dark block below follows it. The landing page does NOT use these. */
 :root {
-  --glass-tint: #84cc16;
+  --glass-tint: #2b6be4;
 
   --it-bg: var(--glass-ground);
   --it-panel: var(--glass-surface-solid);
@@ -25,51 +25,51 @@
   --it-text: var(--glass-ink);
   --it-text2: var(--glass-ink-2);
   --it-text3: var(--glass-muted);
-  --it-accent: var(--glass-ink);
-  --it-accent-hover: #262b3d;
+  --it-accent: var(--glass-primary);
+  --it-accent-hover: var(--glass-primary-hover);
   --it-accent-text: var(--glass-accent);
-  --it-accent-dim: rgba(52, 81, 209, 0.09);
-  --it-accent-border: rgba(52, 81, 209, 0.32);
-  --it-on-accent: var(--glass-on-ink);
-  --it-scrim: rgba(14, 18, 34, 0.28);
+  --it-accent-dim: var(--glass-accent-tint);
+  --it-accent-border: color-mix(in srgb, var(--glass-accent) 40%, transparent);
+  --it-on-accent: var(--glass-on-primary);
+  --it-scrim: rgba(19, 18, 21, 0.28);
   /* Status and priority marks: readable on the white card in light, on the
      smoked card in dark. */
   --it-open: #7a8094;
-  --it-urgent: #d0384d;
-  --it-high: #b86e0f;
-  --it-medium: #4f6fa3;
+  --it-urgent: var(--glass-bad-ink);
+  --it-high: var(--glass-wait-ink);
+  --it-medium: var(--glass-accent);
   --it-low: var(--glass-muted);
-  --it-done: #1f9a5b;
+  --it-done: var(--glass-good-ink);
   --it-good-bg: var(--glass-good-bg);
   --it-bad-bg: var(--glass-bad-bg);
   --it-log-bg: var(--glass-sunken);
   --it-danger: var(--glass-bad-ink);
-  --it-danger-border: rgba(162, 25, 75, 0.28);
-  --it-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), var(--glass-shadow);
+  --it-danger-border: color-mix(in srgb, var(--glass-bad-ink) 35%, transparent);
+  --it-shadow: var(--glass-shadow);
   --it-shadow-float: var(--glass-shadow-float);
-  --it-lane: rgba(255, 255, 255, 0.44);
-  --it-shadow-card: 0 1px 2px rgba(14, 18, 34, 0.04), 0 10px 24px -16px rgba(40, 50, 110, 0.42), 0 0 0 1px var(--glass-line);
-  --it-shadow-lift: 0 2px 4px rgba(14, 18, 34, 0.05), 0 18px 34px -18px rgba(40, 50, 110, 0.5), 0 0 0 1px var(--glass-line-strong);
-  --it-focus: rgba(52, 81, 209, 0.22);
+  --it-lane: var(--glass-sunken);
+  --it-shadow-card: var(--glass-shadow);
+  --it-shadow-lift: var(--glass-shadow-float);
+  --it-focus: var(--glass-accent-tint);
   color-scheme: light;
 }
 
 :root[data-theme='dark'] {
-  --it-accent-hover: #ffffff;
-  --it-accent-dim: rgba(154, 175, 255, 0.14);
-  --it-accent-border: rgba(154, 175, 255, 0.36);
+  --it-accent-hover: var(--glass-primary-hover);
+  --it-accent-dim: var(--glass-accent-tint);
+  --it-accent-border: color-mix(in srgb, var(--glass-accent) 40%, transparent);
   --it-scrim: rgba(4, 6, 12, 0.6);
   --it-open: #a3aabd;
-  --it-urgent: #f07a86;
-  --it-high: #e8a64e;
-  --it-medium: #8fa8d6;
-  --it-done: #7fe0b0;
-  --it-danger-border: rgba(247, 139, 176, 0.32);
+  --it-urgent: var(--glass-bad-ink);
+  --it-high: var(--glass-wait-ink);
+  --it-medium: var(--glass-accent);
+  --it-done: var(--glass-good-ink);
+  --it-danger-border: color-mix(in srgb, var(--glass-bad-ink) 35%, transparent);
   --it-shadow: var(--glass-shadow);
-  --it-lane: rgba(28, 33, 52, 0.42);
-  --it-shadow-card: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 12px 26px -18px rgba(0, 0, 0, 0.9), 0 0 0 1px var(--glass-line);
-  --it-shadow-lift: 0 1px 0 rgba(255, 255, 255, 0.05) inset, 0 20px 36px -18px rgba(0, 0, 0, 0.95), 0 0 0 1px var(--glass-line-strong);
-  --it-focus: rgba(154, 175, 255, 0.28);
+  --it-lane: var(--glass-sunken);
+  --it-shadow-card: var(--glass-shadow);
+  --it-shadow-lift: var(--glass-shadow-float);
+  --it-focus: var(--glass-accent-tint);
   color-scheme: dark;
 }
 

@@ -50,7 +50,7 @@ const ChannelHeader = styled.div`
 const ChannelIconWrap = styled.div`
   width: 28px;
   height: 28px;
-  border-radius: 10px;
+  border-radius: 8px;
   background: color-mix(in srgb, var(--glass-accent) 8%, transparent);
   border: 1px solid color-mix(in srgb, var(--glass-accent) 18%, transparent);
   display: flex;

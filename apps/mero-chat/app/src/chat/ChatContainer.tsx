@@ -79,7 +79,7 @@ const ChatContainerWrapper = styled.div`
     margin: 12px 16px 12px 12px;
     height: calc(100vh - 109px);
     border: 1px solid var(--glass-edge);
-    border-radius: 24px;
+    border-radius: 14px;
     box-shadow: inset 0 1px 0 color-mix(in srgb, var(--glass-edge) 60%, transparent), var(--glass-shadow);
     overflow: hidden;
   }

@@ -4,8 +4,7 @@ import {
   appOrigins,
   describeError,
   devOrigins,
-  findHome,
-  homeUrl,
+  findPage,
   offerFeed,
   otherOrgs,
   type FeedOffer,
@@ -28,6 +27,8 @@ export interface ConnectedApps {
   connections: ConnectionView[] | null;
   /** Where each app's page is, by package; an app missing here is not on this cluster. */
   pages: Record<string, string>;
+  /** The same by app key, `null` for an app that is not on this cluster. */
+  pageOf: (app: string) => string | null;
   /** Opens an app's page to connect it. Called from a click: a browser opens windows only then. */
   connect: (app: string, pkg: string) => void;
   /** The app whose page was just opened. */
@@ -87,11 +88,7 @@ export function useConnectedApps(appId: string, nudge: number): ConnectedApps | 
     let on = true;
     const dev = devOrigins(import.meta.env.VITE_CALIMERO_APP_ORIGINS);
     void Promise.all(
-      CONNECTABLE.map(async ({ package: pkg }) => {
-        const home = await findHome(client, target, { package: pkg });
-        const url = home ? homeUrl(home.origin, home.version, null) : dev[pkg] ? `${dev[pkg]}/` : null;
-        return [pkg, url] as [string, string | null];
-      }),
+      CONNECTABLE.map(async ({ package: pkg }): Promise<[string, string | null]> => [pkg, await findPage(client, target, pkg, dev)]),
     ).then((all) => on && setPages(Object.fromEntries(all.filter((p): p is [string, string] => p[1] !== null))));
     return () => {
       on = false;
@@ -152,8 +149,18 @@ export function useConnectedApps(appId: string, nudge: number): ConnectedApps | 
     [client, place],
   );
 
+  const pageOf = useCallback(
+    (key: string) => {
+      // The launcher's names for two of them.
+      const app = key === "issues" ? "issue-tracker" : key === "docs" ? "drive-docs" : key;
+      const pkg = CONNECTABLE.find((c) => c.app === app)?.package;
+      return (pkg && pages[pkg]) || null;
+    },
+    [pages],
+  );
+
   if (!client) return undefined;
-  return { org: place?.orgName ?? "", connections, pages, connect, connecting, disconnect, otherOrgs: loadOrgs, addFeed, error };
+  return { pageOf, org: place?.orgName ?? "", connections, pages, connect, connecting, disconnect, otherOrgs: loadOrgs, addFeed, error };
 }
 
 /** Settings → Connected apps: which Calimero apps send this feed what needs you. */

@@ -41,6 +41,7 @@ object SignContract {
             "listJoinedContexts",
             "listParticipants",
             "listSignatures",
+            "myFeed",
             "resolvePrivateIdentity",
             "searchDocumentByEmbedding",
             "whoami",
@@ -50,9 +51,12 @@ object SignContract {
     val CALLS: Set<String> =
         setOf(
             "addParticipant",
+            "connectFeed",
             "createSignature",
             "deleteDocument",
             "deleteSignature",
+            "disconnectFeed",
+            "feedClosed",
             "joinSharedContext",
             "leaveSharedContext",
             "markParticipantSigned",

@@ -5,10 +5,8 @@
  *
  * `public/landing/hero.webm` is two people in one workbook at the same moment:
  * you fill in a number while Ada walks up to another cell and changes it, and
- * every total that reads either cell recomputes. It is recorded by
- * `pnpm landing:media` against a real merod node running the real contract —
- * see e2e/media/capture-landing-media.spec.ts for how, and for what stands in
- * for the second person.
+ * every total that reads either cell recomputes. `record:landing`
+ * in e2e/cross-app films it (landing-media.record.ts): two browsers signed in to one cluster.
  *
  * Recorded at the same ratio as the stage's 495x341 design box (STAGE_DESIGN_W
  * in LandingPage.tsx), so it fills `.cal-lp-a` without cropping and scales with

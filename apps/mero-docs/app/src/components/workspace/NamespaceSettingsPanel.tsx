@@ -12,6 +12,7 @@ import { useDriveWorkspace } from '@/hooks/useDriveWorkspace';
 import { ThemeToggle } from '@/components/theme/ThemeToggle';
 import { namespaceLabel } from '@/lib/namespaceLabel';
 import { peopleCount } from '@/lib/roles';
+import { HyperfeedPanel } from './HyperfeedPanel';
 import { NamespaceMembersPanel } from './NamespaceMembersPanel';
 import { MemberDefaultsPanel } from '@/components/admin/MemberDefaultsPanel';
 import { MyDisplayNamePanel } from '@/components/admin/MyDisplayNamePanel';
@@ -60,6 +61,7 @@ export function NamespaceSettingsPanel() {
       <WorkspaceSettingsPanel />
       <WorkspaceTrustPanel />
       <WorkspaceUpdatesPanel />
+      <HyperfeedPanel org={namespaceId} />
       <WorkspaceExitPanel />
     </div>
   );

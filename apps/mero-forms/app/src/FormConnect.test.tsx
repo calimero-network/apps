@@ -11,7 +11,7 @@ const FORM: FormView = {
   description: "",
   fields: [{ id: "email", kind: "email", label: "Email", help: "", required: true, options: [] }],
   open: true,
-  crm: { context_id: "", stage_id: "", name_field: "", email_field: "", phone_field: "", organization_field: "", title_field: "" },
+  crm: { context_id: "", stage_id: "", name_field: "", email_field: "", phone_field: "", organization_field: "", title_field: "", automatic: false, pipeline_name: "", stage_name: "" },
   created_at: 0,
   created_by: "",
   updated_at: 0,

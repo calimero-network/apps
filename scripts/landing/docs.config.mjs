@@ -812,7 +812,7 @@ export const DOCS = {
         paragraphs: [
           'An admin issues a form key from the form’s Connect tab: an API key, approved with their passkey, that reaches only this workspace’s two website methods and is registered with the form. The app shows its environment variables once for the website’s backend, which calls the workspace with it.',
           'Revoking a key revokes the API key and its registration, and the website stops being able to send.',
-          'Link a form to a Calimero CRM pipeline you can reach, choose the stage new deals start in and which question fills the name, email, phone and organization. Send to CRM then makes a contact (reusing one with the same email), a deal, and a note with every answer.',
+          'Choose a pipeline on Calimero CRM’s own page and the stage new deals start in, then which question fills the name, email, phone and organization. Every new response becomes a contact (reusing one with the same email), a deal, and a note with every answer, or send each one yourself.',
         ],
       },
       {

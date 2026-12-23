@@ -90,7 +90,7 @@ const Badge = styled.span`
 `;
 const Select = styled.select`
   font-family: inherit; font-size: 12.5px; font-weight: 600; min-height: 32px; padding: 0 10px;
-  border-radius: 999px; cursor: pointer;
+  border-radius: var(--glass-radius-control); cursor: pointer;
   background: ${t.color.raised}; color: ${t.color.text};
   border: 1px solid ${t.color.borderStrong};
   &:hover:not(:disabled) { background: ${t.color.hover}; }

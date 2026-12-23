@@ -70,6 +70,8 @@ const MAX_STAGES: usize = 12;
 /// Rules one stage may carry; `addAutomation` refuses the next one.
 const MAX_AUTOMATIONS_PER_STAGE: u32 = 10;
 const MAX_NAME_LEN: usize = 120;
+/// The longest app id or response id, in bytes: parts of storage keys.
+const MAX_APP_ID: usize = 200;
 const MAX_TEXT_LEN: usize = 10_000;
 const DAY_MS: u64 = 86_400_000;
 /// The most rows one list returns: one page of a table.
@@ -349,6 +351,42 @@ pub struct MyFeed {
     pub until: u64,
 }
 
+/// Who let a Forms workspace add deals, and what it is called.
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
+pub struct FormSource {
+    pub name: String,
+    pub connected_by: String,
+    pub connected_at: u64,
+}
+
+/// A Forms workspace that may add deals here.
+#[derive(Debug, Clone, Serialize, AbiType)]
+#[serde(rename_all = "camelCase")]
+pub struct ConnectedForms {
+    pub app: String,
+    pub name: String,
+    pub connected_by: String,
+    #[serde(with = "calimero_sdk::json::u64_str")]
+    pub connected_at: u64,
+}
+
+/// One form response, as the deal it should become.
+#[derive(Debug, Clone, serde::Deserialize, AbiType)]
+#[serde(rename_all = "camelCase")]
+pub struct FormLead {
+    /// The response's id in that workspace.
+    pub id: String,
+    pub stage_id: String,
+    pub title: String,
+    pub source: String,
+    pub name: String,
+    pub email: String,
+    pub phone: String,
+    pub organization: String,
+    /// Every answer, as the deal's first note.
+    pub note: String,
+}
+
 /// The pipeline.
 #[app::state(version = 1)]
 pub struct Crm {
@@ -364,6 +402,10 @@ pub struct Crm {
     rotting_days: Cell<u32>,
     /// Account → the Hyperfeed feed its deals, activities and notes are also sent to.
     feeds: UnorderedMap<String, feed_link::Link>,
+    /// Forms workspace (its app id) → who let it add deals here.
+    form_sources: UnorderedMap<String, FormSource>,
+    /// `(Forms workspace, response)` → the deal it became.
+    form_deals: UnorderedMap<(String, String), String>,
 }
 
 #[app::logic]
@@ -552,45 +594,17 @@ impl Crm {
         source: String,
     ) -> app::Result<String> {
         let created_by = account()?;
-        validate_name("title", &title)?;
-        validate_optional_name("organization", &organization)?;
-        validate_optional_name("source", &source)?;
-        if !self.stages.contains(&stage_id)? {
-            return Err(not_found("stage", &stage_id));
-        }
-        let contact_id = normalize_opt(contact_id);
-        if let Some(cid) = &contact_id {
-            if !self.contacts.contains(cid)? {
-                return Err(not_found("contact", cid));
-            }
-        }
-        let now = env::time_now();
-        let id = new_id("deal", now);
-        self.deals.insert(Deal {
-            id: id.clone(),
-            title: title.trim().to_owned(),
-            value,
-            organization: organization.trim().to_owned(),
-            contact_id,
-            owner: normalize_opt(owner),
-            stage_id: stage_id.clone(),
-            status: "open".to_owned(),
-            lost_reason: String::new(),
-            expected_close,
-            source: source.trim().to_owned(),
-            stage_entered_at: now,
-            closed_at: None,
+        let id = self.new_deal(
             created_by,
-            created_at: now,
-        })?;
-        env::emit(
-            Event::DealCreated {
-                id: id.clone(),
-                stage_id: stage_id.clone(),
-            },
-            Audience::All,
+            title,
+            value,
+            organization,
+            contact_id,
+            stage_id,
+            owner,
+            expected_close,
+            source,
         )?;
-        let _ = self.run_automations(&id, &stage_id, now)?;
         self.alert_deal(&id, "DealCreated")?;
         Ok(id)
     }
@@ -671,7 +685,7 @@ impl Crm {
             },
             Audience::All,
         )?;
-        let scheduled = self.run_automations(&deal_id, &stage_id, now)?;
+        let scheduled = self.run_automations(&deal_id, &stage_id, now, &account()?)?;
         self.alert_scheduled(&deal, &scheduled, now)
     }
 
@@ -840,21 +854,7 @@ impl Crm {
         job_title: String,
     ) -> app::Result<String> {
         let created_by = account()?;
-        validate_contact(&name, &email, &phone, &organization, &job_title)?;
-        let now = env::time_now();
-        let id = new_id("contact", now);
-        self.contacts.insert(Contact {
-            id: id.clone(),
-            name: name.trim().to_owned(),
-            email: email.trim().to_owned(),
-            phone: phone.trim().to_owned(),
-            organization: organization.trim().to_owned(),
-            job_title: job_title.trim().to_owned(),
-            created_by,
-            created_at: now,
-        })?;
-        env::emit(Event::ContactChanged { id: id.clone() }, Audience::All)?;
-        Ok(id)
+        self.new_contact(created_by, name, email, phone, organization, job_title)
     }
 
     /// Changes a person's details. Follows the same rules as `createContact`.
@@ -1272,7 +1272,226 @@ impl Crm {
         Ok(())
     }
 
+    // ── deals from forms ─────────────────────────────────────────────────────
+
+    /// Lets a Calimero Forms workspace (`app`, its instance in this
+    /// organization) add deals here by itself: one per response it sends, made
+    /// in the caller's name. Until this, it is refused.
+    pub fn connect_forms(&mut self, app: String, name: String) -> app::Result<()> {
+        let connected_by = account()?;
+        let app = app.trim().to_owned();
+        if app.is_empty() || app.len() > MAX_APP_ID {
+            return Err(invalid("that is not a Forms workspace"));
+        }
+        validate_optional_name("name", &name)?;
+        let source = FormSource {
+            name: name.trim().to_owned(),
+            connected_by,
+            connected_at: env::time_now(),
+        };
+        let _ = self.form_sources.insert(&app, &source)?;
+        env::emit(Event::FormsChanged, Audience::All)
+    }
+
+    /// Stops a Forms workspace adding deals. The deals it made stay.
+    pub fn disconnect_forms(&mut self, app: String) -> app::Result<()> {
+        let _ = account()?;
+        let _ = self.form_sources.remove(&app)?;
+        env::emit(Event::FormsChanged, Audience::All)
+    }
+
+    /// The Forms workspaces that may add deals here.
+    #[app::view]
+    pub fn connected_forms(&self) -> app::Result<Vec<ConnectedForms>> {
+        let _ = account()?;
+        self.form_sources
+            .iter()
+            .map(|entry| {
+                let (app, s) = entry?;
+                Ok(ConnectedForms {
+                    app,
+                    name: s.name,
+                    connected_by: s.connected_by,
+                    connected_at: s.connected_at,
+                })
+            })
+            .collect()
+    }
+
+    /// A connected Forms workspace sends one response to become a deal. The
+    /// answer goes back as a message (`crmAnswered`): the deal, or why there is
+    /// none, since a refusal here would never reach it. The same response sent
+    /// twice is one deal.
+    #[app::allow(app = "*")]
+    pub fn deal_from_form(&mut self, lead: FormLead) -> app::Result<()> {
+        let Caller::App(app) = env::caller() else {
+            return Err(forbidden("only a form does this"));
+        };
+        let id = lead.id.clone();
+        let made = match self.form_sources.get(&app)? {
+            Some(form) => check_lead(&lead).map_or_else(
+                |why| Ok(Err(why)),
+                |()| self.deal_for(app.clone(), &form, lead).map(Ok),
+            )?,
+            None => Err("this form is not connected to the pipeline"),
+        };
+        let (deal, error) = match made {
+            Ok(deal) => (deal, ""),
+            Err(why) => (String::new(), why),
+        };
+        env::xcall(
+            &app,
+            "crmAnswered",
+            &serde_json::json!({ "id": id, "deal": deal, "error": error }),
+        )
+    }
+
     // ── internal ─────────────────────────────────────────────────────────────
+
+    /// Adds a deal as `created_by`: a person, or whoever connected the form it came from.
+    #[allow(clippy::too_many_arguments)]
+    fn new_deal(
+        &mut self,
+        created_by: String,
+        title: String,
+        value: u64,
+        organization: String,
+        contact_id: Option<String>,
+        stage_id: String,
+        owner: Option<String>,
+        expected_close: Option<u64>,
+        source: String,
+    ) -> app::Result<String> {
+        validate_name("title", &title)?;
+        validate_optional_name("organization", &organization)?;
+        validate_optional_name("source", &source)?;
+        if !self.stages.contains(&stage_id)? {
+            return Err(not_found("stage", &stage_id));
+        }
+        let contact_id = normalize_opt(contact_id);
+        if let Some(cid) = &contact_id {
+            if !self.contacts.contains(cid)? {
+                return Err(not_found("contact", cid));
+            }
+        }
+        let now = env::time_now();
+        let id = new_id("deal", now);
+        self.deals.insert(Deal {
+            id: id.clone(),
+            title: title.trim().to_owned(),
+            value,
+            organization: organization.trim().to_owned(),
+            contact_id,
+            owner: normalize_opt(owner),
+            stage_id: stage_id.clone(),
+            status: "open".to_owned(),
+            lost_reason: String::new(),
+            expected_close,
+            source: source.trim().to_owned(),
+            stage_entered_at: now,
+            closed_at: None,
+            created_by: created_by.clone(),
+            created_at: now,
+        })?;
+        env::emit(
+            Event::DealCreated {
+                id: id.clone(),
+                stage_id: stage_id.clone(),
+            },
+            Audience::All,
+        )?;
+        let _ = self.run_automations(&id, &stage_id, now, &created_by)?;
+        Ok(id)
+    }
+
+    fn new_contact(
+        &mut self,
+        created_by: String,
+        name: String,
+        email: String,
+        phone: String,
+        organization: String,
+        job_title: String,
+    ) -> app::Result<String> {
+        validate_contact(&name, &email, &phone, &organization, &job_title)?;
+        let now = env::time_now();
+        let id = new_id("contact", now);
+        self.contacts.insert(Contact {
+            id: id.clone(),
+            name: name.trim().to_owned(),
+            email: email.trim().to_owned(),
+            phone: phone.trim().to_owned(),
+            organization: organization.trim().to_owned(),
+            job_title: job_title.trim().to_owned(),
+            created_by,
+            created_at: now,
+        })?;
+        env::emit(Event::ContactChanged { id: id.clone() }, Audience::All)?;
+        Ok(id)
+    }
+
+    /// The deal `form` made for this response before, or a new one: a contact
+    /// (the one with the same email, when there is one), the deal, and a note
+    /// with every answer.
+    fn deal_for(&mut self, app: String, form: &FormSource, lead: FormLead) -> app::Result<String> {
+        let key = (app, lead.id);
+        if let Some(deal) = self.form_deals.get(&key)? {
+            return Ok(deal);
+        }
+        let by = form.connected_by.clone();
+        let email = lead.email.trim().to_lowercase();
+        let known = if email.is_empty() {
+            None
+        } else {
+            scan_all(&self.contacts)?
+                .into_iter()
+                .find(|c| c.email.to_lowercase() == email)
+        };
+        let contact_id = match known {
+            Some(c) => c.id,
+            None => self.new_contact(
+                by.clone(),
+                lead.name,
+                lead.email,
+                lead.phone,
+                lead.organization.clone(),
+                String::new(),
+            )?,
+        };
+        // A stage deleted since the form was connected must not lose the deal.
+        let stage_id = if self.stages.contains(&lead.stage_id)? {
+            lead.stage_id
+        } else {
+            self.sorted_stages()?
+                .into_iter()
+                .next()
+                .map(|s| s.id)
+                .ok_or_else(|| not_found("stage", &lead.stage_id))?
+        };
+        let id = self.new_deal(
+            by.clone(),
+            lead.title,
+            0,
+            lead.organization,
+            Some(contact_id),
+            stage_id,
+            None,
+            None,
+            lead.source,
+        )?;
+        if !lead.note.trim().is_empty() {
+            let now = env::time_now();
+            self.notes.insert(Note {
+                id: new_id("note", now),
+                deal_id: id.clone(),
+                author: by,
+                body: lead.note.trim().to_owned(),
+                created_at: now,
+            })?;
+        }
+        let _ = self.form_deals.insert(&key, &id)?;
+        Ok(id)
+    }
 
     /// Every stage, in pipeline order (at most 12, one page).
     fn sorted_stages(&self) -> app::Result<Vec<Stage>> {
@@ -1364,6 +1583,7 @@ impl Crm {
         deal_id: &str,
         stage_id: &str,
         now: u64,
+        created_by: &str,
     ) -> app::Result<Vec<String>> {
         let rules: Vec<Automation> = self
             .stage_rules(stage_id)?
@@ -1374,7 +1594,6 @@ impl Crm {
         if rules.is_empty() {
             return Ok(Vec::new());
         }
-        let created_by = account()?;
         let (owner, contact_id) = self
             .deals
             .get(deal_id)?
@@ -1396,7 +1615,7 @@ impl Crm {
                 owner: owner.clone(),
                 note: String::new(),
                 automation_id: Some(rule.id.clone()),
-                created_by: created_by.clone(),
+                created_by: created_by.to_owned(),
                 created_at: now,
             })?;
             env::emit(
@@ -1461,6 +1680,7 @@ impl Crm {
             needs_you: true,
             fields: serde_json::json!({
                 "from_id": me, "what": deal.title, "detail": detail, "where": link.name,
+                "item": deal_id,
             }),
             reply: Some(note_reply(deal_id)),
         };
@@ -1497,6 +1717,8 @@ impl Crm {
             fields: serde_json::json!({
                 "from_id": me, "what": activity.subject, "detail": activity.note,
                 "due": activity.due_at.to_string(), "where": place,
+                // Where its row opens: the deal it is on.
+                "item": deal.as_ref().map_or("", |d| d.id.as_str()),
             }),
             reply: deal.map(|d| note_reply(&d.id)),
         };
@@ -1525,7 +1747,9 @@ impl Crm {
             from: String::new(),
             place: place.clone(),
             needs_you: true,
-            fields: serde_json::json!({ "from_id": me, "what": what, "where": place }),
+            fields: serde_json::json!({
+                "from_id": me, "what": what, "where": place, "item": deal.id,
+            }),
             reply: Some(note_reply(&deal.id)),
         };
         env::xcall(&link.feed, feed_link::POST, &feed_link::post_args(&note))
@@ -1558,6 +1782,7 @@ impl Crm {
                 fields: serde_json::json!({
                     "from_id": author, "text": body,
                     "where": format!("{}: {}", link.name, deal.title), "is_dm": false,
+                    "item": deal.id,
                 }),
                 reply: Some(note_reply(&deal.id)),
             };
@@ -1615,6 +1840,20 @@ impl Crm {
     }
 }
 
+/// What the records of `lead` would refuse, said before any is written.
+fn check_lead(lead: &FormLead) -> Result<(), &'static str> {
+    if lead.id.is_empty() || lead.id.len() > MAX_APP_ID {
+        return Err("the response has no id");
+    }
+    let ok = validate_name("title", &lead.title)
+        .and_then(|()| validate_optional_name("source", &lead.source))
+        .and_then(|()| {
+            validate_contact(&lead.name, &lead.email, &lead.phone, &lead.organization, "")
+        })
+        .and_then(|()| validate_text("note", &lead.note));
+    ok.map_err(|_| "the answers do not fit a contact and a deal")
+}
+
 /// How a feed answers for its owner: a note on the deal.
 fn note_reply(deal_id: &str) -> feed_link::Reply {
     feed_link::Reply {
@@ -1657,6 +1896,8 @@ pub enum Event {
     ContactChanged { id: String },
     /// An activity was scheduled, completed, rescheduled or deleted.
     ActivityChanged { id: String },
+    /// A Forms workspace was connected or disconnected.
+    FormsChanged,
     /// An automation scheduled an activity when a deal entered a stage.
     AutomationFired {
         automation_id: String,

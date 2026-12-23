@@ -89,7 +89,7 @@ const Page = styled.main`
 const Card = styled.section`
   background: var(--glass-surface-solid);
   border: 1px solid color-mix(in srgb, var(--glass-ink) 8%, transparent);
-  border-radius: 16px;
+  border-radius: 14px;
   padding: 2rem;
   width: 100%;
   max-width: 440px;
@@ -114,7 +114,7 @@ const Sub = styled.p`
 const Primary = styled.button`
   width: 100%;
   padding: 0.7rem 1rem;
-  border-radius: 999px;
+  border-radius: var(--glass-radius-control);
   border: none;
   background: var(--glass-accent-solid, var(--glass-accent));
   color: var(--glass-on-accent, #fff);

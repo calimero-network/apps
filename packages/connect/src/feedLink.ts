@@ -3,20 +3,17 @@
  *
  * Two pages meet once. The feed's page opens the app's page with
  * {@link CONNECT_HASH}; the app's page asks its opener for the feed
- * ({@link askForFeed}) and the feed's page answers ({@link offerFeed}). Each
- * takes a message only from the window it knows AND from the other's own
- * origin, which the cluster derives from the package (`appHost`). So a link
- * someone sends can open the app, but never make it send a person's messages
- * to a feed that is not theirs: the feed is not in the link.
+ * ({@link askForFeed}) and the feed's page answers ({@link offerFeed}), as
+ * `pageLink` has two pages meet: a link someone sends can open the app, but
+ * never make it send a person's messages to a feed that is not theirs.
  *
  * After that the app's contract sends the alerts by itself
  * (`packages/feed-link`); {@link syncFeed} covers chats and boards the person
  * gets later, and links about to lapse.
  */
 import { grantedTeam, grantsOf } from "./grants";
-import { clusterName, homeOrigin } from "./home";
+import { askOpener, capturePageMark, dropPageMark, offerTo, pageMarked, type Peer, type Win } from "./pageLink";
 import type { ClientRoutes } from "./routes";
-import type { Target } from "./target";
 
 /** Hyperfeed's package id (`apps/hyperfeed/logic/Cargo.toml`). */
 export const FEED_PACKAGE = "com.calimero.hyperfeed";
@@ -24,10 +21,7 @@ export const FEED_PACKAGE = "com.calimero.hyperfeed";
 /** What the feed's page adds to the app's address to start connecting. */
 export const CONNECT_HASH = "#connect-feed";
 
-const HELLO = "calimero:feed-hello";
-const OFFER = "calimero:feed-offer";
-const DONE = "calimero:feed-done";
-const HELLO_EVERY_MS = 500;
+const KIND = "feed";
 
 /** A feed, as its page hands it to an app. */
 export interface FeedOffer {
@@ -39,36 +33,6 @@ export interface FeedOffer {
   name: string;
 }
 
-/** Where a development page finds the others: `{ "<package>": "<origin>" }` (`VITE_CALIMERO_APP_ORIGINS`). */
-export type DevOrigins = Record<string, string>;
-
-export function devOrigins(raw: unknown): DevOrigins {
-  if (typeof raw !== "string" || !raw) return {};
-  try {
-    const all = JSON.parse(raw) as unknown;
-    if (!all || typeof all !== "object") return {};
-    return Object.fromEntries(Object.entries(all).filter((e): e is [string, string] => typeof e[1] === "string"));
-  } catch {
-    return {};
-  }
-}
-
-/**
- * The origins `pkg` is served on beside the page at `href`: its own on this
- * apps domain, and the one naming this cluster. Empty where the page is on no
- * apps host and `dev` does not name it.
- */
-export function appOrigins(pkg: string, href: string, target: Target | null | undefined, dev: DevOrigins = {}): string[] {
-  const cluster = clusterName(target);
-  const own = cluster ? homeOrigin(href, cluster, pkg) : null;
-  const all = [own, homeOrigin(href, null, pkg)].filter((o): o is string => o !== null);
-  if (all.length > 0) return all;
-  return dev[pkg] ? [dev[pkg]] : [];
-}
-
-type Win = Pick<Window, "addEventListener" | "removeEventListener">;
-type Peer = Pick<Window, "postMessage"> | null;
-
 /**
  * The feed's page: answers the app's page in `popup` with `offer`, until
  * `signal` aborts. `onDone` hears how many of its chats or boards connected.
@@ -79,16 +43,9 @@ export function offerFeed(
   offer: FeedOffer,
   onDone: (connected: number) => void,
   signal: AbortSignal,
-  win: Win = window,
+  win?: Win,
 ): void {
-  const hear = (e: MessageEvent) => {
-    if (!popup || e.source !== popup || !origins.includes(e.origin)) return;
-    const data = e.data as { type?: unknown; connected?: unknown } | null;
-    if (data?.type === HELLO) popup.postMessage({ type: OFFER, ...offer }, e.origin);
-    if (data?.type === DONE) onDone(typeof data.connected === "number" ? data.connected : 0);
-  };
-  win.addEventListener("message", hear);
-  signal.addEventListener("abort", () => win.removeEventListener("message", hear), { once: true });
+  offerTo(KIND, popup, origins, offer, (d) => onDone(typeof d.connected === "number" ? d.connected : 0), signal, win);
 }
 
 /** An offer the app's page got, and how to say it was taken. */
@@ -101,34 +58,13 @@ export interface AskedFeed {
  * The app's page: the feed its opener offers, or `null` when no page of
  * Hyperfeed's answers within `waitMs`.
  */
-export function askForFeed(
-  opener: Peer,
-  origins: readonly string[],
-  waitMs = 8_000,
-  win: Win = window,
-): Promise<AskedFeed | null> {
-  if (!opener || origins.length === 0) return Promise.resolve(null);
-  return new Promise((resolve) => {
-    // Says only that this page is ready; a window on any other origin gets nothing.
-    const hello = () => origins.forEach((o) => opener.postMessage({ type: HELLO }, o));
-    const end = (got: AskedFeed | null) => {
-      clearInterval(again);
-      clearTimeout(late);
-      win.removeEventListener("message", hear);
-      resolve(got);
-    };
-    const hear = (e: MessageEvent) => {
-      if (e.source !== opener || !origins.includes(e.origin)) return;
-      const d = e.data as (Partial<Record<keyof FeedOffer | "type", unknown>>) | null;
-      if (d?.type !== OFFER || typeof d.feed !== "string" || typeof d.code !== "string" || typeof d.org !== "string") return;
-      const offer = { feed: d.feed, code: d.code, org: d.org, name: typeof d.name === "string" ? d.name : "" };
-      end({ offer, done: (connected) => opener.postMessage({ type: DONE, connected }, e.origin) });
-    };
-    win.addEventListener("message", hear);
-    const again = setInterval(hello, HELLO_EVERY_MS);
-    const late = setTimeout(() => end(null), waitMs);
-    hello();
-  });
+export async function askForFeed(opener: Peer, origins: readonly string[], waitMs?: number, win?: Win): Promise<AskedFeed | null> {
+  const read = (d: Partial<Record<keyof FeedOffer, unknown>>): FeedOffer | null =>
+    typeof d.feed === "string" && typeof d.code === "string" && typeof d.org === "string"
+      ? { feed: d.feed, code: d.code, org: d.org, name: typeof d.name === "string" ? d.name : "" }
+      : null;
+  const got = await askOpener(KIND, opener, origins, read, waitMs, win);
+  return got && { offer: got.offer, done: (connected) => got.done({ connected }) };
 }
 
 /** The `sessionStorage` key {@link captureFeedConnect} sets: an app that clears storage at sign-in keeps it. */
@@ -136,30 +72,16 @@ export const FEED_CONNECT_KEY = "calimero:connect-feed";
 
 /** Before anything renders: notes that the feed's page opened this one, and takes the mark off the address. */
 export function captureFeedConnect(loc: Location = window.location, storage: Storage = sessionStorage): void {
-  if (loc.hash !== CONNECT_HASH) return;
-  try {
-    storage.setItem(FEED_CONNECT_KEY, "1");
-  } catch {
-    return;
-  }
-  window.history.replaceState(null, "", loc.pathname + loc.search);
+  capturePageMark(CONNECT_HASH, FEED_CONNECT_KEY, loc, storage);
 }
 
 /** Whether this tab was opened to connect a feed, kept through a sign-in. */
 export function feedConnectPending(storage: Pick<Storage, "getItem"> = sessionStorage): boolean {
-  try {
-    return storage.getItem(FEED_CONNECT_KEY) === "1";
-  } catch {
-    return false;
-  }
+  return pageMarked(FEED_CONNECT_KEY, storage);
 }
 
 export function dropFeedConnect(storage: Pick<Storage, "removeItem"> = sessionStorage): void {
-  try {
-    storage.removeItem(FEED_CONNECT_KEY);
-  } catch {
-    /* nothing kept */
-  }
+  dropPageMark(FEED_CONNECT_KEY, storage);
 }
 
 // ── the app's side, over all of the person's instances ──────────────────────

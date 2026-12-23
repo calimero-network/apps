@@ -672,6 +672,40 @@ public struct DesignClient: Sendable {
         }
     }
 
+    /// The app type `MyFeed`.
+    public struct MyFeed: Codable, Sendable, Equatable {
+        public var feed: String
+        public var code: String
+        public var until: UInt64
+
+        public init(
+            feed: String,
+            code: String,
+            until: UInt64
+        ) {
+            self.feed = feed
+            self.code = code
+            self.until = until
+        }
+
+        public init(from decoder: Decoder) throws {
+            let fields = try decoder.container(keyedBy: Key.self)
+            let v0 = try fields.decode(String.self, forKey: Key("feed"))
+            let v1 = try fields.decode(String.self, forKey: Key("code"))
+            let v2 = try fields.decode(DecimalString<UInt64>.self, forKey: Key("until")).value
+            self.feed = v0
+            self.code = v1
+            self.until = v2
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var fields = encoder.container(keyedBy: Key.self)
+            try fields.encode(self.feed, forKey: Key("feed"))
+            try fields.encode(self.code, forKey: Key("code"))
+            try fields.encode(DecimalString(self.until), forKey: Key("until"))
+        }
+    }
+
     /// The app type `SnapshotLink`.
     public struct SnapshotLink: Codable, Sendable, Equatable {
         public var token: String
@@ -773,16 +807,16 @@ public struct DesignClient: Sendable {
     /// call `addReply`.
     public func addReply(
         commentId: String,
-        replyId: String,
+        replyId: String? = nil,
         content: String,
-        createdAt: UInt64,
+        createdAt: UInt64? = nil,
         idempotencyKey: String? = nil
     ) async throws {
         var args = Args()
         args.add("commentId", commentId)
-        args.add("replyId", replyId)
+        if let value = replyId { args.add("replyId", value) }
         args.add("content", content)
-        args.add("createdAt", DecimalString(createdAt))
+        if let value = createdAt { args.add("createdAt", DecimalString(value)) }
         _ = try await invokeCall("addReply", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
     }
 
@@ -832,6 +866,22 @@ public struct DesignClient: Sendable {
         _ = try await invokeCall("clearElements", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
     }
 
+    /// call `connectFeed`.
+    public func connectFeed(
+        feed: String,
+        code: String,
+        name: String,
+        team: String? = nil,
+        idempotencyKey: String? = nil
+    ) async throws {
+        var args = Args()
+        args.add("feed", feed)
+        args.add("code", code)
+        args.add("name", name)
+        if let value = team { args.add("team", value) }
+        _ = try await invokeCall("connectFeed", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
+    }
+
     /// call `deleteComment`.
     public func deleteComment(
         id: String,
@@ -872,6 +922,22 @@ public struct DesignClient: Sendable {
         args.add("commentId", commentId)
         args.add("replyId", replyId)
         _ = try await invokeCall("deleteReply", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
+    }
+
+    /// call `disconnectFeed`.
+    public func disconnectFeed(
+        idempotencyKey: String? = nil
+    ) async throws {
+        let args = Args()
+        _ = try await invokeCall("disconnectFeed", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
+    }
+
+    /// call `feedClosed`.
+    public func feedClosed(
+        idempotencyKey: String? = nil
+    ) async throws {
+        let args = Args()
+        _ = try await invokeCall("feedClosed", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
     }
 
     /// view `getBoard`.
@@ -1015,6 +1081,16 @@ public struct DesignClient: Sendable {
     ) async throws -> [MemberRole] {
         let args = Args()
         let result = try await invokeView("listRoles", args, stale: stale, minIndex: minIndex, as: [MemberRole].self)
+        return result
+    }
+
+    /// view `myFeed`.
+    public func myFeed(
+        stale: Bool = false,
+        minIndex: Int = 0
+    ) async throws -> MyFeed? {
+        let args = Args()
+        let result = try await invokeView("myFeed", args, stale: stale, minIndex: minIndex, as: MyFeed?.self)
         return result
     }
 

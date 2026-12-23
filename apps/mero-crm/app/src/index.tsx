@@ -1,11 +1,11 @@
 // The fleet's shared light-glass look; first, so the app's own CSS maps onto it.
-import '@calimero-apps/glass/glass.css';
+import '@calimero-apps/glass/calimero.css';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import '@calimero-network/mero-design/styles.css';
 import './index.css';
 import App from './App';
-import { captureFeedConnect } from '@calimero-apps/connect';
+import { captureFeedConnect, captureFormsConnect, captureOpenAt } from '@calimero-apps/connect';
 import { ConsentPopupReturn } from '@calimero-network/mero-react';
 import { THEME } from './config';
 import { nodeBasename } from '@calimero-apps/node-served';
@@ -32,6 +32,10 @@ applyTheme(readStoredTheme());
 migrateLegacyInvite();
 // Opened by Hyperfeed to connect a feed (`#connect-feed`), kept through a sign-in too.
 captureFeedConnect();
+// Or at one row's place (`?open=&item=`), kept through a sign-in the same way.
+captureOpenAt();
+// Or by Calimero Forms, to turn a form's responses into deals (`#connect-forms`).
+captureFormsConnect();
 invites.capture(window.location, { basename: nodeBasename(new URL(window.location.href), '/') });
 
 // Inject theme tokens as CSS vars so components can read them via

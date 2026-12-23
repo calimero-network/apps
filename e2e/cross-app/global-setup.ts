@@ -1,7 +1,7 @@
 /**
  * Starts `merod local --fresh` trusting the dev servers' origins (and
  * the nodes' own pages under `localhost`, for the consent page), and builds
- * the packages the suite's orgs hold: Chat, KV Store, Hyperfeed, Issues, CRM and Calendar, each a
+ * the packages the suite's orgs hold: Chat, KV Store, Hyperfeed and the productivity apps, each a
  * dev-signed `.mpk` (`scripts/component-build.sh`, then `meroctl app pack`
  * with no `--key`: the development key). Chat's carries its
  * frontend, built for merod local, so the cluster serves it on Chat's own
@@ -36,6 +36,12 @@ export interface Seed {
   issuesMpk: string;
   crmMpk: string;
   calendarMpk: string;
+  docsMpk: string;
+  sheetsMpk: string;
+  designMpk: string;
+  signMpk: string;
+  formsMpk: string;
+  passMpk: string;
   /** What a feed is created with, played by `inference-stand-in`: there is no network on merod local. */
   inferenceMpk: string;
 }
@@ -110,6 +116,12 @@ export default async function globalSetup(): Promise<() => void> {
       issuesMpk: devBundle("mero-issue-tracker", "com.calimero.mero-issue-tracker"),
       crmMpk: devBundle("mero-crm", "com.calimero.mero-crm"),
       calendarMpk: devBundle("mero-calendar", "com.calimero.mero-calendar"),
+      docsMpk: devBundle("mero-docs", "com.calimero.mero-drive-docs"),
+      sheetsMpk: devBundle("mero-sheets", "com.calimero.mero-sheets"),
+      designMpk: devBundle("mero-design", "com.calimero.mero-design"),
+      signMpk: devBundle("mero-sign", "com.calimero.mero-sign"),
+      formsMpk: devBundle("mero-forms", "com.calimero.mero-forms"),
+      passMpk: devBundle("mero-pass", "com.calimero.mero-pass"),
       inferenceMpk: devBundle("inference-stand-in", "com.calimero.private-inference", false, "e2e/cross-app/inference-stand-in"),
     };
     mkdirSync(dirname(SEED), { recursive: true });

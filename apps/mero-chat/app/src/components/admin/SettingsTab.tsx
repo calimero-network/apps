@@ -30,7 +30,7 @@ const InfoGrid = styled.div`
   gap: 0.375rem 0.75rem;
   background: color-mix(in srgb, var(--glass-ink) 2%, transparent);
   border: 1px solid color-mix(in srgb, var(--glass-ink) 5%, transparent);
-  border-radius: 10px;
+  border-radius: 8px;
   padding: 0.625rem;
 `;
 
@@ -38,7 +38,7 @@ const TeeCard = styled.div`
   display: grid;
   gap: 0.5rem;
   border: 1px solid color-mix(in srgb, var(--glass-ink) 9%, transparent);
-  border-radius: 10px;
+  border-radius: 8px;
   padding: 0.625rem 0.75rem;
 `;
 

@@ -34,7 +34,7 @@
   -webkit-backdrop-filter: var(--sign-blur);
   backdrop-filter: var(--sign-blur);
   border: 1px solid var(--sign-edge);
-  box-shadow: var(--sign-highlight), var(--sign-shadow);
+  box-shadow: var(--sign-shadow);
   overflow-y: auto;
 }
 
@@ -51,7 +51,7 @@
 }
 .brandName {
   font-size: 16px;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: -0.02em;
   color: var(--sign-ink);
   white-space: nowrap;
@@ -62,15 +62,14 @@
   white-space: nowrap;
 }
 
-/* The brand tile: the fleet gradient, a white pen. */
+/* The brand tile: the app icon's blue, a white pen. */
 .mark {
   display: inline-grid;
   place-items: center;
   flex-shrink: 0;
-  border-radius: 10px;
-  background: var(--glass-grad);
+  border-radius: 8px;
+  background: var(--glass-primary);
   color: #ffffff;
-  box-shadow: 0 6px 16px -8px rgba(62, 99, 245, 0.7);
 }
 
 .nav {
@@ -84,7 +83,7 @@
   gap: 12px;
   height: 42px;
   padding: 0 12px;
-  border-radius: 12px;
+  border-radius: 8px;
   font-size: 14px;
   font-weight: 600;
   color: var(--sign-ink-2);
@@ -102,7 +101,7 @@
 .navActive:hover {
   background: var(--sign-solid);
   color: var(--sign-ink);
-  box-shadow: 0 1px 2px rgba(14, 18, 34, 0.06), 0 0 0 1px var(--sign-line);
+  box-shadow: 0 0 0 1px var(--sign-line);
 }
 .navActive svg {
   color: var(--sign-accent);
@@ -140,10 +139,10 @@
   display: grid;
   place-items: center;
   flex-shrink: 0;
-  font-weight: 800;
+  font-weight: 700;
   font-size: 14px;
   color: #ffffff;
-  background: linear-gradient(135deg, var(--glass-tint), #8b5cf6);
+  background: var(--glass-primary);
 }
 .identityText {
   display: flex;
@@ -171,7 +170,7 @@
   justify-content: center;
   gap: 8px;
   height: 38px;
-  border-radius: 999px;
+  border-radius: var(--glass-radius-control);
   border: 0;
   background: var(--sign-solid);
   box-shadow: inset 0 0 0 1px var(--sign-line-strong);
@@ -217,7 +216,7 @@
   -webkit-backdrop-filter: var(--sign-blur);
   backdrop-filter: var(--sign-blur);
   border: 1px solid var(--sign-edge);
-  box-shadow: var(--sign-highlight), var(--sign-shadow);
+  box-shadow: var(--sign-shadow);
 }
 
 .topBrand {
@@ -240,7 +239,7 @@
   height: 40px;
   padding: 0 16px 0 12px;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--glass-radius-control);
   background: transparent;
   font-size: 14px;
   font-weight: 600;
@@ -276,7 +275,7 @@
   flex: 0 0 auto;
   width: 40px;
   height: 40px;
-  border-radius: 999px;
+  border-radius: var(--glass-radius-control);
   display: inline-grid;
   place-items: center;
   border: 0;
@@ -299,7 +298,7 @@
   align-items: center;
   height: 38px;
   padding: 0 16px;
-  border-radius: 999px;
+  border-radius: var(--glass-radius-control);
   font-size: 13.5px;
   font-weight: 600;
   color: var(--sign-ink-2);

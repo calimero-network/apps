@@ -1879,3 +1879,116 @@
 .cal-lp-footer {
   border-top: 0;
 }
+
+/* ── The Calimero brand book ──────────────────────────────────────────────
+   The Calimero productivity apps set `brand: 'calimero'` in the generator, and
+   their page takes the book's values: paper, ink and one blue, flat cards with
+   a 1px line, 8px controls, no gradients, blur or colour fields. The faces are
+   loaded by the app's own '@calimero-apps/glass/calimero.css'; see there for
+   why headlines are Inter Tight. Every other app's page is untouched. */
+.cal-lp-root[data-cal-lp-brand='calimero'] {
+  --cal-lp-bg-0: #f6f6f2;
+  --cal-lp-bg-1: #ffffff;
+  --cal-lp-bg-2: #ffffff;
+  --cal-lp-bg-3: #ecece6;
+  --cal-lp-border: #d8d8d0;
+  --cal-lp-border-strong: #d8d8d0;
+  --cal-lp-text: #131215;
+  --cal-lp-text-dim: #3d3d38;
+  --cal-lp-text-faint: #6a6a64;
+  --cal-lp-accent: #2b6be4;
+  --cal-lp-accent-soft: #e1eafb;
+  --cal-lp-accent-text: #ffffff;
+  --cal-lp-accent-ink: #2462d4;
+  --cal-lp-accent-hover: #2760cd;
+  --cal-lp-tint: #2b6be4;
+  --cal-lp-edge: #d8d8d0;
+  --cal-lp-blur: none;
+  --cal-lp-radius: 8px;
+  --cal-lp-radius-sm: 8px;
+  --cal-lp-radius-lg: 14px;
+  --cal-lp-font: 'Inter Tight Variable', 'Inter Tight', system-ui, Arial, sans-serif;
+  --cal-lp-shadow: 0 0 #0000;
+  --cal-lp-shadow-sm: 0 0 #0000;
+  background-image: none;
+}
+.cal-lp-root[data-cal-lp-brand='calimero'][data-cal-lp-theme='dark'] {
+  --cal-lp-bg-0: #131215;
+  --cal-lp-bg-1: #242328;
+  --cal-lp-bg-2: #242328;
+  --cal-lp-bg-3: #1c1b1f;
+  --cal-lp-border: #3a393e;
+  --cal-lp-border-strong: #3a393e;
+  --cal-lp-text: #fcfcfc;
+  --cal-lp-text-dim: #b2b2b2;
+  --cal-lp-text-faint: #8e8e8e;
+  --cal-lp-accent-soft: #17223a;
+  --cal-lp-accent-ink: #4d9bff;
+  --cal-lp-accent-hover: #3d7bf0;
+  --cal-lp-edge: #3a393e;
+}
+[data-cal-lp-brand='calimero'] .cal-lp-header {
+  top: 0;
+  margin: 0;
+  border: 0;
+  border-bottom: 1px solid var(--cal-lp-border);
+  border-radius: 0;
+  background: var(--cal-lp-bg-0);
+  box-shadow: none;
+}
+[data-cal-lp-brand='calimero'] .cal-lp-brand,
+.cal-lp-root[data-cal-lp-brand='calimero'] h1,
+[data-cal-lp-brand='calimero'] .cal-lp-h2 {
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.cal-lp-root[data-cal-lp-brand='calimero'] .cal-lp-h1 {
+  margin: 20px 0 0;
+}
+.cal-lp-root[data-cal-lp-brand='calimero'] .cal-lp-lede {
+  margin-top: 16px;
+}
+[data-cal-lp-brand='calimero'] .cal-lp-navlink,
+[data-cal-lp-brand='calimero'] .cal-lp-iconbtn,
+[data-cal-lp-brand='calimero'] .cal-lp-btn {
+  border-radius: 8px;
+}
+[data-cal-lp-brand='calimero'] .cal-lp-btn {
+  font-size: 15px;
+  font-weight: 600;
+}
+[data-cal-lp-brand='calimero'] .cal-lp-btn--primary {
+  box-shadow: none;
+}
+[data-cal-lp-brand='calimero'] :is(a, button, input, summary):focus-visible {
+  outline: 2px solid var(--cal-lp-accent-ink);
+  outline-offset: 2px;
+}
+/* Eyebrows: mono, blue, capitals. */
+.cal-lp-root[data-cal-lp-brand='calimero'] .cal-lp-kicker {
+  background: none;
+  color: var(--cal-lp-accent-ink);
+  font-family: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+}
+[data-cal-lp-brand='calimero']
+  :is(
+    .cal-lp-stage,
+    .cal-lp-feature,
+    .cal-lp-step,
+    .cal-lp-chapter[data-cal-lp-active],
+    .cal-lp-persona,
+    .cal-lp-role,
+    .cal-lp-plan,
+    .cal-lp-cmp,
+    .cal-lp-band,
+    .cal-lp-faq
+  ) {
+  background: var(--cal-lp-bg-1);
+  box-shadow: none;
+}
+[data-cal-lp-brand='calimero'] .cal-lp-plan--accent {
+  border-color: var(--cal-lp-accent);
+}

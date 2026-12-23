@@ -14,7 +14,7 @@
     background: var(--glass-surface-solid);
     box-shadow: inset 0 0 0 1px var(--glass-line-strong);
     border: 0;
-    border-radius: 999px;
+    border-radius: 8px;
     display: flex;
     align-items: center;
     cursor: pointer;
@@ -69,7 +69,7 @@
       // A float: solid, so the grid under it never shows through its text.
       background: var(--glass-surface-solid);
       border: 1px solid var(--glass-edge);
-      border-radius: 18px;
+      border-radius: 14px;
       box-shadow: var(--glass-shadow-float);
       animation: mc-fade-in 0.12s ease-out;
     }

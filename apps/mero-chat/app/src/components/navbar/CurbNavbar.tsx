@@ -23,14 +23,14 @@ const NavigationBar = styled.div<{ $isSidebarOpen: boolean }>`
      position: fixed modals rendered inside it. Nothing sharp scrolls under
      the frame, only the soft fields, so the translucent fill reads the same. */
   border: 1px solid var(--glass-edge);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), var(--glass-shadow);
+  box-shadow: var(--glass-shadow);
   padding-left: 0.375rem;
   padding-right: 0.75rem;
   @media (min-width: 1025px) {
     position: relative;
     z-index: 30;
     margin: 12px 16px 0;
-    border-radius: 20px;
+    border-radius: 14px;
   }
   @media (max-width: 1024px) {
     ${(props) => (props.$isSidebarOpen ? "display: none;" : "display: flex;")}
@@ -49,7 +49,7 @@ const AppMark = styled.img`
   display: block;
   width: 30px;
   height: 30px;
-  border-radius: 9px;
+  border-radius: 8px;
   box-shadow: 0 0 0 1px var(--glass-line);
 `;
 
@@ -59,8 +59,14 @@ const AppName = styled.strong`
   font-weight: 700;
   letter-spacing: -0.03em;
   line-height: 1;
+  white-space: nowrap;
   @media (min-width: 1025px) {
-    padding-right: 3.5rem;
+    padding-right: 1rem;
+  }
+  @media (max-width: 1024px) {
+    span {
+      display: none;
+    }
   }
 `;
 
@@ -158,7 +164,7 @@ const SearchButton = styled.button<{ $active: boolean }>`
   color: ${(props) => (props.$active ? "var(--glass-accent)" : "var(--glass-ink-2)")};
   width: 36px;
   height: 36px;
-  border-radius: 999px;
+  border-radius: var(--glass-radius-control);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -190,7 +196,7 @@ export const CurbLogo = ({ isMobile }: { isMobile: boolean }) => {
   return (
     <LogoContainer $isMobile={isMobile} role="banner">
       <AppMark src={ChatAppIcon} alt="Calimero Chat logo" />
-      <AppName>Chat</AppName>
+      <AppName><span>Calimero </span>Chat</AppName>
     </LogoContainer>
   );
 };

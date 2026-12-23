@@ -10,20 +10,10 @@
  * app's `[package.metadata.calimero]` table at generate time. Everything below
  * is what the TOML does not carry.
  *
- * `displayName` is the one deliberate exception. Five apps spell their name
- * closed-up or off-pattern in the registry (`MeroDesign`, `MeroPass`,
- * `MeroPixArt`, `P2P Sheets`, `MeroSign`) and every app should read the same
- * way, so the spaced spelling is used wherever a PERSON sees the name — this
- * landing page, and the app's own `<title>`, PWA manifest, navbar brand and
- * copy, which were standardised to match.
- *
- * ⚠️ It is a PRESENTATION choice and it stops at the frontend. The Cargo
- * `[package.metadata.calimero]` tables are left EXACTLY as published — the
- * registry still lists `MeroDesign`, `MeroPass`, `MeroPixArt`, `P2P Sheets`
- * and `MeroSign`, and the package ids, slugs and bundles are untouched. Nothing
- * in a published `.mpk`, an installed copy or an invite link moves. Generated
- * client classes (`MeroPassClient`) and log prefixes keep their old spelling
- * too: they are identifiers, not the product name.
+ * `displayName` is the exception, for an app whose name on its page differs
+ * from the one in its metadata. It is a presentation choice: package ids,
+ * slugs, generated client classes (`MeroPassClient`) and log prefixes are
+ * identifiers, not the product name, and keep their spelling.
  *
  * Omit it and the page uses the metadata name verbatim.
  *
@@ -352,10 +342,8 @@ export const APPS = {
     ],
     overview: {
       headline: 'Team chat only its members can read.',
-      // Recorded from the real app by `pnpm landing:media` in apps/mero-chat/app,
-      // against an invented node (e2e/media) — the pages, composer and thread
-      // panel are production code. The chapter times match CHAPTERS in
-      // e2e/media/record.mjs.
+      // Recorded from the real app on `merod local`: `record:landing` in e2e/cross-app
+      // (landing-media.record.ts). The chapter times match its scenes.
       showcase: {
         heading: 'A launch, planned in one channel',
         sub: 'Recorded from the real app — the composer, the thread panel and the reactions are the ones you get.',
@@ -450,8 +438,8 @@ export const APPS = {
     overview: {
       // Same line calimero.network uses for design, so the two pages agree.
       headline: 'Your canvas. Your pixels. Your team.',
-      // Recorded from the real app (v1) by a Playwright harness the component
-      // port removed; the clips stay as they are.
+      // Recorded from the real app on `merod local`: `record:landing` in e2e/cross-app
+      // (landing-media.record.ts). The chapter times match its scenes.
       showcase: {
         heading: 'From a note to a new design, together',
         sub: 'Recorded from the real editor on the bundled Web design starter — nothing staged, nothing mocked up.',
@@ -662,10 +650,10 @@ export const APPS = {
         body: 'Sign in with a passkey, start a workspace, then start from a template.',
       },
     },
-    trust: ['No form vendor', 'Answers checked by the contract', 'Hands off to Calimero CRM'],
+    trust: ['No form vendor', 'Answers checked by the contract', 'Makes deals in Calimero CRM'],
     explainer: [
       'A form builder for a team: short answer, paragraph, email, phone, number, website, date, multiple choice and checkboxes, each required or not, with help text. Responses come in from your website or are entered by hand, and read back as a summary, a table and one response at a time, with a CSV export.',
-      'A workspace of forms is a Calimero app in your organization, and only its team reads the responses. A website answers through a key that is bound to one form and can do nothing else, and any response worth following up goes on to Calimero CRM as a contact and a deal.',
+      'A workspace of forms is a Calimero app in your organization, and only its team reads the responses. A website answers through a key that is bound to one form and can do nothing else, and each response can become a contact and a deal in Calimero CRM as it arrives.',
     ],
     features: [
       { icon: 'FileCheck', title: 'Nine kinds of question', body: 'Short answer to checkboxes, required or optional, with help text, reordered and duplicated in a builder that reads like the form it makes.' },
@@ -686,7 +674,7 @@ export const APPS = {
       },
       {
         q: 'Do I need Calimero CRM?',
-        a: 'No. Forms works on its own, with a summary, a table and a CSV export. Linking a form to a Calimero CRM pipeline only adds the one-click hand-off.',
+        a: 'No. Forms works on its own, with a summary, a table and a CSV export. Connecting a form to a Calimero CRM pipeline only adds the deals.',
       },
       {
         q: 'Can I take a response by hand?',
@@ -862,11 +850,11 @@ export const APPS = {
     ],
     overview: {
       headline: 'The spreadsheet your team actually owns.',
-      // Recorded from the v1 app on a real node (the Playwright capture that
-      // made it went with the move to Calimero 1.0).
+      // Recorded from the real app on `merod local`: `record:landing` in e2e/cross-app
+      // (landing-media.record.ts). The chapter times match its scenes.
       showcase: {
         heading: 'A budget, filled in together',
-        sub: 'Recorded from the real app, running on a real node — the totals are the app’s own formula engine at work.',
+        sub: 'Recorded from the real app, running on a real cluster — the totals are the app’s own formula engine at work.',
         video: {
           src: '/landing/demo.webm',
           poster: '/landing/demo-poster.jpg',

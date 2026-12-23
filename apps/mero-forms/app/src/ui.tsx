@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { avatarHue, displayName, initials } from "./lib/people";
+import { avatarColour, displayName, initials } from "./lib/people";
 import { useSpaceNames } from "./names";
 
 // ── avatar ──────────────────────────────────────────────────────────────────
@@ -14,7 +14,6 @@ export function Avatar({
   name?: string | null;
   size?: number;
 }) {
-  const hue = avatarHue(account);
   const spaceName = useSpaceNames().nameOf(account);
   return (
     <span
@@ -25,8 +24,8 @@ export function Avatar({
         width: size,
         height: size,
         fontSize: Math.round(size * 0.4),
-        background: `hsl(${hue} 55% var(--avatar-l))`,
-        color: `hsl(${hue} 70% var(--avatar-fg-l))`,
+        background: avatarColour(account),
+        color: "#131215",
       }}
     >
       {initials(account, name, spaceName)}

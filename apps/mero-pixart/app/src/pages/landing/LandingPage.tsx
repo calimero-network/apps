@@ -514,6 +514,7 @@ export default function LandingPage({
       className="cal-lp-root"
       data-cal-lp-theme={theme.attr}
       data-cal-lp-view={view}
+      data-cal-lp-brand={CONFIG.brand}
       style={CONFIG.tint ? ({ '--cal-lp-tint': CONFIG.tint } as CSSProperties) : undefined}
     >
       <header className="cal-lp-header">

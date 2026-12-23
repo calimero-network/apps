@@ -27,7 +27,7 @@
    that reads on it, and --accent is the glass accent blue for text, icons,
    outlines and focus rings. */
 :root {
-  --glass-tint: #5b7cfa;
+  --glass-tint: #2b6be4;
 
   --radius: var(--glass-radius);
   --radius-sm: var(--glass-radius-sm);
@@ -36,10 +36,10 @@
 
   --accent: var(--glass-accent); /* ink: text, icons, outlines, focus rings */
   --accent-dim: #263fae; /* ink, pressed/hover */
-  --accent-fill: var(--glass-ink); /* filled controls: the near-black ink */
-  --accent-fill-dim: #262c40; /* ink, hover */
+  --accent-fill: var(--glass-primary); /* filled controls: the near-black ink */
+  --accent-fill-dim: var(--glass-primary-hover); /* ink, hover */
   --accent-soft: color-mix(in srgb, var(--glass-accent-solid) 14%, transparent);
-  --accent-text: var(--glass-on-ink); /* on --accent-fill */
+  --accent-text: var(--glass-on-primary); /* on --accent-fill */
 
   --danger: #e5484d;
   --danger-soft: rgba(229, 72, 77, 0.12);
@@ -89,7 +89,7 @@
    few literal values above need a dark counterpart. */
 [data-theme="dark"] {
   --accent-dim: #c3cfff;
-  --accent-fill-dim: #c7ccd9;
+  --accent-fill-dim: var(--glass-primary-hover);
   --text-faint: #6f7589;
   --danger: #ff6b7a;
   --danger-soft: rgba(255, 107, 122, 0.2);
@@ -151,7 +151,7 @@ body {
   gap: 6px;
   height: 40px;
   padding: 0 18px;
-  border-radius: 999px;
+  border-radius: var(--glass-radius-control);
   background: var(--glass-surface-solid);
   color: var(--text);
   font-family: var(--font);
@@ -178,7 +178,7 @@ body {
   color: var(--accent-text);
   border-color: var(--accent-fill);
   font-weight: 600;
-  box-shadow: 0 10px 24px -12px rgba(14, 18, 34, 0.6);
+  box-shadow: none;
 }
 .mc-btn--primary:hover {
   background: var(--accent-fill-dim);
@@ -227,7 +227,7 @@ body {
 .mc-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(14, 18, 34, 0.32);
+  background: rgba(19, 18, 21, 0.32);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -247,7 +247,7 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 999px;
+  border-radius: var(--glass-radius-control);
   border: 0;
   background: transparent;
   color: var(--glass-ink-2);
@@ -269,7 +269,7 @@ body {
   gap: 8px;
   padding: 0 16px 0 13px;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--glass-radius-control);
   background: var(--glass-surface-solid);
   box-shadow: inset 0 0 0 1px var(--glass-line-strong);
   color: var(--glass-ink-2);

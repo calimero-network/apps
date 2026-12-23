@@ -187,7 +187,7 @@ export default function Sidebar({
 
 const Aside = styled.aside<{ $variant: 'rail' | 'drawer' }>`
   display: flex; flex-direction: column; min-height: 0; overflow: hidden;
-  border: 1px solid ${t.color.edge}; border-radius: 24px;
+  border: 1px solid ${t.color.edge}; border-radius: 14px;
   ${({ $variant }) => ($variant === 'rail' ? `
     /* Frosted frame rail, floating inside the page like the header. Nothing in
        it is position: fixed (menus are absolute), so the blur traps nothing. */
@@ -208,7 +208,7 @@ const Aside = styled.aside<{ $variant: 'rail' | 'drawer' }>`
 `;
 const Brand = styled.div`
   display: flex; align-items: center; gap: 10px; padding: 18px 18px 8px;
-  img { border-radius: 9px; box-shadow: 0 6px 14px -8px rgba(14, 18, 34, 0.6); flex: 0 0 auto; }
+  img { border-radius: 8px; box-shadow: none; flex: 0 0 auto; }
   .name { font-size: 15px; font-weight: 700; letter-spacing: -0.02em; white-space: nowrap; }
 `;
 const Switcher = styled.div`
@@ -219,7 +219,7 @@ const Switcher = styled.div`
   .ns-ctl { display: flex; width: 100%; }
   .ns-ctl > button {
     background: ${t.color.raised}; border: 1px solid ${t.color.border}; border-radius: 14px;
-    padding: 9px 12px; box-shadow: ${t.shadowCard};
+    padding: 9px 12px; box-shadow: none;
     color: ${t.color.text}; font-weight: 650; font-size: 13.5px; letter-spacing: -0.01em;
   }
   .ns-ctl > button:hover { border-color: ${t.color.borderStrong}; }
@@ -228,7 +228,7 @@ const Switcher = styled.div`
   .ns-actions button {
     display: inline-flex; align-items: center; justify-content: center; gap: 5px;
     font-family: inherit; font-size: 12px; font-weight: 600; color: ${t.color.text2};
-    background: transparent; border: 1px solid ${t.color.borderStrong}; border-radius: ${t.radiusPill};
+    background: transparent; border: 1px solid ${t.color.borderStrong}; border-radius: ${t.radiusControl};
     min-height: 30px; padding: 0 10px; cursor: pointer;
     &:first-child { flex: 1 1 auto; }
     &:hover { color: ${t.color.text}; background: ${t.color.hover}; }
@@ -245,12 +245,12 @@ const Nav = styled.nav`
 `;
 const Item = styled(NavLink)<{ $active?: boolean }>`
   display: flex; align-items: center; gap: 11px;
-  min-height: 40px; padding: 0 12px; border-radius: 13px;
+  min-height: 40px; padding: 0 12px; border-radius: 8px;
   color: ${t.color.text2}; font-size: 13.5px; font-weight: 550;
   transition: background 150ms ease-out, color 150ms ease-out, box-shadow 150ms ease-out;
   .ico { color: ${t.color.text3}; display: inline-flex; }
   .count {
-    margin-left: auto; min-width: 22px; height: 20px; padding: 0 7px; border-radius: 999px;
+    margin-left: auto; min-width: 22px; height: 20px; padding: 0 7px; border-radius: var(--glass-radius-control);
     display: inline-flex; align-items: center; justify-content: center;
     font-size: 11px; font-weight: 650; color: ${t.color.text3}; background: ${t.color.raised2};
     font-variant-numeric: tabular-nums;
@@ -268,7 +268,7 @@ const Projects = styled.div`
   .projects-title { font-size: 11px; color: ${t.color.text3}; font-weight: 600; }
   .project-add {
     margin-left: auto; width: 24px; height: 24px; display: grid; place-items: center;
-    color: ${t.color.text2}; background: transparent; border: 1px solid ${t.color.border}; border-radius: ${t.radiusPill}; cursor: pointer;
+    color: ${t.color.text2}; background: transparent; border: 1px solid ${t.color.border}; border-radius: ${t.radiusControl}; cursor: pointer;
     &:hover:not(:disabled) { background: ${t.color.hover}; color: ${t.color.text}; }
     &:disabled { opacity: 0.45; cursor: not-allowed; }
   }
@@ -307,7 +307,7 @@ const Footer = styled.div`
   }
   .me-row {
     display: flex; align-items: center; gap: 10px; padding: 8px 6px 8px 8px;
-    background: ${t.color.raised}; border: 1px solid ${t.color.border}; border-radius: 16px; box-shadow: ${t.shadowCard};
+    background: ${t.color.raised}; border: 1px solid ${t.color.border}; border-radius: 14px; box-shadow: none;
   }
   .me-meta { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }
   .me-name { font-size: 13px; font-weight: 650; }
@@ -315,7 +315,7 @@ const Footer = styled.div`
   .me-key.mono { font-family: ${t.font.mono}; font-size: 11px; color: ${t.color.text3}; }
   .logout {
     flex: 0 0 auto; width: 34px; height: 34px; display: inline-grid; place-items: center;
-    border: none; border-radius: ${t.radiusPill}; background: transparent; color: ${t.color.text2}; cursor: pointer;
+    border: none; border-radius: ${t.radiusControl}; background: transparent; color: ${t.color.text2}; cursor: pointer;
     &:hover { background: ${t.color.badBg}; color: ${t.color.urgent}; }
     &:focus-visible { outline: none; box-shadow: 0 0 0 3px ${t.focus}; }
   }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { decideSelfName } from "@calimero-apps/names";
 import { useInstanceRelease } from "@calimero-apps/passkey";
 
@@ -13,6 +13,7 @@ import { useToast } from "../../contexts/ToastContext";
 import { changedBy, type Changed } from "../../hooks/useAppEvents";
 import { ClientApiDataSource } from "../../api/dataSource/ClientApiDataSource";
 import Calendar from "../../components/calendar/Calendar";
+import type { OpenEventState } from "../../components/common/open-place/OpenPlace";
 import UsernameModal from "../../components/common/modals/username-modal/UsernameModal";
 import BookingLinksModal from "../../components/common/modals/booking-links-modal/BookingLinksModal";
 
@@ -45,6 +46,14 @@ function frontendBase(): string {
  */
 export default function CalendarPage() {
   const navigate = useNavigate();
+  // The event a Hyperfeed row named: opened once, so it leaves the history
+  // entry, which a reload keeps.
+  const { pathname, state } = useLocation();
+  const linked = (state as OpenEventState)?.openEvent;
+  const [openEvent] = useState(linked);
+  useEffect(() => {
+    if (linked !== undefined) navigate(pathname, { replace: true, state: null });
+  }, [linked, pathname, navigate]);
   const { teamId, contextId } = useParams<{ teamId: string; contextId: string }>();
   const { client, accountId, passkey, after, targetKey } = useSignedIn();
   // A calendar is an app instance, served the frontend of the release it runs.
@@ -223,6 +232,7 @@ export default function CalendarPage() {
         )}
         {ready && (
           <Calendar
+            openEvent={openEvent}
             onBack={teamId ? () => navigate(`/teams/${teamId}`) : undefined}
             onOpenBookingLinks={owner ? () => setShowBookingLinks(true) : undefined}
           />

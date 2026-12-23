@@ -61,10 +61,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use calimero_feed_link as feed_link;
 use calimero_sdk::env::Caller;
 use calimero_sdk::prelude::*;
 use calimero_sdk::StorageError;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// The most rows one storage read returns.
 const PAGE: u32 = 1000;
@@ -86,6 +87,7 @@ const MAX_NAME_LEN: usize = 256;
 /// never let it in by themselves, and only an admin's wrap admits it.
 const DEVICE_KINDS: [&str; 3] = ["browser", "recovery", "agent"];
 const DEVICE_AGENT: &str = "agent";
+const DEVICE_BROWSER: &str = "browser";
 
 /// The secret kinds the UI knows how to render. `api_key` and `oauth2` are the
 /// credentials an agent's plugins connect to outside services with.
@@ -317,6 +319,18 @@ pub struct AuditView {
     pub redacted: bool,
 }
 
+/// Where the caller's alerts go, as `myFeed` returns it to them alone: enough to
+/// connect their other vaults to the same feed.
+#[derive(Clone, Debug, Serialize, Deserialize, AbiType)]
+#[serde(rename_all = "camelCase")]
+pub struct MyFeed {
+    pub feed: String,
+    pub code: String,
+    /// When it lapses unless they keep using this app: ms since the epoch.
+    #[serde(with = "calimero_sdk::json::u64_str")]
+    pub until: u64,
+}
+
 // ── state ────────────────────────────────────────────────────────────────────
 
 /// One vault.
@@ -346,6 +360,8 @@ pub struct MeroPass {
     /// Append-only.
     audit: Table<AuditEntry>,
     audit_seq: Counter,
+    /// Account → the Hyperfeed feed what needs it here is also sent to.
+    feeds: UnorderedMap<String, feed_link::Link>,
 }
 
 // ── helpers ──────────────────────────────────────────────────────────────────
@@ -357,6 +373,15 @@ fn account() -> app::Result<String> {
         Caller::Public | Caller::System | Caller::App(_) | Caller::Visitor { .. } => {
             Err(AppError::login_required())
         }
+    }
+}
+
+/// The calling account itself: never an API key's, which cannot say where its
+/// person's alerts go.
+fn person() -> app::Result<String> {
+    match env::caller() {
+        Caller::Account(account) => Ok(account),
+        _ => Err(AppError::login_required()),
     }
 }
 
@@ -380,6 +405,15 @@ fn all<T>(mut read: impl FnMut(FindOpts) -> Result<Page<T>, StorageError>) -> ap
             Some(next) => opts = FindOpts::default().limit(PAGE).cursor(next),
             None => return Ok(out),
         }
+    }
+}
+
+/// A role as a sentence says it: "an Admin", "a Viewer".
+fn with_article(role: &str) -> &'static str {
+    match role {
+        ROLE_ADMIN => "an Admin",
+        ROLE_EDITOR => "an Editor",
+        _ => "a Viewer",
     }
 }
 
@@ -633,6 +667,11 @@ impl MeroPass {
         })?;
         let _ = self.removed.remove(&account)?;
         self.audit(&format!("role_set:{role}"), &account, &me)?;
+        self.alert_role(
+            &account,
+            &me,
+            &format!("You are now {}", with_article(&role)),
+        )?;
         env::emit(Event::MembersChanged, Audience::All)?;
         Ok(())
     }
@@ -657,6 +696,10 @@ impl MeroPass {
             let _ = self.revoked.insert(&d.fingerprint)?;
         }
         self.audit("member_removed", &account, &me)?;
+        self.alert_role(&account, &me, "You were removed from this vault")?;
+        if let Some(link) = self.feeds.remove(&account)? {
+            env::xcall(&link.feed, feed_link::LEAVE, &serde_json::json!({}))?;
+        }
         env::emit(Event::MembersChanged, Audience::All)?;
         Ok(())
     }
@@ -706,10 +749,11 @@ impl MeroPass {
             account: me.clone(),
             public_key,
             label,
-            kind,
+            kind: kind.clone(),
             added_at: env::time_now(),
         })?;
         self.audit("device_registered", &fingerprint, &me)?;
+        self.alert_device(&fingerprint, &me, &kind)?;
         env::emit(Event::KeysChanged, Audience::All)?;
         Ok(())
     }
@@ -885,6 +929,194 @@ impl MeroPass {
         )?;
         env::emit(Event::KeysChanged, Audience::All)?;
         Ok(())
+    }
+
+    // ── the person's Hyperfeed feed ──────────────────────────────────────────
+
+    /// Sends what needs the caller in this vault (a device waiting for approval,
+    /// a change to their access) to their Hyperfeed feed too, from now on. Never
+    /// anything about a secret. `feed` and `code` come from the feed; `name` is
+    /// this vault's, as the feed lists it; `team` is the organization's team that
+    /// gives the caller the vault, checked before every alert, and `null` where
+    /// everyone in the organization has it.
+    pub fn connect_feed(
+        &mut self,
+        feed: String,
+        code: String,
+        name: String,
+        team: Option<String>,
+    ) -> app::Result<()> {
+        let me = person()?;
+        if self.removed.contains(&me)? {
+            return Err(forbidden("you were removed from this vault"));
+        }
+        if team.as_ref().is_some_and(|t| !env::in_team(&me, t)) {
+            return Err(invalid("you are not in that team"));
+        }
+        let link =
+            feed_link::Link::new(feed, code, &name, team, env::time_now()).map_err(invalid)?;
+        if let Some(old) = self.feeds.insert(&me, &link)? {
+            if old.feed != link.feed {
+                env::xcall(&old.feed, feed_link::LEAVE, &serde_json::json!({}))?;
+            }
+        }
+        env::xcall(
+            &link.feed,
+            feed_link::CONNECT,
+            &feed_link::connect_args(&link),
+        )
+    }
+
+    /// Stops sending the caller's alerts to their feed.
+    pub fn disconnect_feed(&mut self) -> app::Result<()> {
+        if let Some(link) = self.feeds.remove(&person()?)? {
+            env::xcall(&link.feed, feed_link::LEAVE, &serde_json::json!({}))?;
+        }
+        Ok(())
+    }
+
+    /// The feed the caller's alerts go to; `null` when none, or when it lapsed.
+    #[app::view]
+    pub fn my_feed(&self) -> app::Result<Option<MyFeed>> {
+        let link = self.feeds.get(&person()?)?;
+        Ok(link.filter(|l| l.live(env::time_now())).map(|l| MyFeed {
+            feed: l.feed,
+            code: l.code,
+            until: l.until,
+        }))
+    }
+
+    /// A feed's owner disconnected it there: stop sending to it.
+    #[app::allow(app = "*")]
+    pub fn feed_closed(&mut self) -> app::Result<()> {
+        let Caller::App(feed) = env::caller() else {
+            return Err(forbidden("only a feed says this"));
+        };
+        let gone: Vec<String> = self
+            .feeds
+            .iter()
+            .filter_map(|entry| match entry {
+                Ok((who, link)) => (link.feed == feed).then_some(Ok(who)),
+                Err(e) => Some(Err(e)),
+            })
+            .collect::<Result<_, _>>()?;
+        for who in gone {
+            let _ = self.feeds.remove(&who)?;
+        }
+        Ok(())
+    }
+
+    /// The feed `who`'s alerts go to, while they may still reach this vault.
+    fn feed_of(&self, who: &String) -> app::Result<Option<feed_link::Link>> {
+        if env::org_role(who).is_none() {
+            return Ok(None);
+        }
+        let link = self.feeds.get(who)?;
+        Ok(link.filter(|l| {
+            l.live(env::time_now()) && l.team.as_ref().is_none_or(|t| env::in_team(who, t))
+        }))
+    }
+
+    /// Asks whoever can answer a device that will not be let in by itself: its
+    /// own account (from a browser it already uses) and the admins. A person's
+    /// first browser, and one replacing a revoked one, need nobody; a pending
+    /// person's needs an admin to open the vault. Which is which is the client's
+    /// rule (`classifyDevices`, `packages/mero-pass/src/vaultSession.ts`).
+    fn alert_device(&self, fingerprint: &str, owner: &String, kind: &str) -> app::Result<()> {
+        if self.current_key.get()?.unwrap_or_default().is_empty() || self.removed.contains(owner)? {
+            return Ok(());
+        }
+        let pending = self.role_of(owner)? == ROLE_PENDING;
+        let (what, detail, asks_owner) = match kind {
+            DEVICE_AGENT => (
+                "An agent asks for this vault",
+                "It could read every secret here. Open the vault, compare its code, then approve it or not.",
+                false,
+            ),
+            DEVICE_BROWSER if pending => (
+                "Someone is waiting to get in",
+                "Open the vault to let them in.",
+                false,
+            ),
+            DEVICE_BROWSER if self.has_approved_browser(owner, fingerprint)? => (
+                "A new browser asks for this vault",
+                "Open the vault on a device you already use, compare the code, then approve it or not.",
+                true,
+            ),
+            _ => return Ok(()),
+        };
+        let mut to: BTreeSet<String> = all(|o| self.members.find("byRole", &[s(ROLE_ADMIN)], o))?
+            .into_iter()
+            .map(|m| m.account)
+            .filter(|a| a != owner)
+            .collect();
+        if asks_owner {
+            let _ = to.insert(owner.clone());
+        }
+        for who in to.iter().take(feed_link::MAX_ALERTS) {
+            let Some(link) = self.feed_of(who)? else {
+                continue;
+            };
+            let note = feed_link::Note {
+                key: format!("device:{fingerprint}"),
+                event: "KeysChanged",
+                kind: feed_link::Kind::Assignment,
+                title: what.to_owned(),
+                body: detail.to_owned(),
+                from: String::new(),
+                place: link.name.clone(),
+                needs_you: true,
+                fields: serde_json::json!({
+                    "from_id": owner, "what": what, "detail": detail, "where": link.name,
+                }),
+                reply: None,
+            };
+            env::xcall(&link.feed, feed_link::POST, &feed_link::post_args(&note))?;
+        }
+        Ok(())
+    }
+
+    /// Whether another browser of `account` holds a key of this vault.
+    fn has_approved_browser(&self, account: &str, besides: &str) -> app::Result<bool> {
+        for d in all(|o| self.devices.find("byAccount", &[s(account)], o))? {
+            if d.kind != DEVICE_BROWSER
+                || d.fingerprint == besides
+                || self.revoked.contains(&d.fingerprint)?
+            {
+                continue;
+            }
+            for w in all(|o| self.key_wraps.find("byRecipient", &[s(&d.fingerprint)], o))? {
+                if self.role_of(&w.wrapped_by)? != ROLE_PENDING {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+
+    /// Tells `who` that an admin (`by`) changed what they may do here.
+    fn alert_role(&self, who: &String, by: &str, summary: &str) -> app::Result<()> {
+        if who == by {
+            return Ok(());
+        }
+        let Some(link) = self.feed_of(who)? else {
+            return Ok(());
+        };
+        let note = feed_link::Note {
+            key: format!("role:{}", env::time_now()),
+            event: "MembersChanged",
+            kind: feed_link::Kind::Change,
+            title: format!("{summary}: {}", link.name),
+            body: String::new(),
+            from: String::new(),
+            place: link.name.clone(),
+            needs_you: false,
+            fields: serde_json::json!({
+                "from_id": by, "what": link.name, "summary": summary, "where": link.name,
+            }),
+            reply: None,
+        };
+        env::xcall(&link.feed, feed_link::POST, &feed_link::post_args(&note))
     }
 
     // ── secrets ──────────────────────────────────────────────────────────────

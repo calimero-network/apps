@@ -117,7 +117,7 @@ const GroupHeader = styled.div`
 const Row = styled.div`
   display: flex; align-items: center; gap: 12px;
   padding: 0 12px; min-height: 48px;
-  background: ${t.color.panel}; border-radius: 13px;
+  background: ${t.color.panel}; border-radius: 8px;
   box-shadow: 0 0 0 1px ${t.color.border};
   cursor: pointer; transition: box-shadow 150ms ease-out, background 150ms ease-out;
   &:hover { box-shadow: ${t.shadowLift}; }

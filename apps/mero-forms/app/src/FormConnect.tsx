@@ -39,11 +39,13 @@ export function FormConnect({
   form,
   workspace,
   appId,
+  org,
   isAdmin,
 }: {
   form: FormView;
   workspace: Workspace;
   appId: string;
+  org: string | null;
   isAdmin: boolean;
 }) {
   return (
@@ -57,7 +59,7 @@ export function FormConnect({
           <p className="empty">An admin issues the keys a website answers this form with.</p>
         </section>
       )}
-      <CrmSettings form={form} workspace={workspace} />
+      <CrmSettings form={form} workspace={workspace} appId={appId} org={org} />
     </>
   );
 }

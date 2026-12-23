@@ -95,7 +95,7 @@ const PermalinkBanner = styled.div`
   align-items: center;
   gap: 12px;
   padding: 6px 14px;
-  border-radius: 999px;
+  border-radius: var(--glass-radius-control);
   background-color: var(--glass-surface-solid);
   border: 1px solid var(--glass-line);
   color: var(--glass-ink);

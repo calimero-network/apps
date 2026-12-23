@@ -6,10 +6,10 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import App from './App';
 import { dropInvite, pendingInvite } from './lib/invites';
 
-import { SessionStore, resolveTarget } from '@calimero-apps/connect';
+import { FEED_CONNECT_KEY, SessionStore, resolveTarget } from '@calimero-apps/connect';
 
 import { APP, type SessionDeps } from './session';
-import { DETAILS, DEV_ENV, ME, SESSION, deps, fakeClient, hold, remember } from './test/fixtures';
+import { AGREEMENT, DETAILS, DEV_ENV, LIBRARY, ME, SESSION, deps, fakeClient, hold, instance, remember } from './test/fixtures';
 
 // The shared dialog is mero-react's to test: here only what the app hands it and does after.
 vi.mock('@calimero-network/mero-react', async (importOriginal) => {
@@ -375,5 +375,83 @@ describe('App', () => {
       expect(client.call).toHaveBeenCalledWith('agr-1', 'registerSelfAsParticipant', {}));
     await screen.findByTestId('agreement-title');
     expect(pendingInvite()).toBeNull();
+  });
+});
+
+/** Hyperfeed's page, which opened this one to connect a feed in `org-1`. */
+function hyperfeedOpened() {
+  const origin = 'http://feed.test';
+  vi.stubEnv('VITE_CALIMERO_APP_ORIGINS', JSON.stringify({ 'com.calimero.hyperfeed': origin }));
+  const offer = { type: 'calimero:feed-offer', feed: 'feed-1', code: 'code', org: 'org-1', name: 'My feed' };
+  const opener = {
+    postMessage: vi.fn(
+      ({ type }: { type: string }) =>
+        type === 'calimero:feed-hello' &&
+        window.dispatchEvent(new MessageEvent('message', { origin, source: opener as never, data: offer })),
+    ),
+  };
+  Object.defineProperty(window, 'opener', { configurable: true, value: opener });
+  sessionStorage.setItem(FEED_CONNECT_KEY, '1');
+}
+
+/** `client` once `apps` are connected to a feed. */
+function connected(client: ReturnType<typeof fakeClient>, apps: string[]) {
+  const read = client.view.getMockImplementation()! as (app: string, method: string) => Promise<{ index: number; result: unknown }>;
+  client.view.mockImplementation((async (app: string, method: string) =>
+    method === 'myFeed'
+      ? { index: 1, result: apps.includes(app) ? { feed: 'feed-1', code: 'code', until: '9000000000000' } : null }
+      : read(app, method)) as never);
+  return client;
+}
+
+/** The calls of `method`, as `[app, args]`. */
+const calls = (client: ReturnType<typeof fakeClient>, method: string) =>
+  (client.call.mock.calls as unknown[][]).filter((c) => c[1] === method).map((c) => [c[0], c[2]]);
+
+describe('Hyperfeed', () => {
+  const NEWER = instance('agr-2', 'Series B', 'org-1');
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    Object.defineProperty(window, 'opener', { configurable: true, value: null });
+    sessionStorage.clear();
+  });
+
+  it("signs in and connects the workspace's agreements on one page, not the private library", async () => {
+    hyperfeedOpened();
+    const client = fakeClient();
+    client.listApps.mockResolvedValue([AGREEMENT, NEWER, LIBRARY]);
+    render(<App deps={deps(client)} />);
+    expect(await screen.findByRole('heading', { name: 'Connect Sign to Hyperfeed' })).toBeTruthy();
+    expect(screen.queryByText('Connect')).toBeNull();
+    fireEvent.click(await screen.findByTestId('signin-passkey'));
+    fireEvent.click(await screen.findByTestId('feed-connect-confirm'));
+    await screen.findByText(/2 agreements connected/);
+    expect(calls(client, 'connectFeed')).toEqual([
+      ['agr-1', { feed: 'feed-1', code: 'code', name: 'Series A', team: null }],
+      ['agr-2', { feed: 'feed-1', code: 'code', name: 'Series B', team: null }],
+    ]);
+  });
+
+  it('connects an agreement you got since, and disconnects them all from the workspace', async () => {
+    remember();
+    const client = connected(fakeClient(), ['agr-1']);
+    client.listApps.mockResolvedValue([AGREEMENT, NEWER, LIBRARY]);
+    window.history.replaceState(null, '', '/workspaces/org-1');
+    render(<App deps={deps(client)} />);
+    await waitFor(() => expect(calls(client, 'connectFeed').map(([app]) => app)).toEqual(['agr-2']));
+    fireEvent.click(await screen.findByRole('button', { name: 'Disconnect' }));
+    await waitFor(() => expect(screen.queryByTestId('feed-setting')).toBeNull());
+    expect(calls(client, 'disconnectFeed').map(([app]) => app).sort()).toEqual(['agr-1', 'agr-2']);
+  });
+
+  it('opens the document a link names, once', async () => {
+    remember();
+    window.history.replaceState(null, '', '/agreements/agr-1?document=doc_1');
+    render(<App deps={deps(fakeClient())} />);
+    fireEvent.click(await screen.findByTestId('document-backdrop'));
+    await waitFor(() => expect(screen.queryByTestId('document-backdrop')).toBeNull());
+    expect(await screen.findByTestId('document-card')).toBeTruthy();
+    expect(screen.queryByTestId('document-backdrop')).toBeNull();
   });
 });

@@ -1,4 +1,4 @@
-/* The lock screen: one frosted card in the middle of the page, a dark lock
+/* The lock screen: one card in the middle of the page, a blue lock
    tile (the app's own mark), the words, and the way back in. */
 
 .gate {
@@ -17,14 +17,8 @@
   width: min(440px, 100%);
   padding: 2.25rem 2rem 2rem;
   border: 1px solid var(--edge);
-  border-radius: 28px;
-  background:
-    radial-gradient(
-      120% 70% at 50% 0%,
-      color-mix(in srgb, var(--glass-tint) 16%, transparent),
-      transparent 70%
-    ),
-    var(--surface);
+  border-radius: 14px;
+  background: var(--surface);
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
   box-shadow: var(--shadow);
@@ -38,15 +32,15 @@
   width: 64px;
   height: 64px;
   margin-bottom: 0.5rem;
-  border-radius: 20px;
-  background: #090b10;
-  color: #34d399;
-  box-shadow: 0 18px 32px -16px rgba(9, 11, 16, 0.8);
+  border-radius: 14px;
+  background: #2b6be4;
+  color: #ffffff;
+  box-shadow: none;
 }
 
 .title {
   font-size: 1.625rem;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: -0.03em;
   color: var(--ink);
 }

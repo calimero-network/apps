@@ -80,6 +80,32 @@
       "public": false,
       "returns": "CaptchaSettings"
     },
+    "connectFeed": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Sends new responses to the caller's Hyperfeed feed too, from now on.\nTeam only. `feed` and `code` come from the feed; `name` is this\nworkspace's, as the feed lists it; `team` is the organization's team that\ngives the caller the workspace, checked before every alert, and `null`\nwhere everyone in the organization has it.",
+      "kind": "call",
+      "params": [
+        [
+          "feed",
+          "string"
+        ],
+        [
+          "code",
+          "string"
+        ],
+        [
+          "name",
+          "string"
+        ],
+        [
+          "team",
+          "option<string>"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
     "createForm": {
       "allowSystem": false,
       "confirm": false,
@@ -124,6 +150,31 @@
       "public": false,
       "returns": "LinkView"
     },
+    "crmAnswered": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The pipeline's answer about a response sent to it: the deal it became,\nor why there is none. Heard only from the pipeline it was sent to.",
+      "kind": "call",
+      "params": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "deal",
+          "string"
+        ],
+        [
+          "error",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
     "deleteForm": {
       "allowSystem": false,
       "confirm": false,
@@ -151,6 +202,27 @@
       ],
       "public": false,
       "returns": "LinkView"
+    },
+    "disconnectFeed": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Stops sending new responses to the caller's feed.",
+      "kind": "call",
+      "params": [],
+      "public": false,
+      "returns": null
+    },
+    "feedClosed": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "A feed's owner disconnected it there: stop sending to it.",
+      "kind": "call",
+      "params": [],
+      "public": false,
+      "returns": null
     },
     "fieldKinds": {
       "allowSystem": false,
@@ -285,27 +357,14 @@
       "public": false,
       "returns": "string"
     },
-    "recordCrmDeal": {
+    "myFeed": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Records the CRM deal a response became, after the app created it in\nthat CRM instance. Team only. Refuses a response already sent: the log\norders two teammates' records, so the second is refused.",
-      "kind": "call",
-      "params": [
-        [
-          "id",
-          "string"
-        ],
-        [
-          "crmContext",
-          "string"
-        ],
-        [
-          "crmDeal",
-          "string"
-        ]
-      ],
+      "doc": "The feed the caller's alerts go to; `null` when none, or when it lapsed.",
+      "kind": "view",
+      "params": [],
       "public": false,
-      "returns": "ResponseView"
+      "returns": "option<MyFeed>"
     },
     "registerFormKey": {
       "allowSystem": false,
@@ -338,6 +397,20 @@
         [
           "who",
           "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "sendToCrm": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Sends responses to their form's CRM pipeline, where each becomes a deal.\nTeam only. One already there is skipped, and one sent twice stays one\ndeal, so sending again is always safe. The deal comes back a moment\nlater (`crmAnswered`).",
+      "kind": "call",
+      "params": [
+        [
+          "ids",
+          "list<string>"
         ]
       ],
       "public": false,
@@ -568,6 +641,7 @@
       "admins": "set",
       "captchaExpiry": "set",
       "captchaSeen": "unorderedMap",
+      "feeds": "unorderedMap",
       "formKeys": "unorderedMap",
       "formLinks": "set",
       "formResponses": "set",
@@ -705,6 +779,27 @@
         ],
         [
           "titleField",
+          "string",
+          {
+            "optional": true
+          }
+        ],
+        [
+          "automatic",
+          "bool",
+          {
+            "optional": true
+          }
+        ],
+        [
+          "pipelineName",
+          "string",
+          {
+            "optional": true
+          }
+        ],
+        [
+          "stageName",
           "string",
           {
             "optional": true
@@ -956,6 +1051,23 @@
       ],
       "kind": "record"
     },
+    "MyFeed": {
+      "fields": [
+        [
+          "feed",
+          "string"
+        ],
+        [
+          "code",
+          "string"
+        ],
+        [
+          "until",
+          "u64"
+        ]
+      ],
+      "kind": "record"
+    },
     "ResponseView": {
       "fields": [
         [
@@ -1004,6 +1116,14 @@
         ],
         [
           "crmSentBy",
+          "string"
+        ],
+        [
+          "crmAskedAt",
+          "u64"
+        ],
+        [
+          "crmError",
           "string"
         ]
       ],

@@ -23,17 +23,8 @@ const sizeMap = {
 } as const;
 
 // Initials sit on a colour of their own, picked from the name so a person
-// keeps the same one everywhere. All of these carry white text in both themes.
-const INITIALS_COLORS = [
-  "#e0637a",
-  "#3e63f5",
-  "#8b5cf6",
-  "#0f9b8e",
-  "#d97706",
-  "#db2777",
-  "#2563eb",
-  "#16a34a",
-] as const;
+// keeps the same one everywhere: the brand book's blues and greys. All of these carry white text in both themes.
+const INITIALS_COLORS = ["#2b6be4", "#1d4ea8", "#3d3d38", "#6a6a64", "#123272", "#5b6b8c"] as const;
 
 function initialsColor(name: string): string {
   let hash = 0;

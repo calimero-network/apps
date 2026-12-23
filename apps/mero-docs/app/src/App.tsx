@@ -20,11 +20,16 @@ import {
   useLocation,
   useNavigate,
 } from 'react-router-dom';
+import { FeedConnect, FeedConnectSignIn, useFeedConnectPending, useFeedSync } from '@calimero-apps/passkey';
+import '@calimero-apps/passkey/passkey.css';
+import { useFeedApp } from '@/calimero/feed';
+import { useOpenAt } from '@/calimero/openAt';
 import { CalimeroProvider, useMero } from '@/calimero/react';
 import { SessionProvider, type SessionDeps } from '@/calimero/session';
 import { Toaster } from 'sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { ConfirmProvider } from '@/components/ui/confirm-dialog';
+import { useAppRoute } from '@/hooks/useAppRoute';
 import { DriveWorkspaceProvider } from '@/hooks/useDriveWorkspace';
 import { ThemeProvider, useTheme } from '@/components/theme/ThemeProvider';
 import { appPath, readReturnTo } from '@/lib/routes';
@@ -33,6 +38,7 @@ import { nodeBasename } from '@/lib/servedByNode';
 import { InvitationPage } from '@/components/workspace/InvitationPage';
 import { ConsentReturn } from '@/components/workspace/ConsentReturn';
 import { InvitationPrompt } from '@/components/workspace/InvitationPrompt';
+import { SignInPanel } from '@/components/workspace/SignInPanel';
 import { SignInDialog } from '@/components/workspace/SignInDialog';
 import { deferInvite, inviteDeferred, joinedAtSignUpPending, pendingInvite } from '@/hooks/useNamespaceInvitation';
 
@@ -72,6 +78,7 @@ function RedirectIfAuthed({ children }: { children: ReactNode }) {
 function FrontDoor({ onConnect }: { onConnect: () => void }) {
   const { isAuthenticated, isLoading } = useMero();
   const [deferred, setDeferred] = useState(() => inviteDeferred());
+  const [connectingFeed, notNow] = useFeedConnectPending();
   const invite = !isAuthenticated && !isLoading && !deferred ? pendingInvite() : null;
   if (invite) {
     return (
@@ -84,7 +91,32 @@ function FrontDoor({ onConnect }: { onConnect: () => void }) {
       />
     );
   }
+  if (connectingFeed && !isAuthenticated) {
+    return (
+      <FeedConnectSignIn appName="Docs" onNotNow={notNow}>
+        <SignInPanel invite={null} />
+      </FeedConnectSignIn>
+    );
+  }
   return <LandingPage onConnect={onConnect} />;
+}
+
+/** Connects this person's folders to their Hyperfeed feed when it asked, and keeps the open workspace's connected. */
+function FeedLink() {
+  const { session } = useMero();
+  const { route } = useAppRoute();
+  const feedApp = useFeedApp();
+  useFeedSync(feedApp, route?.ws ?? null);
+  if (!feedApp || session.status !== 'signed-in') return null;
+  return (
+    <FeedConnect
+      {...feedApp}
+      target={session.target}
+      appName="Docs"
+      noun={['folder', 'folders']}
+      env={import.meta.env}
+    />
+  );
 }
 
 /** `*` → `/`, keeping the query (e.g. `?node=` on a dev window). */
@@ -148,6 +180,7 @@ function AppRoutes() {
     },
     [navigate],
   );
+  useOpenAt();
   const [signInOpen, setSignInOpen] = useState(false);
   const closeSignIn = useCallback(() => setSignInOpen(false), []);
   const openSignIn = useCallback(() => setSignInOpen(true), []);
@@ -155,6 +188,7 @@ function AppRoutes() {
   return (
     <>
       <InvitationPrompt onJoined={onJoined} />
+      <FeedLink />
       <SignInDialog open={signInOpen} onClose={closeSignIn} />
       <Routes>
         {/* The landing page is three pages: `/`, `/docs` and `/preview`. They are

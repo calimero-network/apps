@@ -30,7 +30,7 @@ function useDialog(ref: React.RefObject<HTMLDialogElement | null>, open: boolean
  * (create your account and join, join with a passkey, the two-prompt
  * sign-up) are the same wherever a visitor starts.
  */
-function SignInPanel({ titleId }: { titleId: string }) {
+export function SignInPanel({ titleId }: { titleId: string }) {
   const { api } = useSessionApi();
   return (
     <SharedSignInPanel

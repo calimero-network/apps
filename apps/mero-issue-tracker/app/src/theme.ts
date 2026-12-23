@@ -26,8 +26,8 @@ const THEME_EVENT = 'mero-issue-tracker:theme-change';
 
 /** Browser chrome colour (PWA title bar, mobile address bar): the glass ground. */
 export const THEME_COLOR: Record<Theme, string> = {
-  light: '#f6f7fb',
-  dark: '#0b0e18',
+  light: '#f6f6f2',
+  dark: '#131215',
 };
 
 export function readStoredTheme(): Theme {
@@ -89,7 +89,7 @@ export function useTheme(): { theme: Theme; setTheme: (theme: Theme) => void; to
 }
 
 /* ══════════════════════════════════════════════════════════════════════════
- * Issue-tracker design tokens: the fleet's light glass (@calimero-apps/glass).
+ * Issue-tracker design tokens: the Calimero brand book (@calimero-apps/glass/calimero.css).
  *
  * Every colour is a `var(--it-*)` reference. index.css maps those onto the
  * shared `--glass-*` values, light by default, and onto smoked glass when
@@ -131,7 +131,7 @@ export const tokens = {
     accentBorder: 'var(--it-accent-border)',
     onAccent: 'var(--it-on-accent)',
     /** Dark text on the bright avatar swatches, in both themes. */
-    onSwatch: '#0e1222',
+    onSwatch: '#131215',
     scrim: 'var(--it-scrim)',
     open: 'var(--it-open)',
     urgent: 'var(--it-urgent)',
@@ -155,15 +155,17 @@ export const tokens = {
   /** Soft focus halo for inputs and buttons. */
   focus: 'var(--it-focus)',
   blur: 'var(--glass-blur)',
-  radius: '12px',
-  radiusSm: '10px',
-  radiusCard: '16px',
-  radiusLg: '20px',
-  radiusModal: '22px',
+  radius: '8px',
+  radiusSm: '8px',
+  radiusCard: '14px',
+  radiusLg: '14px',
+  radiusModal: '14px',
+  /** Buttons, inputs, tabs. `radiusPill` is for tags, counts and avatars only. */
+  radiusControl: 'var(--glass-radius-control)',
   radiusPill: '999px',
   font: {
     sans: 'var(--glass-font)',
-    mono: 'ui-monospace, "SF Mono", "Menlo", "Cascadia Code", monospace',
+    mono: 'var(--glass-mono)',
   },
 } as const;
 

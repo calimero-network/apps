@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
-import { type FormView, type ResponseView, toResponse, toResponses } from "./formsApi";
-import { isLinked } from "./lib/crm";
+import { type FormView, type ResponseView, done, toResponse, toResponses } from "./formsApi";
+import { SEND_AT_ONCE, crmState, isLinked } from "./lib/crm";
 import { ago, answerText, fromMillis, headline, isNew, toCsv, valueOf } from "./lib/fields";
 import { shortAccount } from "./lib/people";
 import { PersonName } from "./names";
 import { Icon } from "./ui";
-import { useSendToCrm } from "./useCrm";
 import { useRead, type Workspace } from "./useWorkspace";
 
 type Filter = "new" | "all" | "sent" | "archived";
@@ -21,20 +20,23 @@ const FILTERS: [Filter, string][] = [
 export function Responses({
   form,
   workspace,
+  openId,
+  onOpen,
   onConnect,
 }: {
   form: FormView;
   workspace: Workspace;
+  /** The response shown in full, as the address names it. */
+  openId: string | null;
+  onOpen: (id: string | null) => void;
   /** Opens the tab where the form is linked to a CRM pipeline. */
   onConnect: () => void;
 }) {
   const responses = useRead(workspace.client, workspace.version, (c) => c.listResponses({ formId: form.id }).then(toResponses), [form.id]);
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
-  const [openId, setOpenId] = useState<string | null>(null);
-  const [bulk, setBulk] = useState<{ done: number; of: number } | null>(null);
+  const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const send = useSendToCrm(workspace);
   const linked = isLinked(form.crm);
 
   const all = useMemo(() => responses.data ?? [], [responses.data]);
@@ -49,6 +51,7 @@ export function Responses({
     });
   }, [all, filter, query]);
   const fresh = all.filter(isNew);
+  const unsent = fresh.filter((r) => crmState(r) !== "sending");
   const open = all.find((r) => r.id === openId) ?? null;
   // Columns: the first three questions, as the form is now.
   const columns = form.fields.slice(0, 3);
@@ -64,18 +67,18 @@ export function Responses({
   }
 
   async function sendAllNew() {
-    if (!window.confirm(`Send ${fresh.length} new ${fresh.length === 1 ? "response" : "responses"} to the CRM?`)) return;
+    if (!window.confirm(`Send ${unsent.length} new ${unsent.length === 1 ? "response" : "responses"} to the CRM?`)) return;
     setError(null);
-    setBulk({ done: 0, of: fresh.length });
+    setSending(true);
+    const ids = unsent.map((r) => r.id);
     try {
-      for (const [i, r] of fresh.entries()) {
-        await send(form, r);
-        setBulk({ done: i + 1, of: fresh.length });
+      for (let i = 0; i < ids.length; i += SEND_AT_ONCE) {
+        await workspace.act((c) => c.sendToCrm({ ids: ids.slice(i, i + SEND_AT_ONCE) }).then(done));
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
-      setBulk(null);
+      setSending(false);
     }
   }
 
@@ -101,10 +104,10 @@ export function Responses({
             ))}
           </div>
           <div className="toolbar-actions">
-            {linked && fresh.length > 0 && (
-              <button disabled={bulk !== null} onClick={() => void sendAllNew()}>
+            {linked && unsent.length > 0 && (
+              <button disabled={sending} onClick={() => void sendAllNew()}>
                 <Icon name="send" size={14} />
-                {bulk ? `Sending ${bulk.done}/${bulk.of}…` : `Send ${fresh.length} new to CRM`}
+                {sending ? "Sending…" : `Send ${unsent.length} new to CRM`}
               </button>
             )}
             <button className="ghost" disabled={all.length === 0} onClick={exportCsv}>
@@ -137,7 +140,7 @@ export function Responses({
               </thead>
               <tbody>
                 {shown.map((r) => (
-                  <tr key={r.id} className="response-row" tabIndex={0} onClick={() => setOpenId(r.id)} onKeyDown={(e) => e.key === "Enter" && setOpenId(r.id)}>
+                  <tr key={r.id} className="response-row" tabIndex={0} onClick={() => onOpen(r.id)} onKeyDown={(e) => e.key === "Enter" && onOpen(r.id)}>
                     {columns.map((f, i) => (
                       <td key={f.id} className={i === 0 ? "strong" : ""}>
                         {valueOf(r, f.id) || <span className="dim">—</span>}
@@ -164,7 +167,7 @@ export function Responses({
           response={open}
           workspace={workspace}
           onConnect={onConnect}
-          onClose={() => setOpenId(null)}
+          onClose={() => onOpen(null)}
         />
       )}
     </>
@@ -173,6 +176,7 @@ export function Responses({
 
 function StatusBadge({ r }: { r: ResponseView }) {
   if (r.crm_deal) return <span className="badge badge-crm">In CRM</span>;
+  if (crmState(r) === "sending") return <span className="badge badge-crm">Sending to CRM</span>;
   if (r.archived) return <span className="badge badge-archived">Archived</span>;
   return <span className="badge badge-new">New</span>;
 }
@@ -241,7 +245,6 @@ function ResponsePanel({
 }) {
   const [busy, setBusy] = useState<"crm" | "archive" | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const send = useSendToCrm(workspace);
   const linked = isLinked(form.crm);
 
   useEffect(() => {
@@ -316,11 +319,27 @@ function ResponsePanel({
           {response.crm_deal ? (
             <p className="ok" data-testid="sent-to-crm">
               <Icon name="check" size={14} /> In Calimero CRM as deal <code>{response.crm_deal}</code>, sent{" "}
-              {ago(response.crm_sent_at)} by <PersonName account={response.crm_sent_by} />.
+              {ago(response.crm_sent_at)}
+              {response.crm_sent_by ? (
+                <>
+                  {" "}
+                  by <PersonName account={response.crm_sent_by} />
+                </>
+              ) : (
+                " automatically"
+              )}
+              .
+            </p>
+          ) : crmState(response) === "sending" ? (
+            <p className="meta" role="status">
+              Sending to Calimero CRM…
             </p>
           ) : linked ? (
-            <button disabled={busy !== null} onClick={() => run("crm", () => send(form, response))}>
-              <Icon name="send" size={14} /> {busy === "crm" ? "Sending…" : "Send to CRM"}
+            <button
+              disabled={busy !== null}
+              onClick={() => run("crm", () => workspace.act((c) => c.sendToCrm({ ids: [response.id] }).then(done)))}
+            >
+              <Icon name="send" size={14} /> {response.crm_asked_at || response.crm_error ? "Send to CRM again" : "Send to CRM"}
             </button>
           ) : (
             <p className="meta">
@@ -338,6 +357,11 @@ function ResponsePanel({
             {response.archived ? "Unarchive" : "Archive"}
           </button>
         </div>
+        {response.crm_error && !response.crm_deal && (
+          <p className="err-inline" role="alert">
+            Calimero CRM made no deal: {response.crm_error}. Choose the pipeline again in the Connect tab, then send it again.
+          </p>
+        )}
         {error && <pre className="err">{error}</pre>}
         <p className="meta panel-foot" title={response.submitted_by}>
           Submitted by {shortAccount(response.submitted_by)}

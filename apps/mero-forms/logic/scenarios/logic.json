@@ -313,26 +313,16 @@
  {
   "as": "bob",
   "op": "call",
-  "method": "recordCrmDeal",
+  "method": "sendToCrm",
   "args": {
-   "id": "$r1",
-   "crmContext": "crm-app",
-   "crmDeal": "deal-1"
-  }
- },
- {
-  "as": "owner",
-  "op": "call",
-  "method": "recordCrmDeal",
-  "args": {
-   "id": "$r1",
-   "crmContext": "crm-app",
-   "crmDeal": "deal-2"
+   "ids": [
+    "$r1"
+   ]
   },
   "expect": {
    "error": "Refused",
    "fields": {
-    "message": "this response was already sent to the CRM"
+    "message": "this form is not connected to a CRM pipeline"
    }
   }
  },

@@ -42,6 +42,7 @@
     "DealUpdated": {
       "id": "string"
     },
+    "FormsChanged": {},
     "NoteChanged": {
       "dealId": "string",
       "id": "string"
@@ -176,6 +177,33 @@
       "public": false,
       "returns": null
     },
+    "connectForms": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Lets a Calimero Forms workspace (`app`, its instance in this\norganization) add deals here by itself: one per response it sends, made\nin the caller's name. Until this, it is refused.",
+      "kind": "call",
+      "params": [
+        [
+          "app",
+          "string"
+        ],
+        [
+          "name",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "connectedForms": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The Forms workspaces that may add deals here.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<ConnectedForms>"
+    },
     "createContact": {
       "allowSystem": false,
       "confirm": false,
@@ -247,6 +275,23 @@
       ],
       "public": false,
       "returns": "string"
+    },
+    "dealFromForm": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "A connected Forms workspace sends one response to become a deal. The\nanswer goes back as a message (`crmAnswered`): the deal, or why there is\nnone, since a refusal here would never reach it. The same response sent\ntwice is one deal.",
+      "kind": "call",
+      "params": [
+        [
+          "lead",
+          "FormLead"
+        ]
+      ],
+      "public": false,
+      "returns": null
     },
     "deleteActivity": {
       "allowSystem": false,
@@ -338,6 +383,20 @@
       "doc": "Stops sending the caller's alerts to their feed.",
       "kind": "call",
       "params": [],
+      "public": false,
+      "returns": null
+    },
+    "disconnectForms": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Stops a Forms workspace adding deals. The deals it made stay.",
+      "kind": "call",
+      "params": [
+        [
+          "app",
+          "string"
+        ]
+      ],
       "public": false,
       "returns": null
     },
@@ -728,6 +787,8 @@
       "currency": "cell",
       "deals": "table",
       "feeds": "unorderedMap",
+      "formDeals": "unorderedMap",
+      "formSources": "unorderedMap",
       "notes": "table",
       "rottingDays": "cell",
       "stages": "table"
@@ -828,6 +889,27 @@
         ],
         [
           "created_at",
+          "u64"
+        ]
+      ],
+      "kind": "record"
+    },
+    "ConnectedForms": {
+      "fields": [
+        [
+          "app",
+          "string"
+        ],
+        [
+          "name",
+          "string"
+        ],
+        [
+          "connectedBy",
+          "string"
+        ],
+        [
+          "connectedAt",
           "u64"
         ]
       ],
@@ -980,6 +1062,47 @@
         [
           "created_at",
           "u64"
+        ]
+      ],
+      "kind": "record"
+    },
+    "FormLead": {
+      "fields": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "stageId",
+          "string"
+        ],
+        [
+          "title",
+          "string"
+        ],
+        [
+          "source",
+          "string"
+        ],
+        [
+          "name",
+          "string"
+        ],
+        [
+          "email",
+          "string"
+        ],
+        [
+          "phone",
+          "string"
+        ],
+        [
+          "organization",
+          "string"
+        ],
+        [
+          "note",
+          "string"
         ]
       ],
       "kind": "record"

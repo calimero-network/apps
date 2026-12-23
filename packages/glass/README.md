@@ -8,6 +8,10 @@ landing pages (`scripts/landing/template`) use.
 - One near-black ink for primary controls, pill-shaped buttons, Figtree throughout (self-hosted, never fetched from Google).
 - The blue, violet and pink brand gradient for marks and for anything an assistant prepared.
 
+The Calimero productivity apps (Chat, Issues, CRM, Calendar, Docs, Sheets, Design, Forms, Sign and
+Pass) import `calimero.css` instead: the same tokens and classes with the values of the Calimero
+brand book. See [The Calimero brand book](#the-calimero-brand-book).
+
 It is plain CSS because the apps style four different ways (styled-components, CSS modules,
 Tailwind, plain CSS) and all of them can import a stylesheet. Every name is a `--glass-*` custom
 property or a `glass-` class, so nothing collides with an app's own.
@@ -27,7 +31,27 @@ property or a `glass-` class, so nothing collides with an app's own.
    rule), and the app header the floating look (`glass-header`, or its declarations).
 5. Restyle the frame, not the content.
 
+## The Calimero brand book
+
+`import '@calimero-apps/glass/calimero.css';` in place of `glass.css` (which it includes) makes an
+app follow brand book v1.5:
+
+- Paper, ink and one blue. The primary button is blue (`--glass-primary`, `--glass-on-primary`), not ink.
+- Flat surfaces with a 1px line. No blur, colour fields, gradients or shadows, except under a menu or
+  dialog that floats.
+- 8px controls (`--glass-radius-control`), 14px cards, round tags and avatars.
+- Inter Tight for text and JetBrains Mono (`--glass-mono`) for eyebrows and code. The book's headline
+  face, Power Grotesk, is commercial and this repository is public, so headlines are Inter Tight too.
+- The app's icon comes from `scripts/brand-icons.mjs`: one blue square, one white mark per app.
+- The app's landing page takes the same values through `BRANDED` in `scripts/landing/generate.mjs`.
+
+An app that reads the tokens needs no other change. The step about a tint does not apply: these apps
+have none. Hyperfeed and every other app stay on `glass.css`, whose values did not change.
+
 ## The rules
+
+These are for `glass.css`; an app on the brand book keeps the second, fourth and fifth.
+
 
 - **Glass for the frame, not the content.** Grids, documents, canvases, code and long text stay
   solid and sharp; only the chrome around them is frosted.

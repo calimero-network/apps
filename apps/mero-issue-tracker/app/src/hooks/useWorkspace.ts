@@ -12,15 +12,18 @@
  * regains focus.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { describeError, otherOrgs, type OtherOrg } from '@calimero-apps/connect';
+import { useNavigate } from 'react-router-dom';
+import { describeError, openAtPending, otherOrgs, takeOpenAt, type OtherOrg } from '@calimero-apps/connect';
 import { setOrgName } from '@calimero-apps/names';
 import { useInstanceRelease } from '@calimero-apps/passkey';
 
+import { APP_ROUTE } from '../config';
 import { useSignedIn } from '../sessionContext';
 import { MeroIssueTrackerClient } from '../generated/client';
 import { toProject } from '../tracker';
 import {
   addProject as addProjectTo,
+  findOrg,
   finishWorkspace,
   leaveWorkspace,
   leaveWorkspaceOrg,
@@ -102,6 +105,9 @@ function asError(e: unknown): Error {
 
 export function useWorkspace(): UseWorkspaceReturn {
   const { client, accountId, source, sourcePending, passkey, after } = useSignedIn();
+  const navigate = useNavigate();
+  const navigateRef = useRef(navigate);
+  navigateRef.current = navigate;
 
   // ── workspaces ────────────────────────────────────────────────────────────
   const [namespaces, setNamespaces] = useState<Workspace[]>([]);
@@ -136,13 +142,36 @@ export function useWorkspace(): UseWorkspaceReturn {
 
   // The workspace chosen last time, if this account is still in it. Never one
   // picked silently: with none, the onboarding screen offers the list.
-  useEffect(() => {
-    void loadNamespaces().then((list) => {
-      if (!list) return;
+  // A Hyperfeed row's place wins over it, and is found first, so the last
+  // workspace does not flash by: the row's project, at its issue.
+  const start = useCallback(
+    async (live: () => boolean = () => true) => {
+      const at = openAtPending();
+      const org = at && (await findOrg(client, source, at.app).catch(() => null));
+      const list = await loadNamespaces();
+      // Kept while the list cannot be read: a retry still opens it.
+      if (!list || !live()) return;
+      if (at) takeOpenAt();
+      if (at && org && list.some((n) => n.namespaceId === org)) {
+        const { app, item } = at;
+        writeActiveProject(org, app);
+        writeActiveNs(org);
+        setActiveNs(org);
+        navigateRef.current(`${APP_ROUTE}/${item ? `issues/${encodeURIComponent(item)}` : ''}`, { replace: true });
+        return;
+      }
       const remembered = readActiveNs();
       setActiveNs((current) => current ?? (list.some((n) => n.namespaceId === remembered) ? remembered : null));
-    });
-  }, [loadNamespaces]);
+    },
+    [client, source, loadNamespaces],
+  );
+  useEffect(() => {
+    let live = true;
+    void start(() => live);
+    return () => {
+      live = false;
+    };
+  }, [start]);
 
   const selectNamespace = useCallback((id: string) => {
     writeActiveNs(id);
@@ -388,7 +417,7 @@ export function useWorkspace(): UseWorkspaceReturn {
     connectOrg,
     namespacesPending,
     namespacesFailed,
-    retryNamespaces: () => void loadNamespaces(),
+    retryNamespaces: () => void start(),
     namespaces,
     activeNs,
     selectNamespace,

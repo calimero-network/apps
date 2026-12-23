@@ -83,6 +83,9 @@ chat = { package = "com.calimero.chat", range = "*", mode = "attach", methods = 
 issues = { package = "com.calimero.mero-issue-tracker", range = "*", mode = "attach", methods = ["addComment", "getIssue", "listIssues", "setStatus"] }
 crm = { package = "com.calimero.mero-crm", range = "*", mode = "attach", methods = ["addNote", "getDeal", "listDeals"] }
 calendar = { package = "com.calimero.mero-calendar", range = "*", mode = "attach", methods = ["getEvents"] }
+docs = { package = "com.calimero.mero-drive-docs", range = "*", mode = "attach", methods = ["addComment"] }
+sheets = { package = "com.calimero.mero-sheets", range = "*", mode = "attach", methods = ["addComment"] }
+design = { package = "com.calimero.mero-design", range = "*", mode = "attach", methods = ["addReply"] }
 
 # Standalone: excluded from the root workspace (root Cargo.toml), its own
 # Cargo.lock, as core's component apps are.

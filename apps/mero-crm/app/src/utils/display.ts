@@ -2,11 +2,8 @@
 // avatar/label colours from a seed string, key truncation, and compact relative
 // time. All pure so they are trivially unit-testable.
 
-// Avatar/label swatches - drawn from the mockup plus a few extras for spread.
-const SWATCHES = [
-  '#A5FF3F', '#5FA8D3', '#C77DBB', '#8B9AA8',
-  '#6E8BB5', '#E0A04B', '#7FC96B', '#B47FD6',
-];
+// Avatar and label swatches: the brand book's blue tints and paper greys, light enough for dark letters.
+const SWATCHES = ['#c3d6f8', '#d8d8d0', '#a9c4f4', '#e1eafb', '#c9c9bf', '#8fb2f0'];
 
 function hashString(seed: string): number {
   let h = 0;

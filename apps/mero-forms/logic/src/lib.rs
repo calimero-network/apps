@@ -1,5 +1,5 @@
-//! Calimero Forms: forms a team designs, the responses they collect, and a hand-off
-//! of any response to Calimero CRM, on core's component SDK (`calimero-sdk`).
+//! Calimero Forms: forms a team designs, the responses they collect, and the deals
+//! they become in Calimero CRM, on core's component SDK (`calimero-sdk`).
 //!
 //! An app instance is one workspace of forms; the organization it lives in
 //! decides who reaches it. Inside, the contract keeps its own **team**: the
@@ -43,6 +43,15 @@
 //! | `roles: AccessControl` (admins + `team` role) | `admins: Set<account>`, `team: Set<account>` |
 //! | counts by scanning every response | stored counts, kept with each write: `formStats`, `linkStats`, `senderStats` |
 //!
+//! # Deals in Calimero CRM
+//!
+//! A form connected to a pipeline (`setCrmLink`) sends its responses there, each
+//! as it arrives (`automatic`) or when a teammate says so (`sendToCrm`). It goes
+//! as a message from this app to that one (`dealFromForm`), so no page has to be
+//! open and a slow or refusing pipeline never costs the respondent their answer;
+//! the deal comes back the same way (`crmAnswered`). The pipeline takes it only
+//! from a workspace one of its own people connected there (`connectForms`).
+//!
 //! # Captchas
 //!
 //! A form's `captchaKey` says how a link's response proves its visitor solved
@@ -67,6 +76,7 @@
 //! with that field's label at the time, so it still reads correctly after the
 //! form is edited.
 
+use calimero_feed_link as feed_link;
 use calimero_sdk::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -115,6 +125,11 @@ const MAX_ACCOUNT: usize = 256;
 const LINK_ID_HEX: usize = 64;
 const DEFAULT_LINK_CAP: u32 = 30;
 const MAX_LINK_CAP: u32 = 10_000;
+/// Responses one `sendToCrm` sends: a run may send 100 messages.
+const MAX_SENDS: usize = 50;
+/// Calimero CRM's limits: a name or a title, and a note.
+const CRM_NAME: usize = 120;
+const CRM_TEXT: usize = 10_000;
 /// One hour, in milliseconds: the link cap's window.
 const HOUR_MS: u64 = 3_600 * 1_000;
 /// The longest a captcha pass may be valid for, from when it is spent.
@@ -177,6 +192,14 @@ pub struct CrmLink {
     /// The answer that titles the deal; empty uses the contact's name.
     #[serde(default)]
     pub title_field: String,
+    /// Every new response is sent as it arrives; otherwise a teammate sends it.
+    #[serde(default)]
+    pub automatic: bool,
+    /// The pipeline's and the stage's names when the form was connected, to show.
+    #[serde(default)]
+    pub pipeline_name: String,
+    #[serde(default)]
+    pub stage_name: String,
 }
 
 /// One answer as a website's backend or the app sends it.
@@ -273,7 +296,12 @@ pub struct ResponseState {
     pub crm_context: String,
     pub crm_deal: String,
     pub crm_sent_at: u64,
+    /// The teammate who sent it, or empty when it went by itself.
     pub crm_sent_by: String,
+    /// Sent and not answered yet, since when (ms); 0 otherwise.
+    pub crm_asked_at: u64,
+    /// Why the pipeline made no deal, or empty.
+    pub crm_error: String,
 }
 
 /// A website form's key, as the admins registered it.
@@ -413,6 +441,11 @@ pub struct ResponseView {
     #[serde(with = "calimero_sdk::json::u64_str")]
     pub crm_sent_at: u64,
     pub crm_sent_by: String,
+    /// Sent and not answered yet, since when (ms); 0 otherwise.
+    #[serde(with = "calimero_sdk::json::u64_str")]
+    pub crm_asked_at: u64,
+    /// Why the pipeline made no deal, or empty.
+    pub crm_error: String,
 }
 
 /// A registered form key, with what it has sent.
@@ -437,6 +470,18 @@ pub struct FormKeyView {
 pub struct TeamMember {
     pub account: String,
     pub admin: bool,
+}
+
+/// Where the caller's alerts go, as `myFeed` returns it to them alone: enough to
+/// connect their other workspaces to the same feed.
+#[derive(Clone, Debug, Serialize, Deserialize, AbiType)]
+#[serde(rename_all = "camelCase")]
+pub struct MyFeed {
+    pub feed: String,
+    pub code: String,
+    /// When it lapses unless they keep using this app: ms since the epoch.
+    #[serde(with = "calimero_sdk::json::u64_str")]
+    pub until: u64,
 }
 
 // ── State ────────────────────────────────────────────────────────────────────
@@ -473,6 +518,8 @@ pub struct MeroForms {
     admins: Set<String>,
     /// The rest of the team, added by an admin.
     team: Set<String>,
+    /// Teammate → the Hyperfeed feed new responses are also sent to.
+    feeds: UnorderedMap<String, feed_link::Link>,
 }
 
 /// Every refusal carries v1's message, so the app shows what it showed before.
@@ -850,7 +897,70 @@ fn response_view(id: String, r: Response, s: Option<ResponseState>) -> ResponseV
         crm_deal: s.crm_deal,
         crm_sent_at: s.crm_sent_at,
         crm_sent_by: s.crm_sent_by,
+        crm_asked_at: s.crm_asked_at,
+        crm_error: s.crm_error,
     }
+}
+
+/// `text` trimmed and cut to `max` characters, with an ellipsis when cut.
+fn clip(text: &str, max: usize) -> String {
+    let text = text.trim();
+    if text.chars().count() <= max {
+        return text.to_owned();
+    }
+    let cut: String = text.chars().take(max - 1).collect();
+    format!("{cut}…")
+}
+
+/// The answers given, one a line: `Email: ada@acme.com`.
+fn answer_lines(response: &Response) -> Vec<String> {
+    response
+        .answers
+        .iter()
+        .filter(|a| !a.values.is_empty())
+        .map(|a| format!("{}: {}", a.label, a.values.join(", ")))
+        .collect()
+}
+
+/// A response as the deal it becomes, by the form's mapping: cut to the CRM's
+/// limits, so a long answer never loses the deal; the note has every answer.
+fn crm_lead(id: &str, form: &FormRow, response: &Response) -> serde_json::Value {
+    let link = &form.crm;
+    let pick = |field: &str| {
+        response
+            .answers
+            .iter()
+            .find(|a| !field.is_empty() && a.field_id == field)
+            .map_or_else(String::new, |a| a.values.join(", "))
+    };
+    let email = pick(&link.email_field);
+    let organization = pick(&link.organization_field);
+    let name = [pick(&link.name_field), email.clone()]
+        .into_iter()
+        .find(|v| !v.is_empty())
+        .unwrap_or_else(|| "Form response".to_owned());
+    let title = match pick(&link.title_field) {
+        t if !t.is_empty() => t,
+        _ if organization.is_empty() => name.clone(),
+        _ => format!("{name} · {organization}"),
+    };
+    let mut lines = answer_lines(response);
+    if !response.source.is_empty() {
+        lines.push(format!("Sent from: {}", response.source));
+    }
+    let note = format!("From the form \"{}\":\n\n{}", form.title, lines.join("\n"));
+    serde_json::json!({
+        "id": id,
+        "stageId": link.stage_id,
+        "title": clip(&title, CRM_NAME),
+        "source": clip(&format!("Calimero Forms · {}", form.title), CRM_NAME),
+        "name": clip(&name, CRM_NAME),
+        // Half an address is worse than none; the note has it whole.
+        "email": if email.chars().count() <= CRM_NAME && looks_like_email(&email) { email } else { String::new() },
+        "phone": clip(&pick(&link.phone_field), CRM_NAME),
+        "organization": clip(&organization, CRM_NAME),
+        "note": clip(&note, CRM_TEXT),
+    })
 }
 
 /// A response the team still has to look at: not archived, not in the CRM.
@@ -976,6 +1086,9 @@ impl MeroForms {
             phone_field: link.phone_field.trim().to_owned(),
             organization_field: link.organization_field.trim().to_owned(),
             title_field: link.title_field.trim().to_owned(),
+            automatic: link.automatic && !link.context_id.trim().is_empty(),
+            pipeline_name: clip(&link.pipeline_name, MAX_LABEL),
+            stage_name: clip(&link.stage_name, MAX_LABEL),
         };
         check("CRM context", &link.context_id, MAX_ID, false)?;
         check(
@@ -1141,31 +1254,131 @@ impl MeroForms {
         })
     }
 
-    /// Records the CRM deal a response became, after the app created it in
-    /// that CRM instance. Team only. Refuses a response already sent: the log
-    /// orders two teammates' records, so the second is refused.
-    pub fn record_crm_deal(
-        &mut self,
-        id: String,
-        crm_context: String,
-        crm_deal: String,
-    ) -> app::Result<ResponseView> {
+    /// Sends responses to their form's CRM pipeline, where each becomes a deal.
+    /// Team only. One already there is skipped, and one sent twice stays one
+    /// deal, so sending again is always safe. The deal comes back a moment
+    /// later (`crmAnswered`).
+    pub fn send_to_crm(&mut self, ids: Vec<String>) -> app::Result<()> {
         let me = self.only_team()?;
-        let crm_context = crm_context.trim().to_owned();
-        let crm_deal = crm_deal.trim().to_owned();
-        check("CRM context", &crm_context, MAX_ID, true)?;
-        check("CRM deal", &crm_deal, MAX_ID, true)?;
-        let now = env::time_now();
-        self.edit_state(id, |state| {
-            if !state.crm_deal.is_empty() {
-                return Err(refused("this response was already sent to the CRM"));
+        self.keep_feed(&me)?;
+        if ids.len() > MAX_SENDS {
+            return Err(invalid(format!("send at most {MAX_SENDS} at a time")));
+        }
+        for id in ids {
+            let response = self.response(&id)?;
+            let form = self.form(&response.form_id)?;
+            if form.crm.context_id.is_empty() {
+                return Err(refused("this form is not connected to a CRM pipeline"));
             }
-            state.crm_context = crm_context;
-            state.crm_deal = crm_deal;
-            state.crm_sent_at = now;
-            state.crm_sent_by = me;
+            if self
+                .triage
+                .get(&id)?
+                .is_some_and(|s| !s.crm_deal.is_empty())
+            {
+                continue;
+            }
+            self.ask_crm(id, &form, &response, me.clone())?;
+        }
+        Ok(())
+    }
+
+    /// The pipeline's answer about a response sent to it: the deal it became,
+    /// or why there is none. Heard only from the pipeline it was sent to.
+    #[app::allow(app = "*")]
+    pub fn crm_answered(&mut self, id: String, deal: String, error: String) -> app::Result<()> {
+        let Caller::App(crm) = env::caller() else {
+            return Err(forbidden("only a CRM pipeline says this"));
+        };
+        let waiting = self
+            .triage
+            .get(&id)?
+            .is_some_and(|s| s.crm_context == crm && s.crm_asked_at > 0 && s.crm_deal.is_empty());
+        if !waiting {
+            return Err(refused("nothing was asked of this pipeline"));
+        }
+        let now = env::time_now();
+        let _ = self.edit_state(id, |state| {
+            state.crm_asked_at = 0;
+            state.crm_error = clip(&error, MAX_LABEL);
+            if !deal.trim().is_empty() {
+                state.crm_error.clear();
+                state.crm_deal = clip(&deal, MAX_ID);
+                state.crm_sent_at = now;
+            }
             Ok(())
-        })
+        })?;
+        Ok(())
+    }
+
+    // ── The person's Hyperfeed feed ──────────────────────────────────────────
+
+    /// Sends new responses to the caller's Hyperfeed feed too, from now on.
+    /// Team only. `feed` and `code` come from the feed; `name` is this
+    /// workspace's, as the feed lists it; `team` is the organization's team that
+    /// gives the caller the workspace, checked before every alert, and `null`
+    /// where everyone in the organization has it.
+    pub fn connect_feed(
+        &mut self,
+        feed: String,
+        code: String,
+        name: String,
+        team: Option<String>,
+    ) -> app::Result<()> {
+        let me = self.only_team_member()?;
+        if team.as_ref().is_some_and(|t| !env::in_team(&me, t)) {
+            return Err(invalid("you are not in that team"));
+        }
+        let link =
+            feed_link::Link::new(feed, code, &name, team, env::time_now()).map_err(invalid)?;
+        if let Some(old) = self.feeds.insert(&me, &link)? {
+            if old.feed != link.feed {
+                env::xcall(&old.feed, feed_link::LEAVE, &serde_json::json!({}))?;
+            }
+        }
+        env::xcall(
+            &link.feed,
+            feed_link::CONNECT,
+            &feed_link::connect_args(&link),
+        )
+    }
+
+    /// Stops sending new responses to the caller's feed.
+    pub fn disconnect_feed(&mut self) -> app::Result<()> {
+        if let Some(link) = self.feeds.remove(&self.person()?)? {
+            env::xcall(&link.feed, feed_link::LEAVE, &serde_json::json!({}))?;
+        }
+        Ok(())
+    }
+
+    /// The feed the caller's alerts go to; `null` when none, or when it lapsed.
+    #[app::view]
+    pub fn my_feed(&self) -> app::Result<Option<MyFeed>> {
+        let link = self.feeds.get(&self.person()?)?;
+        Ok(link.filter(|l| l.live(env::time_now())).map(|l| MyFeed {
+            feed: l.feed,
+            code: l.code,
+            until: l.until,
+        }))
+    }
+
+    /// A feed's owner disconnected it there: stop sending to it.
+    #[app::allow(app = "*")]
+    pub fn feed_closed(&mut self) -> app::Result<()> {
+        let Caller::App(feed) = env::caller() else {
+            return Err(forbidden("only a feed says this"));
+        };
+        let gone: Vec<String> = self
+            .feeds
+            .iter()
+            .filter_map(|entry| match entry {
+                Ok((who, link)) => (link.feed == feed).then_some(Ok(who)),
+                Err(e) => Some(Err(e)),
+            })
+            .collect::<Result<_, _>>()?;
+        for who in gone {
+            let _ = self.feeds.remove(&who)?;
+        }
+        Ok(())
     }
 
     // ── Public links ─────────────────────────────────────────────────────────
@@ -1601,6 +1814,96 @@ impl MeroForms {
         Ok(caller.account().to_owned())
     }
 
+    /// The caller's own account: never an API key's, which cannot say where
+    /// its person's alerts go.
+    fn person(&self) -> app::Result<String> {
+        match who()? {
+            Who::Account(account) => Ok(account),
+            Who::Key { .. } => Err(forbidden("a key cannot do this")),
+        }
+    }
+
+    fn only_team_member(&self) -> app::Result<String> {
+        let _ = self.person()?;
+        self.only_team()
+    }
+
+    /// Renews `who`'s link to their feed: they just used the app, so they still reach it.
+    fn keep_feed(&mut self, who: &String) -> app::Result<()> {
+        let now = env::time_now();
+        if let Some(link) = self.feeds.get(who)?.and_then(|l| l.renewed(now)) {
+            let _ = self.feeds.insert(who, &link)?;
+        }
+        Ok(())
+    }
+
+    /// Tells every connected teammate about a new response, but not whoever
+    /// sent it. It asks nothing of them where the CRM takes it by itself.
+    fn alert_response(&self, id: &str, form: &FormRow, response: &Response) -> app::Result<()> {
+        let now = env::time_now();
+        let mut sent = 0;
+        for entry in self.feeds.iter() {
+            let (who, link) = entry?;
+            if sent == feed_link::MAX_ALERTS {
+                break;
+            }
+            if who == response.submitted_by
+                || !link.live(now)
+                || !self.is_team(&who)?
+                || env::org_role(&who).is_none()
+                || link.team.as_ref().is_some_and(|t| !env::in_team(&who, t))
+            {
+                continue;
+            }
+            let detail = answer_lines(response).join("\n");
+            let what = format!("New response: {}", form.title);
+            let note = feed_link::Note {
+                key: id.to_owned(),
+                event: "Submitted",
+                kind: feed_link::Kind::Assignment,
+                title: what.clone(),
+                body: detail.clone(),
+                from: String::new(),
+                place: link.name.clone(),
+                needs_you: !form.crm.automatic,
+                fields: serde_json::json!({
+                    "what": what, "detail": detail, "where": link.name,
+                    // Where its row opens.
+                    "item": format!("{}:{id}", response.form_id),
+                }),
+                reply: None,
+            };
+            env::xcall(&link.feed, feed_link::POST, &feed_link::post_args(&note))?;
+            sent += 1;
+        }
+        Ok(())
+    }
+
+    /// Asks the form's pipeline for a deal, as this workspace: the pipeline
+    /// takes it only from a workspace one of its people connected.
+    fn ask_crm(
+        &mut self,
+        id: String,
+        form: &FormRow,
+        response: &Response,
+        by: String,
+    ) -> app::Result<()> {
+        env::xcall(
+            &form.crm.context_id,
+            "dealFromForm",
+            &serde_json::json!({ "lead": crm_lead(&id, form, response) }),
+        )?;
+        let now = env::time_now();
+        let _ = self.edit_state(id, |state| {
+            state.crm_context = form.crm.context_id.clone();
+            state.crm_sent_by = by;
+            state.crm_asked_at = now;
+            state.crm_error.clear();
+            Ok(())
+        })?;
+        Ok(())
+    }
+
     /// The caller's account, when it is an admin.
     fn only_admin(&self) -> app::Result<String> {
         let caller = who()?;
@@ -1761,6 +2064,10 @@ impl MeroForms {
             },
             Audience::All,
         )?;
+        self.alert_response(&id, form, &response)?;
+        if form.crm.automatic {
+            self.ask_crm(id.clone(), form, &response, String::new())?;
+        }
         Ok(id)
     }
 

@@ -99,7 +99,7 @@ const SearchContainer = styled.div`
     justify-content: space-between;
     align-items: center;
     background-color: var(--glass-sunken);
-    border-radius: 12px;
+    border-radius: 8px;
   }
   .channelNameText {
     color: var(--glass-muted);
@@ -141,7 +141,7 @@ const SearchContainer = styled.div`
 const EmptyState = styled.div`
   margin-top: 12px;
   border: 1px solid color-mix(in srgb, var(--glass-ink) 8%, transparent);
-  border-radius: 12px;
+  border-radius: 8px;
   background: var(--glass-surface-solid);
   padding: 20px 18px;
   display: flex;

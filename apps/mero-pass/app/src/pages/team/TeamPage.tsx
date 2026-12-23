@@ -1,5 +1,4 @@
 import {
-  type CSSProperties,
   useCallback,
   useEffect,
   useMemo,
@@ -15,11 +14,14 @@ import { isFrontendBound } from '@calimero-apps/connect';
 import { useCalimero } from '../../calimero';
 
 import AppShell from '../../components/AppShell';
-import PassInviteDialog, { type PassInvite } from '../../components/PassInviteDialog';
+import PassInviteDialog, {
+  type PassInvite,
+} from '../../components/PassInviteDialog';
+import FeedPanel from '../../components/FeedPanel';
 import MembersPanel from '../../components/MembersPanel';
 import { PlusIcon } from '../../components/icons';
 import { useTeamCapabilities } from '../../hooks/useTeamCapabilities';
-import { hueOf, monogramOf } from '../../lib/itemView';
+import { monogramOf } from '../../lib/itemView';
 import { pickVault, readLastVisit, rememberTeam } from '../../lib/lastVisit';
 import {
   canCreateInviteOnlyVault,
@@ -196,7 +198,11 @@ export default function TeamPage() {
     try {
       await createVault(
         conn,
-        { namespaceId: teamId, name, restricted: restricted && offerInviteOnly },
+        {
+          namespaceId: teamId,
+          name,
+          restricted: restricted && offerInviteOnly,
+        },
         setBusy,
       );
       setNewName('');
@@ -271,7 +277,6 @@ export default function TeamPage() {
           <div className={styles.titleRowHead}>
             <span
               className={`${styles.avatar} ${styles.avatarLarge}`}
-              style={{ '--hue': hueOf(heading) } as CSSProperties}
               aria-hidden="true"
             >
               {monogramOf(heading)}
@@ -369,9 +374,6 @@ export default function TeamPage() {
                       <span className={styles.cardTop}>
                         <span
                           className={styles.avatar}
-                          style={
-                            { '--hue': hueOf(vault.name) } as CSSProperties
-                          }
                           aria-hidden="true"
                         >
                           {monogramOf(vault.name)}
@@ -495,10 +497,15 @@ export default function TeamPage() {
             />
           )
         )}
+        {teamId && <FeedPanel org={teamId} />}
       </main>
 
       {teamId && (
-        <PassInviteDialog org={teamId} invite={invite} onClose={() => setInvite(null)} />
+        <PassInviteDialog
+          org={teamId}
+          invite={invite}
+          onClose={() => setInvite(null)}
+        />
       )}
     </AppShell>
   );

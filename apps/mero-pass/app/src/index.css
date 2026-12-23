@@ -30,7 +30,7 @@
 }
 
 :root {
-  --glass-tint: #14b8a6;
+  --glass-tint: #2b6be4;
   color-scheme: light;
 
   /* Grounds and lines. --surface is frosted glass for the frame;
@@ -52,13 +52,13 @@
   --ink-faint: var(--glass-muted);
 
   /* The primary fill is the glass ink; accent text is the glass accent. */
-  --accent: var(--glass-ink);
-  --accent-hover: var(--glass-ink-2);
-  --accent-ink: var(--glass-on-ink);
+  --accent: var(--glass-primary);
+  --accent-hover: var(--glass-primary-hover);
+  --accent-ink: var(--glass-on-primary);
   --accent-text: var(--glass-accent);
   --accent-soft: color-mix(in srgb, var(--glass-accent) 9%, transparent);
   --accent-edge: color-mix(in srgb, var(--glass-accent) 35%, transparent);
-  --shadow-button: 0 10px 24px -12px rgba(14, 18, 34, 0.6);
+  --shadow-button: none;
 
   --danger: var(--glass-bad-ink);
   --danger-ink: #ffffff;
@@ -69,13 +69,13 @@
   --warning: var(--glass-wait-ink);
   --warning-soft: color-mix(in srgb, var(--glass-wait-ink) 9%, transparent);
 
-  --scrim: rgba(14, 18, 34, 0.32);
+  --scrim: rgba(19, 18, 21, 0.32);
   --shadow-float: var(--glass-shadow-float);
   --logo-filter: none;
 
   /* Glass edges and depth, for the frosted frame. */
   --edge: var(--glass-edge);
-  --shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), var(--glass-shadow);
+  --shadow: var(--glass-shadow);
 
   --radius: var(--glass-radius);
   --radius-lg: var(--glass-radius-lg);
@@ -93,10 +93,10 @@
 :root[data-theme='dark'] {
   color-scheme: dark;
 
-  --danger-ink: #0b0e18;
+  --danger-ink: #131215;
   --scrim: rgba(0, 0, 0, 0.6);
-  --shadow-button: 0 10px 24px -12px rgba(0, 0, 0, 0.8);
-  --shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), var(--glass-shadow);
+  --shadow-button: none;
+  --shadow: var(--glass-shadow);
 }
 
 html,
@@ -226,7 +226,7 @@ a {
   border-left: 1px solid var(--border-strong);
   color: var(--ink);
   font-size: 17px;
-  font-weight: 800;
+  font-weight: 700;
   line-height: 1;
   letter-spacing: -0.03em;
   white-space: nowrap;
@@ -243,7 +243,7 @@ a {
   height: 32px;
   flex-shrink: 0;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--glass-radius-control);
   background: transparent;
   color: var(--ink-2);
   transition:

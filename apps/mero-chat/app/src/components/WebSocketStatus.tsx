@@ -21,7 +21,7 @@ const StatusContainer = styled.div`
   gap: 0.5rem;
   padding: 0.375rem 0.75rem;
   background-color: color-mix(in srgb, var(--glass-ink) 5%, transparent);
-  border-radius: 10px;
+  border-radius: 8px;
   border: 1px solid var(--glass-line);
   cursor: pointer;
   transition: all 0.2s ease;
@@ -42,8 +42,8 @@ const StatusDot = styled.div<{ $status: "connected" | "idle" | "disconnected" }>
   height: 8px;
   border-radius: 50%;
   background-color: ${(props) => {
-    if (props.$status === "connected") return "#4ade80";
-    if (props.$status === "idle") return "#fbbf24";
+    if (props.$status === "connected") return "var(--glass-good-ink)";
+    if (props.$status === "idle") return "var(--glass-wait-ink)";
     return "var(--glass-muted)";
   }};
   animation: ${(props) => props.$status !== "disconnected" ? "pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite" : "none"};
@@ -75,7 +75,7 @@ const TooltipContainer = styled.div<{ $show: boolean }>`
   right: 0;
   background-color: var(--glass-surface-solid);
   border: 1px solid var(--glass-line);
-  border-radius: 12px;
+  border-radius: 8px;
   padding: 0.75rem;
   min-width: 240px;
   max-width: 320px;
@@ -244,7 +244,7 @@ export function WebSocketStatus({ isSubscribed, contextId, subscriptionCount = 0
         </TooltipRow>
         <TooltipRow>
           <span>Subscriptions:</span>
-          <span style={{ fontWeight: "600", color: subscriptionCount > 0 ? "#4ade80" : "var(--glass-ink-2)" }}>
+          <span style={{ fontWeight: "600", color: subscriptionCount > 0 ? "var(--glass-good-ink)" : "var(--glass-ink-2)" }}>
             {subscriptionCount} {subscriptionCount === 1 ? "context" : "contexts"}
           </span>
         </TooltipRow>

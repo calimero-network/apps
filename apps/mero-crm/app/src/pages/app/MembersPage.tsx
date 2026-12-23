@@ -383,23 +383,23 @@ const Wrap = styled.div`
 `;
 const Head = styled.div`
   display: flex; align-items: center; margin-bottom: 16px; gap: 8px; flex-wrap: wrap;
-  h2 { font-size: 20px; font-weight: 750; letter-spacing: -0.03em; margin: 0; }
+  h2 { font-size: 20px; font-weight: 700; letter-spacing: -0.03em; margin: 0; }
   .actions { margin-left: auto; display: flex; gap: 8px; }
   button {
-    font-family: inherit; border-radius: ${t.radiusPill}; font-size: 13px; font-weight: 600;
+    font-family: inherit; border-radius: ${t.radiusControl}; font-size: 13px; font-weight: 600;
     min-height: 36px; padding: 0 16px; border: 1px solid ${t.color.borderStrong}; cursor: pointer;
   }
   .secondary { background: ${t.color.raised}; color: ${t.color.text}; &:hover:not(:disabled) { background: ${t.color.hover}; } &:disabled { opacity: 0.5; cursor: default; } }
   .primary {
     background: ${t.color.accent}; color: ${t.color.onAccent}; border-color: transparent;
-    box-shadow: 0 8px 20px -12px rgba(14, 18, 34, 0.55);
+    box-shadow: none;
     &:hover:not(:disabled) { background: ${t.color.accentHover}; }
     &:disabled { opacity: 0.45; cursor: not-allowed; }
   }
 `;
 const Notice = styled.div`
   display: flex; gap: 14px; align-items: flex-start; flex-wrap: wrap; margin-bottom: 14px;
-  padding: 14px 16px; border-radius: 16px;
+  padding: 14px 16px; border-radius: 14px;
   border: 1px solid ${t.color.accentBorder}; background: ${t.color.accentDim};
   strong { font-size: 13.5px; font-weight: 650; display: block; margin-bottom: 3px; }
   p { margin: 0; font-size: 13px; line-height: 1.55; color: ${t.color.text2}; }
@@ -407,7 +407,7 @@ const Notice = styled.div`
   .fix {
     margin-left: auto; flex: none; align-self: center; cursor: pointer; font-family: inherit;
     background: ${t.color.accent}; color: ${t.color.onAccent}; border: 1px solid transparent;
-    border-radius: ${t.radiusPill}; font-size: 13px; font-weight: 600; min-height: 36px; padding: 0 16px;
+    border-radius: ${t.radiusControl}; font-size: 13px; font-weight: 600; min-height: 36px; padding: 0 16px;
     &:disabled { opacity: 0.6; cursor: default; }
   }
 `;
@@ -436,17 +436,17 @@ const Row = styled.div`
   .key { font-family: ${t.font.mono}; font-size: 12px; color: ${t.color.text2}; overflow: hidden; text-overflow: ellipsis; }
   .you-badge {
     font-size: 11px; color: ${t.color.accentText}; background: ${t.color.accentDim};
-    border-radius: 999px; padding: 2px 8px; font-weight: 650;
+    border-radius: var(--glass-radius-control); padding: 2px 8px; font-weight: 650;
   }
   .caps { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
   .caps em {
-    font-style: normal; font-size: 11.5px; padding: 3px 9px; border-radius: 999px;
+    font-style: normal; font-size: 11.5px; padding: 3px 9px; border-radius: var(--glass-radius-control);
     background: ${t.color.raised2}; color: ${t.color.text2};
   }
   .caps em.none { color: ${t.color.text3}; font-style: italic; }
   .toggles { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: 4px; }
   .toggle {
-    font-family: inherit; font-size: 11.5px; padding: 3px 9px; border-radius: 999px; cursor: pointer;
+    font-family: inherit; font-size: 11.5px; padding: 3px 9px; border-radius: var(--glass-radius-control); cursor: pointer;
     border: 1px dashed ${t.color.borderStrong}; background: transparent; color: ${t.color.text3};
     &:hover:not(:disabled) { color: ${t.color.text}; border-color: ${t.color.text3}; }
     &.on { border-style: solid; border-color: ${t.color.accentBorder}; color: ${t.color.accentText}; }

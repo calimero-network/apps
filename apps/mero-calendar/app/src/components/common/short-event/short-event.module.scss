@@ -9,7 +9,7 @@
   width: 98%;
   padding: 0 7px;
   line-height: 22px;
-  border-radius: 7px;
+  border-radius: 8px;
   overflow: hidden;
   white-space: nowrap;
   color: var(--mc-text);
@@ -46,6 +46,6 @@
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
-    font-weight: 650;
+    font-weight: 600;
   }
 }

@@ -2,7 +2,9 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { appLabel } from "./appHost";
-import { FEED_PACKAGE, appOrigins, askForFeed, offerFeed, syncFeed, type FeedMethods, type MyFeedLink } from "./feedLink";
+import { askForForms, offerForms } from "./formsLink";
+import { appOrigins } from "./pageLink";
+import { FEED_PACKAGE, askForFeed, offerFeed, syncFeed, type FeedMethods, type MyFeedLink } from "./feedLink";
 
 const FEED_ORIGIN = "https://feed.test";
 const APP_ORIGIN = "https://chat.test";
@@ -67,6 +69,22 @@ describe("handing a feed to an app", () => {
     const dev = { [FEED_PACKAGE]: "http://localhost:5180" };
     expect(appOrigins(FEED_PACKAGE, page, null, dev)).toEqual([`https://${appLabel(FEED_PACKAGE)}.apps.calimero.network`]);
     expect(appOrigins(FEED_PACKAGE, "http://localhost:3000/", null, dev)).toEqual(["http://localhost:5180"]);
+  });
+});
+
+describe("handing a Forms workspace to CRM", () => {
+  const workspace = { app: "forms-1", name: "Marketing", org: "o1", form: "Contact" };
+  it("answers with the pipeline and the stage, and not with half a choice", async () => {
+    const { feed, app, popup, opener } = pair();
+    const chosen = vi.fn();
+    offerForms(popup, [APP_ORIGIN], workspace, chosen, new AbortController().signal, feed.win);
+    const got = await askForForms(opener, [FEED_ORIGIN], 100, app.win);
+    expect(got?.offer).toEqual(workspace);
+    got?.done({ pipeline: "crm-1", pipelineName: "Sales" });
+    expect(chosen).not.toHaveBeenCalled();
+    const choice = { pipeline: "crm-1", pipelineName: "Sales", stage: "lead", stageName: "Lead in" };
+    got?.done(choice);
+    expect(chosen).toHaveBeenCalledWith(choice);
   });
 });
 

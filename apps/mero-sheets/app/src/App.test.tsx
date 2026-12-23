@@ -2,7 +2,7 @@
 import type { ReactNode } from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { CalimeroError, type AppInfo, type CalimeroClient, type CalimeroSession } from '@calimero-network/mero-js';
-import { SessionStore, resolveTarget } from '@calimero-apps/connect';
+import { FEED_CONNECT_KEY, SessionStore, captureOpenAt, openAtPending, resolveTarget } from '@calimero-apps/connect';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import App from './App';
@@ -103,10 +103,10 @@ vi.mock('./pages/landing/LandingPage', () => ({
 }));
 
 // The recalc engine is a wasm module; the screens fall back to the node's
-// computed values until it is ready, so it never needs to be.
+// computed values and plain cell order when it is not there.
 vi.mock('./engine/engine', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./engine/engine')>()),
-  initEngine: () => new Promise<void>(() => {}),
+  initEngine: async () => {},
 }));
 
 beforeAll(() => {
@@ -188,6 +188,7 @@ function fakeClient(
     listApps: vi.fn(async (filter?: { bundle?: string }) =>
       [...apps, ...foreign].filter((a) => !filter?.bundle || a.bundle === filter.bundle),
     ),
+    getApp: vi.fn(async (appId: string) => ({ appId, org: 'org-1', grants: [{ kind: 'org' }] })),
     createOrg: vi.fn(async (name: string) => {
       orgs = [...orgs, { orgId: 'org-new', name, role: 'owner' }];
       return 'org-new';
@@ -527,4 +528,122 @@ describe('App', () => {
     expect((await screen.findByTestId('toast-invite-error')).textContent).toMatch(/not set up/);
     expect(screen.queryByTestId('invite-dialog')).toBeNull();
   });
+});
+
+/** Hyperfeed's page, which opened this one to connect a feed in `org-1`. */
+function hyperfeedOpened() {
+  const origin = 'http://feed.test';
+  vi.stubEnv('VITE_CALIMERO_APP_ORIGINS', JSON.stringify({ 'com.calimero.hyperfeed': origin }));
+  const offer = { type: 'calimero:feed-offer', feed: 'feed-1', code: 'code', org: 'org-1', name: 'My feed' };
+  const opener = {
+    postMessage: vi.fn(
+      ({ type }: { type: string }) =>
+        type === 'calimero:feed-hello' &&
+        window.dispatchEvent(new MessageEvent('message', { origin, source: opener as never, data: offer })),
+    ),
+  };
+  Object.defineProperty(window, 'opener', { configurable: true, value: opener });
+  sessionStorage.setItem(FEED_CONNECT_KEY, '1');
+}
+
+describe('Hyperfeed', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    Object.defineProperty(window, 'opener', { configurable: true, value: null });
+    sessionStorage.clear();
+  });
+
+  it('signs in and connects the spreadsheets of the feed’s organization on one page', async () => {
+    hyperfeedOpened();
+    const client = fakeClient([{ orgId: 'org-1', name: 'Team', role: 'owner' }], {
+      sheets: [BUDGET, { ...BUDGET, appId: 'sheet-2', org: 'org-2', name: 'Elsewhere' }],
+    });
+    render(<App deps={deps(client)} />);
+    expect(await screen.findByRole('heading', { name: 'Connect Sheets to Hyperfeed' })).toBeTruthy();
+    expect(screen.queryByText('Connect')).toBeNull();
+    fireEvent.click(await screen.findByTestId('signin-passkey'));
+    fireEvent.click(await screen.findByTestId('feed-connect-confirm'));
+    await screen.findByText(/1 spreadsheet connected/);
+    expect(client.call.mock.calls.filter(([, method]) => method === 'connectFeed')).toEqual([
+      ['sheet-1', 'connectFeed', { feed: 'feed-1', code: 'code', name: 'Q3 Budget', team: null }],
+    ]);
+  });
+
+  it('connects a new spreadsheet to the feed the others use, and disconnects them all', async () => {
+    remember();
+    const client = fakeClient([{ orgId: 'org-1', name: 'Team', role: 'owner' }], {
+      sheets: [BUDGET, { ...BUDGET, appId: 'sheet-2', name: 'New one' }],
+    });
+    const link = { feed: 'feed-1', code: 'code', until: '9000000000000' };
+    client.view.mockImplementation(async (app: string, method: string) => ({
+      index: 1,
+      result: method === 'myFeed' ? (app === 'sheet-1' ? link : (null as unknown as object)) : (VIEWS[method] ?? []),
+    }));
+    const calls = (name: string) => client.call.mock.calls.filter(([, method]) => method === name).map(([app]) => app);
+    render(<App deps={deps(client)} />);
+    await waitFor(() => expect(calls('connectFeed')).toEqual(['sheet-2']));
+    fireEvent.click(await screen.findByRole('button', { name: 'Disconnect' }));
+    await waitFor(() => expect(screen.queryByTestId('feed-setting')).toBeNull());
+    expect(calls('disconnectFeed').sort()).toEqual(['sheet-1', 'sheet-2']);
+  });
+});
+
+describe('a place Hyperfeed opens', () => {
+  const SHEETS = [
+    { id: 'sheet-a', name: 'Sheet 1', position: 0, created_at: '1', linked_from: '' },
+    { id: 'sheet-b', name: 'Costs', position: 1, created_at: '1', linked_from: '' },
+  ];
+  const COMMENT = {
+    id: 'cmt-1', sheet_id: 'sheet-b', row_id: '2', col_id: '1', author: 'acct-bob', text: 'Is this right?',
+    mentions: [], parent: '', created_at: '1', updated_at: '1', resolved: false,
+  };
+  /** The page at `?open=…`, as `index.tsx` starts it, for someone in two organizations. */
+  function openedAt(app: string, item: string) {
+    window.history.replaceState(null, '', `/?${new URLSearchParams({ open: app, item })}`);
+    captureOpenAt();
+    const client = fakeClient(
+      [{ orgId: 'org-1', name: 'Team', role: 'owner' }, { orgId: 'org-2', name: 'Other', role: 'member' }],
+      { sheets: [BUDGET, { ...BUDGET, appId: 'sheet-2', org: 'org-2', name: 'Elsewhere' }] },
+    );
+    client.view.mockImplementation(async (_app: string, method: string) => ({
+      index: 1,
+      result: method === 'listSheets' ? SHEETS : method === 'getComments' ? [COMMENT] : (VIEWS[method] ?? []),
+    }));
+    return client;
+  }
+  /** Behind the whole boot chain, which is slow on a busy machine. */
+  const BOOT = { timeout: 10_000 };
+  const activeTab = () => screen.getByRole('tab', { selected: true }).textContent;
+
+  it('opens the comment’s cell, on its sheet, with the thread', async () => {
+    remember();
+    render(<App deps={deps(openedAt('sheet-2', 'sheet-b:2:1'))} />);
+    expect(await screen.findByText('Is this right?', {}, BOOT)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Cell B3' }).getAttribute('aria-pressed')).toBe('true');
+    expect(activeTab()).toContain('Costs');
+    expect(openAtPending()).toBeNull();
+  }, 20_000);
+
+  it('does so after signing in too', async () => {
+    render(<App deps={deps(openedAt('sheet-2', 'sheet-b:2:1'))} />);
+    fireEvent.click(await screen.findByText('Connect'));
+    fireEvent.click(await screen.findByTestId('signin-passkey'));
+    expect(await screen.findByText('Is this right?', {}, BOOT)).toBeTruthy();
+  }, 20_000);
+
+  it('opens an alert’s sheet, with no comments to show', async () => {
+    remember();
+    render(<App deps={deps(openedAt('sheet-2', 'sheet-b'))} />);
+    await waitFor(() => expect(activeTab()).toContain('Costs'), BOOT);
+    expect(openAtPending()).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Comments' })).toBeNull();
+  }, 20_000);
+
+  it('says so on the list of spreadsheets when the person does not reach it', async () => {
+    remember();
+    render(<App deps={deps(openedAt('gone', 'sheet-b'))} />);
+    expect((await screen.findByTestId('toast-consent', {}, BOOT)).textContent).toMatch(/you may not have access/);
+    expect(await screen.findByText('Q3 Budget')).toBeTruthy();
+    expect(openAtPending()).toBeNull();
+  }, 20_000);
 });

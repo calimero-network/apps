@@ -1,12 +1,11 @@
 import * as React from 'react';
-import { FileText, X } from 'lucide-react';
+import { FileText } from 'lucide-react';
 
 import { Highlight } from '@/components/common/Highlight';
-import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { FolderSwatch } from '@/components/folders/FolderSwatch';
 import { TagChip } from '@/components/tags/TagChip';
 import type { TagView } from '@/lib/tags';
+import { SidePanel } from './SidePanel';
 
 export interface LinkedFromEntry {
   key: string;
@@ -122,27 +121,15 @@ function LinkSection({
 }
 
 function DetailsBody({
-  Title,
-  ...props
-}: DetailsPanelProps & { Title: React.ElementType }) {
-  const { folder, created, updated, tags, linkedFrom, linksTo, onClose } =
-    props;
+  folder,
+  created,
+  updated,
+  tags,
+  linkedFrom,
+  linksTo,
+}: DetailsPanelProps) {
   return (
     <>
-      <div className="flex shrink-0 items-center justify-between border-b py-3 pl-4 pr-3">
-        <Title className="text-[13px] font-semibold text-foreground">
-          Details
-        </Title>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="h-9 w-9"
-          aria-label="Close details"
-          onClick={onClose}
-        >
-          <X />
-        </Button>
-      </div>
       <dl className="grid grid-cols-[78px_minmax(0,1fr)] gap-x-2.5 gap-y-[7px] border-b px-4 py-3.5 text-[12.5px]">
         <dt className="text-muted-foreground">Folder</dt>
         <dd className="flex min-w-0 items-center gap-1.5 text-secondary-foreground">
@@ -220,22 +207,17 @@ function DetailsBody({
 // The document's details beside the editor, from lg up.
 export function DetailsPanel(props: DetailsPanelProps) {
   return (
-    <aside className="flex h-full w-[300px] shrink-0 flex-col overflow-y-auto border-l bg-background">
-      <DetailsBody Title="h2" {...props} />
-    </aside>
+    <SidePanel title="Details" sheet={false} onClose={props.onClose}>
+      <DetailsBody {...props} />
+    </SidePanel>
   );
 }
 
-// The same details as a right-hand sheet below lg; Escape and the backdrop close it.
+// The same details as a right-hand sheet below lg.
 export function DetailsSheet(props: DetailsPanelProps) {
   return (
-    <Dialog open onOpenChange={(next) => !next && props.onClose()}>
-      <DialogContent
-        aria-describedby={undefined}
-        className="left-auto right-0 top-0 flex h-full max-h-none w-[300px] max-w-[85vw] translate-x-0 translate-y-0 flex-col rounded-none border-y-0 border-r-0 bg-background p-0 data-[state=open]:animate-in data-[state=open]:slide-in-from-right"
-      >
-        <DetailsBody Title={DialogTitle} {...props} />
-      </DialogContent>
-    </Dialog>
+    <SidePanel title="Details" sheet onClose={props.onClose}>
+      <DetailsBody {...props} />
+    </SidePanel>
   );
 }

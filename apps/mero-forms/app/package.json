@@ -11,7 +11,6 @@
     "typecheck": "tsc -b",
     "test": "vitest run",
     "lint": "eslint .",
-    "icons": "node scripts/gen-icons.mjs",
     "codegen": "meroctl app codegen --abi ../logic/res/abi.json --lang ts --name mero-forms -o src/generated"
   },
   "dependencies": {

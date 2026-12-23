@@ -181,22 +181,26 @@ stream where it left off, so what happened while it was closed is read then.
 
 A connected app sends what needs you to the feed itself, with every page closed. Chat (mentions,
 direct messages, `@everyone`, replies in your threads), Issues (issues assigned to you, comments on
-yours), CRM (deals and activities given to you, notes on your deals) and Calendar (invitations, a new
-time or a cancellation, bookings through your links) can be connected, in **Settings → Connected apps**.
+yours), CRM (deals and activities given to you, notes on your deals), Calendar (invitations, a new
+time or a cancellation, bookings through your links), Docs (comments on documents you wrote or
+commented on), Sheets (mentions, replies in your comment threads, alerts that name you), Design (comments
+and replies on your boards), Sign (documents to sign, and yours once everyone has), Forms (new
+responses, for the team) and Pass (devices asking to open a vault, your role; never anything about a
+secret) can be connected, in **Settings → Connected apps**.
 
 - **Connecting.** Connect opens the app's own page. The two pages find each other by origin
   ([`feedLink.ts`](../../packages/connect/src/feedLink.ts)), you confirm there, and the app calls
-  `connectFeed` on every channel, board, pipeline or calendar you have in the feed's organization. No link carries the
+  `connectFeed` on every channel, project, pipeline or other instance you have in the feed's organization. No link carries the
   feed, so nobody can send you one that points your alerts at theirs. `connectCode` is what the feed
   knows a genuine app by; an app without it is told `feedClosed` and nothing is kept.
 - **Sending.** The app's contract calls the feed's `postFromApp` ([`feed-link`](../../packages/feed-link)).
   It knows accounts, not names, so the row carries `from_id` and this app names it from the organization.
 - **Answering.** `callApp` calls the app as you. The node allows it only once you approved this feed
   for that channel, board or pipeline with your passkey, asked for the first time you answer there.
-  Calendar has nothing to answer with: it has no accepting or declining.
+  Calendar, Sign, Forms and Pass have nothing to answer with: you do that in the app.
 - **Stopping.** Disconnect here, or in the app's settings. A link also lapses after 30 days in which
   you did not use the app.
-- **The collector** leaves the kinds of row a connected app sends (`types` in [`connected.ts`](app/src/connected.ts))
+- **The collector** leaves the events a connected app tells of (`events` in [`connected.ts`](app/src/connected.ts))
   to the app, so none shows twice.
 
 **Limits.** Apps reach only a feed in their own organization, so add one there (Settings → Connected

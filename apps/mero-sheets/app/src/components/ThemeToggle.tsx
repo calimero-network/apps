@@ -38,7 +38,7 @@ const Button = styled.button`
   color: var(--glass-ink-2);
   background: transparent;
   border: none;
-  border-radius: 999px;
+  border-radius: var(--glass-radius-control);
   cursor: pointer;
   transition: color 0.2s ease, background-color 0.2s ease;
   &:hover { color: var(--glass-ink); background: color-mix(in srgb, var(--glass-ink) 9%, transparent); }

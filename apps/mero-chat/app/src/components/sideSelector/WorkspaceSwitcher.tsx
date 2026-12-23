@@ -27,7 +27,7 @@ const Trigger = styled.button<{ $isCollapsed: boolean }>`
   justify-content: ${({ $isCollapsed }) => ($isCollapsed ? "center" : "flex-start")};
   background: transparent;
   border: none;
-  border-radius: 10px;
+  border-radius: 8px;
   cursor: pointer;
   color: var(--glass-ink-2);
   transition: background 0.15s ease, color 0.15s ease;
@@ -147,7 +147,7 @@ const ActiveDot = styled.div`
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--glass-ink);
+  background: var(--glass-primary);
   flex-shrink: 0;
 `;
 

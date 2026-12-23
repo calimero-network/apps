@@ -3,7 +3,9 @@
 // 127.0.0.1:2501-2503, mock attestation). Core holds the only state, so what
 // Chat, Home and KV Store each show of the org must agree.
 //
-// feed.spec.ts connects Chat, Issues, CRM and Calendar to a person's Hyperfeed feed.
+// feed.spec.ts connects Chat, Issues, CRM and Calendar to a person's Hyperfeed feed;
+// feed-apps.spec.ts the other productivity apps, and a form to a CRM pipeline.
+// design-pan.spec.ts pans a Calimero Design board over a shape.
 //
 // Dev servers, one per app, each on its own origin (origins.ts), all
 // against `merod local` (VITE_CALIMERO_TARGET=local) and from the installed
@@ -65,5 +67,11 @@ export default defineConfig({
     devServer("mero-issue-tracker", ORIGINS.issues),
     devServer("mero-crm", ORIGINS.crm),
     devServer("mero-calendar", ORIGINS.calendar),
+    devServer("mero-docs", ORIGINS.docs),
+    devServer("mero-sheets", ORIGINS.sheets),
+    devServer("mero-design", ORIGINS.design),
+    devServer("mero-sign", ORIGINS.sign),
+    devServer("mero-forms", ORIGINS.forms),
+    devServer("mero-pass", ORIGINS.pass),
   ],
 });

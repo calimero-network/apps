@@ -3,8 +3,8 @@
   "short_name": "Calimero Issues",
   "description": "A private issue tracker for any team: tasks, bugs and requests on one shared board.",
   "display": "standalone",
-  "background_color": "#f6f7fb",
-  "theme_color": "#f6f7fb",
+  "background_color": "#f6f6f2",
+  "theme_color": "#f6f6f2",
   "icons": [
     {
       "src": "./icon-192.png",

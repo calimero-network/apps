@@ -406,7 +406,7 @@ const ProjectGate = styled.div`
     -webkit-backdrop-filter: ${t.blur}; backdrop-filter: ${t.blur}; box-shadow: ${t.shadow};
     .mark {
       display: inline-grid; place-items: center; width: 48px; height: 48px; margin-bottom: 16px;
-      border-radius: 16px; background: ${t.color.panel}; color: ${t.color.accentText}; box-shadow: ${t.shadowCard};
+      border-radius: 14px; background: ${t.color.panel}; color: ${t.color.accentText}; box-shadow: ${t.shadowCard};
     }
     h2 { font-size: 21px; font-weight: 700; letter-spacing: -0.03em; margin: 0 0 8px; }
     p { font-size: 13.5px; color: ${t.color.text2}; margin: 0 0 22px; line-height: 1.55; }
@@ -414,8 +414,8 @@ const ProjectGate = styled.div`
     .primary {
       display: inline-flex; align-items: center; gap: 6px;
       background: ${t.color.accent}; color: ${t.color.onAccent}; border: 1px solid transparent;
-      border-radius: ${t.radiusPill}; font-family: inherit; font-size: 13.5px; font-weight: 600; min-height: 40px; padding: 0 20px; cursor: pointer;
-      box-shadow: 0 10px 24px -12px rgba(14, 18, 34, 0.6);
+      border-radius: ${t.radiusControl}; font-family: inherit; font-size: 13.5px; font-weight: 600; min-height: 40px; padding: 0 20px; cursor: pointer;
+      box-shadow: none;
       &:hover { background: ${t.color.accentHover}; }
     }
   }

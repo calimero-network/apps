@@ -197,7 +197,7 @@ export default function FormulaBar({
           disabled={disabled || !selectedCell}
           placeholder={
             lockedReason
-              ? `🔒 ${lockedReason}`
+              ? lockedReason
               : selectedCell
                 ? 'Enter value or formula  (=SUM, =IF, =AVERAGE, …)'
                 : 'Select a cell to edit'
@@ -264,7 +264,7 @@ const CellRef = styled.div`
   font-family: ui-monospace, 'SF Mono', Menlo, monospace;
   color: ${C.ink};
   background: var(--glass-sunken);
-  border-radius: 9px;
+  border-radius: 8px;
   letter-spacing: 0.04em;
 `;
 
@@ -290,7 +290,7 @@ const InputWrap = styled.div`
   min-width: 0;
   position: relative;
   height: 34px;
-  border-radius: 10px;
+  border-radius: 8px;
   transition: background 0.15s, box-shadow 0.15s;
   &:focus-within {
     background: color-mix(in srgb, var(--glass-accent-solid) 6%, transparent);
@@ -343,7 +343,7 @@ const DropdownItem = styled.div`
   align-items: center;
   gap: 12px;
   padding: 9px 12px;
-  border-radius: 9px;
+  border-radius: 8px;
   cursor: pointer;
   transition: background 0.12s;
 

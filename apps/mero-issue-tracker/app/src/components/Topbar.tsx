@@ -121,18 +121,18 @@ export default function Topbar({
 const Bar = styled.header`
   display: flex; align-items: center; gap: 12px;
   padding: 10px 10px 10px 20px; min-height: 64px; flex: 0 0 auto;
-  margin: 12px 16px 0; border: 1px solid ${t.color.edge}; border-radius: 22px;
+  margin: 12px 16px 0; border: 1px solid ${t.color.edge}; border-radius: 14px;
   position: sticky; top: 12px; z-index: 5;
   background: ${t.color.glass};
   -webkit-backdrop-filter: ${t.blur}; backdrop-filter: ${t.blur};
   box-shadow: ${t.shadow};
   @media (max-width: 940px) { padding-left: 8px; }
   @media (max-width: 720px) {
-    flex-wrap: wrap; margin: 10px 10px 0; padding: 8px; gap: 8px; border-radius: 20px; top: 10px;
+    flex-wrap: wrap; margin: 10px 10px 0; padding: 8px; gap: 8px; border-radius: 14px; top: 10px;
   }
 `;
 const MenuBtn = styled.button`
-  flex: 0 0 auto; width: 40px; height: 40px; border-radius: ${t.radiusPill};
+  flex: 0 0 auto; width: 40px; height: 40px; border-radius: ${t.radiusControl};
   display: inline-grid; place-items: center; cursor: pointer;
   color: ${t.color.text}; background: ${t.color.raised}; border: 1px solid ${t.color.border};
   &:hover { background: ${t.color.hover}; }
@@ -169,7 +169,7 @@ const Search = styled.div`
   margin-left: auto;
   display: flex; align-items: center; gap: 8px; min-height: 38px; flex: 0 1 260px; min-width: 0;
   background: ${t.color.raised}; border: 1px solid ${t.color.border};
-  border-radius: ${t.radiusPill}; padding: 0 14px; color: ${t.color.text3};
+  border-radius: ${t.radiusControl}; padding: 0 14px; color: ${t.color.text3};
   transition: border-color 150ms ease-out, box-shadow 150ms ease-out;
   &:focus-within { border-color: ${t.color.accentBorder}; box-shadow: 0 0 0 3px ${t.focus}; }
   input {
@@ -193,10 +193,10 @@ const End = styled.div`
 const NewBtn = styled.button`
   display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
   min-height: 40px; padding: 0 18px;
-  border-radius: ${t.radiusPill}; border: 1px solid transparent; cursor: pointer;
+  border-radius: ${t.radiusControl}; border: 1px solid transparent; cursor: pointer;
   background: ${t.color.accent}; color: ${t.color.onAccent};
   font-family: inherit; font-size: 13.5px; font-weight: 650;
-  box-shadow: 0 10px 24px -12px rgba(14, 18, 34, 0.6);
+  box-shadow: none;
   transition: background 150ms ease-out;
   &:hover { background: ${t.color.accentHover}; }
   &:focus-visible { outline: none; box-shadow: 0 0 0 3px ${t.focus}; }

@@ -258,6 +258,16 @@ export async function listCalendars(
     .sort((a, b) => a.name.localeCompare(b.name) || a.contextId.localeCompare(b.contextId));
 }
 
+/** The team the calendar `app` is in, or `null` when this account does not reach it. */
+export async function findTeam(
+  client: ClientRoutes<{ apps: "list" }>,
+  source: AppSource,
+  app: string,
+): Promise<string | null> {
+  const filter = typeof source === "string" ? { bundle: source } : { package: source.package };
+  return (await listAppInfos(client, filter)).find((a) => a.appId === app)?.org ?? null;
+}
+
 /** The calendar created in an org the account connects to this app ("Connect to an existing organization"). */
 export const CONNECTED_CALENDAR_NAME = "Calendar";
 

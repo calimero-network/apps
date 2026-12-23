@@ -7,6 +7,7 @@ import { IconLogout, KindIcon } from '../../components/icons';
 import { Button, Input, Label, Page, Panel, Row, Select, Tabs } from '../../components/ui';
 import { useSignOut } from '../../auth/signOut';
 import { useSignedIn } from '../../sessionContext';
+import ConnectedForms from '../../components/ConnectedForms';
 import TrustPanel from '../../components/TrustPanel';
 import UpdatesPanel from '../../components/UpdatesPanel';
 import { ACTIVITY_KINDS, ACTIVITY_LABEL } from '../../utils/crm';
@@ -19,7 +20,7 @@ import { useAppCtx } from './appContext';
  *  the trust view of the release it runs and its updates; then this browser's own appearance
  *  and the way out. */
 export default function SettingsPage(): React.ReactElement {
-  const { data, ws, feedApp } = useAppCtx();
+  const { data, ws, feedApp, aliases } = useAppCtx();
   const { source } = useSignedIn();
   const toast = useToast();
   const run = async (fn: () => Promise<unknown>, ok?: string) => {
@@ -105,6 +106,8 @@ export default function SettingsPage(): React.ReactElement {
           onRotting={(days) => run(() => data.act((c) => c.setRottingDays({ days })), 'Saved')}
         />
       </Panel>
+
+      {ws.activePipeline && <ConnectedForms pipeline={ws.activePipeline} data={data} nameOf={aliases.resolve} />}
 
       {ws.activePipeline && (
         <TrustPanel appId={ws.activePipeline} source={source} pipeline={ws.pipelines.find((p) => p.contextId === ws.activePipeline)?.name} />
@@ -275,7 +278,7 @@ const StageList = styled.ul`
   list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px;
   li {
     display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-    padding: 8px 10px 8px 6px; border-radius: 16px; background: ${t.color.raised}; box-shadow: ${t.shadowCard};
+    padding: 8px 10px 8px 6px; border-radius: 14px; background: ${t.color.raised}; box-shadow: ${t.shadowCard};
   }
   .order { display: flex; flex-direction: column; gap: 1px; }
   .order button {
@@ -303,7 +306,7 @@ const AutoList = styled.ul`
   span { flex: 1; }
   input[type='checkbox'] { accent-color: ${t.color.accent}; width: 17px; height: 17px; cursor: pointer; flex: 0 0 auto; }
   .x {
-    width: 28px; height: 28px; border-radius: 999px; flex: 0 0 auto;
+    width: 28px; height: 28px; border-radius: var(--glass-radius-control); flex: 0 0 auto;
     background: none; border: none; color: ${t.color.text3}; cursor: pointer; font-size: 17px;
     &:hover { color: ${t.color.danger}; background: ${t.color.badBg}; }
   }

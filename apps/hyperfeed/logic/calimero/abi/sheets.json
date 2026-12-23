@@ -1,0 +1,2238 @@
+{
+  "abiVersion": 1,
+  "errors": {
+    "Forbidden": {
+      "message": "string"
+    },
+    "Invalid": {
+      "message": "string"
+    },
+    "NotFound": {
+      "message": "string"
+    }
+  },
+  "events": {
+    "AlertTriggered": {
+      "message": "string",
+      "recipients": "list<string>",
+      "ruleId": "string",
+      "sheetId": "string"
+    },
+    "AttachmentsChanged": {
+      "sheetId": "string"
+    },
+    "AxesChanged": {
+      "count": "u32",
+      "sheetId": "string"
+    },
+    "CellCleared": {
+      "colId": "string",
+      "rowId": "string",
+      "sheetId": "string"
+    },
+    "CellUpdated": {
+      "id": "string",
+      "sheetId": "string"
+    },
+    "CellsChanged": {
+      "count": "u32",
+      "sheetId": "string"
+    },
+    "ChartsChanged": {
+      "sheetId": "string"
+    },
+    "CommentAdded": {
+      "author": "string",
+      "id": "string",
+      "mentions": "list<string>",
+      "sheetId": "string"
+    },
+    "CommentChanged": {
+      "id": "string",
+      "sheetId": "string"
+    },
+    "LinkedChanged": {
+      "sheetId": "string"
+    },
+    "MemberJoined": {
+      "id": "string",
+      "nickname": "string"
+    },
+    "MemberRenamed": {
+      "id": "string",
+      "nickname": "string"
+    },
+    "NamedRangesChanged": {
+      "name": "string"
+    },
+    "NoteChanged": {
+      "colId": "string",
+      "rowId": "string",
+      "sheetId": "string"
+    },
+    "ProjectInitialized": {
+      "id": "string",
+      "name": "string"
+    },
+    "ProtectionsChanged": {
+      "sheetId": "string"
+    },
+    "PublicationsChanged": {
+      "sheetId": "string"
+    },
+    "RolesChanged": {
+      "memberId": "string"
+    },
+    "RulesChanged": {
+      "sheetId": "string"
+    },
+    "SheetCreated": {
+      "id": "string",
+      "name": "string"
+    },
+    "SheetDeleted": {
+      "id": "string"
+    },
+    "SheetRenamed": {
+      "id": "string",
+      "name": "string"
+    },
+    "SheetViewChanged": {
+      "sheetId": "string"
+    },
+    "StylesChanged": {
+      "sheetId": "string"
+    }
+  },
+  "methods": {
+    "addAttachment": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Attach a file to a cell: the `parts` parts sent with `attachmentPart`\nfor that cell (indexes `0..parts`), in order. Returns its id.",
+      "kind": "call",
+      "params": [
+        [
+          "sheetId",
+          "string"
+        ],
+        [
+          "rowId",
+          "string"
+        ],
+        [
+          "colId",
+          "string"
+        ],
+        [
+          "name",
+          "string"
+        ],
+        [
+          "mime",
+          "string"
+        ],
+        [
+          "parts",
+          "u32"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "addChart": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Chart a range. Editors. Returns the chart's id.",
+      "kind": "call",
+      "params": [
+        [
+          "chart",
+          "ChartInput"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "addComment": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Comment on a cell, or reply to a comment (`parent`). Commenters and up.\n`@nickname` mentions a member. Returns the comment id.",
+      "kind": "call",
+      "params": [
+        [
+          "sheetId",
+          "string"
+        ],
+        [
+          "rowId",
+          "string"
+        ],
+        [
+          "colId",
+          "string"
+        ],
+        [
+          "text",
+          "string"
+        ],
+        [
+          "parent",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "addRule": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Add a conditional format, colour scale, validation or alert. Editors.",
+      "kind": "call",
+      "params": [
+        [
+          "rule",
+          "RuleInput"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "applyAxisOps": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Insert, delete or restore rows and columns; each op is one write.\nThe client picks ids (a letter first) and fractional positions.",
+      "kind": "call",
+      "params": [
+        [
+          "sheetId",
+          "string"
+        ],
+        [
+          "ops",
+          "list<AxisOp>"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "applyCellOps": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Apply up to [`MAX_OPS_PER_APPLY`] cell ops to one sheet in one call,\nwith one `CellsChanged` event.",
+      "kind": "call",
+      "params": [
+        [
+          "sheetId",
+          "string"
+        ],
+        [
+          "ops",
+          "list<CellOp>"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "applyPrivateCellOps": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Write cells of one of the caller's private sheets: the same ops as\n`applyCellOps`, on implicit (position) row and column ids.",
+      "kind": "call",
+      "params": [
+        [
+          "sheetId",
+          "string"
+        ],
+        [
+          "ops",
+          "list<CellOp>"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "applyStyleOps": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Change cells' styles: bold, italic, underline, strike, wrap (`1`),\ncolor and fill (`#rrggbb`), align (`left`, `center`, `right`); an\nempty value clears the field.",
+      "kind": "call",
+      "params": [
+        [
+          "sheetId",
+          "string"
+        ],
+        [
+          "ops",
+          "list<StyleOp>"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "attachment": {
+      "allowSystem": false,
+      "answersStream": true,
+      "confirm": false,
+      "doc": "Answers with the bytes of attachment `id`. `NotFound` for a missing\nattachment, or one attached before files (its plain blob is gone).",
+      "kind": "view",
+      "params": [
+        [
+          "id",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "attachmentPart": {
+      "acceptsBody": true,
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Send part `index` of a file to attach to a cell, as the call's byte\nbody (at most 16 MiB), part `index` of at most 4. Sending an index\nagain replaces it. `addAttachment` then attaches the parts. Returns\n`index`.",
+      "kind": "call",
+      "params": [
+        [
+          "sheetId",
+          "string"
+        ],
+        [
+          "rowId",
+          "string"
+        ],
+        [
+          "colId",
+          "string"
+        ],
+        [
+          "index",
+          "u32"
+        ]
+      ],
+      "public": false,
+      "returns": "u32"
+    },
+    "clearCell": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Blank a cell's value and format.",
+      "kind": "call",
+      "params": [
+        [
+          "sheetId",
+          "string"
+        ],
+        [
+          "rowId",
+          "string"
+        ],
+        [
+          "colId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "connectFeed": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Sends what needs the caller here (a comment that names them or is in a\nthread of theirs, an alert rule that tells them) to their Hyperfeed feed\ntoo, from now on. `feed` and `code` come from the feed; `name` is this\nworkbook's, as the feed lists it; `team` is the team that gives the caller\nthe workbook, checked before every alert, and `null` where everyone in the\norganization has it.",
+      "kind": "call",
+      "params": [
+        [
+          "feed",
+          "string"
+        ],
+        [
+          "code",
+          "string"
+        ],
+        [
+          "name",
+          "string"
+        ],
+        [
+          "team",
+          "option<string>"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "createPrivateSheet": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Make a private sheet. Returns its id.",
+      "kind": "call",
+      "params": [
+        [
+          "name",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "createSheet": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Add a sheet; a taken name gets ` (2)`, ` (3)`, …. Editors. Returns its id.",
+      "kind": "call",
+      "params": [
+        [
+          "name",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "deleteComment": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Delete a comment. Its author or an owner may.",
+      "kind": "call",
+      "params": [
+        [
+          "id",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "deleteNamedRange": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Delete a named range. Editors.",
+      "kind": "call",
+      "params": [
+        [
+          "name",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "deletePrivateSheet": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Delete one of the caller's private sheets and its cells.",
+      "kind": "call",
+      "params": [
+        [
+          "sheetId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "deleteSheet": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Delete a sheet and everything on it: cells, formats, authors, axes,\nsizes, styles, notes, comments, protections, rules, charts,\nattachments, links and its frozen panes.\n\nOne call removes at most 2,000 stored entries, so it stays inside a\nrun's write limits. `true`: the sheet is gone.\n`false`: part of it was removed and the sheet is still there (nothing\nis orphaned); call again until it answers `true`.",
+      "kind": "call",
+      "params": [
+        [
+          "sheetId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "bool"
+    },
+    "disconnectFeed": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Stops sending the caller's alerts to their feed.",
+      "kind": "call",
+      "params": [],
+      "public": false,
+      "returns": null
+    },
+    "dropLink": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The source withdrew a link: remove its sheet. Editors.",
+      "kind": "call",
+      "params": [
+        [
+          "fromContext",
+          "string"
+        ],
+        [
+          "publicationId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "editComment": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Change a comment's text. Only its author may.",
+      "kind": "call",
+      "params": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "text",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "editNote": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Edit a cell's note with one Quill-shaped delta (text and formatting).\nFormats: `bold`, `italic`, `underline`, `strike`, `code`, `highlight`,\n`link`. At most [`MAX_NOTE_CHARS`] characters.",
+      "kind": "call",
+      "params": [
+        [
+          "sheetId",
+          "string"
+        ],
+        [
+          "rowId",
+          "string"
+        ],
+        [
+          "colId",
+          "string"
+        ],
+        [
+          "ops",
+          "list<NoteChange>"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "exportAll": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "All sheets (as `listSheets`); the client assembles the file.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<Sheet>"
+    },
+    "feedClosed": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "A feed's owner disconnected it there: stop sending to it.",
+      "kind": "call",
+      "params": [],
+      "public": false,
+      "returns": null
+    },
+    "getActivity": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Activity since `since` (nanoseconds), newest first, at most `limit`\n(capped at 500) entries.",
+      "kind": "view",
+      "params": [
+        [
+          "since",
+          "u64"
+        ],
+        [
+          "limit",
+          "u32"
+        ]
+      ],
+      "public": false,
+      "returns": "list<ActivityEntry>"
+    },
+    "getAllCells": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Every non-blank cell across all sheets, raw and computed.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<Cell>"
+    },
+    "getAttachments": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Every attachment, oldest first.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<Attachment>"
+    },
+    "getCells": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "One sheet's cells with computed values. Evaluates the sheet and the\nsheets it transitively references.",
+      "kind": "view",
+      "params": [
+        [
+          "sheetId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "list<Cell>"
+    },
+    "getCharts": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Every chart.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<Chart>"
+    },
+    "getComments": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Every comment, oldest first.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<Comment>"
+    },
+    "getFunctions": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Every formula function, sorted by name.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<FunctionDef>"
+    },
+    "getLayouts": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Every sheet's explicit row and column entries.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<SheetLayout>"
+    },
+    "getLinks": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Every live link into this workbook.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<Link>"
+    },
+    "getMembers": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Everyone who has announced themselves, oldest arrival first.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<Member>"
+    },
+    "getNamedRanges": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Every named range, sorted by name.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<NamedRange>"
+    },
+    "getNote": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "A cell's note as formatted runs; empty when it has none.",
+      "kind": "view",
+      "params": [
+        [
+          "sheetId",
+          "string"
+        ],
+        [
+          "rowId",
+          "string"
+        ],
+        [
+          "colId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "list<Span>"
+    },
+    "getNotedCells": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Every cell with a non-empty note, with the start of its text.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<NotedCell>"
+    },
+    "getPrivateCells": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Every cell of the caller's private sheets. `computed_value` is empty:\nthe client evaluates them, with the shared sheets they read.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<Cell>"
+    },
+    "getPrivateSheets": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The caller's private sheets, in the order they were made.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<Sheet>"
+    },
+    "getProject": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The project's id, name (empty until `initProject`) and creation time.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "Project"
+    },
+    "getProtections": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Every protected range.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<Protection>"
+    },
+    "getPublications": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Every live link from this workbook: those whose maker may still edit.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<Publication>"
+    },
+    "getRules": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Every rule.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<Rule>"
+    },
+    "getSheetViews": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Every sheet's frozen panes and resized rows and columns.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<SheetView>"
+    },
+    "getStyles": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Every styled cell, with its set fields.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<CellStyle>"
+    },
+    "init": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The empty workbook; the app's owner is its first owner.",
+      "kind": "init",
+      "params": [],
+      "public": false,
+      "returns": null
+    },
+    "initProject": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Name the workbook, once. Owners only. Returns the workbook's id.",
+      "kind": "call",
+      "params": [
+        [
+          "name",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "join": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Announce the caller under a nickname, or rename it. Idempotent;\n`joined_at` is kept across calls.",
+      "kind": "call",
+      "params": [
+        [
+          "nickname",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "listSheets": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The workbook's sheets in tab order, then the linked ones.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<Sheet>"
+    },
+    "myFeed": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The feed the caller's alerts go to; `null` when none, or when it lapsed.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "option<MyFeed>"
+    },
+    "protectRange": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Protect a range (corner row and column ids; all four empty for the\nwhole sheet): only owners and `editors` may then change its cells.\nOwners only. Returns the protection id.",
+      "kind": "call",
+      "params": [
+        [
+          "sheetId",
+          "string"
+        ],
+        [
+          "topRowId",
+          "string"
+        ],
+        [
+          "leftColId",
+          "string"
+        ],
+        [
+          "bottomRowId",
+          "string"
+        ],
+        [
+          "rightColId",
+          "string"
+        ],
+        [
+          "description",
+          "string"
+        ],
+        [
+          "editors",
+          "list<string>"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "publishRange": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Link a range to another workbook (its app instance id), where it shows\nas a read-only sheet called `name`. Editors. Returns the link's id.",
+      "kind": "call",
+      "params": [
+        [
+          "sheetId",
+          "string"
+        ],
+        [
+          "topRowId",
+          "string"
+        ],
+        [
+          "leftColId",
+          "string"
+        ],
+        [
+          "bottomRowId",
+          "string"
+        ],
+        [
+          "rightColId",
+          "string"
+        ],
+        [
+          "targetContext",
+          "string"
+        ],
+        [
+          "name",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "pushPublication": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "A link's current values, for the client to deliver to its workbook\nwith `receiveLink`. Editors.",
+      "kind": "view",
+      "params": [
+        [
+          "id",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "LinkPush"
+    },
+    "receiveLink": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Receive a linked range from another workbook (`fromContext`, its app\ninstance id). Editors of this workbook: the person relaying it.",
+      "kind": "call",
+      "params": [
+        [
+          "fromContext",
+          "string"
+        ],
+        [
+          "publicationId",
+          "string"
+        ],
+        [
+          "name",
+          "string"
+        ],
+        [
+          "sourceName",
+          "string"
+        ],
+        [
+          "rows",
+          "u32"
+        ],
+        [
+          "cols",
+          "u32"
+        ],
+        [
+          "values",
+          "list<string>"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "removeAttachment": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Remove an attachment. Whoever attached it, or an owner, may.",
+      "kind": "call",
+      "params": [
+        [
+          "id",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "removeChart": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Remove a chart. Editors.",
+      "kind": "call",
+      "params": [
+        [
+          "id",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "removeProtection": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Remove a protection. Owners only.",
+      "kind": "call",
+      "params": [
+        [
+          "id",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "removeRule": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Remove a rule. Editors.",
+      "kind": "call",
+      "params": [
+        [
+          "id",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "renamePrivateSheet": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Rename one of the caller's private sheets.",
+      "kind": "call",
+      "params": [
+        [
+          "sheetId",
+          "string"
+        ],
+        [
+          "name",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "renameSheet": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Rename a sheet; a name another sheet has is refused.",
+      "kind": "call",
+      "params": [
+        [
+          "sheetId",
+          "string"
+        ],
+        [
+          "newName",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "searchFunctions": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The functions whose name starts with `prefix` (case ignored).",
+      "kind": "view",
+      "params": [
+        [
+          "prefix",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "list<FunctionDef>"
+    },
+    "setCell": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Set a cell's raw value (a literal or a formula). Returns the cell's key.",
+      "kind": "call",
+      "params": [
+        [
+          "sheetId",
+          "string"
+        ],
+        [
+          "rowId",
+          "string"
+        ],
+        [
+          "colId",
+          "string"
+        ],
+        [
+          "rawValue",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "setCellFormat": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Set only a cell's display format (\"\" = Automatic), keeping its value.",
+      "kind": "call",
+      "params": [
+        [
+          "sheetId",
+          "string"
+        ],
+        [
+          "rowId",
+          "string"
+        ],
+        [
+          "colId",
+          "string"
+        ],
+        [
+          "format",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "setCommentResolved": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Resolve or reopen a comment thread. Commenters and up.",
+      "kind": "call",
+      "params": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "resolved",
+          "bool"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "setFrozen": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Freeze the first `rows` rows and `cols` columns (0 unfreezes). Editors.",
+      "kind": "call",
+      "params": [
+        [
+          "sheetId",
+          "string"
+        ],
+        [
+          "rows",
+          "u32"
+        ],
+        [
+          "cols",
+          "u32"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "setNamedRange": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Define or redefine a named range (`target` in stored form). Editors.",
+      "kind": "call",
+      "params": [
+        [
+          "name",
+          "string"
+        ],
+        [
+          "target",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "setRole": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Set a member's workbook role: `owner`, `editor`, `commenter` or\n`viewer`. Owners only; the last owner stays one.",
+      "kind": "call",
+      "params": [
+        [
+          "memberId",
+          "string"
+        ],
+        [
+          "role",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "setSizes": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Resize rows and columns (`axis` `row` or `col`, size in pixels). Editors.",
+      "kind": "call",
+      "params": [
+        [
+          "sheetId",
+          "string"
+        ],
+        [
+          "sizes",
+          "list<AxisSize>"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "unlink": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Remove a linked sheet here; later pushes of it are ignored. Editors.",
+      "kind": "call",
+      "params": [
+        [
+          "id",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "unpublish": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Stop a link. Whoever linked it, or an owner, may. The client removes\nits sheet from the other workbook with `dropLink`.",
+      "kind": "call",
+      "params": [
+        [
+          "id",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "updateChart": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Replace a chart's range, kind or title. Editors.",
+      "kind": "call",
+      "params": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "chart",
+          "ChartInput"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "updateProtection": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Change who may edit a protected range, and its description. Owners only.",
+      "kind": "call",
+      "params": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "description",
+          "string"
+        ],
+        [
+          "editors",
+          "list<string>"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "updateRule": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Replace a rule. Editors.",
+      "kind": "call",
+      "params": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "rule",
+          "RuleInput"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "whoami": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The caller's account: the id its roster row, comments and cursor carry.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "string"
+    }
+  },
+  "state": {
+    "fields": {
+      "activity": "unorderedMap",
+      "alertState": "unorderedMap",
+      "attachmentParts": "unorderedMap",
+      "attachments": "unorderedMap",
+      "axes": "unorderedMap",
+      "cellMeta": "unorderedMap",
+      "cells": "unorderedMap",
+      "charts": "unorderedMap",
+      "comments": "unorderedMap",
+      "feeds": "unorderedMap",
+      "formats": "unorderedMap",
+      "founding": "cell",
+      "linked": "unorderedMap",
+      "members": "unorderedMap",
+      "names": "unorderedMap",
+      "notes": "unorderedMap",
+      "owners": "set",
+      "privateCells": "unorderedMap",
+      "privateSheets": "unorderedMap",
+      "projectName": "cell",
+      "protections": "unorderedMap",
+      "publications": "unorderedMap",
+      "resolved": "set",
+      "roles": "unorderedMap",
+      "rules": "unorderedMap",
+      "sheets": "unorderedMap",
+      "sizes": "unorderedMap",
+      "styles": "unorderedMap",
+      "views": "unorderedMap"
+    },
+    "version": 1
+  },
+  "types": {
+    "ActivityEntry": {
+      "fields": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "author",
+          "string"
+        ],
+        [
+          "at",
+          "u64"
+        ],
+        [
+          "sheet_id",
+          "string"
+        ],
+        [
+          "kind",
+          "string"
+        ],
+        [
+          "summary",
+          "string"
+        ],
+        [
+          "count",
+          "u32"
+        ],
+        [
+          "changes",
+          "list<CellChange>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "Attachment": {
+      "fields": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "sheet_id",
+          "string"
+        ],
+        [
+          "row_id",
+          "string"
+        ],
+        [
+          "col_id",
+          "string"
+        ],
+        [
+          "blob_id",
+          "string"
+        ],
+        [
+          "name",
+          "string"
+        ],
+        [
+          "size",
+          "u64"
+        ],
+        [
+          "mime",
+          "string"
+        ],
+        [
+          "created_by",
+          "string"
+        ],
+        [
+          "created_at",
+          "u64"
+        ]
+      ],
+      "kind": "record"
+    },
+    "AxisEntryView": {
+      "fields": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "pos",
+          "string"
+        ],
+        [
+          "deleted",
+          "bool"
+        ]
+      ],
+      "kind": "record"
+    },
+    "AxisOp": {
+      "content": "payload",
+      "kind": "enum",
+      "tag": "name",
+      "variants": [
+        {
+          "fields": [
+            [
+              "id",
+              "string"
+            ],
+            [
+              "pos",
+              "string"
+            ]
+          ],
+          "name": "InsertRow"
+        },
+        {
+          "fields": [
+            [
+              "id",
+              "string"
+            ],
+            [
+              "pos",
+              "string"
+            ]
+          ],
+          "name": "InsertCol"
+        },
+        {
+          "fields": [
+            [
+              "id",
+              "string"
+            ]
+          ],
+          "name": "DeleteRow"
+        },
+        {
+          "fields": [
+            [
+              "id",
+              "string"
+            ]
+          ],
+          "name": "DeleteCol"
+        },
+        {
+          "fields": [
+            [
+              "id",
+              "string"
+            ]
+          ],
+          "name": "RestoreRow"
+        },
+        {
+          "fields": [
+            [
+              "id",
+              "string"
+            ]
+          ],
+          "name": "RestoreCol"
+        }
+      ]
+    },
+    "AxisSize": {
+      "fields": [
+        [
+          "axis",
+          "string"
+        ],
+        [
+          "id",
+          "string"
+        ],
+        [
+          "size",
+          "u32"
+        ]
+      ],
+      "kind": "record"
+    },
+    "Cell": {
+      "fields": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "sheet_id",
+          "string"
+        ],
+        [
+          "row_id",
+          "string"
+        ],
+        [
+          "col_id",
+          "string"
+        ],
+        [
+          "raw_value",
+          "string"
+        ],
+        [
+          "computed_value",
+          "string"
+        ],
+        [
+          "format",
+          "string"
+        ],
+        [
+          "updated_at",
+          "u64"
+        ],
+        [
+          "last_editor",
+          "string"
+        ],
+        [
+          "last_edited_at",
+          "u64"
+        ]
+      ],
+      "kind": "record"
+    },
+    "CellChange": {
+      "fields": [
+        [
+          "row_id",
+          "string"
+        ],
+        [
+          "col_id",
+          "string"
+        ],
+        [
+          "before_raw",
+          "string"
+        ],
+        [
+          "before_format",
+          "string"
+        ],
+        [
+          "after_raw",
+          "string"
+        ],
+        [
+          "after_format",
+          "string"
+        ]
+      ],
+      "kind": "record"
+    },
+    "CellOp": {
+      "content": "payload",
+      "kind": "enum",
+      "tag": "name",
+      "variants": [
+        {
+          "fields": [
+            [
+              "row_id",
+              "string"
+            ],
+            [
+              "col_id",
+              "string"
+            ],
+            [
+              "raw_value",
+              "string"
+            ]
+          ],
+          "name": "Set"
+        },
+        {
+          "fields": [
+            [
+              "row_id",
+              "string"
+            ],
+            [
+              "col_id",
+              "string"
+            ],
+            [
+              "format",
+              "string"
+            ]
+          ],
+          "name": "Format"
+        },
+        {
+          "fields": [
+            [
+              "row_id",
+              "string"
+            ],
+            [
+              "col_id",
+              "string"
+            ]
+          ],
+          "name": "Clear"
+        }
+      ]
+    },
+    "CellStyle": {
+      "fields": [
+        [
+          "sheet_id",
+          "string"
+        ],
+        [
+          "row_id",
+          "string"
+        ],
+        [
+          "col_id",
+          "string"
+        ],
+        [
+          "style",
+          "BTreeMap<String,String>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "Chart": {
+      "fields": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "chart",
+          "ChartInput"
+        ],
+        [
+          "created_by",
+          "string"
+        ]
+      ],
+      "kind": "record"
+    },
+    "ChartInput": {
+      "fields": [
+        [
+          "sheet_id",
+          "string"
+        ],
+        [
+          "top_row_id",
+          "string"
+        ],
+        [
+          "left_col_id",
+          "string"
+        ],
+        [
+          "bottom_row_id",
+          "string"
+        ],
+        [
+          "right_col_id",
+          "string"
+        ],
+        [
+          "kind",
+          "string"
+        ],
+        [
+          "title",
+          "string"
+        ]
+      ],
+      "kind": "record"
+    },
+    "Comment": {
+      "fields": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "sheet_id",
+          "string"
+        ],
+        [
+          "row_id",
+          "string"
+        ],
+        [
+          "col_id",
+          "string"
+        ],
+        [
+          "author",
+          "string"
+        ],
+        [
+          "text",
+          "string"
+        ],
+        [
+          "mentions",
+          "list<string>"
+        ],
+        [
+          "parent",
+          "string"
+        ],
+        [
+          "resolved",
+          "bool"
+        ],
+        [
+          "created_at",
+          "u64"
+        ],
+        [
+          "updated_at",
+          "u64"
+        ]
+      ],
+      "kind": "record"
+    },
+    "FunctionDef": {
+      "fields": [
+        [
+          "name",
+          "string"
+        ],
+        [
+          "category",
+          "string"
+        ],
+        [
+          "syntax",
+          "string"
+        ],
+        [
+          "description",
+          "string"
+        ],
+        [
+          "example",
+          "string"
+        ]
+      ],
+      "kind": "record"
+    },
+    "Link": {
+      "fields": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "source_context",
+          "string"
+        ],
+        [
+          "source_name",
+          "string"
+        ],
+        [
+          "name",
+          "string"
+        ],
+        [
+          "rows",
+          "u32"
+        ],
+        [
+          "cols",
+          "u32"
+        ],
+        [
+          "updated_at",
+          "u64"
+        ]
+      ],
+      "kind": "record"
+    },
+    "LinkPush": {
+      "fields": [
+        [
+          "publication_id",
+          "string"
+        ],
+        [
+          "target_context",
+          "string"
+        ],
+        [
+          "name",
+          "string"
+        ],
+        [
+          "source_name",
+          "string"
+        ],
+        [
+          "rows",
+          "u32"
+        ],
+        [
+          "cols",
+          "u32"
+        ],
+        [
+          "values",
+          "list<string>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "Member": {
+      "fields": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "nickname",
+          "string"
+        ],
+        [
+          "joined_at",
+          "u64"
+        ],
+        [
+          "updated_at",
+          "u64"
+        ],
+        [
+          "account",
+          "string"
+        ],
+        [
+          "role",
+          "string"
+        ]
+      ],
+      "kind": "record"
+    },
+    "MyFeed": {
+      "fields": [
+        [
+          "feed",
+          "string"
+        ],
+        [
+          "code",
+          "string"
+        ],
+        [
+          "until",
+          "u64"
+        ]
+      ],
+      "kind": "record"
+    },
+    "NamedRange": {
+      "fields": [
+        [
+          "name",
+          "string"
+        ],
+        [
+          "target",
+          "string"
+        ]
+      ],
+      "kind": "record"
+    },
+    "NoteChange": {
+      "kind": "enum",
+      "untagged": true,
+      "variants": [
+        {
+          "fields": [
+            [
+              "retain",
+              "u32"
+            ],
+            [
+              "attributes",
+              "option<BTreeMap<String,Option<String>>>",
+              {
+                "optional": true
+              }
+            ]
+          ],
+          "name": "Retain"
+        },
+        {
+          "fields": [
+            [
+              "insert",
+              "string"
+            ],
+            [
+              "attributes",
+              "option<BTreeMap<String,Option<String>>>",
+              {
+                "optional": true
+              }
+            ]
+          ],
+          "name": "Insert"
+        },
+        {
+          "fields": [
+            [
+              "delete",
+              "u32"
+            ]
+          ],
+          "name": "Delete"
+        }
+      ]
+    },
+    "NotedCell": {
+      "fields": [
+        [
+          "sheet_id",
+          "string"
+        ],
+        [
+          "row_id",
+          "string"
+        ],
+        [
+          "col_id",
+          "string"
+        ],
+        [
+          "preview",
+          "string"
+        ]
+      ],
+      "kind": "record"
+    },
+    "Project": {
+      "fields": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "name",
+          "string"
+        ],
+        [
+          "created_at",
+          "u64"
+        ]
+      ],
+      "kind": "record"
+    },
+    "Protection": {
+      "fields": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "sheet_id",
+          "string"
+        ],
+        [
+          "top_row_id",
+          "string"
+        ],
+        [
+          "left_col_id",
+          "string"
+        ],
+        [
+          "bottom_row_id",
+          "string"
+        ],
+        [
+          "right_col_id",
+          "string"
+        ],
+        [
+          "description",
+          "string"
+        ],
+        [
+          "editors",
+          "list<string>"
+        ],
+        [
+          "created_by",
+          "string"
+        ]
+      ],
+      "kind": "record"
+    },
+    "Publication": {
+      "fields": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "sheet_id",
+          "string"
+        ],
+        [
+          "top_row_id",
+          "string"
+        ],
+        [
+          "left_col_id",
+          "string"
+        ],
+        [
+          "bottom_row_id",
+          "string"
+        ],
+        [
+          "right_col_id",
+          "string"
+        ],
+        [
+          "target_context",
+          "string"
+        ],
+        [
+          "name",
+          "string"
+        ],
+        [
+          "created_by",
+          "string"
+        ]
+      ],
+      "kind": "record"
+    },
+    "Rule": {
+      "fields": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "rule",
+          "RuleInput"
+        ],
+        [
+          "created_by",
+          "string"
+        ]
+      ],
+      "kind": "record"
+    },
+    "RuleInput": {
+      "fields": [
+        [
+          "sheet_id",
+          "string"
+        ],
+        [
+          "top_row_id",
+          "string"
+        ],
+        [
+          "left_col_id",
+          "string"
+        ],
+        [
+          "bottom_row_id",
+          "string"
+        ],
+        [
+          "right_col_id",
+          "string"
+        ],
+        [
+          "kind",
+          "string"
+        ],
+        [
+          "condition",
+          "string"
+        ],
+        [
+          "args",
+          "list<string>"
+        ],
+        [
+          "style",
+          "BTreeMap<String,String>"
+        ],
+        [
+          "strict",
+          "bool"
+        ],
+        [
+          "recipients",
+          "list<string>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "Sheet": {
+      "fields": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "name",
+          "string"
+        ],
+        [
+          "position",
+          "u32"
+        ],
+        [
+          "created_at",
+          "u64"
+        ],
+        [
+          "linked_from",
+          "string"
+        ]
+      ],
+      "kind": "record"
+    },
+    "SheetLayout": {
+      "fields": [
+        [
+          "sheet_id",
+          "string"
+        ],
+        [
+          "rows",
+          "list<AxisEntryView>"
+        ],
+        [
+          "cols",
+          "list<AxisEntryView>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "SheetView": {
+      "fields": [
+        [
+          "sheet_id",
+          "string"
+        ],
+        [
+          "frozen_rows",
+          "u32"
+        ],
+        [
+          "frozen_cols",
+          "u32"
+        ],
+        [
+          "sizes",
+          "list<AxisSize>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "Span": {
+      "fields": [
+        [
+          "text",
+          "string"
+        ],
+        [
+          "attributes",
+          "BTreeMap<String,String>",
+          {
+            "optional": true
+          }
+        ]
+      ],
+      "kind": "record"
+    },
+    "StyleOp": {
+      "fields": [
+        [
+          "row_id",
+          "string"
+        ],
+        [
+          "col_id",
+          "string"
+        ],
+        [
+          "field",
+          "string"
+        ],
+        [
+          "value",
+          "string"
+        ]
+      ],
+      "kind": "record"
+    }
+  },
+  "world": "calimero:app@1.1.0"
+}

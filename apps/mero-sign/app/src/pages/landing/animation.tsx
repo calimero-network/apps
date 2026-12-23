@@ -220,7 +220,7 @@ export default function SignAnimation() {
           ['--t' as string]: '6s',
         }}
       >
-        ✓ Verified peer-to-peer
+        ✓ Signature verified
       </span>
     </div>
   );

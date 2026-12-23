@@ -180,6 +180,46 @@ public struct CrmClient: Sendable {
         }
     }
 
+    /// The app type `ConnectedForms`.
+    public struct ConnectedForms: Codable, Sendable, Equatable {
+        public var app: String
+        public var name: String
+        public var connectedBy: String
+        public var connectedAt: UInt64
+
+        public init(
+            app: String,
+            name: String,
+            connectedBy: String,
+            connectedAt: UInt64
+        ) {
+            self.app = app
+            self.name = name
+            self.connectedBy = connectedBy
+            self.connectedAt = connectedAt
+        }
+
+        public init(from decoder: Decoder) throws {
+            let fields = try decoder.container(keyedBy: Key.self)
+            let v0 = try fields.decode(String.self, forKey: Key("app"))
+            let v1 = try fields.decode(String.self, forKey: Key("name"))
+            let v2 = try fields.decode(String.self, forKey: Key("connectedBy"))
+            let v3 = try fields.decode(DecimalString<UInt64>.self, forKey: Key("connectedAt")).value
+            self.app = v0
+            self.name = v1
+            self.connectedBy = v2
+            self.connectedAt = v3
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var fields = encoder.container(keyedBy: Key.self)
+            try fields.encode(self.app, forKey: Key("app"))
+            try fields.encode(self.name, forKey: Key("name"))
+            try fields.encode(self.connectedBy, forKey: Key("connectedBy"))
+            try fields.encode(DecimalString(self.connectedAt), forKey: Key("connectedAt"))
+        }
+    }
+
     /// The app type `ContactView`.
     public struct ContactView: Codable, Sendable, Equatable {
         public var id: String
@@ -429,6 +469,76 @@ public struct CrmClient: Sendable {
             try fields.encode(self.last_touch_at.map { DecimalString($0) }, forKey: Key("last_touch_at"))
             try fields.encode(self.created_by, forKey: Key("created_by"))
             try fields.encode(DecimalString(self.created_at), forKey: Key("created_at"))
+        }
+    }
+
+    /// The app type `FormLead`.
+    public struct FormLead: Codable, Sendable, Equatable {
+        public var id: String
+        public var stageId: String
+        public var title: String
+        public var source: String
+        public var name: String
+        public var email: String
+        public var phone: String
+        public var organization: String
+        public var note: String
+
+        public init(
+            id: String,
+            stageId: String,
+            title: String,
+            source: String,
+            name: String,
+            email: String,
+            phone: String,
+            organization: String,
+            note: String
+        ) {
+            self.id = id
+            self.stageId = stageId
+            self.title = title
+            self.source = source
+            self.name = name
+            self.email = email
+            self.phone = phone
+            self.organization = organization
+            self.note = note
+        }
+
+        public init(from decoder: Decoder) throws {
+            let fields = try decoder.container(keyedBy: Key.self)
+            let v0 = try fields.decode(String.self, forKey: Key("id"))
+            let v1 = try fields.decode(String.self, forKey: Key("stageId"))
+            let v2 = try fields.decode(String.self, forKey: Key("title"))
+            let v3 = try fields.decode(String.self, forKey: Key("source"))
+            let v4 = try fields.decode(String.self, forKey: Key("name"))
+            let v5 = try fields.decode(String.self, forKey: Key("email"))
+            let v6 = try fields.decode(String.self, forKey: Key("phone"))
+            let v7 = try fields.decode(String.self, forKey: Key("organization"))
+            let v8 = try fields.decode(String.self, forKey: Key("note"))
+            self.id = v0
+            self.stageId = v1
+            self.title = v2
+            self.source = v3
+            self.name = v4
+            self.email = v5
+            self.phone = v6
+            self.organization = v7
+            self.note = v8
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var fields = encoder.container(keyedBy: Key.self)
+            try fields.encode(self.id, forKey: Key("id"))
+            try fields.encode(self.stageId, forKey: Key("stageId"))
+            try fields.encode(self.title, forKey: Key("title"))
+            try fields.encode(self.source, forKey: Key("source"))
+            try fields.encode(self.name, forKey: Key("name"))
+            try fields.encode(self.email, forKey: Key("email"))
+            try fields.encode(self.phone, forKey: Key("phone"))
+            try fields.encode(self.organization, forKey: Key("organization"))
+            try fields.encode(self.note, forKey: Key("note"))
         }
     }
 
@@ -728,6 +838,28 @@ public struct CrmClient: Sendable {
         _ = try await invokeCall("connectFeed", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
     }
 
+    /// call `connectForms`.
+    public func connectForms(
+        app: String,
+        name: String,
+        idempotencyKey: String? = nil
+    ) async throws {
+        var args = Args()
+        args.add("app", app)
+        args.add("name", name)
+        _ = try await invokeCall("connectForms", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
+    }
+
+    /// view `connectedForms`.
+    public func connectedForms(
+        stale: Bool = false,
+        minIndex: Int = 0
+    ) async throws -> [ConnectedForms] {
+        let args = Args()
+        let result = try await invokeView("connectedForms", args, stale: stale, minIndex: minIndex, as: [ConnectedForms].self)
+        return result
+    }
+
     /// call `createContact`.
     @discardableResult
     public func createContact(
@@ -772,6 +904,16 @@ public struct CrmClient: Sendable {
         args.add("source", source)
         let result = try await invokeCall("createDeal", args, idempotencyKey: idempotencyKey, as: String.self)
         return result
+    }
+
+    /// call `dealFromForm`.
+    public func dealFromForm(
+        lead: FormLead,
+        idempotencyKey: String? = nil
+    ) async throws {
+        var args = Args()
+        args.add("lead", lead)
+        _ = try await invokeCall("dealFromForm", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
     }
 
     /// call `deleteActivity`.
@@ -840,6 +982,16 @@ public struct CrmClient: Sendable {
     ) async throws {
         let args = Args()
         _ = try await invokeCall("disconnectFeed", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
+    }
+
+    /// call `disconnectForms`.
+    public func disconnectForms(
+        app: String,
+        idempotencyKey: String? = nil
+    ) async throws {
+        var args = Args()
+        args.add("app", app)
+        _ = try await invokeCall("disconnectForms", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
     }
 
     /// call `feedClosed`.
@@ -1189,6 +1341,8 @@ public struct CrmClient: Sendable {
         case dealStatusChanged(id: String, status: String)
         /// The event `DealUpdated`.
         case dealUpdated(id: String)
+        /// The event `FormsChanged`.
+        case formsChanged
         /// The event `NoteChanged`.
         case noteChanged(dealId: String, id: String)
         /// The event `SettingsChanged`.
@@ -1211,6 +1365,7 @@ public struct CrmClient: Sendable {
             case "DealMoved": self = try .dealMoved(id: fields.decode("id", String.self), stageId: fields.decode("stageId", String.self))
             case "DealStatusChanged": self = try .dealStatusChanged(id: fields.decode("id", String.self), status: fields.decode("status", String.self))
             case "DealUpdated": self = try .dealUpdated(id: fields.decode("id", String.self))
+            case "FormsChanged": self = .formsChanged
             case "NoteChanged": self = try .noteChanged(dealId: fields.decode("dealId", String.self), id: fields.decode("id", String.self))
             case "SettingsChanged": self = .settingsChanged
             case "StagesChanged": self = .stagesChanged

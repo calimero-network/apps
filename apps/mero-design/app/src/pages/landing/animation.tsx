@@ -5,11 +5,10 @@
  *
  * `public/landing/hero.webm` is two people on one board at the same moment:
  * Ada's cursor comes in and her note lands on your screen while you recolour
- * the Sign in button. It is recorded by `pnpm landing:media` from the running
- * app, and Ada's cursor and note arrive through the app's own event stream —
- * see e2e/media/capture-landing-media.spec.ts.
+ * the Sign in button. `record:landing` in e2e/cross-app films it (landing-media.record.ts):
+ * two browsers signed in to one cluster, so Ada's cursor and note arrive as they do for anyone.
  *
- * It is recorded at 1160x800, the same ratio as the stage's 495x341 design
+ * It is recorded at 1200x828, the same ratio as the stage's 495x341 design
  * box (STAGE_DESIGN_W in LandingPage.tsx), so it fills `.cal-lp-a` without
  * cropping and scales with it on a phone.
  *

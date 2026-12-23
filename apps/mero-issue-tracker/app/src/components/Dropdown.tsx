@@ -173,20 +173,20 @@ export const Menu = styled.div`
   min-width: 190px; max-height: min(320px, 60vh); overflow-y: auto; padding: 6px;
   /* Floats over content, so solid (glass.css \`glass-float\`). */
   background: ${t.color.panel}; border: 1px solid ${t.color.edge};
-  border-radius: 16px; box-shadow: ${t.shadowFloat};
+  border-radius: 14px; box-shadow: ${t.shadowFloat};
   display: flex; flex-direction: column; gap: 2px;
   text-align: left;
 `;
 export const MenuItem = styled.button`
   display: block; width: 100%; text-align: left;
   font-family: inherit; font-size: 13px; font-weight: 500; color: ${t.color.text2};
-  background: none; border: none; border-radius: 10px; padding: 8px 10px; cursor: pointer;
+  background: none; border: none; border-radius: 8px; padding: 8px 10px; cursor: pointer;
   &:hover, &:focus-visible { background: ${t.color.hover}; color: ${t.color.text}; outline: none; }
 `;
 export const MenuInput = styled.input`
   margin-top: 2px; width: 100%; min-height: 36px;
   background: ${t.color.raised}; border: 1px solid ${t.color.borderStrong};
-  border-radius: 10px; padding: 0 10px; color: ${t.color.text};
+  border-radius: 8px; padding: 0 10px; color: ${t.color.text};
   font-family: inherit; font-size: 13px; outline: none;
   transition: border-color 150ms ease-out, box-shadow 150ms ease-out;
   &::placeholder { color: ${t.color.text3}; }
@@ -211,7 +211,7 @@ const Option = styled.button<{ $selected?: boolean }>`
   display: flex; align-items: center; gap: 8px; width: 100%; text-align: left;
   font-family: inherit; font-size: 13px; font-weight: ${({ $selected }) => ($selected ? 600 : 500)};
   color: ${({ $selected }) => ($selected ? t.color.text : t.color.text2)};
-  background: none; border: none; border-radius: 10px; padding: 8px 10px; cursor: pointer;
+  background: none; border: none; border-radius: 8px; padding: 8px 10px; cursor: pointer;
   .ov { flex: 1 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: 8px; }
   .ck { color: ${t.color.accentText}; display: inline-flex; flex: 0 0 auto; }
   &:hover, &:focus-visible { background: ${t.color.hover}; color: ${t.color.text}; outline: none; }

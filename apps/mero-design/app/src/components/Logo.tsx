@@ -1,30 +1,18 @@
-import { useId } from "react";
-
 interface Props {
   size?: number;
 }
 
-/**
- * The app mark: a lime vector path between two anchor points, in the Calimero
- * palette. Same geometry as public/favicon.svg and scripts/gen-icons.mjs, so the
- * toolbar, the browser tab and the desktop icon are one picture.
- */
+/** The app's icon, as `scripts/brand-icons.mjs` draws the favicon: the toolbar and the browser tab are one picture. */
 export default function Logo({ size = 28 }: Props) {
-  // Several logos can be on one page; a shared gradient id would make them all
-  // paint with whichever definition the browser found first.
-  const gradient = useId();
   return (
-    <svg width={size} height={size} viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" aria-label="Calimero Design">
-      <defs>
-        <linearGradient id={gradient} x1="14" y1="48" x2="50" y2="16" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stopColor="#93e60c" />
-          <stop offset="1" stopColor="#b6ff5e" />
-        </linearGradient>
-      </defs>
-      <rect width="64" height="64" rx="14" fill="#0e140f" />
-      <path d="M14 48 C 20 20, 40 44, 50 16" fill="none" stroke={`url(#${gradient})`} strokeWidth="6" strokeLinecap="round" />
-      <rect x="9" y="43" width="10" height="10" rx="2.5" fill="#f5f8f1" />
-      <rect x="45" y="11" width="10" height="10" rx="2.5" fill="#f5f8f1" />
+    <svg width={size} height={size} viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg" aria-label="Calimero Design">
+      <rect width="512" height="512" rx="112" fill="#2b6be4" />
+      <g transform="translate(112 112) scale(12)" fill="none" stroke="#ffffff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M15.707 21.293a1 1 0 0 1-1.414 0l-1.586-1.586a1 1 0 0 1 0-1.414l5.586-5.586a1 1 0 0 1 1.414 0l1.586 1.586a1 1 0 0 1 0 1.414z" />
+        <path d="m18 13-1.375-6.874a1 1 0 0 0-.746-.776L3.235 2.028a1 1 0 0 0-1.207 1.207L5.35 15.879a1 1 0 0 0 .776.746L13 18" />
+        <path d="m2.3 2.3 7.286 7.286" />
+        <circle cx="11" cy="11" r="2" />
+      </g>
     </svg>
   );
 }

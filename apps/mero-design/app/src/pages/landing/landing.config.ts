@@ -21,7 +21,7 @@ export const CONFIG: LandingConfig = {
   markSrc: "/favicon.svg",
   iconSrc: '/icon-512.png',
   availability: "web",
-  tint: "#bef264",
+  brand: 'calimero',
   trust: ["Live collaboration", "Infinite canvas", "No passwords"],
   explainer: [
     "A collaborative design tool in the shape of Figma — an infinite canvas with shapes, text and images that several people can work on at once. The difference is who can read the file: a Calimero app instance shared only with the members of your team.",

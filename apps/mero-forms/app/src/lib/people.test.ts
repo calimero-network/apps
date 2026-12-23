@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { avatarHue, displayName, initials, shortAccount } from "./people";
+import { avatarColour, displayName, initials, shortAccount } from "./people";
 
 const A = "a1".repeat(32);
 
@@ -22,8 +22,7 @@ describe("people", () => {
   });
 
   it("keeps an avatar colour per account", () => {
-    expect(avatarHue(A)).toBe(avatarHue(A));
-    expect(avatarHue(A)).toBeGreaterThanOrEqual(0);
-    expect(avatarHue(A)).toBeLessThan(360);
+    expect(avatarColour(A)).toBe(avatarColour(A));
+    expect(avatarColour(A)).toMatch(/^#[0-9a-f]{6}$/);
   });
 });

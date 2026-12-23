@@ -26,6 +26,8 @@ const KNOWN: Record<string, Omit<AppLook, "key">> = {
   crm: { name: "CRM", letters: "Cr", color: "#0e6a82" },
   sign: { name: "Sign", letters: "Si", color: "#8a4b08" },
   docs: { name: "Docs", letters: "Do", color: "#344054" },
+  "drive-docs": { name: "Docs", letters: "Do", color: "#344054" },
+  forms: { name: "Forms", letters: "Fm", color: "#4b4fb8" },
   updates: { name: "Updates", letters: "Up", color: "#9e2a5c" },
   vote: { name: "Vote", letters: "Vo", color: "#4b4fb8" },
   pass: { name: "Pass", letters: "Pa", color: "#101318" },
@@ -59,6 +61,7 @@ const ICONS: Record<string, string> = {
   pass: "pass",
   forum: "forum",
   design: "design",
+  forms: "forms",
   stream: "stream",
   chess: "chess",
   standup: "standup",
@@ -87,6 +90,8 @@ export const CORE_PACKAGES = [
   "com.calimero.mero-crm",
   "com.calimero.mero-sign",
   "com.calimero.mero-pass",
+  "com.calimero.mero-forms",
+  "com.calimero.mero-design",
 ];
 
 /** Dark enough for white text (4.5:1) and told apart by lightness as well as hue. */

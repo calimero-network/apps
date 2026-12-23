@@ -121,6 +121,7 @@ export {
   type ConsentHandoffProps,
 } from "./ConsentHandoff";
 export {
+  ConnectSignIn,
   FeedConnect,
   FeedConnectSignIn,
   FeedSetting,

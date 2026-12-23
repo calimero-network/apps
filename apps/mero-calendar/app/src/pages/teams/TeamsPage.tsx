@@ -239,7 +239,7 @@ export default function TeamsPage() {
     <div className={styles.root}>
       <header className={styles.header}>
         <span className={styles.logo}>
-          <CalendarLogo size={24} color="var(--accent)" /> Calimero Calendar
+          <CalendarLogo size={24} /> Calimero Calendar
         </span>
         <div className={styles.headerRight}>
           <InstallAppIconButton className="mc-theme-toggle" />
@@ -308,7 +308,7 @@ export default function TeamsPage() {
                   data-testid={`team-card-${t.groupId}`}
                 >
                   <span className={styles.cardIcon}>
-                    <CalendarLogo size={20} color="var(--accent)" />
+                    <CalendarLogo size={20} />
                   </span>
                   <span className={styles.cardName}>
                     {teamLabel(t.groupId, t.name)}

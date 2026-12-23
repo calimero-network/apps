@@ -281,7 +281,7 @@ export function useNodeFeed(appId: string): NodeFeed {
             // the cluster is worse than a missed notification. Never silently, though.
             void toNotifications(source, event, lens, hosts(source.contextId)).then((inputs) => {
               for (const input of inputs) {
-                if (sendsItself(source.appKey, input.item_type) && connected.current.has(source.contextId)) continue;
+                if (sendsItself(source.appKey, input.event) && connected.current.has(source.contextId)) continue;
                 void backend
                   .recordNotification(input)
                   .catch((e: unknown) => console.warn("[hyperfeed] could not record a notification", input.key, e));

@@ -6,7 +6,7 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
-  border-radius: 20px;
+  border-radius: 14px;
   border: 1px solid var(--glass-edge);
   background: var(--glass-surface-solid);
   box-shadow: var(--glass-shadow-float);
@@ -22,14 +22,14 @@
   justify-content: space-between;
   padding: 16px 16px 8px 20px;
 }
-.title { font-size: 17px; font-weight: 750; letter-spacing: -0.02em; }
+.title { font-size: 17px; font-weight: 700; letter-spacing: -0.02em; }
 .close {
   width: 32px;
   height: 32px;
   display: grid;
   place-items: center;
   border: none;
-  border-radius: 999px;
+  border-radius: var(--glass-radius-control);
   background: transparent;
   color: var(--glass-muted);
   cursor: pointer;
@@ -42,14 +42,14 @@
   gap: 2px;
   margin: 0 20px 6px;
   padding: 3px;
-  border-radius: 999px;
+  border-radius: var(--glass-radius-control);
   background: var(--glass-sunken);
 }
 .tab {
   height: 30px;
   padding: 0 16px;
   border: none;
-  border-radius: 999px;
+  border-radius: var(--glass-radius-control);
   background: transparent;
   font: inherit;
   font-size: 13px;
@@ -58,7 +58,7 @@
   cursor: pointer;
 }
 .tab:hover { color: var(--glass-ink); }
-.tabActive { background: var(--glass-surface-solid); color: var(--glass-ink); box-shadow: 0 1px 3px rgba(14, 18, 34, 0.12); }
+.tabActive { background: var(--glass-surface-solid); color: var(--glass-ink); box-shadow: 0 1px 3px rgba(19, 18, 21, 0.12); }
 
 .body {
   flex: 1;
@@ -92,7 +92,7 @@
   display: flex;
   gap: 6px;
   padding: 4px;
-  border-radius: 12px;
+  border-radius: 8px;
   background: var(--glass-sunken);
   border: 1px solid var(--glass-line-strong);
 }
@@ -111,9 +111,9 @@
   height: 30px;
   padding: 0 14px;
   border: none;
-  border-radius: 9px;
-  background: var(--glass-ink);
-  color: var(--glass-on-ink);
+  border-radius: 8px;
+  background: var(--glass-primary);
+  color: var(--glass-on-primary);
   font: inherit;
   font-size: 12.5px;
   font-weight: 650;
@@ -141,7 +141,7 @@
   height: 30px;
   padding: 0 14px;
   border: 1px solid var(--glass-bad-ink);
-  border-radius: 999px;
+  border-radius: var(--glass-radius-control);
   background: transparent;
   color: var(--glass-bad-ink);
   font: inherit;

@@ -14,8 +14,8 @@
 #             binary at component-core-tag), as real accounts through mero-js
 #   browser   per app with an `app/playwright.config.ts`: its Playwright suite in
 #             Chromium on the same `merod local`
-#   cross-app e2e/cross-app: Chat, Calimero Home and KV Store over one org, and Chat,
-#             Issues, CRM and Calendar with a Hyperfeed feed, on the same `merod local`, each from
+#   cross-app e2e/cross-app: Chat, Calimero Home and KV Store over one org, and the
+#             productivity apps with a Hyperfeed feed, on the same `merod local`, each from
 #             its own dev server
 #   ok        the one check to require: fails if any job above failed or was cancelled
 #
@@ -497,7 +497,7 @@ jobs:
           if-no-files-found: ignore
 
   cross-app:
-    name: Cross-app E2E on merod local (Chat, Home, KV Store, Hyperfeed, Issues, CRM, Calendar)
+    name: Cross-app E2E on merod local (Chat, Home, KV Store, Hyperfeed and the productivity apps)
     needs: changes
     if: needs.changes.outputs.cross_app == 'true'
     runs-on: ubuntu-latest

@@ -11,11 +11,12 @@
 import { readFileSync } from "node:fs";
 
 import { ORG_CAPABILITIES, passkeyConfirm } from "@calimero-network/mero-js";
-import { expect, test, type Browser, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
 import { LOCAL_NODES, signUp, type Person } from "../../packages/merod-local/src/cluster.ts";
 
 import { browse, holdPasskey, type Browsing } from "./browsing.ts";
+import { addFeed, call, connect, now, openAs, openSettings, passkeyOf } from "./connect.ts";
 import { SEED, type Seed } from "./global-setup.ts";
 import { ORIGINS } from "./origins.ts";
 
@@ -23,7 +24,6 @@ const CHAT = "com.calimero.chat";
 const ISSUES = "com.calimero.mero-issue-tracker";
 const CRM = "com.calimero.mero-crm";
 const CALENDAR = "com.calimero.mero-calendar";
-const FEED = "com.calimero.hyperfeed";
 
 test.describe.configure({ mode: "serial" });
 
@@ -36,12 +36,6 @@ let pipeline = "";
 let calendar = "";
 let feed = "";
 let deal = "";
-
-const now = () => String(Math.floor(Date.now() / 1000));
-
-async function call<T>(as: Person, app: string, method: string, args: Record<string, unknown>): Promise<T> {
-  return (await as.client.apps.call({ app, method, args })).result as T;
-}
 
 const say = (as: Person, message: string, mentions: string[] = []) =>
   call(as, chat, "sendMessage", {
@@ -58,54 +52,6 @@ async function messages(as: Person): Promise<{ sender: string; text: string }[]>
   const args = { parentMessage: null, limit: 20, offset: 0, searchTerm: null };
   const { result } = await as.client.apps.view({ app: chat, method: "getMessages", args });
   return (result as { messages: { sender: string; text: string }[] }).messages;
-}
-
-/**
- * Bob's passkey for a page of its own. The cluster refuses a passkey whose
- * signature count went back, as a page's older copy would: each starts past the last.
- */
-const bobsPasskey = async () => ({ ...(await bob.passkey.toBrowser()), signCount: Number(now()) });
-
-async function openSettings(page: Page): Promise<void> {
-  await page.goto(`${ORIGINS.feed}/settings/apps`);
-  await expect(page.getByRole("heading", { name: "Connected apps" }).first()).toBeVisible();
-}
-
-/** Connects `app` from Hyperfeed's settings, in the page it opens, and closes that page. */
-async function connect(app: "chat" | "issue-tracker" | "crm" | "calendar", signIn: (page: Page) => Promise<void>): Promise<void> {
-  const page = browser.page;
-  const row = page.getByTestId(`connected-${app}`);
-  const [popup] = await Promise.all([
-    page.waitForEvent("popup"),
-    row.getByRole("button", { name: "Connect", exact: true }).click(),
-  ]);
-  await holdPasskey(popup, await bobsPasskey());
-  await signIn(popup);
-  await popup.getByTestId("feed-connect-confirm").click();
-  // Back to Hyperfeed: the app's page closes itself, often before the click is
-  // reported done, so what is checked is that it closed.
-  await popup.getByTestId("feed-connect-done").waitFor();
-  const closed = popup.waitForEvent("close");
-  await popup.getByTestId("feed-connect-done").click().catch(() => {});
-  await closed;
-}
-
-/** Ann, in a browser of her own, signed in to `origin`. */
-async function annIn(chromium: Browser, origin: string): Promise<Browsing> {
-  const hers = await browse(chromium, { ...(await ann.passkey.toBrowser()), signCount: Number(now()) });
-  await hers.page.goto(origin);
-  await hers.page.getByRole("button", { name: "Sign in", exact: true }).first().click();
-  await hers.page.getByTestId("signin-passkey").click();
-  return hers;
-}
-
-/** Signs in with the passkey, from the app's landing page or its dialog. */
-async function signIn(page: Page): Promise<void> {
-  const passkey = page.getByTestId("signin-passkey");
-  const landing = page.getByRole("button", { name: /sign in|open/i }).first();
-  await expect(passkey.or(landing).first()).toBeVisible();
-  if (!(await passkey.isVisible())) await landing.click();
-  await passkey.click();
 }
 
 test.beforeAll(async () => {
@@ -130,7 +76,7 @@ test.beforeAll(async () => {
 });
 
 test.beforeAll(async ({ browser: chromium }) => {
-  browser = await browse(chromium, await bobsPasskey());
+  browser = await browse(chromium, await passkeyOf(bob));
 });
 
 test.afterAll(async () => {
@@ -138,34 +84,19 @@ test.afterAll(async () => {
 });
 
 test("1. Bob adds a feed to his team's organization, and only he can open it", async () => {
-  const page = browser.page;
-  // His first feed, in an organization of its own, as Hyperfeed makes one.
-  const { orgId } = await bob.client.orgs.create({ name: "Bob" });
-  await bob.client.apps.create({ package: FEED, name: "My feed", org: orgId });
-  await page.goto(`${ORIGINS.feed}/`);
-  await page.getByRole("button", { name: /open your feed|sign in/i }).first().click();
-  await page.getByTestId("signin-passkey").click();
-  await expect(page.getByTestId("signin-passkey")).toHaveCount(0);
-  await page.getByText("My feed").first().click();
-  await openSettings(page);
-  await page.getByTestId("connect-existing-org").click();
-  await page.getByRole("button", { name: /Acme/ }).click();
-  await expect(page.getByText("This feed is in Acme.")).toBeVisible();
-
-  // Hyperfeed remembers the feed that is open.
-  feed = await page.evaluate(() => Object.entries(localStorage).find(([k]) => k.startsWith("hyperfeed:feed:"))?.[1] ?? "");
+  feed = await addFeed(browser.page, bob, "Acme");
   expect(feed, "no feed is open").not.toBe("");
   await expect(ann.client.apps.view({ app: feed, method: "connections", args: {} })).rejects.toThrow();
 });
 
 test("2. He connects each app from its own page", async () => {
-  await connect("chat", signIn);
+  await connect(browser.page, bob, "chat");
   await expect(browser.page.getByTestId("connected-chat")).toContainText("1 channel: #launch");
-  await connect("issue-tracker", signIn);
+  await connect(browser.page, bob, "issue-tracker");
   await expect(browser.page.getByTestId("connected-issue-tracker")).toContainText("1 project: Web");
-  await connect("crm", signIn);
+  await connect(browser.page, bob, "crm");
   await expect(browser.page.getByTestId("connected-crm")).toContainText("1 pipeline: Sales");
-  await connect("calendar", signIn);
+  await connect(browser.page, bob, "calendar");
   await expect(browser.page.getByTestId("connected-calendar")).toContainText("1 calendar: Team");
 });
 
@@ -173,7 +104,7 @@ test("3. With every page closed, what needs him in each app reaches his feed", a
   await browser.page.close();
   const me = bob.client.session!.accountId;
   // In Chat's own page, just signed in: who a message mentions is the page's to work out.
-  const inChat = await annIn(chromium, ORIGINS.chat);
+  const inChat = await openAs(chromium, ann, ORIGINS.chat);
   await inChat.page.getByRole("button", { name: "Continue" }).click();
   await inChat.page.getByTestId("channel-item").filter({ hasText: "launch" }).click();
   await inChat.page.locator("[contenteditable=true]").first().click();
@@ -195,7 +126,7 @@ test("3. With every page closed, what needs him in each app reaches his feed", a
     labels: null,
   });
   // By his name, as the page offers him.
-  const inIssues = await annIn(chromium, ORIGINS.issues);
+  const inIssues = await openAs(chromium, ann, ORIGINS.issues);
   await inIssues.page.getByRole("button", { name: "Select a workspace" }).click();
   await inIssues.page.getByText("Acme").first().click();
   await inIssues.page.getByText("Login loops on Safari").click();
@@ -226,7 +157,7 @@ test("3. With every page closed, what needs him in each app reaches his feed", a
     },
   });
   const page = (browser.page = await browser.context.newPage());
-  await holdPasskey(page, await bobsPasskey());
+  await holdPasskey(page, await passkeyOf(bob));
   await page.goto(`${ORIGINS.feed}/`);
   // The brief leads with three decisions and folds the fourth.
   await page.getByRole("button", { name: /more, less pressing/ }).click();

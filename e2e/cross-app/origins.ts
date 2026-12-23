@@ -15,6 +15,12 @@ export const ORIGINS = {
   issues: "http://localhost:5176",
   crm: "http://localhost:5177",
   calendar: "http://localhost:5178",
+  docs: "http://localhost:5179",
+  sheets: "http://localhost:5180",
+  design: "http://localhost:5181",
+  sign: "http://localhost:5182",
+  forms: "http://localhost:5183",
+  pass: "http://localhost:5184",
 } as const;
 
 /**
@@ -27,6 +33,12 @@ export const APP_ORIGINS = JSON.stringify({
   "com.calimero.mero-issue-tracker": ORIGINS.issues,
   "com.calimero.mero-crm": ORIGINS.crm,
   "com.calimero.mero-calendar": ORIGINS.calendar,
+  "com.calimero.mero-drive-docs": ORIGINS.docs,
+  "com.calimero.mero-sheets": ORIGINS.sheets,
+  "com.calimero.mero-design": ORIGINS.design,
+  "com.calimero.mero-sign": ORIGINS.sign,
+  "com.calimero.mero-forms": ORIGINS.forms,
+  "com.calimero.mero-pass": ORIGINS.pass,
 });
 
 /**

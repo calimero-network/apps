@@ -96,6 +96,16 @@ export async function listProjects(
     .sort((a, b) => a.name.localeCompare(b.name) || a.contextId.localeCompare(b.contextId));
 }
 
+/** The workspace the project `app` is in, or `null` when this account does not reach it. */
+export async function findOrg(
+  client: ClientRoutes<{ apps: 'list' }>,
+  source: AppSource,
+  app: string,
+): Promise<string | null> {
+  const filter = typeof source === 'string' ? { bundle: source } : { package: source.package };
+  return (await listAppInfos(client, filter)).find((a) => a.appId === app)?.org ?? null;
+}
+
 /**
  * What a member may do unless an admin sets otherwise, as v1 set it at
  * creation: add projects and invite people (and join open teams, the node's own

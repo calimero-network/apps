@@ -1,7 +1,7 @@
 import { appInviteTeams, appOnlyInviteNote, listAppInfos } from '@calimero-apps/connect';
 import { InviteDialog } from '@calimero-network/mero-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useInstanceRelease } from '@calimero-apps/passkey';
 import {
   CheckCircle2,
@@ -134,6 +134,14 @@ export default function AgreementPage() {
   const [uploading, setUploading] = useState(false);
 
   const [viewing, setViewing] = useState<DocumentRow | null>(null);
+  // A link to one document (`?document=`) opens it, once.
+  const linkedDocument = useRef(useSearchParams()[0].get('document'));
+  useEffect(() => {
+    const doc = documents.find((d) => d.id === linkedDocument.current);
+    if (!doc) return;
+    linkedDocument.current = null;
+    setViewing(doc);
+  }, [documents]);
   // ⚠️ THE VIEWER WAS PASSED `file={null}`, HARDCODED. Nothing ever fetched
   // the document's bytes, so opening any document — however healthy —
   // rendered "No PDF selected. Please upload a PDF to get started.", forever,

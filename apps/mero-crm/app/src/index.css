@@ -12,7 +12,7 @@
    dark block below follows it.
    The landing page does NOT use these. */
 :root {
-  --glass-tint: #2dd4bf;
+  --glass-tint: #2b6be4;
 
   /* CRM view tokens (`tokens` in theme.ts). */
   --crm-bg: var(--glass-ground);
@@ -27,50 +27,50 @@
   --crm-text: var(--glass-ink);
   --crm-text2: var(--glass-ink-2);
   --crm-text3: var(--glass-muted);
-  --crm-accent: var(--glass-ink);
-  --crm-accent-hover: #262b3d;
+  --crm-accent: var(--glass-primary);
+  --crm-accent-hover: var(--glass-primary-hover);
   --crm-accent-text: var(--glass-accent);
-  --crm-accent-dim: rgba(52, 81, 209, 0.09);
-  --crm-accent-border: rgba(52, 81, 209, 0.32);
-  --crm-on-accent: var(--glass-on-ink);
-  --crm-scrim: rgba(14, 18, 34, 0.28);
-  --crm-urgent: #d0384d;
-  --crm-high: #b86e0f;
-  --crm-medium: #4f6fa3;
+  --crm-accent-dim: var(--glass-accent-tint);
+  --crm-accent-border: color-mix(in srgb, var(--glass-accent) 40%, transparent);
+  --crm-on-accent: var(--glass-on-primary);
+  --crm-scrim: rgba(19, 18, 21, 0.28);
+  --crm-urgent: var(--glass-bad-ink);
+  --crm-high: var(--glass-wait-ink);
+  --crm-medium: var(--glass-accent);
   --crm-low: var(--glass-muted);
-  --crm-done: #1f9a5b;
+  --crm-done: var(--glass-good-ink);
   --crm-good-bg: var(--glass-good-bg);
   --crm-bad-bg: var(--glass-bad-bg);
   --crm-log-bg: var(--glass-sunken);
   --crm-danger: var(--glass-bad-ink);
-  --crm-danger-border: rgba(162, 25, 75, 0.28);
-  --crm-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), var(--glass-shadow);
+  --crm-danger-border: color-mix(in srgb, var(--glass-bad-ink) 35%, transparent);
+  --crm-shadow: var(--glass-shadow);
   --crm-shadow-float: var(--glass-shadow-float);
   /* Pipeline lanes: a lighter frost than a panel, so the cards on them read
      as the content. */
-  --crm-lane: rgba(255, 255, 255, 0.44);
+  --crm-lane: var(--glass-sunken);
   /* Solid content cards (deal cards, the active nav item) sitting on glass. */
-  --crm-shadow-card: 0 1px 2px rgba(14, 18, 34, 0.04), 0 10px 24px -16px rgba(40, 50, 110, 0.42), 0 0 0 1px var(--glass-line);
-  --crm-shadow-lift: 0 2px 4px rgba(14, 18, 34, 0.05), 0 18px 34px -18px rgba(40, 50, 110, 0.5), 0 0 0 1px var(--glass-line-strong);
-  --crm-focus: rgba(52, 81, 209, 0.22);
+  --crm-shadow-card: var(--glass-shadow);
+  --crm-shadow-lift: var(--glass-shadow-float);
+  --crm-focus: var(--glass-accent-tint);
   color-scheme: light;
 }
 
 :root[data-theme='dark'] {
-  --crm-accent-hover: #ffffff;
-  --crm-accent-dim: rgba(154, 175, 255, 0.14);
-  --crm-accent-border: rgba(154, 175, 255, 0.36);
+  --crm-accent-hover: var(--glass-primary-hover);
+  --crm-accent-dim: var(--glass-accent-tint);
+  --crm-accent-border: color-mix(in srgb, var(--glass-accent) 40%, transparent);
   --crm-scrim: rgba(4, 6, 12, 0.6);
-  --crm-urgent: #f07a86;
-  --crm-high: #e8a64e;
-  --crm-medium: #8fa8d6;
-  --crm-done: #7fe0b0;
-  --crm-danger-border: rgba(247, 139, 176, 0.32);
+  --crm-urgent: var(--glass-bad-ink);
+  --crm-high: var(--glass-wait-ink);
+  --crm-medium: var(--glass-accent);
+  --crm-done: var(--glass-good-ink);
+  --crm-danger-border: color-mix(in srgb, var(--glass-bad-ink) 35%, transparent);
   --crm-shadow: var(--glass-shadow);
-  --crm-lane: rgba(28, 33, 52, 0.42);
-  --crm-shadow-card: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 12px 26px -18px rgba(0, 0, 0, 0.9), 0 0 0 1px var(--glass-line);
-  --crm-shadow-lift: 0 1px 0 rgba(255, 255, 255, 0.05) inset, 0 20px 36px -18px rgba(0, 0, 0, 0.95), 0 0 0 1px var(--glass-line-strong);
-  --crm-focus: rgba(154, 175, 255, 0.28);
+  --crm-lane: var(--glass-sunken);
+  --crm-shadow-card: var(--glass-shadow);
+  --crm-shadow-lift: var(--glass-shadow-float);
+  --crm-focus: var(--glass-accent-tint);
   color-scheme: dark;
 }
 

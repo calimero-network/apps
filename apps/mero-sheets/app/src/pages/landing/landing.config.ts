@@ -16,12 +16,12 @@ import type { LandingConfig } from './landingTypes';
 export const CONFIG: LandingConfig = {
   name: "Calimero Sheets",
   packageId: "com.calimero.mero-sheets",
-  tagline: "Collaborative spreadsheet with live cursors, multiple sheet tabs, formula autocomplete, a built-in function help section, and download support",
+  tagline: "Spreadsheets for your team, with live cursors, multiple sheet tabs, formula autocomplete, a built-in function help section, and download support",
   dir: "mero-sheets",
   markSrc: "/favicon.svg",
   iconSrc: '/icon-512.png',
   availability: "web",
-  tint: "#4ade80",
+  brand: 'calimero',
   themeStorageKey: "mero-sheets:theme",
   trust: ["Live collaboration", "Formulas recompute for everyone", "No passwords"],
   explainer: [
@@ -64,7 +64,7 @@ export const CONFIG: LandingConfig = {
     headline: "The spreadsheet your team actually owns.",
     showcase: {
       heading: "A budget, filled in together",
-      sub: "Recorded from the real app, running on a real node — the totals are the app’s own formula engine at work.",
+      sub: "Recorded from the real app, running on a real cluster — the totals are the app’s own formula engine at work.",
       video: {
         src: "/landing/demo.webm",
         poster: "/landing/demo-poster.jpg",

@@ -4,7 +4,7 @@
 :root {
   /* Light glass (@calimero-apps/glass): this app's tint lights the fields
      behind every frosted surface. */
-  --glass-tint: #ffc93c;
+  --glass-tint: #2b6be4;
 
   --color-neutral-200: var(--glass-ink-2);
   --color-neutral-300: var(--glass-ink-2);
@@ -19,7 +19,7 @@
   --color-brand-800: color-mix(in srgb, var(--glass-tint) 85%, #000000);
   --color-brand-900: color-mix(in srgb, var(--glass-tint) 40%, transparent);
   --color-transparent-brand: var(--glass-sunken);
-  --color-transparent-black-50: rgba(14, 18, 34, 0.32);
+  --color-transparent-black-50: rgba(19, 18, 21, 0.32);
   --color-transparent-green-20: rgba(112, 237, 206, 0.2);
   --color-transparent-green-10: rgba(109, 234, 173, 0.1);
   --color-background-primary: var(--glass-surface-solid);
@@ -31,7 +31,7 @@
   --color-semantic-error: #ef4444;
   --color-semantic-info: #3b82f6;
   --radius-sm: var(--glass-radius-sm);
-  --radius-md: 14px;
+  --radius-md: var(--glass-radius);
   --radius-lg: var(--glass-radius-lg);
   --space-2: 0.5rem;
   --space-3: 0.75rem;
@@ -67,7 +67,7 @@ html:root {
   --color-background-tertiary: var(--glass-line);
   --color-background-brand: var(--glass-ground);
   --radius-sm: var(--glass-radius-sm);
-  --radius-md: 14px;
+  --radius-md: var(--glass-radius);
   --radius-lg: var(--glass-radius-lg);
   --font-body: var(--glass-font);
   --font-heading: var(--glass-font);
@@ -79,12 +79,12 @@ html:root {
 :root {
   /* Message bubbles and the composer: the solid cards the eye reads. */
   --chat-card: var(--glass-surface-solid);
-  --chat-card-shadow: 0 1px 2px rgba(14, 18, 34, 0.05), 0 0 0 1px var(--glass-line);
+  --chat-card-shadow: 0 1px 2px rgba(19, 18, 21, 0.05), 0 0 0 1px var(--glass-line);
   /* Workspace-admin / moderator violet. */
   --chat-violet: #7c3aed;
   --chat-violet-soft: rgba(124, 58, 237, 0.12);
   /* Dims the page under a dialog. */
-  --chat-scrim: rgba(14, 18, 34, 0.32);
+  --chat-scrim: rgba(19, 18, 21, 0.32);
   /* Menus and popovers floating over content. */
   --chat-pop-shadow: 0 18px 40px -18px rgba(20, 26, 60, 0.35), 0 0 0 1px var(--glass-line);
   --chat-dialog-shadow: 0 32px 64px -24px rgba(20, 26, 60, 0.45);
@@ -1114,7 +1114,7 @@ body {
    box sit together in one solid rounded card, like a message bubble. */
 .full-width-editor {
   background-color: var(--chat-card);
-  border-radius: 20px;
+  border-radius: 14px;
   box-shadow: var(--chat-card-shadow), 0 12px 30px -24px rgba(20, 26, 60, 0.5);
   overflow: hidden;
   transition: box-shadow 0.15s ease;
@@ -1186,13 +1186,13 @@ body {
    which goes muddy in dark). The fleet's controls are pills, and the primary
    one is the ink pill. */
 button[style*="border-radius: 12px"][style*="font-weight: 700"] {
-  border-radius: 999px !important;
+  border-radius: var(--glass-radius-control) !important;
 }
 
 button[style*="background-color: var(--color-brand-"] {
-  background-color: var(--glass-ink) !important;
-  color: var(--glass-on-ink) !important;
-  box-shadow: 0 10px 24px -14px rgba(14, 18, 34, 0.6) !important;
+  background-color: var(--glass-primary) !important;
+  color: var(--glass-on-primary) !important;
+  box-shadow: none !important;
 }
 
 button[style*="background-color: var(--color-brand-"]:hover:not(:disabled) {

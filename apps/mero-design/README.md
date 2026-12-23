@@ -26,6 +26,7 @@ development and to Calimero Cloud in production through mero-js's
 - Export canvas to PNG or SVG
 - Screens + presentation mode (Figma-style "Present"), see below
 - Live updates from the board's event stream
+- Alerts in Hyperfeed: a comment on your board, a reply in a thread you are in (answered from the feed); Team settings has the button that disconnects them
 
 ## The model
 
@@ -60,6 +61,7 @@ Every signed-in screen is one frame (`app/src/components/shell/DesignShell.tsx`)
 | `/teams/:teamId/projects` | The team's home grid (`/teams/:teamId` redirects here) |
 | `/teams/:teamId/projects/:boardId` | A board (its app instance id) |
 | `/boards/:boardId` | A board, its team looked up |
+| `?comment=<id>` on either board address | The board with that comment open and in view |
 | `…?settings=team` / `…?settings=board` | Settings open on any of the above |
 
 A new team or board opens as soon as it is created.

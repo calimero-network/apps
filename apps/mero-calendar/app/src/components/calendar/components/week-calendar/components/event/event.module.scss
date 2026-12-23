@@ -5,7 +5,7 @@
   position: absolute;
   width: 90%;
   z-index: 1;
-  border-radius: 10px;
+  border-radius: 8px;
   padding: 6px 8px 6px 11px;
   background: color-mix(in srgb, var(--ev, var(--accent)) 17%, var(--mc-bg));
   color: var(--mc-text);
@@ -23,8 +23,7 @@
     background: color-mix(in srgb, var(--ev, var(--accent)) 26%, var(--mc-bg));
     box-shadow:
       inset 3px 0 0 var(--ev, var(--accent)),
-      0 0 0 1.5px var(--mc-bg),
-      0 10px 22px -14px rgba(20, 26, 60, 0.55);
+      0 0 0 1.5px var(--mc-bg);
   }
 
   // Private: node-local, never synced. Marked by the lock and a dashed edge.
@@ -62,7 +61,7 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     margin-bottom: 3px;
-    font-weight: 650;
+    font-weight: 600;
   }
 
   &__time {

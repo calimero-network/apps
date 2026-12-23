@@ -199,7 +199,7 @@ const Summary = styled.div`
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
   padding: 16px 16px 0; font-size: 12.5px; color: ${t.color.text2};
   .stat {
-    display: inline-flex; align-items: baseline; gap: 5px; padding: 6px 12px; border-radius: ${t.radiusPill};
+    display: inline-flex; align-items: baseline; gap: 5px; padding: 6px 12px; border-radius: ${t.radiusControl};
     background: ${t.color.glass}; border: 1px solid ${t.color.edge}; box-shadow: ${t.shadow};
   }
   strong { color: ${t.color.text}; font-weight: 700; font-size: 13.5px; letter-spacing: -0.01em; }
@@ -235,11 +235,11 @@ const ColHead = styled.div`
   .row { display: flex; align-items: center; gap: 8px; }
   .name { font-size: 13.5px; font-weight: 650; letter-spacing: -0.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .count {
-    min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center;
+    min-width: 20px; height: 20px; padding: 0 6px; border-radius: var(--glass-radius-control); display: inline-flex; align-items: center; justify-content: center;
     font-size: 11px; font-weight: 650; color: ${t.color.text2}; background: ${t.color.raised2}; font-variant-numeric: tabular-nums;
   }
   .add {
-    margin-left: auto; width: 26px; height: 26px; border-radius: 999px; display: grid; place-items: center;
+    margin-left: auto; width: 26px; height: 26px; border-radius: var(--glass-radius-control); display: grid; place-items: center;
     border: 1px solid ${t.color.border}; background: ${t.color.raised};
     color: ${t.color.text2}; cursor: pointer;
     &:hover { color: ${t.color.onAccent}; background: ${t.color.accent}; border-color: transparent; }
@@ -247,8 +247,8 @@ const ColHead = styled.div`
   .meta { display: flex; align-items: baseline; gap: 8px; margin-top: 8px; }
   .total { font-size: 17px; font-weight: 700; letter-spacing: -0.02em; color: ${t.color.text}; }
   .prob { font-size: 11.5px; font-weight: 600; color: ${t.color.text3}; margin-left: auto; font-variant-numeric: tabular-nums; }
-  .bar { height: 4px; border-radius: 999px; background: ${t.color.raised2}; margin-top: 8px; overflow: hidden; }
-  .bar span { display: block; height: 100%; border-radius: 999px; background: var(--glass-grad); }
+  .bar { height: 4px; border-radius: var(--glass-radius-control); background: ${t.color.raised2}; margin-top: 8px; overflow: hidden; }
+  .bar span { display: block; height: 100%; border-radius: var(--glass-radius-control); background: var(--glass-primary); }
 `;
 const Card = styled.div<{ $rotting: boolean; $dragging: boolean }>`
   background: ${t.color.panel};
@@ -289,5 +289,5 @@ const Hint = styled.div`
   padding: 10px 18px; font-size: 13px; color: ${t.color.text2};
   strong { color: ${t.color.text}; }
   kbd { font-family: ${t.font.mono}; font-size: 11px; border: 1px solid ${t.color.borderStrong}; border-radius: 5px; padding: 0 5px; }
-  @media (max-width: 720px) { border-radius: 18px; }
+  @media (max-width: 720px) { border-radius: 14px; }
 `;

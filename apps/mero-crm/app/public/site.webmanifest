@@ -3,8 +3,8 @@
   "short_name": "Calimero CRM",
   "description": "A simple, private sales CRM on Calimero — pipeline, deals, contacts and follow-ups, replicated between your team's own nodes.",
   "display": "standalone",
-  "background_color": "#f6f7fb",
-  "theme_color": "#f6f7fb",
+  "background_color": "#f6f6f2",
+  "theme_color": "#f6f6f2",
   "icons": [
     {
       "src": "./icon-192.png",

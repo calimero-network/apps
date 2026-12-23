@@ -150,7 +150,7 @@ function Brand() {
       <BrandMark />
       <span className={styles.brandText}>
         <span className={styles.brandName}>Calimero Sign</span>
-        <span className={styles.brandSub}>Signatures, peer to peer</span>
+        <span className={styles.brandSub}>Private document signing</span>
       </span>
     </Link>
   );

@@ -35,7 +35,7 @@ const SearchOverlay = styled.div`
   justify-content: center;
   align-items: flex-start;
   padding: 48px 24px;
-  backdrop-filter: blur(6px);
+  backdrop-filter: none;
 `;
 
 const SearchOverlayPanel = styled.div`
@@ -43,7 +43,7 @@ const SearchOverlayPanel = styled.div`
   max-height: 90%;
   background-color: var(--glass-surface-solid);
   border: 1px solid var(--glass-line);
-  border-radius: 10px;
+  border-radius: 8px;
   box-shadow: var(--chat-dialog-shadow);
   display: flex;
   flex-direction: column;
@@ -120,7 +120,7 @@ const SearchResultsScroll = styled.div`
 const SearchResultItem = styled.div`
   background-color: var(--glass-surface-solid);
   border: 1px solid var(--glass-line);
-  border-radius: 12px;
+  border-radius: 8px;
   padding: 12px 12px 14px;
 `;
 

@@ -32,7 +32,7 @@ const TitleGroup = styled.div`
 const TitleIcon = styled.div`
   width: 28px;
   height: 28px;
-  border-radius: 10px;
+  border-radius: 8px;
   background: color-mix(in srgb, var(--glass-accent) 10%, transparent);
   border: 1px solid color-mix(in srgb, var(--glass-accent) 20%, transparent);
   display: flex;
@@ -59,7 +59,7 @@ const CloseButton = styled.button`
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  border-radius: 10px;
+  border-radius: 8px;
   transition: all 0.15s ease;
   flex-shrink: 0;
   padding: 0;
@@ -103,7 +103,7 @@ const OptionRow = styled.div`
 const OptionButton = styled.button<{ $active: boolean }>`
   flex: 1;
   padding: 0.5rem 0.75rem;
-  border-radius: 12px;
+  border-radius: 8px;
   font-size: 0.8rem;
   font-weight: 600;
   cursor: pointer;
@@ -245,7 +245,7 @@ export default function CreateChannelPopup({
                 setErrorMessage(error || "");
               }
             }}
-            style={isInvalid ? { border: "1px solid #ff6b6b", outline: "none" } : {}}
+            style={isInvalid ? { border: "1px solid var(--glass-bad-ink)", outline: "none" } : {}}
           />
         </InputWrapper>
         {isInvalid && <FieldError>{errorMessage}</FieldError>}

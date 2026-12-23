@@ -211,7 +211,7 @@ const Overlay = styled.div`
   background: ${t.color.scrim};
   /* The overlay is fixed itself and holds only its dialog, so this blur
      cannot trap anything. */
-  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: none; backdrop-filter: none;
   display: flex; align-items: flex-start; justify-content: center;
   padding: 56px 20px; overflow-y: auto;
   animation: ${fadeIn} 0.15s ease both;
@@ -240,7 +240,7 @@ const Head = styled.div`
   .close {
     margin-left: auto; width: 32px; height: 32px; display: grid; place-items: center; flex: 0 0 auto;
     background: none; border: none; color: ${t.color.text3}; cursor: pointer;
-    font-size: 20px; line-height: 1; border-radius: ${t.radiusPill};
+    font-size: 20px; line-height: 1; border-radius: ${t.radiusControl};
     &:hover { color: ${t.color.text}; background: ${t.color.hover}; }
   }
 `;
@@ -283,7 +283,7 @@ const Kinds = styled.div`
   button {
     display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 0 14px 0 11px;
     font-family: inherit; font-size: 13px; font-weight: 600; cursor: pointer; color: ${t.color.text2};
-    background: ${t.color.raised}; border: 1px solid ${t.color.border}; border-radius: ${t.radiusPill};
+    background: ${t.color.raised}; border: 1px solid ${t.color.border}; border-radius: ${t.radiusControl};
     &:hover { color: ${t.color.text}; border-color: ${t.color.borderStrong}; }
     &:focus-visible { outline: none; box-shadow: 0 0 0 3px ${t.focus}; }
     &[aria-checked='true'] { color: ${t.color.text}; border-color: ${t.color.accentBorder}; background: ${t.color.accentDim}; }
@@ -299,13 +299,13 @@ const Foot = styled.div`
   .note { font-size: 12px; color: ${t.color.text3}; max-width: 340px; line-height: 1.45; flex: 1 1 220px; }
   .spacer { flex: 0 0 0; }
   button {
-    font-family: inherit; border-radius: ${t.radiusPill}; font-size: 13.5px; font-weight: 600;
+    font-family: inherit; border-radius: ${t.radiusControl}; font-size: 13.5px; font-weight: 600;
     min-height: 40px; padding: 0 18px; border: 1px solid ${t.color.borderStrong}; cursor: pointer;
   }
   .ghost { background: ${t.color.raised}; color: ${t.color.text}; margin-left: auto; &:hover { background: ${t.color.hover}; } }
   .primary {
     background: ${t.color.accent}; color: ${t.color.onAccent}; border-color: transparent; font-weight: 650;
-    box-shadow: 0 10px 24px -12px rgba(14, 18, 34, 0.6);
+    box-shadow: none;
     &:hover:not(:disabled) { background: ${t.color.accentHover}; }
     &:disabled { opacity: 0.4; cursor: default; box-shadow: none; }
   }

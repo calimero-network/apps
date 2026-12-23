@@ -17,7 +17,7 @@ const WIRE_FORM = {
   description: "",
   fields: [{ id: "email", kind: "email", label: "Email", help: "", required: true, options: [] }],
   open: true,
-  crm: { contextId: "crm-1", stageId: "s1", nameField: "name", emailField: "email", phoneField: "", organizationField: "", titleField: "" },
+  crm: { contextId: "crm-1", stageId: "s1", nameField: "name", emailField: "email", phoneField: "", organizationField: "", titleField: "", automatic: true, pipelineName: "Sales", stageName: "Lead in" },
   public: false,
   linkCap: 30,
   captchaKey: "",
@@ -39,6 +39,8 @@ const WIRE_RESPONSE = {
   crmDeal: "",
   crmSentAt: "0",
   crmSentBy: "",
+  crmAskedAt: "0",
+  crmError: "",
 };
 
 describe("the adapter", () => {
@@ -54,6 +56,9 @@ describe("the adapter", () => {
       phone_field: "",
       organization_field: "",
       title_field: "",
+        automatic: true,
+        pipeline_name: "Sales",
+        stage_name: "Lead in",
     });
     const r = toResponseView(WIRE_RESPONSE);
     expect(r.answers).toEqual([{ field_id: "email", label: "Email", kind: "email", values: ["a@b.co"] }]);
@@ -73,6 +78,9 @@ describe("the adapter", () => {
         phone_field: "",
         organization_field: "",
         title_field: "",
+        automatic: true,
+        pipeline_name: "Sales",
+        stage_name: "Lead in",
       }),
     ).toEqual(WIRE_FORM.crm);
     expect(toForm(WIRE_FORM)).toEqual(toFormView(WIRE_FORM));

@@ -71,7 +71,7 @@ const TitleGroup = styled.div`
 const TitleIcon = styled.div`
   width: 28px;
   height: 28px;
-  border-radius: 10px;
+  border-radius: 8px;
   background: color-mix(in srgb, var(--glass-accent) 10%, transparent);
   border: 1px solid color-mix(in srgb, var(--glass-accent) 20%, transparent);
   display: flex;
@@ -101,7 +101,7 @@ const CloseButton = styled.button`
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  border-radius: 10px;
+  border-radius: 8px;
   transition: all 0.15s ease;
 
   &:hover {
@@ -115,7 +115,7 @@ const CloseButton = styled.button`
 const WorkspaceCard = styled.div`
   background: color-mix(in srgb, var(--glass-ink) 3%, transparent);
   border: 1px solid color-mix(in srgb, var(--glass-ink) 7%, transparent);
-  border-radius: 12px;
+  border-radius: 8px;
   padding: 0.75rem 0.875rem;
   margin-bottom: 1.25rem;
   display: flex;
@@ -199,13 +199,13 @@ const ThemeOption = styled.button<{ $active: boolean }>`
   gap: 0.375rem;
   padding: 0.3rem 0.8rem;
   border: none;
-  border-radius: 999px;
+  border-radius: var(--glass-radius-control);
   font-size: 0.78rem;
   font-weight: 600;
   cursor: pointer;
   background: ${({ $active }) => ($active ? "var(--glass-surface-solid)" : "transparent")};
   color: ${({ $active }) => ($active ? "var(--glass-ink)" : "var(--glass-muted)")};
-  box-shadow: ${({ $active }) => ($active ? "0 1px 2px rgba(14, 18, 34, 0.12), 0 0 0 1px var(--glass-line)" : "none")};
+  box-shadow: ${({ $active }) => ($active ? "0 1px 2px rgba(19, 18, 21, 0.12), 0 0 0 1px var(--glass-line)" : "none")};
   transition: all 0.15s ease;
 
   &:hover {
@@ -223,7 +223,7 @@ const THEME_OPTIONS: { value: Theme; label: string }[] = [
 const ProfileCard = styled.div`
   background: color-mix(in srgb, var(--glass-ink) 3%, transparent);
   border: 1px solid color-mix(in srgb, var(--glass-ink) 7%, transparent);
-  border-radius: 12px;
+  border-radius: 8px;
   padding: 0.75rem 0.875rem;
   margin-bottom: 0.75rem;
   display: flex;
@@ -238,7 +238,7 @@ const ProfileAvatar = styled.div<{ $hasImage: boolean }>`
   background: ${({ $hasImage }) =>
     $hasImage
       ? "transparent"
-      : "linear-gradient(135deg, color-mix(in srgb, var(--glass-accent) 45%, transparent) 0%, color-mix(in srgb, var(--glass-accent) 20%, transparent) 100%)"};
+      : "var(--glass-accent-tint)"};
   border: 1px solid color-mix(in srgb, var(--glass-ink) 10%, transparent);
   display: flex;
   align-items: center;
@@ -337,7 +337,7 @@ const DangerZone = styled.div`
   padding: 0.75rem 0.875rem;
   background: rgba(255, 59, 59, 0.04);
   border: 1px solid rgba(255, 59, 59, 0.18);
-  border-radius: 12px;
+  border-radius: 8px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -355,7 +355,7 @@ const LeaveWorkspaceButton = styled.button`
   align-items: center;
   gap: 0.375rem;
   padding: 0.4rem 0.875rem;
-  border-radius: 999px;
+  border-radius: var(--glass-radius-control);
   font-size: 0.78rem;
   font-weight: 500;
   cursor: pointer;
@@ -383,7 +383,7 @@ const ConfirmActions = styled.div`
 
 const CancelLeaveButton = styled.button`
   padding: 0.4rem 0.75rem;
-  border-radius: 999px;
+  border-radius: var(--glass-radius-control);
   font-size: 0.78rem;
   font-weight: 500;
   cursor: pointer;
@@ -430,7 +430,7 @@ const SessionButton = styled.button`
   align-items: center;
   gap: 0.375rem;
   padding: 0.4rem 0.875rem;
-  border-radius: 999px;
+  border-radius: var(--glass-radius-control);
   font-size: 0.78rem;
   font-weight: 500;
   cursor: pointer;

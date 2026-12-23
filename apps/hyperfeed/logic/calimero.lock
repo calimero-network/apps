@@ -22,7 +22,23 @@ package = "com.calimero.mero-crm"
 version = "0.1.0"
 range = "*"
 mode = "attach"
-abi = "sha256:3f40057473c07d0a57b9e43de77b004fff43907eb8f59cfc6490feabd07b0adb"
+abi = "sha256:2b85c96070fe8d72adb3d4f63679bc379991e225b5fa75e5de0c6f94a7268fb1"
+
+[[uses]]
+name = "design"
+package = "com.calimero.mero-design"
+version = "0.1.0"
+range = "*"
+mode = "attach"
+abi = "sha256:ce33cb8dcf9470ee8b2350aafff5eb6b98dd0b962e4663d0afb43ea43080e084"
+
+[[uses]]
+name = "docs"
+package = "com.calimero.mero-drive-docs"
+version = "0.1.0"
+range = "*"
+mode = "attach"
+abi = "sha256:ab9b4b79c0a867c844a4d46de4568a0714e4648a0a1aaceb3245e4a5cc855a61"
 
 [[uses]]
 name = "inference"
@@ -39,3 +55,11 @@ version = "0.1.0"
 range = "*"
 mode = "attach"
 abi = "sha256:aa902226ddd00d7d6871aa14c590abe59c4e8e1814b99f0a6d0ab38cb48004fe"
+
+[[uses]]
+name = "sheets"
+package = "com.calimero.mero-sheets"
+version = "0.1.0"
+range = "*"
+mode = "attach"
+abi = "sha256:9bcc70425ac01436bce94f1a3cf512186c865591ae65b71d05cd664b7ec09003"

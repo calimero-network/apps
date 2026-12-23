@@ -3,6 +3,7 @@ import type { AutorunView, FeedItem, LinkView, SituationView } from "./hyperfeed
 import type { Feed } from "./useFeed";
 import { appLook } from "./apps";
 import { choicesFor, flowOf, previewOf, progressLine, resolvable, timeLabel, type FlowStep } from "./format";
+import { canOpen } from "./links";
 import { AskAgent, Badge, Choices, GotIt, LATER_MS, Resolver, Status } from "./FeedView";
 import {
   allowOffer,
@@ -43,6 +44,7 @@ export function BriefView({
   feed,
   query,
   onChat,
+  openLink,
   feedKey = "",
   focus = "",
   onFocused,
@@ -50,6 +52,8 @@ export function BriefView({
   feed: Feed;
   query: string;
   onChat?: (chain: string) => void;
+  /** The address of a row in its own app (`appLink`); absent in the demo. */
+  openLink?: (item: FeedItem) => Promise<string | null>;
   /** Which feed this is, so your last visit is kept per feed; "" in the demo. */
   feedKey?: string;
   /** A chain the bell points at: its card is brought into view, held back or not; "" for none. */
@@ -135,6 +139,7 @@ export function BriefView({
                     autorun={autoruns.get(item.id)}
                     focused={focused === item.chain}
                     onChat={onChat}
+                    openLink={openLink}
                   />
                 ))}
               </ol>
@@ -218,6 +223,7 @@ function DecisionCard({
   autorun,
   focused = false,
   onChat,
+  openLink,
 }: {
   item: FeedItem;
   rank: number;
@@ -231,6 +237,7 @@ function DecisionCard({
   /** The bell pointed at it: bring it into view, marked. */
   focused?: boolean;
   onChat?: (chain: string) => void;
+  openLink?: (item: FeedItem) => Promise<string | null>;
 }) {
   const ref = useRef<HTMLLIElement>(null);
   useEffect(() => {
@@ -323,6 +330,15 @@ function DecisionCard({
       <div className="actions">
         <Choices item={item} busy={feed.busy} onDecide={(d) => void feed.resolve(item.id, d)} />
         <GotIt item={item} feed={feed} />
+        {openLink && item.kind === "notification" && canOpen(item) && (
+          <button
+            type="button"
+            className="ghost small"
+            onClick={() => void openLink(item).then((url) => url && window.open(url, "_blank", "noopener,noreferrer"))}
+          >
+            Open in {appName(item.app)}
+          </button>
+        )}
         <span className="grow" />
         <button type="button" className="link small" aria-expanded={why} onClick={() => setWhy((v) => !v)}>
           Why me?

@@ -5,66 +5,18 @@ interface LogoProps {
   size?: number;
 }
 
+/** The app's icon, as `scripts/brand-icons.mjs` draws the favicon. */
 export const Logo: React.FC<LogoProps> = ({ className = '', size = 32 }) => {
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 32 32"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      className={className}
-    >
-      {/* Document shape with lock integration */}
-      <rect
-        x="6"
-        y="4"
-        width="20"
-        height="24"
-        rx="3"
-        className="fill-primary"
-      />
-      {/* Lock body */}
-      <rect
-        x="12"
-        y="13"
-        width="8"
-        height="7"
-        rx="1.5"
-        className="fill-primary-foreground"
-      />
-      {/* Lock shackle */}
-      <path
-        d="M13.5 13V11C13.5 9.61929 14.6193 8.5 16 8.5C17.3807 8.5 18.5 9.61929 18.5 11V13"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        className="stroke-primary-foreground"
-      />
-      {/* Keyhole */}
-      <circle
-        cx="16"
-        cy="16"
-        r="1"
-        className="fill-primary"
-      />
-      {/* Document lines */}
-      <rect
-        x="9"
-        y="22"
-        width="14"
-        height="1.5"
-        rx="0.75"
-        className="fill-primary-foreground/60"
-      />
-      <rect
-        x="9"
-        y="25"
-        width="10"
-        height="1.5"
-        rx="0.75"
-        className="fill-primary-foreground/40"
-      />
+    <svg width={size} height={size} viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg" className={className}>
+      <rect width="512" height="512" rx="112" fill="#2b6be4" />
+      <g transform="translate(112 112) scale(12)" fill="none" stroke="#ffffff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" />
+        <path d="M14 2v5a1 1 0 0 0 1 1h5" />
+        <path d="M10 9H8" />
+        <path d="M16 13H8" />
+        <path d="M16 17H8" />
+      </g>
     </svg>
   );
 };

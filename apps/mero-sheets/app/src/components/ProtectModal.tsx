@@ -143,7 +143,7 @@ const Dialog = styled.div`
   ${dialogSurface}
   width: 100%; max-width: 440px; max-height: calc(100vh - 40px); overflow-y: auto;
   padding: 30px 28px 26px;
-  h3 { font-size: 19px; font-weight: 800; letter-spacing: -0.4px; color: ${C.ink}; margin: 0 0 8px; }
+  h3 { font-size: 19px; font-weight: 700; letter-spacing: -0.4px; color: ${C.ink}; margin: 0 0 8px; }
   .sub { font-size: 13.5px; line-height: 1.55; color: ${C.muted}; margin: 0; }
   code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; color: ${C.greenDeep}; }
 `;
@@ -159,13 +159,13 @@ const Field = styled.div`
   input[type='text'], input:not([type]) {
     width: 100%; box-sizing: border-box; padding: 11px 14px; font-size: 14px;
     color: ${C.ink}; background: var(--glass-sunken); border: 1px solid var(--glass-line);
-    border-radius: 12px; outline: none;
+    border-radius: 8px; outline: none;
     &:focus { border-color: var(--glass-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--glass-accent-solid) 18%, transparent); }
   }
 `;
 const Buttons = styled.div`
   display: flex; gap: 8px; margin-top: 14px;
-  .ghost { padding: 12px 16px; font-size: 13.5px; border-radius: 12px; cursor: pointer; background: none; border: 1px solid ${C.line}; color: ${C.ink}; }
+  .ghost { padding: 12px 16px; font-size: 13.5px; border-radius: 8px; cursor: pointer; background: none; border: 1px solid ${C.line}; color: ${C.ink}; }
 `;
 const PrimaryBtn = styled.button`
   ${primaryPill}

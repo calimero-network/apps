@@ -62,6 +62,15 @@ through `@calimero-apps/connect`'s org-app module
   access, org-wide invites). Under `pnpm dev:local` the app runs from a raw
   bundle, which has no package, so every organization is legacy there.
 
+## Hyperfeed
+
+A person can connect their spreadsheets to their Hyperfeed feed, from Hyperfeed.
+It is sent the comments that mention them, the replies in threads they wrote in,
+and the alert rules that name them (`connect_feed` in `logic/src/lib.rs`,
+`app/src/feed.ts`). A comment is answered there with a reply, except by a viewer,
+who may not comment. Opened from the feed (`?open=<spreadsheet>&item=<sheet>` or
+`<sheet>:<row>:<column>`, as ids), the page goes to that cell and its comments.
+
 ## Run it
 
 ```bash

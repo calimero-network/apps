@@ -21,7 +21,7 @@ export const CONFIG: LandingConfig = {
   markSrc: "/favicon.svg",
   iconSrc: '/icon-512.png',
   availability: "web",
-  tint: "#84cc16",
+  brand: 'calimero',
   themeStorageKey: "mero-issue-tracker:theme",
   trust: ["Tasks, bugs and requests", "List and board", "Private to your team"],
   explainer: [

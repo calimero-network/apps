@@ -44,6 +44,7 @@ vi.mock('@/components/admin/WorkspaceSettingsPanel', () => ({
 vi.mock('@/components/theme/ThemeToggle', () => ({
   ThemeToggle: () => <button type="button">Toggle theme</button>,
 }));
+vi.mock('../HyperfeedPanel', () => ({ HyperfeedPanel: () => null }));
 vi.mock('../WorkspaceExitPanel', () => ({ WorkspaceExitPanel: () => null }));
 vi.mock('../WorkspaceTrustPanel', () => ({
   WorkspaceTrustPanel: () => <div data-testid="trust-panel" />,

@@ -159,19 +159,19 @@ const Bar = styled.div`
   }
 `;
 const Btn = styled.button`
-  min-width: 30px; height: 30px; padding: 0 7px; border-radius: 9px; cursor: pointer;
+  min-width: 30px; height: 30px; padding: 0 7px; border-radius: 8px; cursor: pointer;
   font: 500 13px/1 var(--glass-font); color: var(--glass-ink-2); background: none; border: none;
   transition: background 0.12s, color 0.12s;
   &:hover:not(:disabled) { background: var(--glass-sunken); color: ${C.ink}; }
-  &[aria-pressed='true'] { background: var(--glass-ink); color: var(--glass-on-ink); }
+  &[aria-pressed='true'] { background: var(--glass-primary); color: var(--glass-on-primary); }
   &:focus-visible { outline: 2px solid var(--glass-accent); outline-offset: 1px; }
   &:disabled { opacity: 0.35; cursor: default; }
 `;
-const TextBtn = styled(Btn)`font-size: 12.5px; font-weight: 600; padding: 0 10px; border-radius: 999px;`;
+const TextBtn = styled(Btn)`font-size: 12.5px; font-weight: 600; padding: 0 10px; border-radius: var(--glass-radius-control);`;
 const Sep = styled.span`width: 1px; height: 18px; background: var(--glass-line-strong); margin: 0 6px;`;
 const ColorPick = styled.label<{ $swatch?: string; $fill?: boolean }>`
   position: relative; display: inline-flex; flex-direction: column; align-items: center; justify-content: center;
-  width: 30px; height: 30px; border-radius: 9px; cursor: pointer; font-size: 13px; color: ${C.ink};
+  width: 30px; height: 30px; border-radius: 8px; cursor: pointer; font-size: 13px; color: ${C.ink};
   &:hover { background: var(--glass-sunken); }
   span { line-height: 1; border-bottom: 3px solid ${(p) => p.$swatch || (p.$fill ? 'transparent' : C.ink)}; border-radius: 1px; }
   input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
@@ -185,7 +185,7 @@ const AlignIcon = styled.span<{ $align: 'left' | 'center' | 'right' }>`
     linear-gradient(currentColor, currentColor) 0 100% / 100% 2px no-repeat;
 `;
 const Select = styled.select`
-  height: 30px; font: 600 12.5px/1 var(--glass-font); padding: 0 28px 0 12px; border-radius: 999px; cursor: pointer;
+  height: 30px; font: 600 12.5px/1 var(--glass-font); padding: 0 28px 0 12px; border-radius: var(--glass-radius-control); cursor: pointer;
   color: ${C.ink}; background-color: var(--glass-sunken); border: none;
   appearance: none;
   background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);

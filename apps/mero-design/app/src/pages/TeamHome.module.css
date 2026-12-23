@@ -6,7 +6,7 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  border-radius: 20px;
+  border-radius: 14px;
 }
 
 /* ── Page title ──────────────────────────────────────────────────────── */
@@ -42,7 +42,7 @@
   height: 36px;
   padding: 0 14px;
   border: none;
-  border-radius: 999px;
+  border-radius: var(--glass-radius-control);
   background: var(--glass-surface-solid);
   box-shadow: inset 0 0 0 1px var(--glass-line-strong);
   color: var(--glass-ink);
@@ -62,7 +62,7 @@
   font-weight: 700;
   letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: var(--md-lime-ink);
+  color: var(--md-mark-ink);
   margin-bottom: 10px;
 }
 .eyebrow::before {
@@ -77,7 +77,7 @@
 .title {
   font-size: clamp(30px, 4.4vw, 44px);
   line-height: 1.05;
-  font-weight: 750;
+  font-weight: 700;
   letter-spacing: -0.04em;
   overflow-wrap: anywhere;
 }
@@ -92,12 +92,12 @@
 
 /* ── Cards and panels ────────────────────────────────────────────────── */
 .panel {
-  border-radius: 24px;
+  border-radius: 14px;
   border: 1px solid var(--glass-edge);
   background: var(--glass-surface);
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), var(--glass-shadow);
+  box-shadow: var(--glass-shadow);
 }
 
 .field {
@@ -105,7 +105,7 @@
   align-items: center;
   gap: 6px;
   padding: 5px;
-  border-radius: 999px;
+  border-radius: var(--glass-radius-control);
   background: var(--glass-surface-solid);
   box-shadow: inset 0 0 0 1px var(--glass-line-strong);
   transition: box-shadow 0.15s;
@@ -136,13 +136,13 @@
   gap: 8px;
   height: 36px;
   padding: 0 20px;
-  background: var(--glass-ink);
-  color: var(--glass-on-ink);
+  background: var(--glass-primary);
+  color: var(--glass-on-primary);
   border: none;
-  border-radius: 999px;
+  border-radius: var(--glass-radius-control);
   font-size: 13.5px;
   font-weight: 700;
-  box-shadow: 0 10px 24px -12px rgba(14, 18, 34, 0.7);
+  box-shadow: none;
   cursor: pointer;
   white-space: nowrap;
   transition: background 0.15s, opacity 0.15s;
@@ -188,19 +188,19 @@
   align-items: stretch;
   width: 100%;
   padding: 8px;
-  border-radius: 24px;
+  border-radius: 14px;
   border: 1px solid var(--glass-edge);
   background: var(--glass-surface);
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), var(--glass-shadow);
+  box-shadow: var(--glass-shadow);
   color: var(--glass-ink);
   cursor: pointer;
   text-align: left;
   font-family: inherit;
   transition: box-shadow 0.2s, transform 0.2s cubic-bezier(0.2, 0.7, 0.3, 1);
 }
-.card:hover { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), var(--md-lift); }
+.card:hover { box-shadow: var(--md-lift); }
 .card:focus-visible { outline: 2px solid var(--glass-ink); outline-offset: 3px; }
 
 /* The grid's first tile: make a board, right where the boards are. */
@@ -215,12 +215,11 @@
 .newIcon {
   width: 40px;
   height: 40px;
-  border-radius: 13px;
+  border-radius: 8px;
   display: grid;
   place-items: center;
-  color: #365314;
-  background: linear-gradient(135deg, #ecfccb, #bef264);
-  box-shadow: inset 0 0 0 1px rgba(54, 83, 20, 0.12);
+  color: var(--glass-accent);
+  background: var(--glass-accent-tint);
 }
 .newTitle { font-size: 15px; font-weight: 700; letter-spacing: -0.01em; }
 .newCard .btn { padding: 0 14px; }
@@ -235,7 +234,7 @@
   width: 100%;
   height: 150px;
   overflow: hidden;
-  border-radius: 17px;
+  border-radius: 14px;
   background-color: var(--md-board);
   box-shadow: inset 0 0 0 1px var(--glass-line);
   color: var(--glass-ink);
@@ -248,7 +247,7 @@
   object-fit: contain;
   padding: 10px;
   /* On dark glass the board (white by default) reads as a sheet, not a hole. */
-  border-radius: 18px;
+  border-radius: 14px;
 }
 .cardThumb svg[data-placeholder] { position: absolute; inset: 0; }
 /* No cache yet and still fetching: a faint shimmer over the placeholder, so it
@@ -296,7 +295,7 @@
 /* Loading: cards without content, breathing. */
 .skeleton {
   height: 214px;
-  border-radius: 24px;
+  border-radius: 14px;
   border: 1px solid var(--glass-edge);
   background: var(--glass-surface);
   box-shadow: var(--glass-shadow);
@@ -317,7 +316,7 @@
 .emptyTitle {
   margin-top: 18px;
   font-size: 24px;
-  font-weight: 750;
+  font-weight: 700;
   letter-spacing: -0.03em;
 }
 .emptyText {

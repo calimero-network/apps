@@ -544,7 +544,7 @@ const Head = styled.div`
   .back {
     align-self: flex-start; display: inline-flex; align-items: center; gap: 6px;
     font-family: inherit; font-size: 12.5px; font-weight: 600; color: ${t.color.text2};
-    background: ${t.color.raised}; border: 1px solid ${t.color.border}; border-radius: ${t.radiusPill};
+    background: ${t.color.raised}; border: 1px solid ${t.color.border}; border-radius: ${t.radiusControl};
     min-height: 32px; padding: 0 13px 0 10px; cursor: pointer; box-shadow: ${t.shadowCard};
     &:hover { color: ${t.color.text}; border-color: ${t.color.borderStrong}; }
   }
@@ -636,7 +636,7 @@ const Body = styled.div`
   }
   .act-comment {
     margin-top: 8px; background: ${t.color.panel}; box-shadow: ${t.shadowCard};
-    border-radius: 4px 16px 16px 16px; padding: 11px 14px; font-size: 13.5px; color: ${t.color.text}; line-height: 1.55;
+    border-radius: 4px 14px 14px 14px; padding: 11px 14px; font-size: 13.5px; color: ${t.color.text}; line-height: 1.55;
     white-space: pre-wrap; overflow-wrap: anywhere;
   }
   .act-comment .edited { color: ${t.color.text3}; font-size: 11.5px; }
@@ -661,7 +661,7 @@ const Body = styled.div`
     &::placeholder { color: ${t.color.text3}; }
   }
   .send {
-    flex: 0 0 auto; border-radius: ${t.radiusPill}; border: 1px solid transparent; background: ${t.color.accent};
+    flex: 0 0 auto; border-radius: ${t.radiusControl}; border: 1px solid transparent; background: ${t.color.accent};
     color: ${t.color.onAccent}; font-family: inherit; font-weight: 650; font-size: 13px; min-height: 34px; padding: 0 16px; cursor: pointer;
     &:hover:not(:disabled) { background: ${t.color.accentHover}; }
     &:disabled { opacity: 0.4; cursor: default; }
@@ -701,7 +701,7 @@ const Props = styled(Panel).attrs({ as: 'aside' })`
     &:focus { border-color: ${t.color.accentBorder}; box-shadow: 0 0 0 3px ${t.focus}; }
   }
   .val.assignee button {
-    flex: 0 0 auto; min-height: 34px; background: ${t.color.raised}; border: 1px solid ${t.color.borderStrong}; border-radius: ${t.radiusPill};
+    flex: 0 0 auto; min-height: 34px; background: ${t.color.raised}; border: 1px solid ${t.color.borderStrong}; border-radius: ${t.radiusControl};
     color: ${t.color.text}; font-family: inherit; font-weight: 600; font-size: 12px; padding: 0 12px; cursor: pointer;
     &:hover { background: ${t.color.hover}; }
   }
@@ -728,9 +728,9 @@ const AgentCard = styled.div`
   p { margin: 0 0 12px; font-size: 12.5px; line-height: 1.5; color: ${t.color.text2}; }
   .copy {
     width: 100%; display: inline-flex; align-items: center; justify-content: center; gap: 7px;
-    border-radius: ${t.radiusPill}; border: 1px solid transparent; background: ${t.color.accent};
+    border-radius: ${t.radiusControl}; border: 1px solid transparent; background: ${t.color.accent};
     color: ${t.color.onAccent}; font-family: inherit; font-size: 13px; font-weight: 650; min-height: 38px; cursor: pointer;
-    box-shadow: 0 10px 24px -12px rgba(14, 18, 34, 0.6);
+    box-shadow: none;
     &:hover { background: ${t.color.accentHover}; }
   }
 `;
@@ -746,7 +746,7 @@ const Missing = styled.div`
 const DeleteAction = styled.div`
   margin-top: 12px; padding-top: 12px; border-top: 1px solid ${t.color.border};
   button {
-    width: 100%; border-radius: ${t.radiusPill}; border: 1px solid ${t.color.dangerBorder};
+    width: 100%; border-radius: ${t.radiusControl}; border: 1px solid ${t.color.dangerBorder};
     background: transparent; color: ${t.color.danger}; font-family: inherit; font-size: 13px; font-weight: 600;
     min-height: 36px; cursor: pointer; transition: background 150ms ease-out, border-color 150ms ease-out;
     &:hover { background: ${t.color.badBg}; border-color: ${t.color.danger}; }
@@ -755,9 +755,9 @@ const DeleteAction = styled.div`
 const DangerBtn = styled.button`
   min-width: 120px; display: inline-flex; align-items: center; justify-content: center;
   min-height: 40px; padding: 0 20px; font-family: inherit; font-size: 13.5px; font-weight: 650;
-  border-radius: ${t.radiusPill}; cursor: pointer;
+  border-radius: ${t.radiusControl}; cursor: pointer;
   color: #fff; background: #c22a4a; border: 1px solid transparent;
-  box-shadow: 0 10px 24px -12px rgba(162, 25, 75, 0.7);
+  box-shadow: none;
   transition: background 0.15s;
   &:hover:not(:disabled) { background: #a51f3c; }
   &:disabled { opacity: 0.6; cursor: default; }

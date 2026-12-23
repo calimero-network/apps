@@ -42,6 +42,9 @@ export interface CrmLink {
   phoneField?: string;
   organizationField?: string;
   titleField?: string;
+  automatic?: boolean;
+  pipelineName?: string;
+  stageName?: string;
 }
 
 /** The app type `Field`. */
@@ -119,6 +122,13 @@ export interface LinkView {
   lastResponseAt: string;
 }
 
+/** The app type `MyFeed`. */
+export interface MyFeed {
+  feed: string;
+  code: string;
+  until: string;
+}
+
 /** The app type `ResponseView`. */
 export interface ResponseView {
   id: string;
@@ -133,6 +143,8 @@ export interface ResponseView {
   crmDeal: string;
   crmSentAt: string;
   crmSentBy: string;
+  crmAskedAt: string;
+  crmError: string;
 }
 
 /** The app type `TeamMember`. */
@@ -144,6 +156,14 @@ export interface TeamMember {
 /** The arguments of `addTeamMember`. */
 export interface AddTeamMemberArgs {
   who: string;
+}
+
+/** The arguments of `connectFeed`. */
+export interface ConnectFeedArgs {
+  feed: string;
+  code: string;
+  name: string;
+  team?: string | null;
 }
 
 /** The arguments of `createForm`. */
@@ -158,6 +178,13 @@ export interface CreateLinkArgs {
   link: string;
   label: string;
   expiresAt: string;
+}
+
+/** The arguments of `crmAnswered`. */
+export interface CrmAnsweredArgs {
+  id: string;
+  deal: string;
+  error: string;
 }
 
 /** The arguments of `deleteForm`. */
@@ -195,13 +222,6 @@ export interface ListResponsesArgs {
   formId: string;
 }
 
-/** The arguments of `recordCrmDeal`. */
-export interface RecordCrmDealArgs {
-  id: string;
-  crmContext: string;
-  crmDeal: string;
-}
-
 /** The arguments of `registerFormKey`. */
 export interface RegisterFormKeyArgs {
   account: string;
@@ -212,6 +232,11 @@ export interface RegisterFormKeyArgs {
 /** The arguments of `removeTeamMember`. */
 export interface RemoveTeamMemberArgs {
   who: string;
+}
+
+/** The arguments of `sendToCrm`. */
+export interface SendToCrmArgs {
+  ids: string[];
 }
 
 /** The arguments of `setArchived`. */
@@ -414,14 +439,22 @@ export interface MeroFormsApi {
   captchaSettings(options?: ViewOptions): Promise<CaptchaSettings>;
   /** call `clearCaptchaSecret`. */
   clearCaptchaSecret(options?: CallOptions): Promise<CaptchaSettings>;
+  /** call `connectFeed`. */
+  connectFeed(args: ConnectFeedArgs, options?: CallOptions): Promise<null>;
   /** call `createForm`. */
   createForm(args: CreateFormArgs, options?: CallOptions): Promise<string>;
   /** call `createLink`. */
   createLink(args: CreateLinkArgs, options?: CallOptions): Promise<LinkView>;
+  /** call `crmAnswered`. */
+  crmAnswered(args: CrmAnsweredArgs, options?: CallOptions): Promise<null>;
   /** call `deleteForm`. */
   deleteForm(args: DeleteFormArgs, options?: CallOptions): Promise<null>;
   /** call `deleteLink`. */
   deleteLink(args: DeleteLinkArgs, options?: CallOptions): Promise<LinkView>;
+  /** call `disconnectFeed`. */
+  disconnectFeed(options?: CallOptions): Promise<null>;
+  /** call `feedClosed`. */
+  feedClosed(options?: CallOptions): Promise<null>;
   /** view `fieldKinds`. */
   fieldKinds(options?: ViewOptions): Promise<string[]>;
   /** call `forgetFormKey`. */
@@ -444,12 +477,14 @@ export interface MeroFormsApi {
   listTeam(options?: ViewOptions): Promise<TeamMember[]>;
   /** view `myAccount`. */
   myAccount(options?: ViewOptions): Promise<string>;
-  /** call `recordCrmDeal`. */
-  recordCrmDeal(args: RecordCrmDealArgs, options?: CallOptions): Promise<ResponseView>;
+  /** view `myFeed`. */
+  myFeed(options?: ViewOptions): Promise<MyFeed | null>;
   /** call `registerFormKey`. */
   registerFormKey(args: RegisterFormKeyArgs, options?: CallOptions): Promise<null>;
   /** call `removeTeamMember`. */
   removeTeamMember(args: RemoveTeamMemberArgs, options?: CallOptions): Promise<null>;
+  /** call `sendToCrm`. */
+  sendToCrm(args: SendToCrmArgs, options?: CallOptions): Promise<null>;
   /** call `setArchived`. */
   setArchived(args: SetArchivedArgs, options?: CallOptions): Promise<ResponseView>;
   /** call `setCaptchaKey`. */
@@ -493,14 +528,22 @@ export interface MeroFormsRawApi {
   captchaSettings(options?: ViewOptions): Promise<ViewAnswer<CaptchaSettings>>;
   /** call `clearCaptchaSecret`. */
   clearCaptchaSecret(options?: CallOptions): Promise<CallAnswer<CaptchaSettings>>;
+  /** call `connectFeed`. */
+  connectFeed(args: ConnectFeedArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `createForm`. */
   createForm(args: CreateFormArgs, options?: CallOptions): Promise<CallAnswer<string>>;
   /** call `createLink`. */
   createLink(args: CreateLinkArgs, options?: CallOptions): Promise<CallAnswer<LinkView>>;
+  /** call `crmAnswered`. */
+  crmAnswered(args: CrmAnsweredArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `deleteForm`. */
   deleteForm(args: DeleteFormArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `deleteLink`. */
   deleteLink(args: DeleteLinkArgs, options?: CallOptions): Promise<CallAnswer<LinkView>>;
+  /** call `disconnectFeed`. */
+  disconnectFeed(options?: CallOptions): Promise<CallAnswer<null>>;
+  /** call `feedClosed`. */
+  feedClosed(options?: CallOptions): Promise<CallAnswer<null>>;
   /** view `fieldKinds`. */
   fieldKinds(options?: ViewOptions): Promise<ViewAnswer<string[]>>;
   /** call `forgetFormKey`. */
@@ -523,12 +566,14 @@ export interface MeroFormsRawApi {
   listTeam(options?: ViewOptions): Promise<ViewAnswer<TeamMember[]>>;
   /** view `myAccount`. */
   myAccount(options?: ViewOptions): Promise<ViewAnswer<string>>;
-  /** call `recordCrmDeal`. */
-  recordCrmDeal(args: RecordCrmDealArgs, options?: CallOptions): Promise<CallAnswer<ResponseView>>;
+  /** view `myFeed`. */
+  myFeed(options?: ViewOptions): Promise<ViewAnswer<MyFeed | null>>;
   /** call `registerFormKey`. */
   registerFormKey(args: RegisterFormKeyArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `removeTeamMember`. */
   removeTeamMember(args: RemoveTeamMemberArgs, options?: CallOptions): Promise<CallAnswer<null>>;
+  /** call `sendToCrm`. */
+  sendToCrm(args: SendToCrmArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `setArchived`. */
   setArchived(args: SetArchivedArgs, options?: CallOptions): Promise<CallAnswer<ResponseView>>;
   /** call `setCaptchaKey`. */
@@ -579,10 +624,14 @@ export class MeroFormsClient<T extends AppCallTransport = AppTransport> implemen
       amITeam: (options = {}) => this.#view<boolean>('amITeam', {}, options),
       captchaSettings: (options = {}) => this.#view<CaptchaSettings>('captchaSettings', {}, options),
       clearCaptchaSecret: (options = {}) => this.#call<CaptchaSettings>('clearCaptchaSecret', {}, options),
+      connectFeed: (args, options = {}) => this.#call<null>('connectFeed', args, options),
       createForm: (args, options = {}) => this.#call<string>('createForm', args, options),
       createLink: (args, options = {}) => this.#call<LinkView>('createLink', args, options),
+      crmAnswered: (args, options = {}) => this.#call<null>('crmAnswered', args, options),
       deleteForm: (args, options = {}) => this.#call<null>('deleteForm', args, options),
       deleteLink: (args, options = {}) => this.#call<LinkView>('deleteLink', args, options),
+      disconnectFeed: (options = {}) => this.#call<null>('disconnectFeed', {}, options),
+      feedClosed: (options = {}) => this.#call<null>('feedClosed', {}, options),
       fieldKinds: (options = {}) => this.#view<string[]>('fieldKinds', {}, options),
       forgetFormKey: (args, options = {}) => this.#call<null>('forgetFormKey', args, options),
       getForm: (args, options = {}) => this.#view<FormView>('getForm', args, options),
@@ -594,9 +643,10 @@ export class MeroFormsClient<T extends AppCallTransport = AppTransport> implemen
       listResponses: (args, options = {}) => this.#view<ResponseView[]>('listResponses', args, options),
       listTeam: (options = {}) => this.#view<TeamMember[]>('listTeam', {}, options),
       myAccount: (options = {}) => this.#view<string>('myAccount', {}, options),
-      recordCrmDeal: (args, options = {}) => this.#call<ResponseView>('recordCrmDeal', args, options),
+      myFeed: (options = {}) => this.#view<MyFeed | null>('myFeed', {}, options),
       registerFormKey: (args, options = {}) => this.#call<null>('registerFormKey', args, options),
       removeTeamMember: (args, options = {}) => this.#call<null>('removeTeamMember', args, options),
+      sendToCrm: (args, options = {}) => this.#call<null>('sendToCrm', args, options),
       setArchived: (args, options = {}) => this.#call<ResponseView>('setArchived', args, options),
       setCaptchaKey: (args, options = {}) => this.#call<FormView>('setCaptchaKey', args, options),
       setCaptchaSecret: (args, options = {}) => this.#call<CaptchaSettings>('setCaptchaSecret', args, options),
@@ -665,6 +715,11 @@ export class MeroFormsClient<T extends AppCallTransport = AppTransport> implemen
     return (await this.#call<CaptchaSettings>('clearCaptchaSecret', {}, options)).result;
   }
 
+  /** call `connectFeed`. */
+  async connectFeed(args: ConnectFeedArgs, options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('connectFeed', args, options)).result;
+  }
+
   /** call `createForm`. */
   async createForm(args: CreateFormArgs, options: CallOptions = {}): Promise<string> {
     return (await this.#call<string>('createForm', args, options)).result;
@@ -675,6 +730,11 @@ export class MeroFormsClient<T extends AppCallTransport = AppTransport> implemen
     return (await this.#call<LinkView>('createLink', args, options)).result;
   }
 
+  /** call `crmAnswered`. */
+  async crmAnswered(args: CrmAnsweredArgs, options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('crmAnswered', args, options)).result;
+  }
+
   /** call `deleteForm`. */
   async deleteForm(args: DeleteFormArgs, options: CallOptions = {}): Promise<null> {
     return (await this.#call<null>('deleteForm', args, options)).result;
@@ -683,6 +743,16 @@ export class MeroFormsClient<T extends AppCallTransport = AppTransport> implemen
   /** call `deleteLink`. */
   async deleteLink(args: DeleteLinkArgs, options: CallOptions = {}): Promise<LinkView> {
     return (await this.#call<LinkView>('deleteLink', args, options)).result;
+  }
+
+  /** call `disconnectFeed`. */
+  async disconnectFeed(options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('disconnectFeed', {}, options)).result;
+  }
+
+  /** call `feedClosed`. */
+  async feedClosed(options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('feedClosed', {}, options)).result;
   }
 
   /** view `fieldKinds`. */
@@ -740,9 +810,9 @@ export class MeroFormsClient<T extends AppCallTransport = AppTransport> implemen
     return (await this.#view<string>('myAccount', {}, options)).result;
   }
 
-  /** call `recordCrmDeal`. */
-  async recordCrmDeal(args: RecordCrmDealArgs, options: CallOptions = {}): Promise<ResponseView> {
-    return (await this.#call<ResponseView>('recordCrmDeal', args, options)).result;
+  /** view `myFeed`. */
+  async myFeed(options: ViewOptions = {}): Promise<MyFeed | null> {
+    return (await this.#view<MyFeed | null>('myFeed', {}, options)).result;
   }
 
   /** call `registerFormKey`. */
@@ -753,6 +823,11 @@ export class MeroFormsClient<T extends AppCallTransport = AppTransport> implemen
   /** call `removeTeamMember`. */
   async removeTeamMember(args: RemoveTeamMemberArgs, options: CallOptions = {}): Promise<null> {
     return (await this.#call<null>('removeTeamMember', args, options)).result;
+  }
+
+  /** call `sendToCrm`. */
+  async sendToCrm(args: SendToCrmArgs, options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('sendToCrm', args, options)).result;
   }
 
   /** call `setArchived`. */

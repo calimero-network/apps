@@ -1,6 +1,7 @@
-import "@calimero-apps/glass/glass.css";
+import "@calimero-apps/glass/calimero.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { captureFeedConnect } from "@calimero-apps/connect";
 import { ConsentPopupReturn } from "@calimero-network/mero-react";
 import App from "./App";
 import { captureInvite } from "./utils/inviteLink";
@@ -18,6 +19,8 @@ captureInvite();
 // Likewise a return from the node's consent page (`api/consent.ts`): the root
 // sends a signed-in visitor on, dropping the parameters it carries.
 captureConsentReturn();
+// Opened by Hyperfeed to connect a feed (`#connect-feed`), kept through a sign-in too.
+captureFeedConnect();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

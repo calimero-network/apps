@@ -126,12 +126,14 @@ function NodeFeedApp({
   const feed = useMemo(() => ({ ...base, nameLink, namePerson }), [base, nameLink, namePerson]);
   const [query, setQuery] = useState("");
   // A row's app, at the row's app instance.
-  const openLink = useCallback(async (item: FeedItem) => appLink(item, {}), []);
+  const { pageOf } = connected ?? {};
+  const openLink = useCallback(async (item: FeedItem) => appLink(item, pageOf?.(item.app)), [pageOf]);
+  const home = useCallback((app: string) => pageOf?.(app) ?? appHome(app), [pageOf]);
   const navigate = useNavigate();
   const launcher = (
     <AppLauncher
       installed={node.installed}
-      href={appHome}
+      href={home}
       onInstall={node.install ? () => navigate("/settings/controls") : undefined}
     />
   );
@@ -294,7 +296,7 @@ function Screen({
         ))}
       </div>
       {view === "brief" ? (
-        <BriefView feed={feed} query={query} onChat={openChat} feedKey={contextId ?? ""} focus={focus} onFocused={focused} />
+        <BriefView feed={feed} query={query} onChat={openChat} openLink={openLink} feedKey={contextId ?? ""} focus={focus} onFocused={focused} />
       ) : view === "team" ? (
         <TeamView feed={feed} query={query} onChat={openChat} focus={focus} onFocused={focused} />
       ) : (

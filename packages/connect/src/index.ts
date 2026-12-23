@@ -219,12 +219,10 @@ export {
 export {
   CONNECT_HASH,
   FEED_PACKAGE,
-  appOrigins,
   askForFeed,
   captureFeedConnect,
   connectAll,
   currentFeed,
-  devOrigins,
   disconnectAll,
   dropFeedConnect,
   FEED_CONNECT_KEY,
@@ -233,9 +231,23 @@ export {
   syncFeed,
   type AskedFeed,
   type Connected,
-  type DevOrigins,
   type FeedMethods,
   type FeedOffer,
   type FeedSource,
   type MyFeedLink,
 } from "./feedLink";
+export { appOrigins, devOrigins, findPage, type Asked, type DevOrigins } from "./pageLink";
+export {
+  CONNECT_FORMS_HASH,
+  CRM_PACKAGE,
+  FORMS_CONNECT_KEY,
+  FORMS_PACKAGE,
+  askForForms,
+  captureFormsConnect,
+  dropFormsConnect,
+  formsConnectPending,
+  offerForms,
+  type FormsOffer,
+  type PipelineChoice,
+} from "./formsLink";
+export { captureOpenAt, openAtPending, openQuery, takeOpenAt, type OpenAt } from "./openAt";

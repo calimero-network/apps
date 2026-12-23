@@ -23,11 +23,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import styled, { keyframes } from 'styled-components';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { appInviteTeams, appOnlyInviteNote, targetKey, type OtherOrg } from '@calimero-apps/connect';
+import { appInviteTeams, appOnlyInviteNote, openAtPending, takeOpenAt, targetKey, type OtherOrg } from '@calimero-apps/connect';
 import { CreateWorkspaceDialog, InviteDialog } from '@calimero-network/mero-react';
 import { lastUsedName } from '@calimero-apps/names';
-import { ConnectExistingOrg, ManageInHomeLink, NodeShield, reviewRelease, useResolvedSource } from '@calimero-apps/passkey';
+import { ConnectExistingOrg, FeedSetting, ManageInHomeLink, NodeShield, reviewRelease, useFeedSync, useResolvedSource } from '@calimero-apps/passkey';
 import { InstallAppIconButton } from '@calimero-apps/install';
+import { useFeedApp } from '../../feed';
 import { useSessionApi, useSignedIn } from '../../sessionContext';
 import { useOrgMembers } from '../../hooks/useOrgMembers';
 import { C } from '../../theme';
@@ -104,6 +105,8 @@ const INVITE_LABELS = {
 export default function AppPage() {
   const { client, signOut: endSession, passkey, after, target, accountId, source } = useSignedIn();
   const ws = useWorkspace();
+  const feedApp = useFeedApp();
+  useFeedSync(feedApp, ws.namespaceId);
   const { api: sessionApi } = useSessionApi();
   const [activeSheetId, setActiveSheetId] = useState<string | null>(null);
   const ss = useSpreadsheet({
@@ -157,6 +160,10 @@ export default function AppPage() {
     closeWorkspace();
     void refreshWorkspaces();
   }, [ss.lost, closeWorkspace, refreshWorkspaces]);
+  const { openAtMissing } = ws;
+  useEffect(() => {
+    if (openAtMissing) setConsentNote("Couldn't open that spreadsheet. It may be gone, or you may not have access to it.");
+  }, [openAtMissing]);
   const consentToast = consentNote && (
     <MentionToast role="status" data-testid="toast-consent">
       <span>{consentNote}</span>
@@ -414,6 +421,31 @@ export default function AppPage() {
     setEditing(false);
     setEditAnchor(null);
   }, [ws.contextId]);
+
+  // Hyperfeed opened this spreadsheet at a sheet, or at a cell: go there, with
+  // the cell's comments when it has any. Taken only here, since opening the
+  // spreadsheet may reload the page onto the release it runs.
+  const { placed: located, refOf, comments, error: loadFailed } = ss;
+  useEffect(() => {
+    const at = openAtPending();
+    if (!at || at.app !== ws.contextId || !located || loadFailed) return;
+    takeOpenAt();
+    if (!at.item) return;
+    const [sheetId, rowId, colId] = at.item.split(':');
+    if (!ss.sheets.some((x) => x.id === sheetId)) {
+      setConsentNote('That sheet is no longer in this spreadsheet.');
+      return;
+    }
+    setActiveSheetId(sheetId);
+    if (!rowId || !colId) return;
+    const cell = refOf(sheetId, rowId, colId);
+    if (!cell) {
+      setConsentNote('That cell is no longer in this spreadsheet.');
+      return;
+    }
+    setSelectedCell(cell);
+    setShowComments(comments.some((c) => c.sheet_id === sheetId && c.row_id === rowId && c.col_id === colId));
+  }, [ws.contextId, located, loadFailed, ss.sheets, refOf, comments]);
 
   // Sync formula bar when selected cell or cells data changes
   const prevCellRef = useRef<string | null>(null);
@@ -1392,6 +1424,7 @@ export default function AppPage() {
             </p>
           </PickerHero>
 
+          <FeedSetting appName="Sheets" org={ws.namespaceId} sources={feedApp.sources} methods={feedApp.methods} />
           <PickerGrid>
             <Card as="section" aria-labelledby="sheets-heading">
               <CardHead>
@@ -2252,7 +2285,7 @@ const PickMenu = styled.ul`
   min-width: 160px; max-height: 260px; overflow-y: auto;
   background: var(--glass-surface-solid); border: 1px solid var(--glass-edge); border-radius: 14px;
   box-shadow: var(--glass-shadow-float);
-  li { padding: 8px 12px; font-size: 13px; color: ${C.ink}; border-radius: 9px; cursor: pointer; }
+  li { padding: 8px 12px; font-size: 13px; color: ${C.ink}; border-radius: 8px; cursor: pointer; }
   li:hover { background: var(--glass-sunken); }
 `;
 
@@ -2318,15 +2351,15 @@ const TopBar = styled.header`
   min-height: 60px;
   flex-shrink: 0;
   padding: 8px 10px 8px 12px;
-  border-radius: 20px;
+  border-radius: 14px;
   background: ${C.chrome};
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
   border: 1px solid var(--glass-edge);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), var(--glass-shadow);
+  box-shadow: var(--glass-shadow);
   position: relative;
   z-index: 20;
-  @media (max-width: 640px) { gap: 6px; min-height: 54px; padding: 6px 6px 6px 8px; border-radius: 18px; }
+  @media (max-width: 640px) { gap: 6px; min-height: 54px; padding: 6px 6px 6px 8px; border-radius: 14px; }
 `;
 
 const AppMark = styled.div<{ $hideOnPhone?: boolean }>`
@@ -2335,11 +2368,11 @@ const AppMark = styled.div<{ $hideOnPhone?: boolean }>`
   flex-shrink: 0;
   display: grid;
   place-items: center;
-  border-radius: 12px;
+  border-radius: 8px;
   color: #fff;
-  background: linear-gradient(140deg, #22c55e 0%, #0ea5e9 100%);
-  box-shadow: 0 8px 18px -10px rgba(14, 120, 80, 0.8), inset 0 1px 0 rgba(255, 255, 255, 0.35);
-  @media (max-width: 640px) { ${(p) => (p.$hideOnPhone ? 'display: none;' : 'width: 34px; height: 34px; border-radius: 11px;')} }
+  background: var(--glass-primary);
+  box-shadow: none;
+  @media (max-width: 640px) { ${(p) => (p.$hideOnPhone ? 'display: none;' : 'width: 34px; height: 34px; border-radius: 8px;')} }
 `;
 
 const TitleBlock = styled.div`
@@ -2351,7 +2384,7 @@ const TitleBlock = styled.div`
 
 const TitleName = styled.span`
   font-size: 15.5px;
-  font-weight: 750;
+  font-weight: 700;
   color: ${C.ink};
   letter-spacing: -0.3px;
   white-space: nowrap;
@@ -2404,7 +2437,7 @@ const Avatar = styled.span<{ $self: boolean }>`
   align-items: center;
   justify-content: center;
   font-size: 11px;
-  font-weight: 750;
+  font-weight: 700;
   color: ${C.onAccent};
   border: 2px solid var(--glass-surface-solid);
   box-shadow: ${(p) => (p.$self ? `0 0 0 2px ${C.green}` : 'none')};
@@ -2454,7 +2487,7 @@ const BackBtn = styled.button`
   color: var(--glass-ink-2);
   background: var(--glass-sunken);
   border: none;
-  border-radius: 999px;
+  border-radius: var(--glass-radius-control);
   cursor: pointer;
   transition: background 0.14s, color 0.14s;
   &:hover { background: var(--glass-line-strong); color: ${C.ink}; }
@@ -2469,7 +2502,7 @@ const ToolDock = styled.div`
   gap: 8px;
   flex-shrink: 0;
   padding: 6px;
-  border-radius: 16px;
+  border-radius: 14px;
   background: ${C.chrome};
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
@@ -2486,7 +2519,7 @@ const ToolGroup = styled.div`
   gap: 2px;
   padding: 2px;
   flex-shrink: 0;
-  border-radius: 12px;
+  border-radius: 8px;
   background: var(--glass-sunken);
 `;
 
@@ -2503,7 +2536,7 @@ const toolBase = `
   color: var(--glass-ink-2);
   background: transparent;
   border: none;
-  border-radius: 10px;
+  border-radius: 8px;
   cursor: pointer;
   white-space: nowrap;
   transition: background 0.14s, color 0.14s, box-shadow 0.14s;
@@ -2511,7 +2544,7 @@ const toolBase = `
   &:hover:not(:disabled) {
     background: var(--glass-surface-solid);
     color: ${C.ink};
-    box-shadow: 0 1px 2px rgba(14, 18, 34, 0.08);
+    box-shadow: 0 1px 2px rgba(19, 18, 21, 0.08);
   }
   &:focus-visible { outline: 2px solid var(--glass-accent); outline-offset: 1px; }
   &:disabled { opacity: 0.35; cursor: default; }
@@ -2532,7 +2565,7 @@ const ToolBtn = styled.button`
 
 const XlsxTag = styled.span`
   font-size: 10px;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: 0.02em;
 `;
 
@@ -2544,8 +2577,8 @@ const Badge = styled.b`
   place-items: center;
   border-radius: 999px;
   font-size: 10.5px;
-  font-weight: 750;
-  color: var(--glass-on-ink);
+  font-weight: 700;
+  color: var(--glass-on-primary);
   background: var(--glass-accent-solid);
 `;
 
@@ -2559,7 +2592,7 @@ const SheetCard = styled.main`
   overflow: hidden;
   background: ${C.paper};
   border: 1px solid var(--glass-edge);
-  border-radius: 18px;
+  border-radius: 14px;
   box-shadow: var(--glass-shadow);
   @media (max-width: 640px) { border-radius: 14px; }
 `;
@@ -2588,10 +2621,10 @@ const CommitBtn = styled.button`
   display: grid;
   place-items: center;
   font-size: 14px;
-  color: var(--glass-on-ink);
-  background: var(--glass-ink);
+  color: var(--glass-on-primary);
+  background: var(--glass-primary);
   border: none;
-  border-radius: 999px;
+  border-radius: var(--glass-radius-control);
   cursor: pointer;
   transition: background 0.14s;
   &:hover { background: var(--glass-ink-2); }
@@ -2607,7 +2640,7 @@ const CancelCommitBtn = styled.button`
   background: var(--glass-surface-solid);
   border: none;
   box-shadow: inset 0 0 0 1px var(--glass-line-strong);
-  border-radius: 999px;
+  border-radius: var(--glass-radius-control);
   cursor: pointer;
   transition: background 0.14s;
   &:hover { background: var(--glass-bad-bg); }
@@ -2642,7 +2675,7 @@ const PickerHero = styled.div`
   margin-bottom: 28px;
   h1 {
     font-size: clamp(30px, 5vw, 44px);
-    font-weight: 800;
+    font-weight: 700;
     letter-spacing: -1.2px;
     line-height: 1.05;
     margin: 6px 0 12px;
@@ -2654,7 +2687,7 @@ const PickerHero = styled.div`
 
 const Eyebrow = styled.span`
   font-size: 12px;
-  font-weight: 750;
+  font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--glass-accent);
@@ -2672,15 +2705,15 @@ const PickerGrid = styled.div`
    dialog renders beside the cards, not inside one). */
 const Card = styled.div`
   padding: 22px;
-  border-radius: 22px;
+  border-radius: 14px;
   background: var(--glass-surface);
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
   border: 1px solid var(--glass-edge);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), var(--glass-shadow);
-  h2 { font-size: 17px; font-weight: 750; letter-spacing: -0.3px; color: ${C.ink}; }
+  box-shadow: var(--glass-shadow);
+  h2 { font-size: 17px; font-weight: 700; letter-spacing: -0.3px; color: ${C.ink}; }
   > p { font-size: 14px; color: ${C.muted}; line-height: 1.6; margin: 0 0 20px; }
-  @media (max-width: 640px) { padding: 18px; border-radius: 20px; }
+  @media (max-width: 640px) { padding: 18px; border-radius: 14px; }
 `;
 
 const CardHead = styled.div`
@@ -2698,7 +2731,7 @@ const CountPill = styled.span`
   place-items: center;
   border-radius: 999px;
   font-size: 12px;
-  font-weight: 750;
+  font-weight: 700;
   color: var(--glass-ink-2);
   background: var(--glass-sunken);
 `;
@@ -2721,14 +2754,14 @@ const WorkspaceRow = styled.button`
   font-family: inherit;
   background: var(--glass-surface-solid);
   border: 1px solid var(--glass-line);
-  border-radius: 16px;
+  border-radius: 14px;
   cursor: pointer;
   text-align: left;
   transition: border-color 0.14s, box-shadow 0.16s, transform 0.12s;
 
   &:hover {
     border-color: var(--glass-line-strong);
-    box-shadow: 0 12px 28px -18px rgba(20, 26, 60, 0.45);
+    box-shadow: none;
     transform: translateY(-1px);
   }
   &:focus-visible { outline: 2px solid var(--glass-accent); outline-offset: 2px; }
@@ -2740,7 +2773,7 @@ const RowIcon = styled.span`
   flex-shrink: 0;
   display: grid;
   place-items: center;
-  border-radius: 12px;
+  border-radius: 8px;
   color: var(--glass-good-ink);
   background: var(--glass-good-bg);
 `;
@@ -2775,7 +2808,7 @@ const OpenChevron = styled.span`
   flex-shrink: 0;
   display: grid;
   place-items: center;
-  border-radius: 999px;
+  border-radius: var(--glass-radius-control);
   color: var(--glass-ink-2);
   background: var(--glass-sunken);
 `;
@@ -2787,7 +2820,7 @@ const EmptyList = styled.div`
   gap: 6px;
   padding: 32px 20px;
   text-align: center;
-  border-radius: 18px;
+  border-radius: 14px;
   border: 1.5px dashed var(--glass-line-strong);
   strong { margin-top: 8px; font-size: 15px; font-weight: 700; color: ${C.ink}; }
   span { font-size: 13.5px; color: ${C.muted}; line-height: 1.5; }

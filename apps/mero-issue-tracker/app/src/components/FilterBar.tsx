@@ -131,7 +131,7 @@ const Bar = styled.div`
 `;
 const baseChip = `
   display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
-  font-family: inherit; font-size: 12.5px; font-weight: 600; border-radius: ${t.radiusPill};
+  font-family: inherit; font-size: 12.5px; font-weight: 600; border-radius: ${t.radiusControl};
   min-height: 32px; padding: 0 13px;
   transition: background 150ms ease-out, color 150ms ease-out, box-shadow 150ms ease-out;
 `;
@@ -160,6 +160,6 @@ const X = styled.span`
 `;
 const Clear = styled.button`
   font-family: inherit; font-size: 12.5px; font-weight: 600; color: ${t.color.text2};
-  background: none; border: none; border-radius: ${t.radiusPill}; padding: 6px 10px; cursor: pointer;
+  background: none; border: none; border-radius: ${t.radiusControl}; padding: 6px 10px; cursor: pointer;
   &:hover { color: ${t.color.text}; background: ${t.color.hover}; }
 `;

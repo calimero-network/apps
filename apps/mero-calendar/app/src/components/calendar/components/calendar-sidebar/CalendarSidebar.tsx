@@ -23,11 +23,14 @@ const PEOPLE_SHOWN = 6;
 
 const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 
-/** A stable hue per member, so a person keeps their colour across visits. */
-function hueOf(id: string): number {
+/** The brand book's blue tints and paper greys, light enough for ink letters. */
+const TILES = ["#c3d6f8", "#d8d8d0", "#a9c4f4", "#e1eafb", "#c9c9bf", "#8fb2f0"];
+
+/** A stable tile per member, so a person keeps their colour across visits. */
+function tileOf(id: string): string {
   let h = 0;
-  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) % 360;
-  return h;
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
+  return TILES[h % TILES.length]!;
 }
 
 /**
@@ -152,7 +155,7 @@ const CalendarSidebar: FC<ICalendarSidebarProps> = ({ selectedDay, onSelectDate 
                   <div className={styles.person} key={m.id} title={m.id}>
                     <span
                       className={styles.avatar}
-                      style={{ "--hue": hueOf(m.id) } as CSSProperties}
+                      style={{ background: tileOf(m.id) }}
                       aria-hidden
                     >
                       {name.slice(0, 1).toUpperCase()}

@@ -120,6 +120,13 @@ export interface MemberRole {
   account: string | null;
 }
 
+/** The app type `MyFeed`. */
+export interface MyFeed {
+  feed: string;
+  code: string;
+  until: string;
+}
+
 /** The app type `SnapshotLink`. */
 export interface SnapshotLink {
   token: string;
@@ -149,9 +156,9 @@ export interface AddElementsArgs {
 /** The arguments of `addReply`. */
 export interface AddReplyArgs {
   commentId: string;
-  replyId: string;
+  replyId?: string | null;
   content: string;
-  createdAt: string;
+  createdAt?: string | null;
 }
 
 /** The arguments of `blob`. */
@@ -162,6 +169,14 @@ export interface BlobArgs {
 /** The arguments of `bringToFront`. */
 export interface BringToFrontArgs {
   id: string;
+}
+
+/** The arguments of `connectFeed`. */
+export interface ConnectFeedArgs {
+  feed: string;
+  code: string;
+  name: string;
+  team?: string | null;
 }
 
 /** The arguments of `deleteComment`. */
@@ -568,6 +583,8 @@ export interface MeroDesignApi {
   clearComments(options?: CallOptions): Promise<null>;
   /** call `clearElements`. */
   clearElements(options?: CallOptions): Promise<null>;
+  /** call `connectFeed`. */
+  connectFeed(args: ConnectFeedArgs, options?: CallOptions): Promise<null>;
   /** call `deleteComment`. */
   deleteComment(args: DeleteCommentArgs, options?: CallOptions): Promise<null>;
   /** call `deleteElement`. */
@@ -576,6 +593,10 @@ export interface MeroDesignApi {
   deleteElements(args: DeleteElementsArgs, options?: CallOptions): Promise<null>;
   /** call `deleteReply`. */
   deleteReply(args: DeleteReplyArgs, options?: CallOptions): Promise<null>;
+  /** call `disconnectFeed`. */
+  disconnectFeed(options?: CallOptions): Promise<null>;
+  /** call `feedClosed`. */
+  feedClosed(options?: CallOptions): Promise<null>;
   /** view `getBoard`. */
   getBoard(options?: ViewOptions): Promise<BoardInfo>;
   /** view `getComments`. */
@@ -602,6 +623,8 @@ export interface MeroDesignApi {
   join(args: JoinArgs, options?: CallOptions): Promise<null>;
   /** view `listRoles`. */
   listRoles(options?: ViewOptions): Promise<MemberRole[]>;
+  /** view `myFeed`. */
+  myFeed(options?: ViewOptions): Promise<MyFeed | null>;
   /** view `myRole`. */
   myRole(options?: ViewOptions): Promise<string>;
   /** call `revokeEditor`. */
@@ -661,6 +684,8 @@ export interface MeroDesignRawApi {
   clearComments(options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `clearElements`. */
   clearElements(options?: CallOptions): Promise<CallAnswer<null>>;
+  /** call `connectFeed`. */
+  connectFeed(args: ConnectFeedArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `deleteComment`. */
   deleteComment(args: DeleteCommentArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `deleteElement`. */
@@ -669,6 +694,10 @@ export interface MeroDesignRawApi {
   deleteElements(args: DeleteElementsArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `deleteReply`. */
   deleteReply(args: DeleteReplyArgs, options?: CallOptions): Promise<CallAnswer<null>>;
+  /** call `disconnectFeed`. */
+  disconnectFeed(options?: CallOptions): Promise<CallAnswer<null>>;
+  /** call `feedClosed`. */
+  feedClosed(options?: CallOptions): Promise<CallAnswer<null>>;
   /** view `getBoard`. */
   getBoard(options?: ViewOptions): Promise<ViewAnswer<BoardInfo>>;
   /** view `getComments`. */
@@ -693,6 +722,8 @@ export interface MeroDesignRawApi {
   join(args: JoinArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** view `listRoles`. */
   listRoles(options?: ViewOptions): Promise<ViewAnswer<MemberRole[]>>;
+  /** view `myFeed`. */
+  myFeed(options?: ViewOptions): Promise<ViewAnswer<MyFeed | null>>;
   /** view `myRole`. */
   myRole(options?: ViewOptions): Promise<ViewAnswer<string>>;
   /** call `revokeEditor`. */
@@ -754,10 +785,13 @@ export class MeroDesignClient<T extends AppCallTransport = AppTransport> impleme
       canEdit: (options = {}) => this.#view<boolean>('canEdit', {}, options),
       clearComments: (options = {}) => this.#call<null>('clearComments', {}, options),
       clearElements: (options = {}) => this.#call<null>('clearElements', {}, options),
+      connectFeed: (args, options = {}) => this.#call<null>('connectFeed', args, options),
       deleteComment: (args, options = {}) => this.#call<null>('deleteComment', args, options),
       deleteElement: (args, options = {}) => this.#call<null>('deleteElement', args, options),
       deleteElements: (args, options = {}) => this.#call<null>('deleteElements', args, options),
       deleteReply: (args, options = {}) => this.#call<null>('deleteReply', args, options),
+      disconnectFeed: (options = {}) => this.#call<null>('disconnectFeed', {}, options),
+      feedClosed: (options = {}) => this.#call<null>('feedClosed', {}, options),
       getBoard: (options = {}) => this.#view<BoardInfo>('getBoard', {}, options),
       getComments: (options = {}) => this.#view<Comment[]>('getComments', {}, options),
       getCursors: (options = {}) => this.#view<CursorState[]>('getCursors', {}, options),
@@ -770,6 +804,7 @@ export class MeroDesignClient<T extends AppCallTransport = AppTransport> impleme
       grantEditor: (args, options = {}) => this.#call<null>('grantEditor', args, options),
       join: (args, options = {}) => this.#call<null>('join', args, options),
       listRoles: (options = {}) => this.#view<MemberRole[]>('listRoles', {}, options),
+      myFeed: (options = {}) => this.#view<MyFeed | null>('myFeed', {}, options),
       myRole: (options = {}) => this.#view<string>('myRole', {}, options),
       revokeEditor: (args, options = {}) => this.#call<null>('revokeEditor', args, options),
       revokeShares: (args, options = {}) => this.#call<null>('revokeShares', args, options),
@@ -888,6 +923,11 @@ export class MeroDesignClient<T extends AppCallTransport = AppTransport> impleme
     return (await this.#call<null>('clearElements', {}, options)).result;
   }
 
+  /** call `connectFeed`. */
+  async connectFeed(args: ConnectFeedArgs, options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('connectFeed', args, options)).result;
+  }
+
   /** call `deleteComment`. */
   async deleteComment(args: DeleteCommentArgs, options: CallOptions = {}): Promise<null> {
     return (await this.#call<null>('deleteComment', args, options)).result;
@@ -906,6 +946,16 @@ export class MeroDesignClient<T extends AppCallTransport = AppTransport> impleme
   /** call `deleteReply`. */
   async deleteReply(args: DeleteReplyArgs, options: CallOptions = {}): Promise<null> {
     return (await this.#call<null>('deleteReply', args, options)).result;
+  }
+
+  /** call `disconnectFeed`. */
+  async disconnectFeed(options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('disconnectFeed', {}, options)).result;
+  }
+
+  /** call `feedClosed`. */
+  async feedClosed(options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('feedClosed', {}, options)).result;
   }
 
   /** view `getBoard`. */
@@ -970,6 +1020,11 @@ export class MeroDesignClient<T extends AppCallTransport = AppTransport> impleme
   /** view `listRoles`. */
   async listRoles(options: ViewOptions = {}): Promise<MemberRole[]> {
     return (await this.#view<MemberRole[]>('listRoles', {}, options)).result;
+  }
+
+  /** view `myFeed`. */
+  async myFeed(options: ViewOptions = {}): Promise<MyFeed | null> {
+    return (await this.#view<MyFeed | null>('myFeed', {}, options)).result;
   }
 
   /** view `myRole`. */

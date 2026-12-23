@@ -669,38 +669,162 @@ fn a_teammate_builds_forms_and_works_responses() {
     assert_eq!(form["title"], json!("Feedback"));
 }
 
+/// The contact form, linked to the pipeline `crm`.
+fn linked_form(t: &mut TestApp, automatic: bool) -> String {
+    let form_id = contact_form(t);
+    call(
+        t,
+        "owner",
+        "setCrmLink",
+        json!({ "formId": form_id, "link": {
+            "contextId": "crm", "stageId": "stage-lead", "nameField": "name", "emailField": "email",
+            "organizationField": "company", "automatic": automatic,
+        } }),
+    );
+    form_id
+}
+
+fn response(t: &mut TestApp, id: &str) -> Value {
+    view(t, "owner", "getResponse", json!({ "id": id }))
+}
+
 #[test]
-fn a_response_is_sent_to_the_crm_once() {
+fn a_new_response_becomes_a_deal_by_itself() {
     let mut t = app();
     add_bob(&mut t);
-    let form_id = contact_form(&mut t);
+    let form_id = linked_form(&mut t, true);
     let id = submit_any(&mut t, "gus", &form_id);
-    let r = call(
-        &mut t,
-        "bob",
-        "recordCrmDeal",
-        json!({ "id": id, "crmContext": "crm-app", "crmDeal": "deal-1" }),
+    let asked = t.take_xcalls();
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert_eq!(
+        (asked[0].app.as_str(), asked[0].method.as_str()),
+        ("crm", "dealFromForm")
     );
-    assert_eq!(r["crmDeal"], json!("deal-1"));
-    assert_eq!(r["crmContext"], json!("crm-app"));
-    assert_eq!(r["crmSentBy"], json!("bob"));
+    let lead = &asked[0].args["lead"];
+    assert_eq!(lead["id"], json!(id));
+    assert_eq!(lead["stageId"], "stage-lead");
+    assert_eq!(lead["source"], "Calimero Forms · Contact");
+    assert!(lead["note"]
+        .as_str()
+        .unwrap()
+        .contains(lead["name"].as_str().unwrap()));
+    assert_ne!(response(&mut t, &id)["crmAskedAt"], "0");
+
+    // Only the pipeline it went to is heard, and once.
+    let deal = |d: &str, e: &str| json!({ "id": id, "deal": d, "error": e });
+    assert!(t
+        .deliver("other", "crmAnswered", deal("deal-0", ""))
+        .is_err());
+    assert!(t
+        .as_("owner")
+        .call("crmAnswered", deal("deal-0", ""))
+        .is_err());
+    t.deliver("crm", "crmAnswered", deal("deal-1", ""))
+        .expect("heard");
+    let r = response(&mut t, &id);
+    assert_eq!(
+        (&r["crmDeal"], &r["crmAskedAt"], &r["crmSentBy"]),
+        (&json!("deal-1"), &json!("0"), &json!(""))
+    );
+    assert!(t.deliver("crm", "crmAnswered", deal("deal-2", "")).is_err());
     assert_eq!(
         view(&mut t, "owner", "listForms", json!({}))[0]["newResponses"],
         json!(0)
     );
-    let (code, message) = err(t.as_("owner").call(
-        "recordCrmDeal",
-        json!({ "id": id, "crmContext": "crm-app", "crmDeal": "deal-2" }),
-    ));
+    call(&mut t, "bob", "sendToCrm", json!({ "ids": [id] }));
+    assert!(t.take_xcalls().is_empty(), "it is there already");
+}
+
+#[test]
+fn a_teammate_sends_a_response_and_sees_why_it_was_refused() {
+    let mut t = app();
+    add_bob(&mut t);
+    let form_id = linked_form(&mut t, false);
+    let id = submit_any(&mut t, "gus", &form_id);
+    assert!(t.take_xcalls().is_empty(), "nothing goes by itself");
+    let (code, _) = err(t.as_("gus").call("sendToCrm", json!({ "ids": [id] })));
+    assert_eq!(code, "Forbidden");
+    call(&mut t, "bob", "sendToCrm", json!({ "ids": [id] }));
+    assert_eq!(t.take_xcalls().len(), 1);
+    t.deliver(
+        "crm",
+        "crmAnswered",
+        json!({ "id": id, "deal": "", "error": "not connected" }),
+    )
+    .expect("heard");
+    let r = response(&mut t, &id);
     assert_eq!(
-        (code.as_str(), message.as_str()),
-        ("Refused", "this response was already sent to the CRM")
+        (&r["crmError"], &r["crmDeal"]),
+        (&json!("not connected"), &json!(""))
     );
-    let (code, _) = err(t.as_("owner").call(
-        "recordCrmDeal",
-        json!({ "id": "nope", "crmContext": "c", "crmDeal": "d" }),
-    ));
-    assert_eq!(code, "NotFound");
+    call(&mut t, "bob", "sendToCrm", json!({ "ids": [id] }));
+    let again = t.take_xcalls();
+    assert_eq!(again[0].args["lead"]["id"], json!(id));
+    assert_eq!(response(&mut t, &id)["crmSentBy"], "bob");
+
+    call(
+        &mut t,
+        "owner",
+        "setCrmLink",
+        json!({ "formId": form_id, "link": {} }),
+    );
+    let (_, message) = err(t.as_("bob").call("sendToCrm", json!({ "ids": [id] })));
+    assert!(message.contains("not connected to a CRM"), "{message}");
+}
+
+/// A form connected before a long answer, a bad mapping or a blank one still makes a deal.
+#[test]
+fn an_answer_the_crm_would_refuse_is_cut_or_left_to_the_note() {
+    let mut t = app();
+    let form_id = linked_form(&mut t, true);
+    let long = "n".repeat(300);
+    let email = format!("{}@acme.com", "e".repeat(150));
+    call(
+        &mut t,
+        "gus",
+        "submitResponse",
+        json!({ "formId": form_id, "source": "", "answers": [
+            answer("name", &[&long]), answer("email", &[&email]), answer("topic", &["Cloud"]),
+        ] }),
+    );
+    let lead = t.take_xcalls().remove(0).args["lead"].clone();
+    assert_eq!(lead["name"].as_str().unwrap().chars().count(), 120);
+    assert_eq!(lead["email"], "");
+    assert!(lead["note"].as_str().unwrap().contains(&email));
+}
+
+#[test]
+fn new_responses_reach_a_teammates_feed() {
+    let mut t = app();
+    add_bob(&mut t);
+    let form_id = contact_form(&mut t);
+    let link = json!({ "feed": "feed-bob", "code": "c", "name": "Marketing", "team": null });
+    let (code, _) = err(t.as_("gus").call("connectFeed", link.clone()));
+    assert_eq!(code, "Forbidden", "only the team reads responses");
+    call(&mut t, "bob", "connectFeed", link);
+    assert_eq!(t.take_xcalls()[0].method, "connectApp");
+
+    let id = submit_any(&mut t, "gus", &form_id);
+    let sent = t.take_xcalls();
+    assert_eq!((sent.len(), sent[0].app.as_str()), (1, "feed-bob"));
+    let note = &sent[0].args["input"];
+    assert_eq!(note["key"], json!(id));
+    assert_eq!(note["title"], "New response: Contact");
+    let fields: Value = serde_json::from_str(note["fields"].as_str().unwrap()).unwrap();
+    assert_eq!(fields["item"], json!(format!("{form_id}:{id}")));
+    assert_eq!(note["needs_you"], true);
+    assert!(note["body"].as_str().unwrap().contains("Email: "));
+
+    let _ = submit_any(&mut t, "bob", &form_id);
+    assert!(t.take_xcalls().is_empty(), "he entered it himself");
+    call(&mut t, "owner", "removeTeamMember", json!({ "who": "bob" }));
+    let _ = submit_any(&mut t, "gus", &form_id);
+    assert!(t.take_xcalls().is_empty(), "he may no longer read them");
+    call(&mut t, "owner", "addTeamMember", json!({ "who": "bob" }));
+    t.deliver("feed-bob", "feedClosed", json!({}))
+        .expect("heard");
+    let _ = submit_any(&mut t, "gus", &form_id);
+    assert!(t.take_xcalls().is_empty(), "he disconnected it");
 }
 
 #[test]

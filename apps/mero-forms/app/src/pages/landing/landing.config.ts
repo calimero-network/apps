@@ -16,17 +16,17 @@ import type { LandingConfig } from './landingTypes';
 export const CONFIG: LandingConfig = {
   name: "Calimero Forms",
   packageId: "com.calimero.mero-forms",
-  tagline: "Build forms with the fields you need, collect responses from your website, a public link or by hand, and send any response to Calimero CRM. A website answers with a key that can answer one form and nothing else.",
+  tagline: "Build forms with the fields you need, collect responses from your website, a public link or by hand, and turn responses into deals in Calimero CRM as they arrive. A website answers with a key that can answer one form and nothing else.",
   dir: "mero-forms",
   markSrc: "/favicon.svg",
   iconSrc: '/icon-512.png',
   availability: "web",
-  tint: "#7c5cff",
+  brand: 'calimero',
   themeStorageKey: "mero-forms:theme",
-  trust: ["No form vendor", "Answers checked by the contract", "Hands off to Calimero CRM"],
+  trust: ["No form vendor", "Answers checked by the contract", "Makes deals in Calimero CRM"],
   explainer: [
     "A form builder for a team: short answer, paragraph, email, phone, number, website, date, multiple choice and checkboxes, each required or not, with help text. Responses come in from your website or are entered by hand, and read back as a summary, a table and one response at a time, with a CSV export.",
-    "A workspace of forms is a Calimero app in your organization, and only its team reads the responses. A website answers through a key that is bound to one form and can do nothing else, and any response worth following up goes on to Calimero CRM as a contact and a deal.",
+    "A workspace of forms is a Calimero app in your organization, and only its team reads the responses. A website answers through a key that is bound to one form and can do nothing else, and each response can become a contact and a deal in Calimero CRM as it arrives.",
   ],
   features: [
     {
@@ -87,7 +87,7 @@ export const CONFIG: LandingConfig = {
     },
     {
       q: "Do I need Calimero CRM?",
-      a: "No. Forms works on its own, with a summary, a table and a CSV export. Linking a form to a Calimero CRM pipeline only adds the one-click hand-off.",
+      a: "No. Forms works on its own, with a summary, a table and a CSV export. Connecting a form to a Calimero CRM pipeline only adds the deals.",
     },
     {
       q: "Can I take a response by hand?",
@@ -128,7 +128,7 @@ export const CONFIG: LandingConfig = {
       paragraphs: [
         "An admin issues a form key from the form’s Connect tab: an API key, approved with their passkey, that reaches only this workspace’s two website methods and is registered with the form. The app shows its environment variables once for the website’s backend, which calls the workspace with it.",
         "Revoking a key revokes the API key and its registration, and the website stops being able to send.",
-        "Link a form to a Calimero CRM pipeline you can reach, choose the stage new deals start in and which question fills the name, email, phone and organization. Send to CRM then makes a contact (reusing one with the same email), a deal, and a note with every answer.",
+        "Choose a pipeline on Calimero CRM’s own page and the stage new deals start in, then which question fills the name, email, phone and organization. Every new response becomes a contact (reusing one with the same email), a deal, and a note with every answer, or send each one yourself.",
       ],
     },
     {

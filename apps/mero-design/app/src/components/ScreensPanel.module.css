@@ -20,9 +20,9 @@
   height: 30px;
   padding: 0 10px;
   border: 0;
-  border-radius: 999px;
-  background: var(--glass-ink);
-  color: var(--glass-on-ink);
+  border-radius: var(--glass-radius-control);
+  background: var(--glass-primary);
+  color: var(--glass-on-primary);
   font: inherit;
   font-size: 12px;
   font-weight: 600;

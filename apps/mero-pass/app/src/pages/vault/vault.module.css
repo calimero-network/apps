@@ -24,7 +24,7 @@
 
 .statValue {
   font-size: 2rem;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: -0.03em;
   line-height: 1;
 }
@@ -38,7 +38,7 @@
 .select {
   padding: 0.75rem 1rem;
   border: 1px solid var(--border-strong);
-  border-radius: 12px;
+  border-radius: 8px;
   font-size: 14px;
   background: var(--surface-2);
   color: var(--ink);
@@ -129,7 +129,7 @@
   line-height: 1;
   letter-spacing: 0;
   border: 1px solid var(--border-strong);
-  border-radius: 999px;
+  border-radius: var(--glass-radius-control);
   background: var(--surface-2);
   color: var(--ink-2);
   transition:

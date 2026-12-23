@@ -19,11 +19,11 @@ function setup(answers: (string | Error)[], allowed = true) {
 }
 
 it("leaves to a connected app only the rows that app sends", () => {
-  expect(sendsItself("calendar", "invite")).toBe(true);
-  expect(sendsItself("crm", "message")).toBe(true);
+  expect(sendsItself("calendar", "CalendarEventCreated")).toBe(true);
+  expect(sendsItself("crm", "NoteChanged")).toBe(true);
   // Only the page sees these: dropping them would lose them.
-  expect(sendsItself("issue-tracker", "change")).toBe(false);
-  expect(sendsItself("vote", "message")).toBe(false);
+  expect(sendsItself("pass", "SecretChanged")).toBe(false);
+  expect(sendsItself("vote", "MessageSent")).toBe(false);
 });
 
 describe("answering in a connected app", () => {

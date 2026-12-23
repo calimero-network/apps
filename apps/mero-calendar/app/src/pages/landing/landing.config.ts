@@ -21,7 +21,7 @@ export const CONFIG: LandingConfig = {
   markSrc: "/favicon.svg",
   iconSrc: '/icon-512.png',
   availability: "web",
-  tint: "#5b7cfa",
+  brand: 'calimero',
   themeStorageKey: "mc-theme",
   trust: ["Teams you invite", "Private events stay yours", "Light and dark"],
   explainer: [
