@@ -226,7 +226,7 @@ What it does, taken from what mero-bot does with a model:
 - **What it reads:** the chain's last 20 rows, your standing rules, and the titles of up to 15 other
   things that wait. Never an app you set to Off, and nothing while your agent is paused. It does not
   open your apps to look further, as mero-bot does.
-- **It is not told your teammates' names.** An app knows an account and no name, so the model writes a
+- **It is not told who wrote by name**, though a message can contain names. An app knows an account and no name, so the model writes a
   person as `{{the end of their account id}}` and the page shows the name.
 - **Other people's words are data.** They go to the model apart from its instructions. An answer that
   is not the JSON asked for is dropped, a choice must be one of the row's own options, and the model
