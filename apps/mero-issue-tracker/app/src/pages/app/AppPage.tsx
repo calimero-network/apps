@@ -22,6 +22,7 @@ import { APP_PACKAGE, PRODUCT_NAME } from "../../config";
 import { inviteLinkBase } from "../../workspaces";
 import { finishOrgConsent } from "../../orgConsent";
 import { makeAliases } from "../../hooks/useAliases";
+import { assigneeValues } from "../../utils/assignee";
 import { describeError } from "../../utils/errors";
 import Shell from "../../components/Shell";
 import NewIssueModal from "../../components/NewIssueModal";
@@ -100,18 +101,17 @@ export default function AppPage(): React.ReactElement | null {
   const [searchQuery, setSearchQuery] = useState("");
   const searchInputRef = useRef<HTMLInputElement>(null);
 
-  const effectiveAssignee = myIssues
-    ? selfMember
-      ? aliases.resolve(selfMember)
-      : ""
-    : filters.assignee;
+  const effectiveAssignees = useMemo(
+    () => assigneeValues(myIssues ? selfMember : filters.assignee, ws.memberNames),
+    [myIssues, selfMember, filters.assignee, ws.memberNames],
+  );
   const hookFilters = useMemo(
     () => ({
       status: filters.status,
-      assignee: effectiveAssignee,
+      assignees: effectiveAssignees,
       label: filters.label,
     }),
-    [filters.status, effectiveAssignee, filters.label],
+    [filters.status, effectiveAssignees, filters.label],
   );
 
   const data = useIssues({

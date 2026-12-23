@@ -26,7 +26,8 @@ export const ECHO_WAIT_MS = 1500;
 
 export interface IssueFilters {
   status: string;
-  assignee: string;
+  /** Any of these: an account, and the name an earlier version stored for it. Empty for no filter. */
+  assignees: string[];
   label: string;
 }
 
@@ -117,16 +118,18 @@ export function useIssues({ client, appId, filters, after }: UseIssuesArgs): Use
     [client, appId, after],
   );
 
-  const { status, assignee, label } = filters;
+  const { status, assignees, label } = filters;
 
   const readOnce = useCallback(async () => {
     if (!board) return;
     setLoading(true);
     try {
       const [list, statusCounts] = await Promise.all([
-        board
-          .listIssues({ status: status || null, assignee: assignee || null, label: label || null })
-          .then(toIssues),
+        Promise.all(
+          (assignees.length ? assignees : [null]).map((assignee) =>
+            board.listIssues({ status: status || null, assignee, label: label || null }).then(toIssues),
+          ),
+        ).then((lists) => (lists.length > 1 ? lists.flat().sort((a, b) => a.created_at - b.created_at) : lists[0])),
         board.getStatusCounts().then(toStatusCounts),
       ]);
       setIssues(list);
@@ -137,7 +140,7 @@ export function useIssues({ client, appId, filters, after }: UseIssuesArgs): Use
     } finally {
       setLoading(false);
     }
-  }, [board, status, assignee, label]);
+  }, [board, status, assignees, label]);
 
   const readRef = useRef(readOnce);
   readRef.current = readOnce;

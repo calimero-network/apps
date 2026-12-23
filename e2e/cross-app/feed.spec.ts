@@ -11,7 +11,7 @@
 import { readFileSync } from "node:fs";
 
 import { ORG_CAPABILITIES, passkeyConfirm } from "@calimero-network/mero-js";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Browser, type Page } from "@playwright/test";
 
 import { LOCAL_NODES, signUp, type Person } from "../../packages/merod-local/src/cluster.ts";
 
@@ -86,6 +86,15 @@ async function connect(app: "chat" | "issue-tracker" | "crm" | "calendar", signI
   await popup.close();
 }
 
+/** Ann, in a browser of her own, signed in to `origin`. */
+async function annIn(chromium: Browser, origin: string): Promise<Browsing> {
+  const hers = await browse(chromium, { ...(await ann.passkey.toBrowser()), signCount: Number(now()) });
+  await hers.page.goto(origin);
+  await hers.page.getByRole("button", { name: "Sign in", exact: true }).first().click();
+  await hers.page.getByTestId("signin-passkey").click();
+  return hers;
+}
+
 /** Signs in with the passkey, from the app's landing page or its dialog. */
 async function signIn(page: Page): Promise<void> {
   const passkey = page.getByTestId("signin-passkey");
@@ -108,7 +117,7 @@ test.beforeAll(async () => {
   await ann.client.orgs.capabilities({ org, capabilities: ORG_CAPABILITIES.CREATE_APP | ORG_CAPABILITIES.JOIN_OPEN_TEAMS }, confirm);
   const { token } = await ann.client.orgs.inviteCreate({ org, role: "member", teams: [] }, confirm);
   await bob.client.orgs.inviteRedeem({ token });
-  await ann.client.orgs.memberMetadata({ org, account: ann.client.session!.accountId, metadata: { name: "Ann" } });
+  for (const who of [ann, bob]) await who.client.orgs.memberMetadata({ org, account: who.client.session!.accountId, metadata: { name: who.name } });
   chat = (await ann.client.apps.create({ package: CHAT, name: "launch", org, initArgs: { name: "launch" } })).appId;
   board = (await ann.client.apps.create({ package: ISSUES, name: "Web", org })).appId;
   pipeline = (await ann.client.apps.create({ package: CRM, name: "Sales", org })).appId;
@@ -158,10 +167,20 @@ test("2. He connects each app from its own page", async () => {
   await expect(browser.page.getByTestId("connected-calendar")).toContainText("1 calendar: Team");
 });
 
-test("3. With every page closed, what needs him in each app reaches his feed", async () => {
+test("3. With every page closed, what needs him in each app reaches his feed", async ({ browser: chromium }) => {
   await browser.page.close();
   const me = bob.client.session!.accountId;
-  await say(ann, "<p>@bob can you look at the launch?</p>", [me]);
+  // In Chat's own page, just signed in: who a message mentions is the page's to work out.
+  const inChat = await annIn(chromium, ORIGINS.chat);
+  await inChat.page.getByRole("button", { name: "Continue" }).click();
+  await inChat.page.getByTestId("channel-item").filter({ hasText: "launch" }).click();
+  await inChat.page.locator("[contenteditable=true]").first().click();
+  await inChat.page.keyboard.type("@bo");
+  await inChat.page.getByText("@Bob", { exact: true }).click();
+  await inChat.page.keyboard.type(" can you look at the launch?");
+  await inChat.page.getByRole("button", { name: "Send message" }).click();
+  await expect.poll(async () => (await messages(ann)).length).toBe(1);
+  await inChat.context.close();
   await say(ann, "<p>Nothing for anyone here</p>");
   const issue = await call<string>(ann, board, "createIssue", {
     title: "Login loops on Safari",
@@ -172,7 +191,15 @@ test("3. With every page closed, what needs him in each app reaches his feed", a
     priority: "high",
     labels: null,
   });
-  await call(ann, board, "setAssignee", { issueId: issue, assignee: me });
+  // By his name, as the page offers him.
+  const inIssues = await annIn(chromium, ORIGINS.issues);
+  await inIssues.page.getByRole("button", { name: "Select a workspace" }).click();
+  await inIssues.page.getByText("Acme").first().click();
+  await inIssues.page.getByText("Login loops on Safari").click();
+  await inIssues.page.getByTestId("field-assignee").fill("Bob");
+  await inIssues.page.getByTestId("action-set_assignee").click();
+  await expect.poll(async () => ((await ann.client.apps.view({ app: board, method: "getIssue", args: { issueId: issue } })).result as { issue: { assignee: string | null } }).issue.assignee).not.toBeNull();
+  await inIssues.context.close();
   deal = await call<string>(ann, pipeline, "createDeal", {
     title: "Acme rollout",
     value: "900",

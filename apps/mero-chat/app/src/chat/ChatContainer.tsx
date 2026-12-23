@@ -308,7 +308,19 @@ function ChatContainer({
     );
     const isDM = activeChatRef.current?.type === "direct_message";
 
-    const result = extractAndAddMentions(messageText, membersListRef.current);
+    // Read from the channel, as the picker's names are: the list passed in may
+    // be older than the workspace that was picked.
+    const inChannel = messageText.includes("@")
+      ? (
+          await new ClientApiDataSource().getChannelMembers({
+            channel: { name: activeChatRef.current?.name ?? "" },
+          })
+        ).data
+      : null;
+    const result = extractAndAddMentions(
+      messageText,
+      inChannel?.size ? inChannel : membersListRef.current,
+    );
     const mentions: UserId[] = [...result.userIdMentions];
     const usernames: string[] = [...result.usernameMentions];
 

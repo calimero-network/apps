@@ -7,6 +7,7 @@ import { APP_ROUTE } from '../../config';
 import { describeError } from '../../utils/errors';
 import type { IssueDetail, CommentView } from '../../hooks/useItems';
 import { relativeTime, shortIssueId } from '../../utils/display';
+import { assigneeOf } from '../../utils/assignee';
 import { buildFixPrompt } from '../../utils/fixPrompt';
 import StatusDot from '../../components/StatusDot';
 import PriorityGlyph from '../../components/PriorityGlyph';
@@ -30,7 +31,7 @@ const ago = (v: number): string => {
  *  after the header, so status and assignee are one thumb away. */
 export default function IssueDetailPage(): React.ReactElement {
   const { id = '' } = useParams();
-  const { data, currentUser, members, aliases, repoUrl } = useAppCtx();
+  const { data, currentUser, members, aliases, repoUrl, ws } = useAppCtx();
   const toast = useToast();
   const navigate = useNavigate();
 
@@ -64,7 +65,9 @@ export default function IssueDetailPage(): React.ReactElement {
   const meHasAlias = currentUser ? aliases.hasAlias(currentUser) : false;
   const meLabel = currentUser ? aliases.resolve(currentUser) : '';
 
-  useEffect(() => { setAssignee(issue?.assignee ?? ''); }, [issue?.assignee]);
+  // Stored as an account, read as a name; free text reads as it is.
+  const assigned = issue?.assignee ? (ws.memberNames.get(issue.assignee) ?? issue.assignee) : '';
+  useEffect(() => { setAssignee(assigned); }, [assigned]);
 
   const run = async (fn: () => Promise<void>) => {
     try { await fn(); } catch (err) { toast.show({ variant: 'error', description: describeError(err) }); }
@@ -82,8 +85,8 @@ export default function IssueDetailPage(): React.ReactElement {
 
   const commitAssignee = () => {
     const next = assignee.trim();
-    if (next === (issue.assignee ?? '')) return;
-    void run(() => data.setAssignee(issue.id, next || null));
+    if (next === assigned) return;
+    void run(() => data.setAssignee(issue.id, assigneeOf(next, ws.memberNames) || null));
   };
   const submitLabel = () => {
     const l = newLabel.trim();

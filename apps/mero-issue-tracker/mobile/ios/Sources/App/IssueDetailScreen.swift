@@ -206,7 +206,7 @@ struct IssueDetailScreen: View {
                     HStack(spacing: 6) {
                         if let who = issue.assignee, !who.isEmpty {
                             Avatar(seed: who, size: 20)
-                            Text(who).lineLimit(1)
+                            Text(person(who)).lineLimit(1)
                         } else {
                             Image(systemName: "person.crop.circle").foregroundStyle(Theme.text3)
                             Text("Unassigned").foregroundStyle(Theme.text3)

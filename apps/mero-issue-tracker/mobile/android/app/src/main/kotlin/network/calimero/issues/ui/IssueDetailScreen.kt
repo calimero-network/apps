@@ -405,7 +405,7 @@ private fun Properties(
                 val who = issue.assignee
                 if (!who.isNullOrEmpty()) {
                     Avatar(who, 20.dp)
-                    OneLine(who, weight = FontWeight.Medium)
+                    OneLine(TrackerFormat.truncateKey(who), weight = FontWeight.Medium)
                 } else {
                     Icon(Icons.Outlined.AccountCircle, contentDescription = null, tint = Palette.text3, modifier = Modifier.size(20.dp))
                     Text("Unassigned", fontSize = 14.sp, color = Palette.text3)
