@@ -269,7 +269,7 @@ at the generator's tag.
 
 ```bash
 scripts/install-meroctl.sh            # once: meroctl at its pinned release, into ~/.local/bin
-pnpm -F <app> codegen                 # logic/res/abi.json -> app/src/generated/{client.ts,openapi.json}
+pnpm -F <app> codegen                 # logic/res/abi.json -> app/src/generated/client.ts
 ```
 
 How an app adopts it:
@@ -278,10 +278,10 @@ How an app adopts it:
    (it names the class: `kv-store` gives `KvStoreClient`):
 
    ```json
-   "codegen": "meroctl app codegen --abi ../logic/res/abi.json --lang ts --name <app> -o src/generated"
+   "codegen": "meroctl app codegen --abi ../logic/res/abi.json --lang ts --name <app> --no-openapi -o src/generated"
    ```
 
-   Run it and **commit** `src/generated/` (both files). It is generated from
+   Run it and **commit** `src/generated/client.ts`. It is generated from
    the committed ABI, so every build, `tsc -b`, Vercel and a fresh clone work
    without a Rust toolchain. Add `"src/generated/*.ts"` to `tsconfig.test.json`'s
    `include` (the test project compiles what the tests import).

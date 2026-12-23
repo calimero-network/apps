@@ -80,7 +80,7 @@
     "lint:src:fix": "eslint . --fix",
     "preview": "vite preview",
     "prettier": "exec prettier . --write",
-    "codegen": "meroctl app codegen --abi ../logic/res/abi.json --lang ts --name mero-sign -o src/generated"
+    "codegen": "meroctl app codegen --abi ../logic/res/abi.json --lang ts --name mero-sign --no-openapi -o src/generated"
   },
   "browserslist": {
     "production": [
