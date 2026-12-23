@@ -2683,22 +2683,43 @@ importers:
       '@calimero-apps/connect':
         specifier: workspace:*
         version: link:../../../packages/connect
+      '@calimero-apps/passkey':
+        specifier: workspace:*
+        version: link:../../../packages/passkey
       '@calimero-network/mero-js':
         specifier: catalog:component
         version: 1.0.0-rc.47
+      react:
+        specifier: 'catalog:'
+        version: 19.2.8
+      react-dom:
+        specifier: 'catalog:'
+        version: 19.2.8(react@19.2.8)
     devDependencies:
       '@eslint/js':
         specifier: 'catalog:'
         version: 9.39.5
+      '@testing-library/react':
+        specifier: 'catalog:'
+        version: 16.3.2(@testing-library/dom@10.4.1)(@types/react-dom@19.2.5(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       '@types/node':
         specifier: 'catalog:'
         version: 22.20.1
+      '@types/react':
+        specifier: 'catalog:'
+        version: 19.2.18
+      '@types/react-dom':
+        specifier: 'catalog:'
+        version: 19.2.5(@types/react@19.2.18)
       eslint:
         specifier: 'catalog:'
         version: 9.39.5(jiti@2.7.0)
       globals:
         specifier: 'catalog:'
         version: 16.5.0
+      jsdom:
+        specifier: 'catalog:'
+        version: 25.0.1
       typescript:
         specifier: 'catalog:'
         version: 5.8.3
@@ -2710,7 +2731,7 @@ importers:
         version: 6.4.6(@types/node@22.20.1)(jiti@2.7.0)(lightningcss@1.33.0)(sass@1.103.1)(terser@5.51.4)(tsx@4.23.13)
       vitest:
         specifier: 'catalog:'
-        version: 4.1.12(@types/node@22.20.1)(jsdom@29.1.1)(vite@6.4.6(@types/node@22.20.1)(jiti@2.7.0)(lightningcss@1.33.0)(sass@1.103.1)(terser@5.51.4)(tsx@4.23.13))
+        version: 4.1.12(@types/node@22.20.1)(jsdom@25.0.1)(vite@6.4.6(@types/node@22.20.1)(jiti@2.7.0)(lightningcss@1.33.0)(sass@1.103.1)(terser@5.51.4)(tsx@4.23.13))
 
   apps/mero-tag/app:
     dependencies:
