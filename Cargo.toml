@@ -78,6 +78,7 @@ exclude = [
   "apps/mero-chess/logic",
   "apps/mero-home/logic",
   "apps/mero-tag/logic",
+  "apps/mero-support/logic",
 ]
 
 [workspace.package]
