@@ -87,6 +87,32 @@
       "public": false,
       "returns": null
     },
+    "connectFeed": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Sends what needs the caller here (an issue assigned to them, a comment on\ntheirs) to their Hyperfeed feed too, from now on. `feed` and `code` come\nfrom the feed; `name` is this board's, as the feed lists it; `team` is the\nteam that gives the caller the board, checked before every alert, and\n`null` where everyone in the organization has it.",
+      "kind": "call",
+      "params": [
+        [
+          "feed",
+          "string"
+        ],
+        [
+          "code",
+          "string"
+        ],
+        [
+          "name",
+          "string"
+        ],
+        [
+          "team",
+          "option<string>"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
     "createIssue": {
       "allowSystem": false,
       "confirm": false,
@@ -153,6 +179,15 @@
       "public": false,
       "returns": null
     },
+    "disconnectFeed": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Stops sending the caller's alerts to their feed.",
+      "kind": "call",
+      "params": [],
+      "public": false,
+      "returns": null
+    },
     "editComment": {
       "allowSystem": false,
       "confirm": false,
@@ -168,6 +203,18 @@
           "string"
         ]
       ],
+      "public": false,
+      "returns": null
+    },
+    "feedClosed": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "A feed's owner disconnected it there: stop sending to it.",
+      "kind": "call",
+      "params": [],
       "public": false,
       "returns": null
     },
@@ -233,6 +280,15 @@
       ],
       "public": false,
       "returns": "list<IssueView>"
+    },
+    "myFeed": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The feed the caller's alerts go to; `null` when none, or when it lapsed.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "option<MyFeed>"
     },
     "removeLabel": {
       "allowSystem": false,
@@ -396,6 +452,7 @@
   "state": {
     "fields": {
       "comments": "table",
+      "feeds": "unorderedMap",
       "issues": "table",
       "labels": "table",
       "repoUrl": "cell"
@@ -493,6 +550,23 @@
         ],
         [
           "createdAt",
+          "u64"
+        ]
+      ],
+      "kind": "record"
+    },
+    "MyFeed": {
+      "fields": [
+        [
+          "feed",
+          "string"
+        ],
+        [
+          "code",
+          "string"
+        ],
+        [
+          "until",
           "u64"
         ]
       ],

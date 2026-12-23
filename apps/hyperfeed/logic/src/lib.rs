@@ -118,10 +118,16 @@ pub use memo::{
 };
 
 mod actions;
+
 pub use actions::{
     ActionDef, ActionModeView, ActionRule, ActionSet, ActionSetView, ACTION_MODES, MAX_ACTIONS,
     MAX_ACTION_METHODS,
 };
+
+/// Your Calimero apps connected to this feed: what they send you, and how it
+/// answers in them.
+mod connections;
+use connections::{AppNote, ConnectCode, Connection, ConnectionView};
 mod links;
 pub use links::{
     split_subject, Link, LinkInput, LinkView, FROM_SUBJECT, LINK_BY, MAX_LINKS, TASK_SUBJECT,
@@ -1275,6 +1281,10 @@ pub struct Hyperfeed {
     /// Proposals that go ahead at a set time unless you stop them, by the
     /// action's id. See [`brief`].
     autoruns: Map<Autorun>,
+    /// The app instances that send this feed what needs you, by app id. See [`connections`].
+    connections: Map<Connection>,
+    /// The code each kind of app connects with, by app key.
+    connect_codes: Map<ConnectCode>,
 }
 
 /// Every event is a nudge to re-read the feed; none carries the row itself.
@@ -3147,6 +3157,10 @@ impl Hyperfeed {
     /// that occurrence derive the same id, so their rows still merge.
     pub fn record_notification(&mut self, input: NotificationInput) -> app::Result<FeedItem> {
         self.require_agent()?;
+        self.record_note(input)
+    }
+
+    fn record_note(&mut self, input: NotificationInput) -> app::Result<FeedItem> {
         Self::check_len("key", &input.key, MAX_KEY, true)?;
         Self::check_app(&input.app)?;
         Self::check_len("source_context", &input.source_context, MAX_KEY, false)?;
@@ -3211,6 +3225,96 @@ impl Hyperfeed {
         }
         emit(Ev::NotificationRecorded { id: &item.id })?;
         Ok(item)
+    }
+
+    // ── connected apps ───────────────────────────────────────────────────────
+
+    /// The code an app of this kind connects with: the same one until you disconnect it. Yours only.
+    pub fn connect_code(&mut self, app_key: String) -> app::Result<String> {
+        self.require_owner()?;
+        self.code_for(app_key, now_ms())
+    }
+
+    /// An app introduces itself with your code, and may send you things from then on.
+    #[app::allow(app = "*")]
+    pub fn connect_app(&mut self, code: String, name: String) -> app::Result<()> {
+        self.connect(&code, name, now_ms())?;
+        emit(Ev::SettingsChanged)
+    }
+
+    /// A connected app sends something that needs you. Any other app is told to stop, and nothing is kept.
+    #[app::allow(app = "*")]
+    pub fn post_from_app(&mut self, input: AppNote) -> app::Result<()> {
+        let id = connections::sender()?;
+        let Some(connection) = self.connections.get(&id)? else {
+            return connections::turn_away(&id);
+        };
+        self.record_note(NotificationInput {
+            key: format!("{id}:{}", input.key),
+            app: connection.app,
+            source_context: id,
+            source_label: input.source_label,
+            from: input.from,
+            title: input.title,
+            body: input.body,
+            event: input.event,
+            needs_you: input.needs_you,
+            chain: String::new(),
+            ask: input.ask,
+            item_type: input.item_type,
+            fields: input.fields,
+            reply_call: input.reply_call,
+        })?;
+        Ok(())
+    }
+
+    /// A connected app stops sending: you disconnected the feed there.
+    #[app::allow(app = "*")]
+    pub fn leave_feed(&mut self) -> app::Result<()> {
+        if self.connections.remove(&connections::sender()?)?.is_some() {
+            emit(Ev::SettingsChanged)?;
+        }
+        Ok(())
+    }
+
+    /// Disconnect an app's instances, up to 100 of them, and withdraw its code. How
+    /// many are left: call again until it is 0.
+    pub fn disconnect_app(&mut self, app_key: String) -> app::Result<u32> {
+        self.require_owner()?;
+        let left = self.disconnect(&app_key)?;
+        emit(Ev::SettingsChanged)?;
+        Ok(left)
+    }
+
+    /// The app instances connected to this feed.
+    #[app::view]
+    pub fn connections(&self) -> app::Result<Vec<ConnectionView>> {
+        self.connection_views()
+    }
+
+    /// Call `method` of a connected app as you: how a row is answered in its
+    /// app. `args` is a JSON object and the answer is JSON, both as the app's
+    /// own. The node refuses it until you allowed this feed there. An agent
+    /// with a key of yours is held to your rules here.
+    pub async fn call_app(
+        &mut self,
+        app: String,
+        method: String,
+        args: String,
+    ) -> app::Result<String> {
+        self.may_use(&app, &method, true)?;
+        let args = Self::check_json_object("args", &args)?;
+        let answer: serde_json::Value = env::xcall_call(&app, &method, &args).await?;
+        Ok(answer.to_string())
+    }
+
+    /// Read from a connected app as you, under the same checks as [`Hyperfeed::call_app`].
+    #[app::view]
+    pub async fn read_app(&self, app: String, method: String, args: String) -> app::Result<String> {
+        self.may_use(&app, &method, false)?;
+        let args = Self::check_json_object("args", &args)?;
+        let answer: serde_json::Value = env::xcall_view(&app, &method, &args).await?;
+        Ok(answer.to_string())
     }
 
     /// Mark notifications seen. Unknown ids are skipped; returns how many

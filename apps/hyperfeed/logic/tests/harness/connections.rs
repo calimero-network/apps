@@ -1,0 +1,201 @@
+//! Calimero apps connected to the feed.
+
+use calimero_sdk::testing::{Failure, TestApp};
+use serde_json::{json, Value};
+
+use crate::support::*;
+
+const CHAT: &str = "chat-general";
+
+fn note(key: &str) -> Value {
+    json!({ "input": {
+        "key": key, "event": "MessageSent", "item_type": "message",
+        "title": "Mentioned you", "body": "Can you look?", "from": "Ana", "source_label": "#general",
+        "needs_you": true,
+        "ask": { "kind": "reply", "prompt": "Reply in #general", "options": [], "draft": "" },
+        "fields": "{\"from\":\"Ana\",\"text\":\"Can you look?\",\"where\":\"#general\"}",
+        "reply_call": "{\"method\":\"send_message\",\"args\":{\"message\":\"=answer\"}}",
+    } })
+}
+
+fn code(t: &mut TestApp, app: &str) -> String {
+    call(t, "connectCode", json!({ "appKey": app }))
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+fn connected() -> (TestApp, String) {
+    let mut t = app();
+    let code = code(&mut t, "chat");
+    t.deliver(
+        CHAT,
+        "connectApp",
+        json!({ "code": code, "name": "#general" }),
+    )
+    .unwrap();
+    (t, code)
+}
+
+fn rows(t: &mut TestApp) -> Vec<Value> {
+    let page = view(
+        t,
+        "feed",
+        json!({ "filter": "all", "appKey": "", "limit": 0, "before": "0" }),
+    );
+    page["items"].as_array().unwrap().clone()
+}
+
+#[test]
+fn a_connected_app_puts_what_needs_you_in_the_feed_once() {
+    let (mut t, _) = connected();
+    t.deliver(CHAT, "postFromApp", note("m1")).unwrap();
+    t.deliver(CHAT, "postFromApp", note("m1")).unwrap();
+    let rows = rows(&mut t);
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    // Which app it is comes from the platform and your code, never from the app's own words.
+    assert_eq!(rows[0]["app"], "chat");
+    assert_eq!(rows[0]["source_context"], CHAT);
+    assert_eq!(rows[0]["needs_you"], true);
+}
+
+#[test]
+fn an_app_you_did_not_connect_reaches_nothing() {
+    let (mut t, code) = connected();
+    // It is told to stop, and nothing it sent is kept.
+    t.deliver("other-app", "postFromApp", note("m1")).unwrap();
+    let guess = json!({ "code": "guess", "name": "#general" });
+    t.deliver("other-app", "connectApp", guess).unwrap();
+    let told: Vec<_> = t
+        .take_xcalls()
+        .into_iter()
+        .map(|x| (x.app, x.method))
+        .collect();
+    let stop = ("other-app".to_owned(), "feedClosed".to_owned());
+    assert_eq!(told, [stop.clone(), stop]);
+    let all = view(&mut t, "connections", json!({}));
+    assert_eq!(all.as_array().unwrap().len(), 1);
+    // A person is not an app, not even you; and only you may read a code or disconnect.
+    assert!(t.as_(OWNER).call("postFromApp", note("m1")).is_err());
+    for (method, args) in [
+        ("connectCode", json!({ "appKey": "chat" })),
+        ("disconnectApp", json!({ "appKey": "chat" })),
+        (
+            "callApp",
+            json!({ "app": CHAT, "method": "sendMessage", "args": "{}" }),
+        ),
+    ] {
+        assert_eq!(
+            err(&fail_as(&mut t, STRANGER, method, args)).0,
+            "Forbidden",
+            "{method}"
+        );
+    }
+    assert!(rows(&mut t).is_empty());
+    assert_eq!(
+        self::code(&mut t, "chat"),
+        code,
+        "the code stays until you disconnect"
+    );
+}
+
+#[test]
+fn disconnecting_stops_every_instance_and_its_code() {
+    let (mut t, code) = connected();
+    t.deliver(
+        "chat-launch",
+        "connectApp",
+        json!({ "code": code, "name": "#launch" }),
+    )
+    .unwrap();
+    let _ = t.take_xcalls();
+    assert_eq!(
+        call(&mut t, "disconnectApp", json!({ "appKey": "chat" })),
+        0
+    );
+    let told: Vec<_> = t
+        .take_xcalls()
+        .into_iter()
+        .map(|x| (x.app, x.method))
+        .collect();
+    assert_eq!(
+        told,
+        [
+            (CHAT.into(), "feedClosed".into()),
+            ("chat-launch".into(), "feedClosed".into())
+        ]
+    );
+    t.deliver(CHAT, "postFromApp", note("m2")).unwrap();
+    t.deliver(
+        CHAT,
+        "connectApp",
+        json!({ "code": code, "name": "#general" }),
+    )
+    .unwrap();
+    assert_eq!(view(&mut t, "connections", json!({})), json!([]));
+    assert!(rows(&mut t).is_empty());
+    assert_ne!(self::code(&mut t, "chat"), code);
+}
+
+#[test]
+fn an_answer_is_given_in_the_app_and_its_refusal_comes_back() {
+    let (mut t, _) = connected();
+    t.mock_app(CHAT, |x| {
+        if x.method == "sendMessage" {
+            Ok(json!({ "id": "m9", "said": x.args["message"] }))
+        } else {
+            Err(json!({ "error": "DELEGATION_REQUIRED", "message": "not granted" }))
+        }
+    });
+    let args = |method: &str, app: &str| json!({ "app": app, "method": method, "args": "{\"message\":\"On it\"}" });
+    let said = call(&mut t, "callApp", args("sendMessage", CHAT));
+    let said: Value = serde_json::from_str(said.as_str().unwrap()).unwrap();
+    assert_eq!(said["said"], "On it");
+    match fail(&mut t, "callApp", args("deleteMessage", CHAT)) {
+        Failure::App { code, fields } => {
+            assert_eq!(code, "XcallFailed");
+            assert_eq!(fields["error"], "DELEGATION_REQUIRED");
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_invalid(
+        &fail(&mut t, "callApp", args("sendMessage", "other-app")),
+        "not connected",
+    );
+}
+
+/// A key of yours is your agent: the feed holds it to your rules, whatever the key could do.
+#[test]
+fn an_agent_with_your_key_is_held_to_your_rules() {
+    let (mut t, _) = connected();
+    t.mock_app(CHAT, |_| Ok(json!(null)));
+    let write = json!({ "app": CHAT, "method": "sendMessage", "args": "{}" });
+    let read = json!({ "app": CHAT, "method": "getMessages", "args": "{}" });
+    let set = |t: &mut TestApp, mode: &str| {
+        call(
+            t,
+            "setPolicy",
+            json!({ "appKey": "chat", "agent": mode, "notifications": "feed" }),
+        );
+    };
+    set(&mut t, "ask");
+    assert!(t
+        .api_key("agent-key", OWNER)
+        .call("callApp", write.clone())
+        .is_err());
+    assert!(t
+        .api_key("agent-key", OWNER)
+        .view("readApp", read.clone())
+        .is_ok());
+    set(&mut t, "act");
+    assert!(t
+        .api_key("agent-key", OWNER)
+        .call("callApp", write.clone())
+        .is_ok());
+    set(&mut t, "off");
+    assert!(t.api_key("agent-key", OWNER).view("readApp", read).is_err());
+    assert!(
+        t.as_(OWNER).call("callApp", write).is_ok(),
+        "you are never held to your agent's rules"
+    );
+}

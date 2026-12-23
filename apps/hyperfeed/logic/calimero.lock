@@ -1,0 +1,17 @@
+# Written by `meroctl app uses update`; do not edit by hand.
+
+[[uses]]
+name = "chat"
+package = "com.calimero.chat"
+version = "3.1.1"
+range = "*"
+mode = "attach"
+abi = "sha256:d46c2009fe65508c6f64dc8f4ed2837f1a5d72417b5d9094b3fe81732a8db331"
+
+[[uses]]
+name = "issues"
+package = "com.calimero.mero-issue-tracker"
+version = "0.1.0"
+range = "*"
+mode = "attach"
+abi = "sha256:cab9066dabfea31c7045e70f155f21e03671894945f4bf4b44e1fe705c73226c"

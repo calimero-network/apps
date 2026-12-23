@@ -90,6 +90,21 @@ export interface AppCount {
   count: number;
 }
 
+/** The app type `AppNote`. */
+export interface AppNote {
+  key: string;
+  event: string;
+  item_type: string;
+  title: string;
+  body: string;
+  from: string;
+  source_label: string;
+  needs_you: boolean;
+  ask: Ask;
+  fields: string;
+  reply_call: string;
+}
+
 /** The app type `Ask`. */
 export interface Ask {
   kind: string;
@@ -146,6 +161,14 @@ export interface CheckpointView {
   questions: string[];
   author: string;
   updated_at: number;
+}
+
+/** The app type `ConnectionView`. */
+export interface ConnectionView {
+  app_id: string;
+  app: string;
+  name: string;
+  added_at: number;
 }
 
 /** The app type `FeedCounts`. */
@@ -647,6 +670,13 @@ export interface ArchiveArgs {
   until: string;
 }
 
+/** The arguments of `callApp`. */
+export interface CallAppArgs {
+  app: string;
+  method: string;
+  args: string;
+}
+
 /** The arguments of `cancelWatch`. */
 export interface CancelWatchArgs {
   id: string;
@@ -703,6 +733,17 @@ export interface CompleteAnswerArgs {
   note: string;
 }
 
+/** The arguments of `connectApp`. */
+export interface ConnectAppArgs {
+  code: string;
+  name: string;
+}
+
+/** The arguments of `connectCode`. */
+export interface ConnectCodeArgs {
+  appKey: string;
+}
+
 /** The arguments of `decideActions`. */
 export interface DecideActionsArgs {
   appKey: string;
@@ -715,6 +756,11 @@ export interface DecideLensArgs {
   appKey: string;
   applicationId: string;
   decision: string;
+}
+
+/** The arguments of `disconnectApp`. */
+export interface DisconnectAppArgs {
+  appKey: string;
 }
 
 /** The arguments of `dismissRule`. */
@@ -779,6 +825,11 @@ export interface MemosArgs {
   since: string;
 }
 
+/** The arguments of `postFromApp`. */
+export interface PostFromAppArgs {
+  input: AppNote;
+}
+
 /** The arguments of `proposeActions`. */
 export interface ProposeActionsArgs {
   appKey: string;
@@ -811,6 +862,13 @@ export interface PrsArgs {
 export interface PutMemosArgs {
   agent: string;
   memos: MemoInput[];
+}
+
+/** The arguments of `readApp`. */
+export interface ReadAppArgs {
+  app: string;
+  method: string;
+  args: string;
 }
 
 /** The arguments of `recordAction`. */
@@ -1294,6 +1352,8 @@ export interface HyperfeedApi {
   archive(args: ArchiveArgs, options?: CallOptions): Promise<number>;
   /** view `autoruns`. */
   autoruns(options?: ViewOptions): Promise<AutorunView[]>;
+  /** call `callApp`. */
+  callApp(args: CallAppArgs, options?: CallOptions): Promise<string>;
   /** call `cancelWatch`. */
   cancelWatch(args: CancelWatchArgs, options?: CallOptions): Promise<WatchView>;
   /** view `chain`. */
@@ -1314,10 +1374,18 @@ export interface HyperfeedApi {
   completeAction(args: CompleteActionArgs, options?: CallOptions): Promise<FeedItem>;
   /** call `completeAnswer`. */
   completeAnswer(args: CompleteAnswerArgs, options?: CallOptions): Promise<FeedItem>;
+  /** call `connectApp`. */
+  connectApp(args: ConnectAppArgs, options?: CallOptions): Promise<null>;
+  /** call `connectCode`. */
+  connectCode(args: ConnectCodeArgs, options?: CallOptions): Promise<string>;
+  /** view `connections`. */
+  connections(options?: ViewOptions): Promise<ConnectionView[]>;
   /** call `decideActions`. */
   decideActions(args: DecideActionsArgs, options?: CallOptions): Promise<ActionSetView>;
   /** call `decideLens`. */
   decideLens(args: DecideLensArgs, options?: CallOptions): Promise<LensView>;
+  /** call `disconnectApp`. */
+  disconnectApp(args: DisconnectAppArgs, options?: CallOptions): Promise<number>;
   /** call `dismissRule`. */
   dismissRule(args: DismissRuleArgs, options?: CallOptions): Promise<RuleProposalView>;
   /** call `dropMemos`. */
@@ -1336,6 +1404,8 @@ export interface HyperfeedApi {
   imageBytes(args: ImageBytesArgs, options?: StreamOptions): AsyncGenerator<Uint8Array, StreamedView>;
   /** view `item`. */
   item(args: ItemArgs, options?: ViewOptions): Promise<FeedItem | null>;
+  /** call `leaveFeed`. */
+  leaveFeed(options?: CallOptions): Promise<null>;
   /** view `lenses`. */
   lenses(options?: ViewOptions): Promise<LensView[]>;
   /** view `links`. */
@@ -1348,6 +1418,8 @@ export interface HyperfeedApi {
   memos(args: MemosArgs, options?: ViewOptions): Promise<MemoView[]>;
   /** view `openQuestions`. */
   openQuestions(options?: ViewOptions): Promise<FeedItem[]>;
+  /** call `postFromApp`. */
+  postFromApp(args: PostFromAppArgs, options?: CallOptions): Promise<null>;
   /** call `proposeActions`. */
   proposeActions(args: ProposeActionsArgs, options?: CallOptions): Promise<ActionSetView>;
   /** call `proposeLens`. */
@@ -1362,6 +1434,8 @@ export interface HyperfeedApi {
   pushKey(options?: ViewOptions): Promise<PushKeyView>;
   /** call `putMemos`. */
   putMemos(args: PutMemosArgs, options?: CallOptions): Promise<number>;
+  /** view `readApp`. */
+  readApp(args: ReadAppArgs, options?: ViewOptions): Promise<string>;
   /** call `recordAction`. */
   recordAction(args: RecordActionArgs, options?: CallOptions): Promise<FeedItem>;
   /** call `recordNotification`. */
@@ -1473,6 +1547,8 @@ export interface HyperfeedRawApi {
   archive(args: ArchiveArgs, options?: CallOptions): Promise<CallAnswer<number>>;
   /** view `autoruns`. */
   autoruns(options?: ViewOptions): Promise<ViewAnswer<AutorunView[]>>;
+  /** call `callApp`. */
+  callApp(args: CallAppArgs, options?: CallOptions): Promise<CallAnswer<string>>;
   /** call `cancelWatch`. */
   cancelWatch(args: CancelWatchArgs, options?: CallOptions): Promise<CallAnswer<WatchView>>;
   /** view `chain`. */
@@ -1493,10 +1569,18 @@ export interface HyperfeedRawApi {
   completeAction(args: CompleteActionArgs, options?: CallOptions): Promise<CallAnswer<FeedItem>>;
   /** call `completeAnswer`. */
   completeAnswer(args: CompleteAnswerArgs, options?: CallOptions): Promise<CallAnswer<FeedItem>>;
+  /** call `connectApp`. */
+  connectApp(args: ConnectAppArgs, options?: CallOptions): Promise<CallAnswer<null>>;
+  /** call `connectCode`. */
+  connectCode(args: ConnectCodeArgs, options?: CallOptions): Promise<CallAnswer<string>>;
+  /** view `connections`. */
+  connections(options?: ViewOptions): Promise<ViewAnswer<ConnectionView[]>>;
   /** call `decideActions`. */
   decideActions(args: DecideActionsArgs, options?: CallOptions): Promise<CallAnswer<ActionSetView>>;
   /** call `decideLens`. */
   decideLens(args: DecideLensArgs, options?: CallOptions): Promise<CallAnswer<LensView>>;
+  /** call `disconnectApp`. */
+  disconnectApp(args: DisconnectAppArgs, options?: CallOptions): Promise<CallAnswer<number>>;
   /** call `dismissRule`. */
   dismissRule(args: DismissRuleArgs, options?: CallOptions): Promise<CallAnswer<RuleProposalView>>;
   /** call `dropMemos`. */
@@ -1511,6 +1595,8 @@ export interface HyperfeedRawApi {
   fireWatch(args: FireWatchArgs, options?: CallOptions): Promise<CallAnswer<WatchView>>;
   /** view `item`. */
   item(args: ItemArgs, options?: ViewOptions): Promise<ViewAnswer<FeedItem | null>>;
+  /** call `leaveFeed`. */
+  leaveFeed(options?: CallOptions): Promise<CallAnswer<null>>;
   /** view `lenses`. */
   lenses(options?: ViewOptions): Promise<ViewAnswer<LensView[]>>;
   /** view `links`. */
@@ -1523,6 +1609,8 @@ export interface HyperfeedRawApi {
   memos(args: MemosArgs, options?: ViewOptions): Promise<ViewAnswer<MemoView[]>>;
   /** view `openQuestions`. */
   openQuestions(options?: ViewOptions): Promise<ViewAnswer<FeedItem[]>>;
+  /** call `postFromApp`. */
+  postFromApp(args: PostFromAppArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `proposeActions`. */
   proposeActions(args: ProposeActionsArgs, options?: CallOptions): Promise<CallAnswer<ActionSetView>>;
   /** call `proposeLens`. */
@@ -1537,6 +1625,8 @@ export interface HyperfeedRawApi {
   pushKey(options?: ViewOptions): Promise<ViewAnswer<PushKeyView>>;
   /** call `putMemos`. */
   putMemos(args: PutMemosArgs, options?: CallOptions): Promise<CallAnswer<number>>;
+  /** view `readApp`. */
+  readApp(args: ReadAppArgs, options?: ViewOptions): Promise<ViewAnswer<string>>;
   /** call `recordAction`. */
   recordAction(args: RecordActionArgs, options?: CallOptions): Promise<CallAnswer<FeedItem>>;
   /** call `recordNotification`. */
@@ -1641,6 +1731,7 @@ export class HyperfeedClient<T extends AppCallTransport = AppTransport> implemen
       approveRule: (args, options = {}) => this.#call<RuleView>('approveRule', args, options),
       archive: (args, options = {}) => this.#call<number>('archive', args, options),
       autoruns: (options = {}) => this.#view<AutorunView[]>('autoruns', {}, options),
+      callApp: (args, options = {}) => this.#call<string>('callApp', args, options),
       cancelWatch: (args, options = {}) => this.#call<WatchView>('cancelWatch', args, options),
       chain: (args, options = {}) => this.#view<FeedItem[]>('chain', args, options),
       chainLease: (args, options = {}) => this.#view<LeaseView | null>('chainLease', args, options),
@@ -1651,8 +1742,12 @@ export class HyperfeedClient<T extends AppCallTransport = AppTransport> implemen
       clearSituation: (args, options = {}) => this.#call<boolean>('clearSituation', args, options),
       completeAction: (args, options = {}) => this.#call<FeedItem>('completeAction', args, options),
       completeAnswer: (args, options = {}) => this.#call<FeedItem>('completeAnswer', args, options),
+      connectApp: (args, options = {}) => this.#call<null>('connectApp', args, options),
+      connectCode: (args, options = {}) => this.#call<string>('connectCode', args, options),
+      connections: (options = {}) => this.#view<ConnectionView[]>('connections', {}, options),
       decideActions: (args, options = {}) => this.#call<ActionSetView>('decideActions', args, options),
       decideLens: (args, options = {}) => this.#call<LensView>('decideLens', args, options),
+      disconnectApp: (args, options = {}) => this.#call<number>('disconnectApp', args, options),
       dismissRule: (args, options = {}) => this.#call<RuleProposalView>('dismissRule', args, options),
       dropMemos: (args, options = {}) => this.#call<number>('dropMemos', args, options),
       feed: (args, options = {}) => this.#view<FeedPage>('feed', args, options),
@@ -1660,12 +1755,14 @@ export class HyperfeedClient<T extends AppCallTransport = AppTransport> implemen
       fireAutorun: (args, options = {}) => this.#call<FeedItem>('fireAutorun', args, options),
       fireWatch: (args, options = {}) => this.#call<WatchView>('fireWatch', args, options),
       item: (args, options = {}) => this.#view<FeedItem | null>('item', args, options),
+      leaveFeed: (options = {}) => this.#call<null>('leaveFeed', {}, options),
       lenses: (options = {}) => this.#view<LensView[]>('lenses', {}, options),
       links: (args, options = {}) => this.#view<LinkView[]>('links', args, options),
       markAllSeen: (options = {}) => this.#call<number>('markAllSeen', {}, options),
       markSeen: (args, options = {}) => this.#call<number>('markSeen', args, options),
       memos: (args, options = {}) => this.#view<MemoView[]>('memos', args, options),
       openQuestions: (options = {}) => this.#view<FeedItem[]>('openQuestions', {}, options),
+      postFromApp: (args, options = {}) => this.#call<null>('postFromApp', args, options),
       proposeActions: (args, options = {}) => this.#call<ActionSetView>('proposeActions', args, options),
       proposeLens: (args, options = {}) => this.#call<LensView>('proposeLens', args, options),
       proposeRule: (args, options = {}) => this.#call<RuleProposalView>('proposeRule', args, options),
@@ -1673,6 +1770,7 @@ export class HyperfeedClient<T extends AppCallTransport = AppTransport> implemen
       pushDevices: (options = {}) => this.#view<PushDeviceView[]>('pushDevices', {}, options),
       pushKey: (options = {}) => this.#view<PushKeyView>('pushKey', {}, options),
       putMemos: (args, options = {}) => this.#call<number>('putMemos', args, options),
+      readApp: (args, options = {}) => this.#view<string>('readApp', args, options),
       recordAction: (args, options = {}) => this.#call<FeedItem>('recordAction', args, options),
       recordNotification: (args, options = {}) => this.#call<FeedItem>('recordNotification', args, options),
       recordPr: (args, options = {}) => this.#call<PrView>('recordPr', args, options),
@@ -1858,6 +1956,11 @@ export class HyperfeedClient<T extends AppCallTransport = AppTransport> implemen
     return (await this.#view<AutorunView[]>('autoruns', {}, options)).result;
   }
 
+  /** call `callApp`. */
+  async callApp(args: CallAppArgs, options: CallOptions = {}): Promise<string> {
+    return (await this.#call<string>('callApp', args, options)).result;
+  }
+
   /** call `cancelWatch`. */
   async cancelWatch(args: CancelWatchArgs, options: CallOptions = {}): Promise<WatchView> {
     return (await this.#call<WatchView>('cancelWatch', args, options)).result;
@@ -1908,6 +2011,21 @@ export class HyperfeedClient<T extends AppCallTransport = AppTransport> implemen
     return (await this.#call<FeedItem>('completeAnswer', args, options)).result;
   }
 
+  /** call `connectApp`. */
+  async connectApp(args: ConnectAppArgs, options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('connectApp', args, options)).result;
+  }
+
+  /** call `connectCode`. */
+  async connectCode(args: ConnectCodeArgs, options: CallOptions = {}): Promise<string> {
+    return (await this.#call<string>('connectCode', args, options)).result;
+  }
+
+  /** view `connections`. */
+  async connections(options: ViewOptions = {}): Promise<ConnectionView[]> {
+    return (await this.#view<ConnectionView[]>('connections', {}, options)).result;
+  }
+
   /** call `decideActions`. */
   async decideActions(args: DecideActionsArgs, options: CallOptions = {}): Promise<ActionSetView> {
     return (await this.#call<ActionSetView>('decideActions', args, options)).result;
@@ -1916,6 +2034,11 @@ export class HyperfeedClient<T extends AppCallTransport = AppTransport> implemen
   /** call `decideLens`. */
   async decideLens(args: DecideLensArgs, options: CallOptions = {}): Promise<LensView> {
     return (await this.#call<LensView>('decideLens', args, options)).result;
+  }
+
+  /** call `disconnectApp`. */
+  async disconnectApp(args: DisconnectAppArgs, options: CallOptions = {}): Promise<number> {
+    return (await this.#call<number>('disconnectApp', args, options)).result;
   }
 
   /** call `dismissRule`. */
@@ -1961,6 +2084,11 @@ export class HyperfeedClient<T extends AppCallTransport = AppTransport> implemen
     return (await this.#view<FeedItem | null>('item', args, options)).result;
   }
 
+  /** call `leaveFeed`. */
+  async leaveFeed(options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('leaveFeed', {}, options)).result;
+  }
+
   /** view `lenses`. */
   async lenses(options: ViewOptions = {}): Promise<LensView[]> {
     return (await this.#view<LensView[]>('lenses', {}, options)).result;
@@ -1989,6 +2117,11 @@ export class HyperfeedClient<T extends AppCallTransport = AppTransport> implemen
   /** view `openQuestions`. */
   async openQuestions(options: ViewOptions = {}): Promise<FeedItem[]> {
     return (await this.#view<FeedItem[]>('openQuestions', {}, options)).result;
+  }
+
+  /** call `postFromApp`. */
+  async postFromApp(args: PostFromAppArgs, options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('postFromApp', args, options)).result;
   }
 
   /** call `proposeActions`. */
@@ -2024,6 +2157,11 @@ export class HyperfeedClient<T extends AppCallTransport = AppTransport> implemen
   /** call `putMemos`. */
   async putMemos(args: PutMemosArgs, options: CallOptions = {}): Promise<number> {
     return (await this.#call<number>('putMemos', args, options)).result;
+  }
+
+  /** view `readApp`. */
+  async readApp(args: ReadAppArgs, options: ViewOptions = {}): Promise<string> {
+    return (await this.#view<string>('readApp', args, options)).result;
   }
 
   /** call `recordAction`. */

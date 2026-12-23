@@ -1600,7 +1600,7 @@ export class DemoBackend implements FeedBackend {
       // Typed by the Chat lens: your reply goes straight into #launch.
       item_type: "message",
       fields: JSON.stringify({ from: "Maya Ortiz", from_id: "maya", text: "Can your agent pull last week's numbers…", where: "#launch", is_dm: false }),
-      reply_call: JSON.stringify({"method": "send_message", "args": {"message": "=answer", "mentions": [], "mentions_usernames": [], "parent_message": null, "timestamp": "=now_s()", "files": null, "images": null}}),
+      reply_call: JSON.stringify({"method": "send_message", "args": {"message": "=answer", "mentions": [], "mentions_usernames": [], "parent_message": null, "timestamp": "=str(now_s())", "files": null, "images": null}}),
     });
     done(4, {
       app: "sheets",

@@ -8,6 +8,7 @@ import { BriefView } from "./BriefView";
 import { FeedPicker, FeedSwitcher } from "./FeedPicker";
 import { NodeShield } from "@calimero-apps/passkey";
 import { InstallAppIconButton } from "@calimero-apps/install";
+import { useConnectedApps, type ConnectedApps } from "./ConnectedApps";
 import { NewFeedDialog } from "./NewFeedDialog";
 import { DemoBackend } from "./demo";
 import { useFeed, type Feed } from "./useFeed";
@@ -109,6 +110,7 @@ function NodeFeedApp({
 }) {
   const node = useNodeFeed(contextId);
   const newFeed = useNewFeed();
+  const connected = useConnectedApps(contextId, node.nudge);
   // A feed deleted, or taken away from you, closes: back to picking one.
   const base = useFeed(node.backend, node.nudge, closeFeed);
   const { setLenses } = node;
@@ -160,6 +162,7 @@ function NodeFeedApp({
         openLink={openLink}
         installed={node.installed}
         install={node.install}
+        connected={connected}
       />
     </Shell>
   );
@@ -225,6 +228,7 @@ function Screen({
   openLink,
   installed = null,
   install = null,
+  connected,
 }: {
   base: string;
   page: Page;
@@ -238,6 +242,8 @@ function Screen({
   installed?: string[] | null;
   /** Install an app on your node by its package; null in the demo. */
   install?: ((pkg: string) => Promise<void>) | null;
+  /** The Calimero apps that send to this feed; absent in the demo. */
+  connected?: ConnectedApps;
 }) {
   const navigate = useNavigate();
   const { chain = "", section } = useParams();
@@ -269,6 +275,7 @@ function Screen({
         base={base}
         installed={installed}
         install={install}
+        connected={connected}
       />
     );
   return (

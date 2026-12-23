@@ -640,3 +640,31 @@
   .cp-consent__primary,
   .cp-consent__secondary { transition: none; }
 }
+
+/* "What needs you is also sent to your feed" (`FeedSetting`), in an app's settings. */
+.cp-feed-setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--passkey-line, var(--glass-line-strong, rgba(14, 18, 34, 0.14)));
+  border-radius: 12px;
+  color: var(--passkey-ink, var(--glass-ink, #0e1222));
+  font-size: 13px;
+  line-height: 1.5;
+}
+.cp-feed-setting__stop {
+  flex-shrink: 0;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--passkey-line, var(--glass-line-strong, rgba(14, 18, 34, 0.14)));
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.cp-feed-setting__stop:disabled { cursor: progress; opacity: 0.7; }

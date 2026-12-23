@@ -8,6 +8,7 @@ import {
 } from '@calimero-apps/members';
 import '@calimero-apps/members/members.css';
 import { ConsentNotStarted } from '@calimero-apps/connect';
+import { FeedSetting } from '@calimero-apps/passkey';
 import { PRODUCT_NAME } from '../../config';
 import { tokens as t } from '../../theme';
 import { truncateKey } from '../../utils/display';
@@ -55,7 +56,7 @@ import { useAppCtx } from './appContext';
  * in. So each row states its effective permissions, read back from the node.
  */
 export default function MembersPage(): React.ReactElement {
-  const { members, aliases, openInvite, ws } = useAppCtx();
+  const { members, aliases, openInvite, ws, feedApp } = useAppCtx();
   const roles = ws.roles;
   const selfAccount = ws.selfIdentity ?? '';
   const [showAliasModal, setShowAliasModal] = useState(false);
@@ -197,6 +198,7 @@ export default function MembersPage(): React.ReactElement {
           )}
         </div>
       </Head>
+      {feedApp && <FeedSetting appName="Issue Tracker" org={ws.activeNs || null} sources={feedApp.sources} methods={feedApp.methods} />}
 
       {defaultNeedsRepair && (
         <Notice data-testid="default-caps-notice">

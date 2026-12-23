@@ -28,3 +28,7 @@ mod part_c;
 /// v1's inline module tests: checkpoints, memos, PRs, watches.
 #[path = "harness/modules.rs"]
 mod modules;
+
+/// Calimero apps connected to the feed: what they send it, and answering in them.
+#[path = "harness/connections.rs"]
+mod connections;

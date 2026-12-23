@@ -34,6 +34,7 @@
 //! integers as decimal strings, the error shape, list sizes) is in
 //! `apps/mero-issue-tracker/README.md`, "What changed in the port".
 
+use calimero_feed_link as feed_link;
 use calimero_sdk::env::Caller;
 use calimero_sdk::prelude::*;
 use serde::Serialize;
@@ -160,6 +161,18 @@ pub struct RepoInfo {
 
 // ── state ────────────────────────────────────────────────────────────────────
 
+/// Where the caller's alerts go, as `myFeed` returns it to them alone: enough to
+/// connect their other boards to the same feed.
+#[derive(Debug, Clone, Serialize, serde::Deserialize, AbiType)]
+#[serde(rename_all = "camelCase")]
+pub struct MyFeed {
+    pub feed: String,
+    pub code: String,
+    /// When it lapses unless they keep using this app: ms since the epoch.
+    #[serde(with = "calimero_sdk::json::u64_str")]
+    pub until: u64,
+}
+
 /// The board.
 #[app::state(version = 1)]
 pub struct IssueTracker {
@@ -168,6 +181,8 @@ pub struct IssueTracker {
     labels: Table<LabelTag>,
     /// Empty (unset) until `setRepoUrl`.
     repo_url: Cell<String>,
+    /// Account → the Hyperfeed feed its assignments and comments are also sent to.
+    feeds: UnorderedMap<String, feed_link::Link>,
 }
 
 #[app::logic]
@@ -331,7 +346,11 @@ impl IssueTracker {
     /// assignee; otherwise it is free text, conventionally an account id. Emits
     /// `IssueAssigneeChanged`.
     pub fn set_assignee(&mut self, issue_id: String, assignee: Option<String>) -> app::Result<()> {
-        self.triage(&issue_id, |i| i.assignee = assignee)?;
+        let before = self.require_issue(&issue_id)?.assignee;
+        self.triage(&issue_id, |i| i.assignee = assignee.clone())?;
+        if let Some(who) = assignee.filter(|a| before.as_ref() != Some(a)) {
+            self.alert_assigned(&who, &issue_id)?;
+        }
         env::emit(Event::IssueAssigneeChanged { id: issue_id }, Audience::All)?;
         Ok(())
     }
@@ -459,6 +478,75 @@ impl IssueTracker {
         Ok(out)
     }
 
+    /// Sends what needs the caller here (an issue assigned to them, a comment on
+    /// theirs) to their Hyperfeed feed too, from now on. `feed` and `code` come
+    /// from the feed; `name` is this board's, as the feed lists it; `team` is the
+    /// team that gives the caller the board, checked before every alert, and
+    /// `null` where everyone in the organization has it.
+    pub fn connect_feed(
+        &mut self,
+        feed: String,
+        code: String,
+        name: String,
+        team: Option<String>,
+    ) -> app::Result<()> {
+        let me = account()?;
+        if team.as_ref().is_some_and(|t| !env::in_team(&me, t)) {
+            return Err(invalid("you are not in that team"));
+        }
+        let link =
+            feed_link::Link::new(feed, code, &name, team, env::time_now()).map_err(invalid)?;
+        if let Some(old) = self.feeds.insert(&me, &link)? {
+            if old.feed != link.feed {
+                env::xcall(&old.feed, feed_link::LEAVE, &serde_json::json!({}))?;
+            }
+        }
+        env::xcall(
+            &link.feed,
+            feed_link::CONNECT,
+            &feed_link::connect_args(&link),
+        )
+    }
+
+    /// Stops sending the caller's alerts to their feed.
+    pub fn disconnect_feed(&mut self) -> app::Result<()> {
+        if let Some(link) = self.feeds.remove(&account()?)? {
+            env::xcall(&link.feed, feed_link::LEAVE, &serde_json::json!({}))?;
+        }
+        Ok(())
+    }
+
+    /// The feed the caller's alerts go to; `null` when none, or when it lapsed.
+    #[app::view]
+    pub fn my_feed(&self) -> app::Result<Option<MyFeed>> {
+        let link = self.feeds.get(&account()?)?;
+        Ok(link.filter(|l| l.live(env::time_now())).map(|l| MyFeed {
+            feed: l.feed,
+            code: l.code,
+            until: l.until,
+        }))
+    }
+
+    /// A feed's owner disconnected it there: stop sending to it.
+    #[app::allow(app = "*")]
+    pub fn feed_closed(&mut self) -> app::Result<()> {
+        let Caller::App(feed) = env::caller() else {
+            return Err(invalid("only a feed says this"));
+        };
+        let gone: Vec<String> = self
+            .feeds
+            .iter()
+            .filter_map(|entry| match entry {
+                Ok((who, link)) => (link.feed == feed).then_some(Ok(who)),
+                Err(e) => Some(Err(e)),
+            })
+            .collect::<Result<_, _>>()?;
+        for who in gone {
+            let _ = self.feeds.remove(&who)?;
+        }
+        Ok(())
+    }
+
     /// Posts a comment on an issue. The comment must not be blank. Returns its
     /// id, `comment-<ms>-<8 hex>`, with the caller as its author. `NotFound`
     /// for an unknown issue. Emits `CommentAdded`.
@@ -467,9 +555,10 @@ impl IssueTracker {
         if body.trim().is_empty() {
             return Err(invalid("comment body must not be empty"));
         }
-        self.require_issue(&issue_id)?;
+        let issue = self.require_issue(&issue_id)?;
         let now = env::time_now();
         let id = new_id("comment", now);
+        self.alert_comment(&issue, &id, &author, &body)?;
         self.comments.insert(Comment {
             id: id.clone(),
             issue_id: issue_id.clone(),
@@ -532,6 +621,93 @@ impl IssueTracker {
         let _ = self.labels.remove_by("byIssue", &issue, u64::MAX)?;
         let _ = self.issues.remove(&issue_id)?;
         env::emit(Event::IssueDeleted { id: issue_id }, Audience::All)?;
+        Ok(())
+    }
+
+    /// The feed `who`'s alerts go to, while they may still see this board: not for
+    /// what they did themselves (`by`).
+    fn feed_of(&self, who: &String, by: &str) -> app::Result<Option<feed_link::Link>> {
+        if who == by || env::org_role(who).is_none() {
+            return Ok(None);
+        }
+        let link = self.feeds.get(who)?;
+        Ok(link.filter(|l| {
+            l.live(env::time_now()) && l.team.as_ref().is_none_or(|t| env::in_team(who, t))
+        }))
+    }
+
+    /// Renews `who`'s link to their feed: they just used the board, so they still reach it.
+    fn keep_feed(&mut self, who: &String) -> app::Result<()> {
+        let now = env::time_now();
+        if let Some(link) = self.feeds.get(who)?.and_then(|l| l.renewed(now)) {
+            let _ = self.feeds.insert(who, &link)?;
+        }
+        Ok(())
+    }
+
+    /// Tells `who`'s feed that the issue is theirs now, unless they took it themselves.
+    fn alert_assigned(&mut self, who: &String, issue_id: &str) -> app::Result<()> {
+        let me = account()?;
+        self.keep_feed(&me)?;
+        let Some(link) = self.feed_of(who, &me)? else {
+            return Ok(());
+        };
+        let issue = self.require_issue(issue_id)?;
+        let detail = format!(
+            "{} priority · {}\n{}",
+            issue.priority, issue.status, issue.summary
+        );
+        let note = feed_link::Note {
+            // Assigned again later is news again.
+            key: format!("{issue_id}:assigned:{}", env::time_now()),
+            event: "IssueAssigneeChanged",
+            kind: feed_link::Kind::Assignment,
+            title: format!("Assigned to you: {}", issue.title),
+            body: detail.clone(),
+            // Names live in the organization: the feed reads it from `from_id`.
+            from: String::new(),
+            place: link.name.clone(),
+            needs_you: true,
+            fields: serde_json::json!({
+                "from_id": me, "what": issue.title, "detail": detail, "where": link.name,
+            }),
+            reply: Some(comment_reply(issue_id)),
+        };
+        env::xcall(&link.feed, feed_link::POST, &feed_link::post_args(&note))
+    }
+
+    /// Tells whoever filed the issue and whoever has it about a comment on it.
+    fn alert_comment(
+        &mut self,
+        issue: &Issue,
+        comment_id: &str,
+        author: &String,
+        body: &str,
+    ) -> app::Result<()> {
+        self.keep_feed(author)?;
+        let mut to = vec![&issue.created_by];
+        to.extend(issue.assignee.iter().filter(|a| **a != issue.created_by));
+        for who in to {
+            let Some(link) = self.feed_of(who, author)? else {
+                continue;
+            };
+            let note = feed_link::Note {
+                key: comment_id.to_owned(),
+                event: "CommentAdded",
+                kind: feed_link::Kind::Message,
+                title: format!("Commented on {}", issue.title),
+                body: body.to_owned(),
+                from: String::new(),
+                place: link.name.clone(),
+                needs_you: true,
+                fields: serde_json::json!({
+                    "from_id": author, "text": body,
+                    "where": format!("{}: {}", link.name, issue.title), "is_dm": false,
+                }),
+                reply: Some(comment_reply(&issue.id)),
+            };
+            env::xcall(&link.feed, feed_link::POST, &feed_link::post_args(&note))?;
+        }
         Ok(())
     }
 
@@ -614,6 +790,15 @@ impl IssueTracker {
             created_by: issue.created_by,
             created_at: issue.created_at,
         })
+    }
+}
+
+/// How a feed answers for its owner: a comment on the issue.
+fn comment_reply(issue_id: &str) -> feed_link::Reply {
+    feed_link::Reply {
+        prompt: "Comment on the issue".to_owned(),
+        method: "add_comment",
+        args: serde_json::json!({ "issue_id": issue_id, "body": "=answer" }),
     }
 }
 

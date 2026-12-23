@@ -414,6 +414,28 @@
       "public": false,
       "returns": "list<AutorunView>"
     },
+    "callApp": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Call `method` of a connected app as you: how a row is answered in its\napp. `args` is a JSON object and the answer is JSON, both as the app's\nown. The node refuses it until you allowed this feed there. An agent\nwith a key of yours is held to your rules here.",
+      "kind": "call",
+      "params": [
+        [
+          "app",
+          "string"
+        ],
+        [
+          "method",
+          "string"
+        ],
+        [
+          "args",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
     "cancelWatch": {
       "allowSystem": false,
       "confirm": false,
@@ -593,6 +615,50 @@
       "public": false,
       "returns": "FeedItem"
     },
+    "connectApp": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "An app introduces itself with your code, and may send you things from then on.",
+      "kind": "call",
+      "params": [
+        [
+          "code",
+          "string"
+        ],
+        [
+          "name",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "connectCode": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The code an app of this kind connects with: the same one until you disconnect it. Yours only.",
+      "kind": "call",
+      "params": [
+        [
+          "appKey",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "connections": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The app instances connected to this feed.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<ConnectionView>"
+    },
     "decideActions": {
       "allowSystem": false,
       "confirm": false,
@@ -636,6 +702,20 @@
       ],
       "public": false,
       "returns": "LensView"
+    },
+    "disconnectApp": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Disconnect an app's instances, up to 100 of them, and withdraw its code. How\nmany are left: call again until it is 0.",
+      "kind": "call",
+      "params": [
+        [
+          "appKey",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "u32"
     },
     "dismissRule": {
       "allowSystem": false,
@@ -797,6 +877,18 @@
       "public": false,
       "returns": "option<FeedItem>"
     },
+    "leaveFeed": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "A connected app stops sending: you disconnected the feed there.",
+      "kind": "call",
+      "params": [],
+      "public": false,
+      "returns": null
+    },
     "lenses": {
       "allowSystem": false,
       "confirm": false,
@@ -865,6 +957,23 @@
       "params": [],
       "public": false,
       "returns": "list<FeedItem>"
+    },
+    "postFromApp": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "A connected app sends something that needs you. Any other app is told to stop, and nothing is kept.",
+      "kind": "call",
+      "params": [
+        [
+          "input",
+          "AppNote"
+        ]
+      ],
+      "public": false,
+      "returns": null
     },
     "proposeActions": {
       "allowSystem": false,
@@ -989,6 +1098,28 @@
       ],
       "public": false,
       "returns": "u32"
+    },
+    "readApp": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Read from a connected app as you, under the same checks as [`Hyperfeed::call_app`].",
+      "kind": "view",
+      "params": [
+        [
+          "app",
+          "string"
+        ],
+        [
+          "method",
+          "string"
+        ],
+        [
+          "args",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
     },
     "recordAction": {
       "allowSystem": false,
@@ -1563,6 +1694,8 @@
       "attachments": "unorderedMap",
       "autoruns": "unorderedMap",
       "checkpoints": "unorderedMap",
+      "connectCodes": "unorderedMap",
+      "connections": "unorderedMap",
       "guards": "unorderedMap",
       "headlines": "unorderedMap",
       "images": "unorderedMap",
@@ -1849,6 +1982,55 @@
       ],
       "kind": "record"
     },
+    "AppNote": {
+      "fields": [
+        [
+          "key",
+          "string"
+        ],
+        [
+          "event",
+          "string"
+        ],
+        [
+          "item_type",
+          "string"
+        ],
+        [
+          "title",
+          "string"
+        ],
+        [
+          "body",
+          "string"
+        ],
+        [
+          "from",
+          "string"
+        ],
+        [
+          "source_label",
+          "string"
+        ],
+        [
+          "needs_you",
+          "bool"
+        ],
+        [
+          "ask",
+          "Ask"
+        ],
+        [
+          "fields",
+          "string"
+        ],
+        [
+          "reply_call",
+          "string"
+        ]
+      ],
+      "kind": "record"
+    },
     "Ask": {
       "fields": [
         [
@@ -2010,6 +2192,27 @@
         ],
         [
           "updated_at",
+          "u64_number"
+        ]
+      ],
+      "kind": "record"
+    },
+    "ConnectionView": {
+      "fields": [
+        [
+          "app_id",
+          "string"
+        ],
+        [
+          "app",
+          "string"
+        ],
+        [
+          "name",
+          "string"
+        ],
+        [
+          "added_at",
           "u64_number"
         ]
       ],

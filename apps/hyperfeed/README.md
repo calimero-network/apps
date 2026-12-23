@@ -177,6 +177,32 @@ same event. (v1's events carried no id, so v1 keyed by the context's state trans
 The collector only runs while the app is open somewhere. A device that comes back resumes each app's
 stream where it left off, so what happened while it was closed is read then.
 
+## Connected apps
+
+A connected app sends what needs you to the feed itself, with every page closed. Chat (mentions,
+direct messages, `@everyone`, replies in your threads) and Issues (issues assigned to you, comments
+on yours) can be connected, in **Settings → Connected apps**.
+
+- **Connecting.** Connect opens the app's own page. The two pages find each other by origin
+  ([`feedLink.ts`](../../packages/connect/src/feedLink.ts)), you confirm there, and the app calls
+  `connectFeed` on every channel or board you have in the feed's organization. No link carries the
+  feed, so nobody can send you one that points your alerts at theirs. `connectCode` is what the feed
+  knows a genuine app by; an app without it is told `feedClosed` and nothing is kept.
+- **Sending.** The app's contract calls the feed's `postFromApp` ([`feed-link`](../../packages/feed-link)).
+  It knows accounts, not names, so the row carries `from_id` and this app names it from the organization.
+- **Answering.** `callApp` calls the app as you. The node allows it only once you approved this feed
+  for that channel or board with your passkey, asked for the first time you answer there.
+- **Stopping.** Disconnect here, or in the app's settings. A link also lapses after 30 days in which
+  you did not use the app.
+- **The collector** leaves messages and assignments from a connected app to the app, so none shows twice.
+
+**Limits.** Apps reach only a feed in their own organization, so add one there (Settings → Connected
+apps → Add a feed to another organization): it needs the right to add apps there, and only you can
+open it. A channel or board you join later connects when you next open its app.
+
+[`feed.spec.ts`](../../e2e/cross-app/feed.spec.ts) runs all of it in a browser on `merod local`. It
+does not cover the node's approval page a Cloud session is sent to.
+
 ## With mero-bot
 
 [mero-bot](https://github.com/calimero-network/mero-bot) is a terminal agent that drives your node

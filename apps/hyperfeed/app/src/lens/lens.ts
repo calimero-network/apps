@@ -23,7 +23,7 @@ import { Deferred, evaluate, type Scope, type Value } from "./expr";
  *       "let":     { "item": "=page.messages[0]" },
  *       "show_if": "=!mine(item.sender) && (info.context_type == 'Dm' || has(item.mentions, me))",
  *       "fields":  { "from": "=item.sender", "text": "=plain(item.text)", "is_dm": "=info.context_type == 'Dm'" },
- *       "reply":   { "method": "send_message", "args": { "message": "=answer", "timestamp": "=now_s()" } }
+ *       "reply":   { "method": "send_message", "args": { "message": "=answer", "timestamp": "=str(now_s())" } }
  *     },
  *     "TextChanged": "ignore"
  *   }

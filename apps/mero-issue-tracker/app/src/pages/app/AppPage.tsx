@@ -11,11 +11,13 @@ import { useToast } from "@calimero-network/mero-design";
 import { CreateWorkspaceDialog, InviteDialog } from "@calimero-network/mero-react";
 import { appOnlyInviteNote } from "@calimero-apps/connect";
 import { lastUsedName } from "@calimero-apps/names";
-import { reviewRelease, useNodeShieldApp } from "@calimero-apps/passkey";
+import { FeedConnect, reviewRelease, useFeedSync, useNodeShieldApp } from "@calimero-apps/passkey";
+import "@calimero-apps/passkey/passkey.css";
 import { tokens as t } from "../../theme";
 import { useWorkspace } from "../../hooks/useWorkspace";
 import { useIssues } from "../../hooks/useItems";
 import { useSignedIn } from "../../sessionContext";
+import { useFeedApp } from "../../feed";
 import { APP_PACKAGE, PRODUCT_NAME } from "../../config";
 import { inviteLinkBase } from "../../workspaces";
 import { finishOrgConsent } from "../../orgConsent";
@@ -56,8 +58,10 @@ const CREATE_LABELS = {
 const INVITE_LABELS = { title: "Invite to workspace" };
 
 export default function AppPage(): React.ReactElement | null {
-  const { client, after, source, sourcePending, passkey } = useSignedIn();
+  const { client, target, after, source, sourcePending, passkey } = useSignedIn();
   const ws = useWorkspace();
+  const feedApp = useFeedApp();
+  useFeedSync(feedApp, ws.activeNs || null);
   useNodeShieldApp(ws.activeRepo, source);
   const toast = useToast();
   const [searchParams] = useSearchParams();
@@ -213,6 +217,7 @@ export default function AppPage(): React.ReactElement | null {
     ws.repos.find((r) => r.contextId === ws.activeRepo)?.name ?? null;
 
   const ctx: AppCtx = {
+    feedApp,
     data,
     currentUser,
     members: ws.members,
@@ -250,6 +255,13 @@ export default function AppPage(): React.ReactElement | null {
   // and the workspace both drive the same dialogs.
   const dialogs = (
     <>
+      <FeedConnect
+        {...feedApp}
+        target={target}
+        appName="Issue Tracker"
+        noun={["board", "boards"]}
+        env={import.meta.env}
+      />
       <CreateWorkspaceDialog
         client={client}
         passkey={passkey()}

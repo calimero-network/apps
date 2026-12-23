@@ -12,6 +12,7 @@ import {
   subscribeInvite,
 } from "../../utils/invitation";
 import { useNavigate } from "react-router-dom";
+import { FEED_CONNECT_KEY } from "@calimero-apps/connect";
 // The shared landing template (generated — scripts/landing), the same page
 // every other app in the fleet renders.
 import LandingPage from "../landing/LandingPage";
@@ -49,7 +50,10 @@ export function clearStorageForConnect(): void {
       }
     }
     localStorage.clear();
+    // This tab was opened to connect a Hyperfeed feed: it still is, once signed in.
+    const connecting = sessionStorage.getItem(FEED_CONNECT_KEY);
     sessionStorage.clear();
+    if (connecting !== null) sessionStorage.setItem(FEED_CONNECT_KEY, connecting);
     for (const [k, v] of Object.entries(keep)) localStorage.setItem(k, v);
   } catch { /* ignore — storage may be unavailable */ }
 }

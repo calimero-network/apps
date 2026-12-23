@@ -1020,3 +1020,55 @@ fn list_issues_is_at_most_a_thousand() {
         json!("1001")
     );
 }
+
+// ── the person's Hyperfeed feed ──────────────────────────────────────────────
+
+/// What was sent, as `(feed, method, input or args)`.
+fn sent(t: &mut TestApp) -> Vec<(String, String, Value)> {
+    t.take_xcalls()
+        .into_iter()
+        .map(|x| {
+            let args = x.args.get("input").cloned().unwrap_or(x.args);
+            (x.app, x.method, args)
+        })
+        .collect()
+}
+
+#[test]
+fn an_assignment_and_a_comment_reach_the_feed_of_whoever_has_the_issue() {
+    let mut t = app();
+    let id = new_issue_as(&mut t, "owner");
+    let link = json!({ "feed": "feed-bob", "code": "c", "name": "Web", "team": null });
+    call_as(&mut t, "bob", "connectFeed", link);
+    assert_eq!(sent(&mut t)[0].1, "connectApp");
+
+    let assign = |who: Value| json!({ "issueId": id, "assignee": who });
+    call(&mut t, "setAssignee", assign(json!("bob")));
+    let got = sent(&mut t);
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(got[0].2["title"], "Assigned to you: Login broken");
+    // The same again is no news; nor is taking one yourself, nor a comment of your own.
+    call(&mut t, "setAssignee", assign(json!("bob")));
+    call(&mut t, "setAssignee", assign(Value::Null));
+    call_as(&mut t, "bob", "setAssignee", assign(json!("bob")));
+    let comment = json!({ "issueId": id, "body": "Fixed on main?" });
+    call_as(&mut t, "bob", "addComment", comment.clone());
+    assert!(sent(&mut t).is_empty());
+
+    call(&mut t, "addComment", comment.clone());
+    let got = sent(&mut t);
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(got[0].2["body"], "Fixed on main?");
+    let answer: Value = serde_json::from_str(got[0].2["reply_call"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        answer,
+        json!({ "method": "add_comment", "args": { "issue_id": id, "body": "=answer" } })
+    );
+
+    t.remove_member("bob");
+    call(&mut t, "addComment", comment);
+    assert!(
+        sent(&mut t).is_empty(),
+        "someone out of the organization hears nothing more"
+    );
+}

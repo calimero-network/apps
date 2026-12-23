@@ -3032,3 +3032,150 @@ fn a_sweep_examines_a_bounded_batch_per_call() {
     sweep(&mut t);
     assert_eq!(held(&t), 0);
 }
+
+// ── the person's Hyperfeed feed ──────────────────────────────────────────────
+
+/// What was sent to each feed, as `(feed, method, input or args)`.
+fn sent(t: &mut TestApp) -> Vec<(String, String, Value)> {
+    t.take_xcalls()
+        .into_iter()
+        .map(|x| {
+            let args = x.args.get("input").cloned().unwrap_or(x.args);
+            (x.app, x.method, args)
+        })
+        .collect()
+}
+
+fn connect(t: &mut TestApp, who: &str, team: Option<&str>) {
+    let args = json!({ "feed": format!("feed-{who}"), "code": "c", "team": team });
+    call(t, who, "connectFeed", args);
+}
+
+fn mention(text: &str, who: &[&str], names: &[&str]) -> Value {
+    let mut args = send_args(text, None, NOW);
+    args["mentions"] = json!(who);
+    args["mentionsUsernames"] = json!(names);
+    args
+}
+
+#[test]
+fn a_mention_reaches_the_feed_of_the_person_mentioned_and_no_other() {
+    let mut t = app();
+    connect(&mut t, "bob", None);
+    connect(&mut t, "cy", None);
+    let hello = sent(&mut t);
+    assert_eq!(hello[0].0, "feed-bob");
+    assert_eq!(hello[0].1, "connectApp");
+    call(
+        &mut t,
+        "dee",
+        "sendMessage",
+        send_args("nothing for anyone", None, NOW),
+    );
+    assert!(sent(&mut t).is_empty());
+    let id = call(
+        &mut t,
+        "dee",
+        "sendMessage",
+        mention("<p><b>@bob</b> look</p>", &["bob"], &["bob"]),
+    );
+    let got = sent(&mut t);
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(
+        (got[0].0.as_str(), got[0].1.as_str()),
+        ("feed-bob", "postFromApp")
+    );
+    assert_eq!(got[0].2["title"], "Mentioned you");
+    assert_eq!(got[0].2["body"], "@bob look");
+    assert_eq!(got[0].2["key"], id["id"]);
+    // Everyone but the sender; a sender is never told of their own words.
+    call(
+        &mut t,
+        "bob",
+        "sendMessage",
+        mention("@everyone hi", &[], &["everyone"]),
+    );
+    let got = sent(&mut t);
+    assert_eq!(
+        got.iter().map(|g| g.0.as_str()).collect::<Vec<_>>(),
+        ["feed-cy"]
+    );
+}
+
+/// Answering a mention in a thread from the feed lands in that thread.
+#[test]
+fn a_mention_in_a_thread_is_answered_in_the_thread() {
+    let mut t = app();
+    connect(&mut t, "bob", None);
+    let id = send(&mut t, "owner", "hey", NOW);
+    let _ = sent(&mut t);
+    let mut args = mention("@bob and this", &["bob"], &["bob"]);
+    args["parentMessage"] = json!(id);
+    call(&mut t, "owner", "sendMessage", args);
+    let got = sent(&mut t);
+    let answer: Value = serde_json::from_str(got[0].2["reply_call"].as_str().unwrap()).unwrap();
+    assert_eq!(answer["method"], "send_message");
+    assert_eq!(answer["args"]["parent_message"], json!(id));
+
+    // Filled in as the feed fills it, it is a message this channel takes.
+    assert_eq!(answer["args"]["timestamp"], "=str(now_s())");
+    let reply = json!({
+        "message": "on it", "mentions": answer["args"]["mentions"],
+        "mentionsUsernames": answer["args"]["mentions_usernames"],
+        "parentMessage": answer["args"]["parent_message"], "timestamp": (NOW + 1).to_string(),
+        "files": answer["args"]["files"], "images": answer["args"]["images"],
+    });
+    call(&mut t, "bob", "sendMessage", reply);
+}
+
+#[test]
+fn nobody_who_lost_the_channel_keeps_getting_its_messages() {
+    let org = Org::new()
+        .members(["bob", "cy", "dee"])
+        .teams([("private", ["bob"])]);
+    let mut t = common::app(org);
+    let args = json!({ "feed": "f", "code": "c", "team": "private" });
+    let refused = t.as_("cy").call("connectFeed", args);
+    assert_eq!(code(refused), "Forbidden");
+    connect(&mut t, "bob", Some("private"));
+    connect(&mut t, "cy", None);
+    connect(&mut t, "dee", None);
+    let _ = sent(&mut t);
+    let all = mention("@everyone", &[], &["everyone"]);
+    call(&mut t, "owner", "sendMessage", all.clone());
+    assert_eq!(sent(&mut t).len(), 3);
+    t.remove_member("cy");
+    let ban = json!({ "target": "dee", "role": "Banned" });
+    call(&mut t, "owner", "setMemberRole", ban);
+    call(&mut t, "owner", "sendMessage", all);
+    let left: Vec<_> = sent(&mut t).into_iter().map(|s| s.0).collect();
+    assert_eq!(left, ["feed-bob"]);
+}
+
+#[test]
+fn a_feed_nobody_uses_the_channel_for_lapses_and_a_closed_one_stops() {
+    let mut t = app();
+    connect(&mut t, "bob", None);
+    connect(&mut t, "cy", None);
+    let _ = sent(&mut t);
+    t.deliver("feed-cy", "feedClosed", json!({})).unwrap();
+    assert_eq!(view(&mut t, "cy", "myFeed", json!({})), Value::Null);
+    assert_eq!(view(&mut t, "bob", "myFeed", json!({}))["feed"], "feed-bob");
+    // Reading the channel renews it; a month without does not.
+    t.advance(20 * DAY * 1000);
+    call(
+        &mut t,
+        "bob",
+        "markAsRead",
+        json!({ "timestamp": NOW.to_string() }),
+    );
+    t.advance(20 * DAY * 1000);
+    assert_eq!(view(&mut t, "bob", "myFeed", json!({}))["feed"], "feed-bob");
+    t.advance(11 * DAY * 1000);
+    let late = NOW + 51 * DAY;
+    let mut args = mention("@bob", &["bob"], &["bob"]);
+    args["timestamp"] = json!(late.to_string());
+    call(&mut t, "dee", "sendMessage", args);
+    assert!(sent(&mut t).is_empty());
+    assert_eq!(view(&mut t, "bob", "myFeed", json!({})), Value::Null);
+}

@@ -4859,3 +4859,31 @@ select {
   font-weight: 600;
   color: var(--accent);
 }
+
+/* Settings → Connected apps. */
+.connected {
+  display: flex;
+  flex-direction: column;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.connected li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 0;
+}
+.connected li + li {
+  border-top: 1px solid var(--glass-line);
+}
+.connected-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.connected .row {
+  flex-shrink: 0;
+  margin: 0;
+}

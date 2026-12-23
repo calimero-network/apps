@@ -37,8 +37,10 @@ describe("the adapter's method table", () => {
     // A file's bytes and links (uploadFile, downloadFile, discardUpload, shareLink, getShared,
     // revokeShares) go through api/blobs.ts or the share controls, not this table; unbarFile has no UI.
     const viaBlobs = ["uploadFile", "downloadFile", "discardUpload", "shareLink", "getShared", "revokeShares", "unbarFile"];
+    // Your Hyperfeed feed is connected through api/feed.ts; feedClosed is for a feed to call, not a person.
+    const viaFeed = ["connectFeed", "disconnectFeed", "myFeed", "feedClosed"];
     const abiNames = Object.keys(abi.methods)
-      .filter((m) => !["init", "timer"].includes(abi.methods[m].kind) && !viaBlobs.includes(m))
+      .filter((m) => !["init", "timer"].includes(abi.methods[m].kind) && ![...viaBlobs, ...viaFeed].includes(m))
       .sort();
     expect([...sent.keys()].sort()).toEqual(abiNames);
     for (const name of abiNames) {

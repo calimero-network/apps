@@ -66,6 +66,14 @@ frontend-dir = "../app/dist"
 # ask and carry out the user's decisions through the feed.
 guide = "GUIDE.md"
 
+# The Calimero apps this feed answers in, and what it may call there as you
+# (`callApp`, `readApp`): nothing until you allow it with your passkey, once per
+# chat or board. `attach` links none by itself; the feed names the instance on
+# each call. After changing an app's contract: `meroctl app uses update <name>`.
+[package.metadata.calimero.uses]
+chat = { package = "com.calimero.chat", range = "*", mode = "attach", methods = ["sendMessage", "getInfo", "getMessages", "getMessagesFrom", "getProfiles", "messagePosition"] }
+issues = { package = "com.calimero.mero-issue-tracker", range = "*", mode = "attach", methods = ["addComment", "getIssue", "listIssues", "setStatus"] }
+
 # Standalone: excluded from the root workspace (root Cargo.toml), its own
 # Cargo.lock, as core's component apps are.
 [workspace]

@@ -14,8 +14,9 @@
 #             binary at component-core-tag), as real accounts through mero-js
 #   browser   per app with an `app/playwright.config.ts`: its Playwright suite in
 #             Chromium on the same `merod local`
-#   cross-app e2e/cross-app: Chat, Calimero Home and KV Store over one org on the
-#             same `merod local`, each from its own dev server
+#   cross-app e2e/cross-app: Chat, Calimero Home and KV Store over one org, and Chat
+#             and Issues with a Hyperfeed feed, on the same `merod local`, each from
+#             its own dev server
 #   ok        the one check to require: fails if any job above failed or was cancelled
 #
 # WHICH APPS, PER JOB. On a pull request scripts/ci-scope.py components reads the
@@ -149,6 +150,11 @@ jobs:
           cargo fmt --manifest-path packages/share-token/Cargo.toml -- --check
           cargo clippy --locked --manifest-path packages/share-token/Cargo.toml --all-targets -- -D warnings
           cargo test --locked --manifest-path packages/share-token/Cargo.toml
+      - name: packages/feed-link (fmt, clippy, test)
+        run: |
+          cargo fmt --manifest-path packages/feed-link/Cargo.toml -- --check
+          cargo clippy --locked --manifest-path packages/feed-link/Cargo.toml --all-targets -- -D warnings
+          cargo test --locked --manifest-path packages/feed-link/Cargo.toml
 
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
@@ -491,14 +497,14 @@ jobs:
           if-no-files-found: ignore
 
   cross-app:
-    name: Cross-app E2E on merod local (Chat, Home, KV Store)
+    name: Cross-app E2E on merod local (Chat, Home, KV Store, Hyperfeed, Issues)
     needs: changes
     if: needs.changes.outputs.cross_app == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
       TAG: ${{ needs.changes.outputs.tag }}
-      # The global setup bundles dev-signed Chat and KV Store packages, so the
+      # The global setup bundles dev-signed packages of the apps it uses, so the
       # job carries the wasm toolchain and the same target dir layout as `rust`.
       CARGO_TARGET_DIR: ${{ github.workspace }}/target-components
     steps:
@@ -557,7 +563,7 @@ jobs:
           working-directory: e2e/cross-app
 
       # The global setup starts `merod local --fresh --origins …` itself, and the
-      # config's three webServers run each app's vite against it.
+      # config's webServers run each app's vite against it.
       - name: Run the cross-app e2e
         working-directory: e2e/cross-app
         run: pnpm exec playwright test

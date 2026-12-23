@@ -15,7 +15,13 @@ export interface Browsing {
 export async function browse(browser: Browser, credential?: BrowserCredential): Promise<Browsing> {
   const context = await browser.newContext();
   const page = await context.newPage();
-  const cdp = await context.newCDPSession(page);
+  await holdPasskey(page, credential);
+  return { context, page };
+}
+
+/** Puts a virtual authenticator behind `page`: each page needs its own, a window the app opened included. */
+export async function holdPasskey(page: Page, credential?: BrowserCredential): Promise<void> {
+  const cdp = await page.context().newCDPSession(page);
   await cdp.send("WebAuthn.enable");
   const { authenticatorId } = await cdp.send("WebAuthn.addVirtualAuthenticator", {
     options: {
@@ -28,5 +34,4 @@ export async function browse(browser: Browser, credential?: BrowserCredential): 
     },
   });
   if (credential) await cdp.send("WebAuthn.addCredential", { authenticatorId, credential });
-  return { context, page };
 }

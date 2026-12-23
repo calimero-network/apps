@@ -1,3 +1,4 @@
+import type { FeedApp } from '../../feed';
 import { useOutletContext } from 'react-router-dom';
 import type { UseIssuesReturn } from '../../hooks/useItems';
 import type { UseWorkspaceReturn } from '../../hooks/useWorkspace';
@@ -12,6 +13,8 @@ export interface Filters {
 
 /** Everything the routed tracker views read, passed down via <Outlet context>. */
 export interface AppCtx {
+  /** Sending what needs you to your Hyperfeed feed (`feed.ts`). */
+  feedApp?: FeedApp;
   data: UseIssuesReturn;
   currentUser: string;
   members: string[];

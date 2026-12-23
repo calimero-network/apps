@@ -36,6 +36,13 @@ export interface IssueView {
   createdAt: string;
 }
 
+/** The app type `MyFeed`. */
+export interface MyFeed {
+  feed: string;
+  code: string;
+  until: string;
+}
+
 /** The app type `RepoInfo`. */
 export interface RepoInfo {
   repoUrl: string;
@@ -57,6 +64,14 @@ export interface AddCommentArgs {
 export interface AddLabelArgs {
   issueId: string;
   label: string;
+}
+
+/** The arguments of `connectFeed`. */
+export interface ConnectFeedArgs {
+  feed: string;
+  code: string;
+  name: string;
+  team?: string | null;
 }
 
 /** The arguments of `createIssue`. */
@@ -317,14 +332,20 @@ export interface MeroIssueTrackerApi {
   addComment(args: AddCommentArgs, options?: CallOptions): Promise<string>;
   /** call `addLabel`. */
   addLabel(args: AddLabelArgs, options?: CallOptions): Promise<null>;
+  /** call `connectFeed`. */
+  connectFeed(args: ConnectFeedArgs, options?: CallOptions): Promise<null>;
   /** call `createIssue`. */
   createIssue(args: CreateIssueArgs, options?: CallOptions): Promise<string>;
   /** call `deleteComment`. */
   deleteComment(args: DeleteCommentArgs, options?: CallOptions): Promise<null>;
   /** call `deleteIssue`. */
   deleteIssue(args: DeleteIssueArgs, options?: CallOptions): Promise<null>;
+  /** call `disconnectFeed`. */
+  disconnectFeed(options?: CallOptions): Promise<null>;
   /** call `editComment`. */
   editComment(args: EditCommentArgs, options?: CallOptions): Promise<null>;
+  /** call `feedClosed`. */
+  feedClosed(options?: CallOptions): Promise<null>;
   /** view `getIssue`. */
   getIssue(args: GetIssueArgs, options?: ViewOptions): Promise<IssueDetail>;
   /** view `getRepoInfo`. */
@@ -333,6 +354,8 @@ export interface MeroIssueTrackerApi {
   getStatusCounts(options?: ViewOptions): Promise<StatusCount[]>;
   /** view `listIssues`. */
   listIssues(args: ListIssuesArgs, options?: ViewOptions): Promise<IssueView[]>;
+  /** view `myFeed`. */
+  myFeed(options?: ViewOptions): Promise<MyFeed | null>;
   /** call `removeLabel`. */
   removeLabel(args: RemoveLabelArgs, options?: CallOptions): Promise<null>;
   /** call `setAssignee`. */
@@ -364,14 +387,20 @@ export interface MeroIssueTrackerRawApi {
   addComment(args: AddCommentArgs, options?: CallOptions): Promise<CallAnswer<string>>;
   /** call `addLabel`. */
   addLabel(args: AddLabelArgs, options?: CallOptions): Promise<CallAnswer<null>>;
+  /** call `connectFeed`. */
+  connectFeed(args: ConnectFeedArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `createIssue`. */
   createIssue(args: CreateIssueArgs, options?: CallOptions): Promise<CallAnswer<string>>;
   /** call `deleteComment`. */
   deleteComment(args: DeleteCommentArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `deleteIssue`. */
   deleteIssue(args: DeleteIssueArgs, options?: CallOptions): Promise<CallAnswer<null>>;
+  /** call `disconnectFeed`. */
+  disconnectFeed(options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `editComment`. */
   editComment(args: EditCommentArgs, options?: CallOptions): Promise<CallAnswer<null>>;
+  /** call `feedClosed`. */
+  feedClosed(options?: CallOptions): Promise<CallAnswer<null>>;
   /** view `getIssue`. */
   getIssue(args: GetIssueArgs, options?: ViewOptions): Promise<ViewAnswer<IssueDetail>>;
   /** view `getRepoInfo`. */
@@ -380,6 +409,8 @@ export interface MeroIssueTrackerRawApi {
   getStatusCounts(options?: ViewOptions): Promise<ViewAnswer<StatusCount[]>>;
   /** view `listIssues`. */
   listIssues(args: ListIssuesArgs, options?: ViewOptions): Promise<ViewAnswer<IssueView[]>>;
+  /** view `myFeed`. */
+  myFeed(options?: ViewOptions): Promise<ViewAnswer<MyFeed | null>>;
   /** call `removeLabel`. */
   removeLabel(args: RemoveLabelArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `setAssignee`. */
@@ -421,14 +452,18 @@ export class MeroIssueTrackerClient<T extends AppCallTransport = AppTransport> i
     this.raw = {
       addComment: (args, options = {}) => this.#call<string>('addComment', args, options),
       addLabel: (args, options = {}) => this.#call<null>('addLabel', args, options),
+      connectFeed: (args, options = {}) => this.#call<null>('connectFeed', args, options),
       createIssue: (args, options = {}) => this.#call<string>('createIssue', args, options),
       deleteComment: (args, options = {}) => this.#call<null>('deleteComment', args, options),
       deleteIssue: (args, options = {}) => this.#call<null>('deleteIssue', args, options),
+      disconnectFeed: (options = {}) => this.#call<null>('disconnectFeed', {}, options),
       editComment: (args, options = {}) => this.#call<null>('editComment', args, options),
+      feedClosed: (options = {}) => this.#call<null>('feedClosed', {}, options),
       getIssue: (args, options = {}) => this.#view<IssueDetail>('getIssue', args, options),
       getRepoInfo: (options = {}) => this.#view<RepoInfo>('getRepoInfo', {}, options),
       getStatusCounts: (options = {}) => this.#view<StatusCount[]>('getStatusCounts', {}, options),
       listIssues: (args, options = {}) => this.#view<IssueView[]>('listIssues', args, options),
+      myFeed: (options = {}) => this.#view<MyFeed | null>('myFeed', {}, options),
       removeLabel: (args, options = {}) => this.#call<null>('removeLabel', args, options),
       setAssignee: (args, options = {}) => this.#call<null>('setAssignee', args, options),
       setImpact: (args, options = {}) => this.#call<null>('setImpact', args, options),
@@ -479,6 +514,11 @@ export class MeroIssueTrackerClient<T extends AppCallTransport = AppTransport> i
     return (await this.#call<null>('addLabel', args, options)).result;
   }
 
+  /** call `connectFeed`. */
+  async connectFeed(args: ConnectFeedArgs, options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('connectFeed', args, options)).result;
+  }
+
   /** call `createIssue`. */
   async createIssue(args: CreateIssueArgs, options: CallOptions = {}): Promise<string> {
     return (await this.#call<string>('createIssue', args, options)).result;
@@ -494,9 +534,19 @@ export class MeroIssueTrackerClient<T extends AppCallTransport = AppTransport> i
     return (await this.#call<null>('deleteIssue', args, options)).result;
   }
 
+  /** call `disconnectFeed`. */
+  async disconnectFeed(options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('disconnectFeed', {}, options)).result;
+  }
+
   /** call `editComment`. */
   async editComment(args: EditCommentArgs, options: CallOptions = {}): Promise<null> {
     return (await this.#call<null>('editComment', args, options)).result;
+  }
+
+  /** call `feedClosed`. */
+  async feedClosed(options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('feedClosed', {}, options)).result;
   }
 
   /** view `getIssue`. */
@@ -517,6 +567,11 @@ export class MeroIssueTrackerClient<T extends AppCallTransport = AppTransport> i
   /** view `listIssues`. */
   async listIssues(args: ListIssuesArgs, options: ViewOptions = {}): Promise<IssueView[]> {
     return (await this.#view<IssueView[]>('listIssues', args, options)).result;
+  }
+
+  /** view `myFeed`. */
+  async myFeed(options: ViewOptions = {}): Promise<MyFeed | null> {
+    return (await this.#view<MyFeed | null>('myFeed', {}, options)).result;
   }
 
   /** call `removeLabel`. */

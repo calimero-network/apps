@@ -1,7 +1,8 @@
 import React, { useState, useCallback, useEffect, useRef } from "react";
 import { styled, keyframes } from "styled-components";
 import { useNavigate } from "react-router-dom";
-import { ManageInHomeLink } from "@calimero-apps/passkey";
+import { FeedSetting, ManageInHomeLink } from "@calimero-apps/passkey";
+import { feedMethods, feedSources } from "../../api/feed";
 import { shrinkImage } from "@calimero-apps/image-shrink";
 import BaseModal from "../common/popups/BaseModal";
 import { useCalimero as useMero, getContextIdentity as getExecutorPublicKey, getContextId } from "../../api/calimero";
@@ -872,6 +873,8 @@ export default function SettingsPopup({
           ))}
         </ThemeSwitch>
       </AppearanceCard>
+
+      <FeedSetting appName="Chat" org={getGroupId() || null} sources={feedSources} methods={feedMethods} />
 
       {/* An admin deletes the workspace; everyone else leaves it. Leave is
           never offered to an admin — server-side it would either fail
