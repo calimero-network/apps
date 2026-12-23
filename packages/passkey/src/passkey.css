@@ -508,6 +508,27 @@
     --_shadow: 0 30px 60px -24px rgba(0, 0, 0, 0.7);
   }
 }
+/* A page of its own, not a dialog over one. */
+.cp-consent--page {
+  background: var(--_sunken);
+}
+.cp-consent__signin {
+  padding-top: 12px;
+  border-top: 1px solid var(--_line);
+}
+/* The app's own sign-in, whose page usually spaces it. */
+.cp-consent__signin :is(h1, h2, h3) {
+  margin: 4px 0 6px;
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.3;
+}
+.cp-consent__signin :is(h1, h2, h3) + p {
+  margin: 0 0 16px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--_muted);
+}
 .cp-consent__card {
   box-sizing: border-box;
   display: flex;

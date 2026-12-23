@@ -122,7 +122,9 @@ export {
 } from "./ConsentHandoff";
 export {
   FeedConnect,
+  FeedConnectSignIn,
   FeedSetting,
+  useFeedConnectPending,
   useFeedSync,
   type FeedConnectApp,
   type FeedConnectProps,

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import {
   FEED_PACKAGE,
   appOrigins,
@@ -63,6 +63,40 @@ export function FeedConnect(props: FeedConnectProps) {
         setOpen(false);
       }}
     />
+  );
+}
+
+/** Whether this tab was opened to connect a feed, for a page nobody is signed in to yet, and what "Not now" does. */
+export function useFeedConnectPending(): [boolean, () => void] {
+  const [pending, setPending] = useState(() => feedConnectPending());
+  const dismiss = useCallback(() => {
+    dropFeedConnect();
+    setPending(false);
+  }, []);
+  return [pending, dismiss];
+}
+
+/**
+ * What a tab the feed's page opened shows while nobody is signed in: why it is
+ * open, and the app's own sign-in (`children`), in place of the front page.
+ */
+export function FeedConnectSignIn({ appName, onNotNow, children }: { appName: string; onNotNow: () => void; children: ReactNode }) {
+  const titleId = useId();
+  return (
+    <main className="cp-consent cp-consent--page" data-testid="feed-connect-signin" aria-labelledby={titleId}>
+      <div className="cp-consent__card">
+        <h1 id={titleId} className="cp-consent__title">
+          Connect {appName} to Hyperfeed
+        </h1>
+        <p className="cp-consent__text">Sign in to {appName} first. Then you see what it will send to your feed, and confirm.</p>
+        <div className="cp-consent__signin">{children}</div>
+        <div className="cp-consent__actions">
+          <button type="button" className="cp-consent__secondary" onClick={onNotNow}>
+            Not now
+          </button>
+        </div>
+      </div>
+    </main>
   );
 }
 
@@ -178,9 +212,23 @@ function FeedConnectDialog({ client, target, appName, noun, sources, methods, en
             </button>
           )}
           {step.at === "done" && (
-            <button type="button" className="cp-consent__primary" data-testid="feed-connect-done" onClick={onClose}>
-              Done
-            </button>
+            <>
+              <button type="button" className="cp-consent__secondary" onClick={onClose}>
+                Stay in {appName}
+              </button>
+              <button
+                type="button"
+                className="cp-consent__primary"
+                data-testid="feed-connect-done"
+                onClick={() => {
+                  onClose();
+                  // Hyperfeed opened this tab, so the browser lets it close itself, onto the page that opened it.
+                  window.close();
+                }}
+              >
+                Back to Hyperfeed
+              </button>
+            </>
           )}
         </div>
       </div>
