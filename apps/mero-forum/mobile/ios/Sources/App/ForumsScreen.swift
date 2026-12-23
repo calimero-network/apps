@@ -6,19 +6,19 @@ import SwiftUI
 /// are joined on the way in.
 struct ForumsScreen: View {
     @StateObject private var model: ForumsModel
-    let space: AppNamespace
+    let space: Organization
     /// Push a forum onto the navigation stack.
     let push: (ForumRef) -> Void
     @State private var showNew = false
     @State private var invite: InviteRequest?
     @State private var notice: String?
 
-    init(backend: any MeroAppBackend, space: AppNamespace, applicationId: String, push: @escaping (ForumRef) -> Void) {
+    init(backend: any MeroInstanceBackend, space: Organization, applicationId: String, push: @escaping (ForumRef) -> Void) {
         self.space = space
         self.push = push
         _model = StateObject(
             wrappedValue: ForumsModel(
-                backend: backend, namespaceId: space.id, spaceName: SpacesModel.name(of: space),
+                backend: backend, orgId: space.id, spaceName: SpacesModel.name(of: space),
                 applicationId: applicationId))
     }
 
@@ -147,7 +147,7 @@ struct ForumCard: View {
                 Avatar(label: forum.name, seed: forum.id, size: 46, square: true, symbol: "number")
                 VStack(alignment: .leading, spacing: 4) {
                     Text(forum.name).font(Typeface.display(18)).foregroundStyle(Palette.ink).lineLimit(1)
-                    if forum.contextId == nil {
+                    if forum.instanceId == nil {
                         Text("Syncing…").font(.system(size: 14)).foregroundStyle(Palette.muted)
                     } else if forum.joined {
                         Badge(text: "Joined")

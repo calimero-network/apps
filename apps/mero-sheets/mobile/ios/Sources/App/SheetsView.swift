@@ -21,7 +21,7 @@ struct SheetsView: View {
     @Binding var justJoined: JoinedWorkspace?
     let signOut: () -> Void
 
-    init(backend: any MeroAppBackend, applicationId: String?, justJoined: Binding<JoinedWorkspace?>, signOut: @escaping () -> Void) {
+    init(backend: any MeroInstanceBackend, applicationId: String?, justJoined: Binding<JoinedWorkspace?>, signOut: @escaping () -> Void) {
         _workspace = StateObject(
             wrappedValue: WorkspaceModel(backend: backend, applicationId: applicationId, store: DefaultsSheetsStore()))
         _justJoined = justJoined
@@ -46,7 +46,7 @@ struct SheetsView: View {
             openJoinedSpreadsheet()
         }
         .task(id: workspace.isSyncing) {
-            // A just-joined workspace: its spreadsheets arrive with the namespace's data.
+            // A just-joined workspace: its spreadsheets arrive with the organization's data.
             var waited = false
             while workspace.isSyncing, !Task.isCancelled {
                 waited = true

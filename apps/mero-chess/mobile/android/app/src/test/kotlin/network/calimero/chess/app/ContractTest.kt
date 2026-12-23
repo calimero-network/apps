@@ -76,7 +76,7 @@ class ContractTest {
             assertEquals(2u, client.rematch(7uL))
             val play = backend.recording.calls("play").first()
             assertEquals(RecordedContractCall.Path.EXECUTE, play.path)
-            assertEquals("app1", play.contextId)
+            assertEquals("app1", play.instanceId)
             assertEquals(
                 buildJsonObject {
                     put("uci", "e2e4")

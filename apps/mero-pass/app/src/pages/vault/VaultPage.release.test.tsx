@@ -72,9 +72,10 @@ function openVault(version: string) {
     view: vi.fn(async () => ({ index: 1, result: 'Ops' })),
     getApp: vi.fn(async () => ({ appId: 'vault-1', org: 'org-1' })),
     appsReportAll: vi.fn(async () => ({
-      apps: [
+      items: [
         { app: 'vault-1', package: { package: 'com.calimero.pass', version } },
       ],
+      next: null,
     })),
   });
   signedIn.client = client;

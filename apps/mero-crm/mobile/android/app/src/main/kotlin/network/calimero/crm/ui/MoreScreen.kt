@@ -134,7 +134,7 @@ fun MoreScreen() {
                 DetailsDisclosure(
                     listOf(
                         "Pipeline (context)" to model.pipeline.contextId,
-                        "Workspace (namespace)" to model.pipeline.namespaceId,
+                        "Workspace (org)" to model.pipeline.orgId,
                         "Account" to model.me,
                     ),
                 ) {
@@ -200,7 +200,7 @@ private fun InviteSheet(onDismiss: () -> Unit) {
     val name = model.pipeline.workspaceName
 
     suspend fun mint() {
-        link = workspaces.inviteLink(Workspace(model.pipeline.namespaceId, name, 0, emptyList()))
+        link = workspaces.inviteLink(Workspace(model.pipeline.orgId, name, 0, emptyList()))
     }
     LaunchedEffect(Unit) { mint() }
     CrmSheet("Invite people", onDismiss, cancelLabel = "Done") {

@@ -13,7 +13,7 @@ struct GroupsScreen: View {
     @State private var notice: String?
 
     init(
-        backend: any MeroAppBackend, applicationId: String, openInvitation: @escaping (String) -> Void,
+        backend: any MeroInstanceBackend, applicationId: String, openInvitation: @escaping (String) -> Void,
         open: @escaping (GroupRef) -> Void
     ) {
         _model = StateObject(wrappedValue: GroupsModel(backend: backend, applicationId: applicationId))

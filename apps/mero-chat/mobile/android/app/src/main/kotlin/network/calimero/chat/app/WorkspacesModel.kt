@@ -73,7 +73,7 @@ class WorkspacesModel(
             }
             step("Creating \"${name.trim()}\"") {
                 val founded = repo.createWorkspace(name, profile.displayName.value)
-                val created = Workspace(founded.namespaceId, name.trim())
+                val created = Workspace(founded.orgId, name.trim())
                 justCreated += created
                 _state.update {
                     it.copy(

@@ -158,7 +158,7 @@ struct DocumentScreen: View {
         [
             ("Document", model.docId),
             ("Folder", model.folderId),
-            ("Docs context", model.contextId ?? "–"),
+            ("Docs context", model.instanceId ?? "–"),
             ("Workspace", model.workspaceId),
             ("Words", "\(model.wordCount)"),
             ("Created by", model.doc?.createdBy.nonEmptyOrDash ?? "–"),
@@ -189,7 +189,7 @@ struct DocumentScreen: View {
     private func open(_ url: URL) -> OpenURLAction.Result {
         switch DocsFormat.linkTarget(url.absoluteString) {
         case .doc(let target):
-            router.path.append(.doc(target, contextId: nil, title: nil))
+            router.path.append(.doc(target, instanceId: nil, title: nil))
             return .handled
         case .member, .none:
             return .discarded

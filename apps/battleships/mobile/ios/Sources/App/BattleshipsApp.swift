@@ -40,7 +40,7 @@ struct BattleshipsApp: App {
 
 /// Where the stack can go: a lobby, or a match in one.
 enum Route: Hashable {
-    case lobby(AppNamespace)
+    case lobby(Organization)
     case match(MatchRoute)
 }
 
@@ -48,7 +48,7 @@ enum Route: Hashable {
 struct MatchRoute: Hashable {
     let ref: MatchRef
     let me: String
-    let lobby: AppNamespace
+    let lobby: Organization
     var opponentName: String?
 }
 
@@ -60,7 +60,7 @@ struct RootView: View {
     private let store: any BoardStore = DemoMode.boardStore ?? KeychainBoardStore()
 
     /// The demo account's backend in demo mode (Debug, `-MeroDemo YES`), else the session's.
-    private var activeBackend: (any MeroAppBackend)? { DemoMode.backend ?? session.backend }
+    private var activeBackend: (any MeroInstanceBackend)? { DemoMode.backend ?? session.backend }
 
     private var applicationId: String? { DemoMode.applicationId ?? session.applicationId }
 
@@ -99,9 +99,9 @@ struct RootView: View {
             session.dismissPendingInvitation()
         }
         .sheet(isPresented: invitationShown) {
-            InvitationSheet(model: invitation) { namespaceId, title in
+            InvitationSheet(model: invitation) { orgId, title in
                 var next = NavigationPath()
-                next.append(Route.lobby(AppNamespace(id: namespaceId, name: title, applicationId: applicationId ?? "")))
+                next.append(Route.lobby(Organization(id: orgId, name: title, applicationId: applicationId ?? "")))
                 path = next
             }
             .environmentObject(session)

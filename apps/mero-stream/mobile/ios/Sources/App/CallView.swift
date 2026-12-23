@@ -19,7 +19,7 @@ struct CallView: View {
     @State private var nudged = false
 
     init(
-        target: CallTarget, backend: any MeroAppBackend, channel: (any MediaChannel)?, name: String,
+        target: CallTarget, backend: any MeroInstanceBackend, channel: (any MediaChannel)?, name: String,
         onName: @escaping (String) -> Void
     ) {
         self.target = target

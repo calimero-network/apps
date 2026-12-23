@@ -15,7 +15,7 @@ struct CompaniesView: View {
     @State private var approvals = false
 
     init(
-        backend: any MeroAppBackend, applicationId: String?, path: Binding<[CompanyRoute]>,
+        backend: any MeroInstanceBackend, applicationId: String?, path: Binding<[CompanyRoute]>,
         onOpen: @escaping (AudienceSummary) -> Void, onSignOut: @escaping () -> Void
     ) {
         _model = StateObject(wrappedValue: CompaniesModel(backend: backend))
@@ -195,7 +195,7 @@ private struct JoinSheet: View {
     @State private var invalid = false
     @FocusState private var focused: Bool
 
-    init(backend: any MeroAppBackend, onJoined: @escaping (InvitationLanding) -> Void) {
+    init(backend: any MeroInstanceBackend, onJoined: @escaping (InvitationLanding) -> Void) {
         _model = StateObject(wrappedValue: CompaniesModel(backend: backend))
         self.onJoined = onJoined
     }
@@ -237,7 +237,7 @@ private struct JoinSheet: View {
         invalid = false
         Task {
             if let landing = await model.join(invitation) {
-                await session.didJoinNamespace()
+                await session.didJoinOrganization()
                 Haptics.success()
                 onJoined(landing)
             } else {
@@ -254,7 +254,7 @@ struct InvitationSheet: View {
     @StateObject private var model: CompaniesModel
     @EnvironmentObject private var session: MeroAppSession
 
-    init(raw: String, backend: any MeroAppBackend, onJoined: @escaping (InvitationLanding) -> Void) {
+    init(raw: String, backend: any MeroInstanceBackend, onJoined: @escaping (InvitationLanding) -> Void) {
         self.raw = raw
         self.onJoined = onJoined
         _model = StateObject(wrappedValue: CompaniesModel(backend: backend))

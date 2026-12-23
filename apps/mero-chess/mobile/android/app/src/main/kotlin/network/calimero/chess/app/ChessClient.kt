@@ -1,11 +1,11 @@
 package network.calimero.chess.app
 
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import network.calimero.chess.generated.MeroChessClient
 
 /** [MeroChessClient] for [contextId] (the table's app id) in the account's backend. */
 fun chessClient(
-    backend: MeroAppBackend,
+    backend: MeroInstanceBackend,
     contextId: String,
 ): MeroChessClient = MeroChessClient(backend, contextId)
 

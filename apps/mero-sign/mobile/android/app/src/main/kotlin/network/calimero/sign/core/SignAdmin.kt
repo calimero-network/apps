@@ -1,7 +1,8 @@
 package network.calimero.sign.core
 
 import com.calimero.mero.CalimeroClient
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.allPages
+import com.calimero.mero.app.MeroInstanceBackend
 import com.calimero.mero.crypto.Hex
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -18,7 +19,7 @@ data class SignInstance(
 )
 
 /**
- * What Hyperfeed Sign needs beyond `MeroAppBackend`, from the signed-in `CalimeroClient`, the same calls
+ * What Hyperfeed Sign needs beyond `MeroInstanceBackend`, from the signed-in `CalimeroClient`, the same calls
  * the web makes (`app/src/lib/agreements.ts`): files (the contract's `addFile` with the bytes as the
  * call's body answers the 64-hex id the contract stores; its `fileContent` view streams them back),
  * this app's instances, creating the library, and member names. The app uses
@@ -59,7 +60,7 @@ interface SignAdmin {
 
 /** [SignAdmin] over the signed-in [CalimeroClient] and the account's backend. (Swift `ClientSignAdmin`.) */
 class ClientSignAdmin(
-    private val backend: MeroAppBackend,
+    private val backend: MeroInstanceBackend,
     private val client: CalimeroClient?,
     /** The app's package, or a bundle hash on a development cluster. */
     private val applicationId: String = SignConstants.PACKAGE_NAME,
@@ -93,8 +94,18 @@ class ClientSignAdmin(
     }
 
     override suspend fun instances(): List<SignInstance> {
-        val apps = if (isBundle) signedIn().apps.list(bundle = applicationId) else signedIn().apps.list(`package` = applicationId)
-        return apps.apps.map { SignInstance(it.appId, it.name, it.owner, it.org) }
+        val apps = signedIn().apps
+        val listed =
+            allPages { cursor ->
+                val page =
+                    if (isBundle) {
+                        apps.list(bundle = applicationId, cursor = cursor)
+                    } else {
+                        apps.list(`package` = applicationId, cursor = cursor)
+                    }
+                page.items to page.next
+            }
+        return listed.map { SignInstance(it.appId, it.name, it.owner, it.org) }
     }
 
     override suspend fun createInstance(

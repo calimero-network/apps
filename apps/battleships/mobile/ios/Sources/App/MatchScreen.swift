@@ -34,7 +34,7 @@ struct MatchScreen: View {
                     DetailsDisclosure(rows: [
                         ("Match", route.ref.matchId),
                         ("Lobby app", route.ref.appId),
-                        ("Organization", route.ref.namespaceId),
+                        ("Organization", route.ref.orgId),
                         ("You play as", route.me),
                         ("Opponent", route.ref.opponent),
                         ("Your commitment", model.stored?.commitment ?? ""),

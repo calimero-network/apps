@@ -24,13 +24,13 @@ final class Calimero10Tests: XCTestCase {
 
     func testTheLinkIsAnOrgInvitationAndPre10LinksAreRefused() throws {
         let invitation = StreamInvitation(
-            invitation: OrgInvitation(namespaceId: "org1", token: "inv_abc"), kind: .room, namespaceName: "Studio",
+            invitation: OrgInvitation(orgId: "org1", token: "inv_abc"), kind: .room, namespaceName: "Studio",
             roomId: "t1", contextId: "app1", roomName: "Daily")
         let link = try invitation.link()
         let token = try XCTUnwrap(InviteLink.token(fromPasted: link))
         // Any 1.0 client reads it as a plain OrgInvitation.
         let plain = try XCTUnwrap(OrgInvitation.decode(token))
-        XCTAssertEqual(plain, OrgInvitation(namespaceId: "org1", token: "inv_abc", contextId: "app1", name: "Daily"))
+        XCTAssertEqual(plain, OrgInvitation(orgId: "org1", token: "inv_abc", instanceId: "app1", name: "Daily"))
         let parsed = try XCTUnwrap(StreamInvitation.parse(link))
         XCTAssertTrue(parsed.opensRoom)
         XCTAssertEqual(parsed.namespaceName, "Studio")

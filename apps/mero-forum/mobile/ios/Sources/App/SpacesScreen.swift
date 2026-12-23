@@ -11,7 +11,7 @@ struct SpacesScreen: View {
     let openInvitation: (String) -> Void
     @State private var sheet: SpacesSheet?
 
-    init(backend: any MeroAppBackend, session: MeroAppSession, openInvitation: @escaping (String) -> Void) {
+    init(backend: any MeroInstanceBackend, session: MeroAppSession, openInvitation: @escaping (String) -> Void) {
         _model = StateObject(wrappedValue: SpacesModel(backend: backend))
         _approvals = StateObject(
             wrappedValue: ApprovalsModel(
@@ -124,7 +124,7 @@ enum SpacesSheet: String, Identifiable {
 }
 
 struct SpaceCard: View {
-    let space: AppNamespace
+    let space: Organization
 
     var body: some View {
         Card {

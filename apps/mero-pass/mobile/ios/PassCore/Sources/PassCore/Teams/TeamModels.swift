@@ -2,7 +2,7 @@ import Foundation
 import MeroKit
 import PassGenerated
 
-/// A team: a namespace, the people, and the vaults they share.
+/// A team: a organization, the people, and the vaults they share.
 public struct TeamRow: Identifiable, Hashable, Sendable {
     public let id: String
     public let name: String
@@ -17,7 +17,7 @@ public struct TeamRow: Identifiable, Hashable, Sendable {
     }
 }
 
-/// A vault: a subgroup of a team with one context running the contract.
+/// A vault: a team of a team with one context running the contract.
 public struct VaultRow: Identifiable, Hashable, Sendable {
     public let id: String
     public let name: String
@@ -65,19 +65,19 @@ public final class TeamsModel: ObservableObject {
     @Published public private(set) var phase: LoadPhase = .loading
     @Published public private(set) var isCreating = false
 
-    public let backend: any MeroAppBackend
+    public let backend: any MeroInstanceBackend
 
-    public init(backend: any MeroAppBackend) { self.backend = backend }
+    public init(backend: any MeroInstanceBackend) { self.backend = backend }
 
     public var hasRelay: Bool { backend.hasRelay }
 
     public func load() async {
         if teams.isEmpty { phase = .loading }
         do {
-            let namespaces = try await backend.listNamespaces()
+            let namespaces = try await backend.listOrganizations()
             var rows: [TeamRow] = []
             for ns in namespaces {
-                let vaults = (try? await backend.listSubgroups(namespaceId: ns.id).count) ?? 0
+                let vaults = (try? await backend.listTeams(orgId: ns.id).count) ?? 0
                 rows.append(
                     TeamRow(
                         id: ns.id, name: displayName([ns.name], id: ns.id, fallback: "Team"),
@@ -97,8 +97,8 @@ public final class TeamsModel: ObservableObject {
         isCreating = true
         defer { isCreating = false }
         do {
-            let founded = try await backend.foundNamespace(name: trimmed)
-            let row = TeamRow(id: founded.namespaceId, name: trimmed, memberCount: 1, vaultCount: 0)
+            let founded = try await backend.foundOrganization(name: trimmed)
+            let row = TeamRow(id: founded.orgId, name: trimmed, memberCount: 1, vaultCount: 0)
             if !teams.contains(where: { $0.id == row.id }) { teams.append(row) }
             await load()
             return teams.first { $0.id == row.id } ?? row
@@ -123,12 +123,12 @@ public final class TeamModel: ObservableObject {
     /// The vault being opened (joined first when needed).
     @Published public private(set) var entering: String?
 
-    public let backend: any MeroAppBackend
+    public let backend: any MeroInstanceBackend
     public let namespaceId: String
     public let teamName: String
     public let applicationId: String
 
-    public init(backend: any MeroAppBackend, namespaceId: String, teamName: String, applicationId: String) {
+    public init(backend: any MeroInstanceBackend, namespaceId: String, teamName: String, applicationId: String) {
         self.backend = backend
         self.namespaceId = namespaceId
         self.teamName = teamName
@@ -138,12 +138,12 @@ public final class TeamModel: ObservableObject {
     public func load() async {
         if vaults.isEmpty { phase = .loading }
         do {
-            let subgroups = try await backend.listSubgroups(namespaceId: namespaceId)
+            let subgroups = try await backend.listTeams(orgId: namespaceId)
             var rows: [VaultRow] = []
             for group in subgroups {
-                let contextId = group.contextIds.first
+                let contextId = group.instanceIds.first
                 var joined = false
-                if let contextId { joined = (try? await backend.isMember(contextId: contextId)) ?? false }
+                if let contextId { joined = (try? await backend.isMember(instanceId: contextId)) ?? false }
                 rows.append(
                     VaultRow(
                         id: group.groupId, name: displayName([group.name], id: group.groupId, fallback: "Vault"),
@@ -156,7 +156,7 @@ public final class TeamModel: ObservableObject {
         }
     }
 
-    /// Create a vault everyone in the team can open: an OPEN subgroup with an app
+    /// Create a vault everyone in the team can open: an OPEN team with an app
     /// instance in it, named with `renameVault` right after (on 1.0 `init` takes no arguments).
     @discardableResult
     public func create(name: String) async throws -> VaultRef {
@@ -167,8 +167,8 @@ public final class TeamModel: ObservableObject {
         isCreating = true
         defer { isCreating = false }
         do {
-            let groupId = try await backend.createSubgroup(namespaceId: namespaceId, name: trimmed, isPublic: true)
-            let contextId = try await backend.createContext(
+            let groupId = try await backend.createTeam(orgId: namespaceId, name: trimmed, isPublic: true)
+            let contextId = try await backend.createInstance(
                 groupId: groupId, applicationId: applicationId, name: trimmed,
                 initArgs: .object([:]))
             try await PassClient.make(contract: backend.contract, contextId: contextId).renameVault(name: trimmed)
@@ -189,8 +189,8 @@ public final class TeamModel: ObservableObject {
         entering = vault.id
         defer { entering = nil }
         do {
-            if !((try? await backend.isMember(contextId: contextId)) ?? false) {
-                try await backend.joinContext(contextId: contextId)
+            if !((try? await backend.isMember(instanceId: contextId)) ?? false) {
+                try await backend.joinInstance(instanceId: contextId)
             }
             if let index = vaults.firstIndex(where: { $0.id == vault.id }) { vaults[index].joined = true }
             return ref(groupId: vault.id, name: vault.name, contextId: contextId)
@@ -213,20 +213,20 @@ public final class TeamModel: ObservableObject {
                 contextId: vault.contextId ?? ""))
     }
 
-    public static func teamInvite(backend: any MeroAppBackend, namespaceId: String, teamName: String) async throws
+    public static func teamInvite(backend: any MeroInstanceBackend, namespaceId: String, teamName: String) async throws
         -> String
     {
         do {
-            let signed = try await backend.createInvitation(namespaceId: namespaceId)
+            let signed = try await backend.createInvitation(orgId: namespaceId)
             return try PassInvitation(invitation: signed, kind: .team, teamName: teamName).link()
         } catch {
             throw PassModelError.message(PassErrorText.describe(error))
         }
     }
 
-    public static func vaultInvite(backend: any MeroAppBackend, ref: VaultRef) async throws -> String {
+    public static func vaultInvite(backend: any MeroInstanceBackend, ref: VaultRef) async throws -> String {
         do {
-            let signed = try await backend.createInvitation(namespaceId: ref.namespaceId)
+            let signed = try await backend.createInvitation(orgId: ref.namespaceId)
             return try PassInvitation(
                 invitation: signed, kind: .vault, teamName: ref.teamName, vaultId: ref.vaultId,
                 vaultName: ref.vaultName, contextId: ref.contextId.nilIfBlank
@@ -288,7 +288,7 @@ public final class InvitationModel: ObservableObject {
 
     /// Join (`POST /invites/{token}/redeem`). `backend` is read again after `didJoin`.
     public func accept(
-        backend: @escaping @MainActor () -> (any MeroAppBackend)?,
+        backend: @escaping @MainActor () -> (any MeroInstanceBackend)?,
         didJoin: @escaping @MainActor () async -> Void
     ) async {
         guard let invitation, let current = backend() else {
@@ -298,9 +298,9 @@ public final class InvitationModel: ObservableObject {
         stage = .joining(title: invitation.title)
         var namespaceId = invitation.namespaceId
         do {
-            let joined = try await current.joinNamespace(namespaceId: namespaceId, invitation: invitation.invitation)
+            let joined = try await current.joinOrganization(orgId: namespaceId, invitation: invitation.invitation)
             // A web link carries the token alone: the node names the team it opened.
-            if !joined.namespaceId.isEmpty { namespaceId = joined.namespaceId }
+            if !joined.orgId.isEmpty { namespaceId = joined.orgId }
         } catch {
             let text = "\(error)".lowercased()
             let already = ["already a member", "already member", "already joined", "alreadyjoined", "duplicate member"]
@@ -311,7 +311,7 @@ public final class InvitationModel: ObservableObject {
         }
         await didJoin()
         var teamName = invitation.teamName ?? "Team"
-        if invitation.teamName == nil, let listed = try? await backend()?.listNamespaces(),
+        if invitation.teamName == nil, let listed = try? await backend()?.listOrganizations(),
             let name = listed.first(where: { $0.id == namespaceId })?.name, !name.isEmpty
         {
             teamName = name
@@ -326,12 +326,12 @@ public final class InvitationModel: ObservableObject {
         stage = .joined(InvitationDestination(namespaceId: namespaceId, teamName: teamName, vault: vault))
     }
 
-    private func joinVault(contextId: String, backend: @MainActor () -> (any MeroAppBackend)?) async -> Bool {
+    private func joinVault(contextId: String, backend: @MainActor () -> (any MeroInstanceBackend)?) async -> Bool {
         for attempt in 0..<vaultAttempts {
             if attempt > 0 { try? await Task.sleep(for: vaultRetryDelay) }
             guard let current = backend() else { return false }
-            if (try? await current.isMember(contextId: contextId)) == true { return true }
-            if (try? await current.joinContext(contextId: contextId)) != nil { return true }
+            if (try? await current.isMember(instanceId: contextId)) == true { return true }
+            if (try? await current.joinInstance(instanceId: contextId)) != nil { return true }
         }
         return false
     }

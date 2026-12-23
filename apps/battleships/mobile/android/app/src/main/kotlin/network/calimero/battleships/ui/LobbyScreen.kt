@@ -129,7 +129,7 @@ fun LobbyScreen(
         scope.launch {
             model.challenge(player)?.let { ref ->
                 choosing = false
-                openMatch(MatchRoute(ref, model.me.value, model.namespace, model.displayName(ref.opponent)))
+                openMatch(MatchRoute(ref, model.me.value, model.org, model.displayName(ref.opponent)))
             }
         }
     }
@@ -194,7 +194,7 @@ fun LobbyScreen(
                                             mine.forEach { match ->
                                                 val ref = model.ref(match)
                                                 MatchRow(match, model.opponent(match), me, names, enabled = ref != null) {
-                                                    ref?.let { openMatch(MatchRoute(it, me, model.namespace, model.displayName(it.opponent))) }
+                                                    ref?.let { openMatch(MatchRoute(it, me, model.org, model.displayName(it.opponent))) }
                                                 }
                                             }
                                         }

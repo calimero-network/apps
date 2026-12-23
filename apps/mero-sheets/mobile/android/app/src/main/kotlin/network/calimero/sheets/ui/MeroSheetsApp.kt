@@ -70,7 +70,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import network.calimero.sheets.app.SheetsAppViewModel
@@ -151,7 +151,7 @@ fun SignInScreen(vm: SheetsAppViewModel) {
 @Suppress("CyclomaticComplexMethod", "LongMethod")
 @Composable
 fun SignedInScreen(
-    backend: MeroAppBackend,
+    backend: MeroInstanceBackend,
     vm: SheetsAppViewModel,
     onShare: (String) -> Unit,
 ) {

@@ -1,6 +1,6 @@
 package network.calimero.models
 
-import com.calimero.mero.app.AppNamespace
+import com.calimero.mero.app.Organization
 import com.calimero.mero.testkit.InMemoryAppBackend
 import kotlinx.serialization.json.Json
 
@@ -58,8 +58,8 @@ object Fixtures {
     /** An in-memory account with one studio holding one scene, the scene's contract scripted. */
     fun backend(memberOfScene: Boolean = true): InMemoryAppBackend {
         val backend = InMemoryAppBackend(account = me)
-        backend.namespaces = listOf(AppNamespace(studio, "Props", backend.applicationId, 3))
-        backend.rootContexts = mapOf(studio to listOf(scene))
+        backend.organizations = listOf(Organization(studio, "Props", backend.applicationId, 3))
+        backend.rootInstances = mapOf(studio to listOf(scene))
         if (memberOfScene) backend.members = setOf(scene)
         val table =
             mapOf(

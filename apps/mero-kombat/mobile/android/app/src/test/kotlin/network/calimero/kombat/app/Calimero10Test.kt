@@ -25,12 +25,12 @@ class Calimero10Test {
         assertTrue(link.startsWith("https://links.calimero.network/com.calimero.mero-kombat/join?invitation="))
         val parsed = KombatInvitation.parse(link)
         assertNotNull(parsed)
-        assertEquals("org1", parsed!!.namespaceId)
-        assertEquals("app1", parsed.contextId)
+        assertEquals("org1", parsed!!.orgId)
+        assertEquals("app1", parsed.instanceId)
         assertEquals("inv_abc", parsed.invitation.token)
         // Without an arena it is not a Hyperfeed Kombat link; neither is a pre-1.0 signed invitation.
-        assertNull(KombatInvitation.parseJson("""{"invitation":"inv_abc","namespaceId":"org1"}"""))
-        val old = """{"invitation":{"invitation":{"group_id":[1]},"inviter_signature":"s"},"namespaceId":"aa","contextId":"cc"}"""
+        assertNull(KombatInvitation.parseJson("""{"invitation":"inv_abc","orgId":"org1"}"""))
+        val old = """{"invitation":{"invitation":{"group_id":[1]},"inviter_signature":"s"},"orgId":"aa","instanceId":"cc"}"""
         assertNull(KombatInvitation.parseJson(old))
     }
 

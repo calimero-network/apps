@@ -4,7 +4,7 @@ import MeroKit
 /// A company or audience invitation: Calimero 1.0's org invite token in the
 /// SDK's link shape (``OrgInvitation``), plus where to land:
 ///
-/// - payload: JSON `{"invitation": "inv_…", "namespaceId": <org>, "contextId"?, "name"?: <company name>,
+/// - payload: JSON `{"invitation": "inv_…", "orgId": <org>, "instanceId"?, "name"?: <company name>,
 ///   "kind": "namespace"|"audience", "audienceId"?, "audienceName"?}`
 /// - token: `base58(deflate(payload))` (``InviteCodec``, byte-compatible with fflate + bs58)
 /// - link: `https://links.calimero.network/com.calimero.mero-updates/join?invitation=<token>`
@@ -45,7 +45,7 @@ public struct UpdatesInvitation: Sendable {
     /// The shareable link: the SDK's ``OrgInvitation`` JSON with this app's landing fields beside it.
     public func link() throws -> String {
         let base = OrgInvitation(
-            namespaceId: namespaceId, token: invitation.token, contextId: Self.nonEmpty(contextId),
+            orgId: namespaceId, token: invitation.token, instanceId: Self.nonEmpty(contextId),
             name: Self.nonEmpty(companyName))
         guard case .object(var payload) = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(base))
         else { throw UpdatesError.notAnInvitation }
@@ -92,11 +92,11 @@ public struct UpdatesInvitation: Sendable {
         else { return nil }
 
         let audienceId = nonEmpty(fields["audienceId"]?.stringValue)
-        let contextId = nonEmpty(base.contextId)
+        let contextId = nonEmpty(base.instanceId)
         let kind: Kind = fields["kind"]?.stringValue == "audience" || (audienceId != nil && contextId != nil)
             ? .audience : .namespace
         return UpdatesInvitation(
-            invitation: base, kind: kind, namespaceId: base.namespaceId,
+            invitation: base, kind: kind, namespaceId: base.orgId,
             companyName: nonEmpty(base.name ?? fields["groupAlias"]?.stringValue), audienceId: audienceId,
             contextId: contextId, audienceName: nonEmpty(fields["audienceName"]?.stringValue))
     }

@@ -4,13 +4,13 @@ import MeroKit
 /// An invitation on Calimero 1.0: the SDK's ``OrgInvitation`` link payload,
 /// plus the forum's own fields beside it (which the SDK's decoder ignores):
 ///
-/// - payload: `{"invitation": "inv_…", "namespaceId": "<org>", "contextId"?, "name": "<space name>",
+/// - payload: `{"invitation": "inv_…", "orgId": "<org>", "instanceId"?, "name": "<space name>",
 ///   "kind": "namespace" | "forum", "forumId", "forumName"}`
 /// - token: `base58(deflate(payload))` (``InviteCodec``)
 /// - link: `https://links.calimero.network/com.calimero.mero-forum/join?invitation=<token>`
 ///
 /// The invite token always admits to the ORG (the space; forum access is
-/// inherited from it, as open teams are); `forumId` / `contextId` only say
+/// inherited from it, as open teams are); `forumId` / `instanceId` only say
 /// where to land afterwards. It is a bearer secret the org's node minted
 /// (`POST /orgs/{org}/invites`); joining redeems it (`POST /invites/{token}/redeem`).
 /// A pre-1.0 signed group invitation is refused: a 1.0 cluster can't redeem it.
@@ -22,22 +22,22 @@ public struct ForumInvitation: Sendable {
     public let spaceName: String?
     public let forumId: String?
     public let forumName: String?
-    public let contextId: String?
+    public let instanceId: String?
 
     public init(
         invitation: OrgInvitation, kind: Kind = .space, spaceName: String? = nil,
-        forumId: String? = nil, forumName: String? = nil, contextId: String? = nil
+        forumId: String? = nil, forumName: String? = nil, instanceId: String? = nil
     ) {
         self.invitation = invitation
         self.kind = kind
         self.spaceName = spaceName
         self.forumId = forumId
         self.forumName = forumName
-        self.contextId = contextId
+        self.instanceId = instanceId
     }
 
     /// The org (space) it admits to.
-    public var namespaceId: String { invitation.namespaceId }
+    public var orgId: String { invitation.orgId }
 
     /// What to call it in a prompt: the forum for a forum invite, else the space.
     public var title: String {
@@ -48,12 +48,12 @@ public struct ForumInvitation: Sendable {
 
     // MARK: Encoding
 
-    /// The SDK's payload (`invitation` the token, `namespaceId`, `contextId`,
+    /// The SDK's payload (`invitation` the token, `orgId`, `instanceId`,
     /// `name`) with `kind` / `forumId` / `forumName` beside it.
     private struct Payload: Encodable {
         let invitation: String
-        let namespaceId: String
-        let contextId: String?
+        let orgId: String
+        let instanceId: String?
         let name: String?
         let kind: String
         let forumId: String?
@@ -64,7 +64,7 @@ public struct ForumInvitation: Sendable {
     public func token() throws -> String {
         try InviteCodec.encode(
             Payload(
-                invitation: invitation.token, namespaceId: namespaceId, contextId: contextId?.nilIfEmpty,
+                invitation: invitation.token, orgId: orgId, instanceId: instanceId?.nilIfEmpty,
                 name: spaceName?.nilIfEmpty, kind: kind.rawValue, forumId: forumId,
                 forumName: forumName?.nilIfEmpty))
     }
@@ -96,15 +96,15 @@ public struct ForumInvitation: Sendable {
 
     /// The web app's Calimero 1.0 link: `…?invite=inv_…` (an org invite token
     /// as is), plus `&forum=<app id>` for a forum. The org is learnt when the
-    /// token is redeemed, so ``namespaceId`` is empty until then.
+    /// token is redeemed, so ``orgId`` is empty until then.
     private static func webLink(_ raw: String) -> ForumInvitation? {
         guard let components = URLComponents(string: raw), let items = components.queryItems,
             let token = items.first(where: { $0.name == "invite" })?.value?.nilIfEmpty, token.hasPrefix("inv_")
         else { return nil }
         let forum = items.first(where: { $0.name == "forum" })?.value?.nilIfEmpty
         return ForumInvitation(
-            invitation: OrgInvitation(namespaceId: "", token: token, contextId: forum),
-            kind: forum == nil ? .space : .forum, forumId: forum, contextId: forum)
+            invitation: OrgInvitation(orgId: "", token: token, instanceId: forum),
+            kind: forum == nil ? .space : .forum, forumId: forum, instanceId: forum)
     }
 
     /// `…?invite=<code>`: what this app's web build shared before platform links.
@@ -122,24 +122,24 @@ public struct ForumInvitation: Sendable {
     }
 
     /// Parse the decoded payload JSON: the token from the string
-    /// `invitation`, the org from `namespaceId`. A pre-1.0 signed invitation
+    /// `invitation`, the org from `orgId`. A pre-1.0 signed invitation
     /// (an object under `invitation`) is refused.
     public static func parse(json: String) -> ForumInvitation? {
         guard let parsed = try? JSONDecoder().decode(JSONValue.self, from: Data(json.utf8)) else { return nil }
         let inner = parsed["data"] ?? parsed
         guard let token = inner["invitation"]?.stringValue?.nilIfEmpty,
-            let org = inner["namespaceId"]?.stringValue?.nilIfEmpty
+            let org = inner["orgId"]?.stringValue?.nilIfEmpty
         else { return nil }
         let kind: Kind = inner["kind"]?.stringValue == "forum" ? .forum : .space
         let name = ["name", "groupName", "groupAlias", "spaceName"].lazy
             .compactMap { inner[$0]?.stringValue?.nilIfEmpty }.first
-        let contextId = inner["contextId"]?.stringValue?.nilIfEmpty
+        let instanceId = inner["instanceId"]?.stringValue?.nilIfEmpty
         return ForumInvitation(
-            invitation: OrgInvitation(namespaceId: org, token: token, contextId: contextId, name: name), kind: kind,
+            invitation: OrgInvitation(orgId: org, token: token, instanceId: instanceId, name: name), kind: kind,
             spaceName: name,
             forumId: inner["forumId"]?.stringValue?.nilIfEmpty,
             forumName: inner["forumName"]?.stringValue?.nilIfEmpty,
-            contextId: contextId)
+            instanceId: instanceId)
     }
 }
 

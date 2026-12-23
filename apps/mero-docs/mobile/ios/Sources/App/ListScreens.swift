@@ -9,7 +9,7 @@ struct WorkspacesScreen: View {
     @StateObject private var model: WorkspacesModel
     @State private var showAccount = false
 
-    init(session: MeroAppSession, backend: any MeroAppBackend) {
+    init(session: MeroAppSession, backend: any MeroInstanceBackend) {
         self.session = session
         _model = StateObject(wrappedValue: WorkspacesModel(backend: backend))
     }
@@ -310,7 +310,7 @@ struct FolderScreen: View {
                 if let folder {
                     DetailsDisclosure(rows: [
                         ("Folder", folder.id),
-                        ("Docs context", folder.contextId ?? "–"),
+                        ("Docs context", folder.instanceId ?? "–"),
                         ("Workspace", model.workspace.id),
                     ])
                     .cardRow()
@@ -403,7 +403,7 @@ struct DocLink: View {
 
     var body: some View {
         let target = DocTarget(workspaceId: workspaceId, folderId: row.folderId, docId: row.doc.id)
-        NavigationLink(value: Router.Route.doc(target, contextId: row.contextId, title: row.title)) {
+        NavigationLink(value: Router.Route.doc(target, instanceId: row.instanceId, title: row.title)) {
             HStack(alignment: .top, spacing: 14) {
                 Image(systemName: "doc.text")
                     .font(.system(size: 16, weight: .medium))

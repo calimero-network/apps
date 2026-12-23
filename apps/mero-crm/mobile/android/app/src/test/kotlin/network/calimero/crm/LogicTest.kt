@@ -225,14 +225,14 @@ class LogicTest {
         val link = CrmInvitation(signed, "Acme Inc").link()
         assertTrue(link.contains("/com.calimero.mero-crm/join?invitation="))
         val parsed = CrmInvitation.parse(link)!!
-        assertEquals(ns, parsed.namespaceId)
+        assertEquals(ns, parsed.orgId)
         assertEquals("Acme Inc", parsed.workspaceName)
         val token = InviteLink.tokenFromPasted(link)!!
         assertNotNull(CrmInvitation.parse(token))
         val json = InviteCodec.decode(token)!!
         val value = Json.parseToJsonElement(json).jsonObject
         assertEquals(signed.token, value["invitation"]?.jsonPrimitive?.content)
-        assertEquals(ns, value["namespaceId"]?.jsonPrimitive?.content)
+        assertEquals(ns, value["orgId"]?.jsonPrimitive?.content)
         assertEquals("Acme Inc", value["name"]?.jsonPrimitive?.content)
         assertEquals("Acme Inc", OrgInvitation.decode(token)?.name)
         assertEquals(signed.token, parsed.invitation.token)

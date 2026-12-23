@@ -11,7 +11,7 @@ import com.calimero.mero.CloudPolicy
 import com.calimero.mero.ConsentResult
 import com.calimero.mero.PasskeyProvider
 import com.calimero.mero.SoftPasskey
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import com.calimero.mero.app.OrgInvitation
 import com.calimero.mero.compose.MeroAppSession
 import com.calimero.mero.compose.PlatformPasskey
@@ -84,7 +84,7 @@ class ChatAppViewModel(
     private val restoring = MutableStateFlow(true)
     private val _session = MutableStateFlow<MeroAppSession?>(null)
 
-    private val backendFlow: StateFlow<MeroAppBackend?> =
+    private val backendFlow: StateFlow<MeroInstanceBackend?> =
         _session.flatMapLatest { it?.backend ?: flowOf(null) }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     val session: StateFlow<SessionStage> =
@@ -319,7 +319,7 @@ private class SessionChatBackend(
 
     override suspend fun listWorkspaces() = live().listWorkspaces()
 
-    override suspend fun listSubgroups(namespaceId: String) = live().listSubgroups(namespaceId)
+    override suspend fun listTeams(orgId: String) = live().listTeams(orgId)
 
     override suspend fun listGroupContexts(groupId: String) = live().listGroupContexts(groupId)
 
@@ -327,26 +327,26 @@ private class SessionChatBackend(
 
     override suspend fun joinChannel(contextId: String) = live().joinChannel(contextId)
 
-    override suspend fun createSubgroup(
-        namespaceId: String,
+    override suspend fun createTeam(
+        orgId: String,
         name: String,
         public: Boolean,
-    ) = live().createSubgroup(namespaceId, name, public)
+    ) = live().createTeam(orgId, name, public)
 
-    override suspend fun createContext(
+    override suspend fun createInstance(
         groupId: String,
         name: String,
         initArgs: JsonObject,
-    ) = live().createContext(groupId, name, initArgs)
+    ) = live().createInstance(groupId, name, initArgs)
 
     override suspend fun foundWorkspace(name: String) = live().foundWorkspace(name)
 
-    override suspend fun createInvitation(namespaceId: String) = live().createInvitation(namespaceId)
+    override suspend fun createInvitation(orgId: String) = live().createInvitation(orgId)
 
     override suspend fun joinWorkspace(
-        namespaceId: String,
+        orgId: String,
         invitation: OrgInvitation,
-    ): JoinedWorkspace = live().joinWorkspace(namespaceId, invitation)
+    ): JoinedWorkspace = live().joinWorkspace(orgId, invitation)
 
     override fun changes(contextId: String): Flow<Unit>? = current()?.changes(contextId)
 }

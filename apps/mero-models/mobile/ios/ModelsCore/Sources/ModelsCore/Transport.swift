@@ -1,7 +1,7 @@
 import Foundation
 import MeroKit
 
-extension MeroAppBackend {
+extension MeroInstanceBackend {
     /// The generated client over this backend's contract, bound to one scene.
     public func modelsClient(_ contextId: String) -> ModelsClient {
         ModelsClient(backend: self, app: contextId)

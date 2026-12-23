@@ -1,6 +1,6 @@
 package network.calimero.pass.core
 
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -44,7 +44,7 @@ private val byName: Comparator<String> = String.CASE_INSENSITIVE_ORDER
 
 /** The teams this account is in. (Swift `TeamsModel`; the web's `TeamsPage`.) */
 class TeamsModel(
-    val backend: MeroAppBackend,
+    val backend: MeroInstanceBackend,
 ) {
     private val _teams = MutableStateFlow<List<TeamRow>>(emptyList())
     val teams: StateFlow<List<TeamRow>> = _teams.asStateFlow()
@@ -58,8 +58,8 @@ class TeamsModel(
     suspend fun load() {
         if (_teams.value.isEmpty()) _phase.value = LoadPhase.Loading
         attempt {
-            backend.listNamespaces().map { ns ->
-                val vaults = attempt { backend.listSubgroups(ns.id).size }.getOrDefault(0)
+            backend.listOrganizations().map { ns ->
+                val vaults = attempt { backend.listTeams(ns.id).size }.getOrDefault(0)
                 TeamRow(ns.id, displayName(listOf(ns.name), ns.id, "Team"), ns.memberCount, vaults)
             }
         }.onSuccess { rows ->
@@ -75,8 +75,8 @@ class TeamsModel(
         val trimmed = name.nullIfBlank() ?: throw PassModelException("Give the team a name.")
         _isCreating.value = true
         try {
-            val founded = worded { backend.foundNamespace(trimmed) }
-            val row = TeamRow(founded.namespaceId, trimmed, 1, 0)
+            val founded = worded { backend.foundOrganization(trimmed) }
+            val row = TeamRow(founded.orgId, trimmed, 1, 0)
             if (_teams.value.none { it.id == row.id }) _teams.value = _teams.value + row
             load()
             return _teams.value.firstOrNull { it.id == row.id } ?: row
@@ -91,7 +91,7 @@ class TeamsModel(
 
 /** The vaults in one team: list, create, enter, invite. (Swift `TeamModel`; the web's `TeamPage` + `lib/vaults.ts`.) */
 class TeamModel(
-    val backend: MeroAppBackend,
+    val backend: MeroInstanceBackend,
     val namespaceId: String,
     val teamName: String,
     val applicationId: String,
@@ -110,8 +110,8 @@ class TeamModel(
     suspend fun load() {
         if (_vaults.value.isEmpty()) _phase.value = LoadPhase.Loading
         attempt {
-            backend.listSubgroups(namespaceId).map { group ->
-                val contextId = group.contextIds.firstOrNull()
+            backend.listTeams(namespaceId).map { group ->
+                val contextId = group.instanceIds.firstOrNull()
                 val joined = contextId != null && attempt { backend.isMember(contextId) }.getOrDefault(false)
                 VaultRow(group.groupId, displayName(listOf(group.name), group.groupId, "Vault"), contextId, joined)
             }
@@ -133,9 +133,9 @@ class TeamModel(
         _isCreating.value = true
         try {
             return worded {
-                val groupId = backend.createSubgroup(namespaceId, trimmed, isPublic = true)
+                val groupId = backend.createTeam(namespaceId, trimmed, isPublic = true)
                 val contextId =
-                    backend.createContext(groupId, applicationId, trimmed, JsonObject(emptyMap()))
+                    backend.createInstance(groupId, applicationId, trimmed, JsonObject(emptyMap()))
                 passClient(backend.contract, contextId).renameVault(trimmed)
                 _vaults.value = (_vaults.value + VaultRow(groupId, trimmed, contextId, true)).sortedWith(compareBy(byName) { it.name })
                 ref(groupId, trimmed, contextId)
@@ -152,7 +152,7 @@ class TeamModel(
         _entering.value = vault.id
         try {
             worded {
-                if (!attempt { backend.isMember(contextId) }.getOrDefault(false)) backend.joinContext(contextId)
+                if (!attempt { backend.isMember(contextId) }.getOrDefault(false)) backend.joinInstance(contextId)
             }
             _vaults.value = _vaults.value.map { if (it.id == vault.id) it.copy(joined = true) else it }
             return ref(vault.id, vault.name, contextId)
@@ -175,7 +175,7 @@ class TeamModel(
 
     companion object {
         suspend fun teamInvite(
-            backend: MeroAppBackend,
+            backend: MeroInstanceBackend,
             namespaceId: String,
             teamName: String,
         ): String =
@@ -184,7 +184,7 @@ class TeamModel(
             }
 
         suspend fun vaultInvite(
-            backend: MeroAppBackend,
+            backend: MeroInstanceBackend,
             ref: VaultRef,
         ): String =
             worded {
@@ -257,7 +257,7 @@ class InvitationModel(
 
     /** Join. [backend] is read again after [didJoin], then screens re-read. */
     suspend fun accept(
-        backend: () -> MeroAppBackend?,
+        backend: () -> MeroInstanceBackend?,
         didJoin: suspend () -> Unit,
     ) {
         val invitation = invitation
@@ -268,11 +268,11 @@ class InvitationModel(
         }
         _stage.value = Stage.Joining(invitation.title)
         var namespaceId = invitation.namespaceId
-        val joined = attempt { current.joinNamespace(namespaceId, invitation.invitation) }
+        val joined = attempt { current.joinOrganization(namespaceId, invitation.invitation) }
         // A web link carries the token alone: the node names the team it opened.
         joined
             .getOrNull()
-            ?.namespaceId
+            ?.orgId
             ?.takeIf { it.isNotEmpty() }
             ?.let { namespaceId = it }
         joined.exceptionOrNull()?.let { error ->
@@ -286,7 +286,7 @@ class InvitationModel(
         didJoin()
         val teamName =
             invitation.teamName
-                ?: attempt { backend()?.listNamespaces() }
+                ?: attempt { backend()?.listOrganizations() }
                     .getOrNull()
                     ?.firstOrNull { it.id == namespaceId }
                     ?.name
@@ -306,13 +306,13 @@ class InvitationModel(
 
     private suspend fun joinVault(
         contextId: String,
-        backend: () -> MeroAppBackend?,
+        backend: () -> MeroInstanceBackend?,
     ): Boolean {
         repeat(vaultAttempts) { index ->
             if (index > 0) delay(vaultRetryDelayMs)
             val current = backend() ?: return false
             if (attempt { current.isMember(contextId) }.getOrDefault(false)) return true
-            if (attempt { current.joinContext(contextId) }.isSuccess) return true
+            if (attempt { current.joinInstance(contextId) }.isSuccess) return true
         }
         return false
     }

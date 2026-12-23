@@ -22,8 +22,9 @@ Both apps talk to a Calimero 1.0 cluster over the SDKs' sealed channel and sign 
 - **Teams** are an org with the team's app instance in it, named with `setTeamName`.
 - **Invitations** are org invite links (the SDKs' `OrgInvitation`):
   `https://links.calimero.network/com.calimero.mero-standup/join?invitation=<base58(deflate(json))>`
-  with `{invitation: "inv_…", namespaceId, contextId, name}`, redeemed at
+  with `{invitation: "inv_…", orgId, instanceId, name}`, redeemed at
   `POST /invites/{token}/redeem`. Pre-1.0 signed links are refused.
+  Links made with the old `namespaceId` and `contextId` keys no longer open.
 - **Approvals** (an update of Hyperfeed Standup, a node release) show the node's confirmation code, then
   open its consent page in the system browser (a Custom Tab on Android).
 - **Contract calls** go through `StandupClient`, generated from the **component contract**'s ABI

@@ -1,7 +1,7 @@
 import type { LensHost } from "./lens/lens";
 import { identitiesOf } from "./collector";
 import type { OtherApps } from "./otherApps";
-import { type ClientRoutes } from "@calimero-apps/connect";
+import { getOrgAll, type ClientRoutes } from "@calimero-apps/connect";
 
 /**
  * What a lens runs against on the cluster: the event's app's own reads, who
@@ -48,7 +48,7 @@ export function clusterLensHosts(
   const namesIn = (org: string): Promise<Map<string, string>> => {
     const hit = names.get(org);
     if (hit && now() - hit.at < NAMES_FRESH_MS) return hit.names;
-    const read = client.orgs.get({ org })
+    const read = getOrgAll(client, org)
       .then((o) => memberNamesOf(o as Record<string, unknown>))
       .catch(() => new Map<string, string>());
     names.set(org, { names: read, at: now() });

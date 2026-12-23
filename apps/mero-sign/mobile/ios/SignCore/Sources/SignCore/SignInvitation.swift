@@ -4,7 +4,7 @@ import MeroKit
 /// An invitation link: MeroKit's ``OrgInvitation`` (the payload every Calimero 1.0 app shares),
 /// plus the workspace's name to show:
 ///
-/// - payload: `{"invitation": "inv_…", "namespaceId": "<workspace>", "contextId"?: "<agreement>", "name"?: "<agreement name>", "workspaceName"?: "…"}`
+/// - payload: `{"invitation": "inv_…", "orgId": "<workspace>", "instanceId"?: "<agreement>", "name"?: "<agreement name>", "workspaceName"?: "…"}`
 /// - token: `base58(deflate(payload))`
 /// - link: `https://links.calimero.network/com.calimero.mero-sign/join?invitation=<token>`
 ///
@@ -25,22 +25,22 @@ public struct SignInvitation: Sendable {
         self.workspaceName = workspaceName
     }
 
-    /// The invitation to `namespaceId` (``OrgInvitation/namespaceId``) with
+    /// The invitation to `namespaceId` (``OrgInvitation/orgId``) with
     /// Hyperfeed Sign's hints set on it.
     public init(
         invitation: OrgInvitation, contextId: String?, contextName: String? = nil, workspaceName: String? = nil
     ) {
         self.init(
             invitation: OrgInvitation(
-                namespaceId: invitation.namespaceId, token: invitation.token, contextId: contextId?.signTrimmed,
+                orgId: invitation.orgId, token: invitation.token, instanceId: contextId?.signTrimmed,
                 name: contextName?.signTrimmed),
             workspaceName: workspaceName?.signTrimmed)
     }
 
     /// The workspace it admits to: the organization the node minted the token for.
-    public var namespaceId: String { invitation.namespaceId }
+    public var namespaceId: String { invitation.orgId }
     /// The agreement to open after joining, when the link names one.
-    public var contextId: String? { invitation.contextId?.signTrimmed }
+    public var contextId: String? { invitation.instanceId?.signTrimmed }
     /// The agreement's name, while it loads.
     public var contextName: String? { invitation.name?.signTrimmed }
 
@@ -56,8 +56,8 @@ public struct SignInvitation: Sendable {
     /// ``OrgInvitation``'s JSON with `workspaceName` beside it.
     private struct Payload: Codable {
         let invitation: String
-        let namespaceId: String
-        let contextId: String?
+        let orgId: String
+        let instanceId: String?
         let name: String?
         let workspaceName: String?
     }
@@ -65,7 +65,7 @@ public struct SignInvitation: Sendable {
     public func token() throws -> String {
         try InviteCodec.encode(
             Payload(
-                invitation: invitation.token, namespaceId: namespaceId, contextId: contextId, name: contextName,
+                invitation: invitation.token, orgId: namespaceId, instanceId: contextId, name: contextName,
                 workspaceName: workspaceName?.signTrimmed))
     }
 
@@ -83,7 +83,7 @@ public struct SignInvitation: Sendable {
         guard !trimmed.isEmpty else { return nil }
         if trimmed.hasPrefix("{") { return parse(json: trimmed) }
         if trimmed.hasPrefix("inv_"), !trimmed.contains(where: \.isWhitespace) {
-            return SignInvitation(invitation: OrgInvitation(namespaceId: "", token: trimmed))
+            return SignInvitation(invitation: OrgInvitation(orgId: "", token: trimmed))
         }
         if let web = webInvite(trimmed) { return web }
         guard let token = InviteLink.token(fromPasted: trimmed, expectedSlug: SignConstants.packageName),
@@ -98,7 +98,7 @@ public struct SignInvitation: Sendable {
             let token = items.first(where: { $0.name == "invite" })?.value?.signTrimmed
         else { return nil }
         let agreement = items.first(where: { $0.name == "agreement" })?.value?.signTrimmed
-        return SignInvitation(invitation: OrgInvitation(namespaceId: "", token: token, contextId: agreement))
+        return SignInvitation(invitation: OrgInvitation(orgId: "", token: token, instanceId: agreement))
     }
 
     /// The decoded payload. Only an ``OrgInvitation`` (an `inv_…` token and
@@ -180,8 +180,8 @@ public final class InvitationModel: ObservableObject {
         var namespaceId = invitation.namespaceId
         do {
             // The node answers the organization the token opened: a web link names none.
-            let joined = try await current.backend.joinNamespace(namespaceId: namespaceId, invitation: invitation.invitation)
-            if !joined.namespaceId.isEmpty { namespaceId = joined.namespaceId }
+            let joined = try await current.backend.joinOrganization(orgId: namespaceId, invitation: invitation.invitation)
+            if !joined.orgId.isEmpty { namespaceId = joined.orgId }
         } catch {
             let text = SignErrorText.message(error).lowercased()
             if !(text.contains("already a member") || text.contains("already member") || text.contains("already joined")) {
@@ -206,7 +206,7 @@ public final class InvitationModel: ObservableObject {
         stage = .joining(title: title, step: "Looking for the agreement…")
         var workspaceName = invitation.workspaceName ?? "Workspace"
         if invitation.workspaceName == nil,
-            let listed = try? await joined.backend.listNamespaces().first(where: { $0.id == namespaceId })
+            let listed = try? await joined.backend.listOrganizations().first(where: { $0.id == namespaceId })
         {
             workspaceName = AgreementDirectory.name(of: listed)
         }
@@ -235,7 +235,7 @@ public final class InvitationModel: ObservableObject {
     private func findAgreement(_ directory: AgreementDirectory, namespaceId: String, workspaceName: String) async
         -> AgreementRef?
     {
-        let workspace = AppNamespace(id: namespaceId, name: workspaceName, applicationId: "")
+        let workspace = Organization(id: namespaceId, name: workspaceName, applicationId: "")
         let hint = invitation?.contextId
         var listed: [AgreementRef] = []
         for attempt in 0..<max(findAttempts, 1) {

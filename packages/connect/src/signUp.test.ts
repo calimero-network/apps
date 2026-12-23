@@ -35,6 +35,13 @@ describe("readSignUpPolicy", () => {
     );
   });
 
+  it("reads a deployments policy", async () => {
+    const DEPLOYMENTS: SignUpPolicy = { ...INVITE, policy: "deployments", deploymentRequired: true };
+    expect(await readSignUpPolicy({ deployments: { signUpPublic: vi.fn(async () => DEPLOYMENTS as never) } })).toEqual(
+      DEPLOYMENTS,
+    );
+  });
+
   it("is null (unknown, never blocking) on a node without GET /sign-up or any failure", async () => {
     const notFound = new CalimeroError(404, "NOT_FOUND", "no route");
     expect(

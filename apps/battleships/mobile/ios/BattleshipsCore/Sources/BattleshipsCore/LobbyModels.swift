@@ -5,7 +5,7 @@ import MeroKit
 /// (Kotlin `LobbiesModel`; the web app's `LobbySelect` + `useNamespaceBootstrap`.)
 @MainActor
 public final class LobbiesModel: ObservableObject {
-    @Published public private(set) var lobbies: [AppNamespace] = []
+    @Published public private(set) var lobbies: [Organization] = []
     @Published public private(set) var phase: LoadPhase = .loading
 
     public let backend: any BattleshipsBackend
@@ -20,7 +20,7 @@ public final class LobbiesModel: ObservableObject {
     public func load() async {
         if lobbies.isEmpty { phase = .loading }
         do {
-            let all = try await backend.listNamespaces()
+            let all = try await backend.listOrganizations()
             lobbies = all.sorted { Names.lobby($0).localizedCaseInsensitiveCompare(Names.lobby($1)) == .orderedAscending }
             phase = .loaded
         } catch {
@@ -30,15 +30,15 @@ public final class LobbiesModel: ObservableObject {
 
     /// Found a lobby: an organization for the package, then the app instance in it (the web
     /// app's `createLobby`). Every match is played inside that one instance.
-    public func create(name raw: String) async throws -> AppNamespace {
+    public func create(name raw: String) async throws -> Organization {
         let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { throw BattleshipsError.invalid("Give the lobby a name.") }
         guard backend.hasRelay else { throw BattleshipsError.invalid("Sign in to create a lobby.") }
-        let founded = try await backend.foundNamespace(name: name)
-        _ = try await backend.createContext(
-            groupId: founded.namespaceId, applicationId: applicationId ?? "", name: name, initArgs: .object([:]))
-        let lobby = AppNamespace(
-            id: founded.namespaceId, name: name, applicationId: applicationId ?? Battleships.packageName, memberCount: 1)
+        let founded = try await backend.foundOrganization(name: name)
+        _ = try await backend.createInstance(
+            groupId: founded.orgId, applicationId: applicationId ?? "", name: name, initArgs: .object([:]))
+        let lobby = Organization(
+            id: founded.orgId, name: name, applicationId: applicationId ?? Battleships.packageName, memberCount: 1)
         if !lobbies.contains(where: { $0.id == lobby.id }) { lobbies.insert(lobby, at: 0) }
         phase = .loaded
         return lobby
@@ -49,12 +49,12 @@ public final class LobbiesModel: ObservableObject {
 /// lobby's instance starts it (no context per match on 1.0). (The web app's `createMatch`.)
 public enum MatchMaker {
     public static func create(
-        backend: any BattleshipsBackend, namespace: AppNamespace, appId: String, opponent: String
+        backend: any BattleshipsBackend, namespace: Organization, appId: String, opponent: String
     ) async throws -> MatchRef {
         let key = opponent.trimmingCharacters(in: .whitespaces)
         guard LobbyInvitation.isKey(key) else { throw BattleshipsError.invalid("That is not a valid player.") }
         let matchId = try await BattleshipsClient(backend: backend, app: appId).createMatch(player2: key)
-        return MatchRef(namespaceId: namespace.id, appId: appId, matchId: matchId, opponent: key)
+        return MatchRef(orgId: namespace.id, appId: appId, matchId: matchId, opponent: key)
     }
 }
 
@@ -75,13 +75,13 @@ public final class LobbyModel: ObservableObject {
     @Published public var notice: String?
 
     public let backend: any BattleshipsBackend
-    public let namespace: AppNamespace
+    public let namespace: Organization
     private let syncAttempts: Int
     private let syncDelay: Duration
     private var registered = false
 
     public init(
-        backend: any BattleshipsBackend, namespace: AppNamespace, syncAttempts: Int = 8,
+        backend: any BattleshipsBackend, namespace: Organization, syncAttempts: Int = 8,
         syncDelay: Duration = .seconds(2)
     ) {
         self.backend = backend
@@ -121,7 +121,7 @@ public final class LobbyModel: ObservableObject {
 
     public func ref(for match: MatchSummary) -> MatchRef? {
         guard let appId else { return nil }
-        return MatchRef(namespaceId: namespace.id, appId: appId, matchId: match.match_id, opponent: opponent(in: match))
+        return MatchRef(orgId: namespace.id, appId: appId, matchId: match.match_id, opponent: opponent(in: match))
     }
 
     /// "You", their name in the lobby, or a short handle.
@@ -135,7 +135,7 @@ public final class LobbyModel: ObservableObject {
                 if attempt > 0 { await pause(syncDelay) }
                 if Task.isCancelled { return }
                 do {
-                    if let found = try await backend.listContexts(groupId: namespace.id).first {
+                    if let found = try await backend.listInstances(groupId: namespace.id).first {
                         appId = found
                         break
                     }
@@ -205,7 +205,7 @@ public final class LobbyModel: ObservableObject {
 
     /// A link that brings someone into this lobby's organization (a passkey step-up).
     public func invitationLink() async throws -> String {
-        let signed = try await backend.createInvitation(namespaceId: namespace.id)
+        let signed = try await backend.createInvitation(orgId: namespace.id)
         return try LobbyInvitation(invitation: signed, lobbyName: name, inviterKey: me).link()
     }
 
@@ -215,7 +215,7 @@ public final class LobbyModel: ObservableObject {
         guard let appId else { return }
         await withTaskGroup(of: Void.self) { group in
             if backend.canSubscribe {
-                let stream = backend.events(contextId: appId)
+                let stream = backend.events(instanceId: appId)
                 group.addTask { [weak self] in
                     do {
                         for try await _ in stream { await self?.refresh() }
@@ -241,7 +241,7 @@ public final class InvitationModel: ObservableObject {
         case idle
         case confirm(title: String)
         case joining(title: String)
-        case joined(namespaceId: String, title: String)
+        case joined(orgId: String, title: String)
         case failed(String)
     }
 
@@ -264,7 +264,7 @@ public final class InvitationModel: ObservableObject {
 
     /// Join (`POST /invites/{token}/redeem`). `backend` is read again after `didJoin`.
     public func accept(
-        backend: @escaping @MainActor () -> (any MeroAppBackend)?,
+        backend: @escaping @MainActor () -> (any MeroInstanceBackend)?,
         didJoin: @escaping @MainActor () async -> Void
     ) async {
         guard let invitation, let current = backend() else {
@@ -273,7 +273,7 @@ public final class InvitationModel: ObservableObject {
         }
         stage = .joining(title: invitation.title)
         do {
-            _ = try await current.joinNamespace(namespaceId: invitation.namespaceId, invitation: invitation.invitation)
+            _ = try await current.joinOrganization(orgId: invitation.orgId, invitation: invitation.invitation)
         } catch {
             let text = "\(error)".lowercased()
             if !(text.contains("already a member") || text.contains("already member") || text.contains("already joined")) {
@@ -282,7 +282,7 @@ public final class InvitationModel: ObservableObject {
             }
         }
         await didJoin()
-        stage = .joined(namespaceId: invitation.namespaceId, title: invitation.title)
+        stage = .joined(orgId: invitation.orgId, title: invitation.title)
     }
 
     public func reset() {

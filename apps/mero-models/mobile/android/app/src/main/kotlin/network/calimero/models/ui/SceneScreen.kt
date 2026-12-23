@@ -76,7 +76,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import network.calimero.models.core.BlobLoading
@@ -102,7 +102,7 @@ enum class PanelTab(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SceneScreen(
-    backend: MeroAppBackend,
+    backend: MeroInstanceBackend,
     studioId: String,
     contextId: String,
     name: String,

@@ -315,7 +315,7 @@ struct Workspace: Identifiable, Hashable, Sendable {
 struct ChannelGroupListing: Equatable, Sendable {
     let groupId: String
     let name: String?
-    let contextIds: [String]
+    let instanceIds: [String]
     /// A team that admits only by invitation: only members it adds see it (the lock icon).
     var isPrivate = false
 }
@@ -338,7 +338,7 @@ struct ChannelEntry: Identifiable, Hashable, Sendable {
 
 /// The outcome of founding a workspace.
 struct FoundedWorkspace: Equatable, Sendable {
-    let namespaceId: String
+    let orgId: String
     /// Always true on 1.0 (every org lives on the cluster).
     let haEnabled: Bool
     let haError: String?
@@ -347,7 +347,7 @@ struct FoundedWorkspace: Equatable, Sendable {
 /// The outcome of redeeming an invitation.
 struct JoinedWorkspace: Equatable, Sendable {
     /// The org joined, as the node answered the redemption (`""` when it did not say).
-    var namespaceId = ""
+    var orgId = ""
     /// Whether the node accepted the redemption.
     let published: Bool
     /// The node that redeemed it.
@@ -356,7 +356,7 @@ struct JoinedWorkspace: Equatable, Sendable {
 
 /// A live event for a context, as far as the app cares.
 struct ChatLiveEvent: Equatable, Sendable {
-    let contextId: String
+    let instanceId: String
     let kind: String
 }
 

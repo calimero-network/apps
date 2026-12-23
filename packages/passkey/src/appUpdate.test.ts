@@ -22,7 +22,7 @@ function client(answer: unknown, over: Record<string, unknown> = {}) {
     appsReportAll: vi.fn(async () => ({
       scope: { kind: "org", org: "org-1" },
       governance: { appUpgrades: "owner" },
-      apps: [
+      items: [
         {
           app: "app-1",
           scope: { kind: "org", org: "org-1" },
@@ -100,7 +100,7 @@ describe("readAppUpdate", () => {
       running: { package: PKG, version: "1.0.0" },
       available: { package: PKG, version: "1.1.0", source: "release" },
       unit: false,
-      // A plain member without MANAGE_APPLICATION, not the instance's owner.
+      // A plain member without MANAGE_PACKAGE, not the instance's owner.
       mayApprove: false,
       approvers: "managers",
       via: "report",
@@ -111,7 +111,7 @@ describe("readAppUpdate", () => {
     const { client: c, raw } = client(new CalimeroError(404, "NOT_FOUND", "no such route"));
     (raw as Record<string, unknown>).appsReportAll = vi.fn(async () => ({
       scope: { kind: "org", org: "org-1" },
-      apps: [{ app: "app-1", scope: { kind: "org", org: "org-1" }, package: { package: PKG, version: "1.1.0" }, upgradesHeldBy: "owner", availableVersions: [] }],
+      items: [{ app: "app-1", scope: { kind: "org", org: "org-1" }, package: { package: PKG, version: "1.1.0" }, upgradesHeldBy: "owner", availableVersions: [] }],
     }));
     expect(await readAppUpdate(c, "app-1")).toMatchObject({ running: { package: PKG, version: "1.1.0" }, available: null, via: "report" });
   });

@@ -47,9 +47,9 @@ enum Fixture {
         answer: @escaping @Sendable (RecordedContractCall) -> JSONValue? = { _ in nil }
     ) -> InMemoryAppBackend {
         let backend = InMemoryAppBackend(account: me)
-        backend.namespaces = [AppNamespace(id: teamId, name: "Design", applicationId: backend.applicationId)]
-        backend.subgroups = [teamId: [AppSubgroup(groupId: groupId, name: "Launches", contextIds: [contextId])]]
-        backend.members = [contextId]
+        backend.organizations = [Organization(id: teamId, name: "Design", applicationId: backend.applicationId)]
+        backend.teams = [teamId: [MeroKit.Team(groupId: groupId, name: "Launches", instanceIds: [instanceId])]]
+        backend.members = [instanceId]
         backend.recording.setHandler { call in
             if let value = answer(call) { return value }
             switch call.method {
@@ -65,9 +65,9 @@ enum Fixture {
 
     static let teamId = String(repeating: "aa", count: 32)
     static let groupId = String(repeating: "bb", count: 32)
-    static let contextId = String(repeating: "cc", count: 32)
-    static var team: Team { Team(id: teamId, name: "Design", applicationId: String(repeating: "ap", count: 32)) }
-    static var calendar: TeamCalendar { TeamCalendar(id: contextId, name: "Launches", groupId: groupId) }
+    static let instanceId = String(repeating: "cc", count: 32)
+    static var team: CalendarCore.Team { CalendarCore.Team(id: teamId, name: "Design", applicationId: String(repeating: "ap", count: 32)) }
+    static var calendar: TeamCalendar { TeamCalendar(id: instanceId, name: "Launches", groupId: groupId) }
 }
 
 extension RecordedContractCall {

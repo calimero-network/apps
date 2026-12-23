@@ -482,7 +482,7 @@ describe("the release the open forum runs (useInstanceRelease)", () => {
     remember(FORUM);
     const client = Object.assign(fakeClient(), withRoutes({
       getApp: vi.fn(async () => ({ appId: "forum-1", org: "org-1" })),
-      appsReportAll: vi.fn(async () => ({ apps: [{ app: "forum-1", package: { package: "com.calimero.forum", version } }] })),
+      appsReportAll: vi.fn(async () => ({ items: [{ app: "forum-1", package: { package: "com.calimero.forum", version } }], next: null })),
     }));
     window.history.replaceState(null, "", "/f");
     render(<App deps={deps(client)} />);

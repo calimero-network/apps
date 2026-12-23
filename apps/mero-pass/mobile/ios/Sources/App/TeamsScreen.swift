@@ -4,7 +4,7 @@ import SwiftUI
 
 /// Your teams: each one the people, and the vaults they share.
 struct TeamsScreen: View {
-    let backend: any MeroAppBackend
+    let backend: any MeroInstanceBackend
     let openInvitation: (String) -> Void
     @StateObject private var model: TeamsModel
     @State private var creating = false
@@ -12,7 +12,7 @@ struct TeamsScreen: View {
     @State private var invite: (title: String, link: String, hint: String)?
     @State private var error: String?
 
-    init(backend: any MeroAppBackend, openInvitation: @escaping (String) -> Void) {
+    init(backend: any MeroInstanceBackend, openInvitation: @escaping (String) -> Void) {
         self.backend = backend
         self.openInvitation = openInvitation
         _model = StateObject(wrappedValue: TeamsModel(backend: backend))

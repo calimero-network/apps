@@ -88,7 +88,7 @@ final class ComponentWireTests: XCTestCase {
     }
 }
 
-private final class Recorder: MeroKit.ContextContractCalling, @unchecked Sendable {
+private final class Recorder: MeroKit.InstanceContractCalling, @unchecked Sendable {
     struct Sent {
         let method: String
         let view: Bool

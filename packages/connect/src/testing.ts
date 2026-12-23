@@ -278,7 +278,8 @@ export function orgCluster(options: OrgClusterOptions = {}) {
       if (!(state.me in o.members)) throw notFound(`org ${id}`);
       return {
         mode: modeOf(o),
-        appTeams: appTeamsOf(o).map(([teamId, t]) => ({
+        next: null,
+        items: appTeamsOf(o).map(([teamId, t]) => ({
           package: (t.metadata as { app: { package: string } }).app.package,
           teamId,
           name: teamId,
@@ -328,7 +329,8 @@ export function orgCluster(options: OrgClusterOptions = {}) {
     list: async (filter: { bundle?: string; package?: string } = {}) => {
       record("listApps", [filter]);
       return {
-        apps: [...state.apps.values()]
+        next: null,
+        items: [...state.apps.values()]
           .filter((a) => (!filter.package || a.package === filter.package) && (!filter.bundle || a.bundle === filter.bundle))
           .map((a) => ({ appId: a.appId, name: a.name, owner: a.owner, org: a.org, bundle: a.bundle, package: a.package, version: null })),
       };
@@ -483,20 +485,20 @@ function presenceBytes(state: unknown): Uint8Array | null {
  */
 const ROUTES: Array<[string, string, string, (a: Args, o: Opts) => unknown[], ((r: unknown) => unknown)?]> = [
   ["auth", "me", "me", () => []],
-  ["auth", "apikeyList", "listApiKeys", () => [], (keys) => ({ keys })],
+  ["auth", "apikeyList", "listApiKeys", () => [], (items) => ({ items, next: null })],
   ["auth", "apikeyCreate", "createApiKey", (a, o) => [a, o]],
   ["auth", "apikeyRevoke", "revokeApiKey", (a, o) => [a.key, o]],
   ["auth", "passkeyRemove", "removePasskey", (a, o) => [a.cred, o]],
   ["auth", "passkeyLabel", "labelPasskey", (a) => [a.cred, a.label]],
   ["deployments", "signUpPublic", "signUpPolicy", () => []],
   ["packages", "get", "package", (a) => [a.package]],
-  ["packages", "list", "packages", () => [], (packages) => ({ packages })],
+  ["packages", "list", "packages", () => [], (items) => ({ items, next: null })],
   ["packages", "upload", "uploadPackage", (a) => [a.body]],
   ["packages", "bundlePut", "uploadBundle", (a) => [a.body], (hash) => ({ hash })],
   ["consent", "pageCreate", "requestConsent", (a) => [a.body]],
   ["consent", "pageResult", "consentResult", (a) => [a.request]],
   ["apps", "get", "getApp", (a) => [a.app]],
-  ["apps", "list", "listApps", (a) => [a ?? {}], (apps) => ({ apps })],
+  ["apps", "list", "listApps", (a) => [a ?? {}], (items) => ({ items, next: null })],
   [
     "apps",
     "create",
@@ -567,9 +569,9 @@ const ROUTES: Array<[string, string, string, (a: Args, o: Opts) => unknown[], ((
     (token) => ({ token }),
   ],
   ["orgs", "inviteRedeem", "redeemInvite", (a) => [a.token]],
-  ["orgs", "inviteList", "listInvites", (a) => [a.org], (invites) => ({ invites })],
+  ["orgs", "inviteList", "listInvites", (a) => [a.org], (items) => ({ items, next: null })],
   ["orgs", "inviteRevoke", "revokeInvite", (a, o) => [a.org, a.key, o]],
-  ["orgs", "appTeamList", "listAppTeams", (a) => [a.org]],
+  ["orgs", "appTeamList", "listAppTeams", (a) => [a.org], (r) => ({ mode: (r as { mode: unknown }).mode, items: (r as { appTeams: unknown }).appTeams, next: null })],
   ["orgs", "appTeamsScope", "scopeApps", ({ org, ...body }, o) => [org, o, body]],
 ];
 

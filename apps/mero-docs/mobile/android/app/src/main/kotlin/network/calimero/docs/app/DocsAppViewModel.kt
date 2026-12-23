@@ -13,7 +13,7 @@ import com.calimero.mero.ConsentStarted
 import com.calimero.mero.PasskeyProvider
 import com.calimero.mero.PendingApprovals
 import com.calimero.mero.SoftPasskey
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import com.calimero.mero.compose.MeroAppSession
 import com.calimero.mero.compose.PlatformPasskey
 import com.calimero.mero.storage.EncryptedSessionStore
@@ -76,10 +76,10 @@ class DocsAppViewModel(
     /** The session on the chosen cluster; null before sign-in picks one. */
     val session: StateFlow<MeroAppSession?> = _session.asStateFlow()
 
-    private val _backend = MutableStateFlow<MeroAppBackend?>(null)
+    private val _backend = MutableStateFlow<MeroInstanceBackend?>(null)
 
     /** The signed-in account's backend, or null when signed out. */
-    val backend: StateFlow<MeroAppBackend?> = _backend.asStateFlow()
+    val backend: StateFlow<MeroInstanceBackend?> = _backend.asStateFlow()
 
     private val _revision = MutableStateFlow(0)
 
@@ -124,10 +124,10 @@ class DocsAppViewModel(
 
     /** One [WorkspaceModel] per workspace for the session, shared by its screens. */
     private val workspaces = mutableMapOf<String, WorkspaceModel>()
-    private var workspacesBackend: MeroAppBackend? = null
+    private var workspacesBackend: MeroInstanceBackend? = null
 
     fun workspaceModel(
-        backend: MeroAppBackend,
+        backend: MeroInstanceBackend,
         workspace: Workspace,
     ): WorkspaceModel {
         if (workspacesBackend !== backend) {

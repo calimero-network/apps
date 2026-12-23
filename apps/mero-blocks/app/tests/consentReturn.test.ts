@@ -27,9 +27,10 @@ describe("startUnlessConsentReturn", () => {
     window.history.replaceState(null, "", "/?request_id=r1&result=approved");
     const start = vi.fn();
     startUnlessConsentReturn(start);
-    await wait();
+    await vi.waitFor(() =>
+      expect(opener.postMessage).toHaveBeenCalledWith(expect.objectContaining({ requestId: "r1", result: "approved" }), window.location.origin),
+    );
     expect(start).not.toHaveBeenCalled();
-    expect(opener.postMessage).toHaveBeenCalledWith(expect.objectContaining({ requestId: "r1", result: "approved" }), window.location.origin);
     expect(close).toHaveBeenCalled();
   });
 });

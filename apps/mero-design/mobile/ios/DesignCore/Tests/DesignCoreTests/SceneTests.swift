@@ -137,9 +137,9 @@ final class SceneTests: XCTestCase {
     }
 
     func testBoardLinkRoundTrips() {
-        let link = DesignFormat.boardLink(teamId: "t1", contextId: "c1")
+        let link = DesignFormat.boardLink(teamId: "t1", instanceId: "c1")
         XCTAssertEqual(link, "https://links.calimero.network/com.calimero.mero-design/board?team=t1&board=c1")
-        XCTAssertEqual(DesignFormat.parseBoardLink(link)?.contextId, "c1")
+        XCTAssertEqual(DesignFormat.parseBoardLink(link)?.instanceId, "c1")
         XCTAssertEqual(DesignFormat.parseBoardLink("calimero://com.calimero.mero-design/board?team=t&board=b")?.teamId, "t")
         XCTAssertNil(DesignFormat.parseBoardLink("https://links.calimero.network/com.calimero.chat/board?team=t&board=b"))
         XCTAssertEqual(DesignFormat.shortId(String(repeating: "ab", count: 32)), "abab…abab")

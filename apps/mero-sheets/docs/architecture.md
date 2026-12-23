@@ -255,7 +255,7 @@ a range of one workbook to another, where it appears as a read-only sheet
 (`⇆`) that formulas can use like any other (`=Rates!B1*2`).
 
 - The source records the link (`publications`) and pushes the range's
-  computed values with a cross-context call: `env::xcall` to the target's
+  computed values with a cross-instance call: `env::xcall` to the target's
   `receive_link`, which the node runs after the source's call commits. The
   entry point is `#[app::xcall(from_same_app)]`, so only this same app can
   reach it, and it checks that the node-set origin is the workbook the call

@@ -16,26 +16,26 @@ enum DocsDemo {
     static func person(_ name: String) -> String { DemoIds.hex("person:\(name)") }
     static func workspaceId(_ name: String) -> String { DemoIds.hex("workspace:\(name)") }
     static func folderId(_ name: String) -> String { DemoIds.hex("folder:\(name)") }
-    static func contextId(_ name: String) -> String { DemoIds.hex("context:\(name)") }
+    static func instanceId(_ name: String) -> String { DemoIds.hex("context:\(name)") }
     static func docId(_ title: String) -> String { DemoIds.hex("doc:\(title)") }
 
     static let main = "Atlas Product Team"
     static let syncImage = DemoIds.hex("blob:sync-path")
 
-    static func makeBackend() -> any MeroAppBackend {
+    static func makeBackend() -> any MeroInstanceBackend {
         let store = Store()
-        var subgroups: [String: [AppSubgroup]] = [:]
+        var subgroups: [String: [Team]] = [:]
         var members: Set<String> = []
         for space in Fixtures.spaces {
             for folder in space.folders {
                 let parent = folder.parent.map(folderId) ?? workspaceId(space.name)
                 subgroups[parent, default: []].append(
-                    AppSubgroup(groupId: folderId(folder.name), name: folder.name, contextIds: [contextId(folder.name)]))
-                members.insert(contextId(folder.name))
+                    Team(groupId: folderId(folder.name), name: folder.name, instanceIds: [instanceId(folder.name)]))
+                members.insert(instanceId(folder.name))
             }
         }
         let namespaces = Fixtures.spaces.map {
-            AppNamespace(id: workspaceId($0.name), name: $0.name, applicationId: applicationId, memberCount: $0.members)
+            Organization(id: workspaceId($0.name), name: $0.name, applicationId: applicationId, memberCount: $0.members)
         }
         seedRecents()
         return DemoBackend(
@@ -75,7 +75,7 @@ enum DocsDemo {
         init() {
             for space in Fixtures.spaces {
                 for folder in space.folders {
-                    docs[contextId(folder.name)] = folder.docs.map { $0.build(folder: folder.name, workspace: space.name) }
+                    docs[instanceId(folder.name)] = folder.docs.map { $0.build(folder: folder.name, workspace: space.name) }
                 }
             }
             for doc in docs.values.joined() {
@@ -86,7 +86,7 @@ enum DocsDemo {
         func handle(_ call: DemoCall) throws -> Data {
             lock.lock()
             defer { lock.unlock() }
-            let here = docs[call.contextId] ?? []
+            let here = docs[call.instanceId] ?? []
             switch call.method {
             case "listDocs":
                 return try DemoReply.json(here.map(\.dto))
@@ -154,7 +154,7 @@ enum DocsDemo {
 
     /// The launch plan's diagram, drawn once.
     struct Blobs: BlobLoading {
-        func blob(id: String, contextId: String) async throws -> Data {
+        func blob(id: String, instanceId: String) async throws -> Data {
             try await Task.sleep(nanoseconds: 350_000_000)
             guard id == DocsDemo.syncImage, let png = DocsDemo.diagram else { throw URLError(.resourceUnavailable) }
             return png

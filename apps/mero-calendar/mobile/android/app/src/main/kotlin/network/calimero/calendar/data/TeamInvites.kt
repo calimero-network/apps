@@ -14,7 +14,7 @@ data class TeamInvitation(
     val invitation: OrgInvitation,
 ) {
     /** The org (team) it admits to. */
-    val namespaceId: String get() = invitation.namespaceId
+    val orgId: String get() = invitation.orgId
 
     /** The team's name, for the "Join …?" prompt (unsigned: a hint only). */
     val teamName: String? get() = invitation.name
@@ -24,7 +24,7 @@ data class TeamInvitation(
  * Team invitations on Calimero 1.0: an org invite token in the SDK's link payload ([OrgInvitation],
  * shared with the Swift SDK and the iOS app), the team's name in its `name`:
  *
- * - payload `{"invitation": "inv_…", "namespaceId": "<org>", "contextId"?: "…", "name"?: "<team>"}`,
+ * - payload `{"invitation": "inv_…", "orgId": "<org>", "instanceId"?: "…", "name"?: "<team>"}`,
  * - token `base58(deflate(payload))` ([InviteCodec]),
  * - link `https://links.calimero.network/com.calimero.mero-calendar/join?invitation=<token>`.
  *
@@ -60,8 +60,8 @@ object TeamInvites {
                 ?.trim()
                 ?.ifEmpty { null }
         val token = s("invitation") ?: return null
-        val org = s("namespaceId") ?: return null
+        val org = s("orgId") ?: return null
         val name = listOf("name", "__teamName", "teamName", "groupName", "groupAlias").firstNotNullOfOrNull(::s)
-        return TeamInvitation(OrgInvitation(org, token, s("contextId"), name))
+        return TeamInvitation(OrgInvitation(org, token, s("instanceId"), name))
     }
 }

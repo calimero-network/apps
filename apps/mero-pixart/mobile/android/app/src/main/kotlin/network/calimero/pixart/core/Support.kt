@@ -10,7 +10,7 @@ import com.calimero.mero.PasskeyCancelled
 import com.calimero.mero.ReleaseDeadlineError
 import com.calimero.mero.UnavailableError
 import com.calimero.mero.WrongNode
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import com.calimero.mero.app.SignedOutException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -29,7 +29,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 /** The generated client over this backend's contract, bound to [contextId]. */
-fun MeroAppBackend.pixartClient(contextId: String): PixartClient = PixartClient(this, contextId)
+fun MeroInstanceBackend.pixartClient(contextId: String): PixartClient = PixartClient(this, contextId)
 
 /**
  * Bytes stored as files of a project's app instance, read through the contract's `blob` stream view (`CalimeroClient.viewStream`).

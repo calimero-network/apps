@@ -186,7 +186,7 @@ export async function instancePackage(client: ReleaseClient, app: string): Promi
   const record = (await client.apps.get({ app })) as { org?: unknown; release?: { compute?: unknown } };
   const org = typeof record.org === "string" ? record.org : null;
   const report = await client.appsReportAll(org);
-  const running = report.apps.find((a) => a.app === app)?.package;
+  const running = report.items.find((a) => a.app === app)?.package;
   return running ? { ...running, ...(record.release?.compute === true ? { compute: true as const } : {}) } : null;
 }
 

@@ -194,7 +194,7 @@ export function fakeOrg(opts: FakeOrgOptions = {}) {
       };
     }),
     appsReportAll: vi.fn(async (org: string) => ({
-      apps: org === BETA ? betaApps.map((app) => ({ app, name: app === "beta-big" ? "Archive" : "Notes", package: null })) : [],
+      items: org === BETA ? betaApps.map((app) => ({ app, name: app === "beta-big" ? "Archive" : "Notes", package: null })) : [],
     })),
     removeTeamMember: vi.fn(async () => undefined),
     deleteTeam: vi.fn(async (..._args: unknown[]): Promise<void> => undefined),

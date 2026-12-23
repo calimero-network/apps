@@ -1,7 +1,7 @@
 package network.calimero.pixart.app
 
-import com.calimero.mero.app.AppNamespace
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
+import com.calimero.mero.app.Organization
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -68,7 +68,7 @@ data class Team(
 
 /** The teams this account is in. (Swift `TeamsModel`.) */
 class TeamsModel(
-    private val backend: MeroAppBackend,
+    private val backend: MeroInstanceBackend,
 ) {
     private val _teams = MutableStateFlow<List<Team>>(emptyList())
     val teams: StateFlow<List<Team>> = _teams.asStateFlow()
@@ -77,7 +77,7 @@ class TeamsModel(
 
     suspend fun load() {
         if (_teams.value.isEmpty()) _state.value = LoadState.Loading
-        attempt { backend.listNamespaces() }
+        attempt { backend.listOrganizations() }
             .onSuccess { list ->
                 _teams.value = list.map { Team(it.id, name(it), it.memberCount) }.sortedBy { it.name.lowercase() }
                 _state.value = LoadState.Loaded
@@ -85,7 +85,7 @@ class TeamsModel(
     }
 
     companion object {
-        fun name(ns: AppNamespace): String = ns.name?.trim()?.takeIf { it.isNotEmpty() } ?: "Team ${PixartFormat.shortId(ns.id)}"
+        fun name(ns: Organization): String = ns.name?.trim()?.takeIf { it.isNotEmpty() } ?: "Team ${PixartFormat.shortId(ns.id)}"
     }
 }
 
@@ -107,7 +107,7 @@ data class ProjectSummary(
 
 /** A team's projects, with a small composite of each. (Swift `ProjectsModel`.) */
 class ProjectsModel(
-    private val backend: MeroAppBackend,
+    private val backend: MeroInstanceBackend,
     val teamId: String,
     private val blobs: BlobStore,
     private val rasterizer: Rasterizer,
@@ -126,14 +126,14 @@ class ProjectsModel(
     suspend fun load() {
         if (_projects.value.isEmpty()) _state.value = LoadState.Loading
         val subgroups =
-            attempt { backend.listSubgroups(teamId) }.getOrElse {
+            attempt { backend.listTeams(teamId) }.getOrElse {
                 _state.value = LoadState.Failed(PixartFormat.errorText(it))
                 return
             }
         val known = _projects.value.associateBy { it.contextId }
         _projects.value =
             subgroups.mapNotNull { sg ->
-                val ctx = sg.contextIds.firstOrNull() ?: return@mapNotNull null
+                val ctx = sg.instanceIds.firstOrNull() ?: return@mapNotNull null
                 known[ctx] ?: ProjectSummary(
                     ctx,
                     sg.groupId,
@@ -212,7 +212,7 @@ class ProjectsModel(
 /** One project, view-only: the composite, the layer list, export. (Swift `ArtworkModel`.) */
 @Suppress("TooManyFunctions", "LongParameterList")
 class ArtworkModel(
-    private val backend: MeroAppBackend,
+    private val backend: MeroInstanceBackend,
     val teamId: String,
     val contextId: String,
     name: String = "",
@@ -275,7 +275,7 @@ class ArtworkModel(
     suspend fun open() {
         _phase.value = Phase.Loading
         if (attempt { backend.isMember(contextId) }.getOrNull() == false) {
-            attempt { backend.joinContext(contextId) }.onFailure {
+            attempt { backend.joinInstance(contextId) }.onFailure {
                 _phase.value = Phase.Failed("Couldn't join this project: ${PixartFormat.errorText(it)}")
                 return
             }

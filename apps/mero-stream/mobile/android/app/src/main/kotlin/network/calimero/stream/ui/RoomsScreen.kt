@@ -52,7 +52,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import kotlinx.coroutines.launch
 import network.calimero.stream.app.CallTarget
 import network.calimero.stream.app.RoomSummary
@@ -68,7 +68,7 @@ import network.calimero.stream.core.People
 fun RoomsScreen(
     vm: StreamViewModel,
     stream: StreamInfo,
-    backend: MeroAppBackend,
+    backend: MeroInstanceBackend,
     platform: Platform,
 ) {
     val model = remember(stream.id, backend) { RoomsModel(stream, backend, vm.session.applicationId) }

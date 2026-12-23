@@ -79,6 +79,15 @@ describe("an unknown passkey, by the cluster's sign-up policy", () => {
       cluster: "eu-shared-1",
       passkeyTag: "k7q2",
     },
+    deployments: {
+      policy: "deployments",
+      orgInvites: true,
+      signUpInvites: true,
+      inviteRequired: true,
+      deploymentRequired: true,
+      cluster: "eu-shared-1",
+      passkeyTag: "k7q2",
+    },
   };
 
   async function unknownPasskeyOn(policy: SignUpPolicy) {
@@ -355,7 +364,7 @@ describe("a new version of the chat (@calimero-apps/passkey/upgrade)", () => {
         approvedReleases: null,
         clusterReleases: [],
         next: null,
-        apps: scope
+        items: scope
           ? [
               {
                 app: "chat-1",

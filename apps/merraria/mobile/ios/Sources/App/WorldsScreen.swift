@@ -22,7 +22,7 @@ struct WorldsScreen: View {
     @State private var pasted: WorldInvitation?
 
     init(
-        session: MeroAppSession, backend: any MeroAppBackend, applicationId: String?, account: String, settings: PlayerSettings,
+        session: MeroAppSession, backend: any MeroInstanceBackend, applicationId: String?, account: String, settings: PlayerSettings,
         onPlay: @escaping (WorldRef) -> Void, onJoin: @escaping (WorldInvitation) -> Void,
         onSignOut: @escaping () -> Void
     ) {

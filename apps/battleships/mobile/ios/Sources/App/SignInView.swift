@@ -50,7 +50,7 @@ struct SignInView: View {
 struct InvitationSheet: View {
     @EnvironmentObject private var session: MeroAppSession
     @ObservedObject var model: InvitationModel
-    let open: (_ namespaceId: String, _ title: String) -> Void
+    let open: (_ orgId: String, _ title: String) -> Void
 
     var body: some View {
         VStack(spacing: 18) {
@@ -70,12 +70,12 @@ struct InvitationSheet: View {
                 Text("Redeeming your invitation on the cluster.")
                     .font(.system(size: 15)).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
                 Spacer(minLength: 0)
-            case .joined(let namespaceId, let title):
+            case .joined(let orgId, let title):
                 header(symbol: "checkmark", tone: Palette.lime, title: "You're in “\(title)”")
                 Text("The lobby opens next.").font(.system(size: 16)).foregroundStyle(Palette.muted)
                 Spacer(minLength: 0)
                 Button("Open lobby") {
-                    open(namespaceId, title)
+                    open(orgId, title)
                     model.reset()
                 }
                 .buttonStyle(PrimaryButtonStyle())
@@ -109,7 +109,7 @@ struct InvitationSheet: View {
     private func accept() {
         Haptics.tap()
         Task {
-            await model.accept(backend: { DemoMode.backend ?? session.backend }, didJoin: { await session.didJoinNamespace() })
+            await model.accept(backend: { DemoMode.backend ?? session.backend }, didJoin: { await session.didJoinOrganization() })
             if case .joined = model.stage { Haptics.success() } else { Haptics.failure() }
         }
     }

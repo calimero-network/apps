@@ -1,6 +1,6 @@
 package network.calimero.forum.core
 
-import com.calimero.mero.app.AppContextEvent
+import com.calimero.mero.app.AppInstanceEvent
 import com.calimero.mero.testkit.InMemoryAppBackend
 import com.calimero.mero.testkit.RecordedContractCall
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -43,7 +43,7 @@ class FeedModelTest {
             val calls = backend.recording.calls("listPosts")
             assertEquals(listOf(RecordedContractCall.Path.QUERY, RecordedContractCall.Path.QUERY), calls.map { it.path })
             assertEquals("new", calls.first().string("sort"))
-            assertEquals(CTX, calls.first().contextId)
+            assertEquals(CTX, calls.first().instanceId)
             assertEquals("p2", calls.last().string("cursor"))
         }
 
@@ -221,7 +221,7 @@ class FeedModelTest {
             val watching = backgroundScope.launch { model.watch() }
             runCurrent()
             assertEquals(1, backend.subscriberCount)
-            backend.emit(AppContextEvent(CTX, "StateMutation"))
+            backend.emit(AppInstanceEvent(CTX, "StateMutation"))
             runCurrent()
             assertEquals(listOf("p1"), model.posts.value.map { it.id })
             watching.cancel()

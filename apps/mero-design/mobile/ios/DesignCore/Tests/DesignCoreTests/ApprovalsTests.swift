@@ -15,7 +15,7 @@ final class ApprovalsTests: XCTestCase {
              "approvedReleases":["2.3.109"],
              "clusterReleases":[{"release":"2.3.110","nodes":3,"approved":false},
                                 {"release":"2.3.109","nodes":3,"approved":true}],
-             "apps":[
+             "items":[
                {"app":"app-1","group":1,"scope":\(scope),"bundle":"b","upgradesHeldBy":"owner","replicas":[],
                 "name":"Launches","package":{"package":"\(DesignFormat.packageName)","version":"1.0.0"},
                 "availableVersions":["1.1.0","1.2.0"]},
@@ -76,7 +76,7 @@ final class ApprovalsTests: XCTestCase {
         XCTAssertTrue(DesignFormat.errorText(ReleaseDeadlineError("deadline passed")).contains("needs approval"))
         XCTAssertEqual(DesignFormat.errorText(LoginRequired("expired")), "Your session ended. Sign in again.")
         XCTAssertEqual(
-            DesignFormat.errorText(SignedOutError(method: "listNamespaces")),
+            DesignFormat.errorText(SignedOutError(method: "listOrganizations")),
             "You're signed out. Sign in again to see your boards.")
     }
 }

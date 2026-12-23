@@ -15,7 +15,7 @@ struct ArtworkScreen: View {
     @State private var exported: ShareItem?
     @State private var exportFailed = false
 
-    init(backend: any MeroAppBackend, teamId: String, contextId: String, name: String, blobs: BlobStore) {
+    init(backend: any MeroInstanceBackend, teamId: String, contextId: String, name: String, blobs: BlobStore) {
         _model = StateObject(
             wrappedValue: ArtworkModel(backend: backend, teamId: teamId, contextId: contextId, name: name, blobs: blobs))
     }

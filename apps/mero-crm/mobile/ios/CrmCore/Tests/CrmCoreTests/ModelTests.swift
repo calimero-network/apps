@@ -19,18 +19,18 @@ final class ModelTests: XCTestCase {
         let model = WorkspacesModel(backend: backend, applicationId: nil, names: LocalNames(store: store))
         let pipelineValue = await model.createWorkspace(name: " Acme Inc ", pipelineName: "Enterprise", currency: "eur")
         let pipeline = try XCTUnwrap(pipelineValue)
-        XCTAssertEqual(backend.log.first, "foundNamespace Acme Inc")
-        XCTAssertTrue(backend.log.contains { $0.hasPrefix("createContext \(pipeline.namespaceId) \(backend.applicationId) Enterprise") })
-        XCTAssertEqual(backend.rootContexts[pipeline.namespaceId], [pipeline.contextId])
-        XCTAssertEqual(backend.initArgs[pipeline.contextId], .object([:]))
+        XCTAssertEqual(backend.log.first, "foundOrganization Acme Inc")
+        XCTAssertTrue(backend.log.contains { $0.hasPrefix("createInstance \(pipeline.orgId) \(backend.applicationId) Enterprise") })
+        XCTAssertEqual(backend.rootInstances[pipeline.orgId], [pipeline.instanceId])
+        XCTAssertEqual(backend.initArgs[pipeline.instanceId], .object([:]))
         let currency = try XCTUnwrap(backend.recording.calls("setCurrency").first)
         XCTAssertEqual(currency.path, .execute)
-        XCTAssertEqual(currency.contextId, pipeline.contextId)
+        XCTAssertEqual(currency.instanceId, pipeline.instanceId)
         XCTAssertEqual(args(currency)["currency"], .string("EUR"))
         XCTAssertEqual(pipeline.name, "Enterprise")
 
         // A reload names the pipeline from this device's record.
-        backend.namespaces = [AppNamespace(id: pipeline.namespaceId, name: "Acme Inc", applicationId: backend.applicationId)]
+        backend.organizations = [Organization(id: pipeline.orgId, name: "Acme Inc", applicationId: backend.applicationId)]
         await model.load()
         XCTAssertEqual(model.workspaces.map(\.title), ["Acme Inc"])
         XCTAssertEqual(model.workspaces[0].pipelines.map(\.name), ["Enterprise"])
@@ -42,8 +42,8 @@ final class ModelTests: XCTestCase {
     func testUSDPipelinesSkipTheCurrencyWriteAndUnnamedOnesAreNumbered() async throws {
         let backend = backend(Script())
         let model = WorkspacesModel(backend: backend, applicationId: "app", names: LocalNames(store: MemoryStore()))
-        backend.namespaces = [AppNamespace(id: "ns1", name: "Team", applicationId: "app")]
-        backend.rootContexts = ["ns1": ["c1", "c2"]]
+        backend.organizations = [Organization(id: "ns1", name: "Team", applicationId: "app")]
+        backend.rootInstances = ["ns1": ["c1", "c2"]]
         await model.load()
         XCTAssertEqual(model.workspaces[0].pipelines.map(\.name), ["Pipeline 1", "Pipeline 2"])
         let addedValue = await model.addPipeline(to: model.workspaces[0], name: "", currency: "USD")
@@ -58,14 +58,14 @@ final class ModelTests: XCTestCase {
         let store = MemoryStore()
         let model = WorkspacesModel(backend: backend, applicationId: "app", names: LocalNames(store: store))
         let ns = String(repeating: "34", count: 32)
-        let invitation = CrmInvitation(invitation: InMemoryAppBackend.invitation(namespaceId: ns), workspaceName: "Globex")
+        let invitation = CrmInvitation(invitation: InMemoryAppBackend.invitation(orgId: ns), workspaceName: "Globex")
         let joined = await model.join(invitation)
         XCTAssertEqual(joined, ns)
-        XCTAssertTrue(backend.log.contains("joinNamespace \(ns)"))
+        XCTAssertTrue(backend.log.contains("joinOrganization \(ns)"))
         XCTAssertEqual(model.workspace(ns)?.title, "Globex")
 
         let link = await model.inviteLink(for: try XCTUnwrap(model.workspace(ns)))
-        XCTAssertEqual(CrmInvitation.parse(try XCTUnwrap(link))?.namespaceId, ns)
+        XCTAssertEqual(CrmInvitation.parse(try XCTUnwrap(link))?.orgId, ns)
     }
 
     func testLoadReadsTheWholePipelineAndJoinsTheContextFirst() async {
@@ -76,7 +76,7 @@ final class ModelTests: XCTestCase {
         let backend = backend(script)
         let m = PipelineModel(pipeline: ref, backend: backend)
         await m.load()
-        XCTAssertTrue(backend.log.contains("joinContext ctx"))
+        XCTAssertTrue(backend.log.contains("joinInstance ctx"))
         XCTAssertTrue(m.hasLoaded)
         XCTAssertEqual(m.stages.map(\.id), stages.map(\.id))
         XCTAssertEqual(m.contacts.map(\.name), ["Ana", "Bo"])
@@ -86,7 +86,7 @@ final class ModelTests: XCTestCase {
         XCTAssertEqual(
             Set(backend.recording.calls.map(\.method)),
             ["listStages", "listDeals", "listContacts", "listActivities", "listAutomations", "getSettings"])
-        XCTAssertTrue(backend.recording.calls.allSatisfy { $0.path == .query && $0.contextId == "ctx" })
+        XCTAssertTrue(backend.recording.calls.allSatisfy { $0.path == .query && $0.instanceId == "ctx" })
     }
 
     func testAContextStillSyncingIsWarmingUpNotAnError() async {
@@ -247,7 +247,7 @@ final class ModelTests: XCTestCase {
         for _ in 0..<100 where m.version < 1 { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertEqual(m.version, 1)
         script.deals = [deal("d9")]
-        backend.emit(AppContextEvent(contextId: "ctx", kind: "StateMutation"))
+        backend.emit(AppInstanceEvent(instanceId: "ctx", kind: "StateMutation"))
         for _ in 0..<100 where m.version < 2 { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertEqual(m.deals.map(\.id), ["d9"])
         task.cancel()

@@ -15,10 +15,10 @@ struct BoardScreen: View {
     @State private var infoOpen = false
     private let cache = ImageCache()
 
-    init(backend: any MeroAppBackend, teamId: String, contextId: String, name: String, blobs: any BlobLoading) {
+    init(backend: any MeroInstanceBackend, teamId: String, instanceId: String, name: String, blobs: any BlobLoading) {
         _model = StateObject(
             wrappedValue: BoardModel(
-                backend: backend, teamId: teamId, contextId: contextId, name: name, blobs: blobs, measure: Fonts.measure))
+                backend: backend, teamId: teamId, instanceId: instanceId, name: name, blobs: blobs, measure: Fonts.measure))
     }
 
     var body: some View {
@@ -350,7 +350,7 @@ struct BoardInfoSheet: View {
                         }
                         .card()
                     }
-                    DetailsDisclosure(rows: [("Board (context)", model.contextId), ("Team", model.teamId)]).card()
+                    DetailsDisclosure(rows: [("Board (context)", model.instanceId), ("Team", model.teamId)]).card()
                 }
                 .padding(16)
             }

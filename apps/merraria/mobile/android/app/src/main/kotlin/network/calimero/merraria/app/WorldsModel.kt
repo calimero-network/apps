@@ -1,7 +1,7 @@
 package network.calimero.merraria.app
 
-import com.calimero.mero.app.AppNamespace
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
+import com.calimero.mero.app.Organization
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -42,7 +42,7 @@ data class WorldsState(
  * Worlds an earlier build put in an open team of their organization are still listed and opened.
  */
 class WorldsModel(
-    private val backend: MeroAppBackend,
+    private val backend: MeroInstanceBackend,
     private val applicationId: String?,
 ) {
     private val _state = MutableStateFlow(WorldsState())
@@ -57,7 +57,7 @@ class WorldsModel(
         }
         _state.update { it.copy(loading = true) }
         try {
-            val entries = backend.listNamespaces().flatMap { worldsIn(it) }
+            val entries = backend.listOrganizations().flatMap { worldsIn(it) }
             _state.update { it.copy(worlds = entries, error = null, loading = false, loaded = true) }
         } catch (e: CancellationException) {
             throw e
@@ -67,17 +67,17 @@ class WorldsModel(
     }
 
     /** The worlds in one organization: its teams' app instances, then any directly in it. */
-    private suspend fun worldsIn(namespace: AppNamespace): List<WorldEntry> {
+    private suspend fun worldsIn(namespace: Organization): List<WorldEntry> {
         val name = namespace.name?.trim()?.takeIf { it.isNotEmpty() }
         val seen = mutableSetOf<String>()
         val entries = mutableListOf<WorldEntry>()
-        for (subgroup in backend.listSubgroups(namespace.id)) {
+        for (subgroup in backend.listTeams(namespace.id)) {
             val title = name ?: subgroup.name?.takeIf { it.isNotEmpty() } ?: MerrariaConstants.DEFAULT_WORLD_NAME
-            subgroup.contextIds.filter { seen.add(it) }.forEach { contextId ->
+            subgroup.instanceIds.filter { seen.add(it) }.forEach { contextId ->
                 entries += WorldEntry(WorldRef(contextId, namespace.id, subgroup.groupId, title), namespace.memberCount)
             }
         }
-        backend.listContexts(namespace.id).filter { seen.add(it) }.forEach { contextId ->
+        backend.listInstances(namespace.id).filter { seen.add(it) }.forEach { contextId ->
             entries += WorldEntry(WorldRef(contextId, namespace.id, null, name ?: MerrariaConstants.DEFAULT_WORLD_NAME), namespace.memberCount)
         }
         return entries
@@ -95,8 +95,8 @@ class WorldsModel(
         if (!backend.hasRelay) throw MerrariaException(MerrariaException.Kind.SIGNED_OUT)
         if (applicationId.isNullOrEmpty()) throw MerrariaException(MerrariaException.Kind.NO_APPLICATION)
         val title = name.trim().ifEmpty { MerrariaConstants.DEFAULT_WORLD_NAME }.take(MerrariaConstants.MAX_WORLD_NAME)
-        val namespaceId = backend.foundNamespace(title).namespaceId
-        val contextId = backend.createContext(namespaceId, applicationId, title, JsonObject(emptyMap()))
+        val namespaceId = backend.foundOrganization(title).orgId
+        val contextId = backend.createInstance(namespaceId, applicationId, title, JsonObject(emptyMap()))
         backend.merraria(contextId).createWorld(title, seed, nowSeconds())
         val ref = WorldRef(contextId, namespaceId, null, title)
         _state.update { it.copy(worlds = listOf(WorldEntry(ref, 1)) + it.worlds) }
@@ -112,17 +112,17 @@ class WorldsModel(
         didJoin: suspend () -> Unit,
     ): WorldRef {
         val namespaceId = invitation.namespaceId
-        backend.joinNamespace(namespaceId, invitation.invitation)
+        backend.joinOrganization(namespaceId, invitation.invitation)
         didJoin()
         var contextId = invitation.contextId
         var groupId = invitation.groupId
         if (contextId == null) {
-            val first = backend.listSubgroups(namespaceId).firstOrNull { it.contextIds.isNotEmpty() }
+            val first = backend.listTeams(namespaceId).firstOrNull { it.instanceIds.isNotEmpty() }
             if (first != null) {
-                contextId = first.contextIds.first()
+                contextId = first.instanceIds.first()
                 groupId = first.groupId
             } else {
-                contextId = backend.listContexts(namespaceId).firstOrNull()
+                contextId = backend.listInstances(namespaceId).firstOrNull()
             }
         }
         if (contextId == null) throw MerrariaException(MerrariaException.Kind.NO_WORLD)
@@ -133,7 +133,7 @@ class WorldsModel(
     /** Make sure this account reaches the world's app instance (an invited player inherits it through the organization). */
     suspend fun ensureMember(contextId: String) {
         if (backend.isMember(contextId)) return
-        backend.joinContext(contextId)
+        backend.joinInstance(contextId)
     }
 
     /** A link that admits someone to [ref]'s organization and opens that world. */
@@ -143,7 +143,7 @@ class WorldsModel(
 
     companion object {
         suspend fun inviteLink(
-            backend: MeroAppBackend,
+            backend: MeroInstanceBackend,
             ref: WorldRef,
         ): String {
             val minted = backend.createInvitation(ref.namespaceId)

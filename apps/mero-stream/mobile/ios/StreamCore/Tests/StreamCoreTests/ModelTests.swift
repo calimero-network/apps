@@ -43,8 +43,8 @@ final class TestClock: @unchecked Sendable {
 final class StreamsModelTests: XCTestCase {
     func testLoadsStreamsWithRoomCounts() async {
         let backend = InMemoryAppBackend()
-        backend.namespaces = [AppNamespace(id: "ns1", name: "Studio", applicationId: backend.applicationId, memberCount: 3)]
-        _ = try? await backend.createContext(groupId: "ns1", applicationId: "app1", name: "Daily", initArgs: .null)
+        backend.organizations = [Organization(id: "ns1", name: "Studio", applicationId: backend.applicationId, memberCount: 3)]
+        _ = try? await backend.createInstance(groupId: "ns1", applicationId: "app1", name: "Daily", initArgs: .null)
         let model = StreamsModel(backend: backend)
         await model.load()
         XCTAssertEqual(model.streams, [StreamInfo(id: "ns1", name: "Studio", memberCount: 3, roomCount: 1)])
@@ -56,7 +56,7 @@ final class StreamsModelTests: XCTestCase {
         let model = StreamsModel(backend: backend)
         let stream = await model.create(name: "  Launch  ")
         XCTAssertEqual(stream?.name, "Launch")
-        XCTAssertEqual(backend.log.first, "foundNamespace Launch")
+        XCTAssertEqual(backend.log.first, "foundOrganization Launch")
         XCTAssertEqual(model.streams.count, 1)
     }
 
@@ -72,7 +72,7 @@ final class StreamsModelTests: XCTestCase {
 
         let landing = await model.join(invitation)
         XCTAssertEqual(landing, .stream(StreamInfo(id: invitation.namespaceId, name: "Studio")))
-        XCTAssertTrue(backend.log.contains("joinNamespace \(invitation.namespaceId)"))
+        XCTAssertTrue(backend.log.contains("joinOrganization \(invitation.namespaceId)"))
     }
 }
 
@@ -86,15 +86,15 @@ final class RoomsModelTests: XCTestCase {
         let created = await model.create(name: "Standup")
         let room = try XCTUnwrap(created)
         XCTAssertEqual(room.contextId, room.id)
-        XCTAssertTrue(backend.log.contains("createContext ns1 com.calimero.mero-stream Standup"))
-        XCTAssertTrue(backend.publicSubgroups.isEmpty, "a room is no longer a team")
+        XCTAssertTrue(backend.log.contains("createInstance ns1 com.calimero.mero-stream Standup"))
+        XCTAssertTrue(backend.publicTeams.isEmpty, "a room is no longer a team")
         XCTAssertEqual(backend.initArgs[room.id], .object(["name": .string("Standup")]))
         XCTAssertEqual(model.rooms, [room])
     }
 
     func testLoadListsTheOrgsRoomsWithTheirRostersAndEnterNeedsNoJoin() async throws {
         let backend = InMemoryAppBackend()
-        let appId = try await backend.createContext(groupId: "ns1", applicationId: "app1", name: "Daily", initArgs: .null)
+        let appId = try await backend.createInstance(groupId: "ns1", applicationId: "app1", name: "Daily", initArgs: .null)
         backend.recording.setHandler { call in
             call.method == "getMembers"
                 ? .array([.object(["memberId": "x", "username": "Xia", "joinedAt": "1", "updatedAt": "1"])]) : .null
@@ -106,7 +106,7 @@ final class RoomsModelTests: XCTestCase {
 
         let entered = await model.enter(model.rooms[0])
         XCTAssertEqual(entered?.contextId, appId)
-        XCTAssertFalse(backend.log.contains { $0.hasPrefix("joinContext") })
+        XCTAssertFalse(backend.log.contains { $0.hasPrefix("joinInstance") })
     }
 
     func testRoomInviteCarriesTheRoom() async throws {

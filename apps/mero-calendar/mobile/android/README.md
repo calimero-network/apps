@@ -4,7 +4,7 @@ A native Jetpack Compose (Material 3) client for Hyperfeed Calendar, the `com.ca
 app in [`../../logic`](../../logic). It calls the same component contract as the web frontend in
 [`../../app`](../../app), so people on Android, iOS and the web share the same teams, calendars and
 events. It is built on the Calimero Kotlin SDK's 1.0 app session (`MeroAppSession`,
-`CalimeroAppBackend`, `ContextContract`) and a typed client of the contract. Its iOS twin is
+`CalimeroAppBackend`, `InstanceContract`) and a typed client of the contract. Its iOS twin is
 [`../ios`](../ios/README.md): same screens, copy and flows.
 
 ## Calimero 1.0
@@ -14,10 +14,10 @@ events. It is built on the Calimero Kotlin SDK's 1.0 app session (`MeroAppSessio
 | Sign in (Cloud) | A cluster by name (node directory) or a node URL, every node attested (`CloudPolicy.production`), then the device's passkey (Credential Manager). "Create an account" registers a new one | `CalimeroClient.connect`, `MeroAppSession.signIn` / `signUp` |
 | Sign in (development) | A `merod local` URL (`http://10.0.2.2:2501` from the emulator), mock attestation, a software passkey kept on the device for that node | `CloudPolicy.development`, `SoftPasskey` |
 | Session | Kept encrypted with the cluster's nodes, restored on launch | `EncryptedSessionStore`, `restore` |
-| Teams | Orgs running Hyperfeed Calendar | `listNamespaces`, `foundNamespace` |
-| Calendars | A team in the org holding one app instance | `listSubgroups`, `createSubgroup`, `createContext` |
+| Teams | Orgs running Hyperfeed Calendar | `listOrganizations`, `foundOrganization` |
+| Calendars | A team in the org holding one app instance | `listTeams`, `createTeam`, `createInstance` |
 | Events, members, your name | The typed contract client over the bound app instance (views / intents) | `contract.bound(appId)` |
-| Invite / join | Org invite links (`OrgInvitation`, the team's name in `name`), redeemed at `POST /invites/{token}/redeem`; minting is a passkey step-up | `createInvitation`, `joinNamespace` |
+| Invite / join | Org invite links (`OrgInvitation`, the team's name in `name`), redeemed at `POST /invites/{token}/redeem`; minting is a passkey step-up | `createInvitation`, `joinOrganization` |
 | Approvals | App upgrades and node releases awaiting the person, on Your Teams. Review shows the confirmation code, then opens the node's consent page in a Custom Tab, which returns to `mero-calendar://consent` | `pendingApprovals`, `requestConsent(confirm)` |
 | Live updates | The node's event stream for the open calendar; polling every 10 s otherwise | `events(appId)` |
 
@@ -76,7 +76,7 @@ app/src/main/kotlin/network/calimero/calendar/
   data/      EventTime, KeyValueStore + LocalNames, CalendarRepository, TeamInvites, CalendarMath,
              EventDraft, ErrorText
   app/       TeamsModel, CalendarsModel, CalendarModel, ApprovalsModel (StateFlow state holders
-             over MeroAppBackend) and CalendarAppViewModel (session, sign-in, navigation)
+             over MeroInstanceBackend) and CalendarAppViewModel (session, sign-in, navigation)
   ui/        Compose screens and sheets
 app/src/test/   JVM unit tests against mero-testkit's InMemoryAppBackend
 ```

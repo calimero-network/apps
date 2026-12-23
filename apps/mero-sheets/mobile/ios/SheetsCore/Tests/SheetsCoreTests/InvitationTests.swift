@@ -7,7 +7,7 @@ final class InvitationTests: XCTestCase {
     private let org = String(repeating: "07", count: 32)
 
     private func invitation() -> OrgInvitation {
-        OrgInvitation(namespaceId: org, token: "inv_abcdef")
+        OrgInvitation(orgId: org, token: "inv_abcdef")
     }
 
     func testLinkRoundTrip() throws {
@@ -39,7 +39,7 @@ final class InvitationTests: XCTestCase {
         XCTAssertEqual(back.spreadsheetName, "Q3 Budget")
         // mero-stream's spelling of the name is read too.
         let stream = try XCTUnwrap(
-            SheetsInvitation.parse(json: #"{"invitation":"inv_x","namespaceId":"\#(org)","roomName":"Standup"}"#))
+            SheetsInvitation.parse(json: #"{"invitation":"inv_x","orgId":"\#(org)","roomName":"Standup"}"#))
         XCTAssertEqual(stream.spreadsheetName, "Standup")
     }
 
@@ -53,9 +53,9 @@ final class InvitationTests: XCTestCase {
 
     func testEnvelopeAndNameSpellingsAreRead() throws {
         let named = try XCTUnwrap(
-            SheetsInvitation.parse(json: #"{"data":{"invitation":"inv_x","namespaceId":"\#(org)","groupName":"Ops"}}"#))
+            SheetsInvitation.parse(json: #"{"data":{"invitation":"inv_x","orgId":"\#(org)","groupName":"Ops"}}"#))
         XCTAssertEqual(named.workspaceName, "Ops")
-        let bare = try XCTUnwrap(SheetsInvitation.parse(json: #"{"invitation":"inv_x","namespaceId":"\#(org)"}"#))
+        let bare = try XCTUnwrap(SheetsInvitation.parse(json: #"{"invitation":"inv_x","orgId":"\#(org)"}"#))
         XCTAssertNil(bare.workspaceName)
     }
 }

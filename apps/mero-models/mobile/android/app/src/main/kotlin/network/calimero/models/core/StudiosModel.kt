@@ -1,7 +1,7 @@
 package network.calimero.models.core
 
-import com.calimero.mero.app.AppNamespace
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
+import com.calimero.mero.app.Organization
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -46,7 +46,7 @@ data class Studio(
 
 /** The studios this account is in. (Swift `StudiosModel`.) */
 class StudiosModel(
-    private val backend: MeroAppBackend,
+    private val backend: MeroInstanceBackend,
 ) {
     private val _studios = MutableStateFlow<List<Studio>>(emptyList())
     val studios: StateFlow<List<Studio>> = _studios.asStateFlow()
@@ -55,7 +55,7 @@ class StudiosModel(
 
     suspend fun load() {
         if (_studios.value.isEmpty()) _state.value = LoadState.Loading
-        attempt { backend.listNamespaces() }
+        attempt { backend.listOrganizations() }
             .onSuccess { list ->
                 _studios.value = list.map { Studio(it.id, name(it), it.memberCount) }.sortedBy { it.name.lowercase() }
                 _state.value = LoadState.Loaded
@@ -63,7 +63,7 @@ class StudiosModel(
     }
 
     companion object {
-        fun name(ns: AppNamespace): String = ns.name?.trim()?.takeIf { it.isNotEmpty() } ?: "Studio ${ModelsFormat.shortId(ns.id)}"
+        fun name(ns: Organization): String = ns.name?.trim()?.takeIf { it.isNotEmpty() } ?: "Studio ${ModelsFormat.shortId(ns.id)}"
     }
 }
 
@@ -82,7 +82,7 @@ data class SceneSummary(
  * (Swift `ScenesModel`.)
  */
 class ScenesModel(
-    private val backend: MeroAppBackend,
+    private val backend: MeroInstanceBackend,
     val studioId: String,
 ) {
     private val _scenes = MutableStateFlow<List<SceneSummary>>(emptyList())
@@ -93,13 +93,13 @@ class ScenesModel(
     suspend fun load() {
         if (_scenes.value.isEmpty()) _state.value = LoadState.Loading
         val root =
-            attempt { backend.listContexts(studioId) }.getOrElse {
+            attempt { backend.listInstances(studioId) }.getOrElse {
                 _state.value = LoadState.Failed(ModelsFormat.errorText(it))
                 return
             }
         val ids = root.toMutableList()
-        attempt { backend.listSubgroups(studioId) }.getOrNull()?.forEach { sg ->
-            sg.contextIds.filter { it !in ids }.forEach { ids += it }
+        attempt { backend.listTeams(studioId) }.getOrNull()?.forEach { sg ->
+            sg.instanceIds.filter { it !in ids }.forEach { ids += it }
         }
         val known = _scenes.value.associateBy { it.contextId }
         _scenes.value = ids.mapIndexed { i, ctx -> known[ctx] ?: SceneSummary(ctx, "Scene ${i + 1}") }

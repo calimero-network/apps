@@ -110,11 +110,11 @@ class InvitationCodecTest {
         assertEquals(IDs.agreementContext, parsed.contextId)
         assertEquals("Lease", parsed.title)
         assertEquals("Acme", parsed.workspaceName)
-        assertEquals(IDs.agreementContext, OrgInvitation.decode(invite.token())?.contextId)
+        assertEquals(IDs.agreementContext, OrgInvitation.decode(invite.token())?.instanceId)
         assertNotNull(SignInvitation.parse("calimero://com.calimero.mero-sign/join?invitation=${invite.token()}"))
         assertNull(SignInvitation.parse("https://links.calimero.network/com.calimero.mero-forum/join?invitation=${invite.token()}"))
         assertNull(SignInvitation.parse("hello"))
-        val old = """{"invitation":{"invitation":{"group_id":[170]},"inviter_signature":"sig"},"contextId":"c"}"""
+        val old = """{"invitation":{"invitation":{"group_id":[170]},"inviter_signature":"sig"},"instanceId":"c"}"""
         assertNull(SignInvitation.parseJson(old))
     }
 
@@ -155,7 +155,7 @@ class PrivateStoreTest {
             val id = store.ensure()
             assertEquals(listOf("mero-sign:library" to null), admin.created)
             val setup = backend.recording.calls("setup").single()
-            assertEquals(id, setup.contextId)
+            assertEquals(id, setup.instanceId)
             assertEquals(JsonObject(mapOf("isPrivate" to JsonPrimitive(true), "contextName" to JsonPrimitive("default"))), setup.args)
             assertEquals(id, store.ensure())
             assertEquals(1, admin.created.size)
@@ -194,7 +194,7 @@ class PrivateStoreTest {
             assertEquals(listOf(IDs.privateContext), admin.uploads)
             assertEquals(listOf("image/png"), admin.contentTypes)
             val call = backend.recording.calls("createSignature").single()
-            assertEquals(IDs.privateContext, call.contextId)
+            assertEquals(IDs.privateContext, call.instanceId)
             assertEquals("Signature 1", call.text("name"))
             assertEquals(saved.blobId, call.text("blobIdStr"))
             assertEquals(JsonPrimitive(png.size.toString()), call.arg("dataSize"))
@@ -222,10 +222,10 @@ class SettleTest {
                 backend.recording
                     .calls("registerSelfAsParticipant")
                     .single()
-                    .contextId,
+                    .instanceId,
             )
             val join = backend.recording.calls("joinSharedContext").single()
-            assertEquals(IDs.privateContext, join.contextId)
+            assertEquals(IDs.privateContext, join.instanceId)
             assertEquals(RecordedContractCall.Path.EXECUTE, join.path)
             assertEquals(IDs.agreementContext, join.text("contextIdStr"))
             assertEquals(IDs.me, join.text("sharedIdentityStr"))
@@ -431,14 +431,14 @@ class InvitationFlowTest {
             var joined = false
             model.accept({ dir }, { joined = true })
             assertTrue(joined)
-            assertTrue("joinNamespace ${IDs.workspace}" in backend.log)
+            assertTrue("joinOrganization ${IDs.workspace}" in backend.log)
             assertEquals(1, backend.recording.calls("registerSelfAsParticipant").size)
             assertEquals(
                 IDs.privateContext,
                 backend.recording
                     .calls("joinSharedContext")
                     .single()
-                    .contextId,
+                    .instanceId,
             )
             val stage = model.stage.value as InvitationModel.Stage.Joined
             assertEquals(IDs.agreementContext, stage.destination.agreement?.contextId)

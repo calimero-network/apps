@@ -235,7 +235,7 @@ class StreamViewModel(
     }
 
     /** An invitation was redeemed: screens re-read what the account sees. */
-    suspend fun didJoin() = session.didJoinNamespace()
+    suspend fun didJoin() = session.didJoinOrganization()
 
     /** The call's media channel: the room's presence on the cluster. */
     fun mediaChannel(): MediaChannel? {

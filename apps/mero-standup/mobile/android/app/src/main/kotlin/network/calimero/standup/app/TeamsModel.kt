@@ -1,6 +1,6 @@
 package network.calimero.standup.app
 
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -25,7 +25,7 @@ data class TeamSummary(
 
 /** The team list: the account's namespaces for this app, the team contexts in each, and starting or joining one. */
 class TeamsModel(
-    val backend: MeroAppBackend,
+    val backend: MeroInstanceBackend,
     private val applicationId: String?,
 ) {
     private val _teams = MutableStateFlow<List<TeamSummary>>(emptyList())
@@ -50,8 +50,8 @@ class TeamsModel(
         _isLoading.value = true
         try {
             val found = mutableListOf<TeamSummary>()
-            for (ns in backend.listNamespaces()) {
-                val contexts = runCatching { backend.listContexts(ns.id) }.getOrDefault(emptyList())
+            for (ns in backend.listOrganizations()) {
+                val contexts = runCatching { backend.listInstances(ns.id) }.getOrDefault(emptyList())
                 found += contexts.map { TeamSummary(ns.id, it, ns.name.orEmpty()) }
             }
             _teams.value = withNames(found)
@@ -83,12 +83,12 @@ class TeamsModel(
         val label = trimmed.ifEmpty { "Standup" }
         _isWorking.value = true
         return try {
-            val founded = backend.foundNamespace(label)
-            val app = applicationIdFor(founded.namespaceId)
-            val contextId = backend.createContext(founded.namespaceId, app, label, JsonObject(emptyMap()))
+            val founded = backend.foundOrganization(label)
+            val app = applicationIdFor(founded.orgId)
+            val contextId = backend.createInstance(founded.orgId, app, label, JsonObject(emptyMap()))
             // Best effort, like the web: an unnamed team still works and anyone in it can name it later.
             if (trimmed.isNotEmpty()) runCatching { standupClient(backend, contextId).setTeamName(trimmed) }
-            val team = TeamSummary(founded.namespaceId, contextId, trimmed)
+            val team = TeamSummary(founded.orgId, contextId, trimmed)
             _teams.value = (_teams.value + team).sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
             error.value = null
             team
@@ -104,7 +104,7 @@ class TeamsModel(
     private suspend fun applicationIdFor(namespaceId: String): String {
         if (!applicationId.isNullOrEmpty()) return applicationId
         return backend
-            .listNamespaces()
+            .listOrganizations()
             .firstOrNull { it.id == namespaceId }
             ?.applicationId
             ?.ifEmpty { null }
@@ -115,7 +115,7 @@ class TeamsModel(
     suspend fun join(invitation: StandupInvitation): TeamSummary? {
         _isWorking.value = true
         return try {
-            backend.joinNamespace(invitation.namespaceId, invitation.invitation)
+            backend.joinOrganization(invitation.namespaceId, invitation.invitation)
             val team = TeamSummary(invitation.namespaceId, invitation.contextId, "")
             if (_teams.value.none { it.contextId == team.contextId }) _teams.value = _teams.value + team
             error.value = null

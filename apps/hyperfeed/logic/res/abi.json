@@ -1592,51 +1592,6 @@
       "watches": "unorderedMap",
       "work": "unorderedMap"
     },
-    "search": {
-      "access": [],
-      "actionRules": [],
-      "actionSets": [],
-      "actionSubjects": [],
-      "actions": [],
-      "agent": [],
-      "agentAccounts": [],
-      "agentRules": [],
-      "answers": [],
-      "archived": [],
-      "asks": [],
-      "assignments": [],
-      "attachments": [],
-      "autoruns": [],
-      "checkpoints": [],
-      "guards": [],
-      "headlines": [],
-      "images": [],
-      "leases": [],
-      "lenses": [],
-      "links": [],
-      "memos": [],
-      "messages": [],
-      "modes": [],
-      "notifications": [],
-      "pendingImages": [],
-      "policies": [],
-      "presence": [],
-      "progress": [],
-      "prs": [],
-      "pushDevices": [],
-      "pushKeys": [],
-      "reach": [],
-      "ruleProposals": [],
-      "rules": [],
-      "sends": [],
-      "situations": [],
-      "stops": [],
-      "subjectChains": [],
-      "superseded": [],
-      "typed": [],
-      "watches": [],
-      "work": []
-    },
     "version": 1
   },
   "types": {
@@ -3367,5 +3322,5 @@
       "kind": "record"
     }
   },
-  "world": "calimero:app@1.0.1"
+  "world": "calimero:app@1.1.0"
 }

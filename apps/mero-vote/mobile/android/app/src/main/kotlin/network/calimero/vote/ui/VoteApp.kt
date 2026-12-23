@@ -53,7 +53,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import kotlinx.coroutines.launch
 import network.calimero.vote.VoteViewModel
 import network.calimero.vote.core.GroupModel
@@ -79,7 +79,7 @@ sealed interface Route {
 
 /** The back stack, and each entry's model so a screen keeps its state while covered. */
 class Navigator(
-    private val backend: MeroAppBackend,
+    private val backend: MeroInstanceBackend,
     private val vm: VoteViewModel,
 ) {
     val stack = mutableStateListOf<Route>(Route.Groups)

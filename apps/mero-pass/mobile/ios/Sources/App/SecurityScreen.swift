@@ -6,7 +6,7 @@ import SwiftUI
 /// How this phone guards its key, how you get back in if you lose it, and
 /// your account (the web's `SecurityPage`).
 struct SecurityScreen: View {
-    let backend: any MeroAppBackend
+    let backend: any MeroInstanceBackend
     @EnvironmentObject private var session: MeroAppSession
     @EnvironmentObject private var services: AppServices
     @EnvironmentObject private var keeper: DeviceKeeper

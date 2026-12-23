@@ -157,7 +157,7 @@ class BridgeTest {
                 ),
                 calls.map { it.path },
             )
-            assertEquals(listOf("ctx1", "ctx1", "ctx1", "ctx1"), calls.map { it.contextId })
+            assertEquals(listOf("ctx1", "ctx1", "ctx1", "ctx1"), calls.map { it.instanceId })
             assertEquals("the first page sends no cursor", JsonObject(emptyMap()), calls[0].args)
             assertEquals(JsonObject(mapOf("cursor" to JsonPrimitive("c1"))), calls[1].args)
             val edits = (calls[2].args as JsonObject)["edits"] as JsonArray

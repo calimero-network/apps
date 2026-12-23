@@ -9,7 +9,7 @@ import MeroKit
 public final class TeamModel: ObservableObject {
     public let team: TeamSummary
     public let client: StandupClient
-    public let backend: any MeroAppBackend
+    public let backend: any MeroInstanceBackend
 
     /// The calling account, as the contract's views render it.
     @Published public private(set) var me: String?
@@ -28,7 +28,7 @@ public final class TeamModel: ObservableObject {
 
     private var nudge: Task<Void, Never>?
 
-    public init(team: TeamSummary, backend: any MeroAppBackend) {
+    public init(team: TeamSummary, backend: any MeroInstanceBackend) {
         self.team = team
         self.backend = backend
         self.client = StandupClient(backend: backend, contextId: team.contextId)
@@ -103,11 +103,11 @@ public final class TeamModel: ObservableObject {
 
     /// An invitation link to this team's org: an invite token in the SDK's link payload.
     public func inviteLink() async throws -> String {
-        let minted = try await backend.createInvitation(namespaceId: namespaceId)
+        let minted = try await backend.createInvitation(orgId: namespaceId)
         let name = teamName.trimmingCharacters(in: .whitespaces)
         return try StandupInvitation(
             invitation: OrgInvitation(
-                namespaceId: minted.namespaceId, token: minted.token, contextId: contextId,
+                orgId: minted.orgId, token: minted.token, instanceId: contextId,
                 name: name.isEmpty ? nil : name)
         ).link()
     }
@@ -126,7 +126,7 @@ public final class TeamModel: ObservableObject {
     private func listen() async {
         guard backend.canSubscribe else { return }
         do {
-            for try await _ in backend.events(contextId: contextId) {
+            for try await _ in backend.events(instanceId: contextId) {
                 nudge?.cancel()
                 nudge = Task { [weak self] in
                     try? await Task.sleep(for: .milliseconds(250))

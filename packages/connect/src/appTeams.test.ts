@@ -64,7 +64,7 @@ function fake(opts: FakeOpts = {}) {
     orgs: {
       appTeamList: vi.fn(async (_args: { org: string }) => {
         if (opts.noRoute) throw new NotFound("no such route");
-        return { mode: opts.mode ?? "shared", appTeams: opts.teams ?? [] };
+        return { mode: opts.mode ?? "shared", items: opts.teams ?? [], next: null };
       }),
       get: vi.fn(async (_args: { org: string }) => ({
         releaseApprovers: [],
@@ -106,7 +106,7 @@ describe("isNotFound", () => {
 describe("appTeams / appTeamOf", () => {
   it("reads the mode and the package's team", async () => {
     const c = fake({ teams: [team(CHAT), team(BLOCKS)] });
-    expect((await appTeams(c, "org"))?.appTeams).toHaveLength(2);
+    expect((await appTeams(c, "org"))?.items).toHaveLength(2);
     const found = await appTeamOf(c, "org", BLOCKS);
     expect(found?.mode).toBe("shared");
     expect(found?.team?.teamId).toBe("team-mero-blocks");

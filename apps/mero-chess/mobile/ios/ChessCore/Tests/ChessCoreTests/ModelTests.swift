@@ -8,8 +8,8 @@ import XCTest
 final class TableModelTests: XCTestCase {
     private var backend: InMemoryAppBackend!
     private var script: TableScript!
-    private let contextId = String(repeating: "cc", count: 32)
-    private let namespaceId = String(repeating: "aa", count: 32)
+    private let instanceId = String(repeating: "cc", count: 32)
+    private let orgId = String(repeating: "aa", count: 32)
 
     override func setUp() async throws {
         backend = InMemoryAppBackend(account: Fixtures.me)
@@ -18,7 +18,7 @@ final class TableModelTests: XCTestCase {
     }
 
     private func model(name: String = "Ana") -> TableModel {
-        TableModel(backend: backend, contextId: contextId, namespaceId: namespaceId, names: MemoryNameStore(name))
+        TableModel(backend: backend, instanceId: instanceId, orgId: orgId, names: MemoryNameStore(name))
     }
 
     private func args(_ method: String) -> [String: JSONValue]? {
@@ -31,7 +31,7 @@ final class TableModelTests: XCTestCase {
         await model.refresh()
         XCTAssertEqual(model.view?.title, "Friday game")
         XCTAssertEqual(backend.recording.calls("table").count, 1)
-        XCTAssertEqual(backend.recording.calls("table").first?.contextId, contextId)
+        XCTAssertEqual(backend.recording.calls("table").first?.instanceId, instanceId)
         XCTAssertEqual(backend.recording.calls("table").first?.path, .query)
         XCTAssertTrue(model.interactive)
         XCTAssertFalse(model.flipped)
@@ -173,7 +173,7 @@ final class TableModelTests: XCTestCase {
         try await waitUntil { self.backend.recording.calls("table").count >= 1 }
         XCTAssertEqual(backend.recording.calls("join").count, 1, "presence is announced on open")
         let before = backend.recording.calls("table").count
-        backend.emit(AppContextEvent(contextId: contextId, kind: "StateMutation"))
+        backend.emit(AppInstanceEvent(instanceId: instanceId, kind: "StateMutation"))
         try await waitUntil { self.backend.recording.calls("table").count > before }
         task.cancel()
     }
@@ -183,9 +183,9 @@ final class TableModelTests: XCTestCase {
         let link = try await model.inviteLink()
         XCTAssertTrue(link.hasPrefix("https://links.calimero.network/com.calimero.mero-chess/join?invitation="))
         let parsed = try XCTUnwrap(ChessInvitation.parse(link))
-        XCTAssertEqual(parsed.contextId, contextId)
-        XCTAssertEqual(parsed.namespaceId, namespaceId)
-        XCTAssertEqual(backend.log.last, "createInvitation \(namespaceId)")
+        XCTAssertEqual(parsed.instanceId, instanceId)
+        XCTAssertEqual(parsed.orgId, orgId)
+        XCTAssertEqual(backend.log.last, "createInvitation \(orgId)")
     }
 
     private func waitUntil(_ condition: @escaping @MainActor () -> Bool) async throws {
@@ -203,8 +203,8 @@ final class LobbyModelTests: XCTestCase {
         let backend = InMemoryAppBackend(account: Fixtures.me)
         TableScript(Fixtures.table()).install(on: backend.recording)
         let club = String(repeating: "aa", count: 32)
-        backend.namespaces = [AppNamespace(id: club, name: "Friday club", applicationId: backend.applicationId)]
-        backend.rootContexts = [club: ["c1", "c2"]]
+        backend.organizations = [Organization(id: club, name: "Friday club", applicationId: backend.applicationId)]
+        backend.rootInstances = [club: ["c1", "c2"]]
         let lobby = LobbyModel(backend: backend, applicationId: backend.applicationId)
         await lobby.load()
         XCTAssertEqual(lobby.tables.map(\.id), ["c1", "c2"])
@@ -219,10 +219,10 @@ final class LobbyModelTests: XCTestCase {
         let backend = InMemoryAppBackend(account: Fixtures.me)
         let lobby = LobbyModel(backend: backend, applicationId: backend.applicationId)
         let ref = try await lobby.create(title: " Sunday ", clubId: nil)
-        XCTAssertEqual(backend.log.first, "foundNamespace Sunday")
-        XCTAssertNotNil(ref.namespaceId)
-        XCTAssertEqual(backend.rootContexts[ref.namespaceId!], [ref.contextId], "directly in the namespace")
-        guard case .object(let initArgs)? = backend.initArgs[ref.contextId] else { return XCTFail("no init args") }
+        XCTAssertEqual(backend.log.first, "foundOrganization Sunday")
+        XCTAssertNotNil(ref.orgId)
+        XCTAssertEqual(backend.rootInstances[ref.orgId!], [ref.instanceId], "directly in the namespace")
+        guard case .object(let initArgs)? = backend.initArgs[ref.instanceId] else { return XCTFail("no init args") }
         XCTAssertEqual(initArgs["title"], .string("Sunday"))
         guard case .string(let now)? = initArgs["now"] else { return XCTFail("now is a decimal string") }
         XCTAssertNotNil(UInt64(now))
@@ -233,9 +233,9 @@ final class LobbyModelTests: XCTestCase {
         let lobby = LobbyModel(backend: backend, applicationId: backend.applicationId)
         let club = String(repeating: "aa", count: 32)
         let ref = try await lobby.create(title: "", clubId: club)
-        XCTAssertFalse(backend.log.contains { $0.hasPrefix("foundNamespace") })
-        XCTAssertEqual(ref.namespaceId, club)
-        guard case .object(let initArgs)? = backend.initArgs[ref.contextId] else { return XCTFail("no init args") }
+        XCTAssertFalse(backend.log.contains { $0.hasPrefix("foundOrganization") })
+        XCTAssertEqual(ref.orgId, club)
+        guard case .object(let initArgs)? = backend.initArgs[ref.instanceId] else { return XCTFail("no init args") }
         XCTAssertEqual(initArgs["title"], .string("Chess table"))
     }
 
@@ -256,43 +256,43 @@ final class LobbyModelTests: XCTestCase {
         backend.hasRelay = false
         let club = String(repeating: "aa", count: 32)
         let invitation = ChessInvitation(
-            invitation: InMemoryAppBackend.invitation(namespaceId: club), namespaceId: club, contextId: "c9")
+            invitation: InMemoryAppBackend.invitation(orgId: club), orgId: club, instanceId: "c9")
         let parsed = try XCTUnwrap(ChessInvitation.parse(try invitation.link()))
         let lobby = LobbyModel(backend: backend, applicationId: backend.applicationId)
         var joined = false
         let ref = try await lobby.join(parsed) { joined = true }
         XCTAssertTrue(joined)
-        XCTAssertEqual(ref, TableRef(contextId: "c9", namespaceId: club))
-        XCTAssertEqual(backend.log, ["joinNamespace \(club)"])
+        XCTAssertEqual(ref, TableRef(instanceId: "c9", orgId: club))
+        XCTAssertEqual(backend.log, ["joinOrganization \(club)"])
         XCTAssertTrue(backend.hasRelay)
     }
 
     func testLinkCarriesTheSDKPayload() throws {
         let club = "club1"
-        let invitation = InMemoryAppBackend.invitation(namespaceId: club)
-        let link = try ChessInvitation(invitation: invitation, namespaceId: club, contextId: "c9").link()
+        let invitation = InMemoryAppBackend.invitation(orgId: club)
+        let link = try ChessInvitation(invitation: invitation, orgId: club, instanceId: "c9").link()
         let json = try XCTUnwrap(InviteCodec.decode(token: XCTUnwrap(InviteLink.token(fromPasted: link))))
         let root = try JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))
         XCTAssertEqual(root["invitation"]?.stringValue, invitation.token)
-        XCTAssertEqual(OrgInvitation.parse(link, expectedSlug: ChessConstants.packageName)?.contextId, "c9")
-        XCTAssertEqual(root["namespaceId"]?.stringValue, club)
-        XCTAssertEqual(root["contextId"]?.stringValue, "c9")
+        XCTAssertEqual(OrgInvitation.parse(link, expectedSlug: ChessConstants.packageName)?.instanceId, "c9")
+        XCTAssertEqual(root["orgId"]?.stringValue, club)
+        XCTAssertEqual(root["instanceId"]?.stringValue, "c9")
     }
 
     func testObjectShapedInvitationIsRefused() {
-        let json = #"{"invitation":{"orgId":"n","token":"inv_x"},"namespaceId":"n","contextId":"c"}"#
+        let json = #"{"invitation":{"orgId":"n","token":"inv_x"},"orgId":"n","instanceId":"c"}"#
         XCTAssertNil(ChessInvitation.parse(json: json))
     }
 
     func testPreOneSignedInvitationIsRefused() {
-        let json = #"{"invitation":{"invitation":{"group_id":[1]},"inviter_signature":"5a"},"namespaceId":"n","contextId":"c"}"#
+        let json = #"{"invitation":{"invitation":{"group_id":[1]},"inviter_signature":"5a"},"orgId":"n","instanceId":"c"}"#
         XCTAssertNil(ChessInvitation.parse(json: json))
     }
 
     func testAnotherAppsLinkIsNotAChessInvitation() throws {
         let club = String(repeating: "aa", count: 32)
         let link = try ChessInvitation(
-            invitation: InMemoryAppBackend.invitation(namespaceId: club), namespaceId: club, contextId: "c9"
+            invitation: InMemoryAppBackend.invitation(orgId: club), orgId: club, instanceId: "c9"
         ).link()
         XCTAssertNil(ChessInvitation.parse(link.replacingOccurrences(of: "com.calimero.mero-chess", with: "com.calimero.chat")))
         XCTAssertNil(ChessInvitation.parse("hello"))

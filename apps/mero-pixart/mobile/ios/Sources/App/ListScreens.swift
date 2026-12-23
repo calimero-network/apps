@@ -10,7 +10,7 @@ struct TeamsScreen: View {
     @StateObject private var approvals: ApprovalsModel
     @State private var showAccount = false
 
-    init(session: MeroAppSession, backend: any MeroAppBackend) {
+    init(session: MeroAppSession, backend: any MeroInstanceBackend) {
         self.session = session
         _model = StateObject(wrappedValue: TeamsModel(backend: backend))
         _approvals = StateObject(wrappedValue: ApprovalsModel(session: session))
@@ -79,7 +79,7 @@ extension TeamsScreen {
 }
 
 private struct TeamRow: View {
-    let team: Team
+    let team: PixartCore.Team
 
     var body: some View {
         HStack(spacing: 14) {
@@ -167,7 +167,7 @@ struct ProjectsScreen: View {
     @State private var inviting = false
     @State private var inviteError: String?
 
-    init(backend: any MeroAppBackend, teamId: String, teamName: String, blobs: BlobStore) {
+    init(backend: any MeroInstanceBackend, teamId: String, teamName: String, blobs: BlobStore) {
         self.teamName = teamName
         _model = StateObject(wrappedValue: ProjectsModel(backend: backend, teamId: teamId, blobs: blobs))
     }

@@ -15,7 +15,7 @@ import com.calimero.mero.ConsentResult
 import com.calimero.mero.PasskeyProvider
 import com.calimero.mero.SoftPasskey
 import com.calimero.mero.app.CalimeroAppBackend
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import com.calimero.mero.compose.MeroAppSession
 import com.calimero.mero.compose.PlatformPasskey
 import com.calimero.mero.consentReturn
@@ -96,7 +96,7 @@ class ModelsAppViewModel(
     val session: StateFlow<MeroAppSession?> = _session.asStateFlow()
 
     /** The signed-in account's backend, or null. */
-    val backend: StateFlow<MeroAppBackend?> =
+    val backend: StateFlow<MeroInstanceBackend?> =
         _session
             .flatMapLatest { it?.backend ?: flowOf(null) }
             .stateIn(viewModelScope, SharingStarted.Eagerly, null)
@@ -236,7 +236,7 @@ class ModelsAppViewModel(
 
     fun acceptInvitation() {
         viewModelScope.launch {
-            invitation.accept(backend = { backend.value }, didJoin = { _session.value?.didJoinNamespace() })
+            invitation.accept(backend = { backend.value }, didJoin = { _session.value?.didJoinOrganization() })
         }
     }
 

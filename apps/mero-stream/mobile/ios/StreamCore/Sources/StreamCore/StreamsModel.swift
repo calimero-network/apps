@@ -15,7 +15,7 @@ public struct StreamInfo: Identifiable, Hashable, Sendable {
         self.roomCount = roomCount
     }
 
-    /// The web's fallback for an unnamed namespace.
+    /// The web's fallback for an unnamed organization.
     public var title: String {
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         return trimmed.isEmpty ? "Stream \(id.prefix(6))" : trimmed
@@ -63,9 +63,9 @@ public final class StreamsModel: ObservableObject {
     /// Something to point out that is not an error.
     @Published public var notice: String?
 
-    public let backend: any MeroAppBackend
+    public let backend: any MeroInstanceBackend
 
-    public init(backend: any MeroAppBackend) {
+    public init(backend: any MeroInstanceBackend) {
         self.backend = backend
     }
 
@@ -76,11 +76,11 @@ public final class StreamsModel: ObservableObject {
             hasLoaded = true
         }
         do {
-            let namespaces = try await backend.listNamespaces()
+            let namespaces = try await backend.listOrganizations()
             let backend = backend
             let counts = await withTaskGroup(of: (String, Int?).self) { group in
                 for ns in namespaces {
-                    group.addTask { (ns.id, try? await backend.listContextEntries(groupId: ns.id).count) }
+                    group.addTask { (ns.id, try? await backend.listInstanceEntries(groupId: ns.id).count) }
                 }
                 var out: [String: Int] = [:]
                 for await (id, count) in group { if let count { out[id] = count } }
@@ -103,8 +103,8 @@ public final class StreamsModel: ObservableObject {
         isWorking = true
         defer { isWorking = false }
         do {
-            let founded = try await backend.foundNamespace(name: trimmed)
-            let stream = StreamInfo(id: founded.namespaceId, name: trimmed, memberCount: 1, roomCount: 0)
+            let founded = try await backend.foundOrganization(name: trimmed)
+            let stream = StreamInfo(id: founded.orgId, name: trimmed, memberCount: 1, roomCount: 0)
             streams = (streams.filter { $0.id != stream.id } + [stream])
                 .sorted { $0.title.localizedCompare($1.title) == .orderedAscending }
             error = nil
@@ -121,7 +121,7 @@ public final class StreamsModel: ObservableObject {
         isWorking = true
         defer { isWorking = false }
         do {
-            let invitation = try await backend.createInvitation(namespaceId: stream.id)
+            let invitation = try await backend.createInvitation(orgId: stream.id)
             return try StreamInvitation(invitation: invitation, kind: .namespace, namespaceName: stream.title).link()
         } catch {
             self.error = ErrorText.describe(error)
@@ -134,7 +134,7 @@ public final class StreamsModel: ObservableObject {
         isWorking = true
         defer { isWorking = false }
         do {
-            _ = try await backend.joinNamespace(namespaceId: invitation.namespaceId, invitation: invitation.invitation)
+            _ = try await backend.joinOrganization(orgId: invitation.namespaceId, invitation: invitation.invitation)
             let stream = StreamInfo(id: invitation.namespaceId, name: invitation.namespaceName ?? "")
             if !streams.contains(where: { $0.id == stream.id }) { streams.append(stream) }
             error = nil

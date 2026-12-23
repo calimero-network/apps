@@ -11,8 +11,8 @@ import com.calimero.mero.PasskeyCancelled
 import com.calimero.mero.ReleaseDeadlineError
 import com.calimero.mero.UnavailableError
 import com.calimero.mero.WrongNode
-import com.calimero.mero.app.ContextContractCalling
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.InstanceContractCalling
+import com.calimero.mero.app.MeroInstanceBackend
 import com.calimero.mero.app.PasskeyRequired
 import com.calimero.mero.app.SignedOutException
 import com.calimero.mero.invite.InviteCodec
@@ -27,13 +27,13 @@ import java.io.IOException
 
 /** The client for one pipeline (one app instance), over the account's node session. */
 fun crmClient(
-    backend: MeroAppBackend,
+    backend: MeroInstanceBackend,
     contextId: String,
 ): CrmClient {
     // The SDK's bound contract, each request off the main thread.
     val bound = backend.contract.bound(contextId)
     return CrmClient(
-        object : ContextContractCalling {
+        object : InstanceContractCalling {
             override suspend fun query(
                 method: String,
                 argsJson: String,

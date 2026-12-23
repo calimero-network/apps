@@ -11,7 +11,7 @@ import kotlinx.serialization.json.JsonPrimitive
  * A lobby invitation: Calimero 1.0's org invite token in the SDK's link shape ([OrgInvitation]),
  * plus the inviter's account. (Swift `LobbyInvitation`.)
  *
- * - payload: `{"invitation": "inv_…", "namespaceId": "<org>", "name": "<lobby name>",
+ * - payload: `{"invitation": "inv_…", "orgId": "<org>", "name": "<lobby name>",
  *   "__lobbyName": "<lobby name>", "__inviterKey": "<account>"}`; the SDK reads the first three
  *   and ignores the rest
  * - token: `base58(deflate(payload))` ([InviteCodec])
@@ -28,7 +28,7 @@ data class LobbyInvitation(
     val inviterKey: String? = null,
 ) {
     /** The org (lobby) it admits to. */
-    val namespaceId: String get() = invitation.namespaceId
+    val orgId: String get() = invitation.orgId
 
     val title: String get() = lobbyName?.takeIf { it.isNotEmpty() } ?: "a lobby"
 

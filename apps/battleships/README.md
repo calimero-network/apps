@@ -128,7 +128,7 @@ them, the same answers and events, with these differences a client sees:
 | | v1 (`calimero-sdk`, wasmer, two services) | now (component SDK, one app instance) | why |
 |---|---|---|---|
 | transport | JSON-RPC `execute` on your own node, a context id per service | `POST /apps/{app}/intents` (calls) and `/views` (reads) on any node of the cluster, an app id | one app per replicated log |
-| services | `lobby` (one context per namespace) + `game` (one context per match, `init(player1, player2, player2_account, lobby_context_id, match_id)`) | one contract; a lobby is an app instance in an org, a match is rows in it | the component runtime runs one component per bundle, and one instance needs no cross-context call |
+| services | `lobby` (one context per namespace) + `game` (one context per match, `init(player1, player2, player2_account, lobby_context_id, match_id)`) | one contract; a lobby is an app instance in an org, a match is rows in it | the component runtime runs one component per bundle, and one instance needs no cross-instance call |
 | `set_match_context_id` | linked a match to its game context (Pending → Active) | **removed** (`UnknownMethod`) | there is no game context; `createMatch` starts the match |
 | `on_match_finished` (`#[app::xcall(from_same_app)]`) | the game context reported the result to the lobby | **removed**; `revealBoard` records the result when the audit decides | the match is in the lobby's instance. (Component xcall, core#4816/#4820, landed after `1.0.0-rc.7`, the pinned tag, and is not in it.) |
 | `get_current_turn`, `get_winner` | no arguments (per game context) | take `matchId` | one instance holds every match |

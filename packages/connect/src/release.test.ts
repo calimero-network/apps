@@ -128,7 +128,8 @@ function client(
     appsReportAll: vi.fn(
       async () =>
         ({
-          apps: [{ app: "app-1", package: version ? { package: "p", version } : null }],
+          items: [{ app: "app-1", package: version ? { package: "p", version } : null }],
+          next: null,
         }) as unknown as AppsReport,
     ),
   };
@@ -155,7 +156,7 @@ describe("instancePackage", () => {
   it("is the whole package reference the report gives, service included", async () => {
     const c = client("1.0.0");
     const ref = { package: "p", version: "1.0.0", service: "web" };
-    c.appsReportAll.mockResolvedValue({ apps: [{ app: "app-1", package: ref }] } as unknown as AppsReport);
+    c.appsReportAll.mockResolvedValue({ items: [{ app: "app-1", package: ref }], next: null } as unknown as AppsReport);
     expect(await instancePackage(c, "app-1")).toEqual(ref);
   });
 

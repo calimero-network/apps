@@ -16,12 +16,12 @@ public final class TeamsModel: ObservableObject {
     /// Teams joined in this session: their calendars may still be on their way.
     @Published public private(set) var justJoined: Set<String> = []
 
-    public let backend: any MeroAppBackend
+    public let backend: any MeroInstanceBackend
     public let names: NameBook
-    /// Called after a join, so the session re-reads what the account sees (`MeroAppSession.didJoinNamespace`).
+    /// Called after a join, so the session re-reads what the account sees (`MeroAppSession.didJoinOrganization`).
     private let didJoin: @MainActor () async -> Void
 
-    public init(backend: any MeroAppBackend, names: NameBook, didJoin: @escaping @MainActor () async -> Void = {}) {
+    public init(backend: any MeroInstanceBackend, names: NameBook, didJoin: @escaping @MainActor () async -> Void = {}) {
         self.backend = backend
         self.names = names
         self.didJoin = didJoin
@@ -39,7 +39,7 @@ public final class TeamsModel: ObservableObject {
         isLoading = true
         defer { isLoading = false }
         do {
-            let namespaces = try await backend.listNamespaces()
+            let namespaces = try await backend.listOrganizations()
             teams = namespaces.map { ns in
                 Team(id: ns.id, name: label(ns.id, ns.name), applicationId: ns.applicationId)
             }
@@ -56,12 +56,12 @@ public final class TeamsModel: ObservableObject {
     @discardableResult
     public func create(name raw: String) async throws -> (team: Team, warning: String?) {
         let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        let founded = try await backend.foundNamespace(name: name)
-        names.setTeamName(name, for: founded.namespaceId)
+        let founded = try await backend.foundOrganization(name: name)
+        names.setTeamName(name, for: founded.orgId)
         await load()
         let team =
-            teams.first { $0.id == founded.namespaceId }
-            ?? Team(id: founded.namespaceId, name: name, applicationId: "")
+            teams.first { $0.id == founded.orgId }
+            ?? Team(id: founded.orgId, name: name, applicationId: "")
         if !teams.contains(where: { $0.id == team.id }) { teams.append(team) }
         let warning = founded.haError.map { "Team created, but invitations will not work yet: \($0)." }
         return (team, warning)
@@ -69,7 +69,7 @@ public final class TeamsModel: ObservableObject {
 
     /// A shareable invitation link to `team`.
     public func inviteLink(for team: Team) async throws -> String {
-        let signed = try await backend.createInvitation(namespaceId: team.id)
+        let signed = try await backend.createInvitation(orgId: team.id)
         return try TeamInvitation(invitation: signed, teamName: team.name).link()
     }
 
@@ -77,12 +77,12 @@ public final class TeamsModel: ObservableObject {
     @discardableResult
     public func join(link: String) async throws -> String {
         guard let invitation = TeamInvitation.parse(link) else { throw CalendarError.invalidInvitation }
-        if let name = invitation.teamName { names.setTeamName(name, for: invitation.namespaceId) }
-        _ = try await backend.joinNamespace(namespaceId: invitation.namespaceId, invitation: invitation.invitation)
-        justJoined.insert(invitation.namespaceId)
+        if let name = invitation.teamName { names.setTeamName(name, for: invitation.orgId) }
+        _ = try await backend.joinOrganization(orgId: invitation.orgId, invitation: invitation.invitation)
+        justJoined.insert(invitation.orgId)
         await didJoin()
         await load()
-        return invitation.namespaceId
+        return invitation.orgId
     }
 
     /// The team name an invitation link carries, for the "Join …?" prompt.

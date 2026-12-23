@@ -69,7 +69,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import network.calimero.docs.app.DocRow
@@ -89,7 +89,7 @@ private const val SEARCH_DEBOUNCE_MS = 300L
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WorkspacesScreen(
-    backend: MeroAppBackend,
+    backend: MeroInstanceBackend,
     vm: DocsAppViewModel,
     onOpen: (Workspace) -> Unit,
 ) {

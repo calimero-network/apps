@@ -24,7 +24,7 @@ struct PipelineShell: View {
     let onSignOut: () -> Void
     @State private var tab: Tab = .pipeline
 
-    init(pipeline: PipelineRef, backend: any MeroAppBackend, onSwitch: @escaping () -> Void, onSignOut: @escaping () -> Void) {
+    init(pipeline: PipelineRef, backend: any MeroInstanceBackend, onSwitch: @escaping () -> Void, onSignOut: @escaping () -> Void) {
         _model = StateObject(wrappedValue: PipelineModel(pipeline: pipeline, backend: backend))
         self.onSwitch = onSwitch
         self.onSignOut = onSignOut

@@ -4,8 +4,8 @@ import MeroKit
 /// An invitation: Calimero 1.0's org invite token in the SDK's link shape
 /// (``OrgInvitation``), plus which vault to open:
 ///
-/// - payload: `{"invitation": "inv_…", "namespaceId": "<team org>", "name": "<team name>",
-///   "contextId"?, "kind": "namespace" | "vault", "vaultId"?, "vaultName"?}`
+/// - payload: `{"invitation": "inv_…", "orgId": "<team org>", "name": "<team name>",
+///   "instanceId"?, "kind": "namespace" | "vault", "vaultId"?, "vaultName"?}`
 /// - token: `base58(deflate(payload))` (``InviteCodec``)
 /// - link: `https://links.calimero.network/com.calimero.mero-pass/join?invitation=<token>`
 ///
@@ -28,7 +28,7 @@ public struct PassInvitation: Sendable {
     public let contextId: String?
     /// The web's invite-only vault form (`"inviteOnly": true`): a vault the
     /// team invitation does not open by itself; a phone cannot admit to it yet
-    /// (``MeroAppBackend`` admits to orgs only).
+    /// (``MeroInstanceBackend`` admits to orgs only).
     public let isInviteOnlyVault: Bool
 
     public init(
@@ -45,7 +45,7 @@ public struct PassInvitation: Sendable {
     }
 
     /// The team (org) it admits to.
-    public var namespaceId: String { invitation.namespaceId }
+    public var namespaceId: String { invitation.orgId }
 
     /// What to call it in a prompt: the vault for a vault invite, else the team.
     public var title: String {
@@ -58,7 +58,7 @@ public struct PassInvitation: Sendable {
 
     public func token() throws -> String {
         let base = OrgInvitation(
-            namespaceId: invitation.namespaceId, token: invitation.token, contextId: contextId?.nilIfBlank,
+            orgId: invitation.orgId, token: invitation.token, instanceId: contextId?.nilIfBlank,
             name: teamName?.nilIfBlank)
         guard case .object(var payload) = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(base))
         else { return try base.encoded() }
@@ -81,7 +81,7 @@ public struct PassInvitation: Sendable {
         let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         if trimmed.hasPrefix("{") { return parse(json: trimmed) }
-        if let token = webToken(trimmed) { return PassInvitation(invitation: OrgInvitation(namespaceId: "", token: token)) }
+        if let token = webToken(trimmed) { return PassInvitation(invitation: OrgInvitation(orgId: "", token: token)) }
         let token: String?
         if trimmed.range(of: "^[A-Za-z0-9]+$", options: .regularExpression) != nil {
             token = trimmed
@@ -119,7 +119,7 @@ public struct PassInvitation: Sendable {
             teamName: (base.name ?? inner["groupName"]?.stringValue ?? inner["groupAlias"]?.stringValue)?.nilIfBlank,
             vaultId: (inner["vaultId"]?.stringValue ?? inner["roomId"]?.stringValue)?.nilIfBlank,
             vaultName: (inner["vaultName"]?.stringValue ?? inner["roomName"]?.stringValue)?.nilIfBlank,
-            contextId: base.contextId?.nilIfBlank,
+            contextId: base.instanceId?.nilIfBlank,
             isInviteOnlyVault: inner["inviteOnly"]?.boolValue ?? false)
     }
 }

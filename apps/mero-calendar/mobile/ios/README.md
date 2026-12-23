@@ -15,15 +15,15 @@ maps the app layer onto the 1.0 API:
 | What | SDK | Wire |
 | --- | --- | --- |
 | Sign in / create account / restore / sign out | `MeroAppSession.connect(nodeURL:allowMock:)`, `signIn()` / `signUp(name:)` / `restore()` / `signOut()` | `/auth/passkey/{login,register}/{begin,finish}`, `/auth/refresh`; session in the Keychain (`network.calimero.calendar`) |
-| Teams | `MeroAppBackend.listNamespaces()` | the account's **orgs** running Hyperfeed Calendar (`GET /auth/me`) |
-| Create a team | `foundNamespace(name:)` | `POST /orgs` + org metadata `{name, package}` |
-| Calendars in a team | `listSubgroups(namespaceId:)` + `listContexts(groupId:)` | the org's **teams** (`GET /orgs/{org}`), one **app instance** per calendar, plus any instance straight in the org |
-| Create a calendar | `createSubgroup(…, isPublic: true)` + `createContext(…, initArgs: {})` | `POST /orgs/{org}/teams {join: everyone}` + `POST /apps {package, org, access: team}` |
-| Open a calendar | `isMember` / `joinContext` (retried for 20 s, 90 s right after joining the team) | `GET /apps/{app}`; open teams inherit org membership |
-| Invite / join | `createInvitation` / `joinNamespace` + `session.didJoinNamespace()` | `POST /orgs/{org}/invites` → invite token; `POST /invites/{token}/redeem` |
+| Teams | `MeroInstanceBackend.listOrganizations()` | the account's **orgs** running Hyperfeed Calendar (`GET /auth/me`) |
+| Create a team | `foundOrganization(name:)` | `POST /orgs` + org metadata `{name, package}` |
+| Calendars in a team | `listTeams(orgId:)` + `listInstances(groupId:)` | the org's **teams** (`GET /orgs/{org}`), one **app instance** per calendar, plus any instance straight in the org |
+| Create a calendar | `createTeam(…, isPublic: true)` + `createInstance(…, initArgs: {})` | `POST /orgs/{org}/teams {join: everyone}` + `POST /apps {package, org, access: team}` |
+| Open a calendar | `isMember` / `joinInstance` (retried for 20 s, 90 s right after joining the team) | `GET /apps/{app}`; open teams inherit org membership |
+| Invite / join | `createInvitation` / `joinOrganization` + `session.didJoinOrganization()` | `POST /orgs/{org}/invites` → invite token; `POST /invites/{token}/redeem` |
 | Read events / members | `CalendarClient` over `contract.bound(to:)` → `query` | `POST /apps/{app}/views` |
 | Create / edit / delete events, set your name | `CalendarClient` → `execute` | `POST /apps/{app}/intents` |
-| Live updates | `events(contextId:)`; 10 s polling as a fallback | `GET /apps/{app}/events` (sealed SSE) |
+| Live updates | `events(instanceId:)`; 10 s polling as a fallback | `GET /apps/{app}/events` (sealed SSE) |
 | Approvals (an update of Hyperfeed Calendar, a node release) | `session.pendingApprovals(org:)` + `MeroClient.requestConsent(_:callback:)` (`ApprovalsModel`) | `POST /consent/requests` → the node's consent page in the system browser → `GET /consent/{id}/result` |
 
 In the app's words a **team** is a Calimero org, a **calendar** is a team in
@@ -47,10 +47,11 @@ that org with one app instance of Hyperfeed Calendar.
 An invitation link is
 `https://links.calimero.network/com.calimero.mero-calendar/join?invitation=<token>`,
 the token being `base58(deflate(json))` of
-`{"invitation":"inv_…","namespaceId":"…","name":"…"}` (the SDK's `OrgInvitation`,
+`{"invitation":"inv_…","orgId":"…","name":"…"}` (the SDK's `OrgInvitation`,
 the same payload mero-kotlin writes, with the team's name in `name`). The invite token is a
 bearer secret: anyone holding the link can join until it expires. Pre-1.0 links
 (signed group invitations) are refused.
+Links made with the old `namespaceId` and `contextId` keys no longer open.
 
 ### Approvals
 
@@ -152,7 +153,7 @@ does not compile.
   device's passkey; the app adds no UI of its own for it.
 - **Year view** (the web app's year grid).
 - **Deleting or leaving a team or calendar, member roles and capabilities**:
-  `MeroAppBackend` has the calls on 1.0, but the app doesn't offer them yet. Members shows the calendar's
+  `MeroInstanceBackend` has the calls on 1.0, but the app doesn't offer them yet. Members shows the calendar's
   `getMembers` names.
 - **Universal links** for `https://links.calimero.network/…`: needs an
   Associated Domains entitlement; `calimero://com.calimero.mero-calendar/join?…`

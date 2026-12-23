@@ -6,13 +6,13 @@ import UIKit
 /// One world, full screen: the bundled game, with the touch controls over it. The screen stays
 /// awake while it is open, and the game pauses (and saves) when the app leaves the foreground.
 struct GameScreen: View {
-    let backend: any MeroAppBackend
+    let backend: any MeroInstanceBackend
     let onClose: () -> Void
     @StateObject private var model: GameModel
     @Environment(\.scenePhase) private var scenePhase
     @State private var pageID = UUID()
 
-    init(backend: any MeroAppBackend, ref: WorldRef, settings: PlayerSettings, onClose: @escaping () -> Void) {
+    init(backend: any MeroInstanceBackend, ref: WorldRef, settings: PlayerSettings, onClose: @escaping () -> Void) {
         self.backend = backend
         self.onClose = onClose
         _model = StateObject(wrappedValue: GameModel(backend: backend, ref: ref, settings: settings))
@@ -320,7 +320,7 @@ private struct FailedCover: View {
 /// Paused: back to the game, invite friends, zoom, the world's ids behind Details, leave.
 private struct PauseMenu: View {
     @ObservedObject var model: GameModel
-    let backend: any MeroAppBackend
+    let backend: any MeroInstanceBackend
     @State private var share: SharedLink?
     @State private var inviting = false
     @State private var leaving = false

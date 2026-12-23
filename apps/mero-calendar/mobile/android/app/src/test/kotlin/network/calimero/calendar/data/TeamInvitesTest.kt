@@ -14,7 +14,7 @@ class TeamInvitesTest {
         val link = TeamInvites.link(OrgInvitation(org, "inv_abc"), "Design")
         assertEquals(true, link.startsWith("https://links.calimero.network/com.calimero.mero-calendar/join?invitation="))
         val parsed = TeamInvites.parse(link)!!
-        assertEquals(org, parsed.namespaceId)
+        assertEquals(org, parsed.orgId)
         assertEquals("inv_abc", parsed.invitation.token)
         assertEquals("Design", parsed.teamName)
         // The SDK (and the iOS app) read the same link.
@@ -23,7 +23,7 @@ class TeamInvitesTest {
 
     @Test
     fun `the web app's name keys and a data envelope are read`() {
-        val parsed = TeamInvites.parseJson("""{"data":{"invitation":"inv_x","namespaceId":"$org","__teamName":"Ops"}}""")!!
+        val parsed = TeamInvites.parseJson("""{"data":{"invitation":"inv_x","orgId":"$org","__teamName":"Ops"}}""")!!
         assertEquals("Ops", parsed.teamName)
         assertEquals("inv_x", parsed.invitation.token)
     }

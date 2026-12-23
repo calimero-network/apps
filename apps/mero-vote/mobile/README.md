@@ -19,9 +19,9 @@ Both pins are SDK releases. To bump them, change `exactVersion:` in `ios/project
 **Both apps run on Calimero 1.0.** They talk to a node of a Calimero Cloud cluster over the sealed
 channel (`calimero/sealed-http/v2`, after the node's TDX attestation is verified) and sign in with a
 passkey; they run no node. The session builds the SDK's `CalimeroAppBackend`, and the view models
-keep their `MeroAppBackend` calls, each of which maps one to one:
+keep their `MeroInstanceBackend` calls, each of which maps one to one:
 
-| The app | `MeroAppBackend` | Calimero 1.0 |
+| The app | `MeroInstanceBackend` | Calimero 1.0 |
 | --- | --- | --- |
 | workspace | namespace | organization (metadata `package = com.calimero.mero-vote`) |
 | voting group | context | org-wide app instance (`/apps/{app}/views`, `/intents`, `/events`) |
@@ -45,7 +45,7 @@ Sign-in (`ios/Sources/App/CloudAccess.swift`, `android/.../ui/CloudAccess.kt`, t
   Android sets `MeroAppSession.passkey` from the Activity on screen.
 
 A voting group sits directly in its workspace, so one workspace invitation covers both. Live
-updates come from `MeroAppBackend.events(contextId)`, with a 10-second poll when the stream is not
+updates come from `MeroInstanceBackend.events(instanceId)`, with a 10-second poll when the stream is not
 available.
 
 ## The contract surface
@@ -135,19 +135,20 @@ casting and replacing a ballot, close and seal, partial decryption, the result, 
 the independent re-verification, the transcript download (shared as a file), the public anchor,
 trustee key backup and restore (same file format), invitation links. The apps mint the SDK's link
 (`https://links.calimero.network/com.calimero.mero-vote/join?invitation=…` and `calimero://…`,
-payload `{invitation: "inv_…", namespaceId, contextId}`) and also read the web app's
+payload `{invitation: "inv_…", orgId, instanceId}`) and also read the web app's
 (`…?invite=inv_…`, or a bare `inv_…` token), which names no group: after joining, the org's first
 voting group opens. A pre-1.0 signed invitation is refused.
+Links made with the old `namespaceId` and `contextId` keys no longer open.
 
 Left out, and why:
 
-- **Namespace-wide member names** (`@calimero-apps/names`, `publishMemberName`): `MeroAppBackend`
+- **Namespace-wide member names** (`@calimero-apps/names`, `publishMemberName`): `MeroInstanceBackend`
   is not used; names come from the contract's roster (`setName`), which is what
   trustee and voter pickers use anyway.
 - **Context and namespace ids as the primary label, the session menu, the theme switch**: there
   is no node on the phone, and the apps are light only. Ids are behind Details.
-- **Leaving or deleting a workspace or group**: `MeroAppBackend` has no leave or delete call.
-- **Names for voting groups**: `listContexts` returns ids only, so a group is shown by its newest
+- **Leaving or deleting a workspace or group**: `MeroInstanceBackend` has no leave or delete call.
+- **Names for voting groups**: `listInstances` returns ids only, so a group is shown by its newest
   poll's question and its poll counts.
 
 ## Contract client
@@ -156,8 +157,8 @@ Left out, and why:
 `android/app/src/main/kotlin/network/calimero/vote/generated/client/VoteClient.kt`) is generated
 from the component ABI (`../logic/res/abi.json`) by core's `meroctl app codegen`: run
 `scripts/mobile-codegen.sh` at the repo root after a contract change (CI's `Mobile clients` workflow
-fails on a stale client). It takes the SDK's `ContextContractCalling`
-(`contract.bound(to: contextId)`). Until the logic derives `AbiType`, the ABI names the vote's types
+fails on a stale client). It takes the SDK's `InstanceContractCalling`
+(`contract.bound(to: instanceId)`). Until the logic derives `AbiType`, the ABI names the vote's types
 without their shape, so the client takes and answers their JSON and the kept types
 (`VoteCore/Records.swift`, `generated/VoteRecords.kt`, in step with `../app/src/meroVote.ts`) read
 and write it, u64 fields through `VoteWireDecoding`. `WireTests` / `WireTest` pin the method names,
@@ -186,7 +187,7 @@ cd android
 ```
 
 The view-model tests on both platforms run against the SDKs' fakes (`InMemoryAppBackend`,
-`RecordingContextContract`) and the shared vectors.
+`RecordingInstanceContract`) and the shared vectors.
 
 ## Configuration
 

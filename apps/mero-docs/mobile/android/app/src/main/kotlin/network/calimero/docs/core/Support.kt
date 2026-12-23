@@ -11,13 +11,12 @@ import com.calimero.mero.ReleaseDeadlineError
 import com.calimero.mero.UnavailableError
 import com.calimero.mero.WrongNode
 import com.calimero.mero.api.models.Org
-import com.calimero.mero.api.models.Team
-import com.calimero.mero.app.AppSubgroup
 import com.calimero.mero.app.CalimeroAppBackend
-import com.calimero.mero.app.CloudContextContract
-import com.calimero.mero.app.ContextContractCalling
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.CloudInstanceContract
+import com.calimero.mero.app.InstanceContractCalling
+import com.calimero.mero.app.MeroInstanceBackend
 import com.calimero.mero.app.SignedOutException
+import com.calimero.mero.app.Team
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -38,13 +37,14 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.max
+import com.calimero.mero.api.models.Team as OrgTeam
 
 /**
  * One folder's docs instance: the typed client, plus the lenient body read ([readDocument]).
  * (Swift `DocsAPI`.)
  */
 class DocsApi(
-    private val transport: ContextContractCalling,
+    private val transport: InstanceContractCalling,
 ) {
     val client = DocsClient(transport)
 
@@ -63,7 +63,7 @@ class DocsApi(
 }
 
 /** The docs contract of the folder's app instance [appId]. */
-fun MeroAppBackend.docs(appId: String): DocsApi = DocsApi(contract.bound(appId))
+fun MeroInstanceBackend.docs(appId: String): DocsApi = DocsApi(contract.bound(appId))
 
 /**
  * A workspace's folders, read as the web reads them (`lib/coreFolders.ts`). (Swift `DocsDirectory`.)
@@ -71,11 +71,11 @@ fun MeroAppBackend.docs(appId: String): DocsApi = DocsApi(contract.bound(appId))
  * On Calimero 1.0 ([CalimeroAppBackend]) a workspace is an organization and a folder one of its
  * teams: the team's name, its `parent`, and the folder's docs instance, whose id the team metadata
  * keeps as `docsApp`. One `GET /orgs/{org}` answers all of it, with only the teams the caller
- * reaches. Any other backend (tests) is walked through `listSubgroups`, each folder's first app
+ * reaches. Any other backend (tests) is walked through `listTeams`, each folder's first app
  * instance being its docs instance.
  */
 class DocsDirectory(
-    private val backend: MeroAppBackend,
+    private val backend: MeroInstanceBackend,
 ) {
     /** Every folder of [workspaceId] this account sees. */
     suspend fun folders(workspaceId: String): List<Folder> {
@@ -88,7 +88,7 @@ class DocsDirectory(
         workspaceId: String,
         folderId: String,
     ): String? {
-        val cloud = backend as? CalimeroAppBackend ?: return backend.listContexts(folderId).firstOrNull()
+        val cloud = backend as? CalimeroAppBackend ?: return backend.listInstances(folderId).firstOrNull()
         val org = cloud.client.orgs.get(org = workspaceId)
         return org.teams[folderId]?.let(::docsApp)
     }
@@ -97,18 +97,18 @@ class DocsDirectory(
         coroutineScope {
             val found = mutableListOf<Folder>()
             val seen = mutableSetOf(workspaceId)
-            var level: List<Pair<AppSubgroup, String?>> = backend.listSubgroups(workspaceId).map { it to null }
+            var level: List<Pair<Team, String?>> = backend.listTeams(workspaceId).map { it to null }
             var depth = 0
             while (level.isNotEmpty() && depth < MAX_DEPTH) {
                 val next = mutableListOf<String>()
                 for ((sg, parent) in level) {
                     if (!seen.add(sg.groupId)) continue
-                    found += Folder(sg.groupId, sg.name?.trim()?.takeIf { it.isNotEmpty() } ?: UNTITLED, parent, sg.contextIds.firstOrNull())
+                    found += Folder(sg.groupId, sg.name?.trim()?.takeIf { it.isNotEmpty() } ?: UNTITLED, parent, sg.instanceIds.firstOrNull())
                     next += sg.groupId
                 }
                 level =
                     next
-                        .map { id -> async { runCatching { backend.listSubgroups(id) }.getOrDefault(emptyList()).map { it to id } } }
+                        .map { id -> async { runCatching { backend.listTeams(id) }.getOrDefault(emptyList()).map { it to id } } }
                         .awaitAll()
                         .flatten()
                         .sortedBy { it.first.groupId }
@@ -133,7 +133,7 @@ class DocsDirectory(
                     Folder(team.teamId, team.name.trim().ifEmpty { UNTITLED }, parent, docsApp(team))
                 }.sortedBy { it.id }
 
-        fun docsApp(team: Team): String? =
+        fun docsApp(team: OrgTeam): String? =
             ((team.metadata as? JsonObject)?.get(DOCS_APP_KEY) as? JsonPrimitive)
                 ?.takeIf { it.isString }
                 ?.content
@@ -144,13 +144,13 @@ class DocsDirectory(
 /**
  * Image [id] of the folder's docs app instance [appId], read whole through its
  * `image` stream view. Needs the node's client (a signed-in session).
- * (Swift `MeroAppBackend.docsImage`.)
+ * (Swift `MeroInstanceBackend.docsImage`.)
  */
-suspend fun MeroAppBackend.docsImage(
+suspend fun MeroInstanceBackend.docsImage(
     id: String,
     appId: String,
 ): ByteArray {
-    val cloud = contract as? CloudContextContract ?: throw IOException("images need a signed-in session")
+    val cloud = contract as? CloudInstanceContract ?: throw IOException("images need a signed-in session")
     val out = ByteArrayOutputStream()
     DocsClient(cloud.client, appId).image(id).chunks.collect { out.write(it) }
     return out.toByteArray()

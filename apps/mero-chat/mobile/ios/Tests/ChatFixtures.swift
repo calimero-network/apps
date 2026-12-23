@@ -18,7 +18,7 @@ enum ChatFixtures {
     static let bob = "8k7Y3vEeQ2qGv4T1YwW5cB2f9tRkJ1nVxS6dLmPqZr3A"
 
     static let channelId = "81bdde80b997839f282072874e508569ecb4658bfe80c979322821c220dfd41f"
-    static let namespaceId = "143699541ebbc5915f90eb5d50d26831350a5ea65b294e576c7cf0f4b8a04f3b"
+    static let orgId = "143699541ebbc5915f90eb5d50d26831350a5ea65b294e576c7cf0f4b8a04f3b"
 
     static func messageId(_ n: Int, timestamp: UInt64) -> String {
         String(format: "%064lx", n) + "_\(timestamp)"
@@ -89,6 +89,6 @@ enum ChatFixtures {
         151,89,7,130,139,78,42,174,163,58,39,180,126]}
         """
 
-    /// A 1.0 org invitation to ``namespaceId``.
-    static let orgInvitation = OrgInvitation(namespaceId: namespaceId, token: "inv_3k9Qx2")
+    /// A 1.0 org invitation to ``orgId``.
+    static let orgInvitation = OrgInvitation(orgId: orgId, token: "inv_3k9Qx2")
 }

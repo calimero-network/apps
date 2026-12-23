@@ -20,10 +20,10 @@ public final class RoomsModel: ObservableObject {
     @Published public var error: String?
 
     public let stream: StreamInfo
-    public let backend: any MeroAppBackend
+    public let backend: any MeroInstanceBackend
     private let applicationId: String?
 
-    public init(stream: StreamInfo, backend: any MeroAppBackend, applicationId: String?) {
+    public init(stream: StreamInfo, backend: any MeroInstanceBackend, applicationId: String?) {
         self.stream = stream
         self.backend = backend
         self.applicationId = applicationId
@@ -36,7 +36,7 @@ public final class RoomsModel: ObservableObject {
             hasLoaded = true
         }
         do {
-            rooms = try await backend.listContextEntries(groupId: stream.id)
+            rooms = try await backend.listInstanceEntries(groupId: stream.id)
                 .map { RoomSummary(id: $0.id, namespaceId: stream.id, name: $0.name ?? "") }
                 .sorted(by: Self.order)
             error = nil
@@ -72,7 +72,7 @@ public final class RoomsModel: ObservableObject {
         do {
             status = "Creating the room…"
             let app = try resolveApplicationId()
-            let appId = try await backend.createContext(
+            let appId = try await backend.createInstance(
                 groupId: stream.id, applicationId: app, name: trimmed, initArgs: .object(["name": .string(trimmed)]))
             let room = RoomSummary(id: appId, namespaceId: stream.id, name: trimmed)
             rooms = (rooms.filter { $0.id != appId } + [room]).sorted(by: Self.order)
@@ -110,7 +110,7 @@ public final class RoomsModel: ObservableObject {
         pending = key
         defer { pending = nil }
         do {
-            let minted = try await backend.createInvitation(namespaceId: stream.id)
+            let minted = try await backend.createInvitation(orgId: stream.id)
             return try make(minted).link()
         } catch {
             self.error = ErrorText.describe(error)

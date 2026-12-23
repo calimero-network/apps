@@ -99,7 +99,7 @@ describe("making, listing and revoking a link at core", () => {
       createdBy: "acct",
       createdAt: 1,
     };
-    const { client, sent } = fakeClient(() => json(200, { links: [row] }));
+    const { client, sent } = fakeClient(() => json(200, { items: [row], next: null }));
     expect(await listPublicLinks(client, "app-1")).toEqual([row]);
     expect(sent[0]).toMatchObject({ method: "GET", path: "apps/app-1/public-links" });
   });

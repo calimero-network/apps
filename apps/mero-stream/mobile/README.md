@@ -53,12 +53,13 @@ request goes over the sealed channel to an attested node.
   the clock, so it keeps growing across launches. An entry lapses after 7 s without a refresh; a
   live call publishes far more often than that.
 - **Invitations** are org invite links. Minting one asks for your passkey (the node's step-up).
-  The link's payload is the SDK's `OrgInvitation`, `{invitation: "inv_…", namespaceId,
-  contextId?, name?}`, plus `kind`, `roomId` and `namespaceName`:
+  The link's payload is the SDK's `OrgInvitation`, `{invitation: "inv_…", orgId,
+  instanceId?, name?}`, plus `kind`, `roomId` and `namespaceName`:
   `https://links.calimero.network/com.calimero.mero-stream/join?invitation=<base58(deflate(json))>`.
   Joining redeems the token. A stream link lands on its rooms; a room link drops you into that
   call. The web app's own link (`<frontend>/?invite=inv_…&stream=<org>&room=<app>&name=…`) pasted
   into "Join with a link" opens too.
+  Links made with the old `namespaceId` and `contextId` keys no longer open.
 - **Approvals**: a node release or app upgrade that waits for the account (or a stream it owns)
   shows under "Needs your approval" on Streams. "Review" asks the node for a consent request, shows
   its **confirmation code** first, and then opens the **node's consent page in the system

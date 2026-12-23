@@ -8,7 +8,7 @@ struct PollScreen: View {
     @StateObject private var group: GroupModel
     @State private var confirm: Confirm?
 
-    init(backend: any MeroAppBackend, route: PollRoute, keys: any TrusteeKeyStore) {
+    init(backend: any MeroInstanceBackend, route: PollRoute, keys: any TrusteeKeyStore) {
         _model = StateObject(
             wrappedValue: PollModel(backend: backend, group: route.group, pollId: route.pollId, keys: keys))
         _group = StateObject(wrappedValue: GroupModel(backend: backend, group: route.group))

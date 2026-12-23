@@ -581,23 +581,6 @@
       "team": "set",
       "triage": "unorderedMap"
     },
-    "search": {
-      "admins": [],
-      "captchaExpiry": [],
-      "captchaSeen": [],
-      "formKeys": [],
-      "formLinks": [],
-      "formResponses": [],
-      "formStats": [],
-      "forms": [],
-      "linkStats": [],
-      "links": [],
-      "responses": [],
-      "senderStats": [],
-      "settings": [],
-      "team": [],
-      "triage": []
-    },
     "version": 1
   },
   "types": {
@@ -1040,5 +1023,5 @@
       "kind": "record"
     }
   },
-  "world": "calimero:app@1.0.1"
+  "world": "calimero:app@1.1.0"
 }

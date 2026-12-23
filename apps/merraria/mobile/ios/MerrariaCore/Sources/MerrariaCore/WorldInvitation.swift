@@ -4,7 +4,7 @@ import MeroKit
 /// An invitation to one world: MeroKit's ``OrgInvitation`` (the link payload every Calimero 1.0 app
 /// shares), plus the world's team:
 ///
-/// - payload: JSON `{"invitation": "inv_…", "namespaceId": "…", "contextId"?: "…", "name"?: "…", "groupId"?: "…"}`
+/// - payload: JSON `{"invitation": "inv_…", "orgId": "…", "instanceId"?: "…", "name"?: "…", "groupId"?: "…"}`
 /// - token: `base58(deflate(payload))` (``InviteCodec``)
 /// - link: `https://links.calimero.network/com.calimero.merraria/join?invitation=<token>`
 ///
@@ -19,20 +19,20 @@ public struct WorldInvitation: Sendable, Identifiable {
 
     public init(invitation: OrgInvitation, worldName: String?, contextId: String?, groupId: String?) {
         self.invitation = OrgInvitation(
-            namespaceId: invitation.namespaceId, token: invitation.token, contextId: contextId ?? invitation.contextId,
+            orgId: invitation.orgId, token: invitation.token, instanceId: contextId ?? invitation.instanceId,
             name: worldName ?? invitation.name)
         self.groupId = groupId
     }
 
     /// The organization the invitation admits to: the one the node minted the token for.
-    public var namespaceId: String { invitation.namespaceId }
+    public var namespaceId: String { invitation.orgId }
     public var worldName: String? { invitation.name }
-    public var contextId: String? { invitation.contextId }
+    public var contextId: String? { invitation.instanceId }
 
     private struct Payload: Codable {
         let invitation: String
-        let namespaceId: String
-        let contextId: String?
+        let orgId: String
+        let instanceId: String?
         let name: String?
         let groupId: String?
     }
@@ -41,7 +41,7 @@ public struct WorldInvitation: Sendable, Identifiable {
     public func token() throws -> String {
         try InviteCodec.encode(
             Payload(
-                invitation: invitation.token, namespaceId: namespaceId, contextId: contextId, name: worldName,
+                invitation: invitation.token, orgId: namespaceId, instanceId: contextId, name: worldName,
                 groupId: groupId))
     }
 
@@ -70,7 +70,7 @@ public struct WorldInvitation: Sendable, Identifiable {
             return value
         }
         return WorldInvitation(
-            invitation: invitation, worldName: trimmed(invitation.name), contextId: trimmed(invitation.contextId),
+            invitation: invitation, worldName: trimmed(invitation.name), contextId: trimmed(invitation.instanceId),
             groupId: trimmed(groupId))
     }
 }

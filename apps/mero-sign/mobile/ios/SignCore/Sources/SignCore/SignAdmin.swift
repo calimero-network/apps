@@ -19,7 +19,7 @@ public struct SignInstance: Hashable, Sendable {
     }
 }
 
-/// What Hyperfeed Sign needs beyond ``MeroAppBackend``'s screens, from the signed-in
+/// What Hyperfeed Sign needs beyond ``MeroInstanceBackend``'s screens, from the signed-in
 /// ``CalimeroClient``, the same calls the web makes (`app/src/lib/agreements.ts`):
 ///
 /// - files: a document's PDF and every signed version, the signature images
@@ -46,14 +46,14 @@ public protocol SignAdmin: Sendable {
 }
 
 /// ``SignAdmin`` over the signed-in ``CalimeroClient`` (blobs, instances) and
-/// the account's ``MeroAppBackend`` (member names).
+/// the account's ``MeroInstanceBackend`` (member names).
 public struct ClientSignAdmin: SignAdmin {
-    public let backend: any MeroAppBackend
+    public let backend: any MeroInstanceBackend
     public let client: CalimeroClient?
     /// The app's package, or a bundle hash on a development cluster.
     public let applicationId: String
 
-    public init(backend: any MeroAppBackend, client: CalimeroClient?, applicationId: String = SignConstants.packageName) {
+    public init(backend: any MeroInstanceBackend, client: CalimeroClient?, applicationId: String = SignConstants.packageName) {
         self.backend = backend
         self.client = client
         self.applicationId = applicationId
@@ -86,7 +86,10 @@ public struct ClientSignAdmin: SignAdmin {
         let client = try signedIn()
         let bundle: String? = isBundle ? applicationId : nil
         let package: String? = isBundle ? nil : applicationId
-        let listed = try await client.apps.list(package: package, bundle: bundle).apps
+        let listed = try await allPages { page in
+            let answer = try await client.apps.list(package: package, bundle: bundle, cursor: page.cursor)
+            return (items: answer.items, next: answer.next)
+        }
         let apps = try MeroJSON.decode([AppInfo].self, from: MeroJSON.encode(listed))
         return apps.map { SignInstance(appId: $0.appId, name: $0.name, owner: $0.owner, org: $0.org) }
     }

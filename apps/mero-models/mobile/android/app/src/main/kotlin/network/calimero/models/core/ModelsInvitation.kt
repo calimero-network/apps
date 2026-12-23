@@ -1,6 +1,6 @@
 package network.calimero.models.core
 
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import com.calimero.mero.app.OrgInvitation
 import com.calimero.mero.invite.InviteCodec
 import com.calimero.mero.invite.InviteLink
@@ -13,21 +13,21 @@ import kotlinx.coroutines.flow.asStateFlow
  * An invitation link: mero-kotlin's [OrgInvitation], the payload every Calimero 1.0 app shares, so
  * a link minted here opens in any client of the package. (Swift `ModelsInvitation`.)
  *
- * - payload: `{"invitation": "inv_…", "namespaceId": "<studio>", "contextId": "<scene>"}`
+ * - payload: `{"invitation": "inv_…", "orgId": "<studio>", "instanceId": "<scene>"}`
  * - token: `base58(deflate(payload))` ([InviteCodec])
  * - link: `https://links.calimero.network/com.calimero.mero-models/join?invitation=<token>`
  *
- * The invite token admits to the studio (the organization); `contextId` only says which scene (app
+ * The invite token admits to the studio (the organization); `instanceId` only says which scene (app
  * instance) to open afterwards.
  */
 class ModelsInvitation(
     invitation: OrgInvitation,
     val contextId: String,
 ) {
-    val invitation: OrgInvitation = invitation.copy(contextId = contextId)
+    val invitation: OrgInvitation = invitation.copy(instanceId = contextId)
 
     /** The studio it admits to: the organization the node minted the token for. */
-    val namespaceId: String get() = invitation.namespaceId
+    val namespaceId: String get() = invitation.orgId
 
     /** The shareable token. */
     fun token(): String = invitation.encoded()
@@ -38,7 +38,7 @@ class ModelsInvitation(
     companion object {
         /** Mint a link to a scene: an invite token to its studio, plus the scene to open. */
         suspend fun mint(
-            backend: MeroAppBackend,
+            backend: MeroInstanceBackend,
             namespaceId: String,
             contextId: String,
         ): String = ModelsInvitation(backend.createInvitation(namespaceId), contextId).link()
@@ -55,7 +55,7 @@ class ModelsInvitation(
         /** The payload as JSON: an [OrgInvitation] that names a scene. The node judges the rest; a pre-1.0 signed invitation is refused. */
         fun parseJson(text: String): ModelsInvitation? {
             val invitation = OrgInvitation.decodeJson(text) ?: return null
-            val contextId = invitation.contextId?.takeIf { it.isNotEmpty() } ?: return null
+            val contextId = invitation.instanceId?.takeIf { it.isNotEmpty() } ?: return null
             return ModelsInvitation(invitation, contextId)
         }
     }
@@ -103,7 +103,7 @@ class InvitationModel(
 
     /** Join: redeem the invite token on the node. [backend] is read again after [didJoin], which re-reads what the account sees. */
     suspend fun accept(
-        backend: () -> MeroAppBackend?,
+        backend: () -> MeroInstanceBackend?,
         didJoin: suspend () -> Unit,
     ) {
         val invitation = invitation
@@ -114,7 +114,7 @@ class InvitationModel(
         }
         _stage.value = Stage.Joining
         val namespaceId = invitation.namespaceId
-        attempt { current.joinNamespace(namespaceId, invitation.invitation) }.exceptionOrNull()?.let { error ->
+        attempt { current.joinOrganization(namespaceId, invitation.invitation) }.exceptionOrNull()?.let { error ->
             val text = (error.message ?: error.toString()).lowercase()
             if (listOf("already a member", "already member", "already joined").none { it in text }) {
                 _stage.value = Stage.Failed(ModelsFormat.errorText(error))
@@ -133,12 +133,12 @@ class InvitationModel(
 
     /** Whether the account is in the scene now, joining it when it is open. No backend: stop trying. */
     private suspend fun inScene(
-        backend: MeroAppBackend?,
+        backend: MeroInstanceBackend?,
         contextId: String,
     ): Boolean {
         if (backend == null) return true
         if (attempt { backend.isMember(contextId) }.getOrDefault(false)) return true
-        return attempt { backend.joinContext(contextId) }.isSuccess
+        return attempt { backend.joinInstance(contextId) }.isSuccess
     }
 
     /** Not now, or done. */

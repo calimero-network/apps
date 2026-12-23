@@ -1,6 +1,6 @@
 package network.calimero.issues.core
 
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -12,7 +12,7 @@ import kotlin.coroutines.cancellation.CancellationException
  */
 object LiveUpdates {
     suspend fun follow(
-        backend: MeroAppBackend,
+        backend: MeroInstanceBackend,
         contextId: String,
         intervalMs: Long = Tracker.POLL_INTERVAL_MS,
         reload: suspend () -> Unit,

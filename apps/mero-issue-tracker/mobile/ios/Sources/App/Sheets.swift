@@ -459,8 +459,8 @@ struct JoinInvitationSheet: View {
                             let model = WorkspaceModel(
                                 backend: backend, applicationId: session.applicationId, store: DefaultsTrackerStore())
                             try await model.join(invitation)
-                            justJoined = invitation.namespaceId
-                            await session.didJoinNamespace()
+                            justJoined = invitation.orgId
+                            await session.didJoinOrganization()
                             Theme.success()
                             session.dismissPendingInvitation()
                         } catch {

@@ -5,7 +5,7 @@ import UIKit
 
 /// New table: a title, and the club it goes in (a new one by default).
 struct NewTableSheet: View {
-    let clubs: [AppNamespace]
+    let clubs: [Organization]
     let onCreate: (String, String?) async throws -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var title = ""
@@ -164,8 +164,8 @@ struct JoinSheet: View {
             .font(Theme.body(15)).foregroundStyle(Theme.ink2)
             DisclosureGroup("Details") {
                 VStack(spacing: 12) {
-                    DetailRow(label: "Organization", value: invitation.namespaceId)
-                    DetailRow(label: "App instance", value: invitation.contextId)
+                    DetailRow(label: "Organization", value: invitation.orgId)
+                    DetailRow(label: "App instance", value: invitation.instanceId)
                 }
                 .padding(.top, 8)
             }

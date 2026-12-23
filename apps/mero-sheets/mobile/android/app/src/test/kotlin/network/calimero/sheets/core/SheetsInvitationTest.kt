@@ -25,8 +25,8 @@ class SheetsInvitationTest {
     @Test fun `the SDK reads the same link`() {
         val invite = SheetsInvitation(invitation(), "Finance", "ctx-1")
         val sdk = OrgInvitation.parse(invite.link(), MeroSheets.PACKAGE_NAME)!!
-        assertEquals(org, sdk.namespaceId)
-        assertEquals("ctx-1", sdk.contextId)
+        assertEquals(org, sdk.orgId)
+        assertEquals("ctx-1", sdk.instanceId)
         assertEquals("Finance", sdk.name)
     }
 
@@ -37,7 +37,7 @@ class SheetsInvitationTest {
         val back = SheetsInvitation.parse(link)!!
         assertEquals("ctx-1", back.contextId)
         assertEquals("Q3 Budget", back.spreadsheetName)
-        val stream = SheetsInvitation.parseJson("""{"invitation":"inv_x","namespaceId":"$org","roomName":"Standup"}""")!!
+        val stream = SheetsInvitation.parseJson("""{"invitation":"inv_x","orgId":"$org","roomName":"Standup"}""")!!
         assertEquals("Standup", stream.spreadsheetName)
     }
 
@@ -50,8 +50,8 @@ class SheetsInvitationTest {
     }
 
     @Test fun `envelope and name spellings are read`() {
-        val named = SheetsInvitation.parseJson("""{"data":{"invitation":"inv_x","namespaceId":"$org","groupName":"Ops"}}""")!!
+        val named = SheetsInvitation.parseJson("""{"data":{"invitation":"inv_x","orgId":"$org","groupName":"Ops"}}""")!!
         assertEquals("Ops", named.workspaceName)
-        assertNull(SheetsInvitation.parseJson("""{"invitation":"inv_x","namespaceId":"$org"}""")!!.workspaceName)
+        assertNull(SheetsInvitation.parseJson("""{"invitation":"inv_x","orgId":"$org"}""")!!.workspaceName)
     }
 }

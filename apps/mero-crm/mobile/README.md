@@ -18,9 +18,9 @@ Material Symbols on Android).
 **Both apps run on Calimero 1.0.** They talk to a node of a Calimero Cloud cluster over the
 sealed channel (`calimero/sealed-http/v2`, after the node's TDX attestation is verified) and sign
 in with a passkey; they run no node. The SDK's `MeroAppSession` builds `CalimeroAppBackend`, and
-the view models keep their `MeroAppBackend` calls, each of which maps one to one:
+the view models keep their `MeroInstanceBackend` calls, each of which maps one to one:
 
-| The app | `MeroAppBackend` | Calimero 1.0 |
+| The app | `MeroInstanceBackend` | Calimero 1.0 |
 | --- | --- | --- |
 | workspace | namespace | organization (metadata `package = com.calimero.mero-crm`) |
 | pipeline | context | app instance (`/apps/{app}/views`, `/intents`, `/events`) |
@@ -110,18 +110,19 @@ Same: pipeline, deals, deal page with the assistant (the rules in `app/src/utils
 one for one in `Assistant`/`Insights` and tested against the same cases), people, to-dos,
 insights, stages, settings, workspaces, invitations
 (`links.calimero.network/com.calimero.mero-crm/join?invitation=…`). The payload is the SDK's 1.0
-`OrgInvitation` shape, `{"invitation": "inv_…", "namespaceId", "name"}`, on both phones. The web
+`OrgInvitation` shape, `{"invitation": "inv_…", "orgId", "name"}`, on both phones. The web
 port passes the org invite token itself in `?invite=`, so a link does not yet cross between the
 web and the phones. Pre-1.0 signed invitations are refused.
+Links made with the old `namespaceId` and `contextId` keys no longer open.
 
 Left out, and why:
 
 - **Editing automations** — read-only on the phone by design; they are set up once, on the web.
 - **Member names, roles, member list, setting your name** — not ported to the phones yet
-  (`MeroAppBackend.listMembers` / `setMemberName` exist on 1.0), so owners and authors show as
+  (`MeroInstanceBackend.listMembers` / `setMemberName` exist on 1.0), so owners and authors show as
   "You" or a short account id. Owners stored by the web are still honoured and offered.
 - **Pipeline names across devices** — the phones keep the names they gave their own pipelines and
-  number the others ("Pipeline 2"); reading app-instance names (`listContextEntries`) is a follow-up.
+  number the others ("Pipeline 2"); reading app-instance names (`listInstanceEntries`) is a follow-up.
 - **Light / dark switch** — the apps follow the Calimero light style only, like the other mobile
   apps.
 - **Drag and drop, keyboard shortcuts, TEE badge** — desktop affordances.

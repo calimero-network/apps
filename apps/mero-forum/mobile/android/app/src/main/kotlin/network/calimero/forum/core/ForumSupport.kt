@@ -10,7 +10,7 @@ import com.calimero.mero.PasskeyCancelled
 import com.calimero.mero.ReleaseDeadlineError
 import com.calimero.mero.UnavailableError
 import com.calimero.mero.WrongNode
-import com.calimero.mero.app.ContextContract
+import com.calimero.mero.app.InstanceContract
 import com.calimero.mero.app.PasskeyRequired
 import com.calimero.mero.app.SignedOutException
 import com.calimero.mero.tee.TeeTrustException
@@ -42,13 +42,13 @@ object ForumConstants {
 
 /** The forum client for one app instance, over the account's sealed session. */
 fun forumClient(
-    contract: ContextContract,
+    contract: InstanceContract,
     contextId: String,
 ): ForumClient = ForumClient(contract.bound(contextId))
 
 /** Where a forum lives: the space (org), the forum and its app instance (the same id on 1.0). */
 data class ForumRef(
-    val namespaceId: String,
+    val orgId: String,
     val spaceName: String,
     val forumId: String,
     val forumName: String,

@@ -4,7 +4,7 @@ import PassGenerated
 
 extension PassClient {
     /// The vault client for one context, over the account's node session.
-    public static func make(contract: any ContextContract, contextId: String) -> PassClient {
+    public static func make(contract: any InstanceContract, contextId: String) -> PassClient {
         PassClient(contract: contract.bound(to: contextId))
     }
 }
@@ -16,7 +16,7 @@ public struct PassVaultAPI: VaultScreenAPI {
 
     public init(client: PassClient) { self.client = client }
 
-    public init(contract: any ContextContract, contextId: String) {
+    public init(contract: any InstanceContract, contextId: String) {
         client = PassClient.make(contract: contract, contextId: contextId)
     }
 

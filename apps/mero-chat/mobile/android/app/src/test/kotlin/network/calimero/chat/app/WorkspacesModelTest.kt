@@ -32,7 +32,7 @@ class WorkspacesModelTest {
         runBlocking {
             model.create("Team").join()
             assertNotNull(model.state.value.error)
-            assertTrue(app.log.none { it.startsWith("foundNamespace") })
+            assertTrue(app.log.none { it.startsWith("foundOrganization") })
         }
 
     @Test
@@ -45,8 +45,8 @@ class WorkspacesModelTest {
             assertTrue(s.workspaces.any { it.name == "Team" })
             val org = s.workspaces.first { it.name == "Team" }.id
             // An open channel is an app instance in the org itself, as the web makes them.
-            assertTrue(app.log.any { it == "createContext $org ${ChatInvites.APP_SLUG} general" })
-            assertTrue(app.log.none { it.startsWith("createSubgroup") })
+            assertTrue(app.log.any { it == "createInstance $org ${ChatInvites.APP_SLUG} general" })
+            assertTrue(app.log.none { it.startsWith("createTeam") })
             val init =
                 app.initArgs.values
                     .single()
@@ -68,12 +68,12 @@ class WorkspacesModelTest {
                 model.state.value.pendingInvite!!
                     .workspaceName,
             )
-            assertTrue("nothing joined before the person says so", app.log.none { it.startsWith("joinNamespace") })
+            assertTrue("nothing joined before the person says so", app.log.none { it.startsWith("joinOrganization") })
 
             model.acceptPendingInvite().join()
             assertNull(model.state.value.pendingInvite)
             assertNull(model.state.value.error)
-            assertTrue(app.log.contains("joinNamespace $org"))
+            assertTrue(app.log.contains("joinOrganization $org"))
             assertTrue(
                 model.state.value.workspaces
                     .any { it.id == org },

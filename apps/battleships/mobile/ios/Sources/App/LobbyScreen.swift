@@ -11,14 +11,14 @@ struct LobbyScreen: View {
     }
 
     @StateObject private var model: LobbyModel
-    let lobby: AppNamespace
+    let lobby: Organization
     let openMatch: (MatchRoute) -> Void
     @State private var tab: Tab = .matches
     @State private var choosing = false
     @State private var inviteLink: String?
     @State private var inviting = false
 
-    init(backend: any BattleshipsBackend, lobby: AppNamespace, openMatch: @escaping (MatchRoute) -> Void) {
+    init(backend: any BattleshipsBackend, lobby: Organization, openMatch: @escaping (MatchRoute) -> Void) {
         _model = StateObject(wrappedValue: LobbyModel(backend: backend, namespace: lobby))
         self.lobby = lobby
         self.openMatch = openMatch

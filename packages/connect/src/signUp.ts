@@ -19,7 +19,7 @@ import type { ClientRoutes } from "./routes";
  */
 export type SignUpAccess = "allowed" | "needs-invite" | "closed" | "unknown";
 
-const POLICIES = new Set(["open", "invite", "closed"]);
+const POLICIES = new Set(["open", "invite", "closed", "deployments"]);
 
 /**
  * The cluster's sign-up policy (`GET /sign-up`, no session needed), or `null`

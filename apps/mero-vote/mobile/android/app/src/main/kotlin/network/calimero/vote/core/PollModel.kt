@@ -1,6 +1,6 @@
 package network.calimero.vote.core
 
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,7 +42,7 @@ data class ReceivedShare(
  */
 @Suppress("TooManyFunctions")
 class PollModel(
-    val backend: MeroAppBackend,
+    val backend: MeroInstanceBackend,
     val group: GroupRef,
     val pollId: String,
     private val keys: TrusteeKeyStore,

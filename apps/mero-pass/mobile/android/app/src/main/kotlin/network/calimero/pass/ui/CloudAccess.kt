@@ -183,7 +183,7 @@ fun ApprovalsSheet(
         loading = sections.isEmpty()
         try {
             val next = mutableListOf(ApprovalSection("account", "Your apps", ConsentScope.Account, vm.pendingApprovals()))
-            vm.backend.value?.listNamespaces()?.forEach { org ->
+            vm.backend.value?.listOrganizations()?.forEach { org ->
                 next += ApprovalSection(org.id, org.name ?: "Team", ConsentScope(org.id), vm.pendingApprovals(org.id))
             }
             sections = next

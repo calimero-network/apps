@@ -16,19 +16,19 @@ public final class ThreadModel: ObservableObject {
     @Published public var notice: String?
 
     public let client: ForumClient
-    public let backend: any MeroAppBackend
+    public let backend: any MeroInstanceBackend
     public let forum: ForumRef
     public let postId: String
     public let account: String
     private var cursor: String?
 
-    public init(backend: any MeroAppBackend, forum: ForumRef, postId: String, seed: PostView? = nil) {
+    public init(backend: any MeroInstanceBackend, forum: ForumRef, postId: String, seed: PostView? = nil) {
         self.backend = backend
         self.forum = forum
         self.postId = postId
         self.account = backend.account
         self.post = seed
-        self.client = ForumClient.make(contract: backend.contract, contextId: forum.contextId)
+        self.client = ForumClient.make(contract: backend.contract, instanceId: forum.instanceId)
         if seed != nil { phase = .loaded }
     }
 
@@ -77,7 +77,7 @@ public final class ThreadModel: ObservableObject {
     public func watch() async {
         if backend.canSubscribe {
             do {
-                for try await _ in backend.events(contextId: forum.contextId) { await load() }
+                for try await _ in backend.events(instanceId: forum.instanceId) { await load() }
             } catch {}
             if Task.isCancelled { return }
         }

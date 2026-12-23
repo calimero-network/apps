@@ -64,7 +64,7 @@ function fakeClient(
     packageCapabilities,
     attestApp,
     apps: { get: vi.fn(async () => ({ org: null, release: instance })) },
-    appsReportAll: vi.fn(async () => ({ apps: [{ app: "app-1", package: instance }] })),
+    appsReportAll: vi.fn(async () => ({ items: [{ app: "app-1", package: instance }], next: null })),
   };
   return { client: client as unknown as CalimeroClient, packageCapabilities, attestApp, appsGet: client.apps.get, appsReportAll: client.appsReportAll };
 }
@@ -591,8 +591,8 @@ describe("a node that is not trusted", () => {
 describe("WorkspaceTrust on a release the instance stops running while it is open", () => {
   it("does not attest the card, and says the node reports different code", async () => {
     const { appsReportAll } = connect(sealed);
-    appsReportAll.mockResolvedValueOnce({ apps: [{ app: "app-1", package: RELEASE }] });
-    appsReportAll.mockResolvedValue({ apps: [{ app: "app-1", package: { package: RELEASE.package, version: "1.3.0" } }] });
+    appsReportAll.mockResolvedValueOnce({ items: [{ app: "app-1", package: RELEASE }], next: null });
+    appsReportAll.mockResolvedValue({ items: [{ app: "app-1", package: { package: RELEASE.package, version: "1.3.0" } }], next: null });
     render(<WorkspaceTrust source={SOURCE} appId="app-1" />);
     const app = await screen.findByRole("region", { name: "The app" });
     expect(await within(app).findByText(/The node reports different code: it runs network.calimero.crm v1.3.0/)).toBeTruthy();
@@ -637,7 +637,7 @@ describe("WorkspaceTrust reads the release the instance runs", () => {
 
   it("says a package app is not listed yet when the report does not list the instance, with Try again", async () => {
     const { appsReportAll } = connect(sealed);
-    appsReportAll.mockResolvedValueOnce({ apps: [] });
+    appsReportAll.mockResolvedValueOnce({ items: [], next: null });
     render(<WorkspaceTrust source={SOURCE} appId="app-1" />);
     expect(await screen.findByText("This app is not listed in the node's release report yet.")).toBeTruthy();
     expect(screen.queryByText(/local bundle/)).toBeNull();
@@ -647,7 +647,7 @@ describe("WorkspaceTrust reads the release the instance runs", () => {
 
   it("says a raw bundle runs a local bundle, with nothing to try again", async () => {
     const { appsReportAll } = connect(sealed);
-    appsReportAll.mockResolvedValue({ apps: [{ app: "app-1", package: null }] } as never);
+    appsReportAll.mockResolvedValue({ items: [{ app: "app-1", package: null }], next: null } as never);
     render(<WorkspaceTrust source="bundle-hash" appId="app-1" />);
     expect(await screen.findByText("This app runs a local bundle, not a published release, so there is no signed review to show.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
@@ -664,7 +664,7 @@ describe("WorkspaceTrust reads the release the instance runs", () => {
     const { appsReportAll, packageCapabilities } = connect(sealed);
     const slow = deferred<{ apps: unknown[] }>();
     const other = { package: RELEASE.package, version: "2.0.0" };
-    appsReportAll.mockImplementation((async () => ({ apps: [{ app: "app-1", package: RELEASE }] })) as never);
+    appsReportAll.mockImplementation((async () => ({ items: [{ app: "app-1", package: RELEASE }], next: null })) as never);
     const view = render(<WorkspaceTrust source={SOURCE} appId="app-1" />);
     await ready();
     expect(packageCapabilities).toHaveBeenLastCalledWith(RELEASE.package, "1.4.0");
@@ -673,7 +673,7 @@ describe("WorkspaceTrust reads the release the instance runs", () => {
     expect(screen.getByRole("status").textContent).toContain("Reading the release this app runs");
     expect(screen.queryByRole("heading", { name: "The app" })).toBeNull();
     packageCapabilities.mockClear();
-    await act(async () => slow.resolve({ apps: [{ app: "app-2", package: other }] }));
+    await act(async () => slow.resolve({ items: [{ app: "app-2", package: other }], next: null } as never));
     await ready();
     expect(packageCapabilities).toHaveBeenCalledWith(RELEASE.package, "2.0.0");
     expect(packageCapabilities).not.toHaveBeenCalledWith(RELEASE.package, "1.4.0");

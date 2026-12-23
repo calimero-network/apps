@@ -18,7 +18,7 @@ class ChatInvitesTest {
         val link = ChatInvites.link(invitation, "Team")
         assertTrue(link.startsWith("https://links.calimero.network/com.calimero.chat/join?invitation="))
         val parsed = ChatInvites.parse(link)!!
-        assertEquals(org, parsed.namespaceId)
+        assertEquals(org, parsed.orgId)
         assertEquals("inv_abc123", parsed.invitation.token)
         assertEquals("Team", parsed.workspaceName)
         val json = InviteCodec.decode(InviteLink.tokenFromPasted(link)!!)!!
@@ -28,9 +28,9 @@ class ChatInvitesTest {
     @Test
     fun `calimero links, bare codes and data wrappers are accepted`() {
         val code = invitation.encoded()
-        assertEquals(org, ChatInvites.parse("calimero://com.calimero.chat/join?invitation=$code")?.namespaceId)
-        assertEquals(org, ChatInvites.parse(code)?.namespaceId)
-        val wrapped = InviteCodec.encode("""{"data":{"invitation":"inv_x","namespaceId":"$org","groupName":"Web team"}}""")
+        assertEquals(org, ChatInvites.parse("calimero://com.calimero.chat/join?invitation=$code")?.orgId)
+        assertEquals(org, ChatInvites.parse(code)?.orgId)
+        val wrapped = InviteCodec.encode("""{"data":{"invitation":"inv_x","orgId":"$org","groupName":"Web team"}}""")
         assertEquals("Web team", ChatInvites.parse(wrapped)?.workspaceName)
     }
 
@@ -39,7 +39,7 @@ class ChatInvitesTest {
     fun `the web app's invite link and a bare token parse, with no org`() {
         val web = ChatInvites.parse("https://chat.example.com/?invite=inv_abc123")!!
         assertEquals("inv_abc123", web.invitation.token)
-        assertEquals("", web.namespaceId)
+        assertEquals("", web.orgId)
         assertEquals("inv_abc123", ChatInvites.parse("inv_abc123")?.invitation?.token)
     }
 

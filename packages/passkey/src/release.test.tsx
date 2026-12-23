@@ -15,7 +15,7 @@ function memoryStorage(): KeyValueStorage {
 function client(version: string): ReleaseClient {
   return {
     apps: { get: vi.fn(async () => ({ org: null }) as never) },
-    appsReportAll: vi.fn(async () => ({ apps: [{ app: "app-1", package: { package: "p", version } }] }) as unknown as AppsReport),
+    appsReportAll: vi.fn(async () => ({ items: [{ app: "app-1", package: { package: "p", version } }], next: null }) as unknown as AppsReport),
   };
 }
 

@@ -1257,36 +1257,6 @@
       "styles": "unorderedMap",
       "views": "unorderedMap"
     },
-    "search": {
-      "activity": [],
-      "alertState": [],
-      "attachmentParts": [],
-      "attachments": [],
-      "axes": [],
-      "cellMeta": [],
-      "cells": [],
-      "charts": [],
-      "comments": [],
-      "formats": [],
-      "founding": [],
-      "linked": [],
-      "members": [],
-      "names": [],
-      "notes": [],
-      "owners": [],
-      "privateCells": [],
-      "privateSheets": [],
-      "projectName": [],
-      "protections": [],
-      "publications": [],
-      "resolved": [],
-      "roles": [],
-      "rules": [],
-      "sheets": [],
-      "sizes": [],
-      "styles": [],
-      "views": []
-    },
     "version": 1
   },
   "types": {
@@ -2190,5 +2160,5 @@
       "kind": "record"
     }
   },
-  "world": "calimero:app@1.0.1"
+  "world": "calimero:app@1.1.0"
 }

@@ -96,7 +96,7 @@ public enum MerrariaText {
 
 extension MerrariaClient {
     /// `MerrariaClient` for `contextId` in the account's backend.
-    public static func bound(_ backend: any MeroAppBackend, contextId: String) -> MerrariaClient {
+    public static func bound(_ backend: any MeroInstanceBackend, contextId: String) -> MerrariaClient {
         MerrariaClient(backend: backend, app: contextId)
     }
 }

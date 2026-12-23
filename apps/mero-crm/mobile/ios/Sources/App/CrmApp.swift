@@ -31,7 +31,7 @@ struct RootView: View {
     @State private var open: PipelineRef?
 
     /// The demo account's backend in demo mode (Debug, `-MeroDemo YES`), else the session's.
-    private var activeBackend: (any MeroAppBackend)? { DemoMode.backend ?? session.backend }
+    private var activeBackend: (any MeroInstanceBackend)? { DemoMode.backend ?? session.backend }
 
     var body: some View {
         Group {
@@ -42,7 +42,7 @@ struct RootView: View {
                         onSwitch: { close() },
                         onSignOut: { signOut() }
                     )
-                    .id("\(pipeline.contextId)|\(session.revision)")
+                    .id("\(pipeline.instanceId)|\(session.revision)")
                 } else {
                     WorkspacesView(
                         backend: backend, applicationId: DemoMode.applicationId ?? session.applicationId,
@@ -63,7 +63,7 @@ struct RootView: View {
             if let raw = session.pendingInvitation, let backend = activeBackend {
                 InvitationSheet(raw: raw, backend: backend, applicationId: DemoMode.applicationId ?? session.applicationId) { pipeline in
                     session.dismissPendingInvitation()
-                    Task { await session.didJoinNamespace() }
+                    Task { await session.didJoinOrganization() }
                     if let pipeline { openPipeline(pipeline) } else { close() }
                 }
             }

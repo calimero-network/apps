@@ -68,44 +68,42 @@ final class CalendarContractTests: XCTestCase {
         XCTAssertEqual(sent?["usernameUpdatedAt"] as? String, "6")
     }
 
-    /// The fields an update does not name go as `null`, which the contract leaves alone.
+    /// The fields an update does not name are left out, which the contract leaves alone.
     func testAnUpdateChangesOnlyTheFieldsItNames() throws {
         let sent = try XCTUnwrap(
             JSONSerialization.jsonObject(with: JSONEncoder().encode(UpdateCalendarEvent(title: "New"))) as? [String: Any])
         XCTAssertEqual(sent["title"] as? String, "New")
-        XCTAssertEqual(
-            Set(sent.keys), ["title", "description", "start", "end", "event_type", "color", "peers"])
-        XCTAssertTrue(sent.filter { $0.key != "title" }.values.allSatisfy { $0 is NSNull })
+        XCTAssertEqual(Set(sent.keys), ["title"])
     }
 }
 
 final class TeamInvitationTests: XCTestCase {
     func testLinkRoundTripsWithTheTeamName() throws {
-        let signed = MeroKitTestSupportShim.invitation(namespaceId: Fixture.teamId)
+        let signed = MeroKitTestSupportShim.invitation(orgId: Fixture.teamId)
         let link = try TeamInvitation(invitation: signed, teamName: "Design").link()
         XCTAssertTrue(link.hasPrefix("https://links.calimero.network/com.calimero.mero-calendar/join?invitation="))
         let parsed = try XCTUnwrap(TeamInvitation.parse(link))
-        XCTAssertEqual(parsed.namespaceId, Fixture.teamId)
+        XCTAssertEqual(parsed.orgId, Fixture.teamId)
         XCTAssertEqual(parsed.teamName, "Design")
     }
 
     func testLinkCarriesTheSDKPayload() throws {
-        let invitation = MeroKitTestSupportShim.invitation(namespaceId: Fixture.teamId)
+        let invitation = MeroKitTestSupportShim.invitation(orgId: Fixture.teamId)
         let link = try TeamInvitation(invitation: invitation, teamName: "Ops").link()
         let token = try XCTUnwrap(InviteLink.token(fromPasted: link))
         let json = try XCTUnwrap(InviteCodec.decode(token: token))
         let root = try JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))
         XCTAssertEqual(root["invitation"]?.stringValue, invitation.token)
-        XCTAssertEqual(root["namespaceId"]?.stringValue, Fixture.teamId)
+        XCTAssertEqual(root["orgId"]?.stringValue, Fixture.teamId)
         XCTAssertEqual(root["name"]?.stringValue, "Ops")
         // The SDK reads the same link.
         XCTAssertEqual(OrgInvitation.parse(link, expectedSlug: CalendarConstants.packageName)?.name, "Ops")
     }
 
     func testPayloadWithTheNodeEnvelopeAndTeamName() throws {
-        let json = #"{"data":{"invitation":"inv_abc","namespaceId":"\#(Fixture.teamId)","groupName":null,"__teamName":"Ops"}}"#
+        let json = #"{"data":{"invitation":"inv_abc","orgId":"\#(Fixture.teamId)","groupName":null,"__teamName":"Ops"}}"#
         let parsed = try XCTUnwrap(TeamInvitation.parse(json: json))
-        XCTAssertEqual(parsed.namespaceId, Fixture.teamId)
+        XCTAssertEqual(parsed.orgId, Fixture.teamId)
         XCTAssertEqual(parsed.invitation.token, "inv_abc")
         XCTAssertEqual(parsed.teamName, "Ops")
     }
@@ -116,7 +114,7 @@ final class TeamInvitationTests: XCTestCase {
     }
 
     func testAnotherAppsLinkIsRefused() throws {
-        let signed = MeroKitTestSupportShim.invitation(namespaceId: Fixture.teamId)
+        let signed = MeroKitTestSupportShim.invitation(orgId: Fixture.teamId)
         let token = try signed.encoded()
         XCTAssertNil(TeamInvitation.parse("https://links.calimero.network/com.calimero.chat/join?invitation=\(token)"))
         XCTAssertNotNil(TeamInvitation.parse("calimero://com.calimero.mero-calendar/join?invitation=\(token)"))
@@ -126,8 +124,8 @@ final class TeamInvitationTests: XCTestCase {
 }
 
 enum MeroKitTestSupportShim {
-    static func invitation(namespaceId: String) -> OrgInvitation {
-        InMemoryAppBackend.invitation(namespaceId: namespaceId)
+    static func invitation(orgId: String) -> OrgInvitation {
+        InMemoryAppBackend.invitation(orgId: orgId)
     }
 }
 

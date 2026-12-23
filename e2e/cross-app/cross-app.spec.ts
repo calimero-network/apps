@@ -153,7 +153,7 @@ test("3. Alice keeps apps apart, then adds KV Store from Home's Admin screen, fo
   // this org is made as Alice through mero-js (her session, no passkey), on
   // the app team Home just made, as an org app makes its instance.
   const teams = await alice.client.orgs.appTeamList({ org });
-  const kvTeam = teams.appTeams.find((t) => t.package === KV)?.teamId;
+  const kvTeam = teams.items.find((t) => t.package === KV)?.teamId;
   expect(kvTeam, "Home made no app team for KV Store").toBeTruthy();
   // Its one grant is the app team (core#5194).
   await alice.client.apps.create({ name: STORE, package: KV, org, grants: [{ kind: "team", team: kvTeam! }] });

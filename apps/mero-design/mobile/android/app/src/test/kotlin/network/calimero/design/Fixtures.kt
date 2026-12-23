@@ -1,7 +1,7 @@
 package network.calimero.design
 
-import com.calimero.mero.app.AppNamespace
-import com.calimero.mero.app.AppSubgroup
+import com.calimero.mero.app.Organization
+import com.calimero.mero.app.Team
 import com.calimero.mero.testkit.InMemoryAppBackend
 import kotlinx.serialization.json.Json
 import network.calimero.design.generated.Element
@@ -61,8 +61,8 @@ object Fixtures {
         memberOfBoard: Boolean = true,
     ): InMemoryAppBackend {
         val backend = InMemoryAppBackend(account = me)
-        backend.namespaces = listOf(AppNamespace(team, "Studio", backend.applicationId, 3))
-        backend.subgroups = mapOf(team to listOf(AppSubgroup(group, "Landing page", listOf(board))))
+        backend.organizations = listOf(Organization(team, "Studio", backend.applicationId, 3))
+        backend.teams = mapOf(team to listOf(Team(group, "Landing page", listOf(board))))
         if (memberOfBoard) backend.members = setOf(board)
         // The component contract's names; the whole board fits one `getElementsPage`.
         val table =

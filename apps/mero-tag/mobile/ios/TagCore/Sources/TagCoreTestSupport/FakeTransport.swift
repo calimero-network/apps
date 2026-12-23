@@ -30,12 +30,12 @@ public final class FakeTransport: ContextTransport, @unchecked Sendable {
     public var calls: [Call] { lock.withLock { _calls } }
     public var writes: [Call] { calls.filter { $0.kind == "execute" } }
 
-    public func query(contextId: String, method: String, args: JSONValue) async throws -> JSONValue? {
-        try record("query", contextId, method, args)
+    public func query(instanceId: String, method: String, args: JSONValue) async throws -> JSONValue? {
+        try record("query", instanceId, method, args)
     }
 
-    public func execute(contextId: String, method: String, args: JSONValue) async throws -> JSONValue? {
-        try record("execute", contextId, method, args)
+    public func execute(instanceId: String, method: String, args: JSONValue) async throws -> JSONValue? {
+        try record("execute", instanceId, method, args)
     }
 
     public func events(appId: String) -> AsyncThrowingStream<CloudEvent, Error>? { frames }

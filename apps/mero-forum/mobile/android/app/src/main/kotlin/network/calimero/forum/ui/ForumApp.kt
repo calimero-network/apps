@@ -60,8 +60,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.calimero.mero.app.AppNamespace
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
+import com.calimero.mero.app.Organization
 import kotlinx.coroutines.launch
 import network.calimero.forum.ForumViewModel
 import network.calimero.forum.SignInMode
@@ -79,7 +79,7 @@ sealed interface Route {
     data object Spaces : Route
 
     data class Forums(
-        val space: AppNamespace,
+        val space: Organization,
     ) : Route
 
     data class Feed(
@@ -94,7 +94,7 @@ sealed interface Route {
 
 /** The back stack, and each entry's model so a screen keeps its state while covered. */
 class Navigator(
-    private val backend: MeroAppBackend,
+    private val backend: MeroInstanceBackend,
     private val vm: ForumViewModel,
 ) {
     val stack = mutableStateListOf<Route>(Route.Spaces)
@@ -174,7 +174,7 @@ fun ForumApp(
 }
 
 private fun InvitationDestination.routes(): List<Route> {
-    val space = Route.Forums(AppNamespace(namespaceId, spaceName, ""))
+    val space = Route.Forums(Organization(orgId, spaceName, ""))
     return listOfNotNull(space, forum?.let { Route.Feed(it) })
 }
 

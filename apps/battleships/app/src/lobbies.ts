@@ -9,6 +9,7 @@ import {
   type InviteStore,
   type KeyValueStorage,
   type PendingInvite,
+  getOrgAll,
 } from '@calimero-apps/connect';
 import { setOrgName } from '@calimero-apps/names';
 import { nodeBasename } from '@calimero-apps/node-served';
@@ -54,7 +55,7 @@ const ROLE: Record<string, string> = { owner: 'Admin', admin: 'Admin', member: '
  * `@calimero-apps/names`.
  */
 export async function orgMembers(client: ClientRoutes<{ orgs: 'get' }>, org: string): Promise<LobbyMember[]> {
-  const info = await client.orgs.get({ org });
+  const info = await getOrgAll(client, org);
   const members = (info.members ?? {}) as Record<string, string>;
   const metadata = (info.memberMetadata ?? {}) as Record<string, unknown>;
   return Object.entries(members)

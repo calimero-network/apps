@@ -70,7 +70,7 @@ final class BridgeCodecTests: XCTestCase {
     }
 
     func testEncodesStartWithInsets() throws {
-        let start = GameStart(contextId: "ctx", myId: "me", name: "Ana", worldName: "Lime Valley", sensitivity: 1.5)
+        let start = GameStart(instanceId: "ctx", myId: "me", name: "Ana", worldName: "Lime Valley", sensitivity: 1.5)
         let message = BridgeCodec.start(start, insets: GameInsets(top: 0, left: 47, bottom: 21, right: 47))
         let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(message.utf8)) as? [String: Any])
         XCTAssertEqual(object["type"] as? String, "start")
@@ -108,12 +108,12 @@ final class BridgeCodecTests: XCTestCase {
 /// Contract calls from the page go through ``BlocksClient`` on the component wire, on the right
 /// path, with typed arguments, and come back in the page's shapes; nothing else gets through.
 final class BridgeRouterTests: XCTestCase {
-    private let contextId = String(repeating: "cc", count: 32)
-    private var recording: RecordingContextContract!
+    private let instanceId = String(repeating: "cc", count: 32)
+    private var recording: RecordingInstanceContract!
     private var router: BridgeRouter!
 
     override func setUp() {
-        recording = RecordingContextContract()
+        recording = RecordingInstanceContract()
         recording.setHandler { call in
             switch call.method {
             case "worldMeta": return .object(["name": "Lime Valley", "seed": "1337", "createdAt": "1730000000"])
@@ -142,7 +142,7 @@ final class BridgeRouterTests: XCTestCase {
             default: return .null
             }
         }
-        router = BridgeRouter(client: BlocksClient(contract: recording.bound(to: contextId)))
+        router = BridgeRouter(client: BlocksClient(contract: recording.bound(to: instanceId)))
     }
 
     private func json(_ data: Data) throws -> Any {
@@ -155,7 +155,7 @@ final class BridgeRouterTests: XCTestCase {
         XCTAssertEqual(object["seed"] as? Int, 1337)
         XCTAssertEqual(object["createdAt"] as? Int, 1_730_000_000)
         XCTAssertEqual(recording.calls("worldMeta").first?.path, .query)
-        XCTAssertEqual(recording.calls("worldMeta").first?.contextId, contextId)
+        XCTAssertEqual(recording.calls("worldMeta").first?.instanceId, instanceId)
 
         let players = try await router.handle(op: .query, method: "get_players", argsJSON: Data(#"{"now":1730000001}"#.utf8))
         let rows = try XCTUnwrap(try json(players) as? [[String: Any]])

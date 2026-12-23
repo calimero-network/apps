@@ -65,14 +65,14 @@ public final class GameModel: ObservableObject {
     public let ref: WorldRef
     public var send: ((AppMessage) -> Void)?
 
-    private let backend: any MeroAppBackend
+    private let backend: any MeroInstanceBackend
     private let dispatcher: BridgeDispatcher
     private let settings: PlayerSettings
     private var controls = TouchControls()
     private var eventsTask: Task<Void, Never>?
     private var leaving: CheckedContinuation<Void, Never>?
 
-    public init(backend: any MeroAppBackend, ref: WorldRef, settings: PlayerSettings) {
+    public init(backend: any MeroInstanceBackend, ref: WorldRef, settings: PlayerSettings) {
         self.backend = backend
         self.ref = ref
         self.settings = settings
@@ -85,8 +85,8 @@ public final class GameModel: ObservableObject {
     /// Before the page loads: join the world's context if this account is not in it yet
     /// (best-effort; the game says so if it cannot read the world), then listen for events.
     public func start() async {
-        if (try? await backend.isMember(contextId: ref.contextId)) == false {
-            try? await backend.joinContext(contextId: ref.contextId)
+        if (try? await backend.isMember(instanceId: ref.contextId)) == false {
+            try? await backend.joinInstance(instanceId: ref.contextId)
         }
         startEvents()
     }
@@ -210,7 +210,7 @@ public final class GameModel: ObservableObject {
             while !Task.isCancelled {
                 if reconnect { self?.send?(.event(kind: "reconnected")) }
                 do {
-                    for try await event in backend.events(contextId: contextId) {
+                    for try await event in backend.events(instanceId: contextId) {
                         if Task.isCancelled { return }
                         self?.send?(.event(kind: event.kind))
                     }

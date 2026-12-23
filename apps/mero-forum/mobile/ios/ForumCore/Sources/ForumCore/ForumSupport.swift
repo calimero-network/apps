@@ -17,18 +17,18 @@ public enum ForumConstants {
 
 /// Where a forum lives: the space (org), the forum (team) and its app instance.
 public struct ForumRef: Hashable, Sendable {
-    public let namespaceId: String
+    public let orgId: String
     public let spaceName: String
     public let forumId: String
     public let forumName: String
-    public let contextId: String
+    public let instanceId: String
 
-    public init(namespaceId: String, spaceName: String, forumId: String, forumName: String, contextId: String) {
-        self.namespaceId = namespaceId
+    public init(orgId: String, spaceName: String, forumId: String, forumName: String, instanceId: String) {
+        self.orgId = orgId
         self.spaceName = spaceName
         self.forumId = forumId
         self.forumName = forumName
-        self.contextId = contextId
+        self.instanceId = instanceId
     }
 }
 

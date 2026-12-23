@@ -53,7 +53,7 @@ final class FakeTeam: @unchecked Sendable {
         backend.recording.setHandler { [unowned self] call in self.answer(call) }
     }
 
-    var recording: RecordingContextContract { backend.recording }
+    var recording: RecordingInstanceContract { backend.recording }
 
     func answer(_ call: RecordedContractCall) -> JSONValue? {
         switch call.method {

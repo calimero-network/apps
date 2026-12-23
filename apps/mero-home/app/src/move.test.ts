@@ -93,7 +93,7 @@ describe("merging", () => {
     const client = withRoutes({
       getOrg: vi.fn(async () => ({ name: "Beta", members: { me: "owner", dan: "member" }, memberMetadata: {} })),
       appsReportAll: vi.fn(async () => ({
-        apps: [{ app: "x", name: "Notes", package: { package: "com.notes", version: "1.0.0" } }, { app: "y", package: null }],
+        items: [{ app: "x", name: "Notes", package: { package: "com.notes", version: "1.0.0" } }, { app: "y", package: null }],
       })),
       listInvites: vi.fn(async () => Promise.reject(new NotFound(""))),
     });

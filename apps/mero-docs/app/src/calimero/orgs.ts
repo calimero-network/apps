@@ -67,6 +67,7 @@ import {
   type AppOrgView,
   type AppSource,
   type LeftApp,
+  getOrgAll,
 } from '@calimero-apps/connect';
 import { CAPABILITIES } from './capabilities';
 import { askOrgConsent } from './consent';
@@ -284,7 +285,7 @@ export class OrgAdmin {
   org(orgId: string, fresh = false): Promise<OrgView> {
     const hit = this.cache.get(orgId);
     if (!fresh && hit && Date.now() - hit.at < CACHE_MS) return hit.view;
-    const view = this.client.orgs.get({ org: orgId }).then((raw) => {
+    const view = getOrgAll(this.client, orgId).then((raw) => {
       const parsed = parseOrg(orgId, raw);
       for (const id of Object.keys(parsed.teams)) this.teamOrg.set(id, orgId);
       return parsed;

@@ -4,7 +4,7 @@ import com.calimero.mero.AppError
 import com.calimero.mero.ConfirmCancelled
 import com.calimero.mero.LoginRequired
 import com.calimero.mero.app.AppMember
-import com.calimero.mero.app.AppNamespace
+import com.calimero.mero.app.Organization
 import com.calimero.mero.invite.InviteCodec
 import com.calimero.mero.testkit.InMemoryAppBackend
 import com.calimero.mero.testkit.RecordedContractCall
@@ -58,9 +58,9 @@ class LobbyModelTest {
             val model = LobbiesModel(backend, Battleships.PACKAGE_NAME)
             val lobby = model.create("  Harbour  ")
             assertEquals("Harbour", lobby.name)
-            assertTrue("foundNamespace Harbour" in backend.log)
-            assertTrue("createContext ${lobby.id} ${Battleships.PACKAGE_NAME} Harbour" in backend.log)
-            assertEquals(1, backend.rootContexts[lobby.id]?.size)
+            assertTrue("foundOrganization Harbour" in backend.log)
+            assertTrue("createInstance ${lobby.id} ${Battleships.PACKAGE_NAME} Harbour" in backend.log)
+            assertEquals(1, backend.rootInstances[lobby.id]?.size)
             assertEquals(listOf(lobby.id), model.lobbies.value.map { it.id })
         }
 
@@ -80,9 +80,9 @@ class LobbyModelTest {
     fun `loading reads the lobby instance with camelCase views`() =
         runTest {
             val backend = InMemoryAppBackend()
-            val ns = AppNamespace("aa01", "Harbour", "app")
-            backend.namespaces = listOf(ns)
-            backend.rootContexts = mapOf("aa01" to listOf("lobby-app"))
+            val ns = Organization("aa01", "Harbour", "app")
+            backend.organizations = listOf(ns)
+            backend.rootInstances = mapOf("aa01" to listOf("lobby-app"))
             backend.groupMembers = mapOf("aa01" to listOf(AppMember(RIVAL, "Member", "Rafael")))
             backend.recording.handler = { call ->
                 when (call.method) {
@@ -111,7 +111,7 @@ class LobbyModelTest {
             assertEquals(LoadPhase.Loaded, model.phase.value)
             assertEquals("lobby-app", model.appId.value)
             val register = backend.recording.calls("registerPlayer").first()
-            assertEquals("lobby-app", register.contextId)
+            assertEquals("lobby-app", register.instanceId)
             assertEquals(RecordedContractCall.Path.EXECUTE, register.path)
             assertEquals(
                 RecordedContractCall.Path.QUERY,
@@ -138,8 +138,8 @@ class LobbyModelTest {
     fun `challenging creates the match in the lobby instance`() =
         runTest {
             val backend = InMemoryAppBackend()
-            val ns = AppNamespace("aa01", "Harbour", "app-id")
-            backend.rootContexts = mapOf("aa01" to listOf("lobby-app"))
+            val ns = Organization("aa01", "Harbour", "app-id")
+            backend.rootInstances = mapOf("aa01" to listOf("lobby-app"))
             backend.recording.handler = { call ->
                 when (call.method) {
                     "registerPlayer" -> str(ME)
@@ -154,16 +154,16 @@ class LobbyModelTest {
             assertEquals(MatchRef("aa01", "lobby-app", "m9", RIVAL), ref)
             val created = backend.recording.calls("createMatch").first()
             assertEquals(obj("player2" to str(RIVAL)), created.args)
-            assertEquals("lobby-app", created.contextId)
-            assertTrue("no instance per match on 1.0", backend.log.none { it.startsWith("createContext") })
+            assertEquals("lobby-app", created.instanceId)
+            assertTrue("no instance per match on 1.0", backend.log.none { it.startsWith("createInstance") })
         }
 
     @Test
     fun `a challenge to no one is refused locally`() =
         runTest {
             val backend = InMemoryAppBackend()
-            backend.rootContexts = mapOf("aa01" to listOf("lobby-app"))
-            val model = LobbyModel(backend, AppNamespace("aa01", null, "a"), syncAttempts = 1, syncDelayMs = 0)
+            backend.rootInstances = mapOf("aa01" to listOf("lobby-app"))
+            val model = LobbyModel(backend, Organization("aa01", null, "a"), syncAttempts = 1, syncDelayMs = 0)
             model.load()
             assertNull(model.challenge("  "))
             assertEquals("That is not a valid player.", model.notice.value)
@@ -374,7 +374,7 @@ class MatchModelTest {
                 backend.recording
                     .calls("revealBoard")
                     .first()
-            assertEquals("lobby-app", reveal.contextId)
+            assertEquals("lobby-app", reveal.instanceId)
             val salt = reveal.obj["salt"]!!.jsonPrimitive.content
             assertEquals("the salt goes as base64url", Vectors.aliceSalt, Base64Url.decode(salt))
             assertFalse("unpadded", "=" in salt)
@@ -412,7 +412,7 @@ class InvitationTest {
         val link = LobbyInvitation(InMemoryAppBackend.invitation(ns), "Harbour", ME).link()
         assertTrue(link.startsWith("https://links.calimero.network/com.calimero.battleships/join?invitation="))
         val parsed = LobbyInvitation.parse(link)!!
-        assertEquals(ns, parsed.namespaceId)
+        assertEquals(ns, parsed.orgId)
         assertEquals("Harbour", parsed.lobbyName)
         assertEquals(ME, parsed.inviterKey)
     }
@@ -423,21 +423,21 @@ class InvitationTest {
         val token = LobbyInvitation(invite, "Harbour").token()
         val value = Json.parseToJsonElement(InviteCodec.decode(token)!!).jsonObject
         assertEquals(invite.token, value["invitation"]!!.jsonPrimitive.content)
-        assertEquals("OrgInvitation reads the org here", ns, value["namespaceId"]!!.jsonPrimitive.content)
+        assertEquals("OrgInvitation reads the org here", ns, value["orgId"]!!.jsonPrimitive.content)
         assertEquals("Harbour", value["name"]!!.jsonPrimitive.content)
         assertEquals(
             ns,
             com.calimero.mero.app.OrgInvitation
                 .decode(token)
-                ?.namespaceId,
+                ?.orgId,
         )
         assertEquals("Harbour", value["__lobbyName"]!!.jsonPrimitive.content)
     }
 
     @Test
     fun `reads raw json and refuses other apps and pre-1_0 invitations`() {
-        val json = """{"invitation":"inv_abc","namespaceId":"$ns"}"""
-        assertEquals(ns, LobbyInvitation.parse(json)?.namespaceId)
+        val json = """{"invitation":"inv_abc","orgId":"$ns"}"""
+        assertEquals(ns, LobbyInvitation.parse(json)?.orgId)
         assertEquals("inv_abc", LobbyInvitation.parse(json)?.invitation?.token)
         val token = InviteCodec.encode(json)
         assertNull(LobbyInvitation.parse("https://links.calimero.network/com.calimero.chat/join?invitation=$token"))
@@ -450,7 +450,7 @@ class InvitationTest {
     }
 
     @Test
-    fun `joining redeems the namespace`() =
+    fun `joining redeems the org`() =
         runTest {
             val backend = InMemoryAppBackend()
             val model = InvitationModel()
@@ -460,7 +460,7 @@ class InvitationTest {
             model.accept({ backend }, { joined = true })
             assertTrue(joined)
             assertEquals(InvitationModel.Stage.Joined(ns, "Harbour"), model.stage.value)
-            assertTrue(backend.log.any { it.startsWith("joinNamespace $ns") })
+            assertTrue(backend.log.any { it.startsWith("joinOrganization $ns") })
         }
 }
 

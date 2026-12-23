@@ -11,7 +11,7 @@ import com.calimero.mero.ReleaseDeadlineError
 import com.calimero.mero.TrapError
 import com.calimero.mero.UnavailableError
 import com.calimero.mero.WrongNode
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import com.calimero.mero.app.PasskeyRequired
 import com.calimero.mero.app.SignedOutException
 import com.calimero.mero.tee.TeeTrustException
@@ -50,7 +50,7 @@ fun nowMillis(): ULong = System.currentTimeMillis().toULong()
  * contract is the client's transport as is.
  */
 fun kombatClient(
-    backend: MeroAppBackend,
+    backend: MeroInstanceBackend,
     contextId: String,
 ): KombatClient = KombatClient(backend, contextId)
 

@@ -675,16 +675,6 @@
       "rottingDays": "cell",
       "stages": "table"
     },
-    "search": {
-      "activities": [],
-      "automations": [],
-      "contacts": [],
-      "currency": [],
-      "deals": [],
-      "notes": [],
-      "rottingDays": [],
-      "stages": []
-    },
     "version": 1
   },
   "types": {
@@ -1018,5 +1008,5 @@
       "kind": "record"
     }
   },
-  "world": "calimero:app@1.0.1"
+  "world": "calimero:app@1.1.0"
 }

@@ -1,6 +1,6 @@
 package network.calimero.updates.app
 
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -13,7 +13,7 @@ import network.calimero.updates.core.UpdatesInvitation
 /** One company: its audiences, making one, inviting people, entering one. */
 class CompanyModel(
     val company: CompanySummary,
-    val backend: MeroAppBackend,
+    val backend: MeroInstanceBackend,
     private val applicationId: String?,
     /** Just joined: an empty list means "still syncing", not "no audiences". */
     val justJoined: Boolean = false,
@@ -37,8 +37,8 @@ class CompanyModel(
         try {
             _audiences.value =
                 backend
-                    .listSubgroups(company.id)
-                    .map { AudienceSummary(company.id, it.groupId, it.contextIds.firstOrNull(), it.name.orEmpty(), company.name) }
+                    .listTeams(company.id)
+                    .map { AudienceSummary(company.id, it.groupId, it.instanceIds.firstOrNull(), it.name.orEmpty(), company.name) }
                     .sortedWith(byTitle)
             error.value = null
         } catch (e: Exception) {
@@ -62,8 +62,8 @@ class CompanyModel(
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return null
         return attempt("create") {
-            val groupId = backend.createSubgroup(company.id, trimmed, isPublic = true)
-            val contextId = backend.createContext(groupId, applicationId(), trimmed, JsonObject(emptyMap()))
+            val groupId = backend.createTeam(company.id, trimmed, isPublic = true)
+            val contextId = backend.createInstance(groupId, applicationId(), trimmed, JsonObject(emptyMap()))
             val audience = AudienceSummary(company.id, groupId, contextId, trimmed, company.name)
             _audiences.value = (_audiences.value + audience).sortedWith(byTitle)
             audience
@@ -78,7 +78,7 @@ class CompanyModel(
             return null
         }
         return attempt("enter:${audience.audienceId}") {
-            if (!backend.isMember(contextId)) backend.joinContext(contextId)
+            if (!backend.isMember(contextId)) backend.joinInstance(contextId)
             audience
         }
     }
@@ -106,7 +106,7 @@ class CompanyModel(
     private suspend fun applicationId(): String {
         if (!applicationId.isNullOrEmpty()) return applicationId
         return backend
-            .listNamespaces()
+            .listOrganizations()
             .firstOrNull { it.id == company.id }
             ?.applicationId
             ?.ifEmpty { null } ?: throw UpdatesException.NoApplication()

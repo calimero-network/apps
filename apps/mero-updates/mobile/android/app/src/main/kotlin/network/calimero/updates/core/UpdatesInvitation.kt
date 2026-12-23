@@ -15,14 +15,14 @@ import java.net.URLDecoder
  * A company or audience invitation: Calimero 1.0's org invite token in the SDK's link shape
  * ([OrgInvitation]), plus where to land. (Swift `UpdatesInvitation`.)
  *
- * - payload: JSON `{"invitation": "inv_…", "namespaceId": <org>, "contextId"?, "name"?: <company name>,
+ * - payload: JSON `{"invitation": "inv_…", "orgId": <org>, "instanceId"?, "name"?: <company name>,
  *   "kind": "namespace"|"audience", "audienceId"?, "audienceName"?}`
  * - token: `base58(deflate(payload))` ([InviteCodec], byte-compatible with fflate + bs58)
  * - link: `https://links.calimero.network/com.calimero.mero-updates/join?invitation=<token>`
  *
  * The grant is always the org (audiences are open teams, reachable by every company member):
  * redeeming the token (`POST /invites/{token}/redeem`) joins the org it belongs to; `audienceId` /
- * `contextId` only say where to land. A pre-1.0 signed invitation is refused (a 1.0 cluster cannot
+ * `instanceId` only say where to land. A pre-1.0 signed invitation is refused (a 1.0 cluster cannot
  * redeem it).
  */
 class UpdatesInvitation(
@@ -106,13 +106,13 @@ class UpdatesInvitation(
             val root = parsed["data"] as? JsonObject ?: parsed
             val base = OrgInvitation.decodeJson(root.toString()) ?: return null
             val audienceId = root.string("audienceId")?.ifBlank { null }
-            val contextId = base.contextId?.ifBlank { null }
+            val contextId = base.instanceId?.ifBlank { null }
             val kind =
                 if (root.string("kind") == "audience" || (audienceId != null && contextId != null)) Kind.AUDIENCE else Kind.NAMESPACE
             return UpdatesInvitation(
                 invitation = base,
                 kind = kind,
-                namespaceId = base.namespaceId,
+                namespaceId = base.orgId,
                 companyName = (base.name ?: root.string("groupAlias"))?.ifBlank { null },
                 audienceId = audienceId,
                 contextId = contextId,

@@ -366,6 +366,14 @@ const POLICY: Record<SignUpPolicy["policy"], SignUpPolicy> = {
   open: { policy: "open", orgInvites: true, signUpInvites: true, inviteRequired: false, ...CLUSTER },
   invite: { policy: "invite", orgInvites: true, signUpInvites: true, inviteRequired: true, ...CLUSTER },
   closed: { policy: "closed", orgInvites: false, signUpInvites: true, inviteRequired: true, ...CLUSTER },
+  deployments: {
+    policy: "deployments",
+    orgInvites: true,
+    signUpInvites: true,
+    inviteRequired: true,
+    deploymentRequired: true,
+    ...CLUSTER,
+  },
 };
 
 describe("sign-up policy", () => {

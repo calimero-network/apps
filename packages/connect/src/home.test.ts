@@ -104,7 +104,7 @@ function fakeClient({
       get: vi.fn(async ({ package: pkg }: { package: string }) => {
         if (home === "fails") throw new Error("network");
         if (!home) throw Object.assign(new Error("no such package"), { status: 404 });
-        return { package: pkg, latest: "0.3.0", versions: [{ version: "0.3.0" }] };
+        return { package: pkg, latest: "0.3.0", items: [{ version: "0.3.0" }], next: null };
       }),
     },
     auth: { me: vi.fn(async () => ({ orgs: [{ orgId: "org-1", name: "Acme", role }] })) },

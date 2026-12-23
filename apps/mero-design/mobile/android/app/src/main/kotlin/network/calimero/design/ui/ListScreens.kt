@@ -54,7 +54,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import kotlinx.coroutines.launch
 import network.calimero.design.app.BoardSummary
 import network.calimero.design.app.BoardsModel
@@ -68,7 +68,7 @@ import network.calimero.design.core.DesignFormat
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TeamsScreen(
-    backend: MeroAppBackend,
+    backend: MeroInstanceBackend,
     vm: DesignAppViewModel,
     onSignOut: () -> Unit,
     onOpen: (Team) -> Unit,
@@ -215,7 +215,7 @@ private fun AccountSheet(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BoardsScreen(
-    backend: MeroAppBackend,
+    backend: MeroInstanceBackend,
     teamId: String,
     teamName: String,
     onBack: () -> Unit,

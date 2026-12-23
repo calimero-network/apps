@@ -62,7 +62,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -81,7 +81,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StudiosScreen(
-    backend: MeroAppBackend,
+    backend: MeroInstanceBackend,
     vm: ModelsAppViewModel,
     invitation: InvitationModel,
     onJoin: (String) -> Unit,
@@ -320,7 +320,7 @@ private fun AccountSheet(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ScenesScreen(
-    backend: MeroAppBackend,
+    backend: MeroInstanceBackend,
     studioId: String,
     studioName: String,
     onBack: () -> Unit,

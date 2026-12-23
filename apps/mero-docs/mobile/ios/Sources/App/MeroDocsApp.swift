@@ -30,7 +30,7 @@ final class Router: ObservableObject {
     enum Route: Hashable {
         case workspace(Workspace)
         case folder(workspaceId: String, folderId: String)
-        case doc(DocTarget, contextId: String?, title: String?)
+        case doc(DocTarget, instanceId: String?, title: String?)
     }
 
     @Published var path: [Route] = []
@@ -38,7 +38,7 @@ final class Router: ObservableObject {
     func open(_ target: DocTarget) {
         path = [
             .workspace(Workspace(id: target.workspaceId, name: "Workspace", memberCount: 0)),
-            .doc(target, contextId: nil, title: nil),
+            .doc(target, instanceId: nil, title: nil),
         ]
     }
 }
@@ -49,7 +49,7 @@ final class WorkspaceModels: ObservableObject {
     private var models: [String: WorkspaceModel] = [:]
     let recents = DefaultsRecentStore()
 
-    func model(_ workspace: Workspace, backend: any MeroAppBackend) -> WorkspaceModel {
+    func model(_ workspace: Workspace, backend: any MeroInstanceBackend) -> WorkspaceModel {
         if let m = models[workspace.id] { return m }
         let m = WorkspaceModel(backend: backend, workspace: workspace, recents: recents)
         models[workspace.id] = m
@@ -125,7 +125,7 @@ struct RootView: View {
 private struct SignedInView: View {
     @ObservedObject var session: MeroAppSession
     @ObservedObject var router: Router
-    let backend: any MeroAppBackend
+    let backend: any MeroInstanceBackend
     @StateObject private var models = WorkspaceModels()
 
     var body: some View {
@@ -139,11 +139,11 @@ private struct SignedInView: View {
                         FolderScreen(
                             model: models.model(Workspace(id: wsId, name: "", memberCount: 0), backend: backend),
                             folderId: folderId)
-                    case .doc(let target, let contextId, let title):
+                    case .doc(let target, let instanceId, let title):
                         DocumentScreen(
                             model: DocumentModel(
                                 backend: backend, workspaceId: target.workspaceId, folderId: target.folderId,
-                                docId: target.docId, contextId: contextId,
+                                docId: target.docId, instanceId: instanceId,
                                 folderName: models.model(
                                     Workspace(id: target.workspaceId, name: "", memberCount: 0), backend: backend
                                 ).folder(target.folderId)?.name ?? "",

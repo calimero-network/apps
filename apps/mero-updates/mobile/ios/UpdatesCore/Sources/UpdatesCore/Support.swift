@@ -4,7 +4,7 @@ import MeroKit
 extension UpdatesClient {
     /// The client for one audience (an app instance), over the account's
     /// cluster session.
-    public init(backend: any MeroAppBackend, contextId: String) {
+    public init(backend: any MeroInstanceBackend, contextId: String) {
         self.init(backend: backend, app: contextId)
     }
 }

@@ -18,13 +18,13 @@ enum StandupDemo {
         let store = Store(now: Date())
         let teams = ["Core Platform", "Design Systems", "Mobile Guild"]
         let sizes = [6, 9, 5]
-        var namespaces: [AppNamespace] = []
-        var subgroups: [String: [AppSubgroup]] = [:]
+        var namespaces: [Organization] = []
+        var subgroups: [String: [MeroKit.Team]] = [:]
         for (name, size) in zip(teams, sizes) {
             let ns = namespace(name)
-            namespaces.append(AppNamespace(id: ns, name: name, applicationId: applicationId, memberCount: size))
-            // Teams live directly in their namespace: the context list is keyed by the namespace id.
-            subgroups[ns] = [AppSubgroup(groupId: ns, name: name, contextIds: [context(name)])]
+            namespaces.append(Organization(id: ns, name: name, applicationId: applicationId, memberCount: size))
+            // Teams live directly in their organization: the context list is keyed by the organization id.
+            subgroups[ns] = [MeroKit.Team(groupId: ns, name: name, instanceIds: [context(name)])]
         }
         return DemoBackend(
             account: me, applicationId: applicationId, namespaces: namespaces, subgroups: subgroups,

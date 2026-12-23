@@ -53,7 +53,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import kotlinx.coroutines.launch
 import network.calimero.chess.app.ApprovalsModel
 import network.calimero.chess.app.ChessInvitation
@@ -66,7 +66,7 @@ import network.calimero.chess.app.TableRef
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LobbyScreen(
-    backend: MeroAppBackend,
+    backend: MeroInstanceBackend,
     applicationId: String?,
     account: String,
     approvals: ApprovalsModel,

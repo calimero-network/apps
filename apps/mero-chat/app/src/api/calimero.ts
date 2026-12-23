@@ -142,7 +142,7 @@ let stopUpgrades: { client: CalimeroClient; accountId: string; stop: () => void 
  * "A new version is available" (`@calimero-apps/passkey/upgrade`, which
  * the shared session hook mounts for the other apps): once per signed-in
  * session, to someone who may upgrade an instance (its owner, or
- * `MANAGE_APPLICATION` in its organization) only; gone at sign-out.
+ * `MANAGE_PACKAGE` in its organization) only; gone at sign-out.
  */
 function offerUpgrades(): void {
   const signedIn = state.status === "signed-in" && client && state.accountId ? { client, accountId: state.accountId } : null;

@@ -49,7 +49,7 @@ struct IssueDetailScreen: View {
         .toolbar { toolbar }
         .task {
             await model.load()
-            await LiveUpdates.follow(backend: workspace.backend, contextId: route.repoId) { await model.load() }
+            await LiveUpdates.follow(backend: workspace.backend, instanceId: route.repoId) { await model.load() }
         }
         .onChange(of: model.isGone) { gone in if gone { dismiss() } }
         .sheet(isPresented: $editingSections) {

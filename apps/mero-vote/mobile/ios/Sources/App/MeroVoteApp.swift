@@ -165,7 +165,7 @@ struct InvitationSheet: View {
     private func accept() {
         Haptics.tap()
         Task {
-            await model.accept(backend: { session.backend }, didJoin: { await session.didJoinNamespace() })
+            await model.accept(backend: { session.backend }, didJoin: { await session.didJoinOrganization() })
             switch model.stage {
             case .joined, .joinedWorkspace: Haptics.success()
             default: Haptics.failure()

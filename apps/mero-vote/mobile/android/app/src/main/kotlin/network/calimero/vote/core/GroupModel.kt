@@ -1,6 +1,6 @@
 package network.calimero.vote.core
 
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -77,7 +77,7 @@ data class PollDraft(
  * inviting people. (Swift `GroupModel`; the web's `VotePanel`.)
  */
 class GroupModel(
-    val backend: MeroAppBackend,
+    val backend: MeroInstanceBackend,
     val group: GroupRef,
 ) {
     val client = voteClient(backend.contract, group.contextId)
@@ -185,7 +185,7 @@ class GroupModel(
 /** Live events for one context, else a ten-second poll. Runs until cancelled. */
 internal object VoteWatch {
     suspend fun run(
-        backend: MeroAppBackend,
+        backend: MeroInstanceBackend,
         contextId: String,
         refresh: suspend () -> Unit,
     ) {

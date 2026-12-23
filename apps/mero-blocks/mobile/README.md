@@ -45,10 +45,11 @@ calimero-network/core's tag, mero-kotlin from Maven Central). To bump, change bo
   `LoginRequired`, `WrongNode`, `Unavailable`, `ReleaseDeadline`, `ConsentStale`) read as plain
   words (`BlocksText.error`).
 - **Invitations** are org invite links. Minting one asks for your passkey (the node's step-up).
-  The link's payload is the SDK's `OrgInvitation`, `{"invitation": "inv_…", "namespaceId": "…",
-  "contextId"?: "…", "name"?: "…"}` (plus `groupId` for an earlier build's world). Joining
+  The link's payload is the SDK's `OrgInvitation`, `{"invitation": "inv_…", "orgId": "…",
+  "instanceId"?: "…", "name"?: "…"}` (plus `groupId` for an earlier build's world). Joining
   redeems the token. The web app's own link (`<frontend>/?invite=inv_…`) pasted into "Join with a
   link" opens too: the org the node answers with leads to its first world.
+  Links made with the old `namespaceId` and `contextId` keys no longer open.
 - **Approvals**: when a node release or an app upgrade waits for the account (or a world it owns),
   the worlds list shows it under "Needs your approval". "Review" asks the node for a consent
   request, shows its **confirmation code** first, and then opens the **node's consent page in the
@@ -91,7 +92,7 @@ A native engine port is not worth it: the engine (`../app/src/engine`, `renderer
   `MeroBlocksAndroid` JavaScript interface; the app answers with
   `window.meroBridge.receive("<JSON as a string literal>")`. `window.meroBridge.query/execute` are
   the page's calls. On the app side `BridgeRouter` runs each call through `BlocksClient` over
-  `contract.bound(to: contextId)`: only the methods the game uses, views on `query` and mutations
+  `contract.bound(to: instanceId)`: only the methods the game uses, views on `query` and mutations
   on `execute`, arguments decoded into the ABI's types (so a malformed or out-of-range edit never
   reaches the node). It puts each call on the component wire (`get_players` → `getPlayers`, `now`
   as a decimal string, pages followed) and answers in the page's shapes (whole lists, `seed` and
@@ -174,7 +175,7 @@ cd android
 
 The tests cover the bridge on both platforms (message decoding and encoding, the script literal,
 routing each method to the right path with typed arguments, refusals), the view models against the
-SDKs' fakes (`InMemoryAppBackend`, `RecordingContextContract`), invitations against a token minted
+SDKs' fakes (`InMemoryAppBackend`, `RecordingInstanceContract`), invitations against a token minted
 for 1.0 (and a 0.x one that is refused), and that the bundled page is there (`GameBundleTests` /
 `GameBundleTest`; CI also checks it is inside the built `.app` and APK).
 
@@ -186,7 +187,7 @@ keys in `project.yml`; Android: `meroConsentCallback`).
 ## SDK notes
 
 - "Me" for the contract is the account (`session.account`), on both platforms.
-- `events(contextId)` is forwarded as the event kind only, so the game cannot skip its own
+- `events(instanceId)` is forwarded as the event kind only, so the game cannot skip its own
   `BlocksChanged` echoes; it re-reads on every event, which the web build's merge already handles.
 - The world invitation can carry `groupId` beside the SDK's `OrgInvitation` fields, so
   `BlocksInvitation` encodes it with `InviteCodec` directly.

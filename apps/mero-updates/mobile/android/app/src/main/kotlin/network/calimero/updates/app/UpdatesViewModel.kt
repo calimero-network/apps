@@ -14,7 +14,7 @@ import com.calimero.mero.ConsentStarted
 import com.calimero.mero.PasskeyProvider
 import com.calimero.mero.PendingApprovals
 import com.calimero.mero.SoftPasskey
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import com.calimero.mero.app.SignedOutException
 import com.calimero.mero.compose.MeroAppSession
 import com.calimero.mero.compose.PlatformPasskey
@@ -80,10 +80,10 @@ class UpdatesViewModel(
     /** The session on the chosen cluster; null before the first sign-in. */
     val session: StateFlow<MeroAppSession?> = _session.asStateFlow()
 
-    private val _backend = MutableStateFlow<MeroAppBackend?>(null)
+    private val _backend = MutableStateFlow<MeroInstanceBackend?>(null)
 
     /** What the screens run on: the session's backend, or null while signed out. */
-    val backend: StateFlow<MeroAppBackend?> = _backend.asStateFlow()
+    val backend: StateFlow<MeroInstanceBackend?> = _backend.asStateFlow()
 
     private val _revision = MutableStateFlow(0)
 
@@ -212,7 +212,7 @@ class UpdatesViewModel(
 
     /** A company was joined: on 1.0 the account is a member at once, so the screens only re-read. */
     suspend fun didJoin() {
-        _session.value?.didJoinNamespace()
+        _session.value?.didJoinOrganization()
     }
 
     private fun close() {
@@ -241,7 +241,7 @@ class UpdatesViewModel(
     /** The orgs (companies) of this app the account is in, for approvals: id and name. */
     suspend fun companies(): List<Pair<String, String>> =
         _backend.value
-            ?.listNamespaces()
+            ?.listOrganizations()
             .orEmpty()
             .map { it.id to (it.name ?: "Company") }
 

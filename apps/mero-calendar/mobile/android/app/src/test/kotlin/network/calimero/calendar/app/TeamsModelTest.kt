@@ -1,6 +1,6 @@
 package network.calimero.calendar.app
 
-import com.calimero.mero.app.AppNamespace
+import com.calimero.mero.app.Organization
 import com.calimero.mero.testkit.InMemoryAppBackend
 import kotlinx.coroutines.test.runTest
 import network.calimero.calendar.data.LocalNames
@@ -21,7 +21,7 @@ class TeamsModelTest {
             val backend = InMemoryAppBackend()
             val a = "a1".repeat(32)
             val b = "b2".repeat(32)
-            backend.namespaces = listOf(AppNamespace(a, "Design", backend.applicationId), AppNamespace(b, null, backend.applicationId))
+            backend.organizations = listOf(Organization(a, "Design", backend.applicationId), Organization(b, null, backend.applicationId))
             names.setTeam(b, "Ops")
             val model = TeamsModel(backend, names)
             model.load()
@@ -34,14 +34,14 @@ class TeamsModelTest {
         }
 
     @Test
-    fun `creating a team founds a namespace and remembers its name`() =
+    fun `creating a team founds a org and remembers its name`() =
         runTest {
             val backend = InMemoryAppBackend()
             val model = TeamsModel(backend, names)
             val created = model.create("  Design team ")
             assertNull(created.warning)
             assertEquals("Design team", created.team.name)
-            assertEquals("foundNamespace Design team", backend.log.first { it.startsWith("foundNamespace") })
+            assertEquals("foundOrganization Design team", backend.log.first { it.startsWith("foundOrganization") })
             assertEquals(
                 "Design team",
                 model.state.value.teams
@@ -94,14 +94,14 @@ class TeamsModelTest {
             assertTrue(link.startsWith("https://links.calimero.network/com.calimero.mero-calendar/join?invitation="))
 
             val parsed = TeamInvites.parse(link)!!
-            assertEquals(team.id, parsed.namespaceId)
+            assertEquals(team.id, parsed.orgId)
             assertEquals("Design", parsed.teamName)
 
             val joinerNames = LocalNames(MemoryKeyValueStore())
             val joiner = InMemoryAppBackend(account = "acc_joiner")
             val model = TeamsModel(joiner, joinerNames)
             assertEquals(team.id, model.join(link))
-            assertTrue(joiner.log.any { it.startsWith("joinNamespace") })
+            assertTrue(joiner.log.any { it.startsWith("joinOrganization") })
             assertEquals("Design", joinerNames.team(team.id))
             assertTrue(team.id in model.justJoined)
         }

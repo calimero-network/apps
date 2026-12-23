@@ -39,7 +39,7 @@ final class WorkspaceModelsTests: XCTestCase {
 
     func testCreatingAWorkspaceFoundsItThenMakesGeneral() async {
         let backend = FakeChatBackend()
-        let id = backend.founded.namespaceId
+        let id = backend.founded.orgId
         backend.workspaces = [Workspace(id: id, name: "Team", applicationId: chatApp)]
         let model = workspacesModel(backend, appId: chatApp)
 
@@ -50,14 +50,14 @@ final class WorkspaceModelsTests: XCTestCase {
             backend.log.filter { !$0.hasPrefix("list") },
             [
                 "foundWorkspace Team",
-                "createContext \(id) \(chatApp) general",
+                "createInstance \(id) \(chatApp) general",
             ])
         XCTAssertEqual(backend.createdContextInitArgs.first?["contextType"], "Channel")
         XCTAssertEqual(backend.createdContextInitArgs.first?["name"], "general")
         // The creator's name in the new channel, as a warrant.
         let profile = backend.recording.calls("set_profile").first
         XCTAssertEqual(profile?.path, .execute)
-        XCTAssertEqual(profile?.contextId, "ctx-\(id)")
+        XCTAssertEqual(profile?.instanceId, "ctx-\(id)")
         XCTAssertEqual(profile?.args["username"], "alice")
         XCTAssertNil(model.notice)
     }
@@ -65,7 +65,7 @@ final class WorkspaceModelsTests: XCTestCase {
     func testAWorkspaceTheCloudWillNotHostSaysWhy() async {
         let backend = FakeChatBackend()
         backend.founded = FoundedWorkspace(
-            namespaceId: backend.founded.namespaceId, haEnabled: false, haError: "link the account to a cloud user")
+            orgId: backend.founded.orgId, haEnabled: false, haError: "link the account to a cloud user")
         let model = workspacesModel(backend, appId: chatApp)
         await model.create(name: "Team", username: "alice")
         XCTAssertTrue(model.notice?.contains("link the account to a cloud user") ?? false, model.notice ?? "")
@@ -87,8 +87,8 @@ final class WorkspaceModelsTests: XCTestCase {
 
         let joined = await model.join(invitation: link)
 
-        XCTAssertEqual(joined, ChatFixtures.namespaceId)
-        XCTAssertEqual(backend.joinedNamespaces, [ChatFixtures.namespaceId])
+        XCTAssertEqual(joined, ChatFixtures.orgId)
+        XCTAssertEqual(backend.joinedNamespaces, [ChatFixtures.orgId])
         XCTAssertTrue(model.notice?.contains("Design") ?? false)
     }
 
@@ -116,17 +116,17 @@ final class WorkspaceModelsTests: XCTestCase {
     func testAnInviteLinkCarriesTheWorkspaceName() async throws {
         let backend = FakeChatBackend()
         let model = workspacesModel(backend)
-        let link = await model.inviteLink(for: Workspace(id: ChatFixtures.namespaceId, name: "Team", applicationId: ""))
+        let link = await model.inviteLink(for: Workspace(id: ChatFixtures.orgId, name: "Team", applicationId: ""))
         let parsed = try XCTUnwrap(ChatInvitation.parse(try XCTUnwrap(link)))
         XCTAssertEqual(parsed.workspaceName, "Team")
-        XCTAssertEqual(backend.log, ["createInvitation \(ChatFixtures.namespaceId)"])
+        XCTAssertEqual(backend.log, ["createInvitation \(ChatFixtures.orgId)"])
     }
 
     // MARK: Channels
 
     func testChannelsAndDmsAreSplitAndUnjoinedChannelsOfferAJoin() async {
         let contract = RecordingChatContract { call in
-            switch (call.contextId, call.method) {
+            switch (call.instanceId, call.method) {
             case ("c-general", "get_info"):
                 return JSONValue.parse(
                     #"{"name":"general","context_type":"Channel","description":"","created_at":1,"creator":"x"}"#)
@@ -135,7 +135,7 @@ final class WorkspaceModelsTests: XCTestCase {
                     #"{"name":"DM: bob","context_type":"Dm","description":"{\"c\":\"bob\",\"o\":\"alice\"}","#
                         + #""created_at":1,"creator":"someone-else"}"#)
             case (_, "get_unread_count"):
-                return JSONValue.number(call.contextId == "c-general" ? 4 : 0)
+                return JSONValue.number(call.instanceId == "c-general" ? 4 : 0)
             default:
                 return nil
             }
@@ -143,10 +143,10 @@ final class WorkspaceModelsTests: XCTestCase {
         let backend = FakeChatBackend(contract: contract)
         let workspace = Workspace(id: "ns", name: "Team", applicationId: chatApp)
         backend.groups["ns"] = [
-            ChannelGroupListing(groupId: "g1", name: "general", contextIds: ["c-general"]),
-            ChannelGroupListing(groupId: "g2", name: "random", contextIds: ["c-random"]),
-            ChannelGroupListing(groupId: "g3", name: "DM_CONTEXT_abc", contextIds: ["c-dm"]),
-            ChannelGroupListing(groupId: "g4", name: "empty", contextIds: []),
+            ChannelGroupListing(groupId: "g1", name: "general", instanceIds: ["c-general"]),
+            ChannelGroupListing(groupId: "g2", name: "random", instanceIds: ["c-random"]),
+            ChannelGroupListing(groupId: "g3", name: "DM_CONTEXT_abc", instanceIds: ["c-dm"]),
+            ChannelGroupListing(groupId: "g4", name: "empty", instanceIds: []),
         ]
         backend.members = ["c-general", "c-dm"]
         let model = ChannelsModel(workspace: workspace, backend: backend, displayName: { "alice" })
@@ -159,7 +159,7 @@ final class WorkspaceModelsTests: XCTestCase {
         XCTAssertEqual(model.directMessages.map(\.name), ["bob"])
         XCTAssertEqual(model.directMessages.first?.kind, .dm)
         // Nothing is read from a channel the account is not in.
-        XCTAssertTrue(contract.calls.allSatisfy { $0.contextId != "c-random" })
+        XCTAssertTrue(contract.calls.allSatisfy { $0.instanceId != "c-random" })
 
         model.markOpened("c-general")
         XCTAssertEqual(model.channels.first?.unread, 0)
@@ -168,14 +168,14 @@ final class WorkspaceModelsTests: XCTestCase {
     func testJoiningAChannelThenRegistersTheName() async {
         let backend = FakeChatBackend()
         let workspace = Workspace(id: "ns", name: "Team", applicationId: chatApp)
-        backend.groups["ns"] = [ChannelGroupListing(groupId: "g2", name: "random", contextIds: ["c-random"])]
+        backend.groups["ns"] = [ChannelGroupListing(groupId: "g2", name: "random", instanceIds: ["c-random"])]
         let model = ChannelsModel(workspace: workspace, backend: backend, displayName: { "alice" })
         await model.load()
 
         await model.join(model.channels[0])
 
         XCTAssertTrue(backend.log.contains("joinChannel c-random"))
-        XCTAssertEqual(backend.recording.calls("set_profile").first?.contextId, "c-random")
+        XCTAssertEqual(backend.recording.calls("set_profile").first?.instanceId, "c-random")
         XCTAssertEqual(model.channels.first?.isJoined, true)
     }
 
@@ -188,7 +188,7 @@ final class WorkspaceModelsTests: XCTestCase {
 
         XCTAssertTrue(ok)
         XCTAssertTrue(backend.log.contains("createChannelGroup ns secret restricted"), "\(backend.log)")
-        XCTAssertTrue(backend.log.contains("createContext group-1 \(chatApp) secret"))
+        XCTAssertTrue(backend.log.contains("createInstance group-1 \(chatApp) secret"))
         XCTAssertTrue(backend.recording.calls("set_profile").isEmpty, "no name, no set_profile")
     }
 }

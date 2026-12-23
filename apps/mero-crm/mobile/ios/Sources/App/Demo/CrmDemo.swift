@@ -36,13 +36,13 @@ enum CrmDemo {
         return DemoBackend(
             account: me, applicationId: applicationId,
             namespaces: [
-                AppNamespace(id: halden, name: "Halden Analytics", applicationId: applicationId, memberCount: 6),
-                AppNamespace(id: emea, name: "Halden EMEA", applicationId: applicationId, memberCount: 3),
+                Organization(id: halden, name: "Halden Analytics", applicationId: applicationId, memberCount: 6),
+                Organization(id: emea, name: "Halden EMEA", applicationId: applicationId, memberCount: 3),
             ],
-            // WorkspacesModel lists a workspace's pipelines with `listContexts(groupId: namespaceId)`.
+            // WorkspacesModel lists a workspace's pipelines with `listInstances(groupId: orgId)`.
             subgroups: [
-                halden: [AppSubgroup(groupId: halden, name: "Halden Analytics", contextIds: contexts(halden))],
-                emea: [AppSubgroup(groupId: emea, name: "Halden EMEA", contextIds: contexts(emea))],
+                halden: [Team(groupId: halden, name: "Halden Analytics", instanceIds: contexts(halden))],
+                emea: [Team(groupId: emea, name: "Halden EMEA", instanceIds: contexts(emea))],
             ],
             members: Set(pipelines.map { DemoIds.hex($0.2) }),
             handler: { try store.handle($0) })
@@ -102,8 +102,8 @@ enum CrmDemo {
         func handle(_ call: DemoCall) throws -> Data {
             lock.lock()
             defer { lock.unlock() }
-            var p = pipelines[call.contextId] ?? Seed.pipeline(now: now)
-            defer { pipelines[call.contextId] = p }
+            var p = pipelines[call.instanceId] ?? Seed.pipeline(now: now)
+            defer { pipelines[call.instanceId] = p }
             let nowMs = Days.ms(Date())
 
             switch call.method {

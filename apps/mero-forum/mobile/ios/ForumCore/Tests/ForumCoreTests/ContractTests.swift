@@ -45,7 +45,7 @@ final class ContractTests: XCTestCase {
     func testCallsUseCamelCaseNamesAndArguments() async throws {
         let backend = InMemoryAppBackend(account: String(repeating: "ab", count: 32))
         backend.recording.setHandler { call in call.method == "createComment" ? .string("c1") : .null }
-        let client = ForumClient.make(contract: backend.contract, contextId: "app1")
+        let client = ForumClient.make(contract: backend.contract, instanceId: "app1")
         let id = try await client.createComment(postId: "p1", body: "hi")
         XCTAssertEqual(id, "c1")
         try await client.vote(postId: "p1", value: -1)
@@ -66,7 +66,7 @@ final class ContractTests: XCTestCase {
         let backend = InMemoryAppBackend(account: String(repeating: "ab", count: 32))
         let answer = try JSONDecoder().decode(JSONValue.self, from: Data(wire.utf8))
         backend.recording.setHandler { _ in answer }
-        let client = ForumClient.make(contract: backend.contract, contextId: "app1")
+        let client = ForumClient.make(contract: backend.contract, instanceId: "app1")
         let page = try await client.listPosts(sort: "top", cursor: nil, limit: 20)
         let call = try XCTUnwrap(backend.recording.calls("listPosts").first)
         XCTAssertEqual(call.path, .query)
@@ -85,7 +85,7 @@ final class ContractTests: XCTestCase {
         let invitation = try XCTUnwrap(ForumInvitation.parse(link))
         XCTAssertEqual(invitation.invitation.token, "inv_abc123")
         XCTAssertEqual(invitation.kind, .forum)
-        XCTAssertEqual(invitation.contextId, "app9")
+        XCTAssertEqual(invitation.instanceId, "app9")
         let space = try XCTUnwrap(ForumInvitation.parse("https://forum.example/?invite=inv_abc123"))
         XCTAssertEqual(space.kind, .space)
     }

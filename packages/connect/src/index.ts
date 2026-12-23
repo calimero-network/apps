@@ -92,6 +92,7 @@ export {
   listAppInfos,
   appKey,
   appTeamsLabel,
+  getOrgAll,
   holdingsLabel,
   isMarkedFor,
   markOrgFor,

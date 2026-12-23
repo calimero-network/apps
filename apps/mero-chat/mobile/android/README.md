@@ -15,13 +15,13 @@ the SDK's sealed channel (mero-kotlin). Contract calls use the component ABI tha
 |---|---|---|
 | Sign in | **Calimero Cloud**: the cluster's name (nodes from the node directory) or a node's URL, then the device's passkey (Credential Manager) or a new account. **Development node**: a `merod local` URL with mock attestation, and a software passkey kept on the device | `CalimeroClient.connect(CalimeroConnectOptions(cluster=…))`, `MeroAppSession.signIn` / `signUp` |
 | Persist the session | Kept in Keystore-backed encrypted preferences with the node it lives on; restored on launch | `EncryptedSessionStore`, `MeroAppSession.restore` |
-| Read and write | Views and calls on `/apps/{app}`, sealed, through `ChatClient`: the typed client `scripts/mobile-codegen.sh` generates from the ABI (camelCase names, `u64`s as decimal strings on the wire). `ChatRepository` turns its answers into the app's models | `MeroAppBackend.contract.bound(app)` |
-| Create a workspace | Found an org for chat, then `#general` | `foundNamespace` |
-| Create a channel | An open channel is an app instance of chat in the org itself, as the web makes them. A private one gets its own team that admits by invitation | `createContext`, `createSubgroup` |
+| Read and write | Views and calls on `/apps/{app}`, sealed, through `ChatClient`: the typed client `scripts/mobile-codegen.sh` generates from the ABI (camelCase names, `u64`s as decimal strings on the wire). `ChatRepository` turns its answers into the app's models | `MeroInstanceBackend.contract.bound(app)` |
+| Create a workspace | Found an org for chat, then `#general` | `foundOrganization` |
+| Create a channel | An open channel is an app instance of chat in the org itself, as the web makes them. A private one gets its own team that admits by invitation | `createInstance`, `createTeam` |
 | Invite | An org invite token (a passkey step-up: the Activity's `PlatformPasskey` is the session's `passkey` while it lives) | `createInvitation` |
-| Join | Redeem the token (`POST /invites/{token}/redeem`) | `joinNamespace` |
+| Join | Redeem the token (`POST /invites/{token}/redeem`) | `joinOrganization` |
 | Approvals | Releases and Mero Chat upgrades that wait for the account show under Approvals. Review shows the request's confirmation code first, then opens the node's consent page in a Custom Tab, which returns to `mero-chat://consent` | `pendingApprovals`, `MeroAppSession.requestConsent` |
-| Live updates | The app instance's event stream for the open channel, with polling as the fallback | `MeroAppBackend.events` |
+| Live updates | The app instance's event stream for the open channel, with polling as the fallback | `MeroInstanceBackend.events` |
 
 ## Features
 
@@ -39,9 +39,10 @@ the SDK's sealed channel (mero-kotlin). Contract calls use the component ABI tha
 
 Invitation links are the SDKs' `OrgInvitation`:
 `https://links.calimero.network/com.calimero.chat/join?invitation=<base58(deflate(payload))>` with
-the payload `{"invitation": "inv_…", "namespaceId": "<org>", "name": "<workspace>"}`. The app also
+the payload `{"invitation": "inv_…", "orgId": "<org>", "name": "<workspace>"}`. The app also
 accepts `calimero://com.calimero.chat/join?invitation=…`, the web app's own link
 (`https://<its origin>/?invite=inv_…`) and a bare `inv_…` token.
+Links made with the old `namespaceId` and `contextId` keys no longer open.
 
 ## Build and run
 

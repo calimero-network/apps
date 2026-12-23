@@ -11,12 +11,12 @@ import MeroKit
 public struct CalendarRepository: Sendable {
     public let client: CalendarClient
     /// The app instance (the calendar).
-    public let contextId: String
+    public let instanceId: String
     public let account: String
 
-    public init(contract: any MeroKit.ContextContractCalling, contextId: String, account: String) {
+    public init(contract: any MeroKit.InstanceContractCalling, instanceId: String, account: String) {
         self.client = CalendarClient(contract: contract)
-        self.contextId = contextId
+        self.instanceId = instanceId
         self.account = account
     }
 

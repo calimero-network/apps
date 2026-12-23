@@ -1,6 +1,6 @@
 package network.calimero.pixart
 
-import com.calimero.mero.app.AppNamespace
+import com.calimero.mero.app.Organization
 import com.calimero.mero.testkit.RecordedContractCall
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -42,7 +42,7 @@ class ModelTest {
     fun `teams list this account's teams`() =
         runTest {
             val backend = Fixtures.backend()
-            backend.namespaces = backend.namespaces + AppNamespace("zz", null, "x")
+            backend.organizations = backend.organizations + Organization("zz", null, "x")
             val model = TeamsModel(backend)
             model.load()
             assertEquals(LoadState.Loaded, model.state.value)
@@ -100,7 +100,7 @@ class ModelTest {
             val model = ArtworkModel(backend, Fixtures.team, Fixtures.project, "", store, raster, StandardTestDispatcher(testScheduler))
             model.open()
             assertEquals(ArtworkModel.Phase.Ready, model.phase.value)
-            assertTrue(backend.log.contains("joinContext ${Fixtures.project}"))
+            assertTrue(backend.log.contains("joinInstance ${Fixtures.project}"))
             assertEquals("Poster", model.name.value)
             assertEquals("viewer", model.role.value)
             assertEquals("a", (model.image.value as FakeRaster).label)
@@ -158,7 +158,7 @@ class ModelTest {
         }
 
     /** The link payload (mero-kotlin's `OrgInvitation`) for an org invite token. */
-    private val payloadJson = """{"invitation":"inv_abc","namespaceId":"aaaa","name":"Studio"}"""
+    private val payloadJson = """{"invitation":"inv_abc","orgId":"aaaa","name":"Studio"}"""
 
     @Test
     fun `the link payload parses`() {
@@ -169,7 +169,7 @@ class ModelTest {
 
     @Test
     fun `an invitation link round trips and other apps are refused`() {
-        val inv = PixartInvitation.parseJson("""{"invitation":"inv_abc","namespaceId":"aaaa"}""")!!
+        val inv = PixartInvitation.parseJson("""{"invitation":"inv_abc","orgId":"aaaa"}""")!!
         val link = PixartInvitation.of(inv.invitation, "Studio").link()
         assertTrue(link.contains("com.calimero.mero-pixart/join?invitation="))
         assertEquals("Studio", PixartInvitation.parse(link)?.teamName)

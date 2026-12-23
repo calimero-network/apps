@@ -385,22 +385,6 @@
       "secrets": "table",
       "vaultName": "cell"
     },
-    "search": {
-      "audit": [],
-      "auditSeq": [],
-      "currentKey": [],
-      "defaultRole": [],
-      "devices": [],
-      "history": [],
-      "keyWraps": [],
-      "members": [],
-      "removed": [],
-      "revisionSeq": [],
-      "revoked": [],
-      "secretFields": [],
-      "secrets": [],
-      "vaultName": []
-    },
     "version": 1
   },
   "types": {
@@ -625,5 +609,5 @@
       "kind": "record"
     }
   },
-  "world": "calimero:app@1.0.1"
+  "world": "calimero:app@1.1.0"
 }

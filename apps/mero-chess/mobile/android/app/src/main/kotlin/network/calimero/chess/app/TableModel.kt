@@ -1,6 +1,6 @@
 package network.calimero.chess.app
 
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -97,9 +97,9 @@ data class TableState(
  */
 @Suppress("TooManyFunctions")
 class TableModel(
-    private val backend: MeroAppBackend,
+    private val backend: MeroInstanceBackend,
     val contextId: String,
-    val namespaceId: String?,
+    val orgId: String?,
     private val names: NameStore,
     private val scope: CoroutineScope,
 ) {
@@ -281,10 +281,10 @@ class TableModel(
 
     // ---- inviting ---------------------------------------------------------------------------
 
-    /** A link that admits someone to this table's namespace and opens this table. */
+    /** A link that admits someone to this table's org and opens this table. */
     suspend fun inviteLink(): String {
-        val namespaceId = namespaceId ?: throw ChessException(ChessException.Kind.NO_NAMESPACE)
-        val signed = backend.createInvitation(namespaceId)
-        return ChessInvitation(signed, namespaceId, contextId).link()
+        val orgId = orgId ?: throw ChessException(ChessException.Kind.NO_NAMESPACE)
+        val signed = backend.createInvitation(orgId)
+        return ChessInvitation(signed, orgId, contextId).link()
     }
 }

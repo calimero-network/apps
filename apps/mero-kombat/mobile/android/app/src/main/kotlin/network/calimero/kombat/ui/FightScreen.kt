@@ -58,7 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.calimero.mero.app.CalimeroAppBackend
-import com.calimero.mero.app.MeroAppBackend
+import com.calimero.mero.app.MeroInstanceBackend
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -209,7 +209,7 @@ private enum class ArenaSheet { FIGHTERS, RECORD, DETAILS }
 /** One arena: the fight, the corners, the record. (iOS `ArenaScreen`.) */
 @Composable
 fun ArenaScreen(
-    backend: MeroAppBackend,
+    backend: MeroInstanceBackend,
     ref: ArenaRef,
     store: PlayerStore,
     onBack: () -> Unit,
@@ -553,7 +553,7 @@ private fun DetailsSheet(
     KombatSheet("Details", onDismiss = onDismiss) {
         Card {
             DetailRow("Arena (app instance)", model.contextId)
-            DetailRow("Organization", model.ref.namespaceId ?: "Unknown")
+            DetailRow("Organization", model.ref.orgId ?: "Unknown")
             DetailRow("You", state.view?.me.orEmpty())
         }
         Card {

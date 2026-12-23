@@ -8,7 +8,7 @@ import com.calimero.mero.WrongNode
 import com.calimero.mero.api.models.Org
 import com.calimero.mero.api.models.Team
 import com.calimero.mero.api.models.TeamJoin
-import com.calimero.mero.app.AppNamespace
+import com.calimero.mero.app.Organization
 import com.calimero.mero.testkit.RecordedContractCall
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -184,7 +184,7 @@ class ModelTest {
     @Test fun workspacesAreNamedAndSorted() =
         runTest {
             val fake = FakeDocs()
-            fake.backend.namespaces = listOf(AppNamespace("z", "Zeta", "a"), AppNamespace("f".repeat(64), " ", "a"))
+            fake.backend.organizations = listOf(Organization("z", "Zeta", "a"), Organization("f".repeat(64), " ", "a"))
             val model = WorkspacesModel(fake.backend)
             model.load()
             assertEquals(listOf("Workspace ffff…ffff", "Zeta"), model.workspaces.value.map { it.name })
@@ -201,7 +201,7 @@ class ModelTest {
             assertEquals(listOf("Notes", "Product"), model.folders(null).map { it.name })
             assertEquals(listOf("Specs"), model.folders("g-product").map { it.name })
             assertEquals(listOf("Standup notes", "Roadmap", "API spec"), model.recentlyUpdated.map { it.title })
-            assertTrue("joinContext c-specs" in fake.backend.log)
+            assertTrue("joinInstance c-specs" in fake.backend.log)
             assertEquals("c-specs", model.docs("g-specs").first().contextId)
         }
 
@@ -301,7 +301,7 @@ class ModelTest {
                     .calls("addComment")
                     .first()
             assertEquals(RecordedContractCall.Path.EXECUTE, call.path)
-            assertEquals("c-product", call.contextId)
+            assertEquals("c-product", call.instanceId)
             assertEquals("[[block:b3]] Looks good", call.arg("body"))
             assertEquals("d1", call.arg("docId"))
             assertEquals(listOf("Looks good"), model.threads.value.map { it.root.text })

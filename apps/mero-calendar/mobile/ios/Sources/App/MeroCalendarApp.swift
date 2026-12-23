@@ -83,28 +83,28 @@ struct StatusScreen<Actions: View>: View {
 
 /// Where the app goes after the teams list.
 enum Route: Hashable {
-    case team(Team)
-    case calendar(Team, TeamCalendar)
+    case team(CalendarCore.Team)
+    case calendar(CalendarCore.Team, TeamCalendar)
 }
 
 /// The signed-in app: a navigation stack from the teams list, and the
 /// "Join …?" prompt for an invitation link that opened the app.
 struct SignedInView: View {
     @ObservedObject var session: MeroAppSession
-    let backend: any MeroAppBackend
+    let backend: any MeroInstanceBackend
     @StateObject private var teams: TeamsModel
     @StateObject private var approvals: ApprovalsModel
     @State private var path: [Route] = []
     @State private var joining = false
     @State private var joinError: String?
 
-    init(session: MeroAppSession, backend: any MeroAppBackend) {
+    init(session: MeroAppSession, backend: any MeroInstanceBackend) {
         self.session = session
         self.backend = backend
         _teams = StateObject(
             wrappedValue: TeamsModel(
                 backend: backend, names: DeviceStores.names,
-                didJoin: { [weak session] in await session?.didJoinNamespace() }))
+                didJoin: { [weak session] in await session?.didJoinOrganization() }))
         _approvals = StateObject(
             wrappedValue: ApprovalsModel(
                 packageName: CalendarConstants.packageName, appName: "Hyperfeed Calendar",

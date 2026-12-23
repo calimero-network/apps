@@ -26,7 +26,7 @@ public enum LoadPhase: Equatable, Sendable {
 /// switching, founding a workspace, adding a repo, inviting and joining.
 @MainActor
 public final class WorkspaceModel: ObservableObject {
-    @Published public private(set) var workspaces: [AppNamespace] = []
+    @Published public private(set) var workspaces: [Organization] = []
     @Published public private(set) var activeWorkspaceId: String?
     @Published public private(set) var repos: [Repo] = []
     @Published public private(set) var activeRepoId: String?
@@ -35,32 +35,32 @@ public final class WorkspaceModel: ObservableObject {
     /// A workspace joined from an invitation whose repos have not arrived yet.
     @Published public private(set) var syncingWorkspaceId: String?
 
-    public let backend: any MeroAppBackend
+    public let backend: any MeroInstanceBackend
     public let account: String
     private let applicationId: String?
     private let store: TrackerStore
 
-    public init(backend: any MeroAppBackend, applicationId: String?, store: TrackerStore) {
+    public init(backend: any MeroInstanceBackend, applicationId: String?, store: TrackerStore) {
         self.backend = backend
         self.account = backend.account
         self.applicationId = applicationId
         self.store = store
     }
 
-    public var activeWorkspace: AppNamespace? { workspaces.first { $0.id == activeWorkspaceId } }
+    public var activeWorkspace: Organization? { workspaces.first { $0.id == activeWorkspaceId } }
     public var activeRepo: Repo? { repos.first { $0.id == activeRepoId } }
     public var hasRelay: Bool { backend.hasRelay }
     public var isSyncing: Bool { syncingWorkspaceId != nil && syncingWorkspaceId == activeWorkspaceId && repos.isEmpty }
 
     /// A workspace's name as people see it.
-    public static func displayName(_ ns: AppNamespace) -> String {
+    public static func displayName(_ ns: Organization) -> String {
         let name = ns.name?.trimmingCharacters(in: .whitespaces) ?? ""
         return name.isEmpty ? "Workspace \(ns.id.prefix(8))" : name
     }
 
     /// The contract in a repo.
     public func client(for repoId: String) -> IssueTrackerClient {
-        IssueTrackerClient(contract: backend.contract, contextId: repoId)
+        IssueTrackerClient(contract: backend.contract, instanceId: repoId)
     }
 
     // MARK: Loading
@@ -69,7 +69,7 @@ public final class WorkspaceModel: ObservableObject {
     public func load() async {
         if workspaces.isEmpty { phase = .loading }
         do {
-            let list = try await backend.listNamespaces()
+            let list = try await backend.listOrganizations()
             workspaces = list.sorted { Self.displayName($0).localizedCaseInsensitiveCompare(Self.displayName($1)) == .orderedAscending }
             phase = .loaded
         } catch {
@@ -106,12 +106,12 @@ public final class WorkspaceModel: ObservableObject {
         }
         if repos.isEmpty { reposPhase = .loading }
         do {
-            let ids = try await backend.listContexts(groupId: ns)
+            let ids = try await backend.listInstances(groupId: ns)
             let contract = backend.contract
             let urls = await withTaskGroup(of: (String, String).self) { group -> [String: String] in
                 for id in ids {
                     group.addTask {
-                        let url = (try? await IssueTrackerClient(contract: contract, contextId: id).getRepoInfo().repoUrl) ?? ""
+                        let url = (try? await IssueTrackerClient(contract: contract, instanceId: id).getRepoInfo().repoUrl) ?? ""
                         return (id, url)
                     }
                 }
@@ -148,8 +148,8 @@ public final class WorkspaceModel: ObservableObject {
     /// Make sure the account may call the contract in a repo (joined members of
     /// the workspace are; a context in an open group is joined). Best-effort.
     public func ensureMember(_ repoId: String) async {
-        guard (try? await backend.isMember(contextId: repoId)) == false else { return }
-        try? await backend.joinContext(contextId: repoId)
+        guard (try? await backend.isMember(instanceId: repoId)) == false else { return }
+        try? await backend.joinInstance(instanceId: repoId)
     }
 
     // MARK: Writes
@@ -160,15 +160,15 @@ public final class WorkspaceModel: ObservableObject {
     public func createWorkspace(name: String) async throws -> String? {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw TrackerError.message("Give the workspace a name.") }
-        let founded = try await backend.foundNamespace(name: trimmed)
-        store.activeWorkspace = founded.namespaceId
-        activeWorkspaceId = founded.namespaceId
+        let founded = try await backend.foundOrganization(name: trimmed)
+        store.activeWorkspace = founded.orgId
+        activeWorkspaceId = founded.orgId
         repos = []
         activeRepoId = nil
         await load()
-        if !workspaces.contains(where: { $0.id == founded.namespaceId }) {
-            workspaces.append(AppNamespace(id: founded.namespaceId, name: trimmed, applicationId: applicationId ?? ""))
-            activeWorkspaceId = founded.namespaceId
+        if !workspaces.contains(where: { $0.id == founded.orgId }) {
+            workspaces.append(Organization(id: founded.orgId, name: trimmed, applicationId: applicationId ?? ""))
+            activeWorkspaceId = founded.orgId
         }
         return founded.haEnabled ? nil : (founded.haError ?? "the cloud is not hosting it")
     }
@@ -181,19 +181,19 @@ public final class WorkspaceModel: ObservableObject {
         guard let ns = activeWorkspace else { throw TrackerError.message("Open a workspace first.") }
         let appId = ns.applicationId.isEmpty ? (applicationId ?? "") : ns.applicationId
         guard !appId.isEmpty else { throw TrackerError.message("The app's id is not known yet. Try again in a moment.") }
-        let contextId = try await backend.createContext(
+        let instanceId = try await backend.createInstance(
             groupId: ns.id, applicationId: appId, name: trimmedName, initArgs: .object([:]))
-        store.setRepoName(trimmedName, for: contextId)
+        store.setRepoName(trimmedName, for: instanceId)
         if !trimmedURL.isEmpty {
-            try await client(for: contextId).setRepoUrl(url: trimmedURL)
+            try await client(for: instanceId).setRepoUrl(url: trimmedURL)
         }
-        store.setActiveRepo(contextId, in: ns.id)
-        activeRepoId = contextId
+        store.setActiveRepo(instanceId, in: ns.id)
+        activeRepoId = instanceId
         await loadRepos()
-        if !repos.contains(where: { $0.id == contextId }) {
-            repos.append(Repo(id: contextId, name: trimmedName, url: trimmedURL))
+        if !repos.contains(where: { $0.id == instanceId }) {
+            repos.append(Repo(id: instanceId, name: trimmedName, url: trimmedURL))
         }
-        activeRepoId = contextId
+        activeRepoId = instanceId
     }
 
     /// Change the active repo's GitHub URL (shared with every member).
@@ -207,16 +207,16 @@ public final class WorkspaceModel: ObservableObject {
     /// Mint an invitation link to the active workspace.
     public func inviteLink() async throws -> String {
         guard let ns = activeWorkspace else { throw TrackerError.message("Open a workspace first.") }
-        let signed = try await backend.createInvitation(namespaceId: ns.id)
+        let signed = try await backend.createInvitation(orgId: ns.id)
         return try TrackerInvitation(invitation: signed, workspaceName: Self.displayName(ns)).link()
     }
 
     /// Redeem an invitation and remember its workspace as the open one. The
-    /// caller then reconnects the session (`MeroAppSession.didJoinNamespace()`).
+    /// caller then reconnects the session (`MeroAppSession.didJoinOrganization()`).
     public func join(_ invitation: TrackerInvitation) async throws {
-        let id = invitation.namespaceId
+        let id = invitation.orgId
         guard !id.isEmpty else { throw TrackerError.message("That invitation does not name a workspace.") }
-        _ = try await backend.joinNamespace(namespaceId: id, invitation: invitation.invitation)
+        _ = try await backend.joinOrganization(orgId: id, invitation: invitation.invitation)
         store.activeWorkspace = id
         syncingWorkspaceId = id
         activeWorkspaceId = id

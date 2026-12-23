@@ -43,7 +43,7 @@ struct MoreView: View {
             }
             Section {
                 DetailsDisclosure(rows: [
-                    ("Pipeline (context)", model.pipeline.contextId), ("Workspace (namespace)", model.pipeline.namespaceId),
+                    ("Pipeline (context)", model.pipeline.instanceId), ("Workspace (namespace)", model.pipeline.orgId),
                     ("Account", model.me),
                 ])
                 .listRowInsets(EdgeInsets())
@@ -128,7 +128,7 @@ private struct InviteSheet: View {
         error = nil
         let workspaces = WorkspacesModel(backend: model.backend, applicationId: nil)
         let workspace = Workspace(
-            id: model.pipeline.namespaceId, name: model.pipeline.workspaceName, memberCount: 0, pipelines: [])
+            id: model.pipeline.orgId, name: model.pipeline.workspaceName, memberCount: 0, pipelines: [])
         link = await workspaces.inviteLink(for: workspace)
         error = link == nil ? workspaces.error : nil
         busy = false

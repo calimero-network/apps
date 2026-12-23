@@ -9,7 +9,7 @@ final class ArenaModelTests: XCTestCase {
     private var backend: InMemoryAppBackend!
     private var script: ArenaScript!
     private var presence: FakePresence!
-    private let ref = ArenaRef(contextId: String(repeating: "cc", count: 32), namespaceId: String(repeating: "aa", count: 32))
+    private let ref = ArenaRef(instanceId: String(repeating: "cc", count: 32), orgId: String(repeating: "aa", count: 32))
 
     override func setUp() async throws {
         backend = InMemoryAppBackend(account: Fixtures.me)
@@ -75,7 +75,7 @@ final class ArenaModelTests: XCTestCase {
                 argsJSON: #"{"match_index":0,"round":1,"id":42,"kind":"uppercut","hit":true,"blocked":false,"now":1700000000000}"#))
         let call = try XCTUnwrap(backend.recording.calls("act").first)
         XCTAssertEqual(call.path, .execute)
-        XCTAssertEqual(call.contextId, ref.contextId)
+        XCTAssertEqual(call.instanceId, ref.instanceId)
         XCTAssertEqual(args("act")?["kind"], .string("uppercut"))
         XCTAssertEqual(args("act")?["id"], .number(42))
         XCTAssertEqual(args("act")?["matchIndex"], .number(0), "the contract takes camelCase")
@@ -188,8 +188,8 @@ final class ArenaModelTests: XCTestCase {
         let link = try await model().inviteLink()
         XCTAssertTrue(link.hasPrefix("https://links.calimero.network/com.calimero.mero-kombat/join?invitation="))
         let parsed = try XCTUnwrap(KombatInvitation.parse(link))
-        XCTAssertEqual(parsed.contextId, ref.contextId)
-        XCTAssertEqual(parsed.namespaceId, ref.namespaceId)
+        XCTAssertEqual(parsed.instanceId, ref.instanceId)
+        XCTAssertEqual(parsed.orgId, ref.orgId)
     }
 }
 
@@ -219,13 +219,13 @@ final class LobbyModelTests: XCTestCase {
         let lobby = LobbyModel(backend: backend, applicationId: backend.applicationId)
         await lobby.load()
         XCTAssertTrue(lobby.loaded)
-        let ref = try await lobby.create(title: "  Friday night ", namespaceId: nil)
-        XCTAssertNotNil(ref.namespaceId)
-        guard case .object(let initArgs)? = backend.initArgs[ref.contextId] else { return XCTFail("no init args") }
+        let ref = try await lobby.create(title: "  Friday night ", orgId: nil)
+        XCTAssertNotNil(ref.orgId)
+        guard case .object(let initArgs)? = backend.initArgs[ref.instanceId] else { return XCTFail("no init args") }
         XCTAssertEqual(initArgs["title"], .string("Friday night"))
         XCTAssertNotNil(initArgs["now"])
         await lobby.load()
-        XCTAssertEqual(lobby.arenas.map(\.id), [ref.contextId])
+        XCTAssertEqual(lobby.arenas.map(\.id), [ref.instanceId])
         XCTAssertEqual(lobby.arenas.first?.summary?.state, "Waiting for fighters")
         XCTAssertEqual(lobby.arenas.first?.summary?.players, "Ana vs Ben")
     }
