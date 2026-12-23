@@ -559,7 +559,7 @@ describe('WorkspaceNav', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Create' }));
     expect(createTag).toHaveBeenCalledWith('Launch', '#f59e0b');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(search).toBe('?tag=launch');
+    await waitFor(() => expect(search).toBe('?tag=launch'));
   });
 
   it('refuses a name another tag has, in the dialog', async () => {
