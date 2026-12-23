@@ -27,8 +27,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Checklist
-import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.ViewWeek
@@ -158,7 +158,7 @@ fun SignInScreen(
             Icon(Icons.Outlined.Checklist, contentDescription = null, tint = Palette.ink, modifier = Modifier.size(38.dp))
         }
         Spacer(Modifier.height(18.dp))
-        Text("Hyperfeed Issue Tracker", fontSize = 28.sp, fontWeight = FontWeight.SemiBold, color = Palette.ink)
+        Text("Calimero Issues", fontSize = 28.sp, fontWeight = FontWeight.SemiBold, color = Palette.ink)
         Spacer(Modifier.height(18.dp))
         Text(
             "A private, real-time issue board for a small engineering team. Create, triage and discuss issues together.",
@@ -247,7 +247,7 @@ fun TrackerScreen(
         remember(backend) {
             ApprovalsModel(
                 Tracker.PACKAGE_NAME,
-                "Hyperfeed Issue Tracker",
+                "Calimero Issues",
                 fetch = { org -> vm.pendingApprovals(org) },
                 consent = { request, confirm -> vm.requestConsent(activity, request, confirm) },
             )
@@ -386,7 +386,7 @@ fun TrackerScreen(
         TrackerSheet.NEW_WORKSPACE ->
             NameSheet(
                 title = "New workspace",
-                message = "Name your team workspace. You will add repositories to it next.",
+                message = "Name your team workspace. You will add projects to it next.",
                 field = "Workspace name",
                 placeholder = "e.g. Platform team",
                 action = "Create workspace",
@@ -398,16 +398,16 @@ fun TrackerScreen(
         TrackerSheet.ADD_REPO -> AddRepoSheet(workspace, onDismiss = { sheet = null }) { tab = if (tab == 2) 0 else tab }
         TrackerSheet.REPO_URL ->
             NameSheet(
-                title = "Repository URL",
-                message = "The GitHub repository this repo tracks. Everyone in the workspace sees it.",
-                field = "GitHub URL",
-                placeholder = "https://github.com/owner/repo",
+                title = "Project link",
+                message = "Where this project lives, such as a site, a document or a repository. Everyone in the workspace sees it.",
+                field = "Link",
+                placeholder = "https://",
                 action = "Save",
                 initial = ws.activeRepo?.url.orEmpty(),
                 allowsEmpty = true,
                 url = true,
                 onDismiss = { sheet = null },
-            ) { workspace.setRepoUrl(it) }
+            ) { workspace.setProjectLink(it) }
         TrackerSheet.INVITE -> InviteSheet(workspace, onShare) { sheet = null }
         null -> Unit
     }
@@ -447,7 +447,7 @@ fun RepoTopBar(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     OneLine(ws.activeRepo?.name ?: "Issues", size = 16, weight = FontWeight.SemiBold)
-                    if (ws.activeWorkspace != null) Icon(Icons.Outlined.ExpandMore, contentDescription = "Switch repository", tint = Palette.text3, modifier = Modifier.size(18.dp))
+                    if (ws.activeWorkspace != null) Icon(Icons.Outlined.ExpandMore, contentDescription = "Switch project", tint = Palette.text3, modifier = Modifier.size(18.dp))
                 }
                 ws.activeWorkspace?.let { OneLine(WorkspaceModel.displayName(it), size = 11, color = Palette.text3) }
             }
@@ -472,7 +472,7 @@ fun RepoTopBar(
                 }
                 HorizontalDivider(color = Palette.line)
                 DropdownMenuItem(
-                    text = { Text("Add a repository") },
+                    text = { Text("Add a project") },
                     leadingIcon = { Icon(Icons.Outlined.Add, contentDescription = null) },
                     onClick = {
                         menu = false
@@ -522,14 +522,14 @@ fun RepoGate(
                 "New workspace" to { openSheet(TrackerSheet.NEW_WORKSPACE) },
             )
         ws.isSyncing ->
-            EmptyState(Icons.Outlined.Sync, "Syncing this workspace…", "Repositories and issues appear as soon as your teammates’ devices send them.")
+            EmptyState(Icons.Outlined.Sync, "Syncing this workspace…", "Projects and issues appear as soon as your teammates’ devices send them.")
         ws.reposPhase == LoadPhase.Loading && ws.repos.isEmpty() -> CenteredProgress()
         ws.activeRepo == null ->
             EmptyState(
-                Icons.Outlined.Code,
-                "No repository yet",
-                "Add a repository to this workspace to start tracking its issues.",
-                "Add a repository" to { openSheet(TrackerSheet.ADD_REPO) },
+                Icons.Outlined.Folder,
+                "No project yet",
+                "Add a project to this workspace to start tracking its issues.",
+                "Add a project" to { openSheet(TrackerSheet.ADD_REPO) },
             )
         issues != null -> content(issues)
         else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Palette.ink) }

@@ -61,7 +61,6 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -84,6 +83,8 @@ private sealed interface DetailDialog {
 
     data object Label : DetailDialog
 
+    data object Due : DetailDialog
+
     data class EditComment(
         val comment: CommentView,
     ) : DetailDialog
@@ -91,7 +92,7 @@ private sealed interface DetailDialog {
     data object Delete : DetailDialog
 }
 
-/** One issue: header, properties, the four sections, the fix prompt, the activity thread, and a composer above the keyboard. */
+/** One issue: header, properties, what it says, the prompt, the activity thread, and a composer above the keyboard. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun IssueDetailScreen(
@@ -132,7 +133,7 @@ fun IssueDetailScreen(
     }
 
     fun copyPrompt() {
-        val prompt = model.fixPrompt(ws.activeRepo?.url) ?: return
+        val prompt = model.prompt(ws.activeRepo?.url) ?: return
         clipboard.setText(AnnotatedString(prompt))
         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
         copied = true
@@ -150,7 +151,7 @@ fun IssueDetailScreen(
                             IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreHoriz, contentDescription = "More", tint = Palette.ink) }
                             DropdownMenu(menu, onDismissRequest = { menu = false }, containerColor = Palette.surface) {
                                 DropdownMenuItem(
-                                    text = { Text("Edit sections") },
+                                    text = { Text("Edit") },
                                     leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
                                     onClick = {
                                         menu = false
@@ -158,7 +159,7 @@ fun IssueDetailScreen(
                                     },
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Copy fix prompt") },
+                                    text = { Text("Copy as prompt") },
                                     leadingIcon = { Icon(Icons.Outlined.ContentCopy, contentDescription = null) },
                                     onClick = {
                                         menu = false
@@ -202,6 +203,10 @@ fun IssueDetailScreen(
                         item {
                             Properties(
                                 issue,
+                                onKind = { k ->
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    run { model.setKind(k) }
+                                },
                                 onStatus = { s ->
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                     run { model.setStatus(s) }
@@ -211,11 +216,12 @@ fun IssueDetailScreen(
                                     run { model.setPriority(p) }
                                 },
                                 onAssignee = { dialog = DetailDialog.Assignee },
+                                onDue = { dialog = DetailDialog.Due },
                                 onAddLabel = { dialog = DetailDialog.Label },
                                 onRemoveLabel = { l -> run { model.removeLabel(l) } },
                             )
                         }
-                        item { Sections(issue) }
+                        item { Sections(issue) { editing = true } }
                         item { AgentCard(copied, ::copyPrompt) }
                         item {
                             Activity(issue, state.comments, model::isMine, workspace.account, onEdit = { dialog = DetailDialog.EditComment(it) }) { c ->
@@ -223,7 +229,7 @@ fun IssueDetailScreen(
                             }
                         }
                         item {
-                            DetailsDisclosure(listOf("Issue id" to issue.id, "Created by" to issue.createdBy, "Repository context" to route.repoId))
+                            DetailsDisclosure(listOf("Issue id" to issue.id, "Created by" to issue.createdBy, "Project" to route.repoId))
                         }
                     }
                 phase is LoadPhase.Failed -> EmptyState(MissingIcon, "Issue not available", phase.message)
@@ -246,6 +252,7 @@ fun IssueDetailScreen(
                 run { model.setAssignee(it) }
             }
         DetailDialog.Label -> TextDialog("Add label", null, "Label name", "", "Add", { dialog = null }) { run { model.addLabel(it) } }
+        DetailDialog.Due -> DueDialog(issue?.due, { dialog = null }) { run { model.setDue(it) } }
         is DetailDialog.EditComment ->
             TextDialog("Edit comment", null, "Comment", d.comment.body, "Save", { dialog = null }) { run { model.editComment(d.comment.id, it) } }
         DetailDialog.Delete ->
@@ -347,15 +354,40 @@ private fun Header(
 @Composable
 private fun Properties(
     issue: IssueView,
+    onKind: (String) -> Unit,
     onStatus: (String) -> Unit,
     onPriority: (String) -> Unit,
     onAssignee: () -> Unit,
+    onDue: () -> Unit,
     onAddLabel: () -> Unit,
     onRemoveLabel: (String) -> Unit,
 ) {
+    var kindMenu by remember { mutableStateOf(false) }
     var statusMenu by remember { mutableStateOf(false) }
     var priorityMenu by remember { mutableStateOf(false) }
     CardColumn(14.dp) {
+        PropertyRow("Type") {
+            Box {
+                Row(Modifier.clickable { kindMenu = true }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(kindIcon(issue.kind), contentDescription = null, tint = Palette.text2, modifier = Modifier.size(16.dp))
+                    Text(issue.kind, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Palette.ink)
+                    Icon(Icons.Outlined.UnfoldMore, contentDescription = null, tint = Palette.text3, modifier = Modifier.size(16.dp))
+                }
+                DropdownMenu(kindMenu, onDismissRequest = { kindMenu = false }, containerColor = Palette.surface) {
+                    Tracker.kinds.forEach { k ->
+                        DropdownMenuItem(
+                            text = { Text(k) },
+                            leadingIcon = { Icon(if (k == issue.kind) Icons.Filled.Check else kindIcon(k), contentDescription = null) },
+                            onClick = {
+                                kindMenu = false
+                                onKind(k)
+                            },
+                        )
+                    }
+                }
+            }
+        }
+        HorizontalDivider(color = Palette.line)
         PropertyRow("Status") {
             Box {
                 Row(Modifier.clickable { statusMenu = true }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -413,6 +445,17 @@ private fun Properties(
             }
         }
         HorizontalDivider(color = Palette.line)
+        PropertyRow("Due") {
+            val due = issue.due
+            Text(
+                due?.let(TrackerFormat::dayLabel) ?: "No due date",
+                fontSize = 14.sp,
+                fontWeight = if (due == null) FontWeight.Normal else FontWeight.Medium,
+                color = dueColor(issue),
+                modifier = Modifier.clickable(onClick = onDue),
+            )
+        }
+        HorizontalDivider(color = Palette.line)
         Column(Modifier.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Labels", fontSize = 14.sp, color = Palette.text2)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -445,44 +488,26 @@ private fun PropertyRow(
     }
 }
 
+/** What the issue says, without the parts left blank. */
 @Composable
-private fun Sections(issue: IssueView) {
-    CardColumn {
-        Section(1, "Summary", issue.summary)
-        HorizontalDivider(color = Palette.line)
-        Section(2, "Impact", issue.impact)
-        HorizontalDivider(color = Palette.line)
-        Section(3, "Repro", issue.repro, mono = true)
-        HorizontalDivider(color = Palette.line)
-        Section(4, "Resolution criteria", issue.resolutionCriteria)
-    }
-}
-
-@Composable
-private fun Section(
-    n: Int,
-    title: String,
-    text: String,
-    mono: Boolean = false,
+private fun Sections(
+    issue: IssueView,
+    onAdd: () -> Unit,
 ) {
-    Column(Modifier.padding(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Eyebrow(title, n)
-        SelectionContainer {
-            if (mono) {
-                Text(
-                    text,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 13.sp,
-                    color = Palette.ink,
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Palette.sunken)
-                            .padding(12.dp),
-                )
-            } else {
-                Text(text, fontSize = 15.sp, color = Palette.ink)
+    val filled =
+        listOf(
+            "Description" to issue.summary,
+            "Steps to reproduce" to issue.repro,
+            "Who it affects" to issue.impact,
+            "Done when" to issue.resolutionCriteria,
+        ).filter { it.second.isNotBlank() }
+    CardColumn {
+        if (filled.isEmpty()) TextButton(onClick = onAdd) { Text("Add a description", color = Palette.text2) }
+        filled.forEachIndexed { i, (title, text) ->
+            if (i > 0) HorizontalDivider(color = Palette.line)
+            Column(Modifier.padding(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Eyebrow(title)
+                SelectionContainer { Text(text, fontSize = 15.sp, color = Palette.ink) }
             }
         }
     }
@@ -496,12 +521,12 @@ private fun AgentCard(
     CardColumn {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = Palette.text2, modifier = Modifier.size(16.dp))
-            Text("Local agent", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Palette.text2)
+            Text("Hand it to an assistant", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Palette.text2)
         }
         Spacer(Modifier.size(10.dp))
-        Text("A ready-to-paste prompt with all four sections, for a coding agent to fix this.", fontSize = 14.sp, color = Palette.ink)
+        Text("Copies this issue as a prompt you can paste into an AI assistant. Nothing is sent from here.", fontSize = 14.sp, color = Palette.ink)
         Spacer(Modifier.size(10.dp))
-        PrimaryButton(if (copied) "Prompt copied" else "Copy fix prompt", copy, icon = if (copied) Icons.Filled.Check else Icons.Outlined.ContentCopy)
+        PrimaryButton(if (copied) "Prompt copied" else "Copy as prompt", copy, icon = if (copied) Icons.Filled.Check else Icons.Outlined.ContentCopy)
     }
 }
 

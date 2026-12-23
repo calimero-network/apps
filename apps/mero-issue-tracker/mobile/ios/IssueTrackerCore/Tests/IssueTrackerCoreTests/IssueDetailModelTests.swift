@@ -21,11 +21,15 @@ final class IssueDetailModelTests: XCTestCase {
         XCTAssertTrue(m.isCreator)
         await m.setStatus("In progress")
         await m.setPriority("urgent")
+        await m.setKind("Request")
+        await m.setDue("2027-03-01")
         await m.setAssignee("  Ana ")
         await m.addLabel("sync")
         await m.removeLabel("ci")
         XCTAssertEqual(m.issue?.status, "In progress")
         XCTAssertEqual(m.issue?.priority, "urgent")
+        XCTAssertEqual(m.issue?.kind, "Request")
+        XCTAssertEqual(m.issue?.due, "2027-03-01")
         XCTAssertEqual(m.issue?.assignee, "Ana")
         XCTAssertEqual(m.issue?.labels, ["sync"])
         await m.setAssignee("")
@@ -65,18 +69,22 @@ final class IssueDetailModelTests: XCTestCase {
         XCTAssertTrue(saved)
         XCTAssertEqual(fake.backend.recording.calls.map(\.method).filter { $0.hasPrefix("set") }, ["setImpact", "setRepro"])
         XCTAssertEqual(m.issue?.repro, "1. boot\n2. crash")
-        draft.summary = " "
+        draft.impact = ""
+        let cleared = await m.saveSections(draft)
+        XCTAssertTrue(cleared)
+        XCTAssertEqual(m.issue?.impact, "")
+        draft.title = " "
         let refused = await m.saveSections(draft)
         XCTAssertFalse(refused)
-        XCTAssertEqual(m.notice, "All four sections are required.")
+        XCTAssertEqual(m.notice, "Give the issue a title.")
     }
 
-    func testDeleteAndFixPrompt() async {
+    func testDeleteAndPrompt() async {
         let fake = FakeTracker(account: me)
         fake.seed(FakeTracker.issue("i1", title: "Crash"), in: ctx)
         let m = model(fake)
         await m.load()
-        XCTAssertTrue(m.fixPrompt(repoURL: nil)?.contains("Issue i1: Crash") ?? false)
+        XCTAssertTrue(m.prompt(link: nil)?.hasPrefix("# Crash") ?? false)
         let deleted = await m.delete()
         XCTAssertTrue(deleted)
         XCTAssertTrue(m.isGone)

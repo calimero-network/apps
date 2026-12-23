@@ -1,7 +1,7 @@
 import IssueTrackerCore
 import SwiftUI
 
-/// Workspaces, the open workspace's repositories, invitations and the account.
+/// Workspaces, the open workspace's projects, invitations and the account.
 struct WorkspaceScreen: View {
     @ObservedObject var workspace: WorkspaceModel
     @ObservedObject var approvals: ApprovalsModel
@@ -43,9 +43,9 @@ struct WorkspaceScreen: View {
                             .accessibilityIdentifier("workspace.invite")
                     }
 
-                    Section("Repositories") {
+                    Section("Projects") {
                         if workspace.repos.isEmpty {
-                            Text(workspace.isSyncing ? "Syncing…" : "No repos yet").foregroundStyle(Theme.text3)
+                            Text(workspace.isSyncing ? "Syncing…" : "No projects yet").foregroundStyle(Theme.text3)
                         }
                         ForEach(workspace.repos) { repo in
                             Button { workspace.selectRepo(repo.id) } label: {
@@ -58,7 +58,7 @@ struct WorkspaceScreen: View {
                                             }
                                         }
                                     } icon: {
-                                        Image(systemName: "chevron.left.forwardslash.chevron.right")
+                                        Image(systemName: "folder")
                                     }
                                     Spacer()
                                     if repo.id == workspace.activeRepoId {
@@ -67,9 +67,9 @@ struct WorkspaceScreen: View {
                                 }
                             }
                         }
-                        Button { sheet = .addRepo } label: { Label("Add a repository", systemImage: "plus") }
+                        Button { sheet = .addRepo } label: { Label("Add a project", systemImage: "plus") }
                         if workspace.activeRepo != nil {
-                            Button { sheet = .repoURL } label: { Label("Repository URL", systemImage: "link") }
+                            Button { sheet = .repoURL } label: { Label("Project link", systemImage: "link") }
                         }
                     }
                 }
@@ -112,7 +112,7 @@ struct WorkspaceScreen: View {
                 await workspace.load()
                 if DemoMode.backend == nil { await approvals.load(orgs: orgIds) }
             }
-            .confirmationDialog("Sign out of Hyperfeed Issue Tracker?", isPresented: $confirmSignOut, titleVisibility: .visible) {
+            .confirmationDialog("Sign out of Calimero Issues?", isPresented: $confirmSignOut, titleVisibility: .visible) {
                 Button("Sign out", role: .destructive, action: signOut)
             }
             .alert("Confirmation code", isPresented: showingCode, presenting: approvals.confirmationCode) { _ in
@@ -135,7 +135,7 @@ struct WorkspaceScreen: View {
     private var detailRows: [(String, String)] {
         var rows = [("Account", workspace.account), ("Cluster", workspace.hasRelay ? "Connected" : "Not connected")]
         if let id = workspace.activeWorkspaceId { rows.append(("Workspace (organization)", id)) }
-        if let id = workspace.activeRepoId { rows.append(("Repository (app instance)", id)) }
+        if let id = workspace.activeRepoId { rows.append(("Project (app instance)", id)) }
         return rows
     }
 }

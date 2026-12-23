@@ -28,12 +28,16 @@ class IssueDetailModelTest {
             assertTrue(m.isCreator)
             m.setStatus("In progress")
             m.setPriority("urgent")
+            m.setKind("Request")
+            m.setDue("2027-03-01")
             m.setAssignee("  Ana ")
             m.addLabel("sync")
             m.removeLabel("ci")
             val issue = m.state.value.issue!!
             assertEquals("In progress", issue.status)
             assertEquals("urgent", issue.priority)
+            assertEquals("Request", issue.kind)
+            assertEquals("2027-03-01", issue.due)
             assertEquals("Ana", issue.assignee)
             assertEquals(listOf("sync"), issue.labels)
             m.setAssignee("")
@@ -96,17 +100,23 @@ class IssueDetailModelTest {
                 m.state.value.issue!!
                     .repro,
             )
-            assertFalse(m.saveSections(draft.copy(summary = " ")))
-            assertEquals("All four sections are required.", m.state.value.notice)
+            assertTrue(m.saveSections(draft.copy(impact = "")))
+            assertEquals(
+                "",
+                m.state.value.issue!!
+                    .impact,
+            )
+            assertFalse(m.saveSections(draft.copy(title = " ")))
+            assertEquals("Give the issue a title.", m.state.value.notice)
         }
 
-    @Test fun `delete and fix prompt`() =
+    @Test fun `delete and prompt`() =
         runTest {
             val fake = FakeTracker(me)
             fake.seed(FakeTracker.issue("i1", title = "Crash"), ctx)
             val m = model(fake)
             m.load()
-            assertTrue(m.fixPrompt(null)!!.contains("Issue i1: Crash"))
+            assertTrue(m.prompt(null)!!.startsWith("# Crash"))
             assertTrue(m.delete())
             assertTrue(m.state.value.isGone)
             assertNull(fake.issue("i1", ctx))

@@ -1,7 +1,7 @@
 import Foundation
 import MeroKit
 
-/// One repository: a context in the workspace's root group running the tracker.
+/// One project: an app instance in the workspace running the tracker.
 public struct Repo: Identifiable, Hashable, Sendable {
     public let id: String
     public let name: String
@@ -111,7 +111,7 @@ public final class WorkspaceModel: ObservableObject {
             let urls = await withTaskGroup(of: (String, String).self) { group -> [String: String] in
                 for id in ids {
                     group.addTask {
-                        let url = (try? await IssueTrackerClient(contract: contract, instanceId: id).getRepoInfo().repoUrl) ?? ""
+                        let url = (try? await IssueTrackerClient(contract: contract, instanceId: id).getProject().link) ?? ""
                         return (id, url)
                     }
                 }
@@ -122,7 +122,7 @@ public final class WorkspaceModel: ObservableObject {
             guard ns == activeWorkspaceId else { return }
             repos = ids.map { id in
                 let url = urls[id] ?? ""
-                let name = store.repoName(id) ?? TrackerFormat.repoName(fromURL: url) ?? "Repo \(id.prefix(6))"
+                let name = store.repoName(id) ?? TrackerFormat.repoName(fromURL: url) ?? "Project \(id.prefix(6))"
                 return Repo(id: id, name: name, url: url)
             }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
@@ -173,11 +173,11 @@ public final class WorkspaceModel: ObservableObject {
         return founded.haEnabled ? nil : (founded.haError ?? "the cloud is not hosting it")
     }
 
-    /// Add a repo to the active workspace: a context, then its GitHub URL in shared state.
+    /// Add a repo to the active workspace: a context, then its link.
     public func addRepo(name: String, url: String) async throws {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedURL = url.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedName.isEmpty else { throw TrackerError.message("Repo name is required") }
+        guard !trimmedName.isEmpty else { throw TrackerError.message("Give the project a name.") }
         guard let ns = activeWorkspace else { throw TrackerError.message("Open a workspace first.") }
         let appId = ns.applicationId.isEmpty ? (applicationId ?? "") : ns.applicationId
         guard !appId.isEmpty else { throw TrackerError.message("The app's id is not known yet. Try again in a moment.") }
@@ -185,7 +185,7 @@ public final class WorkspaceModel: ObservableObject {
             groupId: ns.id, applicationId: appId, name: trimmedName, initArgs: .object([:]))
         store.setRepoName(trimmedName, for: instanceId)
         if !trimmedURL.isEmpty {
-            try await client(for: instanceId).setRepoUrl(url: trimmedURL)
+            try await client(for: instanceId).setLink(url: trimmedURL)
         }
         store.setActiveRepo(instanceId, in: ns.id)
         activeRepoId = instanceId
@@ -196,11 +196,11 @@ public final class WorkspaceModel: ObservableObject {
         activeRepoId = instanceId
     }
 
-    /// Change the active repo's GitHub URL (shared with every member).
-    public func setRepoURL(_ url: String) async throws {
+    /// Change the active repo's link (shared with every member).
+    public func setProjectLink(_ url: String) async throws {
         guard let repo = activeRepo else { return }
         let trimmed = url.trimmingCharacters(in: .whitespacesAndNewlines)
-        try await client(for: repo.id).setRepoUrl(url: trimmed)
+        try await client(for: repo.id).setLink(url: trimmed)
         repos = repos.map { $0.id == repo.id ? Repo(id: $0.id, name: $0.name, url: trimmed) : $0 }
     }
 

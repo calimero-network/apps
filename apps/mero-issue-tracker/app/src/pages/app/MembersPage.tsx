@@ -136,7 +136,7 @@ export default function MembersPage(): React.ReactElement {
 
   // The owner keeps the workspace (core refuses the owner's own removal);
   // anyone else may leave it. In an org that keeps its apps apart that is
-  // Hyperfeed Issue Tracker only, and the organization is offered once it was
+  // Calimero Issues only, and the organization is offered once it was
   // their last app.
   const canLeave = !!selfAccount && !!ws.activeNs && roles.orgRoles.get(selfAccount) !== 'owner';
   const leave = () => {
@@ -198,7 +198,7 @@ export default function MembersPage(): React.ReactElement {
           )}
         </div>
       </Head>
-      {feedApp && <FeedSetting appName="Issue Tracker" org={ws.activeNs || null} sources={feedApp.sources} methods={feedApp.methods} />}
+      {feedApp && <FeedSetting appName="Issues" org={ws.activeNs || null} sources={feedApp.sources} methods={feedApp.methods} />}
 
       {defaultNeedsRepair && (
         <Notice data-testid="default-caps-notice">
@@ -206,7 +206,7 @@ export default function MembersPage(): React.ReactElement {
             <strong>New members join without permissions.</strong>
             <p>
               Anyone invited to this workspace will be able to open it but not add a
-              repository or invite anyone else. This happens when the permission
+              project or invite anyone else. This happens when the permission
               defaults could not be set when the workspace was created.
             </p>
           </div>
@@ -289,7 +289,7 @@ export default function MembersPage(): React.ReactElement {
                 {roles.canManageMembers && !isAdminRole(role) && (
                   <span className="toggles">
                     <CapToggle
-                      label="Add repos"
+                      label="Add projects"
                       bit={CAP.CAN_CREATE_CONTEXT}
                       effective={effective}
                       disabled={busyAccount === account}

@@ -99,6 +99,7 @@ public struct IssueTrackerClient: Sendable {
     /// The app type `IssueView`.
     public struct IssueView: Codable, Sendable, Equatable {
         public var id: String
+        public var kind: String
         public var title: String
         public var summary: String
         public var impact: String
@@ -107,12 +108,14 @@ public struct IssueTrackerClient: Sendable {
         public var status: String
         public var priority: String
         public var assignee: String?
+        public var due: String?
         public var labels: [String]
         public var createdBy: String
         public var createdAt: UInt64
 
         public init(
             id: String,
+            kind: String,
             title: String,
             summary: String,
             impact: String,
@@ -121,11 +124,13 @@ public struct IssueTrackerClient: Sendable {
             status: String,
             priority: String,
             assignee: String? = nil,
+            due: String? = nil,
             labels: [String],
             createdBy: String,
             createdAt: UInt64
         ) {
             self.id = id
+            self.kind = kind
             self.title = title
             self.summary = summary
             self.impact = impact
@@ -134,6 +139,7 @@ public struct IssueTrackerClient: Sendable {
             self.status = status
             self.priority = priority
             self.assignee = assignee
+            self.due = due
             self.labels = labels
             self.createdBy = createdBy
             self.createdAt = createdAt
@@ -142,34 +148,39 @@ public struct IssueTrackerClient: Sendable {
         public init(from decoder: Decoder) throws {
             let fields = try decoder.container(keyedBy: Key.self)
             let v0 = try fields.decode(String.self, forKey: Key("id"))
-            let v1 = try fields.decode(String.self, forKey: Key("title"))
-            let v2 = try fields.decode(String.self, forKey: Key("summary"))
-            let v3 = try fields.decode(String.self, forKey: Key("impact"))
-            let v4 = try fields.decode(String.self, forKey: Key("repro"))
-            let v5 = try fields.decode(String.self, forKey: Key("resolutionCriteria"))
-            let v6 = try fields.decode(String.self, forKey: Key("status"))
-            let v7 = try fields.decode(String.self, forKey: Key("priority"))
-            let v8 = try fields.decodeIfPresent(String.self, forKey: Key("assignee"))
-            let v9 = try fields.decode([String].self, forKey: Key("labels"))
-            let v10 = try fields.decode(String.self, forKey: Key("createdBy"))
-            let v11 = try fields.decode(DecimalString<UInt64>.self, forKey: Key("createdAt")).value
+            let v1 = try fields.decode(String.self, forKey: Key("kind"))
+            let v2 = try fields.decode(String.self, forKey: Key("title"))
+            let v3 = try fields.decode(String.self, forKey: Key("summary"))
+            let v4 = try fields.decode(String.self, forKey: Key("impact"))
+            let v5 = try fields.decode(String.self, forKey: Key("repro"))
+            let v6 = try fields.decode(String.self, forKey: Key("resolutionCriteria"))
+            let v7 = try fields.decode(String.self, forKey: Key("status"))
+            let v8 = try fields.decode(String.self, forKey: Key("priority"))
+            let v9 = try fields.decodeIfPresent(String.self, forKey: Key("assignee"))
+            let v10 = try fields.decodeIfPresent(String.self, forKey: Key("due"))
+            let v11 = try fields.decode([String].self, forKey: Key("labels"))
+            let v12 = try fields.decode(String.self, forKey: Key("createdBy"))
+            let v13 = try fields.decode(DecimalString<UInt64>.self, forKey: Key("createdAt")).value
             self.id = v0
-            self.title = v1
-            self.summary = v2
-            self.impact = v3
-            self.repro = v4
-            self.resolutionCriteria = v5
-            self.status = v6
-            self.priority = v7
-            self.assignee = v8
-            self.labels = v9
-            self.createdBy = v10
-            self.createdAt = v11
+            self.kind = v1
+            self.title = v2
+            self.summary = v3
+            self.impact = v4
+            self.repro = v5
+            self.resolutionCriteria = v6
+            self.status = v7
+            self.priority = v8
+            self.assignee = v9
+            self.due = v10
+            self.labels = v11
+            self.createdBy = v12
+            self.createdAt = v13
         }
 
         public func encode(to encoder: Encoder) throws {
             var fields = encoder.container(keyedBy: Key.self)
             try fields.encode(self.id, forKey: Key("id"))
+            try fields.encode(self.kind, forKey: Key("kind"))
             try fields.encode(self.title, forKey: Key("title"))
             try fields.encode(self.summary, forKey: Key("summary"))
             try fields.encode(self.impact, forKey: Key("impact"))
@@ -178,6 +189,7 @@ public struct IssueTrackerClient: Sendable {
             try fields.encode(self.status, forKey: Key("status"))
             try fields.encode(self.priority, forKey: Key("priority"))
             try fields.encode(self.assignee, forKey: Key("assignee"))
+            try fields.encode(self.due, forKey: Key("due"))
             try fields.encode(self.labels, forKey: Key("labels"))
             try fields.encode(self.createdBy, forKey: Key("createdBy"))
             try fields.encode(DecimalString(self.createdAt), forKey: Key("createdAt"))
@@ -218,25 +230,25 @@ public struct IssueTrackerClient: Sendable {
         }
     }
 
-    /// The app type `RepoInfo`.
-    public struct RepoInfo: Codable, Sendable, Equatable {
-        public var repoUrl: String
+    /// The app type `Project`.
+    public struct Project: Codable, Sendable, Equatable {
+        public var link: String
 
         public init(
-            repoUrl: String
+            link: String
         ) {
-            self.repoUrl = repoUrl
+            self.link = link
         }
 
         public init(from decoder: Decoder) throws {
             let fields = try decoder.container(keyedBy: Key.self)
-            let v0 = try fields.decode(String.self, forKey: Key("repoUrl"))
-            self.repoUrl = v0
+            let v0 = try fields.decode(String.self, forKey: Key("link"))
+            self.link = v0
         }
 
         public func encode(to encoder: Encoder) throws {
             var fields = encoder.container(keyedBy: Key.self)
-            try fields.encode(self.repoUrl, forKey: Key("repoUrl"))
+            try fields.encode(self.link, forKey: Key("link"))
         }
     }
 
@@ -335,6 +347,7 @@ public struct IssueTrackerClient: Sendable {
     /// call `createIssue`.
     @discardableResult
     public func createIssue(
+        kind: String,
         title: String,
         summary: String,
         impact: String,
@@ -342,9 +355,12 @@ public struct IssueTrackerClient: Sendable {
         resolutionCriteria: String,
         priority: String,
         labels: [String]? = nil,
+        assignee: String? = nil,
+        due: String? = nil,
         idempotencyKey: String? = nil
     ) async throws -> String {
         var args = Args()
+        args.add("kind", kind)
         args.add("title", title)
         args.add("summary", summary)
         args.add("impact", impact)
@@ -352,6 +368,8 @@ public struct IssueTrackerClient: Sendable {
         args.add("resolutionCriteria", resolutionCriteria)
         args.add("priority", priority)
         if let value = labels { args.add("labels", value) }
+        if let value = assignee { args.add("assignee", value) }
+        if let value = due { args.add("due", value) }
         let result = try await invokeCall("createIssue", args, idempotencyKey: idempotencyKey, as: String.self)
         return result
     }
@@ -416,13 +434,13 @@ public struct IssueTrackerClient: Sendable {
         return result
     }
 
-    /// view `getRepoInfo`.
-    public func getRepoInfo(
+    /// view `getProject`.
+    public func getProject(
         stale: Bool = false,
         minIndex: Int = 0
-    ) async throws -> RepoInfo {
+    ) async throws -> Project {
         let args = Args()
-        let result = try await invokeView("getRepoInfo", args, stale: stale, minIndex: minIndex, as: RepoInfo.self)
+        let result = try await invokeView("getProject", args, stale: stale, minIndex: minIndex, as: Project.self)
         return result
     }
 
@@ -486,6 +504,18 @@ public struct IssueTrackerClient: Sendable {
         _ = try await invokeCall("setAssignee", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
     }
 
+    /// call `setDue`.
+    public func setDue(
+        issueId: String,
+        due: String? = nil,
+        idempotencyKey: String? = nil
+    ) async throws {
+        var args = Args()
+        args.add("issueId", issueId)
+        if let value = due { args.add("due", value) }
+        _ = try await invokeCall("setDue", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
+    }
+
     /// call `setImpact`.
     public func setImpact(
         issueId: String,
@@ -498,6 +528,28 @@ public struct IssueTrackerClient: Sendable {
         _ = try await invokeCall("setImpact", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
     }
 
+    /// call `setKind`.
+    public func setKind(
+        issueId: String,
+        kind: String,
+        idempotencyKey: String? = nil
+    ) async throws {
+        var args = Args()
+        args.add("issueId", issueId)
+        args.add("kind", kind)
+        _ = try await invokeCall("setKind", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
+    }
+
+    /// call `setLink`.
+    public func setLink(
+        url: String,
+        idempotencyKey: String? = nil
+    ) async throws {
+        var args = Args()
+        args.add("url", url)
+        _ = try await invokeCall("setLink", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
+    }
+
     /// call `setPriority`.
     public func setPriority(
         issueId: String,
@@ -508,16 +560,6 @@ public struct IssueTrackerClient: Sendable {
         args.add("issueId", issueId)
         args.add("priority", priority)
         _ = try await invokeCall("setPriority", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
-    }
-
-    /// call `setRepoUrl`.
-    public func setRepoUrl(
-        url: String,
-        idempotencyKey: String? = nil
-    ) async throws {
-        var args = Args()
-        args.add("url", url)
-        _ = try await invokeCall("setRepoUrl", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
     }
 
     /// call `setRepro`.
@@ -566,6 +608,18 @@ public struct IssueTrackerClient: Sendable {
         args.add("issueId", issueId)
         args.add("summary", summary)
         _ = try await invokeCall("setSummary", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
+    }
+
+    /// call `setTitle`.
+    public func setTitle(
+        issueId: String,
+        title: String,
+        idempotencyKey: String? = nil
+    ) async throws {
+        var args = Args()
+        args.add("issueId", issueId)
+        args.add("title", title)
+        _ = try await invokeCall("setTitle", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
     }
 
     /// The app's events from log index `from`, then live, until the stream is cancelled.
@@ -649,8 +703,8 @@ public struct IssueTrackerClient: Sendable {
         case issuePriorityChanged(id: String, priority: String)
         /// The event `IssueStatusChanged`.
         case issueStatusChanged(id: String, status: String)
-        /// The event `RepoUrlChanged`.
-        case repoUrlChanged(url: String)
+        /// The event `LinkChanged`.
+        case linkChanged(url: String)
         /// An event this client does not know: one a newer release of the app added.
         case unknown(kind: String, data: JSONValue?)
 
@@ -668,7 +722,7 @@ public struct IssueTrackerClient: Sendable {
             case "IssueLabelsChanged": self = try .issueLabelsChanged(id: fields.decode("id", String.self))
             case "IssuePriorityChanged": self = try .issuePriorityChanged(id: fields.decode("id", String.self), priority: fields.decode("priority", String.self))
             case "IssueStatusChanged": self = try .issueStatusChanged(id: fields.decode("id", String.self), status: fields.decode("status", String.self))
-            case "RepoUrlChanged": self = try .repoUrlChanged(url: fields.decode("url", String.self))
+            case "LinkChanged": self = try .linkChanged(url: fields.decode("url", String.self))
             default: self = .unknown(kind: kind, data: data)
             }
         }

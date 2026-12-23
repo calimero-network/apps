@@ -1,5 +1,5 @@
 /**
- * useIssues: the active repository's board.
+ * useIssues: the active project's board.
  *
  * Reads go through `MeroIssueTrackerClient` (generated from logic/res/abi.json) (`listIssues` filtered on the
  * node, `getStatusCounts` from the contract's maintained counts). Changes,
@@ -14,9 +14,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CalimeroClient } from '@calimero-network/mero-js';
 
 import { MeroIssueTrackerClient } from '../generated/client';
-import { toIssueDetail, toIssues, toStatusCounts, type CommentView, type IssueDetail, type IssueView } from '../tracker';
+import { toIssueDetail, toIssues, toStatusCounts, type CommentView, type IssueDetail, type IssueView, type NewIssue } from '../tracker';
 
-export type { IssueView, CommentView, IssueDetail };
+export type { IssueView, CommentView, IssueDetail, NewIssue };
 
 /** How long a burst of events is gathered into one refetch. */
 export const EVENT_COALESCE_MS = 200;
@@ -33,7 +33,7 @@ export interface IssueFilters {
 
 export interface UseIssuesArgs {
   client: CalimeroClient;
-  /** The repository: an app instance id, or null when none is open. */
+  /** The project: an app instance id, or null when none is open. */
   appId: string | null;
   filters: IssueFilters;
   after?: () => void;
@@ -46,15 +46,10 @@ export interface UseIssuesReturn {
   error: Error | null;
   ready: boolean;
   refresh: () => Promise<void>;
-  createIssue: (
-    title: string,
-    summary: string,
-    impact: string,
-    repro: string,
-    resolutionCriteria: string,
-    priority: string,
-    labels: string[],
-  ) => Promise<void>;
+  createIssue: (issue: NewIssue) => Promise<void>;
+  setTitle: (issueId: string, title: string) => Promise<void>;
+  setKind: (issueId: string, kind: string) => Promise<void>;
+  setDue: (issueId: string, due: string | null) => Promise<void>;
   setStatus: (issueId: string, status: string) => Promise<void>;
   setSummary: (issueId: string, summary: string) => Promise<void>;
   setImpact: (issueId: string, impact: string) => Promise<void>;
@@ -93,7 +88,7 @@ export function watchEvents(
         timer = setTimeout(onChange, EVENT_COALESCE_MS);
       }
     } catch {
-      // Stream closed (sign-out, repo left, network): the next write refetches.
+      // Stream closed (sign-out, project left, network): the next write refetches.
     }
   })();
   return () => {
@@ -211,7 +206,7 @@ export function useIssues({ client, appId, filters, after }: UseIssuesArgs): Use
 
   const getIssue = useCallback(
     async (issueId: string) => {
-      if (!board) throw new Error('No repository is open');
+      if (!board) throw new Error('No project is open');
       return toIssueDetail(await board.getIssue({ issueId }));
     },
     [board],
@@ -224,8 +219,10 @@ export function useIssues({ client, appId, filters, after }: UseIssuesArgs): Use
     error,
     ready: board !== null,
     refresh,
-    createIssue: (title, summary, impact, repro, resolutionCriteria, priority, labels) =>
-      write((t) => t.createIssue({ title, summary, impact, repro, resolutionCriteria, priority, labels })),
+    createIssue: (issue) => write((t) => t.createIssue(issue)),
+    setTitle: (id, next) => write((t) => t.setTitle({ issueId: id, title: next })),
+    setKind: (id, next) => write((t) => t.setKind({ issueId: id, kind: next })),
+    setDue: (id, next) => write((t) => t.setDue({ issueId: id, due: next })),
     setStatus: (id, next) => write((t) => t.setStatus({ issueId: id, status: next })),
     setSummary: (id, next) => write((t) => t.setSummary({ issueId: id, summary: next })),
     setImpact: (id, next) => write((t) => t.setImpact({ issueId: id, impact: next })),

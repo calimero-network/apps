@@ -11,35 +11,41 @@ final class ContractWireTests: XCTestCase {
     /// The ABI's `option` parameters, by method.
     static let options: [String: Set<String>] = [
         "connectFeed": ["team"],
-        "createIssue": ["labels"],
+        "createIssue": ["labels", "assignee", "due"],
         "listIssues": ["status", "assignee", "label"],
         "setAssignee": ["assignee"],
+        "setDue": ["due"],
     ]
 
     static let abi: [String: (kind: String, params: [String])] = [
         "addComment": ("call", ["issueId", "body"]),
         "addLabel": ("call", ["issueId", "label"]),
         "connectFeed": ("call", ["feed", "code", "name", "team"]),
-        "createIssue": ("call", ["title", "summary", "impact", "repro", "resolutionCriteria", "priority", "labels"]),
+        "createIssue": ("call", [
+            "kind", "title", "summary", "impact", "repro", "resolutionCriteria", "priority", "labels", "assignee", "due",
+        ]),
         "deleteComment": ("call", ["commentId"]),
         "deleteIssue": ("call", ["issueId"]),
         "disconnectFeed": ("call", []),
         "editComment": ("call", ["commentId", "newBody"]),
         "feedClosed": ("call", []),
         "getIssue": ("view", ["issueId"]),
-        "getRepoInfo": ("view", []),
+        "getProject": ("view", []),
         "getStatusCounts": ("view", []),
         "listIssues": ("view", ["status", "assignee", "label"]),
         "myFeed": ("view", []),
         "removeLabel": ("call", ["issueId", "label"]),
         "setAssignee": ("call", ["issueId", "assignee"]),
+        "setDue": ("call", ["issueId", "due"]),
         "setImpact": ("call", ["issueId", "impact"]),
+        "setKind": ("call", ["issueId", "kind"]),
+        "setLink": ("call", ["url"]),
         "setPriority": ("call", ["issueId", "priority"]),
-        "setRepoUrl": ("call", ["url"]),
         "setRepro": ("call", ["issueId", "repro"]),
         "setResolutionCriteria": ("call", ["issueId", "resolutionCriteria"]),
         "setStatus": ("call", ["issueId", "status"]),
         "setSummary": ("call", ["issueId", "summary"]),
+        "setTitle": ("call", ["issueId", "title"]),
     ]
 
     func testMethodListsMatchTheABI() {
@@ -50,14 +56,17 @@ final class ContractWireTests: XCTestCase {
     func testEveryCallSendsTheABIsArgumentNames() async throws {
         let wire = Recorder()
         let c = IssueTrackerClient(contract: wire)
-        _ = try? await c.getRepoInfo()
+        _ = try? await c.getProject()
         _ = try? await c.listIssues()
         _ = try? await c.getIssue(issueId: "i")
         _ = try? await c.getStatusCounts()
-        try await c.setRepoUrl(url: "u")
+        try await c.setLink(url: "u")
         _ = try? await c.createIssue(
-            title: "t", summary: "s", impact: "i", repro: "r", resolutionCriteria: "c", priority: "low")
+            kind: "Task", title: "t", summary: "s", impact: "i", repro: "r", resolutionCriteria: "c", priority: "low")
         try await c.setStatus(issueId: "i", status: "Done")
+        try await c.setTitle(issueId: "i", title: "t")
+        try await c.setKind(issueId: "i", kind: "Bug")
+        try await c.setDue(issueId: "i", due: nil)
         try await c.setSummary(issueId: "i", summary: "s")
         try await c.setImpact(issueId: "i", impact: "s")
         try await c.setRepro(issueId: "i", repro: "s")
@@ -88,7 +97,7 @@ final class ContractWireTests: XCTestCase {
 
     func testAnswersReadDecimalStrings() throws {
         let issue = #"""
-            {"id":"issue-1","title":"T","summary":"S","impact":"I","repro":"R","resolutionCriteria":"C",
+            {"id":"issue-1","kind":"Task","due":null,"title":"T","summary":"S","impact":"I","repro":"R","resolutionCriteria":"C",
              "status":"Open","priority":"low","assignee":null,"labels":["ci"],"createdBy":"acc",
              "createdAt":"1767225600000"}
             """#

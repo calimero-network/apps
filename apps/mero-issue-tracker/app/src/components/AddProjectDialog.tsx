@@ -3,18 +3,15 @@ import { describeError } from '@calimero-apps/connect';
 import { CHECKING_RELEASE } from '@calimero-apps/passkey';
 import { Overlay, Dialog, Close, Field, Actions, SecondaryBtn, PrimaryBtn, ErrorLine, Spin } from './modalKit';
 
-const GITHUB_PREFIX = 'https://github.com/';
-
 interface Props {
-  onAdd: (name: string, repoUrl: string) => Promise<string | null>;
+  onAdd: (name: string, link: string) => Promise<string | null>;
   /** The release is still being read: nothing is created yet. */
   releasePending?: boolean;
   onClose: () => void;
 }
 
-/** Add-repo dialog: a repo name plus its GitHub URL (required). Creates a
- *  context in the active namespace, names it, and saves the URL to shared state. */
-export default function AddRepoDialog({ onAdd, releasePending = false, onClose }: Props) {
+/** Adds a project to the open workspace: a name, and a link when it has one. */
+export default function AddProjectDialog({ onAdd, releasePending = false, onClose }: Props) {
   const [name, setName] = useState('');
   const [url, setUrl] = useState('');
   const [busy, setBusy] = useState(false);
@@ -27,19 +24,20 @@ export default function AddRepoDialog({ onAdd, releasePending = false, onClose }
   }, [busy, onClose]);
 
   const trimmedUrl = url.trim();
-  const urlValid = trimmedUrl.startsWith(GITHUB_PREFIX) && trimmedUrl.length > GITHUB_PREFIX.length;
-  const canSubmit = !!name.trim() && urlValid && !busy && !releasePending;
+  const urlValid = !trimmedUrl || /^https?:\/\/[^\s/]/.test(trimmedUrl);
+  const canSubmit = !!name.trim() && !busy && !releasePending;
 
   const submit = async () => {
-    if (!canSubmit) {
-      if (!urlValid) setError('Enter a GitHub URL, e.g. https://github.com/owner/repo');
+    if (!canSubmit) return;
+    if (!urlValid) {
+      setError('Start the link with https://');
       return;
     }
     setBusy(true);
     setError(null);
     try {
       const ctxId = await onAdd(name.trim(), trimmedUrl);
-      if (!ctxId) { setError('Could not add the repository. Try again.'); return; }
+      if (!ctxId) { setError('Could not add the project. Try again.'); return; }
       onClose();
     } catch (err) {
       setError(describeError(err));
@@ -50,32 +48,32 @@ export default function AddRepoDialog({ onAdd, releasePending = false, onClose }
 
   return (
     <Overlay onClick={() => !busy && onClose()}>
-      <Dialog onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="repo-add-title">
+      <Dialog onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="project-add-title">
         <Close onClick={() => !busy && onClose()} aria-label="Close">×</Close>
-        <h3 id="repo-add-title">Add a repository</h3>
-        <p className="sub">Repos are tracked separately. Give it a name and its GitHub URL.</p>
+        <h3 id="project-add-title">Add a project</h3>
+        <p className="sub">Each project keeps its own issues and board.</p>
         <Field>
-          <label htmlFor="repo-add-name">Repo name</label>
+          <label htmlFor="project-add-name">Name</label>
           <input
-            id="repo-add-name"
-            data-testid="repo-add-name"
+            id="project-add-name"
+            data-testid="project-add-name"
             autoFocus
             value={name}
             onChange={(e) => { setName(e.target.value); setError(null); }}
             onKeyDown={(e) => { if (e.key === 'Enter') submit(); }}
-            placeholder="e.g. core"
+            placeholder="Website"
             disabled={busy}
           />
         </Field>
         <Field>
-          <label htmlFor="repo-add-url">GitHub URL</label>
+          <label htmlFor="project-add-url">Link (optional)</label>
           <input
-            id="repo-add-url"
-            data-testid="repo-add-url"
+            id="project-add-url"
+            data-testid="project-add-url"
             value={url}
             onChange={(e) => { setUrl(e.target.value); setError(null); }}
             onKeyDown={(e) => { if (e.key === 'Enter') submit(); }}
-            placeholder="https://github.com/owner/repo"
+            placeholder="https://"
             disabled={busy}
           />
         </Field>
@@ -83,8 +81,8 @@ export default function AddRepoDialog({ onAdd, releasePending = false, onClose }
         {releasePending && <p className="sub" data-testid="release-checking">{CHECKING_RELEASE}</p>}
         <Actions>
           <SecondaryBtn onClick={onClose} disabled={busy}>Cancel</SecondaryBtn>
-          <PrimaryBtn data-testid="repo-add-submit" onClick={submit} disabled={!canSubmit}>
-            {busy ? <Spin /> : 'Add repo'}
+          <PrimaryBtn data-testid="project-add-submit" onClick={submit} disabled={!canSubmit}>
+            {busy ? <Spin /> : 'Add project'}
           </PrimaryBtn>
         </Actions>
       </Dialog>

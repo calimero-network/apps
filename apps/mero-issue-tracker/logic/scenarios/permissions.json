@@ -4,6 +4,7 @@
   "op": "call",
   "method": "createIssue",
   "args": {
+   "kind": "Bug",
    "title": "Bob's bug",
    "summary": "The e2e job fails intermittently.",
    "impact": "Merges are blocked.",

@@ -88,7 +88,7 @@ export default function AliasGate({ namespaceId, identity, orgName, membersLoade
     <Backdrop role="dialog" aria-modal="true" aria-labelledby="alias-gate-title" data-testid="alias-gate">
       <Card onClick={(e) => e.stopPropagation()}>
         <h3 id="alias-gate-title">Your name in this workspace</h3>
-        <p className="sub">Teammates see this name instead of your public key, in every repository of this workspace. You can change it later on the Members page.</p>
+        <p className="sub">Teammates see this name instead of your public key, in every project of this workspace. You can change it later on the Members page.</p>
         <Field>
           <label htmlFor="alias-gate-name">Your name in this workspace</label>
           <input

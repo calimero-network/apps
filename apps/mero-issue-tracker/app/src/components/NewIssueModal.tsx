@@ -1,55 +1,63 @@
 import React, { useState } from 'react';
 import styled, { keyframes } from 'styled-components';
-import { tokens as t, PRIORITIES } from '../theme';
+import { tokens as t, KINDS, PRIORITIES } from '../theme';
+import type { NewIssue } from '../tracker';
+import { assigneeOf } from '../utils/assignee';
 import { SelectMenu } from './Dropdown';
-import { IconRepo } from './icons';
+import KindGlyph from './KindGlyph';
+import { IconProject } from './icons';
 
 interface Props {
-  onCreate: (
-    title: string,
-    summary: string,
-    impact: string,
-    repro: string,
-    resolutionCriteria: string,
-    priority: string,
-    labels: string[],
-  ) => Promise<void>;
+  onCreate: (issue: NewIssue) => Promise<void>;
   onClose: () => void;
-  /** The repository the issue is filed in, named in the header. */
-  repoName?: string | null;
+  /** The project the issue is filed in, named in the header. */
+  projectName?: string | null;
+  /** The people in the workspace, by account id, for the assignee. */
+  people: ReadonlyMap<string, string>;
 }
 
-/**
- * New-issue modal with the four required sections (Summary / Impact / Repro /
- * Resolution criteria), each stored as its own field.
- */
-export default function NewIssueModal({ onCreate, onClose, repoName }: Props): React.ReactElement {
+const PLACEHOLDER: Record<string, string> = {
+  Task: 'What needs doing',
+  Bug: 'What goes wrong, and what should happen instead',
+  Request: 'What is being asked for, and why',
+};
+
+/** New issue: only a title is needed. A bug also asks who it affects and how to reproduce it. */
+export default function NewIssueModal({ onCreate, onClose, projectName, people }: Props): React.ReactElement {
+  const [kind, setKind] = useState<string>('Task');
   const [title, setTitle] = useState('');
   const [summary, setSummary] = useState('');
   const [impact, setImpact] = useState('');
   const [repro, setRepro] = useState('');
-  const [resolution, setResolution] = useState('');
-  const [priority, setPriority] = useState('high');
+  const [doneWhen, setDoneWhen] = useState('');
+  const [priority, setPriority] = useState('medium');
+  const [assignee, setAssignee] = useState('');
+  const [due, setDue] = useState('');
   const [labels, setLabels] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  const valid = [title, summary, impact, repro, resolution].every((v) => v.trim());
+  const isBug = kind === 'Bug';
 
   const submit = async () => {
-    if (!valid || submitting) return;
-    const parsedLabels = labels.split(',').map((l) => l.trim()).filter(Boolean);
+    if (!title.trim() || submitting) return;
     setSubmitting(true);
     try {
-      await onCreate(
-        title.trim(),
-        summary.trim(),
-        impact.trim(),
-        repro.trim(),
-        resolution.trim(),
+      await onCreate({
+        kind,
+        title: title.trim(),
+        summary: summary.trim(),
+        // Typed as a bug, then changed to something else: not part of it.
+        impact: isBug ? impact.trim() : '',
+        repro: isBug ? repro.trim() : '',
+        resolutionCriteria: doneWhen.trim(),
         priority,
-        parsedLabels,
-      );
+        labels: labels.split(',').map((l) => l.trim()).filter(Boolean),
+        assignee: assigneeOf(assignee, people) || null,
+        due: due || null,
+      });
       onClose();
+    } catch {
+      // Said in a toast by the page; the form stays open with what was typed.
     } finally {
       setSubmitting(false);
     }
@@ -60,59 +68,95 @@ export default function NewIssueModal({ onCreate, onClose, repoName }: Props): R
       <Modal onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="New issue">
         <Head>
           <h3>New issue</h3>
-          {repoName && <span className="ws-tag" title="Filed in this repository"><IconRepo />{repoName}</span>}
+          {projectName && <span className="ws-tag" title="Filed in this project"><IconProject />{projectName}</span>}
           <button className="close" onClick={onClose} aria-label="Close">×</button>
         </Head>
         <Body>
+          <Kinds role="radiogroup" aria-label="Type">
+            {KINDS.map((k) => (
+              <button
+                key={k} type="button" role="radio" aria-checked={kind === k}
+                data-testid={`kind-${k}`} onClick={() => setKind(k)}
+              ><KindGlyph kind={k} />{k}</button>
+            ))}
+          </Kinds>
           <Field>
             <input
               className="title-input"
               data-testid="field-title"
-              placeholder="Issue title"
-              aria-label="Issue title"
+              placeholder="Title"
+              aria-label="Title"
+              maxLength={200}
               autoFocus
               value={title}
               onChange={(e) => setTitle(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') void submit(); }}
             />
           </Field>
-          <Section eyebrow="Summary" required>
+          <Section eyebrow="Description">
             <textarea
               className="ftext"
               data-testid="field-description"
-              placeholder="What is broken, in one paragraph"
+              placeholder={PLACEHOLDER[kind]}
               value={summary}
               onChange={(e) => setSummary(e.target.value)}
             />
           </Section>
-          <Section eyebrow="Impact" required>
-            <textarea
-              className="ftext"
-              data-testid="field-impact"
-              placeholder="Who/what does it affect, why does severity matter"
-              value={impact}
-              onChange={(e) => setImpact(e.target.value)}
-            />
-          </Section>
-          <Section eyebrow="Repro" required>
-            <textarea
-              className="ftext mono-field"
-              data-testid="field-repro"
-              placeholder="Numbered steps and/or paste logs"
-              value={repro}
-              onChange={(e) => setRepro(e.target.value)}
-            />
-          </Section>
-          <Section eyebrow="Resolution criteria" required>
-            <textarea
-              className="ftext"
+          {isBug && (
+            <>
+              <Section eyebrow="Steps to reproduce">
+                <textarea
+                  className="ftext"
+                  data-testid="field-repro"
+                  placeholder="What you did, step by step"
+                  value={repro}
+                  onChange={(e) => setRepro(e.target.value)}
+                />
+              </Section>
+              <Section eyebrow="Who it affects">
+                <input
+                  className="finput"
+                  data-testid="field-impact"
+                  placeholder="Everyone signing in on a phone"
+                  value={impact}
+                  onChange={(e) => setImpact(e.target.value)}
+                />
+              </Section>
+            </>
+          )}
+          <Section eyebrow="Done when">
+            <input
+              className="finput"
               data-testid="field-resolution_criteria"
-              placeholder="What does fixed mean? The agent will validate against this"
-              value={resolution}
-              onChange={(e) => setResolution(e.target.value)}
+              placeholder="How you will know it is finished"
+              value={doneWhen}
+              onChange={(e) => setDoneWhen(e.target.value)}
             />
           </Section>
           <Grid2>
-            <Section eyebrow="Priority">
+            <Section eyebrow="Assignee">
+              <input
+                className="finput"
+                data-testid="field-new-assignee"
+                placeholder="Nobody yet"
+                list="new-issue-people"
+                value={assignee}
+                onChange={(e) => setAssignee(e.target.value)}
+              />
+              <datalist id="new-issue-people">
+                {[...people].map(([id, name]) => <option key={id} value={name || id} />)}
+              </datalist>
+            </Section>
+            <Section eyebrow="Due date">
+              <input
+                className="finput"
+                type="date"
+                data-testid="field-due"
+                value={due}
+                onChange={(e) => setDue(e.target.value)}
+              />
+            </Section>
+            <Section eyebrow="Priority" menu>
               <SelectMenu
                 className="ctl cap"
                 testId="field-priority"
@@ -126,7 +170,7 @@ export default function NewIssueModal({ onCreate, onClose, repoName }: Props): R
               <input
                 className="finput"
                 data-testid="field-labels"
-                placeholder="sync, crdt…"
+                placeholder="design, urgent"
                 value={labels}
                 onChange={(e) => setLabels(e.target.value)}
               />
@@ -134,13 +178,13 @@ export default function NewIssueModal({ onCreate, onClose, repoName }: Props): R
           </Grid2>
         </Body>
         <Foot>
-          <span className="note">All four sections are required.</span>
+          <span className="note">Only the title is needed. You can add the rest later.</span>
           <span className="spacer" />
           <button className="ghost" onClick={onClose}>Cancel</button>
           <button
             className="primary"
             data-testid="action-create_issue"
-            disabled={!valid || submitting}
+            disabled={!title.trim() || submitting}
             onClick={submit}
           >Create issue</button>
         </Foot>
@@ -149,10 +193,11 @@ export default function NewIssueModal({ onCreate, onClose, repoName }: Props): R
   );
 }
 
-function Section({ eyebrow, required, children }: { eyebrow: string; required?: boolean; children: React.ReactNode }) {
+/** `menu`: holds a menu, which a surrounding label would open again on every pick. */
+function Section({ eyebrow, menu, children }: { eyebrow: string; menu?: boolean; children: React.ReactNode }) {
   return (
-    <FieldWrap>
-      <label className="eyebrow">{eyebrow}{required && <span className="req" aria-hidden="true">●</span>}</label>
+    <FieldWrap as={menu ? 'div' : 'label'}>
+      <span className="eyebrow">{eyebrow}</span>
       {children}
     </FieldWrap>
   );
@@ -209,7 +254,6 @@ const FieldWrap = styled.div`
     font-size: 12px; font-weight: 650; color: ${t.color.text2};
     display: flex; align-items: center; gap: 6px;
   }
-  .req { color: ${t.color.accentText}; font-size: 7px; }
   .ftext, .finput {
     background: ${t.color.raised}; border: 1px solid ${t.color.borderStrong};
     border-radius: 14px; padding: 10px 13px; color: ${t.color.text};
@@ -220,7 +264,6 @@ const FieldWrap = styled.div`
   }
   .finput { min-height: 40px; }
   .ftext { min-height: 66px; line-height: 1.5; }
-  .mono-field { font-family: ${t.font.mono}; font-size: 12.5px; min-height: 92px; background: ${t.color.logBg}; }
   .ctl { display: flex; width: 100%; }
   .ctl > button { min-height: 40px; padding: 0 13px; font-size: 13.5px; border-radius: 14px; border-color: ${t.color.borderStrong}; }
   .cap .tv, .cap [role="option"] { text-transform: capitalize; }
@@ -233,6 +276,17 @@ const Field = styled(FieldWrap)`
     border-bottom: 1px solid ${t.color.border};
     &::placeholder { color: ${t.color.text3}; }
     &:focus { border-bottom-color: ${t.color.accentBorder}; }
+  }
+`;
+const Kinds = styled.div`
+  display: flex; gap: 8px; flex-wrap: wrap;
+  button {
+    display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 0 14px 0 11px;
+    font-family: inherit; font-size: 13px; font-weight: 600; cursor: pointer; color: ${t.color.text2};
+    background: ${t.color.raised}; border: 1px solid ${t.color.border}; border-radius: ${t.radiusPill};
+    &:hover { color: ${t.color.text}; border-color: ${t.color.borderStrong}; }
+    &:focus-visible { outline: none; box-shadow: 0 0 0 3px ${t.focus}; }
+    &[aria-checked='true'] { color: ${t.color.text}; border-color: ${t.color.accentBorder}; background: ${t.color.accentDim}; }
   }
 `;
 const Grid2 = styled.div`

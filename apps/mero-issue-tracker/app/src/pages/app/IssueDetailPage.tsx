@@ -2,22 +2,34 @@ import React, { useEffect, useState } from 'react';
 import styled from 'styled-components';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useToast } from '@calimero-network/mero-design';
-import { tokens as t, STATUSES, PRIORITIES, STATUS_COLOR } from '../../theme';
+import { tokens as t, STATUSES, PRIORITIES, KINDS, STATUS_COLOR } from '../../theme';
 import { APP_ROUTE } from '../../config';
 import { describeError } from '../../utils/errors';
 import type { IssueDetail, CommentView } from '../../hooks/useItems';
 import { relativeTime, shortIssueId } from '../../utils/display';
 import { assigneeOf } from '../../utils/assignee';
-import { buildFixPrompt } from '../../utils/fixPrompt';
+import { buildIssuePrompt } from '../../utils/issuePrompt';
+import KindGlyph from '../../components/KindGlyph';
+import DueBadge from '../../components/DueBadge';
 import StatusDot from '../../components/StatusDot';
 import PriorityGlyph from '../../components/PriorityGlyph';
 import AvatarGlyph from '../../components/AvatarGlyph';
 import LabelChip from '../../components/LabelChip';
 import { SelectMenu } from '../../components/Dropdown';
-import { IconBack, IconAgent, IconCopy } from '../../components/icons';
+import { IconBack, IconAgent, IconCopy, IconPlus } from '../../components/icons';
 import { Overlay, Dialog, Close, Actions, SecondaryBtn } from '../../components/modalKit';
 import { Panel } from '../../components/ui';
 import { useAppCtx } from './appContext';
+
+type SectionField = 'summary' | 'impact' | 'repro' | 'resolution_criteria';
+
+/** What an issue can say, in reading order. `bugOnly` ones are offered on bugs, and shown wherever they are filled in. */
+const SECTIONS: { field: SectionField; title: string; bugOnly?: boolean }[] = [
+  { field: 'summary', title: 'Description' },
+  { field: 'repro', title: 'Steps to reproduce', bugOnly: true },
+  { field: 'impact', title: 'Who it affects', bugOnly: true },
+  { field: 'resolution_criteria', title: 'Done when' },
+];
 
 // "now" already reads as present tense; only older stamps take the " ago" suffix.
 const ago = (v: number): string => {
@@ -25,13 +37,13 @@ const ago = (v: number): string => {
   return r === 'now' ? 'now' : `${r} ago`;
 };
 
-/** Full-page issue view: a header card, the four section blocks, the
+/** Full-page issue view: a header card, what it says, the
  *  activity feed, and a properties rail. On a wide screen the rail sits on the
  *  right and stays put while the issue scrolls; on a phone it comes straight
  *  after the header, so status and assignee are one thumb away. */
 export default function IssueDetailPage(): React.ReactElement {
   const { id = '' } = useParams();
-  const { data, currentUser, members, aliases, repoUrl, ws } = useAppCtx();
+  const { data, currentUser, members, aliases, link, ws } = useAppCtx();
   const toast = useToast();
   const navigate = useNavigate();
 
@@ -40,6 +52,9 @@ export default function IssueDetailPage(): React.ReactElement {
   const [newLabel, setNewLabel] = useState('');
   const [addingLabel, setAddingLabel] = useState(false);
   const [commentBody, setCommentBody] = useState('');
+  /** Blank sections being written for the first time. */
+  const [adding, setAdding] = useState<ReadonlySet<SectionField>>(new Set());
+  const [titleDraft, setTitleDraft] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
@@ -98,9 +113,22 @@ export default function IssueDetailPage(): React.ReactElement {
     if (!body) return;
     void run(async () => { await data.addComment(issue.id, body); setCommentBody(''); });
   };
-  const copyFixPrompt = () => {
+  const commitTitle = () => {
+    const next = (titleDraft ?? '').trim();
+    setTitleDraft(null);
+    if (next && next !== issue.title) void run(() => data.setTitle(issue.id, next));
+  };
+  const save: Record<SectionField, (id: string, text: string) => Promise<void>> = {
+    summary: data.setSummary,
+    impact: data.setImpact,
+    repro: data.setRepro,
+    resolution_criteria: data.setResolutionCriteria,
+  };
+  const shown = SECTIONS.filter(({ field }) => issue[field].trim() || adding.has(field));
+  const missing = SECTIONS.filter((s) => !shown.includes(s) && (!s.bugOnly || issue.kind === 'Bug'));
+  const copyPrompt = () => {
     void run(async () => {
-      await navigator.clipboard.writeText(buildFixPrompt(issue, repoUrl));
+      await navigator.clipboard.writeText(buildIssuePrompt(issue, link));
       toast.show({ variant: 'success', description: 'Prompt copied' });
     });
   };
@@ -127,14 +155,31 @@ export default function IssueDetailPage(): React.ReactElement {
         <button className="back" data-testid="action-back" onClick={() => navigate(APP_ROUTE)}><IconBack /> All Issues</button>
         <Panel className="head-card">
           <div className="idrow">
+            <span className="prio-pill"><KindGlyph kind={issue.kind} size={14} />{issue.kind}</span>
             <span className="id" title={issue.id}>{shortIssueId(issue.id)}</span>
             <span className="status-pill" style={{ '--status': STATUS_COLOR[issue.status] } as React.CSSProperties}>
               <StatusDot status={issue.status} />
               <span className="status-name">{issue.status}</span>
             </span>
             <span className="prio-pill"><PriorityGlyph priority={issue.priority} boxSize={14} />{issue.priority}</span>
+            <DueBadge due={issue.due} status={issue.status} />
           </div>
-          <h1 className="title">{issue.title}</h1>
+          {titleDraft === null ? (
+            <h1 className="title">
+              <button type="button" data-testid="edit-title" title="Rename" onClick={() => setTitleDraft(issue.title)}>{issue.title}</button>
+            </h1>
+          ) : (
+            <input
+              className="title title-input" data-testid="input-title" aria-label="Title" autoFocus maxLength={200}
+              value={titleDraft}
+              onChange={(e) => setTitleDraft(e.target.value)}
+              onBlur={commitTitle}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') e.currentTarget.blur();
+                else if (e.key === 'Escape') setTitleDraft(null);
+              }}
+            />
+          )}
           <div className="byline">
             <AvatarGlyph
               seed={createdByHasAlias ? createdByLabel : issue.created_by}
@@ -148,18 +193,26 @@ export default function IssueDetailPage(): React.ReactElement {
 
       <Body>
         <Panel className="sections">
-          <Section title="Summary" n={1}>
-            <p data-testid="field-summary">{issue.summary}</p>
-          </Section>
-          <Section title="Impact" n={2}>
-            <p data-testid="field-impact">{issue.impact}</p>
-          </Section>
-          <Section title="Repro" n={3}>
-            <p className="repro" data-testid="field-repro">{issue.repro}</p>
-          </Section>
-          <Section title="Resolution criteria" n={4}>
-            <p data-testid="field-resolution_criteria">{issue.resolution_criteria}</p>
-          </Section>
+          {shown.map(({ field, title }) => (
+            <EditableSection
+              key={field}
+              title={title}
+              field={field}
+              text={issue[field]}
+              startOpen={adding.has(field)}
+              onSave={(text) => run(() => save[field](issue.id, text))}
+              onClose={() => setAdding((open) => new Set([...open].filter((f) => f !== field)))}
+            />
+          ))}
+          {missing.length > 0 && (
+            <div className="add-sections">
+              {missing.map(({ field, title }) => (
+                <button key={field} type="button" data-testid={`add-${field}`} onClick={() => setAdding((open) => new Set(open).add(field))}>
+                  <IconPlus size={11} /> {title}
+                </button>
+              ))}
+            </div>
+          )}
         </Panel>
 
         <Panel className="activity-card">
@@ -211,6 +264,19 @@ export default function IssueDetailPage(): React.ReactElement {
       <Props>
         <div className="props-title">Properties</div>
         <div className="prop-row">
+          <span className="label">Type</span>
+          <SelectMenu
+            className="ctl"
+            testId="action-set_kind"
+            ariaLabel="Type"
+            value={issue.kind}
+            options={KINDS}
+            onChange={(v) => run(() => data.setKind(issue.id, v))}
+            renderValue={(v) => <><KindGlyph kind={v} size={14} />{v}</>}
+            renderOption={(o) => <><KindGlyph kind={String(o)} size={14} />{String(o)}</>}
+          />
+        </div>
+        <div className="prop-row">
           <span className="label">Status</span>
           <SelectMenu
             className="ctl"
@@ -253,6 +319,21 @@ export default function IssueDetailPage(): React.ReactElement {
               {members.map((key) => <option key={key} value={aliases.resolve(key)} />)}
             </datalist>
             <button data-testid="action-set_assignee" type="button" onClick={commitAssignee}>Save</button>
+          </span>
+        </div>
+        <div className="prop-row">
+          <span className="label">Due</span>
+          <span className="val assignee">
+            <input
+              type="date"
+              data-testid="action-set_due"
+              aria-label="Due date"
+              // Uncontrolled: a typed year passes through 0002 and 0020 on its way to 2027.
+              key={issue.due}
+              defaultValue={issue.due ?? ''}
+              onChange={(e) => { const next = e.target.value; if (next >= '2000' && next !== issue.due) void run(() => data.setDue(issue.id, next)); }}
+            />
+            {issue.due && <button type="button" data-testid="action-clear_due" onClick={() => void run(() => data.setDue(issue.id, null))}>Clear</button>}
           </span>
         </div>
         <div className="prop-row labels-row">
@@ -301,10 +382,9 @@ export default function IssueDetailPage(): React.ReactElement {
         </div>
 
         <AgentCard className="glass-suggested">
-          <span className="eyebrow"><span className="ico"><IconAgent /></span>Local agent</span>
-          <p>A ready-to-paste prompt with all four sections, for a coding agent to fix this.</p>
-          <button className="copy" data-testid="action-copy_fix_prompt" onClick={copyFixPrompt}><IconCopy /> Copy fix prompt</button>
-          <div className="hint">paste into your Claude Code session</div>
+          <span className="eyebrow"><span className="ico"><IconAgent /></span>Hand it to an assistant</span>
+          <p>Copies this issue as a prompt you can paste into an AI assistant. Nothing is sent from here.</p>
+          <button className="copy" data-testid="action-copy_prompt" onClick={copyPrompt}><IconCopy /> Copy as prompt</button>
         </AgentCard>
 
         {isCreator && (
@@ -332,11 +412,45 @@ export default function IssueDetailPage(): React.ReactElement {
   );
 }
 
-function Section({ title, n, children }: { title: string; n: number; children: React.ReactNode }) {
+/** One part of what an issue says: read, or written in place. Saved empty, it goes away. */
+function EditableSection({ title, field, text, startOpen, onSave, onClose }: {
+  title: string;
+  field: SectionField;
+  text: string;
+  startOpen: boolean;
+  onSave: (text: string) => Promise<void>;
+  onClose: () => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(startOpen ? text : null);
+  const close = () => { setDraft(null); onClose(); };
+  const save = async () => {
+    const next = (draft ?? '').trim();
+    if (next !== text) await onSave(next);
+    close();
+  };
   return (
     <div className="section">
-      <span className="eyebrow"><span className="num" aria-hidden="true">{n}</span>{title}</span>
-      {children}
+      <span className="eyebrow">
+        {title}
+        {draft === null && (
+          <button type="button" className="edit" data-testid={`edit-${field}`} aria-label={`Edit ${title.toLowerCase()}`} onClick={() => setDraft(text)}>Edit</button>
+        )}
+      </span>
+      {draft === null ? (
+        <p data-testid={`field-${field}`}>{text}</p>
+      ) : (
+        <>
+          <textarea
+            className="cedit" rows={4} autoFocus aria-label={title} data-testid={`input-${field}`}
+            value={draft} onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Escape') close(); }}
+          />
+          <div className="edit-actions">
+            <button type="button" className="send" data-testid={`save-${field}`} onClick={() => void save()}>Save</button>
+            <button type="button" className="quiet" onClick={close}>Cancel</button>
+          </div>
+        </>
+      )}
     </div>
   );
 }
@@ -455,6 +569,14 @@ const Head = styled.div`
     font-size: 24px; font-weight: 700; letter-spacing: -0.03em; line-height: 1.25; margin: 0 0 14px;
     overflow-wrap: anywhere;
   }
+  .title button {
+    all: unset; cursor: text; border-radius: 8px; box-shadow: 0 0 0 4px transparent; transition: background 150ms ease-out, box-shadow 150ms ease-out;
+    &:hover, &:focus-visible { background: ${t.color.hover}; box-shadow: 0 0 0 4px ${t.color.hover}; }
+  }
+  .title-input {
+    display: block; width: 100%; box-sizing: border-box; font-family: inherit; color: ${t.color.text};
+    background: none; border: none; border-bottom: 1px solid ${t.color.accentBorder}; outline: none; padding: 0;
+  }
   .byline { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: ${t.color.text2}; }
   .byline b { color: ${t.color.text}; font-weight: 650; }
   .byline b.mono { font-family: ${t.font.mono}; font-size: 11.5px; font-weight: 500; }
@@ -469,17 +591,21 @@ const Body = styled.div`
   .section { padding: 18px 0; border-bottom: 1px solid ${t.color.border}; }
   .section:last-child { border-bottom: none; }
   .section .eyebrow { ${eyebrow} display: flex; align-items: center; gap: 9px; margin-bottom: 10px; }
-  .section .num {
-    width: 20px; height: 20px; border-radius: 50%; display: inline-grid; place-items: center;
-    font-size: 11px; letter-spacing: 0; color: ${t.color.accentText}; background: ${t.color.accentDim};
+  .edit, .quiet, .add-sections button {
+    font-family: inherit; font-size: 12px; font-weight: 600; letter-spacing: 0; text-transform: none; cursor: pointer;
+    background: none; border: none; color: ${t.color.text3}; padding: 4px 10px; border-radius: ${t.radiusPill};
+    &:hover { color: ${t.color.text}; background: ${t.color.hover}; }
+  }
+  .edit { margin-left: auto; }
+  .edit-actions { display: flex; align-items: center; gap: 6px; margin-top: 10px; }
+  .add-sections { display: flex; flex-wrap: wrap; gap: 8px; padding: 16px 0; }
+  .add-sections button {
+    display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 13px;
+    color: ${t.color.text2}; border: 1px dashed ${t.color.borderStrong};
   }
   .section p {
     margin: 0; color: ${t.color.text}; font-size: 14px; line-height: 1.6; white-space: pre-wrap;
     overflow-wrap: anywhere;
-  }
-  .section p.repro {
-    font-family: ${t.font.mono}; font-size: 12.5px; line-height: 1.65;
-    background: ${t.color.logBg}; border-radius: ${t.radius}; padding: 12px 14px;
   }
   .activity-card { padding: 20px 24px 22px; }
   .activity-title {
@@ -534,7 +660,7 @@ const Body = styled.div`
     font-family: inherit; font-size: 13.5px; min-height: 34px;
     &::placeholder { color: ${t.color.text3}; }
   }
-  .compose-box .send {
+  .send {
     flex: 0 0 auto; border-radius: ${t.radiusPill}; border: 1px solid transparent; background: ${t.color.accent};
     color: ${t.color.onAccent}; font-family: inherit; font-weight: 650; font-size: 13px; min-height: 34px; padding: 0 16px; cursor: pointer;
     &:hover:not(:disabled) { background: ${t.color.accentHover}; }
@@ -607,7 +733,6 @@ const AgentCard = styled.div`
     box-shadow: 0 10px 24px -12px rgba(14, 18, 34, 0.6);
     &:hover { background: ${t.color.accentHover}; }
   }
-  .hint { margin-top: 8px; font-size: 11.5px; color: ${t.color.text3}; text-align: center; }
 `;
 const Missing = styled.div`
   margin: 32px auto; max-width: 460px; width: calc(100% - 32px); text-align: center;

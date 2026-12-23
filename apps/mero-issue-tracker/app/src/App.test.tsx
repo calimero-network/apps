@@ -75,14 +75,16 @@ const UNVERSIONED_ENV = { DEV: true, VITE_CALIMERO_PACKAGE: 'com.calimero.mero-i
 
 const ISSUE = {
   id: 'issue-1700000000000-aabbccdd',
+  kind: 'Bug',
   title: 'Login broken',
   summary: 'Clicking login does nothing',
   impact: 'Nobody can sign in',
   repro: 'Click login',
-  resolutionCriteria: 'Login works',
+  resolutionCriteria: '',
   status: 'Open',
   priority: 'high',
   assignee: null,
+  due: '2020-01-31',
   labels: ['bug'],
   createdBy: 'acct-alice',
   createdAt: '1700000000000',
@@ -98,7 +100,7 @@ function fakeClient(opts: { signedIn?: boolean } = {}) {
       { status: 'Blocked', count: '0' },
       { status: 'Done', count: '0' },
     ],
-    getRepoInfo: { repoUrl: 'https://github.com/acme/app' },
+    getProject: { link: 'https://github.com/acme/app' },
     getIssue: { issue: ISSUE, comments: [] },
   };
   const client = withRoutes({
@@ -220,7 +222,7 @@ describe('App', () => {
     await waitFor(() => expect(client.signIn).toHaveBeenCalledTimes(1), SLOW);
   });
 
-  it('opens the remembered workspace on its first repo and shows its issues', async () => {
+  it('opens the remembered workspace on its first project and shows its issues', async () => {
     const client = fakeClient({ signedIn: true });
     storeSession();
     writeActiveNs('org-1');
@@ -228,10 +230,43 @@ describe('App', () => {
     render(<App deps={deps(client)} />);
 
     expect(await screen.findByText('Login broken', {}, SLOW)).toBeTruthy();
-    // Only this workspace's repos, and the board read from the open one.
+    // Only this workspace's projects, and the board read from the open one.
     await waitFor(() => expect(client.listApps).toHaveBeenCalledWith({ bundle: 'bundle-hash' }));
     expect(screen.queryByText('elsewhere')).toBeNull();
     expect(client.view).toHaveBeenCalledWith('app-1', 'listIssues', { status: null, assignee: null, label: null });
+  });
+
+  it('files an issue from a title alone, and reads one part by part', async () => {
+    const client = fakeClient({ signedIn: true });
+    storeSession();
+    writeActiveNs('org-1');
+    window.history.replaceState(null, '', '/issue-tracker');
+    render(<App deps={deps(client)} />);
+    await screen.findByText('Login broken', {}, SLOW);
+    expect(screen.getByTestId('due').textContent).toMatch(/^Overdue/);
+
+    fireEvent.click(screen.getByTestId('open-new-issue-btn'));
+    expect(screen.queryByTestId('field-repro')).toBeNull();
+    fireEvent.click(screen.getByTestId('kind-Bug'));
+    expect(screen.getByTestId('field-repro')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('kind-Task'));
+    fireEvent.change(screen.getByTestId('field-title'), { target: { value: 'Renew the lease' } });
+    fireEvent.change(screen.getByTestId('field-new-assignee'), { target: { value: 'Bob' } });
+    fireEvent.change(screen.getByTestId('field-due'), { target: { value: '2028-02-29' } });
+    fireEvent.click(screen.getByTestId('action-create_issue'));
+    await waitFor(() => expect(client.call).toHaveBeenCalledWith('app-1', 'createIssue', {
+      kind: 'Task', title: 'Renew the lease', summary: '', impact: '', repro: '', resolutionCriteria: '',
+      priority: 'medium', labels: [], assignee: 'acct-bob', due: '2028-02-29',
+    }), SLOW);
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), SLOW);
+    fireEvent.click(screen.getByText('Login broken'));
+    expect((await screen.findByTestId('field-repro', {}, SLOW)).textContent).toBe('Click login');
+    expect(screen.queryByTestId('field-resolution_criteria')).toBeNull();
+    fireEvent.click(screen.getByTestId('add-resolution_criteria'));
+    fireEvent.change(screen.getByTestId('input-resolution_criteria'), { target: { value: 'Login works' } });
+    fireEvent.click(screen.getByTestId('save-resolution_criteria'));
+    await waitFor(() => expect(client.call).toHaveBeenCalledWith('app-1', 'setResolutionCriteria', { issueId: ISSUE.id, resolutionCriteria: 'Login works' }), SLOW);
   });
 
   it('hands the pending invite to the shared join dialog, then opens that workspace', async () => {
@@ -243,7 +278,7 @@ describe('App', () => {
 
     const dialog = await screen.findByTestId('accept-dialog', {}, SLOW);
     expect(dialog.dataset.token).toBe('tok-xyz');
-    expect(dialog.dataset.app).toBe('Hyperfeed Issue Tracker');
+    expect(dialog.dataset.app).toBe('Calimero Issues');
     fireEvent.click(screen.getByTestId('invitation-join'));
     expect(await screen.findByText('Login broken', {}, SLOW)).toBeTruthy();
     expect(invites.token()).toBeNull();
@@ -264,7 +299,7 @@ describe('App', () => {
     render(<App deps={deps(fakeClient())} />);
 
     expect(await screen.findByTestId('invitation-page', {}, SLOW)).toBeTruthy();
-    expect(screen.getByText(/You've been invited to join the workspace in Hyperfeed Issue Tracker/)).toBeTruthy();
+    expect(screen.getByText(/You've been invited to join the workspace in Calimero Issues/)).toBeTruthy();
     expect(screen.getByTestId('signin-passkey')).toBeTruthy();
     // A page, not a popup over the landing hero.
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -389,7 +424,7 @@ describe('App', () => {
 
     it('opens the shared dialog on this app\'s team, and a link that opens the app', async () => {
       const props = await openMembers(true);
-      expect(props).toMatchObject({ org: 'org-1', teams: ['team-tracker'], appName: 'Hyperfeed Issue Tracker' });
+      expect(props).toMatchObject({ org: 'org-1', teams: ['team-tracker'], appName: 'Calimero Issues' });
       const base = new URL(props.linkBase);
       expect(base.searchParams.get('org')).toBe('org-1');
       expect(base.searchParams.get('to')).toBe('/issue-tracker/members');
@@ -403,7 +438,7 @@ describe('App', () => {
 
     it('says an invite gives this app only where the org keeps its apps apart', async () => {
       await openMembers(true, 'shared');
-      expect(screen.getByTestId('invite-note').textContent).toMatch(/Invites to Hyperfeed Issue Tracker only/);
+      expect(screen.getByTestId('invite-note').textContent).toMatch(/Invites to Calimero Issues only/);
     });
   });
 
@@ -497,9 +532,9 @@ describe('App', () => {
   });
 });
 
-describe('the release the open repo runs (useInstanceRelease)', () => {
-  /** Signed in, in the remembered workspace, whose first repo runs `version`. */
-  function openRepo(version: string) {
+describe('the release the open project runs (useInstanceRelease)', () => {
+  /** Signed in, in the remembered workspace, whose first project runs `version`. */
+  function openProject(version: string) {
     const client = Object.assign(fakeClient({ signedIn: true }), withRoutes({
       getApp: vi.fn(async () => ({ appId: 'app-1', org: 'org-1' })),
       appsReportAll: vi.fn(async () => ({ items: [{ app: 'app-1', package: { package: 'com.calimero.issue-tracker', version } }], next: null })),
@@ -511,17 +546,17 @@ describe('the release the open repo runs (useInstanceRelease)', () => {
     return client;
   }
 
-  it('moves a served page to the frontend of the release the repo runs, and shows nothing of it meanwhile', async () => {
+  it('moves a served page to the frontend of the release the project runs, and shows nothing of it meanwhile', async () => {
     release.href = `${HOST}/1.2.0/issue-tracker?assignee=me`;
-    openRepo('1.0.0');
+    openProject('1.0.0');
     await waitFor(() => expect(release.navigate).toHaveBeenCalledWith(`${HOST}/app/app-1/issue-tracker?assignee=me`), SLOW);
     expect(release.navigate).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(screen.queryByText('Login broken')).toBeNull(), SLOW);
   });
 
-  it('stays on a served page of the release the repo runs', async () => {
+  it('stays on a served page of the release the project runs', async () => {
     release.href = `${HOST}/1.2.0/issue-tracker`;
-    const client = openRepo('1.2.0');
+    const client = openProject('1.2.0');
     expect(await screen.findByText('Login broken', {}, SLOW)).toBeTruthy();
     await waitFor(() => expect(client.appsReportAll).toHaveBeenCalledWith('org-1'), SLOW);
     await new Promise((r) => setTimeout(r, 0));
@@ -530,7 +565,7 @@ describe('the release the open repo runs (useInstanceRelease)', () => {
   });
 
   it('does nothing in development', async () => {
-    const client = openRepo('1.0.0');
+    const client = openProject('1.0.0');
     expect(await screen.findByText('Login broken', {}, SLOW)).toBeTruthy();
     await new Promise((r) => setTimeout(r, 0));
     expect(client.getApp).not.toHaveBeenCalled();
@@ -538,7 +573,7 @@ describe('the release the open repo runs (useInstanceRelease)', () => {
   });
 });
 
-describe('the release new repositories are created from', () => {
+describe('the release new projects are created from', () => {
   /** A client whose newest-release read answers when the test says. */
   function slowRelease(client: ReturnType<typeof fakeClient>) {
     let answer: (v: { latest: string }) => void = () => {};
@@ -575,7 +610,7 @@ describe('the release new repositories are created from', () => {
     await startCreating(client, UNVERSIONED_ENV);
     fireEvent.click(await screen.findByTestId('create-done', {}, SLOW));
     await waitFor(() => expect(client.setCapabilities).toHaveBeenCalledTimes(1), SLOW);
-    expect(await screen.findByText(/people you invite will not be able to add repositories/, {}, SLOW)).toBeTruthy();
+    expect(await screen.findByText(/people you invite will not be able to add projects/, {}, SLOW)).toBeTruthy();
   });
 
   it('skips the member defaults silently on a session bound to the app', async () => {
@@ -588,7 +623,7 @@ describe('the release new repositories are created from', () => {
     expect(screen.queryByText(/people you invite will not be able/)).toBeNull();
   });
 
-  it('creates a repository from the release that was read', async () => {
+  it('creates a project from the release that was read', async () => {
     const client = fakeClient({ signedIn: true });
     storeSession(UNVERSIONED_ENV);
     writeActiveNs('org-1');
@@ -596,18 +631,18 @@ describe('the release new repositories are created from', () => {
     render(<App deps={deps(client, UNVERSIONED_ENV)} />);
 
     expect(await screen.findByText('Login broken', {}, SLOW)).toBeTruthy();
-    fireEvent.click(screen.getByTestId('repo-add-btn'));
-    fireEvent.change(await screen.findByTestId('repo-add-name', {}, SLOW), { target: { value: 'Renewals' } });
-    fireEvent.change(screen.getByTestId('repo-add-url'), { target: { value: 'https://github.com/acme/renewals' } });
-    await waitFor(() => expect((screen.getByTestId('repo-add-submit') as HTMLButtonElement).disabled).toBe(false), SLOW);
-    fireEvent.click(screen.getByTestId('repo-add-submit'));
+    fireEvent.click(screen.getByTestId('project-add-btn'));
+    fireEvent.change(await screen.findByTestId('project-add-name', {}, SLOW), { target: { value: 'Renewals' } });
+    fireEvent.change(screen.getByTestId('project-add-url'), { target: { value: 'https://github.com/acme/renewals' } });
+    await waitFor(() => expect((screen.getByTestId('project-add-submit') as HTMLButtonElement).disabled).toBe(false), SLOW);
+    fireEvent.click(screen.getByTestId('project-add-submit'));
     await waitFor(
       () => expect(client.createApp).toHaveBeenCalledWith('Renewals', { package: 'com.calimero.mero-issue-tracker', version: '2.0.0' }, expect.anything()),
       SLOW,
     );
   });
 
-  it('holds adding a repository back until the newest release is read', async () => {
+  it('holds adding a project back until the newest release is read', async () => {
     const client = fakeClient({ signedIn: true });
     const answer = slowRelease(client);
     storeSession(UNVERSIONED_ENV);
@@ -616,10 +651,10 @@ describe('the release new repositories are created from', () => {
     render(<App deps={deps(client, UNVERSIONED_ENV)} />);
 
     expect(await screen.findByText('Login broken', {}, SLOW)).toBeTruthy();
-    fireEvent.click(screen.getByTestId('repo-add-btn'));
-    fireEvent.change(await screen.findByTestId('repo-add-name', {}, SLOW), { target: { value: 'Renewals' } });
-    fireEvent.change(screen.getByTestId('repo-add-url'), { target: { value: 'https://github.com/acme/renewals' } });
-    const submit = screen.getByTestId('repo-add-submit') as HTMLButtonElement;
+    fireEvent.click(screen.getByTestId('project-add-btn'));
+    fireEvent.change(await screen.findByTestId('project-add-name', {}, SLOW), { target: { value: 'Renewals' } });
+    fireEvent.change(screen.getByTestId('project-add-url'), { target: { value: 'https://github.com/acme/renewals' } });
+    const submit = screen.getByTestId('project-add-submit') as HTMLButtonElement;
     expect(submit.disabled).toBe(true);
     expect(screen.getByTestId('release-checking')).toBeTruthy();
     answer('2.0.0');
@@ -697,7 +732,7 @@ describe('the node shield', () => {
     expect(shield.compareDocumentPosition(screen.getByTestId('theme-toggle')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('tells the shield which repo is open, so its popover checks that app code', async () => {
+  it('tells the shield which project is open, so its popover checks that app code', async () => {
     const client = openWorkspace();
     expect(await screen.findByText('Login broken', {}, SLOW)).toBeTruthy();
     fireEvent.click(screen.getByTestId('node-shield'));
@@ -727,7 +762,7 @@ describe('the node shield', () => {
     expect(within(document.querySelector('header')!).getByTestId('node-shield').parentElement!.classList.contains('mero-node-shield--compact')).toBe(false);
   });
 
-  /** The open repo `app-1` runs `version`, as its scope's report says. */
+  /** The open project `app-1` runs `version`, as its scope's report says. */
   function running(client: ReturnType<typeof openWorkspace>, version: string) {
     return Object.assign(client, {
       getApp: vi.fn(async () => ({ appId: 'app-1', org: 'org-1' })),
@@ -738,7 +773,7 @@ describe('the node shield', () => {
     });
   }
 
-  it('opens the trust page from the sidebar for the release the open repo runs, with the sidebar item current', async () => {
+  it('opens the trust page from the sidebar for the release the open project runs, with the sidebar item current', async () => {
     const client = running(openWorkspace(), '1.3.0');
     const link = await screen.findByTestId('nav-trust', {}, SLOW);
     expect(link.getAttribute('aria-current')).toBeNull();
@@ -749,13 +784,13 @@ describe('the node shield', () => {
     await waitFor(() => expect(client.packageCapabilities).toHaveBeenCalledWith('com.calimero.mero-issue-tracker', '1.3.0'), SLOW);
   });
 
-  it('has one Trust title on the trust page, and says which repository it covers', async () => {
+  it('has one Trust title on the trust page, and says which project it covers', async () => {
     running(openWorkspace(), '1.3.0');
     fireEvent.click(await screen.findByTestId('nav-trust', {}, SLOW));
     await screen.findByText('com.calimero.mero-issue-tracker v1.3.0', {}, SLOW);
     expect(screen.getAllByRole('heading', { name: 'Trust' })).toHaveLength(1);
     expect(within(document.querySelector('header')!).queryByText('Trust')).toBeNull();
-    expect(screen.getByText(/for the repository web/)).toBeTruthy();
+    expect(screen.getByText(/for the project web/)).toBeTruthy();
   });
 
   it('says the release could not be read when the node cannot report it', async () => {
@@ -765,7 +800,7 @@ describe('the node shield', () => {
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
   });
 
-  it('opens the updates page from the sidebar: the open repo\'s release, the one available, read-only for a member', async () => {
+  it('opens the updates page from the sidebar: the open project\'s release, the one available, read-only for a member', async () => {
     const client = openWorkspace();
     const json = vi.fn(async () => ({
       app: 'app-1',
@@ -781,7 +816,7 @@ describe('the node shield', () => {
     expect(screen.getByTestId('nav-updates').getAttribute('aria-current')).toBe('page');
     expect(json).toHaveBeenCalledWith('GET', 'apps/app-1/update');
     expect(screen.getAllByRole('heading', { name: 'Updates' })).toHaveLength(1);
-    expect(screen.getByText(/for the repository web/)).toBeTruthy();
+    expect(screen.getByText(/for the project web/)).toBeTruthy();
     expect(screen.getByTestId('updates-readonly').textContent).toContain('Only an owner or admin');
     expect(screen.queryByRole('button', { name: 'Review and update' })).toBeNull();
   });

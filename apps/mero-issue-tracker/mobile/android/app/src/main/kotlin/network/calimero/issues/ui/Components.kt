@@ -28,12 +28,15 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PriorityHigh
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.BugReport
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Contrast
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
+import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -65,6 +68,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import network.calimero.issues.contract.IssueView
+import network.calimero.issues.core.Tracker
 import network.calimero.issues.core.TrackerFormat
 
 /** The status icons "Move to…" lists (SF Symbols on iOS: circle, circle.lefthalf.filled, nosign, checkmark.circle). */
@@ -74,6 +79,22 @@ fun statusIcon(status: String): ImageVector =
         "Blocked" -> Icons.Outlined.Block
         "Done" -> Icons.Outlined.CheckCircle
         else -> Icons.Outlined.RadioButtonUnchecked
+    }
+
+/** The icon for what an issue is. */
+fun kindIcon(kind: String): ImageVector =
+    when (kind) {
+        Tracker.BUG -> Icons.Outlined.BugReport
+        "Request" -> Icons.Outlined.ChatBubbleOutline
+        else -> Icons.Outlined.TaskAlt
+    }
+
+/** Red once an issue's day has passed; muted while it has none. */
+fun dueColor(issue: IssueView): Color =
+    when {
+        issue.due == null -> Palette.text3
+        TrackerFormat.isOverdue(issue) -> Palette.danger
+        else -> Palette.text2
     }
 
 fun Modifier.card(padding: Dp = 16.dp): Modifier =
@@ -327,20 +348,10 @@ fun DetailsDisclosure(rows: List<Pair<String, String>>) {
     }
 }
 
-/** Section heading inside cards and sheets: an optional lime number and an uppercase eyebrow. */
+/** Section heading inside cards and sheets. */
 @Composable
-fun Eyebrow(
-    title: String,
-    n: Int? = null,
-) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (n != null) {
-            Box(Modifier.size(20.dp).clip(CircleShape).background(Palette.lime), contentAlignment = Alignment.Center) {
-                Text("$n", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Palette.ink)
-            }
-        }
-        Text(title.uppercase(), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp, color = Palette.text3)
-    }
+fun Eyebrow(title: String) {
+    Text(title.uppercase(), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp, color = Palette.text3)
 }
 
 /** A white, hairline text field. */

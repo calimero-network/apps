@@ -23,6 +23,7 @@ export interface IssueDetail {
 /** The app type `IssueView`. */
 export interface IssueView {
   id: string;
+  kind: string;
   title: string;
   summary: string;
   impact: string;
@@ -31,6 +32,7 @@ export interface IssueView {
   status: string;
   priority: string;
   assignee: string | null;
+  due: string | null;
   labels: string[];
   createdBy: string;
   createdAt: string;
@@ -43,9 +45,9 @@ export interface MyFeed {
   until: string;
 }
 
-/** The app type `RepoInfo`. */
-export interface RepoInfo {
-  repoUrl: string;
+/** The app type `Project`. */
+export interface Project {
+  link: string;
 }
 
 /** The app type `StatusCount`. */
@@ -76,6 +78,7 @@ export interface ConnectFeedArgs {
 
 /** The arguments of `createIssue`. */
 export interface CreateIssueArgs {
+  kind: string;
   title: string;
   summary: string;
   impact: string;
@@ -83,6 +86,8 @@ export interface CreateIssueArgs {
   resolutionCriteria: string;
   priority: string;
   labels?: string[] | null;
+  assignee?: string | null;
+  due?: string | null;
 }
 
 /** The arguments of `deleteComment`. */
@@ -125,21 +130,33 @@ export interface SetAssigneeArgs {
   assignee?: string | null;
 }
 
+/** The arguments of `setDue`. */
+export interface SetDueArgs {
+  issueId: string;
+  due?: string | null;
+}
+
 /** The arguments of `setImpact`. */
 export interface SetImpactArgs {
   issueId: string;
   impact: string;
 }
 
+/** The arguments of `setKind`. */
+export interface SetKindArgs {
+  issueId: string;
+  kind: string;
+}
+
+/** The arguments of `setLink`. */
+export interface SetLinkArgs {
+  url: string;
+}
+
 /** The arguments of `setPriority`. */
 export interface SetPriorityArgs {
   issueId: string;
   priority: string;
-}
-
-/** The arguments of `setRepoUrl`. */
-export interface SetRepoUrlArgs {
-  url: string;
 }
 
 /** The arguments of `setRepro`. */
@@ -164,6 +181,12 @@ export interface SetStatusArgs {
 export interface SetSummaryArgs {
   issueId: string;
   summary: string;
+}
+
+/** The arguments of `setTitle`. */
+export interface SetTitleArgs {
+  issueId: string;
+  title: string;
 }
 
 /** The fields of the app error `Forbidden`. */
@@ -238,8 +261,8 @@ export interface IssueStatusChangedEvent {
   status: string;
 }
 
-/** The fields of the event `RepoUrlChanged`. */
-export interface RepoUrlChangedEvent {
+/** The fields of the event `LinkChanged`. */
+export interface LinkChangedEvent {
   url: string;
 }
 
@@ -255,7 +278,7 @@ export type AppEvent =
   | { kind: 'IssueLabelsChanged'; data: IssueLabelsChangedEvent }
   | { kind: 'IssuePriorityChanged'; data: IssuePriorityChangedEvent }
   | { kind: 'IssueStatusChanged'; data: IssueStatusChangedEvent }
-  | { kind: 'RepoUrlChanged'; data: RepoUrlChangedEvent };
+  | { kind: 'LinkChanged'; data: LinkChangedEvent };
 
 /** Options of a call. */
 export interface CallOptions {
@@ -348,8 +371,8 @@ export interface MeroIssueTrackerApi {
   feedClosed(options?: CallOptions): Promise<null>;
   /** view `getIssue`. */
   getIssue(args: GetIssueArgs, options?: ViewOptions): Promise<IssueDetail>;
-  /** view `getRepoInfo`. */
-  getRepoInfo(options?: ViewOptions): Promise<RepoInfo>;
+  /** view `getProject`. */
+  getProject(options?: ViewOptions): Promise<Project>;
   /** view `getStatusCounts`. */
   getStatusCounts(options?: ViewOptions): Promise<StatusCount[]>;
   /** view `listIssues`. */
@@ -360,12 +383,16 @@ export interface MeroIssueTrackerApi {
   removeLabel(args: RemoveLabelArgs, options?: CallOptions): Promise<null>;
   /** call `setAssignee`. */
   setAssignee(args: SetAssigneeArgs, options?: CallOptions): Promise<null>;
+  /** call `setDue`. */
+  setDue(args: SetDueArgs, options?: CallOptions): Promise<null>;
   /** call `setImpact`. */
   setImpact(args: SetImpactArgs, options?: CallOptions): Promise<null>;
+  /** call `setKind`. */
+  setKind(args: SetKindArgs, options?: CallOptions): Promise<null>;
+  /** call `setLink`. */
+  setLink(args: SetLinkArgs, options?: CallOptions): Promise<null>;
   /** call `setPriority`. */
   setPriority(args: SetPriorityArgs, options?: CallOptions): Promise<null>;
-  /** call `setRepoUrl`. */
-  setRepoUrl(args: SetRepoUrlArgs, options?: CallOptions): Promise<null>;
   /** call `setRepro`. */
   setRepro(args: SetReproArgs, options?: CallOptions): Promise<null>;
   /** call `setResolutionCriteria`. */
@@ -374,6 +401,8 @@ export interface MeroIssueTrackerApi {
   setStatus(args: SetStatusArgs, options?: CallOptions): Promise<null>;
   /** call `setSummary`. */
   setSummary(args: SetSummaryArgs, options?: CallOptions): Promise<null>;
+  /** call `setTitle`. */
+  setTitle(args: SetTitleArgs, options?: CallOptions): Promise<null>;
   /** The app's events from log index `from`, then live, until `signal` aborts. */
   events(from?: number, signal?: AbortSignal): AsyncIterable<AppEvent & { id: string }>;
 }
@@ -403,8 +432,8 @@ export interface MeroIssueTrackerRawApi {
   feedClosed(options?: CallOptions): Promise<CallAnswer<null>>;
   /** view `getIssue`. */
   getIssue(args: GetIssueArgs, options?: ViewOptions): Promise<ViewAnswer<IssueDetail>>;
-  /** view `getRepoInfo`. */
-  getRepoInfo(options?: ViewOptions): Promise<ViewAnswer<RepoInfo>>;
+  /** view `getProject`. */
+  getProject(options?: ViewOptions): Promise<ViewAnswer<Project>>;
   /** view `getStatusCounts`. */
   getStatusCounts(options?: ViewOptions): Promise<ViewAnswer<StatusCount[]>>;
   /** view `listIssues`. */
@@ -415,12 +444,16 @@ export interface MeroIssueTrackerRawApi {
   removeLabel(args: RemoveLabelArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `setAssignee`. */
   setAssignee(args: SetAssigneeArgs, options?: CallOptions): Promise<CallAnswer<null>>;
+  /** call `setDue`. */
+  setDue(args: SetDueArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `setImpact`. */
   setImpact(args: SetImpactArgs, options?: CallOptions): Promise<CallAnswer<null>>;
+  /** call `setKind`. */
+  setKind(args: SetKindArgs, options?: CallOptions): Promise<CallAnswer<null>>;
+  /** call `setLink`. */
+  setLink(args: SetLinkArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `setPriority`. */
   setPriority(args: SetPriorityArgs, options?: CallOptions): Promise<CallAnswer<null>>;
-  /** call `setRepoUrl`. */
-  setRepoUrl(args: SetRepoUrlArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `setRepro`. */
   setRepro(args: SetReproArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `setResolutionCriteria`. */
@@ -429,6 +462,8 @@ export interface MeroIssueTrackerRawApi {
   setStatus(args: SetStatusArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `setSummary`. */
   setSummary(args: SetSummaryArgs, options?: CallOptions): Promise<CallAnswer<null>>;
+  /** call `setTitle`. */
+  setTitle(args: SetTitleArgs, options?: CallOptions): Promise<CallAnswer<null>>;
 }
 
 /**
@@ -460,19 +495,22 @@ export class MeroIssueTrackerClient<T extends AppCallTransport = AppTransport> i
       editComment: (args, options = {}) => this.#call<null>('editComment', args, options),
       feedClosed: (options = {}) => this.#call<null>('feedClosed', {}, options),
       getIssue: (args, options = {}) => this.#view<IssueDetail>('getIssue', args, options),
-      getRepoInfo: (options = {}) => this.#view<RepoInfo>('getRepoInfo', {}, options),
+      getProject: (options = {}) => this.#view<Project>('getProject', {}, options),
       getStatusCounts: (options = {}) => this.#view<StatusCount[]>('getStatusCounts', {}, options),
       listIssues: (args, options = {}) => this.#view<IssueView[]>('listIssues', args, options),
       myFeed: (options = {}) => this.#view<MyFeed | null>('myFeed', {}, options),
       removeLabel: (args, options = {}) => this.#call<null>('removeLabel', args, options),
       setAssignee: (args, options = {}) => this.#call<null>('setAssignee', args, options),
+      setDue: (args, options = {}) => this.#call<null>('setDue', args, options),
       setImpact: (args, options = {}) => this.#call<null>('setImpact', args, options),
+      setKind: (args, options = {}) => this.#call<null>('setKind', args, options),
+      setLink: (args, options = {}) => this.#call<null>('setLink', args, options),
       setPriority: (args, options = {}) => this.#call<null>('setPriority', args, options),
-      setRepoUrl: (args, options = {}) => this.#call<null>('setRepoUrl', args, options),
       setRepro: (args, options = {}) => this.#call<null>('setRepro', args, options),
       setResolutionCriteria: (args, options = {}) => this.#call<null>('setResolutionCriteria', args, options),
       setStatus: (args, options = {}) => this.#call<null>('setStatus', args, options),
       setSummary: (args, options = {}) => this.#call<null>('setSummary', args, options),
+      setTitle: (args, options = {}) => this.#call<null>('setTitle', args, options),
     };
   }
 
@@ -554,9 +592,9 @@ export class MeroIssueTrackerClient<T extends AppCallTransport = AppTransport> i
     return (await this.#view<IssueDetail>('getIssue', args, options)).result;
   }
 
-  /** view `getRepoInfo`. */
-  async getRepoInfo(options: ViewOptions = {}): Promise<RepoInfo> {
-    return (await this.#view<RepoInfo>('getRepoInfo', {}, options)).result;
+  /** view `getProject`. */
+  async getProject(options: ViewOptions = {}): Promise<Project> {
+    return (await this.#view<Project>('getProject', {}, options)).result;
   }
 
   /** view `getStatusCounts`. */
@@ -584,19 +622,29 @@ export class MeroIssueTrackerClient<T extends AppCallTransport = AppTransport> i
     return (await this.#call<null>('setAssignee', args, options)).result;
   }
 
+  /** call `setDue`. */
+  async setDue(args: SetDueArgs, options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('setDue', args, options)).result;
+  }
+
   /** call `setImpact`. */
   async setImpact(args: SetImpactArgs, options: CallOptions = {}): Promise<null> {
     return (await this.#call<null>('setImpact', args, options)).result;
   }
 
+  /** call `setKind`. */
+  async setKind(args: SetKindArgs, options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('setKind', args, options)).result;
+  }
+
+  /** call `setLink`. */
+  async setLink(args: SetLinkArgs, options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('setLink', args, options)).result;
+  }
+
   /** call `setPriority`. */
   async setPriority(args: SetPriorityArgs, options: CallOptions = {}): Promise<null> {
     return (await this.#call<null>('setPriority', args, options)).result;
-  }
-
-  /** call `setRepoUrl`. */
-  async setRepoUrl(args: SetRepoUrlArgs, options: CallOptions = {}): Promise<null> {
-    return (await this.#call<null>('setRepoUrl', args, options)).result;
   }
 
   /** call `setRepro`. */
@@ -617,6 +665,11 @@ export class MeroIssueTrackerClient<T extends AppCallTransport = AppTransport> i
   /** call `setSummary`. */
   async setSummary(args: SetSummaryArgs, options: CallOptions = {}): Promise<null> {
     return (await this.#call<null>('setSummary', args, options)).result;
+  }
+
+  /** call `setTitle`. */
+  async setTitle(args: SetTitleArgs, options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('setTitle', args, options)).result;
   }
 
   /** The app's events from log index `from`, then live, until `signal` aborts. */

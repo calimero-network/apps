@@ -1,14 +1,14 @@
 /**
- * The active workspace (an org) and repository (an app instance in it), the
- * people in the workspace, and the active repo's URL.
+ * The active workspace (an org) and project (an app instance in it), the
+ * people in the workspace, and the active project's URL.
  *
  * v1 resolved these from a node: the installed application, its namespaces,
  * their contexts, group members and aliases, kept live by the node's sync
  * stream. On Calimero 1.0 the account's orgs come from `/me`, a workspace's
- * repos from `listApps` (this app's bundle in dev, its package in production)
+ * projects from `listApps` (this app's bundle in dev, its package in production)
  * filtered by org, and members and their names from `getOrg`. Nothing has to
  * replicate before it shows, so v1's "syncing" and "warming up" states are gone;
- * org-level changes (a new repo, a new member) are re-read when the window
+ * org-level changes (a new project, a new member) are re-read when the window
  * regains focus.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -18,29 +18,29 @@ import { useInstanceRelease } from '@calimero-apps/passkey';
 
 import { useSignedIn } from '../sessionContext';
 import { MeroIssueTrackerClient } from '../generated/client';
-import { toRepoInfo } from '../tracker';
+import { toProject } from '../tracker';
 import {
-  addRepo as addRepoTo,
+  addProject as addProjectTo,
   finishWorkspace,
   leaveWorkspace,
   leaveWorkspaceOrg,
-  listRepos,
+  listProjects,
   listWorkspaces,
   readMembers,
   type OrgMembers,
-  type RepoEntry,
+  type ProjectEntry,
   type Workspace,
 } from '../workspaces';
 import { useMemberRoles, type UseMemberRolesReturn } from './useMemberRoles';
 import {
   JOINED_EVENT,
   readActiveNs,
-  readActiveRepo,
+  readActiveProject,
   writeActiveNs,
-  writeActiveRepo,
+  writeActiveProject,
 } from './workspacePersistence';
 
-export type { RepoEntry, Workspace };
+export type { ProjectEntry, Workspace };
 
 export interface UseWorkspaceReturn {
   /** The account's other orgs, where this app may be added ("Connect to an existing organization"). */
@@ -58,27 +58,27 @@ export interface UseWorkspaceReturn {
   selectNamespace: (id: string) => void;
   /** Finishes a workspace the node approved (its team, your name in it) and opens it. Answers a notice to show, or `null`. */
   workspaceCreated: (created: { orgId: string; selfName: string }) => Promise<string | null>;
-  /** The newest release is still being read: creates (workspace, repository, connect) wait for it. */
+  /** The newest release is still being read: creates (workspace, project, connect) wait for it. */
   sourcePending: boolean;
   /** The teams an invite to the open workspace names: this app's, where it has one. */
   inviteTeams: string[];
   /**
    * The signed-in account leaves the open workspace (a passkey step-up): in
-   * an org that keeps its apps apart, Hyperfeed Issue Tracker only; when that was
+   * an org that keeps its apps apart, Calimero Issues only; when that was
    * their last app there and `alsoOrg()` agrees, the organization too.
    * Elsewhere the organization. The workspace is closed afterwards. Throws
    * on failure.
    */
   leaveWorkspace: (alsoOrg: () => boolean) => Promise<{ left: 'app' | 'org'; lastApp: boolean }>;
 
-  repos: RepoEntry[];
-  activeRepo: string | null;
-  /** The open repo runs another release: this page is moving to its frontend. */
+  projects: ProjectEntry[];
+  activeProject: string | null;
+  /** The open project runs another release: this page is moving to its frontend. */
   leaving: boolean;
-  selectRepo: (id: string) => void;
-  addRepo: (name: string, repoUrl: string) => Promise<string | null>;
-  addRepoError: Error | null;
-  reposLoading: boolean;
+  selectProject: (id: string) => void;
+  addProject: (name: string, link: string) => Promise<string | null>;
+  addProjectError: Error | null;
+  projectsLoading: boolean;
 
   /** The signed-in ACCOUNT: what `createdBy` and `author` name. */
   selfIdentity: string;
@@ -91,9 +91,9 @@ export interface UseWorkspaceReturn {
   setMemberName: (name: string) => Promise<void>;
   refetchMembers: () => Promise<void>;
 
-  /** The active repo's URL (shared state), '' when unset. */
-  repoUrl: string;
-  setRepoUrl: (url: string) => Promise<void>;
+  /** The active project's URL (shared state), '' when unset. */
+  link: string;
+  setLink: (url: string) => Promise<void>;
 }
 
 function asError(e: unknown): Error {
@@ -186,7 +186,7 @@ export function useWorkspace(): UseWorkspaceReturn {
   const connectOrg = useCallback(
     async (org: OtherOrg) => {
       try {
-        await addRepoTo(client, source, org.orgId, 'Issues', '', passkey, after);
+        await addProjectTo(client, source, org.orgId, 'Issues', '', passkey, after);
       } finally {
         after();
       }
@@ -196,73 +196,73 @@ export function useWorkspace(): UseWorkspaceReturn {
     [client, source, passkey, after, loadNamespaces, selectNamespace],
   );
 
-  // ── repos ─────────────────────────────────────────────────────────────────
-  const [repos, setRepos] = useState<RepoEntry[]>([]);
-  const [reposLoading, setReposLoading] = useState(false);
-  const [activeRepo, setActiveRepo] = useState<string | null>(null);
-  // A repo is an app instance, served the frontend of the release it runs.
-  // The one picked is stored (`writeActiveRepo`), else it is the list's
+  // ── projects ─────────────────────────────────────────────────────────────────
+  const [projects, setProjects] = useState<ProjectEntry[]>([]);
+  const [projectsLoading, setProjectsLoading] = useState(false);
+  const [activeProject, setActiveProject] = useState<string | null>(null);
+  // A project is an app instance, served the frontend of the release it runs.
+  // The one picked is stored (`writeActiveProject`), else it is the list's
   // first, so the other release reopens it.
-  const leaving = useInstanceRelease(client, activeRepo);
-  const [addRepoError, setAddRepoError] = useState<Error | null>(null);
+  const leaving = useInstanceRelease(client, activeProject);
+  const [addProjectError, setAddProjectError] = useState<Error | null>(null);
 
-  const loadRepos = useCallback(async () => {
+  const loadProjects = useCallback(async () => {
     if (!activeNs) {
-      setRepos([]);
-      setActiveRepo(null);
+      setProjects([]);
+      setActiveProject(null);
       return;
     }
-    setReposLoading(true);
+    setProjectsLoading(true);
     try {
-      const list = await listRepos(client, source, activeNs);
-      setRepos(list);
-      setActiveRepo((current) => {
+      const list = await listProjects(client, source, activeNs);
+      setProjects(list);
+      setActiveProject((current) => {
         if (current && list.some((r) => r.contextId === current)) return current;
-        const remembered = readActiveRepo(activeNs);
+        const remembered = readActiveProject(activeNs);
         if (remembered && list.some((r) => r.contextId === remembered)) return remembered;
         return list[0]?.contextId ?? null;
       });
     } catch {
       // Kept as it was: the next focus tries again.
     } finally {
-      setReposLoading(false);
+      setProjectsLoading(false);
       after();
     }
   }, [client, source, activeNs, after]);
 
   useEffect(() => {
-    setActiveRepo(null);
-    setRepos([]);
-    void loadRepos();
-    // Only on a workspace change; `loadRepos` changes with it.
+    setActiveProject(null);
+    setProjects([]);
+    void loadProjects();
+    // Only on a workspace change; `loadProjects` changes with it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeNs]);
 
-  const selectRepo = useCallback(
+  const selectProject = useCallback(
     (id: string) => {
-      if (activeNs) writeActiveRepo(activeNs, id);
-      setActiveRepo(id);
+      if (activeNs) writeActiveProject(activeNs, id);
+      setActiveProject(id);
     },
     [activeNs],
   );
 
-  const addRepo = useCallback(
-    async (name: string, repoUrl: string): Promise<string | null> => {
+  const addProject = useCallback(
+    async (name: string, link: string): Promise<string | null> => {
       if (!activeNs) return null;
-      setAddRepoError(null);
+      setAddProjectError(null);
       try {
-        const id = await addRepoTo(client, source, activeNs, name, repoUrl, passkey, after);
-        await loadRepos();
-        selectRepo(id);
+        const id = await addProjectTo(client, source, activeNs, name, link, passkey, after);
+        await loadProjects();
+        selectProject(id);
         return id;
       } catch (e) {
-        setAddRepoError(asError(e));
+        setAddProjectError(asError(e));
         throw e;
       } finally {
         after();
       }
     },
-    [client, source, passkey, activeNs, loadRepos, selectRepo, after],
+    [client, source, passkey, activeNs, loadProjects, selectProject, after],
   );
 
   // ── members ───────────────────────────────────────────────────────────────
@@ -317,32 +317,32 @@ export function useWorkspace(): UseWorkspaceReturn {
     [client, activeNs, accountId, refetchMembers, after],
   );
 
-  // ── the active repo's URL ─────────────────────────────────────────────────
-  const [repoUrl, setRepoUrlState] = useState('');
+  // ── the active project's URL ─────────────────────────────────────────────────
+  const [link, setLinkState] = useState('');
   const board = useMemo(
-    () => (activeRepo ? new MeroIssueTrackerClient(client, activeRepo, { after }) : null),
-    [client, activeRepo, after],
+    () => (activeProject ? new MeroIssueTrackerClient(client, activeProject, { after }) : null),
+    [client, activeProject, after],
   );
   useEffect(() => {
-    setRepoUrlState('');
+    setLinkState('');
     if (!board) return;
     let live = true;
     board
-      .getRepoInfo()
-      .then(toRepoInfo)
+      .getProject()
+      .then(toProject)
       .then((info) => {
-        if (live) setRepoUrlState(info.repoUrl);
+        if (live) setLinkState(info.link);
       })
       .catch(() => {});
     return () => {
       live = false;
     };
   }, [board]);
-  const setRepoUrl = useCallback(
+  const setLink = useCallback(
     async (url: string) => {
       if (!board) return;
-      await board.setRepoUrl({ url });
-      setRepoUrlState(url);
+      await board.setLink({ url });
+      setLinkState(url);
     },
     [board],
   );
@@ -371,12 +371,12 @@ export function useWorkspace(): UseWorkspaceReturn {
   useEffect(() => {
     const onFocus = () => {
       void loadNamespaces();
-      void loadRepos();
+      void loadProjects();
       void refetchMembers();
     };
     window.addEventListener('focus', onFocus);
     return () => window.removeEventListener('focus', onFocus);
-  }, [loadNamespaces, loadRepos, refetchMembers]);
+  }, [loadNamespaces, loadProjects, refetchMembers]);
 
   const members = useMemo(
     () => (org?.people ?? []).filter((a) => a !== accountId).sort(),
@@ -396,13 +396,13 @@ export function useWorkspace(): UseWorkspaceReturn {
     sourcePending,
     inviteTeams: org?.appTeam ? [org.appTeam] : [],
     leaveWorkspace: leave,
-    repos,
-    activeRepo,
+    projects,
+    activeProject,
     leaving,
-    selectRepo,
-    addRepo,
-    addRepoError,
-    reposLoading,
+    selectProject,
+    addProject,
+    addProjectError,
+    projectsLoading,
     selfIdentity: accountId,
     members: [accountId, ...members],
     memberNames: org?.names ?? new Map(),
@@ -411,7 +411,7 @@ export function useWorkspace(): UseWorkspaceReturn {
     membersLoaded,
     setMemberName,
     refetchMembers,
-    repoUrl,
-    setRepoUrl,
+    link,
+    setLink,
   };
 }

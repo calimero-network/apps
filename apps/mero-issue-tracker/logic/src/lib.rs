@@ -1,8 +1,8 @@
-//! Mero Issue Tracker: a private, real-time issue board for a small engineering
-//! team, on core's component SDK (`calimero-sdk`).
+//! Calimero Issues: a private, real-time issue tracker for any team, on core's
+//! component SDK (`calimero-sdk`).
 //!
-//! One app instance is one repository's board: its issues, their labels and
-//! comment threads, and the repository URL. The app runs on its cluster's leader,
+//! One app instance is one project: its issues, their labels and comment
+//! threads, and a link (a repository, a website, a document). The app runs on its cluster's leader,
 //! which applies every write in one replicated log, so the state is plain tables
 //! and v1's CRDT plumbing (`LwwRegister` fields, hand-written `Mergeable`, the
 //! triage row a peer could remove) has nothing left to decide:
@@ -12,7 +12,7 @@
 //! | `Authored<IndexedMap<String, IssueHeader>>` + `IndexedMap<String, Issue>` | one `issues` table, `createdBy` a field; `byCreated`, `byStatus` and `byAssignee` indexes; a maintained `perStatus` count |
 //! | `Authored<IndexedMap<String, Comment>>`, `#[index(thread(issue_id, created_at))]` | `comments` table, `author` a field, `thread` index |
 //! | `IndexedMap<String, LabelTag>` keyed `"{issue}\u{1}{label}"` | `labels` table keyed `(issueId, label)`, `byLabel` and `byIssue` indexes |
-//! | `LwwRegister<String>` repo URL | `Cell<String>` |
+//! | `LwwRegister<String>` project link | `Cell<String>` |
 //!
 //! # Who may do what
 //!
@@ -43,7 +43,11 @@ use serde::Serialize;
 pub const STATUSES: [&str; 4] = ["Open", "In progress", "Blocked", "Done"];
 /// Allowed issue priorities.
 pub const PRIORITIES: [&str; 4] = ["low", "medium", "high", "urgent"];
-/// The longest title or label, in Unicode scalar values.
+/// What an issue is. A `Bug` also says who it affects and how to reproduce it.
+pub const KINDS: [&str; 3] = ["Task", "Bug", "Request"];
+/// The longest title, in Unicode scalar values.
+pub const MAX_TITLE_LEN: usize = 200;
+/// The longest label, in Unicode scalar values.
 pub const MAX_LABEL_LEN: usize = 64;
 /// The most rows one read returns: one page of a table.
 pub const PAGE: u32 = 1000;
@@ -63,7 +67,10 @@ pub const PAGE: u32 = 1000;
 pub struct Issue {
     /// `issue-<ms>-<8 hex>`.
     pub id: String,
+    /// One of [`KINDS`].
+    pub kind: String,
     pub title: String,
+    /// What it is about; empty when the title says it all. So may be the next three.
     pub summary: String,
     pub impact: String,
     pub repro: String,
@@ -75,6 +82,8 @@ pub struct Issue {
     /// Free text; `None` when unassigned (indexed under none, which no lookup by
     /// name reaches).
     pub assignee: Option<String>,
+    /// The day it is due, `YYYY-MM-DD`.
+    pub due: Option<String>,
     /// The filer's account. Only they may delete the issue.
     pub created_by: String,
     /// Unix milliseconds (the log entry's time).
@@ -120,6 +129,8 @@ pub struct LabelTag {
 #[serde(rename_all = "camelCase")]
 pub struct IssueView {
     pub id: String,
+    /// `Task`, `Bug` or `Request`.
+    pub kind: String,
     pub title: String,
     pub summary: String,
     pub impact: String,
@@ -128,6 +139,8 @@ pub struct IssueView {
     pub status: String,
     pub priority: String,
     pub assignee: Option<String>,
+    /// The day it is due, `YYYY-MM-DD`, or `None`.
+    pub due: Option<String>,
     /// Sorted.
     pub labels: Vec<String>,
     pub created_by: String,
@@ -152,11 +165,11 @@ pub struct StatusCount {
     pub count: u64,
 }
 
-/// The repository this board tracks; `repoUrl` is empty until `setRepoUrl`.
+/// The project; `link` is empty until `setLink`.
 #[derive(Serialize, AbiType)]
 #[serde(rename_all = "camelCase")]
-pub struct RepoInfo {
-    pub repo_url: String,
+pub struct Project {
+    pub link: String,
 }
 
 // ── state ────────────────────────────────────────────────────────────────────
@@ -179,8 +192,8 @@ pub struct IssueTracker {
     issues: Table<Issue>,
     comments: Table<Comment>,
     labels: Table<LabelTag>,
-    /// Empty (unset) until `setRepoUrl`.
-    repo_url: Cell<String>,
+    /// Empty (unset) until `setLink`.
+    link: Cell<String>,
     /// Account → the Hyperfeed feed its assignments and comments are also sent to.
     feeds: UnorderedMap<String, feed_link::Link>,
 }
@@ -194,34 +207,36 @@ impl IssueTracker {
         Ok(Self::load())
     }
 
-    /// Sets or changes the repository this board tracks. `Invalid` when `url`
-    /// is empty or does not start with `http://` or `https://`. Emits
-    /// `RepoUrlChanged`.
-    pub fn set_repo_url(&mut self, url: String) -> app::Result<()> {
-        validate_repo_url(&url)?;
-        self.repo_url.set(&url)?;
-        env::emit(Event::RepoUrlChanged { url }, Audience::All)?;
+    /// Sets the project's link: its repository, website or document. An empty
+    /// `url` removes it; one that does not start with `http://` or `https://`
+    /// is `Invalid`. Emits `LinkChanged`.
+    pub fn set_link(&mut self, url: String) -> app::Result<()> {
+        let url = url.trim().to_owned();
+        validate_url(&url)?;
+        self.link.set(&url)?;
+        env::emit(Event::LinkChanged { url }, Audience::All)?;
         Ok(())
     }
 
-    /// Shows the repository this board tracks. Its URL is empty until
-    /// `setRepoUrl`.
+    /// Shows the project's link, empty until `setLink`.
     #[app::view]
-    pub fn get_repo_info(&self) -> app::Result<RepoInfo> {
-        Ok(RepoInfo {
-            repo_url: self.repo_url.get()?.unwrap_or_default(),
+    pub fn get_project(&self) -> app::Result<Project> {
+        Ok(Project {
+            link: self.link.get()?.unwrap_or_default(),
         })
     }
 
     /// Files a new issue on the board. Returns its id, `issue-<ms>-<8 hex>`. It
-    /// starts `Open`, filed by the caller. `title` and each label are 1 to 64
-    /// characters, the four sections must not be blank, and `priority` is one
-    /// of `low`, `medium`, `high`, `urgent`; anything else is `Invalid`. Emits
-    /// `IssueCreated`.
+    /// starts `Open`, filed by the caller. `title` is 1 to 200 characters and
+    /// each label 1 to 64; `priority` is `low`, `medium`, `high` or `urgent`;
+    /// `kind` is `Task`, `Bug` or `Request`; `due` is a day as `YYYY-MM-DD`; anything else is `Invalid`. `summary` describes
+    /// it; it, `impact`, `repro` and `resolutionCriteria` may be empty.
+    /// `assignee` is conventionally an account id. Emits `IssueCreated`.
     // Each argument is a named field of the ABI; a params struct would change it.
     #[allow(clippy::too_many_arguments)]
     pub fn create_issue(
         &mut self,
+        kind: String,
         title: String,
         summary: String,
         impact: String,
@@ -229,23 +244,24 @@ impl IssueTracker {
         resolution_criteria: String,
         priority: String,
         labels: Option<Vec<String>>,
+        assignee: Option<String>,
+        due: Option<String>,
     ) -> app::Result<String> {
         let created_by = account()?;
-        validate_label("title", &title)?;
-        validate_section("summary", &summary)?;
-        validate_section("impact", &impact)?;
-        validate_section("repro", &repro)?;
-        validate_section("resolution_criteria", &resolution_criteria)?;
+        validate_short("title", &title, MAX_TITLE_LEN)?;
         validate_priority(&priority)?;
+        validate_kind(&kind)?;
+        validate_due(due.as_deref())?;
         let labels = labels.unwrap_or_default();
         for label in &labels {
-            validate_label("label", label)?;
+            validate_short("label", label, MAX_LABEL_LEN)?;
         }
 
         let now = env::time_now();
         let id = new_id("issue", now);
         self.issues.insert(Issue {
             id: id.clone(),
+            kind,
             title,
             summary,
             impact,
@@ -253,12 +269,16 @@ impl IssueTracker {
             resolution_criteria,
             status: STATUSES[0].to_owned(),
             priority,
-            assignee: None,
+            assignee: assignee.clone(),
+            due,
             created_by: created_by.clone(),
             created_at: now,
         })?;
         for label in labels {
             self.put_label(&id, label, now)?;
+        }
+        if let Some(who) = assignee {
+            self.alert_assigned(&who, &id)?;
         }
         env::emit(
             Event::IssueCreated {
@@ -287,40 +307,62 @@ impl IssueTracker {
         Ok(())
     }
 
-    /// Rewrites an issue's summary. It must not be blank. Emits `IssueEdited`.
+    /// Renames an issue. A title is 1 to 200 characters. Emits `IssueEdited`.
+    pub fn set_title(&mut self, issue_id: String, title: String) -> app::Result<()> {
+        validate_short("title", &title, MAX_TITLE_LEN)?;
+        self.triage(&issue_id, |i| i.title = title)?;
+        env::emit(Event::IssueEdited { id: issue_id }, Audience::All)?;
+        Ok(())
+    }
+
+    /// Changes what an issue is: `Task`, `Bug` or `Request` (else `Invalid`).
+    /// What it already says stays. Emits `IssueEdited`.
+    pub fn set_kind(&mut self, issue_id: String, kind: String) -> app::Result<()> {
+        validate_kind(&kind)?;
+        self.triage(&issue_id, |i| i.kind = kind)?;
+        env::emit(Event::IssueEdited { id: issue_id }, Audience::All)?;
+        Ok(())
+    }
+
+    /// Sets the day an issue is due, as `YYYY-MM-DD` (else `Invalid`); `null`
+    /// clears it. Emits `IssueEdited`.
+    pub fn set_due(&mut self, issue_id: String, due: Option<String>) -> app::Result<()> {
+        validate_due(due.as_deref())?;
+        self.triage(&issue_id, |i| i.due = due)?;
+        env::emit(Event::IssueEdited { id: issue_id }, Audience::All)?;
+        Ok(())
+    }
+
+    /// Rewrites an issue's description; empty clears it. Emits `IssueEdited`.
     pub fn set_summary(&mut self, issue_id: String, summary: String) -> app::Result<()> {
-        validate_section("summary", &summary)?;
         self.triage(&issue_id, |i| i.summary = summary)?;
         env::emit(Event::IssueEdited { id: issue_id }, Audience::All)?;
         Ok(())
     }
 
-    /// Rewrites the description of what an issue affects. It must not be blank.
-    /// Emits `IssueEdited`.
+    /// Rewrites whom or what an issue affects; empty clears it. Emits
+    /// `IssueEdited`.
     pub fn set_impact(&mut self, issue_id: String, impact: String) -> app::Result<()> {
-        validate_section("impact", &impact)?;
         self.triage(&issue_id, |i| i.impact = impact)?;
         env::emit(Event::IssueEdited { id: issue_id }, Audience::All)?;
         Ok(())
     }
 
-    /// Rewrites the steps that reproduce an issue. They must not be blank.
-    /// Emits `IssueEdited`.
+    /// Rewrites the steps that reproduce an issue; empty clears them. Emits
+    /// `IssueEdited`.
     pub fn set_repro(&mut self, issue_id: String, repro: String) -> app::Result<()> {
-        validate_section("repro", &repro)?;
         self.triage(&issue_id, |i| i.repro = repro)?;
         env::emit(Event::IssueEdited { id: issue_id }, Audience::All)?;
         Ok(())
     }
 
-    /// Rewrites what has to be true for an issue to count as resolved. It must
-    /// not be blank. Emits `IssueEdited`.
+    /// Rewrites what has to be true for an issue to count as done; empty clears
+    /// it. Emits `IssueEdited`.
     pub fn set_resolution_criteria(
         &mut self,
         issue_id: String,
         resolution_criteria: String,
     ) -> app::Result<()> {
-        validate_section("resolution_criteria", &resolution_criteria)?;
         self.triage(&issue_id, |i| i.resolution_criteria = resolution_criteria)?;
         env::emit(Event::IssueEdited { id: issue_id }, Audience::All)?;
         Ok(())
@@ -358,7 +400,7 @@ impl IssueTracker {
     /// Adds a label to an issue. A label is 1 to 64 characters; adding it twice
     /// keeps one. Emits `IssueLabelsChanged`.
     pub fn add_label(&mut self, issue_id: String, label: String) -> app::Result<()> {
-        validate_label("label", &label)?;
+        validate_short("label", &label, MAX_LABEL_LEN)?;
         self.require_issue(&issue_id)?;
         self.put_label(&issue_id, label, env::time_now())?;
         env::emit(Event::IssueLabelsChanged { id: issue_id }, Audience::All)?;
@@ -653,10 +695,16 @@ impl IssueTracker {
             return Ok(());
         };
         let issue = self.require_issue(issue_id)?;
-        let detail = format!(
-            "{} priority · {}\n{}",
-            issue.priority, issue.status, issue.summary
+        let mut detail = format!(
+            "{} · {} priority · {}",
+            issue.kind, issue.priority, issue.status
         );
+        if let Some(due) = &issue.due {
+            detail = format!("{detail} · due {due}");
+        }
+        if !issue.summary.trim().is_empty() {
+            detail = format!("{detail}\n{}", issue.summary);
+        }
         let note = feed_link::Note {
             // Assigned again later is news again.
             key: format!("{issue_id}:assigned:{}", env::time_now()),
@@ -778,6 +826,7 @@ impl IssueTracker {
             .collect();
         Ok(IssueView {
             id: issue.id,
+            kind: issue.kind,
             title: issue.title,
             summary: issue.summary,
             impact: issue.impact,
@@ -786,6 +835,7 @@ impl IssueTracker {
             status: issue.status,
             priority: issue.priority,
             assignee: issue.assignee,
+            due: issue.due,
             labels,
             created_by: issue.created_by,
             created_at: issue.created_at,
@@ -820,7 +870,7 @@ pub enum Error {
 pub enum Event {
     /// A new issue was filed.
     IssueCreated { id: String, created_by: String },
-    /// One of an issue's four sections changed.
+    /// An issue's title, kind, due date or text changed.
     IssueEdited { id: String },
     /// An issue was deleted, with its labels and comments.
     IssueDeleted { id: String },
@@ -838,8 +888,8 @@ pub enum Event {
     CommentEdited { id: String },
     /// A comment was deleted by its author.
     CommentDeleted { id: String },
-    /// The repository URL was set or changed.
-    RepoUrlChanged { url: String },
+    /// The project's link was set, changed or removed.
+    LinkChanged { url: String },
 }
 
 // ── helpers ──────────────────────────────────────────────────────────────────
@@ -872,25 +922,54 @@ fn invalid(message: impl Into<String>) -> AppError {
     .into()
 }
 
-/// A short, user-supplied label (title, label): not blank, at most 64 characters.
-fn validate_label(field: &str, value: &str) -> app::Result<()> {
+/// A short, user-supplied text (a title, a label): not blank, at most `max` characters.
+fn validate_short(field: &str, value: &str, max: usize) -> app::Result<()> {
     if value.trim().is_empty() {
         return Err(invalid(format!("{field} must not be empty")));
     }
-    if value.chars().count() > MAX_LABEL_LEN {
-        return Err(invalid(format!(
-            "{field} must be at most {MAX_LABEL_LEN} characters"
-        )));
+    if value.chars().count() > max {
+        return Err(invalid(format!("{field} must be at most {max} characters")));
     }
     Ok(())
 }
 
-/// A required issue text section: not blank.
-fn validate_section(name: &str, value: &str) -> app::Result<()> {
-    if value.trim().is_empty() {
-        return Err(invalid(format!("{name} must not be empty")));
+fn validate_kind(kind: &str) -> app::Result<()> {
+    if KINDS.contains(&kind) {
+        Ok(())
+    } else {
+        Err(invalid(format!("kind must be one of {KINDS:?}")))
     }
-    Ok(())
+}
+
+/// `None`, or a day that exists, as `YYYY-MM-DD`.
+fn validate_due(due: Option<&str>) -> app::Result<()> {
+    if due.is_none_or(is_day) {
+        Ok(())
+    } else {
+        Err(invalid("due must be a day as YYYY-MM-DD"))
+    }
+}
+
+fn is_day(text: &str) -> bool {
+    let shaped = text.len() == 10
+        && text.bytes().enumerate().all(|(i, b)| match i {
+            4 | 7 => b == b'-',
+            _ => b.is_ascii_digit(),
+        });
+    if !shaped {
+        return false;
+    }
+    let number = |part: &str| part.parse::<u32>().unwrap_or(0);
+    let (year, month, day) = (number(&text[..4]), number(&text[5..7]), number(&text[8..]));
+    let leap = year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400));
+    let days = match month {
+        2 if leap => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        1..=12 => 31,
+        _ => 0,
+    };
+    (1..=days).contains(&day)
 }
 
 fn validate_status(status: &str) -> app::Result<()> {
@@ -909,14 +988,11 @@ fn validate_priority(priority: &str) -> app::Result<()> {
     }
 }
 
-/// Not blank, and an `http(s)://` URL.
-fn validate_repo_url(url: &str) -> app::Result<()> {
-    let trimmed = url.trim();
-    if trimmed.is_empty() {
-        return Err(invalid("repo_url must not be empty"));
+/// Empty, or an `http(s)://` URL.
+fn validate_url(url: &str) -> app::Result<()> {
+    if url.is_empty() || url.starts_with("http://") || url.starts_with("https://") {
+        Ok(())
+    } else {
+        Err(invalid("the link must start with http:// or https://"))
     }
-    if !(trimmed.starts_with("http://") || trimmed.starts_with("https://")) {
-        return Err(invalid("repo_url must start with http:// or https://"));
-    }
-    Ok(())
 }

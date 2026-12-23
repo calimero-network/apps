@@ -1,6 +1,6 @@
-# Hyperfeed Issue Tracker: native mobile apps
+# Calimero Issues: native mobile apps
 
-Native iOS (SwiftUI) and Android (Jetpack Compose) clients for Hyperfeed Issue Tracker, next to the web
+Native iOS (SwiftUI) and Android (Jetpack Compose) clients for Calimero Issues, next to the web
 frontend (`../app`) and the contract (`../logic`, package `com.calimero.mero-issue-tracker`). The two
 apps have the same screens, in the same order, with the same copy, icons (SF Symbols / Material
 Symbols, mapped one to one) and flows.
@@ -20,8 +20,8 @@ it over the sealed channel, opened only after the node's attestation is verified
 `MeroAppSession` builds a `CalimeroAppBackend`, which maps the app layer onto the cluster's model:
 
 - a **workspace** is a Calimero **org** (`foundOrganization`, `listOrganizations`);
-- a **repository** is an **app instance** of `com.calimero.mero-issue-tracker` in the org
-  (`createInstance(groupId: org)`), with its GitHub URL in the contract (`setRepoUrl` / `getRepoInfo`);
+- a **project** is an **app instance** of `com.calimero.mero-issue-tracker` in the org
+  (`createInstance(groupId: org)`), with its optional link in the contract (`setLink` / `getProject`);
 - reads are views (`POST /apps/{app}/views`), writes are calls (`POST /apps/{app}/intents`), and
   live updates are the instance's sealed event stream, with 5-second polling as a fallback.
 
@@ -82,31 +82,31 @@ plain sentence.
 
 1. **Sign in**: Calimero Cloud (cluster name or node URL, then passkey sign-in or create account)
    or a development node.
-2. **Issues** tab: the open repo's issues grouped by status, search, filter chips (status,
+2. **Issues** tab: the open project's issues grouped by status, search, filter chips (status, type,
    priority, assignee, label) in a Filters sheet, pull to refresh, swipe to mark Done / Reopen,
-   long-press for "Move to…". The title is a repo switcher; the lime + files a new issue.
+   long-press for "Move to…". The title is a project switcher; the lime + files a new issue.
 3. **Board** tab: one column per status (Open, In progress, Blocked, Done), swiped sideways one
    at a time, with a status chip row on top. Each card has a "Move to…" menu (no dragging).
-4. **Workspace** tab: what needs your approval, the open workspace, Invite people, its repositories (switch, add, set the
-   GitHub URL), all workspaces (switch, create), the account and Sign out, and a Details
+4. **Workspace** tab: what needs your approval, the open workspace, Invite people, its projects (switch, add, set the
+   link), all workspaces (switch, create), the account and Sign out, and a Details
    disclosure with the ids.
 5. **Issue** (pushed from Issues or Board): id, status, priority, title, who opened it;
-   Status / Priority menus, free-text assignee, labels (add, remove); the four sections (Summary,
-   Impact, Repro, Resolution criteria); Copy fix prompt; the activity thread with comments (edit and
-   delete your own); a composer above the keyboard; Edit sections and Delete issue (author only)
+   Type / Status / Priority menus, free-text assignee, due date, labels (add, remove); what it says
+   (Description, Steps to reproduce, Who it affects, Done when: only what is filled in); Copy as prompt; the activity thread with comments (edit and
+   delete your own); a composer above the keyboard; Edit and Delete issue (author only)
    in the menu; Details disclosure.
-6. Sheets: New issue, Edit issue, Filters, New workspace, Add a repository, Repository URL,
+6. Sheets: New issue, Edit issue, Filters, New workspace, Add a project, Project link,
    Invite to workspace, and the Join confirmation when an invitation link opens the app.
 
 Empty, loading, syncing (a just-joined workspace) and error states are on every screen.
 
 ## Features vs the web app
 
-Done: workspaces (create, switch, invite, join), repositories (add, switch, GitHub URL), issue list
-with search and the same four filters, board by status, issue detail, create (all four sections
-required, priority, labels), status / priority / assignee / labels, the four sections editable,
-comments (add, edit and delete your own), delete issue (author only), Copy fix prompt (the same
-text as `app/src/utils/fixPrompt.ts`), live updates.
+Done: workspaces (create, switch, invite, join), projects (add, switch, link), issue list
+with search and the same filters, board by status, issue detail, create (a title is enough; type,
+assignee, due date, priority, labels), all of it editable afterwards,
+comments (add, edit and delete your own), delete issue (author only), Copy as prompt (the same
+text as `app/src/utils/issuePrompt.ts`), live updates.
 
 Left out, and why:
 
@@ -119,9 +119,9 @@ Left out, and why:
 
 ## SDK gaps worked around
 
-- **Repository names.** `MeroInstanceBackend.listInstances` returns ids only. The creator's device
-  remembers the name it gave; everyone else sees the name derived from the repo's GitHub URL
-  (`acme/core` → `core`), else `Repo <id prefix>`.
+- **Project names.** `MeroInstanceBackend.listInstances` returns ids only. The creator's device
+  remembers the name it gave; everyone else sees the name derived from the project's link
+  (`acme/core` → `core`), else `Project <id prefix>`.
 - **Contract client protocol.** The generated clients take the SDK's `InstanceContractCalling`, so
   the bound contract (`contract.bound(to:)`) goes straight in.
 

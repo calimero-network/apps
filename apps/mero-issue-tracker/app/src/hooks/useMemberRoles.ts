@@ -14,7 +14,7 @@ import type { AppSource, ClientRoutes, ConsentClient, MaybeMe } from '@calimero-
 import {
   ROLE_ADMIN,
   ROLE_MEMBER,
-  canCreateRepo,
+  canCreateProject,
   canInvite as canInviteWith,
   canManageMembers as canManageWith,
   effectiveCapabilities,
@@ -36,7 +36,7 @@ export interface UseMemberRolesReturn {
   defaultCapabilities: number | null;
   myRole: WorkspaceRole;
   canManageMembers: boolean;
-  canAddRepo: boolean;
+  canAddProject: boolean;
   canInvite: boolean;
   /** Promote to Admin / demote to Member. Refetches before returning. */
   setRole: (account: string, role: WorkspaceRole) => Promise<void>;
@@ -127,7 +127,7 @@ export function useMemberRoles({
     defaultCapabilities,
     myRole: normaliseRole(mine.role),
     canManageMembers: canManageWith(mine),
-    canAddRepo: canCreateRepo(mine),
+    canAddProject: canCreateProject(mine),
     canInvite: canInviteWith(mine),
     setRole,
     setCapabilities,

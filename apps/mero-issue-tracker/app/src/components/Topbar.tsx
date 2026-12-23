@@ -5,11 +5,11 @@ import { NodeShield } from '@calimero-apps/passkey';
 import { tokens as t } from '../theme';
 import { APP_ROUTE } from '../config';
 import { shortIssueId } from '../utils/display';
-import { IconExternal, IconMenu, IconPlus, IconRepo, IconSearch } from './icons';
+import { IconExternal, IconMenu, IconPlus, IconProject, IconSearch } from './icons';
 import { InstallAppIconButton } from '@calimero-apps/install';
 import ThemeToggle from './ThemeToggle';
 
-/** Floating top bar: contextual view title, the active repo and its GitHub
+/** Floating top bar: contextual view title, the open project and its
  *  link, client-side issue search, the node shield, the light/dark switch,
  *  New-issue button.
  *  On a phone it gains the menu button that opens the nav drawer, and search
@@ -17,8 +17,8 @@ import ThemeToggle from './ThemeToggle';
 export default function Topbar({
   onOpenNav,
   onNewIssue,
-  repoName,
-  repoUrl,
+  projectName,
+  link,
   searchQuery,
   onSearchChange,
   searchInputRef,
@@ -26,8 +26,8 @@ export default function Topbar({
   /** Present on a narrow screen, where the nav lives in a drawer. */
   onOpenNav?: () => void;
   onNewIssue: () => void;
-  repoName: string | null;
-  repoUrl: string;
+  projectName: string | null;
+  link: string;
   searchQuery: string;
   onSearchChange: (query: string) => void;
   searchInputRef: React.RefObject<HTMLInputElement | null>;
@@ -64,24 +64,24 @@ export default function Topbar({
       )}
       <Heading>
         {title && <ViewTitle>{title}</ViewTitle>}
-        {repoName && (
-          <RepoChip title="Active repository">
-            <span className="ico"><IconRepo /></span>
-            <span className="repo-name" data-testid="repo-header-name">{repoName}</span>
-            {repoUrl && (
+        {projectName && (
+          <ProjectChip title="Open project">
+            <span className="ico"><IconProject /></span>
+            <span className="project-name" data-testid="project-header-name">{projectName}</span>
+            {link && (
               <a
-                className="repo-gh"
-                data-testid="repo-header-link"
-                href={repoUrl}
+                className="project-gh"
+                data-testid="project-header-link"
+                href={link}
                 target="_blank"
                 rel="noreferrer noopener"
-                title={repoUrl}
+                title={link}
               >
-                <span className="gh-text">{repoUrl.replace(/^https?:\/\/(www\.)?github\.com\//, '')}</span>
+                <span className="gh-text">{link.replace(/^https?:\/\/(www\.)?(github\.com\/)?/, '').replace(/\/$/, '')}</span>
                 <IconExternal />
               </a>
             )}
-          </RepoChip>
+          </ProjectChip>
         )}
       </Heading>
       <Search>
@@ -149,12 +149,12 @@ const ViewTitle = styled.div`
   .mono { font-family: ${t.font.mono}; font-size: 14px; font-weight: 600; letter-spacing: 0; }
   @media (max-width: 720px) { font-size: 16.5px; }
 `;
-const RepoChip = styled.div`
+const ProjectChip = styled.div`
   display: flex; align-items: center; gap: 7px; min-width: 0;
   padding: 4px 4px 4px 10px; border-radius: ${t.radiusPill}; background: ${t.color.raised2};
   .ico { display: inline-flex; color: ${t.color.text3}; }
-  .repo-name { font-size: 12.5px; font-weight: 650; color: ${t.color.text}; white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  .repo-gh {
+  .project-name { font-size: 12.5px; font-weight: 650; color: ${t.color.text}; white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .project-gh {
     display: inline-flex; align-items: center; gap: 5px; flex: none;
     font-size: 11.5px; color: ${t.color.text2}; font-family: ${t.font.mono};
     padding: 3px 9px; border-radius: ${t.radiusPill}; background: ${t.color.raised};
@@ -162,7 +162,7 @@ const RepoChip = styled.div`
     &:hover { color: ${t.color.accentText}; }
   }
   .gh-text { max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  @media (max-width: 1180px) { .gh-text { display: none; } .repo-gh { padding: 4px 6px; } }
+  @media (max-width: 1180px) { .gh-text { display: none; } .project-gh { padding: 4px 6px; } }
   @media (max-width: 720px) { display: none; }
 `;
 const Search = styled.div`

@@ -1,16 +1,16 @@
 import React from 'react';
 import styled from 'styled-components';
 import { useNavigate } from 'react-router-dom';
-import { tokens as t, STATUSES, PRIORITIES } from '../theme';
+import { tokens as t, STATUSES, PRIORITIES, KINDS } from '../theme';
 import { APP_ROUTE } from '../config';
 import { useAppCtx } from '../pages/app/appContext';
 import { ChevronDown, IconFilter } from './icons';
 import { Popover, MenuItem, MenuInput } from './Dropdown';
 
 /**
- * Status / Priority / Assignee / Label filter chips with dropdowns, active-filter
+ * Status / Type / Priority / Assignee / Label filter chips with dropdowns, active-filter
  * chips, and Clear. Status/Assignee/Label drive the server-side list_issues
- * params; Priority is applied client-side (no server param exists for it).
+ * params; Type and Priority are applied client-side (the server takes no such parameter).
  * `shown` is how many issues the list below is showing, said on the right.
  */
 export default function FilterBar({ shown }: { shown?: number }): React.ReactElement {
@@ -33,6 +33,21 @@ export default function FilterBar({ shown }: { shown?: number }): React.ReactEle
             <MenuItem onClick={() => { setFilter({ status: '' }); close(); }}>All statuses</MenuItem>
             {STATUSES.map((s) => (
               <MenuItem key={s} onClick={() => { setFilter({ status: s }); close(); }}>{s}</MenuItem>
+            ))}
+          </>
+        )}
+      </Popover>
+
+      <Popover trigger={({ open, toggle }) => (
+        <ChipButton data-testid="filter-chip-kind" onClick={toggle} $active={open}>
+          Type <ChevronDown size={9} />
+        </ChipButton>
+      )}>
+        {({ close }) => (
+          <>
+            <MenuItem onClick={() => { setFilter({ kind: '' }); close(); }}>All types</MenuItem>
+            {KINDS.map((k) => (
+              <MenuItem key={k} onClick={() => { setFilter({ kind: k }); close(); }}>{k}</MenuItem>
             ))}
           </>
         )}
@@ -86,11 +101,12 @@ export default function FilterBar({ shown }: { shown?: number }): React.ReactEle
 
       {myIssues && <ActiveChip>Assignee: Me <X onClick={clearMine}>×</X></ActiveChip>}
       {filters.status && <ActiveChip>Status: {filters.status} <X onClick={() => setFilter({ status: '' })}>×</X></ActiveChip>}
+      {filters.kind && <ActiveChip>Type: {filters.kind} <X onClick={() => setFilter({ kind: '' })}>×</X></ActiveChip>}
       {filters.priority && <ActiveChip style={{ textTransform: 'capitalize' }}>Priority: {filters.priority} <X onClick={() => setFilter({ priority: '' })}>×</X></ActiveChip>}
       {filters.assignee && <ActiveChip>Assignee: {filters.assignee} <X onClick={() => setFilter({ assignee: '' })}>×</X></ActiveChip>}
       {filters.label && <ActiveChip>Label: {filters.label} <X onClick={() => setFilter({ label: '' })}>×</X></ActiveChip>}
 
-      {(myIssues || filters.status || filters.priority || filters.assignee || filters.label) && (
+      {(myIssues || filters.status || filters.kind || filters.priority || filters.assignee || filters.label) && (
         <Clear onClick={() => { clearFilters(); if (myIssues) clearMine(); }}>Clear</Clear>
       )}
 

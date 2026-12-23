@@ -121,6 +121,7 @@ class IssueTrackerClient private constructor(
 
     /** call `createIssue`. */
     suspend fun createIssue(
+        kind: String,
         title: String,
         summary: String,
         impact: String,
@@ -128,11 +129,14 @@ class IssueTrackerClient private constructor(
         resolutionCriteria: String,
         priority: String,
         labels: List<String>? = null,
+        assignee: String? = null,
+        due: String? = null,
         idempotencyKey: String? = null,
     ): String =
         invokeCall(
             "createIssue",
             buildJsonObject {
+                put("kind", encode(String.serializer(), kind))
                 put("title", encode(String.serializer(), title))
                 put("summary", encode(String.serializer(), summary))
                 put("impact", encode(String.serializer(), impact))
@@ -140,6 +144,8 @@ class IssueTrackerClient private constructor(
                 put("resolutionCriteria", encode(String.serializer(), resolutionCriteria))
                 put("priority", encode(String.serializer(), priority))
                 if (labels != null) put("labels", encode(ListSerializer(String.serializer()).nullable, labels))
+                if (assignee != null) put("assignee", encode(String.serializer().nullable, assignee))
+                if (due != null) put("due", encode(String.serializer().nullable, due))
             },
             idempotencyKey,
             String.serializer(),
@@ -232,17 +238,17 @@ class IssueTrackerClient private constructor(
             IssueDetail.serializer(),
         )
 
-    /** view `getRepoInfo`. */
-    suspend fun getRepoInfo(
+    /** view `getProject`. */
+    suspend fun getProject(
         stale: Boolean = false,
         minIndex: Long = 0,
-    ): RepoInfo =
+    ): Project =
         invokeView(
-            "getRepoInfo",
+            "getProject",
             JsonObject(emptyMap()),
             stale,
             minIndex,
-            RepoInfo.serializer(),
+            Project.serializer(),
         )
 
     /** view `getStatusCounts`. */
@@ -325,6 +331,23 @@ class IssueTrackerClient private constructor(
         )
     }
 
+    /** call `setDue`. */
+    suspend fun setDue(
+        issueId: String,
+        due: String? = null,
+        idempotencyKey: String? = null,
+    ) {
+        invokeCall(
+            "setDue",
+            buildJsonObject {
+                put("issueId", encode(String.serializer(), issueId))
+                if (due != null) put("due", encode(String.serializer().nullable, due))
+            },
+            idempotencyKey,
+            JsonElement.serializer(),
+        )
+    }
+
     /** call `setImpact`. */
     suspend fun setImpact(
         issueId: String,
@@ -342,6 +365,38 @@ class IssueTrackerClient private constructor(
         )
     }
 
+    /** call `setKind`. */
+    suspend fun setKind(
+        issueId: String,
+        kind: String,
+        idempotencyKey: String? = null,
+    ) {
+        invokeCall(
+            "setKind",
+            buildJsonObject {
+                put("issueId", encode(String.serializer(), issueId))
+                put("kind", encode(String.serializer(), kind))
+            },
+            idempotencyKey,
+            JsonElement.serializer(),
+        )
+    }
+
+    /** call `setLink`. */
+    suspend fun setLink(
+        url: String,
+        idempotencyKey: String? = null,
+    ) {
+        invokeCall(
+            "setLink",
+            buildJsonObject {
+                put("url", encode(String.serializer(), url))
+            },
+            idempotencyKey,
+            JsonElement.serializer(),
+        )
+    }
+
     /** call `setPriority`. */
     suspend fun setPriority(
         issueId: String,
@@ -353,21 +408,6 @@ class IssueTrackerClient private constructor(
             buildJsonObject {
                 put("issueId", encode(String.serializer(), issueId))
                 put("priority", encode(String.serializer(), priority))
-            },
-            idempotencyKey,
-            JsonElement.serializer(),
-        )
-    }
-
-    /** call `setRepoUrl`. */
-    suspend fun setRepoUrl(
-        url: String,
-        idempotencyKey: String? = null,
-    ) {
-        invokeCall(
-            "setRepoUrl",
-            buildJsonObject {
-                put("url", encode(String.serializer(), url))
             },
             idempotencyKey,
             JsonElement.serializer(),
@@ -436,6 +476,23 @@ class IssueTrackerClient private constructor(
             buildJsonObject {
                 put("issueId", encode(String.serializer(), issueId))
                 put("summary", encode(String.serializer(), summary))
+            },
+            idempotencyKey,
+            JsonElement.serializer(),
+        )
+    }
+
+    /** call `setTitle`. */
+    suspend fun setTitle(
+        issueId: String,
+        title: String,
+        idempotencyKey: String? = null,
+    ) {
+        invokeCall(
+            "setTitle",
+            buildJsonObject {
+                put("issueId", encode(String.serializer(), issueId))
+                put("title", encode(String.serializer(), title))
             },
             idempotencyKey,
             JsonElement.serializer(),
@@ -549,8 +606,8 @@ class IssueTrackerClient private constructor(
             val status: String,
         ) : Event
 
-        /** The event `RepoUrlChanged`. */
-        data class RepoUrlChanged(
+        /** The event `LinkChanged`. */
+        data class LinkChanged(
             val url: String,
         ) : Event
 
@@ -577,7 +634,7 @@ class IssueTrackerClient private constructor(
                     "IssueLabelsChanged" -> IssueLabelsChanged(id = field(data, "id", String.serializer()))
                     "IssuePriorityChanged" -> IssuePriorityChanged(id = field(data, "id", String.serializer()), priority = field(data, "priority", String.serializer()))
                     "IssueStatusChanged" -> IssueStatusChanged(id = field(data, "id", String.serializer()), status = field(data, "status", String.serializer()))
-                    "RepoUrlChanged" -> RepoUrlChanged(url = field(data, "url", String.serializer()))
+                    "LinkChanged" -> LinkChanged(url = field(data, "url", String.serializer()))
                     else -> Unknown(kind, data)
                 }
         }
@@ -714,6 +771,7 @@ class IssueTrackerClient private constructor(
     @Serializable(with = IssueView.Companion.Wire::class)
     data class IssueView(
         val id: String,
+        val kind: String,
         val title: String,
         val summary: String,
         val impact: String,
@@ -722,6 +780,7 @@ class IssueTrackerClient private constructor(
         val status: String,
         val priority: String,
         val assignee: String? = null,
+        val due: String? = null,
         val labels: List<String>,
         val createdBy: String,
         val createdAt: ULong,
@@ -738,6 +797,7 @@ class IssueTrackerClient private constructor(
                     (encoder as JsonEncoder).encodeJsonElement(
                         buildJsonObject {
                             put("id", encode(String.serializer(), value.id))
+                            put("kind", encode(String.serializer(), value.kind))
                             put("title", encode(String.serializer(), value.title))
                             put("summary", encode(String.serializer(), value.summary))
                             put("impact", encode(String.serializer(), value.impact))
@@ -746,6 +806,7 @@ class IssueTrackerClient private constructor(
                             put("status", encode(String.serializer(), value.status))
                             put("priority", encode(String.serializer(), value.priority))
                             put("assignee", encode(String.serializer().nullable, value.assignee))
+                            put("due", encode(String.serializer().nullable, value.due))
                             put("labels", encode(ListSerializer(String.serializer()), value.labels))
                             put("createdBy", encode(String.serializer(), value.createdBy))
                             put("createdAt", encode(U64AsString, value.createdAt))
@@ -758,6 +819,7 @@ class IssueTrackerClient private constructor(
                     val fields = obj(data, "IssueView")
                     return IssueView(
                         id = field(fields, "id", String.serializer()),
+                        kind = field(fields, "kind", String.serializer()),
                         title = field(fields, "title", String.serializer()),
                         summary = field(fields, "summary", String.serializer()),
                         impact = field(fields, "impact", String.serializer()),
@@ -766,6 +828,7 @@ class IssueTrackerClient private constructor(
                         status = field(fields, "status", String.serializer()),
                         priority = field(fields, "priority", String.serializer()),
                         assignee = field(fields, "assignee", String.serializer().nullable),
+                        due = field(fields, "due", String.serializer().nullable),
                         labels = field(fields, "labels", ListSerializer(String.serializer())),
                         createdBy = field(fields, "createdBy", String.serializer()),
                         createdAt = field(fields, "createdAt", U64AsString),
@@ -813,31 +876,31 @@ class IssueTrackerClient private constructor(
         }
     }
 
-    /** The app type `RepoInfo`. */
-    @Serializable(with = RepoInfo.Companion.Wire::class)
-    data class RepoInfo(
-        val repoUrl: String,
+    /** The app type `Project`. */
+    @Serializable(with = Project.Companion.Wire::class)
+    data class Project(
+        val link: String,
     ) {
         companion object {
-            /** `RepoInfo`'s JSON form. */
-            internal object Wire : KSerializer<RepoInfo> {
+            /** `Project`'s JSON form. */
+            internal object Wire : KSerializer<Project> {
                 override val descriptor: SerialDescriptor = JsonElement.serializer().descriptor
 
                 override fun serialize(
                     encoder: Encoder,
-                    value: RepoInfo,
+                    value: Project,
                 ) {
                     (encoder as JsonEncoder).encodeJsonElement(
                         buildJsonObject {
-                            put("repoUrl", encode(String.serializer(), value.repoUrl))
+                            put("link", encode(String.serializer(), value.link))
                         },
                     )
                 }
 
-                override fun deserialize(decoder: Decoder): RepoInfo {
+                override fun deserialize(decoder: Decoder): Project {
                     val data = (decoder as JsonDecoder).decodeJsonElement()
-                    val fields = obj(data, "RepoInfo")
-                    return RepoInfo(repoUrl = field(fields, "repoUrl", String.serializer()))
+                    val fields = obj(data, "Project")
+                    return Project(link = field(fields, "link", String.serializer()))
                 }
             }
         }

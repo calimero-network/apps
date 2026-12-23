@@ -28,7 +28,7 @@
  {
   "as": "owner",
   "op": "call",
-  "method": "setRepoUrl",
+  "method": "setLink",
   "args": {
    "url": "https://github.com/calimero-network/apps"
   },
@@ -39,11 +39,11 @@
  {
   "as": "bob",
   "op": "view",
-  "method": "getRepoInfo",
+  "method": "getProject",
   "args": {},
   "expect": {
    "ok": {
-    "repoUrl": "https://github.com/calimero-network/apps"
+    "link": "https://github.com/calimero-network/apps"
    }
   }
  },
@@ -52,6 +52,7 @@
   "op": "call",
   "method": "createIssue",
   "args": {
+   "kind": "Bug",
    "title": "Flaky CI",
    "summary": "The e2e job fails intermittently.",
    "impact": "Merges are blocked.",
@@ -91,7 +92,7 @@
   },
   "events": {
    "bob": [
-    "RepoUrlChanged",
+    "LinkChanged",
     "IssueCreated"
    ]
   }
@@ -284,7 +285,7 @@
   },
   "events": {
    "bob": [
-    "RepoUrlChanged",
+    "LinkChanged",
     "IssueCreated",
     "IssueStatusChanged",
     "IssuePriorityChanged",

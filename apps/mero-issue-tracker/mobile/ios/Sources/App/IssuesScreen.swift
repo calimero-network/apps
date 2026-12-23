@@ -83,7 +83,7 @@ struct IssueList: View {
             if model.issues.isEmpty {
                 EmptyState(
                     icon: "tray", title: "No issues yet",
-                    message: "File the first one: what is broken, who it hurts, how to reproduce it, and what fixed means.",
+                    message: "Write down the first thing that needs doing. A title is enough.",
                     action: ("New issue", { sheet = .newIssue })
                 )
                 .listRowBackground(Color.clear)
@@ -154,6 +154,30 @@ struct MoveMenuItems: View {
     }
 }
 
+/// The symbol for what an issue is.
+enum KindIcon {
+    static func name(_ kind: String) -> String {
+        switch kind {
+        case Tracker.bug: return "ladybug"
+        case "Request": return "bubble.left"
+        default: return "checkmark.square"
+        }
+    }
+}
+
+/// The day an issue is due, red once it has passed.
+struct DueText: View {
+    let issue: IssueView
+
+    var body: some View {
+        if let due = issue.due {
+            let late = TrackerFormat.isOverdue(issue)
+            Text((late ? "Overdue " : "") + TrackerFormat.dayLabel(due))
+                .font(.system(size: 12, weight: .semibold)).foregroundStyle(late ? Theme.danger : Theme.text2).lineLimit(1)
+        }
+    }
+}
+
 struct IssueRow: View {
     let issue: IssueView
 
@@ -163,7 +187,10 @@ struct IssueRow: View {
             VStack(alignment: .leading, spacing: 7) {
                 Text(issue.title).font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.ink).lineLimit(2)
                 HStack(spacing: 6) {
+                    Image(systemName: KindIcon.name(issue.kind)).font(.system(size: 12)).foregroundStyle(Theme.text3)
+                        .accessibilityLabel(issue.kind)
                     Pill(text: TrackerFormat.shortIssueId(issue.id), mono: true)
+                    DueText(issue: issue)
                     ForEach(issue.labels.prefix(2), id: \.self) { LabelChip(label: $0) }
                     Spacer(minLength: 4)
                     if let who = issue.assignee, !who.isEmpty { Avatar(seed: who, size: 20) }
@@ -203,6 +230,7 @@ struct FilterBar: View {
                 }
                 .accessibilityIdentifier("issues.filters")
                 chip("Status", \.status)
+                chip("Type", \.kind)
                 chip("Priority", \.priority)
                 chip("Assignee", \.assignee)
                 chip("Label", \.label)

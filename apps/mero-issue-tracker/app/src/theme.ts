@@ -172,6 +172,15 @@ export type Tokens = typeof tokens;
 /** Ordered issue statuses (match the backend + e2e). */
 export const STATUSES = ['Open', 'In progress', 'Blocked', 'Done'] as const;
 /** Ordered issue priorities, low → urgent. */
+/** What an issue is. A bug also says who it affects and how to reproduce it. */
+export const KINDS = ['Task', 'Bug', 'Request'] as const;
+
+export const KIND_COLOR: Record<string, string> = {
+  Task: '#3d7bd9',
+  Bug: '#d5475f',
+  Request: '#8a63d2',
+};
+
 export const PRIORITIES = ['low', 'medium', 'high', 'urgent'] as const;
 
 /** Status-dot colour per status. */

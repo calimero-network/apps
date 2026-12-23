@@ -41,6 +41,7 @@ fn app_error(code: &str) -> impl Fn(&Result<Value, Failure>) -> bool + '_ {
 
 fn issue_args(title: &str, priority: &str, labels: Value) -> Value {
     json!({
+        "kind": "Bug",
         "title": title,
         "summary": "Clicking login does nothing",
         "impact": "Nobody can sign in",
@@ -71,7 +72,7 @@ fn other_issue(t: &mut TestApp) -> String {
         t,
         "createIssue",
         json!({
-            "title": "Other", "summary": "s", "impact": "i", "repro": "r",
+            "kind": "Bug", "title": "Other", "summary": "s", "impact": "i", "repro": "r",
             "resolutionCriteria": "rc", "priority": "low", "labels": null,
         }),
     );
@@ -110,6 +111,8 @@ fn create_issue_starts_open_and_lists() {
         json!({
             "issue": {
                 "id": id,
+                "kind": "Bug",
+                "due": null,
                 "title": "Login broken",
                 "summary": "Clicking login does nothing",
                 "impact": "Nobody can sign in",
@@ -156,7 +159,7 @@ fn create_issue_rejects_bad_priority_title_and_labels() {
     );
     for args in [
         issue_args("", "low", json!(null)),
-        issue_args(&"t".repeat(65), "low", json!(null)),
+        issue_args(&"t".repeat(201), "low", json!(null)),
         issue_args("t", "low", json!(["ok", " "])),
         issue_args("t", "low", json!(["x".repeat(65)])),
     ] {
@@ -165,11 +168,11 @@ fn create_issue_rejects_bad_priority_title_and_labels() {
             "{args}"
         );
     }
-    // 64 characters is the limit, not past it.
+    // 200 characters for a title and 64 for a label are the limit, not past it.
     call(
         &mut t,
         "createIssue",
-        issue_args(&"é".repeat(64), "low", json!(["l".repeat(64)])),
+        issue_args(&"é".repeat(200), "low", json!(["l".repeat(64)])),
     );
     assert_eq!(
         view(
@@ -185,27 +188,58 @@ fn create_issue_rejects_bad_priority_title_and_labels() {
 }
 
 #[test]
-fn create_issue_rejects_each_empty_section() {
+fn an_issue_needs_only_a_title_and_says_what_it_is_when_due_and_whose() {
     let mut t = app();
-    // One section blank per case (whitespace-only too), the rest valid.
-    for (field, blank) in [
-        ("summary", ""),
-        ("impact", "  "),
-        ("repro", ""),
-        ("resolutionCriteria", "\t"),
+    let mut args = json!({
+        "title": "Renew the office lease", "summary": "", "impact": "", "repro": "",
+        "resolutionCriteria": "", "priority": "medium", "labels": null,
+        "kind": "Task", "assignee": "bob", "due": "2028-02-29",
+    });
+    let id = call(&mut t, "createIssue", args.clone());
+    let id = id.as_str().expect("an id").to_owned();
+    let got = issue(&mut t, &id)["issue"].clone();
+    assert_eq!(
+        (&got["kind"], &got["due"], &got["assignee"]),
+        (&json!("Task"), &json!("2028-02-29"), &json!("bob"))
+    );
+
+    for (method, value) in [
+        ("setKind", json!({ "issueId": id, "kind": "Request" })),
+        ("setDue", json!({ "issueId": id, "due": null })),
+        (
+            "setTitle",
+            json!({ "issueId": id, "title": "Renew the lease" }),
+        ),
     ] {
-        let mut args = issue_args("t", "low", json!(null));
-        args[field] = json!(blank);
-        assert!(
-            app_error("Invalid")(&t.as_("owner").call("createIssue", args)),
-            "{field}"
-        );
+        call(&mut t, method, value);
     }
-    assert!(list(&mut t, json!(null), json!(null), json!(null)).is_empty());
+    let got = issue(&mut t, &id)["issue"].clone();
+    assert_eq!(
+        (&got["kind"], &got["due"], &got["title"]),
+        (&json!("Request"), &json!(null), &json!("Renew the lease"))
+    );
+
+    for (field, bad) in [
+        ("kind", "Epic"),
+        ("due", "2027-02-29"),
+        ("due", "tomorrow"),
+        ("due", "2027-13-01"),
+    ] {
+        args[field] = json!(bad);
+        assert!(
+            app_error("Invalid")(&t.as_("owner").call("createIssue", args.clone())),
+            "{bad}"
+        );
+        args[field] = json!(if field == "kind" { Some("Task") } else { None });
+    }
+    assert!(app_error("NotFound")(&t.as_("owner").call(
+        "setDue",
+        json!({ "issueId": "issue-nope", "due": null })
+    )));
 }
 
 #[test]
-fn section_setters_update_and_reject_empty() {
+fn section_setters_update_and_clear() {
     let mut t = app();
     let id = new_issue(&mut t);
     for (method, field) in [
@@ -223,13 +257,8 @@ fn section_setters_update_and_reject_empty() {
             issue(&mut t, &id)["issue"][field],
             json!(format!("New {field}"))
         );
-        assert!(
-            app_error("Invalid")(
-                &t.as_("owner")
-                    .call(method, json!({ "issueId": id, field: " \n" }))
-            ),
-            "{method}"
-        );
+        call(&mut t, method, json!({ "issueId": id, field: "" }));
+        assert_eq!(issue(&mut t, &id)["issue"][field], json!(""));
         assert!(
             app_error("NotFound")(
                 &t.as_("owner")
@@ -242,6 +271,10 @@ fn section_setters_update_and_reject_empty() {
         names(&t),
         [
             "IssueCreated",
+            "IssueEdited",
+            "IssueEdited",
+            "IssueEdited",
+            "IssueEdited",
             "IssueEdited",
             "IssueEdited",
             "IssueEdited",
@@ -561,45 +594,40 @@ fn author_can_edit_and_delete_own_comment() {
 }
 
 #[test]
-fn repo_url_starts_empty_sets_and_rejects_bad_values() {
+fn the_link_starts_empty_sets_and_rejects_bad_values() {
     let mut t = app();
-    assert_eq!(
-        view(&mut t, "getRepoInfo", json!({})),
-        json!({ "repoUrl": "" })
-    );
+    assert_eq!(view(&mut t, "getProject", json!({})), json!({ "link": "" }));
 
     let url = "https://github.com/acme/tracker";
-    call(&mut t, "setRepoUrl", json!({ "url": url }));
+    call(&mut t, "setLink", json!({ "url": url }));
     assert_eq!(
-        view(&mut t, "getRepoInfo", json!({})),
-        json!({ "repoUrl": url })
+        view(&mut t, "getProject", json!({})),
+        json!({ "link": url })
     );
     assert_eq!(
         t.events_for("bob"),
-        [("RepoUrlChanged".to_owned(), json!({ "url": url }))]
+        [("LinkChanged".to_owned(), json!({ "url": url }))]
     );
 
     // http:// too; the later write holds.
     call(
         &mut t,
-        "setRepoUrl",
+        "setLink",
         json!({ "url": "http://example.com/repo" }),
     );
-    for bad in [
-        "",
-        "  ",
-        "github.com/acme/tracker",
-        "ftp://example.com/repo",
-    ] {
+    for bad in ["github.com/acme/tracker", "ftp://example.com/repo"] {
         assert!(
-            app_error("Invalid")(&t.as_("owner").call("setRepoUrl", json!({ "url": bad }))),
+            app_error("Invalid")(&t.as_("owner").call("setLink", json!({ "url": bad }))),
             "{bad:?}"
         );
     }
     assert_eq!(
-        view(&mut t, "getRepoInfo", json!({})),
-        json!({ "repoUrl": "http://example.com/repo" })
+        view(&mut t, "getProject", json!({})),
+        json!({ "link": "http://example.com/repo" })
     );
+    // Not every project has a link.
+    call(&mut t, "setLink", json!({ "url": " " }));
+    assert_eq!(view(&mut t, "getProject", json!({})), json!({ "link": "" }));
 }
 
 #[test]

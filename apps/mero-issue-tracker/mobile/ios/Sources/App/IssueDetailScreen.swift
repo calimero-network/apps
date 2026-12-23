@@ -2,7 +2,7 @@ import IssueTrackerCore
 import SwiftUI
 import UIKit
 
-/// One issue: header, properties, the four sections, the fix prompt, the
+/// One issue: header, properties, what it says, the prompt, the
 /// activity thread, and a composer pinned above the keyboard.
 struct IssueDetailScreen: View {
     @ObservedObject var workspace: WorkspaceModel
@@ -14,6 +14,7 @@ struct IssueDetailScreen: View {
     @State private var comment = ""
     @State private var editingSections = false
     @State private var editingAssignee = false
+    @State private var editingDue = false
     @State private var assigneeDraft = ""
     @State private var addingLabel = false
     @State private var labelDraft = ""
@@ -61,6 +62,12 @@ struct IssueDetailScreen: View {
                 }
             }
         }
+        .sheet(isPresented: $editingDue) {
+            DueSheet(due: model.issue?.due) { due in
+                await model.setDue(due)
+                await onChange()
+            }
+        }
         .alert("Assignee", isPresented: $editingAssignee) {
             TextField("Unassigned", text: $assigneeDraft).textInputAutocapitalization(.words)
             Button("Save") { run { await model.setAssignee(assigneeDraft) } }
@@ -98,8 +105,8 @@ struct IssueDetailScreen: View {
         ToolbarItem(placement: .navigationBarTrailing) {
             if model.issue != nil {
                 Menu {
-                    Button { editingSections = true } label: { Label("Edit sections", systemImage: "pencil") }
-                    Button { copyPrompt() } label: { Label("Copy fix prompt", systemImage: "doc.on.doc") }
+                    Button { editingSections = true } label: { Label("Edit", systemImage: "pencil") }
+                    Button { copyPrompt() } label: { Label("Copy as prompt", systemImage: "doc.on.doc") }
                     if model.isCreator {
                         Divider()
                         Button(role: .destructive) { confirmDelete = true } label: { Label("Delete issue", systemImage: "trash") }
@@ -124,7 +131,7 @@ struct IssueDetailScreen: View {
                 agentCard
                 activity(issue)
                 DetailsDisclosure(rows: [
-                    ("Issue id", issue.id), ("Created by", issue.createdBy), ("Repository context", route.repoId),
+                    ("Issue id", issue.id), ("Created by", issue.createdBy), ("Project", route.repoId),
                 ])
                 .card()
             }
@@ -166,6 +173,22 @@ struct IssueDetailScreen: View {
 
     private func properties(_ issue: IssueView) -> some View {
         VStack(spacing: 0) {
+            propertyRow("Type") {
+                Menu {
+                    ForEach(Tracker.kinds, id: \.self) { k in
+                        Button { Theme.haptic(); run { await model.setKind(k) } } label: {
+                            Label(k, systemImage: k == issue.kind ? "checkmark" : KindIcon.name(k))
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: KindIcon.name(issue.kind)).foregroundStyle(Theme.text2)
+                        Text(issue.kind)
+                        Image(systemName: "chevron.up.chevron.down").font(.system(size: 10)).foregroundStyle(Theme.text3)
+                    }
+                }
+            }
+            Divider()
             propertyRow("Status") {
                 Menu {
                     ForEach(Tracker.statuses, id: \.self) { s in
@@ -215,6 +238,17 @@ struct IssueDetailScreen: View {
                 }
             }
             Divider()
+            propertyRow("Due") {
+                Button { editingDue = true } label: {
+                    if let due = issue.due {
+                        Text(TrackerFormat.dayLabel(due))
+                            .foregroundStyle(TrackerFormat.isOverdue(issue) ? Theme.danger : Theme.ink)
+                    } else {
+                        Text("No due date").foregroundStyle(Theme.text3)
+                    }
+                }
+            }
+            Divider()
             VStack(alignment: .leading, spacing: 8) {
                 Text("Labels").font(.system(size: 14)).foregroundStyle(Theme.text2)
                 FlowLayout(spacing: 6) {
@@ -248,45 +282,40 @@ struct IssueDetailScreen: View {
         .frame(minHeight: 44)
     }
 
+    /// What the issue says, without the parts left blank.
     private func sections(_ issue: IssueView) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            section(1, "Summary", issue.summary)
-            Divider()
-            section(2, "Impact", issue.impact)
-            Divider()
-            section(3, "Repro", issue.repro, mono: true)
-            Divider()
-            section(4, "Resolution criteria", issue.resolutionCriteria)
+        let filled = [
+            ("Description", issue.summary), ("Steps to reproduce", issue.repro), ("Who it affects", issue.impact),
+            ("Done when", issue.resolutionCriteria),
+        ]
+        .filter { !$0.1.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        return VStack(alignment: .leading, spacing: 0) {
+            if filled.isEmpty {
+                Button { editingSections = true } label: {
+                    Label("Add a description", systemImage: "plus").font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(Theme.text2)
+                }
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            }
+            ForEach(Array(filled.enumerated()), id: \.offset) { i, part in
+                if i > 0 { Divider() }
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(part.0.uppercased()).font(.system(size: 11, weight: .bold)).tracking(0.5).foregroundStyle(Theme.text3)
+                    Text(part.1).font(.system(size: 15)).foregroundStyle(Theme.ink).textSelection(.enabled)
+                }
+                .padding(.vertical, 14)
+            }
         }
         .card(padding: 16)
     }
 
-    private func section(_ n: Int, _ title: String, _ text: String, mono: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Text("\(n)").font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.ink)
-                    .frame(width: 20, height: 20).background(Theme.lime, in: Circle())
-                Text(title.uppercased()).font(.system(size: 11, weight: .bold)).tracking(0.5).foregroundStyle(Theme.text3)
-            }
-            if mono {
-                Text(text).font(.system(size: 13, design: .monospaced)).foregroundStyle(Theme.ink)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(12).background(Theme.sunken, in: RoundedRectangle(cornerRadius: 10))
-                    .textSelection(.enabled)
-            } else {
-                Text(text).font(.system(size: 15)).foregroundStyle(Theme.ink).textSelection(.enabled)
-            }
-        }
-        .padding(.vertical, 14)
-    }
-
     private var agentCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label("Local agent", systemImage: "sparkles").font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.text2)
-            Text("A ready-to-paste prompt with all four sections, for a coding agent to fix this.")
+            Label("Hand it to an assistant", systemImage: "sparkles").font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.text2)
+            Text("Copies this issue as a prompt you can paste into an AI assistant. Nothing is sent from here.")
                 .font(.system(size: 14)).foregroundStyle(Theme.ink)
             Button { copyPrompt() } label: {
-                Label(copied ? "Prompt copied" : "Copy fix prompt", systemImage: copied ? "checkmark" : "doc.on.doc")
+                Label(copied ? "Prompt copied" : "Copy as prompt", systemImage: copied ? "checkmark" : "doc.on.doc")
             }
             .buttonStyle(PrimaryButtonStyle())
         }
@@ -382,7 +411,7 @@ struct IssueDetailScreen: View {
     }
 
     private func copyPrompt() {
-        guard let prompt = model.fixPrompt(repoURL: workspace.activeRepo?.url) else { return }
+        guard let prompt = model.prompt(link: workspace.activeRepo?.url) else { return }
         UIPasteboard.general.string = prompt
         Theme.success()
         copied = true

@@ -156,13 +156,11 @@ export function IconPlus({ size = 14 }: IconProps): React.ReactElement {
   );
 }
 
-/** A repository: a book with a bookmark, the shape people know from GitHub. */
-export function IconRepo(): React.ReactElement {
+/** A project: a folder. */
+export function IconProject(): React.ReactElement {
   return (
     <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M3 13.5V3.2A1.7 1.7 0 0 1 4.7 1.5H13v10H4.7A1.7 1.7 0 0 0 3 13.2" />
-      <path d="M3 13.2a1.3 1.3 0 0 0 1.3 1.3H6M10 14.5h3v-3" />
-      <path d="M6 12.5v3l1-.8 1 .8v-3" />
+      <path d="M2 11.8V4.2c0-.7.5-1.2 1.2-1.2h2.9l1.6 1.8h5.1c.7 0 1.2.5 1.2 1.2v5.8c0 .7-.5 1.2-1.2 1.2H3.2c-.7 0-1.2-.5-1.2-1.2z" />
     </svg>
   );
 }

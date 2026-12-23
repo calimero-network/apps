@@ -93,7 +93,7 @@ export default function NsEmptyState({
           </>
         ) : (
           <p>
-            Create a team workspace to start tracking repositories and issues.
+            Create a team workspace to start tracking work together.
             To join someone else's, open the invitation link they sent you.
           </p>
         )}

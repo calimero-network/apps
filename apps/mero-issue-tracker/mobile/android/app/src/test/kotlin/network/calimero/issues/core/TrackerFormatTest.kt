@@ -11,6 +11,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDate
 
 class TrackerFormatTest {
     @Test fun `short issue id`() {
@@ -53,12 +54,25 @@ class TrackerFormatTest {
         assertNull(TrackerFormat.repoNameFromUrl("core"))
     }
 
-    @Test fun `fix prompt matches the web`() {
+    @Test fun `the prompt leaves out what is blank`() {
         val issue = FakeTracker.issue("issue-1-a", title = "Crash")
-        val prompt = TrackerFormat.fixPrompt(issue, "https://github.com/a/b")
-        assertTrue(prompt.startsWith("You are fixing a tracked issue."))
-        assertTrue(prompt.contains("Issue issue-1-a: Crash\nRepository: https://github.com/a/b\n\n## Summary\nS"))
-        assertFalse(TrackerFormat.fixPrompt(issue, " ").contains("Repository:"))
+        val prompt = TrackerFormat.prompt(issue, "https://example.com")
+        assertTrue(prompt.startsWith("# Crash\n\nType: Bug\nPriority: high\nProject: https://example.com\n\n## Description\nS"))
+        assertTrue(prompt.contains("Reproduce it first"))
+        val task = TrackerFormat.prompt(issue.copy(kind = "Task", impact = "", repro = " ", resolutionCriteria = ""), " ")
+        for (absent in listOf("Project:", "Who it affects", "Steps to reproduce", "Done when", "bug")) {
+            assertFalse(absent, task.contains(absent))
+        }
+    }
+
+    @Test fun `an issue is overdue the day after it is due`() {
+        val today = LocalDate.of(2027, 3, 1)
+        val issue = FakeTracker.issue("i")
+        assertFalse(TrackerFormat.isOverdue(issue, today))
+        assertFalse(TrackerFormat.isOverdue(issue.copy(due = "2027-03-01"), today))
+        val late = issue.copy(due = "2027-02-28")
+        assertTrue(TrackerFormat.isOverdue(late, today))
+        assertFalse(TrackerFormat.isOverdue(late.copy(status = "Done"), today))
     }
 
     @Test fun `key truncation`() {

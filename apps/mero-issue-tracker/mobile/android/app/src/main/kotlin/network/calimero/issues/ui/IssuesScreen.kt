@@ -99,7 +99,7 @@ fun IssueList(
                     EmptyState(
                         Icons.Outlined.Inbox,
                         "No issues yet",
-                        "File the first one: what is broken, who it hurts, how to reproduce it, and what fixed means.",
+                        "Write down the first thing that needs doing. A title is enough.",
                         "New issue" to { openSheet(TrackerSheet.NEW_ISSUE) },
                     )
                 state.sections.isEmpty() -> {
@@ -228,7 +228,12 @@ fun IssueRow(issue: IssueView) {
         Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
             Text(issue.title, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Palette.ink, maxLines = 2)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Icon(kindIcon(issue.kind), contentDescription = issue.kind, tint = Palette.text3, modifier = Modifier.size(14.dp))
                 Pill(TrackerFormat.shortIssueId(issue.id), mono = true)
+                issue.due?.let {
+                    val late = if (TrackerFormat.isOverdue(issue)) "Overdue " else ""
+                    Text(late + TrackerFormat.dayLabel(it), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = dueColor(issue), maxLines = 1)
+                }
                 issue.labels.take(2).forEach { LabelChip(it) }
                 Spacer(Modifier.weight(1f))
                 issue.assignee?.takeIf { it.isNotEmpty() }?.let { Avatar(it, 20.dp) }
@@ -310,6 +315,7 @@ fun FilterBar(
         val chips =
             listOf(
                 Triple("Status", filters.status, filters.copy(status = "")),
+                Triple("Type", filters.kind, filters.copy(kind = "")),
                 Triple("Priority", filters.priority.replaceFirstChar { it.uppercase() }, filters.copy(priority = "")),
                 Triple("Assignee", filters.assignee, filters.copy(assignee = "")),
                 Triple("Label", filters.label, filters.copy(label = "")),

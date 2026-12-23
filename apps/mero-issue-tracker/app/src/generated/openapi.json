@@ -502,10 +502,10 @@
           {
             "properties": {
               "data": {
-                "$ref": "#/components/schemas/RepoUrlChangedEvent"
+                "$ref": "#/components/schemas/LinkChangedEvent"
               },
               "kind": {
-                "const": "RepoUrlChanged"
+                "const": "LinkChanged"
               }
             },
             "required": [
@@ -754,7 +754,30 @@
       "CreateIssueArgs": {
         "description": "The arguments of `createIssue`, by name.",
         "properties": {
+          "assignee": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "due": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "impact": {
+            "type": "string"
+          },
+          "kind": {
             "type": "string"
           },
           "labels": {
@@ -787,6 +810,7 @@
           }
         },
         "required": [
+          "kind",
           "title",
           "summary",
           "impact",
@@ -1265,10 +1289,10 @@
           {
             "properties": {
               "data": {
-                "$ref": "#/components/schemas/RepoUrlChangedEvent"
+                "$ref": "#/components/schemas/LinkChangedEvent"
               },
               "event": {
-                "const": "RepoUrlChanged"
+                "const": "LinkChanged"
               },
               "id": {
                 "description": "`<index>:<seq>`.",
@@ -1401,16 +1425,16 @@
         ],
         "type": "object"
       },
-      "GetRepoInfoArgs": {
-        "description": "The arguments of `getRepoInfo`, by name.",
+      "GetProjectArgs": {
+        "description": "The arguments of `getProject`, by name.",
         "properties": {},
         "required": [],
         "type": "object"
       },
-      "GetRepoInfoRequest": {
+      "GetProjectRequest": {
         "properties": {
           "args": {
-            "$ref": "#/components/schemas/GetRepoInfoArgs"
+            "$ref": "#/components/schemas/GetProjectArgs"
           },
           "consistency": {
             "default": "strong",
@@ -1430,7 +1454,7 @@
         "required": [],
         "type": "object"
       },
-      "GetRepoInfoResponse": {
+      "GetProjectResponse": {
         "properties": {
           "index": {
             "description": "The log index the answer reflects.",
@@ -1441,7 +1465,7 @@
             "$ref": "#/components/schemas/Receipt"
           },
           "result": {
-            "$ref": "#/components/schemas/RepoInfo"
+            "$ref": "#/components/schemas/Project"
           }
         },
         "required": [
@@ -1644,10 +1668,23 @@
           "createdBy": {
             "type": "string"
           },
+          "due": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "type": "string"
           },
           "impact": {
+            "type": "string"
+          },
+          "kind": {
             "type": "string"
           },
           "labels": {
@@ -1677,6 +1714,7 @@
         },
         "required": [
           "id",
+          "kind",
           "title",
           "summary",
           "impact",
@@ -1685,12 +1723,24 @@
           "status",
           "priority",
           "assignee",
+          "due",
           "labels",
           "createdBy",
           "createdAt"
         ],
         "type": "object",
         "x-calimero-abi-type": "IssueView"
+      },
+      "LinkChangedEvent": {
+        "properties": {
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "type": "object"
       },
       "ListIssuesArgs": {
         "description": "The arguments of `listIssues`, by name.",
@@ -1867,6 +1917,18 @@
         ],
         "type": "object"
       },
+      "Project": {
+        "properties": {
+          "link": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "link"
+        ],
+        "type": "object",
+        "x-calimero-abi-type": "Project"
+      },
       "Receipt": {
         "description": "The answering node's signature over the app, the index and the result's hash.",
         "properties": {
@@ -1961,29 +2023,6 @@
         ],
         "type": "object"
       },
-      "RepoInfo": {
-        "properties": {
-          "repoUrl": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "repoUrl"
-        ],
-        "type": "object",
-        "x-calimero-abi-type": "RepoInfo"
-      },
-      "RepoUrlChangedEvent": {
-        "properties": {
-          "url": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "url"
-        ],
-        "type": "object"
-      },
       "SetAssigneeArgs": {
         "description": "The arguments of `setAssignee`, by name.",
         "properties": {
@@ -2022,6 +2061,72 @@
         "type": "object"
       },
       "SetAssigneeResponse": {
+        "properties": {
+          "events": {
+            "description": "The events the call emitted that the caller is in the audience of.",
+            "items": {
+              "$ref": "#/components/schemas/CallEvent"
+            },
+            "type": "array"
+          },
+          "index": {
+            "description": "The log index the answer reflects.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/Receipt"
+          },
+          "result": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "index",
+          "result",
+          "events",
+          "receipt"
+        ],
+        "type": "object"
+      },
+      "SetDueArgs": {
+        "description": "The arguments of `setDue`, by name.",
+        "properties": {
+          "due": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "issueId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "issueId"
+        ],
+        "type": "object"
+      },
+      "SetDueRequest": {
+        "properties": {
+          "args": {
+            "$ref": "#/components/schemas/SetDueArgs"
+          },
+          "idempotencyKey": {
+            "description": "A retry with the same key is answered once, from the first run.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "args"
+        ],
+        "type": "object"
+      },
+      "SetDueResponse": {
         "properties": {
           "events": {
             "description": "The events the call emitted that the caller is in the audience of.",
@@ -2110,6 +2215,122 @@
         ],
         "type": "object"
       },
+      "SetKindArgs": {
+        "description": "The arguments of `setKind`, by name.",
+        "properties": {
+          "issueId": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "issueId",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "SetKindRequest": {
+        "properties": {
+          "args": {
+            "$ref": "#/components/schemas/SetKindArgs"
+          },
+          "idempotencyKey": {
+            "description": "A retry with the same key is answered once, from the first run.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "args"
+        ],
+        "type": "object"
+      },
+      "SetKindResponse": {
+        "properties": {
+          "events": {
+            "description": "The events the call emitted that the caller is in the audience of.",
+            "items": {
+              "$ref": "#/components/schemas/CallEvent"
+            },
+            "type": "array"
+          },
+          "index": {
+            "description": "The log index the answer reflects.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/Receipt"
+          },
+          "result": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "index",
+          "result",
+          "events",
+          "receipt"
+        ],
+        "type": "object"
+      },
+      "SetLinkArgs": {
+        "description": "The arguments of `setLink`, by name.",
+        "properties": {
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "type": "object"
+      },
+      "SetLinkRequest": {
+        "properties": {
+          "args": {
+            "$ref": "#/components/schemas/SetLinkArgs"
+          },
+          "idempotencyKey": {
+            "description": "A retry with the same key is answered once, from the first run.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "args"
+        ],
+        "type": "object"
+      },
+      "SetLinkResponse": {
+        "properties": {
+          "events": {
+            "description": "The events the call emitted that the caller is in the audience of.",
+            "items": {
+              "$ref": "#/components/schemas/CallEvent"
+            },
+            "type": "array"
+          },
+          "index": {
+            "description": "The log index the answer reflects.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/Receipt"
+          },
+          "result": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "index",
+          "result",
+          "events",
+          "receipt"
+        ],
+        "type": "object"
+      },
       "SetPriorityArgs": {
         "description": "The arguments of `setPriority`, by name.",
         "properties": {
@@ -2142,62 +2363,6 @@
         "type": "object"
       },
       "SetPriorityResponse": {
-        "properties": {
-          "events": {
-            "description": "The events the call emitted that the caller is in the audience of.",
-            "items": {
-              "$ref": "#/components/schemas/CallEvent"
-            },
-            "type": "array"
-          },
-          "index": {
-            "description": "The log index the answer reflects.",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "receipt": {
-            "$ref": "#/components/schemas/Receipt"
-          },
-          "result": {
-            "type": "null"
-          }
-        },
-        "required": [
-          "index",
-          "result",
-          "events",
-          "receipt"
-        ],
-        "type": "object"
-      },
-      "SetRepoUrlArgs": {
-        "description": "The arguments of `setRepoUrl`, by name.",
-        "properties": {
-          "url": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "url"
-        ],
-        "type": "object"
-      },
-      "SetRepoUrlRequest": {
-        "properties": {
-          "args": {
-            "$ref": "#/components/schemas/SetRepoUrlArgs"
-          },
-          "idempotencyKey": {
-            "description": "A retry with the same key is answered once, from the first run.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "args"
-        ],
-        "type": "object"
-      },
-      "SetRepoUrlResponse": {
         "properties": {
           "events": {
             "description": "The events the call emitted that the caller is in the audience of.",
@@ -2438,6 +2603,66 @@
         "type": "object"
       },
       "SetSummaryResponse": {
+        "properties": {
+          "events": {
+            "description": "The events the call emitted that the caller is in the audience of.",
+            "items": {
+              "$ref": "#/components/schemas/CallEvent"
+            },
+            "type": "array"
+          },
+          "index": {
+            "description": "The log index the answer reflects.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/Receipt"
+          },
+          "result": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "index",
+          "result",
+          "events",
+          "receipt"
+        ],
+        "type": "object"
+      },
+      "SetTitleArgs": {
+        "description": "The arguments of `setTitle`, by name.",
+        "properties": {
+          "issueId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "issueId",
+          "title"
+        ],
+        "type": "object"
+      },
+      "SetTitleRequest": {
+        "properties": {
+          "args": {
+            "$ref": "#/components/schemas/SetTitleArgs"
+          },
+          "idempotencyKey": {
+            "description": "A retry with the same key is answered once, from the first run.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "args"
+        ],
+        "type": "object"
+      },
+      "SetTitleResponse": {
         "properties": {
           "events": {
             "description": "The events the call emitted that the caller is in the audience of.",
@@ -2843,7 +3068,7 @@
           "kind": "call",
           "public": false
         },
-        "x-calimero-publisher-description": "Files a new issue on the board. Returns its id, `issue-<ms>-<8 hex>`. It\nstarts `Open`, filed by the caller. `title` and each label are 1 to 64\ncharacters, the four sections must not be blank, and `priority` is one\nof `low`, `medium`, `high`, `urgent`; anything else is `Invalid`. Emits\n`IssueCreated`."
+        "x-calimero-publisher-description": "Files a new issue on the board. Returns its id, `issue-<ms>-<8 hex>`. It\nstarts `Open`, filed by the caller. `title` is 1 to 200 characters and\neach label 1 to 64; `priority` is `low`, `medium`, `high` or `urgent`;\n`kind` is `Task`, `Bug` or `Request`; `due` is a day as `YYYY-MM-DD`; anything else is `Invalid`. `summary` describes\nit; it, `impact`, `repro` and `resolutionCriteria` may be empty.\n`assignee` is conventionally an account id. Emits `IssueCreated`."
       }
     },
     "/apps/{app}/methods/deleteComment": {
@@ -3251,10 +3476,10 @@
         "x-calimero-publisher-description": "Shows one issue with its comments, oldest first. At most the first 1,000\ncomments. `NotFound` for an unknown issue."
       }
     },
-    "/apps/{app}/methods/getRepoInfo": {
+    "/apps/{app}/methods/getProject": {
       "post": {
-        "description": "A view: runs as `POST /apps/{app}/views` with `method: \"getRepoInfo\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
-        "operationId": "getRepoInfo",
+        "description": "A view: runs as `POST /apps/{app}/views` with `method: \"getProject\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
+        "operationId": "getProject",
         "parameters": [
           {
             "$ref": "#/components/parameters/app"
@@ -3264,7 +3489,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/GetRepoInfoRequest"
+                "$ref": "#/components/schemas/GetProjectRequest"
               }
             }
           },
@@ -3275,7 +3500,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/GetRepoInfoResponse"
+                  "$ref": "#/components/schemas/GetProjectResponse"
                 }
               }
             },
@@ -3306,7 +3531,7 @@
             "$ref": "#/components/responses/Unavailable"
           }
         },
-        "summary": "view `getRepoInfo`",
+        "summary": "view `getProject`",
         "tags": [
           "view"
         ],
@@ -3315,7 +3540,7 @@
           "kind": "view",
           "public": false
         },
-        "x-calimero-publisher-description": "Shows the repository this board tracks. Its URL is empty until\n`setRepoUrl`."
+        "x-calimero-publisher-description": "Shows the project's link, empty until `setLink`."
       }
     },
     "/apps/{app}/methods/getStatusCounts": {
@@ -3653,6 +3878,73 @@
         "x-calimero-publisher-description": "Assigns an issue to someone, or unassigns it. Pass `null` to clear the\nassignee; otherwise it is free text, conventionally an account id. Emits\n`IssueAssigneeChanged`."
       }
     },
+    "/apps/{app}/methods/setDue": {
+      "post": {
+        "description": "A call: runs as `POST /apps/{app}/intents` with `method: \"setDue\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
+        "operationId": "setDue",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/app"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetDueRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetDueResponse"
+                }
+              }
+            },
+            "description": "The method ran."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "422": {
+            "$ref": "#/components/responses/AppError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "call `setDue`",
+        "tags": [
+          "call"
+        ],
+        "x-calimero-method": {
+          "confirm": false,
+          "kind": "call",
+          "public": false
+        },
+        "x-calimero-publisher-description": "Sets the day an issue is due, as `YYYY-MM-DD` (else `Invalid`); `null`\nclears it. Emits `IssueEdited`."
+      }
+    },
     "/apps/{app}/methods/setImpact": {
       "post": {
         "description": "A call: runs as `POST /apps/{app}/intents` with `method: \"setImpact\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
@@ -3717,7 +4009,141 @@
           "kind": "call",
           "public": false
         },
-        "x-calimero-publisher-description": "Rewrites the description of what an issue affects. It must not be blank.\nEmits `IssueEdited`."
+        "x-calimero-publisher-description": "Rewrites whom or what an issue affects; empty clears it. Emits\n`IssueEdited`."
+      }
+    },
+    "/apps/{app}/methods/setKind": {
+      "post": {
+        "description": "A call: runs as `POST /apps/{app}/intents` with `method: \"setKind\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
+        "operationId": "setKind",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/app"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetKindRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetKindResponse"
+                }
+              }
+            },
+            "description": "The method ran."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "422": {
+            "$ref": "#/components/responses/AppError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "call `setKind`",
+        "tags": [
+          "call"
+        ],
+        "x-calimero-method": {
+          "confirm": false,
+          "kind": "call",
+          "public": false
+        },
+        "x-calimero-publisher-description": "Changes what an issue is: `Task`, `Bug` or `Request` (else `Invalid`).\nWhat it already says stays. Emits `IssueEdited`."
+      }
+    },
+    "/apps/{app}/methods/setLink": {
+      "post": {
+        "description": "A call: runs as `POST /apps/{app}/intents` with `method: \"setLink\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
+        "operationId": "setLink",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/app"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetLinkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetLinkResponse"
+                }
+              }
+            },
+            "description": "The method ran."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "422": {
+            "$ref": "#/components/responses/AppError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "call `setLink`",
+        "tags": [
+          "call"
+        ],
+        "x-calimero-method": {
+          "confirm": false,
+          "kind": "call",
+          "public": false
+        },
+        "x-calimero-publisher-description": "Sets the project's link: its repository, website or document. An empty\n`url` removes it; one that does not start with `http://` or `https://`\nis `Invalid`. Emits `LinkChanged`."
       }
     },
     "/apps/{app}/methods/setPriority": {
@@ -3787,73 +4213,6 @@
         "x-calimero-publisher-description": "Changes how urgent an issue is. Takes `low`, `medium`, `high` or\n`urgent` (else `Invalid`). Emits `IssuePriorityChanged`."
       }
     },
-    "/apps/{app}/methods/setRepoUrl": {
-      "post": {
-        "description": "A call: runs as `POST /apps/{app}/intents` with `method: \"setRepoUrl\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
-        "operationId": "setRepoUrl",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/app"
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SetRepoUrlRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SetRepoUrlResponse"
-                }
-              }
-            },
-            "description": "The method ran."
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "410": {
-            "$ref": "#/components/responses/Gone"
-          },
-          "422": {
-            "$ref": "#/components/responses/AppError"
-          },
-          "429": {
-            "$ref": "#/components/responses/RateLimited"
-          },
-          "503": {
-            "$ref": "#/components/responses/Unavailable"
-          }
-        },
-        "summary": "call `setRepoUrl`",
-        "tags": [
-          "call"
-        ],
-        "x-calimero-method": {
-          "confirm": false,
-          "kind": "call",
-          "public": false
-        },
-        "x-calimero-publisher-description": "Sets or changes the repository this board tracks. `Invalid` when `url`\nis empty or does not start with `http://` or `https://`. Emits\n`RepoUrlChanged`."
-      }
-    },
     "/apps/{app}/methods/setRepro": {
       "post": {
         "description": "A call: runs as `POST /apps/{app}/intents` with `method: \"setRepro\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
@@ -3918,7 +4277,7 @@
           "kind": "call",
           "public": false
         },
-        "x-calimero-publisher-description": "Rewrites the steps that reproduce an issue. They must not be blank.\nEmits `IssueEdited`."
+        "x-calimero-publisher-description": "Rewrites the steps that reproduce an issue; empty clears them. Emits\n`IssueEdited`."
       }
     },
     "/apps/{app}/methods/setResolutionCriteria": {
@@ -3985,7 +4344,7 @@
           "kind": "call",
           "public": false
         },
-        "x-calimero-publisher-description": "Rewrites what has to be true for an issue to count as resolved. It must\nnot be blank. Emits `IssueEdited`."
+        "x-calimero-publisher-description": "Rewrites what has to be true for an issue to count as done; empty clears\nit. Emits `IssueEdited`."
       }
     },
     "/apps/{app}/methods/setStatus": {
@@ -4119,7 +4478,74 @@
           "kind": "call",
           "public": false
         },
-        "x-calimero-publisher-description": "Rewrites an issue's summary. It must not be blank. Emits `IssueEdited`."
+        "x-calimero-publisher-description": "Rewrites an issue's description; empty clears it. Emits `IssueEdited`."
+      }
+    },
+    "/apps/{app}/methods/setTitle": {
+      "post": {
+        "description": "A call: runs as `POST /apps/{app}/intents` with `method: \"setTitle\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
+        "operationId": "setTitle",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/app"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetTitleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetTitleResponse"
+                }
+              }
+            },
+            "description": "The method ran."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "422": {
+            "$ref": "#/components/responses/AppError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "call `setTitle`",
+        "tags": [
+          "call"
+        ],
+        "x-calimero-method": {
+          "confirm": false,
+          "kind": "call",
+          "public": false
+        },
+        "x-calimero-publisher-description": "Renames an issue. A title is 1 to 200 characters. Emits `IssueEdited`."
       }
     }
   },

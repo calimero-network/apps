@@ -3,8 +3,8 @@ import {
   readActiveNs,
   writeActiveNs,
   dropLegacyActiveNs,
-  readActiveRepo,
-  writeActiveRepo,
+  readActiveProject,
+  writeActiveProject,
   clearPersistedWorkspace,
 } from './workspacePersistence';
 
@@ -43,22 +43,22 @@ describe('readActiveNs', () => {
   });
 });
 
-describe('activeRepo persistence', () => {
+describe('activeProject persistence', () => {
   it('is namespace-scoped and round-trips an explicit selection', () => {
-    writeActiveRepo('ns-1', 'repo-a');
-    expect(readActiveRepo('ns-1')).toBe('repo-a');
-    expect(readActiveRepo('ns-2')).toBeNull();
+    writeActiveProject('ns-1', 'project-a');
+    expect(readActiveProject('ns-1')).toBe('project-a');
+    expect(readActiveProject('ns-2')).toBeNull();
   });
 });
 
 describe('clearPersistedWorkspace', () => {
-  it('drops the active namespace and every per-namespace repo/alias key', () => {
+  it('drops the active namespace and every per-namespace project/alias key', () => {
     writeActiveNs('ns-1');
-    writeActiveRepo('ns-1', 'repo-a');
+    writeActiveProject('ns-1', 'project-a');
     localStorage.setItem('issue-tracker:alias-set:ns-1', '1');
     clearPersistedWorkspace();
     expect(readActiveNs()).toBeNull();
-    expect(readActiveRepo('ns-1')).toBeNull();
+    expect(readActiveProject('ns-1')).toBeNull();
     expect(localStorage.getItem('issue-tracker:alias-set:ns-1')).toBeNull();
   });
 });

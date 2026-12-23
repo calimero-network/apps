@@ -5,25 +5,18 @@ import UIKit
 
 /// A titled text area inside a sheet's form.
 struct SectionField: View {
-    let n: Int?
     let title: String
     let placeholder: String
     @Binding var text: String
-    var mono = false
+    var lines = 3
     var id = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                if let n {
-                    Text("\(n)").font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.ink)
-                        .frame(width: 20, height: 20).background(Theme.lime, in: Circle())
-                }
-                Text(title.uppercased()).font(.system(size: 11, weight: .bold)).tracking(0.5).foregroundStyle(Theme.text3)
-            }
+            Text(title.uppercased()).font(.system(size: 11, weight: .bold)).tracking(0.5).foregroundStyle(Theme.text3)
             TextField(placeholder, text: $text, axis: .vertical)
-                .lineLimit(3...10)
-                .font(mono ? .system(size: 14, design: .monospaced) : .system(size: 15))
+                .lineLimit(lines...10)
+                .font(.system(size: 15))
                 .padding(12)
                 .background(Theme.surface, in: RoundedRectangle(cornerRadius: 12))
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.line, lineWidth: 1))
@@ -93,27 +86,25 @@ struct NewIssueSheet: View {
     var body: some View {
         SheetScaffold(title: "New issue", action: "Create issue", canSubmit: draft.isValid, busy: busy, error: error, submit: submit) {
             if let repoName {
-                Label(repoName, systemImage: "chevron.left.forwardslash.chevron.right")
+                Label(repoName, systemImage: "folder")
                     .font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text2)
             }
-            TextField("Issue title", text: $draft.title, axis: .vertical)
+            Picker("Type", selection: $draft.kind) {
+                ForEach(Tracker.kinds, id: \.self) { Text($0).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .accessibilityIdentifier("newIssue.kind")
+            TextField("Title", text: $draft.title, axis: .vertical)
                 .accessibilityIdentifier("newIssue.title")
                 .font(Theme.heading(20))
                 .padding(12)
                 .background(Theme.surface, in: RoundedRectangle(cornerRadius: 12))
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.line, lineWidth: 1))
-            SectionField(
-                n: 1, title: "Summary", placeholder: "What is broken, in one paragraph", text: $draft.summary,
-                id: "newIssue.summary")
-            SectionField(
-                n: 2, title: "Impact", placeholder: "Who/what does it affect, why does severity matter", text: $draft.impact,
-                id: "newIssue.impact")
-            SectionField(
-                n: 3, title: "Repro", placeholder: "Numbered steps and/or paste logs", text: $draft.repro, mono: true,
-                id: "newIssue.repro")
-            SectionField(
-                n: 4, title: "Resolution criteria", placeholder: "What does fixed mean? The agent will validate against this",
-                text: $draft.resolution, id: "newIssue.resolution")
+            IssueTextFields(
+                isBug: draft.kind == Tracker.bug, summary: $draft.summary, impact: $draft.impact, repro: $draft.repro,
+                resolution: $draft.resolution)
+            LabeledField(label: "Assignee", placeholder: "Nobody yet", text: $draft.assignee)
+            DueField(due: $draft.due)
             VStack(alignment: .leading, spacing: 8) {
                 Text("PRIORITY").font(.system(size: 11, weight: .bold)).tracking(0.5).foregroundStyle(Theme.text3)
                 Picker("Priority", selection: $draft.priority) {
@@ -123,14 +114,14 @@ struct NewIssueSheet: View {
             }
             VStack(alignment: .leading, spacing: 8) {
                 Text("LABELS").font(.system(size: 11, weight: .bold)).tracking(0.5).foregroundStyle(Theme.text3)
-                TextField("sync, crdt…", text: $draft.labels)
+                TextField("design, urgent", text: $draft.labels)
                     .accessibilityIdentifier("newIssue.labels")
                     .textInputAutocapitalization(.never)
                     .padding(12)
                     .background(Theme.surface, in: RoundedRectangle(cornerRadius: 12))
                     .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.line, lineWidth: 1))
             }
-            Text("All four sections are required.")
+            Text("Only the title is needed. You can add the rest later.")
                 .font(.system(size: 13)).foregroundStyle(Theme.text3)
         }
     }
@@ -152,9 +143,10 @@ struct NewIssueSheet: View {
     }
 }
 
-/// Edit the four sections (the contract keeps the title as filed).
+/// Edit the title and what the issue says.
 struct EditSectionsSheet: View {
     @State private var draft: SectionsDraft
+    private let isBug: Bool
     let save: (SectionsDraft) async -> String?
     @State private var busy = false
     @State private var error: String?
@@ -162,6 +154,7 @@ struct EditSectionsSheet: View {
 
     init(issue: IssueView, save: @escaping (SectionsDraft) async -> String?) {
         _draft = State(initialValue: SectionsDraft(issue))
+        isBug = issue.kind == Tracker.bug
         self.save = save
     }
 
@@ -178,13 +171,86 @@ struct EditSectionsSheet: View {
                 busy = false
             }
         } content: {
-            SectionField(n: 1, title: "Summary", placeholder: "What is broken, in one paragraph", text: $draft.summary)
-            SectionField(n: 2, title: "Impact", placeholder: "Who/what does it affect, why does severity matter", text: $draft.impact)
-            SectionField(n: 3, title: "Repro", placeholder: "Numbered steps and/or paste logs", text: $draft.repro, mono: true)
-            SectionField(
-                n: 4, title: "Resolution criteria", placeholder: "What does fixed mean? The agent will validate against this",
-                text: $draft.resolution)
+            LabeledField(label: "Title", placeholder: "Title", text: $draft.title)
+            IssueTextFields(
+                isBug: isBug, summary: $draft.summary, impact: $draft.impact, repro: $draft.repro,
+                resolution: $draft.resolution)
         }
+    }
+}
+
+/// What an issue can say. A bug also says how to reproduce it and who it affects.
+struct IssueTextFields: View {
+    let isBug: Bool
+    @Binding var summary: String
+    @Binding var impact: String
+    @Binding var repro: String
+    @Binding var resolution: String
+
+    var body: some View {
+        SectionField(
+            title: "Description", placeholder: isBug ? "What goes wrong, and what should happen instead" : "What it is about",
+            text: $summary, id: "newIssue.summary")
+        if isBug || !repro.isEmpty {
+            SectionField(
+                title: "Steps to reproduce", placeholder: "What you did, step by step", text: $repro, id: "newIssue.repro")
+        }
+        if isBug || !impact.isEmpty {
+            SectionField(
+                title: "Who it affects", placeholder: "Everyone signing in on a phone", text: $impact, lines: 1,
+                id: "newIssue.impact")
+        }
+        SectionField(
+            title: "Done when", placeholder: "How you will know it is finished", text: $resolution, lines: 1,
+            id: "newIssue.resolution")
+    }
+}
+
+/// A due date that can be left out.
+struct DueField: View {
+    @Binding var due: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Toggle(
+                "Due date",
+                isOn: Binding(get: { due != nil }, set: { due = $0 ? TrackerFormat.day(Date()) : nil })
+            )
+            .font(.system(size: 15)).foregroundStyle(Theme.ink)
+            if let day = due {
+                DatePicker(
+                    "Due", selection: Binding(
+                        get: { TrackerFormat.date(day: day) ?? Date() }, set: { due = TrackerFormat.day($0) }),
+                    displayedComponents: .date
+                )
+                .font(.system(size: 15)).foregroundStyle(Theme.ink)
+            }
+        }
+        .padding(12)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.line, lineWidth: 1))
+    }
+}
+
+/// Changes one issue's due date.
+struct DueSheet: View {
+    @State var due: String?
+    let save: (String?) async -> Void
+    @State private var busy = false
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        SheetScaffold(title: "Due date", action: "Save", canSubmit: true, busy: busy, error: nil) {
+            busy = true
+            Task {
+                await save(due)
+                busy = false
+                dismiss()
+            }
+        } content: {
+            DueField(due: $due)
+        }
+        .presentationDetents([.medium])
     }
 }
 
@@ -198,6 +264,10 @@ struct FilterSheet: View {
                 Picker("Status", selection: $issues.filters.status) {
                     Text("All statuses").tag("")
                     ForEach(Tracker.statuses, id: \.self) { Label($0, systemImage: StatusIcon.name($0)).tag($0) }
+                }
+                Picker("Type", selection: $issues.filters.kind) {
+                    Text("All types").tag("")
+                    ForEach(Tracker.kinds, id: \.self) { Text($0).tag($0) }
                 }
                 Picker("Priority", selection: $issues.filters.priority) {
                     Text("All priorities").tag("")
@@ -247,7 +317,7 @@ struct FilterSheet: View {
     }
 }
 
-/// One text field and a primary action: New workspace, Repository URL.
+/// One text field and a primary action: New workspace, Project link.
 struct NameSheet: View {
     let title: String
     let message: String
@@ -327,7 +397,7 @@ struct AddRepoSheet: View {
 
     var body: some View {
         SheetScaffold(
-            title: "Add a repository", action: "Add repository", canSubmit: !name.trimmingCharacters(in: .whitespaces).isEmpty,
+            title: "Add a project", action: "Add project", canSubmit: !name.trimmingCharacters(in: .whitespaces).isEmpty,
             busy: busy, error: error
         ) {
             Theme.haptic()
@@ -345,10 +415,10 @@ struct AddRepoSheet: View {
                 busy = false
             }
         } content: {
-            Text("Repos are tracked separately. Give it a name and its GitHub URL.")
+            Text("Each project keeps its own issues and board.")
                 .font(.system(size: 15)).foregroundStyle(Theme.text2)
-            LabeledField(label: "Repo name", placeholder: "e.g. core", text: $name)
-            LabeledField(label: "GitHub URL", placeholder: "https://github.com/owner/repo", text: $url, keyboard: .URL)
+            LabeledField(label: "Name", placeholder: "Website", text: $name)
+            LabeledField(label: "Link (optional)", placeholder: "https://", text: $url, keyboard: .URL)
         }
         .presentationDetents([.medium, .large])
     }
@@ -439,7 +509,7 @@ struct JoinInvitationSheet: View {
             if let invitation {
                 Text("Join \(invitation.workspaceName ?? "this workspace")?").font(Theme.heading(22)).foregroundStyle(Theme.ink)
                     .multilineTextAlignment(.center)
-                Text("You were invited to a workspace on Hyperfeed Issue Tracker. Joining lets you see and triage its issues.")
+                Text("You were invited to a workspace on Calimero Issues. Joining lets you see and triage its issues.")
                     .font(.system(size: 15)).foregroundStyle(Theme.text2).multilineTextAlignment(.center)
             } else {
                 Text("This invitation cannot be read").font(Theme.heading(20)).foregroundStyle(Theme.ink)
